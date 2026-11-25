@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:32:17Z",
+  "description": "Approved by the user, 2026-11-25, when accepting the fz-9e2.7.2 pins (relayed by Binary Handling).\nA comparison whose result feeds an if currently produces a boolean, converts it to an atom, then tests the atom (value_truthy in fn_ctx.rs): a 12-instruction bool -\u003e atom -\u003e test round trip. Binary == pays it (seen in .7.2's listings) and integer == pays it too.\nTarget: the comparison's condition flags drive the branch directly; no atom is materialized when the only consumer is the branch.\nAcceptance: native dump of if a == b shows compare + conditional branch only; three paths agree; no pin rises.",
+  "id": "fz-9e2.18",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 2,
+  "status": "open",
+  "title": "A comparison that feeds an if branches on its condition",
+  "type": "task",
+  "updated_at": "2026-11-25T13:32:17Z"
+}
