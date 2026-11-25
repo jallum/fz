@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T15:05:07Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A closure call under an arrow-typed @spec parameter gets a result type",
   "type": "bug",
-  "updated_at": "2026-11-25T15:05:07Z"
+  "updated_at": "2026-11-25T15:05:08Z"
 }
