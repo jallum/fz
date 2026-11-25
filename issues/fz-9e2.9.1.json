@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:25:56Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/G3uisyUkNWhnfjeTTuctFS (step 1). One runtime BitType with seven kinds plus Endian. Deletes BitstringFieldKind/BitstringEndian, the 5 conversions, and the 3 copies each of the unit tables and endian encoders.",
+  "id": "fz-9e2.9.1",
+  "labels": [],
+  "parent": "fz-9e2.9",
+  "priority": 2,
+  "status": "open",
+  "title": "One field description",
+  "type": "task",
+  "updated_at": "2026-11-25T13:25:56Z"
+}
