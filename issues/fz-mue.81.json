@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:55:25Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Elixir Parity; fz-mue.12 deviation 4). Parked until after #791. Elixir's Record keeps @__records__ and checks for a duplicate record via Module.defines?/2; fz has no Module.defines?/2, so lib/record.fz omits the check. Acceptance: Module.defines?/2 behaves as Elixir's; Record keeps @__records__ and the duplicate-record check; three paths agree.",
+  "id": "fz-mue.81",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Module.defines?/2 exists, and Record keeps @__records__ and its duplicate-record check, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-25T13:55:25Z"
+}
