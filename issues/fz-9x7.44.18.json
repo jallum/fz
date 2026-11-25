@@ -1,6 +1,8 @@
 {
   "assignee": "Callables",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.44.8"
+  ],
   "blocks": [],
   "created": "2026-11-25T22:37:01Z",
   "description": "Step 3 of 3 of the plan the user approved 2026-11-25: https://claude.ai/artifact/1LYyUfkrY3rijF3KPdc7WG\n\nA list head, struct field or map value whose type admits a number alongside another kind is read as (word, kind) rather than a boxed ref. Builds on fz-yh5.27 (list head/tail inline).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A list head, struct field or map value is read as two words",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:03Z"
+  "updated_at": "2026-11-25T22:37:05Z"
 }
