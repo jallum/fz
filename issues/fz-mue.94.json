@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:57:59Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Integer.to_string/2 renders an integer in a base, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T20:57:59Z"
+  "updated_at": "2026-11-25T20:58:01Z"
 }
