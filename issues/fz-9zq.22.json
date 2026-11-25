@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T02:45:05Z",
-  "description": "User-approved via the fz-9zq.21 page Round 3 (relayed by fz-engine, 2026-11-24). Owner: fz-engine.\n\nDevelop panics at types/mod.rs:589 ('a recursive type's member has the descriptor of another type') on probes B/r/r05_swap_projected_acc.fz, r01, and the parser p10. Cause: add_cluster decides which members are cyclic before normal_form; normalising absorbs a member's self-reference (its descriptor then equals an existing ordinary type) and interns intermediates that name cluster members, so a cycle runs through a non-member. Partial repair commit_resplit2.diff (+56, recursive.rs) fixes r05/r01 with suites green; p10 then recurses 1,049 commits. Full repair: fuse on the equation graph, or keep normalisation from interning member-naming types.\n\nEvidence: /Users/j5n/Workspace/fz-probes/esc_mu/ (rabbits_A.md, rabbits_A2.md, rabbits_A3.md, B/defects.md).",
+  "description": "User-approved via the fz-9zq.21 page Round 3 (relayed by fz-engine, 2026-11-24). Owner: fz-engine.\n\nDevelop panics at types/mod.rs ('a recursive type's member has the descriptor of another type') on probes B/r/r05_swap_projected_acc.fz, r01, and the parser p10. Cause: while a cluster commits its members are not indexed; normalising their bodies (tuple fusion, list terminator folding) interns types that name a member, which can be the member itself under a second id.\n\nLands, as DECLARED SCAFFOLDING (removal owned by fz-9zq.28): during a commit, normalisation refuses any rewrite that would intern a type naming a member being committed (Recursion::committing, Types::names_committing, Types::terminator_names_committing, and the refusals in normalize_tuple_axis / normalize_list_clauses). Plus the closure assertion: add_cluster asserts, before index_existing, that no member reaches itself through a non-member.\n\nFixes: r05_swap_projected_acc, r01_swap_acc, the three mue53 gc drivers (terminator folding), JSON row 25 (union of recursive fun types).\n\nLeaves to fz-9zq.28: p10_mutual_parser still panics; JSON row 24 goes from a panic to a hang in fold_tail; row 24b is unverified until an unrelated inspect defect is fixed.\n\nEvidence: /Users/j5n/Workspace/fz-probes/esc_mu/ and /Users/j5n/Workspace/fz-probes/zq22/ (paper.md, paper3.md, paper5.md, r3/PD_I3_tip.diff).",
   "id": "fz-9zq.22",
   "labels": [],
   "parent": "fz-9zq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A recursive type's commit is closed under normalisation",
   "type": "bug",
-  "updated_at": "2026-11-25T14:41:25Z"
+  "updated_at": "2026-11-25T14:41:32Z"
 }
