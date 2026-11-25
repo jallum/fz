@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T23:32:15Z",
+  "description": "Develop is red at 4b5765f1a: compiler2_native_a_guarded_clause_chain_is_lowered_linearly (src/compiler2/drive_test.rs:9351) gives left 23, right 33. Confirmed on bare develop by Binary Handling. It blocks every PR's CI.\n\nCause (Optimize): two merges met, each green on its own base.\n- c19eccb14 (fz-9x7.44.6) passes the last-resort raise's value through stored_parts. The FunctionClauseError args list is a static literal whose ref arrives as AnyRef, so stored_parts emits a run-time kind dispatch: 1 brif, constant per function, not per clause.\n- 9aaf1844a (fz-sc8.261) asserts exact proportionality (11 clauses = 11 × one clause's branches). One clause: 2 + 1 = 3; eleven: 22 + 1 = 23, against 33.\n\nNeither side is a miscompile. The branch asks the kind of a value the compiler itself wrote, so it is wasted code. The test stays as written and the emitter changes: a static literal's value carries its known kind, and storing or raising it emits no kind dispatch.\n\nSignal: the guarded-clause-chain test passes unchanged; no brif on the kind of a static literal in the raise path; full gate green.",
+  "id": "fz-9x7.44.19",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 0,
+  "status": "open",
+  "title": "A static literal's value carries its known kind, so storing or raising it asks nothing",
+  "type": "bug",
+  "updated_at": "2026-11-25T23:32:15Z"
+}
