@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T16:03:47Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A charlist interpolates as its characters, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T16:03:47Z"
+  "updated_at": "2026-11-25T16:03:48Z"
 }
