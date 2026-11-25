@@ -2,8 +2,7 @@
   "assignee": "Binary Handling",
   "blocked_by": [
     "fz-sc8.183.9",
-    "fz-sc8.261",
-    "fz-sc8.284"
+    "fz-sc8.261"
   ],
   "blocks": [
     "fz-9e2.9.3"
@@ -23,5 +22,5 @@
   "status": "open",
   "title": "Sibling literal clauses share one read",
   "type": "task",
-  "updated_at": "2026-11-25T22:40:02Z"
+  "updated_at": "2026-11-25T22:40:50Z"
 }

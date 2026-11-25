@@ -1,9 +1,7 @@
 {
   "assignee": "Optimize",
   "blocked_by": [],
-  "blocks": [
-    "fz-9e2.9.2"
-  ],
+  "blocks": [],
   "created": "2026-11-25T22:39:59Z",
   "description": "Found by Binary Handling against fz-sc8.261 (2026-11-25); filed by the Coordinator. #982 (sc8.261) merged at 492223050 as 9aaf1844a, before Optimize's in-progress fix for this gap landed.\n\nThe dispatch join's meet drops a bitstring field that two arrivals bound with different Vars, and that field cannot be re-derived below the join. Fix (Optimize's plan): an entry the arrivals disagree on becomes a phi (a join block param); start from a reproducer that fails first.\n\nOpen question: whether develop alone exhibits a wrong result, or only with fz-9e2.9.2 stacked.",
   "id": "fz-sc8.284",
@@ -13,5 +11,5 @@
   "status": "open",
   "title": "A dispatch join keeps a field its arrivals bound to different variables",
   "type": "bug",
-  "updated_at": "2026-11-25T22:40:02Z"
+  "updated_at": "2026-11-25T22:40:50Z"
 }
