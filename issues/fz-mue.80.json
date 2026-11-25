@@ -7,9 +7,15 @@
   "id": "fz-mue.80",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Second witness from Binary Handling, user-approved as P2 2026-11-25 (relayed by BH): \u003c\u003c-9223372036854775808::signed-64\u003e\u003e fails to parse with 'number too large to fit in target type'; Elixir gives \u003c\u003c128,0,0,0,0,0,0,0\u003e\u003e. BH's proposed ticket 'The most negative 64-bit integer literal compiles, as in Elixir' is folded here (Coordinator; same defect). Raised to P2 per that approval and reassigned to Binary Handling, who offered to take it; acceptance adds the bitstring form.",
+      "timestamp": "2026-11-25T20:21:24Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The integer literal -9_223_372_036_854_775_808 parses",
   "type": "bug",
-  "updated_at": "2026-11-25T13:26:37Z"
+  "updated_at": "2026-11-25T20:21:24Z"
 }
