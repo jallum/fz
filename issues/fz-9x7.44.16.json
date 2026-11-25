@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:20:40Z",
+  "description": "From Callables; user accepted 2026-11-25 (relayed by Callables). fz_tuple_put (:erlang.setelement) was added after the fz-9x7.44 extern census and boxes its value argument once today. Done when: its value argument crosses as the stored word and its kind, boxing 0 on interp, run and build, pinned by a fixture.",
+  "id": "fz-9x7.44.16",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 3,
+  "status": "open",
+  "title": "The value argument of :erlang.setelement crosses as its stored word and its kind",
+  "type": "task",
+  "updated_at": "2026-11-25T20:20:40Z"
+}
