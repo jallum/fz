@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:26:32Z",
-  "description": "Approved by the user, 2026-11-25. Proposed by Elixir Parity; parked until after #791. The literal -9_223_372_036_854_775_808 (i64::MIN) is refused with \"number too large to fit in target type\": the magnitude is parsed before negation. Acceptance: the literal parses and prints as in Elixir on three paths.",
+  "description": "Approved by the user, 2026-11-25. Proposed by Elixir Parity; parked until after #791. The literal -9_223_372_036_854_775_808 (i64::MIN) is refused with \"number too large to fit in target type\". Cause not yet located. Acceptance: the literal parses and prints as in Elixir on three paths.",
   "id": "fz-mue.80",
   "labels": [],
   "parent": "fz-mue",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The integer literal -9_223_372_036_854_775_808 parses",
   "type": "bug",
-  "updated_at": "2026-11-25T13:26:33Z"
+  "updated_at": "2026-11-25T13:26:37Z"
 }
