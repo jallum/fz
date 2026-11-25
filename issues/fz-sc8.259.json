@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T15:04:22Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Bugs and Cleanup, from fz-sc8.174's research). z |\u003e hd |\u003e tuple_size fails: interp reports 'does not support binary op Pipe'; run reports incomplete-semantic-plan. Elixir accepts a pipe into a bare (paren-less) function name. Found in the fz-sc8.174 research probe at f4399a1e6. Acceptance: the pipe form compiles and matches Elixir on three paths.",
+  "id": "fz-sc8.259",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A pipe into a bare function name compiles, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-25T15:04:22Z"
+}
