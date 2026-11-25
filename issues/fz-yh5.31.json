@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:39:00Z",
+  "description": "Proposed by Optimize from fz-yh5.26 (2026-11-25); filed by the Coordinator. In the README's qsort (qsort([p | xs]) = append(qsort(lo), [p | qsort(hi)]), fed by partition), partition's list parameter comes out as any, so the recursion widens list(int) away. Consequence: #986's inline compare keeps its runtime slow path behind an INT test instead of a bare register cmp, and #985's tail read keeps its terminator-flag test. qsort 200k ints: 4,327 instr/element after #985/#986 vs BEAM 1,650.\n\nEvidence: #986 PR body; disassembly partition.{base,c1,c2}.s in Optimize's scratchpad yh5 dir. First step: locate the widening (likely the join of the recursive call's argument type with the entry's).",
+  "id": "fz-yh5.31",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "qsort's list keeps the type list(int) through its recursion",
+  "type": "bug",
+  "updated_at": "2026-11-25T22:39:00Z"
+}
