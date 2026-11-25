@@ -7,9 +7,15 @@
   "id": "fz-9zq.30",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "fz-engine, 2026-11-25: queued behind the .28/.23/.29 rounds. Scope note: 'a declared return bounds the inferred one' was measured this week with Callables (changed 159 of 1,404 plans, distiller +4.7%, 17 functions less precise) and the user declined it for option B. So the investigation first separates 'the cycle's seed/self-read ignores the @spec' (likely a small real defect) from 'declared return replaces inferred everywhere' (measured and declined). It must fit fz-qbh's one @spec admission rule.",
+      "timestamp": "2026-11-25T18:57:58Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A recursive function's return type is its @spec's",
   "type": "bug",
-  "updated_at": "2026-11-25T18:56:56Z"
+  "updated_at": "2026-11-25T18:57:58Z"
 }
