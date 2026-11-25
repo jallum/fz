@@ -7,9 +7,15 @@
   "id": "fz-sc8.269",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Diagnosis (Optimize, 2026-11-25): frame_free.rs with native.rs lower_call_in_place (:2118) lowers every frame-free callee in place, recursively and unbounded; f_k is O(k) blocks, Use.all is O(N^2) and copied 3x, Cranelift cost ~size^1.4. Next: research whether a frame-free call can be a native machine call/ret (linear code), then a page.",
+      "timestamp": "2026-11-25T19:26:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] Compiling a chain of N small functions takes time proportional to N",
   "type": "bug",
-  "updated_at": "2026-11-25T19:10:20Z"
+  "updated_at": "2026-11-25T19:26:23Z"
 }
