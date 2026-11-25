@@ -11,11 +11,15 @@
     {
       "text": "printable_limit: split out to fz-mue.85 (#791 needs it), 2026-11-25.",
       "timestamp": "2026-11-25T16:03:52Z"
+    },
+    {
+      "text": "From Elixir Parity, 2026-11-25: Elixir 1.19's IO.inspect/inspect ignore unknown options (IO.inspect(1, foo: 1) prints 1), while fz's checked_inspect_options raises ArgumentError.",
+      "timestamp": "2026-11-25T16:08:19Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Inspect options beyond limit: (pretty, width, printable_limit, charlists, binaries, base, structs, safe, syntax_colors, custom_options)",
   "type": "feature",
-  "updated_at": "2026-11-25T16:03:52Z"
+  "updated_at": "2026-11-25T16:08:19Z"
 }
