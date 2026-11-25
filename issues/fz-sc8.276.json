@@ -9,9 +9,15 @@
   "id": "fz-sc8.276",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Folded in fz-mue.42 ('Map types are closed, as in Elixir typespecs', P2, Elixir Parity; Coordinator decision 2026-11-25 on fz-engine's proposal: same question, one page, one owner). From mue.42: follow-up promised by the fz-mue.29 page (/Users/j5n/Workspace/fz-mue.29.html, approved 2026-11-20); in Elixir typespecs a map type is closed (admits only the listed pairs; a bare key means a required pair); start with a census of what closing breaks (fixtures, specs, std). Re-test on de4ef6a3b (EP, 2026-11-24, user-approved): Elixir 1.19.4 compiles @spec returning %{a: integer()} over a function returning %{a: 1, b: 2} with no warning, and fz behaves the same, so the gain is type precision, not observable parity (EP fresh/report.md). fz-engine's early reading (code, not run): no open/closed flag exists (open = every unnamed key domain is any; closed is representable as none); fz's bare %{k =\u003e v} is open while the cited Elixir module makes the bare form closed; closing alone does not type Map.get/put (fz-sc8.270); the fn_ctx.rs:893 panic may be a lane mismatch that closing exposes, to be tested first.",
+      "timestamp": "2026-11-25T20:15:20Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A written map type holds only the keys it names",
   "type": "task",
-  "updated_at": "2026-11-25T20:07:57Z"
+  "updated_at": "2026-11-25T20:15:20Z"
 }
