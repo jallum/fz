@@ -13,11 +13,15 @@
     {
       "text": "Concordant evidence from Make Distiller Fast's BEAM-gap page (https://claude.ai/artifact/4JyVHKjbDBw1bzRDu17PZd): a case value of two tuple shapes passed to a call costs 4 field-read calls and 2 shares per step (1,124 vs 747 instructions per step); {:ok, v, r} structs ≈3.2G of the distiller's JSON decode (with fz-sc8.251).",
       "timestamp": "2026-11-19T03:14:24Z"
+    },
+    {
+      "text": "fz-engine review of design page rule R4 (2026-11-25): not as written. Keying a constructor slot by a tuple skeleton taken from the call's argument type makes a member's key depend on the ascent state (several activations per member per entry, job-order-dependent plan), which the any key exists to prevent; a skeleton is safe only as a function of the program (callee clause arities or a column on the Recursive fact). Mixed slots (nil | tuple, as in object_key) collapse to any. Alternative R4': keep the key as identity and read the field demand against the member's settled input type (settle_input_demands, jobs/runtime_demand.rs:1113); R2 then applies unchanged. Interaction: fz-9zq.23's fold works per key; none with .28/.29. Evidence asked before any keying change: activations per member per entry before/after (fixtures + distiller), fifo/lifo plan diff, distiller counts, fold table. Unmeasured.",
+      "timestamp": "2026-11-25T18:47:34Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A return of two tuple shapes travels as fields",
   "type": "task",
-  "updated_at": "2026-11-25T17:45:01Z"
+  "updated_at": "2026-11-25T18:47:34Z"
 }
