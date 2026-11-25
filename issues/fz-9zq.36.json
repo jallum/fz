@@ -1,6 +1,8 @@
 {
   "assignee": "fz-engine",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.30"
+  ],
   "blocks": [],
   "created": "2026-11-25T23:30:52Z",
   "description": "Raised by the user's question (does a pattern or guard always narrow the type from then on?); census and proposal by fz-engine, 2026-11-25.\n\npredicate_target (src/compiler2/dispatch_reachability.rs) returns None for Equal(Const) on Int, Float and Utf8Binary, so a subject that matched an integer or float literal pattern keeps its wider type.\n\nCensus (counts per proof application over 1,314 fixture runs; 'open' means the subject was not already inside the type the test proves):\n- integer literal pattern: 33,910 applications, 1,884 open\n- float literal: 90, 86 open\n- string literal: 0 (lowers to bitstring fields, covered by fz-9zq.30)\n- pinned value: 282; repeated variable: 104 (open not measured)\n- map key that is not an atom constant: 854, 20 open\n- guard residue (the part of a guard not unfolded into regions): 26,230\n\nSoundness: Region::Equal arises only from patterns (literal, pin, repeated variable), never from a guard ==. Pattern equality is strict (1 does not match 1.0), so narrowing to int on an integer literal pattern, and to float on a float literal, is sound.\n\nScope: integer and float literals only. Pins, repeated variables and guard residue stay out until a program shows it needs them.\n\nSignal: a fixture where a subject matched by an integer literal pattern, and one by a float literal, is typed int / float afterwards (the kernel shows the narrower type); kernel census shows only more-precise differences; full gate passes.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A value that matched a literal pattern has that literal's type",
   "type": "task",
-  "updated_at": "2026-11-25T23:30:53Z"
+  "updated_at": "2026-11-25T23:30:54Z"
 }
