@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:37:30Z",
+  "description": "Proposed by Bugs and Cleanup from the fz-sc8.273 page; proposal approved by the user (2026-11-25, relayed by B\u0026C); filed by the Coordinator. North star: proportional compilation.\n\nAn extern's contract is its signature, yet each root that calls one (every macro is its own root) re-runs ~12-13 activation/demand/reach/executable/transport jobs for it. Evidence (s273 job diffs): fz_shallow_valid_ast adds 12 jobs and fz_unquote_raise adds 13 per macro root; a single extern call alone is +3.3% on a one-macro program.\n\nUntested lever: dispatch already evaluates a guard extern inline (dispatch.rs:392).\n\nPayoff: brings fz-sc8.273's check (+9.0%/+11.4% over no check) toward that floor, and every macro that calls a runtime function. Related: fz-sc8.275 (a lib function nothing calls costs no derivations).\n\nSignal: job-count diff of a root that calls an extern vs one that does not shows no per-extern analysis jobs; pinned by a work count.",
+  "id": "fz-sc8.283",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Calling an extern costs a root no analysis of the extern",
+  "type": "task",
+  "updated_at": "2026-11-25T22:37:30Z"
+}
