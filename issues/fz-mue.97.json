@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:07:07Z",
+  "description": "Found by JSON (2026-11-25) on develop 271043e73; filed by the Coordinator. The %Protocol.UndefinedError{} raised by Enum.map(1, ...) inspects with an extra message: nil field that Elixir's struct does not have. Signal: IO.inspect of the rescued exception matches Elixir byte-for-byte on all three paths.",
+  "id": "fz-mue.97",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Protocol.UndefinedError has Elixir's fields",
+  "type": "bug",
+  "updated_at": "2026-11-25T22:07:07Z"
+}
