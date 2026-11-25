@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:31:00Z",
+  "description": "Proposed by Bugs and Cleanup; user approved proposing (relayed by B\u0026C, 2026-11-25). Today the Macro.Env travels inside the AST (quoted_surface.rs:796), so both the deep and the shallow quoted-code checks exempt that argument. Taking the caller env from the expander removes both exemptions. Neighbour: fz-mue.50 (__CALLER__/__ENV__ are %Macro.Env{}, closed). Done when: define/1 receives no env in its AST and both checks have no exemption.",
+  "id": "fz-sc8.274",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "Fz.Compiler.define/1 takes the caller env from the expander",
+  "type": "task",
+  "updated_at": "2026-11-25T19:31:00Z"
+}
