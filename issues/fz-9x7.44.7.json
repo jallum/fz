@@ -13,11 +13,15 @@
     {
       "text": "Re-sequenced by the user 2026-11-20 (relayed by Callables; page S1/S2b updated, https://claude.ai/artifact/6jYdi5cw1d27CZC85xkJih): PARAMETERS ONLY. Results stay as they are until fz-9x7.44.1 (after S2), because today's getters return a scalar as a ref into the container's slot with no box (heap/ref_io.rs any_value_ref_from_storage -\u003e from_scalar_slot); a pair result before generated code can hold one would be boxed back. Parameters are safe: #807's stored_parts never boxes.",
       "timestamp": "2026-11-20T20:47:41Z"
+    },
+    {
+      "text": "Closed as subsumed (user accepted 2026-11-25, relayed by Callables): 7 of its 11 externs were converted by fz-9x7.44.5 (#829) and box 0 on all three paths; the other 4 (fz_panic, fz_throw, fz_exit, fz_send) are fz-9x7.44.6. The list of 11 was reconstructed from census commit fb9ea0ec5 (the census file is gone). fz_tuple_put, added after the census, is fz-9x7.44.16.",
+      "timestamp": "2026-11-25T20:20:44Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A library extern's any parameters lower to a stored word and its kind",
   "type": "task",
-  "updated_at": "2026-11-20T21:32:29Z"
+  "updated_at": "2026-11-25T20:20:44Z"
 }
