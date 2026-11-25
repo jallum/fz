@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:09:52Z",
+  "description": "Proposed by Elixir Parity; user approved 2026-11-25, parked. Evidence: List.flatten/1,2 is missing (resolve/unknown-import); repro /Users/j5n/Workspace/fz-otp-json/probes/hidden791/h02_list_flatten.fz. #791 does not need it. Acceptance: the repro prints what Elixir prints on interp, run and build.",
+  "id": "fz-mue.88",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "List.flatten/1,2",
+  "type": "feature",
+  "updated_at": "2026-11-25T17:09:52Z"
+}
