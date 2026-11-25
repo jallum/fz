@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:20:31Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Filling holes in place is measured on the bench, and the docs state what it does",
   "type": "task",
-  "updated_at": "2026-11-25T20:20:31Z"
+  "updated_at": "2026-11-25T20:20:35Z"
 }
