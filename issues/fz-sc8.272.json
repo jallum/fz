@@ -9,7 +9,7 @@
   "parent": "fz-sc8",
   "priority": 3,
   "status": "open",
-  "title": "[BUG] A struct is not quoted code",
+  "title": "A struct is not quoted code",
   "type": "bug",
-  "updated_at": "2026-11-25T19:31:01Z"
+  "updated_at": "2026-11-25T19:32:37Z"
 }
