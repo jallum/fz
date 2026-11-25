@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:55:28Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling; named in fz-9e2.7's scope as proposed separately, never filed. byte_size/1 and bit_size/1 applied to a literal binary fold to a constant at the byte_size/bit_size rows from fz-9e2.7.1. Separate from fz-9e2.10.5, which folds a constant construction into a literal. Acceptance: native dump of byte_size(\"abc\") is a constant; three paths agree; no pin rises.",
+  "id": "fz-9e2.20",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 3,
+  "status": "open",
+  "title": "byte_size and bit_size of a literal are a constant",
+  "type": "task",
+  "updated_at": "2026-11-25T13:55:28Z"
+}
