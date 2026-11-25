@@ -2,14 +2,15 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T16:06:40Z",
   "created": "2026-11-25T15:44:51Z",
   "description": "Approved by the user, 2026-11-25. Proposed by JSON, who builds it.\nEvidence (develop 6014f8bbc, fz2 dev opt-level 1): /Users/j5n/Workspace/fz-752-walk/repro-2026-11-25/20_decode_continue_budget.fz takes 1.8 s user CPU on interp and 33.7-34.7 s on run (build 34-39 s); request counts equal (16,391 vs 16,393), so the time is native lowering. A 12 s sample puts fz_ir::FnBuilder::let_ on top (2,510 samples) via NativeFnCtx::emit_let; then NativeLowerer::lower_dispatch_test (542) and enter_clause (334). repro_25: 5.6 s run vs 1.6 s interp.\nCause: block_mut (src/fz_ir/mod.rs:1385-1387) finds a block by .iter_mut().find(|b| b.id == id); let_, let_many and set_terminator go through it, so every appended statement scans all blocks and lowering is quadratic in block count. The same linear lookup is at mod.rs:1206 and once in build().\nFix: index blocks by id (direct index if BlockIds are dense in creation order, else a map beside the Vec).\nUnverified: that this closes the whole gap; lower_dispatch_test and enter_clause may hold a second cost.\nAcceptance: repro 20's run user time falls to near interp's; prefer a lowering count or ceiling over a clock.",
   "id": "fz-sc8.260",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "FnBuilder finds a block by its id in constant time",
   "type": "bug",
-  "updated_at": "2026-11-25T15:44:51Z"
+  "updated_at": "2026-11-25T16:06:40Z"
 }
