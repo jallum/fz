@@ -7,9 +7,15 @@
   "id": "fz-yh5.26",
   "labels": [],
   "parent": "fz-yh5",
+  "comments": [
+    {
+      "text": "Related data from Callables (develop db1637b8f, build, 1M compares, instructions retired): int \u003c ~3/compare; atom \u003c and direct Kernel.compare ~400 each; atom == ~190. Atom cost is the runtime comparator (fz_value_cmp_ref -\u003e compare_values), not \u003c/2 or boxing; possibly the same path as qsort's 210/step. Table: Callables scratchpad older/report.md part C.",
+      "timestamp": "2026-11-25T20:06:48Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "An integer compared with a list head known to be an integer is an inline compare",
   "type": "bug",
-  "updated_at": "2026-11-25T20:06:28Z"
+  "updated_at": "2026-11-25T20:06:48Z"
 }
