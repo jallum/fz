@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T19:10:12Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A function holding 200 closures runs on every path",
   "type": "bug",
-  "updated_at": "2026-11-25T19:10:12Z"
+  "updated_at": "2026-11-25T19:10:18Z"
 }
