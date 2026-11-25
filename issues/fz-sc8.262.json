@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T16:07:56Z",
@@ -7,9 +7,9 @@
   "id": "fz-sc8.262",
   "labels": [],
   "parent": "fz-sc8",
-  "priority": 3,
+  "priority": 2,
   "status": "open",
   "title": "An id that is an index is used as one: no linear search for an interned thing",
   "type": "task",
-  "updated_at": "2026-11-25T16:07:56Z"
+  "updated_at": "2026-11-25T16:14:39Z"
 }
