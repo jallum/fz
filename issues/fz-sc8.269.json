@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:10:14Z",
+  "description": "Reported by JSON during fz-sc8.262.6 (Coordinator filed, 2026-11-25). Repro: /Users/j5n/Workspace/fz-otp-json/probes/sc8-262-6/prog/funcs_25.fz, funcs_50.fz, funcs_100.fz (def fN(x), do: fN-1(x) + 1). fz2 run takes 0.36 / 2.29 / 22.6 s user, about x8 per doubling of N. Per the research agent the time is inside Cranelift (5.1G / 28.6G / 272G instructions), which suggests the chain is inlined into ever larger functions. Not diagnosed. Neighbour: fz-sc8.261 (parse_decoder code size, 3^n re-emission). Done when: compile time on the chain grows linearly in N, with the measurement in the commit.",
+  "id": "fz-sc8.269",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] Compiling a chain of N small functions takes time proportional to N",
+  "type": "bug",
+  "updated_at": "2026-11-25T19:10:14Z"
+}
