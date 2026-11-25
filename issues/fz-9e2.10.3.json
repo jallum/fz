@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:25:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A leading binary field is an append",
   "type": "task",
-  "updated_at": "2026-11-25T13:25:54Z"
+  "updated_at": "2026-11-25T13:25:59Z"
 }
