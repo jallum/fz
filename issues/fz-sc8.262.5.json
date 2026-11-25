@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:10:51Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A delivered join is found by the value it delivers",
   "type": "task",
-  "updated_at": "2026-11-25T17:10:51Z"
+  "updated_at": "2026-11-25T17:10:53Z"
 }
