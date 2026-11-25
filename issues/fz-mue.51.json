@@ -27,11 +27,15 @@
     {
       "text": "Commit 2 merged as #922 (cf2970485).",
       "timestamp": "2026-11-25T13:22:43Z"
+    },
+    {
+      "text": "Remaining: a call on a non-literal module inside a macro body deadlocks (module_value_receiver in jobs/semantic.rs waits on all undefined modules, including the one being expanded). Probe ../fz-otp-json/probes/mue51/r1.fz uses an invalid Elixir argument; the fixture needs a valid one. #922 delivered the widened part (defguard expand-under-context), which was what fz-nhb.15 needed; the mue.51 -\u003e nhb.15 edge is dropped. Parked until after #791.",
+      "timestamp": "2026-11-25T13:23:13Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Macro.expand/2 expands a quoted macro call in the caller's environment, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T13:22:43Z"
+  "updated_at": "2026-11-25T13:23:13Z"
 }
