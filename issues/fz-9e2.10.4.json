@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:25:55Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/KbszCvcJVmdjyPfSaD7xks (step 4 of 5). Deletes fz_binary_concat. First traces the 04c chain (~130 instr of fz_bs_slice_ref per step with nothing taken apart) and proposes a ticket if it is a defect.",
+  "id": "fz-9e2.10.4",
+  "labels": [],
+  "parent": "fz-9e2.10",
+  "priority": 2,
+  "status": "open",
+  "title": "\u003c\u003e and interpolation lower to the construction",
+  "type": "task",
+  "updated_at": "2026-11-25T13:25:55Z"
+}
