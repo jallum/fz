@@ -1,7 +1,9 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue"
+  ],
   "created": "2026-11-25T15:05:07Z",
   "description": "Approved by the user, 2026-11-25. Found by fz-engine behind JSON's repro 25b (after fz-9zq.27); reproduced by JSON. On #791's path: json.erl's format_value/3 and format_key_value_list/3 have this shape.\nRepro (develop, all three paths): /Users/j5n/Workspace/fz-probes/zq22/t6/closure_callsite_result_missing_applied.fz (13 lines; Elixir prints [[\"1\", \"1\"]]) and closure_callsite_result_missing.fz (11 lines; Elixir prints true). Both fail with error[artifact/incomplete-semantic-plan] ... missing semantic result type for public closure callsite N.\nNecessary ingredients: an @spec with an arrow-typed parameter using dynamic() and iodata(); a helper returning a closure; a tuple-pattern closure parameter; the closure handed itself as an argument (enc.(v, enc, s)). Without the @spec, with any() in place of the arrow types, or with the helper inlined, it compiles.\nRaise site: public_indirect_return_ty, src/compiler2/jobs/artifact.rs (analysis.value_types has no entry for the callsite's result). Cause not traced.\nRelated: fz-sc8.133 raises at the same site with a different trigger (Stream.map / JSON.decode!); same cause not verified.\nAcceptance: both repros match Elixir on interp, run and build; a fixture pins it.",
   "id": "fz-yh5.21",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A closure call under an arrow-typed @spec parameter gets a result type",
   "type": "bug",
-  "updated_at": "2026-11-25T15:05:08Z"
+  "updated_at": "2026-11-25T15:05:09Z"
 }
