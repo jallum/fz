@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:40:44Z",
+  "description": "Proposed by Optimize (found while building fz-mue.75); user approved 2026-11-25, P2, Optimize owns. Evidence: this program runs on interp but fails on fz2 run. On develop it panics with 'backend value ValueId(0) ... must be bound before runtime use' (native.rs:4804); on the mue.75 branch it reports artifact/incomplete-semantic-plan ('native attempted to materialize absent value'). The second call always raises KeyError, so it never returns, and native lowering materializes its absent result in a statement position that discards it.\n\n    defmodule P do\n      def upd(v), do: %{v | a: 1}\n    end\n    def main() do\n      P.upd(%{a: 0})\n      P.upd(%{b: 0})\n    end\n\nRepro copy: Optimize's scratchpad mue75/m7.fz. Same family as fz-mue.1, fz-sc8.147 and fz-3sy.24 (all closed). Does not block fz-mue.75. Acceptance: the program raises KeyError as Elixir does on interp, run and build, as a fixture.",
+  "id": "fz-sc8.265",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A call that can never return compiles natively: no absent value is materialized",
+  "type": "bug",
+  "updated_at": "2026-11-25T17:40:44Z"
+}
