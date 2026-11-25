@@ -9,9 +9,15 @@
   "id": "fz-9e2.22",
   "labels": [],
   "parent": "fz-9e2",
+  "comments": [
+    {
+      "text": "User decision 2026-11-25 (relayed by Binary Handling): fz-sc8.220 goes first; this waits. Re-measure the views that remain (rests stored in lists or maps, or sent) after sc8.220; keep or close on that evidence.",
+      "timestamp": "2026-11-25T17:45:02Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A rest that escapes is a view built in line",
   "type": "task",
-  "updated_at": "2026-11-25T17:45:01Z"
+  "updated_at": "2026-11-25T17:45:02Z"
 }
