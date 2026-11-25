@@ -7,9 +7,15 @@
   "id": "fz-sc8.261",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "User 2026-11-25 (relayed by Optimize): string_ascii's guard cost moves out of this ticket into fz-9e2.18. Page approved: https://claude.ai/artifact/DTPchkmNdTEZFijZ8YYh7H (plan build() records its joins; native lowering, receive and collectors emit each node once, each join's state the meet of its arrivals).",
+      "timestamp": "2026-11-25T18:57:02Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A function of eleven record-update clauses compiles to kilobytes, not megabytes",
   "type": "bug",
-  "updated_at": "2026-11-25T16:06:33Z"
+  "updated_at": "2026-11-25T18:57:02Z"
 }
