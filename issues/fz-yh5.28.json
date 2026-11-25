@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:16:22Z",
+  "description": "From: Optimize. User approved filing 2026-11-25 (relayed by Optimize, with the fz-yh5.26/.27 page https://claude.ai/artifact/X9DukfjogyuukwGxTVoKE8). Evidence: in qsort's partition the 8 cons-reuse counters each emit their own symbol_value (gv0..gv7) of the same runtime symbol; seven callee-saved registers (x20, x22..x27) then hold one address, so p, lo and hi spill every step. Source: Optimize scratchpad qsort/target-seq.md section 3 (q.clif / q.dis). Done when: a function loads each runtime symbol it uses once, and qsort's partition keeps p, lo and hi in registers, shown in the disassembly.",
+  "id": "fz-yh5.28",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A runtime symbol a function uses is loaded once",
+  "type": "bug",
+  "updated_at": "2026-11-25T20:16:22Z"
+}
