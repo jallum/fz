@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:32:19Z",
+  "description": "Found by JSON while porting Macro walkers for defguard (2026-11-25); filed by the Coordinator. Kernel.Utils.defguard calls :lists.keyfind/3, :lists.keydelete/3, :lists.unzip/1 and List.wrap/1 (and :maps.get/3, which is fz-mue.96). None is defined today. Ported faithfully from OTP's lists.erl / Elixir's list.ex. Note: each :lists definition currently raises the distiller ceilings (+1 derivation, +4 reads per definition) until fz-sc8.275 lands.",
+  "id": "fz-mue.98",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "The :lists and List functions defguard calls are defined",
+  "type": "task",
+  "updated_at": "2026-11-25T22:32:19Z"
+}
