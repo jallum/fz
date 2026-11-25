@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T16:14:33Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "IO.inspect/3 writes to a device, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T16:14:33Z"
+  "updated_at": "2026-11-25T16:14:35Z"
 }
