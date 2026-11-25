@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:13:45Z",
+  "description": "Proposed by Make Distiller Fast; user approved 2026-11-25, P2, Optimize owns. Evidence at develop f23b9bf4e (page https://claude.ai/artifact/4JyVHKjbDBw1bzRDu17PZd sections 5, 7.5, 7.7; /Users/j5n/Workspace/fz-distill-hunt/exact3/report.md and listings.md): the distiller's decode makes 7,239,581 puts (one per JSON key; keys are run-time binaries). The 4 puts of a 4-key object cost 609/728/740/839 instructions; the timed probe gives 841 per put, about 4.4-6.1G of parse-only's 32.25G; fz_map_put and callees are 20.7% of parse-only samples and 13.5% of the distiller's. The 4th put's 839: fz_map_put entry 59 (34 classify key/value kind bytes, 8 spill them), Heap::map_put_slot 296, Heap::find_or_place 222, AnyValueRef::storage_raw 72 (3 calls), memcmp 40, Heap::share 30, memmove 102 in 6 separate copies plus 18 of stubs; the whole map is copied at every put. The BEAM's price for the same probe is 882; the count gap (json.erl does 1.66M maps:from_list where fz does 7.24M puts) belongs to epic fz-mue; this ticket is the per-put price. Not covered by fz-sc8.192 (large maps), fz-sc8.192.9 (literal / known key kinds), fz-9x7.44.10 (stored word and kind; removes part of the 34+8), fz-9x7.46 (map build). First step: a hand-written target sequence for a small-map put.",
+  "id": "fz-sc8.263",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A put into a small map costs its lookup and one copy",
+  "type": "task",
+  "updated_at": "2026-11-25T17:13:45Z"
+}
