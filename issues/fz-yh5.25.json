@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:10:12Z",
+  "description": "Reported by JSON during fz-sc8.262.6 (Coordinator filed, 2026-11-25). Repro: /Users/j5n/Workspace/fz-otp-json/probes/sc8-262-6/prog/closures_200.fz (kN = N; cN = fn x -\u003e x + kN end, 200 times, then all applied in one sum). On develop at 138ea16dc: fz2 interp prints 39800; fz2 run exits 101 with 'panicked at runtime/src/any_value.rs:657:5: closure captured count 17206 exceeds 14-bit capacity'. closures_100.fz runs. 17,206 captures for 200 one-capture closures means some closure or continuation captures far more than it reads (likely every live variable at each of many points); the 14-bit field (CLOSURE_FLAGS_CAPTURED_MASK) is only where it surfaces. Not diagnosed. Done when: closures_200 prints 39800 on interp, run and build; a capture holds only what its body reads; a fixture pins it.",
+  "id": "fz-yh5.25",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A function holding 200 closures runs on every path",
+  "type": "bug",
+  "updated_at": "2026-11-25T19:10:12Z"
+}
