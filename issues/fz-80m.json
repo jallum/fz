@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T18:36:01Z",
+  "description": "Audit of README.md against HEAD (page https://claude.ai/artifact/Rxg77WEdkr7z6mbxgRudjT). Four samples failed as written (send(1, 42), ring missing end, extern def instead of defp, pattern sample with no main). Claims corrected: no REPL exists, allocation pins (closure_allocs = 2 native, 44 continuation frames), self-send copies, missing clauses are runtime errors, refcounted large binaries, native-only yield points, matcher wording, alias bit decided at runtime, marshal classes, clif dump needs run/build, CI scope, kind(5) and 41+1 comments.",
+  "id": "fz-80m",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "The README's samples run on every path and its claims match the code",
+  "type": "task",
+  "updated_at": "2026-11-25T18:36:01Z"
+}
