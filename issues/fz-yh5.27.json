@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:06:28Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A list cell's head and tail are read inline",
   "type": "task",
-  "updated_at": "2026-11-25T20:06:28Z"
+  "updated_at": "2026-11-25T20:06:29Z"
 }
