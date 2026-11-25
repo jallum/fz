@@ -9,7 +9,6 @@
     "fz-sc8.174",
     "fz-sc8.256",
     "fz-sc8.26",
-    "fz-yh5.12",
     "fz-yh5.17",
     "fz-yh5.20"
   ],
@@ -41,5 +40,5 @@
   "status": "in_progress",
   "title": "Record.defrecordp defines a record, and a record pattern matches in a function head",
   "type": "feature",
-  "updated_at": "2026-11-25T15:04:04Z"
+  "updated_at": "2026-11-25T15:04:05Z"
 }
