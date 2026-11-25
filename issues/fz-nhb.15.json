@@ -6,6 +6,7 @@
   ],
   "blocks": [
     "fz-mue",
+    "fz-mue.12",
     "fz-nhb.16"
   ],
   "created": "2026-11-17T23:49:01Z",
@@ -31,5 +32,5 @@
   "status": "open",
   "title": "defguard and defguardp define guards, as in Elixir",
   "type": "task",
-  "updated_at": "2026-11-25T13:23:13Z"
+  "updated_at": "2026-11-25T13:55:21Z"
 }
