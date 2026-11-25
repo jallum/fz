@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:36:01Z",
@@ -7,8 +7,8 @@
   "id": "fz-80m",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The README's samples run on every path and its claims match the code",
   "type": "task",
-  "updated_at": "2026-11-25T18:36:01Z"
+  "updated_at": "2026-11-25T18:36:02Z"
 }
