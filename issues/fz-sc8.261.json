@@ -11,11 +11,15 @@
     {
       "text": "User 2026-11-25 (relayed by Optimize): string_ascii's guard cost moves out of this ticket into fz-9e2.18. Page approved: https://claude.ai/artifact/DTPchkmNdTEZFijZ8YYh7H (plan build() records its joins; native lowering, receive and collectors emit each node once, each join's state the meet of its arrivals).",
       "timestamp": "2026-11-25T18:57:02Z"
+    },
+    {
+      "text": "Witness from Binary Handling (2026-11-25): in the 12-clause val, native dispatch (native.rs:3383-3548) lowers a matrix node once per in-edge, so \"false\" is read twice: reads [(0,4),(0,5),(0,5)] should be [(0,4),(0,5)]. The approved plan (each node emitted once, each join's state the meet of its arrivals) covers it; BH's proposed 'Native dispatch lowers each matrix node once' folded here, not filed.",
+      "timestamp": "2026-11-25T19:36:50Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A function of eleven record-update clauses compiles to kilobytes, not megabytes",
   "type": "bug",
-  "updated_at": "2026-11-25T18:57:02Z"
+  "updated_at": "2026-11-25T19:36:50Z"
 }
