@@ -8,6 +8,7 @@
     "fz-9e2.9",
     "fz-9e2.9.2"
   ],
+  "closed_at": "2026-11-25T19:11:47Z",
   "created": "2026-11-18T04:08:43Z",
   "description": "Rewritten 2026-11-25 to match the fz-9e2.9 design page the user approved (relayed by Binary Handling): https://claude.ai/artifact/G3uisyUkNWhnfjeTTuctFS (step 2 of 5; after fz-9e2.9.1, before fz-9e2.9.2).\n\nRule: a binary subject is asked about once per function entry. Its kind (is it a binary), its bit length and its base pointer are three facts, computed the first time any clause asks and reused by every later clause.\n\nToday (develop cd18bf4ab): the length is loaded once (state.bit_lens), but each sibling clause re-runs the not-a-binary sentinel test, its bounds check, the inline-or-view base select and the alignment test before its load.\n\nChange:\n- Extend state.bit_lens to carry the base pointer and the is-binary fact.\n- The kind test becomes the single kind-set mask fz-mue.59 (#896) introduced.\n- Each clause keeps only its own bounds compare.\n- In a loop (the lib/json.fz string/3 scanner shape), base and length travel with the cursor so they stay out of the loop body (Make Distiller Fast's concordant evidence).\n\nRemoved: the per-clause sentinel, base and alignment tests.\n\nAcceptance: a native dump test shows three literal clauses load the subject's header and base once; three-path fixture vs Elixir; no pin rises.",
   "id": "fz-sc8.183.9",
@@ -20,8 +21,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A subject's region facts are computed once per entry",
   "type": "task",
-  "updated_at": "2026-11-25T13:26:19Z"
+  "updated_at": "2026-11-25T19:11:47Z"
 }
