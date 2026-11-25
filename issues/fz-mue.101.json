@@ -1,7 +1,9 @@
 {
   "assignee": "fz-engine",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.98"
+  ],
   "created": "2026-11-25T22:44:57Z",
   "description": "Found by Elixir Parity building fz-mue.98 (:lists.unzip([])), develop 4b5765f1a, 2026-11-25; filed by the Coordinator.\n\n```elixir\n@spec two([a], a) :: [a] when a: var        # M.two([], 1) admitted\n@spec three([{a, a}]) :: [a] when a: var    # M.three([]) refused\n```\nRefusal: error[spec/violation]: call to three/1 violates its @spec for arguments ([]); the declared domain is ([{a0_e_0, a0_e_1}]). Elixir accepts both. Hypothesis (EP): a tuple element pattern is instantiated into fresh element vars, and the empty list does not satisfy that shape. lib/enum.fz:1786 unzip_list has the same spec shape and escapes only because Enum.unzip reaches it through to_list.\n\nRepro: fz-otp-json/probes/mue98/p2.fz (copied by EP). No looser spec as a workaround. Related: fz-qbh (one admission rule).",
   "id": "fz-mue.101",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A literal [] is admitted by a @spec whose list elements are tuples, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T22:44:59Z"
+  "updated_at": "2026-11-25T22:45:02Z"
 }
