@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T17:21:54Z",
   "created": "2026-11-25T13:54:56Z",
   "description": "Compiling a program whose @spec uses a recursive declared type, e.g. @type formatter() :: (dynamic(), formatter(), map() -\u003e iodata()), overflowed the compiler stack (exit 134). collect_subst_into (src/compiler2/types/mod.rs) recursed through arrow arguments/returns, list cons and tuple elements with no visited set; on the recursive type it revisited the same (pattern, witness, side) triple at every depth. Caller chain: collect_instantiation_subst \u003c- specialize_surface \u003c- callable_value_clauses \u003c- executable_facts::prepare_type_projection. Sibling walks terminate by visit-once. Evidence: fz-probes/zq22/t6/subst_overflow.fz, original fz-probes/zq22/json/25b_returned_closure_over_formatter_overflows_stack.fz. Acceptance: the unit test; the walks audited; the original program no longer overflows and stops at artifact/incomplete-semantic-plan 'missing semantic result type for public closure callsite', which is tracked separately (fz-sc8.133 is the existing ticket at that raise site). No fixture: no program both overflowed before and compiles after, so the unit test is the regression guard.",
   "id": "fz-9zq.27",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A substitution walk over a recursive type ends",
   "type": "bug",
-  "updated_at": "2026-11-25T14:50:33Z"
+  "updated_at": "2026-11-25T17:21:54Z"
 }
