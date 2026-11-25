@@ -2,14 +2,15 @@
   "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T16:58:33Z",
   "created": "2026-11-25T02:45:05Z",
   "description": "User-approved via the fz-9zq.21 page Round 3 (relayed by fz-engine, 2026-11-24). Owner: fz-engine.\n\nDevelop panics at types/mod.rs ('a recursive type's member has the descriptor of another type') on B/r/r05_swap_projected_acc.fz, r01_swap_acc.fz, the mue53 gc drivers and JSON row 25. While a cluster commits its members are not indexed; normalising their bodies (tuple fusion, list terminator folding) interns types that name a member, which can be the member itself under a second id.\n\nLands, as DECLARED SCAFFOLDING (removal owned by fz-9zq.28): during a commit, normalisation refuses any rewrite that would intern a type naming a member being committed. Functions: Recursion::committing, Types::normalize_members (recursive.rs), Types::normalize_tuple_axis + carving_names_committing, Types::list_normal_form + denotation_names_committing + terminator_names_committing, names_committing, is_committing (mod.rs). Plus the closure assertion: add_cluster asserts (assert_cycles_stay_in_cluster), before index_existing, that no member reaches itself through a non-member.\n\nFixes (compile and print Elixir's output on interp, run and build; fixtures 01963-01966): r05, r01, mue53 gc x3, row 25.\n\nNot fixed (measured on the landing tree): p10_mutual_parser panics, now at the closure assertion (recursive.rs assert_cycles_stay_in_cluster) instead of index_existing; JSON row 24 and row 24b go from the index_existing panic to a hang, 100% CPU, killed at timeout, interp/run/build; a 5 s sample of both shows conclude_activation_input_contributions \u003e ActivationInputAlternatives::insert_row \u003e Types::fuse_rows_by_emptiness \u003e with_empty_lists \u003e list_element_type \u003e Types::intern \u003e recursive_operation \u003e normal_form \u003e list_normal_form \u003e fold_tail \u003e Types::intern \u003e ... repeating.\n\nEvidence: /Users/j5n/Workspace/fz-probes/esc_mu/ and /Users/j5n/Workspace/fz-probes/zq22/ (paper.md, paper3.md, paper5.md, r3/PD_I3_tip.diff).",
   "id": "fz-9zq.22",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A recursive type's commit is closed under normalisation",
   "type": "bug",
-  "updated_at": "2026-11-25T15:41:33Z"
+  "updated_at": "2026-11-25T16:58:33Z"
 }
