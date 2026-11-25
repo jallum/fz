@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9x7.44.8"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9x7.44.9"
+  ],
   "created": "2026-11-25T22:37:00Z",
   "description": "Step 2 of 3 of the plan the user approved 2026-11-25: https://claude.ai/artifact/1LYyUfkrY3rijF3KPdc7WG\n\nThe boxed apply wrapper (~89.8k corpus boxes) passes and returns a value that can be a number as (word, kind). Lands only after a bench A/B of the spill cost (an arity-3 callback needs 8 words).",
   "id": "fz-9x7.44.17",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A closure call passes and returns a value that can be a number as two words",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:04Z"
+  "updated_at": "2026-11-25T22:37:28Z"
 }
