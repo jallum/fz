@@ -11,9 +11,9 @@
   "id": "fz-sc8.26",
   "labels": [],
   "parent": "fz-sc8",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "A variable repeated in one pattern requires equal values",
   "type": "bug",
-  "updated_at": "2026-11-25T13:55:19Z"
+  "updated_at": "2026-11-25T14:00:47Z"
 }
