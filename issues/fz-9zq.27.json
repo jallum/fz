@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:54:56Z",
+  "description": "Compiling a program whose @spec uses a recursive declared type, e.g. @type formatter() :: (dynamic(), formatter(), map() -\u003e iodata()), overflows the compiler stack (exit 134). collect_subst_into (src/compiler2/types/mod.rs) recurses through arrow arguments/returns, list cons and tuple elements with no visited set; on the recursive type Ty(67) = mu t. (any, t, map -\u003e ...) it revisits the same (pattern, witness, side) triple at every depth (observed to depth 2000). Caller chain: collect_instantiation_subst \u003c- specialize_surface \u003c- callable_value_clauses \u003c- executable_facts::prepare_type_projection. Sibling walks terminate by visit-once (collect_protocol_domain_obligations, reachable_from). Evidence: fz-probes/zq22/t6/subst_overflow.fz (21-line reduction, exits 134), subst_probe.diff, b25.out; original fz-probes/zq22/json/25b_returned_closure_over_formatter_overflows_stack.fz. Acceptance: the reduction and the original compile on interp/run/build; a unit test at the types level; no other walk in types/mod.rs recurses over type structure without a termination argument (audit result recorded).",
+  "id": "fz-9zq.27",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A substitution walk over a recursive type ends",
+  "type": "bug",
+  "updated_at": "2026-11-25T13:54:56Z"
+}
