@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-14T11:46:19Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A put into a large map copies a path, not the map",
   "type": "bug",
-  "updated_at": "2026-11-14T11:46:19Z"
+  "updated_at": "2026-11-25T21:51:53Z"
 }
