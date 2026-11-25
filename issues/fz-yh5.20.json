@@ -1,7 +1,9 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.12"
+  ],
   "created": "2026-11-25T15:04:02Z",
   "description": "Approved by the user, 2026-11-25. Proposed by Callables.\nguard_expr_from_ast (src/dispatch_matrix/pattern.rs:685) accepts no list literal as a guard operand, so 'c === []' is refused with 'entry guards ... not dispatch-pure' (alone or inside 'is_atom(c) or c === []'), on develop, on C2-B and on full C2 alike. 'is_atom(c) or c === 1' is accepted on all three paths.\nBlocks fz-mue.12 (Record): Macro.quoted_literal?/1 (lib/macro.fz:107) uses 'is_atom(c) or c === []', and Record's hoist_expressions needs it.\nRepro: Callables' scratch c2b/probes/q1.fz and q4.fz.\nAcceptance: '[]' (at least) is a guard operand; Macro.quoted_literal?/1 compiles; three paths match Elixir.",
   "id": "fz-yh5.20",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "`[]` is a guard operand, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T15:04:03Z"
+  "updated_at": "2026-11-25T15:04:04Z"
 }
