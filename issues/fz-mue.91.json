@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:45:06Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":binary.match/2,3 and :binary.compile_pattern/1 are defined, as in OTP",
   "type": "feature",
-  "updated_at": "2026-11-25T18:45:06Z"
+  "updated_at": "2026-11-25T18:45:07Z"
 }
