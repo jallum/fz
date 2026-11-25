@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-sc8.183.9"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9e2.9.3"
+  ],
   "created": "2026-11-25T13:25:56Z",
   "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/G3uisyUkNWhnfjeTTuctFS. Follows fz-sc8.183.9.",
   "id": "fz-9e2.9.2",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Sibling literal clauses share one read",
   "type": "task",
-  "updated_at": "2026-11-25T13:26:04Z"
+  "updated_at": "2026-11-25T13:26:05Z"
 }
