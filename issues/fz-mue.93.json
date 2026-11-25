@@ -11,6 +11,10 @@
     {
       "text": "JSON investigation 2026-11-25 (/Users/j5n/Workspace/fz-otp-json/probes/mue93/FINDINGS.md): the hand-answer @type value / @spec decode / decode! compiles and the 93 json fixture trials pass, but applied alone it raises the distiller over its ceilings (derivations 18,888-\u003e19,667 vs 18,999; reads 136,244-\u003e143,650 vs 137,613; requests 11,558-\u003e11,666 vs 11,582) and leaves every to_string(any) site at any (five interpolations, eight any-argument sites). Two widenings undo the type: fz-sc8.270 (for generator pattern) and fz-sc8.271 (map key/value types). This ticket is one commit of the spec plus a fixture, landed after both, judged by the ceilings falling.",
       "timestamp": "2026-11-25T19:22:29Z"
+    },
+    {
+      "text": "Parked at P4 by the user's decision 2026-11-25 ('proceed' on https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON); no longer blocks fz-mue.84. With the map lookup prototype plus the JSON spec, all five distiller to_string sites stay any and derivations go 18,888 -\u003e 19,718. A JSON value can be a list, so interpolating one must reach the List impl by right; no typing removes that, so part of fz-mue.84's cost is inherent.",
+      "timestamp": "2026-11-25T20:08:01Z"
     }
   ],
   "priority": 4,
