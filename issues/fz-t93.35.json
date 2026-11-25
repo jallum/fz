@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:29:15Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A clause merge with an empty side is the other side",
   "type": "task",
-  "updated_at": "2026-11-25T22:29:15Z"
+  "updated_at": "2026-11-25T22:29:17Z"
 }
