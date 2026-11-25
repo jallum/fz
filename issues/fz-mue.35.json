@@ -9,9 +9,15 @@
   "id": "fz-mue.35",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "When this lands, rewrite lib/record.fz's name/0,1 as one clause with args \\\\ [] (fz-mue.12 deviation 2, user decision 2026-11-25 relayed by Elixir Parity).",
+      "timestamp": "2026-11-25T13:55:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "\\\\ default arguments, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-19T03:15:28Z"
+  "updated_at": "2026-11-25T13:55:23Z"
 }
