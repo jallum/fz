@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fz-9x7.44.8"
-  ],
+  "blocked_by": [],
   "blocks": [],
   "closed_at": "2026-11-25T21:55:22Z",
   "created": "2026-11-13T23:00:34Z",
@@ -28,5 +26,5 @@
   "status": "closed",
   "title": "Comparing two atoms with \u003c boxes no integers in native code",
   "type": "bug",
-  "updated_at": "2026-11-25T21:55:22Z"
+  "updated_at": "2026-11-25T21:55:27Z"
 }
