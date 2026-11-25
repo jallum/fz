@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:03:49Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling (fz-9e2.10.4 builder). When more than one segment of a construction fails its check, fz names the first failing one (construction_failure.rs first_breach); BEAM names a different one: \u003c\u003c1::binary, 2::binary\u003e\u003e and \u003c\u003ca, b, c\u003e\u003e with all three non-binary both report segment 2. A single bad segment already matches. Before building: work out BEAM's rule across more shapes. Acceptance: multi-bad-segment errors name the same segment as Elixir on three paths, pinned by a fixture.",
+  "id": "fz-9e2.21",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 3,
+  "status": "open",
+  "title": "A construction with several bad segments names the segment Elixir names",
+  "type": "bug",
+  "updated_at": "2026-11-25T16:03:49Z"
+}
