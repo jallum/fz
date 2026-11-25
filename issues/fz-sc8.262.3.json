@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:10:43Z",
+  "description": "Proposed by JSON; user approved the fz-sc8.262 split 2026-11-25 (relayed by JSON). Census /Users/j5n/Workspace/fz-sc8-262-census.md rows A5 and A6: outcome_of_body scans once per clause, while validate_source_rows already requires body id == position. Acceptance: the body is found by indexing; output unchanged on all three paths.",
+  "id": "fz-sc8.262.3",
+  "labels": [],
+  "parent": "fz-sc8.262",
+  "priority": 2,
+  "status": "open",
+  "title": "A pattern row's body id is its row index",
+  "type": "task",
+  "updated_at": "2026-11-25T17:10:43Z"
+}
