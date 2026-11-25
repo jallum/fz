@@ -1,8 +1,6 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [
-    "fz-yh5.24"
-  ],
+  "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:10:12Z",
   "description": "Proposed by Elixir Parity; split approved by the user 2026-11-25. Enum.max/min (and the /2, /3 variants) take a sorter function or a compare/2 module, as in Elixir. Work in progress saved as /Users/j5n/Workspace/fz-otp-json/probes/mue82/max_min_sorter.patch. Blocked until a type test proven by its subject decides its arm, since otherwise the faithful is_function(fallback, 0) clause costs about +250 derivations. Acceptance: the faithful Elixir clauses, outputs equal to Elixir, distiller pins not raised.",
@@ -19,5 +17,5 @@
   "status": "open",
   "title": "Enum.max/min take a sorter or a compare/2 module, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T18:00:45Z"
+  "updated_at": "2026-11-25T18:45:10Z"
 }
