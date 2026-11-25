@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:22:09Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An atom nested in a type is registered for run-time tests",
   "type": "bug",
-  "updated_at": "2026-11-25T13:22:09Z"
+  "updated_at": "2026-11-25T13:22:10Z"
 }
