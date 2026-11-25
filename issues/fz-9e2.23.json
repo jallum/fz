@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:45:08Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A string literal in a ::utf8 segment builds its bytes, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:08Z"
+  "updated_at": "2026-11-25T18:45:09Z"
 }
