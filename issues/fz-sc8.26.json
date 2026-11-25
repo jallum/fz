@@ -11,9 +11,15 @@
   "id": "fz-sc8.26",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "User, 2026-11-25: raised to P1, owner Elixir Parity (page first).",
+      "timestamp": "2026-11-25T14:00:48Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A variable repeated in one pattern requires equal values",
   "type": "bug",
-  "updated_at": "2026-11-25T14:00:47Z"
+  "updated_at": "2026-11-25T14:00:48Z"
 }
