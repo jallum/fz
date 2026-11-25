@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:06:32Z",
+  "description": "Proposed by JSON; user approved 2026-11-25, Optimize owns. Evidence (PR #945's binary, repro /Users/j5n/Workspace/fz-752-walk/repro-2026-11-25/20_decode_continue_budget.fz): the two largest symbols, _fz_fn_378/379_parse_decoder, are 2,906,044 bytes each. Two fz.codegen.define_function spans report code_bytes 3,300,312 and take 1.89 s and 1.80 s. parse_decoder/3 (repro line 902 on) is about eleven clauses of the form 'defp parse_decoder(:array_start, fun, decode) when is_function(fun, 1) do rec_decode(decode, array_start: fun) end', entered through Shim.fold(\u0026parse_decoder/3, rec_decode(), decoders). define_function totals 7.3 s of the 12.3 s wall, and the profile's top frames are regalloc2 merge_bundles and the Cranelift verifier. The program emits 13.0 MB across 1,609 functions; the executable is 21.8 MB. Also in scope (user folded it in): string_ascii has 50 specializations of about 43 KB each (2.2 MB), the guard-expansion cost. Caveat: rec_decode stands in for Record.defrecordp, so the expansion may come from the stand-in. First step: cut the program down to a minimal one and read the CLIF (JSON offers to help). Acceptance: the cut-down program's emitted bytes fall by orders of magnitude, pinned by a code-size ceiling, and repro 20's run time approaches interp's (about 2.5 s).",
+  "id": "fz-sc8.261",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A function of eleven record-update clauses compiles to kilobytes, not megabytes",
+  "type": "bug",
+  "updated_at": "2026-11-25T16:06:32Z"
+}
