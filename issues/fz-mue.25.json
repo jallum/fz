@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [
     "fz-t93.7.2"
   ],
@@ -19,5 +19,5 @@
   "status": "open",
   "title": "A program that reaches OtpJSON.decode_continue/2 compiles within the request budget",
   "type": "bug",
-  "updated_at": "2026-11-24T22:04:32Z"
+  "updated_at": "2026-11-25T15:20:57Z"
 }
