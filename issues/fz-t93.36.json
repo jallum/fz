@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T23:39:19Z",
+  "description": "User-approved (2026-11-25, relayed by Elixir Parity). The user accepted the rise on fz-mue.90 on the condition that this ticket removes it. Re-measure fz-mue.90's pins when this lands.\n\nWitness: fz-mue.90 rebased on 4b5765f1a turns Kernel's earliest raise use (arithmetic_error) into __raise__. That swaps the macro roots: root 4 becomes defexception and root 5 becomes raise. Root 6 (Kernel.defexception/1) is then retried 5 times at 5 requests each. In the distiller that's +20 requests and +5 drives, and work_start_reason's macro-definition consumers go from 4 to 5. There is no new work, only retries caused by order.\n\nSignal: on fz-mue.90's tree, the distiller's request and drive counts equal the order-independent figure (the -20 requests / -5 drives come back), with a test where swapping two macro uses' order leaves the job count unchanged; full gate passes; pins only fall.",
+  "id": "fz-t93.36",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "The order in which macro uses appear doesn't cause retries",
+  "type": "bug",
+  "updated_at": "2026-11-25T23:39:19Z"
+}
