@@ -28,11 +28,15 @@
     {
       "text": "User chose option B, 2026-11-25 (relayed by Callables): re-land with 'or' as one row (disjunction residue), with the 'not' complements and C3's resolve partial-fact fix; the 'or' split is deferred to fz-yh5.19 (blocked by fz-9zq.23). Stack: C2-B -\u003e C3 (yh5.13) -\u003e yh5.18.",
       "timestamp": "2026-11-25T14:04:39Z"
+    },
+    {
+      "text": "Correction (Callables, 2026-11-25): C2 does not unblock fz-mue.12's Macro.quoted_literal?/1; that needs fz-yh5.20 ([] as a guard operand).",
+      "timestamp": "2026-11-25T15:04:05Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "or and not in a guard are matrix rows and miss edges",
   "type": "bug",
-  "updated_at": "2026-11-25T14:04:39Z"
+  "updated_at": "2026-11-25T15:04:05Z"
 }
