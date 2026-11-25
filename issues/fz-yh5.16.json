@@ -15,11 +15,15 @@
     {
       "text": "Folded in by the user 2026-11-25 (proposal by Make Distiller Fast, 'A reduction check reads the process pointer where it lies'): in the pending-call probe (page https://claude.ai/artifact/REdzotwtihuF57Q2GKvQ6M) each reduction check copies x21 into another register twice and tests the counter ([x21+0x4b0]) with a separate compare after the subtract; these are among the 77 unexplained instructions of the 132-instruction pending call. Count on the distiller not yet measured.",
       "timestamp": "2026-11-25T17:13:51Z"
+    },
+    {
+      "text": "Measured on the JSON decoder (g.p2c at f23b9bf4e, from Make Distiller Fast): 77 reduction checks in 60 compiled functions. 60 sites are 'mov R,x21; ldr; sub; str; cmp w,#0; b.le' (6 instructions; the copy is dead after the check and no compiled function ever writes x21), 17 sites share the copy with a nearby [ctx+0xd8] access (5 + the shared mov). Minimum is ldr; subs; str; b.le (4). In the decoder each check has ONE copy of x21, used by both the load and the store, not two copies. Executed per unit: string byte 1 check / 2 excess instructions (of 41); object key 14 checks / 23 excess; array element 5 / 7; value dispatch 1 / 1. Scaled to the real input (estimate, not a measurement; integer digits and array elements left out): about 0.24G of parse-only's 32.25G (0.75%), up to 0.29G if the shared copies also go. Not tested: that subs flags are equivalent to the separate cmp on this 32-bit field. Scripts and sites.json: /Users/j5n/Workspace/fz-distill-hunt/redcheck/.",
+      "timestamp": "2026-11-25T20:27:40Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A rarely taken runtime call costs the function nothing, and a call step moves no value twice",
   "type": "feature",
-  "updated_at": "2026-11-25T17:13:51Z"
+  "updated_at": "2026-11-25T20:27:40Z"
 }
