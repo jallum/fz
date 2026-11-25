@@ -7,9 +7,15 @@
   "id": "fz-9zq.29",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From JSON, 2026-11-25: build also times out at 300 s (exit 124, inside AnalyzeActivation) for four clauses over four keys and four clauses over five keys.",
+      "timestamp": "2026-11-25T17:10:42Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A fold whose clauses each update a different key of a map finishes analysis",
   "type": "bug",
-  "updated_at": "2026-11-25T16:58:44Z"
+  "updated_at": "2026-11-25T17:10:42Z"
 }
