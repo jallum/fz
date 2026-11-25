@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T21:32:50Z",
+  "description": "Proposed by fz-engine (2026-11-25), filed by the Coordinator.\n\nEvidence: a debug check that applies normal_form twice at intern finds 0 violations over the lib suite, but over the fixture matrix finds 750 on the commit before fz-9zq.31 and 696 after it. The tail fold (.31) removed 54. The 696 interned descriptors still change when normalised a second time; each is a place where one type can have two spellings, the root of the fz-9zq.22/.31 family.\n\nRelated: fz-9zq.28 (a recursive type has one id per meaning) covers the recursive-cluster case; the census decides whether any of the 696 belong there instead.\n\nFirst step: census of the 696 by which rewrite fires on the second application. Signal: the twice-applied check reports 0 over the fixture matrix, and the check stays on as a debug assertion.\n\nNot on #791's path.",
+  "id": "fz-9zq.33",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "A type's normal form is reached in one application",
+  "type": "task",
+  "updated_at": "2026-11-25T21:32:50Z"
+}
