@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:26:31Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Elixir Parity (found by the fz-mue.67 probe); parked until after #791. def unquote(:\"call_#{name}\")(v) inside a quote leaves the function undefined: an interpolated atom name in an unquote fragment does not define it. Related, closed: fz-mue.19 (def unquote(:true)). Acceptance: the computed-name function is defined and callable on three paths, matching Elixir.",
+  "id": "fz-mue.79",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "def unquote(:\"call_#{name}\")(v) defines a function with the computed name",
+  "type": "bug",
+  "updated_at": "2026-11-25T13:26:31Z"
+}
