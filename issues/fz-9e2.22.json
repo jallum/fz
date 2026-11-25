@@ -1,6 +1,8 @@
 {
   "assignee": "Binary Handling",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.220"
+  ],
   "blocks": [],
   "created": "2026-11-25T17:13:48Z",
   "description": "Proposed by Make Distiller Fast; user approved 2026-11-25, P2, Binary Handling owns. Evidence at develop f23b9bf4e (page https://claude.ai/artifact/4JyVHKjbDBw1bzRDu17PZd; /Users/j5n/Workspace/fz-distill-hunt/exact3/report.md): parse-only decode makes 14.2M view allocations (0.45 GB, 8.8% of bytes), each 133 instructions (205 before fz-9e2.7.3) through fz_bs_slice_ref, Process::slice and alloc_view (alloc_view alone 50): about 1.9G instructions; binary slicing is 3.9% of parse-only samples. The small copy next to it already runs in line in string for 110, so the view is the one slice kind still built by a call chain. Not covered by fz-9e2.7 (closed) or fz-sc8.183.10 (the small copy). fz-9e2.8 and fz-sc8.195 would remove some of these rests by passing a position; how many is not measured, so measure first to order this against them.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A rest that escapes is a view built in line",
   "type": "task",
-  "updated_at": "2026-11-25T17:13:49Z"
+  "updated_at": "2026-11-25T17:45:01Z"
 }
