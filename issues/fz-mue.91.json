@@ -1,7 +1,9 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.9"
+  ],
   "created": "2026-11-25T18:45:06Z",
   "description": "Proposed by Elixir Parity; user approved 2026-11-25, P1. Blocks fz-mue.9 (:string) and so #791. Evidence: a faithful string.erl take/2,3 calls :binary.match and :binary.compile_pattern in bin_search, search_compile and bin_search_str (string.erl lines 2245, 2264, 2381, 2384, 2392, 2411) whenever the input holds a binary. fz: 'module :binary does not export compile_pattern/1' / 'match/2'; Elixir gives {1, 1} and :nomatch. Repros: /Users/j5n/Workspace/fz-otp-json/probes/mue9/binary_match.fz and binary_match2.fz. Acceptance: the repros match Elixir on interp, run and build.",
   "id": "fz-mue.91",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": ":binary.match/2,3 and :binary.compile_pattern/1 are defined, as in OTP",
   "type": "feature",
-  "updated_at": "2026-11-25T18:45:07Z"
+  "updated_at": "2026-11-25T18:45:08Z"
 }
