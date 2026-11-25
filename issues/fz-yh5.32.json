@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:39:01Z",
+  "description": "Proposed by Optimize from fz-yh5.26 (2026-11-25); filed by the Coordinator. #986 records the projected type only for list heads (record_projected_type, jobs/native.rs). Typing struct fields the same way aborted fixture 01909 in fz_struct_get_field_ref: the plan's input types are not narrowed along each edge, so a projection typed from the unrefined roots can be wrong after an earlier test. Fix: refine the roots per edge (the reachability walk already holds per-edge state), then type every projection kind.",
+  "id": "fz-yh5.32",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 3,
+  "status": "open",
+  "title": "A dispatch projection carries the type its plan proves along the edge",
+  "type": "task",
+  "updated_at": "2026-11-25T22:39:01Z"
+}
