@@ -1,6 +1,8 @@
 {
   "assignee": "fz-engine",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.23"
+  ],
   "blocks": [],
   "created": "2026-11-25T18:56:54Z",
   "description": "Proposed by Elixir Parity as \"A recursive function's return type is its @spec's\"; user approved 2026-11-25, P2. Owner: fz-engine.\n\nInvestigation (/Users/j5n/Workspace/fz-probes/zq30/paper.md) shows recursion and the @spec play no part. Witness: :unicode's scan/2 and feed/3 keyed with an any first argument return {:ok, binary, any} where the spec says binary. The recursive read is precise and the cycle seed is never any. Smallest program: min.fz (11 lines); a non-recursive f(bin) returning {:ok, bin} after \u003c\u003c_, _::binary\u003e\u003e = bin reproduces it with no spec at all.\n\nCause: in src/compiler2/dispatch_reachability.rs, predicate_target returns None for Region::Bitstring, so a bitstring pattern that holds does not narrow its subject; the plan records Holds s0 bitstring(...) while s0 stays any. An is_binary guard does narrow.\n\nA second, separate behaviour was observed and is NOT this ticket: refine_observed_return (jobs/semantic.rs) narrows a top-level any return to the contract but keeps a nested any; that follows the fz-i89 position (a caller trusts only a proven spec result) and changing it is close to the rule the user declined.\n\nChange: a holding bitstring pattern narrows its subject to binary when the pattern proves whole bytes, bitstring otherwise. Prototype proto.diff (52 lines): lib 2785 and fixture_matrix 4441 pass, distiller derivations and reads equal develop's.\n\nAcceptance: min.fz and the :unicode witness return the spec's type, pinned by a type dump, on all three paths; a unit test of the narrowing that fails on develop; the count and kernel classification of fixture plans that change; no pin rises.",
@@ -17,5 +19,5 @@
   "status": "open",
   "title": "A value that matched a bitstring pattern is a bitstring",
   "type": "bug",
-  "updated_at": "2026-11-25T21:41:25Z"
+  "updated_at": "2026-11-25T23:30:41Z"
 }

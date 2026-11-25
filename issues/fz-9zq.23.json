@@ -4,6 +4,7 @@
     "fz-9zq.21"
   ],
   "blocks": [
+    "fz-9zq.30",
     "fz-yh5.19"
   ],
   "created": "2026-11-25T02:45:07Z",
@@ -21,5 +22,5 @@
   "status": "open",
   "title": "A type that comes back beneath itself folds there, and only what is contained folds",
   "type": "task",
-  "updated_at": "2026-11-25T19:16:25Z"
+  "updated_at": "2026-11-25T23:30:41Z"
 }
