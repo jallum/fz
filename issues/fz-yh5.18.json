@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:26:29Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Callables.\nEvidence (develop f4399a1e6): case g do h -\u003e h.(x, x) end builds 1 construction wrapper; case g do _ -\u003e g.(x, x) end and the function-head form build 0.\nCause: lower_match_clause_block calls bind_outcome_arguments with |_| None (src/compiler2/jobs/body.rs ~3041/3052), so each bound name becomes a block parameter carrying the callable first-class.\nFix seat: where the scrutinee is an input, bind the name to that input.\nAccounts for the remaining wrappers on Callables' probes c02 and c03. Cost is size and boxing, not a wrong answer.\nAcceptance: the case-bound form builds 0 wrappers; three paths agree; no pin rises.",
+  "id": "fz-yh5.18",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A callable bound to a name by a case or clause head crosses no boxed seam",
+  "type": "bug",
+  "updated_at": "2026-11-25T13:26:29Z"
+}
