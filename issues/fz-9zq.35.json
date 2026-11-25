@@ -11,7 +11,7 @@
   "parent": "fz-9zq",
   "priority": 2,
   "status": "open",
-  "title": "A walk whose callback walks again settles its return",
+  "title": "A recursive function whose return wraps its previous round settles at a recursive type",
   "type": "bug",
-  "updated_at": "2026-11-25T23:15:17Z"
+  "updated_at": "2026-11-25T23:15:18Z"
 }
