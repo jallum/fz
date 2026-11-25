@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T15:05:11Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "IO.inspect/2 prints its value with options, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T15:05:11Z"
+  "updated_at": "2026-11-25T15:05:12Z"
 }
