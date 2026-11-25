@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:03:47Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling (fz-9e2.10.4 builder, checked against Elixir). String.Chars has no List impl, so \"#{~c\"abc\"}\" and to_string('abc') raise Protocol.UndefinedError in fz; Elixir gives \"abc\". Acceptance: charlist interpolation and to_string/1 on a charlist match Elixir on three paths (including an improper or nested chardata case if Elixir accepts it).",
+  "id": "fz-mue.84",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A charlist interpolates as its characters, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-25T16:03:47Z"
+}
