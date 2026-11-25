@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-sc8.279"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.281"
+  ],
   "created": "2026-11-25T21:54:06Z",
   "description": "Approved by the user on Optimize's spawn page (https://claude.ai/artifact/11rx1L2CXmvevRaeAPsLJy), 2026-11-25; filed by the Coordinator.\n\nEvery scheduler is single-threaded, yet delivery.rs:84 holds a std::Mutex, which lazily boxes a pthread mutex: a 64 B malloc per process plus lock/unlock at ~4% of samples in the spawn breakdown. It becomes an inline flag.",
   "id": "fz-sc8.280",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A delivery takes no lock",
   "type": "task",
-  "updated_at": "2026-11-25T21:54:13Z"
+  "updated_at": "2026-11-25T21:54:14Z"
 }
