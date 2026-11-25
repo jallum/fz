@@ -641,3 +641,9 @@ their answers and says how a built one is measured: cycles and page reclaims fro
 `bench/gc/rhythm_sweep.py` runs a built `rhythm` across list lengths and prints, per length,
 peak in-use and bytes copied as multiples of one list, which shows how much the collection
 schedule depends on where its collections fall in the loop.
+
+`bench/beam/` holds whole-program workloads (a tail loop, the README's quicksort, spawning and
+parking processes), each one Elixir module run unchanged by fz and by Elixir. `bench/beam/compare.py
+build` writes and builds them; `measure` prints cycles per unit of work for fz and for a BEAM with
+one scheduler, and live bytes per parked process. `bench/beam/README.md` records the figures
+the README points to.
