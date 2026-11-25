@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-03T13:40:18Z",
@@ -7,9 +7,9 @@
   "id": "fz-sc8.65",
   "labels": [],
   "parent": "fz-sc8",
-  "priority": 3,
+  "priority": 2,
   "status": "open",
   "title": "A missing map field raises KeyError",
   "type": "bug",
-  "updated_at": "2026-11-03T13:40:18Z"
+  "updated_at": "2026-11-25T22:38:54Z"
 }
