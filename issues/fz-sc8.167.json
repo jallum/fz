@@ -17,11 +17,15 @@
     {
       "text": "After fz-9x7.44.8 the int|atom ValueRef lane carries (word, kind) and the tail call boxes nothing; the spec join's widening of the recursive \u003c/2 call remains but costs no box. Close-vs-keep-as-specialization question put to the user (Coordinator, 2026-11-20).",
       "timestamp": "2026-11-20T19:55:14Z"
+    },
+    {
+      "text": "Callables 2026-11-25 (user accepted): on develop db1637b8f, :z \u003c :a boxes 0 on interp, run and build; only [atom,atom] and [int,int] \u003c/2 specializations exist. Closes with a 0-box oracle fixture PR from Callables. The ~400-instruction atom compare cost is fz-yh5.29.",
+      "timestamp": "2026-11-25T20:20:51Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Comparing two atoms with \u003c boxes no integers in native code",
   "type": "bug",
-  "updated_at": "2026-11-20T19:55:14Z"
+  "updated_at": "2026-11-25T20:20:51Z"
 }
