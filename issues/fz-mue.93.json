@@ -1,7 +1,8 @@
 {
   "assignee": "JSON",
   "blocked_by": [
-    "fz-sc8.270"
+    "fz-sc8.270",
+    "fz-sc8.271"
   ],
   "blocks": [
     "fz-mue.84"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "JSON.decode's result has JSON's type",
   "type": "task",
-  "updated_at": "2026-11-25T19:22:23Z"
+  "updated_at": "2026-11-25T19:22:26Z"
 }
