@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T19:30:58Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A struct is not quoted code",
   "type": "bug",
-  "updated_at": "2026-11-25T19:30:58Z"
+  "updated_at": "2026-11-25T19:31:01Z"
 }
