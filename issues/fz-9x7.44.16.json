@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:20:40Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The value argument of :erlang.setelement crosses as its stored word and its kind",
   "type": "task",
-  "updated_at": "2026-11-25T20:20:40Z"
+  "updated_at": "2026-11-25T20:20:42Z"
 }
