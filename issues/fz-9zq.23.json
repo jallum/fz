@@ -8,7 +8,7 @@
     "fz-yh5.19"
   ],
   "created": "2026-11-25T02:45:07Z",
-  "description": "User-approved via the fz-9zq.21 page Round 3 (V7; relayed by fz-engine, 2026-11-24). Owner: fz-engine.\n\nDeletes the shape machinery (grew, covers, Pf.leaf, Frame.pf, the root guard) AND fz-9zq.21's two declared-scaffolding cases. Bar: tree pins exact ({int, T, T}), 01010 plan equal to develop's, no new order-dependent plan. Prototype V7c_full.diff.\n\nEvidence: /Users/j5n/Workspace/fz-probes/esc_mu/",
+  "description": "User-approved via the fz-9zq.21 page Round 3 (V7; relayed by fz-engine, 2026-11-24). Owner: fz-engine.\n\nDeletes the shape machinery (grew, covers, Pf.leaf, Frame.pf, the root guard) AND fz-9zq.21's two declared-scaffolding cases. Bar: tree pins exact ({int, T, T}), 01010 plan equal to develop's, no new order-dependent plan. Prototype V7c_full.diff.\n\nAcceptance programs, each with Elixir's output on three paths:\n- /Users/j5n/Workspace/fz-probes/zq22/json/01_gen_term_return_grows.fz (Gen.repeat/3; hand answer {[mu t. :leaf | {:k, t} | [t]], int}). V7c hand-ported to cd18bf4ab does not converge it.\n- /Users/j5n/Workspace/fz-probes/zq22/t6/escape_list.fz (Macro.escape_list/1; Elixir output beside it). V7c converges it.\n- /Users/j5n/Workspace/fz-probes/zq22/json/24_compiler_panic_recursive_member.fz and 24b_..._prints_a_value.fz (expected line in json/24b.expected). On develop with fz-9zq.22's fix both hang: sampled stack conclude_activation_input_contributions -\u003e ActivationInputAlternatives::insert_row -\u003e fuse_rows_by_emptiness -\u003e with_empty_lists -\u003e list_element_type -\u003e intern -\u003e recursive_operation -\u003e normal_form -\u003e list_normal_form -\u003e fold_tail -\u003e intern, repeating. On a prototype arm the types on the ladder are strictly growing (previous \u003c= next, never the reverse; +4 reachable types per rung), each round's activation-input row nesting the previous round's (paper6.md E1). These are on the #791 path.\n\nFindings to settle here: in judge, after a first fold, grew is true, repeated_ancestor None and no frame covers (first wrong decision for both Gen.repeat/3 and escape_list); a result that is \u003c= the old one but has a different Ty id is stored and burns an ascent.\n\nEvidence: /Users/j5n/Workspace/fz-probes/esc_mu/ and /Users/j5n/Workspace/fz-probes/zq22/ (paper6.md, t6/).",
   "id": "fz-9zq.23",
   "labels": [],
   "parent": "fz-9zq",
@@ -22,5 +22,5 @@
   "status": "open",
   "title": "A type that comes back beneath itself folds there, and only what is contained folds",
   "type": "task",
-  "updated_at": "2026-11-25T14:41:25Z"
+  "updated_at": "2026-11-25T15:42:57Z"
 }
