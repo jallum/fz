@@ -15,11 +15,15 @@
     {
       "text": "Also hit by macro code (Elixir Parity, 2026-11-20): def f(e), do: quote(do: (x = unquote(e); x + 100)) fails with 'expected `)`, got Semi'; Elixir parses (a; b) as a __block__.",
       "timestamp": "2026-11-20T20:16:16Z"
+    },
+    {
+      "text": "Witness from JSON (2026-11-25): fn 1 -\u003e :one; _ -\u003e :other end is rejected with parse/expected-token ... Semi; Elixir accepts it. File: /Users/j5n/Workspace/fz-otp-json/probes/mue68/gap_semicolon_fn_clauses.fz",
+      "timestamp": "2026-11-25T22:32:27Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A semicolon separates expressions wherever a newline does",
   "type": "bug",
-  "updated_at": "2026-11-20T20:16:16Z"
+  "updated_at": "2026-11-25T22:32:27Z"
 }
