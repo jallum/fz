@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:14:33Z",
+  "description": "Proposed by Elixir Parity; user approved 2026-11-25, parked. Evidence: lib/io.fz has no device argument anywhere. Elixir's IO.inspect/3 takes a device (e.g. :stderr) as its first argument. Acceptance: a fixture inspects to :stdio and :stderr on all three paths, with output matching Elixir.",
+  "id": "fz-mue.86",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "IO.inspect/3 writes to a device, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-25T16:14:33Z"
+}
