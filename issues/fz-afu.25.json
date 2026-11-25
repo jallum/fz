@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T14:03:02Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A def is published only when something calls it",
   "type": "task",
-  "updated_at": "2026-11-25T14:03:02Z"
+  "updated_at": "2026-11-25T14:03:03Z"
 }
