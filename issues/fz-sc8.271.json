@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T19:22:13Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Map.get, Map.keys and iteration over a map carry the map's key and value types",
   "type": "feature",
-  "updated_at": "2026-11-25T19:22:13Z"
+  "updated_at": "2026-11-25T19:22:20Z"
 }
