@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:16:23Z",
+  "description": "From: Optimize, measured by Callables. User approved filing 2026-11-25 (relayed by Optimize). Evidence (develop db1637b8f, build, 1M compares, instructions retired): atom \u003c and a direct Kernel.compare ~400 instructions each, atom == ~190, all through fz_value_cmp_ref -\u003e compare_values; an int \u003c is ~3. Source: Callables scratchpad older/report.md part C. Concordant closed ticket: fz-sc8.199 ('Comparing two terms of one simple kind does not pay for the general comparison', GH #566); this measurement says that goal is not met on these paths today, so start by finding why. Method: write BEAM's compare sequence for the same cases (../otp erts) and make fz's match it. Owner chosen by the Coordinator: Bugs and Cleanup. Done when: atom \u003c / ==, and Kernel.compare on two atoms, cost no more instructions than BEAM's compare for the same operands, measured the same way.",
+  "id": "fz-yh5.29",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "Comparing two atoms or terms costs no more than BEAM's compare",
+  "type": "task",
+  "updated_at": "2026-11-25T20:16:23Z"
+}
