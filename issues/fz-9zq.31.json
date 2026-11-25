@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T20:23:01Z",
   "created": "2026-11-25T19:16:22Z",
   "description": "A list's tail is folded one terminator level per application of fold_tail (types/mod.rs), so the list normal form is not reached in one step; inside a recursive commit each further step can build a member again under another id. Programs: Elixir Parity's :unicode.characters_to_binary/1 port panics on about 200 of 1,550 generated chardata terms at the closure assertion (recursive.rs assert_cycles_stay_in_cluster); before fz-9zq.22 the same program panicked at the member-descriptor assertion, so it is not a regression. The 7-line reduction of JSON row 24 panics the same way.\n\nChange: fold_tail walks every tail reachable through terminators once and joins the elements and the non-list ends. Production +31/-15 in types/mod.rs, no new concept.\n\nEvidence (ablation, /Users/j5n/Workspace/fz-probes/zq22/paper8.md Round 3): with this change alone and fz-9zq.22's refusal kept, every probe matches Elixir on interp, run and build, the workspace gate is green, plans are identical under fifo and lifo, and 1 of 1,442 plans changes (01965). With the refusal also deleted, seven probes panic.\n\nAcceptance: fixtures 01967 (the 7-line reduction) and 01968 (the reduced :unicode program) on three paths with Elixir's output; a type-level unit test that fails on develop; 01965's changed types equal the old ones by mutual subtype; gate green. User-approved 2026-11-25 via /Users/j5n/Workspace/fz-9zq.28.html. Branch fz-9zq.28/tail-closure in ../fz-t93-7 (to be renamed to this ticket).",
   "id": "fz-9zq.31",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A list's tail folds through every terminator it reaches",
   "type": "bug",
-  "updated_at": "2026-11-25T19:16:22Z"
+  "updated_at": "2026-11-25T20:23:01Z"
 }
