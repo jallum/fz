@@ -2,14 +2,15 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T18:57:13Z",
   "created": "2026-11-25T17:10:43Z",
   "description": "Proposed by JSON; user approved the fz-sc8.262 split 2026-11-25. Correction found by the builder: a pattern row's body id is NOT its row index (pattern_dispatch_from_rows plans a subset of rows and keeps their ids), so the census claim for rows A5/A6 was false. What holds is that outcomes and rows are sorted by body id, so outcome_of_body is a binary search and three scans are deleted. PR #959 (6dc5820ae). Output byte-identical on all three paths.",
   "id": "fz-sc8.262.3",
   "labels": [],
   "parent": "fz-sc8.262",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A clause's outcome is found by its body id without a scan",
   "type": "task",
-  "updated_at": "2026-11-25T18:45:18Z"
+  "updated_at": "2026-11-25T18:57:13Z"
 }
