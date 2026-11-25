@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:07:52Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A written map type holds only the keys it names",
   "type": "task",
-  "updated_at": "2026-11-25T20:07:52Z"
+  "updated_at": "2026-11-25T20:07:55Z"
 }
