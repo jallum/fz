@@ -4,6 +4,7 @@
   "blocks": [
     "fz-9zq.32"
   ],
+  "closed_at": "2026-11-25T21:55:40Z",
   "created": "2026-11-25T16:58:43Z",
   "description": "Proposed by JSON; user approved 2026-11-25, P1, fz-engine owns. Evidence (develop f23b9bf4e, opt-level 1, fz2 interp): /Users/j5n/Workspace/fz-otp-json/probes/sc8-261/mapupd/map_c4_f4.fz is 13 lines of plain Elixir: four clauses 'defp pd(:cK, fun, decode) when is_function(fun, 1), do: %{decode | fK: fun}' over a four-key map, entered by Enum.reduce through \u0026pd/3. It did not finish in 60 s (38 s user CPU, killed). Three keys (map_c4_f3.fz) take 0.22 s; three clauses over ten keys (map_c3_f10.fz) take 0.27 s; the put_elem/tuple siblings take 0.13 s. Research agent (not re-run): on build, ten keys x four clauses was still inside AnalyzeActivation at 235 s; ten keys x three clauses spent 1.5 s there against 23 ms for put_elem. Undiagnosed hypothesis: each fold round feeds a map with one more refined key back into the accumulator, so the accumulator type walks every combination of updated keys instead of joining (near fz-9zq.23). First step: the activation trace on map_c4_f4.fz. Not on #791's path today (the port uses a tuple record), but it is the parse_decoder shape once records are maps. Acceptance: map_c4_f4.fz and a ten-key, eleven-clause version compile in work proportional to their size and print what Elixir prints, as a fixture with a work pin (activations or requests), not a clock.",
   "id": "fz-9zq.29",
@@ -20,8 +21,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A fold whose clauses each update a different key of a map finishes analysis",
   "type": "bug",
-  "updated_at": "2026-11-25T21:23:52Z"
+  "updated_at": "2026-11-25T21:55:40Z"
 }
