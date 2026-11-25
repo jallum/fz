@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-15T03:18:41Z",
@@ -17,5 +17,5 @@
   "status": "open",
   "title": "A return of two tuple shapes travels as fields",
   "type": "task",
-  "updated_at": "2026-11-19T03:14:24Z"
+  "updated_at": "2026-11-25T17:44:59Z"
 }
