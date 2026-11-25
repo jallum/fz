@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T15:04:21Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Bugs and Cleanup, from fz-sc8.174's research). Missing from fz's Enum, confirmed at f4399a1e6: chunk_every/3, chunk_every/4, min_max/2, max/3, min/3, count_until/3. Also reconcile fz's max/2 and min/2: fz's second argument is an empty_fallback, Elixir's is a sorter. Split out of fz-sc8.174 because Record needs none of them. Acceptance: each matches Elixir on interp, run and build via oracle fixtures.",
+  "id": "fz-mue.82",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Enum's missing functions are defined, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-25T15:04:21Z"
+}
