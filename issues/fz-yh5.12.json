@@ -24,11 +24,15 @@
     {
       "text": "Blocks fz-mue.12 (Elixir Parity, 2026-11-25): since the #901 revert, def f({m, _, c}) when is_atom(c) or c === [] is refused with 'entry guards for f/1 are not dispatch-pure' (g1.fz). Macro.quoted_literal?/1 (lib/macro.fz:107) hits it, and Record's hoist_expressions needs that.",
       "timestamp": "2026-11-25T13:55:23Z"
+    },
+    {
+      "text": "User chose option B, 2026-11-25 (relayed by Callables): re-land with 'or' as one row (disjunction residue), with the 'not' complements and C3's resolve partial-fact fix; the 'or' split is deferred to fz-yh5.19 (blocked by fz-9zq.23). Stack: C2-B -\u003e C3 (yh5.13) -\u003e yh5.18.",
+      "timestamp": "2026-11-25T14:04:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "or and not in a guard are matrix rows and miss edges",
   "type": "bug",
-  "updated_at": "2026-11-25T13:55:23Z"
+  "updated_at": "2026-11-25T14:04:39Z"
 }
