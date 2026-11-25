@@ -9,9 +9,15 @@
   "id": "fz-mue.84",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "User decision 2026-11-25: split. The distiller never converts a list; it paid +683/+6327 only because JSON.decode's values are typed any, so the List impl stays reachable. :unicode.characters_to_binary/1 and List.to_string/1 land now under a new ticket at about +1. This ticket keeps only defimpl String.Chars, for: List, and waits for JSON.decode's type and is_binary narrowing before it's measured again.",
+      "timestamp": "2026-11-25T18:49:36Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A charlist interpolates as its characters, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T17:55:42Z"
+  "updated_at": "2026-11-25T18:49:36Z"
 }
