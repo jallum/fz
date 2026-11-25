@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [
     "fz-sc8.192.13",
     "fz-sc8.192.8"
@@ -22,5 +22,5 @@
   "status": "open",
   "title": "A map built by puts with literal keys is constructed once, and a put with a known key kind is emitted inline",
   "type": "task",
-  "updated_at": "2026-11-19T04:54:01Z"
+  "updated_at": "2026-11-25T21:52:44Z"
 }
