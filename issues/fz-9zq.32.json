@@ -1,6 +1,8 @@
 {
   "assignee": "fz-engine",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.29"
+  ],
   "blocks": [],
   "created": "2026-11-25T21:23:44Z",
   "description": "Proposed by fz-engine (2026-11-25), filed by the Coordinator.\n\nEvidence (from fz-9zq.29, PR #979): dropping subsumed clauses in an intersection (types/dnf.rs, A ∨ (A ∧ B) = A) brought JSON's map_c4_f4 from 15.4 s to 0.26 s, but the accumulator is still 2^k map clauses for k keys: 6 keys take 9 s, 7–8 keys do not finish in 60 s.\n\nGoal: an intersection of map clauses that differ only in which keys they name fuses into one map clause, so a k-key accumulator holds O(k) clauses rather than 2^k. Signal: the 7- and 8-key variants of map_c4_f4 compile in time proportional to the key count; zero plan differences over the dump corpus; no pin rises.\n\nBuilds on #979 (stack on it, do not wait for its merge).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Map clauses that differ only in their keys fuse into one clause",
   "type": "task",
-  "updated_at": "2026-11-25T21:23:51Z"
+  "updated_at": "2026-11-25T21:23:52Z"
 }
