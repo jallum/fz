@@ -7,9 +7,15 @@
   "id": "fz-sc8.262.7",
   "labels": [],
   "parent": "fz-sc8.262",
+  "comments": [
+    {
+      "text": "Measured and left (user: 'proceed' on page https://claude.ai/artifact/UM5S5xRY2xQ23Rh6seuDmJ, relayed by JSON 2026-11-25). Spike in /Users/j5n/Workspace/fz-otp-json/probes/sc8-262-7/ (SPIKE.md, spike.diff): 0 mismatches vs the old walk over 4,419 fixture trials; -0.49% / -0.52% instructions on the distiller (interp / run); -1.1 to -1.6% on a module of 200-800 functions; nothing on repro 20's run. Cost: an 85-line persistent trie (a new concept) and 1.5 MB. Not built.",
+      "timestamp": "2026-11-25T20:07:48Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A name is found in a namespace without walking its bindings",
   "type": "task",
-  "updated_at": "2026-11-25T19:10:17Z"
+  "updated_at": "2026-11-25T20:07:48Z"
 }
