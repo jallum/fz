@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:30:59Z",
+  "description": "Proposed by Bugs and Cleanup; user approved proposing (relayed by B\u0026C, 2026-11-25). Each macro that unquotes now compiles Kernel.__unquoted__ into its backend program: about 400 telemetry events per macro (+13.6% on a one-macro program). Calling the extern directly removes the wrapper and that cost. Done when: no macro's backend program contains the wrapper, with the event count measured before and after.",
+  "id": "fz-sc8.273",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "An extern is called without a wrapper function",
+  "type": "task",
+  "updated_at": "2026-11-25T19:30:59Z"
+}
