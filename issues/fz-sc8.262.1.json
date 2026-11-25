@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:09:57Z",
+  "description": "Proposed by JSON; user approved 2026-11-25. Committed locally as b5b9d355f in ../fz-sc8-262. FnIr::block indexes by id instead of scanning, and the four other block-by-id scans use it, so no non-test code finds a block by scanning. Invariant: FnBuilder::block is the only place a block is created, and nothing removes or reorders blocks. One hand-built test changes (BlockId(1) as the only block becomes BlockId(0)). Measured: repro 20 and distiller output byte-identical on run and build; repro 20 run retires 196.8e9 -\u003e 196.0e9 instructions (about -0.4%).",
+  "id": "fz-sc8.262.1",
+  "labels": [],
+  "parent": "fz-sc8.262",
+  "priority": 2,
+  "status": "open",
+  "title": "A function's block is found by its id as an index",
+  "type": "task",
+  "updated_at": "2026-11-25T17:09:57Z"
+}
