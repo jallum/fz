@@ -1,5 +1,5 @@
 {
-  "assignee": "Elixir Parity",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:26:32Z",
@@ -13,9 +13,9 @@
       "timestamp": "2026-11-25T20:21:24Z"
     }
   ],
-  "priority": 3,
+  "priority": 2,
   "status": "open",
   "title": "The integer literal -9_223_372_036_854_775_808 parses",
   "type": "bug",
-  "updated_at": "2026-11-25T20:21:24Z"
+  "updated_at": "2026-11-25T20:21:26Z"
 }
