@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:37:01Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A list head, struct field or map value is read as two words",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:01Z"
+  "updated_at": "2026-11-25T22:37:03Z"
 }
