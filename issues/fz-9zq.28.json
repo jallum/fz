@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T14:41:22Z",
+  "description": "The interner is not canonical for recursive types: while a cluster commits, a type naming a member can be that member under a second id. Smallest case: member #283 = :x | A | {#287, :g} and non-member #287 = :x | A | {#283, :g}; one type, two descriptors; only bisimulation sees it. Id-keyed re-entry guards then miss repeats and walk ladders.\n\nDirection: a type that names a variable of an open equation system is a node of that system; at commit the system is minimised by bisimulation and each class gets one id.\n\nAcceptance: p10_mutual_parser, JSON row 24 and 24b compile on three paths with Elixir's output; r01 passes with the closure assertion on under a real merge; the refusal landed by fz-9zq.22 (Types::normalize_list_clauses / normalize_tuple_axis refusals via names_committing, terminator_names_committing, and Recursion::committing) is deleted; plans identical or explained on all fixtures.\n\nEvidence path: /Users/j5n/Workspace/fz-probes/zq22/ (paper.md ... paper5.md; r5/PM_clean.diff = a cross-checked emptiness memo held for this ticket).",
+  "id": "fz-9zq.28",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A recursive type has one id per meaning",
+  "type": "bug",
+  "updated_at": "2026-11-25T14:41:22Z"
+}
