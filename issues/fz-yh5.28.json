@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:16:22Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A runtime symbol a function uses is loaded once",
   "type": "bug",
-  "updated_at": "2026-11-25T20:16:22Z"
+  "updated_at": "2026-11-25T20:16:24Z"
 }
