@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:40:44Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A call that can never return compiles natively: no absent value is materialized",
   "type": "bug",
-  "updated_at": "2026-11-25T17:40:44Z"
+  "updated_at": "2026-11-25T17:40:46Z"
 }
