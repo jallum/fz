@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:20:29Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A body-recursive constructor call writes its result into the caller's hole",
   "type": "task",
-  "updated_at": "2026-11-25T20:20:29Z"
+  "updated_at": "2026-11-25T20:20:34Z"
 }
