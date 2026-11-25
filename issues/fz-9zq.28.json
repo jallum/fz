@@ -7,9 +7,9 @@
   "id": "fz-9zq.28",
   "labels": [],
   "parent": "fz-9zq",
-  "priority": 1,
+  "priority": 3,
   "status": "open",
   "title": "A recursive type has one id per meaning",
   "type": "bug",
-  "updated_at": "2026-11-25T19:16:25Z"
+  "updated_at": "2026-11-25T19:16:30Z"
 }
