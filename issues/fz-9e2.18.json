@@ -7,9 +7,15 @@
   "id": "fz-9e2.18",
   "labels": [],
   "parent": "fz-9e2",
+  "comments": [
+    {
+      "text": "User 2026-11-25 (relayed by Optimize): string_ascii's cost (50 specializations x ~43 KB, the bool-\u003eatom-\u003etest round trip) moves here from fz-sc8.261. Probe: JSON's min/sa_8_94.fz (fz-otp-json/probes/sc8-261/min/sa_8_94.fz).",
+      "timestamp": "2026-11-25T18:57:04Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A comparison that feeds an if branches on its condition",
   "type": "task",
-  "updated_at": "2026-11-25T13:32:17Z"
+  "updated_at": "2026-11-25T18:57:04Z"
 }
