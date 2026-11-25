@@ -1,6 +1,8 @@
 {
   "assignee": "Binary Handling",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.95"
+  ],
   "blocks": [],
   "created": "2026-11-25T22:38:57Z",
   "description": "Found by Binary Handling during fz-mue.95 (develop cd1b173c8, 2026-11-25); filed by the Coordinator. s[:a] on a struct reads the field in fz; Elixir raises UndefinedFunctionError (S.fetch/2 is undefined: the struct does not implement the Access behaviour). Shares decode/lowering with fz-mue.95.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A bracket read on a struct raises UndefinedFunctionError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T22:39:02Z"
+  "updated_at": "2026-11-25T22:39:08Z"
 }

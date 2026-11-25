@@ -2,6 +2,7 @@
   "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [
+    "fz-mue.99",
     "fz-sc8.65"
   ],
   "created": "2026-11-25T22:07:03Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A field read or an index read on a non-map raises as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T22:39:06Z"
+  "updated_at": "2026-11-25T22:39:08Z"
 }
