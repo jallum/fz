@@ -9,9 +9,15 @@
   "id": "fz-mue.89",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Measured 2026-11-25 on develop df6d28287 (Elixir Parity). fz-yh5.24 is not needed: the guards prune. The patch probes/mue82/max_min_sorter.patch costs +170 derivations and +1278 reads (base 18955/137349). Bisected: the new defs alone cost +74/+597 (variant a, with fallback calling the old extreme). The faithful max/2 -\u003e max/3 hop with a default lambda adds a max/3 specialization per fallback closure, 6 in the distiller, and splits aggregate by lambda type, for about +96. The module-compare clauses cost only +9/+221. Data: scratchpad fz-mue.89/var_*.log, dist*.txt. Needs a user decision on the rise before it's built.",
+      "timestamp": "2026-11-25T18:00:45Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Enum.max/min take a sorter or a compare/2 module, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T17:10:16Z"
+  "updated_at": "2026-11-25T18:00:45Z"
 }
