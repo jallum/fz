@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T18:01:58Z",
+  "description": "Approved by the user, 2026-11-25, verbatim: \"yes, file.\" (the from-space residency proposal from fz-9x7.60)\n\nFinding (fz-9x7.60, bench window Wed Nov 25 07:50:27-07:51:07 EST): develop peaks 106 MB over the pre-#880 build (6a246c182) on the 1 GB distiller (p2 1007.6 vs 908.5-909.3 MB, x1.108; full 1034 vs 928.3 MB, x1.114). About 84 MB of that is idle pooled blocks. Major collections 456/458 release 394 MB of from-space to the idle pool, and an epoch is max(4 x (in_use + idle), 1 MiB), about 3.5 GB on this heap, so a trim does not run before the peak (gc ~564). The 84 MB is derived from an estimate of base-build blocks. About 22 MB is the age table (inherent; see the granule ticket). Off-heap malloc is about 218 MB in both builds. Scratchpad fp60/notes.md and fp60/bench.\n\nTask\nMake from-space that a major collection releases not stay resident past need, without bringing back decode refaults (the reason #911 counts idle bytes in the epoch). Design from the pool data model rather than with a new tuning knob; walk through the intent before building.\n\nAcceptance (bench A/B against the exact base commit, predictions written first, 7 interleaved rounds, MallocMaxMagazines=1, per-arm runtime archive):\n- distiller p2/p3/full peak footprint falls toward the pre-#880 build (target about x1.03).\n- JSON docs/numbers cycles within noise of the base, and the trims and pages_given_back counts show no per-decode refaults.\n- GC suite cycles geomean within noise.",
+  "id": "fz-9x7.62",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "A major collection's released from-space does not stay resident",
+  "type": "task",
+  "updated_at": "2026-11-25T18:01:58Z"
+}
