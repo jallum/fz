@@ -10,7 +10,7 @@
     "fz-t93.7.7"
   ],
   "created": "2026-11-15T15:52:27Z",
-  "description": "Step 3 of fz-t93.7. Deletes the MaterializedExecutable product and its readers; the first product whose waits are all facts. Predicted +0.9% (+0.5..+2); jobs +2.6-3.2k; requests -2.6k. Risk: the job cost of a body-sized job. Bar: distiller instructions within the stated prediction; stdout byte-identical; fixture_matrix green; every pin that rises is listed with its mechanism and reported for approval before it is raised. Measured base e81f9ed52 and the per-step model: scratch t93_7/m/report.md; decision page /Users/j5n/Workspace/fz-t93.7-measured.html.",
+  "description": "Step 3 of fz-t93.7. Deletes the MaterializedExecutable product and its readers; the first product whose waits are all facts. Predicted +0.9% (+0.5..+2); jobs +2.6-3.2k; requests -2.6k. Risk: the job cost of a body-sized job. Bar: distiller instructions within the stated prediction; stdout byte-identical; fixture_matrix green; every pin that rises is listed with its mechanism and reported for approval before it is raised. Measured base e81f9ed52 and the per-step model: scratch t93_7/m/report.md; decision page /Users/j5n/Workspace/fz-t93.7-measured.html. The predictions predate fz-t93.7.2 (merged 052e3f51b) and are re-measured on current develop before building.\n\nProbe (JSON, measured on develop 6014f8bbc, interp): the synthetic grid /Users/j5n/Workspace/fz-otp-json/punch/mue25/gen.py (python3 gen.py K E; K loop functions, E entries over 8 seed shapes; copies in grid/). Requests ~ 518 + 12K + (E-1)(10K+2): about 10 pull.product.requested per (function x entry shape) pair, by product kind: executable_effects 4.96, materialized_executable 2.04, backend_executable 2.00, abi_executable 1.08. c_24_8 totals 2,499 (effects 1,169, materialized 515, backend 494, abi 293, root 24, struct_schema 4). Acceptance adds: the materialized_executable term of the pair cost is 0 on the grid, and fz-mue.25's 33x33 fixture pin falls with it. The effects term (half the pair cost) is fz-t93.7.4's, the abi term fz-t93.7.6's.",
   "id": "fz-t93.7.3",
   "labels": [],
   "parent": "fz-t93.7",
@@ -18,5 +18,5 @@
   "status": "open",
   "title": "A materialized executable is a derived fact",
   "type": "task",
-  "updated_at": "2026-11-15T15:52:33Z"
+  "updated_at": "2026-11-25T15:11:32Z"
 }
