@@ -7,7 +7,7 @@
     "fz-9x7.45.3"
   ],
   "created": "2026-11-25T20:20:29Z",
-  "description": "Step C1 of fz-9x7.45; page /Users/j5n/Workspace/fz-9x7.45.html (artifact KbW7pSdbyg6xEHdS8qXHL4), revision 4 approved by the user 2026-11-25 ('accepted', relayed by Callables). Owner Callables; blocked by G. A census of constructor field layouts; the hand-written target loops and a predicted trace; ExecutableNeed::Into, with destination_need returning the need; the Return rewrite and the Value entry, on native and interp; oracle fixtures (list and tuple chain, two sizes each).\n\nRequirement (from GC, 2026-11-25): runtime/src/handler_stack.rs:117-141 forwards only captures whose kind is_heap(), as AnyValueRef. A destination captured in a try record would be neither forwarded nor rebased. The page's census ('handler records are walked by kind') holds for heap kinds only; C1 must cover destination captures in handler records.",
+  "description": "Step C1 of fz-9x7.45; page /Users/j5n/Workspace/fz-9x7.45.html (artifact KbW7pSdbyg6xEHdS8qXHL4), revision 4 approved by the user 2026-11-25 ('accepted', relayed by Callables). Owner Callables; blocked by G. A census of constructor field layouts; the hand-written target loops and a predicted trace; ExecutableNeed::Into, with destination_need returning the need; the Return rewrite and the Value entry, on native and interp; oracle fixtures (list and tuple chain, two sizes each).\n\nResolved 2026-11-25: the handler_stack capture gap (handler_stack.rs:117-141 forwarded only is_heap() captures) is fixed in G (fz-9x7.45.1) by routing every capture through Tracer::forward_slot with its kind. GC's census on f147157ad: it was the only walk outside forward_slot. C1 still owns the interpreter's park record (heap_ref_mut, one AnyValueRef) and the AnyValue variant.",
   "id": "fz-9x7.45.2",
   "labels": [],
   "parent": "fz-9x7.45",
@@ -21,5 +21,5 @@
   "status": "open",
   "title": "A body-recursive constructor call writes its result into the caller's hole",
   "type": "task",
-  "updated_at": "2026-11-25T21:45:19Z"
+  "updated_at": "2026-11-25T21:46:13Z"
 }
