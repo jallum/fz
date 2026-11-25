@@ -6,6 +6,7 @@
   "blocks": [
     "fz-mue.12"
   ],
+  "closed_at": "2026-11-25T15:03:30Z",
   "created": "2026-10-17T21:40:20Z",
   "description": "A variable repeated in one pattern requires equal values, as in Elixir: the first occurrence binds, and every later occurrence compares strictly (===, so 1 is not 1.0), in def/fn heads (also across parameters), case, =, with, receive, for generators, rescue/catch, and inside tuples, lists, cons, maps and bitstrings. Today fz ignores the repeat on all three paths: PatternDispatchProducer::bind (src/dispatch_matrix/pattern.rs) pushes a binding per occurrence, and add_row's guard map and bind_outcome_arguments (src/compiler2/jobs/body.rs) let the last one win. Every such clause matches, and the next clause gets a false type/redundant-clause warning.\n\nApproved design (user, 2026-11-25; page /Users/j5n/Workspace/fz-sc8.26.html): ComparisonValue::Subject(SubjectId) joins Const and Pinned. bind binds the first occurrence and turns each later one into RegionQuestion::equality(subject, Subject(first)). Evaluators reuse the pin's strict comparison. Every Equal reader treats Subject like Pinned: no narrowing, nothing charged, and unfold rebases it or refuses loudly. The redundancy check is unchanged. Elixir's warning \"the underscored variable \\\"_x\\\" appears more than once in a match\" is included. No type narrowing from the equality.\n\nDone when: an oracle fixture covers Elixir Parity's probe table (probes ../fz-otp-json/probes/sc826/p2.exs) on run, interp and build; a dispatch-matrix unit test shows one binding plus one Equal(Subject) question for {x, x}; the sightings (def f(_s, limit, limit); go([], m, m) from struct!; Record's q5.fz in ../fz-otp-json/probes/mue12/) match Elixir. Folded in fz-sc8.116.",
   "id": "fz-sc8.26",
@@ -18,8 +19,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A variable repeated in one pattern requires equal values",
   "type": "bug",
-  "updated_at": "2026-11-25T14:38:57Z"
+  "updated_at": "2026-11-25T15:03:30Z"
 }
