@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [
     "fz-9x7.44.2",
     "fz-9x7.44.4",
@@ -25,5 +25,5 @@
   "status": "open",
   "title": "Generated code carries a value that can be a number as two words",
   "type": "task",
-  "updated_at": "2026-11-25T00:35:26Z"
+  "updated_at": "2026-11-25T21:55:10Z"
 }
