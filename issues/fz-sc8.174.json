@@ -9,9 +9,15 @@
   "id": "fz-sc8.174",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Raised P3 -\u003e P2 by the user, 2026-11-25: with fz-sc8.256 it is the last blocker of fz-mue.12, #791's first failure.",
+      "timestamp": "2026-11-25T13:22:11Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Enum.zip/1 and List.to_tuple/1",
   "type": "feature",
-  "updated_at": "2026-11-25T13:22:10Z"
+  "updated_at": "2026-11-25T13:22:11Z"
 }
