@@ -11,9 +11,15 @@
   "id": "fz-9x7.45.2",
   "labels": [],
   "parent": "fz-9x7.45",
+  "comments": [
+    {
+      "text": "Scope moved here from G by GC's census (2026-11-25): the interpreter's destination AnyValue variant and park-record forwarding (with their first producer); the extern \"C\" wrapper for fill_destination (with its first native caller). Constraint: never choose Into for a field ordinal where G's fits(ordinal) is false (selector bits: 125 on x86_64). Map values are a third layout: the layout census confirms, and if maps are a target C1 files the collector side.",
+      "timestamp": "2026-11-25T20:30:03Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A body-recursive constructor call writes its result into the caller's hole",
   "type": "task",
-  "updated_at": "2026-11-25T20:20:39Z"
+  "updated_at": "2026-11-25T20:30:03Z"
 }
