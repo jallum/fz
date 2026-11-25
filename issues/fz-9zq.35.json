@@ -1,7 +1,9 @@
 {
   "assignee": "fz-engine",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-nhb.15"
+  ],
   "created": "2026-11-25T22:32:17Z",
   "description": "Found by JSON while porting Macro.prewalk/postwalk (fz-mue.68, 2026-11-25); filed by the Coordinator.\n\nA callback passed to Macro.postwalk/3 that itself calls Macro.postwalk/2 fails on all three paths: error[type/return-did-not-converge]: the return type of Macro.do_postwalk/2 did not converge: it grew for 16 rounds. Elixir prints 11. Kernel.Utils.defguard performs exactly these walks, so defguard (fz-nhb.15) cannot compile until this is fixed.\n\nWitness (/Users/j5n/Workspace/fz-otp-json/probes/mue68/gap_walk_in_walk.fz, 13 lines):\n```elixir\n# A function handed to Macro.postwalk/3 walks again (Macro.postwalk/2) over the node it is given.\ndefmodule Main do\n  def main() do\n    call = quote do: :mod.fun(x, [1, 2], {3, 4})\n    log = fn node, acc -\u003e {node, [strip(node) | acc]} end\n    {_, order} = Macro.postwalk(call, [], log)\n    IO.inspect(length(order))\n  end\n  defp strip(ast), do: Macro.postwalk(ast, \u0026strip_meta/1)\n  defp strip_meta({form, _meta, args}), do: {form, [], args}\n  defp strip_meta(other), do: other\nend\nMain.main()\n```\nAlso /Users/j5n/Workspace/fz-otp-json/probes/mue68/m2.fz and /Users/j5n/Workspace/fz-otp-json/probes/mue68/defguard_walk.fz (the three walks defguard performs). Needs the fz-mue.68 port (branch fz-mue.68/build) to run.\n\nPossibly the same fold as fz-9zq.23 or fz-9zq.34 (another return-did-not-converge on a recursive higher-order function); if so, fold this witness there as an acceptance program and close this one.",
   "id": "fz-9zq.35",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A walk whose callback walks again settles its return",
   "type": "bug",
-  "updated_at": "2026-11-25T22:32:21Z"
+  "updated_at": "2026-11-25T22:32:24Z"
 }
