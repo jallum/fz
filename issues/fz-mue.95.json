@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:07:03Z",
+  "description": "Found by JSON (2026-11-25), measured on develop 271043e73 with fz2 run and interp against Elixir; filed by the Coordinator. v is the integer 1 behind an any-spec'd function.\n\n- v.a and v[:a] on a non-map abort the process. run: 'panicked at runtime/src/heap/map_view.rs:217:9: map read: expected a map, found ValueKind(13)', then 'thread caused non-unwinding panic. aborting.'; interp dies with a backend executable error.\n- Elixir raises %BadMapError{term: 1} for v.a and %FunctionClauseError{module: Access, function: :get, ...} for v[:a]; both are catchable.\n\nAlready correct (BadMapError on both paths): Map.get/put/fetch/fetch!/keys/values/has_key?/merge/delete/to_list/update/take/drop and map_size (fz-sc8.122, fz-mue.75).\n\nSignal: both expressions raise Elixir's exception on all three paths and are caught by rescue; numbered fixtures.",
+  "id": "fz-mue.95",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A field read or an index read on a non-map raises as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-25T22:07:03Z"
+}
