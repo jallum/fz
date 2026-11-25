@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:45:12Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A definition cycle through a prelude macro reports the real error",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:12Z"
+  "updated_at": "2026-11-25T18:45:15Z"
 }
