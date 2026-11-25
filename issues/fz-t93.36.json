@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T23:39:19Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The order in which macro uses appear doesn't cause retries",
   "type": "bug",
-  "updated_at": "2026-11-25T23:39:19Z"
+  "updated_at": "2026-11-25T23:39:20Z"
 }
