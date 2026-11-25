@@ -9,9 +9,15 @@
   "id": "fz-9x7.45.1",
   "labels": [],
   "parent": "fz-9x7.45",
+  "comments": [
+    {
+      "text": "Census settled (GC, 2026-11-25), building started: (1) the interpreter's destination AnyValue variant and its park-record forwarding move to C1 (fz-9x7.45.2) with their first producer (dead code in G); G provides the heap-side fill_destination both paths call. (2) No extern \"C\" wrapper for fill_destination in G; C1 adds it with its first native caller. (3) A destination's field ordinal is limited by the selector bits above the address (125 on x86_64, a little more on arm64); G exposes one fits(ordinal) check. (4) Map values are a third layout (nibble in the entry tag byte); G covers the list link and the struct field; C1's census confirms and files the map collector side if maps are a target. Deviation from page: a field fill is two stores (word + kind byte), not one; still barrier-free. Page file:line refs are stale in places (trace.rs:47/:136, imp.rs:1653, heap_refs_mut is heap_ref_mut; set_head_raw_kind_tail and store_struct_field_ref do not exist); list comes with G's PR.",
+      "timestamp": "2026-11-25T20:30:01Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A destination is a heap kind the collector forwards, and open holes are listed on the heap",
   "type": "task",
-  "updated_at": "2026-11-25T20:20:37Z"
+  "updated_at": "2026-11-25T20:30:01Z"
 }
