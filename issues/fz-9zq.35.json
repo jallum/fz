@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:32:17Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A walk whose callback walks again settles its return",
   "type": "bug",
-  "updated_at": "2026-11-25T22:32:17Z"
+  "updated_at": "2026-11-25T22:32:21Z"
 }
