@@ -15,11 +15,15 @@
     {
       "text": "2026-11-13: OptionParser's step 2 spike (k127b/report.md) found per-row returns is not the fix and dropped it, so this ticket no longer waits on that design. With fz-sc8.150 (stream flattening, PR #447) the repros here compile and match Elixir (grid on 549fd7447, re-checked s133/min.fz on 347dca983's predecessor build). Parked: reopen the design only if a program shows the summary/value-type disagreement again on a base with .150. OptionParser's new lead for the remaining growth is ActivationInputAlternatives rows not folding self-nested closures the way the key does (row budget 8 collapses both sites' towers into one row).",
       "timestamp": "2026-11-13T16:23:29Z"
+    },
+    {
+      "text": "Possibly same cause: fz-yh5.21 (arrow-typed @spec closure callsite, same raise site public_indirect_return_ty). Unverified.",
+      "timestamp": "2026-11-25T15:05:10Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A public closure callsite's settled return agrees with its semantic result",
   "type": "bug",
-  "updated_at": "2026-11-13T16:23:29Z"
+  "updated_at": "2026-11-25T15:05:10Z"
 }
