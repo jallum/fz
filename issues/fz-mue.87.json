@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T16:14:34Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Date, and Enum.max/min with a compare/2 module",
   "type": "feature",
-  "updated_at": "2026-11-25T16:14:34Z"
+  "updated_at": "2026-11-25T16:14:37Z"
 }
