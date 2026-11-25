@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:22:10Z",
+  "description": "Proposed by JSON from the fz-mue.93 investigation (Coordinator filed, 2026-11-25). Evidence (/Users/j5n/Workspace/fz-otp-json/probes/mue93/FINDINGS.md): 'for %{...} \u003c- records' over a typed list yields [any], while 'for r \u003c- records', Enum.map with a pattern fn, case, and a two-clause Enum.reduce over the same list keep the element type. This widening is one of two reasons the distiller's to_string sites (distill lines 84, 90, 186, 287, 300) stay any after JSON.decode gets JSON's type. Cause not found. Feature origin: fz-sc8.17 (pattern generators skip non-matching elements). Done when: a for whose generator pattern can fail yields the matched elements' type, pinned by a fixture, on every path.",
+  "id": "fz-sc8.270",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A for whose generator pattern can fail keeps its elements' type",
+  "type": "bug",
+  "updated_at": "2026-11-25T19:22:10Z"
+}
