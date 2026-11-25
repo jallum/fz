@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:25:57Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/G3uisyUkNWhnfjeTTuctFS.",
+  "id": "fz-9e2.9.4",
+  "labels": [],
+  "parent": "fz-9e2.9",
+  "priority": 2,
+  "status": "open",
+  "title": "The runtime reads whole-byte fields a byte at a time",
+  "type": "task",
+  "updated_at": "2026-11-25T13:25:57Z"
+}
