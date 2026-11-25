@@ -2,6 +2,7 @@
   "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [
+    "fz-mue.84",
     "fz-mue.9"
   ],
   "created": "2026-11-25T18:50:03Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": ":unicode.characters_to_binary/1 and List.to_string/1 are defined, as in OTP and Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T18:50:08Z"
+  "updated_at": "2026-11-25T18:50:09Z"
 }
