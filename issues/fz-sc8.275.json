@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:32:39Z",
+  "description": "Proposed by Elixir Parity; user approved (relayed by EP, 2026-11-25). Part of proportional compilation. Every def in a loaded lib module costs about one derivation per compile even when nothing calls it. Witnesses: fz-mue.91 adds 9 :binary defs the distiller never calls at +9 derivations / +36 reads (user accepted the rise); fz-mue.89's patch costs +74/+597 for defs nothing calls (variant (a), EP scratchpad fz-mue.89/var_a.log). Neighbour, possible tension: fz-3sy.36 (a function nothing calls still has its body checked, as in Elixir) concerns the user's own modules; this ticket concerns lib modules, and the design must say how the two coexist. Done when: adding an uncalled def to a lib module leaves the distiller's derivations and reads unchanged, and the pins raised by mue.91 (and mue.89, if landed) come back down.",
+  "id": "fz-sc8.275",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A lib function nothing calls costs no derivations",
+  "type": "task",
+  "updated_at": "2026-11-25T19:32:39Z"
+}
