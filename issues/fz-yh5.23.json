@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:06:35Z",
+  "description": "Proposed by Callables; user approved 2026-11-25. Evidence: 'when c == [1]' is refused, while 'c in [1, 2]' compiles; Elixir accepts both. No known caller. Acceptance: a fixture guards on a non-empty list literal on all three paths.",
+  "id": "fz-yh5.23",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 3,
+  "status": "open",
+  "title": "A list literal with elements is a guard operand, as in Elixir",
+  "type": "task",
+  "updated_at": "2026-11-25T16:06:35Z"
+}
