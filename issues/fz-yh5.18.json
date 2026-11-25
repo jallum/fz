@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:26:29Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A callable bound to a name by a case or clause head crosses no boxed seam",
   "type": "bug",
-  "updated_at": "2026-11-25T13:26:29Z"
+  "updated_at": "2026-11-25T13:26:30Z"
 }
