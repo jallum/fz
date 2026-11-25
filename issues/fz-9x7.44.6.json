@@ -19,11 +19,15 @@
     {
       "text": "Callables, 2026-11-20: the failure record stays in scope. Raised { kind, value, name } (process.rs:264): once fz_throw/fz_exit/fz_panic take stored_value, Raised.value becomes a Stored (traced by kind; take() at ir_interp/backend.rs:2523 converts it back), or raise() (failure.rs:292) would box it again at :332. Handler-closure captures (materialize_outcome_closure, :324) already store (word, kind). The walkthrough page covers this.",
       "timestamp": "2026-11-20T21:34:10Z"
+    },
+    {
+      "text": "User accepted 2026-11-25 (relayed by Callables): commit (b) lands as is - send returns msg; pins 01711 and 00563 re-pinned with their mechanism stated. Data (Callables scratchpad older/report.md part A): shared-binary marks cause zero extra buffer copies or allocations on every probe; instructions within noise. No reorder of .44.1/.44.15, no split.",
+      "timestamp": "2026-11-25T20:20:49Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Message and failure entries take a stored word and its kind",
   "type": "task",
-  "updated_at": "2026-11-21T12:22:47Z"
+  "updated_at": "2026-11-25T20:20:49Z"
 }
