@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T18:56:54Z",
+  "description": "Proposed by Elixir Parity; user approved 2026-11-25, P2. Owner chosen by the Coordinator: fz-engine (recursive return types). Evidence: in :unicode's scan, the recursion's left comes back typed any although the function has a @spec. Witness: lib/unicode.fz scan/feed on branch fz-mue.84/charlist-interp (found by the fz-mue.84 builder). Not fz-i89 (a caller trusting a spec's result for an unproven argument row). First step: confirm whether a recursive function's own return ignores its declared @spec return, or only on unproven rows. Acceptance: the witness's return reads as the spec's type, pinned by a type dump or work pin, on all three paths.",
+  "id": "fz-9zq.30",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A recursive function's return type is its @spec's",
+  "type": "bug",
+  "updated_at": "2026-11-25T18:56:54Z"
+}
