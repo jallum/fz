@@ -19,11 +19,15 @@
     {
       "text": "Narrowed by the user 2026-11-25 (relayed by Elixir Parity): keeps only defimpl String.Chars, for: List. Split out: fz-mue.92 (:unicode.characters_to_binary/1, List.to_string/1) and fz-mue.93 (JSON.decode's type). Cost measured before the split: +683 derivations / +6327 reads; re-measure after fz-mue.93 and fz-yh5.24 land.",
       "timestamp": "2026-11-25T18:50:14Z"
+    },
+    {
+      "text": "2026-11-25 (from JSON's measurement): typing JSON.decode doesn't remove the cost. A decoded value can be a list, so \"#{v}\" must reach the List impl, as in Elixir. All five distiller interpolation sites stayed any. fz-mue.93 is parked and its block on this ticket removed. The remaining lever is is_binary narrowing (fz-yh5.24) for the map-key sites, plus map-type closure (fz-engine's decision). Otherwise +683/+6327 is the real price, and the user decides it on its merits when this is picked up. Evidence: fz-otp-json/probes/mue93/FINDINGS.md.",
+      "timestamp": "2026-11-25T20:07:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "defimpl String.Chars, for: List: a charlist interpolates as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:50:14Z"
+  "updated_at": "2026-11-25T20:07:39Z"
 }
