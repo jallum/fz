@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:25:54Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/KbszCvcJVmdjyPfSaD7xks (step 2 of 5). A recipe row checked against step 1's runtime function.",
+  "id": "fz-9e2.10.2",
+  "labels": [],
+  "parent": "fz-9e2.10",
+  "priority": 2,
+  "status": "open",
+  "title": "Native code builds byte-aligned constructions inline",
+  "type": "task",
+  "updated_at": "2026-11-25T13:25:54Z"
+}
