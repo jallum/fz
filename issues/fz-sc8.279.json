@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T21:43:45Z",
+  "description": "Found by Optimize in the spawn cost breakdown (2026-11-25); filing approved by the user, filed by the Coordinator.\n\nEvidence (develop 271043e73): end_quantum (runtime/src/sched_core.rs:170-196) marks a process Exited, but nothing removes it from AotScheduler.tasks. aot_shim.rs:509 inserts each spawned child (and :334 the main process); there is no remove/retain/drain of tasks anywhere in runtime/src (checked with git grep). Every process is therefore freed only at program end (aot_shim.rs:600).\n\nConsequences: memory grows without bound in a long-running program that spawns; the end-of-program teardown costs ~2k cycles per process.\n\nSignal: a program that spawns N short-lived processes holds in-use bytes bounded by its live processes, not N (runtime telemetry at collection/exit, fz-9x7.16); the teardown cost leaves the end of program.",
+  "id": "fz-sc8.279",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "An exited process gives back its memory when it exits",
+  "type": "bug",
+  "updated_at": "2026-11-25T21:43:45Z"
+}
