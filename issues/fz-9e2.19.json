@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:55:26Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling (found writing fixture 01830 for fz-9e2.10.1 against Elixir). apply_endian_for_write and apply_endian_for_read return the value unchanged when the field width is not a multiple of 8. Elixir writes \u003c\u003c0x1abc::13-little\u003e\u003e low byte first, then the high 5 bits, and reads it back the same way. Old behaviour, not a regression. 01830 omits those rows today. Acceptance: odd-width little-endian rows restored in 01830 (or a sibling fixture), matching Elixir on interp, run and build, for both construction and match.",
+  "id": "fz-9e2.19",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 2,
+  "status": "open",
+  "title": "A little-endian integer whose width isn't a multiple of 8 is written and read as Elixir does",
+  "type": "bug",
+  "updated_at": "2026-11-25T13:55:26Z"
+}
