@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:06:28Z",
+  "description": "From: Optimize. User approved filing 2026-11-25 (qsort breakdown page https://claude.ai/artifact/BkvSuUNpkU7ZPXSn5PNeda, relayed by Optimize). Evidence: src/compiler2/fn_ctx.rs:536-546 reads a cell through fz_list_head_ref (57 instructions) and fz_list_tail_ref (23 instructions) (ir_runtime.rs:2063, 2081); together 26% of qsort's instructions. Target: one load and a tag mask each. Neighbour: fz-9x7.44.8 (list-head reads in the Stored lane) changes what a head read returns, not whether it is inline. Done when: a proven list cell's head and tail reads emit no runtime call, measured on the qsort probe.",
+  "id": "fz-yh5.27",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 1,
+  "status": "open",
+  "title": "A list cell's head and tail are read inline",
+  "type": "task",
+  "updated_at": "2026-11-25T20:06:28Z"
+}
