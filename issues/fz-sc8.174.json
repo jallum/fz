@@ -9,9 +9,9 @@
   "id": "fz-sc8.174",
   "labels": [],
   "parent": "fz-sc8",
-  "priority": 3,
+  "priority": 2,
   "status": "open",
   "title": "Enum.zip/1 and List.to_tuple/1",
   "type": "feature",
-  "updated_at": "2026-11-25T11:32:12Z"
+  "updated_at": "2026-11-25T13:22:10Z"
 }
