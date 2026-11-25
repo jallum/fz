@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:20:31Z",
+  "description": "Step C2 of fz-9x7.45; page /Users/j5n/Workspace/fz-9x7.45.html (artifact KbW7pSdbyg6xEHdS8qXHL4), revision 4 approved by the user 2026-11-25 ('accepted', relayed by Callables). Owner Callables; blocked by C1. Bench A/B at 1M elements plus the distiller and JSON workloads (bench slot via the Coordinator); then correct guides/memory.html, README.md and .agent/docs, which claim TRMC exists today.",
+  "id": "fz-9x7.45.3",
+  "labels": [],
+  "parent": "fz-9x7.45",
+  "priority": 2,
+  "status": "open",
+  "title": "Filling holes in place is measured on the bench, and the docs state what it does",
+  "type": "task",
+  "updated_at": "2026-11-25T20:20:31Z"
+}
