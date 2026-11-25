@@ -20,11 +20,15 @@
     {
       "text": "Mechanism (Callables, 2026-11-25, interp on cd18bf4ab, fixture 01199): with MAX_ALTERNATIVES = 1 the failure clears, and with C2's not disabled it still fails. escape/1's first clause, when is_atom(value) or is_number(value) or is_binary(value), now splits into rows that each narrow value, so escape/1's return becomes a precise recursive type. #903's improper-list arm [{:|, [], [escape(head), escape(tail)]}] adds a second recursion path, and each round nests one more μ that the fold does not merge. Neither commit alone fails. Same class as fz-9zq.23; the reduced program is with fz-engine. Revert PR: #912.",
       "timestamp": "2026-11-25T12:22:11Z"
+    },
+    {
+      "text": "Blocks fz-mue.12 (Elixir Parity, 2026-11-25): since the #901 revert, def f({m, _, c}) when is_atom(c) or c === [] is refused with 'entry guards for f/1 are not dispatch-pure' (g1.fz). Macro.quoted_literal?/1 (lib/macro.fz:107) hits it, and Record's hoist_expressions needs that.",
+      "timestamp": "2026-11-25T13:55:23Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "or and not in a guard are matrix rows and miss edges",
   "type": "bug",
-  "updated_at": "2026-11-25T13:55:20Z"
+  "updated_at": "2026-11-25T13:55:23Z"
 }
