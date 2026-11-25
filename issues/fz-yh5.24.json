@@ -13,11 +13,15 @@
     {
       "text": "Callables, 2026-11-25: the is_function repro already prunes on develop 12e7ceba3 (no dead_arm, no Fail node; with mue82's patch, Enum.max/2 compiles only the sorter path, 703 vs 639 jobs). Likely fz-yh5.13 (#933), inferred not bisected. Undecided on develop: not is_function(g,0) and 'or' over is_function/size tests keep a runtime guard (complement() returns None for Arity, MapSize, ByteSize, Cons, Equal, MapKeyPresent; compiler2/dispatch.rs:172); a body-level if is_integer(x) on a known int compiles both branches. One authority (apply_proof's core in dispatch_reachability.rs) plus three weaker re-derivations (unfold decide_at_constant, native lane folds, receive settled_by_lane). Callables is preparing a re-scope page for the user.",
       "timestamp": "2026-11-25T17:48:21Z"
+    },
+    {
+      "text": "Witness from Elixir Parity (fz-mue.84 builder, 2026-11-25): an is_binary(x) guard does not narrow x in the clause body, so :unicode compiles five functions twice. Probe /Users/j5n/Workspace/fz-otp-json/probes/mue84/ and the builder's report. Blocks fz-mue.84's cost.",
+      "timestamp": "2026-11-25T18:50:16Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A type test proven by its subject's type decides its arm at compile time, for every type test",
   "type": "task",
-  "updated_at": "2026-11-25T18:50:12Z"
+  "updated_at": "2026-11-25T18:50:16Z"
 }
