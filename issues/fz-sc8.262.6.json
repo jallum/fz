@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:10:55Z",
+  "description": "Proposed by JSON; user approved the fz-sc8.262 split 2026-11-25 (relayed by JSON), including leaving lookups that don't show. Census rows B3 to B11: measure each on the distiller compile; fix those that show; record the rest in the census with the reason they are left.",
+  "id": "fz-sc8.262.6",
+  "labels": [],
+  "parent": "fz-sc8.262",
+  "priority": 2,
+  "status": "open",
+  "title": "The remaining id lookups are measured, and those that show are fixed",
+  "type": "task",
+  "updated_at": "2026-11-25T17:10:55Z"
+}
