@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:03:50Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Elixir Parity; split out of fz-9un). #791's checklist needs inspect's printable_limit: (fz-9un bundles ten Inspect.Opts keys; #791 needs only this one). Today Kernel.checked_inspect_options/2 raises ArgumentError on it. Acceptance: an oracle fixture (01958) covering strings and charlists over and under the limit, and :infinity, matching Elixir on three paths. fz-9un keeps the rest.",
+  "id": "fz-mue.85",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "inspect/2 accepts printable_limit:, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-25T16:03:50Z"
+}
