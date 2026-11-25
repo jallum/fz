@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T19:30:59Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An extern is called without a wrapper function",
   "type": "task",
-  "updated_at": "2026-11-25T19:30:59Z"
+  "updated_at": "2026-11-25T19:31:02Z"
 }
