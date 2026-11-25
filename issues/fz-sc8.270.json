@@ -11,7 +11,7 @@
   "parent": "fz-sc8",
   "priority": 2,
   "status": "open",
-  "title": "A for whose generator pattern can fail keeps its elements' type",
+  "title": "A map pattern with a binary key binds the map's value type",
   "type": "bug",
-  "updated_at": "2026-11-25T19:32:33Z"
+  "updated_at": "2026-11-25T19:36:40Z"
 }
