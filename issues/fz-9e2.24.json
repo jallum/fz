@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:21:28Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A construction whose constant segment is the wrong type fails with Elixir's message",
   "type": "bug",
-  "updated_at": "2026-11-25T20:21:28Z"
+  "updated_at": "2026-11-25T20:21:31Z"
 }
