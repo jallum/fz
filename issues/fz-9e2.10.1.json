@@ -1,7 +1,9 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9e2.10.2"
+  ],
   "created": "2026-11-25T13:25:53Z",
   "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/KbszCvcJVmdjyPfSaD7xks (step 1 of 5). Deletes fz_bs_begin/fz_bs_finalize, Process.bs_builder and its Vec, and bit-by-bit writes of whole-byte fields. Folds in a defect fix: \u003c\u003c1.0::float-size(16)\u003e\u003e passes the construction contract then aborts in fz_bs_write_word. Acceptance per the page; three paths agree.",
   "id": "fz-9e2.10.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A construction is sized first and filled once by the runtime",
   "type": "task",
-  "updated_at": "2026-11-25T13:25:58Z"
+  "updated_at": "2026-11-25T13:26:02Z"
 }
