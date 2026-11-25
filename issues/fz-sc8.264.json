@@ -2,14 +2,15 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T20:09:53Z",
   "created": "2026-11-25T17:19:25Z",
   "description": "Proposed by Bugs and Cleanup; user approved 2026-11-25, verbatim: \"...but we support `not` in guards already? let's fix this oversight.\" Evidence: Kernel.not(false) fails with parse/expected-token \"expected name after `.`, got Not\"; Elixir prints true, and true |\u003e Kernel.not() prints false. fz already accepts not as an operator in bodies and guards; only the name after `.` in a remote call is refused. Likely the same for the other keyword-operator names (and, or, in, when); only not is probed. First step: probe every keyword-operator name after `.`. Acceptance: a fixture calling Kernel.not/1 (and each other keyword-operator function Kernel exports) remotely and through a pipe matches Elixir on interp, run and build.",
   "id": "fz-sc8.264",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A remote call to an operator-named function parses, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T17:19:26Z"
+  "updated_at": "2026-11-25T20:09:53Z"
 }
