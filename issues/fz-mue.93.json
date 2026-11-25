@@ -13,9 +13,9 @@
       "timestamp": "2026-11-25T19:22:29Z"
     }
   ],
-  "priority": 2,
+  "priority": 4,
   "status": "open",
   "title": "JSON.decode's result has JSON's type",
   "type": "task",
-  "updated_at": "2026-11-25T20:08:00Z"
+  "updated_at": "2026-11-25T20:08:01Z"
 }
