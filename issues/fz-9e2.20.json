@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:55:28Z",
-  "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling; named in fz-9e2.7's scope as proposed separately, never filed. byte_size/1 and bit_size/1 applied to a literal binary fold to a constant at the byte_size/bit_size rows from fz-9e2.7.1. Separate from fz-9e2.10.5, which folds a constant construction into a literal. Acceptance: native dump of byte_size(\"abc\") is a constant; three paths agree; no pin rises.",
+  "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling; named in fz-9e2.7's scope as proposed separately, never filed. byte_size/1 and bit_size/1 applied to a literal binary fold to a constant at the byte_size/bit_size rows from fz-9e2.7.1. Separate from fz-9e2.10.5, which folds a constant construction into a literal. Acceptance: native dump of byte_size(\"abc\") is a constant; three paths agree; no pin rises.\n\nParked 2026-11-25 (user). No compiler step folds a call on a literal argument. byte_size is an inlined guarded call, so the literal reaches the extern only as a block param (FNIR: ConstBitstring v0 -\u003e Goto chain -\u003e Extern(fz_bitstring_byte_extent, [v6, v7])). The only compile-time literal facts are CodegenCache's scalar tables (env.rs:117,120), and they don't survive block params. A fold needs a literal BoundValue variant or a propagated literal-length table: new machinery for a rare pattern.",
   "id": "fz-9e2.20",
   "labels": [],
   "parent": "fz-9e2",
-  "priority": 3,
+  "priority": 4,
   "status": "open",
   "title": "byte_size and bit_size of a literal are a constant",
   "type": "task",
-  "updated_at": "2026-11-25T13:55:28Z"
+  "updated_at": "2026-11-25T20:21:08Z"
 }
