@@ -2,7 +2,6 @@
   "assignee": "Elixir Parity",
   "blocked_by": [
     "fz-mue.92",
-    "fz-mue.93",
     "fz-yh5.24"
   ],
   "blocks": [],
@@ -29,5 +28,5 @@
   "status": "open",
   "title": "defimpl String.Chars, for: List: a charlist interpolates as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T20:07:39Z"
+  "updated_at": "2026-11-25T20:07:58Z"
 }
