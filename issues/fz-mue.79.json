@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:26:31Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "def unquote(:\"call_#{name}\")(v) defines a function with the computed name",
   "type": "bug",
-  "updated_at": "2026-11-25T13:26:31Z"
+  "updated_at": "2026-11-25T13:26:33Z"
 }
