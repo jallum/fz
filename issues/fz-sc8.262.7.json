@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T19:10:09Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A name is found in a namespace without walking its bindings",
   "type": "task",
-  "updated_at": "2026-11-25T19:10:09Z"
+  "updated_at": "2026-11-25T19:10:17Z"
 }
