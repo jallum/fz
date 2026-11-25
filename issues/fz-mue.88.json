@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:09:52Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "List.flatten/1,2",
   "type": "feature",
-  "updated_at": "2026-11-25T17:09:52Z"
+  "updated_at": "2026-11-25T17:09:54Z"
 }
