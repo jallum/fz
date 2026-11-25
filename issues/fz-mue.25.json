@@ -13,11 +13,15 @@
     {
       "text": "Owner: JSON (taken 2026-11-19, agreed with Elixir Parity), in parallel with Elixir Parity's walk.",
       "timestamp": "2026-11-19T04:55:48Z"
+    },
+    {
+      "text": "PR #940 (fd422dc04): fixture 01868 compiles at ~11,330 requests (was 50,259, over budget, before #916). Closes on merge.",
+      "timestamp": "2026-11-25T15:20:58Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A program that reaches OtpJSON.decode_continue/2 compiles within the request budget",
   "type": "bug",
-  "updated_at": "2026-11-25T15:20:57Z"
+  "updated_at": "2026-11-25T15:20:58Z"
 }
