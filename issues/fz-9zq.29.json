@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T16:58:43Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A fold whose clauses each update a different key of a map finishes analysis",
   "type": "bug",
-  "updated_at": "2026-11-25T16:58:43Z"
+  "updated_at": "2026-11-25T16:58:44Z"
 }
