@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:10:12Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Enum.max/min take a sorter or a compare/2 module, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T17:10:12Z"
+  "updated_at": "2026-11-25T17:10:14Z"
 }
