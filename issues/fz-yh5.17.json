@@ -18,11 +18,15 @@
     {
       "text": "User approved revision 2 (design D) on 2026-11-25: a callable arm admits a closure by its code and, when the annotation does not settle it, by the values it holds. Page https://claude.ai/artifact/4HqbSPHirvjTmnSiM9S59p. A3 (collapse per-member activations) is out of scope.",
       "timestamp": "2026-11-25T14:49:06Z"
+    },
+    {
+      "text": "Draft PR #941 (82ca069ac on 6014f8bbc), design D; fixtures 02020-02023 (02022 = EP's closure_union_hof).",
+      "timestamp": "2026-11-25T15:44:52Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A dispatch judged exhaustive matches every value that reaches it",
   "type": "bug",
-  "updated_at": "2026-11-25T14:49:06Z"
+  "updated_at": "2026-11-25T15:44:52Z"
 }
