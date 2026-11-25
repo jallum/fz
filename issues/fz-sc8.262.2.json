@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:10:01Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A call site's result is read from the call-site table",
   "type": "task",
-  "updated_at": "2026-11-25T17:10:01Z"
+  "updated_at": "2026-11-25T17:10:04Z"
 }
