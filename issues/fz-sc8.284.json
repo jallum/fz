@@ -7,9 +7,15 @@
   "id": "fz-sc8.284",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Refuted (Optimize + Binary Handling, 2026-11-25): unreachable by construction. compile_arm_sequence (src/dispatch_matrix/mod.rs:1010) is the only maker of shared nodes; the shared-prefix test that binds a field is one node dominating every arrival, so all arrivals hold the same Var; the only arrival without it is that test's miss edge, whose next question binds its own fields (see receive.rs:420 doc). Evidence: Optimize's 8 targeted probes + all 146 \u003c\u003c fixtures never reached the loud error; BH's builder logged every join over all fixtures, the distiller, JSON and candidate shapes: zero joins with differing end Vars. A broken invariant fails loudly (incomplete_native_program), never as a wrong result. Resolution: field_ends becomes an expect naming the dominance reason (lands with 9e2.9.2); the meet keeps entries every arrival agrees on.",
+      "timestamp": "2026-11-25T22:40:52Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A dispatch join keeps a field its arrivals bound to different variables",
   "type": "bug",
-  "updated_at": "2026-11-25T22:40:50Z"
+  "updated_at": "2026-11-25T22:40:52Z"
 }
