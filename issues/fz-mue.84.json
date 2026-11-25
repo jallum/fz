@@ -1,7 +1,8 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
-    "fz-mue.92"
+    "fz-mue.92",
+    "fz-mue.93"
   ],
   "blocks": [],
   "created": "2026-11-25T16:03:47Z",
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "A charlist interpolates as its characters, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:50:09Z"
+  "updated_at": "2026-11-25T18:50:11Z"
 }
