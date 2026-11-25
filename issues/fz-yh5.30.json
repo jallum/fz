@@ -9,7 +9,7 @@
   "parent": "fz-yh5",
   "priority": 1,
   "status": "open",
-  "title": "A node rebuilt by Macro.postwalk inside Enum.map keeps its values on run and build",
+  "title": "A clause narrowing a shared dispatch value doesn't change that value's type for the other clauses",
   "type": "bug",
-  "updated_at": "2026-11-25T23:00:44Z"
+  "updated_at": "2026-11-25T23:00:45Z"
 }
