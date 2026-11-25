@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T16:06:33Z",
+  "description": "Proposed by Callables; user approved 2026-11-25. Evidence: guard_expr_from_ast (pattern.rs ~683) and walk_guard_calls (jobs/dispatch.rs ~611) each keep their own list of guard operand forms, and #944 (fz-yh5.20) had to add [] to both. Acceptance: one list of operand forms, which both consumers read.",
+  "id": "fz-yh5.22",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A guard's operand forms are listed once",
+  "type": "task",
+  "updated_at": "2026-11-25T16:06:33Z"
+}
