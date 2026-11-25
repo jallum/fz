@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:37:30Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Calling an extern costs a root no analysis of the extern",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:30Z"
+  "updated_at": "2026-11-25T22:37:31Z"
 }
