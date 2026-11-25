@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:29:15Z",
+  "description": "Proposed by fz-engine (2026-11-25); filed by the Coordinator. Evidence: /Users/j5n/Workspace/fz-probes/cljoin/.\n\nOne type difference of two N-arrow unions costs N^3/2 equality tests in merge_clauses (types/dnf.rs); peaks at 0.67M on real fixtures, synthetic otherwise. Prototype B: merge_clauses returns the other side when one is empty; with A it took escaping 1600 from 39.9 s to 9.3 s; lib 2785 and fixture_matrix 4441 pass.\n\nSignal: a work-count test showing the empty-side merge does no comparisons.",
+  "id": "fz-t93.35",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 3,
+  "status": "open",
+  "title": "A clause merge with an empty side is the other side",
+  "type": "task",
+  "updated_at": "2026-11-25T22:29:15Z"
+}
