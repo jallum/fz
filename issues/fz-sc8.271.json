@@ -9,9 +9,15 @@
   "id": "fz-sc8.271",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Reassigned Optimize -\u003e JSON 2026-11-25 (Coordinator): shares one lookup with fz-sc8.270 ('value at this key of this map type'), one owner for both. After both, re-run /Users/j5n/Workspace/fz-otp-json/probes/mue93/json_experiment.diff: with the .270 prototype plus the JSON spec the distiller still sits at derivations 19,718 vs ceiling 18,999 and reads 144,385 vs 137,613, all five to_string sites still any.",
+      "timestamp": "2026-11-25T19:36:44Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Map.get, Map.keys and iteration over a map carry the map's key and value types",
   "type": "feature",
-  "updated_at": "2026-11-25T19:36:43Z"
+  "updated_at": "2026-11-25T19:36:44Z"
 }
