@@ -1,6 +1,8 @@
 {
   "assignee": "Binary Handling",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9e2.10.2"
+  ],
   "blocks": [],
   "created": "2026-11-25T13:25:54Z",
   "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/KbszCvcJVmdjyPfSaD7xks (step 3 of 5). Calls the existing alloc_concatenation, making a growing \u003c\u003cacc::binary, x\u003e\u003e linear (measured 23,907 instr/step vs BEAM 143). fz-nml.29 step 3 (append_with), when filed, replaces this one call and depends on this ticket.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A leading binary field is an append",
   "type": "task",
-  "updated_at": "2026-11-25T13:25:59Z"
+  "updated_at": "2026-11-25T13:26:03Z"
 }
