@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:55:26Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A little-endian integer whose width isn't a multiple of 8 is written and read as Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-25T13:55:26Z"
+  "updated_at": "2026-11-25T13:55:27Z"
 }
