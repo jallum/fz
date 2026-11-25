@@ -19,7 +19,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "A charlist interpolates as its characters, as in Elixir",
+  "title": "defimpl String.Chars, for: List: a charlist interpolates as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:50:12Z"
+  "updated_at": "2026-11-25T18:50:13Z"
 }
