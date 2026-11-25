@@ -11,11 +11,15 @@
     {
       "text": "From JSON, 2026-11-25: build also times out at 300 s (exit 124, inside AnalyzeActivation) for four clauses over four keys and four clauses over five keys.",
       "timestamp": "2026-11-25T17:10:42Z"
+    },
+    {
+      "text": "fz-engine round 1 (2026-11-25, /Users/j5n/Workspace/fz-probes/zq29/paper.md): not the fold (fz-9zq.23). The fold never fires; the accumulator converges in 4 rounds; jobs/derivations/requests grow +10/+10/+1 per key. Time is inside single type operations: the accumulator is a union of 2^k maps (no map counterpart of tuple rectangle fusion), and subtyping among n map clauses negates a DNF as a ~2^n product (union of n distinct maps, no fold: 0.07 s at n=8, 2.2 s at n=12, killed at n=14). The fz-9zq.23 prototype changes nothing. Independent of .28 and .23. Round 2 prototypes a polynomial emptiness check for map clauses (cross-checked against the old one) and map-clause fusion, then a page.",
+      "timestamp": "2026-11-25T17:33:10Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A fold whose clauses each update a different key of a map finishes analysis",
   "type": "bug",
-  "updated_at": "2026-11-25T17:10:42Z"
+  "updated_at": "2026-11-25T17:33:10Z"
 }
