@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:21:28Z",
+  "description": "From Binary Handling; user approved proposing 2026-11-25 (relayed by BH). def f(), do: \u003c\u003c:a\u003e\u003e raises ArgumentError 'argument error' in Elixir (the compiler-known constant case). fz raises 'construction of binary failed: segment 1 of type 'integer': expected an integer but got: :a', which Elixir gives only for run-time values. Done when: a construction whose constant segment has the wrong type fails with Elixir's message on interp, run and build, pinned by a fixture.",
+  "id": "fz-9e2.24",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 3,
+  "status": "open",
+  "title": "A construction whose constant segment is the wrong type fails with Elixir's message",
+  "type": "bug",
+  "updated_at": "2026-11-25T20:21:28Z"
+}
