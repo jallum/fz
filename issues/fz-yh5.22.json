@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T16:06:33Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A guard's operand forms are listed once",
   "type": "task",
-  "updated_at": "2026-11-25T16:06:33Z"
+  "updated_at": "2026-11-25T16:06:34Z"
 }
