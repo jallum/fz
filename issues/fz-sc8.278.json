@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:07:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A spec can use a type variable as a map key",
   "type": "feature",
-  "updated_at": "2026-11-25T20:07:54Z"
+  "updated_at": "2026-11-25T20:07:56Z"
 }
