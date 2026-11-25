@@ -2,14 +2,15 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T18:57:17Z",
   "created": "2026-11-25T17:10:51Z",
   "description": "Proposed by JSON; user approved the fz-sc8.262 split 2026-11-25 (relayed by JSON). Census row B2: runtime_demand.rs:758 and :1757 scan the joins per value inside a worklist. Acceptance: joins keyed by the delivered value; output and distiller pins unchanged or lowered.",
   "id": "fz-sc8.262.5",
   "labels": [],
   "parent": "fz-sc8.262",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A delivered join is found by the value it delivers",
   "type": "task",
-  "updated_at": "2026-11-25T17:10:53Z"
+  "updated_at": "2026-11-25T18:57:17Z"
 }
