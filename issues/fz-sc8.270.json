@@ -9,9 +9,15 @@
   "id": "fz-sc8.270",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Re-diagnosed by JSON 2026-11-25 (probes: /Users/j5n/Workspace/fz-otp-json/probes/sc8-270/NOTES.md): for is innocent. project_subject in src/compiler2/dispatch_reachability.rs (~479), MapValue arm, turns the pattern key into a map key via GroundValue::as_map_key, which answers only for atoms and ints and otherwise returns types.any(). On %{atom =\u003e integer}, case m do %{a: x} -\u003e x end types x as int; on %{binary =\u003e integer}, %{\"a\" =\u003e x} types x as any; Enum.map with fn %{\"a\" =\u003e x} -\u003e x end widens likewise. The earlier 'keeps the type' cases never used the bound variable. Same question as fz-sc8.271 ('value at this key of this map type'); r[\"a\"] already answers it and Map.get(r, \"a\") does not, so there are at least two implementations today. One owner for .270 and .271, one lookup (Coordinator decision). Prototype via domain_lookup (prototype_binary_key_projection.diff in the probe dir) fixes every probe but adds nil to the answer though the matched key is present; not the final shape.",
+      "timestamp": "2026-11-25T19:36:41Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A map pattern with a binary key binds the map's value type",
   "type": "bug",
-  "updated_at": "2026-11-25T19:36:40Z"
+  "updated_at": "2026-11-25T19:36:41Z"
 }
