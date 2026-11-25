@@ -7,9 +7,15 @@
   "id": "fz-9e2.21",
   "labels": [],
   "parent": "fz-9e2",
+  "comments": [
+    {
+      "text": "Correction from the build (BH, 2026-11-25): BEAM's rule is three steps - sizing, then the leading append, then writing in segment order (erts instr_bs.cpp:1442; beam_core_to_ssa expr_binary); the first failing step names the segment. \u003c\u003ca,b,c\u003e\u003e with three bad values names segment 1, not 2; only a leading append moves it. fz matches Elixir on 43 shapes. PR #976, fixture 01840.",
+      "timestamp": "2026-11-25T21:01:36Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A construction with several bad segments names the segment Elixir names",
   "type": "bug",
-  "updated_at": "2026-11-25T16:03:49Z"
+  "updated_at": "2026-11-25T21:01:36Z"
 }
