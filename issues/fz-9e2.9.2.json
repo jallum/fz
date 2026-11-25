@@ -11,9 +11,15 @@
   "id": "fz-9e2.9.2",
   "labels": [],
   "parent": "fz-9e2.9",
+  "comments": [
+    {
+      "text": "Paused 2026-11-25 (Binary Handling): approved step 3 does not hold. Each clause head is one whole-shape Bitstring question and compile_arm_sequence shares only equal first questions; \"false\" ([f32,f8,rest]) never equals \"true\" ([f32,rest]); the equal-width cut alone raised reads in val 3 -\u003e 5. Options being scoped: split a bitstring question into per-field-run questions (native, interp, receive), or a cheaper sound read-reuse rule. Revised page to the user before building. fz-9e2.9.3 and .9.4 held pending the re-plan.",
+      "timestamp": "2026-11-25T19:28:56Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Sibling literal clauses share one read",
   "type": "task",
-  "updated_at": "2026-11-25T13:26:05Z"
+  "updated_at": "2026-11-25T19:28:56Z"
 }
