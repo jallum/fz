@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:07:54Z",
+  "description": "From: JSON; approved by the user 2026-11-25 (page https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON). A @spec with a type variable as a map key is refused today: 'a type variable or a protocol is not a kind of key'. Needed by Enum.frequencies, Enum.group_by, Map.new, Map.drop and Map.take specs. Owner chosen by the Coordinator: fz-engine (map type model, next to 'A written map type holds only the keys it names'). Done when: such a spec is admitted and a call instantiates the variable, pinned by a fixture.",
+  "id": "fz-sc8.278",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A spec can use a type variable as a map key",
+  "type": "feature",
+  "updated_at": "2026-11-25T20:07:54Z"
+}
