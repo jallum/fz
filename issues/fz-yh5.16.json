@@ -11,9 +11,15 @@
   "id": "fz-yh5.16",
   "labels": [],
   "parent": "fz-yh5",
+  "comments": [
+    {
+      "text": "Folded in by the user 2026-11-25 (proposal by Make Distiller Fast, 'A reduction check reads the process pointer where it lies'): in the pending-call probe (page https://claude.ai/artifact/REdzotwtihuF57Q2GKvQ6M) each reduction check copies x21 into another register twice and tests the counter ([x21+0x4b0]) with a separate compare after the subtract; these are among the 77 unexplained instructions of the 132-instruction pending call. Count on the distiller not yet measured.",
+      "timestamp": "2026-11-25T17:13:51Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A rarely taken runtime call costs the function nothing, and a call step moves no value twice",
   "type": "feature",
-  "updated_at": "2026-11-25T11:31:14Z"
+  "updated_at": "2026-11-25T17:13:51Z"
 }
