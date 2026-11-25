@@ -2,14 +2,15 @@
   "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T17:09:50Z",
   "created": "2026-11-25T15:05:11Z",
   "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling (fz-9e2.10.3 builder). IO.inspect([1,2], label: \"x\") fails with resolve/unknown-import: module IO does not export inspect/2. Elixir prints x: [1, 2] and returns the value. Board: fz-mue.49 and fz-sc8.162 cover only line wrapping. Acceptance: IO.inspect/2 with the label option (and the opts IO.inspect/2 shares with inspect/2) matches Elixir on three paths.",
   "id": "fz-mue.83",
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "IO.inspect/2 prints its value with options, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T15:05:12Z"
+  "updated_at": "2026-11-25T17:09:50Z"
 }
