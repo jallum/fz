@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T13:25:53Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A construction is sized first and filled once by the runtime",
   "type": "task",
-  "updated_at": "2026-11-25T13:25:53Z"
+  "updated_at": "2026-11-25T13:25:58Z"
 }
