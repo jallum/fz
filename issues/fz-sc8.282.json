@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:02:10Z",
-  "description": "Found by Binary Handling during fz-sc8.220 research (2026-11-25); filed by the Coordinator. Same family as fz-sc8.275 (a lib function nothing calls costs no derivations).\n\nOn develop, when an owner stops minting a lambda, the lambda's DeriveRuntimeDemand job still runs: it is woken because its first run still has a RuntimeDemandInput owner, and nothing consumes the result. Evidence: answering those activations' inputs with a deliberately wrong empty slice changes no test outcome. Lib tests that exercise it:\n- a_lambda_its_owner_no_longer_mints_is_retired_not_rebuilt_from_the_owner\n- several_lambdas_an_owner_stops_minting_are_all_retired\n- a_retired_lambda_its_owner_mints_again_is_rebuilt\n- compiler2_redefining_main_retracts_the_old_root_frontier_and_activates_foo\n- backend_construction_identity_survives_sibling_wrapper_insertion_and_withdrawal\n- generic_callable_owner_appears_and_withdraws_with_its_positioned_obligation\n\nSignal: a retired lambda has no DeriveRuntimeDemand activation in the job trace of those tests; the re-mint test still rebuilds it.",
+  "description": "Found by Binary Handling during fz-sc8.220 research (2026-11-25); filed by the Coordinator. Same family as fz-sc8.275 (a lib function nothing calls costs no derivations).\n\nOn develop, when an owner stops minting a lambda, the lambda's DeriveRuntimeDemand job still runs: it is woken because its first run still has a RuntimeDemandInput owner, and nothing consumes the result. Evidence: answering those activations' inputs with a deliberately wrong empty slice changes no test outcome. Lib tests that exercise it:\n- a_lambda_its_owner_no_longer_mints_is_retired_not_rebuilt_from_the_owner\n- several_lambdas_an_owner_stops_minting_are_all_retired\n- a_retired_lambda_its_owner_mints_again_is_rebuilt\n- compiler2_redefining_main_retracts_the_old_root_frontier_and_activates_foo\n- backend_construction_identity_survives_sibling_wrapper_insertion_and_withdrawal\n- generic_callable_owner_appears_and_withdraws_with_its_positioned_obligation\n\nSignal: a retired lambda has no DeriveRuntimeDemand activation in the job trace of those tests; the re-mint test still rebuilds it.\n\nRemoval in acceptance (BH, at fz-engine's request): fz-sc8.220 adds World::activation_input_types, whose arm answers key columns for an activation with no ActivationInputs rows (today: retired lambdas). Once a retired activation's demand is no longer woken, that arm becomes an expect (or covers roots only). This ticket closes only with that arm removed.",
   "id": "fz-sc8.282",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A retired lambda derives no runtime demand",
   "type": "bug",
-  "updated_at": "2026-11-25T22:02:11Z"
+  "updated_at": "2026-11-25T22:02:25Z"
 }
