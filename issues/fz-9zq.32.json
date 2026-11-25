@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T21:23:44Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Map clauses that differ only in their keys fuse into one clause",
   "type": "task",
-  "updated_at": "2026-11-25T21:23:44Z"
+  "updated_at": "2026-11-25T21:23:51Z"
 }
