@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:56:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A recursive function's return type is its @spec's",
   "type": "bug",
-  "updated_at": "2026-11-25T18:56:54Z"
+  "updated_at": "2026-11-25T18:56:56Z"
 }
