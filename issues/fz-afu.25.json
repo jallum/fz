@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T14:03:02Z",
+  "description": "Approved by the user, 2026-11-25. Proposed by Bugs and Cleanup (measured on #913 / fz-sc8.22.4).\npublish_scope (src/compiler2/.../source_publish.rs ~1100) publishes a FunctionSource derivation, carrying the reads accumulated so far, for every def of every module a program touches, whether or not anything calls it. The distiller calls IO.puts, so each new IO def costs it about 1 derivation and 2 reads: #913's IO.iodata_length/1 moved IO's DefineModule from 11 to 12 derivations and 32 to 34 reads, the only membership change across 13091 completions. Dropping the spec, an any spec, or moving the def all measure the same.\nGoal: a def's FunctionSource is published only when something demands it (proportional compilation).\nAcceptance: adding an uncalled def to a touched module moves no distiller counter; the distiller's ceilings fall by the uncalled defs' share; three paths agree.",
+  "id": "fz-afu.25",
+  "labels": [],
+  "parent": "fz-afu",
+  "priority": 3,
+  "status": "open",
+  "title": "A def is published only when something calls it",
+  "type": "task",
+  "updated_at": "2026-11-25T14:03:02Z"
+}
