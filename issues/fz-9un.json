@@ -15,11 +15,15 @@
     {
       "text": "From Elixir Parity, 2026-11-25: Elixir 1.19's IO.inspect/inspect ignore unknown options (IO.inspect(1, foo: 1) prints 1), while fz's checked_inspect_options raises ArgumentError.",
       "timestamp": "2026-11-25T16:08:19Z"
+    },
+    {
+      "text": "From Elixir Parity, 2026-11-25: charlists: :as_lists is now visible. List.to_string on a non-chardata list raises 'inspect/2 does not support option :charlists' where Elixir prints its message (documented deviation in PR #967, fz-mue.92). Repro: fz-otp-json/probes/mue84/inspect_charlists_as_lists.fz. Folded here rather than filed separately (Coordinator decision).",
+      "timestamp": "2026-11-25T19:32:46Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Inspect options beyond limit: (pretty, width, printable_limit, charlists, binaries, base, structs, safe, syntax_colors, custom_options)",
   "type": "feature",
-  "updated_at": "2026-11-25T16:08:19Z"
+  "updated_at": "2026-11-25T19:32:46Z"
 }
