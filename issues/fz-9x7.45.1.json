@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:20:28Z",
+  "description": "Step G of fz-9x7.45; page /Users/j5n/Workspace/fz-9x7.45.html (artifact KbW7pSdbyg6xEHdS8qXHL4), revision 4 approved by the user 2026-11-25 ('accepted', relayed by Callables). Owner GC. The destination kind and its forward; the open-holes list on Heap (read first at a minor, rebuilt each collection, ignored and rebuilt at a major); fill_destination for both field layouts as one plain store; the hole word skipped by every trace; loud refusals in send, copy, compare, hash and inspect; the list length in the gc event; the five collector tests listed on the page. Depended only on fz-sc8.22.2 (closed), so ready.",
+  "id": "fz-9x7.45.1",
+  "labels": [],
+  "parent": "fz-9x7.45",
+  "priority": 2,
+  "status": "open",
+  "title": "A destination is a heap kind the collector forwards, and open holes are listed on the heap",
+  "type": "task",
+  "updated_at": "2026-11-25T20:20:28Z"
+}
