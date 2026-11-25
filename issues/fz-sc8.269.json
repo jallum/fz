@@ -19,7 +19,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "[BUG] Compiling a chain of N small functions takes time proportional to N",
+  "title": "Compiling a chain of N small functions takes time proportional to N",
   "type": "bug",
-  "updated_at": "2026-11-25T19:30:39Z"
+  "updated_at": "2026-11-25T19:32:29Z"
 }
