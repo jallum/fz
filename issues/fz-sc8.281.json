@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T21:54:08Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Spawn takes one block sized to its closure",
   "type": "task",
-  "updated_at": "2026-11-25T21:54:08Z"
+  "updated_at": "2026-11-25T21:54:11Z"
 }
