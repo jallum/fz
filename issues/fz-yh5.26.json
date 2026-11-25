@@ -11,11 +11,15 @@
     {
       "text": "Related data from Callables (develop db1637b8f, build, 1M compares, instructions retired): int \u003c ~3/compare; atom \u003c and direct Kernel.compare ~400 each; atom == ~190. Atom cost is the runtime comparator (fz_value_cmp_ref -\u003e compare_values), not \u003c/2 or boxing; possibly the same path as qsort's 210/step. Table: Callables scratchpad older/report.md part C.",
       "timestamp": "2026-11-25T20:06:48Z"
+    },
+    {
+      "text": "Order settled by Optimize and Callables 2026-11-25: fz-yh5.27 (inline cell load) lands first; fz-9x7.44.8's Stored head read builds on it. fz-yh5.26 (Optimize) covers (a) a proven-int head read via list_head_int so the compare hits the raw fast path, and (b) an unproven head gets an inline INT tag test + icmp, with the runtime compare on the slow path; Callables carries (b) into the word-and-kind form in 44.8. (a) pending a dump confirming h is proven int.",
+      "timestamp": "2026-11-25T20:07:15Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An integer compared with a list head known to be an integer is an inline compare",
   "type": "bug",
-  "updated_at": "2026-11-25T20:06:48Z"
+  "updated_at": "2026-11-25T20:07:15Z"
 }
