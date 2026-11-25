@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:44:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A literal [] is admitted by a @spec whose list elements are tuples, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T22:44:57Z"
+  "updated_at": "2026-11-25T22:44:59Z"
 }
