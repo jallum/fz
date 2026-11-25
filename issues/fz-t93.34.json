@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:29:14Z",
+  "description": "Proposed by fz-engine (2026-11-25) from JSON's lead; filed by the Coordinator. Evidence: /Users/j5n/Workspace/fz-probes/cljoin/ (paper.md, table_*.txt, sample_*, cnt_*). Measured on develop 04364d6f6, dev build, fz2 interp.\n\nTable (user CPU s / instructions): escaping N=200 0.28 s/4.3G, 400 0.95 s/15.9G, 800 5.39 s/91.2G, 1600 39.9 s/638G; fnrefs 800 7.07 s, 1600 46.7 s; closures 800 12.3 s/216G, 1600 83 s/1,550G. Exponent per doubling 1.0 -\u003e 1.9 -\u003e 2.5 -\u003e 2.8 (cubic). Job count is linear (23N + 767); the cost per job grows.\n\nCause: each job conclusion runs ContributionMap::apply (semantic.rs, from world.rs conclude_exact), which refolds ALL contributors of an input slot through join_all. With N callers of one shared callee: join_assign calls ~N^2 (644,006 at 800), merge comparisons ~N^3/3 (172.6M at 800); 48% of samples on escaping_800.\n\nReal programs: distiller ~1% (longest join 31); fixture median 10 comparisons; 01868 dominated (19.5G instr -\u003e 6.95G with prototype A).\n\nDirection: C first — no refold when a publisher's new value contains its old one (incremental join; predicted ~N^2); the refold-everything is the defect. Fall back to A (one sort + dedup per refold, ~10 lines: closures 1600 83 -\u003e 12 s) only if C cannot be exact where a publisher retracts. Note: a sort is a barrier; A needs that justification if chosen.\n\nAcceptance: the three families' instruction counts grow at most quadratically from N=200 to 1600, pinned by a work count (not a clock); 01868's count falls; no plan changes.",
+  "id": "fz-t93.34",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "A slot's joined inputs cost in proportion to what changed",
+  "type": "bug",
+  "updated_at": "2026-11-25T22:29:14Z"
+}
