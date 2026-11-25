@@ -1,7 +1,9 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.9"
+  ],
   "created": "2026-11-25T18:50:03Z",
   "description": "Split from fz-mue.84 by the user 2026-11-25 (relayed by Elixir Parity). :unicode.characters_to_binary/1 and List.to_string/1, as in OTP and Elixir; string.erl (fz-mue.9) needs characters_to_binary/1. Built; costs about +1 on the distiller (re-measuring). Acceptance: oracle fixtures match Elixir on interp, run and build; distiller pins measured base vs change.",
   "id": "fz-mue.92",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": ":unicode.characters_to_binary/1 and List.to_string/1 are defined, as in OTP and Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T18:50:04Z"
+  "updated_at": "2026-11-25T18:50:08Z"
 }
