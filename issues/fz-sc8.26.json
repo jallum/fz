@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-sc8.20"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.12"
+  ],
   "created": "2026-10-17T21:40:20Z",
   "description": "Elixir: a variable that occurs twice in one pattern matches only equal values. fz ignores the repeat, and the last binding wins (planner bind, src/dispatch_matrix/pattern.rs:937; bind_outcome_arguments, src/compiler2/jobs/body.rs:2150; apply_pattern and bind_pattern Var arms rebind).\n\nProbe (scratch as/rep.fz versus rep.exs):\n- `def same({x, x}), do: :same` plus a fallback clause, called as same({1, 2}): Elixir gives :diff, fz gives :same.\n- `case {1, 2} do {y, y} -\u003e :same; _ -\u003e :diff end`: Elixir gives :diff, fz gives :same.\nThis is a silent wrong answer on every path.\n\nfz-sc8.20's Both(p1, p2) makes it reachable across `=` (`{x, _} = {_, x}`).\n\nShape: the planner needs a subject-to-subject equality question. RegionQuestion::equality compares only against a Const or Pinned ComparisonValue today. The first occurrence binds; each later occurrence equates its subject with the first one's. The body-match apply_pattern does the same with an assert.\n\nNot needed by the distiller; it sits at the end of the epic.\n\nThe same holds across a head's parameters: `def f(x, x), do: :same` plus `def f(_, _), do: :diff`, called as f(1, 1) and f(1, 2), gives {:same, :diff} in Elixir and {:same, :same} in fz.\n\nFolded in fz-sc8.116 (same rule, function-head sightings), 2026-11-25:\nIn Elixir, def f(_s, limit, limit) matches only when the 2nd and 3rd arguments are equal. fz ignores the repetition: with def f(_s, limit, limit), do: :same and def f(_s, _l, _a), do: :different, M.f(:x, 1, 2) returns :same (Elixir: :different), and fz warns type/redundant-clause that the second clause is unreachable. Silent wrong answer, reproduced on ad21e1635. Found by the fz-sc8.14 builder. A repeated pattern variable must bind once and compare (===) at every other occurrence, in function heads, case and receive patterns, and = matches, on all three paths, with the decision tree and redundancy check seeing the equality.\n\nSecond sighting (Elixir Parity, fz-mue.46 builder, 2026-11-20): def go([], m, m), do: :ok; def go([], _, name), do: {:bad, name}. go([], :m, :other) returns :ok (Elixir: {:bad, :other}), with a false type/redundant-clause warning on the second clause. Elixir's validate_struct! uses this pattern, so the struct! port depends on it. Repro: Elixir Parity's scratchpad fz-mue.46/p.fz.\n\nThird sighting (Elixir Parity, fz-mue.12 builder, 2026-11-25): Record's find_index and warn_on_duplicate_key rely on it (repro q5.fz in ../fz-otp-json/probes/mue12/): wrong index, a false redundant-clause, and a spurious duplicate-key warning on every record. Blocks fz-mue.12.",
   "id": "fz-sc8.26",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A variable repeated in one pattern requires equal values",
   "type": "bug",
-  "updated_at": "2026-11-25T13:55:17Z"
+  "updated_at": "2026-11-25T13:55:19Z"
 }
