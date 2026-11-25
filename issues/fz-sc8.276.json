@@ -5,7 +5,7 @@
     "fz-sc8.271"
   ],
   "created": "2026-11-25T20:07:52Z",
-  "description": "From: JSON; approved by the user 2026-11-25 ('proceed' on https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON). Needs a decision page first. Witness: map types are open by rule (.agent/docs/set-theoretic-types.md ~757), so 'which keys can this map hold' is honestly any: m[:zzz] on %{binary =\u003e integer} types as any. A one-line closing experiment (closing unnamed domains in map_of_entries) panics the native build at native_codegen/fn_ctx.rs:893 'cannot coerce atom and numeric raw ABI reprs'. Notes: /Users/j5n/Workspace/fz-otp-json/probes/sc8-271/DESIGN-NOTES.md. Blocks fz-sc8.271.",
+  "description": "From: JSON; approved by the user 2026-11-25 ('proceed' on https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON). Needs a decision page first. Witness: map types are open by rule (.agent/docs/set-theoretic-types.md ~757), so 'which keys can this map hold' is honestly any: m[:zzz] on %{binary =\u003e integer} types as any. A one-line closing experiment (closing unnamed domains in map_of_entries) panics the native build at native_codegen/fn_ctx.rs:893 'cannot coerce atom and numeric raw ABI reprs'. Notes: /Users/j5n/Workspace/fz-otp-json/probes/sc8-271/DESIGN-NOTES.md. Blocks fz-sc8.271.\n\nConstraint (from JSON, fz-sc8.277 / PR #981): Map.put/merge/update/delete/new answer bare map today, which is what keeps literal map types sound after sc8.277. If any of them comes to carry its input's type through, it must widen the written key's entry (e.g. %{m | \"a\" =\u003e \"x\"} widens the entry).",
   "id": "fz-sc8.276",
   "labels": [],
   "parent": "fz-sc8",
@@ -19,5 +19,5 @@
   "status": "open",
   "title": "A written map type holds only the keys it names",
   "type": "task",
-  "updated_at": "2026-11-25T20:15:20Z"
+  "updated_at": "2026-11-25T21:51:54Z"
 }
