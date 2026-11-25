@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T13:25:55Z",
+  "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/KbszCvcJVmdjyPfSaD7xks (step 5 of 5). Deletes the unreachable ByteSizeOf arm.",
+  "id": "fz-9e2.10.5",
+  "labels": [],
+  "parent": "fz-9e2.10",
+  "priority": 2,
+  "status": "open",
+  "title": "Constant fields fold to a literal",
+  "type": "task",
+  "updated_at": "2026-11-25T13:25:55Z"
+}
