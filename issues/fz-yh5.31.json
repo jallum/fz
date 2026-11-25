@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:39:00Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "qsort's list keeps the type list(int) through its recursion",
   "type": "bug",
-  "updated_at": "2026-11-25T22:39:00Z"
+  "updated_at": "2026-11-25T22:39:04Z"
 }
