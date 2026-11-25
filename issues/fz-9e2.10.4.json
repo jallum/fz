@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9e2.10.3"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9e2.10.5"
+  ],
   "created": "2026-11-25T13:25:55Z",
   "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/KbszCvcJVmdjyPfSaD7xks (step 4 of 5). Deletes fz_binary_concat. First traces the 04c chain (~130 instr of fz_bs_slice_ref per step with nothing taken apart) and proposes a ticket if it is a defect.",
   "id": "fz-9e2.10.4",
