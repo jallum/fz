@@ -2,6 +2,7 @@
   "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [
+    "fz-9x7.44.18",
     "fz-yh5.26"
   ],
   "created": "2026-11-25T20:06:28Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A list cell's head and tail are read inline",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:05Z"
+  "updated_at": "2026-11-25T22:37:06Z"
 }
