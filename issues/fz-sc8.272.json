@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T19:30:58Z",
+  "description": "Proposed by Bugs and Cleanup from the fz-sc8.22.5 research; user approved proposing (relayed by B\u0026C, 2026-11-25). On develop, 'defmacro m(), do: %S{a: 1, b: 2}' expands to {1, 2}; Elixir rejects it as an invalid quoted expression. The deep quoted-code check takes a two-field struct for a pair because tuple_arity() counts struct fields (structs share the STRUCT tag with tuples). Done when: a struct returned from a macro is refused as Elixir refuses it, pinned by a fixture.",
+  "id": "fz-sc8.272",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] A struct is not quoted code",
+  "type": "bug",
+  "updated_at": "2026-11-25T19:30:58Z"
+}
