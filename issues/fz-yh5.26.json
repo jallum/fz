@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:06:27Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An integer compared with a list head known to be an integer is an inline compare",
   "type": "bug",
-  "updated_at": "2026-11-25T20:06:27Z"
+  "updated_at": "2026-11-25T20:06:28Z"
 }
