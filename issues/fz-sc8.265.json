@@ -2,14 +2,15 @@
   "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T20:10:52Z",
   "created": "2026-11-25T17:40:44Z",
   "description": "Proposed by Optimize; user approved 2026-11-25, P2. Diagnosis corrected the cause: the trigger is a map or struct update whose result is discarded (P.upd(%{a: 0}) as a statement), not a call that never returns; P.upd(%{b: 0}) alone raises KeyError correctly. runtime_demand.rs:1964 already demands nothing of the base, but backend.rs:1001 (via update() at :1112) still emits every MapUpdate, while other constructors go through step_or_omitted_when_absent (backend.rs:1187). Interp fails too ('backend value 0 is unbound'), so the fault is upstream of both back ends. Repro:\n\n    defmodule P do\n      def upd(v), do: %{v | a: 1}\n    end\n    def main() do\n      P.upd(%{a: 0})\n      P.upd(%{b: 0})\n    end\n\nFix: updates join the one omission path; the step is kept whenever ok can be false. Acceptance: the program raises KeyError as Elixir does on all three paths (fixture 01990).",
   "id": "fz-sc8.265",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A map or struct update nothing reads is not emitted",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:18Z"
+  "updated_at": "2026-11-25T20:10:52Z"
 }
