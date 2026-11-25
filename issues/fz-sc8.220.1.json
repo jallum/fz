@@ -1,7 +1,9 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.282"
+  ],
   "created": "2026-11-25T23:30:27Z",
   "description": "Step R4 of fz-sc8.220's plan, as reviewed by fz-engine; proposed by Binary Handling, 2026-11-25.\n\nThe demand job reads World::activation_input_types and builds missing projections before it reads. This removes cause C1 of three.\n\nEvidence (BH):\n- Fixture 01842 goes from 9,935 views to 0 on all three paths.\n- a_head goes from 266 to 81 instructions per step.\n- Bench (2026-11-25, best of 5, full fz2 build): distiller +0.21% instructions, 00420 +0.13%; wall time flat.\n\nUser-approved rises (page 3niCtZQ5eccFT2BRz1Jq7k v4):\n- distiller ceilings: derivations 18,902 → 19,036, reads 136,238 → 141,708. Develop at 4b5765f1a stands at 18,934 / 136,345, so restate the rise against the base at rebase.\n- lib pins 2835 → 2846 and 472 → 483.\n- +12 bodies across 6 fixtures.\n\nRemaining steps of fz-sc8.220 (R3; R1+R2 as a Sum layout; the decoder measure; re-measuring fz-9e2.22) will be proposed separately.\n\nSignal: 01842 at 0 views on interp, run and build; the full gate passes with only the approved rises.",
   "id": "fz-sc8.220.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A demand is read against the inputs its callers pass",
   "type": "task",
-  "updated_at": "2026-11-25T23:30:28Z"
+  "updated_at": "2026-11-25T23:30:29Z"
 }
