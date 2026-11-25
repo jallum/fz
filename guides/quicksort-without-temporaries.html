@@ -110,7 +110,7 @@ list_cons_bytes  = 176          <span class="note">11 cons cells × 16 bytes eac
 struct_bytes     = 0            <span class="note">no tuples allocated</span>
 closure_bytes    = 64           <span class="note">the two closures the scheduler builds to start the program; the program makes none (the interpreter reports 0)</span>
 continuation_allocs = 40        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
-continuation_bytes  = 2240      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
+continuation_bytes  = 1808      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
 map_bytes        = 0
 </pre>
 
@@ -129,7 +129,7 @@ been published, the helper allocates a fresh cons instead.</p>
 JIT and AOT allocate no tuple structs and, beyond the two closures the scheduler
 builds to start the program, no closures on the ordinary run. The
 pending work of the recursive calls lives in continuation frames on the heap,
-40 of them, 2240 bytes allocated over the run; the scheduler is not involved
+40 of them, 1808 bytes allocated over the run; the scheduler is not involved
 unless a yield edge is taken.</p>
 
 <p>The source did not change. We did not add uniqueness annotations,
@@ -244,7 +244,7 @@ newer objects stays until a collection.
       JIT/AOT output pins <code>list_cons_bytes = 176</code>,
       <code>struct_bytes = 0</code>, <code>closure_bytes = 64</code> (the two closures the scheduler builds to start the program), and
       <code>map_bytes = 0</code>; the continuation row reports 40 frames and
-      2240 bytes on the native paths.</li>
+      1808 bytes on the native paths.</li>
   <li><strong>One frame, two roles.</strong> The continuation frame is a
       compiler-known native continuation when it resumes at once, and a
       scheduler-rootable heap object when the process yields or parks. No
