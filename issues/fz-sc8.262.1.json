@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:09:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A function's block is found by its id as an index",
   "type": "task",
-  "updated_at": "2026-11-25T17:09:57Z"
+  "updated_at": "2026-11-25T17:09:59Z"
 }
