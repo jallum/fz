@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T20:16:23Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Comparing two atoms or terms costs no more than BEAM's compare",
   "type": "task",
-  "updated_at": "2026-11-25T20:16:23Z"
+  "updated_at": "2026-11-25T20:16:25Z"
 }
