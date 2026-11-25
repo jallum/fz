@@ -1,7 +1,9 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.9"
+  ],
   "created": "2026-11-25T16:03:47Z",
   "description": "Approved by the user, 2026-11-25. Proposed by Binary Handling (fz-9e2.10.4 builder, checked against Elixir). String.Chars has no List impl, so \"#{~c\"abc\"}\" and to_string('abc') raise Protocol.UndefinedError in fz; Elixir gives \"abc\". Scope widened by the user the same day, to be done in one PR: Elixir's impl calls List.to_string/1, which calls :unicode.characters_to_binary/1, and fz has neither. This ticket ports :unicode.characters_to_binary/1 (with OTP's binary, {:error, encoded, rest} and {:incomplete, encoded, rest} results), List.to_string/1 (with Elixir's ArgumentError and UnicodeConversionError messages), and defimpl String.Chars, for: List. Acceptance: oracle fixture 01959 matches Elixir 1.19.4 on three paths. Probes: ../fz-otp-json/probes/mue84/.",
   "id": "fz-mue.84",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A charlist interpolates as its characters, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T17:11:00Z"
+  "updated_at": "2026-11-25T17:55:42Z"
 }
