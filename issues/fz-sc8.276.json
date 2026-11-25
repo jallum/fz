@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:07:52Z",
+  "description": "From: JSON; approved by the user 2026-11-25 ('proceed' on https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON). Needs a decision page first. Witness: map types are open by rule (.agent/docs/set-theoretic-types.md ~757), so 'which keys can this map hold' is honestly any: m[:zzz] on %{binary =\u003e integer} types as any. A one-line closing experiment (closing unnamed domains in map_of_entries) panics the native build at native_codegen/fn_ctx.rs:893 'cannot coerce atom and numeric raw ABI reprs'. Notes: /Users/j5n/Workspace/fz-otp-json/probes/sc8-271/DESIGN-NOTES.md. Blocks fz-sc8.271.",
+  "id": "fz-sc8.276",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A written map type holds only the keys it names",
+  "type": "task",
+  "updated_at": "2026-11-25T20:07:52Z"
+}
