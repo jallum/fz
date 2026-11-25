@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T15:04:21Z",
-  "description": "Approved by the user, 2026-11-25 (relayed by Bugs and Cleanup, from fz-sc8.174's research). Missing from fz's Enum, confirmed at f4399a1e6: chunk_every/3, chunk_every/4, min_max/2, max/3, min/3, count_until/3. Also reconcile fz's max/2 and min/2: fz's second argument is an empty_fallback, Elixir's is a sorter. Split out of fz-sc8.174 because Record needs none of them. Acceptance: each matches Elixir on interp, run and build via oracle fixtures.",
+  "description": "Approved by the user, 2026-11-25 (relayed by Bugs and Cleanup, from fz-sc8.174's research); scope narrowed by the user the same day. In scope: Enum.chunk_every/2,3,4, count_until/2,3, and min_max/1,2 with an empty fallback, each matching Elixir 1.19.4 on interp, run and build through oracle fixtures 01956 and 01957. Split out: max/3, min/3, and max/2 and min/2 taking a sorter or a compare/2 module. A faithful port routes max/2 through is_function(f, 0) dispatch, and fz still compiles the sorter clause when the caller passes a known fn/0, which costs the distiller about +250 derivations. That part waits on the compiler fix in its own ticket. The work in progress is at ../fz-otp-json/probes/mue82/max_min_sorter.patch.",
   "id": "fz-mue.82",
   "labels": [],
   "parent": "fz-mue",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Enum's missing functions are defined, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T15:04:32Z"
+  "updated_at": "2026-11-25T16:56:19Z"
 }
