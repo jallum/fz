@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T18:45:12Z",
+  "description": "Proposed by Bugs and Cleanup; user approved 2026-11-25 (relayed). Evidence: '@spec not(boolean) :: boolean' does not parse in lib/kernel.fz: the spec parser rejects the keyword not as a function name. Hit by the fz-sc8.264 prototype. Acceptance: @spec accepts every operator-named function Elixir accepts, on all three paths.",
+  "id": "fz-sc8.267",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "@spec accepts an operator-named function",
+  "type": "bug",
+  "updated_at": "2026-11-25T18:45:12Z"
+}
