@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:07:53Z",
+  "description": "From: JSON; approved by the user 2026-11-25 (page https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON). %{\"a\" =\u003e 1} has the bare type map today: lowered_map_key / literal_map_key in src/compiler2/jobs/semantic.rs (~3264) return None for binary keys. Done when: a binary-keyed map literal's type names its keys and value types, pinned by a fixture. After fz-sc8.270.",
+  "id": "fz-sc8.277",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A map literal with binary keys has a map type that names its values",
+  "type": "task",
+  "updated_at": "2026-11-25T20:07:53Z"
+}
