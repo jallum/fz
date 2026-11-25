@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:10:07Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A type test proven by its subject's type decides its arm at compile time, for every type test",
   "type": "task",
-  "updated_at": "2026-11-25T17:10:07Z"
+  "updated_at": "2026-11-25T17:10:10Z"
 }
