@@ -2,14 +2,15 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T18:57:15Z",
   "created": "2026-11-25T17:10:47Z",
   "description": "Proposed by JSON; user approved the fz-sc8.262 split 2026-11-25 (relayed by JSON). Census row B1: codegen and the interpreter each scan atom_names, and the interpreter pays at run time per atom test. Acceptance: one name -\u003e id map serves both; output unchanged on all three paths.",
   "id": "fz-sc8.262.4",
   "labels": [],
   "parent": "fz-sc8.262",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "An atom's id is found by its name in one map",
   "type": "task",
-  "updated_at": "2026-11-25T17:10:49Z"
+  "updated_at": "2026-11-25T18:57:15Z"
 }
