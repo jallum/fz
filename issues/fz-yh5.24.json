@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:10:07Z",
+  "description": "User direction 2026-11-25, verbatim: \"we should have type-narrowing, in general where types are proven out through tests, their arms should benefit from that knowledge.\" Evidence (Elixir Parity, fz-mue.82): a faithful Enum.max/2 begins 'max(e, fallback) when is_function(fallback, 0)'. When the caller passes a known fn/0, fz still compiles the second clause, the sorter path (max/3, aggregate, compare) and the guard's no-match path: about +250 derivations on the distiller. An is_integer guard on a known int does prune, so the knowledge is applied for some type tests and not others. Repro: /Users/j5n/Workspace/fz-otp-json/probes/mue82/guard_prunes_clause.fz. Siblings: fz-yh5.6 (a guard subject is narrowed by what earlier clauses' patterns ruled out); fz-sc8.240 (closed: a clause body narrowed by a guard call's domain). First step: count the implementations of 'a type test proven by the subject's type' and make it one, covering every type test (is_function/1,2 included). Acceptance: the repro compiles only the selected clause (work pin), and every type test, proven true or false by the subject's type, decides its arm at compile time on all three paths.",
+  "id": "fz-yh5.24",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A type test proven by its subject's type decides its arm at compile time, for every type test",
+  "type": "task",
+  "updated_at": "2026-11-25T17:10:07Z"
+}
