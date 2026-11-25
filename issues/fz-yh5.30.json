@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T22:32:18Z",
+  "description": "Found by JSON while porting Macro.prewalk/postwalk (fz-mue.68, 2026-11-25); filed by the Coordinator.\n\n/Users/j5n/Workspace/fz-otp-json/probes/mue68/gap_run_sigill.fz (12 lines): prewalk a quoted call collecting nodes, then Enum.map(order, \u0026strip/1) where strip is a Macro.postwalk/2. interp prints the right list; run prints its last element as {:atom_6507200, [], [:atom_6507008, :atom_6507072, :atom_80]} — words read as atoms that are not atoms. A larger variant exited 132 (SIGILL). Reproduced twice by JSON.\n\n```elixir\n# Walk quoted code, then strip each visited node with Macro.postwalk/2 afterwards.\ndefmodule Main do\n  def main() do\n    call = quote do: :mod.fun(x, [1, 2], {3, 4})\n    {_, order} = Macro.prewalk(call, [], fn node, acc -\u003e {node, [node | acc]} end)\n    IO.inspect(Enum.map(order, \u0026strip/1))\n  end\n  defp strip(ast), do: Macro.postwalk(ast, \u0026strip_meta/1)\n  defp strip_meta({form, _meta, args}), do: {form, [], args}\n  defp strip_meta(other), do: other\nend\nMain.main()\n```\nNeeds the fz-mue.68 port (branch fz-mue.68/build) to run.\n\nSignal: the program prints Elixir's output on all three paths; numbered fixture.",
+  "id": "fz-yh5.30",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 1,
+  "status": "open",
+  "title": "A node rebuilt by Macro.postwalk inside Enum.map keeps its values on run and build",
+  "type": "bug",
+  "updated_at": "2026-11-25T22:32:18Z"
+}
