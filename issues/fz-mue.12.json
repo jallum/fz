@@ -30,11 +30,15 @@
     {
       "text": "Elixir Parity: removed the fz-mue.51 edge. record.ex calls Macro.expand only at :379, for a one-argument record(x) whose argument is neither an atom nor a keyword list, and no json.erl site has that shape. Commit 1 (#889) is what Record needed. fz-mue.51 commit 2 is parked until after #791.",
       "timestamp": "2026-11-25T11:31:28Z"
+    },
+    {
+      "text": "User decision 2026-11-25 (relayed by Elixir Parity): close gaps 3 and 5, ticket 2 and 4. is_record/1,2 are real defguards, so this waits on fz-nhb.15; :lists.keysort/2 is added inside this ticket; name/0,1 stay separate clauses until fz-mue.35; the field list stays evaluated per expansion (module-body evaluation, gap B).",
+      "timestamp": "2026-11-25T13:55:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Record.defrecordp defines a record, and a record pattern matches in a function head",
   "type": "feature",
-  "updated_at": "2026-11-25T13:55:21Z"
+  "updated_at": "2026-11-25T13:55:24Z"
 }
