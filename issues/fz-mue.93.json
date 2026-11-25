@@ -12,9 +12,15 @@
   "id": "fz-mue.93",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "JSON investigation 2026-11-25 (/Users/j5n/Workspace/fz-otp-json/probes/mue93/FINDINGS.md): the hand-answer @type value / @spec decode / decode! compiles and the 93 json fixture trials pass, but applied alone it raises the distiller over its ceilings (derivations 18,888-\u003e19,667 vs 18,999; reads 136,244-\u003e143,650 vs 137,613; requests 11,558-\u003e11,666 vs 11,582) and leaves every to_string(any) site at any (five interpolations, eight any-argument sites). Two widenings undo the type: fz-sc8.270 (for generator pattern) and fz-sc8.271 (map key/value types). This ticket is one commit of the spec plus a fixture, landed after both, judged by the ceilings falling.",
+      "timestamp": "2026-11-25T19:22:29Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "JSON.decode's result has JSON's type",
   "type": "task",
-  "updated_at": "2026-11-25T19:22:26Z"
+  "updated_at": "2026-11-25T19:22:29Z"
 }
