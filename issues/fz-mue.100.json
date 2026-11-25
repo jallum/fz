@@ -1,6 +1,8 @@
 {
   "assignee": "Binary Handling",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.95"
+  ],
   "blocks": [],
   "created": "2026-11-25T22:38:58Z",
   "description": "Found by Binary Handling during fz-mue.95 (develop cd1b173c8, 2026-11-25); filed by the Coordinator. :foo.a with no parens is the remote call :foo.a() in Elixir (with a deprecation warning); fz decodes it as a field read on the atom. Shares decode with fz-mue.95.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An atom receiver with a dotted name and no parens is a remote call, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T22:39:03Z"
+  "updated_at": "2026-11-25T22:39:09Z"
 }
