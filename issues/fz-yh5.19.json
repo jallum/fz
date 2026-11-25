@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T14:04:37Z",
+  "description": "Approved by the user, 2026-11-25 (option B for the C2 re-land, relayed by Callables): C2 (fz-yh5.12) re-lands with guard 'or' as one row whose disjunction is a residue; this ticket carries the deferred split.\nScope: split a guard 'or' into Alternatives rows, one per disjunct, so each disjunct gets its own narrowing and plan.\nWhy blocked: #901 (yh5.12 with the split) was reverted as #912. The split narrows escape/1's guard precisely, which enters fz-9zq.23's containment non-convergence in Macro.escape_list/1 (fixtures 01199, 01366, 01373 failed on all paths). fz-engine's trace: /Users/j5n/Workspace/fz-probes/zq22/t6/.\nAcceptance: the split re-lands once fz-9zq.23 is in; 01199, 01366 and 01373 green on interp, run and build; no pin rises without the user.",
+  "id": "fz-yh5.19",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A guard `or` is split into one matrix row per disjunct",
+  "type": "task",
+  "updated_at": "2026-11-25T14:04:37Z"
+}
