@@ -2,7 +2,8 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [
-    "fz-mue.93"
+    "fz-mue.93",
+    "fz-sc8.277"
   ],
   "created": "2026-11-25T19:22:10Z",
   "description": "Proposed by JSON from the fz-mue.93 investigation (Coordinator filed, 2026-11-25). Evidence (/Users/j5n/Workspace/fz-otp-json/probes/mue93/FINDINGS.md): 'for %{...} \u003c- records' over a typed list yields [any], while 'for r \u003c- records', Enum.map with a pattern fn, case, and a two-clause Enum.reduce over the same list keep the element type. This widening is one of two reasons the distiller's to_string sites (distill lines 84, 90, 186, 287, 300) stay any after JSON.decode gets JSON's type. Cause not found. Feature origin: fz-sc8.17 (pattern generators skip non-matching elements). Done when: a for whose generator pattern can fail yields the matched elements' type, pinned by a fixture, on every path.\n\nApproved 2026-11-25 (user 'proceed' on https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON): one 'value at this key of this map type' lookup, two commits: (1) the lookup, with existing callers moved onto it; (2) patterns pass binary and pinned keys. Scope includes Map.get / fetch / fetch! (their bodies match %{^key =\u003e value}; the pattern rule has no pinned-key case today) and m[k] / m.k.",
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "A map pattern with a binary key binds the map's value type",
   "type": "bug",
-  "updated_at": "2026-11-25T20:07:51Z"
+  "updated_at": "2026-11-25T20:07:58Z"
 }
