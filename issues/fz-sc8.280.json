@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T21:54:06Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A delivery takes no lock",
   "type": "task",
-  "updated_at": "2026-11-25T21:54:06Z"
+  "updated_at": "2026-11-25T21:54:09Z"
 }
