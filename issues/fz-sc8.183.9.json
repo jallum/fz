@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [
     "fz-9e2.9.1",
     "fz-nml.27"
@@ -23,5 +23,5 @@
   "status": "open",
   "title": "A subject's region facts are computed once per entry",
   "type": "task",
-  "updated_at": "2026-11-25T13:26:18Z"
+  "updated_at": "2026-11-25T13:26:19Z"
 }
