@@ -15,11 +15,15 @@
     {
       "text": "User decision 2026-11-25: split. The distiller never converts a list; it paid +683/+6327 only because JSON.decode's values are typed any, so the List impl stays reachable. :unicode.characters_to_binary/1 and List.to_string/1 land now under a new ticket at about +1. This ticket keeps only defimpl String.Chars, for: List, and waits for JSON.decode's type and is_binary narrowing before it's measured again.",
       "timestamp": "2026-11-25T18:49:36Z"
+    },
+    {
+      "text": "Narrowed by the user 2026-11-25 (relayed by Elixir Parity): keeps only defimpl String.Chars, for: List. Split out: fz-mue.92 (:unicode.characters_to_binary/1, List.to_string/1) and fz-mue.93 (JSON.decode's type). Cost measured before the split: +683 derivations / +6327 reads; re-measure after fz-mue.93 and fz-yh5.24 land.",
+      "timestamp": "2026-11-25T18:50:14Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "defimpl String.Chars, for: List: a charlist interpolates as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:50:13Z"
+  "updated_at": "2026-11-25T18:50:14Z"
 }
