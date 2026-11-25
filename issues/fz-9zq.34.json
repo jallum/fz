@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T21:35:32Z",
+  "description": "Found by fz-engine (2026-11-25) while hunting counterexamples for the fz-9zq.23 fold; filed by the Coordinator.\n\nProgram (/Users/j5n/Workspace/fz-probes/zq22/r10f/f3.fz, reproduced here):\n\n```elixir\ndefmodule Gen do\n  def uniform(s, n), do: {rem(div(s, 65_536), n) + 1, rem(s * 1_103_515_245 + 12_345, 2_147_483_648)}\n\n  def repeat(s, 0, _f), do: {[], s}\n\n  def repeat(s, n, f) do\n    {x, s} = f.(s)\n    {xs, s} = repeat(s, n - 1, f)\n    {[x | xs], s}\n  end\n\n  def term(s, depth) do\n    {k, s} = uniform(s, if(depth \u003c= 0, do: 1, else: 3))\n\n    case k do\n      1 -\u003e {:leaf, s}\n      2 -\u003e (fn {n, s} -\u003e pairs(s, n, depth) end).(uniform(s, 5))\n      3 -\u003e\n        (fn {n, s} -\u003e\n           {xs, s} = repeat(s, n, fn s -\u003e term(s, depth - 1) end)\n           {{:w, [], xs}, s}\n         end).(uniform(s, 3))\n    end\n  end\n\n  def pairs(s, n, depth) do\n    repeat(s, n, fn s -\u003e (fn {k, s} -\u003e (fn {v, s} -\u003e {{k, v}, s} end).(term(s, depth - 1)) end).({:k, s}) end)\n  end\nend\n\n{terms, _} = Gen.repeat(3, 3, fn s -\u003e Gen.term(s, 3) end)\nIO.inspect(length(terms))\n```\n\nElixir prints 3. fz on develop (04364d6f6) stops with return-did-not-converge on Gen.repeat/3 after the 16-round bound (loud, not a hang). The fz-9zq.23 candidate (stricter repeated-shape fold) does not change it.\n\nSignal: the program prints 3 on all three paths; becomes a numbered fixture.",
+  "id": "fz-9zq.34",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "A generator repeated over a term with list, pair-list and wrapper arms settles its return",
+  "type": "bug",
+  "updated_at": "2026-11-25T21:35:32Z"
+}
