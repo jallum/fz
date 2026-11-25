@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T17:10:47Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An atom's id is found by its name in one map",
   "type": "task",
-  "updated_at": "2026-11-25T17:10:47Z"
+  "updated_at": "2026-11-25T17:10:49Z"
 }
