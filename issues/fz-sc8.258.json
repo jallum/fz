@@ -2,14 +2,15 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-25T16:06:37Z",
   "created": "2026-11-25T13:22:09Z",
   "description": "Approved by the user, 2026-11-25 (owner B\u0026C, P1). Split from fz-yh5.17 case 2 (try/catch in `for`, from fz-mue.74); found by Callables on develop f4399a1e6.\n\nSymptom: the value {:error, %RuntimeError{}} reaches a dispatch that tests {:error, ...} and no arm admits it; the dispatch has no last resort.\n\nMechanism:\n- :error is interned at run time by the raise machinery and is absent from the program's atom table (16 entries).\n- An atom test looks the name up in that table (src/runtime_type_predicate.rs:1335-1342) and misses.\n- collect_region_atoms (src/compiler2/jobs/backend.rs:1453) registers atoms through Types::atom_literals (src/compiler2/types/mod.rs:3461), which reads only the top-level atom set. Atoms nested in tuple, list or capture positions are never registered.\n- Probe: adding a literal :error anywhere in the program makes interp and run correct.\n\nFix seat: RuntimeTypePredicate::each_atom_name walks the predicate the tests read (its atoms, list heads, tuple positions, closure captures); collect_region_atoms registers what it reports. collect_dispatch_const_atoms does not recurse: dispatch constants are scalars.\nThe named-function form does not always work: def f() wrapping the same for fails identically. A def g(v) holding the try works because IO.inspect is not split per callsite there, so no type test on {:error, ...} is emitted; no masking literal is involved.\nRepro: Callables' scratchpad yh517/p1.fz and p1b.fz (ask Callables for the path).\nAcceptance: the repro matches Elixir on interp, run and build; a fixture pins it.",
   "id": "fz-sc8.258",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "An atom nested in a type is registered for run-time tests",
   "type": "bug",
-  "updated_at": "2026-11-25T15:02:39Z"
+  "updated_at": "2026-11-25T16:06:37Z"
 }
