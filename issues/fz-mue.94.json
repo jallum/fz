@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T20:57:59Z",
+  "description": "Found by Binary Handling while building fz-mue.80 (2026-11-25); filed by the Coordinator. Integer.to_string/2 (with a base) is not defined in fz: a call fails with resolve/unknown-import, where Elixir returns the integer's digits in that base (2..36, uppercase letters). Board search found no ticket. Done when: Integer.to_string/2 matches Elixir on interp, run and build, including negative numbers and bases 2, 16 and 36, pinned by an oracle fixture.",
+  "id": "fz-mue.94",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Integer.to_string/2 renders an integer in a base, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-25T20:57:59Z"
+}
