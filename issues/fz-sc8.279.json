@@ -1,7 +1,9 @@
 {
   "assignee": "Optimize",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.280"
+  ],
   "created": "2026-11-25T21:43:45Z",
   "description": "Widened 2026-11-25 by the user's approval of Optimize's spawn page (https://claude.ai/artifact/11rx1L2CXmvevRaeAPsLJy), relayed by Optimize.\n\nDesign: an OTP-style table — an array of *Process indexed by slot, doubling when full; a pid is generation:slot. Exit cleans the process while hot: heap blocks return to the pool, the generation is bumped, and the shell (with its buffers) goes on a free list that the next spawn reuses, so after warm-up a spawn does no malloc. One table in the runtime replaces the three HashMaps (aot_shim.rs:85, exec/runtime.rs:62, ir_interp/mod.rs:153).\n\nOriginal finding:\nFound by Optimize in the spawn cost breakdown (2026-11-25); filing approved by the user, filed by the Coordinator.\n\nEvidence (develop 271043e73): end_quantum (runtime/src/sched_core.rs:170-196) marks a process Exited, but nothing removes it from AotScheduler.tasks. aot_shim.rs:509 inserts each spawned child (and :334 the main process); there is no remove/retain/drain of tasks anywhere in runtime/src (checked with git grep). Every process is therefore freed only at program end (aot_shim.rs:600).\n\nConsequences: memory grows without bound in a long-running program that spawns; the end-of-program teardown costs ~2k cycles per process.\n\nSignal: a program that spawns N short-lived processes holds in-use bytes bounded by its live processes, not N (runtime telemetry at collection/exit, fz-9x7.16); the teardown cost leaves the end of program.",
   "id": "fz-sc8.279",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "One process table: a pid names a slot, and an exited process's shell is reused",
   "type": "bug",
-  "updated_at": "2026-11-25T21:54:05Z"
+  "updated_at": "2026-11-25T21:54:13Z"
 }
