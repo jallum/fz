@@ -14,11 +14,15 @@
     {
       "text": "New witness from the fz-mue.12 builder (Elixir Parity, 2026-11-25), closure_union_hof.fz in ../fz-otp-json/probes/mue12/: default = if flag, do: \"x\", else: 5; Enum.map([1, 2], fn k -\u003e case default do 5 -\u003e k; d -\u003e d end end): interp 'missed an exhaustive dispatch', run exit 132; Elixir {[\"x\",\"x\"],[1,2]}. Record's create runs exactly this. yh5.17 now blocks both of #791's paths (mue.68 -\u003e defguard, and mue.12 Record).",
       "timestamp": "2026-11-25T13:55:22Z"
+    },
+    {
+      "text": "User approved revision 2 (design D) on 2026-11-25: a callable arm admits a closure by its code and, when the annotation does not settle it, by the values it holds. Page https://claude.ai/artifact/4HqbSPHirvjTmnSiM9S59p. A3 (collapse per-member activations) is out of scope.",
+      "timestamp": "2026-11-25T14:49:06Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A dispatch judged exhaustive matches every value that reaches it",
   "type": "bug",
-  "updated_at": "2026-11-25T13:55:22Z"
+  "updated_at": "2026-11-25T14:49:06Z"
 }
