@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T21:54:08Z",
+  "description": "Approved by the user on Optimize's spawn page (https://claude.ai/artifact/11rx1L2CXmvevRaeAPsLJy), 2026-11-25; filed by the Coordinator.\n\nToday a spawned process's tip is max(size, 1 KiB) and overflows into a chain. Instead: measure_deep_copy the closure and entry thunk, take one pool block of that size plus a margin as the tip, and copy directly into it, as BEAM's erl_create_process does.",
+  "id": "fz-sc8.281",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "Spawn takes one block sized to its closure",
+  "type": "task",
+  "updated_at": "2026-11-25T21:54:08Z"
+}
