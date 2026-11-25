@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-25T17:10:01Z",
+  "description": "Proposed by JSON; user approved 2026-11-25. Committed locally as b73aaa82c in ../fz-sc8-262. callsite_result reads the existing dense callsite_tail table; its find_map scan is deleted. The table is built from the same two tail variants the scan matched. Measured: output byte-identical; no instruction change on repro 20 (a simplification).",
+  "id": "fz-sc8.262.2",
+  "labels": [],
+  "parent": "fz-sc8.262",
+  "priority": 2,
+  "status": "open",
+  "title": "A call site's result is read from the call-site table",
+  "type": "task",
+  "updated_at": "2026-11-25T17:10:01Z"
+}
