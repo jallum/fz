@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:50:05Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "JSON.decode's result has JSON's type",
   "type": "task",
-  "updated_at": "2026-11-25T18:50:05Z"
+  "updated_at": "2026-11-25T18:50:06Z"
 }
