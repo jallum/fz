@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-26T02:27:35Z",
+  "description": "Approved by the user 2026-11-25 (with decision (a) on #1006 / fz-mue.95: a proven non-map raises BadMapError at run time, never a compile error, as in Elixir). Reported by Binary Handling.\n\nToday `def f(m), do: %{m | a: 1}` with a single `f(1)` call fails to compile: fz-mue.75's per-specialization `type/not-a-map` (src/compiler2/semantic.rs:1179-1183 → emit_not_a_map, semantic.rs:2794) turns a specialization where `m: int` into a build error. Elixir warns and raises BadMapError at run time.\n\nDone when: map update on a proven non-map raises BadMapError at run time on run/interp/build; fixture 01937 becomes a run-time fixture; emit_not_a_map and the type/not-a-map diagnostic have no caller and are deleted (with their docs).",
+  "id": "fz-mue.105",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A map update on a proven non-map raises BadMapError at run time, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-26T02:27:35Z"
+}
