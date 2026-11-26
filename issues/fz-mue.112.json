@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T03:33:21Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Tuple.append/2 is defined, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-26T03:33:21Z"
+  "updated_at": "2026-11-26T03:33:22Z"
 }
