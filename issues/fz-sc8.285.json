@@ -1,7 +1,9 @@
 {
   "assignee": "Optimize",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.276"
+  ],
   "created": "2026-11-26T01:31:11Z",
   "description": "Reported by fz-engine during fz-sc8.276 experiments (2026-11-25).\n\nFact: a value of type `none` cannot exist, so it has no lane. Today `AbiValueRepr::for_ty` (src/.../artifact.rs ~1580) tests `is_floating` first. Since `none` is a subtype of everything, it passes, so a `none` binding is given a raw-float lane and then coerced to its consumer's lane. This is the fn_ctx.rs:893 panic JSON saw.\n\nReachability: not on develop today (six probes run clean). It becomes reachable as soon as a map type is closed (fz-sc8.276): `Map.get(m, bkey())` with `m :: %{a: integer}` and arm `%{^key =\u003e value}`. That arm is not pruned because the key is pinned, so `value :: none` reaches lane selection.\n\nRepro: /Users/j5n/Workspace/fz-probes/sc276/e1/closing_oneliner.diff applied, then e1/b_get_bk.fz.\n\nDone when: lane selection for `none` is total and correct by construction: no lane for an impossible value, never a float lane by subtype accident. Repro runs clean on all three paths with the closing diff applied. Sibling: dead-arm half (fz-engine).",
   "id": "fz-sc8.285",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A value that cannot exist has no lane",
   "type": "bug",
-  "updated_at": "2026-11-26T01:31:13Z"
+  "updated_at": "2026-11-26T01:31:15Z"
 }
