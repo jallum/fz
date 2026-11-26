@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T03:33:22Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":string.trim/1,2,3 is defined, as in OTP",
   "type": "feature",
-  "updated_at": "2026-11-26T03:33:22Z"
+  "updated_at": "2026-11-26T03:33:23Z"
 }
