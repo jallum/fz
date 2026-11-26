@@ -9,7 +9,7 @@
   "parent": "fz-t93",
   "priority": 2,
   "status": "open",
-  "title": "The order in which macro uses appear doesn't cause retries",
+  "title": "Results arriving in a different order cause no extra work",
   "type": "bug",
-  "updated_at": "2026-11-26T00:00:50Z"
+  "updated_at": "2026-11-26T00:00:51Z"
 }
