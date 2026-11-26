@@ -4,6 +4,7 @@
     "fz-yh5.27"
   ],
   "blocks": [],
+  "closed_at": "2026-11-26T02:19:19Z",
   "created": "2026-11-25T20:06:27Z",
   "description": "From: Optimize. User approved filing 2026-11-25 (qsort breakdown page https://claude.ai/artifact/BkvSuUNpkU7ZPXSn5PNeda, relayed by Optimize). Evidence: on fz-0d's same-code qsort (fz 2.4x BEAM cycles, 7.5x instructions), the guard 'when h \u003c p' calls fz_value_cmp_raw_const at 210 instructions per step, 35% of all instructions. src/compiler2/native_codegen/prim.rs:1833-1840's inline fast path requires both operands RawInt/RawF64; the list head is a tagged ref though its type is integer, so the compare falls to the one-raw-one-dynamic runtime arm (prim.rs:2159-2187), although the comment after it names quicksort's guard as the inline case. Overlap (Coordinator check): fz-9x7.44.8 (Callables; 'Generated code carries a value that can be a number as two words', covering reads of list heads) may make a known-int head arrive raw; this ticket's acceptance is the inline compare regardless of which change delivers it, and Optimize and Callables settle the order. Done when: qsort's guard compiles to an inline integer compare with no runtime call, measured on the qsort probe.",
   "id": "fz-yh5.26",
@@ -20,8 +21,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "An integer compared with a list head known to be an integer is an inline compare",
   "type": "bug",
-  "updated_at": "2026-11-25T20:07:15Z"
+  "updated_at": "2026-11-26T02:19:19Z"
 }
