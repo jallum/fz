@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-26T03:33:19Z",
+  "description": "Both are missing. Ported faithfully from Elixir/OTP source.\n\nRepro: /Users/j5n/Workspace/fz-otp-json/probes/mue102/ (sites.exs, compare.out). Found by Elixir Parity's fz-mue.102 survey (2026-11-25), outside .102's scope; not on #791's path.",
+  "id": "fz-mue.111",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "IO.chardata_to_string/1 and :unicode.characters_to_list/1 are defined, as in Elixir and OTP",
+  "type": "feature",
+  "updated_at": "2026-11-26T03:33:19Z"
+}
