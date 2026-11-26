@@ -1,7 +1,8 @@
 {
   "assignee": "fz-engine",
   "blocked_by": [
-    "fz-sc8.285"
+    "fz-sc8.285",
+    "fz-sc8.286"
   ],
   "blocks": [
     "fz-sc8.271"
@@ -21,5 +22,5 @@
   "status": "open",
   "title": "A written map type holds only the keys it names",
   "type": "task",
-  "updated_at": "2026-11-26T01:31:15Z"
+  "updated_at": "2026-11-26T01:31:16Z"
 }
