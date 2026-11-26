@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-20T20:56:25Z",
@@ -17,5 +17,5 @@
   "status": "open",
   "title": "IO.inspect wraps a long value at 80 columns, as Elixir's pretty printer does",
   "type": "bug",
-  "updated_at": "2026-11-20T21:41:47Z"
+  "updated_at": "2026-11-26T02:41:07Z"
 }
