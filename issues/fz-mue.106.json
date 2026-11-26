@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T02:27:38Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Macro.do_expand_once narrows env to any-minus-map",
   "type": "bug",
-  "updated_at": "2026-11-26T02:27:38Z"
+  "updated_at": "2026-11-26T02:27:42Z"
 }
