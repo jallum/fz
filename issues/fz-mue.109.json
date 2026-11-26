@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T03:33:16Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Macro.escape of a pid returns the pid, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-26T03:33:16Z"
+  "updated_at": "2026-11-26T03:33:17Z"
 }
