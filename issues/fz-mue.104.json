@@ -1,6 +1,8 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.98"
+  ],
   "blocks": [],
   "created": "2026-11-26T01:01:06Z",
   "description": "Found by Binary Handling while building fz-mue.95, 2026-11-25; proposal approved by the user, filed by the Coordinator.\n\nlib/lists.fz's :lists.keyfind port (added by fz-mue.98, PR #995) reaches the tuple's element with elem(tuple, n - 1). Checked '-' makes the compiler record ArithmeticError as possible even under the guard n \u003e 0. So an unproven v[:a] defines ArithmeticError, and BEAM's can't.\n\nFix, either:\n(a) prove that pos_integer - 1 can't overflow (range typing; see fz-mue.48, integer range types), or\n(b) port keyfind so it does no checked arithmetic.\nEither way ArithmeticError leaves the index read's raise set.\n\nSignal: fz-mue.95's exact-set raise test for an unproven v[:a] no longer lists ArithmeticError; keyfind output is unchanged on all three paths; pins only fall.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A port of :lists.keyfind raises only what the BIF raises",
   "type": "bug",
-  "updated_at": "2026-11-26T01:01:07Z"
+  "updated_at": "2026-11-26T01:01:08Z"
 }
