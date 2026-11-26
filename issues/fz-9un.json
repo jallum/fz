@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-09T02:15:38Z",
@@ -25,5 +25,5 @@
   "status": "open",
   "title": "Inspect options beyond limit: (pretty, width, printable_limit, charlists, binaries, base, structs, safe, syntax_colors, custom_options)",
   "type": "feature",
-  "updated_at": "2026-11-25T19:32:46Z"
+  "updated_at": "2026-11-26T02:41:08Z"
 }
