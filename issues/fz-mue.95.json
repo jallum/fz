@@ -6,6 +6,7 @@
   ],
   "blocks": [
     "fz-mue.100",
+    "fz-mue.105",
     "fz-mue.99",
     "fz-sc8.65"
   ],
@@ -18,5 +19,5 @@
   "status": "open",
   "title": "A field read or an index read on a non-map raises as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-26T01:01:59Z"
+  "updated_at": "2026-11-26T02:27:43Z"
 }
