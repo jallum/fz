@@ -2,13 +2,14 @@
   "assignee": "Coordinator",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-26T03:05:51Z",
   "created": "2026-11-26T02:43:00Z",
   "description": "User directive 2026-11-25: \"fix the ceiling table first on develop, then rebase\"; design chosen by the user: per-ticket delta files.\n\nProblem: every change that moves the distiller's compile spend rewrote the same five absolute numbers in CEILINGS (tests/distill_telemetry_test.rs), so each merge put every other open PR into conflict (on 0d385c090: #992, #997, #1000, #1001, #1002, #1003, #1004).\n\nFact: a part's ceiling is its CEILINGS base plus the delta each tests/distill_telemetry/ceiling_moves/\u003cticket\u003e.moves file records for it. One file per change, so changes in flight never edit the same line. A move naming no ceiling, or one part twice, fails loudly. The test prints each ceiling's breakdown (base and each ticket's delta). Folding sums the files into CEILINGS and deletes them.\n\nDone when: the distiller test passes on develop with no .moves files; loader tests pin addition and refusal; performance-instrumentation.md and the directory README describe it; the open PRs move their ceiling edits into .moves files and rebase without conflict.",
   "id": "fz-0ja",
   "labels": [],
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "title": "Each change records its move of the distiller's ceilings in a file of its own",
   "type": "task",
-  "updated_at": "2026-11-26T02:43:01Z"
+  "updated_at": "2026-11-26T03:05:51Z"
 }
