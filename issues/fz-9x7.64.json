@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-26T02:42:51Z",
+  "description": "Proposal by GC, 2026-11-25 (prompted by Callables' 44.8 step 1 memory result: peak in-use +4.6% with live flat).\n\nFact: a memory A/B is judged on in-use bytes averaged over allocation: Σ in_use_bytes(gc_i) × young_bytes(gc_i) / Σ young_bytes over the fz.runtime.gc events, reported with final live_bytes and total young bytes. It reads only fields the events already carry (no run-time cost, unlike fz-9x7.29's exact integral, dropped at +0.1–0.5% instructions). Sampled after each pass, it reads below the true mean, identically in both arms.\n\nEvidence (develop 0d385c090; counters deterministic; GC scratchpad memguard/ runs/, cand.py, report.txt):\n- Phase control (base vs 44.8 s1, live flat, ladder diverges at major 4): peak in-use +4.6%, max live after a major +7.3%; allocation-weighted in-use -0.39%, allocation-weighted live +0.97%, final live -0.02%.\n- Retention controls (extra copy of 3/10/100% of records; final live +0.25/+1.05/+9.48%): peak 0.00% in all three, max live after a major 0.00% in all three (blind to retention after the last major, where the peak is pinned); allocation-weighted in-use +0.15/+0.55/+4.3%, proportional to how long the data is held.\n- Input truncation 99%→70%: allocation-weighted pair monotone and smooth; peak 0.00% to t80, -1% t76–t70, -45% at t60 (a major drops out). Max in-use at a collection tracks retention but jumps (3.5% low at t72, 7% high at t70).\n- Pre-registered: P1 and P3 held; P2 (max live after a major within 1%) failed at +7.3%; P6 (positive control raises P2/P3 ≥8%) failed for both.\n\nWhere: a \"memory\" section in tools/distill-telemetry.exs (no new tool), pinned on a small fixture jsonl; one rule in .agent/strategies: memory A/Bs pre-register on allocation-weighted in-use, with final live and young bytes as context.\n\nRemoval ledger: peak in-use and max live after a major stop judging (run_ended peak_in_use_bytes stays reported, for \"will it fit\"); the unmeasurable time-weighted-mean rule goes. No scaffolding.\n\nOpen question for the user: A/B rule only first (GC's recommendation), or also a deterministic CI ceiling on the distiller.",
+  "id": "fz-9x7.64",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "A memory A/B is judged on in-use bytes averaged over allocation, read from the gc events",
+  "type": "task",
+  "updated_at": "2026-11-26T02:42:51Z"
+}
