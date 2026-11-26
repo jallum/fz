@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Coordinator",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T02:43:00Z",
@@ -10,5 +10,5 @@
   "status": "open",
   "title": "Each change records its move of the distiller's ceilings in a file of its own",
   "type": "task",
-  "updated_at": "2026-11-26T02:43:00Z"
+  "updated_at": "2026-11-26T02:43:01Z"
 }
