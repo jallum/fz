@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T00:08:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A miss arm that typing proves dead loads no module",
   "type": "bug",
-  "updated_at": "2026-11-26T00:08:55Z"
+  "updated_at": "2026-11-26T00:08:57Z"
 }
