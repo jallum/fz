@@ -1,6 +1,8 @@
 {
   "assignee": "Bugs and Cleanup",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9e2.18"
+  ],
   "blocks": [
     "fz-yh5.29.1"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Comparing two atoms or terms costs no more than BEAM's compare",
   "type": "task",
-  "updated_at": "2026-11-26T02:14:20Z"
+  "updated_at": "2026-11-26T03:34:34Z"
 }
