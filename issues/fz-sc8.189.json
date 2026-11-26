@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-14T04:29:19Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Enum.sort/2 takes :asc and :desc, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-14T04:29:19Z"
+  "updated_at": "2026-11-26T02:41:06Z"
 }
