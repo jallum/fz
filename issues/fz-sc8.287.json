@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T03:11:16Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A join reached again around a loop keeps what every arrival knows",
   "type": "bug",
-  "updated_at": "2026-11-26T03:11:16Z"
+  "updated_at": "2026-11-26T03:11:17Z"
 }
