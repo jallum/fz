@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-26T10:16:55Z",
+  "description": "## Why\nIn Elixir, raise given a value that is not a module, string or exception raises ArgumentError at run time: \"raise/1 and reraise/2 expect a module name, string or exception as the first argument, got: 1\". fz refuses the program at compile time instead.\n\n## Repro\nfz-otp-json/probes/mue102/raise1.{exs,fz} (`raise v(1)`) and raise1b.{exs,fz} (`x = Enum.at([1,2],0); raise x`).\nfz: `resolve/unknown-module: module :a` (or `:nil`) at Kernel.to_exception/1, lib/kernel.fz:238. There, `module.exception([])` is compiled for every atom the argument's type admits, and an atom that names no module is refused statically.\n\n## Found by\nElixir Parity, while working on fz-mue.102 (2026-11-26). Duplicate search: fz-3sy.33 (an undefined module literal is reported as resolve/unknown-module) and fz-nhb.6 (UndefinedFunctionError message) are related but distinct. This ticket is about an atom value that reaches a remote call, not about a literal module name.\n\n## Open question for the owner\nThis may touch how a remote call through an atom value that names no module is admitted (statically refused vs. a run-time UndefinedFunctionError / ArgumentError). Check whether to_exception should test the atom first, as Elixir's raise does, or whether the remote-call admission itself should change.\n\n## Signal\nA `# oracle: self` fixture raises 1 and an atom that names no module, rescues each, and prints the ArgumentError message. Its golden matches Elixir on run, interp and build.",
+  "id": "fz-mue.115",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "raise given a value that is not a module raises ArgumentError at run time, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-26T10:16:55Z"
+}
