@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:50:05Z",
-  "description": "Split from fz-mue.84 by the user 2026-11-25 (relayed by Elixir Parity). Owner chosen by the Coordinator: JSON (owns the decoder). JSON.decode's result has JSON's type: map keys are binary; values are nil | boolean | number | binary | list | map. Evidence: fz-mue.84's defimpl String.Chars, for: List costs +683 derivations / +6327 reads on the distiller only because six to_string sites receive values from JSON.decode typed any, so the List impl stays reachable; e.g. the distiller's \"#{k}=\" over decoded map keys is typed any though JSON keys are always strings. Probe: /Users/j5n/Workspace/fz-otp-json/probes/mue84/. Acceptance: the decoded value's type is JSON's (pinned by a type test or dump), and fz-mue.84's re-measured cost drops accordingly.\n\nSecond motivation (Binary Handling, fz-mue.95, 2026-11-25): 34 unproven `.`/`[]` reads in the distiller's lambdas over decoded JSON get live Access.get / field_failure arms, which adds +196 derivations, +1,914 reads and one drive (user-accepted on fz-mue.95). With decode's result typed as the JSON union, those error arms narrow; they don't vanish, because a map is still only one arm. Re-measure fz-mue.95's figures when this lands.",
+  "description": "Split from fz-mue.84 by the user 2026-11-25 (relayed by Elixir Parity). Owner chosen by the Coordinator: JSON (owns the decoder). JSON.decode's result has JSON's type: map keys are binary; values are nil | boolean | number | binary | list | map. Evidence: fz-mue.84's defimpl String.Chars, for: List costs +683 derivations / +6327 reads on the distiller only because six to_string sites receive values from JSON.decode typed any, so the List impl stays reachable; e.g. the distiller's \"#{k}=\" over decoded map keys is typed any though JSON keys are always strings. Probe: /Users/j5n/Workspace/fz-otp-json/probes/mue84/. Acceptance: the decoded value's type is JSON's (pinned by a type test or dump), and fz-mue.84's re-measured cost drops accordingly.\n\nConsidered and not a fix (2026-11-25): Binary Handling's fz-mue.95 attribution found 34 unproven `.`/`[]` reads in the distiller's lambdas over decoded JSON (+196 derivations, +1,914 reads, +1 drive, user-accepted on fz-mue.95). JSON's analysis (a prediction from the type, not measured): the JSON type `nil | boolean | number | binary | [value] | %{binary =\u003e value}` still meets a non-map on a `.`/`[]` read, so the non-map arm stays unless the lambda first matches or guards on a map, which the distiller's lambdas don't do. Same shape as JSON's earlier measurement here: the JSON type left all five to_string(any) sites at any and cost about +800 derivations (/Users/j5n/Workspace/fz-otp-json/probes/mue93/FINDINGS.md). If it's wanted, the experiment diff is mue93/json_experiment.diff, to run on fz-mue.95's branch.",
   "id": "fz-mue.93",
   "labels": [],
   "parent": "fz-mue",
@@ -21,5 +21,5 @@
   "status": "open",
   "title": "JSON.decode's result has JSON's type",
   "type": "task",
-  "updated_at": "2026-11-26T01:01:04Z"
+  "updated_at": "2026-11-26T01:01:40Z"
 }
