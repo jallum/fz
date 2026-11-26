@@ -2,14 +2,15 @@
   "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-26T02:22:35Z",
   "created": "2026-11-25T19:10:12Z",
   "description": "Reported by JSON during fz-sc8.262.6 (Coordinator filed, 2026-11-25). Repro: /Users/j5n/Workspace/fz-otp-json/probes/sc8-262-6/prog/closures_200.fz (kN = N; cN = fn x -\u003e x + kN end, 200 times, then all applied in one sum). On develop at 138ea16dc: fz2 interp prints 39800; fz2 run exits 101 with 'panicked at runtime/src/any_value.rs:657:5: closure captured count 17206 exceeds 14-bit capacity'. closures_100.fz runs. 17,206 captures for 200 one-capture closures means some closure or continuation captures far more than it reads (likely every live variable at each of many points); the 14-bit field (CLOSURE_FLAGS_CAPTURED_MASK) is only where it surfaces. Not diagnosed. Done when: closures_200 prints 39800 on interp, run and build; a capture holds only what its body reads; a fixture pins it.\n\nDiagnosis (Callables, 2026-11-25, on 95d23e1c6): continuation capture, not closure capture. native_body_frame.rs builds one shared frame for a chain of \u003e= 16 continuations (MIN_CHAIN); place() reuses a slot only when the value is in builder.held, keyed by the entry block's params (~:359). Each call site is in the clause-body block whose params are different Vars for the same values, so every pass-through capture misses and takes a fresh slot: slot count grows as the triangular sum, ~(N-16)^2/2 (16 at N=20, 631 at 50, 9181 at 150, 17206 at 200), passing the 14-bit capture mask (any_value.rs:657). Correct count: each live value once (~2N). Fix shape: held resolves clause-body params to the entry params' slots; a loud refusal of a frame whose slot count would pass the mask; the debug_assert in closure_header_word becomes a real check (the 'count as u16' casts at closure.rs:51 and :151 wrap silently in release); fixture runs closures_200 on all three paths. Owner stays Callables (built the body frame in fz-9x7.6; Coordinator decision). Proposal page to the user before building.",
   "id": "fz-yh5.25",
   "labels": [],
   "parent": "fz-yh5",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A function holding 200 closures runs on every path",
   "type": "bug",
-  "updated_at": "2026-11-25T19:32:26Z"
+  "updated_at": "2026-11-26T02:22:35Z"
 }
