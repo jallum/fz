@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T01:31:12Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An arm that binds a value that cannot exist is dead",
   "type": "bug",
-  "updated_at": "2026-11-26T01:31:12Z"
+  "updated_at": "2026-11-26T01:31:14Z"
 }
