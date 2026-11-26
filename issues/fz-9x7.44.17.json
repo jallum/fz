@@ -7,7 +7,7 @@
     "fz-9x7.44.9"
   ],
   "created": "2026-11-25T22:37:00Z",
-  "description": "Step 2 of 3 of the plan the user approved 2026-11-25: https://claude.ai/artifact/1LYyUfkrY3rijF3KPdc7WG\n\nThe boxed apply wrapper (~89.8k corpus boxes) passes and returns a value that can be a number as (word, kind). Lands only after a bench A/B of the spill cost (an arity-3 callback needs 8 words).\n\nScope (from the 44.8 step 1 bench, 2026-11-25, Callables): carrier lanes and Stored seam returns are one step with the seam args. `abi_lane_contract` (src/compiler2/jobs/artifact.rs:1714) hard-codes Carrier → ValueRef; seam args, seam returns and carrier lanes must change together (attribution showed none pays alone). Includes restoring fixture 01743's pin from 18.\n\nEvidence that the seam is cheap today: the step-1 bench (base 608ce641c, s1 9072328e6, s1+seam spike b3ce7bb55; 7 rounds × 3 compiles, parity held) shows the seam spike within ±0.7% of s1 on every workload, with no spill cost: gc-* 0.00 to -0.02%, gc-empty -5.41/-5.38, dist-p28000 -0.29/-0.45, 01166 -3.32/-2.81, 01281 -7.27/-6.59, p2c -2.94/-2.98, distiller -0.65/-0.73 (s1/spike vs base). This step is judged on its own bench A/B.",
+  "description": "Step 2 of 3 of the plan the user approved 2026-11-25: https://claude.ai/artifact/1LYyUfkrY3rijF3KPdc7WG\n\nThe boxed apply wrapper (~89.8k corpus boxes) passes and returns a value that can be a number as (word, kind). Lands only after a bench A/B of the spill cost (an arity-3 callback needs 8 words).\n\nScope (from the 44.8 step 1 bench, 2026-11-25, Callables): carrier lanes and Stored seam returns are one step with the seam args. `abi_lane_contract` (src/compiler2/jobs/artifact.rs:1714) hard-codes Carrier → ValueRef; seam args, seam returns and carrier lanes must change together (attribution showed none pays alone). Includes restoring fixture 01743's pin from 18.\n\nEvidence that the seam is cheap today: the step-1 bench (base 608ce641c, s1 9072328e6, s1+seam spike b3ce7bb55; 7 rounds × 3 compiles, parity held) shows the seam spike within ±0.7% of s1 on every workload, with no spill cost: gc-* 0.00 to -0.02%, gc-empty -5.41/-5.38, dist-p28000 -0.29/-0.45, 01166 -3.32/-2.81, 01281 -7.27/-6.59, p2c -2.94/-2.98, distiller -0.65/-0.73 (s1/spike vs base). This step is judged on its own bench A/B.\n\nMemory (44.8 step 1 landing, user-approved 2026-11-25 with both rises explained): distiller s1 vs base peak in-use +4.6% (782.5 → 818.2 MB), live flat (449.6 MB), max in-use at a collection -1.3%; scalar_box 545k → 831k, all from callable_wrapper_return_* continuations (the Stored seam return this step changes). Peak rise mechanism: the doubling major ladder (MAJOR_GROWTH_FACTOR 2) puts the last major at 85% of final live instead of 79%.\nDone also requires: the distiller's scalar_box below 545k, and peak in-use re-measured.",
   "id": "fz-9x7.44.17",
   "labels": [],
   "parent": "fz-9x7.44",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "A closure call passes and returns a value that can be a number as two words",
   "type": "task",
-  "updated_at": "2026-11-26T01:50:59Z"
+  "updated_at": "2026-11-26T02:27:53Z"
 }
