@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-26T03:33:15Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A slice with a negative-step range returns empty, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-26T03:33:15Z"
+  "updated_at": "2026-11-26T03:33:16Z"
 }
