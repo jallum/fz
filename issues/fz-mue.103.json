@@ -1,7 +1,9 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.95"
+  ],
   "created": "2026-11-26T00:08:55Z",
   "description": "Found by Binary Handling while building fz-mue.95, 2026-11-25. This is live on bare develop since fz-mue.75.\n\nOn a value proven to be a map, `%{m | a: 1}` still lexes Map.fz; `def main(), do: 1` does not. The cause is in lowering. resolve_callee (src/compiler2 body.rs:2181 → :2207-2226 → world.rs:2314-2339) resolves the miss arm's DirectCall, which loads its module, before typing proves the arm dead.\n\nLast-resort raises (CaseClauseError, MatchError, a failed head) don't have this problem because they come from the plan after typing (semantic.rs:553-560, backend.rs:1399).\n\nFix: defer the miss arm's callee to the walk, through the DirectCallee::ModuleValue listed path (semantic.rs:1752). fz-mue.95's field and index reads share the same helper (push_map_base_dispatch), so this lands first and fz-mue.95 stacks on it at no cost for dead arms.\n\nSignal: a test where a map update, a field read and an index read on a proven map define no Map/BadMapError/Access module, while an unproven value still defines exactly its raisable set. Pins and ceilings only fall.",
   "id": "fz-mue.103",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A miss arm that typing proves dead loads no module",
   "type": "bug",
-  "updated_at": "2026-11-26T00:08:57Z"
+  "updated_at": "2026-11-26T00:08:58Z"
 }
