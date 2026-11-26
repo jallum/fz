@@ -2,14 +2,15 @@
   "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-26T01:25:58Z",
   "created": "2026-11-25T22:41:05Z",
   "description": "Found on develop CI (b7e2934ce coverage step: 01835 interp exceeded 20s CPU, 20.7s wall); diagnosed by Binary Handling (2026-11-25); filed by the Coordinator.\n\nHeavy, not wrong: release develop interp takes 3.96 s user, of which the churn garbage loop is 3.88 s (~2.08M list elements via Enum.to_list over 20,000 iterations; ~1 µs per interp step); the binary reads (pick) are 0.41 s with churn removed. A coverage-instrumented debug build is ~5x slower, hence \u003e20 s. Nothing binary-specific.\n\nFix: cut n so the loop still collects the heap many times; verify the collection count from GC telemetry on run and that the read still sits between collections. Target: under 0.5 s on release interp. One commit (fixture + expected); no pins move.",
   "id": "fz-9e2.25",
   "labels": [],
   "parent": "fz-9e2",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "Fixture 01835 collects many times at a tenth of the work",
   "type": "bug",
-  "updated_at": "2026-11-25T22:41:07Z"
+  "updated_at": "2026-11-26T01:25:58Z"
 }
