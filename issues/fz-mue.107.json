@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-26T02:41:03Z",
+  "description": "Found by Bugs and Cleanup's builder while writing fixture 01883 (fz-yh5.29), 2026-11-25.\n\n`inspect(String.to_atom(\"\"))` prints `:atom_38` in fz; Elixir prints `:\"\"`. The empty atom (and, by the same rule, any atom whose name is not a valid identifier) is inspected quoted, as Elixir's Inspect.Atom does.\n\nDone when: a fixture prints `:\"\"` for the empty atom on run/interp/build, matching Elixir; fixture 01883 can then use the empty atom.",
+  "id": "fz-mue.107",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "The empty atom inspects as :\"\", as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-26T02:41:03Z"
+}
