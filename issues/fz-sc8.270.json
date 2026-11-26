@@ -2,6 +2,7 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [
+    "fz-sc8.271",
     "fz-sc8.277"
   ],
   "closed_at": "2026-11-25T21:58:02Z",
@@ -20,5 +21,5 @@
   "status": "closed",
   "title": "A map pattern with a binary key binds the map's value type",
   "type": "bug",
-  "updated_at": "2026-11-25T21:58:02Z"
+  "updated_at": "2026-11-26T01:31:17Z"
 }

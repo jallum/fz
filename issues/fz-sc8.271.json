@@ -1,6 +1,7 @@
 {
   "assignee": "JSON",
   "blocked_by": [
+    "fz-sc8.270",
     "fz-sc8.276"
   ],
   "blocks": [],
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "Map.keys, Map.values and iteration over a map carry the map's key and value types",
   "type": "feature",
-  "updated_at": "2026-11-25T20:08:00Z"
+  "updated_at": "2026-11-26T01:31:17Z"
 }
