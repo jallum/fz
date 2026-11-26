@@ -1,6 +1,7 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
+    "fz-mue.48",
     "fz-mue.98"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A port of :lists.keyfind raises only what the BIF raises",
   "type": "bug",
-  "updated_at": "2026-11-26T01:01:58Z"
+  "updated_at": "2026-11-26T01:01:59Z"
 }
