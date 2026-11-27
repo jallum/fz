@@ -4,14 +4,15 @@
   "blocks": [
     "fz-mue.117"
   ],
+  "closed_at": "2026-11-27T17:08:31Z",
   "created": "2026-11-27T16:41:23Z",
   "description": "## Why\ndevelop 78a18da5a is red on its own: fixture 01815_maps_get_returns_the_value_or_the_default_and_names_a_missing_key_or_a_non_map_as_otp_does fails on interp and run, with or without #1015. The failing lines:\n- expected `{:error, {:badkey, :c}}`, actual `{:error, %KeyError{key: :c, term: %{a: 1}, message: nil}}`\n- expected `{:error, {:badmap, 5}}`, actual `{:error, %BadMapError{term: 5}}`\nSeen first on #1015's CI, run 46032302096.\n\n## Mechanism: a semantic merge of #1001 (fz-mue.90) and #997 (fz-mue.96)\n#997's :maps.get/2,3 uses plain `raise(%KeyError{...})` and `raise(%BadMapError{...})`. It was written and green on a base before #1001. After #1001, plain raise carries no erlang reason (.agent/docs/exceptions.md:415). Only `__raise__(exception, reason)` gives catch the bare reason, as Map.fetch! does (lib/map.fz:356, 375). The two PRs merge without a textual conflict, and nothing re-ran 01815 on the combined tree.\nFound by Elixir Parity, 2026-11-27. Repro: fz-otp-json/probes/mue102/badkey/repro.fz.\n\n## Fix\nIn lib/maps.fz get/2 and get/3, use `__raise__(%KeyError{key: key, term: map}, {:badkey, key})` and `__raise__(%BadMapError{term: other}, {:badmap, other})`.\n\n## Signal\n01815 passes on run, interp and build. The distiller's ceilings and the targeted tests pass, and develop's CI is green again.",
   "id": "fz-mue.116",
   "labels": [],
   "parent": "fz-mue",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": ":maps.get raises the erlang reason OTP raises: catch sees {:badkey, k} and {:badmap, m}",
   "type": "bug",
-  "updated_at": "2026-11-27T16:48:09Z"
+  "updated_at": "2026-11-27T17:08:31Z"
 }
