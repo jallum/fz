@@ -4,14 +4,15 @@
   "blocks": [
     "fz-mue.44"
   ],
+  "closed_at": "2026-11-27T21:14:13Z",
   "created": "2026-11-27T17:09:35Z",
   "description": "## Why\nA function that never returns can still contain calls that return. Today such a program panics the backend: \"symbolic backend entry N tail is incomplete: ClosureCall\" in `lower_backend_entry` (src/compiler2/jobs/backend.rs). This blocks fz-mue.44 (#1003): fixture 02044 panics on all three paths once mue.44's list reduce clauses are in.\n\n## Repro on plain develop (`fz2 interp`): /Users/j5n/Workspace/fz-probes/m44/min/y2.fz\n```\nf = fn a, e -\u003e [e | a] end\ntry do\n  f.([], {:cont, throw(1)})\ncatch\n  _k, _r -\u003e\n    f.([], 0)\n    __reraise__()\nend\n```\nThe same panic shows on u.fz (`:lists.foldl` directly), c.fz (develop's Enum.reduce) and s.fz, all in the same directory. x2.fz, with the throw outside the tuple, compiles.\n\n## Mechanism (Bugs and Cleanup, 2026-11-27)\n- artifact.rs:1610-1620 builds every return endpoint of an executable with `diverges: is_empty(executable.return_ty)`, including each ReturnPayload and ResumePayload position.\n- main never returns, so the payload position of the returning call `f.([], 0)` inherits `diverges: true`.\n- The Deliver flow minted at artifact.rs:1249-1266 is then refused by `resolve_return_flow` (backend.rs:589-592).\n- The panic hides that refusal.\n\nProbe patch fz-probes/m44/min/diverges.patch sets diverges only on the executable's own return_position. That fixes y2/u/c/s. 02044 then fails with \"boxed closure call expects delivered lane(s) [] but construction wrapper ... publishes [ValueRef]\": the payload positions' transport layouts are also planned from the caller's empty return type, so the planning side needs the same correction. Divergence belongs to the position's own value, not to the executable's return type.\n\nNot the old branch-join bug: Finish::TailJoin and rest_current are gone, and the panic fires before native lowering.\n\n## Signal\ny2, u and c compile and run on interp, run and build, with a fixture of their own. 02044 passes with fz-mue.44's clauses. The matrix is green.",
   "id": "fz-mue.118",
   "labels": [],
   "parent": "fz-mue",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A call inside a handler of a never-returning function compiles, instead of panicking the backend",
   "type": "bug",
-  "updated_at": "2026-11-27T17:09:41Z"
+  "updated_at": "2026-11-27T21:14:13Z"
 }
