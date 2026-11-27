@@ -5,7 +5,7 @@
     "fz-nhb.13"
   ],
   "created": "2026-11-20T20:56:25Z",
-  "description": "Parity gap found by Binary Handling (fz-9e2.3 work), filed under the user's standing direction to put Elixir parity gaps on fz-mue. A value whose inspection runs past 80 columns prints on one line in fz; Elixir's IO.inspect/inspect (Inspect.Algebra, default width: 80) breaks it across lines. Done: inspect/IO.inspect honor :width (default 80) and :pretty with Elixir's layout, matching Elixir byte for byte on an oracle fixture, on interp, run and build. Follows fz-sc8.10 (inspect with limit:). Owner: Elixir Parity.",
+  "description": "Parity gap found by Binary Handling (fz-9e2.3 work), filed under the user's standing direction to put Elixir parity gaps on fz-mue. A value whose inspection runs past 80 columns prints on one line in fz; Elixir's IO.inspect/inspect (Inspect.Algebra, default width: 80) breaks it across lines. Done: inspect/IO.inspect honor :width (default 80) and :pretty with Elixir's layout, matching Elixir byte for byte on an oracle fixture, on interp, run and build. Follows fz-sc8.10 (inspect with limit:). Owner: Elixir Parity.\n\n\nWitness (Bugs and Cleanup, 2026-11-27): IO.inspect prints long lists and tuples on one line. Fixture 01883 avoids it.",
   "id": "fz-mue.49",
   "labels": [],
   "parent": "fz-mue",
@@ -19,5 +19,5 @@
   "status": "open",
   "title": "IO.inspect wraps a long value at 80 columns, as Elixir's pretty printer does",
   "type": "bug",
-  "updated_at": "2026-11-26T02:41:09Z"
+  "updated_at": "2026-11-27T16:38:49Z"
 }
