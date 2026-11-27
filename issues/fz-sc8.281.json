@@ -5,13 +5,13 @@
   ],
   "blocks": [],
   "created": "2026-11-25T21:54:08Z",
-  "description": "Approved by the user on Optimize's spawn page (https://claude.ai/artifact/11rx1L2CXmvevRaeAPsLJy), 2026-11-25; filed by the Coordinator.\n\nToday a spawned process's tip is max(size, 1 KiB) and overflows into a chain. Instead: measure_deep_copy the closure and entry thunk, take one pool block of that size plus a margin as the tip, and copy directly into it, as BEAM's erl_create_process does.",
+  "description": "Approved by the user on Optimize's spawn page (https://claude.ai/artifact/11rx1L2CXmvevRaeAPsLJy), 2026-11-25; filed by the Coordinator.\n\n## Re-scoped (user decision, 2026-11-27, page https://claude.ai/artifact/MyMn5F5zNkQqDApgLkUFCL): option K, keep the chain\nThe sized-block design (one pool block sized to the closure, as BEAM's erl_create_process does) is dropped. Measured on the shared raw-word measure:\n- small spawns are level with base;\n- 100k sends are 7.6% faster;\n- big spawns are +2.7%;\n- the one-block guarantee showed no measured benefit, since collections and the child's walk were identical.\nThe chosen shape keeps the chained tip: there is one spawn copier, and sends measure with the raw-word walk.\n\n## Signal\nOne spawn copier remains (the other is deleted), and sends measure their payload with the raw-word walk. The K figures on the page hold on the bench, and the matrix is green.",
   "id": "fz-sc8.281",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
   "status": "open",
-  "title": "Spawn takes one block sized to its closure",
+  "title": "One spawn copier; sends measure with the raw-word walk",
   "type": "task",
-  "updated_at": "2026-11-25T21:54:14Z"
+  "updated_at": "2026-11-27T16:41:52Z"
 }
