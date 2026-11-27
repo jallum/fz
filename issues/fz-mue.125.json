@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:56:53Z",
+  "description": "Proposed by Binary Handling (2026-11-27) from its re-plan under the user's rule (\"if we can prove something at compile time, we should raise the issue _then_. if we cannot, we should deliver the same result as elixr would\"). The user confirmed in BH's session that a proven fault is a compile ERROR, as type/module-value-call and type/not-a-map already are. Warnings are for code that runs correctly but is suspect.\nGap: fz-mue.95 (merged, c978a5aae) made a field or index read on a base typed as no map compile and raise BadMapError at run time.\nWhat: a field or index read on a base proven not a map reports type/not-a-map at compile time, through the same proof and emit site as the map update (fz-mue.105). One implementation. An unproven base keeps Elixir's run-time BadMapError.\nDone when: 01845 is again a compile-error fixture; 00869 (`area(1)` reads `s.s`) becomes a compile-error fixture (the fault is proven; Elixir only warns); a fixture with an unprovable base still raises BadMapError at run time on all three paths; and the update and the read share one emit site.",
+  "id": "fz-mue.125",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A field or index read on a base proven not a map is a compile error",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:56:53Z"
+}
