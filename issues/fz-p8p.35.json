@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:42:06Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A fixture test's verdict never races a CPU budget against a wall clock",
   "type": "bug",
-  "updated_at": "2026-11-27T21:42:06Z"
+  "updated_at": "2026-11-27T21:42:07Z"
 }
