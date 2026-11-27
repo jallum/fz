@@ -3,9 +3,7 @@
   "blocked_by": [
     "fz-yh5.17"
   ],
-  "blocks": [
-    "fz-nhb.15"
-  ],
+  "blocks": [],
   "closed_at": "2026-11-27T19:51:31Z",
   "created": "2026-11-25T12:04:40Z",
   "description": "From: Elixir Parity. User decision on fz-nhb.15 (defguard): \"Faithful, as 3 tickets\" (relayed 2026-11-25).\n\nKernel.Utils.defguard walks the guard's quoted body with Macro.prewalk/postwalk, and fz has neither. Port them faithfully from Elixir's macro.ex.\n\nDone when: Macro.prewalk/2, prewalk/3, postwalk/2 and postwalk/3 (and traverse/4 if the port needs it) match Elixir in an oracle fixture on interp, run and build.\n\n\n## Ceiling (user-accepted 2026-11-27)\n+2 derivations and +8 reads over the distiller ceilings, the cost of the new Macro.prewalk/postwalk definitions. Carried as fz-mue.68.moves.",
@@ -16,5 +14,5 @@
   "status": "closed",
   "title": "Macro.prewalk/2 and Macro.postwalk/2 walk quoted code, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-27T19:51:31Z"
+  "updated_at": "2026-11-27T19:53:21Z"
 }
