@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:40:13Z",
-  "description": "Proposed by Optimize 2026-11-27 from the per-instruction ledger of B\u0026C's compare loop after fz-9e2.18 (PR #1038; ~52 instructions per iteration). Starts with a per-instruction ledger of the current sequence; done when the emitted sequence matches the target and the loop's instructions/iteration drop by the ledger's amount on ssh bench, outputs identical on three paths.\nToday: n-1 (counting down with n\u003e0) and acc+1 (bounded by n) each carry an overflow check: subs/adds, cset vs, tst, b.ne (4 instructions). Target: no check where operand ranges are proven small. The range facts must already exist or be cheaply derivable: that evidence comes first, before any build.",
+  "description": "Proposed by Optimize 2026-11-27 from the per-instruction ledger of B\u0026C's compare loop after fz-9e2.18 (PR #1038; ~52 instructions per iteration). Starts with a per-instruction ledger of the current sequence; done when the emitted sequence matches the target and the loop's instructions/iteration drop by the ledger's amount on ssh bench, outputs identical on three paths.\nToday: n-1 (counting down with n\u003e0) and acc+1 (bounded by n) each carry an overflow check: subs/adds, cset vs, tst, b.ne (4 instructions). Target: no check where operand ranges are proven small. The range facts must already exist or be cheaply derivable: that evidence comes first, before any build.\n\nElixir parity (user rule 2026-11-27): an overflow check is removed only where the range is proven; the unproven case keeps Elixir's result (promotion to bignum).",
   "id": "fz-9e2.28",
   "labels": [],
   "parent": "fz-9e2",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An add or subtract whose operand ranges are proven small takes no overflow check",
   "type": "task",
-  "updated_at": "2026-11-27T20:40:14Z"
+  "updated_at": "2026-11-27T20:57:44Z"
 }
