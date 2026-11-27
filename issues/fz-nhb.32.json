@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:01:11Z",
+  "description": "Found by Elixir Parity while building fz-nhb.15 (2026-11-27); nhb.15 was restructured around it.\nBug: a private function called at macro-expansion time takes its fallback clause for an AST tuple. `label({name, _, _}) when is_atom(name)` falls through to `label(other)` when called on `f(x)`'s AST.\nRepro: fz-otp-json/probes/nhb15/macrorun/l8.fz raises ArgumentError \"{:f, [__fz_span__: ...], ...}\"; Elixir prints \"f\". The same code at run time is right (macrorun/l10.fz), so the defect is in how macro-time evaluation matches a quoted AST against a tuple pattern (or its guard).\nDone when: a fixture calling a private tuple-pattern helper from a macro on a call's AST picks the tuple clause on all three paths, as Elixir does.",
+  "id": "fz-nhb.32",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 2,
+  "status": "open",
+  "title": "A macro running at expansion takes a private function's tuple clause for an AST tuple, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:01:11Z"
+}
