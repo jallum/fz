@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:13:26Z",
+  "description": "Proposed by Bugs and Cleanup (fz-sc8.268 follow-up, 2026-11-27).\nFour identical \"\u003cunnamed module N\u003e\" fallbacks answer one question with four copies: world.rs:3477, world.rs:4202, world.rs:4268 and source_publish.rs:1641 (line numbers at develop 8fa3c1152).\nFirst: probe whether the global module can reach those struct and interface diagnostics at all. If it can't, the fallback is unreachable, and it goes in favour of a typed guarantee. If it can, one labelling authority (alongside FunctionRef::label()) replaces the four copies.\nDone when: one implementation (or none, if proven unreachable) remains, and a test covers the reachable case's diagnostic text.",
+  "id": "fz-sc8.294",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A module with no name is labelled by one authority",
+  "type": "task",
+  "updated_at": "2026-11-27T21:13:26Z"
+}
