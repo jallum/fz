@@ -1,6 +1,7 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
+    "fz-mue.12",
     "fz-nhb.15"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Record.is_record/1,2 are defguards, as in Elixir",
   "type": "task",
-  "updated_at": "2026-11-27T17:36:10Z"
+  "updated_at": "2026-11-27T17:36:11Z"
 }
