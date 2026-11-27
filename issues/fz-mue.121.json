@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T17:36:08Z",
+  "description": "## Why\nfz-mue.12 lands Record with is_record/1 and is_record/2 as defmacro stand-ins (lib/record.fz:46, :72 on the WIP). The user chose this on 2026-11-27 (\"is_record does not need to be a real defguard, yet\", relayed by Elixir Parity). In Elixir they are defguards. This ticket removes the stand-in.\n\n## Fix\nWhen defguard exists (fz-nhb.15), define is_record/1,2 with defguard as record.ex does, and delete the defmacro stand-ins.\n\n## Signal\nAn oracle fixture uses is_record in a def head, a case clause and outside a guard, and matches Elixir on all three paths. No defmacro is_record remains in lib/record.fz.",
+  "id": "fz-mue.121",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Record.is_record/1,2 are defguards, as in Elixir",
+  "type": "task",
+  "updated_at": "2026-11-27T17:36:08Z"
+}
