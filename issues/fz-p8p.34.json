@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:41Z",
+  "description": "Proposed by Callables 2026-11-27 (from fz-9x7.44.20, PR #1026).\nWhy: the fixture matrix cannot run a fixture under --log-telemetry, so a fixture whose failure is only loud under telemetry (01751's panic) needs a hand-written named test calling run_path_logged (the existing pattern, e.g. each_place_a_binary_gains_a_second_holder_marks_it_shared). Every telemetry-gated fixture costs one such test.\nWhat: a fixture directive that makes the matrix run that fixture with --log-telemetry on all three paths. The existing static run_path_logged tests collapse into it and are deleted.\nDone when: the directive is documented in .agent/docs/fixtures.md; every static run_path_logged fixture test is replaced by the directive; matrix green.",
+  "id": "fz-p8p.34",
+  "labels": [],
+  "parent": "fz-p8p",
+  "priority": 3,
+  "status": "open",
+  "title": "A fixture can ask the matrix to run it under telemetry on every path",
+  "type": "task",
+  "updated_at": "2026-11-27T19:52:41Z"
+}
