@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:47Z",
+  "description": "From the fz-nhb.15 proposal (user-approved 2026-11-27, Elixir Parity), https://claude.ai/artifact/KrXeYo2xuCFCGhv8HeiAXX.\nWhy: source_sugar.rs rewrites a body's `x in` to Enum.member?/Range.new, which the guard check refuses inside a guard helper (probes /Users/j5n/Workspace/fz-otp-json/probes/nhb15/design2/i7b, i7c, i7g).\nWhat: rewrite_guard_membership (source_sugar.rs:336) becomes the one rewrite for both contexts, as Elixir's Kernel.in gives comparisons for ranges and literal lists in both (kernel.ex:4692-4790).\nDone when: a defguard-with-in fixture passes on three paths against Elixir; the body-only Enum.member?/Range.new rewrite is gone.",
+  "id": "fz-nhb.26",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 3,
+  "status": "open",
+  "title": "x in a literal list or range is the same comparisons in a body as in a guard",
+  "type": "task",
+  "updated_at": "2026-11-27T19:52:47Z"
+}
