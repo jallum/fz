@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:42Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A callable wrapper whose return lane equals its member's delivers the member's return directly",
   "type": "task",
-  "updated_at": "2026-11-27T19:52:42Z"
+  "updated_at": "2026-11-27T19:52:43Z"
 }
