@@ -2,6 +2,7 @@
   "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-27T19:59:05Z",
   "created": "2026-11-25T19:10:14Z",
   "description": "Decision (2026-11-25, the user approved Decision B option 1; relayed by Optimize): the machine call becomes cheap within this ticket:\n- a one-word raise check;\n- a \"may raise\" fact that drops the check for callees that cannot raise;\n- leaf fast paths with no register saves;\n- forwarders sized as their callee.\nThen the copy limit is chosen so that every program is at or below develop, confirmed by a bench re-run on `ssh bench`. (The ab269 run, opt2 against develop: distill −0.4%, calls loop +71%, json_docs +0.7%, json_numbers +1.3%, json_strings +5.0%; did not land.)\n\nReported by JSON during fz-sc8.262.6 (Coordinator filed, 2026-11-25). Repro: /Users/j5n/Workspace/fz-otp-json/probes/sc8-262-6/prog/funcs_25.fz, funcs_50.fz, funcs_100.fz (def fN(x), do: fN-1(x) + 1). fz2 run takes 0.36 / 2.29 / 22.6 s user, about x8 per doubling of N. Per the research agent the time is inside Cranelift (5.1G / 28.6G / 272G instructions), which suggests the chain is inlined into ever larger functions. Not diagnosed. Neighbour: fz-sc8.261 (parse_decoder code size, 3^n re-emission). Done when: compile time on the chain grows linearly in N, with the measurement in the commit.",
   "id": "fz-sc8.269",
@@ -18,8 +19,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Compiling a chain of N small functions takes time proportional to N",
   "type": "bug",
-  "updated_at": "2026-11-25T23:34:28Z"
+  "updated_at": "2026-11-27T19:59:05Z"
 }
