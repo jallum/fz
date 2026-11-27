@@ -1,7 +1,8 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
-    "fz-nhb.15"
+    "fz-nhb.15",
+    "fz-xlx.5"
   ],
   "blocks": [],
   "created": "2026-11-27T19:52:51Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "defguard's syntax errors read as Elixir's",
   "type": "task",
-  "updated_at": "2026-11-27T19:53:17Z"
+  "updated_at": "2026-11-27T19:53:19Z"
 }
