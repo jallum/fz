@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:55:52Z",
+  "description": "Proposed by Binary Handling (2026-11-27), from fz-9e2.26 / PR #1047.\nGap: #1047 lowers an executable only when something refers to it, so the standalone `rebuild` body that the list-retention test read no longer exists. The test's rewrite in #1047 is weaker than the original: its telemetry reuse assertions and its 224-byte pin still hold, but the claim that a rebuilt list shares its source's return is no longer checked against code.\nDone when: the list-retention test makes its full original claim (a rebuilt list shares its source's return) against the code that runs (the inlined/live body), with the telemetry assertions and the 224-byte pin kept.",
+  "id": "fz-9e2.30",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 2,
+  "status": "open",
+  "title": "The list-retention test claims a rebuilt list shares its source's return again",
+  "type": "task",
+  "updated_at": "2026-11-27T21:55:52Z"
+}
