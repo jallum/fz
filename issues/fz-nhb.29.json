@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "quote do: unquote(m).unquote(name)(arg) builds a remote call, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-27T19:52:55Z"
+  "updated_at": "2026-11-27T19:52:56Z"
 }
