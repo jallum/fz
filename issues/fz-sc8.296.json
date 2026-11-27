@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:43:56Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A null c_pointer is tested as a null pointer, not as the integer 0",
   "type": "task",
-  "updated_at": "2026-11-27T21:43:56Z"
+  "updated_at": "2026-11-27T21:43:57Z"
 }
