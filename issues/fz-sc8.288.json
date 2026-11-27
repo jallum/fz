@@ -1,7 +1,8 @@
 {
   "assignee": "fz-engine",
   "blocked_by": [
-    "fz-9zq.35"
+    "fz-9zq.35",
+    "fz-sc8.276"
   ],
   "blocks": [],
   "created": "2026-11-27T16:56:16Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A map literal holds only the keys it writes, as in Elixir's checker",
   "type": "feature",
-  "updated_at": "2026-11-27T16:56:17Z"
+  "updated_at": "2026-11-27T16:56:18Z"
 }
