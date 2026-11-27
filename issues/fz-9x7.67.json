@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "GC",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:38Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A write in place needs a young, unshared target; a collection marks nothing",
   "type": "task",
-  "updated_at": "2026-11-27T19:52:38Z"
+  "updated_at": "2026-11-27T19:52:39Z"
 }
