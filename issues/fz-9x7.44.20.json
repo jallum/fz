@@ -1,7 +1,9 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9x7.44.17"
+  ],
   "created": "2026-11-27T16:41:53Z",
   "description": "## Why\n`release_resumed_frame` (src/compiler2/native_codegen/closure.rs:301-337) pops a frame whenever `frame_end == bump_top`. Take a frame that ends its previous block, with the newly adjacent block still empty (`top == block_start`). It passes that test, and the pop moves `bump_top` below `block_start`.\n\nWitness: fixture 01299 under `--log-telemetry`. `Heap::young_bytes` overflows on an add at process exit (fill = -128) and panics in debug. The site is a `return_lanes__77_6` continuation. The fixture matrix misses it, because it runs without telemetry and release-style arithmetic wraps.\n\nThe pop logic is the same on develop, so the defect is latent there. fz-9x7.44.17 changes the allocation pattern so that a fixture hits it.\n\n## Found by\nCallables, 2026-11-27, in the fz-9x7.44.17 spike.\n\n## Approach (owner decides, on evidence)\n- Spike fix: add `address \u003e= block_start` to the at-tip test, at 3 instructions per frame release.\n- Structural alternative: a block switch leaves nothing poppable across the boundary, so the release test stays one compare.\nPrefer the structural fix if it costs nothing. Every instruction must be justified.\n\n## Signal\nA fixture of its own fails today under telemetry and passes after the fix, on all three paths. The matrix is green.",
   "id": "fz-9x7.44.20",

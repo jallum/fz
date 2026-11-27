@@ -1,6 +1,7 @@
 {
   "assignee": "Callables",
   "blocked_by": [
+    "fz-9x7.44.20",
     "fz-9x7.44.8"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A closure call passes and returns a value that can be a number as two words",
   "type": "task",
-  "updated_at": "2026-11-26T02:27:53Z"
+  "updated_at": "2026-11-27T16:41:54Z"
 }
