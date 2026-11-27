@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T20:40:55Z",
+  "description": "Found by Elixir Parity (nhb.15 design probes i6b/i6l), reduced by JSON's research agent 2026-11-27 on develop c978a5aae (predates #1030; re-test on current develop pending).\nWitness (14 lines, fails on interp, run and build; Elixir prints {[1], [1]}): /Users/j5n/Workspace/fz-otp-json/probes/mue68-absent/s04_pre_post_empty.fz\n  defmacro probe(ast) do\n    {_, a} = Macro.prewalk(ast, [], fn n, a -\u003e {n, [1 | a]} end)\n    {_, b} = Macro.postwalk(ast, [], fn n, a -\u003e {n, [1 | a]} end)\n    Macro.escape({a, b})\n  end\n  ... IO.inspect(G.probe([]))\nError: error[lower/unsupported]: backend encode_call_args callee_fn=579 semantic_index=0 shape=Callable(CallableId(7)) arg_value=ValueId(10): backend value was absent and cannot be materialized. callee_fn 579 is :lists.mapfoldl/3; the absent value is its argument 0, the closure do_traverse_args builds.\nNot the Macro port: a local copy of the traverse code fails the same way (u02), as do two direct Macro.traverse/4 calls (m08). The same two walks from main, outside a macro, pass; one walk in a macro passes; two prewalks pass; an integer accumulator passes; an atom or tuple AST passes. lib/macro.fz matches macro.ex clause for clause.\nTrigger: at macro time, one prewalk/3 and one postwalk/3 over an AST with a list node, closures growing a list accumulator.\nWhere (read, not proven by a dump): raised in src/ir_interp/backend.rs encode_call_args (~3244) on BackendBoundValue::Absent. step_or_omitted_when_absent in src/compiler2/jobs/backend.rs (~1175) lowers a Lambda step to Omitted when its output is proven absent, while the callee still holds a Callable binding for it. Inference (a guess): one activation of mapfoldl/3 serves both walks' closures. Either the absent proof is wrong (fz-engine territory) or the closure lane is (Callables).\nFindings: same directory, FINDINGS.md.\nDone when: s04 prints {[1], [1]} on three paths with a fixture; mechanism in the commit.",
+  "id": "fz-yh5.34",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A macro that walks a quoted list with both Macro.prewalk/3 and Macro.postwalk/3 returns what Elixir returns",
+  "type": "bug",
+  "updated_at": "2026-11-27T20:40:55Z"
+}
