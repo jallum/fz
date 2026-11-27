@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:13:26Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A module with no name is labelled by one authority",
   "type": "task",
-  "updated_at": "2026-11-27T21:13:26Z"
+  "updated_at": "2026-11-27T21:13:27Z"
 }
