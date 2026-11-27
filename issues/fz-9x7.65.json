@@ -2,14 +2,15 @@
   "assignee": "GC",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-27T16:17:40Z",
   "created": "2026-11-26T10:18:12Z",
   "description": "## Why\nruntime/src/process.rs `Process::collect` guards with `debug_assert!(self.raised.is_none(), \"a collection ran between a raise and its handler: the raised value is not a root\")`. The guard came in with c19eccb14 (fz-9x7.44.6). In a release build the assert compiles away, so a collection can run while a raised value is held but is not a root, and nothing fails. The value is then left unforwarded.\n\n`runtime/src/failure_test.rs::a_collection_between_a_raise_and_its_handler_fails_loudly` (#[should_panic]) therefore fails under `cargo test --release -p fz-runtime --lib`. Optimize saw this on #1012's head (6a3c4b614), so it is not new. CI runs the dev profile, so CI is green.\n\n## Found by\nOptimize, 2026-11-26, while working on fz-sc8.281.\n\n## Approach (evidence first)\nThe check is one Option::is_none per collection, which should cost nothing beside a collection. Measure it with the GC A/B probes. If its cost is in the noise, make it `assert!` so every profile fails loudly. Otherwise gate the test on debug_assertions and state why in the test.\n\n## Signal\n`cargo test --release -p fz-runtime --lib` passes, including this test, or the test is gated with its reason and the measured cost is recorded here.",
   "id": "fz-9x7.65",
   "labels": [],
   "parent": "fz-9x7",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A collection between a raise and its handler fails loudly in every profile",
   "type": "bug",
-  "updated_at": "2026-11-26T10:18:12Z"
+  "updated_at": "2026-11-27T16:17:40Z"
 }
