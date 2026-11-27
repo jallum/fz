@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T22:07:09Z",
-  "description": "Develop red since 6b26e46ed (fz-nhb.15, #1043). Found by Bugs and Cleanup in fz-p8p.35's run (2026-11-27); reproduces on plain develop 6b26e46ed.\nFailure: fixture_matrix test `runtime_private_helpers_declare_their_domains` fails with \"private runtime helpers need explicit parameter and result domains: lib/kernel.fz:unquote/1\".\nWhy CI did not catch it: #1043's CI stopped at the lib suite on the fz-9e2.26 red, so fixture_matrix never ran on it.\nCause (to confirm): nhb.15's defguard expansion adds a private `unquote/1` helper to lib/kernel.fz without @spec domains.\nDone when: `runtime_private_helpers_declare_their_domains` passes on develop, either with the helper's domains declared, or, if `unquote/1` should not exist as a runtime helper at all (it is a quote-time construct in Elixir), with the helper removed. State the mechanism in the commit.",
+  "description": "Develop red since 6b26e46ed (fz-nhb.15, #1043). Found by Bugs and Cleanup in fz-p8p.35's run (2026-11-27); reproduces on plain develop 6b26e46ed.\nFailure: fixture_matrix test `runtime_private_helpers_declare_their_domains` fails with \"private runtime helpers need explicit parameter and result domains: lib/kernel.fz:unquote/1\".\nWhy CI did not catch it: #1043's CI stopped at the lib suite on the fz-9e2.26 red, so fixture_matrix never ran on it.\nCause (to confirm): nhb.15's defguard expansion adds a private `unquote/1` helper to lib/kernel.fz without @spec domains.\nDone when: `runtime_private_helpers_declare_their_domains` passes on develop, either with the helper's domains declared, or, if `unquote/1` should not exist as a runtime helper at all (it is a quote-time construct in Elixir), with the helper removed. State the mechanism in the commit.\n\nLead (Coordinator, from develop source): lib/kernel.fz:385 has `def unquote(helper)(unquote_splicing(used)), do: unquote(body)` and :402 has `defp unquote(helper)(...)` inside defguard's quote. The check may be reading `unquote` as the name of a private runtime helper, when the real name is computed at expansion. If so, the fix belongs in the check (it should judge the expanded helper, or skip quoted definitions whose name is unquoted), not in an @spec on a function that does not exist. Decide which, and state it in the commit.",
   "id": "fz-nhb.35",
   "labels": [],
   "parent": "fz-nhb",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "develop: lib/kernel.fz's private unquote/1 helper declares its domains",
   "type": "bug",
-  "updated_at": "2026-11-27T22:07:11Z"
+  "updated_at": "2026-11-27T22:07:21Z"
 }
