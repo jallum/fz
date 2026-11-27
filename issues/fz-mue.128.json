@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T22:03:42Z",
+  "description": "Found by Elixir Parity on the #791 walk (fixture 01860, develop 6b26e46ed, 2026-11-27). Off #791's path: the walk used a stand-in.\nGap: :lists.sort/1 is not defined.\nDone when: :lists.sort/1 is defined with Elixir/OTP's semantics, and a fixture compares its output with Elixir's on all three paths (edge cases included: mixed-type terms in term order, duplicates kept).",
+  "id": "fz-mue.128",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": ":lists.sort/1 is defined, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-27T22:03:42Z"
+}
