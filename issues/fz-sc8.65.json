@@ -1,6 +1,7 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [
+    "fz-mue.125",
     "fz-mue.95",
     "fz-sc8.289"
   ],
@@ -20,5 +21,5 @@
   "status": "open",
   "title": "A missing map field raises KeyError",
   "type": "bug",
-  "updated_at": "2026-11-27T19:53:11Z"
+  "updated_at": "2026-11-27T21:56:59Z"
 }
