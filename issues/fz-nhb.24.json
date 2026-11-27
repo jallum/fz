@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T17:13:20Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Regenerating one fixture's oracle golden leaves every other fixture's golden as the pinned Elixir prints it",
   "type": "bug",
-  "updated_at": "2026-11-27T17:13:20Z"
+  "updated_at": "2026-11-27T17:13:21Z"
 }
