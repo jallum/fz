@@ -4,14 +4,15 @@
   "blocks": [
     "fz-nhb.15"
   ],
+  "closed_at": "2026-11-27T16:16:42Z",
   "created": "2026-11-25T22:07:05Z",
   "description": "Found by JSON (2026-11-25) on develop 271043e73; filed by the Coordinator. Calling :maps.get/2 fails to compile with 'module :maps does not export get/2' (lib/maps.fz). OTP's maps:get/2 returns the value or raises {badkey, K} / {badmap, M}. Signal: :maps.get/2 and /3 behave as OTP's on all three paths.",
   "id": "fz-mue.96",
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": ":maps.get/2 and get/3 are defined, as in OTP",
   "type": "bug",
-  "updated_at": "2026-11-25T22:32:33Z"
+  "updated_at": "2026-11-27T16:16:42Z"
 }
