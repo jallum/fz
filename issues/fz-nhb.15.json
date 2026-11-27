@@ -3,8 +3,7 @@
   "blocked_by": [
     "fz-mue.67",
     "fz-mue.96",
-    "fz-mue.98",
-    "fz-yh5.30"
+    "fz-mue.98"
   ],
   "blocks": [
     "fz-mue",
@@ -39,5 +38,5 @@
   "status": "open",
   "title": "defguard and defguardp define guards, as in Elixir",
   "type": "task",
-  "updated_at": "2026-11-27T19:53:21Z"
+  "updated_at": "2026-11-27T19:53:22Z"
 }

@@ -1,9 +1,7 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [
-    "fz-nhb.15"
-  ],
+  "blocks": [],
   "created": "2026-11-25T22:32:18Z",
   "description": "Live on develop (Callables, 2026-11-25): plain develop 4b5765f1a miscompiles a 5-line repro without the fz-mue.68 port. A clause guarded by is_atom on a tuple field, then a catch-all clause:\n- interp: {{:., [], [:mod]}, [], [1]} (correct)\n- run: {:atom_2143424, [], [1]}\n- build: {:atom_128, [], [1]}, exit 0\nThis is silent wrong output with no crash. Repro: yh530/n1.fz in Callables' worktree.\n\nDiagnosis (Callables): the shared dispatch Var TupleField(subject, 0) (native.rs:4702) has its type overwritten by bind_local_value (native.rs:6267-6278) with one clause's narrowed type, and prim.rs:1382 then does a raw atom load. Rule: a Var has one type; narrowing belongs to the clause's binding. Not caused by yh5.25. Page to the user pending.\n\nFound by JSON while porting Macro.prewalk/postwalk (fz-mue.68, 2026-11-25); filed by the Coordinator.\n\n/Users/j5n/Workspace/fz-otp-json/probes/mue68/gap_run_sigill.fz (12 lines): prewalk a quoted call collecting nodes, then Enum.map(order, \u0026strip/1) where strip is a Macro.postwalk/2. interp prints the right list; run prints its last element as {:atom_6507200, [], [:atom_6507008, :atom_6507072, :atom_80]} — words read as atoms that are not atoms. A larger variant exited 132 (SIGILL). Reproduced twice by JSON.\n\n```elixir\n# Walk quoted code, then strip each visited node with Macro.postwalk/2 afterwards.\ndefmodule Main do\n  def main() do\n    call = quote do: :mod.fun(x, [1, 2], {3, 4})\n    {_, order} = Macro.prewalk(call, [], fn node, acc -\u003e {node, [node | acc]} end)\n    IO.inspect(Enum.map(order, \u0026strip/1))\n  end\n  defp strip(ast), do: Macro.postwalk(ast, \u0026strip_meta/1)\n  defp strip_meta({form, _meta, args}), do: {form, [], args}\n  defp strip_meta(other), do: other\nend\nMain.main()\n```\nNeeds the fz-mue.68 port (branch fz-mue.68/build) to run.\n\nSignal: the program prints Elixir's output on all three paths; numbered fixture.",
   "id": "fz-yh5.30",
@@ -13,5 +11,5 @@
   "status": "open",
   "title": "A clause narrowing a shared dispatch value doesn't change that value's type for the other clauses",
   "type": "bug",
-  "updated_at": "2026-11-27T17:36:56Z"
+  "updated_at": "2026-11-27T19:53:22Z"
 }
