@@ -1,6 +1,8 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-nhb.15"
+  ],
   "blocks": [],
   "created": "2026-11-27T19:52:49Z",
   "description": "From the fz-nhb.15 proposal (user-approved 2026-11-27, Elixir Parity).\nWhat: Integer.is_even/1 and is_odd/1 are written with defguard, as in integer.ex, replacing their hand-written forms.\nDone when: they work in and out of guards on three paths against Elixir; the hand-written forms are removed.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Integer.is_even/1 and is_odd/1 are defguards, as in integer.ex",
   "type": "task",
-  "updated_at": "2026-11-27T19:52:50Z"
+  "updated_at": "2026-11-27T19:53:16Z"
 }
