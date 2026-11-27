@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T16:41:53Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Releasing a resumed frame never moves the bump pointer below its block's start",
   "type": "bug",
-  "updated_at": "2026-11-27T16:41:53Z"
+  "updated_at": "2026-11-27T16:41:54Z"
 }
