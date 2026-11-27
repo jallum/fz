@@ -1,7 +1,9 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.125"
+  ],
   "created": "2026-11-26T02:27:38Z",
   "description": "Approved by the user 2026-11-25. Reported by Binary Handling from #1006 / fz-mue.95.\n\nFixture 01909: AnalyzeActivation for Macro.do_expand_once/2 (root 5, fn 239) types `env` at lib/macro.fz:213 (`imported_from(env.functions, name, arity)`) as int | float | bitstring | atom | opaque | var | tuple | [any | any] | resource(any) | fun, i.e. any minus maps, though its inputs are [any, any]. Something removes every map from env before the read. It does not reproduce outside the fixture. Suspects: the macro root's `__CALLER__` entry pattern (src/compiler2/jobs/dispatch.rs:439) or %Macro.Env{} typing.\n\nUnder decision (a) this no longer fails the build (the read raises at run time and never does here), but the narrowing is wrong: the type must keep the maps env can be.\n\nDone when: the activation types `env` at macro.fz:213 as including %Macro.Env{} (a map), shown by the activation telemetry, with a minimal reproducer fixture.",
   "id": "fz-mue.106",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Macro.do_expand_once narrows env to any-minus-map",
   "type": "bug",
-  "updated_at": "2026-11-26T02:27:42Z"
+  "updated_at": "2026-11-27T21:56:57Z"
 }
