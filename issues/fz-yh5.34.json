@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:40:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A macro that walks a quoted list with both Macro.prewalk/3 and Macro.postwalk/3 returns what Elixir returns",
   "type": "bug",
-  "updated_at": "2026-11-27T20:40:55Z"
+  "updated_at": "2026-11-27T20:40:57Z"
 }
