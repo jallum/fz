@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:42Z",
+  "description": "Proposed by Callables 2026-11-27 as a follow-up to fz-9x7.44.17 (PR #1028).\nWhy: after .44.17 a callable wrapper's return lane equals its member's Stored lane, so the callable_wrapper_return_* continuations are identities that only re-deliver the same words.\nWhat: the wrapper delivers the member's return directly; the identity continuations are not emitted, and the code that builds them is removed.\nDone when: no callable_wrapper_return_* continuation appears in the corpus where the lanes agree; outputs identical on three paths; pins lowered, none raised.",
+  "id": "fz-9x7.44.21",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 3,
+  "status": "open",
+  "title": "A callable wrapper whose return lane equals its member's delivers the member's return directly",
+  "type": "task",
+  "updated_at": "2026-11-27T19:52:42Z"
+}
