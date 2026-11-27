@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:51Z",
+  "description": "From the fz-nhb.15 proposal (user-approved 2026-11-27, Elixir Parity). nhb.15's approved deviation: syntax-error text waits on fz-xlx.5.\nWhat: defguard's syntax errors read as Elixir's.\nDone when: fixtures for two whens, a non-variable argument and no when print Elixir's wording.",
+  "id": "fz-nhb.27",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 3,
+  "status": "open",
+  "title": "defguard's syntax errors read as Elixir's",
+  "type": "task",
+  "updated_at": "2026-11-27T19:52:51Z"
+}
