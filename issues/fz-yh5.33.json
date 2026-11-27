@@ -1,7 +1,9 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.12"
+  ],
   "created": "2026-11-27T20:22:33Z",
   "description": "Regression from fz-yh5.30 (#1030, a4d2f2898), bisected by Elixir Parity 2026-11-27 against its parent a96c389b4.\nProgram (8 lines, /Users/j5n/Workspace/fz-otp-json/probes/mue12/yh530/n1.fz):\n  def x_of({:point, x, _}), do: x\n  def bump(r), do: :erlang.setelement(2, r, x_of(r) + 1)\n  IO.inspect(bump({:point, 1, 0}))\ninterp prints Elixir's answer; run and build panic: native lowering invariant failed: Var(3) is typed Ty(0) and cannot be retyped Ty(12) (native.rs:6657), the write-once value_types check yh5.30 added.\nFails fixture 01806 (a Record update) on #1027 (fz-mue.12).\nDone when: n1.fz and 01806 match interp and Elixir on run and build; a fixture for n1; the write-once invariant stays.",
   "id": "fz-yh5.33",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A tuple update over a field a function's head pattern read lowers natively",
   "type": "bug",
-  "updated_at": "2026-11-27T20:22:37Z"
+  "updated_at": "2026-11-27T20:22:41Z"
 }
