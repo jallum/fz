@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:38:44Z",
+  "description": "Proposed by the README session (fz-0d), 2026-11-27, from the user's ruling on fz-sc8.292 (see there): proven dead arms are pruned first, and checks run only on what survives.\nGap (fz2 at 23b3c99b2, --dump backend):\n- `pick(:a) -\u003e f(2)`, with pick called only on :b: the clause is pruned (clause_ids [1]) and f/1 is never compiled. ✓\n- `if false, do: f(2)`: f/1 is compiled. ✗\n- `x = 1; if is_atom(x), do: f(2)`: f/1 is compiled. ✗\nfz-sc8.286 prunes only arms that bind `none`.\nWhat: an if/case/cond/with arm whose test a literal or the types decide against is dead and pruned, generalising fz-sc8.286's `none`-binding rule to decided tests. One dead-arm authority, not a second pass.\nDone when: a fixture with `if false, do: f(2)` and `if is_atom(1), do: f(2)` has no f/1 executable in its run/build backend dump, and interp prints the same output.\nNot in scope (undecided by the user; Elixir warns in neither case): whether a pruned arm or clause warns.",
+  "id": "fz-sc8.295",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "An arm the compiler proves cannot be taken is pruned",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:38:44Z"
+}
