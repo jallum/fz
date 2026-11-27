@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:01:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A FunctionClauseError prints the arguments it was given, as Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-27T21:01:55Z"
+  "updated_at": "2026-11-27T21:02:00Z"
 }
