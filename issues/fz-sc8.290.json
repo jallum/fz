@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:45Z",
+  "description": "Found by Callables (fixture 01750, PR #1028), reproduced and reduced by Elixir Parity 2026-11-27.\nWitness: /Users/j5n/Workspace/fz-otp-json/probes/reduce_any/a.fz (10 lines): `def total1(list), do: Enum.reduce(list, 0, fn x, acc -\u003e acc + x end)` called as P.total1(P.opaque([1, 2.5])), opaque a send/receive round trip so list is any. fz refuses at compile time, spec/violation on +/2 for (int, {any, any}) at the callback; Elixir prints 3.5. Probes b, c, d (known list, or callback through any) run.\nMechanism: Enum.reduce over an unknown subject splits per Enumerable impl; the Map impl's element is {any, any}, and that branch's call to + is checked strictly as though the program had made a map.\nRule (fz-qbh family): a branch fz derives from an unknown value is not known; it is admitted on overlap.\nDone when: a.fz prints 3.5 on three paths; a fixture covers it; Callables is told so 01750 widens to an opaque list.",
+  "id": "fz-sc8.290",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A branch fz derives from an unknown enumerable is admitted on overlap, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-27T19:52:45Z"
+}
