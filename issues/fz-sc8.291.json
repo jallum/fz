@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:07:42Z",
-  "description": "",
+  "description": "Found by JSON 2026-11-27 while re-measuring for fz-sc8.192.9. Local instruction counts (tools/floor/measure.sh, instructions per put net of the empty loop), not bench.\nRegression: Map.put of an absent key into a 6-key map, develop a96c389b4 vs 271043e73: absent int key 1058 -\u003e 1120 (+6%); absent binary key 1183 -\u003e 1294 (+9%). Three repeat runs agree within 3 instructions. The other 13 map shapes moved \u003c= 1.1%; allocations identical.\nWhere: not compiled code (46-48 instructions both) and not fz_map_put itself (57-59 both). In the binary-key trace an any_value helper went 72 -\u003e 120 instructions and a term-compare helper 84 -\u003e 138.\nNot bisected. Suspects (commits in range touching those files, not a finding): fz-yh5.29 (6b72371fb, stored-word compares), fz-9x7.66 (78a18da5a, map_view put), fz-9x7.44.8 (de70663b0, two-word numbers).\nEvidence: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-9/REMEASURE-a96c389b4.md, remeasure/traces-new.txt.\nWhy it matters: JSON decode does 7.24M binary-key puts through this path; the distiller may show it.\nDone when: bisected to the commit and mechanism; both shapes back at or below 271043e73's counts with the commit's own gains kept; confirmed on ssh bench.",
   "id": "fz-sc8.291",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A put of an absent integer or binary key compares keys in as few instructions as it did at 271043e73",
   "type": "bug",
-  "updated_at": "2026-11-27T20:07:45Z"
+  "updated_at": "2026-11-27T20:07:53Z"
 }
