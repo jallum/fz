@@ -1,6 +1,8 @@
 {
   "assignee": "fz-engine",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.35"
+  ],
   "blocks": [],
   "created": "2026-11-27T16:56:16Z",
   "description": "## Why\nThe user approved this on 2026-11-27 (\"C now, D after the fold\", relayed by fz-engine) as the step after fz-sc8.276: rule D, under which a map literal's type holds only the keys the literal writes, as in Elixir's checker. Today map types are open by rule (.agent/docs/set-theoretic-types.md ~757).\n\n## Evidence (fz-engine, fz-sc8.276 round 3; page ../fz-sc8.276.html; fz-probes/sc276/r3/)\n- +210 activation types are narrower, in 61 more fixtures, and the kernel finds 0 less precise.\n- Three pins move down: a type any → int | :other; 00626 observations 15 → 14; 02030 activations 13 → 12.\n\n## Blocked by fz-9zq.35\nFixture 01291 does not converge with any narrow map seed (witnesses f1291_z / f1291_bin).\n\n## Build-time warnings\nElixir's checker warns where fz is silent on `Map.fetch!(%{a: 1}, :zzz)`, `m.zzz` and `%{m | b: 2}` on a literal without the key: a read of a key a closed map cannot hold is reported at build time. Decide whether this ticket adds those warnings or files them separately.\n\n## Signal\nLiteral map types are closed. 01291 converges. The three pins fall as measured, and no fixture fails.",
