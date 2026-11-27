@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:52:48Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An emptiness question answered once is not asked again while its root is open",
   "type": "task",
-  "updated_at": "2026-11-27T21:52:48Z"
+  "updated_at": "2026-11-27T21:52:49Z"
 }
