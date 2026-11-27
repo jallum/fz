@@ -1,5 +1,5 @@
 {
-  "assignee": "Optimize",
+  "assignee": "Elixir Parity",
   "blocked_by": [
     "fz-mue.55"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": ":maps.iterator(M, ordered) walks keys in term order, through :lists.sort/2 and :erts_internal.cmp_term/2",
   "type": "feature",
-  "updated_at": "2026-11-21T04:50:03Z"
+  "updated_at": "2026-11-27T22:03:49Z"
 }
