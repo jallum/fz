@@ -1,6 +1,7 @@
 {
   "assignee": "Bugs and Cleanup",
   "blocked_by": [
+    "fz-mue.106",
     "fz-sc8.295"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A call no clause can match is an error at compile time",
   "type": "bug",
-  "updated_at": "2026-11-27T21:38:48Z"
+  "updated_at": "2026-11-27T21:58:28Z"
 }
