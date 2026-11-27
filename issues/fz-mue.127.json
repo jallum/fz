@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T22:03:40Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":lists.seq/2 is defined, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-27T22:03:40Z"
+  "updated_at": "2026-11-27T22:03:41Z"
 }
