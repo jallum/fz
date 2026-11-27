@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:59Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "apply(M, :mac, args) raises UndefinedFunctionError for a macro, and function_exported?/3 and macro_exported?/3 are defined, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-27T19:52:59Z"
+  "updated_at": "2026-11-27T19:53:00Z"
 }
