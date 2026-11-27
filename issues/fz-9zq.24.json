@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T02:45:08Z",
-  "description": "User-approved via the fz-9zq.21 page Round 3 (relayed by fz-engine, 2026-11-24).\n\ndef h(0, acc), do: acc; def h(n, acc), do: (fn a -\u003e h(n - 1, {1, a}) end).(acc) hangs under every order: a new ActivationKey per rung, so the fold has no standing row and is never asked. Expected mu t. :z | {int, t}. Minimal: /Users/j5n/Workspace/fz-probes/esc_mu/B/q/d1/m28.fz. Neighbour of fz-9zq.8, but the ladder is in the parameter, not the captures. Placed at the end of fz-9zq.\n\n## Witnesses from fz-9zq.35 round 8\nfz-engine's read census moved the input-column ladders here: fixture 02060, m_d, the f1291 seeds and JSON's s03/m05 show 30+ activations of one function, one per rung, because the growing accumulator is in the activation key. s03/m05 ran 300 s on develop with no diagnostic.",
+  "description": "User-approved via the fz-9zq.21 page Round 3 (relayed by fz-engine, 2026-11-24).\n\ndef h(0, acc), do: acc; def h(n, acc), do: (fn a -\u003e h(n - 1, {1, a}) end).(acc) hangs under every order: a new ActivationKey per rung, so the fold has no standing row and is never asked. Expected mu t. :z | {int, t}. Minimal: /Users/j5n/Workspace/fz-probes/esc_mu/B/q/d1/m28.fz. Neighbour of fz-9zq.8, but the ladder is in the parameter, not the captures. Placed at the end of fz-9zq.\n\n## Witnesses from fz-9zq.35 round 8\nfz-engine's read census moved the input-column ladders here: fixture 02060, m_d, the f1291 seeds and JSON's s03/m05 show 30+ activations of one function, one per rung, because the growing accumulator is in the activation key. s03/m05 ran 300 s on develop with no diagnostic.\n\n## Re-scope (fz-engine paper, 2026-11-27, /Users/j5n/Workspace/fz-probes/zq37/paper.md — measure-only)\nMechanism M1: the activation key carries the `entry` (function and arrow). When the entry itself ladders, the function gets a key per rung, never has a standing row, and the fold is never asked. m28 measured: 2,709 lambda keys + 2,709 `h(any,any)` keys, 0 fold events, stack overflow after 57 s. Dropping the entry settles m28 in 1 s with the right output, but breaks the distiller and 4 fixtures, so the entry is load-bearing and dropping it is not the fix.\nShared cause with fz-9zq.37 (a slot collapses in the key only when the callee is in the caller's static call cycle AND the handoff is a direct tail call), but a different mechanism, so the tickets stay separate. Scope adds: a closure call is not a cycle handoff today; the fix makes it one where the closure's body tail-calls back into the cycle.",
   "id": "fz-9zq.24",
   "labels": [],
   "parent": "fz-9zq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A closure that feeds a grown accumulator back to its function compiles",
   "type": "bug",
-  "updated_at": "2026-11-27T20:59:45Z"
+  "updated_at": "2026-11-27T21:43:32Z"
 }
