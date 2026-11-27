@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:01:55Z",
+  "description": "Proposed by the README session (fz-0d), 2026-11-27.\nProbe (fz2 at 23b3c99b2): fz prints only `** (FunctionClauseError) no function clause matching in f/1`. Elixir 1.19.4 adds \"The following arguments were given to M.f/1:\" with each argument numbered (`# 1` / `2`) and a stacktrace line.\nDone when: an uncaught FunctionClauseError prints Elixir's text, arguments included, on all three paths (fixture with expected stderr), and Exception.message/1 on a caught one matches Elixir.",
+  "id": "fz-mue.124",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A FunctionClauseError prints the arguments it was given, as Elixir does",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:01:55Z"
+}
