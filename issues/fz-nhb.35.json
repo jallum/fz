@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T22:07:09Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "develop: lib/kernel.fz's private unquote/1 helper declares its domains",
   "type": "bug",
-  "updated_at": "2026-11-27T22:07:09Z"
+  "updated_at": "2026-11-27T22:07:11Z"
 }
