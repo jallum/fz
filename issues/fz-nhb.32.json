@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:01:11Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A macro running at expansion takes a private function's tuple clause for an AST tuple, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-27T21:01:11Z"
+  "updated_at": "2026-11-27T21:01:16Z"
 }
