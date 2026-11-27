@@ -1,6 +1,8 @@
 {
   "assignee": "Bugs and Cleanup",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.106"
+  ],
   "blocks": [
     "fz-sc8.292"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "An arm the compiler proves cannot be taken is pruned",
   "type": "bug",
-  "updated_at": "2026-11-27T21:38:46Z"
+  "updated_at": "2026-11-27T21:58:26Z"
 }
