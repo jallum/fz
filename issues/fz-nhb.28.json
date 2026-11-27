@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:53Z",
+  "description": "From the fz-nhb.15 proposal (user-approved 2026-11-27, Elixir Parity). After #791; does not block fz-mue.\nWhy: nhb.15's approved deviation reports an unguardable defguard body at first guard use, with fz's wording; Elixir refuses it where it is defined.\nWhat: one compiler entry reusing walk_guard_calls, called from defguard's macro, refuses the body at definition.\nDone when: a fixture defining an unguardable defguard (never used) is refused at its definition with Elixir's message.",
+  "id": "fz-nhb.28",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 3,
+  "status": "open",
+  "title": "A defguard whose body cannot stand in a guard is refused where it is defined, as in Elixir",
+  "type": "task",
+  "updated_at": "2026-11-27T19:52:53Z"
+}
