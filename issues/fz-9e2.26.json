@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:24:03Z",
-  "description": "develop red since 84bb47eba (#989, fz-9e2.9.2 merged). Two unrelated PRs' CI (merge with develop) fail the same single lib test: #962 (README, run 46061905794) and #993 (GC). 2896 passed, 1 failed:\ncompiler2::native_body_frame::native_body_frame_test::compiler2_sibling_binary_clauses_compile_to_code_proportional_to_their_count panicked at src/compiler2/native_body_frame_test.rs:254: \"eight more clauses add 3016 bytes, four more added 224\".\n#989 was green on its own base, so this is #989 combined with something merged between its base and 84bb47eba (candidates: #992 sc8.273, #1020 sc8.281, #1030 yh5.30, #1005 sc8.269). Not yet bisected.\nDone when: the test passes on develop with the code-size growth linear in clause count (not by loosening the bound), mechanism stated in the commit.",
+  "description": "develop red since 84bb47eba (#989, fz-9e2.9.2 merged). Two unrelated PRs' CI (merge with develop) fail the same single lib test: #962 (README, run 46061905794) and #993 (GC). 2896 passed, 1 failed:\ncompiler2::native_body_frame::native_body_frame_test::compiler2_sibling_binary_clauses_compile_to_code_proportional_to_their_count panicked at src/compiler2/native_body_frame_test.rs:254: \"eight more clauses add 3016 bytes, four more added 224\".\n#989 was green on its own base, so this is #989 combined with something merged between its base and 84bb47eba (candidates: #992 sc8.273, #1020 sc8.281, #1030 yh5.30, #1005 sc8.269). Not yet bisected.\nDone when: the test passes on develop with the code-size growth linear in clause count (not by loosening the bound), mechanism stated in the commit.\n\nCause (BH bisect, 2026-11-27): #1005 (fz-sc8.269). #989 cherry-picked passes on 00b9b0b55 and fails on a96c389b4. Growth is linear (+320 B/clause, 6..16 clauses). At 4 clauses, #1005 copies P.w into main, yet native lowering still emits w standalone with no reference to it, and that orphan inflates the 4-clause baseline (4 → 3172 B, 6 → 2728 B). With copying off: 1572 / 2220 / 3940, and the test passes.\nFix: an executable's standalone functions are lowered on demand from their reference points, so an unreferenced copied body is never emitted. The bound stays. Builder: ../fz-989-check, branch fz-9e2.26/no-orphan-copied-body, off develop 8fa3c1152.",
   "id": "fz-9e2.26",
   "labels": [],
   "parent": "fz-9e2",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Sibling binary clauses compile to code proportional to their count on develop",
   "type": "bug",
-  "updated_at": "2026-11-27T20:24:06Z"
+  "updated_at": "2026-11-27T21:09:06Z"
 }
