@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-27T19:52:53Z",
-  "description": "From the fz-nhb.15 proposal (user-approved 2026-11-27, Elixir Parity). After #791; does not block fz-mue.\nWhy: nhb.15's approved deviation reports an unguardable defguard body at first guard use, with fz's wording; Elixir refuses it where it is defined.\nWhat: one compiler entry reusing walk_guard_calls, called from defguard's macro, refuses the body at definition.\nDone when: a fixture defining an unguardable defguard (never used) is refused at its definition with Elixir's message.\n\nRequired, not optional (user rule 2026-11-27: \"if we can prove something at compile time, we should raise the issue _then_\"). An unguardable defguard body is provable at its definition, so nhb.15's first-use report is not an acceptable resting state.\nFolded in (Elixir Parity, 2026-11-27): the diagnostic points at the user's defguard body. Fixture 01392's stderr points at runtime:IO.fz:55:8 today. Done when, additionally: 01392's diagnostic carries the defguard body's span.",
+  "description": "From the fz-nhb.15 proposal (user-approved 2026-11-27, Elixir Parity). After #791; does not block fz-mue.\nWhy: nhb.15's approved deviation reports an unguardable defguard body at first guard use, with fz's wording; Elixir refuses it where it is defined.\nWhat: one compiler entry reusing walk_guard_calls, called from defguard's macro, refuses the body at definition.\nDone when: a fixture defining an unguardable defguard (never used) is refused at its definition with Elixir's message.\n\nRequired, not optional (user rule 2026-11-27: \"if we can prove something at compile time, we should raise the issue _then_\"). An unguardable defguard body is provable at its definition, so nhb.15's first-use report is not an acceptable resting state.\nFolded in (Elixir Parity, 2026-11-27): the diagnostic points at the user's defguard body. Fixture 01392's stderr points at runtime:IO.fz:55:8 today. Done when, additionally: 01392's diagnostic carries the defguard body's span.\n\nUser on the guard rule under the compile-time rule (2026-11-27, relayed by Elixir Parity, verbatim): \"this feels like a place where elixir _has_ to rule this way because of it's underlying beam/otp roots.\" fz keeps its wider rule: a guard may call pure functions. Only a body fz proves is not guard-safe is a compile error (fz-nhb.28); fz-nhb.16 stays declined.",
   "id": "fz-nhb.28",
   "labels": [],
   "parent": "fz-nhb",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A defguard whose body cannot stand in a guard is refused where it is defined, as in Elixir",
   "type": "task",
-  "updated_at": "2026-11-27T21:01:10Z"
+  "updated_at": "2026-11-27T21:16:11Z"
 }
