@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T17:13:17Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":maps.next/1 on a bad iterator rescues with OTP's message",
   "type": "bug",
-  "updated_at": "2026-11-27T17:13:17Z"
+  "updated_at": "2026-11-27T17:13:19Z"
 }
