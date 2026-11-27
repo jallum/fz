@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T17:13:17Z",
+  "description": "## Why\nIn Elixir 1.19.4, `:maps.next(5)`, `:maps.next(:foo)` and `:maps.next([0 | 5])` raise ArgumentError, and rescue gives the message \"errors were found at the given arguments:\\n\\n  * 1st argument: not a valid iterator\\n\". fz's message is \"argument error\". The catch side already matches (`{:error, :badarg}`). The port is fz-mue.55's (closed).\nFound by Elixir Parity, 2026-11-27, while doing fz-mue.117. Probe: fz-otp-json/probes/mue102/badkey/maps_all3.exs.\n\n## Signal\nA fixture rescues each of the three and prints the message. Its golden matches Elixir on run, interp and build.",
+  "id": "fz-mue.120",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": ":maps.next/1 on a bad iterator rescues with OTP's message",
+  "type": "bug",
+  "updated_at": "2026-11-27T17:13:17Z"
+}
