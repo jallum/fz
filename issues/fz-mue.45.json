@@ -2,8 +2,7 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [
     "fz-mue.50",
-    "fz-mue.51",
-    "fz-nhb.15"
+    "fz-mue.51"
   ],
   "blocks": [],
   "created": "2026-11-20T20:30:30Z",
@@ -21,5 +20,5 @@
   "status": "open",
   "title": "The macro expander knows the caller's variables, so Macro.Env.versioned_vars, vars/1 and has_var?/2 are as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-25T22:03:04Z"
+  "updated_at": "2026-11-27T19:53:23Z"
 }
