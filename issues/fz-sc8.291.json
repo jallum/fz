@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T20:07:42Z",
+  "description": "",
+  "id": "fz-sc8.291",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A put of an absent integer or binary key compares keys in as few instructions as it did at 271043e73",
+  "type": "bug",
+  "updated_at": "2026-11-27T20:07:42Z"
+}
