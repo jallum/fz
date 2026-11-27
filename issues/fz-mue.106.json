@@ -2,6 +2,7 @@
   "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [
+    "fz-mue.105",
     "fz-mue.125"
   ],
   "created": "2026-11-26T02:27:38Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Macro.do_expand_once narrows env to any-minus-map",
   "type": "bug",
-  "updated_at": "2026-11-27T21:56:57Z"
+  "updated_at": "2026-11-27T21:57:01Z"
 }

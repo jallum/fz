@@ -1,6 +1,7 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [
+    "fz-mue.106",
     "fz-mue.95"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A map update on a proven non-map raises BadMapError at run time, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-27T20:56:50Z"
+  "updated_at": "2026-11-27T21:57:01Z"
 }
