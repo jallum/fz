@@ -4,14 +4,15 @@
   "blocks": [
     "fz-9x7.44.17"
   ],
+  "closed_at": "2026-11-27T19:55:22Z",
   "created": "2026-11-27T16:41:53Z",
   "description": "## Why\n`release_resumed_frame` (src/compiler2/native_codegen/closure.rs:301-337) pops a frame whenever `frame_end == bump_top`. Take a frame that ends its previous block, with the newly adjacent block still empty (`top == block_start`). It passes that test, and the pop moves `bump_top` below `block_start`.\n\nWitness: fixture 01299 under `--log-telemetry`. `Heap::young_bytes` overflows on an add at process exit (fill = -128) and panics in debug. The site is a `return_lanes__77_6` continuation. The fixture matrix misses it, because it runs without telemetry and release-style arithmetic wraps.\n\nThe pop logic is the same on develop, so the defect is latent there. fz-9x7.44.17 changes the allocation pattern so that a fixture hits it.\n\n## Found by\nCallables, 2026-11-27, in the fz-9x7.44.17 spike.\n\n## Approach (owner decides, on evidence)\n- Spike fix: add `address \u003e= block_start` to the at-tip test, at 3 instructions per frame release.\n- Structural alternative: a block switch leaves nothing poppable across the boundary, so the release test stays one compare.\nPrefer the structural fix if it costs nothing. Every instruction must be justified.\n\n## Signal\nA fixture of its own fails today under telemetry and passes after the fix, on all three paths. The matrix is green.\n\n\n## Decision (user, 2026-11-27, page https://claude.ai/artifact/DRYsxyEDFp8ABoyeoJYckZ, relayed by Callables)\nStructural fix: span_len gives each block 32 bytes of slack at the END of its span, so blocks never touch. Block start, capacity and end are unchanged, and frame release costs 0 extra instructions. The +3-instruction guard is rejected. Live on develop: a 3000-deep non-tail recursion moves bump_top into the previous block. Fixture 01751 (down(3000)) runs under telemetry, and an invariant unit test covers fresh, reused and split spans. GC reviews. The in-use memory cost is recorded on the page and the PR.",
   "id": "fz-9x7.44.20",
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "Releasing a resumed frame never moves the bump pointer below its block's start",
   "type": "bug",
-  "updated_at": "2026-11-27T17:26:41Z"
+  "updated_at": "2026-11-27T19:55:22Z"
 }
