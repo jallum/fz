@@ -18,6 +18,7 @@
     "fz-mue.36",
     "fz-mue.37"
   ],
+  "closed_at": "2026-11-27T21:07:17Z",
   "created": "2026-11-18T20:44:03Z",
   "description": "'compiler2 quoted front door does not yet parse Upper(\"Record\") at item position'. json.erl's decode record. Reproducer: /Users/j5n/Workspace/fz-otp-json/punch/22_record_defrecordp.fz\n\nPart of fz-mue (fz runs OTP's json.erl unchanged). Port and harness: /Users/j5n/Workspace/fz-otp-json/.\n\nRe-test on develop de4ef6a3b (Elixir Parity, 2026-11-24; user-approved update): punch/22 now fails with `module Record is not defined` at `require Record`, not a parse error. All blockers still hold: List.to_tuple is absent, sc8.256 still fails, and so does Macro.to_string. Evidence: Elixir Parity's fresh/report.md.\n\n\n## Decision (user, 2026-11-27, relayed by Elixir Parity)\n\"is_record does not need to be a real defguard, yet.\" This reverses the 2026-11-25 ruling. Record lands with is_record/1,2 as plain guard-callable def clauses, like Kernel.is_struct/2 (\"it can follow the same is_map, is_integer, etc. path as the other guards do\"), replacing the WIP's defmacro stand-ins, and no longer waits on fz-nhb.15. The stand-in is removed by its own ticket, which is blocked by fz-nhb.15. Whether fz-mue.68 / fz-9zq.35 still apply depends on whether record.ex expansion walks through Macro.prewalk/postwalk; Elixir Parity is re-testing.",
   "id": "fz-mue.12",
@@ -38,8 +39,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Record.defrecordp defines a record, and a record pattern matches in a function head",
   "type": "feature",
-  "updated_at": "2026-11-27T20:22:41Z"
+  "updated_at": "2026-11-27T21:07:17Z"
 }
