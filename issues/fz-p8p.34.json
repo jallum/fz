@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:41Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A fixture can ask the matrix to run it under telemetry on every path",
   "type": "task",
-  "updated_at": "2026-11-27T19:52:41Z"
+  "updated_at": "2026-11-27T19:52:42Z"
 }
