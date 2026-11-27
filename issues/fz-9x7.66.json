@@ -2,14 +2,15 @@
   "assignee": "GC",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-27T16:17:41Z",
   "created": "2026-11-26T10:28:23Z",
   "description": "## Why\n`heap::map_view::map_view_test::a_put_a_replace_and_a_delete_store_what_a_bulk_build_stores` fails under `cargo test --release -p fz-runtime --lib`. It fails on every full run and with only the map_view module selected, and passes when run alone or in dev. The assertion is at map_view_test.rs:487, \"put of slot 0 into 8\": the images differ only in the last word, 220 against 99.\n\n## Finding (GC, 2026-11-26): a test defect, not a production bug\nThe size of a flat map is `map_size_for_count(n) = (8 + tag_len(n) + 16n + 15) \u0026 !15`. When ceil(n/8) is even, that leaves an 8-byte alignment pad after the last value word. No writer stores the pad: not the bulk build (imp.rs:718), not put/replace (imp.rs:1018), not the destination (imp.rs:751).\n- In debug, `block_pool::poisoned` fills every handed-out block with 0xA5, so both images match.\n- In release, the pad holds whatever an earlier test left there. Here n=9, size 176, and the content ends at 168.\n\nProbe on develop 0d385c090: with stored_bytes cut to the content (8 + tag_len + 16n), the test passes 5/5 full release runs; unchanged, it fails 3/3. So every differing byte is the trailing pad.\n\nProduction impact: none.\n- GC forwarding copies the whole object, pad included (gc/forward.rs:127), which is harmless.\n- Equality, ordering and hashing (term.rs, term_hash.rs) and deep copy read through the layout functions.\n- Nothing compares or hashes a map's raw bytes.\n\n## Fix\nstored_bytes compares the map's stored form, map_values_offset(n) + 8n bytes, through the layout functions, not its allocation size. The pad is alignment and not part of the form. Zeroing the pad at the three writer sites is rejected: nothing needs bit-identical heap images.\n\n## Signal\n`cargo test --release -p fz-runtime --lib` passes in full (together with fz-9x7.65), and the test names the stored form it compares.",
   "id": "fz-9x7.66",
   "labels": [],
   "parent": "fz-9x7",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A map_view put stores what a bulk build stores in every profile and test order",
   "type": "bug",
-  "updated_at": "2026-11-26T10:31:19Z"
+  "updated_at": "2026-11-27T16:17:41Z"
 }
