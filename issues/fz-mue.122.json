@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:44Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Every backend lowering refusal names its check",
   "type": "task",
-  "updated_at": "2026-11-27T19:52:44Z"
+  "updated_at": "2026-11-27T19:52:45Z"
 }
