@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T22:03:42Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":lists.sort/1 is defined, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-27T22:03:42Z"
+  "updated_at": "2026-11-27T22:03:44Z"
 }
