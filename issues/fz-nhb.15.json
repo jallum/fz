@@ -15,7 +15,7 @@
     "fz-nhb.28"
   ],
   "created": "2026-11-17T23:49:01Z",
-  "description": "## Why\nfz has no defguard (none in lib/ or src/). Elixir's only way to name a guard expression is defguard/defguardp; the twins of 01114 and 01115 already spell their helper as `defguardp first(l) when hd(l)`.\n\n## What changes\n`defguard name(args) when expr` and `defguardp` define a guard that expands in guard position (and is callable outside guards), as in Elixir. Its body must be guard-safe; a body that is not is a spanned diagnostic. Three-path parity (run, interp, build).\n\n## Signal\nOracle fixtures (Elixir form, `# oracle: self`) for a public and a private defguard used in a def head, a case clause, a receive clause and outside a guard; a diagnostic fixture for a non-guard-safe body; full gate green.",
+  "description": "User-approved 2026-11-27: proposal https://claude.ai/artifact/KrXeYo2xuCFCGhv8HeiAXX (/Users/j5n/Workspace/fz-nhb.15.html), Elixir Parity. Building in ../fz-nhb15.\n\n## Why\nElixir inlines a defguard's body because a BEAM guard cannot call user functions. fz guards call pure functions through the guard check, so the body lives in a function and the macro calls it with the arguments the body uses.\n\n## What changes\nKernel.defguard/defguardp emit @doc guard: true, a defmacro/defmacrop name(args) expanding to a call of `__defguard_\u003cname\u003e__(used args)`, and that def/defp. They carry define_guard's syntax checks; the used arguments come from Macro.postwalk/3 (fz-mue.68, merged #1025).\n\n## Approved deviations\n- An unguardable body is reported at first guard use, with fz's wording (definition-time refusal is its own ticket).\n- Syntax-error text waits on fz-xlx.5 (its own ticket).\n- A public defguard lists its helper in __info__(:functions).\n\n## Signal\nFixtures 01387+ : in and out of a guard, an unused argument not evaluated, remote with require/import, json.erl's six guards, a diagnostic. 01114 and 01115 converted, their twins deleted.\n\nNo dependence on :elixir_expand, literal quote, fz-9zq.35 or fz-yh5.30.",
   "id": "fz-nhb.15",
   "labels": [],
   "parent": "fz-nhb",
@@ -35,7 +35,7 @@
   ],
   "priority": 3,
   "status": "open",
-  "title": "defguard and defguardp define guards, as in Elixir",
+  "title": "defguard and defguardp define a macro that calls a function holding the guard, as in Elixir",
   "type": "task",
-  "updated_at": "2026-11-27T19:53:23Z"
+  "updated_at": "2026-11-27T19:53:24Z"
 }
