@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:40:11Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "rem(n, 2) is computed inline when the divisor is a constant power of two",
   "type": "task",
-  "updated_at": "2026-11-27T20:40:11Z"
+  "updated_at": "2026-11-27T20:40:12Z"
 }
