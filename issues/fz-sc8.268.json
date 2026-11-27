@@ -2,14 +2,15 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-27T21:44:50Z",
   "created": "2026-11-25T18:45:12Z",
   "description": "Proposed by Bugs and Cleanup; user approved 2026-11-25 (relayed). Evidence: .expect(\"a macro's module has a name\") at world.rs:3313 panics when the macro in a definition cycle sits in the unnamed prelude module, hiding the real 'undefined function' diagnostic. Hit by the fz-sc8.22.5 research when :elixir_quote ended up waiting on itself. Acceptance: such a cycle reports the undefined-function diagnostic, no panic, pinned by a fixture.",
   "id": "fz-sc8.268",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A definition cycle through a prelude macro reports the real error",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:15Z"
+  "updated_at": "2026-11-27T21:44:50Z"
 }
