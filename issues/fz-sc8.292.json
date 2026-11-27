@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:01:50Z",
+  "description": "Proposed by the README session (fz-0d), 2026-11-27, under the user's rule: \"if we can prove something at compile time, we should raise the issue _then_. if we cannot, we should deliver the same result as elixr would (in all cases).\"\nProbe (fz2 at 23b3c99b2, interp/run/build; Elixir 1.19.4): `def f(1)` then `f(2)` gives a runtime FunctionClauseError and the build succeeds; Elixir gives the same runtime error. The miss is provable, so under the rule it is a compile-time error. `f(n)` with n from argv still raises at runtime in both, and stays that way.\nWhat: when the compiler proves a call's arguments miss every clause head and guard, it reports an error at the call site on all three paths, as spec/violation does. Unproven calls keep Elixir's runtime FunctionClauseError.\nOpen interpretation (same question as fz-sc8.276 / fixture 01157, with the user): a call in a branch that is never reached raises nothing in Elixir. Settle whether \"proven\" requires the call to be reachable before building.\nDone when: a fixture `f(2)` against `def f(1)` carries expected.diagnostics; the argv fixture still raises FunctionClauseError at runtime on all three paths; README.md l.491-492 (\"A missing clause is still a runtime `FunctionClauseError`, as in Elixir.\") reads \"a call the compiler proves no clause matches is a compile-time error; otherwise it is a runtime FunctionClauseError, as in Elixir.\"",
+  "id": "fz-sc8.292",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A call no clause can match is an error at compile time",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:01:50Z"
+}
