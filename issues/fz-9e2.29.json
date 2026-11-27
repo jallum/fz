@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T20:40:15Z",
+  "description": "Proposed by Optimize 2026-11-27 from the per-instruction ledger of B\u0026C's compare loop after fz-9e2.18 (PR #1038; ~52 instructions per iteration). Starts with a per-instruction ledger of the current sequence; done when the emitted sequence matches the target and the loop's instructions/iteration drop by the ledger's amount on ssh bench, outputs identical on three paths.\nToday: the reduction counter costs 6 instructions per iteration. BEAM's is a decrement plus a branch on the sign. Target: one decrement and one branch. Related: fz-wje (interpreter reductions).",
+  "id": "fz-9e2.29",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 3,
+  "status": "open",
+  "title": "The reduction counter costs one decrement and one branch per iteration",
+  "type": "task",
+  "updated_at": "2026-11-27T20:40:15Z"
+}
