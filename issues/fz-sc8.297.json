@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T22:11:39Z",
+  "description": "Split from fz-sc8.291 by Optimize (2026-11-27). Dropped from that ticket unmeasured, because its first form (splitting `equal` into a second function with two callers) de-inlined five comparators in the distiller's hot path: tuple_cmp, closure_cmp, decoded_key_order, equal_beyond_scalars and values_equal_beyond_scalars (+1.3% p2c cycles on bench).\nWhat: the `equal` side skips the repeated scalar-kind question, as `order` does after fz-sc8.291.\nDone when: a probe shows the skipped question's instruction saving; p2c `nm` against base shows no new out-of-line comparator; and the bench (slot via the Coordinator) shows p2c cycles not above base, with the target shapes improved.",
+  "id": "fz-sc8.297",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "Equality skips the repeated scalar-kind question without de-inlining the comparators",
+  "type": "task",
+  "updated_at": "2026-11-27T22:11:39Z"
+}
