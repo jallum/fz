@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:01:12Z",
+  "description": "Found twice by Elixir Parity (fz-nhb.25's fixture and fz-nhb.15, 2026-11-27); both use String.to_atom meanwhile.\nBug: `IO.inspect(:\"k#{1}\")` prints `:\"k\\#{1}\"`; Elixir prints `:k1`. A quoted atom with interpolation must build the string and intern it.\nDone when: a fixture printing interpolated quoted atoms (including in a keyword key position if fz accepts it) prints Elixir's output on all three paths, and the String.to_atom workarounds in the nhb.25/nhb.15 fixtures are replaced by the literal form.",
+  "id": "fz-nhb.33",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 3,
+  "status": "open",
+  "title": "An interpolated quoted atom :\"k#{x}\" interpolates, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:01:12Z"
+}
