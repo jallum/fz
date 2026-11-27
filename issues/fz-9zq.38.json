@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:43:36Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Analysing a function over a large recursive tuple type costs work proportional to the program, not the type",
   "type": "bug",
-  "updated_at": "2026-11-27T21:43:36Z"
+  "updated_at": "2026-11-27T21:43:37Z"
 }
