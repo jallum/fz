@@ -4,14 +4,15 @@
   "blocks": [
     "fz-mue.12"
   ],
+  "closed_at": "2026-11-27T21:02:28Z",
   "created": "2026-11-27T20:22:33Z",
   "description": "Regression from fz-yh5.30 (#1030, a4d2f2898), bisected by Elixir Parity 2026-11-27 against its parent a96c389b4.\nProgram (8 lines, /Users/j5n/Workspace/fz-otp-json/probes/mue12/yh530/n1.fz):\n  def x_of({:point, x, _}), do: x\n  def bump(r), do: :erlang.setelement(2, r, x_of(r) + 1)\n  IO.inspect(bump({:point, 1, 0}))\ninterp prints Elixir's answer; run and build panic: native lowering invariant failed: Var(3) is typed Ty(0) and cannot be retyped Ty(12) (native.rs:6657), the write-once value_types check yh5.30 added.\nFails fixture 01806 (a Record update) on #1027 (fz-mue.12).\nDone when: n1.fz and 01806 match interp and Elixir on run and build; a fixture for n1; the write-once invariant stays.\n\n## Develop red (Coordinator, 2026-11-27)\nDevelop CI at 540f5d295 (run 46061616168, fixture_matrix under coverage) fails 16 = 8 fixtures x run/build with the same write-once panic (native.rs:6657 \"Var(3) is typed Ty(16) and cannot be retyped Ty(270) in Continuation { owner: FnId(1) }\" for 01883): 00615, 00623, 00651, 01114, 01453, 01789, 01828, 01883. #1030's own CI was green; these appear after #1020 and #992 merged on top. Raised to P0. Done when, additionally: develop's matrix is green on all eight.",
   "id": "fz-yh5.33",
   "labels": [],
   "parent": "fz-yh5",
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "title": "A tuple update over a field a function's head pattern read lowers natively",
   "type": "bug",
-  "updated_at": "2026-11-27T20:50:06Z"
+  "updated_at": "2026-11-27T21:02:28Z"
 }
