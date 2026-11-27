@@ -8,6 +8,7 @@
     "fz-sc8.271",
     "fz-sc8.288"
   ],
+  "closed_at": "2026-11-27T19:55:30Z",
   "created": "2026-11-25T20:07:52Z",
   "description": "From: JSON; approved by the user 2026-11-25 ('proceed' on https://claude.ai/artifact/9tXPvRrtjk6Xk7hfv7LHey, relayed by JSON). Needs a decision page first. Witness: map types are open by rule (.agent/docs/set-theoretic-types.md ~757), so 'which keys can this map hold' is honestly any: m[:zzz] on %{binary =\u003e integer} types as any. A one-line closing experiment (closing unnamed domains in map_of_entries) panics the native build at native_codegen/fn_ctx.rs:893 'cannot coerce atom and numeric raw ABI reprs'. Notes: /Users/j5n/Workspace/fz-otp-json/probes/sc8-271/DESIGN-NOTES.md. Blocks fz-sc8.271.\n\nConstraint (from JSON, fz-sc8.277 / PR #981): Map.put/merge/update/delete/new answer bare map today, which is what keeps literal map types sound after sc8.277. If any of them comes to carry its input's type through, it must widen the written key's entry (e.g. %{m | \"a\" =\u003e \"x\"} widens the entry).\n\n\nRound 3 (fz-engine, 2026-11-25): page rewritten, ../fz-sc8.276.html; four rules measured with one binary on 0d385c090; recommendation: close key-kind map types now (no failing fixture, no moved pin); closed literals as a later ticket, blocked by the fold (fz-9zq.35 witnesses f1291_z/f1291_bin). For that later ticket: Elixir's checker warns where fz is silent on `Map.fetch!(%{a: 1}, :zzz)`, `m.zzz`, and `%{m | b: 2}` on a literal without the key: a read of a key a closed map cannot hold is reported at build time (evidence fz-probes/sc276/r3/).\n\n## Decision (user, 2026-11-27, relayed by fz-engine): \"C now, D after the fold\"\nThis ticket is rule C only: a written map type that writes a key kind holds only keys of the kinds it writes. Literals, atom-key written types and patterns are unchanged. Rule B, which the old title stated, was rejected by the data: it refuses three call shapes Elixir runs, and its plans are byte-identical to D's. Stacked on fz-sc8.286 (dead arm). Measured expectation: 0 failing fixtures, 0 moved pins, 2 restated unit tests, distiller unchanged. Rule D (closed literals) is its own later ticket, blocked by fz-9zq.35.",
   "id": "fz-sc8.276",
@@ -20,8 +21,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A map type that writes a key kind holds only keys of the kinds it writes",
   "type": "task",
-  "updated_at": "2026-11-27T16:56:18Z"
+  "updated_at": "2026-11-27T19:55:30Z"
 }
