@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T17:13:20Z",
+  "description": "## Why\nRunning `ORACLE=regen` for fixture 02069 (fz-mue.117) also rewrote the committed goldens of fixtures 01174 and 01990. Under local Elixir 1.19.4 on OTP 28, maps like `%{a: 1, b: 2}` print in a different order from the committed goldens. The builder reverted both, so they are not in #1023.\nThere are two readings, and they lead to different fixes:\n- (a) the committed goldens came from a different Elixir/OTP than the pinned one, so they are stale against the oracle;\n- (b) regen for one fixture regenerates fixtures it should not touch, and this is a tooling defect.\nUnder (a), the open question is whether fz prints those maps in the pinned Elixir's order. If it doesn't, that is a parity bug.\nFound by Elixir Parity, 2026-11-27.\n\n## Approach\nCheck which Elixir/OTP CI pins (fz-t8p). Regenerate 01174 and 01990 alone under the pinned versions and compare. Check whether `ORACLE=regen` scopes to the fixture filter. File the result here.\n\n## Signal\n`ORACLE=regen` with a fixture filter touches only that fixture. 01174's and 01990's goldens equal the pinned Elixir's output, and fz matches them on all three paths.",
+  "id": "fz-nhb.24",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 2,
+  "status": "open",
+  "title": "Regenerating one fixture's oracle golden leaves every other fixture's golden as the pinned Elixir prints it",
+  "type": "bug",
+  "updated_at": "2026-11-27T17:13:20Z"
+}
