@@ -2,14 +2,15 @@
   "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-27T16:12:11Z",
   "created": "2026-11-26T03:11:16Z",
   "description": "Found by Make Distiller Fast while re-measuring the BEAM gap at develop 0d385c090 (2026-11-25); filed by the Coordinator.\n\nFact: fz-sc8.261 (\"A dispatch is emitted as the graph it is\", 9aaf1844a) raised the JSON string byte loop by ~6 instructions per byte, and parse-only decode of the real input by 0.75G (+2.4%), with identical output.\n\nEvidence (bisect over the 53 first-parent commits f23b9bf4e..0d385c090, same p2c program built at each, outputs identical):\n- Per-string-byte price = (instructions on 20,000 lines of a 200-byte string − same with 100-byte strings) / 2,000,000, median of 3: f23b9bf4e 44.92; 568f8f162 40.35; 23dea7e76 40.70; fa9786cf2 (parent of sc8.261) 40.46; 9aaf1844a (sc8.261) 46.77; 4b5765f1a 46.90; abbff2ec7 46.82; 0d385c090 46.70.\n- Parse-only decode, local instruction counts, median of 3: parent 31.708G → sc8.261 32.455G; output md5 identical.\n- Single-step trace at 0d385c090: the string loop is 43 instructions per byte (41 at f23b9bf4e); the position is stored to the stack and reloaded every byte, and `val` spills the cursor 17 times.\n- sc8.261's gate checked distiller compile telemetry only (rows identical), not run-time instructions, so nothing in it could see this.\n\nHypothesis (MDF's, not yet confirmed in the IR): the string loop's head is a join, and sc8.261's lowering of a join \"with the intersection of its arrivals' cached values and bit lengths\" drops a cached value the loop kept in a register. Related: fz-sc8.284 (a dispatch join keeps a field its arrivals bound to different variables), closed; this persists at 0d385c090, after it.\n\nFiles: /Users/j5n/Workspace/fz-distill-hunt/strbyte/ (log.txt, price.sh, bisect.sh, per-commit binaries).\n\nDone when: the per-byte price at develop is at or below fa9786cf2's 40.46 (same price.sh), parse-only decode at or below 31.708G, the mechanism is named from the IR, and a guard pins the loop's per-byte instruction count so a later lowering cannot raise it unseen.",
   "id": "fz-sc8.287",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A join reached again around a loop keeps what every arrival knows",
   "type": "bug",
-  "updated_at": "2026-11-26T03:11:17Z"
+  "updated_at": "2026-11-27T16:12:11Z"
 }
