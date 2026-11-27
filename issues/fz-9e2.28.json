@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:40:13Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An add or subtract whose operand ranges are proven small takes no overflow check",
   "type": "task",
-  "updated_at": "2026-11-27T20:40:13Z"
+  "updated_at": "2026-11-27T20:40:14Z"
 }
