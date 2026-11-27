@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:24:03Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Sibling binary clauses compile to code proportional to their count on develop",
   "type": "bug",
-  "updated_at": "2026-11-27T20:24:03Z"
+  "updated_at": "2026-11-27T20:24:06Z"
 }
