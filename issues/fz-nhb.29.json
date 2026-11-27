@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:55Z",
+  "description": "From the fz-nhb.15 proposal investigation (Elixir Parity, 2026-11-27). Blocks nothing.\nfz builds `Foo.unquote(name)` for `quote do: unquote(m).unquote(name)(arg)` and fails at decode with internal/post-resolution-leftover; Elixir builds a remote call. Probes /Users/j5n/Workspace/fz-otp-json/probes/nhb15/design2/i3, i3b, i3d.\nDone when: the probes match Elixir on three paths, with a fixture.",
+  "id": "fz-nhb.29",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 3,
+  "status": "open",
+  "title": "quote do: unquote(m).unquote(name)(arg) builds a remote call, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-27T19:52:55Z"
+}
