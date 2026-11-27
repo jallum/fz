@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T20:22:33Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A tuple update over a field a function's head pattern read lowers natively",
   "type": "bug",
-  "updated_at": "2026-11-27T20:22:33Z"
+  "updated_at": "2026-11-27T20:22:37Z"
 }
