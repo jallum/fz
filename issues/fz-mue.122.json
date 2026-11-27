@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T19:52:44Z",
+  "description": "Proposed by Bugs and Cleanup 2026-11-27, after fz-mue.119 (PR #1031), which made the tail path report its refusal.\nWhy: outside the tail path the same silent shape remains: a FatalError returned with no diagnostic.\n - backend_entry_captures, backend.rs:546/:552/:557: capture count mismatch, capture with no layout, non-EntryCapture position.\n - callable-construction lowering, :711/:755/:761/:763: missing target ABI, non-Value capture source, missing capture layout, capture layout mismatch.\nWhat: each reports through incomplete_backend_program naming what it refused, as the tail path does. In the same change, lower_call_args (:1262) is vestigial: it never fails and _executable, _callsite, _closure_callee are unused; it becomes a plain map or is inlined and drops its Result.\nDone when: no FatalError without a diagnostic remains in backend lowering; unit tests per refusal; matrix green, no pin moves.",
+  "id": "fz-mue.122",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Every backend lowering refusal names its check",
+  "type": "task",
+  "updated_at": "2026-11-27T19:52:44Z"
+}
