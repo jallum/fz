@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T17:09:42Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An incomplete backend entry reports the check that refused its tail",
   "type": "bug",
-  "updated_at": "2026-11-27T17:09:42Z"
+  "updated_at": "2026-11-27T17:09:44Z"
 }
