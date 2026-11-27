@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T21:01:14Z",
+  "description": "Found by Elixir Parity while building fz-nhb.15 (2026-11-27). defguard omits its @doc until this lands, which costs fz-nhb.15 faithfulness to Elixir's Kernel.\nBug: inside a quote, `@doc guard: true` fails with parse/expected-token \"unexpected second expression without a newline: KwKey(\\\"guard\\\")\"; `@doc(guard: true)` fails with \"unsupported expression prefix ... KwKey(\\\"guard\\\")\". Elixir accepts both.\nDone when: both forms parse inside and outside a quote, defguard's expansion carries `@doc guard: true` as Elixir's does, and a fixture covers both spellings.",
+  "id": "fz-nhb.34",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 3,
+  "status": "open",
+  "title": "@doc guard: true parses inside a quote, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-27T21:01:14Z"
+}
