@@ -1,6 +1,8 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.116"
+  ],
   "blocks": [],
   "created": "2026-11-27T16:48:08Z",
   "description": "## Why\nlib/maps.fz:101 (:maps.iterator/1) and :155 (:maps.fold/3) raise plain `raise(%BadMapError{...})` on a non-map. Since fz-mue.90, plain raise carries no erlang reason, so `catch :error, r` sees the struct. OTP (Elixir 1.19.4) gives `{:error, {:badmap, 5}}` for `:maps.iterator(5)` and `:maps.fold(f, 0, 5)`, and `{:badmap, :foo}` for a bad iterator. This is the same defect class as fz-mue.116. No fixture covers it, so develop is not red from it.\nFound by Elixir Parity, 2026-11-27, grepping after fz-mue.116. Probe: fz-otp-json/probes/mue102/badkey/iter_probe.exs.\n\n## Fix\nUse `__raise__(%BadMapError{term: m}, {:badmap, m})` at each site, as fz-mue.116 does for :maps.get.\n\n## Signal\nA fixture catches :maps.iterator(5), :maps.fold(f, 0, 5) and a bad iterator. Its golden matches Elixir on run, interp and build.",
