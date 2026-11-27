@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-03T13:40:18Z",
-  "description": "Probe at d0c490721: x = Enum.fetch!([%{a: 1}], 0); dbg(x.b) prints nil on run, interp and build. Elixir raises ** (KeyError) key :b not found in: %{a: 1}.\n\n\nSecond witness (fz-engine, fz-sc8.276 round 3, 2026-11-25): `m.zzz` on a map returns nil at run time where Elixir raises KeyError. Evidence: /Users/j5n/Workspace/fz-probes/sc276/r3/ (E7 rows; paper4.md names the probe).",
+  "description": "Probe at d0c490721: x = Enum.fetch!([%{a: 1}], 0); dbg(x.b) prints nil on run, interp and build. Elixir raises ** (KeyError) key :b not found in: %{a: 1}.\n\n\nSecond witness (fz-engine, fz-sc8.276 round 3, 2026-11-25): `m.zzz` on a map returns nil at run time where Elixir raises KeyError. Evidence: /Users/j5n/Workspace/fz-probes/sc276/r3/ (E7 rows; paper4.md names the probe).\n\n## Design (user-approved 2026-11-27, relayed by Binary Handling)\nThe field read's map arm becomes a key match that raises KeyError through a deferred library call, never a compile error. It's built stacked on fz-mue.105. A new fixture covers the fz-sc8.276 E7 witness.",
   "id": "fz-sc8.65",
   "labels": [],
   "parent": "fz-sc8",
@@ -19,5 +19,5 @@
   "status": "open",
   "title": "A missing map field raises KeyError",
   "type": "bug",
-  "updated_at": "2026-11-26T03:41:08Z"
+  "updated_at": "2026-11-27T17:08:00Z"
 }
