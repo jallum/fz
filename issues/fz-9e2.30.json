@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:55:52Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The list-retention test claims a rebuilt list shares its source's return again",
   "type": "task",
-  "updated_at": "2026-11-27T21:55:52Z"
+  "updated_at": "2026-11-27T21:55:54Z"
 }
