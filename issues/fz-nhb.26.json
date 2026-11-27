@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:47Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "x in a literal list or range is the same comparisons in a body as in a guard",
   "type": "task",
-  "updated_at": "2026-11-27T19:52:47Z"
+  "updated_at": "2026-11-27T19:52:48Z"
 }
