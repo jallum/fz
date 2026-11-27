@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T19:52:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "\u0026macro/1 and \u0026M.macro/1 capture a macro, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-27T19:52:57Z"
+  "updated_at": "2026-11-27T19:52:58Z"
 }
