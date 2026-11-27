@@ -1,7 +1,6 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
-    "fz-9zq.35",
     "fz-mue.67",
     "fz-mue.68",
     "fz-mue.96",
@@ -41,5 +40,5 @@
   "status": "open",
   "title": "defguard and defguardp define guards, as in Elixir",
   "type": "task",
-  "updated_at": "2026-11-27T19:53:18Z"
+  "updated_at": "2026-11-27T19:53:20Z"
 }
