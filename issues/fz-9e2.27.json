@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T20:40:11Z",
+  "description": "Proposed by Optimize 2026-11-27 from the per-instruction ledger of B\u0026C's compare loop after fz-9e2.18 (PR #1038; ~52 instructions per iteration). Starts with a per-instruction ledger of the current sequence; done when the emitted sequence matches the target and the loop's instructions/iteration drop by the ledger's amount on ssh bench, outputs identical on three paths.\nToday: rem(n, 2) calls _fz_op_rem_ii (~10 instructions plus call setup). BEAM's JIT emits and/asr for a constant power-of-two divisor. Target: inline and/asr (sign-correct rem semantics), no call.",
+  "id": "fz-9e2.27",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 3,
+  "status": "open",
+  "title": "rem(n, 2) is computed inline when the divisor is a constant power of two",
+  "type": "task",
+  "updated_at": "2026-11-27T20:40:11Z"
+}
