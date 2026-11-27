@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-27T21:44:16Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "One authority says what is fed by a cycle",
   "type": "task",
-  "updated_at": "2026-11-27T21:44:16Z"
+  "updated_at": "2026-11-27T21:44:18Z"
 }
