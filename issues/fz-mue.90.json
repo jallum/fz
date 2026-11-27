@@ -4,14 +4,15 @@
   "blocks": [
     "fz-mue.102"
   ],
+  "closed_at": "2026-11-27T16:12:45Z",
   "created": "2026-11-25T17:47:03Z",
   "description": "Proposed by Elixir Parity; reworked along the user's design and approved by the user 2026-11-25 (relayed by Elixir Parity). Page: /Users/j5n/Workspace/fz-badarg.html. Evidence: try do :erlang.atom_to_binary(1, :utf8) catch k, r -\u003e {k, r} end gives {:error, :badarg} in Elixir, {:error, %ArgumentError{...}} in fz; :erlang.float_to_binary(:a, [:short]) gives {:error, :function_clause} (guarded def, lib/erlang.fz:27); binary_to_integer(\"zz\") gives ArgumentError. Repro /Users/j5n/Workspace/fz-otp-json/probes/hidden791/h03_bif_badarg_catch.exs; 831 differing lines of #791's stubbed port. Design: (1) a BIF's argument tests are its heads; a proven-bad call is a compile error (fz-qbh's admission rule), a named deviation since Elixir compiles it and raises at run time. (2) raises: gains reason: (e.g. raises: ArgumentError, reason: :badarg); the raise carries the Erlang reason and catch reads it; a program's own raise ArgumentError stays a struct; Exception.__reason__'s 13 struct-to-reason clauses become declared reasons on the built-in last resorts, and fz-mue.28's documented deviation goes away. (3) raises: is allowed on a guarded def, replacing the function_clause last resort, with OTP-form messages from the failed tests; body-level failures raise with the same declared reason. Scope: 37 raise sites (kernel 17, erlang 17, binary 3) and their message helpers; float_to_binary gains its failure; arithmetic externs gain reason: :badarith. Callables reviews the dispatch last-resort change. Acceptance: oracle fixtures for each BIF under catch and rescue match Elixir on 3 paths, including a program's own raise ArgumentError under catch; h03 and the port's 831 lines go to 0; mue.28 fixtures unchanged; pins measured base vs change.",
   "id": "fz-mue.90",
   "labels": [],
   "parent": "fz-mue",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A BIF given a bad argument fails as OTP's does: catch sees :badarg, rescue sees ArgumentError",
   "type": "bug",
-  "updated_at": "2026-11-26T00:05:20Z"
+  "updated_at": "2026-11-27T16:12:45Z"
 }
