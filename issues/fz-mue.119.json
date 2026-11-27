@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-27T17:09:42Z",
+  "description": "## Why\n`lower_backend_entry` (src/compiler2/jobs/backend.rs) catches the FatalError that `resolve_return_flow` (backend.rs:589-592) raises, and replaces it with \"symbolic backend entry N tail is incomplete: \u003ckind\u003e\". The refusing check and its reason are lost, which is why the fz-mue.44 / 02044 panic needed a manual bisect to find artifact.rs's diverges flag.\nFound by Bugs and Cleanup, 2026-11-27, alongside the divergent-payload ticket.\n\n## Fix\nThe panic reports the refused check and its message. Errors stay loud and name their cause.\n\n## Signal\nA unit test forces a refused return flow and asserts that the panic text names resolve_return_flow's refusal.",
+  "id": "fz-mue.119",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "An incomplete backend entry reports the check that refused its tail",
+  "type": "bug",
+  "updated_at": "2026-11-27T17:09:42Z"
+}
