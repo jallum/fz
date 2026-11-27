@@ -4,14 +4,15 @@
     "fz-mue.90"
   ],
   "blocks": [],
+  "closed_at": "2026-11-27T19:51:33Z",
   "created": "2026-11-26T00:05:18Z",
   "description": "Follow-on to fz-mue.90; proposed by Elixir Parity, 2026-11-25; filed by the Coordinator.\n\nfz-mue.90 makes a BIF given a bad argument fail as OTP's does (catch sees :badarg, rescue sees ArgumentError) through raises:/reason:. Some sites still build the raise by hand. The builder's list, still to be verified site by site:\n- Tuple.to_list;\n- the :unicode, :system and :string sites that still build messages by hand;\n- not/and/or in lib/erlang.fz.\n\nPart of the ticket is checking each site against Elixir's catch reason and rescue message, and listing any where they differ.\n\nSignal: no hand-built bad-argument raise remains in lib; a fixture per site family shows catch and rescue output matching Elixir on all three paths; full gate passes.",
   "id": "fz-mue.102",
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "The remaining hand-written BIF bad-argument raises use raises:/reason:",
   "type": "task",
-  "updated_at": "2026-11-26T00:05:20Z"
+  "updated_at": "2026-11-27T19:51:33Z"
 }
