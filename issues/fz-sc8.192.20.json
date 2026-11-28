@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T18:56:36Z",
+  "description": "Proposed by JSON (2026-11-28). The user added struct-as-map work to the map/struct worklist (\"let's add this to our worklist of map/struct improvements\").\n\nEvidence: bench of #1075 (fz-sc8.192.17): map_size of a struct parameter is 199.0 net instructions, against BEAM's 8.0.\n\nThe struct header layout (.agent/docs/any-value.md:655):\n- (schema_id \u003c\u003c 32), then the named bit (bit 5) and the shared mark bit (bit 4).\n- The bits above 5 in the low half look unused. Confirm that first.\n\nWith the field count in the header, the unproven case (\"map or struct\") reads it in about 6 instructions with no call, and the +2 that #1075 put on the struct shape goes away.\n\nThis changes a header layout that both GC and codegen read, so send GC an \"intends to touch\" before building. Map stack: base on the top ready branch.\n\nDone when:\n- the hand-written target sequence comes first;\n- bench-judged: map_size of an unproven struct needs no call and reaches the hand target;\n- a fixture covers it on all three paths;\n- no pin rises.",
+  "id": "fz-sc8.192.20",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 2,
+  "status": "open",
+  "title": "A struct's field count is in its header, so map_size of any struct is a header read",
+  "type": "task",
+  "updated_at": "2026-11-28T18:56:36Z"
+}
