@@ -1,6 +1,8 @@
 {
   "assignee": "Bugs and Cleanup",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.321"
+  ],
   "blocks": [
     "fz-sc8.319"
   ],
@@ -13,5 +15,5 @@
   "status": "in_progress",
   "title": "A non-map library extern declares the type it returns, not any",
   "type": "task",
-  "updated_at": "2026-11-28T22:21:36Z"
+  "updated_at": "2026-11-28T22:33:29Z"
 }
