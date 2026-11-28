@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:13:48Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A long body with no map literal compiles in the time it took before map literals were built once",
   "type": "bug",
-  "updated_at": "2026-11-28T20:13:48Z"
+  "updated_at": "2026-11-28T20:13:49Z"
 }
