@@ -1,6 +1,8 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.37"
+  ],
   "blocks": [
     "fz-mue",
     "fz-mue.121"
