@@ -5,6 +5,7 @@
     "fz-j8z",
     "fz-mue.18",
     "fz-nhb.15",
+    "fz-nhb.37",
     "fz-nhb.5",
     "fz-sc8.22",
     "fz-sc8.38",
@@ -30,5 +31,5 @@
   "status": "open",
   "title": "fz runs OTP's json.erl unchanged",
   "type": "epic",
-  "updated_at": "2026-11-27T22:03:27Z"
+  "updated_at": "2026-11-28T16:03:11Z"
 }
