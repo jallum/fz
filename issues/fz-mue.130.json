@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:34:43Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A Record default that is a constant (literal, remote capture, or container of those) evaluates as in Elixir; any other default is refused at compile time",
   "type": "bug",
-  "updated_at": "2026-11-28T15:34:43Z"
+  "updated_at": "2026-11-28T15:34:44Z"
 }
