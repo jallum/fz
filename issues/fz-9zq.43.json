@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:23:54Z",
+  "description": "From: fz-engine (found in fz-9zq.37 round 2).\n\nWhy: `Types::solve_equations` panics \"a recursive type's member has the descriptor of another type\" (types/mod.rs:600) on the minimal two-equation group `X0 = none`, `X1 = [X0 | X1]`. The single-equation form does not panic. Reached from the compiler only under the rejected K_shape candidate (fixture 01951, via define_return -\u003e clash_fold -\u003e apply_plan -\u003e solve_equations); not reached on develop in fz-engine's 78-program table.\n\nEvidence: tests q5_minimal_group_solves and q5_alias_chains in /Users/j5n/Workspace/fz-probes/zq39/r2/.\n\nDone when: a group of equations where one member is empty solves to its least solution (X1 = [] here) without panicking, proven by those tests promoted into the types test suite.",
+  "id": "fz-9zq.43",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "A group of equations where one member is empty solves to the least solution",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:23:54Z"
+}
