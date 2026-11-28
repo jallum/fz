@@ -12,9 +12,15 @@
   "id": "fz-9x7.44.18",
   "labels": [],
   "parent": "fz-9x7.44",
+  "comments": [
+    {
+      "text": "Evidence from fz-9x7.44.23 (p_union rev, AOT): a Stored list head read from a cell takes about 12 instructions for the round trip. It is rebuilt into a ref (kind shift, boxed test, select, orr) and then decoded back into word and kind (kind read, boxed test, payload select). Building the Stored head directly from the cell's two words would take about 2. This round trip is why rev grows by 40 CLIF instructions once Read-kind reuse is inline. Probes are in Callables' scratchpad 4423/.",
+      "timestamp": "2026-11-28T19:03:53Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A list head, struct field or map value is read as two words",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:29Z"
+  "updated_at": "2026-11-28T19:03:53Z"
 }
