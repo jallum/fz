@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:05:16Z",
+  "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m). Page section: \"Links\".\n\nAdds:\n- Link and unlink signals; spawn_link/1, Process.link/1, Process.unlink/1.\n- Propagation in exit stage 3; :killed passed along a link.\n- Process.link to an exited pid: ErlangError when the caller does not trap exits, {:EXIT, pid, :noproc} when it does.\n\nDone when: fixtures, Elixir oracle, three paths agree. Docs: README status line and roadmap; a links and monitors section in guides/processes.html.",
+  "id": "fz-wgn.4",
+  "labels": [],
+  "parent": "fz-wgn",
+  "priority": 2,
+  "status": "open",
+  "title": "Links",
+  "type": "feature",
+  "updated_at": "2026-11-28T22:05:16Z"
+}
