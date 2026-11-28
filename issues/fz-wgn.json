@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:05:12Z",
+  "description": "GH #1090: https://github.com/jallum/fz/issues/1090\nPlan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m).\n\nDecisions (from the page):\n- D1 = A: an uncaught failure is reported in the dying process. When raise finds an empty handler stack, the runtime delivers a static fallback handler for Exception.__uncaught__, as it delivers a compiled handler today (failure.rs:412-418).\n- D2 = signals: link, unlink, monitor and demonitor are GiftPayload::Signal variants, applied by the target as it drains its in-queue. The in-queue carries Signal gifts in arrival order (compatible with Optimize's delivery cell: one inline slot spilling to the in-queue on the second gift).\n- D3 = Elixir's exact output for spawned processes: \"[error] Process #PID\u003c...\u003e raised an exception\", a throw printed as ErlangError {:nocatch, v}, nothing printed for an exit.\n\nFixture block: 02200-02239 (add the row to .agent/docs/fixtures.md in the first ticket that takes one).\nOrder: T1 -\u003e (T2 || T3) -\u003e T4 -\u003e T5; T6 and T7 at the end, not blocking.",
+  "id": "fz-wgn",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Processes end through one exit path, and links, monitors and supervision build on it",
+  "type": "epic",
+  "updated_at": "2026-11-28T22:05:12Z"
+}
