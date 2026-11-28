@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T20:19:03Z",
+  "description": "From: Callables (2026-11-28), from its review of fz-sc8.192.21; evidence by JSON: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/REVIEW-FACTS.md.\n\n## Why\nTwo derivations answer \"where does field k of struct S live, and with what kind\":\n- `Schema` (runtime schema.rs:74-148): the runtime StructMap, field reads, GC, deep copy, and C1's FieldDestination.\n- `SlotLayout` (any_value.rs:1472-1505): native alloc/store, StructSlot/StructWith, copy_struct, and interp StructUpdate.\nOnly the parity test at heap_test.rs:3277 keeps them in step. One question, two implementations.\n\n## What\nOne derivation of a struct's slot layout that every reader above uses (codegen, interp, runtime, GC, C1's inline fill, sc8.192.21's shared map view). The other is deleted, and so is the parity test (it has nothing left to compare).\n\n## Done when\n- Exactly one layout function; every listed reader calls it (grep shows no second derivation).\n- heap_test.rs:3277's parity test is gone, replaced by a test pinning the one layout.\n- Interp, run and build fixtures unchanged; no pin rises.\nDoes not block fz-sc8.192.21 or C1. Callables reviews (C1's inline fill depends on it).",
+  "id": "fz-sc8.192.26",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 2,
+  "status": "open",
+  "title": "A struct's slot layout has one derivation",
+  "type": "task",
+  "updated_at": "2026-11-28T20:19:03Z"
+}
