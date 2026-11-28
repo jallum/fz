@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:22Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Code.eval_quoted evaluates quoted code as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:22Z"
+  "updated_at": "2026-11-28T16:55:23Z"
 }
