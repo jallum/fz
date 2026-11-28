@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:03Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28.\nWhy: with mue.56's option A, `IO.inspect(Map.to_list(%{a: 1, b: 2}))` lowers :maps.next/1, to_list_from_iterator/1, iterator/1, iterator/2 and the term comparator, though the caller's proven argument type rules that clause out. Almost all of mue.56's approved distiller rise (+66 requests, +227 derivations, +1,123 reads) is this clause: disabling it part by part leaves +0/+1/+2.\nFirst check: fz-sc8.295 (one dead-arm authority for if/case/cond/with arms decided by literals or types). If the unreached code is an arm that authority decides, fold this into sc8.295; if it is a function clause selected against a proven argument type, it is this ticket and uses the same authority, not a second pass.\nDone when: that program's backend dump has none of those executables on run/build, interp prints the same, and mue.56's distiller ceilings are lowered by the measured amount (folds may lower pins).",
+  "id": "fz-sc8.300",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A clause that cannot match the caller's proven argument type is not reached or lowered",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:03Z"
+}
