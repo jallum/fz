@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:29:35Z",
+  "description": "Found by the Coordinator in CI run 46163476606 (PR #1044, fz-nhb.24, head a641f49de; the PR touches no runtime code).\n\nWhy: fz-runtime lib test heap::block_pool::block_pool_test::a_young_block_reads_young_and_an_old_block_never_does failed at runtime/src/heap/block_pool_test.rs:188: \"a released 7391296-byte exact block is cleared, for the span list may cut it up\". The same test passes on every other run among the last 40 failed CI runs (only this one hit), so it is order- or concurrency-dependent: likely another test in the same lib binary allocating or marking young over the released exact block between pool_free and the no_granule_is_young check (the pool and age table are process-global). Not reproduced; not rerun.\n\nDone when: the cause is identified (reproduced with a repeat/shuffled run of the runtime lib tests), and the test or the pool is fixed so the assertion observes only its own block; or, if the pool really leaves a released exact block young, that is fixed in the pool.",
+  "id": "fz-9x7.68",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "A released exact block reads as not young in the block pool test, whatever other tests run alongside",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:29:35Z"
+}
