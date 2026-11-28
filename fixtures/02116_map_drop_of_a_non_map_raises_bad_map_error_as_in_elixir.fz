@@ -1,0 +1,24 @@
+#---
+# purpose: "Map.drop/2 drops keys from a map, and raises BadMapError naming the argument when that argument is not a map, as in Elixir"
+# oracle: self
+# oracle.stamp: 1d5317532e2a618a
+#---
+defmodule Main do
+  def drop(term, keys) do
+    try do
+      IO.inspect(term |> Map.drop(keys) |> Map.to_list() |> Enum.sort())
+    rescue
+      e in BadMapError -> IO.inspect({:bad_map, e.term})
+    end
+  end
+
+  def main() do
+    drop(%{a: 1, b: 2, c: 3}, [:b, :z])
+    drop(%{}, [:a])
+    drop(:not_a_map, [:a])
+    drop([a: 1], [:a])
+    drop(:maps.iterator(%{a: 1}), [:a])
+  end
+end
+
+Main.main()

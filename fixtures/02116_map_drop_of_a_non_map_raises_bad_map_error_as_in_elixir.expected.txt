@@ -1,0 +1,5 @@
+[a: 1, c: 3]
+[]
+{:bad_map, :not_a_map}
+{:bad_map, [a: 1]}
+{:bad_map, [0 | %{a: 1}]}
