@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:03:08Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "defguard and defguardp define a macro that drops arguments the body leaves unused, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T16:03:08Z"
+  "updated_at": "2026-11-28T16:03:10Z"
 }
