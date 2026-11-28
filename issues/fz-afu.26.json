@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-afu",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Every ignored or deferred test runs, names its live blocker, or is deleted",
   "type": "task",
-  "updated_at": "2026-11-28T21:10:24Z"
+  "updated_at": "2026-11-28T21:37:05Z"
 }
