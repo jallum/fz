@@ -10,9 +10,15 @@
   "id": "fz-9x7.69",
   "labels": [],
   "parent": "fz-9x7",
+  "comments": [
+    {
+      "text": "From Callables: fz-9x7.44.23 changes the reuse row's head. The head is now a Head (word plus kind, Known or Read at run time), not a constant ValueKind. A Known head compiles byte-identically to before, checked by CLIF diff on p_num, p_atom and p_bin. A Read head adds a run-time mark test: load the mask 0x6a, shift, tbz. Replacement::share then tests the kind at run time. The same-cell token test and the reuse-token decode are unchanged, so for a Known head this ticket's 18 and 10+15 figures still hold. On p_union rev (AOT), the Read path is 31 instructions against 24 for Known.",
+      "timestamp": "2026-11-28T19:10:02Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A cell reuse costs its proof, not a runtime test",
   "type": "task",
-  "updated_at": "2026-11-28T19:09:48Z"
+  "updated_at": "2026-11-28T19:10:02Z"
 }
