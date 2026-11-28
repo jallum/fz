@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:32:38Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A value an extern only reads is not share-marked, and a share dispatch tests only the kinds its type admits",
   "type": "bug",
-  "updated_at": "2026-11-28T19:32:38Z"
+  "updated_at": "2026-11-28T19:32:39Z"
 }
