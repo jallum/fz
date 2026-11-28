@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:12:20Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Exception.message/1 reports a message/1 that raises, or answers a non-binary, as Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:20Z"
+  "updated_at": "2026-11-28T22:12:23Z"
 }
