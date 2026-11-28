@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T15:34:45Z",
+  "description": "From: Elixir Parity. User-approved direction. Filed by the Coordinator.\n\nElixir evaluates a macro's module-body expressions at definition time, through bind_quoted. Record defaults are one example: `n: @d` reads the attribute, `System.unique_integer([:positive])` is evaluated once, and `fn x -\u003e x end` is a closure value. fz does not, so fz-mue.130 refuses every non-constant default at compile time.\n\nWitnesses (Elixir output is the oracle):\n- /Users/j5n/Workspace/fz-otp-json/probes/recdefault/attr.exs: a module attribute default.\n- /Users/j5n/Workspace/fz-otp-json/probes/recdefault/once.exs: a default evaluated once (the two rec() calls compare equal), a capture and an anonymous fn.\n\nDone when:\n- Both scripts match Elixir on interp, run and build, as oracle fixtures.\n- fz-mue.130's refusal and its diagnostic fixture are removed, since this ticket lifts them.",
+  "id": "fz-mue.131",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A macro's module-body expressions are evaluated at definition time (bind_quoted), so any Record default works as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-11-28T15:34:45Z"
+}
