@@ -690,10 +690,39 @@ map folds the dispatch away and pays no kind test, and its dead miss arm
 requests no module: the arm names `Map.update_failure/2` through the atom
 `Elixir.Map` (`push_library_call`, a `DirectCallee::ModuleValue`), which the
 semantic walk resolves only on reaching the call, so a program that only
-updates maps it knows are maps never loads `Map`. A base whose type is no map
-at all leaves the map arm unreachable, and that is the compile error
-`type/not-a-map` at the update (`emit_not_a_map`, raised where the semantic walk
-finds the dispatch's `map_update` site with no reachable outcome).
+updates maps it knows are maps never loads `Map`. What the compiler claims about a base is
+a verdict (`base_verdict`, `src/compiler2/map_base.rs`) over two things: what the
+base's type admits at the update (`MapReach`: holds a map, holds a non-map, is
+`any`), and what it admitted where it entered the function, before any clause
+head, guard or `if` arm narrowed it:
+
+| base entered as | at the update | result |
+| --- | --- | --- |
+| no map in it | holds a non-map | compile error `type/not-a-map` |
+| a known type with a map and a non-map | holds a non-map | warning `type/maybe-not-a-map`, then `BadMapError` when that path runs |
+| `any` (earned, or declared in a `@spec`) | anything | nothing, and Elixir's result |
+| anything | a map only | nothing |
+
+The entry type is what the caller passed. A function is typed once per input
+row, and a clause head such as `def f(%{context: _} = env)` splits an `any`
+argument into a map clause and a non-map clause; the value that the later clause
+passes on is typed as a non-map, and its callee's row holds a base that is never
+a map, yet no caller sent one, so the verdict reads the entry. The activation row
+carries it (`ActivationInputRow::entry`, joined whenever rows merge and kept out
+of the row's identity); a call contributes it as the join, over every scope that
+reaches the callsite, of what its arguments entered as (`passed`), so an `if`
+whose arms hand a callee a map and an integer is one call passing `map | integer`.
+A narrowed value remembers what it entered as (`SemanticValues::narrow`), and a
+value defined in the body entered as its own type.
+
+The verdict is the walk's last word. The semantic walk reaches an update once
+per scope, and a base that is a map on one scope and an integer on another is
+neither, so each visit joins into one observation per update and input row
+(`EntryWalkTable::observe_map_base`), and `judge_map_bases` decides them when the
+activation's walk ends. An error is a `FatalError` through `emit_job_diagnostic`;
+a warning is `World::note_warning_once`, deduplicated by code, message and span,
+whose message names the base and not its type, and it reaches the user on `run`,
+`interp` and `build` when the drive flushes.
 
 A field read `v.a` and an index read `v[k]` are two expressions from the front
 door on (`Expr::Field` and `Expr::Index`), and each lowers to the same dispatch
@@ -701,8 +730,7 @@ on `%{}` over its base. The arm of a field read is the read by name, and the
 miss calls `Map.field_failure/1`, which raises `BadMapError`; a base whose type
 is a map folds the dispatch away, and a base whose type is no map takes the miss
 arm and raises when the read runs: a read is never a compile error, as in Elixir,
-which only warns. Only a map update carries the `map_base` site that reports
-`type/not-a-map`. The one field of a resource, `value`, reads without a raise: its
+which only warns. Only a map update carries the `map_base` site that is judged. The one field of a resource, `value`, reads without a raise: its
 arm takes a resource as well as a map (the decision tests the runtime kinds map
 and resource together), so `r.value` reads the payload of a resource and a base
 that is neither still raises. The arm of an index read is the inline map read,

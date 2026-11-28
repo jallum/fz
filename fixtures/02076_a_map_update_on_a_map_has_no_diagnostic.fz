@@ -1,0 +1,17 @@
+#---
+# purpose: a map update whose base is a map, or a map that a clause head selected out of a wider value, is neither an error nor a warning
+# oracle: self
+# oracle.stamp: 7f0a1f206539bb01
+#---
+defmodule Main do
+  def bump(m) when is_map(m), do: %{m | a: m.a + 1}
+  def bump(other), do: {:no, other}
+
+  def main() do
+    IO.inspect(%{%{a: 1} | a: 2})
+    IO.inspect(bump(%{a: 1}))
+    IO.inspect(bump(:x))
+  end
+end
+
+Main.main()

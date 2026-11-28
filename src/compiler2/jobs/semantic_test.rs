@@ -92,7 +92,7 @@ def main(), do: {relay(0, [1], [:left]), relay(0, [:right], [2])}
         .activation_input_contributions
         .iter()
         .filter(|(key, _)| key == &sink_activation)
-        .map(|(_, inputs)| inputs.clone())
+        .map(|(_, input)| input.columns.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         sink_rows.len(),
@@ -163,7 +163,7 @@ end
     let first_effects = analyze_activation(&mut world, &tel, &first_activation)
         .expect("the actual AnalyzeActivation job should conclude");
     assert_eq!(
-        first_effects.activation_input_contributions,
+        contributed_columns(&first_effects),
         vec![
             (sink_activation.clone(), vec![int_list]),
             (other_activation, vec![int_list]),
@@ -215,7 +215,7 @@ end
     let second_effects = analyze_activation(&mut world, &tel, &second_activation)
         .expect("the second actual AnalyzeActivation job should conclude after the first rebases");
     assert_eq!(
-        second_effects.activation_input_contributions,
+        contributed_columns(&second_effects),
         vec![(sink_activation.clone(), vec![int_list])],
         "another AnalyzeActivation publisher must retain ownership of the same exact contribution",
     );
@@ -1243,4 +1243,14 @@ def main(), do: top()
         ],
         "each retirement is reported once, with its ground",
     );
+}
+
+/// The activation and the typed columns of each contribution, in the order
+/// the analysis emitted them.
+fn contributed_columns(effects: &JobEffects) -> Vec<(ActivationKey, Vec<Ty>)> {
+    effects
+        .activation_input_contributions
+        .iter()
+        .map(|(key, input)| (key.clone(), input.columns.clone()))
+        .collect()
 }

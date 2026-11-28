@@ -103,7 +103,7 @@ pub(super) fn seed_root(
     Ok(JobEffects {
         reads: settled_uses(reads),
         outputs,
-        activation_input_contributions: vec![(entry_activation, root.input.clone())],
+        activation_input_contributions: vec![(entry_activation, root.input.clone().into())],
         runtime_demand_input_contributions: vec![(
             entry_executable,
             TargetDemandContribution {
@@ -149,7 +149,7 @@ pub(super) fn seed_activation(
             FactKey::Activation(activation.clone()),
             FactKey::ActivationInputs(activation.clone()),
         ],
-        activation_input_contributions: vec![(activation.clone(), activation.inputs(world.types()).to_vec())],
+        activation_input_contributions: vec![(activation.clone(), activation.inputs(world.types()).to_vec().into())],
         ..JobEffects::default()
     })
 }

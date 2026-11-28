@@ -25,6 +25,7 @@ pub(crate) mod incoming_inputs;
 mod jobs;
 mod keying;
 mod macro_run;
+mod map_base;
 mod module_interface;
 mod namespace;
 mod native_body_frame;

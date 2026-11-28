@@ -1,0 +1,30 @@
+#---
+# purpose: "a map update whose base is an `if` that yields a map or an integer, in one function body, warns at the update, and raises BadMapError when the integer is the base, as in Elixir"
+# oracle: self
+# oracle.stamp: 1cb9b2fb3d6b5e71
+#---
+#
+# The walk reaches the update once per arm of the `if`: the base is a map on
+# one visit and an integer on the other. The warning is judged on the union of
+# the visits, a map or an integer, never on the integer visit alone.
+defmodule Main do
+  def opaque(x), do: Enum.at([x, String.to_atom("a")], 0)
+
+  def update(n) do
+    v = if n > 5, do: %{a: 0}, else: 7
+    %{v | a: 1}
+  end
+
+  def try_update(n) do
+    update(n)
+  rescue
+    e -> {:raised, e.__struct__}
+  end
+
+  def main() do
+    IO.inspect(try_update(opaque(9)))
+    IO.inspect(try_update(opaque(1)))
+  end
+end
+
+Main.main()
