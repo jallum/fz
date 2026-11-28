@@ -306,8 +306,8 @@ A row answers in one of three shapes (`Emitted`) and no others:
 - `Value`: one word or float, in the lane the function returns.
 - `Condition`: an `I8` the next branch uses directly. It is a
   `CodegenValue::Condition` when every use of the variable is a branch
-  (`if_only_conds`), the atom boolean otherwise (`condition_value`).
-  `if_only_conds` (`ir_dce::classify_var_uses`) also holds a variable that
+  (`VarUses::branch_only`), the atom boolean otherwise (`condition_value`).
+  `branch_only` (`ir_dce::VarUses::of`) also holds a variable that
   only a `Goto` hands on to a block parameter that is itself branch-only, when
   that block has exactly one predecessor and is not the function's entry. Such
   a parameter is an `I8` block parameter (`block_param_repr`), and a `Goto`
@@ -316,6 +316,8 @@ A row answers in one of three shapes (`Emitted`) and no others:
   its parameters; every other block is reached only by a `Goto`, `If` or `Try`
   of its own function, so a condition never reaches a frame, a capture or an
   extern.
+  The set is found by walking back from the `If` conditions, and each `Goto`
+  edge is followed once, so its cost is linear in the function's forwards.
 - `Checked`: a value and the `I8` condition that says it failed, in place of
   the C scalar pair. The failed field is bound the same way a `Condition` is,
   and the same holds for a checked extern that has no row: the pair's boolean

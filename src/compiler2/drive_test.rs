@@ -7103,9 +7103,9 @@ fn compiler2_native_program_matches_tuple_field_call_continuations_to_the_callee
             "the extra raw entry param should be the physical list-retention source capability",
         );
         assert!(
-            crate::ir_dce::classify_var_uses(function)
-                .1
-                .contains(&function.physical_entry_params[0]),
+            crate::ir_dce::VarUses::of(function)
+                .used
+                .contains(function.physical_entry_params[0]),
             "a continuation must trace its physical source while forwarding it toward its construction"
         );
     }

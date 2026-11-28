@@ -819,7 +819,9 @@ pub(crate) fn indirect_callee_only_vars(function: &IrFn) -> HashSet<Var> {
     let mut other_uses = HashSet::default();
     for block in &function.blocks {
         for stmt in &block.stmts {
-            stmt.prim().collect_used_vars(&mut other_uses);
+            stmt.prim().for_each_used_var(&mut |v| {
+                other_uses.insert(v);
+            });
         }
         match &block.terminator {
             IrTerm::CallClosure {
