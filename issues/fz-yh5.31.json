@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-yh5",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A list parameter proven proper is read without a terminator test",
   "type": "bug",
-  "updated_at": "2026-11-28T17:26:15Z"
+  "updated_at": "2026-11-28T17:27:09Z"
 }
