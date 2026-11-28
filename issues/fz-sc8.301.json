@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T17:26:17Z",
+  "description": "From: fz-engine (unearned-any census, 2026-11-28; develop a275cc92f; /Users/j5n/Workspace/fz-probes/zq43/paper.md). Rule: any must be earned or declared.\nWhy: runtime_envelope writes `any` for an unbound variable: 89,701 fires on 417 fixtures (interp). Disabling it alone: matrix 150 fail, lib 38. It stands in for tracking that is missing, so it cannot simply be deleted.\nResearch first: what each firing variable's uses prove; build path not measured.\nDone when: the site writes the proven type (or a declared any), the census count for this site is 0, matrix and lib green.",
+  "id": "fz-sc8.301",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "An unbound variable in a runtime envelope has the type its uses prove, not any",
+  "type": "bug",
+  "updated_at": "2026-11-28T17:26:17Z"
+}
