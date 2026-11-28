@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:50:05Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A not-a-map verdict is re-judged without re-analyzing its activation",
   "type": "task",
-  "updated_at": "2026-11-28T19:50:05Z"
+  "updated_at": "2026-11-28T19:50:06Z"
 }
