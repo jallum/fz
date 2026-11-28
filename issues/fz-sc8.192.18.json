@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:37:03Z",
-  "description": "From: JSON (found in #1053's instruction ledger). Filed by the Coordinator.\n\nEvidence, from reading the code (not yet confirmed by a run):\n- `entries_in_key_order` (src/ground_value.rs:47) accepts only `GroundValue::Atom` keys.\n- `true`, `false` and `nil` are the separate variants `Bool` and `Nil`.\n- So `%{nil: x, ok: y}` returns None and takes the runtime put path: about 600+ instructions against about 13 for an all-atom literal after #1053.\n\nDone when:\n- A first probe confirms the slow path on a run.\n- A map literal with true, false or nil among its keys is one inline allocation with Elixir's key order and output.\n- A fixture covers interp, run and build.",
+  "description": "From: JSON (found in #1053's instruction ledger). Filed by the Coordinator.\n\nEvidence, from reading the code (not yet confirmed by a run):\n- `entries_in_key_order` (src/ground_value.rs:47) accepts only `GroundValue::Atom` keys.\n- `true`, `false` and `nil` are the separate variants `Bool` and `Nil`.\n- So `%{nil: x, ok: y}` returns None and takes the runtime put path: about 600+ instructions against about 13 for an all-atom literal after #1053.\n\nDone when:\n- A first probe confirms the slow path on a run.\n- A map literal with true, false or nil among its keys is one inline allocation with Elixir's key order and output.\n- A fixture covers interp, run and build.\n\nCovered by PR #1053 (fz-sc8.192.9) fifth commit f7e6f77f8 (JSON, 2026-11-28): one compile-time key order for every literal kind, true/false/nil included, with tests. Close when #1053 merges.",
   "id": "fz-sc8.192.18",
   "labels": [],
   "parent": "fz-sc8.192",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A map literal with true, false or nil among its keys is built in key order at compile time",
   "type": "bug",
-  "updated_at": "2026-11-28T15:37:04Z"
+  "updated_at": "2026-11-28T16:51:41Z"
 }
