@@ -1,6 +1,6 @@
 //! impl Heap — the giant impl block + Drop.
 
-use super::arena::{Age, range};
+use super::arena::{Age, Reservation, range};
 use super::block_pool::{
     Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, round_up_16,
 };
@@ -140,6 +140,8 @@ impl Heap {
             block_start,
             bump_top: block_start,
             block_end,
+            age_bias: range().age_bias(),
+            old_targets_copied: 0,
             block_size,
             live_baseline: 0,
             old_after_last_major: 0,
@@ -149,6 +151,7 @@ impl Heap {
             from_blocks: Vec::new(),
             retired_from: 0,
             worklist: Vec::new(),
+            open_holes: Vec::new(),
             collect_at: std::ptr::null_mut(),
             collect_room: 0,
             parked_fill: 0,
@@ -373,7 +376,7 @@ impl Heap {
     /// parks alone. The to-space block's own size, which is a guess and may be
     /// huge, never sets the next block's size. Allocation outside a collection
     /// never comes here: it climbs from the tip it holds (`bump`).
-    #[inline]
+    #[inline(always)]
     pub(super) fn bump_to_space(&mut self, size: usize) -> *mut u8 {
         debug_assert!(
             size >= 16 && size.is_multiple_of(16),
@@ -382,7 +385,17 @@ impl Heap {
         let new_top = unsafe { self.bump_top.add(size) };
         if new_top <= self.block_end {
             self.take_from_tip(size)
-        } else if size > self.overflow_step {
+        } else {
+            self.overflow_to_space(size)
+        }
+    }
+
+    /// Place a copy that does not fit the to-space block: in an overflow block,
+    /// or parked alone above the overflow step.
+    #[cold]
+    #[inline(never)]
+    fn overflow_to_space(&mut self, size: usize) -> *mut u8 {
+        if size > self.overflow_step {
             self.alloc_parked(size, Age::Old)
         } else {
             self.park_tip_and_install(self.overflow_step, Age::Old);
@@ -526,7 +539,7 @@ impl Heap {
         )
     }
 
-    fn place_list_cons(&mut self, site: RuntimeAllocSite, head_raw: u64, link: ListLink) -> u64 {
+    pub(super) fn place_list_cons(&mut self, site: RuntimeAllocSite, head_raw: u64, link: ListLink) -> u64 {
         let p = self.alloc_at(site, 16);
         unsafe {
             write(p as *mut ListCons, ListCons::with_link(head_raw, link));
@@ -538,7 +551,7 @@ impl Heap {
     /// list is linked as it is; any other value is placed in a terminator
     /// cell, an ordinary cell holding it as a head with `[]` for a tail, and
     /// the link names that cell behind the terminator flag.
-    fn link_to_tail(&mut self, head_kind: ValueKind, tail: AnyValue) -> ListLink {
+    pub(super) fn link_to_tail(&mut self, head_kind: ValueKind, tail: AnyValue) -> ListLink {
         if tail.kind() == ValueKind::LIST {
             return ListLink::to_addr(tail.raw(), head_kind);
         }
@@ -1503,14 +1516,34 @@ impl Heap {
         marked
     }
 
+    /// Whether `object`, a heap object of this process, lies in a young block.
+    /// A write in place goes only to a young object.
+    #[inline(always)]
+    pub(crate) fn is_young(&self, object: *const u8) -> bool {
+        debug_assert!(range().contains(object), "{object:p} is outside the heap range");
+        Reservation::young_at(self.age_bias, object)
+    }
+
+    /// How many writes into an old object this heap answered with a copy.
+    pub fn old_targets_copied(&self) -> u64 {
+        self.old_targets_copied
+    }
+
+    /// Record that a write in place found its target old and went to a copy.
+    pub(crate) fn count_old_target_copied(&mut self) {
+        self.old_targets_copied += 1;
+    }
+
     /// How many binaries this heap has marked shared.
     pub fn binaries_shared(&self) -> u64 {
         self.binaries_shared
     }
 
     /// Retain identical immutable contents without allocation. Changed contents
-    /// require construction-owned rewrite permission and an unaliased source;
-    /// otherwise allocate a fresh cell.
+    /// require construction-owned rewrite permission and a source that is
+    /// unshared and young; otherwise allocate a fresh cell. A source a
+    /// collection kept is old, and a minor collection does not look inside it,
+    /// so a rewrite that made it point at a younger value would go unseen.
     ///
     /// Return contract: in-place reuse returns the original `list` ref;
     /// fallback allocation returns a distinct freshly-allocated cons ref.
@@ -1533,9 +1566,12 @@ impl Heap {
         self.publish_contained_parts(head_raw, head_kind);
         let link = self.link_to_tail(head_kind, tail);
         let cons = unsafe { &mut *(addr as *mut ListCons) };
-        if may_rewrite && cons.rewrite_if_unaliased(head_raw, link) {
-            self.assert_written_object_is_young(addr);
-            return Ok(list);
+        if may_rewrite && !cons.aliased() {
+            if self.is_young(addr) {
+                cons.rewrite(head_raw, link);
+                return Ok(list);
+            }
+            self.count_old_target_copied();
         }
         let fresh = self.place_list_cons(RuntimeAllocSite::ListConsStorage, head_raw, link);
         let addr = list_addr_from_tagged(fresh).expect("fresh list cons");
@@ -1601,7 +1637,7 @@ impl Heap {
     #[inline]
     pub(crate) fn assert_written_object_is_young(&self, object: *mut u8) {
         debug_assert!(
-            range().is_young(object),
+            self.is_young(object),
             "a write into an object a collection has already kept"
         );
     }
@@ -1678,6 +1714,11 @@ impl Heap {
     /// The from-space is released when the returned [`Collected`] is dropped,
     /// after the fresh tip is installed. The heap must not have a gift window
     /// open.
+    ///
+    /// Never inlined: a collection is rare next to the quantum that may start
+    /// one, and inlined into its caller it would make every quantum pay for
+    /// the collector's frame and saved registers.
+    #[inline(never)]
     pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized), stats: &'h mut GcStats) -> Collected<'h> {
         assert!(
             self.gift.is_none(),
@@ -1727,12 +1768,15 @@ impl Heap {
 
         let schemas = schemas_handle.borrow();
         let mut tracer = Tracer::new(from_space, self, &schemas);
+        tracer.read_open_holes(generation);
         roots.forward_into(&mut RootForwarder::new(&mut tracer));
         tracer.scan();
-        let (kept_objects, scalar_boxes) = tracer.finish();
+        let copied = tracer.finish();
         // To-space is the heap's young area now: the fresh tip and the blocks
         // the copy parked, so its fill is what the collection copied.
-        stats.copied_objects = kept_objects + scalar_boxes;
+        stats.copied_objects = copied.copied();
+        stats.scanned_objects = copied.scanned;
+        stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
         drop(schemas);
 
@@ -1749,12 +1793,12 @@ impl Heap {
         match generation {
             Generation::Major => {
                 self.live_baseline = stats.copied_bytes as usize;
-                self.old_objects = kept_objects;
+                self.old_objects = copied.kept();
                 self.old_after_last_major = self.live_baseline;
             }
             Generation::Minor => {
                 self.live_baseline += stats.copied_bytes as usize;
-                self.old_objects += kept_objects;
+                self.old_objects += copied.kept();
                 self.last_minor_copied_bytes = stats.copied_bytes as usize;
             }
         }

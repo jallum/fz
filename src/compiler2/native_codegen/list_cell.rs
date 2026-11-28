@@ -77,6 +77,7 @@ impl HeadLane {
 const CELL_BYTES: usize = 16;
 
 /// The head as the cell stores it: its payload word and its kind.
+#[derive(Clone, Copy)]
 pub(super) struct Head {
     pub(super) raw: ir::Value,
     pub(super) kind: HeadKind,

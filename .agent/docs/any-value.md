@@ -136,8 +136,13 @@ barrier and every reader go through it. An integer or float head is the word at
 +0; any other head is that word with the kind the link holds, built as
 `list_head_ref` builds it (a boxed scalar's ref names the head word in the
 cell). A tail is the link's address under the list kind when the type proves a
-proper list; otherwise the link's terminator flag (bit 63) is tested and only a
-terminated link calls `fz_list_tail_ref` for the value the list ends in. The
+proper list, of any emptiness (`list_shape`); otherwise the link's terminator
+flag (bit 63) is tested and only a terminated link calls `fz_list_tail_ref` for
+the value the list ends in. A list parameter of an executable is born with the
+joined input type its callers prove, not the list lane type (`any_list`) its
+layout publishes (`entry_value_tys`, used wherever an executable's inputs enter,
+including a copy inlined into its caller), so a parameter proven proper is read
+without the test. The
 inline reads carry no kind check: the type, or the cons edge of the dispatch
 plan that projects the head, is the authority. A head the dispatch
 projects carries the element type of the plan's input list, so an integer head
@@ -571,6 +576,17 @@ closure capture payload, a map key or value payload, a list head payload and a
 list link's tail. `ValueKind`, kind bytes and the map key/value kind byte are
 unchanged, and `AnyValueRef::tag()` ignores the bit.
 
+The empty list never carries the bit: a literal is marked only on a non-null
+address, and `[]` is the null address. So `AnyValueRef::empty_list().raw_word()`
+is the one ref word that is `[]`. A stored pair holds `[]` as the word `0` under
+the `List` kind. Native code asks `[]` and "is a cons" in
+`native_codegen/list_question.rs`, which reads a kind only when the value's type
+does not prove it a list. A ref whose type proves a list is `[]` when its
+address field is null (one `and` and a branch on zero); a ref that may be any
+kind is `[]` when its word is the empty word, and a cons when its kind is `List`
+and its word is not; a stored pair under a proven list type is asked its word
+alone.
+
 A binary literal of `SHARED_BIN_THRESHOLD_BYTES` (64) or fewer is one read-only
 object with a heap bitstring's layout (`bitstring_object_image`: header word,
 bytes, a NUL, zero padding to 16). Native code emits one per distinct bytes and
@@ -617,8 +633,9 @@ boundary. Debug builds also record old blocks and
 cross-check (`FromSpace::assert_classified`, `HeapView::assert_classified`): an
 untagged pointer must lie in a young or old block (`HeapView` also asks that it
 lie in the source heap's blocks), a tagged one in none, and none may lie in
-to-space. `fz_frame_for_write` reads the same table through `Reservation::is_young`,
-after its own literal check, because a frame can be a literal outside the range.
+to-space. Compiled code reads the same table through the heap's biased table
+address after its own literal check, because a frame can be a literal outside the
+range; `fz_frame_for_write` only copies.
 
 One `Tracer` (from-space, heap, schemas, the heap's worklist of copied objects) is
 the collection's context, and `Tracer::forward(word, kind)` is its one
@@ -634,6 +651,15 @@ box, and every other root forwards as its `AnyValueRef` word. `forward` is
 `#[inline(always)]` because the trace's speed depends on it inlining into each
 trace loop, and the optimizer's choice there shifts with the codegen-unit
 split.
+
+A copy is sized by its kind, inline (`object_size_of_kind`): a constant for a
+cell, a view, a `BinRef` and a resource, the schema for a struct, and the header
+for a map, closure or bitstring. A trace that names the kind, a list's tail,
+copies a constant size. An object of up to 64 bytes is copied as paired words;
+only a larger one calls the library copy. The to-space bump is inline, and a
+copy that outgrows its block takes the cold `Heap::overflow_to_space`.
+`Heap::collect` is never inlined: a collection is rare next to the quantum that
+may start one, and inlined it would make every quantum pay for its frame.
 
 ## Container Storage
 
@@ -1149,13 +1175,41 @@ again.
 The list link's **alias bit** protects a closed shared spine: a marked cell has
 a marked tail. `ListCons::share_spine` stops at the first marked cell, so repeated
 publication visits only newly protected cells plus one check per Share edge.
-The bit setter and link are private; shared cells cannot relink, and GC relocates
-the same logical tail without changing this invariant. A collection marks every
-cell it keeps (`ListCons::keep_across_collection`, from `Tracer::trace_list`), and
-a gift copy marks every cell it writes (`link_list_tail`), so a cell in an old
-block (one a collection kept) or in a message is never rewritten in place
-and never comes to point at a value allocated after it. A minor collection relies
-on this: it does not trace through old blocks.
+Shared cells cannot relink, and GC relocates the same logical tail without
+changing this invariant. A gift copy marks every cell it writes (`link_list_tail`),
+so a cell in a message is never rewritten in place. A collection marks nothing:
+it copies the alias bit with the cell.
+
+### Writes into kept objects
+
+A minor collection does not trace through old blocks, so no old object may come
+to point at a young one unrecorded. The shared mark means one thing, that a second
+holder may exist; it is set by a send, a gift, a capture and a `Share` operand, and
+never by a collection. A write in place into a list cell, a struct or a body frame
+requires the target to be unshared and young; an old target is copied, and the
+write goes to the copy. The age table (`heap/arena.rs`) is the authority for
+"young": one byte per 32-byte granule, bit 0 set under a young block. Both
+read the same byte from the biased table address the heap holds
+(`Heap::age_bias`, one load): the runtime through `Heap::is_young`
+(`Reservation::young_at`), compiled code through `INLINE_ALLOC_LAYOUT.age_bias`
+and `CodegenFn::emit_is_young`. Either way the test is a shift, a byte load and
+a bit test.
+At a rewrite the shared test comes first (it also covers literal structs, which are
+shared from birth), then the age test; a body frame tests its literal bit first,
+since a literal frame lies outside the table. The in-place arm gains only the age
+test. Each copy forced by an old target counts in `Heap::old_targets_copied`, on the
+cold path only (see [runtime-telemetry](runtime-telemetry.md)).
+
+The writers are `emit_list_reuse` and `Heap::reuse_or_alloc_list_cons_raw_kind` for
+list cells, `CodegenFn::rewrite_unshared_struct` and `fz_struct_reuse_or_copy` for
+structs, and `frame_young_or_copy` with `fz_frame_for_write` for frames.
+`fz_tuple_put` always copies. A binary holds bytes and no pointers, so a write into
+one cannot make an old object point at a young one.
+
+The one exception is a destination fill, which cannot be copied because its
+predecessor cell would still name the old object. The collector records open
+destinations instead (`Heap::open_holes`; see Open Fields), and a fill is not a
+rewrite.
 
 `ListRetention { source, permission }` belongs to the exact list construction.
 Identical raw head, kind, and tail retain the source even when shared or when
@@ -1196,8 +1250,17 @@ code writes the same share where it stands (`CodegenFn::share`), shaped by
 what the compiler knows of the value: nothing for a type whose values are
 numbers or atoms, a test and a store of the mark for a struct, tuple or
 binary, a test of a list's first cell before the runtime walks its spine
-(`fz_share_list_spine`), and a branch on the reference's kind when the type
-does not say (`share_class` decides). An object already marked is only read,
+(`fz_share_list_spine`), and, when the type admits a mix, a branch on the
+reference's kind that tests only the marked kinds the type admits
+(`share_class` decides, as `ShareClass::Among`). A kind is admitted when the
+type's intersection with that kind's top type is not empty: a struct kind
+holds tuples and named structs, so a map type admits it; a binary kind marks
+`BITSTRING` and `BINVIEW` alike; a list kind is any list. A value typed as a
+map therefore costs one test, for a struct, because a flat or trie map's header
+carries no mark (bit 4 is the low bit of its entry count, so it is never
+written), while a named struct reached through the same lane is marked. A type
+of unknown kind admits all three and tests them in that order (struct, binary,
+list); a type that admits none is markless. An object already marked is only read,
 since it may be read-only program data. A share is reached wherever a struct
 can gain a second holder:
 
@@ -1209,15 +1272,13 @@ can gain a second holder:
   or value (`publish_contained_parts`; natively `CodegenFn::stored_form`,
   shaped by the stored value's type as a call argument's share is, and the
   list cell a cons places);
-- a collection that keeps it (`Tracer::trace_struct`), since a kept struct is
-  old;
 - a gift copy (`deep_copy_strict_struct`).
 
 A struct literal native code places in read-only program data
 (`define_static_struct_literal`) carries the mark from birth, so it is only
 ever read. Marking the struct alone is enough: everything it holds was marked
-when it was stored. An unshared struct is therefore young, which
-`fz_struct_reuse_or_copy` asserts. A struct update that stores into its
+when it was stored. A collection never sets the mark, so an unshared struct may
+be old; an update copies it (see "Writes into kept objects"). A struct update that stores into its
 base is a hit at its reuse site and one that copies is a miss, reported by
 `fz.runtime.reuse_site` (see [runtime-telemetry](runtime-telemetry.md#fzruntimereuse_site)).
 Native code bumps the hit inline, at the site's own counter.
@@ -1242,20 +1303,76 @@ counts each binary it marks in `binaries_shared`, reported on
 `process_exited`; native code adds to it inline at
 `PROCESS_BINARIES_SHARED_OFFSET`.
 
+## Open Fields
+
+A builder that returns `[h | f(t)]` places the cell and leaves one field open;
+a later fill closes it. The open field is named by a `FieldDestination`
+(`runtime/src/heap/destination.rs`), a word of kind `ValueKind::DESTINATION`
+(0xB): the cell's address in the address bits and a selector in the bits above
+`tag_shift` saying which field of which cell. `Layout` is the decoded selector:
+`ListTail` (0, the link word), `StructField(ordinal)` (1 and up, the value
+field with that ordinal) and `MapValue(slot)` (the top `MAP_SLOT_LIMIT` = 32
+values, one slot of a published map node). `FieldDestination::STRUCT_FIELD_LIMIT`
+is what the selector bits leave (95 on x86_64, 223 on arm64); `fits(layout)`
+says whether a field can be named, and `new` refuses one that cannot.
+
+An open list tail is `ListLink::hole`, the terminator flag with address 0. An open
+struct field or map value holds `OPEN_FIELD`: word 0 under the kind `STRUCT` (a
+map entry's value nibble, the key nibble stays). That is a null reference, which
+no filled field holds: a struct is never at address 0, and a filled int 0 or
+atom 0 is told apart by its kind. `AnyValueRef::from_heap_object` refuses a null
+address of a heap kind other than `LIST`, so `AnyValue::decode_parts` panics
+(`heap value ref: NullAddress`) on the placeholder, and compare, hash, inspect, deep copy
+and closure and map slot reads refuse an open field loudly; the send measure
+refuses a list whose tail is a hole. The collector forwards a null address of a
+heap kind as it is, so tracing an open field takes no branch of its own.
+`DESTINATION` is the one kind that names a slot and never a value: it has no
+`AnyValue` form and is not a value kind of a ref word. The 4-bit kind field has
+sixteen values and fifteen kinds; `TAG_UNASSIGNED` (0xC) is the other one. Every
+nibble reads as a `ValueKind` (`ValueKind::new` accepts any value of the field,
+so a kind read needs no validity test and every ref-word decode stays free of
+one), and the decodes (`AnyValue::from_ref`, `AnyValue::decode_parts`,
+`AnyValueRef::storage_raw`) refuse a destination or the unassigned tag through
+the one cold `refuse_kind_without_value`. A map value is opened only after
+the map is published, because publish, sort and trie conversion move slots and
+decode entries.
+
+`Heap::alloc_open_list_cell`, `open_struct_field` and `open_map_value` open a
+field; `fill_destination` closes it by storing the field's word and kind (a list
+link keeps its shared mark). The fill is not a write barrier and keeps no other
+record: a collection runs only at a yield or park, never between the stores. The
+collector keeps the record instead. `Heap::open_holes` lists the destinations
+whose field was still open when the last collection met them. A minor collection
+reads each listed field as a root before anything else (it may hold a young value
+by now), writes still-open ones down again, and rebuilds the list from the
+destinations it meets; a major collection ignores the list and rebuilds it.
+`Tracer::forward_slot` forwards a `DESTINATION` slot through
+`forward_destination`, which forwards the named cell, rebases the address and
+writes the field down if the copy's field is open. Every walk over kinded slots
+reaches it through `forward_slot`, including the handler stack's records
+(`HandlerStack::for_each_capture` hands each capture's word and kind to
+`RootForwarder::forward_slot`). A destination whose holder is
+dead still keeps its listed field's value until the next major collection.
+
 ## GC: Roots, Edges, And Lifetime
 
 The process heap is a moving, generational Cheney collector
 (`runtime/src/heap/gc/`). The copy keeps no per-object counter: once the scan
 finishes, `copied_bytes` is the fill of to-space (the fresh tip plus the blocks the
-copy parked, `Heap::young_bytes`) and `copied_objects` is the worklist length plus
-the scalar boxes the roots copied. Blocks have an age: the tip and the blocks allocation
+copy parked, `Heap::young_bytes`). Only an object with edges (a cell, struct,
+closure or map node) is listed for the scan, and `scanned_objects` is the
+worklist's length. A leaf (a bitstring, BinRef or resource) is finished as it is
+copied, and so is a view, whose one edge, its BinRef, is forwarded then
+(`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
+copied to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
 has parked since the last collection, and the blocks a graft brought, are young;
 blocks a collection filled with survivors are old. A minor collection copies the
 reachable objects of the young blocks into fresh blocks, which become old, and
 leaves old objects where they are; a major collection copies every reachable
-object (`Heap::next_generation` chooses). Nothing old points at anything young:
-data is immutable, and a list cell in an old block is shared, so none is
-rewritten in place. An
+object (`Heap::next_generation` chooses). Nothing old points at anything young
+except an *open field*: data is immutable, and a list cell in an old block is
+copied rather than rewritten (see "Writes into kept objects"), but a cell whose field was left open
+(see Open Fields) is closed in place wherever it lives. An
 `AnyValueRef` can point into it, so a bare ref is a *temporary*: it must not
 `AnyValueRef` can point into it, so a bare ref is a *temporary*: it must not
 survive an allocation, a yield, a GC, or any runtime call that may allocate or

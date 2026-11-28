@@ -39,7 +39,7 @@ fn redundant_rows(patterns: &SourcePatternRows<Ty>) -> Vec<RedundantRow> {
     let mut resolver = SourcePatternResolver {
         world: &mut world,
         namespace: Namespace::default(),
-        guard: |_world: &mut World, _callee: &crate::ast::Callee, _arity: usize| Ok(None),
+        guard: |_world: &mut World, _callee: &crate::ast::CallableName, _arity: usize| Ok(None),
     };
     let plan = pattern_dispatch_from_source_with_resolver(patterns, &mut resolver).expect("test patterns must compile");
     find_redundant_rows_with_resolver(patterns, &plan, &mut resolver)
@@ -75,7 +75,7 @@ fn a_plan_over_a_subset_of_rows_finds_each_body_by_its_id() {
         row(vec![Pattern::Int(2)], 7),
         row(vec![Pattern::Int(3)], 12),
     ];
-    let mut resolver = |_callee: &crate::ast::Callee, _arity: usize| Ok(None);
+    let mut resolver = |_callee: &crate::ast::CallableName, _arity: usize| Ok(None);
     let plan = crate::dispatch_matrix::pattern::pattern_dispatch_from_rows(
         1,
         &Prematch::Lexical,

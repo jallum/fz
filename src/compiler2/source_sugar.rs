@@ -1141,7 +1141,6 @@ fn generated_variable(
         context: VarContext::minted(SUGAR_CONTEXT, ordinal as i64),
     };
     let meta = QuotedSourceMetadata {
-        bound_callable: None,
         from_brackets: false,
         no_parens: false,
         span,

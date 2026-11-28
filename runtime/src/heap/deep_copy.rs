@@ -103,7 +103,7 @@ impl Heap {
 /// against the source view, and, like the copy, it keeps no record of what it
 /// has reached: a subterm reached twice is counted twice, as the copy makes it
 /// twice. A copied object has the size of its source, which
-/// `strict_object_size` states for the collector too. A number, an atom, a pid
+/// `object_size_of_kind` states for the collector too. A number, an atom, a pid
 /// or the empty list is its own copy and measures nothing.
 pub fn measure_deep_copy(values: &[Stored], src_heap: &HeapView) -> usize {
     let mut measure = CopyMeasure { src_heap, bytes: 0 };
@@ -203,6 +203,10 @@ impl CopyMeasure<'_> {
             cells += 1;
             let cons = unsafe { &*(cell as *const ListCons) };
             self.word(cons.head, cons.head_tag());
+            assert!(
+                cons.tail() != ListTail::Hole,
+                "a list whose tail is a hole is not a value to copy"
+            );
             cell = cons.tail_cell_addr() as *mut u8;
             if !cell.is_null() {
                 self.src_heap.assert_classified(cell, false);
@@ -373,7 +377,7 @@ fn copy_list_cell(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> (*mu
 fn write_list_cell(dst_heap: &Heap, dp: *mut u8, head: AnyValue, link: ListLink) {
     let mut cons = ListCons::with_link(head.raw(), link);
     if dst_heap.gift_window_is_open() {
-        cons.keep_across_collection();
+        cons.mark_aliased();
     }
     unsafe {
         write(dp as *mut ListCons, cons);

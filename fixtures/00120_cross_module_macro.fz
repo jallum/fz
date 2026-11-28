@@ -1,10 +1,10 @@
 #---
-# purpose: a macro's quoted call inside its home module resolves against that module, not the module that requires it
+# purpose: a macro reaches a function of its own module through that module's name; a bare name in its quote resolves where the quote lands
 #---
 defmodule M do
   def helper(x), do: x + 100
   defmacro bump(x) do
-quote do: helper(unquote(x))
+quote do: unquote(__MODULE__).helper(unquote(x))
   end
 end
 defmodule User do
@@ -13,6 +13,6 @@ defmodule User do
 end
 def main() do
   result = User.run()
-  result == 107 || raise("M.bump(7) expands to M's own helper(7), 7 + 100 == 107")
+  result == 107 || raise("M.bump(7) expands to M.helper(7), 7 + 100 == 107")
   result
 end

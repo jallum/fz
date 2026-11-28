@@ -224,8 +224,8 @@ against the one mask of the kinds a binary is held in (`kind_is_one_of`), and
 `NOT_A_BINARY` (-1) for any other kind, so a region makes no `fz_type_of` call
 and asks no sentinel question. `BitFieldFits` compares signed, so -1 fits no
 sized field and a clause keeps only its own bounds compare; a first field whose
-fit asks nothing of the length (a bare `bits` rest, a utf8 field the runtime
-reads) is guarded by one `pos <= bit_len` compare (`require_binary`). The kind,
+fit asks nothing of the length (a bare `bits` rest, a field the runtime
+decodes) is guarded by one `pos <= bit_len` compare (`require_binary`). The kind,
 the length and the base are asked once per subject per dispatch: the first test
 of a binary stores them in `DispatchState::binary_facts`, in the block that
 dominates every later clause. A bitstring
@@ -242,8 +242,17 @@ dispatch when some field of the test is such an integer
 positions by statically sized fields. The base is a raw address, safe only
 because the heap moves objects only at a quantum boundary, which compiled code
 reaches at a call or a back edge, and neither occurs inside a dispatch.
-Every other field (rest, signed, little-endian, unaligned
-or dynamically sized position, float, utf) keeps its runtime call. A little-endian integer field of any width (and `native` on a little-endian host) has one
+A `float` of a literal 32 or 64 bits at a statically known byte
+offset lowers to `BitReadFloat`: one load of the field's width, a byte swap
+when the field's order is not the host's, and for 32 bits a promotion
+(`float_read_at_byte`), then `FloatIsFinite`, `value - value` compared ordered
+with itself (`float_is_finite`), whose miss edge is the clause's. The finite test
+runs for every such float, read or not, because NaN and the infinities are no
+float. `reads_bytes_by_address` resolves the base for these floats too, and
+`FitQuestion::of` is `None` for a decoded field, so no fit answer cached by
+width stands in for the finite test. Every other field (rest, signed,
+little-endian, unaligned or dynamically sized position, 16-bit float, utf)
+keeps its runtime call. A little-endian integer field of any width (and `native` on a little-endian host) has one
 definition, `apply_endian_for_write` and its inverse `apply_endian_for_read` in `runtime/src/bitstr.rs`: the
 whole low bytes first, then the remaining `width % 8` high bits as the final partial byte, as Elixir spells it
 (fixture 01831). Construction and every match read it through the runtime; no inline load swaps a
@@ -446,6 +455,24 @@ its failure path to report the offending byte, or the end of input when a
 sequence is cut short. Parsers consume that suffix to recover a source
 offset. They do not carry a second UTF-8 table or validate a whole document
 before its syntax is parsed.
+
+**Decoded bitstring fields** — owner `decode_field`
+(`runtime/src/ir_runtime.rs`), for the kinds `BitType::is_decoded` names: `utf8`,
+`utf16`, `utf32` and `float`, whose bytes decide whether a binary holds the field.
+It answers the field's value and the bits it spans, or `None`. A `utf16` field is
+one unit outside the surrogates or a high surrogate followed by a low one, each
+unit read in the field's byte order; `utf32` is one scalar value; `utf8` is
+`utf8_scalar_at`. A `float` is 16, 32 or 64 bits (`BitType::float_width`, the one
+size rule, which also admits a size of 0 that binds 0.0 and spans nothing), read
+in the field's byte order, and NaN and the infinities are not held. `bs_field_end`
+(`field_width`), `fz_bs_read_int_ref` (a scalar) and `fz_bs_read_float_ref` (a
+float) all call it, and the interpreter, native function clauses and the receive
+matcher reach it through those. The inline float read is the one other reader, and
+`bit_match_test.rs` proves it returns the runtime's bits for a finite float and is
+not finite exactly where `decode_field` answers `None`. `half_bits_to_f64` in
+`runtime/src/construction.rs` is the inverse of `f64_to_half_bits`. The runtime
+call for utf16 and utf32 is deliberate: a utf16 field's width is 16 or 32 bits as
+its bytes say, as BEAM's `erts_bs_get_utf16` does.
 
 **UTF-8 scalar encoding** — owner `encode_utf8` (`runtime/src/bitstr.rs`),
 reached by an fz `<<codepoint :: utf8>>` segment. A format parser such as

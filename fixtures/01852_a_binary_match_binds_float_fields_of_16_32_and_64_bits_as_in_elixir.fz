@@ -1,0 +1,151 @@
+#---
+# purpose: "a binary match binds a float field of 16, 32 or 64 bits, big, little or with a size read from the bytes, and fails on bytes that are not a finite float, in a function clause, a case and a receive"
+# oracle: self
+# oracle.stamp: 4801763675d89307
+# args: 0
+#---
+defmodule Main do
+  def f64(<<x::float, r::binary>>), do: {:ok, x, r}
+  def f64(_), do: :other
+  def f64le(<<x::float-little, r::binary>>), do: {:ok, x, r}
+  def f64le(_), do: :other
+  def f32(<<x::float-32, r::binary>>), do: {:ok, x, r}
+  def f32(_), do: :other
+  def f32le(<<x::float-32-little, r::binary>>), do: {:ok, x, r}
+  def f32le(_), do: :other
+  def f16(<<x::float-16, r::binary>>), do: {:ok, x, r}
+  def f16(_), do: :other
+  def f16le(<<x::float-16-little, r::binary>>), do: {:ok, x, r}
+  def f16le(_), do: :other
+  def fsized(<<n, x::float-size(n), r::binary>>), do: {:ok, n, x, r}
+  def fsized(_), do: :other
+  def fignored(<<_::float, r::binary>>), do: {:ok, r}
+  def fignored(_), do: :other
+  def fliteral(<<1.5::float, r::binary>>), do: {:literal, r}
+  def fliteral(_), do: :other
+  def fpinned(v, <<v::float, r::binary>>), do: {:pinned, r}
+  def fpinned(_, _), do: :other
+  def fbits(<<x::float, r::bits>>), do: {:ok, x, r}
+  def fbits(_), do: :other
+  def foffset(<<_::3, x::float, r::bits>>), do: {:ok, x, r}
+  def foffset(_), do: :other
+  def ftwo(<<a::float, b::float-32>>), do: {a, b}
+  def ftwo(_), do: :other
+  def fguard(<<x::float, _::binary>>) when x > 1.0, do: :big
+  def fguard(<<_::float, _::binary>>), do: :small
+  def fguard(_), do: :other
+  def ffallback(<<x::float, r::binary>>), do: {:float, x, r}
+  def ffallback(<<x, _::binary>>), do: {:byte, x}
+  def ffallback(_), do: :empty
+
+  def f64_case(b) do
+    case b do
+      <<x::float, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def f32_case(b) do
+    case b do
+      <<x::float-32-little, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def f16_case(b) do
+    case b do
+      <<x::float-16, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def mixed_case(b) do
+    case b do
+      <<x::float-32, y::utf16, z::binary>> -> {x, y, z}
+      _ -> :none
+    end
+  end
+
+  def f64_receive() do
+    receive do
+      <<x::float, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def f32le_receive() do
+    receive do
+      <<x::float-32-little, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def f16_receive() do
+    receive do
+      <<x::float-16, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def sized_receive() do
+    receive do
+      <<n, x::float-size(n), r::binary>> -> {:ok, n, x, r}
+      _ -> :other
+    end
+  end
+
+  def literal_receive() do
+    receive do
+      <<1.5::float, r::binary>> -> {:literal, r}
+      <<_::float, r::binary>> -> {:float, r}
+      _ -> :other
+    end
+  end
+
+  def through(message, taker) do
+    send(self(), message)
+    taker.()
+  end
+
+  def show(label, messages, fun) do
+    Enum.each(messages, fn message -> IO.inspect({label, message, fun.(message)}) end)
+  end
+
+  def main() do
+    _ = String.to_integer(hd(System.argv()))
+    nan = <<0x7FF8000000000000::64, "r">>
+    inf = <<0x7FF0000000000000::64, "r">>
+    ninf = <<0xFF, 0xF0, 0, 0, 0, 0, 0, 0, "r">>
+    sub = <<1::64, "r">>
+    f64s = [<<1.5::float, "r">>, <<-0.0::float, "r">>, nan, inf, ninf, sub, <<1, 2, 3, 4, 5, 6, 7>>, <<1.5::float>>, :a, <<1.5::float, 1::3>>, <<>>]
+    f32s = [<<1.5::float-32, "r">>, <<0.1::float-32, "r">>, <<0x7FC00000::32, "r">>, <<0x7F800000::32, "r">>, <<0xFF800000::32, "r">>, <<1, 2, 3>>, <<1::32, "r">>]
+    f16s = [<<1.5::float-16, "r">>, <<1::16, "r">>, <<0x7C00::16, "r">>, <<0xFC00::16, "r">>, <<0x7E00::16, "r">>, <<1>>]
+    show(:f64, f64s, &f64/1)
+    show(:f64le, [<<1.5::float-little, "r">>, <<1.5::float, "r">>, <<0x000000000000F87F::64, "r">>], &f64le/1)
+    show(:f32, f32s, &f32/1)
+    show(:f32le, [<<1.5::float-32-little, "r">>, <<1.5::float-32, "r">>, <<0x0000C07F::32>>], &f32le/1)
+    show(:f16, f16s, &f16/1)
+    show(:f16le, [<<1.5::float-16-little, "r">>, <<1.5::float-16, "r">>], &f16le/1)
+    show(:sized, [<<64, 1.5::float, "r">>, <<32, 1.5::float-32, "r">>, <<16, 1.5::float-16, "r">>, <<0, "r">>, <<0>>, <<8, 1>>, <<24, 1, 2, 3, 4>>, <<65, 0::64, 0::16>>, <<1, 255>>], &fsized/1)
+    show(:ignored, [<<1.5::float, "r">>, nan, inf, <<1>>], &fignored/1)
+    show(:literal, [<<1.5::float, "r">>, <<2.5::float, "r">>, <<1.5::float-32, "r">>, <<1.5::float-little, "r">>], &fliteral/1)
+    show(:pinned, [<<1.5::float, "r">>, <<2.5::float, "r">>], fn m -> fpinned(1.5, m) end)
+    show(:pinned_int, [<<1.0::float, "r">>], fn m -> fpinned(1, m) end)
+    show(:bits, [<<1.5::float, 5::3>>, <<1.5::float>>, <<1::3>>], &fbits/1)
+    show(:offset, [<<0::3, 1.5::float, 1::5>>, <<0::3, 1.5::float>>, <<0::3>>], &foffset/1)
+    show(:two, [<<1.5::float, 2.5::float-32>>, <<1.5::float, 2.5::float-32, 1>>, <<1.5::float>>], &ftwo/1)
+    show(:guard, [<<2.5::float, 1>>, <<0.5::float, 1>>, nan], &fguard/1)
+    show(:fallback, [<<1.5::float, "r">>, nan, <<1, 2>>, <<>>], &ffallback/1)
+    show(:case64, f64s, &f64_case/1)
+    show(:case32le, [<<1.5::float-32-little, "r">>, <<0x0000C07F::32>>, <<0xFF, 0xFF, 0x7F, 0x7F>>], &f32_case/1)
+    show(:case16, f16s, &f16_case/1)
+    show(:mixed, [<<1.5::float-32, 233::utf16, "z">>, <<1.5::float-32, 0xD800::16, "z">>, <<1.5::float-32>>], &mixed_case/1)
+    show(:recv64, f64s, fn m -> through(m, &f64_receive/0) end)
+    show(:recv32le, [<<1.5::float-32-little, "r">>, <<0x0000C07F::32>>, <<1, 2>>], fn m -> through(m, &f32le_receive/0) end)
+    show(:recv16, f16s, fn m -> through(m, &f16_receive/0) end)
+    show(:recv_sized, [<<64, 1.5::float, "r">>, <<32, 1.5::float-32>>, <<0, "r">>, <<24, 1, 2, 3, 4>>], fn m -> through(m, &sized_receive/0) end)
+    show(:recv_literal, [<<1.5::float, "r">>, <<2.5::float, "r">>, nan], fn m -> through(m, &literal_receive/0) end)
+  end
+end
+
+Main.main()

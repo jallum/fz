@@ -371,3 +371,15 @@ fn a_constant_the_runtime_refuses_does_not_encode() {
         assert!(encode_constants(&[refused]).is_err(), "{refused:?}");
     }
 }
+
+#[test]
+fn a_half_reads_back_as_the_float_it_was_written_from() {
+    for half in 0..=u16::MAX {
+        let value = half_bits_to_f64(half);
+        if value.is_nan() {
+            assert!(f64_to_half_bits(value) & 0x7c00 == 0x7c00, "{half:#06x}");
+        } else {
+            assert_eq!(f64_to_half_bits(value), half, "{half:#06x}");
+        }
+    }
+}

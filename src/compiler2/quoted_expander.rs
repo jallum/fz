@@ -15,6 +15,7 @@ use super::macro_run::{ExpansionAnswer, ExpansionRequest, MacroExpansion, MacroR
 use super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::namespace::NamespaceSymbol;
 use super::pull::{ProductKey, ProductSessions, ProductValue};
+use super::quote_imports::{QuoteSite, annotated_definition_head, annotated_parts, is_definition_head};
 use super::quoted_function::decode_standalone_expr;
 use super::quoted_surface::{
     MacroCallForm, ScopeForm, ScopeSurface, is_function_definition_head, is_scope_definition_head,
@@ -22,8 +23,7 @@ use super::quoted_surface::{
 };
 use super::scope::ScopeSnapshot;
 use super::source::{
-    ListItems, META_BOUND_CALLABLE_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata,
-    QuotedSourceRoot,
+    ListItems, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot,
 };
 use super::source_sugar::{rewrite_guard_membership, rewrite_source_sugar};
 use super::token_payload::decode_token;
@@ -606,9 +606,7 @@ pub(crate) trait QuotedExpansionCtx {
             return Ok(Some(ExpandedValue::Complete(cursor.root())));
         }
 
-        if scope.is_rebound()
-            && let Some(result) = self.expand_rebound_capture(owner, node, arity, scope)?
-        {
+        if let Some(result) = self.expand_imported_capture(owner, node, arity, scope)? {
             return Ok(Some(result));
         }
 
@@ -637,7 +635,7 @@ pub(crate) trait QuotedExpansionCtx {
             emit_internal_surface_error(self.telemetry(), format!("quoted call head read failed: {error}"))
         })?;
         if head == "quote" {
-            return self.expand_quoted_call(owner, cursor, node, scope, depth).map(Some);
+            return self.expand_quote(owner, cursor, node, scope, depth).map(Some);
         }
         if head == "when" && arity >= 2 {
             let args = self.call_args(&node.tail)?;
@@ -683,7 +681,7 @@ pub(crate) trait QuotedExpansionCtx {
                 })?;
             return Ok(Some(ExpandedValue::Complete(rebuilt)));
         }
-        let (bound, symbol) = self.local_call_symbol(node, scope, &head, arity)?;
+        let symbol = self.local_call_symbol(node, scope, &head, arity)?;
         let Some(symbol) = symbol else {
             return Ok(None);
         };
@@ -695,8 +693,8 @@ pub(crate) trait QuotedExpansionCtx {
                 ))));
             }
             NamespaceSymbol::Function(function) => {
-                if bound.is_none() && self.imported_by_the_body(scope, &head, arity, function) {
-                    return self.expand_stamped_call(owner, node, function, scope, depth).map(Some);
+                if !self.lowering_resolves_to(scope, &head, arity, function) {
+                    return self.expand_remote_call(owner, node, function, scope, depth).map(Some);
                 }
                 return Ok(None);
             }
@@ -706,23 +704,32 @@ pub(crate) trait QuotedExpansionCtx {
             .map(Some)
     }
 
-    /// What the scope binds the unqualified call `head/arity` to: the function
-    /// the call was already stamped with, and its symbol.
+    /// What the unqualified call `head/arity` names: what its `imports:`
+    /// metadata says it imports, and otherwise what the scope binds the name to.
     fn local_call_symbol(
         &mut self,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
         head: &str,
         arity: usize,
-    ) -> Result<(Option<FunctionId>, Option<NamespaceSymbol>), fz_engine::FatalError> {
-        let bound = read_bound_callable(node).map_err(|error| {
-            emit_internal_surface_error(
-                self.telemetry(),
-                format!("quoted call classification read failed: {error}"),
-            )
+    ) -> Result<Option<NamespaceSymbol>, fz_engine::FatalError> {
+        let imported = self.imported_module(&node.meta, arity)?;
+        Ok(call_node_symbol(self.world(), imported, scope, head, arity))
+    }
+
+    /// The module `meta` says a call of `arity` is imported from, as
+    /// `elixir_dispatch:is_import/2` reads it.
+    fn imported_module(
+        &mut self,
+        meta: &QuotedSourceCursor,
+        arity: usize,
+    ) -> Result<Option<ModuleId>, fz_engine::FatalError> {
+        let atom = meta.imported_from(arity).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("quoted call imports read failed: {error}"))
         })?;
-        let symbol = call_node_symbol(self.world(), bound, scope, head, arity);
-        Ok((bound, symbol))
+        Ok(atom
+            .and_then(|atom| ModuleName::from_atom_name(atom.as_str()))
+            .map(|module| self.world().reference_module(module)))
     }
 
     /// The macro an unqualified call names, when it names one.
@@ -738,7 +745,7 @@ pub(crate) trait QuotedExpansionCtx {
         let head = node.head.atom_name().map_err(|error| {
             emit_internal_surface_error(self.telemetry(), format!("quoted call head read failed: {error}"))
         })?;
-        Ok(match self.local_call_symbol(node, scope, &head, arity)?.1 {
+        Ok(match self.local_call_symbol(node, scope, &head, arity)? {
             Some(NamespaceSymbol::Macro(function)) => MacroCall::Macro(function),
             Some(NamespaceSymbol::Callable(function)) => {
                 MacroCall::Blocked(Box::new(self.wait_for_callable_module_interface(function)))
@@ -804,24 +811,20 @@ pub(crate) trait QuotedExpansionCtx {
         }
     }
 
-    /// Whether the call `name/arity` reaches `function` only through what the
-    /// body itself imported: the definition's own scope names no such
-    /// function, so lowering, which reads that scope, could not find it.
-    fn imported_by_the_body(&mut self, scope: ScopeSnapshot, name: &str, arity: usize, function: FunctionId) -> bool {
-        if !scope.is_rebound() {
-            return false;
-        }
-        let origin = scope.body_origin().expect("a rebound scope is a body's");
-        let resolved_there = self.world().lookup_callable_namespace(origin, name, arity);
-        !matches!(
-            resolved_there,
+    /// Whether lowering, which reads only the namespace the definition
+    /// captured, binds the unqualified name `name/arity` to `function`.
+    fn lowering_resolves_to(&mut self, scope: ScopeSnapshot, name: &str, arity: usize, function: FunctionId) -> bool {
+        let origin = scope.body_origin().unwrap_or_else(|| scope.namespace());
+        matches!(
+            self.world().lookup_callable_namespace(origin, name, arity),
             Some(NamespaceSymbol::Function(there) | NamespaceSymbol::Callable(there)) if there == function
         )
     }
 
-    /// A call the body's imports resolved, carrying the function it reached
-    /// as the compiler's own stamp, with its arguments expanded.
-    fn expand_stamped_call(
+    /// A call that reaches `function` by a route lowering cannot read, an
+    /// import of the quote it came from or of the body that holds it, as the
+    /// remote call Elixir expands an import to, with its arguments expanded.
+    fn expand_remote_call(
         &mut self,
         owner: &QuotedSourceRoot,
         node: &QuotedAstNode,
@@ -829,26 +832,40 @@ pub(crate) trait QuotedExpansionCtx {
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let stamped = stamp_bound_callable(owner, node, function).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("bound callable stamping failed: {error}"))
+        let builder = owner.builder();
+        let name = node.head.atom_name().map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("quoted call head read failed: {error}"))
         })?;
-        let stamped = owner.subroot(stamped);
+        let world = self.world();
+        let module = world.function_module(function);
+        let module_atom = world.module_atom_value(&builder, module);
+        let remote = builder
+            .meta(&QuotedSourceMetadata::default())
+            .and_then(|meta| {
+                let target = builder.list(&[module_atom, builder.atom(&name)])?;
+                builder.tuple(&[builder.atom("."), meta, target])
+            })
+            .and_then(|dot| builder.tuple(&[dot, node.meta.root(), node.tail.root()]))
+            .map_err(|error| {
+                emit_internal_surface_error(self.telemetry(), format!("remote call rebuild failed: {error}"))
+            })?;
+        let remote = owner.subroot(remote);
         let source_map = self.world().source_map();
-        let stamped_node = stamped
+        let remote_node = remote
             .cursor()
             .ast_node(&source_map.borrow())
             .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("stamped call read failed: {error}"))
+                emit_internal_surface_error(self.telemetry(), format!("remote call read failed: {error}"))
             })?
-            .expect("a stamped call is a node");
-        self.expand_ast_node(owner, &stamped.cursor(), &stamped_node, scope, depth)
+            .expect("a remote call is a node");
+        self.expand_ast_node(owner, &remote.cursor(), &remote_node, scope, depth)
     }
 
-    /// `&name/arity` and `&Alias.name/arity` where the body's own directives
-    /// have moved the scope: a function the body imported is captured by its
-    /// module, and a body alias is the module it names, as lowering reads only
-    /// the definition's scope. `None` for any other capture.
-    fn expand_rebound_capture(
+    /// `&name/arity` of a function that is imported by a route lowering cannot
+    /// read, the `imports:` of the quote it came from or the body's own
+    /// `import`, is captured by its module. So is `&Alias.name/arity` of a body
+    /// alias, which is the module it names. `None` for any other capture.
+    fn expand_imported_capture(
         &mut self,
         owner: &QuotedSourceRoot,
         node: &QuotedAstNode,
@@ -896,6 +913,9 @@ pub(crate) trait QuotedExpansionCtx {
         let new_target = if super::quoted_function::is_no_parens_call(&target_node)
             .map_err(|e| read_failed(self.telemetry(), e))?
         {
+            if !scope.is_rebound() {
+                return Ok(None);
+            }
             let Some(dot) = target_node
                 .head
                 .ast_node(&source_map.borrow())
@@ -938,14 +958,18 @@ pub(crate) trait QuotedExpansionCtx {
                     .map_err(|e| read_failed(self.telemetry(), e))?,
             )
             .unwrap_or(usize::MAX);
-            let function = match self.world().lookup_callable_namespace(scope.namespace(), &name, wanted) {
+            let imported = self.imported_module(&node.meta, wanted)?;
+            if imported.is_none() && !scope.is_rebound() {
+                return Ok(None);
+            }
+            let function = match call_node_symbol(self.world(), imported, scope, &name, wanted) {
                 Some(NamespaceSymbol::Callable(function)) => {
                     return Ok(Some(ExpandedValue::Blocked(Box::new(
                         self.wait_for_callable_module_interface(function),
                     ))));
                 }
                 Some(NamespaceSymbol::Function(function))
-                    if self.imported_by_the_body(scope, &name, wanted, function) =>
+                    if !self.lowering_resolves_to(scope, &name, wanted, function) =>
                 {
                     function
                 }
@@ -1347,37 +1371,12 @@ pub(crate) trait QuotedExpansionCtx {
             })
     }
 
-    /// `node` with its arguments replaced by `expanded`, or `cursor` itself
-    /// when no argument changed.
     /// A `quote` is data except for its `unquote`s, each of which holds code
     /// the enclosing function runs. That code expands as any other does, for
-    /// its `@name` reads and macro calls; the rest of the quote stays as
-    /// written, a nested `quote` with it.
-    fn expand_quoted_unquotes(
-        &mut self,
-        owner: &QuotedSourceRoot,
-        cursor: &QuotedSourceCursor,
-        scope: ScopeSnapshot,
-        depth: usize,
-    ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let source_map = self.world().source_map();
-        let node = cursor.ast_node(&source_map.borrow()).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("quoted code read failed: {error}"))
-        })?;
-        let Some(node) = node else {
-            return self.expand_quoted_collection(owner, cursor, scope, depth);
-        };
-        let nested_quote =
-            node.head.root().tag() == ValueKind::ATOM && node.head.atom_name().is_ok_and(|name| name == "quote");
-        if nested_quote {
-            return Ok(ExpandedValue::Complete(cursor.root()));
-        }
-        self.expand_quoted_call(owner, cursor, &node, scope, depth)
-    }
-
-    /// One call of quoted code: an `unquote` expands its argument, any other
-    /// call keeps its name and looks in its parts for `unquote`s.
-    fn expand_quoted_call(
+    /// its `@name` reads and macro calls. The rest of the quote stays as
+    /// written, annotated with what this scope imports under each name it
+    /// mentions, as Elixir's `quote` does (see `quote_imports`).
+    fn expand_quote(
         &mut self,
         owner: &QuotedSourceRoot,
         cursor: &QuotedSourceCursor,
@@ -1385,49 +1384,201 @@ pub(crate) trait QuotedExpansionCtx {
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let builder = owner.builder();
-        let head_is_atom = node.head.root().tag() == ValueKind::ATOM;
-        let head_name = if head_is_atom {
-            Some(node.head.atom_name().map_err(|error| {
+        let site = QuoteSite::new(self.quote_context(node, scope)?);
+        self.expand_quoted_call(
+            owner,
+            cursor,
+            node,
+            (node.meta.root(), node.tail.root()),
+            scope,
+            &site,
+            depth,
+        )
+    }
+
+    /// The context the `quote` in `node` gives what it builds: its `context:`
+    /// option, an alias, an atom or `__MODULE__`, and otherwise the module it
+    /// is written in.
+    fn quote_context(
+        &mut self,
+        node: &QuotedAstNode,
+        scope: ScopeSnapshot,
+    ) -> Result<fz_runtime::process::AtomName, fz_engine::FatalError> {
+        let source_map = self.world().source_map();
+        let read_failed = |tel: &Self::Telemetry, error: QuotedSourceError| {
+            emit_internal_surface_error(tel, format!("quote option read failed: {error}"))
+        };
+        let mut written = None;
+        for argument in self.call_args(&node.tail)? {
+            if argument.root().tag() != ValueKind::LIST {
+                continue;
+            }
+            for option in argument.list_iter() {
+                let option = option.map_err(|e| read_failed(self.telemetry(), e))?;
+                if option.root().tag() != ValueKind::STRUCT
+                    || option.tuple_arity().map_err(|e| read_failed(self.telemetry(), e))? != 2
+                {
+                    continue;
+                }
+                let key = option.tuple_item(0).map_err(|e| read_failed(self.telemetry(), e))?;
+                if key.root().tag() == ValueKind::ATOM && key.atom_name().is_ok_and(|key| key == "context") {
+                    written = Some(option.tuple_item(1).map_err(|e| read_failed(self.telemetry(), e))?);
+                }
+            }
+        }
+        let Some(written) = written else {
+            return Ok(self.world().quote_context(scope.module_id()));
+        };
+        if written.root().tag() == ValueKind::ATOM {
+            return written.atom_name().map_err(|e| read_failed(self.telemetry(), e));
+        }
+        let alias = alias_path(&written, &source_map.borrow()).map_err(|e| read_failed(self.telemetry(), e))?;
+        if let Some(path) = alias {
+            let name = ModuleName::from_segments(path);
+            let atom = self.world().module_alias_atom(scope.namespace(), &name);
+            return Ok(atom.as_str().into());
+        }
+        let is_module = written
+            .ast_node(&source_map.borrow())
+            .map_err(|e| read_failed(self.telemetry(), e))?
+            .is_some_and(|written| {
+                written.head.root().tag() == ValueKind::ATOM
+                    && written.head.atom_name().is_ok_and(|name| name == "__MODULE__")
+            });
+        if is_module {
+            return Ok(self.world().quote_context(scope.module_id()));
+        }
+        Err(emit_job_diagnostic(
+            self.telemetry(),
+            Diagnostic::error(
+                codes::LOWER_UNSUPPORTED,
+                "a quote's `context:` must be an alias, an atom or `__MODULE__`".to_string(),
+                node.span.unwrap_or(Span::DUMMY),
+            ),
+        ))
+    }
+
+    fn expand_quoted_unquotes(
+        &mut self,
+        owner: &QuotedSourceRoot,
+        cursor: &QuotedSourceCursor,
+        scope: ScopeSnapshot,
+        site: &QuoteSite,
+        depth: usize,
+    ) -> Result<ExpandedValue, fz_engine::FatalError> {
+        let source_map = self.world().source_map();
+        let node = cursor.ast_node(&source_map.borrow()).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("quoted code read failed: {error}"))
+        })?;
+        let Some(node) = node else {
+            return self.expand_quoted_collection(owner, cursor, scope, site, depth);
+        };
+        let head_name = self.quoted_head_name(&node)?;
+        let is_unquote = site.unquotes_here() && matches!(head_name.as_deref(), Some("unquote" | "unquote_splicing"));
+        let (meta, tail) = if is_unquote {
+            (node.meta.root(), node.tail.root())
+        } else {
+            annotated_parts(
+                self.world(),
+                &owner.builder(),
+                scope.namespace(),
+                site,
+                &node,
+                &source_map.borrow(),
+            )
+            .map_err(|error| {
+                emit_internal_surface_error(self.telemetry(), format!("quote annotation failed: {error}"))
+            })?
+        };
+        let inside_quote = site.inside_quote();
+        let body_site = if head_name.as_deref() == Some("quote") {
+            &inside_quote
+        } else {
+            site
+        };
+        self.expand_quoted_call(owner, cursor, &node, (meta, tail), scope, body_site, depth)
+    }
+
+    /// The atom a quoted call is headed by, when it is headed by one.
+    fn quoted_head_name(&self, node: &QuotedAstNode) -> Result<Option<String>, fz_engine::FatalError> {
+        if node.head.root().tag() != ValueKind::ATOM {
+            return Ok(None);
+        }
+        node.head
+            .atom_name()
+            .map(|name| Some(name.to_string()))
+            .map_err(|error| {
                 emit_internal_surface_error(self.telemetry(), format!("quoted call head read failed: {error}"))
-            })?)
-        } else {
-            None
-        };
-        let args = if is_list_like(&node.tail) {
-            self.call_args(&node.tail)?
-        } else {
-            return Ok(ExpandedValue::Complete(cursor.root()));
-        };
-        let unquote = matches!(head_name.as_deref(), Some("unquote" | "unquote_splicing"));
-        let head = if head_is_atom {
+            })
+    }
+
+    /// One call of quoted code, with the `(meta, tail)` it has once annotated:
+    /// an `unquote` expands its argument, any other call keeps its name and
+    /// looks in its parts for `unquote`s.
+    fn expand_quoted_call(
+        &mut self,
+        owner: &QuotedSourceRoot,
+        cursor: &QuotedSourceCursor,
+        node: &QuotedAstNode,
+        (meta, tail): (AnyValueRef, AnyValueRef),
+        scope: ScopeSnapshot,
+        site: &QuoteSite,
+        depth: usize,
+    ) -> Result<ExpandedValue, fz_engine::FatalError> {
+        let builder = owner.builder();
+        let head_name = self.quoted_head_name(node)?;
+        let annotated = meta != node.meta.root() || tail != node.tail.root();
+        if !is_list_like(&node.tail) {
+            if !annotated {
+                return Ok(ExpandedValue::Complete(cursor.root()));
+            }
+            return builder
+                .tuple(&[node.head.root(), meta, tail])
+                .map(ExpandedValue::Complete)
+                .map_err(|error| {
+                    emit_internal_surface_error(self.telemetry(), format!("quoted call rebuild failed: {error}"))
+                });
+        }
+        let args = self.call_args(&node.tail)?;
+        let unquote = site.unquotes_here() && matches!(head_name.as_deref(), Some("unquote" | "unquote_splicing"));
+        let head = if head_name.is_some() {
             ExpandedValue::Complete(node.head.root())
         } else {
-            self.expand_quoted_unquotes(owner, &node.head, scope, depth)?
+            self.expand_quoted_unquotes(owner, &node.head, scope, site, depth)?
         };
         let ExpandedValue::Complete(head) = head else {
             return Ok(head);
         };
+        let defines = head_name.as_deref().is_some_and(is_definition_head);
         let mut expanded = Vec::with_capacity(args.len());
-        for arg in &args {
+        for (index, arg) in args.iter().enumerate() {
             let value = if unquote {
                 self.expand_cursor(owner, arg, scope, depth)?
+            } else if defines && index == 0 {
+                let source_map = self.world().source_map();
+                let annotated_head =
+                    annotated_definition_head(&builder, site, arg, &source_map.borrow()).map_err(|error| {
+                        emit_internal_surface_error(self.telemetry(), format!("quote annotation failed: {error}"))
+                    })?;
+                let annotated_head = owner.subroot(annotated_head);
+                self.expand_quoted_unquotes(owner, &annotated_head.cursor(), scope, site, depth)?
             } else {
-                self.expand_quoted_unquotes(owner, arg, scope, depth)?
+                self.expand_quoted_unquotes(owner, arg, scope, site, depth)?
             };
             match value {
                 ExpandedValue::Complete(value) => expanded.push(value),
                 blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
             }
         }
-        let unchanged =
-            head == node.head.root() && expanded.iter().copied().eq(args.iter().map(QuotedSourceCursor::root));
+        let unchanged = !annotated
+            && head == node.head.root()
+            && expanded.iter().copied().eq(args.iter().map(QuotedSourceCursor::root));
         if unchanged {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
         builder
             .list(&expanded)
-            .and_then(|tail| builder.tuple(&[head, node.meta.root(), tail]))
+            .and_then(|args| builder.tuple(&[head, meta, args]))
             .map(ExpandedValue::Complete)
             .map_err(|error| {
                 emit_internal_surface_error(self.telemetry(), format!("quoted call rebuild failed: {error}"))
@@ -1440,6 +1591,7 @@ pub(crate) trait QuotedExpansionCtx {
         owner: &QuotedSourceRoot,
         cursor: &QuotedSourceCursor,
         scope: ScopeSnapshot,
+        site: &QuoteSite,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let items = match cursor.root().tag() {
@@ -1450,7 +1602,7 @@ pub(crate) trait QuotedExpansionCtx {
         .map_err(|error| emit_internal_surface_error(self.telemetry(), format!("quoted code read failed: {error}")))?;
         let mut expanded = Vec::with_capacity(items.len());
         for item in &items {
-            match self.expand_quoted_unquotes(owner, item, scope, depth)? {
+            match self.expand_quoted_unquotes(owner, item, scope, site, depth)? {
                 ExpandedValue::Complete(value) => expanded.push(value),
                 blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
             }
@@ -2246,28 +2398,6 @@ fn is_scope_directive_head(head: &str) -> bool {
     matches!(head, "alias" | "import" | "require")
 }
 
-/// `node` with its metadata retaining `function` as the callable it names.
-fn stamp_bound_callable(
-    owner: &QuotedSourceRoot,
-    node: &QuotedAstNode,
-    function: FunctionId,
-) -> Result<AnyValueRef, QuotedSourceError> {
-    let builder = owner.builder();
-    let mut entries = Vec::new();
-    for entry in node.meta.list_iter() {
-        let pair = entry?.tuple_items()?;
-        if pair[0].atom_name()? != META_BOUND_CALLABLE_KEY {
-            entries.push((pair[0].root(), pair[1].root()));
-        }
-    }
-    entries.push((
-        builder.atom(META_BOUND_CALLABLE_KEY),
-        builder.int(i64::from(function.as_u32())),
-    ));
-    let meta = builder.keyword_list(&entries)?;
-    builder.tuple(&[node.head.root(), meta, node.tail.root()])
-}
-
 fn is_quote_call(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
     if node.head.root().tag() != ValueKind::ATOM {
         return Ok(false);
@@ -2437,10 +2567,15 @@ fn item_macro_invocation(
                 // at item position the module is still being defined, so its
                 // own macros are not callable yet.
                 let arity = node.tail.list_len().unwrap_or(0);
-                let bound = read_bound_callable(&node).map_err(|error| {
-                    emit_internal_surface_error(tel, format!("item macro classification read failed: {error}"))
-                })?;
-                if let Some(NamespaceSymbol::Macro(function)) = call_node_symbol(world, bound, scope, &head, arity)
+                let imported = node
+                    .meta
+                    .imported_from(arity)
+                    .map_err(|error| {
+                        emit_internal_surface_error(tel, format!("item macro imports read failed: {error}"))
+                    })?
+                    .and_then(|atom| ModuleName::from_atom_name(atom.as_str()))
+                    .map(|module| world.reference_module(module));
+                if let Some(NamespaceSymbol::Macro(function)) = call_node_symbol(world, imported, scope, &head, arity)
                     && own_module_item_call(world, function, scope)
                 {
                     return Err(item_macro_of_the_module_being_defined(tel, &head, arity, span));
@@ -2734,28 +2869,31 @@ fn remote_macro_not_required(
     )
 }
 
-/// The callable a call node retained, if it retained one.
-fn read_bound_callable(node: &QuotedAstNode) -> Result<Option<FunctionId>, QuotedSourceError> {
-    node.meta.bound_callable()
-}
-
-/// The symbol a call node names.
+/// The symbol an unqualified call node names.
 ///
-/// A retained callable settles which function the call names, and its kind is
-/// then asked of that exact function; the head spelling is only consulted when
-/// nothing was retained. Every reader that classifies a call asks here, so the
-/// expander and the item-macro boundary cannot disagree about whose macro a
-/// head is.
+/// A call whose metadata imports its name and arity from `imported` names that
+/// import, as Elixir's `is_import/2` reads it, wherever the code has landed;
+/// any other call names what `scope` binds its name to. Every reader that
+/// classifies a call asks here, so the expander and the item-macro boundary
+/// cannot disagree about whose macro a head is.
 fn call_node_symbol(
     world: &mut World,
-    bound: Option<FunctionId>,
+    imported: Option<ModuleId>,
     scope: ScopeSnapshot,
     head: &str,
     arity: usize,
 ) -> Option<NamespaceSymbol> {
-    match bound {
-        Some(function) => world.retained_callable_symbol(function),
-        None => world.lookup_callable_namespace(scope.namespace(), head, arity),
+    let here = world.lookup_callable_namespace(scope.namespace(), head, arity);
+    let Some(module) = imported else {
+        return here;
+    };
+    match here {
+        Some(
+            NamespaceSymbol::Function(function)
+            | NamespaceSymbol::Macro(function)
+            | NamespaceSymbol::Callable(function),
+        ) if world.function_module(function) == module => here,
+        _ => world.lookup_module_callable(module, head, arity),
     }
 }
 

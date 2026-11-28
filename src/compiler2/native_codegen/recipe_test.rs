@@ -12,7 +12,7 @@ use fz_runtime::any_value::{
     closure_addr_from_tagged, struct_size_for_payload,
 };
 use fz_runtime::bits::Bin;
-use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, Schema, SchemaRegistry};
+use fz_runtime::heap::{GcStats, Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, Schema, SchemaRegistry};
 use fz_runtime::ir_runtime::*;
 use fz_runtime::pinned_abi;
 use fz_runtime::process::Process;
@@ -1890,8 +1890,10 @@ fn run_reuse(
 }
 
 /// A reuse row compiled to a function of the source, head and tail words,
-/// with the head's kind and the permission to rewrite as constants.
-fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool) -> CompiledCell {
+/// with the permission to rewrite a constant. The parts lane's head kind is a
+/// constant, or a sum of two constants the row cannot read while compiling
+/// when `kind_at_run_time`.
+fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool, kind_at_run_time: bool) -> CompiledCell {
     let mut backend = JitBackend::new();
     let module = backend.module_mut();
     let mut ctx = module.make_context();
@@ -1925,6 +1927,12 @@ fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool) -> CompiledCel
             ),
             ReuseLane::Parts => {
                 let kind = body.b.ins().iconst(types::I64, i64::from(kind.tag()));
+                let kind = if kind_at_run_time {
+                    let nothing = body.b.ins().iconst(types::I64, 0);
+                    body.b.ins().iadd(kind, nothing)
+                } else {
+                    kind
+                };
                 emit_reuse(
                     &mut body,
                     "fz_list_reuse_or_cons_parts",
@@ -1989,8 +1997,11 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
                 let world = reuse_world(&mut probe.heap, false);
                 (head.make)(&mut probe.heap, &world).0.tag()
             };
-            for rewrite in [false, true] {
-                let compiled = compile_reuse(lane, kind, rewrite);
+            for (rewrite, kind_at_run_time) in [(false, false), (true, false), (false, true), (true, true)]
+                .into_iter()
+                .filter(|(_, run_time)| parts || !run_time)
+            {
+                let compiled = compile_reuse(lane, kind, rewrite, kind_at_run_time);
                 let mut fresh_runs = 0;
                 let mut runs = 0;
                 for tail in [ReuseTail::Same, ReuseTail::Other, ReuseTail::Empty] {
@@ -2115,7 +2126,7 @@ impl ReuseCoverage {
 #[test]
 fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::INT, true);
+    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::INT, true, false);
     let heads = reuse_heads();
     let own_int = heads
         .iter()
@@ -2155,7 +2166,7 @@ fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
 #[test]
 fn a_source_that_is_its_own_new_head_is_replaced_not_rewritten() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::LIST, true);
+    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::LIST, true, false);
     let heads = reuse_heads();
     let head = heads
         .iter()
@@ -2172,6 +2183,48 @@ fn a_source_that_is_its_own_new_head_is_replaced_not_rewritten() {
     );
     assert!(left.fresh, "the source became shared, so a new cell holds it");
     assert_eq!(left.retention, (1, 0));
+}
+
+/// A source cell a collection kept is old, and a minor collection does not look
+/// inside an old cell, so a new head written into it could go unseen. The row
+/// replaces it with a new cell, as its runtime function does, and counts the
+/// replacement as an old target; a young unshared source is rewritten.
+#[test]
+fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let compiled = compile_reuse(ReuseLane::Parts, ValueKind::INT, true, false);
+    let kept_source = |process: &mut Process| {
+        let (tail, _) = int_list(&mut process.heap, 2);
+        let mut roots = [process.heap.alloc_list_cons_int(1, tail).expect("a source cell")];
+        drop(process.heap.collect(&mut roots, &mut GcStats::default()));
+        roots[0]
+    };
+    let new_head = 9u64;
+    let int_kind = u64::from(ValueKind::INT.tag());
+
+    let mut inline = Box::new(Process::new(schemas.clone()));
+    let source = kept_source(&mut inline);
+    let tail = fz_list_tail_ref(source.raw_word());
+    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *inline, source.raw_word(), new_head, tail) as u64 };
+    assert_ne!(answered, source.raw_word(), "the old cell is replaced");
+    assert_eq!(inline.heap.old_targets_copied(), 1);
+    assert_eq!(site_reuses(&compiled), (0, 1), "a miss, no hit");
+
+    let mut reference = Box::new(Process::new(schemas.clone()));
+    let source = kept_source(&mut reference);
+    let tail = fz_list_tail_ref(source.raw_word());
+    let process: *mut Process = &mut *reference;
+    let answered = fz_list_reuse_or_cons_parts(process, source.raw_word(), new_head, int_kind, tail, LIST_KIND_WORD, 1);
+    assert_ne!(answered, source.raw_word(), "the runtime function replaces it too");
+    assert_eq!(reference.heap.old_targets_copied(), 1);
+
+    let mut young = Box::new(Process::new(schemas));
+    let (tail, _) = int_list(&mut young.heap, 2);
+    let source = young.heap.alloc_list_cons_int(1, tail).expect("a source cell");
+    let tail = fz_list_tail_ref(source.raw_word());
+    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *young, source.raw_word(), new_head, tail) as u64 };
+    assert_eq!(answered, source.raw_word(), "a young unshared cell is rewritten");
+    assert_eq!(young.heap.old_targets_copied(), 0);
 }
 
 // Binary comparison rows answer a condition, and call the runtime function only

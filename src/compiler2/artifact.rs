@@ -811,12 +811,14 @@ fn native_value_types_equal(left: &NativeBody, right: &NativeBody, left_ir: &IrF
 }
 
 /// A variable used only as the callee word of an indirect closure call has no
-/// type-directed codegen decision below the native handoff. Its representation
-/// is already fixed by `block_param_reprs`; arguments, captures, and results
-/// remain ordinary typed uses and therefore disqualify it.
+/// type-directed codegen decision below the native handoff, and neither has a
+/// variable that only reaches such a callee through `Goto` arguments. Its
+/// representation is already fixed by `block_param_reprs`; arguments, captures,
+/// and results remain ordinary typed uses and therefore disqualify it.
 pub(crate) fn indirect_callee_only_vars(function: &IrFn) -> HashSet<Var> {
     let mut candidates = HashSet::default();
     let mut other_uses = HashSet::default();
+    let mut forwards = HashMap::<Var, Vec<Var>>::default();
     for block in &function.blocks {
         for stmt in &block.stmts {
             stmt.prim().for_each_used_var(&mut |v| {
@@ -838,7 +840,12 @@ pub(crate) fn indirect_callee_only_vars(function: &IrFn) -> HashSet<Var> {
                 candidates.insert(*closure);
                 other_uses.extend(args.iter().copied());
             }
-            IrTerm::Goto(_, args) => other_uses.extend(args.iter().copied()),
+            IrTerm::Goto(target, args) => {
+                let params = &function.block(*target).params;
+                for (arg, param) in args.iter().zip(params) {
+                    forwards.entry(*arg).or_default().push(*param);
+                }
+            }
             IrTerm::If { cond, .. } => {
                 other_uses.insert(*cond);
             }
@@ -882,8 +889,49 @@ pub(crate) fn indirect_callee_only_vars(function: &IrFn) -> HashSet<Var> {
             IrTerm::Try { captures, .. } => other_uses.extend(captures.iter().copied()),
         }
     }
-    candidates.retain(|var| !other_uses.contains(var));
-    candidates
+    let mut opaque: HashSet<Var> = candidates
+        .iter()
+        .chain(forwards.keys())
+        .copied()
+        .filter(|var| !other_uses.contains(var))
+        .collect();
+    loop {
+        let escaping: Vec<Var> = opaque
+            .iter()
+            .copied()
+            .filter(|var| {
+                forwards
+                    .get(var)
+                    .is_some_and(|params| params.iter().any(|param| !opaque.contains(param)))
+            })
+            .collect();
+        if escaping.is_empty() {
+            break;
+        }
+        for var in escaping {
+            opaque.remove(&var);
+        }
+    }
+    opaque.retain(|var| {
+        candidates.contains(var) || reaches_callee(*var, &forwards, &candidates, &mut HashSet::default())
+    });
+    opaque
+}
+
+/// Whether `var` is forwarded, through `Goto` arguments, to an indirect callee.
+fn reaches_callee(
+    var: Var,
+    forwards: &HashMap<Var, Vec<Var>>,
+    callees: &HashSet<Var>,
+    seen: &mut HashSet<Var>,
+) -> bool {
+    callees.contains(&var)
+        || (seen.insert(var)
+            && forwards.get(&var).is_some_and(|params| {
+                params
+                    .iter()
+                    .any(|param| reaches_callee(*param, forwards, callees, seen))
+            }))
 }
 
 /// Visit CPS control edges, never callable construction words carried by

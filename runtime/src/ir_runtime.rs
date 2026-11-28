@@ -30,8 +30,8 @@ use crate::any_value::{
     struct_schema_id,
 };
 use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstring_like, referenced_byte_len};
-use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, sign_extend};
-use crate::construction::{self, FzBsField};
+use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
+use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
 use crate::heap::{AllocStat, MapPart, StubSite, closure_capture_ref, list_head_ref, list_tail_ref};
 use crate::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
@@ -643,23 +643,22 @@ pub extern "C" fn fz_heap_room(process: *mut Process, size: usize) -> *mut u8 {
     (unsafe { &mut *process }).heap.room(size)
 }
 
-/// The body frame a write goes to: `frame` itself when it is young, else a copy
-/// of it at the heap tip. A collection keeps its survivors in old blocks, and a
-/// write into one that names a younger object is invisible to the next minor
-/// collection; the copy is young, and the frame it replaces is dead. Every
-/// slot and kind byte is copied, so the copy resumes where the original would
-/// have. Compiled code asks only when the frame lies outside the tip block;
-/// a frame parked alone in a young block of its own is answered as it is.
+/// The copy of a body frame a write goes to, at the heap tip. A collection
+/// keeps its survivors in old blocks, and a write into one that names a
+/// younger object is invisible to the next minor collection; the copy is young,
+/// and the frame it replaces is dead. Every slot and kind byte is copied, so
+/// the copy resumes where the original would have. Compiled code asks only for
+/// a frame it found old or read-only, and a literal frame is copied without
+/// being counted as an old target.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_frame_for_write(process: *mut Process, frame: u64) -> u64 {
     let frame_ref = any_value_ref_from_word(frame, "fz_frame_for_write frame");
     let src = frame_ref.closure_addr().expect("fz_frame_for_write frame");
     let process = unsafe { &mut *process };
-    if !frame_ref.is_literal() && crate::heap::arena::range().is_young(src) {
-        return frame;
-    }
     let count = unsafe { crate::any_value::closure_captured_count(src) };
-    process.frame_copies += 1;
+    if !frame_ref.is_literal() {
+        process.heap.count_old_target_copied();
+    }
     let bits = process.heap.alloc_continuation_slots(1, count);
     let dst = closure_addr_from_tagged(bits).expect("copied frame bits");
     unsafe { std::ptr::copy_nonoverlapping(src, dst, crate::any_value::closure_size_for_count(count)) };
@@ -1493,9 +1492,8 @@ pub fn bs_field_end(field_spec: u64, size_value: u32, pos: u64, source_ref: u64)
 ///
 /// A `binary` or `bits` field without a size is the rest of the binary, and only
 /// the last field may be one. A `binary` rest holds whole bytes, so a rest that
-/// ends between bytes is not one. An integer is at most 64 bits wide. A `utf8` field
-/// is one scalar value, 8 to 32 bits wide as the bytes say, and a binary that
-/// does not begin with a valid encoding at `pos` does not hold it.
+/// ends between bytes is not one. An integer is at most 64 bits wide. A decoded
+/// field (`decode_field`) is held only when its bytes decode.
 fn field_end(field_spec: u64, size_value: u32, pos: u64, bytes: &[u8], bit_len: u64) -> Option<u64> {
     let width = field_width(field_spec, size_value, pos, bytes, bit_len)?;
     (pos + width <= bit_len).then_some(pos + width)
@@ -1503,23 +1501,77 @@ fn field_end(field_spec: u64, size_value: u32, pos: u64, bytes: &[u8], bit_len: 
 
 /// How many bits the field that starts at bit `pos` spans, whether or not the
 /// binary holds them: `None` for a field that has no width (an unsized
-/// `binary` that is not last or ends between bytes, an integer or float of an
-/// unsupported width, a `utf8` field that does not begin with a valid
-/// encoding).
+/// `binary` that is not last or ends between bytes, an integer wider than 64
+/// bits, a decoded field whose bytes do not decode).
 fn field_width(field_spec: u64, size_value: u32, pos: u64, bytes: &[u8], bit_len: u64) -> Option<u64> {
     let (ty_tag, size_present, unit, _, _, is_last) = decode_bs_field_spec(field_spec);
     let size = (size_present != 0).then_some(size_value as u64);
     let unit = unit as u64;
     match (BitType::from_tag(ty_tag), size) {
         (BitType::Integer, size) => Some(size.unwrap_or(8) * unit).filter(|total| *total <= 64),
-        (BitType::Float, size) => Some(size.unwrap_or(64) * unit).filter(|total| *total == 32 || *total == 64),
         (BitType::Binary | BitType::Bits, Some(size)) => Some(size * unit),
         (BitType::Binary, None) => (is_last != 0)
             .then(|| bit_len - pos)
             .filter(|rest| rest.is_multiple_of(8)),
         (BitType::Bits, None) => (is_last != 0).then(|| bit_len - pos),
-        (BitType::Utf8, _) => utf8_scalar_at(bytes, pos, bit_len).map(|(_, bits)| bits),
-        (ty @ (BitType::Utf16 | BitType::Utf32), _) => unsupported_bit_read(ty),
+        (BitType::Float | BitType::Utf8 | BitType::Utf16 | BitType::Utf32, _) => {
+            decode_field(field_spec, size_value, pos, bytes, bit_len).map(|(_, bits)| bits)
+        }
+    }
+}
+
+/// The value of a decoded field.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Decoded {
+    Scalar(u32),
+    Float(f64),
+}
+
+/// The one decoder of the fields whose bytes decide whether the binary holds
+/// them (`BitType::is_decoded`): the value of the field that starts at bit
+/// `pos`, and the bits it spans. `None` when the bytes do not decode.
+///
+/// - A utf field is one Unicode scalar value. `utf8` is 8 to 32 bits as its
+///   bytes say, `utf16` is one unit of 16 bits or a surrogate pair of 32, and
+///   `utf32` is 32 bits; each unit is read in the field's byte order. A
+///   surrogate, a lone or misordered half of a pair, a value past U+10FFFF and
+///   a truncated unit are not held.
+/// - A `float` is 16, 32 or 64 bits (`BitType::float_width`), or 0 bits for the
+///   value 0.0. NaN and the infinities are not held.
+pub(crate) fn decode_field(
+    field_spec: u64,
+    size_value: u32,
+    pos: u64,
+    bytes: &[u8],
+    bit_len: u64,
+) -> Option<(Decoded, u64)> {
+    let (ty_tag, size_present, unit, endian_tag, _, _) = decode_bs_field_spec(field_spec);
+    let endian = Endian::from_tag(endian_tag);
+    let mut reader = BitReader {
+        bytes,
+        bit_len: bit_len as usize,
+        pos: pos as usize,
+    };
+    match BitType::from_tag(ty_tag) {
+        BitType::Utf8 => utf8_scalar_at(bytes, pos, bit_len).map(|(scalar, bits)| (Decoded::Scalar(scalar), bits)),
+        BitType::Utf16 => utf16_scalar(&mut reader, endian).map(|(scalar, bits)| (Decoded::Scalar(scalar), bits)),
+        BitType::Utf32 => {
+            let scalar = read_unit(&mut reader, 32, endian)? as u32;
+            is_scalar_value(scalar).then_some((Decoded::Scalar(scalar), 32))
+        }
+        BitType::Float => {
+            let size = (size_present != 0).then_some(size_value as u64);
+            let bits = BitType::float_width(size, unit as u64)?;
+            let raw = read_unit(&mut reader, bits as usize, endian)?;
+            let value = match bits {
+                0 => 0.0,
+                16 => half_bits_to_f64(raw as u16),
+                32 => f64::from(f32::from_bits(raw as u32)),
+                _ => f64::from_bits(raw),
+            };
+            value.is_finite().then_some((Decoded::Float(value), bits))
+        }
+        ty => panic!("{ty:?} is not a decoded field"),
     }
 }
 
@@ -1530,8 +1582,29 @@ pub extern "C" fn fz_bs_field_end(field_spec: u64, size_value: u32, pos: u64, so
     bs_field_end(field_spec, size_value, pos, source_ref).map_or(-1, |end| end as i64)
 }
 
-fn unsupported_bit_read(ty: BitType) -> ! {
-    panic!("a bitstring match on {ty:?} is not supported by the runtime")
+/// The next `bits` bits (at most 64) as an unsigned integer, in the field's
+/// byte order; `None` when the binary holds fewer.
+fn read_unit(reader: &mut BitReader<'_>, bits: usize, endian: Endian) -> Option<u64> {
+    let raw = reader.read_bits(bits)?;
+    Some(apply_endian_for_read(raw, bits as u32, endian))
+}
+
+/// The scalar value of the UTF-16 sequence the reader stands at, and the bits
+/// it spans: one unit outside the surrogates, or a high surrogate followed by
+/// a low one.
+fn utf16_scalar(reader: &mut BitReader<'_>, endian: Endian) -> Option<(u32, u64)> {
+    let first = read_unit(reader, 16, endian)? as u32;
+    if !(0xd800..=0xdfff).contains(&first) {
+        return Some((first, 16));
+    }
+    if first > 0xdbff {
+        return None;
+    }
+    let second = read_unit(reader, 16, endian)? as u32;
+    if !(0xdc00..=0xdfff).contains(&second) {
+        return None;
+    }
+    Some((((first & 0x3ff) << 10 | (second & 0x3ff)) + 0x10000, 32))
 }
 
 /// The scalar value of the UTF-8 sequence at bit `pos`, and the bits it spans.
@@ -1578,17 +1651,18 @@ fn bit_source<'a>(source_ref: u64) -> (&'a [u8], u64) {
     (bytes, bit_len)
 }
 
-/// Read the integer field at bit `pos`: an `integer` field's bits, or the scalar
-/// value of a `utf8` field. The caller has proved the field fits
+/// Read the integer field at bit `pos`: an `integer` field's bits, or the
+/// scalar value of a utf field. The caller has proved the field fits
 /// (`bs_field_end` answers `Some`), so there is no miss to report.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_bs_read_int_ref(source_ref: u64, pos: u64, field_spec: u64, size_value: u32) -> i64 {
     let (ty_tag, _, _, endian_tag, signed, _) = decode_bs_field_spec(field_spec);
     let (bytes, bit_len) = bit_source(source_ref);
-    if BitType::from_tag(ty_tag) == BitType::Utf8 {
-        let (scalar, _) = utf8_scalar_at(bytes, pos, bit_len)
-            .unwrap_or_else(|| panic!("fz_bs_read_int_ref: the utf8 field at bit {pos} does not fit"));
-        return i64::from(scalar);
+    if BitType::from_tag(ty_tag).is_decoded() {
+        return match decode_field(field_spec, size_value, pos, bytes, bit_len) {
+            Some((Decoded::Scalar(scalar), _)) => i64::from(scalar),
+            _ => panic!("fz_bs_read_int_ref: the decoded field at bit {pos} does not fit"),
+        };
     }
     let end = field_end(field_spec, size_value, pos, bytes, bit_len)
         .unwrap_or_else(|| panic!("fz_bs_read_int_ref: the field at bit {pos} does not fit"));
@@ -1607,6 +1681,17 @@ pub extern "C" fn fz_bs_read_int_ref(source_ref: u64, pos: u64, field_spec: u64,
     }
 }
 
+/// Read the `float` field at bit `pos`. The caller has proved the field fits
+/// (`bs_field_end` answers `Some`), so the bytes are a finite float.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_bs_read_float_ref(source_ref: u64, pos: u64, field_spec: u64, size_value: u32) -> f64 {
+    let (bytes, bit_len) = bit_source(source_ref);
+    match decode_field(field_spec, size_value, pos, bytes, bit_len) {
+        Some((Decoded::Float(value), _)) => value,
+        _ => panic!("fz_bs_read_float_ref: the float field at bit {pos} does not fit"),
+    }
+}
+
 /// Read the `binary` or `bits` field at bit `pos` as a binary: the source
 /// itself when the field is all of it, and a new binary otherwise. The caller
 /// has proved the field fits (`bs_field_end` answers `Some`); a debug build
@@ -1620,12 +1705,11 @@ pub extern "C" fn fz_bs_read_binary_ref(
     size_value: u32,
 ) -> u64 {
     let (ty_tag, ..) = decode_bs_field_spec(field_spec);
-    match BitType::from_tag(ty_tag) {
-        BitType::Binary | BitType::Bits => {}
-        BitType::Float => panic!("a float field cannot be materialized as a one-word value"),
-        BitType::Utf8 => panic!("a utf8 field is read as an integer"),
-        ty => unsupported_bit_read(ty),
-    }
+    let ty = BitType::from_tag(ty_tag);
+    assert!(
+        matches!(ty, BitType::Binary | BitType::Bits),
+        "fz_bs_read_binary_ref reads a binary or bits field, not {ty:?}"
+    );
     let (bytes, bit_len) = bit_source(source_ref);
     let width = field_width(field_spec, size_value, pos, bytes, bit_len)
         .unwrap_or_else(|| panic!("fz_bs_read_binary_ref: the field at bit {pos} has no width"));
@@ -2180,7 +2264,7 @@ fn copy_struct_counted(process: *mut Process, struct_ref_word: u64, fields: u32,
 }
 
 /// The struct an update of a struct of `fields` fields stores into: the base
-/// itself when `may_rewrite` is set and the base is not shared, otherwise
+/// itself when `may_rewrite` is set and the base is unshared and young, otherwise
 /// `fz_struct_copy`'s copy. The answer is the base exactly when it is
 /// rewritten. Compiled native code makes the same decision inline.
 #[unsafe(no_mangle)]
@@ -2193,14 +2277,15 @@ pub extern "C" fn fz_struct_reuse_or_copy(
     let object = any_value_ref_from_word(struct_ref_word, "fz_struct_reuse_or_copy")
         .struct_addr()
         .expect("fz_struct_reuse_or_copy");
-    if may_rewrite == 0 || unsafe { struct_is_shared(object) } {
-        return copy_struct_counted(process, struct_ref_word, fields, RuntimeReuseSite::StructReuse);
+    if may_rewrite != 0 && !unsafe { struct_is_shared(object) } {
+        let process = unsafe { &mut *process };
+        if process.heap.is_young(object) {
+            process.node.runtime_reuses.hit(RuntimeReuseSite::StructReuse);
+            return struct_ref_word;
+        }
+        process.heap.count_old_target_copied();
     }
-    let process = unsafe { &mut *process };
-    // A collection shares every struct it keeps, so an unshared one is young.
-    process.heap.assert_written_object_is_young(object);
-    process.node.runtime_reuses.hit(RuntimeReuseSite::StructReuse);
-    struct_ref_word
+    copy_struct_counted(process, struct_ref_word, fields, RuntimeReuseSite::StructReuse)
 }
 
 /// Store a value held as a reference into a struct under construction, at

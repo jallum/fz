@@ -6,6 +6,7 @@ use crate::compiler2::artifact::{
     BackendCallableReturn, BackendExecutable, BackendProgram, BackendReturnLayout, BackendSemanticInputLayout,
     BackendValueLayout, EffectSummary, NativeBody, NativeBodyOrigin, NativeCallableBoundary, NativeCallableBoundaryId,
     NativeConstructionMember, NativeEntryAbi, NativeExecutableEntry, NativeProgram, TransportLayouts,
+    indirect_callee_only_vars,
 };
 use crate::compiler2::pull::TransportCarrier;
 use crate::compiler2::transport::{
@@ -16,9 +17,10 @@ use crate::compiler2::types::Ty;
 use crate::dispatch_matrix::OutcomeId;
 use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
 use crate::fz_ir::{
-    Block, BlockId, ExternAbi, ExternDecl, ExternId, ExternMarshalSite, ExternTy, FnCategory, FnId, FnIr, Module, Term,
-    Var,
+    Block, BlockId, CallsiteIdent, ExternAbi, ExternDecl, ExternId, ExternMarshalSite, ExternTy, FnBuilder, FnCategory,
+    FnId, FnIr, Module, Prim, Term, Var,
 };
+use crate::source::Span;
 
 fn stub_activation_key(_types: &mut Types, input: Vec<super::types::Ty>) -> (RootId, FunctionId, ActivationKey) {
     let mut functions = FunctionMap::new();
@@ -662,4 +664,49 @@ fn a_type_that_admits_a_number_beside_another_kind_is_stored() {
     ] {
         assert_eq!(AbiValueRepr::for_ty(&mut world, ty), repr, "{name}");
     }
+}
+
+/// A function whose entry forwards its one parameter, by `Goto`, to a block
+/// parameter that is called as a closure; `also_used_as_value` makes the block
+/// parameter an ordinary typed value as well. Answers (forwarded, parameter).
+fn forwarded_callee_function(also_used_as_value: bool) -> (FnIr, Var, Var) {
+    let mut b = FnBuilder::new(FnId(0), "forwards_its_callee");
+    let forwarded = b.fresh_var();
+    let callee = b.fresh_var();
+    let entry = b.block(vec![forwarded]);
+    let called = b.block(vec![callee]);
+    b.set_terminator(entry, Term::Goto(called, vec![forwarded]));
+    if also_used_as_value {
+        b.let_(called, Prim::Share(callee));
+    }
+    b.set_terminator(
+        called,
+        Term::TailCallClosure {
+            ident: CallsiteIdent::from_source(Span::DUMMY),
+            closure: callee,
+            args: Vec::new(),
+        },
+    );
+    (b.build(), forwarded, callee)
+}
+
+/// A value that only reaches a closure call by being forwarded to the block
+/// parameter that is called has no type-directed use of its own: it is as
+/// callee-only as that parameter.
+#[test]
+fn a_var_forwarded_only_to_a_callee_word_is_callee_only() {
+    let (function, forwarded, callee) = forwarded_callee_function(false);
+    let opaque = indirect_callee_only_vars(&function);
+    assert!(opaque.contains(&callee), "the called block parameter");
+    assert!(opaque.contains(&forwarded), "what is forwarded to it");
+}
+
+/// Forwarding to a block parameter that is also read as a value does not
+/// make the forwarded var callee-only: the parameter's type is consulted.
+#[test]
+fn a_var_forwarded_to_a_block_param_also_used_as_a_value_is_not_callee_only() {
+    let (function, forwarded, callee) = forwarded_callee_function(true);
+    let opaque = indirect_callee_only_vars(&function);
+    assert!(!opaque.contains(&callee), "the parameter is used as a value");
+    assert!(!opaque.contains(&forwarded), "so what is forwarded to it is typed");
 }

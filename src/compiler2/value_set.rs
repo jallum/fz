@@ -14,7 +14,7 @@ use smallvec::SmallVec;
 const WORD_BITS: usize = u64::BITS as usize;
 const INLINE_WORDS: usize = 2;
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValueSet {
     words: SmallVec<[u64; INLINE_WORDS]>,
 }

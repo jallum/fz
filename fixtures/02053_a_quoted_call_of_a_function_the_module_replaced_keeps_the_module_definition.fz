@@ -1,0 +1,15 @@
+#---
+# purpose: "a macro's quoted max/2 keeps calling Kernel's, though the caller module replaced Kernel's max/2 with its own"
+# oracle: self
+# oracle.stamp: d75786ff4e8829c1
+#---
+defmodule M do
+  defmacro up(x), do: quote(do: max(unquote(x), 0))
+end
+defmodule Main do
+  require M
+  import Kernel, except: [max: 2]
+  def max(a, b), do: {:main_max, a, b}
+  def main(), do: IO.inspect(M.up(5))
+end
+Main.main()

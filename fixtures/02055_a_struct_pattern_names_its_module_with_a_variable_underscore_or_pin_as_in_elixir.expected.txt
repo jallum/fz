@@ -1,0 +1,28 @@
+ArgumentError
+Pair
+:none
+:none
+{Pair, 1, 2}
+{Pair, :a, :b}
+:none
+:struct
+:struct
+:other
+:other
+:other
+:other
+:other
+:none
+:same_module
+:other_module
+:other_module
+:other_module
+:same_module
+{:one, Pair}
+:some_struct
+:plain_map
+:plain_map
+:not_a_map
+{Pair, :r}
+{Pair, :r}
+:match_error

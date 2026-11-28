@@ -226,6 +226,7 @@ impl ScopeWalk {
             | Pattern::Binary(_)
             | Pattern::Atom(_)
             | Pattern::Bool(_)
+            | Pattern::AnyAtom
             | Pattern::Nil => {}
         }
     }
@@ -291,7 +292,6 @@ impl ScopeWalk {
             | Expr::Bool(_)
             | Expr::Nil
             | Expr::Alias(_)
-            | Expr::BoundFunction(_)
             | Expr::FnRef { .. }
             | Expr::CaptureArg(_) => {}
             // A quote's own text names quoted data, not a reference to

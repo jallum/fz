@@ -391,6 +391,107 @@ fn utf8_scalar_at_reads_every_unicode_scalar_at_any_bit_offset() {
     );
 }
 
+/// The scalar of the utf16 or utf32 field (`ty`) at the start of `bytes`, and its bits.
+fn decoded_scalar(ty: BitType, endian: Endian, bytes: &[u8], pos: u64) -> Option<(u32, u64)> {
+    let spec = fz_bs_field_spec(ty.tag(), 0, 1, endian.tag(), 0, 0);
+    match decode_field(spec, 0, pos, bytes, bytes.len() as u64 * 8)? {
+        (Decoded::Scalar(scalar), bits) => Some((scalar, bits)),
+        (Decoded::Float(_), _) => unreachable!("a utf field decodes to a scalar"),
+    }
+}
+
+#[test]
+fn a_utf16_field_is_one_unit_or_a_surrogate_pair_in_its_byte_order() {
+    let big = |bytes: &[u8]| decoded_scalar(BitType::Utf16, Endian::Big, bytes, 0);
+    let little = |bytes: &[u8]| decoded_scalar(BitType::Utf16, Endian::Little, bytes, 0);
+    assert_eq!(big(&[0x00, 0xe9]), Some((0xe9, 16)));
+    assert_eq!(little(&[0xe9, 0x00]), Some((0xe9, 16)));
+    assert_eq!(big(&[0xd8, 0x3d, 0xde, 0x00]), Some((0x1f600, 32)));
+    assert_eq!(little(&[0x3d, 0xd8, 0x00, 0xde]), Some((0x1f600, 32)));
+    assert_eq!(big(&[0xd7, 0xff]), Some((0xd7ff, 16)));
+    assert_eq!(big(&[0xe0, 0x00]), Some((0xe000, 16)));
+    assert_eq!(big(&[0xff, 0xfe]), Some((0xfffe, 16)));
+    assert_eq!(big(&[0xdb, 0xff, 0xdf, 0xff]), Some((0x10ffff, 32)));
+    let refused: &[&[u8]] = &[
+        &[],
+        &[0x00],
+        &[0xd8, 0x00],
+        &[0xd8, 0x00, 0x00, 0x41],
+        &[0xdc, 0x00],
+        &[0xdc, 0x00, 0xd8, 0x00],
+        &[0xd8, 0x3d, 0xde],
+    ];
+    for bytes in refused {
+        assert_eq!(big(bytes), None, "{bytes:?}");
+    }
+}
+
+#[test]
+fn a_utf32_field_is_one_scalar_value_in_its_byte_order() {
+    let big = |bytes: &[u8]| decoded_scalar(BitType::Utf32, Endian::Big, bytes, 0);
+    assert_eq!(big(&[0, 0, 0, 0xe9]), Some((0xe9, 32)));
+    assert_eq!(big(&[0, 0x10, 0xff, 0xff]), Some((0x10ffff, 32)));
+    assert_eq!(
+        decoded_scalar(BitType::Utf32, Endian::Little, &[0xe9, 0, 0, 0], 0),
+        Some((0xe9, 32))
+    );
+    let refused: &[&[u8]] = &[
+        &[],
+        &[0, 0, 0],
+        &[0, 0, 0xd8, 0],
+        &[0, 0, 0xdf, 0xff],
+        &[0, 0x11, 0, 0],
+        &[0xff; 4],
+    ];
+    for bytes in refused {
+        assert_eq!(big(bytes), None, "{bytes:?}");
+    }
+}
+
+#[test]
+fn a_utf16_field_reads_at_any_bit_offset() {
+    // U+00E9 written after four bits of padding.
+    let bytes = [0x00, 0x0e, 0x90];
+    assert_eq!(decoded_scalar(BitType::Utf16, Endian::Big, &bytes, 4), Some((0xe9, 16)));
+}
+
+/// The float of `bits` bits at the start of `bytes` (`size` None: the default 64).
+fn decoded_float(size: Option<u32>, endian: Endian, bytes: &[u8]) -> Option<(f64, u64)> {
+    let spec = fz_bs_field_spec(BitType::Float.tag(), size.is_some() as u32, 1, endian.tag(), 0, 0);
+    match decode_field(spec, size.unwrap_or(0), 0, bytes, bytes.len() as u64 * 8)? {
+        (Decoded::Float(value), bits) => Some((value, bits)),
+        (Decoded::Scalar(_), _) => unreachable!("a float field decodes to a float"),
+    }
+}
+
+#[test]
+fn a_float_field_is_a_finite_16_32_or_64_bit_float_or_a_size_of_zero() {
+    let be = Endian::Big;
+    assert_eq!(decoded_float(None, be, &1.5f64.to_be_bytes()), Some((1.5, 64)));
+    assert_eq!(decoded_float(Some(32), be, &1.5f32.to_be_bytes()), Some((1.5, 32)));
+    assert_eq!(decoded_float(Some(16), be, &[0x3e, 0x00]), Some((1.5, 16)));
+    assert_eq!(decoded_float(Some(16), Endian::Little, &[0x00, 0x3e]), Some((1.5, 16)));
+    assert_eq!(decoded_float(Some(0), be, &[]), Some((0.0, 0)));
+    assert_eq!(decoded_float(Some(16), be, &[0x00, 0x01]), Some((2f64.powi(-24), 16)));
+    let negative_zero = decoded_float(None, be, &(-0.0f64).to_be_bytes()).expect("-0.0 is finite");
+    assert!(negative_zero.0.is_sign_negative() && negative_zero.0 == 0.0);
+    for size in [Some(1), Some(8), Some(24), Some(65), Some(128)] {
+        assert_eq!(decoded_float(size, be, &[0; 17]), None, "size {size:?}");
+    }
+    let refused: [(Option<u32>, Vec<u8>); 7] = [
+        (None, f64::NAN.to_be_bytes().to_vec()),
+        (None, f64::INFINITY.to_be_bytes().to_vec()),
+        (None, f64::NEG_INFINITY.to_be_bytes().to_vec()),
+        (Some(32), f32::NAN.to_be_bytes().to_vec()),
+        (Some(32), f32::INFINITY.to_be_bytes().to_vec()),
+        (Some(16), vec![0x7c, 0x00]),
+        (None, vec![0; 7]),
+    ];
+    for (size, bytes) in refused {
+        assert_eq!(decoded_float(size, be, &bytes), None, "size {size:?} bytes {bytes:?}");
+    }
+}
+
 #[test]
 fn utf8_scalar_at_misses_what_elixir_rejects() {
     let rejected: &[&[u8]] = &[
@@ -1257,16 +1358,75 @@ fn a_struct_becomes_shared_wherever_a_second_holder_can_appear() {
         .heap
         .alloc_list_cons_any(AnyValue::from_ref(head).expect("head"), AnyValue::EmptyList);
     assert!(is_shared(head), "a struct stored as a list head");
+}
 
+/// A collection copies the shared mark with a struct and adds none.
+#[test]
+fn a_collection_leaves_a_structs_shared_mark_as_it_found_it() {
+    let (mut process, point) = point_process();
+    let own = tuple_ref(&mut process, point, &[AnyValue::int(1), AnyValue::int(2)]);
+    let published = tuple_ref(&mut process, point, &[AnyValue::int(3), AnyValue::int(4)]);
+    unsafe { crate::any_value::share_struct(published.struct_addr().unwrap()) };
+    let mut roots = [own, published];
+
+    process.collect_stats(&mut roots);
+
+    assert!(!is_shared(roots[0]), "an unshared survivor is unshared after");
+    assert!(is_shared(roots[1]), "a shared survivor stays shared");
+}
+
+/// The age table keeps an update out of an old struct: the copy holds the new
+/// field, so the next minor collection finds what it names. Written in place,
+/// the old struct would name a young list that no minor collection looks for.
+#[test]
+fn an_update_of_an_old_unshared_struct_copies_and_the_next_minor_collection_keeps_the_new_field() {
+    let (mut process, point) = point_process();
+    let process_ptr: *mut Process = &mut *process;
     let kept = tuple_ref(&mut process, point, &[AnyValue::int(1), AnyValue::int(2)]);
     let mut roots = [kept];
     process.collect_stats(&mut roots);
-    assert!(
-        is_shared(roots[0]),
-        "a struct a collection keeps is old, and old data is never written"
+    let old = roots[0];
+    assert!(!crate::heap::arena::range().is_young(old.struct_addr().unwrap()));
+
+    let updated = fz_struct_reuse_or_copy(process_ptr, old.raw_word(), 2, 1);
+
+    assert_ne!(updated, old.raw_word(), "an update of an old struct copies");
+    assert_eq!(process.heap.old_targets_copied(), 1);
+    assert_eq!(process.node.retention_stats().struct_.hits, 0);
+    let list = process.heap.alloc_list_cons_any(AnyValue::int(9), AnyValue::EmptyList);
+    let layout = SlotLayout::of(2);
+    let [word, kind] = stored(AnyValue::from_ref(list).expect("list"));
+    fz_struct_store_ref(
+        process_ptr,
+        updated,
+        SlotLayout::slot_offset(0) as u32,
+        layout.kind_offset(0) as u32,
+        word,
+        kind,
     );
-    let after = fz_struct_reuse_or_copy(process_ptr, roots[0].raw_word(), 2, 1);
-    assert_ne!(after, roots[0].raw_word(), "so an update of it copies");
+    let mut roots = [AnyValueRef::from_raw_word(updated).expect("copy ref")];
+    process.collect_stats(&mut roots);
+    let field = process.heap.read_struct_field_ref(roots[0], 0).expect("field");
+    assert_eq!(
+        list_head_ref(field).and_then(|head| head.load_int()),
+        Ok(9),
+        "the stored list survived the minor collection"
+    );
+}
+
+#[test]
+fn an_update_of_a_young_unshared_struct_after_a_collection_rewrites_it_in_place() {
+    let (mut process, point) = point_process();
+    let process_ptr: *mut Process = &mut *process;
+    let kept = tuple_ref(&mut process, point, &[AnyValue::int(1), AnyValue::int(2)]);
+    process.collect_stats(&mut [kept]);
+    let young = tuple_ref(&mut process, point, &[AnyValue::int(5), AnyValue::int(6)]);
+
+    let updated = fz_struct_reuse_or_copy(process_ptr, young.raw_word(), 2, 1);
+
+    assert_eq!(updated, young.raw_word(), "a young unshared struct is a reuse hit");
+    assert_eq!(process.heap.old_targets_copied(), 0);
+    assert_eq!(process.node.retention_stats().struct_.hits, 1);
 }
 
 fn tuple_ref(process: &mut Process, schema_id: u32, fields: &[AnyValue]) -> AnyValueRef {
@@ -1939,18 +2099,30 @@ fn first_capture(frame: u64) -> i64 {
     unsafe { crate::any_value::closure_capture_value(address, 1) }.raw() as i64
 }
 
-/// A write goes into a frame young enough for the next minor collection to look
-/// inside, and the frame is answered as it is: the tip block's frame, and a
-/// frame too large for the tip, which sits alone in a parked young block.
+/// Compiled code writes a frame where it is when the age test, read through
+/// the heap's age bias, says the frame is young. A tip frame reads young, and
+/// so does a frame too large for the tip, which sits alone in a parked young
+/// block, so neither is copied.
 #[test]
-fn a_body_frame_in_a_young_block_is_written_where_it_is() {
+fn a_body_frame_in_a_young_block_reads_young_to_the_age_test_compiled_code_makes() {
     with_process(|process| {
         let in_tip = body_frame_holding(process, 4, 7);
+        let tip_room = process.heap.bytes_remaining_in_block();
         let parked_alone = body_frame_holding(process, 8_000, 8);
+        assert_eq!(
+            process.heap.bytes_remaining_in_block(),
+            tip_room,
+            "the large frame is parked alone and leaves the tip untouched"
+        );
 
-        assert_eq!(fz_frame_for_write(process, in_tip), in_tip);
-        assert_eq!(fz_frame_for_write(process, parked_alone), parked_alone);
-        assert_eq!(process.frame_copies, 0);
+        for frame in [in_tip, parked_alone] {
+            let address = closure_addr_from_ref_word(frame, "young frame");
+            assert!(
+                process.heap.is_young(address),
+                "a frame the collector has not kept reads young"
+            );
+        }
+        assert_eq!(process.heap.old_targets_copied(), 0);
     });
 }
 
@@ -1979,7 +2151,7 @@ fn a_body_frame_a_collection_kept_is_copied_to_the_tip_before_a_write() {
             "the copy is at the tip"
         );
         assert_eq!(first_capture(written), 7, "the copy holds what the frame held");
-        assert_eq!(process.frame_copies, 1);
+        assert_eq!(process.heap.old_targets_copied(), 1);
     });
 }
 

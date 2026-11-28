@@ -13,14 +13,12 @@ use fz_runtime::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Proces
 
 use crate::source::{SourceMap, Span};
 
-use super::identity::FunctionId;
-
 const NIL_ATOM: &str = "nil";
 const TRUE_ATOM: &str = "true";
 const FALSE_ATOM: &str = "false";
 
-/// The metadata keys a quoted node can carry: span, bound callable, brackets
-/// and hygiene.
+/// The metadata keys a quoted node can carry: span, brackets, hygiene and
+/// Elixir's `context:` and `imports:`.
 const META_ENTRY_CAPACITY: usize = 4;
 pub(crate) const META_SPAN_KEY: &str = "__fz_span__";
 pub(crate) const META_SPAN_START_KEY: &str = "start";
@@ -54,10 +52,15 @@ pub(crate) const META_FROM_BRACKETS_KEY: &str = "__fz_from_brackets__";
 /// text can produce, says the operator was written.
 pub(crate) const META_FROM_OPERATOR_KEY: &str = "__fz_from_operator__";
 
-/// The exact callable a quoted call was resolved to, stamped by the compiler
-/// when the call was quoted. The head beside it is display spelling: once this
-/// is present nothing re-reads that spelling to choose a target.
-pub(crate) const META_BOUND_CALLABLE_KEY: &str = "__fz_bound__";
+/// Elixir's `context:` metadata: the module (or `quote(context: ...)` option) a
+/// quote was written in, set on every node `quote` gave `imports:`.
+pub(crate) const META_CONTEXT_KEY: &str = "context";
+
+/// Elixir's `imports:` metadata: the `[{arity, module}]` list of every function
+/// and macro the quote's scope imported under the node's name. An unqualified
+/// call of a listed arity, in a node that also has `context:`, calls that
+/// import (`elixir_dispatch:is_import/2`) wherever the quoted code ends up.
+pub(crate) const META_IMPORTS_KEY: &str = "imports";
 
 /// A variable's counter, as Elixir writes it: `{module, n}` for the `n`-th
 /// expansion whose caller is `module`, or an integer from
@@ -137,10 +140,6 @@ pub struct QuotedSourceKey {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QuotedSourceMetadata {
-    /// The one callable this quoted call resolved to. `None` means the call
-    /// was not classified where it was quoted and its spelling is still to be
-    /// resolved in the context it is inserted into.
-    pub bound_callable: Option<FunctionId>,
     /// True only on the callee this front door synthesises for `lhs[key]`.
     /// See `META_FROM_BRACKETS_KEY`.
     pub from_brackets: bool,
@@ -354,12 +353,6 @@ impl QuotedSourceBuilder {
         }
         if let Some(span) = meta.span.filter(|span| !span.is_dummy()) {
             entries.push((self.atom(META_SPAN_KEY), self.span(&span)?));
-        }
-        if let Some(function) = meta.bound_callable {
-            entries.push((
-                self.atom(META_BOUND_CALLABLE_KEY),
-                self.int(i64::from(function.as_u32())),
-            ));
         }
         if meta.from_brackets {
             entries.push((self.atom(META_FROM_BRACKETS_KEY), self.bool(true)));
@@ -648,17 +641,35 @@ impl QuotedSourceCursor {
         self.root.tag() == ValueKind::LIST
     }
 
-    /// The callable this metadata map retains, when it retains one. The
-    /// coordinate is only meaningful in the world that stamped it; the world
-    /// is asked to confirm it before anything is lowered against it.
-    pub(crate) fn bound_callable(&self) -> Result<Option<FunctionId>, QuotedSourceError> {
-        let Some(value) = self.meta_value(META_BOUND_CALLABLE_KEY)? else {
+    /// The module this metadata says a call of `arity` is imported from, as
+    /// `elixir_dispatch:is_import/2` reads it: `imports:` lists the arity and
+    /// `context:` is present. An `imports:` that is no list of `{arity,
+    /// module}` pairs lists nothing, as in any other metadata a program
+    /// writes by hand.
+    pub(crate) fn imported_from(&self, arity: usize) -> Result<Option<AtomName>, QuotedSourceError> {
+        if self.meta_value(META_CONTEXT_KEY)?.is_none() {
+            return Ok(None);
+        }
+        let Some(imports) = self.meta_value(META_IMPORTS_KEY)? else {
             return Ok(None);
         };
-        let coordinate = u32::try_from(value.int_value()?).map_err(|_| {
-            QuotedSourceError::new("quoted callable classification is outside the function coordinate space")
-        })?;
-        Ok(Some(FunctionId::from_coordinate(coordinate)))
+        if imports.root().tag() != ValueKind::LIST {
+            return Ok(None);
+        }
+        for import in imports.list_iter() {
+            let import = import?;
+            if import.root().tag() != ValueKind::STRUCT || import.tuple_arity()? != 2 {
+                continue;
+            }
+            let (listed, module) = (import.tuple_item(0)?, import.tuple_item(1)?);
+            if listed.root().tag() == ValueKind::INT
+                && module.root().tag() == ValueKind::ATOM
+                && usize::try_from(listed.int_value()?).is_ok_and(|listed| listed == arity)
+            {
+                return Ok(Some(module.atom_name()?));
+            }
+        }
+        Ok(None)
     }
 
     /// The `counter` in a variable's meta, if it has one.

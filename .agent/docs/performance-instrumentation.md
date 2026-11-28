@@ -210,15 +210,18 @@ tuples, and the count stays at twice the body's step count however many
 constructions the body holds. A count that grows with the constructions is a
 pass that went back to searching the body.
 
-`pairs_compared` is how many (tuple item, later use) pairs the tuple pass set
-against each other with the exact overlap question. A storage-root index
-(`StorageRootIndex`, built once per body) offers each item only the later uses
-that share a storage root with it, plus the uses whose storage cannot be
-bounded; an item whose own storage cannot be bounded is set against every later
-use. A value defined after the tuple's step is not offered: it reaches the item
-only through an operand, and that operand's use is already offered. Doubling the literals of a body at most doubles the count; a count that
-grows with their square is a pass that asked every later use about every item
-again.
+`pairs_compared` is how many times ownership construction asked the exact
+overlap question (`values_overlap`) or its retention form: a tuple item against a
+later use, a call argument against another argument of its call, and a call
+argument against a value its resume entry holds across the call. A storage-root
+index (`StorageRootIndex`, built once per body and shared by both passes) offers
+each value only the values that share a storage root with it, plus those whose
+storage cannot be bounded; a value whose own storage cannot be bounded is set
+against every candidate. A value defined after a tuple's step is not offered: it
+reaches the item only through an operand, and that operand's use is already
+offered. Doubling a body of tuple elements or of summed call results at most
+doubles the count; a count that grows with the square is a pass that asked every
+value about every other again.
 
 **Entry walks** — `fz.compiler2.semantic.walk`, `fz.compiler2.runtime_demand.walk`
 and `fz.compiler2.executable_facts.walk`, one per activation/executable per
@@ -229,6 +232,16 @@ and executable facts by the outgoing need; a walk table local to the run
 answers each key once and returns the cached answer on a repeat, so
 `entries_walked` stays proportional to the entry graph and the distinct
 scopes reaching it, not to how many branches arrive at a shared join.
+
+`fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
+after the run has also resolved which call results flow into which values, and
+carries a second measurement, `sources_inspected`: how many values runtime
+demand asked where they come from or whether they are called. Each such question
+is answered from the body's definition table (`LoweredBody::value_definition`)
+and `ValueSources`, built once per executable, so the count is one per value
+asked. A body of closures held across their calls doubles it when the body
+doubles; a count that grows with the square is a question that went back to
+searching every step.
 
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a

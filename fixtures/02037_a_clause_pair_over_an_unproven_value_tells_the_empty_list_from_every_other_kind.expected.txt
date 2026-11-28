@@ -1,0 +1,15 @@
+:empty
+:cons
+:other
+:other
+:other
+:other
+:other
+:other
+:cons
+:cons
+:other
+:cons
+:other
+[:empty, :cons, :other, :other, :other, :other, :other]
+[:other, :empty, :other, :cons, :cons]

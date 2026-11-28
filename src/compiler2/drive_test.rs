@@ -769,6 +769,112 @@ fn compiler2_tuple_ownership_work_at_most_doubles_when_a_nested_chain_doubles() 
     );
 }
 
+/// One body of `n` repeats of a shape that holds each of its values live to
+/// the end: `n` computed tuple elements, `n` calls whose results are summed, or
+/// `n` closures each capturing its own integer and all called at the end.
+fn long_body_source(shape: &str, n: usize) -> String {
+    match shape {
+        "tuple" => {
+            let defs = (0..n).map(|i| format!("  a{i} = {i} + 1\n")).collect::<String>();
+            let items = (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(", ");
+            format!("def main() do\n{defs}  t = {{{items}}}\n  dbg(elem(t, 0))\nend\n")
+        }
+        "seq" => {
+            let defs = (0..n).map(|i| format!("  a{i} = f({i})\n")).collect::<String>();
+            let sum = (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(" + ");
+            format!("def f(x), do: x + 1\ndef main() do\n{defs}  dbg({sum})\nend\n")
+        }
+        "pair" => {
+            let defs = (0..n)
+                .map(|i| format!("  k{i} = {i}\n  c{i} = fn x -> x + k{i} end\n"))
+                .collect::<String>();
+            let sum = (0..n).map(|i| format!("c{i}.({i})")).collect::<Vec<_>>().join(" + ");
+            format!("def main() do\n{defs}  dbg(0 + {sum})\nend\n")
+        }
+        other => panic!("no long-body shape named {other}"),
+    }
+}
+
+/// Telemetry measurement `measurement` of `event` for `main`, summed over every
+/// time `main` ran it, after driving `text` to its backend product.
+fn long_body_measurement(text: String, event: &[&'static str], measurement: &str) -> u64 {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "compiler2"]);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("long_body.fz".into()),
+        text,
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    demand_backend_product(&mut compiler, root);
+    assert_resolved(compiler.drive(), "the long body reaches the backend product");
+    let main = function_id(&functions, "main", 0);
+    capture
+        .events()
+        .iter()
+        .filter(|event_seen| event_seen.name == event)
+        .filter(|event_seen| {
+            matches!(event_seen.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(main.as_u32()))
+        })
+        .filter_map(|event_seen| match event_seen.measurements.get(measurement) {
+            Some(Value::U64(count)) => Some(*count),
+            _ => None,
+        })
+        .sum()
+}
+
+/// Doubling the body at most doubles `measurement`, with a few units to spare
+/// for the constant per-body part. A shape that needs none of the work counts
+/// zero, which doubles to zero.
+fn assert_doubling_at_most_doubles(shape: &str, what: &str, event: &[&'static str], measurement: &str) {
+    let one = long_body_measurement(long_body_source(shape, 40), event, measurement);
+    let two = long_body_measurement(long_body_source(shape, 80), event, measurement);
+    assert!(
+        two <= 2 * one + 16,
+        "{shape}: doubling the body took {what} from {one} to {two}"
+    );
+}
+
+/// The ownership overlap checks a long body runs, over tuple elements and over
+/// summed call results, grow at most in step with the body. This pins the
+/// storage-sharing lookup only: a value is set against the values its storage
+/// roots lead to. It says nothing about the other per-body jobs.
+#[test]
+fn compiler2_ownership_overlap_checks_follow_the_length_of_a_long_body() {
+    for shape in ["tuple", "seq"] {
+        assert_doubling_at_most_doubles(
+            shape,
+            "ownership overlap checks",
+            &["fz", "compiler2", "lowered_body", "ownership"],
+            "pairs_compared",
+        );
+    }
+}
+
+/// The steps runtime demand examines to find where a value comes from, or
+/// whether it is called, grow at most in step with a long body. The question
+/// is asked of the closures a body holds across its calls, so the shape is a
+/// body of closures. This pins the value-source lookup only: each value asked
+/// costs its own definition, not a scan of the body. It says nothing about the
+/// walk's other work.
+#[test]
+fn compiler2_runtime_demand_value_source_lookups_follow_the_length_of_a_long_body() {
+    assert_doubling_at_most_doubles(
+        "pair",
+        "value sources inspected",
+        &["fz", "compiler2", "runtime_demand", "walk"],
+        "sources_inspected",
+    );
+}
+
 /// Source for the join-walk probe: `if`, `case`, `cond` and `with` chained in
 /// one body, each result checked right after it by `check/1`. Every construct lowers to
 /// one shared resume entry that both arms flow into, so this body
@@ -7448,319 +7554,6 @@ fn a_chain_of_frame_free_calls_compiles_to_code_linear_in_its_length() {
     );
 }
 
-/// Regenerate `.agent/measurements/fz-kdt.163-native-cps-sharing.txt` with:
-///
-/// `cargo test --lib compiler2::drive_test::measure_native_cps_sharing_corpus -- --ignored --exact --nocapture`
-#[test]
-#[ignore = "full-corpus fz-kdt.163 native CPS sharing census"]
-fn measure_native_cps_sharing_corpus() {
-    #[derive(Default, Debug)]
-    struct Totals {
-        candidates: usize,
-        resolved: usize,
-        codegen_pairs: usize,
-        semantic_executables: usize,
-        before_physical_executables: usize,
-        after_physical_executables: usize,
-        sibling_groups: usize,
-        equivalent_groups: usize,
-        redundant_executables: usize,
-        before_bodies: usize,
-        after_bodies: usize,
-        before_continuations: usize,
-        after_continuations: usize,
-        before_native_bytes: usize,
-        after_native_bytes: usize,
-        before_constructions: usize,
-        after_constructions: usize,
-        before_codegen_millis: u128,
-        after_codegen_millis: u128,
-        sharing_passes: usize,
-        indexed_bodies: usize,
-        owned_graph_bodies: usize,
-        graph_comparisons: usize,
-        body_comparisons: usize,
-        sharing_micros: u128,
-        unreachable_functions: usize,
-        before_sharing_unreachable_functions: usize,
-    }
-    #[derive(Debug)]
-    struct Mover {
-        fixture: String,
-        initial_classes: usize,
-        initially_redundant_roots: usize,
-        removed_roots: usize,
-        removed_bodies: usize,
-        removed_native_bytes: usize,
-    }
-
-    let mut paths = ["fixtures2", "fixtures"]
-        .into_iter()
-        .flat_map(|directory| {
-            std::fs::read_dir(directory)
-                .unwrap_or_else(|error| panic!("read {directory}: {error}"))
-                .map(|entry| entry.expect("fixture directory entry").path())
-        })
-        .filter(|path| path.extension().is_some_and(|extension| extension == "fz"))
-        .collect::<Vec<_>>();
-    paths.sort();
-
-    let mut totals = Totals::default();
-    let mut drive_panics = Vec::new();
-    let mut unresolved = Vec::new();
-    let mut codegen_failures = Vec::new();
-    let mut movers = Vec::new();
-    for path in paths {
-        let source = std::fs::read_to_string(&path).expect("fixture source");
-        if !source.contains("def main()") {
-            continue;
-        }
-        totals.candidates += 1;
-
-        let tel = ConfiguredTelemetry::new();
-        let before_sharing = Rc::new(RefCell::new(Vec::<NativeProgram>::new()));
-        let before_sharing_sink = Rc::clone(&before_sharing);
-        tel.attach_raw_event2::<crate::compiler2::RootId, NativeProgram, _>(
-            &["fz", "compiler2", "native_program", "before_sharing"],
-            move |_, _, _, _, program| before_sharing_sink.borrow_mut().push(program.clone()),
-        );
-        let after_sharing = NativeProgramCapture::new();
-        after_sharing.install(&tel);
-        let compiled_bytes = Rc::new(RefCell::new(HashMap::<FnId, usize>::default()));
-        let compiling_functions = Rc::new(RefCell::new(HashMap::<u64, FnId>::default()));
-        let compiling_functions_start = Rc::clone(&compiling_functions);
-        let compiling_functions_stop = Rc::clone(&compiling_functions);
-        let compiled_bytes_sink = Rc::clone(&compiled_bytes);
-        tel.attach_raw_span1_1::<FnId, cranelift_codegen::Context, _, _, _>(
-            &["fz", "codegen", "define_function"],
-            move |_, span_id, _, fn_id| {
-                compiling_functions_start.borrow_mut().insert(span_id, *fn_id);
-            },
-            move |_, span_id, _, _, context| {
-                if let Some(code) = context.compiled_code() {
-                    let fn_id = compiling_functions_stop
-                        .borrow_mut()
-                        .remove(&span_id)
-                        .expect("define stop should pair with its function start");
-                    compiled_bytes_sink.borrow_mut().insert(fn_id, code.code_buffer().len());
-                }
-            },
-            |_, _, _, _| {},
-        );
-
-        let mut compiler = Compiler2::new(tel);
-        compiler.submit_code(CodeSubmission {
-            name: Some(path.display().to_string()),
-            text: source,
-        });
-        let root = compiler.submit_root(RootSubmission {
-            module_name: None,
-            name: "main".to_string(),
-            arity: 0,
-            need: ExecutableNeed::Value,
-        });
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compiler.drive_root_to_dump_stage(root, crate::compiler2::dump::DumpStage::Native)
-        }));
-        let Ok(outcome) = outcome else {
-            drive_panics.push(path.display().to_string());
-            continue;
-        };
-        if outcome.is_err() {
-            unresolved.push((path.display().to_string(), format!("{outcome:?}")));
-            continue;
-        }
-        totals.resolved += 1;
-        let before = before_sharing
-            .borrow()
-            .last()
-            .cloned()
-            .expect("pre-sharing native program");
-        let after = after_sharing.last(root).program;
-        totals.before_sharing_unreachable_functions +=
-            super::native_inventory_test::unreachable_native_functions(&before).len();
-        let unreachable = super::native_inventory_test::unreachable_native_functions(&after);
-        totals.unreachable_functions += unreachable.len();
-        if !unreachable.is_empty() {
-            eprintln!(
-                "native unreachable {}: {:?}",
-                path.display(),
-                unreachable
-                    .iter()
-                    .map(|id| &after.module.fn_by_id(*id).name)
-                    .collect::<Vec<_>>()
-            );
-        }
-        eprintln!(
-            "native inventory {}: before_bodies={} after_bodies={} before_functions={} after_functions={}",
-            path.display(),
-            before.bodies.len(),
-            after.bodies.len(),
-            before.module.fns.len(),
-            after.module.fns.len()
-        );
-        let mut reproduced = before.clone();
-        let sharing_started = std::time::Instant::now();
-        let sharing_work = reproduced.deduplicate_equivalent_sibling_graphs();
-        totals.sharing_micros += sharing_started.elapsed().as_micros();
-        totals.sharing_passes += sharing_work.passes;
-        totals.indexed_bodies += sharing_work.indexed_bodies;
-        totals.owned_graph_bodies += sharing_work.owned_graph_bodies;
-        totals.graph_comparisons += sharing_work.graph_comparisons;
-        totals.body_comparisons += sharing_work.body_comparisons;
-        assert_eq!(reproduced.entry, after.entry);
-        assert_eq!(reproduced.executable_entries, after.executable_entries);
-        assert_eq!(reproduced.bodies, after.bodies);
-        assert_eq!(reproduced.callable_boundaries, after.callable_boundaries);
-        assert_eq!(reproduced.module.fns, after.module.fns);
-        assert_eq!(
-            before
-                .executable_entries
-                .iter()
-                .map(|entry| &entry.key)
-                .collect::<Vec<_>>(),
-            after
-                .executable_entries
-                .iter()
-                .map(|entry| &entry.key)
-                .collect::<Vec<_>>(),
-            "physical sharing must preserve the semantic executable inventory",
-        );
-
-        let count_constructions = |program: &NativeProgram| {
-            program
-                .module
-                .fns
-                .iter()
-                .flat_map(|function| &function.blocks)
-                .flat_map(|block| &block.stmts)
-                .filter(|stmt| matches!(stmt, IrStmt::Let(_, IrPrim::MakeClosure(..))))
-                .count()
-        };
-        let before_physical_executables = before
-            .executable_entries
-            .iter()
-            .map(|entry| entry.fn_id)
-            .collect::<HashSet<_>>()
-            .len();
-        let after_physical_executables = after
-            .executable_entries
-            .iter()
-            .map(|entry| entry.fn_id)
-            .collect::<HashSet<_>>()
-            .len();
-        totals.semantic_executables += after.executable_entries.len();
-        totals.before_physical_executables += before_physical_executables;
-        totals.after_physical_executables += after_physical_executables;
-        totals.before_bodies += before.bodies.len();
-        totals.after_bodies += after.bodies.len();
-        totals.before_continuations += before
-            .bodies
-            .iter()
-            .filter(|body| matches!(body.origin, NativeBodyOrigin::Continuation { .. }))
-            .count();
-        totals.after_continuations += after
-            .bodies
-            .iter()
-            .filter(|body| matches!(body.origin, NativeBodyOrigin::Continuation { .. }))
-            .count();
-        totals.before_constructions += count_constructions(&before);
-        totals.after_constructions += count_constructions(&after);
-
-        let mut siblings = HashMap::<FunctionId, Vec<&crate::compiler2::artifact::NativeExecutableEntry>>::default();
-        for entry in &before.executable_entries {
-            siblings.entry(entry.key.activation.function).or_default().push(entry);
-        }
-        let mut fixture_groups = 0;
-        let mut fixture_redundant = 0;
-        for entries in siblings.values().filter(|entries| entries.len() > 1) {
-            totals.sibling_groups += 1;
-            let mut classes: Vec<Vec<&crate::compiler2::artifact::NativeExecutableEntry>> = Vec::new();
-            for entry in entries {
-                if let Some(class) = classes
-                    .iter_mut()
-                    .find(|class| before.native_cps_graphs_equivalent(&class[0].key, &entry.key))
-                {
-                    class.push(entry);
-                } else {
-                    classes.push(vec![entry]);
-                }
-            }
-            for class in classes.into_iter().filter(|class| class.len() > 1) {
-                totals.equivalent_groups += 1;
-                totals.redundant_executables += class.len() - 1;
-                fixture_groups += 1;
-                fixture_redundant += class.len() - 1;
-            }
-        }
-
-        let mut compile = |label: &str, program: &NativeProgram| {
-            compiled_bytes.borrow_mut().clear();
-            let started = std::time::Instant::now();
-            let result = compiler.compile_native_program_jit_for_test(program);
-            let elapsed = started.elapsed().as_millis();
-            let bytes = compiled_bytes.borrow().values().sum::<usize>();
-            if result.is_err() {
-                codegen_failures.push((path.display().to_string(), label.to_string()));
-            }
-            (result.is_ok(), bytes, elapsed)
-        };
-        let (before_ok, before_bytes, before_millis) = compile("before", &before);
-        let (after_ok, after_bytes, after_millis) = compile("after", &after);
-        eprintln!(
-            "native bytes {}: before={} after={} paired={}",
-            path.display(),
-            before_bytes,
-            after_bytes,
-            before_ok && after_ok
-        );
-        if before_ok && after_ok {
-            totals.codegen_pairs += 1;
-            totals.before_native_bytes += before_bytes;
-            totals.after_native_bytes += after_bytes;
-            totals.before_codegen_millis += before_millis;
-            totals.after_codegen_millis += after_millis;
-        }
-        if fixture_groups != 0 {
-            movers.push(Mover {
-                fixture: path.display().to_string(),
-                initial_classes: fixture_groups,
-                initially_redundant_roots: fixture_redundant,
-                removed_roots: before_physical_executables - after_physical_executables,
-                removed_bodies: before.bodies.len() - after.bodies.len(),
-                removed_native_bytes: before_bytes.saturating_sub(after_bytes),
-            });
-        }
-    }
-
-    let mover_lines = movers
-        .iter()
-        .map(|mover| {
-            format!(
-                "{}: initial_classes={} initially_redundant_roots={} removed_roots={} removed_bodies={} removed_native_bytes={}",
-                mover.fixture,
-                mover.initial_classes,
-                mover.initially_redundant_roots,
-                mover.removed_roots,
-                mover.removed_bodies,
-                mover.removed_native_bytes,
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    eprintln!(
-        "fz-kdt.163 census: {totals:#?}\ndrive_panics={drive_panics:#?}\nunresolved={unresolved:#?}\ncodegen_failures={codegen_failures:#?}\nmovers:\n{mover_lines}"
-    );
-    assert_eq!(
-        totals.before_sharing_unreachable_functions, 0,
-        "native lowering must emit only referenced functions"
-    );
-    assert_eq!(
-        totals.unreachable_functions, 0,
-        "physical sharing must retain reference closure"
-    );
-}
-
 #[test]
 fn compiler2_native_program_joins_callable_resume_before_materializing_closure_call() {
     let tel = ConfiguredTelemetry::new();
@@ -9225,21 +9018,45 @@ const QSORT_SOURCE: &str = "defmodule Q do\n\
      def main(), do: IO.inspect(Q.qsort(Q.gen(50, 42, [])))\n";
 
 /// A partition step reads the head and tail of its cell where they stand: no
-/// call fetches a head, and the runtime's tail is reached only from a link
-/// that carries the terminator flag.
+/// call fetches a head, and a list parameter the program proves proper is read
+/// to its tail with no terminator test and no call to the runtime.
 #[test]
 fn compiler2_native_partition_step_reads_its_cells_without_a_runtime_call() {
     let clif = lowered_clif_of(QSORT_SOURCE, "partition");
     let declared = declared_functions(&clif);
-    assert!(
-        !declared.contains(&"fz_list_head_ref"),
-        "no call fetches a head:\n{clif}"
-    );
+    for runtime in ["fz_list_head_ref", "fz_list_tail_ref"] {
+        assert!(!declared.contains(&runtime), "{runtime} is not called:\n{clif}");
+    }
     let terminator = format!("= {}", fz_runtime::any_value::LIST_LINK_TERMINATOR_MASK as i64);
-    let entered_by = condition_guarding_call(&clif, "fz_list_tail_ref");
     assert!(
-        entered_by.contains(" = band") && entered_by.ends_with(&terminator),
-        "the runtime's tail is entered only from a terminated link: {entered_by}\n{clif}"
+        !clif
+            .lines()
+            .any(|line| line.contains(" = band") && line.ends_with(&terminator)),
+        "a proper list's link carries no terminator flag to test:\n{clif}"
+    );
+}
+
+/// A proper list handed to a callee copied into its caller is read to its
+/// tail with no terminator test and no runtime call: the copy's head
+/// parameters are born with the type the callers prove, as the callee's own
+/// function's are.
+#[test]
+fn compiler2_native_tail_of_a_proper_list_handed_to_a_copied_callee_needs_no_terminator_test() {
+    let source = "defmodule P do\n\
+         \x20 def rest([_ | t]), do: t\n\
+         end\n\
+         def main(), do: IO.inspect(P.rest([1, 2, 3]))\n";
+    let clif = lowered_clif_of(source, "main");
+    let terminator = format!("= {}", fz_runtime::any_value::LIST_LINK_TERMINATOR_MASK as i64);
+    assert!(
+        !clif
+            .lines()
+            .any(|line| line.contains(" = band") && line.ends_with(&terminator)),
+        "a proper list's link carries no terminator flag to test:\n{clif}"
+    );
+    assert!(
+        !declared_functions(&clif).contains(&"fz_list_tail_ref"),
+        "no call reads the tail:\n{clif}"
     );
 }
 
@@ -10486,6 +10303,58 @@ fn an_integer_field_off_a_byte_boundary_is_still_read_by_the_runtime() {
         clif.contains("fz_bs_read_int_ref"),
         "a field at bit 3 is read through the runtime:\n{clif}"
     );
+}
+
+/// A big-endian float64 field at a byte offset the text knows is one 64-bit
+/// load, one byte swap and the finite test, with no call into the runtime.
+#[test]
+fn a_float64_field_at_a_known_byte_offset_is_one_load_one_swap_and_a_finite_test() {
+    let functions = lowered_clif_by_function(concat!(
+        "defmodule P do\n",
+        "  def go(b), do: field(b)\n",
+        "  defp field(<<x :: float, _r :: binary>>), do: x\n",
+        "  defp field(_b), do: 0.0\n",
+        "end\n",
+        "def main(), do: P.go(hd(System.argv()))\n",
+    ));
+    let (_, body) = functions
+        .iter()
+        .find(|(_, text)| text.contains("fsub"))
+        .unwrap_or_else(|| panic!("no function carries the finite test: {functions:#?}"));
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let swaps: Vec<usize> = (0..lines.len()).filter(|at| lines[*at].contains("= bswap ")).collect();
+    assert_eq!(swaps.len(), 1, "one byte swap:\n{body}");
+    let at = swaps[0];
+    let window = &lines[at - 1..=at + 3];
+    let expected = ["= load.i64 ", "= bswap ", "= bitcast.f64 ", "= fsub ", "= fcmp ord "];
+    for (line, wanted) in window.iter().zip(expected) {
+        assert!(line.contains(wanted), "`{line}` is not `{wanted}`:\n{body}");
+    }
+    assert!(
+        !window.iter().any(|line| line.contains("call")),
+        "the float is read with no call into the runtime:\n{body}"
+    );
+    assert!(
+        !body.contains("fz_bs_field_end") && !body.contains("fz_bs_read_float_ref"),
+        "the runtime decoder is not imported:\n{body}"
+    );
+}
+
+/// A float that does not start on a byte, and a float16, are read by the runtime.
+#[test]
+fn a_float_off_a_byte_boundary_and_a_float16_are_read_by_the_runtime() {
+    for pattern in [
+        "<<_flag :: 3, x :: float, _r :: bitstring>>",
+        "<<x :: float-16, _r :: binary>>",
+    ] {
+        let clif = lowered_clif_text(&format!(
+            "defmodule P do\n  def go(b), do: field(b)\n  defp field({pattern}), do: x\n  defp field(_b), do: 0.0\nend\ndef main(), do: P.go(\"abcdefghij\")\n"
+        ));
+        assert!(
+            clif.contains("fz_bs_field_end") && clif.contains("fz_bs_read_float_ref"),
+            "`{pattern}` is decoded by the runtime:\n{clif}"
+        );
+    }
 }
 
 #[test]
@@ -18859,11 +18728,11 @@ end
 }
 
 #[test]
-// Triaged 2026-08-24: blocked on fz-k22, not awaiting triage. It fails with
-// that ticket's exact signature -- "backend value ValueId(0) ... must be bound
-// before runtime use" (native.rs's unbound-value invariant) -- so this test is
-// one of fz-k22's detectors and re-enables with it.
-#[ignore = "blocked on fz-k22: generic Enum HOF leaves a backend value unbound"]
+// Fails today: `rebuild/1`'s caller ignores its return, so runtime demand marks
+// the argument absent while the body still retains `split_list v0` and
+// `reusable_cons source=v0`; native lowering then trips its bound-before-use
+// invariant (`fz2 run` exits 101; `fz2 interp` and `fz2 build` agree).
+#[ignore = "blocked: an ignored reusable-cons return leaves a retained source unbound (fz-sc8.312)"]
 fn compiler2_jit_and_backend_interp_agree_on_list_retention_exit_counters() {
     let source = r#"
 def ping(x), do: x
@@ -21161,7 +21030,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 
@@ -21218,11 +21087,11 @@ defmodule Helpers do
   def triple(x), do: x * 3
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 
   defmacro thrice(x) do
-    quote do: triple(unquote(x))
+    quote do: unquote(__MODULE__).triple(unquote(x))
   end
 end
 
@@ -21278,7 +21147,7 @@ defmodule M do
   def tag(x), do: {:tagged, x}
 
   defmacro tagged(x) do
-    quote do: tag(unquote(x))
+    quote do: unquote(__MODULE__).tag(unquote(x))
   end
 end
 "#
@@ -21335,7 +21204,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 "#
@@ -21397,7 +21266,7 @@ defmodule Foo.Bar do
   def tag(x), do: {:tagged, x}
 
   defmacro tagged(x) do
-    quote do: tag(unquote(x))
+    quote do: unquote(__MODULE__).tag(unquote(x))
   end
 end
 "#
@@ -21454,7 +21323,7 @@ defmodule Foo.Bar do
   def tag(x), do: {:tagged, x}
 
   defmacro tagged(x) do
-    quote do: tag(unquote(x))
+    quote do: unquote(__MODULE__).tag(unquote(x))
   end
 end
 "#
@@ -21504,11 +21373,11 @@ defmodule Helpers do
   def triple(x), do: x * 3
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 
   defmacro thrice(x) do
-    quote do: triple(unquote(x))
+    quote do: unquote(__MODULE__).triple(unquote(x))
   end
 end
 "#;
@@ -21701,7 +21570,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 
@@ -21769,7 +21638,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 
@@ -23174,51 +23043,6 @@ fn compiler2_resolved_drive_is_quiescent() {
         "a settled world re-drives to Resolved",
     );
     assert_eq!(*jobs_ran.borrow(), 0, "a settled world has nothing to do");
-}
-
-#[test]
-#[ignore = "manual end-to-end smoke: shells the release fz2 binary 20x; run when touching the fact engine"]
-fn compiler2_quicksort_cli_builds_are_stable_smoke() {
-    // The original symptom: the same build command produced 2.5MB telemetry
-    // logs or 700MB runaways, decided by the process hash seed. Twenty
-    // builds must produce small logs of identical event counts.
-    let binary = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/release/fz2");
-    assert!(
-        binary.exists(),
-        "build the release binary first: cargo build --release --bin fz2",
-    );
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/01577_quicksort.fz");
-    let mut line_counts = Vec::new();
-    for run in 0..20 {
-        let dir = std::env::temp_dir().join(format!("fz2-smoke-{run}"));
-        let _ = std::fs::create_dir_all(&dir);
-        let log = dir.join("telemetry.jsonl");
-        let out = dir.join("out");
-        let status = std::process::Command::new(&binary)
-            .arg("build")
-            .arg("-o")
-            .arg(&out)
-            .arg("--log-telemetry")
-            .arg(&log)
-            .arg(&fixture)
-            .status()
-            .expect("fz2 build should run");
-        assert!(status.success(), "fz2 build should succeed on run {run}");
-        let bytes = std::fs::metadata(&log).expect("telemetry log").len();
-        assert!(
-            bytes < 8 * 1024 * 1024,
-            "telemetry log must stay in the megabytes on run {run}: {bytes} bytes",
-        );
-        let lines = std::fs::read_to_string(&log).expect("log").lines().count();
-        line_counts.push(lines);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    let min = line_counts.iter().min().expect("runs");
-    let max = line_counts.iter().max().expect("runs");
-    assert!(
-        max <= &(min + min / 10),
-        "event counts must stay in a tight band: {line_counts:?}",
-    );
 }
 
 #[test]
@@ -25089,12 +24913,11 @@ fn a_refused_program_reports_its_one_diagnostic() {
     );
 }
 
-/// One resolution, retained. The provider's macro quotes a call to its own
-/// `helper/1`; the caller never sees that name. What travels with the quoted
-/// call is the provider's exact function, and the head beside it stays the
-/// bare spelling the call was written with.
+/// The provider's macro quotes a call to its own `helper/1` through the
+/// module atom; the caller never writes that name, and its body lowers to the
+/// provider's exact function.
 #[test]
-fn quoted_call_retains_the_provider_function_id() {
+fn quoted_call_names_the_provider_function() {
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
@@ -25116,25 +24939,10 @@ fn quoted_call_retains_the_provider_function_id() {
     let helper = function_id(&functions, "helper", 1);
     let run = function_id(&functions, "run", 0);
 
-    let expanded = compiler
-        .world()
-        .expanded_function_source(run)
-        .expect("expanded source for the macro caller");
-    let (spelling, retained) = retained_quoted_call(&expanded.declared_root().unwrap().cursor())
-        .expect("the expanded call retains its callable");
-    assert_eq!(
-        retained, helper,
-        "the quoted call keeps the callable the provider resolved, not a name to resolve again"
-    );
-    assert_eq!(
-        spelling, "helper",
-        "the head stays the spelling the call was written with; it is display data, not the target"
-    );
-
     assert_eq!(
         lowered_direct_callee(&bodies, run),
         Some(helper),
-        "the caller lowers to the retained function itself"
+        "the caller lowers to the provider function itself"
     );
     assert_eq!(compiler.run_root_interp(root), Ok(107), "7 + 100");
 }
@@ -25164,25 +24972,7 @@ fn item_macro_in_module_qualifies_spliced_fn_names() {
     );
 }
 
-/// The first quoted call under `cursor` that retains a callable, as its head
-/// spelling paired with the function it retained.
-fn retained_quoted_call(cursor: &crate::compiler2::QuotedSourceCursor) -> Option<(String, FunctionId)> {
-    use fz_runtime::any_value::ValueKind;
-    if let Some(node) = cursor.trusted_ast_node().ok().flatten()
-        && let Ok(Some(function)) = node.meta.bound_callable()
-        && let Ok(spelling) = node.head.atom_name()
-    {
-        return Some((spelling.to_string(), function));
-    }
-    let children = match cursor.root().tag() {
-        ValueKind::LIST => cursor.list_items().ok()?,
-        ValueKind::STRUCT => cursor.tuple_items().ok()?,
-        _ => return None,
-    };
-    children.iter().find_map(retained_quoted_call)
-}
-
-const QUOTED_HELPER_PROVIDER: &str = "defmodule FutureMacros do\n  def double(x), do: x * 2\n\n  defmacro twice(x) do\n    quote do: double(unquote(x))\n  end\nend\n";
+const QUOTED_HELPER_PROVIDER: &str = "defmodule FutureMacros do\n  def double(x), do: x * 2\n\n  defmacro twice(x) do\n    quote do: unquote(__MODULE__).double(unquote(x))\n  end\nend\n";
 
 const QUOTED_HELPER_REQUESTER: &str = "defmodule App do\n  alias FutureMacros, as: F\n  require F\n\n  def run(n), do: F.twice(n)\nend\n\ndef main() do\n  App.run(21)\nend\n";
 
@@ -25243,7 +25033,7 @@ fn a_quoted_helper_keeps_its_provider_when_the_requester_arrives_first() {
 }
 
 /// The caller binds `FutureMacros` to a different module entirely. The quoted
-/// helper was resolved where it was written, so the caller's alias has nothing
+/// helper names its module by atom, so the caller's alias has nothing
 /// left to decide.
 #[test]
 fn a_caller_alias_cannot_redirect_a_quoted_helper() {
@@ -25283,11 +25073,10 @@ fn a_caller_alias_cannot_redirect_a_quoted_helper() {
     );
 }
 
-/// Macro classification asks the retained callable what it is. The provider's
-/// macro quotes a call to another of its own macros, and that inner macro
-/// quotes a call to a provider function; no caller can see either name, and a
-/// caller that binds the provider's module name to a decoy cannot redirect
-/// them.
+/// A quoted remote call expands as the macro it names. The provider's macro
+/// quotes a call to another of its own macros, and that inner macro quotes a
+/// call to a provider function, each through the module atom; a caller that
+/// binds the provider's module name to a decoy cannot redirect them.
 #[test]
 fn a_quoted_macro_keeps_its_provider() {
     let tel = ConfiguredTelemetry::new();
@@ -25348,12 +25137,10 @@ fn a_quoted_macro_keeps_its_provider() {
     );
 }
 
-/// A guard helper whose body came from a quote reifies like any other. The
-/// reader that decides what a guard dispatches on has to recognise a retained
-/// callable as a call; one that knows only source spellings finds no callee and
-/// calls the helper impure.
+/// A guard helper whose body came from a quote reifies like any other: the
+/// remote call the quote wrote is a call to the provider's function.
 #[test]
-fn a_quoted_guard_helper_reifies_its_retained_callable() {
+fn a_quoted_guard_helper_reifies_its_provider_call() {
     let tel = ConfiguredTelemetry::new();
     let diagnostics = Capture::new();
     diagnostics.install(&tel, &["fz", "diag"]);
@@ -27287,4 +27074,65 @@ fn a_struct_pattern_has_the_type_of_the_struct_with_its_declared_fields() {
     let ty = settled.return_types().last_for_function(settled.root(), main).return_ty;
     let shown = settled.compiler().display_ty_for_test(ty);
     assert!(shown.contains(":x") && shown.contains(":y"), "main returns {shown}");
+}
+
+/// The instructions of the block that holds the first branch, up to it.
+fn instructions_before_first_branch(clif: &str) -> Vec<&str> {
+    let lines: Vec<&str> = clif.lines().collect();
+    let branch = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("brif "))
+        .unwrap_or_else(|| panic!("a clause pair branches:\n{clif}"));
+    let block = lines[..branch]
+        .iter()
+        .rposition(|line| line.starts_with("block"))
+        .expect("the branch is in a block");
+    lines[block + 1..branch].iter().map(|line| line.trim()).collect()
+}
+
+/// A clause pair `[]` / `[h | t]` over a parameter the plan proves a list tells
+/// the two apart by one test of the ref word's address field against zero: no
+/// kind is cut out of the word, no constant is built and no runtime function is
+/// asked.
+#[test]
+fn compiler2_native_list_clause_pair_on_a_proven_list_tests_empty_with_one_address_test() {
+    for function in ["partition", "append"] {
+        let clif = lowered_clif_of(QSORT_SOURCE, function);
+        let test = instructions_before_first_branch(&clif);
+        let computed: Vec<&str> = test
+            .iter()
+            .filter(|line| !line.contains("iconst"))
+            .filter_map(|line| line.split(" = ").nth(1)?.split_whitespace().next())
+            .collect();
+        assert_eq!(
+            computed,
+            ["band", "icmp"],
+            "{function}: the address field is cut and compared with zero:\n{clif}"
+        );
+        assert!(
+            !declared_functions(&clif).contains(&"fz_type_of"),
+            "{function}: no call reads a kind:\n{clif}"
+        );
+    }
+}
+
+/// A clause pair over a value the plan cannot prove a list still asks `[]` as
+/// one word compare and, when the value is held as a stored pair, its kind as
+/// well, so an integer zero is not `[]`.
+#[test]
+fn compiler2_native_list_clause_pair_on_an_unproven_value_asks_the_kind_of_a_stored_pair() {
+    let source = "defmodule P do\n\
+         \x20 def kind([]), do: :empty\n\
+         \x20 def kind([_ | _]), do: :cons\n\
+         \x20 def kind(_), do: :other\n\
+         end\n\
+         def main(), do: IO.inspect(Enum.map([[], [1], 0, :a], &P.kind/1))\n";
+    let clif = lowered_clif_of(source, "kind");
+    let test = instructions_before_first_branch(&clif);
+    let list_kind = format!("= {}", fz_runtime::any_value::ValueKind::LIST.tag());
+    assert!(
+        test.iter()
+            .any(|line| line.contains(" = icmp eq ") && line.ends_with(&list_kind)),
+        "[] holds only under the list kind:\n{clif}"
+    );
 }
