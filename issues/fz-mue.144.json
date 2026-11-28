@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:47:29Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A warning proven inside library code points at the user's call that handed it the mixed type",
   "type": "bug",
-  "updated_at": "2026-11-28T18:47:29Z"
+  "updated_at": "2026-11-28T18:47:30Z"
 }
