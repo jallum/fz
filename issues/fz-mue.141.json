@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:22Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Next to fz-mue.129.\nDone when: an oracle fixture using Code.eval_quoted/1,2 (binding in, binding out) matches Elixir on interp and run; build behaviour is stated (Elixir evaluates at run time).",
+  "id": "fz-mue.141",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Code.eval_quoted evaluates quoted code as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:22Z"
+}
