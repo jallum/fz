@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T21:35:12Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A reused list cell's source is a use, so a caller that ignores the result does not leave it unbound",
   "type": "bug",
-  "updated_at": "2026-11-28T21:35:12Z"
+  "updated_at": "2026-11-28T21:35:13Z"
 }
