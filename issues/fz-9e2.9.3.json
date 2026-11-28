@@ -6,14 +6,15 @@
   "blocks": [
     "fz-9e2.9.4"
   ],
+  "closed_at": "2026-11-28T18:17:57Z",
   "created": "2026-11-25T13:25:57Z",
   "description": "Approved by the user, 2026-11-25 (relayed by Binary Handling). Design page: https://claude.ai/artifact/G3uisyUkNWhnfjeTTuctFS. Deletes receive's fz_bs_field_end, read_int_ref and read_binary_ref calls (1,488 -\u003e ~30). Adds a parity test of the prim.rs bounds emitters against field_end (user approved keeping both implementations).",
   "id": "fz-9e2.9.3",
   "labels": [],
   "parent": "fz-9e2.9",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Receive lowers a binary pattern inline",
   "type": "task",
-  "updated_at": "2026-11-25T13:26:06Z"
+  "updated_at": "2026-11-28T18:17:57Z"
 }
