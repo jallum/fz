@@ -2,14 +2,15 @@
   "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:27:17Z",
   "created": "2026-11-27T21:52:48Z",
   "description": "Proposed by fz-engine (2026-11-27); measured alone on base a4d2f2898, evidence /Users/j5n/Workspace/fz-probes/zq35/r8a/. Independent of the fold work.\nFact: an emptiness question that has been answered is not asked again while its root is open.\nMeasured on develop:\n- The type-level test for fixture 01968's hardest system asks 7,310,572 questions without the memo and 19,195 with it.\n- lib 2,891 pass; CLI, distiller and exception-cost tests pass; no pin moves; 0 of 1,514 fixture plans change.\n- 44 of 45 probe programs are unchanged; e2 goes from a 60 s timeout to its diagnostic in 3 s.\n- Memo-vs-recompute cross-check: 0 mismatches over at least 671,744 answers in lib, 142,848 in the matrix, and 4.87M on the fold candidate.\n- Size: +33/−4, including a 3-line counter that the test reads.\nHonest limit: on develop's fixtures it changes no time today (01968 takes 0.3 s either way). Its worth is that a multi-round solve cannot blow up.\nOne question, one implementation: fz-53f.4 made the emptiness memo a stack of the descriptors on the current path. This memo must be that same authority, extended, not a second cache beside it. State in the commit how the two relate.\nDone when: the 01968 type-level test pins the question count (a work pin, not a clock) at the memo's figure; e2 reaches its diagnostic and is a fixture with expected.diagnostics; the cross-check runs in a test; and no plan or pin changes elsewhere.",
   "id": "fz-9zq.40",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "An emptiness question answered once is not asked again while its root is open",
   "type": "task",
-  "updated_at": "2026-11-27T21:52:49Z"
+  "updated_at": "2026-11-28T22:27:17Z"
 }
