@@ -9225,21 +9225,45 @@ const QSORT_SOURCE: &str = "defmodule Q do\n\
      def main(), do: IO.inspect(Q.qsort(Q.gen(50, 42, [])))\n";
 
 /// A partition step reads the head and tail of its cell where they stand: no
-/// call fetches a head, and the runtime's tail is reached only from a link
-/// that carries the terminator flag.
+/// call fetches a head, and a list parameter the program proves proper is read
+/// to its tail with no terminator test and no call to the runtime.
 #[test]
 fn compiler2_native_partition_step_reads_its_cells_without_a_runtime_call() {
     let clif = lowered_clif_of(QSORT_SOURCE, "partition");
     let declared = declared_functions(&clif);
-    assert!(
-        !declared.contains(&"fz_list_head_ref"),
-        "no call fetches a head:\n{clif}"
-    );
+    for runtime in ["fz_list_head_ref", "fz_list_tail_ref"] {
+        assert!(!declared.contains(&runtime), "{runtime} is not called:\n{clif}");
+    }
     let terminator = format!("= {}", fz_runtime::any_value::LIST_LINK_TERMINATOR_MASK as i64);
-    let entered_by = condition_guarding_call(&clif, "fz_list_tail_ref");
     assert!(
-        entered_by.contains(" = band") && entered_by.ends_with(&terminator),
-        "the runtime's tail is entered only from a terminated link: {entered_by}\n{clif}"
+        !clif
+            .lines()
+            .any(|line| line.contains(" = band") && line.ends_with(&terminator)),
+        "a proper list's link carries no terminator flag to test:\n{clif}"
+    );
+}
+
+/// A proper list handed to a callee copied into its caller is read to its
+/// tail with no terminator test and no runtime call: the copy's head
+/// parameters are born with the type the callers prove, as the callee's own
+/// function's are.
+#[test]
+fn compiler2_native_tail_of_a_proper_list_handed_to_a_copied_callee_needs_no_terminator_test() {
+    let source = "defmodule P do\n\
+         \x20 def rest([_ | t]), do: t\n\
+         end\n\
+         def main(), do: IO.inspect(P.rest([1, 2, 3]))\n";
+    let clif = lowered_clif_of(source, "main");
+    let terminator = format!("= {}", fz_runtime::any_value::LIST_LINK_TERMINATOR_MASK as i64);
+    assert!(
+        !clif
+            .lines()
+            .any(|line| line.contains(" = band") && line.ends_with(&terminator)),
+        "a proper list's link carries no terminator flag to test:\n{clif}"
+    );
+    assert!(
+        !declared_functions(&clif).contains(&"fz_list_tail_ref"),
+        "no call reads the tail:\n{clif}"
     );
 }
 
