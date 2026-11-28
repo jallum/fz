@@ -52,6 +52,7 @@
 //! rediscover it.
 
 use crate::ast::{BitType, Endian};
+use crate::fz_ir::{BitMatchField, BitSizeIr};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod demand;
@@ -331,6 +332,23 @@ impl BitstringFieldShape {
             BitType::Binary if self.rest_proven_whole => BitType::Bits,
             kind => kind,
         }
+    }
+
+    /// The field as a match reads it, when its size is absent or a literal.
+    pub(crate) fn literal_field(&self) -> Option<BitMatchField> {
+        let size = match &self.size {
+            None => None,
+            Some(BitstringFieldSize::Literal(bits)) => Some(BitSizeIr::Literal(*bits)),
+            Some(_) => return None,
+        };
+        Some(BitMatchField {
+            ty: self.runtime_kind(),
+            size,
+            endian: self.endian,
+            signed: self.signed,
+            unit: self.unit,
+            is_last: false,
+        })
     }
 
     /// Whether the field spans whole bytes by what the pattern says alone

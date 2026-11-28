@@ -14,6 +14,7 @@ pub(crate) use crate::types::{ClosureTypes, LiteralTypes, RenderTypes, Types};
 mod atom_compare;
 mod binary_compare;
 mod binary_slice;
+mod bit_match;
 mod bitstring_literal;
 mod clif;
 pub(crate) mod closure;

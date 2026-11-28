@@ -10246,6 +10246,35 @@ fn compiler2_native_lowering_narrows_c_int_arguments_and_sign_extends_c_int_resu
     );
 }
 
+/// A receive on binary literals tests each field the way a function clause
+/// does: the generated matcher reads the bounds and the bytes inline and
+/// imports no `fz_bs_*` function.
+#[test]
+fn a_receive_on_binary_literals_imports_no_bitstring_function() {
+    let clif = lowered_clif_text(concat!(
+        "def main() do\n",
+        "  send(self(), \"false\")\n",
+        "  receive do\n",
+        "    \"true\" -> 1\n",
+        "    \"false\" -> 2\n",
+        "  end\n",
+        "end\n",
+    ));
+    assert!(
+        clif.contains("fz_receive") || clif.contains("; fn"),
+        "the dump lists the program:\n{clif}"
+    );
+    let imports: Vec<&str> = clif
+        .lines()
+        .filter_map(|line| line.split_once(" = ").map(|(_, symbol)| symbol))
+        .filter(|symbol| symbol.starts_with("fz_bs_"))
+        .collect();
+    assert!(
+        imports.is_empty(),
+        "a receive matches a binary literal with inline loads, but imports {imports:?}:\n{clif}"
+    );
+}
+
 /// A walk over a binary one byte at a time resolves the binary inline and
 /// loads each byte: the generated code never asks the runtime for the bit
 /// length or reads an integer field through it.

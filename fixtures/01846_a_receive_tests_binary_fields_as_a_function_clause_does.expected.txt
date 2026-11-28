@@ -1,0 +1,41 @@
+{:word, "true", 1}
+{:word, "null", 2}
+{:word, "false", 3}
+{:word, "fals", 0}
+{:word, "falsey", 0}
+{:word, "", 0}
+{:word, "tru", 0}
+{:word, true, 0}
+{:word, 7, 0}
+{:counted, <<4, 82, 1::size(4)>>, {:bang, 4, 5}}
+{:counted, "\b\a?", {:plain, 8, 7, "?"}}
+{:counted, "\b\a!x", {:bang, 8, 7}}
+{:counted, "\b", :none}
+{:counted, <<0, 33>>, {:bang, 0, 0}}
+{:counted, <<4, 83, 15::size(4)>>, {:plain, 4, 5, "?"}}
+{:doubled, <<2, 87, 10::size(4)>>, {:z, 2, 5}}
+{:doubled, <<2, 87, 9::size(4)>>, {:any, 2, 5}}
+{:doubled, <<1, 94, 158, 2::size(2)>>, {:z, 1, 1}}
+{:doubled, <<3>>, :none}
+{:fields, "", :invalid}
+{:fields, "é", {:char, 233, ""}}
+{:fields, "éa", {:char, 233, "a"}}
+{:fields, "xx", {:x_after, 120}}
+{:fields, "ax", {:x_after, 97}}
+{:fields, <<255>>, :invalid}
+{:fields, "日本", {:char, 26085, "本"}}
+{:fields, "日x", {:x_after, 26085}}
+{:floats, <<63, 248, 0, 0, 0, 0, 0, 0, 1, 114>>, {:one_after_float, "r"}}
+{:floats, <<63, 248, 0, 0, 0, 0, 0, 0, 2>>, {:float32, <<0, 0, 0, 0, 2>>}}
+{:floats, <<63, 192, 0, 0, 115>>, {:float32, "s"}}
+{:floats, <<1, 2, 3>>, :no_float}
+{:integers, <<1, 2, 3, 114>>, {513, 3, "r"}}
+{:integers, <<255, 255, 128>>, {-1, -128, ""}}
+{:integers, <<1, 2>>, :short}
+{:integers, <<0, 128, 127, 9>>, {-32768, 127, "\t"}}
+{:rest, "GET /a", {:get, "/a"}}
+{:rest, "GET ", {:get, ""}}
+{:rest, "GE", {:tail, "E"}}
+{:rest, "x", {:tail, ""}}
+{:rest, "", :empty}
+{:rest, <<1::size(3)>>, :empty}

@@ -709,7 +709,9 @@ fn emit_receive_dispatch_bodies<M: cranelift_module::Module>(
     dispatch_fn_ids: &ReceiveDispatchFnIds,
     receive_matched_sites: &[(FnId, BlockId)],
     tel: &impl RawSpanTelemetry,
+    output: &mut dyn super::super::dump::RequestedOutputSink,
 ) -> Result<(), CodegenError> {
+    let wants_clif = output.wants_clif();
     for (fn_id, blk_id) in receive_matched_sites {
         let f = module.fn_by_id(*fn_id);
         let blk = f.block(*blk_id);
@@ -740,6 +742,8 @@ fn emit_receive_dispatch_bodies<M: cranelift_module::Module>(
                     )?;
                 }
             }
+            let mut list = |text: &str| output.clif(module, *fn_id, text);
+            let listing = wants_clif.then_some(&mut list as &mut dyn FnMut(&str));
             emit_receive_dispatch_body(
                 m,
                 fbctx,
@@ -751,6 +755,7 @@ fn emit_receive_dispatch_bodies<M: cranelift_module::Module>(
                 pinned.as_slice(),
                 clauses.as_slice(),
                 dispatch,
+                listing,
             )?;
         }
     }
@@ -1173,6 +1178,7 @@ pub(crate) fn compile_with_backend_surface<
         &receive_dispatch_fn_ids,
         &receive_matched_sites,
         tel,
+        output,
     )?;
 
     emit_mid_flight_cont_bodies(

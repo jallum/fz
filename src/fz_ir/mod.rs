@@ -190,6 +190,50 @@ impl BitMatchField {
     }
 }
 
+/// What the program text says of where a bitstring field starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FieldStart {
+    /// This many bits from the first bit of the binary.
+    Fixed(u64),
+    /// Past the position of a cursor, by this many bits when the text says.
+    PastCursor(Option<u64>),
+    /// Somewhere only the running program knows.
+    Unknown,
+}
+
+/// Where a whole-byte integer field is loaded from, when its start is known to
+/// be on a byte boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldLoad {
+    /// This many bytes from the binary's first byte.
+    FromFirstByte(u32),
+    /// At the byte the position names.
+    AtPosition,
+}
+
+impl FieldStart {
+    /// The start of the field after one that spans `extent` bits, when the
+    /// text says how many.
+    pub fn advanced_by(self, extent: Option<u64>) -> Self {
+        match (self, extent) {
+            (Self::Fixed(at), Some(extent)) => Self::Fixed(at + extent),
+            (Self::PastCursor(Some(offset)), Some(extent)) => Self::PastCursor(Some(offset + extent)),
+            (Self::PastCursor(_), _) => Self::PastCursor(None),
+            (Self::Fixed(_) | Self::Unknown, _) => Self::Unknown,
+        }
+    }
+
+    /// How a whole-byte integer field that starts here is loaded from the
+    /// binary's address, when the text puts its start on a byte boundary.
+    pub fn load(self) -> Option<FieldLoad> {
+        match self {
+            Self::Fixed(at) if at % 8 == 0 => Some(FieldLoad::FromFirstByte((at / 8) as u32)),
+            Self::PastCursor(Some(offset)) if offset % 8 == 0 => Some(FieldLoad::AtPosition),
+            Self::Fixed(_) | Self::PastCursor(_) | Self::Unknown => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FnId(pub u32);
 

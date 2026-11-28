@@ -449,8 +449,9 @@ and ends on a byte boundary, is at most 64 bytes and is not the whole source, as
 counted as a `Bitstring` site (one object size when the length is a constant, five sizes for a length
 known only at run time), and calls the function on a cold path for every other window. The bytes
 address is read from both possible words and chosen by the source's kind, so the source's form costs no
-branch. The receive dispatch bodies and the interpreter call `fz_bs_read_binary_ref`, which reads the
-field's width from its spec and calls `fz_bs_slice_ref`.
+branch. The receive dispatch bodies call `fz_bs_slice_ref` directly, as the native call does on its cold
+path, because they are entered from Rust and have no pinned heap to place a copy in. The interpreter calls
+`fz_bs_read_binary_ref`, which reads the field's width from its spec and makes the same call.
 
 A construction of whole-byte integers and binaries is not a row: `fz_bs_build` takes a variable number
 of segments, and the table's rows have fixed arguments. `native_codegen/construction.rs` is its own

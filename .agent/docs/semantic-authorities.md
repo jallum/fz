@@ -210,10 +210,10 @@ Bitstring matching carries the reader as a bit position (a raw int). The
 bounds check is emitted arithmetic (`BitFieldFits`, `BitFieldNext`), and
 `BitReadField` cannot miss: `fz_bs_read_int_ref` returns a raw int and a binary
 field is the window `fz_bs_slice_ref` slices; `fz_bs_read_binary_ref` computes
-the field's width and makes the same call for the interpreter and the receive
-dispatch bodies. Neither re-checks the field: every reader proves it first
-(`BitFieldFits` in native regions, `bs_field_end` in the receive matcher and
-the interpreter's dispatch, and a cursor's own construction for a rest made
+the field's width and makes the same call for the interpreter. Neither
+re-checks the field: every reader proves it first (the emitted bounds
+arithmetic in native regions and in the receive matcher, `bs_field_end` in the
+interpreter's dispatch, and a cursor's own construction for a rest made
 whole), and `fz_bs_read_binary_ref` and `Heap::slice` check the claim with a
 `debug_assert!`. Native code reads a whole-byte field
 without the runtime. `BitstringBitLen` and `BitstringBase` branch inline on the
@@ -243,13 +243,22 @@ positions by statically sized fields. The base is a raw address, safe only
 because the heap moves objects only at a quantum boundary, which compiled code
 reaches at a call or a back edge, and neither occurs inside a dispatch.
 Every other field (rest, signed, little-endian, unaligned
-or dynamically sized position, float, utf) keeps its runtime call, as does the
-receive matcher. A little-endian integer field of any width (and `native` on a little-endian host) has one
+or dynamically sized position, float, utf) keeps its runtime call. A little-endian integer field of any width (and `native` on a little-endian host) has one
 definition, `apply_endian_for_write` and its inverse `apply_endian_for_read` in `runtime/src/bitstr.rs`: the
 whole low bytes first, then the remaining `width % 8` high bits as the final partial byte, as Elixir spells it
 (fixture 01831). Construction and every match read it through the runtime; no inline load swaps a
-little-endian field. The receive matcher and the interpreter
-share the arithmetic through `bs_field_end`. The CLAUSE HEAD is lowered once,
+little-endian field. The field emitters live in
+`native_codegen/bit_match.rs` (extent, fit, next position, the runtime reads and
+the byte loads), and the native lowering of the `BitField*` prims and the
+receive matcher's `emit_bitstring_test` both call them, so a receive tests and
+reads a field with the instructions a function clause does: a literal
+`"true"` or `"false"` costs inline compares and loads and no runtime call. The
+receive matcher tracks where each field starts with `FieldStart`, as the native
+region does, and resolves the binary's base once per field-run question. It
+slices a `binary` or `bits` field through `fz_bs_slice_ref`. The interpreter runs the
+runtime's `bs_field_end`, which is the definition; `bit_match_test.rs` proves the
+emitters equal it over kinds, sizes, units, signedness, byte orders, positions and
+lengths. The CLAUSE HEAD is lowered once,
 into the entry dispatch region that selects the clause and hands it the values
 it binds. A dispatch region (`lower_bitstring_region`, `Dispatch::read_bitstring`,
 `emit_bitstring_test`) emits `BitReadField` for a field only when
