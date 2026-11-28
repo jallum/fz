@@ -5,7 +5,7 @@
     "fz-9x7.44.15"
   ],
   "created": "2026-11-28T22:19:05Z",
-  "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit rows 9, 10, 27, 28: hd(typed_list) and tl(typed_list) are `any` today. hd/tl are guard functions (compiler2_test.rs:556, fixture 01104).\nFixtures 01870, 01869 and 01156 use hd([...]) as an opaque `any` source; give them another opaque source first (in the same commit, explained). Check 01338, 00621, 01746 and 01747 too.\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit.",
+  "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit rows 9, 10, 27, 28: hd(typed_list) and tl(typed_list) are `any` today. hd/tl are guard functions (compiler2_test.rs:556, fixture 01104).\nFixtures 01870, 01869 and 01156 use hd([...]) as an opaque `any` source; give them another opaque source first (in the same commit, explained). Check 01338, 00621, 01746 and 01747 too.\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit.\n\nBlocks fz-9x7.44.15 (Callables), which lowers the number-valued results of hd, tl, elem and map value reads once their types are known; this ticket types them, that one lowers them.",
   "id": "fz-sc8.318",
   "labels": [],
   "parent": "fz-sc8",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "hd/1 and tl/1 return the list's element and tail types",
   "type": "task",
-  "updated_at": "2026-11-28T22:19:32Z"
+  "updated_at": "2026-11-28T22:19:39Z"
 }
