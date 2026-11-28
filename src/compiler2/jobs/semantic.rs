@@ -12,6 +12,7 @@ use std::rc::Rc;
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::pattern::LastResort;
+use crate::function_surface::ExternReads;
 use crate::ground_value::GroundValue;
 use crate::literal_term::LiteralTerm;
 use crate::modules::identity::ModuleName;
@@ -1170,7 +1171,7 @@ fn forwarded_read(world: &mut World, function: FunctionId) -> Option<ForwardedRe
         | NamespaceSymbol::Splice(_) => return None,
     };
     world.function_defined_revision(callee)?;
-    surface_reads(world, callee).map(|_| forwarded)
+    matches!(surface_reads(world, callee), Some(ExternReads::TupleField)).then_some(forwarded)
 }
 
 /// What the first clause of `function` says before anything is looked up: the
@@ -3199,16 +3200,29 @@ fn activation_contract_return(
     let (_, applied_contract) =
         refine_function_call_surface(world, tel, function, input_types.to_vec(), caller_owner, violation_span)?;
     let declared = applied_contract_return(applied_contract);
-    Ok(match (surface_reads(world, function), declared) {
-        (Some(crate::function_surface::ExternReads::TupleField), Some(_)) => {
-            let tuple = input_types[0];
-            Some(world.types_mut().tuple_any_field_type(&tuple))
-        }
-        (_, declared) => declared,
-    })
+    Ok(declared.map(|declared| match surface_reads(world, function) {
+        Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
+        None => declared,
+    }))
 }
 
-fn surface_reads(world: &World, function: FunctionId) -> Option<crate::function_surface::ExternReads> {
+/// What a `reads:` extern returns for one row of input types: the part of
+/// argument 0 its tail names, met with its declared return.
+fn reads_return(types: &mut Types, reads: ExternReads, input_types: &[Ty], declared: Ty) -> Ty {
+    let Some(argument) = input_types.first() else {
+        return declared;
+    };
+    let read = match reads {
+        ExternReads::TupleField => Some(types.tuple_any_field_type(argument)),
+        ExternReads::Map(reading) => types.read_map(argument, reading),
+    };
+    match read {
+        Some(read) => types.intersect(declared, read),
+        None => declared,
+    }
+}
+
+fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {
     world.function_definition(function).1.extern_reads
 }
 

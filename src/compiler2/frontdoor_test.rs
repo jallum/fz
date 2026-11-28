@@ -639,7 +639,7 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
         ),
         (
             "extern \"C\" defp f(integer) :: integer, throws: ArithmeticError\n",
-            "expected `raises:`, `delivers:` or `projects:` after the extern return type, got `throws:`; an extern takes one of them",
+            "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got `throws:`; an extern takes one of them",
         ),
         (
             "extern \"fz\" defp f(any) :: none, delivers: :panic\n",
@@ -648,6 +648,10 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
         (
             "extern \"fz\" defp f(any) :: integer, projects: :length\n",
             "`projects:` names the property the extern reads, `:arity`, `:tuple_size`, `:map_size` or `:byte_size`, got the atom `:length`",
+        ),
+        (
+            "extern \"fz\" defp f(any) :: any, reads: :pairs\n",
+            "`reads:` names what the extern returns, `:field`, `:keys`, `:values` or `:entries`, got the atom `:pairs`",
         ),
         (
             "extern \"fz\" defp f(any) :: none, delivers: Throw\n",
@@ -659,6 +663,23 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
             .expect_err("a malformed extern option is a parse error");
         assert!(error.msg.contains(message), "{source}: {error:?}");
     }
+}
+
+#[test]
+fn compiler2_frontdoor_extern_reads_keeps_the_part_of_the_map_it_lists_with_the_declaration() {
+    let tel = ConfiguredTelemetry::new();
+    let root = parse_quoted_program(
+        "extern_reads.fz",
+        "extern \"fz\" defp fz_map_keys(map) :: any, reads: :keys\n",
+        &tel,
+    )
+    .expect("an extern that declares what it lists parses");
+    let form = root.cursor().list_items().unwrap()[0]
+        .ast_node(&root.sources)
+        .unwrap()
+        .unwrap();
+    let details = form.tail.list_items().unwrap()[1].map_entries().unwrap();
+    assert_eq!(map_value(&details, "reads").atom_name().unwrap(), "keys");
 }
 
 #[test]

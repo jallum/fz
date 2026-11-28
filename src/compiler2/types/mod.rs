@@ -46,7 +46,8 @@ use children::ChildRole;
 use memo::TyMemo;
 
 pub use crate::types::{
-    BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, Sigma, TypeVarId,
+    BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, MapReading, Sigma,
+    TypeVarId,
 };
 
 pub use arrow_match::ArrowMatch;
@@ -2329,6 +2330,89 @@ impl Types {
             }
         };
         Some(self.intern(held))
+    }
+
+    /// What the maps of `map` can hold, one `(key type, value type)` per slot:
+    /// each named key with its field's type (a key that must be absent holds
+    /// nothing), and each kind of key the type writes with that kind's type.
+    /// A map that writes every kind of key holds one slot for all of them: any
+    /// key, with the union of the kinds' value types, so a map that writes no
+    /// kind of key (every kind holds `any`) holds anything under any key. A
+    /// union lists the slots of each member; a member that is no single
+    /// signature holds anything under any key. `None` when the type has no map
+    /// in it.
+    pub fn map_entries(&mut self, map: &Ty) -> Option<Vec<(Ty, Ty)>> {
+        let clauses: Vec<Vec<Slot>> = self
+            .descr(map)
+            .maps
+            .iter()
+            .map(|conj| clause_slots(self, &conj.pos))
+            .collect();
+        if clauses.is_empty() {
+            return None;
+        }
+        let mut entries: Vec<(Ty, Ty)> = Vec::new();
+        for slot in clauses.into_iter().flatten() {
+            let key = self.slot_key_ty(&slot.key);
+            let value = slot
+                .values
+                .into_iter()
+                .fold(self.core.none, |held, ty| self.union(held, ty));
+            if !entries.contains(&(key, value)) {
+                entries.push((key, value));
+            }
+        }
+        Some(entries)
+    }
+
+    /// The list `reading` names over what `map` can hold: the keys' union,
+    /// the values' union, or the union of the `{key, value}` pairs, which
+    /// keeps each key with its own value. `None` when the type has no map in
+    /// it.
+    pub fn read_map(&mut self, map: &Ty, reading: MapReading) -> Option<Ty> {
+        let entries = self.map_entries(map)?;
+        let mut held = self.core.none;
+        for (key, value) in entries {
+            let part = match reading {
+                MapReading::Keys => key,
+                MapReading::Values => value,
+                MapReading::Entries => self.tuple(&[key, value]),
+            };
+            held = self.union(held, part);
+        }
+        Some(self.list(held))
+    }
+
+    /// The type of the keys a slot holds: a named key's own atom, the integers
+    /// for an integer key, the kind's type for a kind, every key for all kinds.
+    fn slot_key_ty(&mut self, key: &SlotKey) -> Ty {
+        match key {
+            SlotKey::Field(MapKey::Atom(name)) => self.atom_lit(name),
+            SlotKey::Field(MapKey::Int(n)) => self.int_lit(*n),
+            SlotKey::Kind(domain) => self.domain_ty(*domain),
+            SlotKey::EveryKey => self.core.any,
+        }
+    }
+
+    fn domain_ty(&mut self, domain: MapDomain) -> Ty {
+        match domain {
+            MapDomain::Atom => self.atom(),
+            MapDomain::Binary => self.str_t(),
+            MapDomain::BitstringNoBinary => self.bitstring_no_binary(),
+            MapDomain::Integer => self.int(),
+            MapDomain::Float => self.float(),
+            MapDomain::Pid => self.pid(),
+            MapDomain::Reference => self.reference(),
+            MapDomain::CPointer => self.c_pointer(),
+            MapDomain::Fun => self.fun_top(),
+            MapDomain::Tuple => self.tuple_top(),
+            MapDomain::Map => self.map_top(),
+            MapDomain::List => self.any_list(),
+            MapDomain::Resource => {
+                let any = self.core.any;
+                self.resource(any)
+            }
+        }
     }
 
     /// Whether a read of `key` in `map` may find nothing: some map the type
@@ -4850,6 +4934,59 @@ fn value_at_exact(cx: TyCtx<'_>, d: &Descr, key: &MapKey) -> Option<Descr> {
         acc = Some(acc.map_or(payload.clone(), |held| held.union(cx, &payload)));
     }
     acc
+}
+
+/// The keys one slot of a map clause holds.
+enum SlotKey {
+    Field(MapKey),
+    Kind(MapDomain),
+    EveryKey,
+}
+
+/// One slot of a map clause before its types are joined: its keys, and each
+/// value type it holds under them.
+struct Slot {
+    key: SlotKey,
+    values: Vec<Ty>,
+}
+
+/// The slots one map clause holds. A clause of exactly one signature holds a
+/// slot for each field it names and for each kind it writes, or one slot for
+/// every key when it writes every kind. A clause that is no single signature
+/// constrains no key.
+fn clause_slots(types: &Types, pos: &[MapSig]) -> Vec<Slot> {
+    let any = types.core.any;
+    let [sig] = pos else {
+        return vec![Slot {
+            key: SlotKey::EveryKey,
+            values: vec![any],
+        }];
+    };
+    let none = types.core.none;
+    let named = sig
+        .fields
+        .iter()
+        .filter(|(_, field)| !(field.optional && field.ty == none))
+        .map(|(key, field)| Slot {
+            key: SlotKey::Field(key.clone()),
+            values: vec![field.ty],
+        });
+    let written: Vec<(MapDomain, Ty)> = sig.domains.iter().filter(|(_, ty)| *ty != none).collect();
+    let kinds: Vec<Slot> = if written.len() == MapDomain::ALL.len() {
+        vec![Slot {
+            key: SlotKey::EveryKey,
+            values: written.into_iter().map(|(_, ty)| ty).collect(),
+        }]
+    } else {
+        written
+            .into_iter()
+            .map(|(domain, ty)| Slot {
+                key: SlotKey::Kind(domain),
+                values: vec![ty],
+            })
+            .collect()
+    };
+    named.chain(kinds).collect()
 }
 
 /// Whether some map of `d` lacks `key` as a required field, a resource

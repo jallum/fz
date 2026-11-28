@@ -756,8 +756,9 @@ impl<'t> FrontDoorParser<'t> {
 
     /// The one option an extern may carry after its return type: `raises:`
     /// for a result that can fail, `delivers:` for a call that hands its
-    /// argument to the nearest handler, or `projects:` for a call that reads
-    /// one property of its argument and nothing else.
+    /// argument to the nearest handler, `projects:` for a call that reads
+    /// one property of its argument and nothing else, or `reads:` for a call
+    /// that lists the keys, values or entries of its map.
     fn parse_extern_option(&mut self, abi: &str) -> Result<ExternOption, FrontDoorError> {
         self.skip_newlines();
         match self.bump() {
@@ -766,7 +767,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::KwKey(key) if key == "projects" => self.parse_extern_projects(),
             Tok::KwKey(key) if key == "reads" => self.parse_extern_reads(),
             other => Err(self.error(format!(
-                "expected `raises:`, `delivers:` or `projects:` after the extern return type, got {}; an extern takes one of them",
+                "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got {}; an extern takes one of them",
                 describe_token(other)
             ))),
         }
@@ -799,14 +800,15 @@ impl<'t> FrontDoorParser<'t> {
         }
     }
 
-    /// What a `reads:` extern returns: `:field`, a field of its tuple argument.
+    /// What a `reads:` extern returns: `:field`, a field of its tuple argument,
+    /// or `:keys`, `:values` or `:entries`, the list of that part of its map.
     fn parse_extern_reads(&mut self) -> Result<ExternOption, FrontDoorError> {
         match self.bump() {
             Tok::Atom(name) if crate::function_surface::ExternReads::from_name(name).is_some() => {
                 Ok(ExternOption::Reads(self.builder.atom(name)))
             }
             other => Err(self.error(format!(
-                "`reads:` names what the extern returns, `:field`, got {}",
+                "`reads:` names what the extern returns, `:field`, `:keys`, `:values` or `:entries`, got {}",
                 describe_token(other)
             ))),
         }

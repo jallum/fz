@@ -741,34 +741,48 @@ quoted extern map as `projects`, and `decode_extern_fn` carries it on
 that compares the extern's result with an integer constant ask the property as
 a dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
 
-### A call that reads a field of its tuple argument
+### A call whose result is read from its argument
 
-An extern whose result is some field of the tuple it is given says so:
+An extern whose result is part of the tuple or map it is given says which part:
 
 ```fz
 extern "fz" defp fz_tuple_elem(any, integer) :: any, reads: :field
+extern "fz" defp fz_map_keys(map) :: any, reads: :keys
 ```
 
-`parse_extern_reads` accepts `:field`, the closed set `ExternReads` names. The
-property rides the quoted extern map as `reads`, and `decode_extern_fn` carries
-it on `FunctionSurface::extern_reads`. Argument 0 is the tuple and argument 1
-the index.
+`parse_extern_reads` accepts `:field`, `:keys`, `:values` and `:entries`, the
+closed set `ExternReads` names (`src/function_surface.rs`); the three map parts
+are `MapReading` (`src/types/map.rs`). The tail rides the quoted extern map as
+`reads`, and `decode_extern_fn` carries it on `FunctionSurface::extern_reads`.
+Argument 0 is the tuple or the map. `activation_contract_return` in
+`jobs/semantic.rs` reads argument 0's type with `reads_return` and meets it
+with the declared return, so the declared `:: any` is only the physical lane:
 
-The extern's return is the union of the tuple argument's fields
-(`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
-arity the type admits), or `any` when the argument constrains no tuple, so the
-declared `:: any` is only the physical lane. `activation_contract_return` in
-`jobs/semantic.rs` applies it. `lib/kernel.fz` marks `fz_tuple_elem`, which
-`Kernel.elem/2` calls once its guard has passed.
+- `:field` is the union of the tuple argument's fields
+  (`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
+  arity the type admits), or `any` when the argument constrains no tuple.
+  `lib/kernel.fz` marks `fz_tuple_elem`, which `Kernel.elem/2` calls once its
+  guard has passed.
+- `:keys`, `:values` and `:entries` are the list of that part of the map's type
+  (`Types::read_map`, see [set-theoretic types](set-theoretic-types.md)), so
+  `Map.keys` of a `%{binary => integer}` is `[binary]`, `Map.values`
+  `[integer]` and `Map.to_list` `[{binary, integer}]`; every `Enum` call and
+  `for` over a map reads its elements from `Map.to_list`. `lib/maps.fz` marks
+  `fz_map_keys` (`:keys`), `fz_map_values` (`:values`) and `fz_map_to_list`
+  (`:entries`). The runtime extern and the lists it builds are unchanged: the
+  declaration only says what they hold.
 
-A function that forwards to such an extern carries the property to its callers
-(`forwarded_read` in `jobs/semantic.rs`): its first clause body is a call of
-the extern with two of its own parameters as plain variables. At a call of that
-function with an integer constant for the index parameter, the result is
-narrowed to `tuple_field_type(T, N)`, field N of the argument's tuple type T
+A function that forwards to a `:field` extern carries the property to its
+callers (`forwarded_read` in `jobs/semantic.rs`): its first clause body is a
+call of the extern with two of its own parameters as plain variables. At a call
+of that function with an integer constant for the index parameter, the result
+is narrowed to `tuple_field_type(T, N)`, field N of the argument's tuple type T
 (see [semantic authorities](semantic-authorities.md)). `Kernel.elem/2` is such a
 function; `:erlang.element/2` passes `index - 1`, which is no constant, so it
 answers the union.
+
+`reads:` is separate from `projects:`, which names an integer property a guard
+compares with a constant and changes no return.
 
 ### A call that delivers its argument
 

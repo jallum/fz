@@ -50,8 +50,8 @@ pub struct FunctionSurface {
     /// The property an extern's `projects:` tail declares it reads of its one
     /// argument and nothing else.
     pub(crate) extern_projects: Option<crate::dispatch_matrix::ProjectedProperty>,
-    /// What an extern's `reads:` tail declares its result is: a field of the
-    /// tuple it is given.
+    /// What an extern's `reads:` tail declares its result is, as a function of
+    /// its argument types.
     pub(crate) extern_reads: Option<ExternReads>,
     pub attrs: Vec<Attribute>,
     pub span: Span,
@@ -62,13 +62,16 @@ pub struct FunctionSurface {
 pub(crate) enum ExternReads {
     /// A field of the tuple in argument 0: the union of its fields.
     TupleField,
+    /// The list of one part of the map in argument 0: its keys, its values or
+    /// its entries.
+    Map(crate::types::MapReading),
 }
 
 impl ExternReads {
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
             "field" => Some(Self::TupleField),
-            _ => None,
+            other => crate::types::MapReading::from_name(other).map(Self::Map),
         }
     }
 }
