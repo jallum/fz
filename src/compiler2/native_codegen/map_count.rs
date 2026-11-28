@@ -52,6 +52,9 @@ pub(crate) fn emit_map_count<B: RuntimeCaller>(body: &mut B, args: &[ir::Value])
 
         b.switch_to_block(struct_block);
         b.seal_block(struct_block);
+        // Laid out after the join, the struct arm still ends in its one conditional branch, and
+        // the trie arm falls through to the join with no jump over it.
+        b.set_cold_block(struct_block);
         let shifted = b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_KEY_COUNT_SHIFT));
         let keys = b.ins().band_imm_u(shifted, STRUCT_HEADER_ASK_SCHEMA as i64);
         // The sentinel is all ones, so one more than it is the first value to set the bit above the field.
