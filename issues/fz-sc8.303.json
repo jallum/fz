@@ -6,7 +6,7 @@
   ],
   "blocks": [],
   "created": "2026-11-28T17:31:04Z",
-  "description": "From: JSON (fz-sc8.271 design page https://claude.ai/artifact/KSs37qe86gcytZUU7FmXJP, section 6; the user approved these follow-ups as separate tickets, 2026-11-28). Map stack: send an intends-to-touch to the steward (JSON) and the Coordinator before building.\nWhy: after fz-sc8.271 a map type answers \"what are my entries' types\", but walking it through OTP's iterator (fz-mue.56's port) still yields untyped keys and values.\nDone when: a program walking a typed map through :maps.iterator/next/fold sees the entry types at the consumer (dump), output matches Elixir on three paths.",
+  "description": "From: JSON (fz-sc8.271 design page https://claude.ai/artifact/KSs37qe86gcytZUU7FmXJP, section 6; the user approved these follow-ups as separate tickets, 2026-11-28). Map stack: send an intends-to-touch to the steward (JSON) and the Coordinator before building.\nWhy: after fz-sc8.271 a map type answers \"what are my entries' types\", but walking it through OTP's iterator (fz-mue.56's port) still yields untyped keys and values.\nDone when: a program walking a typed map through :maps.iterator/next/fold sees the entry types at the consumer (dump), output matches Elixir on three paths.\n\nAdded 2026-11-28 (JSON's re-proposal, folded here as a duplicate): the untyped route is :maps.iterator :: any; next(any) :: {any, any, any} | :none; :erts_internal.map_next ... :: {any, any, any} | :none; fz_map_next_batch :: any. It serves :maps.fold, Map.filter, Map.reject and the 15 :maps.iterator/:maps.next sites in lib/map.fz. Page first, on the map stack; the page settles naming (the user's pending `:entries` -\u003e `:pairs`; MapReading vs fz-sc8.192.21's runtime StructReading) and may share a page with fz-sc8.315 (map writes typed). Also needs fz-sc8.321 (an fz-ABI extern may return a tuple). Done when also: next, fold and the Map functions built on the iterator read the same entry types as Map.to_list for the same map; pins move only down.",
   "id": "fz-sc8.303",
   "labels": [],
   "parent": "fz-sc8",
@@ -14,5 +14,5 @@
   "status": "open",
   "title": ":maps.iterator, :maps.next and :maps.fold carry a map's entry types",
   "type": "bug",
-  "updated_at": "2026-11-28T17:31:13Z"
+  "updated_at": "2026-11-28T23:32:44Z"
 }
