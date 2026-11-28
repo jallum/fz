@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T18:46:51Z",
+  "description": "Proposed by Elixir Parity (2026-11-28). Found by JSON's fz-sc8.192.17 builder.\n\nRepro:\n```elixir\ndefmodule P do defstruct a: 1, b: 2 end\ndefmodule Main do def main(), do: IO.inspect(Map.from_struct(%P{}) |\u003e Map.to_list() |\u003e Enum.sort()) end\nMain.main()\n```\n- Elixir prints `[a: 1, b: 2]`.\n- fz: `error[resolve/unknown-import]: module Map does not export from_struct/1`.\n\nElixir's definition: `from_struct(%_{} = struct)` -\u003e `:maps.remove(:__struct__, struct)`. The atom form calls `struct.__struct__()` first.\n\nWhat: a faithful port of both clauses in lib/map.fz. It is map work, so send \"intends to touch\" to JSON (the map-stack steward) and to the Coordinator first; the PR goes on the map stack's top ready branch.\n\nDone when: the repro is a fixture on all three paths that prints Elixir's output, and the atom form is covered; no pin rises.",
+  "id": "fz-mue.143",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "Map.from_struct/1 is defined, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T18:46:51Z"
+}
