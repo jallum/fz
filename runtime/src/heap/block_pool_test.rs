@@ -183,10 +183,14 @@ fn a_young_block_reads_young_and_an_old_block_never_does() {
             range().is_young(unsafe { young.add(capacity - 1) }),
             "the block's last byte"
         );
+        let marks_before_release = young_mark_bytes();
         pool_free(young, capacity);
         if !is_pooled_capacity(capacity) {
-            assert!(
-                no_granule_is_young(young, capacity),
+            // A released span is anyone's to take, so its table bytes are read
+            // through this thread's own count of the bytes it cleared.
+            assert_eq!(
+                young_mark_bytes() - marks_before_release,
+                span_len(capacity) / GRANULE,
                 "a released {capacity}-byte exact block is cleared, for the span list may cut it up"
             );
         }
