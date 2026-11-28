@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:37:27Z",
+  "description": "Proposed by Elixir Parity (2026-11-28); gap found by JSON while measuring fz-sc8.192.21.\n\nRepro:\n```elixir\ndefmodule Main do\n  def f(m) when is_map_key(m, :a), do: :has\n  def f(_), do: :no\n  def main(), do: (IO.inspect(f(%{a: 1})); IO.inspect(f(%{b: 1})))\nend\nMain.main()\n```\n- Elixir prints `:has` then `:no`.\n- fz: `error[lower/unbound]: compiler2 guard call is_map_key/2 is unresolved in this namespace`.\n- In a body, `is_map_key(%{a: 1}, :a)` gives `unresolved direct runtime callee is_map_key/2`, where Elixir gives `true`.\n- `:erlang.is_map_key/2` works.\n\nCause: lib/kernel.fz defines is_map and map_size but not is_map_key. Elixir's Kernel defines `is_map_key(map, key)` as a guard equal to `:erlang.is_map_key(key, map)`; Erlang's argument order is the reverse.\n\nWhat: one Kernel definition, guard-allowed as is_map is. lib/kernel.fz is map-stack territory (as for map_size), so send \"intends to touch\" to JSON and the Coordinator, and base on the top ready branch. Parked unless #791's path needs it.\n\nDone when: the repro is a fixture on all three paths with Elixir's output, and the body form is covered; no pin rises.",
+  "id": "fz-mue.145",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "Kernel.is_map_key/2 is defined, in guards and in bodies, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T19:37:27Z"
+}
