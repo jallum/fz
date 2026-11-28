@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:13:51Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A long body with no if compiles in the time it took before ifs branched on their comparison",
   "type": "bug",
-  "updated_at": "2026-11-28T20:13:51Z"
+  "updated_at": "2026-11-28T20:13:52Z"
 }
