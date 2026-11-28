@@ -2364,6 +2364,16 @@ impl World {
         self.modules.name(module)
     }
 
+    /// The name of a module a struct or interface diagnostic is about. Only
+    /// `ModuleId::GLOBAL` has none, and no struct, struct expectation or
+    /// interface expectation can name it: `defstruct` outside a module is
+    /// refused before it is published.
+    pub(crate) fn diagnosed_module_name(&self, module: ModuleId) -> String {
+        self.module_name(module)
+            .expect("a module a struct or interface diagnostic names has a name")
+            .to_string()
+    }
+
     pub fn finish_code_index(&mut self, id: SourceOwner, source: QuotedCodeSource) -> bool {
         self.code.index(id, source)
     }
@@ -3485,10 +3495,7 @@ impl World {
             .first()
             .map(|expectation| expectation.requester.span)
             .unwrap_or(Span::DUMMY);
-        let module_name = self
-            .module_name(module)
-            .map(ToString::to_string)
-            .unwrap_or_else(|| format!("<unnamed module {}>", module.as_u32()));
+        let module_name = self.diagnosed_module_name(module);
         Some(UnresolvedIssue {
             key: UnresolvedIssueKey::Struct(module),
             diagnostic: Diagnostic::error(
@@ -4210,10 +4217,7 @@ impl World {
     /// `module` does not export what `expectation` asked of it, reported at the
     /// site that asked.
     fn unexported_diagnostic(&self, id: ModuleId, expectation: &InterfaceExpectation) -> Diagnostic {
-        let module_name = self
-            .module_name(id)
-            .map(ToString::to_string)
-            .unwrap_or_else(|| format!("<unnamed module {}>", id.as_u32()));
+        let module_name = self.diagnosed_module_name(id);
         let message = match expectation.kind {
             InterfaceCallableKind::Macro => format!(
                 "module `{}` does not export macro `{}/{}`",
@@ -4276,10 +4280,7 @@ impl World {
             .iter()
             .filter(|expectation| !def.fields.iter().any(|field| field == &expectation.field))
             .map(|expectation| {
-                let module_name = self
-                    .module_name(module)
-                    .map(ToString::to_string)
-                    .unwrap_or_else(|| format!("<unnamed module {}>", module.as_u32()));
+                let module_name = self.diagnosed_module_name(module);
                 Diagnostic::error(
                     codes::RESOLVE_UNKNOWN_STRUCT_FIELD,
                     format!("struct `{}` has no field `{}`", module_name, expectation.field),

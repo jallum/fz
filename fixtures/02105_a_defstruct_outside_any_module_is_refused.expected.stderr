@@ -1,0 +1,7 @@
+error[resolve/struct-outside-module]: cannot define a struct outside a module
+  --> fixtures/02105_a_defstruct_outside_any_module_is_refused.fz:1:1
+   |
+1 | defstruct [:a]
+   | ^^^^^^^^^^^^^^
+   |
+

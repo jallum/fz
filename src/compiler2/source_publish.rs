@@ -1590,6 +1590,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// "wins" from one publish to the next, with no diagnostic either way.
     fn publish_struct_def(&mut self, def: &StructDef) -> Result<(), FatalError> {
         let module = self.current_module;
+        if module.is_global() {
+            return Err(self.struct_outside_module_diagnostic(def.span));
+        }
         // A second `defstruct` form reached while publishing THIS module
         // body -- one `ScopeSession` covers exactly one execution of one
         // body, including every `defstruct` a macro expansion applies into
@@ -1633,12 +1636,20 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         super::drive::ExecutionContext::new(self.world, self.telemetry).validate_struct_field_expectations(module)
     }
 
+    /// Elixir: `cannot invoke defstruct/1 outside module`.
+    fn struct_outside_module_diagnostic(&mut self, span: Span) -> FatalError {
+        emit_job_diagnostic(
+            self.telemetry,
+            Diagnostic::error(
+                codes::RESOLVE_STRUCT_OUTSIDE_MODULE,
+                "cannot define a struct outside a module".to_string(),
+                span,
+            ),
+        )
+    }
+
     fn duplicate_struct_diagnostic(&mut self, module: ModuleId, span: Span) -> FatalError {
-        let module_name = self
-            .world
-            .module_name(module)
-            .map(ToString::to_string)
-            .unwrap_or_else(|| format!("<unnamed module {}>", module.as_u32()));
+        let module_name = self.world.diagnosed_module_name(module);
         emit_job_diagnostic(
             self.telemetry,
             Diagnostic::error(

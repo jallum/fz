@@ -235,6 +235,9 @@ also take a struct to start from.</p>
 <span class="fn">struct</span>(<span class="ty">Point</span>, x: <span class="num">5</span>, z: <span class="num">1</span>)    <span class="com"># %Point{x: 5, y: 0}</span>
 <span class="fn">struct!</span>(<span class="ty">Point</span>, z: <span class="num">1</span>)         <span class="com"># ** (KeyError) key :z not found</span></pre>
 
+<p><code>defstruct</code> belongs to a module: written outside any
+<code>defmodule</code> it is refused, as in Elixir.</p>
+
 <p>A default may be any expression, as in Elixir. It is evaluated once,
 while the module is being defined, and every literal that leaves the field
 out starts from that value. It can call a module that is already defined,
