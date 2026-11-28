@@ -1,0 +1,12 @@
+#---
+# purpose: a record default that is not a constant is refused when the record is defined, naming the field and the ticket that lifts the limit
+# expect: diagnostic
+#---
+defmodule Main do
+  require Record
+  Record.defrecord(:counter, n: System.unique_integer())
+
+  def main(), do: counter()
+end
+
+dbg(Main.main())

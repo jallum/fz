@@ -306,6 +306,25 @@ rewrites is itself descended into. The walkers reach `:lists.map/2` and
 `any` where Elixir writes `Macro.t()`, because `lib/macro.fz` defines no
 `Macro.t/0`. `prewalker/1` and `postwalker/1` are not defined.
 
+### Record defaults
+
+`Record.defrecord` and `defrecordp` (`lib/record.fz`) receive each default as
+unevaluated source AST. fz has no `bind_quoted` (fz-mue.131), so a default
+cannot be evaluated when the record is defined. A constant default needs no
+evaluation: its AST is already the escaped form of its value. `fields/2` keeps
+that AST as is, the generated macros evaluate it back to the value through
+`unquote(fields)`, and `create/4` escapes the value at each use site, as in
+Elixir. A constant (`constant?/1`) is an atom, number or binary, a signed
+number, a `<<>>` of integers and binaries, a remote capture `&M.f/a` whose
+module is an atom or an alias, or a list, tuple or map of constants, so a
+capture default is a function that can be called through the field.
+
+Any other default raises `ArgumentError` ("invalid value for record field n:
+fz evaluates only constant record defaults ...") when the record is defined,
+surfacing as `lower/unsupported` (fixture 02048). Elixir evaluates such a
+default once at definition time; fz refuses it until fz-mue.131. Fixture 02047
+pins the constant cases against Elixir.
+
 ### `Macro.to_string/1`
 
 `lib/macro.fz` defines `Macro.to_string/1`, and it raises `RuntimeError`

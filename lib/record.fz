@@ -174,18 +174,21 @@ defmodule Record do
     warn_on_duplicate_key(rest)
   end
 
-  # Normalizes record fields to have default values.
+  # Normalizes record fields to have default values. A default is the AST of a
+  # constant, and the AST of a constant is already the escaped form of its
+  # value: the generated macros evaluate it back to the value and `create/4`
+  # escapes that value at each use site, as in Elixir.
   @spec fields(atom, list) :: [{atom, any}]
   defp fields(kind, fields) do
     normalizer_fun = fn
       {key, value} when is_atom(key) ->
-        try do
-          Macro.escape(value)
-        rescue
-          e in [ArgumentError] ->
-            raise ArgumentError, "invalid value for record field #{key}, " <> Exception.message(e)
+        if constant?(value) do
+          {key, value}
         else
-          value -> {key, value}
+          raise ArgumentError,
+                "invalid value for record field #{key}: fz evaluates only constant record defaults " <>
+                  "(literals, remote captures, and lists, tuples or maps of those) " <>
+                  "until definition-time evaluation (fz-mue.131)"
         end
 
       key when is_atom(key) ->
@@ -197,6 +200,29 @@ defmodule Record do
 
     :lists.map(normalizer_fun, fields)
   end
+
+  # Whether the AST of a record default is a constant: a literal, a remote
+  # capture, or a list, tuple or map of constants.
+  @spec constant?(any) :: boolean
+  defp constant?(ast) when is_atom(ast) or is_number(ast) or is_binary(ast), do: true
+  defp constant?(ast) when is_list(ast), do: all_constant?(ast)
+  defp constant?({left, right}), do: constant?(left) and constant?(right)
+  defp constant?({:{}, _, elements}), do: all_constant?(elements)
+  defp constant?({:%{}, _, pairs}), do: all_constant?(pairs)
+  defp constant?({sign, _, [number]}) when sign in [:-, :+] and is_number(number), do: true
+  defp constant?({:<<>>, _, parts}), do: Enum.all?(parts, &(is_integer(&1) or is_binary(&1)))
+  defp constant?({:&, _, [{:/, _, [{{:., _, [module, fun]}, _, []}, arity]}]}),
+    do: constant_module?(module) and is_atom(fun) and is_integer(arity)
+
+  defp constant?(_), do: false
+
+  @spec all_constant?(list) :: boolean
+  defp all_constant?(asts), do: Enum.all?(asts, &constant?/1)
+
+  @spec constant_module?(any) :: boolean
+  defp constant_module?(module) when is_atom(module), do: true
+  defp constant_module?({:__aliases__, _, parts}), do: Enum.all?(parts, &is_atom/1)
+  defp constant_module?(_), do: false
 
   # Callback invoked from record/0 and record/1 macros.
   @doc false

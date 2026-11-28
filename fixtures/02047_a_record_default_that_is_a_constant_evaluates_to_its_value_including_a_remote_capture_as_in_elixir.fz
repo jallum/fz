@@ -1,0 +1,40 @@
+#---
+# purpose: "A record default that is a constant (a literal, a remote capture, or a list, tuple or map of those) is that value, so a capture default is a function that can be called through the field; an update keeps the other defaults"
+# oracle: self
+# oracle.stamp: 34de070e902f1b8e
+#---
+defmodule Shapes do
+  require Record
+  Record.defrecord(:conf, :conf, fun: &:erlang.binary_to_integer/1, name: &String.upcase/1)
+  Record.defrecord(:vals, atom: :a, int: -1, float: 1.5, bin: "str", none: nil, list: [1, :two], tuple: {1, 2, 3}, pair: {:k, "v"}, map: %{a: [2]}, nested: [fun: &String.upcase/1])
+end
+
+defmodule Main do
+  require Record
+  require Shapes
+  import Shapes
+
+  Record.defrecordp(:priv, :priv, decode: &:erlang.binary_to_integer/1, upper: &String.upcase/1, bag: %{"up" => &String.upcase/1}, steps: [&Kernel.abs/1])
+
+  def show(record), do: Enum.each(Tuple.to_list(record), &IO.inspect/1)
+
+  def main() do
+    IO.inspect(conf(conf(), :fun).("12"))
+    IO.inspect(conf(conf(), :name).("ab"))
+    IO.inspect(is_function(conf(conf(), :fun)))
+    IO.inspect(is_function(elem(priv(), 1), 1))
+    IO.inspect(priv(priv(), :decode).("34"))
+    IO.inspect(priv(priv(), :upper).("cd"))
+    IO.inspect(priv(:decode))
+    show(vals())
+    IO.inspect(vals(vals(), :nested)[:fun].("ef"))
+    IO.inspect(Map.fetch!(priv(priv(), :bag), "up").("gh"))
+    IO.inspect(hd(priv(priv(), :steps)).(-5))
+    kept = vals(vals(), int: 7)
+    show(kept)
+    IO.inspect(vals(kept, :map))
+    IO.inspect(is_function(elem(conf(conf(), fun: nil), 1)))
+  end
+end
+
+Main.main()

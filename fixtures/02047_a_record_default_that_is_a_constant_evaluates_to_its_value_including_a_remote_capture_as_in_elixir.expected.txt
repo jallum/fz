@@ -1,0 +1,34 @@
+12
+"AB"
+true
+true
+34
+"CD"
+1
+:vals
+:a
+-1
+1.5
+"str"
+nil
+[1, :two]
+{1, 2, 3}
+{:k, "v"}
+%{a: [2]}
+[fun: &String.upcase/1]
+"EF"
+"GH"
+5
+:vals
+:a
+7
+1.5
+"str"
+nil
+[1, :two]
+{1, 2, 3}
+{:k, "v"}
+%{a: [2]}
+[fun: &String.upcase/1]
+%{a: [2]}
+false
