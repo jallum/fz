@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:05:17Z",
+  "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m).\n\nPage first (paper-first method): plan faithful ports of OTP :proc_lib and :gen, then GenServer, then Supervisor and Task, with a punch list of fz gaps (each gap a ticket, never a workaround).\nFacts to start from: Elixir's Supervisor goes through :supervisor.start_link (elixir supervisor.ex:979); :supervisor is a gen_server (otp supervisor.erl:297).\nDone when: the page is approved by the user and its tickets are filed.",
+  "id": "fz-wgn.5",
+  "labels": [],
+  "parent": "fz-wgn",
+  "priority": 2,
+  "status": "open",
+  "title": "Page first: OTP ports for :proc_lib and :gen, then GenServer, then Supervisor and Task",
+  "type": "task",
+  "updated_at": "2026-11-28T22:05:17Z"
+}
