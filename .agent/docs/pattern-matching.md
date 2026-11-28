@@ -719,10 +719,14 @@ float-to-integer conversions are typed heads over `Checked` externs
 (`fz_op_abs_i`, `fz_op_round_f` and its siblings), so a result outside the
 64-bit range fails the guard; their last clause raises `ArgumentError`, which is
 the guard's failure for a non-number. `hd/1` and `tl/1` test the cell with
-`fz_list_is_cons` in a clause guard and read it with `fz_list_head_ref` and
-`fz_list_tail_ref` (compiled list patterns load the cell inline instead; see
-any-value.md); a cons pattern in a helper head is not used there because
-native entry-guard lowering does not carry one.
+`fz_list_is_cons` in a clause guard and read it through the private helpers
+`head_of/1` and `tail_of/1`, whose `[head | _]` and `[_ | tail]` patterns load the
+cell inline. `fz_list_is_cons/1` is a typed-head helper over
+`nonempty_maybe_improper_list`, like `is_list/1` over `list`, so the guard narrows its
+argument to a non-empty list: the helpers are proven total behind it, and the
+`@spec`s of `hd/1` and `tl/1` (`nonempty_maybe_improper_list(a, any) :: a` and
+`nonempty_maybe_improper_list(a, b) :: [a] | b`) return the element and the tail
+types. A call proven to pass `[]` or a non-list is a compile-time `spec/violation`.
 A guard's literal operands are an integer, a float, a binary, an atom, a boolean,
 `nil`, a module alias and the empty list. The first seven are
 `PatternGuardExpr::Const(GroundValue)`. `[]` is `PatternGuardExpr::EmptyList`,

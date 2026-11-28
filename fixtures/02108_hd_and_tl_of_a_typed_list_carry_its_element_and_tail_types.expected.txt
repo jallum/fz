@@ -1,0 +1,4 @@
+typed: {2, [2, 3]}
+improper: 7
+empty: ArgumentError
+atom: ArgumentError

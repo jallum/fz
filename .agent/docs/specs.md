@@ -134,6 +134,17 @@ Compiler2 owns the active contract path:
     `binary` is accepted, and a partial value meets the clause's runtime test,
     which asks that the bit length be whole bytes, and raises
     `FunctionClauseError`.
+  - Worked example, `hd/1` and `tl/1`: `@spec hd(nonempty_maybe_improper_list(a, any)) :: a`
+    and `@spec tl(nonempty_maybe_improper_list(a, b)) :: [a] | b` are the
+    declarations, and their bodies read the cell through the cons patterns of
+    `head_of/1` and `tail_of/1`, behind the guard `fz_list_is_cons/1` (a
+    typed-head helper over `nonempty_maybe_improper_list`, which narrows the
+    argument to a non-empty list). For `xs :: [integer]`, `hd(xs)` is keyed
+    `Kernel.hd/1([int]) => int`, so `hd(xs) + 1` is keyed `(int, int) => int`, and
+    `tl(xs)` is `Kernel.tl/1([int]) => [int]`. An argument typed `any` keeps the
+    raise set at `ArgumentError`, because the guard makes the helpers total; a
+    literal `hd([])` fits no clause and is a compile-time `spec/violation`.
+    Fixture `02108` pins the keys in its call-edge snapshot.
   - Admission, extern: an extern is a raw machine call with no clause tests
     (`FunctionContract::extern_wire` is set), so a column other than `any` must
     fit its instantiated parameter whole: `witness ⊆ param`. The judgement is on

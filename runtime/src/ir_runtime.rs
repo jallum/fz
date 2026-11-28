@@ -2133,12 +2133,6 @@ pub extern "C" fn fz_system_argv(process: *mut Process) -> u64 {
     list.raw_word()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_list_is_cons(list_ref_word: u64) -> u64 {
-    let list = any_value_ref_from_word(list_ref_word, "fz_list_is_cons");
-    u64::from(list.tag() == ValueKind::LIST && !list.is_empty_list())
-}
-
 /// A cell holding `head` in front of the tail given as its stored word and
 /// kind. A list tail is linked; any other value, whatever its kind, ends the
 /// list in a terminator cell, and nothing is boxed to carry it.

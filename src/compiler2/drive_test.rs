@@ -10315,7 +10315,12 @@ fn a_float64_field_at_a_known_byte_offset_is_one_load_one_swap_and_a_finite_test
         "  defp field(<<x :: float, _r :: binary>>), do: x\n",
         "  defp field(_b), do: 0.0\n",
         "end\n",
-        "def main(), do: P.go(hd(System.argv()))\n",
+        "def main() do\n",
+        "  send(self(), <<0, 0, 0, 0, 0, 0, 0, 0>>)\n",
+        "  P.go(receive do\n",
+        "    b -> b\n",
+        "  end)\n",
+        "end\n",
     ));
     let (_, body) = functions
         .iter()

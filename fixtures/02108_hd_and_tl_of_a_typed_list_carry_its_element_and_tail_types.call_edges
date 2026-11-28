@@ -1,0 +1,23 @@
+Main.main/0[] | @366-401 | direct | IO.inspect/2({int, [int]}, [{:label, binary}]) => {int, [int]} => {int, [int]}
+Main.main/0[] | @377-384 | direct | Main.typed/0() => {int, [int]} => {int, [int]}
+Main.main/0[] | @406-461 | direct | IO.inspect/2(any, [{:label, binary}]) => any => any
+Main.main/0[] | @417-441 | direct | Main.untyped/1(any) => any => any
+Main.main/0[] | @425-440 | direct | Main.opaque/1([int | int]) => any => any
+Main.main/0[] | @466-513 | direct | IO.inspect/2(any, [{:label, binary}]) => any => any
+Main.main/0[] | @477-496 | direct | Main.untyped/1(any) => any => any
+Main.main/0[] | @485-495 | direct | Main.opaque/1([]) => any => any
+Main.main/0[] | @518-564 | direct | IO.inspect/2(any, [{:label, binary}]) => any => any
+Main.main/0[] | @529-548 | direct | Main.untyped/1(any) => any => any
+Main.main/0[] | @537-547 | direct | Main.opaque/1(:x) => any => any
+Main.opaque/1[[int | int]] | @102-121 | direct | Kernel.send/2(pid, [int | int]) => [int | int] => [int | int]
+Main.opaque/1[[int | int]] | @107-113 | direct | Kernel.self/0() => pid => pid
+Main.opaque/1[[]] | @102-121 | direct | Kernel.send/2(pid, []) => [] => []
+Main.opaque/1[[]] | @107-113 | direct | Kernel.self/0() => pid => pid
+Main.opaque/1[:x] | @102-121 | direct | Kernel.send/2(pid, :x) => :x => :x
+Main.opaque/1[:x] | @107-113 | direct | Kernel.self/0() => pid => pid
+Main.typed/0[] | @206-212 | direct | Main.ints/0() => [int] => [int]
+Main.typed/0[] | @218-224 | direct | Kernel.hd/1([int]) => int => int
+Main.typed/0[] | @218-228 | direct | Kernel.+/2(int, int) => int => int
+Main.typed/0[] | @230-236 | direct | Kernel.tl/1([int]) => [int] => [int]
+Main.untyped/1[any] | @286-295 | direct | Kernel.hd/1(any) => any => any
+main/0[] | @576-587 | direct | Main.main/0() => any => any
