@@ -2,14 +2,15 @@
   "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:00:33Z",
   "created": "2026-11-28T19:36:14Z",
   "description": "Found by JSON (2026-11-28) while measuring fz-sc8.192.21; details in /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/NOTES.md, section \"empty trace\".\n\n`tools/floor/trace.py` writes a 0-byte trace and raises ValueError (`min()` of an empty set) when its step window holds fewer than about two loop iterations in its second half. A floor measurement then fails with an unrelated traceback, or leaves an empty file that reads as a result.\n\nDone when: trace.py either sizes its window to the loop it measures, or fails loudly naming the reason (too few iterations in the window, with the counts); it never writes an empty trace; a test covers the short-loop case.",
   "id": "fz-9e2.32",
   "labels": [],
   "parent": "fz-9e2",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "tools/floor/trace.py fails loudly, or sizes its window, when the loop is too short",
   "type": "bug",
-  "updated_at": "2026-11-28T19:36:15Z"
+  "updated_at": "2026-11-28T22:00:33Z"
 }
