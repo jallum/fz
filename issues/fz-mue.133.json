@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:05Z",
-  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28.\nWhy: walking a key-list iterator costs 1,791 instructions per entry; BEAM's whole ordered pass at 20 keys costs 410. Per the user, the floor is a hand-written version doing exactly what the compiled code is meant to do, not BEAM. Data: /Users/j5n/Workspace/fz-probes/mue56/.\nDone when: the per-entry cost is within a stated margin of the hand-written floor, measured on the bench, with an instruction ledger for the remainder.",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28.\n\nUser, 2026-11-28: \"the goal here is not to put in special-case hacks. it's to look holistically at why we're not outputting idealized machine code, that resembles something hand-made (that does all of the things we'd expect of the compiler).\"\n\nWhy: walking a key-list iterator (:maps.next -\u003e map_next) costs 1,791 instructions per entry. The floor is a hand-written version that does the same work. BEAM's 410 for the whole ordered pass at 20 keys is a reference, not the target. Data: /Users/j5n/Workspace/fz-probes/mue56/.\n\nMethod:\n1. Hand-write the walk exactly as the compiler should emit it: the lookup, the cons, the tuple, the continuation, and nothing more.\n2. Count it.\n3. Trace what fz emits.\n4. Write a per-instruction ledger of the difference, naming the general compiler or runtime cause of each gap (boxing, continuations, dispatch, duplicate implementations).\n\nNot allowed: a library fast path, an extern for this one operation, or any special case. The fix is in the compiler's general design. Each cause found becomes its own ticket if it reaches beyond iterators.\n\nDone when: the page has the floor, fz's ledger and the named causes, and the walk's cost is within a stated margin of the floor on the bench. Any remaining margin is accounted for instruction by instruction.",
   "id": "fz-mue.133",
   "labels": [],
   "parent": "fz-mue",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Walking a key-list iterator costs what a hand-written walk costs",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:06Z"
+  "updated_at": "2026-11-28T16:57:14Z"
 }
