@@ -13,7 +13,7 @@
   "parent": "fz-wgn",
   "priority": 2,
   "status": "open",
-  "title": "Exit signals and trapping exits",
+  "title": "An exit signal ends a process unless it traps exits, and :kill always does",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:33Z"
+  "updated_at": "2026-11-28T22:05:48Z"
 }
