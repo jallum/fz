@@ -5,6 +5,7 @@
     "fz-9x7.45.2",
     "fz-9x7.67"
   ],
+  "closed_at": "2026-11-28T22:00:29Z",
   "created": "2026-11-25T20:20:28Z",
   "description": "Step G of fz-9x7.45; page /Users/j5n/Workspace/fz-9x7.45.html (artifact KbW7pSdbyg6xEHdS8qXHL4), revision 4 approved by the user 2026-11-25 ('accepted', relayed by Callables). Owner GC. The destination kind and its forward; the open-holes list on Heap (read first at a minor, rebuilt each collection, ignored and rebuilt at a major); fill_destination for both field layouts as one plain store; an open struct field or map value holds a null reference (word 0 under a heap kind) that every reader refuses loudly, with no HOLE value kind; list tails keep ListTail::Hole (scope changed under the user's ruling 2 of 2026-11-27, page QTMx7Z632ZCowVqznnUJkG: \"it doesn't have to be a terminator... a 0/null pointer could fail just as loudly\"; the collector's scan loop gains no instructions, proven by asm diff); loud refusals in send, copy, compare, hash and inspect; the list length in the gc event; the five collector tests listed on the page. Depended only on fz-sc8.22.2 (closed), so ready.\n\n\nIn scope (Coordinator, 2026-11-25): every kinded-slot walk forwards through Tracer::forward_slot (forward.rs:76). handler_stack.rs:117-141 was the only walk that bypassed it (GC census on f147157ad); RootForwarder gains a slot forward (word pointer + kind), for_each_heap_capture becomes per-capture with kind without the is_heap filter, and a test shows a destination captured in a try record survives a collection, rebased. Amended into G's one commit; g451 A/B stands, with the off-hot-path evidence in the PR.",
   "id": "fz-9x7.45.1",
@@ -21,8 +22,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A destination is a heap kind the collector forwards, and open holes are listed on the heap",
   "type": "task",
-  "updated_at": "2026-11-27T19:53:44Z"
+  "updated_at": "2026-11-28T22:00:29Z"
 }
