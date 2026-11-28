@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-wgn.2"
+    "fz-wgn.2",
+    "fz-wgn.3"
   ],
   "blocks": [],
   "created": "2026-11-28T22:05:16Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Links",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:26Z"
+  "updated_at": "2026-11-28T22:05:28Z"
 }
