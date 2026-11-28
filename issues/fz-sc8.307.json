@@ -1,8 +1,6 @@
 {
   "assignee": "fz-engine",
-  "blocked_by": [
-    "fz-9zq.39"
-  ],
+  "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:33:24Z",
   "description": "A higher-order function called at the same argument types with two different closures joins the closures' results. Each call should get its own closure's result type. Output equals Elixir, so this is a precision defect, not a wrong result.\n\nReproduced by JSON (2026-11-28) on base f74a1f682 and on #1071 (fz-sc8.271):\n- /Users/j5n/Workspace/fz-otp-json/probes/sc8-271/defects/a_enum_map_two_closures.fz\n    def swap_pair(l), do: Enum.map(l, fn {x, y} -\u003e {y, x} end)\n    def keep_pair(l), do: Enum.map(l, fn {x, y} -\u003e {x, y} end)\n  called on [{\"a\", 1}, {\"b\", 2}]. Each closure alone types correctly ({int, binary} and {binary, int}). Together, both functions settle as `[{binary, int} | {int, binary}]`: the one Enum.map activation joins the two closures' results.\n- The same defect, seen through a map: b_for_over_map_then_to_list.fz. With `for {k, v} \u003c- m, do: \u003cbinary\u003e` and `Enum.to_list(m)` in one program, both settle as `[binary | {binary, int}]`. Alone, to_list is `[{binary, int}]`.\n- Observed types: defects/defects.out in the same directory.\n- On develop the map case is hidden because map iteration is `any`. #1071 makes it visible: in fixture 02117, `labelled/1` returns `[binary | {binary, int}]`.\n\nFails before, passes after: both probes settle each function to its own closure's result type (swap_pair `[{integer, binary}]`, keep_pair `[{binary, integer}]`; to_list `[{binary, integer}]` beside the for), checked by a type-settlement test; 02117's `labelled/1` drops the `binary |` arm.\nAcceptance: full gate green; no pin rises unexplained.\n\nDiagnosis (fz-engine, 2026-11-28):\n- Cause confirmed: the recursive key collapse drops a callable's identity (`convergence_class_at`).\n- Experiment: a key that keeps the closure separates swap_pair and keep_pair to their own types. But 47 fixtures then change exit code, and the map probe only goes from `[any]` to `[{any, any}]`.\n- So this is the right site but not a one-line rule. It stays behind fz-9zq.39, whose C1 prototype carries both probes.",
@@ -13,5 +11,5 @@
   "status": "open",
   "title": "A higher-order function called with two closures at the same argument types gives each call its own closure's result type",
   "type": "bug",
-  "updated_at": "2026-11-28T18:48:03Z"
+  "updated_at": "2026-11-28T20:24:41Z"
 }
