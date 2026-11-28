@@ -285,6 +285,58 @@ def new(first, last, step), do: %Range{first: first, last: last, step: step}
     );
 }
 
+fn last_param_pattern(source: &str) -> Pattern {
+    let (root, sources) = grouped_function_root("struct_binder.fz", source);
+    let surface = derive_function_surface(&root, &sources).expect("derive function surface");
+    surface.clauses[0].params.last().expect("a parameter").node.clone()
+}
+
+/// The `__struct__` entry of a map pattern: the first one, then the rest.
+fn struct_entry(pattern: Pattern) -> (Pattern, Pattern, usize) {
+    let Pattern::Map(entries) = pattern else {
+        panic!("expected a map pattern");
+    };
+    let (key, value) = entries[0].clone();
+    assert!(matches!(&key.node, Pattern::Atom(name) if name == "__struct__"));
+    (key.node, value.node, entries.len())
+}
+
+#[test]
+fn a_struct_pattern_naming_its_module_with_a_variable_is_the_map_pattern_of_an_atom_struct_key() {
+    let (_, value, len) = struct_entry(last_param_pattern("def f(%module{left: l}), do: module\n"));
+    assert_eq!(len, 2, "the named field follows the __struct__ entry");
+    let Pattern::Both(binder, atom) = value else {
+        panic!("the module is bound and tested for being an atom");
+    };
+    assert!(matches!(&binder.node, Pattern::Var(var) if var.name == "module"));
+    assert!(matches!(&atom.node, Pattern::AnyAtom));
+}
+
+#[test]
+fn a_struct_pattern_naming_its_module_with_underscore_or_a_pin_still_asks_for_an_atom() {
+    for (written, binder) in [("%_{}", "wildcard"), ("%^module{}", "pinned")] {
+        let (_, value, _) = struct_entry(last_param_pattern(&format!("def f(module, {written}), do: module\n")));
+        let Pattern::Both(inner, atom) = value else {
+            panic!("{written}: the module is matched and tested for being an atom");
+        };
+        assert!(matches!(&atom.node, Pattern::AnyAtom), "{written}");
+        match binder {
+            "wildcard" => assert!(matches!(&inner.node, Pattern::Wildcard)),
+            _ => assert!(matches!(&inner.node, Pattern::Pinned(var) if var.name == "module")),
+        }
+    }
+}
+
+#[test]
+fn a_struct_expression_naming_its_module_with_a_variable_underscore_or_pin_is_refused_as_elixir_words_it() {
+    for (written, named) in [("%module{}", "module"), ("%_{}", "_"), ("%^module{}", "^module")] {
+        let (root, sources) = grouped_function_root("struct_expr.fz", &format!("def f(module), do: {written}\n"));
+        let error = derive_function_surface(&root, &sources).expect_err("only a pattern may name a module so");
+        let expected = format!("expected struct name to be a compile time atom or alias, got: {named}");
+        assert!(error.to_string().contains(&expected), "{written}: {error}");
+    }
+}
+
 #[test]
 fn source_less_ast_child_stays_source_less_under_a_spanned_parent() {
     let mut sources = crate::source::SourceMap::default();

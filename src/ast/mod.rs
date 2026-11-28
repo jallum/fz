@@ -543,6 +543,8 @@ pub enum Pattern {
     /// scrutinee against the value bound to `name` in the enclosing
     /// scope (snapshotted at pattern-match time for `receive`).
     Pinned(Var),
+    /// Any atom: what Elixir's `%m{}` demands of the `__struct__` it binds.
+    AnyAtom,
     /// `p1 = p2`: both patterns match the same subject.
     Both(Box<Spanned<Pattern>>, Box<Spanned<Pattern>>),
     /// Bitstring pattern: `<< field, field, ... >>`. Each field's `value` is a

@@ -226,6 +226,7 @@ impl ScopeWalk {
             | Pattern::Binary(_)
             | Pattern::Atom(_)
             | Pattern::Bool(_)
+            | Pattern::AnyAtom
             | Pattern::Nil => {}
         }
     }

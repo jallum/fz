@@ -814,6 +814,7 @@ fn emit_guard_dispatch_error(
         ),
         SourcePatternError::UnknownSubject(_)
         | SourcePatternError::UnresolvedStruct(_)
+        | SourcePatternError::UnresolvedAtomType
         | SourcePatternError::RowPatternArity { .. }
         | SourcePatternError::NonMonotonicBodyId { .. } => {
             panic!("compiler2 built an invalid guard dispatch row set: {error:?}")
@@ -884,6 +885,7 @@ fn emit_entry_dispatch_error(
         PatternDispatchError::SourcePattern(
             SourcePatternError::UnknownSubject(_)
             | SourcePatternError::UnresolvedStruct(_)
+            | SourcePatternError::UnresolvedAtomType
             | SourcePatternError::RowPatternArity { .. }
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::GuardCallCycle(_, _)

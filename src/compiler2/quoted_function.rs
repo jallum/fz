@@ -582,6 +582,16 @@ fn decode_named_expr(
     if name == "%" && args.len() == 2 && names_a_module(&args[0], sources)? {
         return decode_struct_expr(occurrences, args, span, sources);
     }
+    if name == "%" && args.len() == 2 && is_struct_payload(&args[1], sources)? {
+        return Err(QuotedSourceError::user(
+            crate::diag::codes::PARSE_STRUCT_NAME,
+            Some(span),
+            format!(
+                "expected struct name to be a compile time atom or alias, got: {}",
+                struct_name_written(&args[0], sources)?
+            ),
+        ));
+    }
     if let Some(op) = binop_from_name(&name)
         && args.len() == 2
     {
@@ -713,6 +723,9 @@ pub(super) fn decode_pattern(
             }
             "%{}" => decode_map_pattern(&args, span, sources),
             "%" if names_a_module(&args[0], sources)? => decode_struct_pattern(&args, span, sources),
+            "%" if args.len() == 2 && is_struct_payload(&args[1], sources)? => {
+                decode_struct_binder_pattern(&args, span, sources)
+            }
             "{}" => Ok(Spanned::new(
                 Pattern::Tuple(
                     args.iter()
@@ -1702,6 +1715,68 @@ fn decode_map_pattern(
         .map(|entry| decode_pattern_pair(entry, Some(span), sources))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Spanned::new(Pattern::Map(entries), span))
+}
+
+/// The key a struct keeps its module under.
+const STRUCT_KEY: &str = "__struct__";
+
+/// `%m{f: p}` is the map pattern `%{__struct__: m, f: p}` whose `__struct__`
+/// is also an atom, as Elixir guards it: `m` is a variable, `_` or a pin.
+fn decode_struct_binder_pattern(
+    args: &[QuotedSourceCursor],
+    span: Span,
+    sources: &SourceMap,
+) -> Result<Spanned<Pattern>, QuotedSourceError> {
+    let module = decode_pattern(&args[0], Some(span), sources)?;
+    let Pattern::Map(mut entries) = decode_map_pattern(&expect_struct_payload(&args[1], sources)?, span, sources)?.node
+    else {
+        unreachable!("decode_map_pattern builds a map pattern");
+    };
+    let atom_module = Spanned::new(
+        Pattern::Both(Box::new(module), Box::new(Spanned::new(Pattern::AnyAtom, span))),
+        span,
+    );
+    entries.insert(
+        0,
+        (Spanned::new(Pattern::Atom(STRUCT_KEY.to_string()), span), atom_module),
+    );
+    Ok(Spanned::new(Pattern::Map(entries), span))
+}
+
+/// The variable a refused `%name{}` expression wrote, as Elixir prints it.
+fn struct_name_written(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
+    let Some(node) = cursor.ast_node(sources)? else {
+        return Ok("_".to_string());
+    };
+    if node_head_is_atom_named(&node, "^")? {
+        let pinned = node.tail.list_items()?;
+        if let [pinned] = pinned.as_slice() {
+            return Ok(format!("^{}", struct_name_written(pinned, sources)?));
+        }
+    }
+    if node.tail.is_list_like() {
+        return Ok("_".to_string());
+    }
+    Ok(node.head.atom_name()?.to_string())
+}
+
+/// The entries of a struct's `%{}` payload.
+fn expect_struct_payload(
+    payload: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<Vec<QuotedSourceCursor>, QuotedSourceError> {
+    expect_ast_node(payload, "struct pattern payload", sources)?
+        .tail
+        .list_items()
+}
+
+/// Whether a `%` node's second operand is the `%{}` map a struct names its
+/// fields in, which is what tells `%m{}` from the `%` operator.
+fn is_struct_payload(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    let Some(node) = cursor.ast_node(sources)? else {
+        return Ok(false);
+    };
+    node_head_is_atom_named(&node, "%{}")
 }
 
 fn decode_struct_pattern(

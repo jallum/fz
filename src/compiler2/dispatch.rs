@@ -143,6 +143,10 @@ where
         Ok(self.world.struct_record_ty(module_id, Vec::new()))
     }
 
+    fn atom_type(&mut self) -> Result<Ty, SourcePatternError> {
+        Ok(self.world.types_mut().atom())
+    }
+
     fn module_alias_atom(
         &mut self,
         alias: &crate::modules::identity::ModuleName,

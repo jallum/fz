@@ -957,6 +957,7 @@ pub(super) fn collect_local_pattern_requirements(
         | Pattern::Binary(_)
         | Pattern::Atom(_)
         | Pattern::Bool(_)
+        | Pattern::AnyAtom
         | Pattern::Nil
         | Pattern::Pinned(_) => {}
     }
@@ -4361,6 +4362,7 @@ fn bind_unasked_pattern(pattern: &Pattern, source: ValueId, env: &mut HashMap<Va
         | Pattern::Binary(_)
         | Pattern::Atom(_)
         | Pattern::Bool(_)
+        | Pattern::AnyAtom
         | Pattern::Nil
         | Pattern::Pinned(_) => {}
         Pattern::Var(name) => {
@@ -5504,6 +5506,7 @@ fn emit_local_dispatch_error(
         PatternDispatchError::SourcePattern(
             SourcePatternError::UnknownSubject(_)
             | SourcePatternError::UnresolvedStruct(_)
+            | SourcePatternError::UnresolvedAtomType
             | SourcePatternError::RowPatternArity { .. }
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::UndefinedPins(_)
