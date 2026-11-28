@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:32:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A body-recursive call whose result is a literal map's value writes it into the caller's open map slot",
   "type": "feature",
-  "updated_at": "2026-11-28T15:32:54Z"
+  "updated_at": "2026-11-28T15:32:55Z"
 }
