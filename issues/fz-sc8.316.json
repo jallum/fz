@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A non-map library extern declares the type it returns, not any",
   "type": "task",
-  "updated_at": "2026-11-28T22:19:18Z"
+  "updated_at": "2026-11-28T22:21:36Z"
 }
