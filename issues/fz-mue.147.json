@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-mue.148"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.149"
+  ],
   "created": "2026-11-28T19:51:07Z",
   "description": "Proposed by Elixir Parity (2026-11-28), from Binary Handling's report.\n\nRepro:\n```elixir\ndefmodule Main do\n  def main() do\n    try do\n      Exception.message(7)\n    rescue\n      e -\u003e IO.inspect(e.__struct__)\n    end\n  end\nend\nMain.main()\n```\n- Elixir prints `FunctionClauseError` and also emits a compile-time typing warning.\n- fz at the map stack's top refuses at compile time: `error[type/not-a-map]: exception.__struct__ reads a field of a map, but exception is never one: int` (runtime:Exception.fz:14).\n- When the argument was not proven, Binary Handling saw BadMapError at run time.\n\nElixir's version (exception.ex:92-109):\n- head `def message(%module{__exception__: _} = exception)`;\n- wraps `module.message(exception)` in a try;\n- `rescue` turns a raise into \"got X with message ... while retrieving Exception.message/1 for ...\", with a stacktrace;\n- `else` turns a non-binary result into \"got ... (expected a string)\".\n\nfz's version is the one-liner `def message(exception), do: exception.__struct__.message(exception)` (lib/exception.fz:14), with neither the head nor the try.\n\nWhat: a line-for-line port. `__STACKTRACE__` is `[]` in fz (fz-3ul.5); the PR states what Exception.format_stacktrace([]) renders.\n\nDone when:\n- a fixture (oracle: self) covers a non-exception at run time (unproven), a message/1 that raises, and one that answers a non-binary, on all three paths;\n- after it lands, Binary Handling tightens 01858 to the exact exception;\n- no pin rises.\n\nIt doesn't touch lib/map.fz, so it is off the map stack.\n\n## Decision (user, 2026-11-28): head now, try held\n- **Lands now (PR #1097):** Elixir's head, def message(%module{__exception__: _} = exception), do: module.message(exception). No pin moves. Fixture 02054 covers an exception's message and a non-exception refused with FunctionClauseError, on all three paths.\n- **Held as its own ticket:** the try/rescue/else (a message/1 that raises, or answers a non-binary, is reported as text). Ported line for line it raises 8 pins: distiller requests +32, derivations +27 and reads +875; 00570 backend width 40 -\u003e 46; 01152 defines FunctionClauseError and the banner calls Exception and Kernel; 00567 demand walks 132 -\u003e 143; fz2_cli aggregate 1360 -\u003e 1409; 01817 drain counts (RuntimeDemand 20 -\u003e 35, CallSiteTargets 37 -\u003e 47); two more runtime sources lexed; one more entry dispatch. The full port is kept at /private/tmp/claude-501/-Users-j5n-Workspace-fz/b224cdcb-7600-490e-8ff8-226a23f89665/scratchpad/mue147/exception.fullport.fz, with fixture 02054.fullport.fz beside it.\n- **fz-sc8.311 is no longer a blocker.** It was shelved: it does not move these pins.",
   "id": "fz-mue.147",
@@ -13,5 +15,5 @@
   "status": "in_progress",
   "title": "Exception.message/1 refuses a non-exception, as Elixir's head does",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:19Z"
+  "updated_at": "2026-11-28T22:12:27Z"
 }

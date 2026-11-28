@@ -1,6 +1,7 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
+    "fz-mue.147",
     "fz-mue.150"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Exception.message/1 reports a message/1 that raises, or answers a non-binary, as Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:26Z"
+  "updated_at": "2026-11-28T22:12:27Z"
 }
