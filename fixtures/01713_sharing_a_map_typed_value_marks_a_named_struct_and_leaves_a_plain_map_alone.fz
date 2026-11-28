@@ -1,0 +1,45 @@
+#---
+# purpose: "a map-typed value that is shared is marked when it is a named struct and untouched when it is a plain map"
+# oracle: self
+# oracle.stamp: 5d755a5037dbb64d
+#---
+#
+# `walk` carries a map-typed parameter through a loop. Each turn passes it to
+# `stash`, whose result the loop keeps, so the map gains a holder.
+#
+# A plain map holds its entry count in its header, so sharing it must leave
+# that count alone: `map_size` reads the same after the walk, for counts whose
+# low bit a stray mark would flip.
+#
+# A named struct is a map too, and it does carry a mark. After the walk the
+# struct has other holders, so updating it must copy, and the holder that kept
+# the struct before the update must still see the old field.
+defmodule Point do
+  defstruct [:x]
+end
+
+defmodule Main do
+  def stash(held), do: held
+
+  def walk(m, 0, kept), do: {m, kept}
+  def walk(m, n, kept) when is_map(m), do: walk(m, n - 1, [stash(m) | kept])
+
+  def plain(map) do
+    {same, kept} = walk(map, 3, [])
+    IO.inspect({map_size(same), map_size(hd(kept)), same == map})
+  end
+
+  def update(point) do
+    {same, [old | _]} = walk(point, 3, [])
+    updated = %{same | x: 99}
+    IO.inspect({old.x, updated.x, same.x})
+  end
+
+  def main() do
+    plain(%{a: 1, b: 2})
+    plain(%{a: 1, b: 2, c: 3, d: 4})
+    update(%Point{x: 1})
+  end
+end
+
+Main.main()
