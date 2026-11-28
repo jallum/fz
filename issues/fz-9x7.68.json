@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "GC",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:29:35Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A released exact block reads as not young in the block pool test, whatever other tests run alongside",
   "type": "bug",
-  "updated_at": "2026-11-28T16:29:35Z"
+  "updated_at": "2026-11-28T16:29:37Z"
 }
