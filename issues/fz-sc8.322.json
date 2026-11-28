@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:54:56Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An Access read on a list-or-scalar union publishes a transport fact, not a panic",
   "type": "bug",
-  "updated_at": "2026-11-28T22:54:56Z"
+  "updated_at": "2026-11-28T22:54:58Z"
 }
