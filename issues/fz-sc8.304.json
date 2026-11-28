@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T17:31:08Z",
+  "description": "From: JSON (fz-sc8.271 design page https://claude.ai/artifact/KSs37qe86gcytZUU7FmXJP, section 6; the user approved these follow-ups as separate tickets, 2026-11-28). Map stack: send an intends-to-touch to the steward (JSON) and the Coordinator before building.\nWhy: Map.new/2's transform closure receives an untyped element even when the collection's element type is known.\nDone when: the closure's parameter carries the collection's element type (dump), output matches Elixir on three paths.",
+  "id": "fz-sc8.304",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Map.new/2's closure parameter is typed from the collection it walks",
+  "type": "bug",
+  "updated_at": "2026-11-28T17:31:08Z"
+}
