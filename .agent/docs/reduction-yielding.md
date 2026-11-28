@@ -220,9 +220,11 @@ pointer into one is left as it is. A major collection's from-space is every
 block, and it runs once `live_baseline` exceeds `MAJOR_GROWTH_FACTOR` (2) times
 the larger of the old bytes the last major collection left and half the smallest
 tip; a heap with nothing old is always minor. Either way the survivors are
-copied by `Heap::bump_to_space` into a to-space block, made old, whose capacity is a guess
-(the old bytes for a major collection; the bytes the last minor collection
-copied for a minor one; at least the smallest tip): a copy that fills the block
+copied into to-space and made old: list cells into a cell region of their own,
+everything else by `Heap::bump_to_space` into a to-space block. Each region's
+first block is taken at its first copy and its capacity is a guess
+(the old bytes of its kind for a major collection; the bytes of its kind the
+last minor collection copied for a minor one; at least the smallest tip): a copy that fills the block
 parks it and installs an overflow block, the smallest class first (the last table
 entry when the guess is at least that large) and one class up for each later one,
 saturating at the last entry, and an object above

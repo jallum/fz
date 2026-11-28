@@ -175,6 +175,13 @@ pub(super) struct Block {
 }
 
 impl Block {
+    /// No block: the to-space a collection holds before its first copy.
+    pub(super) const EMPTY: Self = Self {
+        start: std::ptr::null_mut(),
+        top: std::ptr::null_mut(),
+        capacity: 0,
+    };
+
     pub(super) fn end(&self) -> *mut u8 {
         unsafe { self.start.add(self.capacity) }
     }

@@ -2,6 +2,7 @@
 
 use crate::any_value::ValueKind;
 
+mod cells;
 pub(super) mod forward;
 pub(super) mod forwarding;
 mod from_space;
@@ -19,9 +20,12 @@ pub(super) struct CopiedObject {
 /// What a collection copied, counted where each copy was made.
 #[derive(Clone, Copy)]
 pub(super) struct CopiedCounts {
-    /// Objects the scan visited to forward their edges.
+    /// Objects the scan visited to forward their edges, cells included.
     pub(super) scanned: u64,
-    /// Objects finished as they were copied: leaves and views.
+    /// The cells the cell region holds.
+    pub(super) cells: u64,
+    /// Objects finished as they were copied: leaves, views, and structs and
+    /// map nodes that hold only immediates.
     pub(super) leaves: u64,
     /// The scalar boxes the roots copied.
     pub(super) scalar_boxes: u64,

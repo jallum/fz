@@ -1397,11 +1397,25 @@ dead still keeps its listed field's value until the next major collection.
 The process heap is a moving, generational Cheney collector
 (`runtime/src/heap/gc/`). The copy keeps no per-object counter: once the scan
 finishes, `copied_bytes` is the fill of to-space (the fresh tip plus the blocks the
-copy parked, `Heap::young_bytes`). Only an object with edges (a cell, struct,
-closure or map node) is listed for the scan, and `scanned_objects` is the
-worklist's length. A leaf (a bitstring, BinRef or resource) is finished as it is
-copied, and so is a view, whose one edge, its BinRef, is forwarded then
-(`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
+copy parked, `Heap::young_bytes`). To-space has two regions, each taking its
+first block when its first copy is made. A list cell is copied into the cell
+region (`gc/cells.rs`) together with every young, not yet copied cell its tail
+chain leads to (`Tracer::copy_spine`), so a list lands in list order and every
+copied cell's tail is final; the scan reads the region by address and forwards
+only heads (`Tracer::scan_cells`). The spine stops at `[]`, an old cell, a cell
+already copied (it links to the copy) or an open hole. Any other object goes to
+the object to-space. One with an edge to forward (a closure, or a struct or map
+node holding a value a collection may move) is listed on the worklist for the
+scan; a struct or map node holding only immediates is finished at the copy
+(`Tracer::has_movable_edge`), so `scanned_objects` is `copied_cells` plus the
+worklist's length. The two regions' first blocks split one guess of what the
+collection copies: a major's is `live_baseline` with `old_cell_bytes` of cells,
+a minor's is `last_minor_copied_bytes` with `last_minor_cell_bytes` of cells.
+The guess is capped at the table's last entry before the split, so the two
+first blocks together are no larger than one; the cell region takes the cells'
+share and the object to-space the rest. A leaf (a bitstring, BinRef or resource) is finished as it is
+copied, and so is a view, whose one edge, its BinRef, is forwarded then, and a
+struct or map node holding only immediates (`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
 copied to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
 has parked since the last collection, and the blocks a graft brought, are young;
 blocks a collection filled with survivors are old. A minor collection copies the
@@ -1418,7 +1432,8 @@ yield, unless it has been stored in a traced root.
 
 GC copies each reachable object as a whole unit, then follows only the payload
 slots whose object-local kind byte says `is_heap()`
-(`Tracer::trace_list`/`_map`/`_struct`/`_closure`/`_binview`; a resource stub holds
+(`Tracer::scan_cells` for list heads, `trace_map`/`_struct`/`_closure`; a view's
+`BinRef` is forwarded as the view is copied, `Tracer::finish_copy`; a resource stub holds
 no heap edge):
 
 ```text

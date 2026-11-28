@@ -8,7 +8,7 @@ use crate::any_value::{
 };
 use crate::bits::{BinView, SharedBinHandle, alloc_buffer_view};
 use crate::heap::arena::{Age, GRANULE, range, span_len};
-use crate::heap::block_pool::{is_pooled_capacity, pool_alloc, pool_free};
+use crate::heap::block_pool::{is_pooled_capacity, pick_tip_capacity, pool_alloc, pool_free};
 use crate::heap::{StubCounts, StubSite};
 use crate::off_heap;
 use crate::resource::{ResourceHandle, alloc_resource};
@@ -1450,4 +1450,195 @@ fn a_collection_scans_only_the_objects_whose_edges_wait() {
         vec![9; SHARED_BIN_THRESHOLD_BYTES + 1],
         "the view still reads its buffer"
     );
+}
+
+/// A struct or map node that holds only immediates has nothing for the scan to
+/// forward, so it is finished as it is copied and never listed on the
+/// worklist. One that holds a list is listed, and its list is copied.
+#[test]
+fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
+    let registry = fresh_registry();
+    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
+    let mut heap = Heap::new(SIZE_TABLE[0], registry);
+    let flat_tuple = heap.alloc_struct(pair);
+    unsafe { heap.write_field_slot(flat_tuple, 0, AnyValue::int(1)) };
+    unsafe { heap.write_field_slot(flat_tuple, 8, AnyValue::int(2)) };
+    let flat_map = heap.alloc_map_slots(&[(AnyValue::int(1), AnyValue::int(10))]);
+    let list = cons(&mut heap, 7, EMPTY_LIST);
+    let holder = heap.alloc_struct(pair);
+    unsafe { heap.write_field_slot(holder, 0, AnyValue::int(3)) };
+    unsafe { heap.write_field_slot(holder, 8, AnyValue::from_ref(root_of(list)).expect("list value")) };
+    let mut roots = [
+        AnyValueRef::from_heap_object(ValueKind::STRUCT, flat_tuple).expect("flat tuple"),
+        root_of(flat_map),
+        AnyValueRef::from_heap_object(ValueKind::STRUCT, holder).expect("holder"),
+    ];
+
+    let stats = heap.collect_stats(&mut roots);
+
+    assert_eq!(
+        stats.copied_objects, 4,
+        "both tuples, the map node and the cell are kept"
+    );
+    assert_eq!(stats.copied_cells, 1);
+    assert_eq!(
+        stats.scanned_objects, 2,
+        "only the tuple holding a list, and the list's cell, are scanned"
+    );
+    let flat_tuple = roots[0].storage_addr();
+    assert_eq!(heap.read_field_slot(flat_tuple, 0), AnyValue::int(1));
+    assert_eq!(heap.read_field_slot(flat_tuple, 8), AnyValue::int(2));
+    assert_eq!(
+        heap.read_map_value(roots[1], AnyValue::int(1)).unwrap().load_int(),
+        Ok(10)
+    );
+    let held = heap.read_struct_field_ref(roots[2], 8).expect("held list");
+    assert_eq!(heads(held), vec![7], "the holder names the cell's copy");
+}
+
+/// The addresses of a list's cells, head first.
+fn cell_addresses(mut list: AnyValueRef) -> Vec<usize> {
+    let mut addresses = Vec::new();
+    while !list.is_empty_list() {
+        addresses.push(list.list_addr().unwrap() as usize);
+        list = list_tail_ref(list).unwrap();
+    }
+    addresses
+}
+
+/// The blocks the last collection copied into and made old, in the order it
+/// took them.
+fn blocks_the_last_collection_filled(heap: &Heap) -> &[Block] {
+    &heap.old_blocks[heap.retired_from..]
+}
+
+/// A list is copied spine first into the collection's cell region, so it lands
+/// as one run in list order wherever allocation had put its cells, and the
+/// scan reads the region by address: no cell is listed on the worklist.
+#[test]
+fn a_copied_list_lands_contiguous_in_list_order_and_never_on_the_worklist() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    // Each cell is consed in front of the last, so in from-space the list runs
+    // backwards through memory. The list fills one smallest-class block.
+    let len = (SIZE_TABLE[0] / 16) as i64;
+    let list = list_of(&mut heap, 0, len, EMPTY_LIST);
+
+    let (list, stats) = collect_list(&mut heap, list);
+
+    assert_eq!(stats.copied_cells as i64, len);
+    assert_eq!(
+        blocks_the_last_collection_filled(&heap).len(),
+        1,
+        "one cell block holds the copy"
+    );
+    assert_eq!(
+        stats.scanned_objects, stats.copied_cells,
+        "every object scanned was a cell"
+    );
+    assert_eq!(heap.worklist.capacity(), 0, "the worklist never held an entry");
+    let addresses = cell_addresses(root_of(list));
+    assert!(
+        addresses.windows(2).all(|pair| pair[1] == pair[0] + 16),
+        "each cell's copy directly follows its predecessor's"
+    );
+    assert_eq!(heads(root_of(list)), (0..len).rev().collect::<Vec<_>>());
+}
+
+/// Lists share tails. The spine copy stops at a cell already copied and links
+/// to its copy, so a shared tail is copied once and both lists name it.
+#[test]
+fn a_tail_two_lists_share_is_copied_once_and_both_name_the_copy() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let shared = list_of(&mut heap, 0, 3, EMPTY_LIST);
+    let first = cons(&mut heap, 10, shared);
+    let second = cons(&mut heap, 20, shared);
+    let mut roots = [root_of(first), root_of(second)];
+
+    let stats = heap.collect_stats(&mut roots);
+
+    assert_eq!(stats.copied_cells, 5, "two heads and one shared tail of three");
+    assert_eq!(
+        list_tail_ref(roots[0]).unwrap().list_addr(),
+        list_tail_ref(roots[1]).unwrap().list_addr(),
+        "both lists continue in the one copy"
+    );
+    assert_eq!(heads(roots[0]), [10, 2, 1, 0]);
+    assert_eq!(heads(roots[1]), [20, 2, 1, 0]);
+}
+
+/// A head that is itself a young list is copied when the scan reaches it: its
+/// spine joins the cell region behind the cursor, where the same scan reads it.
+/// A region that outgrows its first block continues in a block of the smallest
+/// class, and the scan follows the copy across the boundary.
+#[test]
+fn lists_held_as_heads_are_copied_and_scanned_across_cell_blocks() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    // The outer spine alone fills a smallest-class block; the inner lists
+    // must continue past it.
+    let outer_len = (SIZE_TABLE[0] / 16) as i64;
+    let mut outer = EMPTY_LIST;
+    for i in 0..outer_len {
+        let inner = young_list(&mut heap, 10 * i, 2);
+        outer = heap.alloc_list_cons_slot(inner, outer);
+    }
+
+    let (outer, stats) = collect_list(&mut heap, outer);
+
+    assert_eq!(stats.generation, Generation::Minor);
+    assert_eq!(
+        stats.copied_cells as i64,
+        3 * outer_len,
+        "each outer cell and its two inner cells"
+    );
+    assert_eq!(heap.worklist.capacity(), 0, "no cell was listed on the worklist");
+    let mut cell = root_of(outer);
+    for i in (0..outer_len).rev() {
+        assert_eq!(heads(list_head_ref(cell).unwrap()), [10 * i + 1, 10 * i]);
+        cell = list_tail_ref(cell).unwrap();
+    }
+    assert!(cell.is_empty_list());
+    let blocks = blocks_the_last_collection_filled(&heap);
+    assert!(blocks.len() >= 2, "the copy outgrew its first cell block");
+    assert_eq!(
+        blocks[0].capacity, SIZE_TABLE[0],
+        "a first minor's guess is the smallest class"
+    );
+    assert_eq!(
+        blocks[1].capacity, SIZE_TABLE[0],
+        "the blocks after it climb from the smallest class"
+    );
+}
+
+/// A collection sizes its first cell block from the cells collections like it
+/// copied: a minor from the cells the last minor copied, a major from the cells
+/// old blocks hold, all of which survive here. Each round conses `round` young
+/// cells onto the one live list.
+#[test]
+fn the_first_cell_block_is_sized_from_the_cells_like_collections_copied() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let round = (3 * SIZE_TABLE[0] / 16) as i64;
+    let mut list = EMPTY_LIST;
+    let mut old_cells = 0;
+    let (mut minors, mut majors) = (0, 0);
+    while minors < 2 || majors < 1 {
+        list = list_of(&mut heap, 0, round, list);
+        let (next, stats) = collect_list(&mut heap, list);
+        list = next;
+        let guess = match stats.generation {
+            Generation::Minor if minors == 0 => 0,
+            Generation::Minor => round as usize * 16,
+            Generation::Major => old_cells * 16,
+        };
+        assert_eq!(
+            blocks_the_last_collection_filled(&heap)[0].capacity,
+            pick_tip_capacity(guess.max(SIZE_TABLE[0])),
+            "{:?} after {minors} minors and {majors} majors",
+            stats.generation
+        );
+        match stats.generation {
+            Generation::Minor => minors += 1,
+            Generation::Major => majors += 1,
+        }
+        old_cells += round as usize;
+    }
 }
