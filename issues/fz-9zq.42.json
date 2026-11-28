@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:19:47Z",
+  "description": "From: fz-engine (found while building fz-9zq.41, PR #1060).\n\nWhy: on develop 8c85c8099, `possibly_empty_cons(N, N)` overflows the stack when N is a solved type whose terminator is itself, e.g. `μt. binary | [int] | [t | t]`. The test `a_solved_list_type_is_what_the_constructors_build_from_it` (added in #1060) overflows on that base.\n\nWhat is known: #1060 stops the solver producing such types for plain clauses. A clause that intersects or subtracts keeps its spelling, so the overflow may still be reachable through those. Reachability from source is not measured.\n\nDone when: building a list onto a type whose tail is itself terminates for every type the solver can produce (including intersected/subtracted clauses), proven by a types test that overflows on the base; a source-level probe either reaches it (fixture added) or the investigation records why none can.",
+  "id": "fz-9zq.42",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "Building a list onto a type whose tail is itself terminates",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:19:47Z"
+}
