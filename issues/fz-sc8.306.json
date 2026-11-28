@@ -1,7 +1,9 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.56"
+  ],
   "created": "2026-11-28T18:05:41Z",
   "description": "From: fz-engine (joint paper for fz-9zq.39 / fz-sc8.300, /Users/j5n/Workspace/fz-probes/sc300/paper.md, 2026-11-28), split out of fz-sc8.300 by the Coordinator.\n\nWhy: in the distiller, an `any` argument reaches Map.to_list through Map.drop/2 and Map.reduce/3, so #1062's (fz-mue.56) ordered-iterator clause is typed-live there and its functions are analysed: one clause, ~79% of #1062's distiller requests. Graph folding (fz-sc8.300) does not remove them. Whether that rise is necessary depends on whether that `any` is earned (rule: any must be earned or declared). Its source in the distiller is not traced.\nRelated: fz-sc8.305 (Map.drop/take/put/merge/delete return a typed map, not bare map) may be the source; fz-sc8.301/.302 are other unearned-any sites.\n\nDone when: the `any` reaching Map.to_list in the distiller is traced to its writing site; if unearned, the fix (or the existing ticket that fixes it) is named and #1062's distiller ceiling moves are lowered by the measured amount; if earned, the page says why and the rise stands for the user to decide.",
   "id": "fz-sc8.306",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The any that reaches Map.to_list in the distiller is earned, or it is gone",
   "type": "bug",
-  "updated_at": "2026-11-28T18:05:43Z"
+  "updated_at": "2026-11-28T18:05:44Z"
 }
