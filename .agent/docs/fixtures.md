@@ -213,8 +213,8 @@ through the backend interpreter instead of the JIT. A test nested in a
 display name and its root (e.g. `MathTest.test_helper`); a top-level test is
 unqualified.
 
-The `build` leg only runs `kind: run` fixtures; a `kind: test` fixture is
-surfaced as `Deferred` on that leg because compiler2 does not run `test`
+The `build` leg only runs `kind: run` fixtures; a `kind: test` fixture declares
+that leg deferred (an ignored trial) because compiler2 does not run `test`
 fixtures through an AOT-built binary — there is no single `main/0` to build
 against, since each discovered test is its own root.
 
@@ -250,8 +250,9 @@ the build to succeed first, then judge the binary's exit. `expect: diagnostic`
 expects the *build itself* to fail, so the build outcome is what `check()` judges
 — there is no binary to run.
 
-Exit code 75 (EX_TEMPFAIL) from a declared path marks it not-yet-wired
-(`RunOutcome::Deferred`): the trial reports the reason on stderr and passes. The
+A deferral, whether `defer:`, `defer.<path>:` or the `kind: test` build leg, is an
+ignored trial whose kind is the reason (`--list --ignored` names each); forced to
+run with `--include-ignored` it fails, so no trial passes without checking. The
 default per-fixture limit is `DEFAULT_FIXTURE_CPU_LIMIT` = 20s **of CPU**: the user
 plus system time of the child and every member of its process group, read about
 every 200 ms while it runs (`/proc/<pid>/stat` on Linux, `proc_pid_rusage` on
