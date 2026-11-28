@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T21:35:12Z",
+  "description": "Found by the Test Hygiene agent (fz-afu.26, PR #1096, 2026-11-28) while re-checking the ignored test compiler2_jit_and_backend_interp_agree_on_list_retention_exit_counters (src/compiler2/drive_test.rs ~18178, whose cited blocker fz-k22 no longer exists).\n\n## Repro\n```elixir\ndef rebuild(xs) do\n  [h | t] = xs\n  [h | t]\nend\n\ndef main() do\n  rebuild([1, 2])\n  0\nend\n```\n`fz2 run` panics: `backend value ValueId(0) ... must be bound before runtime use` (native.rs ~5277). Elixir returns 0.\n\n## Mechanism\nThe caller ignores rebuild's result, so the argument is erased as unused, but the body keeps `split_list v0` and `reusable_cons source=v0`: the reuse source is not counted as a use. Not covered by list_retention_erased_unused_argument (its caller uses the result); not fz-9e2.30 or fz-sc8.301. History (old fz-kdt.3 in git log): the fix is to make the reusable-cons source take part in runtime demand, with no native-only placeholder.\n\n## Done when\n- The repro prints Elixir's result on interp, run and build (fixture, fail-first).\n- The ignored test above is turned on (its #[ignore] removed) and passes.\n- No pin rises.",
+  "id": "fz-sc8.312",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A reused list cell's source is a use, so a caller that ignores the result does not leave it unbound",
+  "type": "bug",
+  "updated_at": "2026-11-28T21:35:12Z"
+}
