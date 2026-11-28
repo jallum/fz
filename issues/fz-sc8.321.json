@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:33:27Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An fz-ABI extern may return a tuple; only a C extern is refused an aggregate",
   "type": "bug",
-  "updated_at": "2026-11-28T22:33:27Z"
+  "updated_at": "2026-11-28T22:33:28Z"
 }
