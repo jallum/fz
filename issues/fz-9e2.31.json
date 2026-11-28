@@ -2,14 +2,15 @@
   "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:18:36Z",
   "created": "2026-11-28T15:51:07Z",
   "description": "From: Binary Handling (found in #1054's A/B, scratchpad b93/ab/). Filed by the Coordinator.\n\nDefect: valid Elixir that develop cannot compile or run. Elixir accepts every probe; develop 8c85c8099 fails each one on all three paths, and #1054 is not the cause.\n- `\u003c\u003cx::float, r::binary\u003e\u003e` panics: interp at ir_runtime.rs:1619, and native function clauses with \"fz_ref_load_float: ExpectedTag\".\n- utf16/utf32 match patterns panic in the runtime (ir_runtime.rs:1528), and for native function clauses inside the compiler (prim.rs:965, now bit_match.rs:200).\n\nScaffolding to remove: #1054 (fz-9e2.9.3) makes native receive refuse these segments at compile time. This ticket deletes that refusal.\n\nDone when:\n- A fixture with float bindings (64-bit and 32-bit) and with utf16/utf32 matches and their fallbacks, in both function clauses and receive, matches Elixir on interp, run and build.\n- No path panics.\n- The receive refusal from fz-9e2.9.3 is deleted.\n\nP1: a compiler panic on valid Elixir.",
   "id": "fz-9e2.31",
   "labels": [],
   "parent": "fz-9e2",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A binary match binds a float field and matches utf16/utf32 fields, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T15:51:08Z"
+  "updated_at": "2026-11-28T22:18:36Z"
 }
