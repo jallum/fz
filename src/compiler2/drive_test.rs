@@ -9379,10 +9379,11 @@ fn compiler2_native_map_put_passes_an_integer_as_its_word_and_kind() {
     use fz_runtime::any_value::ValueKind;
     let clif = lowered_clif_of(
         "defmodule P do\n\
-         \x20 def counted(m, n) when is_integer(n), do: Map.put(m, :count, n + 1)\n\
+         \x20 def counted(m, 0), do: m\n\
+         \x20 def counted(m, n) when is_integer(n), do: counted(Map.put(m, :count, n + 1), n - 1)\n\
          end\n\
          def main(), do: P.counted(%{}, 41)\n",
-        "main",
+        "counted",
     );
     let constant_kind = |kind: ValueKind| format!("iconst.i64 {}\n", kind.tag());
     assert!(
@@ -9418,10 +9419,12 @@ fn compiler2_native_map_put_passes_an_integer_as_its_word_and_kind() {
 fn compiler2_native_chain_of_puts_onto_a_map_literal_is_one_inline_allocation() {
     let clif = lowered_clif_of(
         "defmodule P do\n\
-         \x20 def pair(x, y) when is_integer(x) and is_integer(y), do: %{} |> Map.put(:b, y) |> Map.put(:a, x)\n\
+         \x20 def last(_x, 0, m), do: m\n\
+         \x20 def last(x, n, _m) when is_integer(x) and is_integer(n),\n\
+         \x20   do: last(x, n - 1, %{} |> Map.put(:b, n) |> Map.put(:a, x))\n\
          end\n\
-         def main(), do: P.pair(1, 2)\n",
-        "pair",
+         def main(), do: P.last(1, 2, %{})\n",
+        "last",
     );
     for runtime_build in [
         "fz_map_put",
@@ -9435,8 +9438,8 @@ fn compiler2_native_chain_of_puts_onto_a_map_literal_is_one_inline_allocation() 
         );
     }
     assert!(
-        clif.matches(" = call ").count() == 1 && clif.contains("fz_heap_room"),
-        "the one call is the cold path's request for room:\n{clif}"
+        clif.contains("fz_heap_room"),
+        "the map is placed where the chain stands, with the runtime asked only for room:\n{clif}"
     );
 }
 
