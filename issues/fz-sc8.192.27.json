@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:48:30Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "map_size of a value of unknown type tests its kind once",
   "type": "task",
-  "updated_at": "2026-11-28T20:48:30Z"
+  "updated_at": "2026-11-28T20:48:34Z"
 }
