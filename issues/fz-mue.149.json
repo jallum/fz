@@ -1,6 +1,8 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.150"
+  ],
   "blocks": [],
   "created": "2026-11-28T22:12:20Z",
   "description": "Split from fz-mue.147 (head now, try held). User-authorized deferral 2026-11-28, via Elixir Parity.\n\nWhat: Elixir's try/rescue/else around module.message(exception) (elixir exception.ex:92-109). Rescue: \"got X with message ... while retrieving Exception.message/1 for ... Stacktrace:\\n\" \u003c\u003e format_stacktrace(__STACKTRACE__). Else: \"got ... while retrieving Exception.message/1 for ... (expected a string)\".\n\nHeld until fz proves the message bodies cannot fail. A line-for-line port today raises 8 pins (distiller reads +875; 00570 40 -\u003e 46; FunctionClauseError/Exception/Kernel in 01152; the full list is in fz-mue.147's description), because every message/1 body or helper that can fail becomes reachable through the rescue.\nFail-reachable on 01152:\n- KeyError, FunctionClauseError and Protocol.UndefinedError message/1: a bare rescue binding is typed %X{__exception__: true} without declared fields (see the bare-rescue-binding ticket that blocks this one);\n- Exception.enclosing/2 and indented/2 on (binary, binary);\n- FunctionClauseError.numbered/2 on (any, int);\n- Map.first_missing_key/2;\n- Atom.fz_atom_to_binary/1 on any.\n\nDone when: the port lands with no pin rise, or the user accepts the measured rise. Fixture: 02054's broken-message cases (Raising, Unbinary); interp/JIT/AOT equal Elixir.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Exception.message/1 reports a message/1 that raises, or answers a non-binary, as Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:23Z"
+  "updated_at": "2026-11-28T22:12:26Z"
 }
