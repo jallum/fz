@@ -1,0 +1,15 @@
+#---
+# purpose: "a macro's bare call to its own module's helper resolves at the call site, so the caller's same-named function runs"
+# oracle: self
+# oracle.stamp: b51a89475e806beb
+#---
+defmodule M do
+  def helper(x), do: {:from_m, x}
+  defmacro call_helper(x), do: quote(do: helper(unquote(x)))
+end
+defmodule Main do
+  require M
+  def helper(x), do: {:from_main, x}
+  def main(), do: IO.inspect(M.call_helper(1))
+end
+Main.main()

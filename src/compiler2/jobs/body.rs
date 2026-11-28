@@ -11,9 +11,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::ast::{
-    AfterClause, BinOp, BitField, BitSize, CallableName, Callee, CatchClause, Expr, FnClause, LambdaClause,
-    MatchClause, ModuleTarget, Pattern, PatternBitSize, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var,
-    WithBinding,
+    AfterClause, BinOp, BitField, BitSize, CallableName, CatchClause, Expr, FnClause, LambdaClause, MatchClause,
+    ModuleTarget, Pattern, PatternBitSize, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var, WithBinding,
 };
 use crate::diag::Diagnostic;
 use crate::diag::codes;
@@ -855,7 +854,6 @@ fn collect_local_dispatch_requirements(
         Expr::Lambda { .. } => {}
         Expr::CaptureArg(_)
         | Expr::Alias(_)
-        | Expr::BoundFunction(_)
         | Expr::FnRef { .. }
         | Expr::Var(_)
         | Expr::Int(_)
@@ -1172,7 +1170,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     fn lower_ast_node(&mut self, node: &QuotedAstNode, sources: &SourceMap) -> Result<Quoted, FatalError> {
         if node.tail.root().tag() != ValueKind::LIST {
             let name = node.head.atom_name().map_err(|error| self.surface_error(error))?;
-            return Ok(self.lower_variable(&name));
+            return self.lower_variable(node, &name);
         }
 
         let args = node.tail.list_items().map_err(|error| self.surface_error(error))?;
@@ -1190,8 +1188,8 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
             let values = self.items(&args, sources);
             self.nested_quotes -= usize::from(nested);
             let values = values?;
-            let bound = self.resolve_quoted_callable(&name, args.len());
-            return Ok(self.lower_call_node(&name, bound, values));
+            let meta = self.node_meta(node)?;
+            return Ok(self.lower_call_node(&name, meta, values));
         }
 
         let head = self.quoted(&node.head, sources)?;
@@ -1200,12 +1198,8 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         } else {
             self.items(&args, sources)?
         };
-        let no_parens = node
-            .meta
-            .meta_value(super::super::source::META_NO_PARENS_KEY)
-            .map_err(|error| self.surface_error(error))?
-            .is_some();
-        Ok(self.tuple(vec![head, Quoted::Constant(meta(None, no_parens)), tail]))
+        let meta = self.node_meta(node)?;
+        Ok(self.tuple(vec![head, Quoted::Constant(meta), tail]))
     }
 
     /// The quoted list of `cursors`, in which each `unquote_splicing(e)` puts
@@ -1291,7 +1285,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     /// Elixir makes of it, so the splice can supply any number of elements.
     fn splicing_pair(&mut self, items: &[QuotedSourceCursor], sources: &SourceMap) -> Result<Quoted, FatalError> {
         let args = self.items(items, sources)?;
-        Ok(self.lower_call_node("{}", None, args))
+        Ok(self.lower_call_node("{}", LiteralTerm::List(Vec::new()), args))
     }
 
     fn any_splice(&self, cursors: &[QuotedSourceCursor], sources: &SourceMap) -> Result<bool, FatalError> {
@@ -1435,10 +1429,10 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     /// A call of one of `:elixir_quote`'s functions, the runtime half of the
     /// splice.
     fn call_quote_runtime(&mut self, name: &str, args: Vec<ValueId>, span: Span) -> Result<ValueId, FatalError> {
-        let callee = Callee::Name(CallableName {
+        let callee = CallableName {
             module: Some(crate::ast::ModuleTarget::Exact(ModuleName::bare_atom("elixir_quote"))),
             name: name.to_string(),
-        });
+        };
         let function = self
             .lowerer
             .resolve_callee(&callee, args.len(), span, "unquote_splicing")?;
@@ -1471,49 +1465,45 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         self.lowerer.lower_expr(&splices[index], self.env, self.steps)
     }
 
-    /// The callable this quoted call names here, where the quote is written.
-    /// `None` leaves the call unclassified, to be resolved in whatever context
-    /// the quoted syntax is inserted into.
-    ///
-    /// This asks the same question `decode_named_expr` asks when reading the
-    /// call back, but from the opposite end: `decode_named_expr` dispatches
-    /// on `name` structurally before ever consulting a retained callable, so
-    /// a structural spelling such as `+` or `if` decodes as its form no
-    /// matter what this resolves it to. Classifying every spelling here,
-    /// including one that is also a real callable's name, is therefore safe.
-    fn resolve_quoted_callable(&mut self, name: &str, arity: usize) -> Option<FunctionId> {
-        match self
-            .lowerer
-            .world
-            .lookup_callable_namespace(self.lowerer.namespace, name, arity)?
-        {
-            NamespaceSymbol::Function(function)
-            | NamespaceSymbol::Macro(function)
-            | NamespaceSymbol::Callable(function) => Some(function),
-            NamespaceSymbol::Module(_) | NamespaceSymbol::Type(_) | NamespaceSymbol::Splice(_) => None,
+    /// The entries of `node`'s metadata a quote keeps, in the order the
+    /// source carries them: `no_parens`, and Elixir's `context:` and
+    /// `imports:`. A quoted node carries no span: it takes the span of the
+    /// macro call that expands it.
+    fn node_meta(&self, node: &QuotedAstNode) -> Result<LiteralTerm, FatalError> {
+        let kept = [
+            super::super::source::META_NO_PARENS_KEY,
+            super::super::source::META_CONTEXT_KEY,
+            super::super::source::META_IMPORTS_KEY,
+        ];
+        let entries = node.meta.meta_entries().map_err(|error| self.surface_error(error))?;
+        let mut kept_entries = Vec::new();
+        for (key, value) in entries {
+            let key = key.atom_name().map_err(|error| self.surface_error(error))?;
+            if kept.contains(&key.as_str()) {
+                let value = meta_literal(&value).map_err(|error| self.surface_error(error))?;
+                kept_entries.push(LiteralTerm::Tuple(vec![
+                    GroundValue::Atom(key.to_string()).into(),
+                    value,
+                ]));
+            }
         }
+        Ok(LiteralTerm::List(kept_entries))
     }
 
-    fn lower_variable(&mut self, name: &str) -> Quoted {
+    /// A variable node. Its tail is its context, which the expander wrote
+    /// where the source gave none.
+    fn lower_variable(&mut self, node: &QuotedAstNode, name: &str) -> Result<Quoted, FatalError> {
         let head = Quoted::Constant(GroundValue::Atom(name.to_string()).into());
-        // A quote's variables take the quoting module as their context, as
-        // Elixir's do. An expansion of a macro of that module later gives
-        // them a counter (`stamp_expansion_counter`, quoted_expander.rs).
-        let module = self.lowerer.world.function_ref(self.lowerer.owner).module;
-        let context = self.lowerer.world.quote_context(module);
-        let tail = Quoted::Constant(GroundValue::Atom(context.as_str().to_string()).into());
-        self.ast_node_of(head, tail)
+        let meta = self.node_meta(node)?;
+        let tail = meta_literal(&node.tail).map_err(|error| self.surface_error(error))?;
+        Ok(self.tuple(vec![head, Quoted::Constant(meta), Quoted::Constant(tail)]))
     }
 
-    /// A call node whose head is display spelling and whose metadata retains
-    /// the callable, when the call was classified here.
-    fn lower_call_node(&mut self, spelling: &str, bound: Option<FunctionId>, args: Quoted) -> Quoted {
+    /// A call node whose head is display spelling and whose metadata is the
+    /// node's own.
+    fn lower_call_node(&mut self, spelling: &str, meta: LiteralTerm, args: Quoted) -> Quoted {
         let head = Quoted::Constant(GroundValue::Atom(spelling.to_string()).into());
-        self.tuple(vec![head, Quoted::Constant(meta(bound, false)), args])
-    }
-
-    fn ast_node_of(&mut self, head: Quoted, tail: Quoted) -> Quoted {
-        self.tuple(vec![head, Quoted::Constant(meta(None, false)), tail])
+        self.tuple(vec![head, Quoted::Constant(meta), args])
     }
 
     /// The step value that holds `quoted`.
@@ -1583,23 +1573,36 @@ fn all_constant(items: Vec<Quoted>) -> Result<Vec<LiteralTerm>, Vec<Quoted>> {
         .collect())
 }
 
-/// A node's metadata keyword list, in the order `QuotedSourceBuilder::meta`
-/// writes it. A quoted node carries no span: it takes the span of the macro
-/// call that expands it.
-fn meta(bound: Option<FunctionId>, no_parens: bool) -> LiteralTerm {
-    let bound = bound.map(|function| {
-        LiteralTerm::Tuple(vec![
-            GroundValue::Atom(super::super::source::META_BOUND_CALLABLE_KEY.to_string()).into(),
-            GroundValue::Int(i64::from(function.as_u32())).into(),
-        ])
-    });
-    let no_parens = no_parens.then(|| {
-        LiteralTerm::Tuple(vec![
-            GroundValue::Atom(super::super::source::META_NO_PARENS_KEY.to_string()).into(),
-            GroundValue::Bool(true).into(),
-        ])
-    });
-    LiteralTerm::List(bound.into_iter().chain(no_parens).collect())
+/// A metadata value as the literal it is: an integer, an atom, or a list or
+/// tuple of those.
+fn meta_literal(cursor: &QuotedSourceCursor) -> Result<LiteralTerm, QuotedSourceError> {
+    Ok(match cursor.root().tag() {
+        ValueKind::INT => GroundValue::Int(cursor.int_value()?).into(),
+        ValueKind::ATOM => match cursor.atom_name()?.as_str() {
+            "true" => GroundValue::Bool(true).into(),
+            "false" => GroundValue::Bool(false).into(),
+            "nil" => GroundValue::Nil.into(),
+            atom => GroundValue::Atom(atom.to_string()).into(),
+        },
+        ValueKind::LIST => LiteralTerm::List(
+            cursor
+                .list_iter()
+                .map(|item| meta_literal(&item?))
+                .collect::<Result<_, _>>()?,
+        ),
+        ValueKind::STRUCT => LiteralTerm::Tuple(
+            cursor
+                .tuple_items()?
+                .iter()
+                .map(meta_literal)
+                .collect::<Result<_, _>>()?,
+        ),
+        other => {
+            return Err(QuotedSourceError::new(format!(
+                "quoted metadata holds a {other:?}, which is no integer, atom, list or tuple"
+            )));
+        }
+    })
 }
 
 impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
@@ -1916,7 +1919,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             }
             Expr::Call(target, args) => {
                 let form =
-                    Callee::for_call(&target.node, args.len()).and_then(|callee| callee.raising_form(args.len()));
+                    CallableName::for_call(&target.node, args.len()).and_then(|callee| callee.raising_form(args.len()));
                 if let Some(form) = form {
                     let inputs = self
                         .lower_call_args(args, env, steps)?
@@ -2111,14 +2114,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     expr.span,
                 ),
             )),
-            Expr::BoundFunction(_) => Err(emit_job_diagnostic(
-                self.telemetry,
-                Diagnostic::error(
-                    codes::LOWER_UNSUPPORTED,
-                    "a retained callable is a call's callee, not a value".to_string(),
-                    expr.span,
-                ),
-            )),
             Expr::Capture(_) | Expr::CaptureArg(_) => Err(emit_job_diagnostic(
                 self.telemetry,
                 Diagnostic::error(
@@ -2130,73 +2125,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         }
     }
 
-    /// The callable a quoted call retained, once this world confirms it can be
-    /// called here. Nothing consults a name: the target was chosen where the
-    /// call was quoted. What is checked is what the world knows about that
-    /// exact function — that it exists, that the call supplies its arity, that
-    /// it is a function rather than a macro, and, when nothing has declared it
-    /// yet, that its module owes an export.
-    fn retained_callee(&mut self, function: FunctionId, arity: usize, span: Span) -> Result<FunctionId, FatalError> {
-        let Some(symbol) = self.world.retained_callable_symbol(function) else {
-            return Err(emit_job_diagnostic(
-                self.telemetry,
-                Diagnostic::error(
-                    codes::LOWER_UNSUPPORTED,
-                    "quoted call retains a callable this compiler does not know".to_string(),
-                    span,
-                ),
-            ));
-        };
-        let declared = self.world.function_ref(function).arity;
-        let supplies_arity = if self.world.function_variadic(function) {
-            arity >= declared
-        } else {
-            arity == declared
-        };
-        if !supplies_arity {
-            return Err(self.retained_callee_error(function, span, format!("supplies {arity} arg(s)")));
-        }
-        match symbol {
-            NamespaceSymbol::Function(function) => Ok(function),
-            NamespaceSymbol::Macro(_) => {
-                Err(self.retained_callee_error(function, span, "is a macro and expands, it is not called".to_string()))
-            }
-            // Nothing has declared this function and its module has published
-            // no interface. The name path would have recorded an expectation
-            // here, and so does this one: an owner that never exports it is a
-            // diagnostic at the interface boundary, not a silent placeholder.
-            NamespaceSymbol::Callable(function) => self.retained_export(function, span),
-            NamespaceSymbol::Module(_) | NamespaceSymbol::Type(_) | NamespaceSymbol::Splice(_) => {
-                Err(self.retained_callee_error(function, span, "is not a callable".to_string()))
-            }
-        }
-    }
-
-    fn retained_callee_error(&self, function: FunctionId, span: Span, complaint: String) -> FatalError {
-        let label = self.world.function_ref(function).label();
-        emit_job_diagnostic(
-            self.telemetry,
-            Diagnostic::error(
-                codes::LOWER_UNSUPPORTED,
-                format!("quoted call retains `{label}`, which {complaint}"),
-                span,
-            ),
-        )
-    }
-
-    /// The retained callee as its module exports it, asked the same way
-    /// `resolve_module_callee` asks for a name.
-    fn retained_export(&mut self, function: FunctionId, span: Span) -> Result<FunctionId, FatalError> {
-        let reference = self.world.function_ref(function);
-        let module = reference.module;
-        let name = reference.name().to_string();
-        let arity = reference.arity;
-        let requester = self.interface_requester(span);
-        self.world
-            .module_public_function(module, &name, arity, requester)
-            .map_err(|diagnostic| emit_job_diagnostic(self.telemetry, *diagnostic))
-    }
-
     fn resolve_direct_callee(&mut self, name: &str, arity: usize, span: Span) -> Result<FunctionId, FatalError> {
         let function = self.resolve_runtime_function(name, arity, span, "direct runtime callee")?;
         Ok(function)
@@ -2204,15 +2132,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
 
     fn resolve_callee(
         &mut self,
-        callee: &Callee,
+        callee: &CallableName,
         arity: usize,
         span: Span,
         context: &str,
     ) -> Result<FunctionId, FatalError> {
-        match callee {
-            Callee::Bound(function) => self.retained_callee(*function, arity, span),
-            Callee::Name(name) => self.resolve_callable_name(name, arity, span, context),
-        }
+        let name = callee;
+        self.resolve_callable_name(name, arity, span, context)
     }
 
     fn resolve_callable_name(
@@ -3656,7 +3582,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         let mut resolver = super::super::dispatch::SourcePatternResolver {
             world: self.world,
             namespace,
-            guard: |world: &mut World, callee: &Callee, arity: usize| {
+            guard: |world: &mut World, callee: &CallableName, arity: usize| {
                 let callee = resolve_guard_callee_checked(world, namespace, callee, arity);
                 Ok(Some(world.guard_callee(callee)))
             },
@@ -5552,7 +5478,6 @@ fn expr_name(expr: &Expr) -> &'static str {
         Expr::Var(_) => "Var",
         Expr::FnRef { .. } => "FnRef",
         Expr::Alias(_) => "Alias",
-        Expr::BoundFunction(_) => "BoundFunction",
         Expr::Capture(_) => "Capture",
         Expr::CaptureArg(_) => "CaptureArg",
         Expr::List(_, _) => "List",
@@ -5641,9 +5566,9 @@ fn module_value_callee(target: &Spanned<Expr>) -> Option<(&Spanned<Expr>, &str)>
     Some((module, function))
 }
 
-fn direct_callee(expr: &Spanned<Expr>, arity: usize, env: &HashMap<Var, ValueId>) -> Option<Callee> {
+fn direct_callee(expr: &Spanned<Expr>, arity: usize, env: &HashMap<Var, ValueId>) -> Option<CallableName> {
     if matches!(expr.node, Expr::Var(_)) {
-        return Callee::for_call(&expr.node, arity);
+        return CallableName::for_call(&expr.node, arity);
     }
     let mut current = &expr.node;
     loop {
@@ -5654,7 +5579,7 @@ fn direct_callee(expr: &Spanned<Expr>, arity: usize, env: &HashMap<Var, ValueId>
                 }
                 break;
             }
-            Expr::Alias(_) | Expr::BoundFunction(_) => break,
+            Expr::Alias(_) => break,
             Expr::Atom(atom) if fz_runtime::module_name::is_alias_namespace_atom(atom) => break,
             Expr::Field(target, _) => {
                 current = &target.node;
@@ -5662,7 +5587,7 @@ fn direct_callee(expr: &Spanned<Expr>, arity: usize, env: &HashMap<Var, ValueId>
             _ => return None,
         }
     }
-    Callee::for_call(&expr.node, arity)
+    CallableName::for_call(&expr.node, arity)
 }
 
 fn direct_operator_name(op: crate::ast::BinOp) -> Option<&'static str> {

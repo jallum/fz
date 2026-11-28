@@ -1,33 +1,28 @@
 #---
-# purpose: "a quoted call to the provider's own macro expands as that macro, whatever the caller calls its module"
+# purpose: "a quoted call to the provider's own macro, named by the module atom, expands as that macro whatever the caller calls the module"
 #---
 #
 # # quoted_macro_keeps_its_provider
 #
 # `FutureMacros.outer/1` quotes a call to `inner/1`, a macro of its own module,
 # and `inner/1` in turn quotes a call to `bump/1`, a function of that module.
-# The words a caller ends up holding say `inner` and `bump`, and neither is a
-# name any caller wrote or can see.
+# Each is written `unquote(__MODULE__).name(..)`, so the quoted call holds the
+# module atom and no alias a caller binds can reach it.
 #
-# Expansion must therefore ask the retained callable what it is rather than
-# looking the head spelling up where the quote landed: a head that is a macro
-# still expands, and a head that is a function still does not. `App` binds the
-# provider only as `F` and `Shadowed` binds `FutureMacros` to a different
-# module that defines both names differently; in both, the quoted calls reach
-# the provider's own.
-#
-# The caller needs no `require` for `inner/1`: `require` governs macro names a
-# caller writes, and this one it never wrote.
+# A remote head that is a macro still expands where the quote lands, and one
+# that is a function still does not. `App` binds the provider only as `F` and
+# `Shadowed` binds `FutureMacros` to a different module that defines both names
+# differently; in both, the quoted calls reach the provider's own.
 #
 defmodule FutureMacros do
   def bump(x), do: x + 1
 
   defmacro inner(x) do
-    quote do: bump(unquote(x))
+    quote do: unquote(__MODULE__).bump(unquote(x))
   end
 
   defmacro outer(x) do
-    quote do: inner(unquote(x))
+    quote do: unquote(__MODULE__).inner(unquote(x))
   end
 end
 

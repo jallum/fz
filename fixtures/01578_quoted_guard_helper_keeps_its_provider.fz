@@ -1,5 +1,5 @@
 #---
-# purpose: "a guard helper whose body came from a quote resolves its retained callable like any other call"
+# purpose: "a guard helper whose body came from a quote calls its provider through the provider's module name, like any other remote call"
 #---
 #
 # # quoted_guard_helper_keeps_its_provider
@@ -8,9 +8,8 @@
 # `Provider.base/1`. `small?/1` then guards a clause of `App.pick/1`.
 #
 # Guard reification reads a clause's calls to decide what the guard dispatches
-# on, so it has to recognise a retained callable as a call. A reader that only
-# knows source spellings sees no callee at all and reports the helper impure —
-# a true statement about nothing, since `base/1` is a perfectly pure comparison.
+# on, so it has to see the remote call the quote wrote as a call to `base/1`,
+# a perfectly pure comparison.
 #
 defmodule Provider do
   def base(x), do: x < 10
@@ -18,7 +17,7 @@ defmodule Provider do
   defmacro make() do
     quote do
       def small?(x) do
-        base(x)
+        unquote(__MODULE__).base(x)
       end
     end
   end

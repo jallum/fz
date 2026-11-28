@@ -21161,7 +21161,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 
@@ -21218,11 +21218,11 @@ defmodule Helpers do
   def triple(x), do: x * 3
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 
   defmacro thrice(x) do
-    quote do: triple(unquote(x))
+    quote do: unquote(__MODULE__).triple(unquote(x))
   end
 end
 
@@ -21278,7 +21278,7 @@ defmodule M do
   def tag(x), do: {:tagged, x}
 
   defmacro tagged(x) do
-    quote do: tag(unquote(x))
+    quote do: unquote(__MODULE__).tag(unquote(x))
   end
 end
 "#
@@ -21335,7 +21335,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 "#
@@ -21397,7 +21397,7 @@ defmodule Foo.Bar do
   def tag(x), do: {:tagged, x}
 
   defmacro tagged(x) do
-    quote do: tag(unquote(x))
+    quote do: unquote(__MODULE__).tag(unquote(x))
   end
 end
 "#
@@ -21454,7 +21454,7 @@ defmodule Foo.Bar do
   def tag(x), do: {:tagged, x}
 
   defmacro tagged(x) do
-    quote do: tag(unquote(x))
+    quote do: unquote(__MODULE__).tag(unquote(x))
   end
 end
 "#
@@ -21504,11 +21504,11 @@ defmodule Helpers do
   def triple(x), do: x * 3
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 
   defmacro thrice(x) do
-    quote do: triple(unquote(x))
+    quote do: unquote(__MODULE__).triple(unquote(x))
   end
 end
 "#;
@@ -21701,7 +21701,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 
@@ -21769,7 +21769,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 
@@ -25089,12 +25089,11 @@ fn a_refused_program_reports_its_one_diagnostic() {
     );
 }
 
-/// One resolution, retained. The provider's macro quotes a call to its own
-/// `helper/1`; the caller never sees that name. What travels with the quoted
-/// call is the provider's exact function, and the head beside it stays the
-/// bare spelling the call was written with.
+/// The provider's macro quotes a call to its own `helper/1` through the
+/// module atom; the caller never writes that name, and its body lowers to the
+/// provider's exact function.
 #[test]
-fn quoted_call_retains_the_provider_function_id() {
+fn quoted_call_names_the_provider_function() {
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
@@ -25116,25 +25115,10 @@ fn quoted_call_retains_the_provider_function_id() {
     let helper = function_id(&functions, "helper", 1);
     let run = function_id(&functions, "run", 0);
 
-    let expanded = compiler
-        .world()
-        .expanded_function_source(run)
-        .expect("expanded source for the macro caller");
-    let (spelling, retained) = retained_quoted_call(&expanded.declared_root().unwrap().cursor())
-        .expect("the expanded call retains its callable");
-    assert_eq!(
-        retained, helper,
-        "the quoted call keeps the callable the provider resolved, not a name to resolve again"
-    );
-    assert_eq!(
-        spelling, "helper",
-        "the head stays the spelling the call was written with; it is display data, not the target"
-    );
-
     assert_eq!(
         lowered_direct_callee(&bodies, run),
         Some(helper),
-        "the caller lowers to the retained function itself"
+        "the caller lowers to the provider function itself"
     );
     assert_eq!(compiler.run_root_interp(root), Ok(107), "7 + 100");
 }
@@ -25164,25 +25148,7 @@ fn item_macro_in_module_qualifies_spliced_fn_names() {
     );
 }
 
-/// The first quoted call under `cursor` that retains a callable, as its head
-/// spelling paired with the function it retained.
-fn retained_quoted_call(cursor: &crate::compiler2::QuotedSourceCursor) -> Option<(String, FunctionId)> {
-    use fz_runtime::any_value::ValueKind;
-    if let Some(node) = cursor.trusted_ast_node().ok().flatten()
-        && let Ok(Some(function)) = node.meta.bound_callable()
-        && let Ok(spelling) = node.head.atom_name()
-    {
-        return Some((spelling.to_string(), function));
-    }
-    let children = match cursor.root().tag() {
-        ValueKind::LIST => cursor.list_items().ok()?,
-        ValueKind::STRUCT => cursor.tuple_items().ok()?,
-        _ => return None,
-    };
-    children.iter().find_map(retained_quoted_call)
-}
-
-const QUOTED_HELPER_PROVIDER: &str = "defmodule FutureMacros do\n  def double(x), do: x * 2\n\n  defmacro twice(x) do\n    quote do: double(unquote(x))\n  end\nend\n";
+const QUOTED_HELPER_PROVIDER: &str = "defmodule FutureMacros do\n  def double(x), do: x * 2\n\n  defmacro twice(x) do\n    quote do: unquote(__MODULE__).double(unquote(x))\n  end\nend\n";
 
 const QUOTED_HELPER_REQUESTER: &str = "defmodule App do\n  alias FutureMacros, as: F\n  require F\n\n  def run(n), do: F.twice(n)\nend\n\ndef main() do\n  App.run(21)\nend\n";
 
@@ -25243,7 +25209,7 @@ fn a_quoted_helper_keeps_its_provider_when_the_requester_arrives_first() {
 }
 
 /// The caller binds `FutureMacros` to a different module entirely. The quoted
-/// helper was resolved where it was written, so the caller's alias has nothing
+/// helper names its module by atom, so the caller's alias has nothing
 /// left to decide.
 #[test]
 fn a_caller_alias_cannot_redirect_a_quoted_helper() {
@@ -25283,11 +25249,10 @@ fn a_caller_alias_cannot_redirect_a_quoted_helper() {
     );
 }
 
-/// Macro classification asks the retained callable what it is. The provider's
-/// macro quotes a call to another of its own macros, and that inner macro
-/// quotes a call to a provider function; no caller can see either name, and a
-/// caller that binds the provider's module name to a decoy cannot redirect
-/// them.
+/// A quoted remote call expands as the macro it names. The provider's macro
+/// quotes a call to another of its own macros, and that inner macro quotes a
+/// call to a provider function, each through the module atom; a caller that
+/// binds the provider's module name to a decoy cannot redirect them.
 #[test]
 fn a_quoted_macro_keeps_its_provider() {
     let tel = ConfiguredTelemetry::new();
@@ -25348,12 +25313,10 @@ fn a_quoted_macro_keeps_its_provider() {
     );
 }
 
-/// A guard helper whose body came from a quote reifies like any other. The
-/// reader that decides what a guard dispatches on has to recognise a retained
-/// callable as a call; one that knows only source spellings finds no callee and
-/// calls the helper impure.
+/// A guard helper whose body came from a quote reifies like any other: the
+/// remote call the quote wrote is a call to the provider's function.
 #[test]
-fn a_quoted_guard_helper_reifies_its_retained_callable() {
+fn a_quoted_guard_helper_reifies_its_provider_call() {
     let tel = ConfiguredTelemetry::new();
     let diagnostics = Capture::new();
     diagnostics.install(&tel, &["fz", "diag"]);

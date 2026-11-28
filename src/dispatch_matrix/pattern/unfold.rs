@@ -27,7 +27,7 @@ use super::{
     GuardCallee, PatternDispatchProducer, PatternGuardBinOp, PatternGuardExpr, PatternGuardUnaryOp, PatternResolver,
     SourcePatternError, and_chain, guard_expr_from_ast, intern_prepared_key, or_chain,
 };
-use crate::ast::{BinOp, Callee, Expr, Spanned, UnOp, Var};
+use crate::ast::{BinOp, CallableName, Expr, Spanned, UnOp, Var};
 use crate::dispatch_matrix::{
     ComparisonValue, GroundValue, ListRegion, ProjectedProperty, ProjectionKind, Region, RegionPredicate,
     RegionQuestion, Subject, SubjectId, SubjectSource,
@@ -1288,7 +1288,7 @@ fn guard_callee_of<'e, TypeHandle, F: PatternResolver<TypeHandle>>(
     let Expr::Call(target, args) = &call.node else {
         return Ok(None);
     };
-    let Some(callee) = Callee::for_call(&target.node, args.len()) else {
+    let Some(callee) = CallableName::for_call(&target.node, args.len()) else {
         return Ok(None);
     };
     Ok(resolver

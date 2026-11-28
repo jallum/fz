@@ -2735,6 +2735,39 @@ impl World {
             .map(|symbol| self.resolve_callable_symbol(symbol))
     }
 
+    /// Every function and macro the scope at `head` imports under `name`, as
+    /// Elixir's `elixir_dispatch:find_imports/3` lists them: `(arity, module)`
+    /// pairs in ascending arity. A definition of the module itself is no import
+    /// and hides an import of its arity. `Kernel`'s own forms have no function
+    /// for a binding to name, so while the scope imports `Kernel` its table
+    /// (`kernel_import_arities`) supplies the arities no binding settled.
+    pub(crate) fn imports_named(&mut self, head: Namespace, name: &str) -> Vec<(usize, ModuleId)> {
+        let kernel = self.reference_module(ModuleName::from_segments(vec!["Kernel".to_string()]));
+        let mut settled: std::collections::BTreeMap<usize, Option<ModuleId>> = std::collections::BTreeMap::new();
+        let mut kernel_imported = false;
+        for (bound, symbol, from) in self.namespaces.named_origins(head) {
+            kernel_imported |= from == Some(kernel);
+            if bound != name {
+                continue;
+            }
+            if let NamespaceSymbol::Function(function)
+            | NamespaceSymbol::Macro(function)
+            | NamespaceSymbol::Callable(function) = symbol
+            {
+                settled.entry(self.function_arity(*function)).or_insert(from);
+            }
+        }
+        if kernel_imported {
+            for &arity in super::kernel_imports::kernel_import_arities(name) {
+                settled.entry(arity).or_insert(Some(kernel));
+            }
+        }
+        settled
+            .into_iter()
+            .filter_map(|(arity, module)| Some((arity, module?)))
+            .collect()
+    }
+
     /// Whether `function`, a macro, may be called by its qualified name from
     /// `head`: a `require` named it, or `head` imports from its module. An
     /// `import` of any shape (`only:`, `except:`, neither) imports the module,
@@ -2764,18 +2797,15 @@ impl World {
             .map(|target| self.resolve_module_target(head, target))
     }
 
-    /// The symbol a call's callee names here. A retained callable answers from
-    /// its own identity; a source name is resolved lexically.
+    /// The symbol a call's callee names here, resolved lexically.
     pub(crate) fn lookup_callee(
         &mut self,
         head: Namespace,
-        callee: &crate::ast::Callee,
+        callee: &crate::ast::CallableName,
         arity: usize,
     ) -> Option<NamespaceSymbol> {
-        match callee {
-            crate::ast::Callee::Bound(function) => self.retained_callable_symbol(*function),
-            crate::ast::Callee::Name(name) => self.lookup_callable_name(head, name, arity),
-        }
+        let name = callee;
+        self.lookup_callable_name(head, name, arity)
     }
 
     pub(crate) fn lookup_callable_name(
@@ -2819,25 +2849,6 @@ impl World {
             }
         }
         best.map(|(_, symbol)| symbol)
-    }
-
-    /// How a callable a quoted call already retained dispatches here.
-    ///
-    /// Macro classification still precedes ordinary calls, so this asks the
-    /// exact retained function what it is rather than asking the surrounding
-    /// namespace about the head's spelling. A declaration settles the answer
-    /// on its own; only a bare cross-module reference is left `Callable`, and
-    /// its reader waits on that module's interface, which is the fact that
-    /// decides it.
-    ///
-    /// `None` means the coordinate names no function slot in this world, which
-    /// is all a hand-written classification can be.
-    pub(crate) fn retained_callable_symbol(&mut self, function: FunctionId) -> Option<NamespaceSymbol> {
-        self.try_function_ref(function)?;
-        Some(match self.declared_callable_kind(function) {
-            Some(kind) => kind.namespace_symbol(function),
-            None => self.resolve_callable_symbol(NamespaceSymbol::Callable(function)),
-        })
     }
 
     fn resolve_callable_symbol(&mut self, symbol: NamespaceSymbol) -> NamespaceSymbol {

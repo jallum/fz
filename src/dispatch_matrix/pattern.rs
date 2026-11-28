@@ -276,7 +276,7 @@ pub(crate) trait PatternResolver<TypeHandle> {
 
     fn guard_call(
         &mut self,
-        callee: &crate::ast::Callee,
+        callee: &crate::ast::CallableName,
         arity: usize,
     ) -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError>;
 
@@ -418,7 +418,7 @@ impl GuardExtern {
 
 impl<TypeHandle, F> PatternResolver<TypeHandle> for F
 where
-    F: FnMut(&crate::ast::Callee, usize) -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError>,
+    F: FnMut(&crate::ast::CallableName, usize) -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError>,
 {
     fn struct_type(
         &mut self,
@@ -437,7 +437,7 @@ where
 
     fn guard_call(
         &mut self,
-        callee: &crate::ast::Callee,
+        callee: &crate::ast::CallableName,
         arity: usize,
     ) -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError> {
         self(callee, arity)
@@ -738,7 +738,7 @@ where
             )?),
         },
         Expr::UnOp(crate::ast::UnOp::Neg, arg) => guard_call_expr(
-            crate::ast::Callee::Name(crate::ast::CallableName::negation()),
+            crate::ast::CallableName::negation(),
             [&arg.node].into_iter(),
             bindings,
             pinned_by_name,
@@ -746,9 +746,7 @@ where
             resolver,
         )?,
         Expr::BinOp(op, lhs, rhs) if op.arithmetic_function().is_some() => guard_call_expr(
-            crate::ast::Callee::Name(crate::ast::CallableName::source(
-                op.arithmetic_function().expect("matched by the guard above"),
-            )),
+            crate::ast::CallableName::source(op.arithmetic_function().expect("matched by the guard above")),
             [&lhs.node, &rhs.node].into_iter(),
             bindings,
             pinned_by_name,
@@ -795,7 +793,7 @@ where
             )?),
         },
         Expr::Call(target, args) => {
-            let Some(callee) = crate::ast::Callee::for_call(&target.node, args.len()) else {
+            let Some(callee) = crate::ast::CallableName::for_call(&target.node, args.len()) else {
                 return Err(SourcePatternError::UnsupportedGuardExpr);
             };
             guard_call_expr(
@@ -840,7 +838,7 @@ fn bitstring_question<TypeHandle: Clone>(
 /// A guard's call: an operator or a named function, resolved through the same
 /// namespace a body's call is.
 fn guard_call_expr<'e, F, TypeHandle>(
-    callee: crate::ast::Callee,
+    callee: crate::ast::CallableName,
     args: impl ExactSizeIterator<Item = &'e Expr>,
     bindings: &HashMap<Var, SubjectId>,
     pinned_by_name: &HashMap<Var, PinnedValueId>,
@@ -882,7 +880,7 @@ where
 pub(crate) fn pattern_dispatch_from_source<TypeHandle: Clone + PartialEq + Eq>(
     patterns: SourcePatternRows<TypeHandle>,
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError> {
-    let mut resolver = |_callee: &crate::ast::Callee,
+    let mut resolver = |_callee: &crate::ast::CallableName,
                         _arity: usize|
      -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError> { Ok(None) };
     pattern_dispatch_from_source_with_resolver(&patterns, &mut resolver)

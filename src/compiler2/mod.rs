@@ -23,6 +23,7 @@ mod frontdoor;
 mod identity;
 pub(crate) mod incoming_inputs;
 mod jobs;
+mod kernel_imports;
 mod keying;
 mod macro_run;
 mod module_interface;
@@ -33,6 +34,7 @@ mod product_drive;
 mod protocol;
 mod pruned_body;
 pub(crate) mod pull;
+mod quote_imports;
 mod quoted_concat_pattern;
 mod quoted_expander;
 mod quoted_function;
@@ -164,6 +166,8 @@ mod guard_membership_test;
 mod guard_type_fold_test;
 #[cfg(test)]
 mod input_demand_answers_test;
+#[cfg(test)]
+mod kernel_imports_test;
 #[cfg(test)]
 mod map_value_lookup_test;
 #[cfg(test)]

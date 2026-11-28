@@ -2493,7 +2493,6 @@ impl<'t> FrontDoorParser<'t> {
 
     fn meta(&self, span: Span) -> Result<QuotedSourceMetadata, FrontDoorError> {
         Ok(QuotedSourceMetadata {
-            bound_callable: None,
             from_brackets: false,
             no_parens: false,
             // The lexer's byte-offset span travels verbatim into the quoted
