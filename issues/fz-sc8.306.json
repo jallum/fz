@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:05:41Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The any that reaches Map.to_list in the distiller is earned, or it is gone",
   "type": "bug",
-  "updated_at": "2026-11-28T18:05:41Z"
+  "updated_at": "2026-11-28T18:05:43Z"
 }
