@@ -27288,3 +27288,64 @@ fn a_struct_pattern_has_the_type_of_the_struct_with_its_declared_fields() {
     let shown = settled.compiler().display_ty_for_test(ty);
     assert!(shown.contains(":x") && shown.contains(":y"), "main returns {shown}");
 }
+
+/// The instructions of the block that holds the first branch, up to it.
+fn instructions_before_first_branch(clif: &str) -> Vec<&str> {
+    let lines: Vec<&str> = clif.lines().collect();
+    let branch = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("brif "))
+        .unwrap_or_else(|| panic!("a clause pair branches:\n{clif}"));
+    let block = lines[..branch]
+        .iter()
+        .rposition(|line| line.starts_with("block"))
+        .expect("the branch is in a block");
+    lines[block + 1..branch].iter().map(|line| line.trim()).collect()
+}
+
+/// A clause pair `[]` / `[h | t]` over a parameter the plan proves a list tells
+/// the two apart by one test of the ref word's address field against zero: no
+/// kind is cut out of the word, no constant is built and no runtime function is
+/// asked.
+#[test]
+fn compiler2_native_list_clause_pair_on_a_proven_list_tests_empty_with_one_address_test() {
+    for function in ["partition", "append"] {
+        let clif = lowered_clif_of(QSORT_SOURCE, function);
+        let test = instructions_before_first_branch(&clif);
+        let computed: Vec<&str> = test
+            .iter()
+            .filter(|line| !line.contains("iconst"))
+            .filter_map(|line| line.split(" = ").nth(1)?.split_whitespace().next())
+            .collect();
+        assert_eq!(
+            computed,
+            ["band", "icmp"],
+            "{function}: the address field is cut and compared with zero:\n{clif}"
+        );
+        assert!(
+            !declared_functions(&clif).contains(&"fz_type_of"),
+            "{function}: no call reads a kind:\n{clif}"
+        );
+    }
+}
+
+/// A clause pair over a value the plan cannot prove a list still asks `[]` as
+/// one word compare and, when the value is held as a stored pair, its kind as
+/// well, so an integer zero is not `[]`.
+#[test]
+fn compiler2_native_list_clause_pair_on_an_unproven_value_asks_the_kind_of_a_stored_pair() {
+    let source = "defmodule P do\n\
+         \x20 def kind([]), do: :empty\n\
+         \x20 def kind([_ | _]), do: :cons\n\
+         \x20 def kind(_), do: :other\n\
+         end\n\
+         def main(), do: IO.inspect(Enum.map([[], [1], 0, :a], &P.kind/1))\n";
+    let clif = lowered_clif_of(source, "kind");
+    let test = instructions_before_first_branch(&clif);
+    let list_kind = format!("= {}", fz_runtime::any_value::ValueKind::LIST.tag());
+    assert!(
+        test.iter()
+            .any(|line| line.contains(" = icmp eq ") && line.ends_with(&list_kind)),
+        "[] holds only under the list kind:\n{clif}"
+    );
+}

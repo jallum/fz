@@ -3,6 +3,7 @@
 use crate::fast_hash::HashMap;
 
 use super::list_cell::ListShape;
+use super::list_question::ListEvidence;
 use crate::compiler2::Ty;
 use crate::fz_ir::Var;
 use crate::types::Types;
@@ -56,6 +57,16 @@ pub(crate) fn ty_is_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var
 pub(crate) fn ty_is_any_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> bool {
     let want = t.any_list();
     var_ty_satisfies(t, value_types, v, want)
+}
+
+/// What `v`'s type proves for a question asked of a list: that every value of
+/// it is a list, so its kind need not be read.
+pub(crate) fn list_evidence<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> ListEvidence {
+    if ty_is_any_list(t, value_types, v) {
+        ListEvidence::Proven
+    } else {
+        ListEvidence::Unproven
+    }
 }
 
 pub(crate) fn ty_is_empty_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> bool {

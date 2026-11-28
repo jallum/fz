@@ -1,0 +1,40 @@
+#---
+# purpose: "A [] clause and a [h | t] clause with a fallback tell [] from a cons, a zero, an atom, nil and an improper list, whether the value arrives as a ref, a list element or a message"
+# oracle: self
+# oracle.stamp: 7e84833dc4076b31
+#---
+defmodule K do
+  def kind([]), do: :empty
+  def kind([_ | _]), do: :cons
+  def kind(_), do: :other
+
+  def kinds([]), do: []
+  def kinds([h | t]), do: [kind(h) | kinds(t)]
+
+  def mail(0), do: []
+  def mail(n) do
+    m =
+      receive do
+        [] -> :empty
+        [_ | _] -> :cons
+        _ -> :other
+      end
+
+    [m | mail(n - 1)]
+  end
+
+  def main() do
+    values = [[], [1], 0, :a, nil, "x", {}, %{}, [0], [[]], 0.0, [1 | 2], false]
+    Enum.each(K.kinds(values), &IO.inspect/1)
+    IO.inspect(Enum.map(Enum.take(values, 7), &K.kind/1))
+
+    send(self(), 0)
+    send(self(), [])
+    send(self(), :a)
+    send(self(), [0])
+    send(self(), [1 | 2])
+    IO.inspect(K.mail(5))
+  end
+end
+
+K.main()
