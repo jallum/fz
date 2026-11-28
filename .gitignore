@@ -8,3 +8,7 @@ fixtures*/**/*.actual*
 
 # Erlang/Elixir cruft
 erl_crash.dump
+
+# Python cruft
+__pycache__/
+*.pyc

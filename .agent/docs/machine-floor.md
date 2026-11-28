@@ -24,6 +24,16 @@ beside hand-written machine code for the same loop and beside the BEAM.
 - `trace.sh` / `trace.py` — single-steps one steady-state iteration of a
   compiled program under lldb and prints every instruction, summed by the
   function it ran in.
+  - **Stopping:** `trace.py` steps until the second half of the recording holds
+    three complete iterations of the loop function. `MAXSTEPS` caps the
+    stepping (`trace.sh` defaults it to 200000).
+  - **Choosing:** an iteration runs from one visit to the next of the loop
+    function's least-visited instruction, and the one printed has the most
+    common length. A longer iteration, such as one that refills a block or
+    runs a collection, appears on stderr's `ITERATIONS` line but is not
+    printed.
+  - **Failing:** if the cap or the program's exit comes first, `trace.py`
+    exits 2 and names the cause, and `trace.sh` leaves no `.trace` file.
 
 ## Conventions
 
