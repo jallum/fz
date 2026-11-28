@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T23:18:11Z",
+  "description": "Found by Bugs and Cleanup 2026-11-28 during fz-sc8.318 research. Probe: /Users/j5n/Workspace/fz-probes/s318/term_gap2.fz (instrumented trace term_gap.collect.txt).\n\nThe terminator variable of `maybe_improper_list(a, b)` never binds from an argument, so it stays `any`:\n- t_improper([1|2]) returns `any` (should be `int`);\n- t_proper([1,2,3]) returns `[any]`;\n- t_elem([1,2,3]) returns `[int]` (the element variable binds).\nWitnessing it needs extern argument types in the activation key, which develop erases today; the same gap holds for any source function with that spec shape.\n\nCause: SubstWalk::collect (src/compiler2/types/mod.rs:5959-5973) binds only a pattern that is a pure variable (pure_var_ids, :4583-4599). The terminator pattern is `b | []`, so it returns None; aligned_children (about :5990) finds nothing to align inside the union, and `b` never enters sigma.\n\nFix shape (not prototyped): bind the variable to the witness minus the pattern's concrete part. When nothing is left (a proven proper list) the variable resolves to `none`, which is earned there, not `any`; `[a] | b` then gives `[int]` for a proper list.\n\nDone when: the three probe functions return int, [int] and [int] (or the narrowest true type) on all three paths' type facts; a type-level test and a fixture witness it; no pin rises.\nRelated: fz-sc8.318 (not a blocker if .318 takes the cons-pattern route).",
+  "id": "fz-sc8.324",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A maybe_improper_list terminator variable binds from its argument",
+  "type": "bug",
+  "updated_at": "2026-11-28T23:18:11Z"
+}
