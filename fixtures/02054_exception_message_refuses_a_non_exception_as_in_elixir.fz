@@ -1,0 +1,20 @@
+#---
+# purpose: "Exception.message/1 answers an exception's message and refuses a term that is not an exception with FunctionClauseError"
+# oracle: self
+# oracle.stamp: 368a6bd5dda482fc
+#---
+defmodule Main do
+  def opaque(term), do: Enum.at([term, %ArgumentError{}], length(System.argv()))
+
+  def main() do
+    IO.puts(Exception.message(%ArgumentError{message: "bad"}))
+
+    try do
+      Exception.message(opaque(7))
+    rescue
+      e -> IO.inspect(e.__struct__)
+    end
+  end
+end
+
+Main.main()
