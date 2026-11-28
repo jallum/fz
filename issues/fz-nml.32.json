@@ -1,6 +1,8 @@
 {
   "assignee": "Optimize",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-yh5.35"
+  ],
   "blocks": [],
   "created": "2026-11-28T19:32:38Z",
   "description": "Proposed by JSON (2026-11-28), from the instruction ledger of a map_size loop over a map parameter: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-19/LEDGER.md (all 36 instructions of one iteration).\n\nOf the 18 net instructions:\n- 6 are the count read.\n- Already ticketed: the overflow-flag dance on two checks (fz-yh5.1, fz-9e2.28), the register moves (fz-yh5.16) and the reduction counter (fz-9e2.29).\n- Unticketed: 8 instructions (ledger rows 10-17), a share-mark kind dispatch on `m` before the count. Nothing is marked, so a flat map falls through every arm.\n\nTwo defects in that dispatch:\n- (a) The count only borrows `m`: it reads the header and keeps no reference. Yet `m` is share-marked as if the call might keep it. A value an extern only reads needs no share mark.\n- (b) The lane is typed `map`, yet the dispatch tests for list and bitstring kinds, which a map cannot be. A share dispatch tests only the kinds its type admits.\n\nNot a duplicate: fz-9e2.16 (Binary Handling) covers only the repeated check of a loop parameter already marked shared.\n\nDone when:\n- the map_size loop over a map parameter emits no share-mark dispatch, checked against the ledger;\n- a share dispatch on a typed lane tests only the kinds its type admits;\n- a fixture pins both on three paths;\n- bench-judged; no pin rises.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A value an extern only reads is not share-marked, and a share dispatch tests only the kinds its type admits",
   "type": "bug",
-  "updated_at": "2026-11-28T19:32:39Z"
+  "updated_at": "2026-11-28T19:33:07Z"
 }
