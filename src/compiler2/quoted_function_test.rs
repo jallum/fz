@@ -48,9 +48,7 @@ fn a_module_atom_is_an_exact_target_for_calls_and_function_references() {
     let Expr::Call(target, _) = &items[0].node else {
         panic!("qualified call")
     };
-    let crate::ast::Callee::Name(call) = crate::ast::Callee::for_call(&target.node, 1).unwrap() else {
-        panic!("a qualified source call names its callee")
-    };
+    let call = crate::ast::CallableName::for_call(&target.node, 1).expect("a qualified source call names its callee");
     assert_eq!(call.module, Some(crate::ast::ModuleTarget::Exact(module.clone())));
     assert_eq!(call.name, "val");
     let Expr::FnRef { name, arity } = &items[1].node else {

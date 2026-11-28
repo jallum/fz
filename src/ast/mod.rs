@@ -28,20 +28,6 @@ pub struct CallableName {
     pub name: String,
 }
 
-/// What a call's callee names.
-///
-/// This is the one enumeration of callee shapes. Every reader that needs a
-/// call's target — body lowering, guard collection, guard reification, and the
-/// guard capture walk — asks here, so they cannot disagree about which shapes
-/// are calls. A `Name` is source spelling the lexical resolver still has to
-/// interpret; a `Bound` callee was resolved where it was written and names its
-/// function outright.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Callee {
-    Name(CallableName),
-    Bound(crate::compiler2::FunctionId),
-}
-
 /// A call spelled as a name that is not a function: the compiler lowers it
 /// where it is written, as a raise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,13 +40,13 @@ pub enum RaisingForm {
     Reraise,
 }
 
-impl Callee {
+impl CallableName {
     /// The raising form this callee spells when called with `arity` arguments.
     pub fn raising_form(&self, arity: usize) -> Option<RaisingForm> {
-        let Self::Name(CallableName { module: None, name }) = self else {
+        if self.module.is_some() {
             return None;
-        };
-        match (name.as_str(), arity) {
+        }
+        match (self.name.as_str(), arity) {
             ("__raise__", 2) => Some(RaisingForm::Raise),
             ("__reraise__", 0) => Some(RaisingForm::Reraise),
             _ => None,
@@ -68,26 +54,25 @@ impl Callee {
     }
 
     /// The callee a call on `expr` with `arity` arguments names, or `None`
-    /// when the target is not a name at all.
+    /// when the target is not a name at all. It is the one reading of a call's
+    /// target: body lowering, guard collection, guard reification and the
+    /// guard capture walk all ask here, so they cannot disagree about which
+    /// shapes are calls. A qualifier that is `ModuleTarget::Exact` names its
+    /// module outright.
     pub fn for_call(expr: &Expr, arity: usize) -> Option<Self> {
         match expr {
-            Expr::BoundFunction(function) => Some(Self::Bound(*function)),
-            Expr::FnRef { name, arity: declared } => (*declared == arity).then(|| Self::Name(name.clone())),
+            Expr::FnRef { name, arity: declared } => (*declared == arity).then(|| name.clone()),
             Expr::Field(module, name) => match &module.node {
-                Expr::Atom(module) if !fz_runtime::module_name::is_alias_namespace_atom(module) => {
-                    Some(Self::Name(CallableName {
-                        module: Some(ModuleTarget::Exact(ModuleName::from_atom_name(module)?)),
-                        name: name.clone(),
-                    }))
-                }
-                _ => CallableName::from_expr(expr).map(Self::Name),
+                Expr::Atom(module) if !fz_runtime::module_name::is_alias_namespace_atom(module) => Some(Self {
+                    module: Some(ModuleTarget::Exact(ModuleName::from_atom_name(module)?)),
+                    name: name.clone(),
+                }),
+                _ => Self::from_expr(expr),
             },
-            _ => CallableName::from_expr(expr).map(Self::Name),
+            _ => Self::from_expr(expr),
         }
     }
-}
 
-impl CallableName {
     pub fn source(name: impl Into<String>) -> Self {
         Self {
             module: None,
@@ -302,12 +287,6 @@ pub enum Expr {
     /// A module alias as source wrote it (`Foo.Bar`, `B`). In value position
     /// it is the atom of the module it resolves to.
     Alias(ModuleName),
-
-    /// The one callable a quoted call was resolved to, as that call's callee.
-    /// Source spelling never produces this: the quoted-source reader mints it
-    /// from the classification stamped where the call was quoted, so the call
-    /// lowers to that exact function without consulting any name.
-    BoundFunction(crate::compiler2::FunctionId),
 
     /// Explicit function reference: `&name/arity` (fz-swt.5).
     /// `name` carries its module qualifier when it has one. Lowers to a thin

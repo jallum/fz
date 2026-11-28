@@ -1,0 +1,9 @@
+#---
+# purpose: "inspecting a quoted 1 + 2 inside a module shows context: and imports: metadata as Elixir writes it"
+# oracle: self
+# oracle.stamp: 14e038550a044613
+#---
+defmodule Main do
+  def main(), do: IO.inspect(quote(do: 1 + 2))
+end
+Main.main()

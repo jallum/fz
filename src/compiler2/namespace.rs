@@ -189,6 +189,11 @@ impl NamespaceStore {
     /// The chain's live named bindings from `head`, newest first: the ones a
     /// later import of the same module has not replaced.
     pub fn named(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol)> {
+        self.named_origins(head).map(|(name, symbol, _)| (name, symbol))
+    }
+
+    /// `named`, with the module an `import` took each binding from.
+    pub fn named_origins(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol, Option<ModuleId>)> {
         let mut replaced: Vec<ModuleId> = Vec::new();
         self.entries(head).filter_map(move |entry| match entry {
             Entry::Named {
@@ -197,7 +202,7 @@ impl NamespaceStore {
                 imported_from,
             } => match imported_from {
                 Some(module) if replaced.contains(module) => None,
-                _ => Some((name.as_str(), symbol)),
+                _ => Some((name.as_str(), symbol, *imported_from)),
             },
             Entry::ImportsReplaced(module) => {
                 replaced.push(*module);

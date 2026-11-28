@@ -466,11 +466,12 @@ atom; `alias A.{B, C}` is the last module's atom. The clause head, guard
 included, expands in the scope the def was written in, so a body import never
 reaches it.
 
-- A call resolved through a body `import` is stamped `__fz_bound__`
-  (`stamp_bound_callable`), which the decoder reads as `Expr::BoundFunction`;
-  lowering reads only the definition's scope, so the stamp carries the binding.
-  `&name/arity` and `&Alias.name/arity` captures are rewritten to the module
-  (`expand_rebound_capture`).
+- Lowering reads only the definition's scope, so a call resolved through a
+  body `import`, or an `imports:` entry (see
+  [quoted-source.md](quoted-source.md)) naming a function lowering's plain-name
+  resolution would not reach, is rewritten to the remote form
+  (`expand_remote_call`). `&name/arity` and `&Alias.name/arity` captures are
+  rewritten to the module likewise (`expand_imported_capture`).
 - A body `alias` is applied by rewriting `__aliases__` to the module atom
   (`rebound_alias`).
 - `import M` replaces the bindings an earlier `import M` made in the same scope

@@ -14,7 +14,7 @@ use super::super::identity::{FunctionId, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::World;
-use crate::ast::{CallableName, Callee, Expr, Pattern, Spanned, UnOp, Var, VarContext};
+use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::dispatch_matrix::pattern::{
@@ -27,7 +27,7 @@ use fz_engine::FatalError;
 
 #[derive(Debug, Clone)]
 pub(super) struct GuardCall {
-    callee: Callee,
+    callee: CallableName,
     arity: usize,
     span: Span,
 }
@@ -164,7 +164,7 @@ pub(super) fn plan_entry_dispatch(
     let mut resolver = super::super::dispatch::SourcePatternResolver {
         world,
         namespace,
-        guard: |world: &mut World, callee: &Callee, arity: usize| {
+        guard: |world: &mut World, callee: &CallableName, arity: usize| {
             let callee = resolve_guard_callee_checked(world, namespace, callee, arity);
             Ok(Some(world.guard_callee(callee)))
         },
@@ -360,7 +360,7 @@ fn body_only_aborts(
     let Expr::Call(target, args) = &body.node else {
         return Some(false);
     };
-    let Some(callee) = Callee::for_call(&target.node, args.len()) else {
+    let Some(callee) = CallableName::for_call(&target.node, args.len()) else {
         return Some(false);
     };
     if callee.raising_form(args.len()).is_some() {
@@ -409,7 +409,7 @@ fn build_guard_dispatch(
     let mut resolver = super::super::dispatch::SourcePatternResolver {
         world,
         namespace,
-        guard: |world: &mut World, callee: &Callee, arity: usize| {
+        guard: |world: &mut World, callee: &CallableName, arity: usize| {
             let callee = resolve_guard_callee_checked(world, namespace, callee, arity);
             Ok(Some(build_guard_dispatch(world, callee, cache, stack)?))
         },
@@ -611,17 +611,15 @@ fn walk_guard_calls<E>(
         Expr::List(items, None) if items.is_empty() => Ok(()),
         Expr::Ascribe(inner, _) => walk_guard_calls(inner, visit),
         Expr::UnOp(op, inner) => {
-            let callee = matches!(op, UnOp::Neg).then(|| Callee::Name(CallableName::negation()));
+            let callee = matches!(op, UnOp::Neg).then(CallableName::negation);
             walk_guard_call(callee, expr.span, std::slice::from_ref(inner.as_ref()), visit)
         }
         Expr::BinOp(op, left, right) => {
-            let callee = op
-                .arithmetic_function()
-                .map(|name| Callee::Name(CallableName::source(name)));
+            let callee = op.arithmetic_function().map(CallableName::source);
             walk_guard_call(callee, expr.span, &[left.as_ref(), right.as_ref()], visit)
         }
         Expr::Call(target, args) => {
-            let Some(callee) = Callee::for_call(&target.node, args.len()) else {
+            let Some(callee) = CallableName::for_call(&target.node, args.len()) else {
                 return Err(GuardWalkError::NotAGuardExpr(expr.span));
             };
             if callee.raising_form(args.len()).is_some() {
@@ -632,7 +630,6 @@ fn walk_guard_calls<E>(
             walk_guard_call(Some(callee), expr.span, args, visit)
         }
         Expr::FnRef { .. }
-        | Expr::BoundFunction(_)
         | Expr::Capture(_)
         | Expr::CaptureArg(_)
         | Expr::List(_, _)
@@ -661,7 +658,7 @@ fn walk_guard_calls<E>(
 /// One operation over `args`. An operator the guard evaluates itself has no
 /// callee, and its operands are always evaluated.
 fn walk_guard_call<E, A: std::borrow::Borrow<Spanned<Expr>>>(
-    callee: Option<Callee>,
+    callee: Option<CallableName>,
     span: Span,
     args: &[A],
     visit: &mut impl FnMut(GuardCall) -> Result<GuardArguments, E>,
@@ -681,15 +678,9 @@ fn walk_guard_call<E, A: std::borrow::Borrow<Spanned<Expr>>>(
     }
 }
 
-/// How a guard's callee reads in a diagnostic: a source name as written, a
-/// retained callable as the function it names.
-fn guard_callee_label(world: &World, callee: &Callee, arity: usize) -> String {
-    match callee {
-        Callee::Name(name) => format!("{name}/{arity}"),
-        Callee::Bound(function) => world
-            .try_function_ref(*function)
-            .map_or_else(|| format!("<unknown callable>/{arity}"), |reference| reference.label()),
-    }
+/// How a guard's callee reads in a diagnostic: the name as written.
+fn guard_callee_label(callee: &CallableName, arity: usize) -> String {
+    format!("{callee}/{arity}")
 }
 
 pub(super) fn resolve_guard_callee(
@@ -698,7 +689,7 @@ pub(super) fn resolve_guard_callee(
     namespace: Namespace,
     call: &GuardCall,
 ) -> Result<FunctionId, FatalError> {
-    let label = guard_callee_label(world, &call.callee, call.arity);
+    let label = guard_callee_label(&call.callee, call.arity);
     match world.lookup_callee(namespace, &call.callee, call.arity) {
         Some(NamespaceSymbol::Function(function)) | Some(NamespaceSymbol::Callable(function)) => Ok(function),
         Some(NamespaceSymbol::Macro(_)) => Err(emit_job_diagnostic(
@@ -725,7 +716,7 @@ pub(super) fn resolve_guard_callee(
 pub(super) fn resolve_guard_callee_checked(
     world: &mut World,
     namespace: Namespace,
-    callee: &Callee,
+    callee: &CallableName,
     arity: usize,
 ) -> FunctionId {
     match world.lookup_callee(namespace, callee, arity) {

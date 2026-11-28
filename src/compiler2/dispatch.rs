@@ -10,7 +10,7 @@
 
 use std::rc::Rc;
 
-use crate::ast::{Callee, ModuleTarget, Pattern, Spanned};
+use crate::ast::{CallableName, ModuleTarget, Pattern, Spanned};
 use crate::dispatch_matrix::pattern::{
     GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, PatternSubjectRef, SourcePatternError,
 };
@@ -136,7 +136,7 @@ pub(crate) struct SourcePatternResolver<'a, F> {
 
 impl<F> PatternResolver<Ty> for SourcePatternResolver<'_, F>
 where
-    F: FnMut(&mut World, &Callee, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError>,
+    F: FnMut(&mut World, &CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError>,
 {
     fn struct_type(&mut self, module: &ModuleTarget, _span: Span) -> Result<Ty, SourcePatternError> {
         let module_id = self.world.resolve_module_target(self.namespace, module);
@@ -150,7 +150,11 @@ where
         Ok(self.world.module_alias_atom(self.namespace, alias))
     }
 
-    fn guard_call(&mut self, callee: &Callee, arity: usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+    fn guard_call(
+        &mut self,
+        callee: &CallableName,
+        arity: usize,
+    ) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         if callee.raising_form(arity).is_some() {
             return Ok(Some(GuardCallee::Raise));
         }
