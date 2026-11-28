@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "deferred",
   "title": "A warning proven inside library code points at the user's call that handed it the mixed type",
   "type": "bug",
-  "updated_at": "2026-11-28T22:15:58Z"
+  "updated_at": "2026-11-28T22:18:08Z"
 }
