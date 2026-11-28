@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T17:31:10Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Map.drop, take, put, merge and delete return a typed map, not bare map",
   "type": "bug",
-  "updated_at": "2026-11-28T17:31:10Z"
+  "updated_at": "2026-11-28T17:31:11Z"
 }
