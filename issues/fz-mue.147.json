@@ -10,7 +10,7 @@
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Exception.message/1 refuses a non-exception, as Elixir's head does",
   "type": "bug",
   "updated_at": "2026-11-28T22:12:19Z"
