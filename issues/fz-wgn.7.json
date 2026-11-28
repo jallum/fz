@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "README",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:05:21Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A pid names one process for the program's life",
   "type": "bug",
-  "updated_at": "2026-11-28T22:05:21Z"
+  "updated_at": "2026-11-28T22:05:37Z"
 }
