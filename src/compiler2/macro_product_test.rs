@@ -1,6 +1,8 @@
 //! Macro source consumers read the same retained product authority as runtime roots.
 
 use std::cell::RefCell;
+
+use crate::fast_hash::HashMap;
 use std::rc::Rc;
 
 use crate::exec::runtime::ProcessExitCapture;
@@ -865,4 +867,133 @@ fn raising_a_module_nothing_defines_is_reported_at_the_raise() {
         ("caller.fz", "raise MyApp.NotThere, \"x\""),
         "`raise` is a library macro; its quote is not a line the reader wrote"
     );
+}
+
+/// What the compiler plans for `Macro.do_expand_once/2` and for a macro of the
+/// program, read off the `activation_inputs` events of one compile: for each
+/// planned activation, the display of its `env` and `__CALLER__` columns, and
+/// whether `env` is a map in every row.
+struct MacroEnvPlan {
+    do_expand_once_env_rows: Vec<(String, bool)>,
+    macro_caller_columns: Vec<(String, bool)>,
+}
+
+fn plan_macro_env_inputs(text: &str) -> MacroEnvPlan {
+    let tel = ConfiguredTelemetry::new();
+    let do_expand_once_env_rows = Rc::new(RefCell::new(HashMap::default()));
+    let macro_caller_columns = Rc::new(RefCell::new(HashMap::default()));
+    let (env_rows, caller_columns) = (Rc::clone(&do_expand_once_env_rows), Rc::clone(&macro_caller_columns));
+    tel.attach_raw_event2::<World, super::JobCompletion, _>(
+        &["fz", "compiler2", "activation_inputs", "defined"],
+        move |_, _, _, world, completion| {
+            for key in &completion.activation_input_changed {
+                let Some(alternatives) = world.activation_input_alternatives(key) else {
+                    continue;
+                };
+                let name = world.function_ref(key.function).display_name();
+                let (column, sink) = match name.as_str() {
+                    "do_expand_once" => (1, &env_rows),
+                    "m" => (0, &caller_columns),
+                    _ => continue,
+                };
+                let types = world.types();
+                let map_top = types.map_top();
+                let rows = alternatives
+                    .rows()
+                    .iter()
+                    .map(|row| {
+                        let ty = row.columns()[column];
+                        (types.display(&ty), types.is_subtype(&ty, &map_top))
+                    })
+                    .collect::<Vec<_>>();
+                // An activation's rows are re-published as evidence arrives;
+                // only the last publication is what the compile plans.
+                sink.borrow_mut().insert(key.clone(), rows);
+            }
+        },
+    );
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("macro_env_plan.fz".into()),
+        text: text.into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).expect("the program runs");
+    drop(compiler);
+    MacroEnvPlan {
+        do_expand_once_env_rows: do_expand_once_env_rows.take().into_values().flatten().collect(),
+        macro_caller_columns: macro_caller_columns.take().into_values().flatten().collect(),
+    }
+}
+
+const MACRO_EXPANDING_ITS_ARGUMENT: &str =
+    "defmacro m(ast) do\n  Macro.expand(ast, __CALLER__)\nend\ndef main(), do: m(7)\n";
+
+/// Every caller of `Macro.expand/2` a macro makes passes the env it was given,
+/// which is always a `%Macro.Env{}`. The plan holds no row in which that env is
+/// anything but a map.
+#[test]
+fn the_plan_for_macro_expansion_has_no_non_map_env_row() {
+    let plan = plan_macro_env_inputs(MACRO_EXPANDING_ITS_ARGUMENT);
+
+    assert!(
+        !plan.do_expand_once_env_rows.is_empty(),
+        "the program must plan Macro.do_expand_once/2 for the observation to mean anything"
+    );
+    let non_map: Vec<_> = plan
+        .do_expand_once_env_rows
+        .iter()
+        .filter(|(_, is_map)| !is_map)
+        .map(|(env, _)| env.as_str())
+        .collect();
+    assert!(
+        non_map.is_empty(),
+        "Macro.do_expand_once/2 is planned with env rows that are not maps: {non_map:?}"
+    );
+}
+
+/// A macro's `__CALLER__` is the struct the compiler builds for it, never `any`.
+#[test]
+fn a_macro_root_receives_its_caller_as_a_macro_env() {
+    let plan = plan_macro_env_inputs(MACRO_EXPANDING_ITS_ARGUMENT);
+
+    assert!(!plan.macro_caller_columns.is_empty(), "the macro must be planned");
+    for (caller, is_map) in &plan.macro_caller_columns {
+        assert!(
+            *is_map && caller.contains("Macro.Env"),
+            "__CALLER__ is typed `{caller}`, not %Macro.Env{{}}"
+        );
+    }
+}
+
+/// The type a macro root gives `__CALLER__` is built from the fields the
+/// compiler projects, since the schema may not exist yet. Once the schema does,
+/// both name the same fields in the same order, and so the same type.
+#[test]
+fn the_projected_env_fields_are_the_fields_macro_env_declares() {
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.submit_code(CodeSubmission {
+        name: Some("macro_env_fields.fz".into()),
+        text: "def main(), do: %Macro.Env{line: 3}.line".into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).expect("the program runs");
+
+    let world = compiler.world_mut();
+    let module = world.reference_module(super::env_projection::macro_env_module_name());
+    let declared = world
+        .struct_def_fields(module)
+        .expect("Macro.Env declares a struct")
+        .to_vec();
+    assert_eq!(declared, super::env_projection::MACRO_ENV_FIELDS);
 }

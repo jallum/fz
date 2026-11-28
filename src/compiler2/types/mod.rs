@@ -2037,7 +2037,7 @@ impl Types {
         !self.is_empty(ty) && self.is_subtype(ty, &self.core.bitstring)
     }
 
-    pub fn map_top(&mut self) -> Ty {
+    pub fn map_top(&self) -> Ty {
         self.core.map_top
     }
 

@@ -305,7 +305,7 @@ product:
 ```text
 expand inc(41)
   waits for FunctionDefined(inc/1)
-  creates macro root input [Any(__CALLER__), Any(x)]
+  creates macro root input [%Macro.Env{}(__CALLER__), Any(x)]
   waits on RootBackendProduct(macro_root)
   the shared product driver settles that exact root
   the source job resumes and executes the memo-owned backend handle
