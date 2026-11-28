@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:09:55Z",
+  "description": "Raised by the user 2026-11-28 on `extern \"fz\" defp fz_map_to_list(map) :: any, reads: :entries` (#1071): \"why does `fz_map_to_list(map) :: any` return `any`? it's _not_ that. it's a knowable type, yeah? using `any` precludes all manner of optimizations.\" and \"proceed -- we'll want to look for other _dopiness_ that we've introduced this way. `any` has a _cost_.\"\n\nFacts (JSON): an extern's `::` type is an ordinary type and its lane is derived from it (ty_to_extern_ty), so `:: [{any, any}]` is legal. Trial on the three map listing externs ([{any, any}] / [any] / [any]): correct output on run and interp; fixture_matrix map filter 408 pass; distiller pins not yet run. 13 externs in lib/ declare `:: any`.\n\nScope: set by JSON's read-only audit (every extern param/return and clear-case lib @spec declared wider than true, with cost and class); the grouping is appended here when it lands. Anything that needs a missing type-system feature gets its own ticket, not a workaround.\n\nDone when: every library extern in the audit declares the type it returns (and parameters it accepts) as narrowly as true; distiller and fixture pins move only down (any rise explained per pin); interp/JIT/AOT agree. Lands on top of the map PR stack, not inside #1071.",
+  "id": "fz-sc8.314",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A library extern declares the type it returns, not any",
+  "type": "task",
+  "updated_at": "2026-11-28T22:09:55Z"
+}
