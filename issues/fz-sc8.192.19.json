@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:45:39Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "map_size of a struct, and of a map built in the same function, is a compile-time constant",
   "type": "task",
-  "updated_at": "2026-11-28T18:45:39Z"
+  "updated_at": "2026-11-28T18:45:40Z"
 }
