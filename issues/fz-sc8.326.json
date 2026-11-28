@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T23:33:19Z",
+  "description": "Found by Bugs and Cleanup 2026-11-28 during fz-sc8.322 research.\nsrc/compiler2/semantic.rs:1779: `(self.targets.len() == 1).then_some(\u0026self.targets[0])`. then_some evaluates its argument eagerly, so an empty summary indexes targets[0] and panics instead of returning None. Nothing on develop builds an empty summary today; a rejected prototype variant did.\nDone when: single_target returns None for an empty summary (lazy `.then(|| ...)` or a slice pattern), with a unit test in the module's _test.rs file.",
+  "id": "fz-sc8.326",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "CallSiteSummary::single_target answers None for a summary with no targets",
+  "type": "bug",
+  "updated_at": "2026-11-28T23:33:19Z"
+}
