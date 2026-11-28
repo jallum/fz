@@ -1,8 +1,7 @@
 //! What a type says about whether a value is a map, and what the compiler may
 //! claim about a map base from it.
 //!
-//! A map update (and, as they move onto the same check, a field or index read)
-//! asks a question of its base: is it a map? The compiler answers from two
+//! A map update and a field read ask a question of their base: is it a map? The compiler answers from two
 //! types. The one *at the site* is what the walk holds there, possibly narrowed
 //! by a clause head, a guard or an `if` arm. The one the base *entered* with is
 //! what the caller passed, before any such narrowing. A fault the narrowing
@@ -17,7 +16,7 @@
 use super::types::{Ty, Types};
 use crate::diag::{Diagnostic, codes};
 
-use super::body::MapBaseSite;
+use super::body::{MapAccess, MapBaseSite};
 
 /// What a type admits, as far as "is it a map?" asks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -113,7 +112,7 @@ pub(crate) fn base_verdict(at_site: MapReach, entered: MapReach) -> BaseVerdict 
     }
 }
 
-/// What the walk saw of one map-update site under one input row: the join over
+/// What the walk saw of one map-base site under one input row: the join over
 /// every scope that reached it.
 #[derive(Debug, Clone)]
 pub(crate) struct BaseObservation {
@@ -134,30 +133,44 @@ impl BaseObservation {
 
 pub(crate) fn not_a_map_error(types: &Types, site: &MapBaseSite, base_ty: &Ty) -> Diagnostic {
     let observed = types.display_for_diag(base_ty);
-    let (written, base) = base_words(site);
+    let (what, base) = site_words(site);
     Diagnostic::error(
         codes::TYPE_NOT_A_MAP,
-        format!("`%{{{written} | ...}}` updates a map, but {base} is never one: {observed}"),
+        format!("{what}, but {base} is never one: {observed}"),
         site.span,
     )
-    .with_label("this update's base is not a map")
+    .with_label(format!("this {}'s base is not a map", site_noun(site)))
 }
 
 pub(crate) fn maybe_not_a_map_warning(site: &MapBaseSite) -> Diagnostic {
-    let (written, base) = base_words(site);
+    let (what, base) = site_words(site);
     Diagnostic::warning(
         codes::TYPE_MAYBE_NOT_A_MAP,
-        format!("`%{{{written} | ...}}` updates a map, but {base} may not be one"),
+        format!("{what}, but {base} may not be one"),
         site.span,
     )
-    .with_label("this update's base may not be a map")
+    .with_label(format!("this {}'s base may not be a map", site_noun(site)))
 }
 
-fn base_words(site: &MapBaseSite) -> (&str, String) {
-    match &site.base {
-        Some(name) => (name.as_str(), format!("`{name}`")),
-        None => ("base", "its base".to_string()),
+fn site_noun(site: &MapBaseSite) -> &'static str {
+    match site.access {
+        MapAccess::Update => "update",
+        MapAccess::FieldRead { .. } => "read",
     }
+}
+
+/// What the site does to a map, as written, and how the message names its base.
+fn site_words(site: &MapBaseSite) -> (String, String) {
+    let base = site.base.as_deref();
+    let named = base.map_or_else(|| "its base".to_string(), |name| format!("`{name}`"));
+    let what = match &site.access {
+        MapAccess::Update => format!("`%{{{} | ...}}` updates a map", base.unwrap_or("base")),
+        MapAccess::FieldRead { field } => match base {
+            Some(name) => format!("`{name}.{field}` reads a field of a map"),
+            None => format!("`.{field}` reads a field of a map"),
+        },
+    };
+    (what, named)
 }
 
 #[cfg(test)]
