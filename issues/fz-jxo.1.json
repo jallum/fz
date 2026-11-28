@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:22:05Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Storage sharing and value sources are looked up, not rescanned, on a long body",
   "type": "bug",
-  "updated_at": "2026-11-28T19:22:05Z"
+  "updated_at": "2026-11-28T19:22:06Z"
 }
