@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:29:30Z",
+  "description": "From: Bugs and Cleanup (found fixing PR #1049, fz-sc8.293).\n\nWhy: a clause whose own guard can never hold, e.g. `def f(a, b) when is_float(b) and div(a, b) \u003e= 0`, is provably dead at compile time. The typed reachability calculator already proves such a row dead by itself. fz-p8p.19's type/redundant-clause warning reports a clause that earlier clauses cover; a row that no prefix covers but that cannot match alone is not reported (after #1049's fix, earliest_row_that_already_matches returns None for it: no warning, no panic). The standing rule (\"if we can prove something at compile time, we should raise the issue then\") says it should be reported when it is defined.\n\nDone when: a clause that can never match on its own is reported at definition (one diagnostic code, wording checked against Elixir 1.19's type checker), with fixture 02103's never_alone case asserting the diagnostic on interp, run and build. The diagnostic's code and wording go to the user before landing (new diagnostic).",
+  "id": "fz-sc8.299",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A clause that can never match on its own is reported when it is defined",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:29:30Z"
+}
