@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:19:03Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct's slot layout has one derivation",
   "type": "task",
-  "updated_at": "2026-11-28T20:19:03Z"
+  "updated_at": "2026-11-28T20:19:05Z"
 }
