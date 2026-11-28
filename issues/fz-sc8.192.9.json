@@ -7,6 +7,7 @@
   "blocks": [
     "fz-sc8.192.16"
   ],
+  "closed_at": "2026-11-28T17:24:04Z",
   "created": "2026-11-18T21:26:49Z",
   "description": "The user approved page v1 at 2026-11-18T21:26Z, verbatim via Optimize: \"approved; proceed.\" The user then said: \"goals approved; now, dig into the code, and figure out what needs to change, consolidate, fold, clean up, organize, be corrected to get us from where we are to the goal. update the proposal with a concrete plan of action, composed into steps that build inexorably toward the goal.\" The user then approved page v2, verbatim via Optimize: \"approved. proceed.\" v2 keeps storage order as it is (term order): a one-word key (atom, int, float, pid, ref) is found by word equality, as BEAM does, and order is consulted only to place a new key. Atom ids are not stable, so the v1 decisions on atom order are withdrawn. Page: https://claude.ai/artifact/MmnrdprbWQMF24ejqsUaQL (/Users/j5n/Workspace/fz-map-raw-words.html); measurements https://claude.ai/artifact/KASxGisqvtZNq498dbRi8D. User direction: meet or exceed BEAM in all cases; hand-written optimal arm64 first, then make the compiler emit it. Builder: Optimize. Pass rules are judged on bench and pre-registered on the page.\n\nStep 5. A proposal ticket: a design page comes first, and it goes to the user before any build.\n\nShape (user ruling to JSON, 2026-11-27, verbatim): \"does this fz-sc8.192.9 really need to be broken into so many subtickets? i don't want PRs for each of these, at most, one commit on a single PR for fz-sc8.192.9.\" then \"i'm fine with breaking it into multiple commits if they're separate, coherent ideas.\" One ticket, one PR, four commits by idea; closes once on merge.",
   "id": "fz-sc8.192.9",
@@ -19,8 +20,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A map built by puts with literal keys is constructed once, and a put with a known key kind is emitted inline",
   "type": "task",
-  "updated_at": "2026-11-27T21:10:29Z"
+  "updated_at": "2026-11-28T17:24:04Z"
 }
