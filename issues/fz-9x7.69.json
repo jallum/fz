@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:09:44Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A cell reuse costs its proof, not a runtime test",
   "type": "task",
-  "updated_at": "2026-11-28T19:09:44Z"
+  "updated_at": "2026-11-28T19:09:45Z"
 }
