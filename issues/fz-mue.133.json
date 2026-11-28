@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:05Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28.\nWhy: walking a key-list iterator costs 1,791 instructions per entry; BEAM's whole ordered pass at 20 keys costs 410. Per the user, the floor is a hand-written version doing exactly what the compiled code is meant to do, not BEAM. Data: /Users/j5n/Workspace/fz-probes/mue56/.\nDone when: the per-entry cost is within a stated margin of the hand-written floor, measured on the bench, with an instruction ledger for the remainder.",
+  "id": "fz-mue.133",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Walking a key-list iterator costs what a hand-written walk costs",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:05Z"
+}
