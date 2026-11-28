@@ -2,14 +2,15 @@
   "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T17:44:52Z",
   "created": "2026-11-28T15:48:57Z",
   "description": "From: fz-engine (measured on develop 6b26e46ed; evidence /Users/j5n/Workspace/fz-probes/zq41/paper.md). Filed by the Coordinator.\n\nDefect, measured:\n- `X = [] | cons(int, X)` denotes exactly the proper lists of int. The recursive solve still interns it as its own type (id 21, where `[int]` is id 16).\n- The kernel says it is NOT a subtype of `[int]`; the reverse does hold.\n- Cause: the kernel compares the recursive member's terminator as a whole type. `Types::cons` folds ordinary tails through their terminators; the recursive solver does not.\n- A second pair, `binary | [binary | [int] | t] | [int | t]` against its non-recursive spelling, is incomparable to the kernel though equal by hand.\n\nReach on develop: 6 of 1,531 fixtures carry such a type (01944, 01965, 01966, 01967, 01968, 02068), in 49 plan lines. The pure `μt. [int | t]` occurs in none. A correction of an earlier report: 00276, 00531 and 00569 do not carry it.\n\nExperiment (exp_normalise_binder_tails.diff, about 70 lines in types/recursive.rs): when the equation graph is built, fold each list clause's terminator through the tails it reaches, binders included.\n- 7 fixtures' plans change (the six above and 02060); 1,524 are identical.\n- Exit codes are unchanged on all 1,531.\n- Return revisions go from 107,507 to 107,034 (02060: 1,800 to 1,538; 02068: 992 to 792).\n- Activation counts are unchanged.\n- Executables shrink: 02068 from 301 to 300, 02060 from 484 to 476.\n- lib and the fixture matrix show only develop's known reds.\n- 72 distinct type pairs change: 62 the kernel calls narrower (the gap above) and 10 incomparable.\n\nNot yet measured: the build path, and a plan-level kernel classification.\n\nDone when:\n- Each of the 10 incomparable pairs is checked by hand before building.\n- `X = [] | cons(int, X)` and `[int]` are one interned type, pinned by a type-level test.\n- The second pair compares equal.\n- The 7 fixtures match Elixir on interp, run and build.\n- No pin rises; revision and executable drops are lowered pins.",
   "id": "fz-9zq.41",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A recursive list whose only recursion is its own tail is the plain list type",
   "type": "bug",
-  "updated_at": "2026-11-28T15:48:59Z"
+  "updated_at": "2026-11-28T17:44:52Z"
 }
