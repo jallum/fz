@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:43:58Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A call through a struct's own module dispatches each struct to its own module, never across every pair",
   "type": "bug",
-  "updated_at": "2026-11-28T20:43:58Z"
+  "updated_at": "2026-11-28T20:43:59Z"
 }
