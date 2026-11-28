@@ -1242,7 +1242,7 @@ type InputPositions = ValueMap<Vec<(usize, Vec<DemandPathStep>)>>;
 fn input_positions(body: &LoweredBody, input_count: usize) -> InputPositions {
     use super::super::executable_facts::collect_value_origins;
     let LoweredBody::Clauses { clauses, .. } = body;
-    let origins = collect_value_origins(body);
+    let origins = collect_value_origins(body, None);
     let mut positions = InputPositions::with_capacity(body.value_count());
     for clause in clauses {
         for (slot, value) in clause.params.iter().copied().enumerate().take(input_count) {
@@ -1364,7 +1364,7 @@ fn returned_values(body: &LoweredBody, entries: &[super::super::body::LoweredEnt
             _ => {}
         }
     }
-    for (delivered, join) in super::super::body::delivered_value_joins(body) {
+    for (delivered, join) in super::super::body::delivered_value_joins(body, None) {
         let sources = join
             .sources
             .iter()

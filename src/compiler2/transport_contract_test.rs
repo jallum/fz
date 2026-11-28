@@ -3009,7 +3009,7 @@ fn compiler2_runtime_demand_marks_joined_function_refs_first_class_before_reduce
     }
 
     let body = world.lowered_body(main_executable.activation.function);
-    let joined_value = delivered_value_joins(&body)
+    let joined_value = delivered_value_joins(&body, None)
         .iter()
         .find_map(|(delivered, join)| {
             let producer_functions = join

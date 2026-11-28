@@ -3827,7 +3827,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         use crate::fz_ir::RewritePermission;
         let scanned = Cell::new(0);
         let compared = Cell::new(0);
-        let origins = collect_value_origins(body);
+        let origins = collect_value_origins(body, None);
         let LoweredBody::Clauses { entries, .. } = &*body;
         let mut sources = Vec::new();
         let mut updates = Vec::new();
@@ -3921,7 +3921,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             entry.captures = captures;
         }
         super::capture_owners::record_capture_owners(entries, clauses.iter().map(|clause| clause.entry));
-        let origins = collect_value_origins(body);
+        let origins = collect_value_origins(body, None);
         let index = StorageRootIndex::new(body, &origins);
         construct_call_ownership(body, &origins, &index, &compared);
         construct_tuple_ownership(body, &origins, &index, &scanned, &compared);

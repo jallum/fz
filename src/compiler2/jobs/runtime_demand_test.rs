@@ -442,7 +442,7 @@ mod tests {
             Vec::new(),
         );
 
-        let value_origins = collect_value_origins(&body);
+        let value_origins = collect_value_origins(&body, None);
 
         assert_eq!(
             value_origins.get(&direct_value),

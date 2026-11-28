@@ -143,7 +143,7 @@ end
 
     let before = value_id_hashes::so_far();
     let rebuilt = LoweredBody::clauses(clauses.clone(), entries.clone(), generated.clone());
-    let origins = collect_value_origins(&rebuilt);
+    let origins = collect_value_origins(&rebuilt, None);
     let hashed = value_id_hashes::so_far() - before;
 
     assert!(

@@ -5,7 +5,7 @@
 //! it stops above old-world CPS IR and planner concerns.
 
 use crate::compiler2::ValueMap;
-use crate::fast_hash::HashMap;
+use crate::fast_hash::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -692,19 +692,38 @@ impl ControlEntryOrigin {
     }
 }
 
+/// The entries a reader consults, with their ids: every entry, or only those
+/// an analysis proved reachable.
+pub(crate) fn consulted_entries<'a>(
+    entries: &'a [LoweredEntry],
+    reachable: Option<&'a HashSet<ControlEntryId>>,
+) -> impl Iterator<Item = (ControlEntryId, &'a LoweredEntry)> {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| (ControlEntryId::from_u32(index as u32), entry))
+        .filter(move |(id, _)| reachable.is_none_or(|reachable| reachable.contains(id)))
+}
+
 /// What each delivered value joins, found by the value. A call's result is
 /// one fresh value and the one resume entry that receives it, so no two
 /// entries deliver the same value.
-pub(crate) fn delivered_value_joins(body: &LoweredBody) -> ValueMap<DeliveredValueJoin> {
+///
+/// `reachable` limits the entries consulted to those an analysis proved
+/// reachable; `None` consults every entry.
+pub(crate) fn delivered_value_joins(
+    body: &LoweredBody,
+    reachable: Option<&HashSet<ControlEntryId>>,
+) -> ValueMap<DeliveredValueJoin> {
     let LoweredBody::Clauses { entries, .. } = body;
     let mut delivered_values = HashMap::default();
-    for (entry_index, entry) in entries.iter().enumerate() {
+    for (entry_id, entry) in consulted_entries(entries, reachable) {
         if let ControlEntryOrigin::DeliveredResume { value } = entry.origin {
-            delivered_values.insert(ControlEntryId::from_u32(entry_index as u32), value);
+            delivered_values.insert(entry_id, value);
         }
     }
     let mut sources = HashMap::<ControlEntryId, Vec<DeliveredValueSource>>::default();
-    for entry in entries {
+    for (_, entry) in consulted_entries(entries, reachable) {
         collect_tail_deliveries(&entry.tail, &delivered_values, &mut sources);
     }
     let mut joins = ValueMap::with_capacity(body.value_count());

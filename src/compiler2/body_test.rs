@@ -131,7 +131,7 @@ fn a_delivered_value_is_joined_from_every_source_that_delivers_it() {
         entry(LoweredTail::Unreachable),
     ]);
 
-    let joins = delivered_value_joins(&body);
+    let joins = delivered_value_joins(&body, None);
 
     let join = joins.get(&ValueId::from_u32(9)).expect("the resume's value has a join");
     assert_eq!(
@@ -150,5 +150,5 @@ fn a_delivered_value_is_joined_from_every_source_that_delivers_it() {
 fn a_resume_nothing_delivers_to_has_no_join() {
     let body = body_of(vec![resume_of(9)]);
 
-    assert!(delivered_value_joins(&body).is_empty());
+    assert!(delivered_value_joins(&body, None).is_empty());
 }
