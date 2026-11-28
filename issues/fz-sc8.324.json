@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T23:18:11Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A maybe_improper_list terminator variable binds from its argument",
   "type": "bug",
-  "updated_at": "2026-11-28T23:18:11Z"
+  "updated_at": "2026-11-28T23:18:12Z"
 }
