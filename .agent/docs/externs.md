@@ -204,6 +204,10 @@ match, and every execution door follows the declaration rather than claiming
 those names in compiler lowering. `spawn/1` is the only process-spawn surface;
 there is no heap-hint variant or compatibility export.
 
+A C function's null pointer result is tested with `fz_c_pointer_null(c_pointer) ::
+boolean` (`extern "fz"`, private to `lib/file.fz`), which reads the raw word. Compiled code computes it in place through the recipe
+table (`icmp` of the word with zero); the interpreter calls the runtime function.
+
 `Kernel.panic/1` likewise wraps a private `extern "fz" defp
 fz_panic(stored_value) :: none`, as `throw/1` and `exit/1` wrap `fz_throw` and
 `fz_exit`. Its arbitrary fz value arrives as two words, so a number is never

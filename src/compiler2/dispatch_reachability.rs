@@ -431,12 +431,7 @@ fn predicate_target(types: &mut Types, region: &Region<Ty>) -> Option<PredicateT
             DispatchShape::Atom(name) => types.atom_lit(name),
             DispatchShape::Bool(value) => types.bool_lit(value),
             DispatchShape::Nil => types.nil(),
-            DispatchShape::Int(_) => {
-                // A null `c_pointer` is matched by the literal `0` in lib/file.fz,
-                // so an integer literal can also match a `c_pointer`.
-                let (int, word) = (types.int(), types.c_pointer());
-                return Some(narrows(types.union(int, word)));
-            }
+            DispatchShape::Int(_) => return Some(narrows(types.int())),
             DispatchShape::Float(_) => return Some(narrows(types.float())),
             DispatchShape::Utf8Binary(_) => return None,
         },

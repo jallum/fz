@@ -178,12 +178,14 @@ defmodule File do
   end
 
   @spec read_open(c_pointer) :: {:ok, binary} | {:error, :io}
-  defp read_open(0), do: {:error, :io}
+  defp read_open(stream) when fz_c_pointer_null(stream), do: {:error, :io}
 
   defp read_open(stream) do
     contents = fz_file_read_rest(stream)
     read_result(contents, libc::ferror(stream), libc::fclose(stream))
   end
+
+  extern "fz" defp fz_c_pointer_null(c_pointer) :: boolean
 
   extern "C" defp libc::fclose(c_pointer) :: c_int
   extern "C" defp libc::ferror(c_pointer) :: c_int
@@ -195,7 +197,7 @@ defmodule File do
   defp read_result(_contents, _read_error, _close_error), do: {:error, :io}
 
   @spec write_open(c_pointer, binary) :: :ok | {:error, :io}
-  defp write_open(0, _content), do: {:error, :io}
+  defp write_open(stream, _content) when fz_c_pointer_null(stream), do: {:error, :io}
 
   defp write_open(stream, content) do
     bytes = byte_size(content)
@@ -213,7 +215,7 @@ defmodule File do
   defp write_result(_written, _bytes, _flush, _close), do: {:error, :io}
 
   @spec wrap_open(c_pointer) :: {:ok, t} | {:error, :io}
-  defp wrap_open(0), do: {:error, :io}
+  defp wrap_open(stream) when fz_c_pointer_null(stream), do: {:error, :io}
   defp wrap_open(stream), do: {:ok, fz_make_resource(stream, &dtor/1)}
 
   extern "fz" defp fz_make_resource(c_pointer, (c_pointer -> nil)) :: resource(c_pointer)
