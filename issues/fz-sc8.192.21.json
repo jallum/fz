@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:56:40Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct answers map questions from fixed per-node data: no per-process learning, no hash lookup, no reference counting",
   "type": "task",
-  "updated_at": "2026-11-28T18:56:40Z"
+  "updated_at": "2026-11-28T18:56:41Z"
 }
