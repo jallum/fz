@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:12:21Z",
+  "description": "Found by Elixir Parity 2026-11-28 while measuring fz-mue.147's try/rescue/else port.\nA bare `rescue x -\u003e` binding is typed %X{__exception__: true} without X's declared fields, while `rescue e in X -\u003e` carries them. Consequence: message/1 bodies of KeyError, FunctionClauseError and Protocol.UndefinedError look fail-reachable (field reads on an open struct), which is part of why the Exception.message/1 rescue port raises pins.\nDone when: a bare rescue binding carries the declared fields of every exception it can be (the union over the raising sites, or each X's fields as `e in X` does); a fixture shows the field read proven; no pin rises; three paths agree.",
+  "id": "fz-mue.150",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A bare rescue binding carries the declared fields of the exceptions it can be",
+  "type": "bug",
+  "updated_at": "2026-11-28T22:12:21Z"
+}
