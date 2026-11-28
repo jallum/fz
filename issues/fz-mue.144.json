@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-mue.125"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.146"
+  ],
   "created": "2026-11-28T18:47:29Z",
   "description": "Proposed by Binary Handling (2026-11-28). User's decision in BH's session, on fixture 01151 (#1070), whose `Exception.message(e)` gets a warning at runtime:Exception.fz:14: \"At the user's call\".\n\nWhat:\n- When a `base_verdict` warning arises in a library activation (lib/ or runtime: source), its span is the nearest user call whose argument made the row's entry type. For 01151 that is `Exception.message(e)`, not runtime:Exception.fz:14. The message names the library function.\n- The call site travels with the row's entry, as the entry type does (#1063): one fact set when the row is made, joined as rows merge, with no rescan.\n- If several user calls reach one library row, each user call that passed a mixed type gets the warning, once per call site.\n- Errors follow the same rule.\n\nDone when:\n- 01151's warning sits at its own call line, and no fixture's .expected.diagnostics names a lib/ or runtime: span for these codes.\n- A fixture where two user calls pass `int | map` to one library function shows two warnings, one at each call.\n- A user call passing a plain map shows none.\n\nLands as the next PR above fz-mue.125 (#1070) on the map stack. #1070 keeps the lib-span warning until then.\n\n## Row equivalence counts the entry (Binary Handling's builder, 2026-11-28)\n- Gap in #1063/#1070: row `equivalent` compared columns only, so a second caller that grew a row's entry never re-judged it, and its warning or error was lost.\n- Fix: equivalence counts the entry.\n- Pin rise: 00571 AnalyzeActivation 593 -\u003e 599, census 2801 -\u003e 2825. ACCEPTED by the user (relayed by Binary Handling); it lands in this ticket.\n- The optimization that removes the rise (re-judge without re-analysis) was deferred by the user and is its own ticket, which this one blocks.",
   "id": "fz-mue.144",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A warning proven inside library code points at the user's call that handed it the mixed type",
   "type": "bug",
-  "updated_at": "2026-11-28T19:50:04Z"
+  "updated_at": "2026-11-28T19:50:07Z"
 }

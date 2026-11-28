@@ -1,6 +1,8 @@
 {
   "assignee": "Binary Handling",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.144"
+  ],
   "blocks": [],
   "created": "2026-11-28T19:50:05Z",
   "description": "Proposed by Binary Handling (2026-11-28). This is the optimization the user chose to defer from fz-mue.144.\n\nToday a change to a row's entry re-runs the whole AnalyzeActivation just to re-judge a not-a-map diagnostic. That is fz-mue.144's accepted rise: 00571 AnalyzeActivation 593 -\u003e 599, census 2801 -\u003e 2825.\n\nWhat: the not-a-map verdict becomes its own fact, subscribed to the row's entry and the site observations, so an entry change re-judges only the verdict. No rescan, and the verdict keeps one proof site (`base_verdict`).\n\nDone when: mue.144's +6 and +24 are gone, the 01858 warnings stay, and no pin rises.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A not-a-map verdict is re-judged without re-analyzing its activation",
   "type": "task",
-  "updated_at": "2026-11-28T19:50:06Z"
+  "updated_at": "2026-11-28T19:50:07Z"
 }
