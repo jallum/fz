@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:23:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A group of equations where one member is empty solves to the least solution",
   "type": "bug",
-  "updated_at": "2026-11-28T16:23:54Z"
+  "updated_at": "2026-11-28T16:23:55Z"
 }
