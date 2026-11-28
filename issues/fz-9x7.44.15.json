@@ -2,7 +2,6 @@
   "assignee": "",
   "blocked_by": [
     "fz-9x7.44.1",
-    "fz-sc8.318",
     "fz-sc8.320"
   ],
   "blocks": [
@@ -17,5 +16,5 @@
   "status": "open",
   "title": "A library extern's any results lower to a stored word and its kind",
   "type": "task",
-  "updated_at": "2026-11-28T22:19:34Z"
+  "updated_at": "2026-11-28T22:20:53Z"
 }
