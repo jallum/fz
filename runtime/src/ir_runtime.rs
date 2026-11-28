@@ -2054,6 +2054,26 @@ pub extern "C" fn fz_map_next_batch(process: *mut Process, map_ref_word: u64, in
     (unsafe { &mut *process }).heap.map_batch(map, index).raw_word()
 }
 
+/// `:erts_internal.cmp_term/2`: the strict term order of two values, each
+/// given as the word and kind a map stores: `-1`, `0` or `1`.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_cmp_term(process: *mut Process, a_word: u64, a_kind: u64, b_word: u64, b_kind: u64) -> i64 {
+    let a = Stored {
+        word: a_word,
+        kind: a_kind,
+    }
+    .value("fz_cmp_term lhs");
+    let b = Stored {
+        word: b_word,
+        kind: b_kind,
+    }
+    .value("fz_cmp_term rhs");
+    let process = unsafe { &*process };
+    let registry = process.heap.schemas_registry();
+    let schemas = registry.borrow();
+    TermComparator::new(&process.node, &schemas).key_order_of(a, b) as i64
+}
+
 fn map_list(process: *mut Process, map_ref_word: u64, part: MapPart, context: &str) -> u64 {
     let map = any_value_ref_from_word(map_ref_word, context);
     (unsafe { &mut *process }).heap.map_list(map, part).raw_word()
