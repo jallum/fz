@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:37:03Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A map literal with true, false or nil among its keys is built in key order at compile time",
   "type": "bug",
-  "updated_at": "2026-11-28T15:37:03Z"
+  "updated_at": "2026-11-28T15:37:04Z"
 }
