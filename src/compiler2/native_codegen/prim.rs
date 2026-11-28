@@ -1174,14 +1174,16 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             lower_extern_generic(body, var_env, decl, eid, args, dest_var)
         }
         Prim::IsEmptyList(c) => {
-            let cmp = emit_is_empty_list_flag(body, binding_for_var(var_env, c.0));
+            let evidence = list_evidence(t, value_types, *c);
+            let cmp = list_flag(body.b, binding_for_var(var_env, c.0), ListQuestion::Empty, evidence);
             if body.cache.uses.branch_only.contains(dest_var) {
                 return Ok(LowerOut::Condition(cmp));
             }
             Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
         }
         Prim::IsListCons(c) => {
-            let cmp = emit_is_list_cons_flag(body, binding_for_var(var_env, c.0));
+            let evidence = list_evidence(t, value_types, *c);
+            let cmp = list_flag(body.b, binding_for_var(var_env, c.0), ListQuestion::Cons, evidence);
             if body.cache.uses.branch_only.contains(dest_var) {
                 return Ok(LowerOut::Condition(cmp));
             }
@@ -1455,11 +1457,21 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
     }
 
     fn empty_list_flag(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        Ok(emit_is_empty_list_flag(self.body, value))
+        Ok(list_flag(
+            self.body.b,
+            value,
+            ListQuestion::Empty,
+            ListEvidence::Unproven,
+        ))
     }
 
     fn cons_flag(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        Ok(emit_is_list_cons_flag(self.body, value))
+        Ok(list_flag(
+            self.body.b,
+            value,
+            ListQuestion::Cons,
+            ListEvidence::Unproven,
+        ))
     }
 
     fn schema_id(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
@@ -1538,71 +1550,6 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
                 by_captures,
             })
             .collect())
-    }
-}
-
-fn emit_is_empty_list_flag<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    value: CodegenValue,
-) -> ir::Value {
-    if let CodegenValue::AnyRef(value_ref) = value {
-        let tag = body.ref_tag(value_ref);
-        let empty_list_v = body.empty_list_ref();
-        let is_list = body.b.ins().icmp_imm_s(IntCC::Equal, tag, ValueKind::LIST.tag() as i64);
-        let is_empty_word = body.b.ins().icmp(IntCC::Equal, value_ref, empty_list_v);
-        body.b.ins().band(is_list, is_empty_word)
-    } else if let CodegenValue::Stored { word, kind } = value {
-        let (is_list, is_empty) = stored_list_flags(body, word, kind);
-        body.b.ins().band(is_list, is_empty)
-    } else {
-        held_outside_a_ref_is_empty_list(body, value)
-    }
-}
-
-/// Whether a stored pair names a list, and whether the list is the empty one:
-/// the empty list is the one list whose payload is the null address.
-fn stored_list_flags<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    word: ir::Value,
-    kind: ir::Value,
-) -> (ir::Value, ir::Value) {
-    let is_list = body
-        .b
-        .ins()
-        .icmp_imm_s(IntCC::Equal, kind, ValueKind::LIST.tag() as i64);
-    let empty_payload = fz_runtime::any_value::AnyValueRef::empty_list().raw_word()
-        & fz_runtime::any_value::AnyValueRefPacking::current().payload_mask();
-    let is_empty = body.b.ins().icmp_imm_s(IntCC::Equal, word, empty_payload as i64);
-    (is_list, is_empty)
-}
-
-/// Whether a value codegen holds outside a ref is the empty list. Such a value
-/// names its kind and the only list it can be is the empty one, so the answer
-/// is known without making a ref to read it from.
-fn held_outside_a_ref_is_empty_list<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    value: CodegenValue,
-) -> ir::Value {
-    body.value_is_tag(value, ValueKind::LIST)
-}
-
-fn emit_is_list_cons_flag<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    value: CodegenValue,
-) -> ir::Value {
-    if let CodegenValue::AnyRef(value_ref) = value {
-        let tag = body.ref_tag(value_ref);
-        let empty_list_v = body.empty_list_ref();
-        let is_list = body.b.ins().icmp_imm_s(IntCC::Equal, tag, ValueKind::LIST.tag() as i64);
-        let is_empty_word = body.b.ins().icmp(IntCC::Equal, value_ref, empty_list_v);
-        let not_empty = body.b.ins().icmp_imm_s(IntCC::Equal, is_empty_word, 0);
-        body.b.ins().band(is_list, not_empty)
-    } else if let CodegenValue::Stored { word, kind } = value {
-        let (is_list, is_empty) = stored_list_flags(body, word, kind);
-        let not_empty = body.b.ins().icmp_imm_s(IntCC::Equal, is_empty, 0);
-        body.b.ins().band(is_list, not_empty)
-    } else {
-        body.b.ins().iconst(types::I8, 0)
     }
 }
 

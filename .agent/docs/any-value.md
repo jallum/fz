@@ -576,6 +576,17 @@ closure capture payload, a map key or value payload, a list head payload and a
 list link's tail. `ValueKind`, kind bytes and the map key/value kind byte are
 unchanged, and `AnyValueRef::tag()` ignores the bit.
 
+The empty list never carries the bit: a literal is marked only on a non-null
+address, and `[]` is the null address. So `AnyValueRef::empty_list().raw_word()`
+is the one ref word that is `[]`. A stored pair holds `[]` as the word `0` under
+the `List` kind. Native code asks `[]` and "is a cons" in
+`native_codegen/list_question.rs`, which reads a kind only when the value's type
+does not prove it a list. A ref whose type proves a list is `[]` when its
+address field is null (one `and` and a branch on zero); a ref that may be any
+kind is `[]` when its word is the empty word, and a cons when its kind is `List`
+and its word is not; a stored pair under a proven list type is asked its word
+alone.
+
 A binary literal of `SHARED_BIN_THRESHOLD_BYTES` (64) or fewer is one read-only
 object with a heap bitstring's layout (`bitstring_object_image`: header word,
 bytes, a NUL, zero padding to 16). Native code emits one per distinct bytes and

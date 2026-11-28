@@ -68,8 +68,8 @@ use cranelift_module::{FuncId, Linkage};
 use fz_runtime::any_value::{AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind};
 use fz_runtime::ir_runtime::{
     fz_binary_equals_literal, fz_bitstring_byte_size_of, fz_box_float_for_any, fz_box_int_for_any,
-    fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_list_is_cons, fz_map_is_map, fz_map_named_schema_ref,
-    fz_map_size_of, fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref,
+    fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_map_is_map, fz_map_named_schema_ref, fz_map_size_of,
+    fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref,
     fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref, fz_struct_schema_id_ref,
     fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref,
     fz_value_eq_ref, fz_value_eq_widening_ref,
@@ -83,6 +83,7 @@ use super::bit_match::{
     window_bits,
 };
 use super::list_cell::{ListShape, emit_head_ref, emit_tail_ref};
+use super::list_question::{ListEvidence, ListQuestion, list_flag};
 use super::prim::{c_pair_return_types, emit_binary_base, emit_proven_binary_bit_len};
 use super::repr::ExternLane;
 use super::runtime_call::{RuntimeCaller, RuntimeFn, runtime_call, runtime_call_ref, runtime_call1, runtime_condition};
@@ -823,11 +824,11 @@ fn emit_region_test<M: cranelift_module::Module>(
         }
         Region::List(ListRegion::Empty) => {
             let val = resolve_dispatch_subject(body, ctx, subject, state)?;
-            emit_list_empty_test(body.b, val, true_b, false_b);
+            emit_list_test(body.b, val, ListQuestion::Empty, true_b, false_b);
         }
         Region::List(ListRegion::Cons) => {
             let val = resolve_dispatch_subject(body, ctx, subject, state)?;
-            emit_list_cons_test(body, ctx, val, true_b, false_b)?;
+            emit_list_test(body.b, val, ListQuestion::Cons, true_b, false_b);
         }
         Region::MapKind => {
             let val = resolve_dispatch_subject(body, ctx, subject, state)?;
@@ -1014,11 +1015,21 @@ impl<'f, M: cranelift_module::Module> RuntimeTestEmitter<'f> for ReceiveTestEmit
     }
 
     fn empty_list_flag(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        emit_receive_is_empty_list_flag(self.body, value)
+        Ok(list_flag(
+            self.body.b,
+            value,
+            ListQuestion::Empty,
+            ListEvidence::Unproven,
+        ))
     }
 
     fn cons_flag(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        emit_receive_is_list_cons_flag(self.body, value)
+        Ok(list_flag(
+            self.body.b,
+            value,
+            ListQuestion::Cons,
+            ListEvidence::Unproven,
+        ))
     }
 
     fn schema_id(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
@@ -1094,76 +1105,6 @@ fn emit_receive_value_kind_flag<M: cranelift_module::Module>(
         CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
     };
     Ok(body.b.ins().icmp_imm_s(IntCC::Equal, kind_word, kind.tag() as i64))
-}
-
-fn emit_receive_is_empty_list_flag<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    value: CodegenValue,
-) -> Result<ir::Value, CodegenError> {
-    Ok(match value {
-        CodegenValue::AnyRef(value_ref) => {
-            let tag = receive_value_tag(body, value)?;
-            let tag64 = body.b.ins().uextend(types::I64, tag);
-            let empty = body
-                .b
-                .ins()
-                .iconst(types::I64, AnyValueRef::empty_list().raw_word() as i64);
-            let is_list = body
-                .b
-                .ins()
-                .icmp_imm_s(IntCC::Equal, tag64, ValueKind::LIST.tag() as i64);
-            let is_empty = body.b.ins().icmp(IntCC::Equal, value_ref, empty);
-            body.b.ins().band(is_list, is_empty)
-        }
-        CodegenValue::Stored { word, kind } => {
-            let (is_list, is_empty) = stored_list_flags(body.b, word, kind);
-            body.b.ins().band(is_list, is_empty)
-        }
-        CodegenValue::RawInt(_) | CodegenValue::RawF64(_) | CodegenValue::RawAtom(_) => {
-            body.b.ins().iconst(types::I8, 0)
-        }
-        CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
-    })
-}
-
-/// Whether the stored pair is a list, and whether its word is the empty
-/// list's. The empty list is the list kind with word zero.
-fn stored_list_flags(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> (ir::Value, ir::Value) {
-    let is_list = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::LIST.tag() as i64);
-    let is_empty = b.ins().icmp_imm_s(IntCC::Equal, word, 0);
-    (is_list, is_empty)
-}
-
-fn emit_receive_is_list_cons_flag<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    value: CodegenValue,
-) -> Result<ir::Value, CodegenError> {
-    Ok(match value {
-        CodegenValue::AnyRef(value_ref) => {
-            let tag = receive_value_tag(body, value)?;
-            let tag64 = body.b.ins().uextend(types::I64, tag);
-            let empty = body
-                .b
-                .ins()
-                .iconst(types::I64, AnyValueRef::empty_list().raw_word() as i64);
-            let is_list = body
-                .b
-                .ins()
-                .icmp_imm_s(IntCC::Equal, tag64, ValueKind::LIST.tag() as i64);
-            let is_empty = body.b.ins().icmp(IntCC::Equal, value_ref, empty);
-            let not_empty = body.b.ins().icmp_imm_s(IntCC::Equal, is_empty, 0);
-            body.b.ins().band(is_list, not_empty)
-        }
-        CodegenValue::Stored { word, kind } => {
-            let (is_list, is_empty) = stored_list_flags(body.b, word, kind);
-            let not_empty = body.b.ins().icmp_imm_s(IntCC::Equal, is_empty, 0);
-            body.b.ins().band(is_list, not_empty)
-        }
-        CodegenValue::RawInt(_) | CodegenValue::RawF64(_) | CodegenValue::RawAtom(_) => {
-            body.b.ins().iconst(types::I8, 0)
-        }
-        CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
-    })
 }
 
 fn is_bitstring_field(ctx: &DispatchCtx<'_>, subject: SubjectId) -> bool {
@@ -2363,44 +2304,17 @@ fn emit_binary_literal_test<M: cranelift_module::Module>(
     Ok(())
 }
 
-/// Verify `val` is the canonical empty list (`[]`). The empty list is a
-/// single interned sentinel ref (`ValueKind::LIST` with raw word `0`), so
-/// this compares directly instead of routing through a runtime predicate.
-fn emit_list_empty_test(b: &mut FunctionBuilder<'_>, val: CodegenValue, match_b: ir::Block, next_b: ir::Block) {
-    match val {
-        CodegenValue::AnyRef(value_ref) => {
-            let empty = b.ins().iconst(types::I64, AnyValueRef::empty_list().raw_word() as i64);
-            let ok = b.ins().icmp(IntCC::Equal, value_ref, empty);
-            b.ins().brif(ok, match_b, &[], next_b, &[]);
-        }
-        CodegenValue::Stored { word, kind } => {
-            let (is_list, is_empty) = stored_list_flags(b, word, kind);
-            let ok = b.ins().band(is_list, is_empty);
-            b.ins().brif(ok, match_b, &[], next_b, &[]);
-        }
-        CodegenValue::RawInt(_) | CodegenValue::RawF64(_) | CodegenValue::RawAtom(_) => {
-            b.ins().jump(next_b, &[]);
-        }
-        CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
-    }
-}
-
-/// Verify `val` is a List cons cell. A list cell has no header; the ref
-/// word's kind says it is a list, so this routes through the runtime
-/// predicate instead of reading a prefix kind.
-fn emit_list_cons_test<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    ctx: &DispatchCtx<'_>,
+/// Branch to `match_b` when `val` answers `question` of a list, else to `next_b`.
+/// A receive's message is never proven a list, so the kind is asked too.
+fn emit_list_test(
+    b: &mut FunctionBuilder<'_>,
     val: CodegenValue,
+    question: ListQuestion,
     match_b: ir::Block,
     next_b: ir::Block,
-) -> Result<(), CodegenError> {
-    let list_ref = emit_receive_value_ref(body, ctx, val)?;
-    let ok = runtime_call1!(body, fz_list_is_cons, [list_ref]);
-    let zero = body.b.ins().iconst(types::I64, 0);
-    let cmp = body.b.ins().icmp(IntCC::NotEqual, ok, zero);
-    body.b.ins().brif(cmp, match_b, &[], next_b, &[]);
-    Ok(())
+) {
+    let ok = list_flag(b, val, question, ListEvidence::Unproven);
+    b.ins().brif(ok, match_b, &[], next_b, &[]);
 }
 
 #[cfg(test)]
