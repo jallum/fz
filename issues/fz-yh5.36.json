@@ -2,14 +2,15 @@
   "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:00:33Z",
   "created": "2026-11-28T20:00:24Z",
   "description": "Found by Optimize (2026-11-28) while building fz-yh5.35 (#1083).\n\nruntime/src/any_value.rs:186 (the literal-bit doc comment) lists \"the nil slot\" among the things that carry the literal bit, but no nil slot exists anywhere in runtime/src or src. The comment is stale. #1083 found that `[]` can never carry the literal bit, which confirms nothing named a nil slot carries it.\n\nWhat: the comment names only what actually carries the literal bit, checked against the code.\n\nDone when: the comment matches the code; no code change.",
   "id": "fz-yh5.36",
   "labels": [],
   "parent": "fz-yh5",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "The literal-bit comment in any_value.rs names only what carries the bit",
   "type": "chore",
-  "updated_at": "2026-11-28T20:00:25Z"
+  "updated_at": "2026-11-28T22:00:33Z"
 }
