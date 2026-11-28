@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:08Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Process.put/2 and Process.get/1 work as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:08Z"
+  "updated_at": "2026-11-28T16:55:09Z"
 }
