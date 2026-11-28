@@ -9312,6 +9312,50 @@ fn compiler2_native_chain_of_puts_onto_a_map_literal_is_one_inline_allocation() 
     assert_map_is_one_inline_allocation(&clif, "the chain");
 }
 
+/// The blocks of `clif` that call the function `name`, each with whether it is
+/// marked cold.
+fn blocks_calling(clif: &str, name: &str) -> Vec<(String, bool)> {
+    let callee = clif
+        .lines()
+        .find_map(|line| line.strip_prefix("; ")?.strip_suffix(&format!(" = {name}")))
+        .unwrap_or_else(|| panic!("`{name}` is not imported:\n{clif}"));
+    let call = format!("call {callee}(");
+    let mut block = "";
+    let mut found = Vec::new();
+    for line in clif.lines() {
+        if line.starts_with("block") && line.ends_with(':') {
+            block = line.trim_end_matches(':');
+        } else if line.contains(&call) {
+            found.push((block.to_owned(), block.ends_with(" cold")));
+        }
+    }
+    found
+}
+
+/// `map_size` of a map that arrives as a parameter reads the count from the
+/// map's header where it stands, and calls the runtime only in a cold block.
+#[test]
+fn compiler2_native_map_size_of_a_map_parameter_reads_its_count_from_the_header() {
+    let clif = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def total(_m, 0, s), do: s\n\
+         \x20 def total(m, n, s) when is_map(m) and is_integer(n) and is_integer(s),\n\
+         \x20   do: total(m, n - 1, s + map_size(m))\n\
+         end\n\
+         def main(), do: P.total(Map.put(%{1 => 1, 2 => 2}, 3, 3), 3, 0)\n",
+        "total",
+    );
+    let calls: Vec<bool> = blocks_calling(&clif, "fz_map_count")
+        .into_iter()
+        .map(|(_, cold)| cold)
+        .collect();
+    assert_eq!(
+        calls,
+        [true],
+        "the runtime count is called once, in a cold block:\n{clif}"
+    );
+}
+
 /// A map literal of literal keys of any kind and run-time values is placed
 /// inline, whatever the order of its keys: binary, integer, float and boolean.
 #[test]

@@ -1,4 +1,4 @@
-// Hand-written arm64 targets for binary operations: the code the compiler should emit.
+// Hand-written arm64 targets for binary and map operations: the code the compiler should emit.
 // Each routine is the whole loop of the matching program in ../programs, so its slope
 // compares directly with the measured table. Nothing here calls anything.
 //
@@ -578,6 +578,26 @@ _t_match_sum:
     b 4b
 5:
     TAIL
+
+// ---- 12: map_size(m), m known to be a map or a struct ----------------------------------------
+// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3, so bit 56 alone
+// tells them apart. A flat map's first word is `count << 4` with bits 62 and 63 clear; a trie
+// node sets bit 62 and an unpublished map destination sets bit 63, and a struct's first word is
+// its schema id above bit 32. The cold stand-in answers -1 where the runtime answers for a
+// struct, a trie or a destination.
+.globl _t_map_size
+_t_map_size:
+    HEAD
+    tbnz x2, #56, 6f        // a struct: its count is its schema's, not its header's
+    and x8, x2, #ADDR       // address: drops the kind and the literal bit
+    ldr x9, [x8]            // the header word
+    tst x9, #(3 << 62)      // a trie node or a destination
+    b.ne 6f
+    lsr x5, x9, #4          // map_size(m) is the count
+2:
+    TAIL
+6:  mov x5, #-1
+    b 2b
 
 // ---- 10a: send(self(), b), then receive x -> byte_size(x) -----------------------------------------
 // The sender is the receiver, so the message is the word b itself: one 16-byte mailbox cell

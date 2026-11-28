@@ -59,7 +59,9 @@ pub const MAP_CHILD_MAP_SHIFT: u32 = MAP_DATA_MAP_SHIFT + 16;
 /// The bits of a key's hash that choose its slot at each level of a trie,
 /// the top bits first.
 pub const MAP_TRIE_SLOT_BITS: u32 = 4;
-const MAP_TOTAL_SHIFT: u32 = MAP_CHILD_MAP_SHIFT + 16;
+/// A trie node's total, the entries at and beneath it, sits in its header
+/// above the child map, below the collision and trie bits.
+pub const MAP_TOTAL_SHIFT: u32 = MAP_CHILD_MAP_SHIFT + 16;
 const MAP_TOTAL_BITS: u32 = 61 - MAP_TOTAL_SHIFT;
 
 fn assert_total_fits(total: usize) {

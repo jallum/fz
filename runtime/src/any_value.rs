@@ -1784,7 +1784,8 @@ const MAP_DESTINATION_FIELD_BITS: u32 = 28;
 const MAP_DESTINATION_FILLED_SHIFT: u32 = MAP_HEADER_FIELD_SHIFT + MAP_DESTINATION_FIELD_BITS;
 const MAP_DESTINATION_FIELD_MASK: u64 = (1 << MAP_DESTINATION_FIELD_BITS) - 1;
 
-pub(crate) const MAP_DESTINATION_FLAG: u64 = 1 << 63;
+/// The header bit of a map destination that is still being filled.
+pub const MAP_DESTINATION_FLAG: u64 = 1 << 63;
 /// Marks a destination that updates existing keys only (`%{map | k: v}`), as
 /// opposed to one that builds a map from the keys it is given.
 const MAP_UPDATE_FLAG: u64 = 1 << 62;

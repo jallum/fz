@@ -384,6 +384,21 @@ name order, names that share their first eight bytes, shorter names and names
 with NUL bytes, and checks that an atom row declines without two constant atom
 kinds.
 
+`fz_map_count` (`map_size` of a value proved a map or a struct) is an
+`Emit::MapCount` row, a `Value` row that may call the runtime, so a call site
+asks `emit_in_body`; `emit_inline` declines it. Its arguments are the process
+and the map's tagged word. `native_codegen/map_count.rs` emits it: the kind
+field of a map and of a struct differ in one bit, so one test sends a struct to
+the cold block; a map's header word is loaded at the word's address (the literal
+bit is dropped, so a literal map reads the same); a flat map answers
+`header >> MAP_FLAT_COUNT_SHIFT` and a trie root the `total` between
+`MAP_TOTAL_SHIFT` and the trie and collision bits. A struct and an unpublished
+destination (`MAP_DESTINATION_FLAG`) reach the cold block that calls
+`fz_map_count`. `recipe_test` proves the row against the function over flat maps
+of every size class, tries, a collision node at the root, a destination, named
+structs, and each with the literal bit. The hand-written arm64 for it is the
+`map_size` target in `tools/floor` (6 instructions on the flat path).
+
 A row that allocates is the other kind of row (`Emit::Cell`, `Emit::Reuse`, `Emit::Struct`,
 `Emit::Closure`, `Emit::Box`): it takes the
 process as its first argument, as the runtime function does, and writes the
