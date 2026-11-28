@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:36:14Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "tools/floor/trace.py fails loudly, or sizes its window, when the loop is too short",
   "type": "bug",
-  "updated_at": "2026-11-28T19:36:14Z"
+  "updated_at": "2026-11-28T19:36:15Z"
 }
