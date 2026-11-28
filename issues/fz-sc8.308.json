@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:37:25Z",
+  "description": "Proposed by Elixir Parity (2026-11-28), from JSON's fz-sc8.192.21 measurements: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/NOTES.md, programs in /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/progs.\n- Not fz-mue.133: Map.to_list and Map.keys go through erts_internal:map_to_list, never through the key-list iterator.\n- Map.to_list costs fz 693 / 1,089 at 3 / 12 keys, against BEAM's 284 / 600. Map.keys at 12 keys costs 528, against BEAM's 389. BEAM is a reference, not the floor.\n\nMethod: hand-write the copy as the compiler should emit it and count it; trace what fz emits; write a per-instruction ledger of the general causes. No fast path and no special case.\n\nMap work: send \"intends to touch\" to the steward first, and base on the stack's top ready branch.\n\nDone when: the floor, the ledger and the causes are on a page to the user, and the bench cost is within a stated margin of the floor; no pin rises.",
+  "id": "fz-sc8.308",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Map.to_list/1 and Map.keys/1 on a small map cost what a hand-written copy costs",
+  "type": "task",
+  "updated_at": "2026-11-28T19:37:25Z"
+}
