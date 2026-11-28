@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:09:41Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A clause's [] test is one bit test",
   "type": "task",
-  "updated_at": "2026-11-28T19:09:41Z"
+  "updated_at": "2026-11-28T19:09:43Z"
 }
