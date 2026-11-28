@@ -50,6 +50,9 @@ pub struct FunctionSurface {
     /// The property an extern's `projects:` tail declares it reads of its one
     /// argument and nothing else.
     pub(crate) extern_projects: Option<crate::dispatch_matrix::ProjectedProperty>,
+    /// The part of its map argument an extern's `reads:` tail declares it
+    /// lists: its result is the list of that part of the map's type.
+    pub extern_reads: Option<crate::types::MapReading>,
     pub attrs: Vec<Attribute>,
     pub span: Span,
 }

@@ -8,6 +8,7 @@ use crate::function_surface::FunctionSurface;
 use crate::modules::identity::ModuleName;
 use crate::parser::lexer::{Tok, Token};
 use crate::source::{SourceMap, Span};
+use crate::types::MapReading;
 
 use super::bad_arguments::{DeclaredFailure, failure_clause};
 use super::identity::FunctionId;
@@ -201,6 +202,7 @@ pub(crate) fn derive_function_surface(
         extern_raises: None,
         extern_delivers: None,
         extern_projects: None,
+        extern_reads: None,
         attrs,
         span: group_span,
     })
@@ -271,6 +273,13 @@ fn decode_extern_fn(
         ),
         None => None,
     };
+    let extern_reads = match details.map_value("reads")? {
+        Some(part) => Some(
+            MapReading::from_name(part.atom_name()?.as_str())
+                .ok_or_else(|| QuotedSourceError::new("quoted extern `reads` expects :keys, :values or :entries"))?,
+        ),
+        None => None,
+    };
 
     let extern_param_tokens = params
         .into_iter()
@@ -296,6 +305,7 @@ fn decode_extern_fn(
         extern_raises,
         extern_delivers,
         extern_projects,
+        extern_reads,
         attrs,
         span,
     })

@@ -8,6 +8,7 @@ use crate::dispatch_matrix::ProjectedProperty;
 use crate::parser::lexer::{Lexer, Sigil, SigilPiece, Tok, Token, is_infix_only_continuation, keyword_spelling};
 use crate::source::{SourceVersion, Span};
 use crate::telemetry::RawSpanTelemetry;
+use crate::types::MapReading;
 use fz_runtime::any_value::AnyValueRef;
 use fz_runtime::failure::RaiseKind;
 
@@ -116,6 +117,7 @@ enum ExternOption {
     },
     Delivers(AnyValueRef),
     Projects(AnyValueRef),
+    Reads(AnyValueRef),
 }
 
 enum StructName {
@@ -732,6 +734,7 @@ impl<'t> FrontDoorParser<'t> {
             }
             Some(ExternOption::Delivers(kind)) => entries.push((self.builder.atom("delivers"), kind)),
             Some(ExternOption::Projects(property)) => entries.push((self.builder.atom("projects"), property)),
+            Some(ExternOption::Reads(part)) => entries.push((self.builder.atom("reads"), part)),
             None => {}
         }
         self.builder
@@ -745,16 +748,18 @@ impl<'t> FrontDoorParser<'t> {
 
     /// The one option an extern may carry after its return type: `raises:`
     /// for a result that can fail, `delivers:` for a call that hands its
-    /// argument to the nearest handler, or `projects:` for a call that reads
-    /// one property of its argument and nothing else.
+    /// argument to the nearest handler, `projects:` for a call that reads
+    /// one property of its argument and nothing else, or `reads:` for a call
+    /// that lists the keys, values or entries of its map.
     fn parse_extern_option(&mut self, abi: &str) -> Result<ExternOption, FrontDoorError> {
         self.skip_newlines();
         match self.bump() {
             Tok::KwKey(key) if key == "raises" => self.parse_extern_raises(abi),
             Tok::KwKey(key) if key == "delivers" => self.parse_extern_delivers(),
             Tok::KwKey(key) if key == "projects" => self.parse_extern_projects(),
+            Tok::KwKey(key) if key == "reads" => self.parse_extern_reads(),
             other => Err(self.error(format!(
-                "expected `raises:`, `delivers:` or `projects:` after the extern return type, got {}; an extern takes one of them",
+                "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got {}; an extern takes one of them",
                 describe_token(other)
             ))),
         }
@@ -782,6 +787,20 @@ impl<'t> FrontDoorParser<'t> {
             }
             other => Err(self.error(format!(
                 "`projects:` names the property the extern reads, `:arity`, `:tuple_size`, `:map_size` or `:byte_size`, got {}",
+                describe_token(other)
+            ))),
+        }
+    }
+
+    /// The part of a map a `reads:` extern lists: `:keys`, `:values` or
+    /// `:entries`.
+    fn parse_extern_reads(&mut self) -> Result<ExternOption, FrontDoorError> {
+        match self.bump() {
+            Tok::Atom(name) if MapReading::from_name(name).is_some() => {
+                Ok(ExternOption::Reads(self.builder.atom(name)))
+            }
+            other => Err(self.error(format!(
+                "`reads:` names the part of a map the extern lists, `:keys`, `:values` or `:entries`, got {}",
                 describe_token(other)
             ))),
         }

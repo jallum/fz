@@ -523,7 +523,8 @@ pub(super) fn analyze_activation(
                 // applied to this row IS the return, not a refinement of a
                 // walked body that does not exist. Distinct rows join by
                 // union, the same rule the clause arm above uses.
-                join_evidence(world, return_evidence, Some(contract_return_ty))
+                let declared = extern_return(world, function, columns, contract_return_ty);
+                join_evidence(world, return_evidence, Some(declared))
             } else {
                 return_evidence.map(|ty| refine_observed_return(world, ty, Some(contract_return_ty)))
             };
@@ -2983,6 +2984,19 @@ fn activation_contract_return(
     let (_, applied_contract) =
         refine_function_call_surface(world, tel, function, input_types.to_vec(), caller_owner, violation_span)?;
     Ok(applied_contract_return(applied_contract))
+}
+
+/// What an extern returns for one row of input types: its declared return
+/// applied to the row, narrowed by what its `reads:` tail says it lists of the
+/// map it is given.
+fn extern_return(world: &mut World, function: FunctionId, columns: &[Ty], declared: Ty) -> Ty {
+    let Some(reading) = world.function_surface(function).extern_reads else {
+        return declared;
+    };
+    let Some(listed) = columns.first().and_then(|map| world.types_mut().read_map(map, reading)) else {
+        return declared;
+    };
+    world.types_mut().intersect(declared, listed)
 }
 
 /// A map update whose base can be no map at all, by the type the base has.

@@ -615,7 +615,7 @@ the pair is physical only: no fz tuple is built, and no declaration spells it.
   literal string: an interpolated one is refused. The exception is a module
   alias. `reason:` is optional, between the two: the atom of the Erlang reason
   a `catch` binds for the failure (`:badarith`); without one a `catch` binds
-  the struct. The tail takes one option, `raises:`, `delivers:` or `projects:` (below)
+  the struct. The tail takes one option, `raises:`, `delivers:`, `projects:` or `reads:` (below)
   (`parse_extern_option`). The parts ride the
   quoted extern map as `raises`, `reason` and `message`, and `decode_extern_fn`
   carries them on `FunctionSurface::extern_raises` as `ExternRaises`, with the
@@ -711,6 +711,29 @@ quoted extern map as `projects`, and `decode_extern_fn` carries it on
 `fz_bitstring_byte_extent`. The declaration changes no code: it lets a guard
 that compares the extern's result with an integer constant ask the property as
 a dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
+
+### A call that lists the keys, values or entries of its map
+
+An extern that lists the map it is given says which part it lists:
+
+```fz
+extern "fz" defp fz_map_keys(map) :: any, reads: :keys
+```
+
+`parse_extern_reads` accepts `:keys`, `:values` and `:entries`, the closed set
+`MapReading` (`src/types/map.rs`) names. The part rides the quoted extern map
+as `reads`, and `decode_extern_fn` carries it on `FunctionSurface::extern_reads`.
+`lib/maps.fz` marks `fz_map_keys` (`:keys`), `fz_map_values` (`:values`) and
+`fz_map_to_list` (`:entries`). The declared return stays `any`. Where an
+extern's return is computed (`extern_return` in `jobs/semantic.rs`), the first
+argument's type is read with `Types::read_map` (see
+[set-theoretic types](set-theoretic-types.md)) and met with the declared
+return, so `Map.keys` of a `%{binary => integer}` is `[binary]`, `Map.values`
+`[integer]` and `Map.to_list` `[{binary, integer}]`; every `Enum` call and `for`
+over a map reads its elements from `Map.to_list`. The runtime extern and the
+lists it builds are unchanged: the declaration only says what they hold. It is
+separate from `projects:`, which names an integer property a guard compares
+with a constant and changes no return.
 
 ### A call that delivers its argument
 

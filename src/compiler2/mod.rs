@@ -166,6 +166,8 @@ mod guard_type_fold_test;
 #[cfg(test)]
 mod input_demand_answers_test;
 #[cfg(test)]
+mod map_entry_types_test;
+#[cfg(test)]
 mod map_value_lookup_test;
 #[cfg(test)]
 mod namespace_test;
