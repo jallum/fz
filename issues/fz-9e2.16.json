@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-24T21:11:16Z",
-  "description": "From: Binary Handling. Filed with user approval (relayed by Binary Handling, 2026-11-24), as the residue of fz-9e2.6.\n\nToday (develop de4ef6a3b): no Share sits on a self-tail-call back edge (fz-9e2.6's acceptance holds). Shares remain in front of in-body calls whose continuation retains the value (==, byte_size), placed by construct_call_ownership's retained_overlap. From the second iteration on, each is an already-marked check (and, ldr, tbnz) that skips the store.\n\nEvidence (bench):\n- byte_size loop: 6 of 56.3 instructions per iteration.\n- == loop: 7 of 351.2 instructions per iteration.\nProbes: Binary Handling scratchpad p96/.\n\nFix direction: carry an \"already marked\" fact on the loop lane, or hoist the share to loop entry, so the check is not repeated each iteration.\n\nDone when: the probe loops show no per-iteration already-marked check, outputs are identical on all three paths, and no pin rises.",
+  "description": "From: Binary Handling. Filed with user approval (relayed by Binary Handling, 2026-11-24), as the residue of fz-9e2.6.\n\nToday (develop de4ef6a3b): no Share sits on a self-tail-call back edge (fz-9e2.6's acceptance holds). Shares remain in front of in-body calls whose continuation retains the value (==, byte_size), placed by construct_call_ownership's retained_overlap. From the second iteration on, each is an already-marked check (and, ldr, tbnz) that skips the store.\n\nEvidence (bench):\n- byte_size loop: 6 of 56.3 instructions per iteration.\n- == loop: 7 of 351.2 instructions per iteration.\nProbes: Binary Handling scratchpad p96/.\n\nDone when: the probe loops show no per-iteration already-marked check, outputs are identical on all three paths, and no pin rises.\n\nMet by fz-nml.33 (#1100, 5e2760fb4) with no code of its own; this ticket closes when #1100 merges. Bench 2026-11-28 (Binary Handling, MallocMaxMagazines=1), instructions per iteration, base 92c2c7570 -\u003e #1100: p1_eq 114.20 -\u003e 107.15; p2_size 41.23 -\u003e 35.22; p3_drop 74.56 -\u003e 65.28; p4_listtuple 18.17 -\u003e 18.12 and p4b_listtuple_read 23.20 -\u003e 23.20 (no check on either arm). Outputs identical across arms; all 30 three-path results match locally; loop asm shows base's two bit-60 already-marked checks per loop gone on p1, p2 and p3. Pins moved by #1100 are fz-nml.33's own. Numbers and asm: Binary Handling scratchpad p96/nml33/.",
   "id": "fz-9e2.16",
   "labels": [],
   "parent": "fz-9e2",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A loop parameter already marked shared is not checked again",
   "type": "task",
-  "updated_at": "2026-11-28T20:12:39Z"
+  "updated_at": "2026-11-28T22:41:43Z"
 }
