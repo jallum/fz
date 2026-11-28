@@ -4,14 +4,15 @@
     "fz-sc8.293"
   ],
   "blocks": [],
+  "closed_at": "2026-11-28T20:09:35Z",
   "created": "2026-11-27T21:43:56Z",
   "description": "Proposed by Bugs and Cleanup (2026-11-27); scaffolding removal for fz-sc8.293's accommodation.\nlib/file.fz:215-216 has `@spec wrap_open(c_pointer)` / `defp wrap_open(0)`, which matches a null pointer against the integer literal 0. That relies on storage, not on types.\nfz-sc8.293 narrows an Int literal in predicate_target to `int | c_pointer` (not `int`) to keep this working. With plain `int`, fixtures 00776, 01151, 01470 and 01761 SIGSEGV.\nDone when: lib/file.fz tests null by name (a null test or extern); an Int literal narrows to `int` in predicate_target (the `| c_pointer` accommodation is gone); and 00776, 01151, 01470 and 01761 pass on all three paths.\n\nNeighbour: fz-47a (open, \"A c_pointer type test tells a C pointer from every other value\"). If the null test is built on that type test, check it first.\n\n\n## Approved (user, 2026-11-28, relayed by Bugs and Cleanup)\nPage https://claude.ai/artifact/Y9FBqYoVd9naNhU3Zsvy9V, including the +8/+15 distiller rise. The rise goes in tests/distill_telemetry/ceiling_moves/fz-sc8.296.moves. Building in ../fz-sc8.296, stacked on #1049.",
   "id": "fz-sc8.296",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A null c_pointer is tested as a null pointer, not as the integer 0",
   "type": "task",
-  "updated_at": "2026-11-28T15:44:52Z"
+  "updated_at": "2026-11-28T20:09:35Z"
 }
