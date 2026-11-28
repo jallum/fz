@@ -14,5 +14,5 @@
   "status": "in_progress",
   "title": "An fz-ABI extern may return a tuple; only a C extern is refused an aggregate",
   "type": "bug",
-  "updated_at": "2026-11-28T23:32:46Z"
+  "updated_at": "2026-11-28T23:36:23Z"
 }
