@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:05Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Walking a key-list iterator costs what a hand-written walk costs",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:05Z"
+  "updated_at": "2026-11-28T16:55:06Z"
 }
