@@ -101,6 +101,8 @@ use std::time::{Duration, Instant};
 mod child_limit;
 #[path = "fixture_matrix/child_limit_test.rs"]
 mod child_limit_test;
+#[path = "fixture_matrix/deferral_test.rs"]
+mod deferral_test;
 
 use child_limit::{ChildLimit, SAMPLE_INTERVAL, Window, group_cpu_time};
 
@@ -155,49 +157,39 @@ fn main() {
             }
         };
         if header.paths.is_empty() {
-            // Deferred fixture (no paths wired). Surface as an ignored
-            // trial so the reason is visible but the run doesn't fail.
             let why = header.defer.clone().unwrap_or_default();
-            trials.push(
-                Trial::test(format!("matrix::{}", name), move || {
-                    eprintln!("deferred: {}", why);
-                    Ok(())
-                })
-                .with_ignored_flag(true),
-            );
+            trials.push(deferred_trial(format!("matrix::{}", name), why));
             continue;
         }
         for path in &header.paths {
             let trial_name = format!("matrix::{}::{}", name, path.id());
+            if let Some(reason) = header.defer_for_path(*path) {
+                trials.push(deferred_trial(trial_name, reason.to_string()));
+                continue;
+            }
             let fixture = fixture.clone();
             let header = header.clone();
             let path = *path;
-            let deferred_reason = header.defer_for_path(path).map(str::to_string);
-            let is_deferred = deferred_reason.is_some();
-            let mut trial = Trial::test(trial_name, move || {
-                if let Some(reason) = &deferred_reason {
-                    eprintln!("deferred: {}", reason);
-                    return Ok(());
-                }
+            trials.push(Trial::test(trial_name, move || {
                 match check(&fixture, &header, path, bless) {
                     CheckOutcome::Pass => Ok(()),
-                    CheckOutcome::Deferred(msg) => {
-                        // Path declared but not yet wired (exit 75). Don't
-                        // fail; surface the reason on stderr.
-                        eprintln!("deferred: {}", msg);
-                        Ok(())
-                    }
                     CheckOutcome::Fail(e) => Err(Failed::from(e)),
                 }
-            });
-            if is_deferred {
-                trial = trial.with_ignored_flag(true);
-            }
-            trials.push(trial);
+            }));
         }
     }
 
     libtest_mimic::run(&args, trials).exit();
+}
+
+/// A trial for a check that is declared but does not run: ignored, with its
+/// reason as the trial's kind so the ignored list names it. Forced to run, it
+/// fails rather than pass without checking anything.
+fn deferred_trial(name: String, reason: String) -> Trial {
+    let failure = format!("deferred: {reason}");
+    Trial::test(name, move || Err(Failed::from(failure)))
+        .with_kind(reason)
+        .with_ignored_flag(true)
 }
 
 /// List of (trial-name, fn-pointer) for every static invariant test in
@@ -345,6 +337,14 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_receive_timer_is_armed_then_fired_or_cancelled_and_fires_in_deadline_order_on_every_path,
         ),
         ("fixture_hang_guard_policy", fixture_hang_guard_policy),
+        (
+            "a_kind_test_fixture_declares_its_build_leg_deferred",
+            deferral_test::a_kind_test_fixture_declares_its_build_leg_deferred,
+        ),
+        (
+            "a_deferred_trial_is_ignored_and_fails_when_forced_to_run",
+            deferral_test::a_deferred_trial_is_ignored_and_fails_when_forced_to_run,
+        ),
         (
             "a_child_kept_off_the_cpu_is_not_charged_for_waiting",
             child_limit_test::a_child_kept_off_the_cpu_is_not_charged_for_waiting,
@@ -1069,6 +1069,18 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
             ));
         }
     }
+    let mut path_deferrals: Vec<(FixtureMatrixPath, String)> = metadata
+        .matrix
+        .path_deferrals
+        .iter()
+        .map(|deferral| (deferral.path, deferral.rationale.clone()))
+        .collect();
+    if kind == Kind::Test && paths.contains(&FixtureMatrixPath::Build) {
+        path_deferrals.push((
+            FixtureMatrixPath::Build,
+            "kind: test fixtures don't yet run via build".into(),
+        ));
+    }
     let path_timeouts = metadata
         .matrix
         .path_timeouts
@@ -1081,12 +1093,7 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         expect,
         diagnostic_code: metadata.matrix.diagnostic_code.clone(),
         defer: metadata.matrix.defer.clone(),
-        path_deferrals: metadata
-            .matrix
-            .path_deferrals
-            .iter()
-            .map(|deferral| (deferral.path, deferral.rationale.clone()))
-            .collect(),
+        path_deferrals,
         oracle: metadata.matrix.oracle.clone(),
         oracle_stamp: metadata.matrix.oracle_stamp.clone(),
         args: metadata.matrix.args.clone(),
@@ -1128,10 +1135,6 @@ struct Ran {
 enum RunOutcome {
     /// The program ran to completion; see [`Ran`].
     Ran(Ran),
-    /// Process exited 75 (EX_TEMPFAIL): the path is declared by the fixture
-    /// but not yet wired (e.g. `fz interp` stub before fz-ul4.23.5.2). The
-    /// matrix logs but does not fail.
-    Deferred(String),
     /// The harness itself failed — spawn error, timeout, or a build that was
     /// required to succeed (for an `expect: success`/`abort` AOT fixture) but
     /// didn't. Never the program's own nonzero exit.
@@ -2210,9 +2213,6 @@ fn program_args(header: &Header) -> &[String] {
 }
 
 fn run_fz2_build_path(fixture: &FixtureCase, header: &Header) -> RunOutcome {
-    if header.kind == Kind::Test {
-        return RunOutcome::Deferred("kind: test fixtures don't yet run via build".into());
-    }
     let stem = fixture.name();
     let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let out_path = temp_dir().join(format!("fz2_matrix_{}_{}_{}", stem, id(), nonce));
@@ -2388,9 +2388,6 @@ fn mask_reductions_remaining(text: &str) -> String {
 enum CheckOutcome {
     /// Real pass against the .expected sidecar.
     Pass,
-    /// Path is declared but not yet wired (subcommand returned exit 75).
-    /// Surfaced in the test output but doesn't fail.
-    Deferred(String),
     /// Mismatch or fatal error.
     Fail(String),
 }
@@ -2398,7 +2395,6 @@ enum CheckOutcome {
 fn check(fixture: &FixtureCase, header: &Header, path: FixtureMatrixPath, bless: bool) -> CheckOutcome {
     let ran = match run_path(fixture, header, path) {
         RunOutcome::Ran(ran) => ran,
-        RunOutcome::Deferred(msg) => return CheckOutcome::Deferred(msg),
         RunOutcome::Failed(e) => return CheckOutcome::Fail(e),
     };
     match header.expect {
