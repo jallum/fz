@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:05:19Z",
+  "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m).\n\n__STACKTRACE__ is [] today, so exit reasons ({reason, st}) carry an empty stacktrace. Overlaps fz-mue.65 (a raised exception carries a stacktrace): the builder folds the two or closes one as a duplicate before starting.\nDone when: an exit reason's stacktrace carries frames as Elixir's does for the same program, three paths agree.",
+  "id": "fz-wgn.6",
+  "labels": [],
+  "parent": "fz-wgn",
+  "priority": 3,
+  "status": "open",
+  "title": "__STACKTRACE__ carries frames",
+  "type": "feature",
+  "updated_at": "2026-11-28T22:05:19Z"
+}
