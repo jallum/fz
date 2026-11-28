@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{Expr, Pattern, Spanned, Var};
-use crate::dispatch_matrix::DispatchNode;
 use crate::source::Span;
 
 use super::{PatternDispatchPlan, PatternPinnedInput, PatternSubjectRef, PinnedKind};
@@ -305,8 +304,10 @@ pub(crate) struct RedundantRow {
     pub(crate) always_matches: PatternBodyId,
 }
 
-/// Body ids `plan` proves no path reaches, each paired with the earlier row
-/// that already matches everything it could see. `plan` is the caller's own
+/// Body ids `plan` proves no path reaches because earlier rows already match
+/// everything they could see, each paired with the row that completes that
+/// coverage. A row that can never match even alone is not redundant: no
+/// earlier row covers it. `plan` is the caller's own
 /// compiled dispatch plan for `patterns` — real guards, real annotation
 /// preconditions, nothing normalized away — so a guarded row is never
 /// mistaken for redundant, and an annotation that actually partitions the
@@ -318,12 +319,14 @@ pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + PartialEq + 
 ) -> Vec<RedundantRow> {
     let row_bodies: BTreeSet<PatternBodyId> = patterns.rows.iter().map(|r| r.body_id).collect();
     let mut reached = BTreeSet::new();
-    collect_reachable_bodies_from_graph(plan, &mut reached);
+    reached.extend(resolver.reachable_bodies(plan));
     row_bodies
         .difference(&reached)
-        .map(|&body_id| RedundantRow {
-            body_id,
-            always_matches: earliest_row_that_already_matches(patterns, body_id, resolver),
+        .filter_map(|&body_id| {
+            earliest_row_that_already_matches(patterns, body_id, resolver).map(|always_matches| RedundantRow {
+                body_id,
+                always_matches,
+            })
         })
         .collect()
 }
@@ -333,12 +336,12 @@ pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + PartialEq + 
 /// only grows as earlier rows are added — each one can only intercept
 /// values, never release them back — so the first prefix that already
 /// renders `body_id` unreachable names the clause that completes its
-/// coverage.
+/// coverage. None when no prefix does: the row can never match on its own.
 fn earliest_row_that_already_matches<TypeHandle: Clone + PartialEq + Eq>(
     patterns: &SourcePatternRows<TypeHandle>,
     body_id: PatternBodyId,
     resolver: &mut impl super::PatternResolver<TypeHandle>,
-) -> PatternBodyId {
+) -> Option<PatternBodyId> {
     let index = patterns
         .rows
         .binary_search_by_key(&body_id, |row| row.body_id)
@@ -348,26 +351,11 @@ fn earliest_row_that_already_matches<TypeHandle: Clone + PartialEq + Eq>(
         let plan =
             super::pattern_dispatch_from_rows(patterns.input_count, &patterns.prematch, None, candidate, resolver)
                 .expect("a prefix of already-compiled rows must still compile");
-        let mut reached = BTreeSet::new();
-        collect_reachable_bodies_from_graph(&plan, &mut reached);
-        if !reached.contains(&body_id) {
-            return patterns.rows[prefix_end].body_id;
+        if !resolver.reachable_bodies(&plan).contains(&body_id) {
+            return Some(patterns.rows[prefix_end].body_id);
         }
     }
-    unreachable!("row {body_id} was proved unreachable against the full row set, so some earlier prefix must too")
-}
-
-fn collect_reachable_bodies_from_graph<TypeHandle>(
-    plan: &PatternDispatchPlan<TypeHandle>,
-    out: &mut BTreeSet<PatternBodyId>,
-) {
-    for node in plan.graph.reachable() {
-        if let Some(DispatchNode::Outcome { outcome, .. }) = plan.graph.node(node)
-            && let Some(outcome) = plan.outcome(*outcome)
-        {
-            out.insert(outcome.body_id);
-        }
-    }
+    None
 }
 
 #[cfg(test)]
