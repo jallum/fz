@@ -42,11 +42,15 @@
     {
       "text": "fz-side part approved by the user 2026-11-25 ('proceed', relayed by Callables) as a general rule: a call to a frame-free function is lowered in place whatever its destination; delivered_call_continues_here and tail_call_continues_here merge into one predicate; a function's own Return gets the in-place routing; text size measured (a size bound, if needed, is a separate proposal). Page v2: https://claude.ai/artifact/TYA2NXZoHzNpXboHrKBpSL. Measured on c86bc0ffb: forwarder + fz_op_add_ii 42 instr/level vs ~27 target. Cranelift b.vs part stays deferred to GH #874. Building in ../fz-yh5.1 (fz-yh5.1/frame-free-in-place).",
       "timestamp": "2026-11-25T03:03:52Z"
+    },
+    {
+      "text": "Third witness (JSON, 2026-11-28, #1053 head 5cc8e8933): trace /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-9/build/b_vals.trace, lines 57-60, 73-76, 79-82. Each is adds/subs, then cset xN, vs; tst wN, #0xff; b.ne — three instructions where b.vs is one, at three sites in a 52-instruction map loop body, so about 6 of 52. Possibly the same mechanism as fz-9e2.18 (a flag materialized and then tested).",
+      "timestamp": "2026-11-28T15:37:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Integer arithmetic on known integers is an instruction, not a flag dance or a call",
   "type": "task",
-  "updated_at": "2026-11-25T11:31:14Z"
+  "updated_at": "2026-11-28T15:37:05Z"
 }
