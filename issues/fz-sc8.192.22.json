@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:36:11Z",
+  "description": "Proposed by JSON (2026-11-28), from the fz-sc8.192.21 measurements: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/NOTES.md. Programs are in /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/progs. All figures are local net instructions per iteration, fz at ac847d705 vs Elixir 1.19.4/OTP 28.3.\n\n- A field read `m.b` on a plain map: fz 173 (3 keys) and 239 (last of 12), against BEAM 47-82.\n- Trace: map_view_get 114, fz_struct_get_named_field_ref 50. A plain map's field read goes through the struct-field path.\n- Related: fz-sc8.251 (a struct field read at a known slot is one load) is the struct case; this is the plain-map case.\n\nMap work: send \"intends to touch\" to the steward first, and base on the stack's top ready branch.\n\nDone when: the hand-written target sequence comes first; `m.b` on a plain map reaches it, bench-judged against BEAM; a fixture on three paths; no pin rises.",
+  "id": "fz-sc8.192.22",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 2,
+  "status": "open",
+  "title": "A field read m.b on a plain map costs what BEAM's does",
+  "type": "task",
+  "updated_at": "2026-11-28T19:36:11Z"
+}
