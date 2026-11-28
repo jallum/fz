@@ -1,0 +1,9 @@
+#---
+# purpose: "%name{} written as an expression is refused, as Elixir refuses it: only a pattern may name the struct's module with a variable"
+# expect: diagnostic
+# diagnostic.code: parse/struct-name
+#---
+def main() do
+  module = ArgumentError
+  IO.inspect(%module{})
+end

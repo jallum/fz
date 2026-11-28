@@ -1,0 +1,85 @@
+#---
+# purpose: "A struct pattern may name its module with a variable (%module{}), with _ (%_{}) or with a pin (%^module{}); the variable binds the module, _ takes any struct, the pin takes the pinned module, and a __struct__ that is not an atom is no struct for any of them"
+# oracle: self
+# oracle.stamp: cfb4527042316976
+#---
+defmodule Pair do
+  defstruct left: nil, right: nil
+end
+
+defmodule Main do
+  def name(%module{}), do: module
+  def name(_), do: :none
+
+  def fields(%module{left: l, right: r}), do: {module, l, r}
+  def fields(_), do: :none
+
+  def any(%_{}), do: :struct
+  def any(_), do: :other
+
+  def pinned(wanted, value) do
+    case value do
+      %^wanted{} -> :same_module
+      _ -> :other_module
+    end
+  end
+
+  def in_case(value) do
+    case value do
+      %module{left: 1} -> {:one, module}
+      %_{} -> :some_struct
+      %{} -> :plain_map
+      _ -> :not_a_map
+    end
+  end
+
+  def in_match(value) do
+    %module{right: right} = value
+    {module, right}
+  end
+
+  def main() do
+    IO.inspect(name(%ArgumentError{}))
+    IO.inspect(name(%Pair{}))
+    IO.inspect(name(%{}))
+    IO.inspect(name(5))
+
+    IO.inspect(fields(%Pair{left: 1, right: 2}))
+    IO.inspect(fields(%{__struct__: Pair, left: :a, right: :b}))
+    IO.inspect(fields(%{__struct__: Pair, left: :a}))
+
+    IO.inspect(any(%ArgumentError{}))
+    IO.inspect(any(%Pair{}))
+    IO.inspect(any(%{}))
+    IO.inspect(any(%{a: 1}))
+    IO.inspect(any(5))
+    IO.inspect(any(nil))
+    IO.inspect(any(%{__struct__: 3}))
+    IO.inspect(name(%{__struct__: 3}))
+
+    IO.inspect(pinned(Pair, %Pair{}))
+    IO.inspect(pinned(ArgumentError, %Pair{}))
+    IO.inspect(pinned(Pair, %{}))
+    IO.inspect(pinned(3, %{__struct__: 3}))
+    IO.inspect(pinned(nil, %{__struct__: nil}))
+
+    IO.inspect(in_case(%Pair{left: 1}))
+    IO.inspect(in_case(%Pair{left: 2}))
+    IO.inspect(in_case(%{left: 1}))
+    IO.inspect(in_case(%{__struct__: 3, left: 1}))
+    IO.inspect(in_case(7))
+
+    IO.inspect(in_match(%Pair{right: :r}))
+    IO.inspect(in_match(%{__struct__: Pair, right: :r}))
+
+    IO.inspect(
+      try do
+        in_match(%{right: :r})
+      rescue
+        MatchError -> :match_error
+      end
+    )
+  end
+end
+
+Main.main()

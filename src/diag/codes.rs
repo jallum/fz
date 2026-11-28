@@ -24,6 +24,8 @@ pub const PARSE_DEPRECATED_HEX_ESCAPE: DiagCode = DiagCode("parse/deprecated-hex
 pub const PARSE_INVALID_TRY: DiagCode = DiagCode("parse/invalid-try");
 /// `__STACKTRACE__` written where a pattern binds a name, with Elixir's text.
 pub const PARSE_STACKTRACE_PATTERN: DiagCode = DiagCode("parse/stacktrace-pattern");
+/// `%name{}` written as an expression, where Elixir only accepts a module.
+pub const PARSE_STRUCT_NAME: DiagCode = DiagCode("parse/struct-name");
 
 // ----- resolver -----
 

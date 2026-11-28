@@ -270,6 +270,9 @@ pub(crate) enum PatternSubjectRef {
 pub(crate) trait PatternResolver<TypeHandle> {
     fn struct_type(&mut self, module: &crate::ast::ModuleTarget, span: Span) -> Result<TypeHandle, SourcePatternError>;
 
+    /// The type of every atom, which `Pattern::AnyAtom` tests for.
+    fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError>;
+
     /// The atom a module alias written in a guard stands for.
     fn module_alias_atom(&mut self, alias: &crate::modules::identity::ModuleName)
     -> Result<String, SourcePatternError>;
@@ -426,6 +429,10 @@ where
         _span: Span,
     ) -> Result<TypeHandle, SourcePatternError> {
         Err(SourcePatternError::UnresolvedStruct(module.clone()))
+    }
+
+    fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError> {
+        Err(SourcePatternError::UnresolvedAtomType)
     }
 
     fn module_alias_atom(
@@ -1214,6 +1221,10 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             Pattern::Atom(name) => self.const_question(subject, GroundValue::Atom(name.clone()), questions)?,
             Pattern::Bool(value) => self.const_question(subject, GroundValue::Bool(*value), questions)?,
             Pattern::Nil => self.const_question(subject, GroundValue::Nil, questions)?,
+            Pattern::AnyAtom => {
+                let source = self.subject_id(subject)?;
+                questions.push(RegionQuestion::type_region(source, resolver.atom_type()?));
+            }
             Pattern::Tuple(fields) => {
                 let subject_id = self.subject_id(subject)?;
                 let mut field_subjects = Vec::with_capacity(fields.len());
