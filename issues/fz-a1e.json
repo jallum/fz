@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T21:00:43Z",
+  "description": "From: the user (2026-11-28): \"once develop is green, i want you to dispatch an agent to clean up the test output. expected output should be captured and asserted. we should see nothing but dots, ya?\"\n\n## Why\nA passing `cargo test --workspace` (and CI's coverage step, .github/workflows/ci.yml:55-71) prints more than progress dots. Seen in develop CI run 46184616848's log (one sample, not a census):\n- fixture programs' expected stderr leaking to the terminal: `** (ErlangError) Erlang error: %FunctionClauseError{...}` (choose/handle/only), `** (RuntimeError) boom`;\n- panic messages with backtrace frames from tests that panic on purpose (e.g. the injected invocation panic, tests/fixture_matrix.rs ~3376-3427);\n- `deferred: kind: test fixtures don't yet run via build` lines;\n- colour-coded fragments.\nOutput a test expects is part of what it asserts; output it does not expect is a failure. Neither belongs on the terminal of a passing run.\n\n## What\n1. Census: run each test target (lib, every tests/*.rs, doc) and list every line on stdout/stderr that is not the harness's own progress/summary, with the test that emits it.\n2. For each source: capture the child's / code's output and assert it (golden or contains), so the expectation is checked rather than printed. Deliberate panics are caught and their message asserted (no printed backtrace). Informational prints (\"deferred: ...\") either become an assertion, a counted skip in the summary, or go away; none stays on the terminal.\n3. No test is weakened: every captured stream that was previously only printed is now asserted.\n4. A guard so it stays clean: a test (or CI check) that fails when a passing run prints anything beyond progress and summary lines.\n\n## Done when\n- `cargo test --workspace -q` on a green tree prints only dots and summary lines (show the full output in the PR).\n- The coverage step's log on CI shows the same.\n- No assertion removed; each newly captured stream is asserted.\n- Full gate green; no pin moves.",
+  "id": "fz-a1e",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "A passing test run prints nothing but dots: expected output is captured and asserted",
+  "type": "task",
+  "updated_at": "2026-11-28T21:00:43Z"
+}
