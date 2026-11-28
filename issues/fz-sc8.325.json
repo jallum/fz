@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T23:32:28Z",
+  "description": "Proposed by JSON 2026-11-28 (follow-up 1 on the fz-sc8.271 page, never filed).\n\nWhy: a map's contents have one type question, Types::map_entries (fz-sc8.271, reached through `reads:`), but only the bulk externs use it. The iterator route stays untyped: :maps.iterator :: any; next(any) :: {any, any, any} | :none; :erts_internal.map_next ... :: {any, any, any} | :none; fz_map_next_batch :: any. That route serves :maps.fold, Map.filter, Map.reject and the 15 :maps.iterator/:maps.next sites in lib/map.fz, so every value read through them is `any`.\n\nPage first (paper-first method), on the map stack. The page also settles naming: the user's pending `:entries` -\u003e `:pairs` choice, and MapReading vs fz-sc8.192.21's runtime StructReading. Consider one page with fz-sc8.315 (a map write returns the map it writes, typed): both carry entry types through map operations.\n\nDone when: next, fold and the Map functions built on the iterator read the same entry types as Map.to_list for the same map; pins move only down; interp/JIT/AOT agree.\nBlocked by fz-sc8.321 (an fz-ABI extern may return a tuple).",
+  "id": "fz-sc8.325",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A map iterator carries its map's entry types, so next, fold and the Map functions built on them read the same types as Map.to_list",
+  "type": "task",
+  "updated_at": "2026-11-28T23:32:28Z"
+}
