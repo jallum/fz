@@ -1,7 +1,9 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.64"
+  ],
   "created": "2026-11-28T15:34:48Z",
   "description": "From: Elixir Parity. Routed to Callables by the Coordinator.\n\nDefect: on run, calling a value that is not a function faults the process (exit 138/139) instead of raising. Elixir raises BadFunctionError.\n  f = elem({:a, 1}, 1); f.(\"12\")\n  Elixir: ** (BadFunctionError) expected a function, got: 1\n\nRelated:\n- fz-mue.64 defines BadFunctionError and BadArityError and normalizes them. Its comment records the same fault (exit 138) for a closure called with the wrong arity (fz-otp-json/probes/mue73/p1.fz).\n- This ticket is the call-lane side: a native call through a value checks that the value is a closure of the right arity and raises, never faulting.\n- Until fz-mue.64 lands, the raised term is whatever :badfun / {:badarity, _} normalizes to today. Once it lands, it is the named exception.\n\nRule applied: when the callee is proven not to be a function at compile time, report it then. Otherwise raise Elixir's error at run time.\n\nDone when:\n- The repro and mue73/p1.fz raise and can be rescued on interp, run and build. No path faults.\n- An oracle fixture pins both.\n- The cost of the check on the hot call path is measured and stated in the PR.",
   "id": "fz-mue.132",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Calling a value that is not a function, or a function of the wrong arity, raises on run instead of faulting",
   "type": "bug",
-  "updated_at": "2026-11-28T15:34:49Z"
+  "updated_at": "2026-11-28T15:34:50Z"
 }
