@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Test Hygiene agent",
   "blocked_by": [
     "fz-afu.15",
     "fz-afu.16",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "kind: test fixtures run through fz2 build",
   "type": "task",
-  "updated_at": "2026-11-15T22:00:56Z"
+  "updated_at": "2026-11-28T21:10:22Z"
 }
