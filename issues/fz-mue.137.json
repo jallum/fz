@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:13Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Next to fz-mue.129.\nWhy: `__fz_span__` shows in a macro's argument meta where Elixir shows [line:, column:] (probe t_macro_arg_meta in /Users/j5n/Workspace/fz-otp-json/probes/mue129/); `__fz_from_brackets__`/`__fz_from_operator__` live in the same visible list.\nDone when: quoted meta visible to user code equals Elixir's on an oracle fixture, on three paths.",
+  "id": "fz-mue.137",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A macro's argument meta carries no fz-internal keys",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:13Z"
+}
