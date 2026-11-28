@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:36:11Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A field read m.b on a plain map costs what BEAM's does",
   "type": "task",
-  "updated_at": "2026-11-28T19:36:11Z"
+  "updated_at": "2026-11-28T19:36:12Z"
 }
