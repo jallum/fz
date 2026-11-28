@@ -1,8 +1,6 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [
-    "fz-9zq.23"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-mue",
     "fz-mue.121"
@@ -16,5 +14,5 @@
   "status": "open",
   "title": "defguard and defguardp define a macro that drops arguments the body leaves unused, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T16:04:01Z"
+  "updated_at": "2026-11-28T16:20:47Z"
 }
