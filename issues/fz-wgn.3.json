@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:05:15Z",
+  "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m). Page section: \"Exit signals\".\n\nAdds:\n- The exit signal; Process.exit/2; Process.flag(:trap_exit, _).\n- A parked target is woken when the signal would end it or would add a matching message.\n- :kill becomes :killed, and trapping does not stop it; a killed process runs no after block or handler.\n- Process.exit(self(), r) takes effect before the next expression.\n\nDone when: fixtures for the page's \"signal sent from outside\" table and for try/after under a kill, Elixir oracle, three paths agree.\nCan proceed in parallel with the Monitors ticket.",
+  "id": "fz-wgn.3",
+  "labels": [],
+  "parent": "fz-wgn",
+  "priority": 2,
+  "status": "open",
+  "title": "Exit signals and trapping exits",
+  "type": "feature",
+  "updated_at": "2026-11-28T22:05:15Z"
+}
