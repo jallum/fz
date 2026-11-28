@@ -2,7 +2,8 @@
   "assignee": "JSON",
   "blocked_by": [
     "fz-mue.56",
-    "fz-sc8.271"
+    "fz-sc8.271",
+    "fz-sc8.321"
   ],
   "blocks": [],
   "created": "2026-11-28T17:31:04Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": ":maps.iterator, :maps.next and :maps.fold carry a map's entry types",
   "type": "bug",
-  "updated_at": "2026-11-28T23:32:44Z"
+  "updated_at": "2026-11-28T23:32:45Z"
 }

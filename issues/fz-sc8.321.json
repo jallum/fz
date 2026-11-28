@@ -2,6 +2,7 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [
+    "fz-sc8.303",
     "fz-sc8.316",
     "fz-sc8.325"
   ],
@@ -14,5 +15,5 @@
   "status": "in_progress",
   "title": "An fz-ABI extern may return a tuple; only a C extern is refused an aggregate",
   "type": "bug",
-  "updated_at": "2026-11-28T23:32:29Z"
+  "updated_at": "2026-11-28T23:32:45Z"
 }
