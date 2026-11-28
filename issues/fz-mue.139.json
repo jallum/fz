@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:18Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Next to fz-mue.129.\nWhy: `quote location: :keep` gives no `keep:` meta.\nDone when: an oracle fixture inspecting a location: :keep quote matches Elixir on three paths.",
+  "id": "fz-mue.139",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "quote location: :keep records keep: meta",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:18Z"
+}
