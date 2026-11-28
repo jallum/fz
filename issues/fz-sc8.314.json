@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:09:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A library extern declares the type it returns, not any",
   "type": "task",
-  "updated_at": "2026-11-28T22:09:55Z"
+  "updated_at": "2026-11-28T22:09:56Z"
 }
