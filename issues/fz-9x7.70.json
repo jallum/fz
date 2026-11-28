@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:44:01Z",
+  "description": "Found by GC (2026-11-28) while preparing the #1082 bench.\n\nAn AOT binary linked against a runtime archive built from a different struct layout prints nothing and exits 0.\n- GC paired #1069's runtime archive with a newer fz2 by mistake (FZ_AOT_RUNTIME_STATICLIB). GcStats had gained a field, so Process field offsets moved.\n- gc-cells \"ran\" in 22M instructions, with no output and rc=0.\n- FZ_AOT_RUNTIME_STATICLIB is a dev knob, but the failure is silent. A silent rc=0 run reads as a valid measurement, which is exactly the hazard per-arm archive benching runs into.\n\nWhat: a runtime layout fingerprint (for example a hash of the field offsets of the structs compiled code addresses: Process, GcStats, heap headers) that the compiler embeds in the binary and the runtime archive carries, checked at link time or at startup. A mismatch fails loudly, naming both fingerprints.\n\nDone when:\n- a deliberate mismatch fails loudly at link time or startup, with a non-zero exit;\n- matching pairs are unaffected;\n- a test covers the mismatch;\n- no pin rises.",
+  "id": "fz-9x7.70",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "An AOT binary linked against a runtime archive of a different layout fails loudly",
+  "type": "bug",
+  "updated_at": "2026-11-28T19:44:01Z"
+}
