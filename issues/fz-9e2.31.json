@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:51:07Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A binary match binds a float field and matches utf16/utf32 fields, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T15:51:07Z"
+  "updated_at": "2026-11-28T15:51:08Z"
 }
