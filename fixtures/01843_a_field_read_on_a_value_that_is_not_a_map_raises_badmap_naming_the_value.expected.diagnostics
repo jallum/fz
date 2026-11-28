@@ -1,0 +1,7 @@
+warning[type/maybe-not-a-map]: `v.a` reads a field of a map, but `v` may not be one
+  --> fixtures/01843_a_field_read_on_a_value_that_is_not_a_map_raises_badmap_naming_the_value.fz:6:20
+   |
+6 |   def read(v), do: v.a
+   |                    ^^^ this read's base may not be a map
+   |
+

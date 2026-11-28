@@ -58,3 +58,28 @@ fn reach_joins_by_or_and_only_grows() {
     assert!(!ints.join(maps).grows_by(maps));
     assert!(!ints.join(maps).grows_by(ints));
 }
+
+fn site(access: MapAccess, base: Option<&str>) -> MapBaseSite {
+    MapBaseSite {
+        span: crate::source::Span::DUMMY,
+        base: base.map(str::to_string),
+        access,
+    }
+}
+
+/// An update and a read share the verdict and differ only in what they say
+/// they do to the map, so the message names the access as it was written.
+#[test]
+fn a_site_names_what_it_does_to_its_base() {
+    let update = site(MapAccess::Update, Some("m"));
+    let read = site(MapAccess::FieldRead { field: "a".into() }, Some("m"));
+
+    assert_eq!(
+        maybe_not_a_map_warning(&update).message,
+        "`%{m | ...}` updates a map, but `m` may not be one"
+    );
+    assert_eq!(
+        maybe_not_a_map_warning(&read).message,
+        "`m.a` reads a field of a map, but `m` may not be one"
+    );
+}

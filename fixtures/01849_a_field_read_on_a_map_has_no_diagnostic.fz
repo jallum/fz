@@ -1,0 +1,14 @@
+#---
+# purpose: a field read on a map reports nothing and answers the field
+# oracle: self
+# oracle.stamp: 68b01bb0b9d12006
+#---
+defmodule Main do
+  def main() do
+    m = %{a: 1, b: "two"}
+    IO.inspect(m.a)
+    IO.inspect(m.b)
+  end
+end
+
+Main.main()

@@ -436,7 +436,7 @@ it raises in the macro, and a macro's raise is a compile error at the call
 (`lower/unsupported`).
 
 Fixtures `00864` (one module), `00865` (several), `00867` (an atom made at
-run time), `00869` (every miss) and `00870` (`apply/3`) agree with Elixir on
+run time), `01851` (every miss) and `00870` (`apply/3`) agree with Elixir on
 interp, run and build; `00866` and `00871` are the refusals.
 
 ## Scoping a body

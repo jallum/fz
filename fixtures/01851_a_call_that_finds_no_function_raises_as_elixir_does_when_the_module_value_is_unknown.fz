@@ -1,7 +1,7 @@
 #---
 # purpose: "m.f(a) on a value whose type lists no module raises at run time when the value reaches no function: UndefinedFunctionError for an atom naming no module, for nil and for a module that lacks the function, each worded as Elixir words it and carrying the module, function and arity; ArgumentError for a value that is no atom"
 # oracle: self
-# oracle.stamp: a5ffc4cfc29eca32
+# oracle.stamp: d89867025b94ce11
 #---
 #
 # A miss is one more target of the call: the receiver's type less the atoms
@@ -10,7 +10,7 @@
 defmodule Square do
   defstruct [:s]
 
-  def area(s), do: s.s * s.s
+  def area(%Square{s: s}), do: s * s
 end
 
 defmodule Circle do
