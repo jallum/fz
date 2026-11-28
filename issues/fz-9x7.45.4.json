@@ -1,6 +1,8 @@
 {
   "assignee": "Callables",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.45.2"
+  ],
   "blocks": [],
   "created": "2026-11-28T15:32:54Z",
   "description": "From: Callables. The user approved it on the fz-9x7.45.2 C1 page (https://claude.ai/artifact/Rp3VwCpvwSvZ7dKUdG84ZU). Filed by the Coordinator.\n\nOwner: Callables. Collector side: GC; GC says no collector work is needed beyond fz-9x7.45.1's destination kind and open-hole list.\n\nBuilds on fz-9x7.45.2: a body-recursive constructor call writes its result into the caller's hole. This ticket extends that hole to a value slot of a literal map.\n\nDone when:\n- For a literal map with at most 32 keys in key order, the slot is opened after publish and filled in place, so no continuation is made per element.\n- The map stays flat while any value is open.\n- A three-path fixture with an Elixir oracle twin pins the continuation and byte counts.\n- No runtime pin rises.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A body-recursive call whose result is a literal map's value writes it into the caller's open map slot",
   "type": "feature",
-  "updated_at": "2026-11-28T15:32:55Z"
+  "updated_at": "2026-11-28T15:32:56Z"
 }
