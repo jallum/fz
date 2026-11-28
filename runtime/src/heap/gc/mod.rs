@@ -16,5 +16,28 @@ pub(super) struct CopiedObject {
     pub(super) kind: ValueKind,
 }
 
+/// What a collection copied, counted where each copy was made.
+#[derive(Clone, Copy)]
+pub(super) struct CopiedCounts {
+    /// Objects the scan visited to forward their edges.
+    pub(super) scanned: u64,
+    /// Objects finished as they were copied: leaves and views.
+    pub(super) leaves: u64,
+    /// The scalar boxes the roots copied.
+    pub(super) scalar_boxes: u64,
+}
+
+impl CopiedCounts {
+    /// The heap objects the collection kept.
+    pub(super) fn kept(self) -> u64 {
+        self.scanned + self.leaves
+    }
+
+    /// Everything the collection copied.
+    pub(super) fn copied(self) -> u64 {
+        self.kept() + self.scalar_boxes
+    }
+}
+
 pub(super) use forward::Tracer;
 pub(super) use from_space::FromSpace;

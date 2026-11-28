@@ -1416,3 +1416,38 @@ fn a_copy_holds_every_byte_of_its_object_at_each_size() {
         );
     }
 }
+
+#[test]
+fn a_collection_scans_only_the_objects_whose_edges_wait() {
+    // A leaf (an inline bitstring, a BinRef, a resource) holds nothing for the
+    // scan to forward, and a view's one edge, its BinRef, is forwarded as the
+    // view is copied. Of the six objects kept, only the two cells wait to be
+    // scanned.
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let inline = heap.alloc_bitstring(&[1, 2, 3], 24);
+    let shared = heap.alloc_bitstring(
+        &[9; SHARED_BIN_THRESHOLD_BYTES + 1],
+        (SHARED_BIN_THRESHOLD_BYTES as u64 + 1) * 8,
+    );
+    let resource = alloc_resource(&mut heap, ResourceHandle::new(1, TEST_DESTRUCTOR));
+    let tail = cons(&mut heap, 2, EMPTY_LIST);
+    let list = cons(&mut heap, 1, tail);
+    let mut roots = [
+        root_of(inline.heap_object_word().expect("inline bitstring")),
+        root_of(shared.heap_object_word().expect("binary view")),
+        root_of(heap_object_word(resource.as_raw(), ValueKind::RESOURCE)),
+        root_of(list),
+    ];
+    let stats = heap.collect_stats(&mut roots);
+    assert_eq!(
+        stats.copied_objects, 6,
+        "bitstring, view, BinRef, resource and two cells are kept"
+    );
+    assert_eq!(stats.scanned_objects, 2, "only the cells are scanned");
+    let (_, bytes) = bytes_of(AnyValue::from_ref(roots[1]).expect("binary view"));
+    assert_eq!(
+        bytes,
+        vec![9; SHARED_BIN_THRESHOLD_BYTES + 1],
+        "the view still reads its buffer"
+    );
+}

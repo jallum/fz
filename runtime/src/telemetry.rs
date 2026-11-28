@@ -318,11 +318,12 @@ fn write_collection(out: &mut String, collection: Collection, stats: &GcStats, h
     let footprint = blocks.footprint_once_released(pool_footprint());
     write!(
         out,
-        "\"pid\":{},\"boundary\":\"{}\",\"generation\":\"{}\",\"copied_objects\":{},\"copied_bytes\":{},\"live_bytes\":{},\"young_bytes\":{},\"young_budget\":{},\"received_bytes\":{},\"young_binary_bytes\":{},\"binary_budget\":{},\"from_space_capacity_bytes\":{},\"blocks_released\":{},\"to_space_guess_bytes\":{},\"to_space_capacity_bytes\":{},\"blocks_after\":{},\"open_holes\":{},\"stub_visits\":{},\"in_use_bytes\":{},\"idle_bytes\":{}",
+        "\"pid\":{},\"boundary\":\"{}\",\"generation\":\"{}\",\"copied_objects\":{},\"scanned_objects\":{},\"copied_bytes\":{},\"live_bytes\":{},\"young_bytes\":{},\"young_budget\":{},\"received_bytes\":{},\"young_binary_bytes\":{},\"binary_budget\":{},\"from_space_capacity_bytes\":{},\"blocks_released\":{},\"to_space_guess_bytes\":{},\"to_space_capacity_bytes\":{},\"blocks_after\":{},\"open_holes\":{},\"stub_visits\":{},\"in_use_bytes\":{},\"idle_bytes\":{}",
         collection.pid,
         collection.boundary.as_str(),
         stats.generation.as_str(),
         stats.copied_objects,
+        stats.scanned_objects,
         stats.copied_bytes,
         stats.live_bytes,
         stats.young_bytes,

@@ -1771,10 +1771,11 @@ impl Heap {
         tracer.read_open_holes(generation);
         roots.forward_into(&mut RootForwarder::new(&mut tracer));
         tracer.scan();
-        let (kept_objects, scalar_boxes) = tracer.finish();
+        let copied = tracer.finish();
         // To-space is the heap's young area now: the fresh tip and the blocks
         // the copy parked, so its fill is what the collection copied.
-        stats.copied_objects = kept_objects + scalar_boxes;
+        stats.copied_objects = copied.copied();
+        stats.scanned_objects = copied.scanned;
         stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
         drop(schemas);
@@ -1792,12 +1793,12 @@ impl Heap {
         match generation {
             Generation::Major => {
                 self.live_baseline = stats.copied_bytes as usize;
-                self.old_objects = kept_objects;
+                self.old_objects = copied.kept();
                 self.old_after_last_major = self.live_baseline;
             }
             Generation::Minor => {
                 self.live_baseline += stats.copied_bytes as usize;
-                self.old_objects += kept_objects;
+                self.old_objects += copied.kept();
                 self.last_minor_copied_bytes = stats.copied_bytes as usize;
             }
         }

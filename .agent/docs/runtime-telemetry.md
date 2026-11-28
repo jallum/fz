@@ -425,6 +425,10 @@ major collection's from-space is every block (`Heap::next_generation`):
 
 - `copied_objects`: objects the pass copied, the survivors of its from-space; a list
   cell, a tuple, a map, a closure and a binary view each count one;
+- `scanned_objects`: the objects of `copied_objects` the scan visited to forward
+  their edges: list cells, structs and tuples, closures and map nodes. A leaf
+  (bitstring, BinRef, resource) and a binary view, whose BinRef is forwarded as
+  it is copied, are finished at the copy and not counted;
 - `copied_bytes`: bytes the pass copied, the survivors of its from-space; a minor
   pass copies only young survivors, a major pass every live object;
 - `live_bytes`: bytes the heap holds once the pass finished: what earlier
