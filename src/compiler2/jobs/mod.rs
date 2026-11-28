@@ -12,6 +12,7 @@ use fz_engine::FatalError;
 pub(crate) mod artifact;
 pub(crate) mod backend;
 mod body;
+pub(super) use body::record_entry_captures_of;
 #[cfg(test)]
 mod body_test;
 mod borrows;

@@ -367,7 +367,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         }
     }
     if !blocked {
-        for semantic_index in 0..executable.activation.input_len(world.types()) {
+        for semantic_index in 0..executable.input_len(world.types()) {
             incoming
                 .entry(InputSlot {
                     executable: executable.clone(),
@@ -860,8 +860,7 @@ fn collect_callsite_input_sources(
                 continue;
             };
             for (index, arg) in args.iter().enumerate() {
-                let Some(semantic_index) =
-                    mode.semantic_index(callee.activation.input_len(world.types()), args.len(), index)
+                let Some(semantic_index) = mode.semantic_index(callee.input_len(world.types()), args.len(), index)
                 else {
                     continue;
                 };
@@ -962,6 +961,8 @@ fn call_return_demand_contributions(
             // so its slots are retained even when a field is ignored.
             ExecutableNeed::TupleFields(_) => tuple_return_demand_for_observed_need(need, observed),
             ExecutableNeed::Value => observed.clone(),
+            // Nothing comes back: the callee writes its result into the field.
+            ExecutableNeed::Into(_) => RuntimeDemand::ignore(),
         };
         for target in local_call_targets(summary, need) {
             out.push((target, delivered.clone()));
@@ -1154,7 +1155,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
     let mut out = ExecutableRuntimeDemand {
         callable_activation_inputs: facts.callable_activation_inputs.to_vec(),
         return_demand: demands.own_return_demand.clone(),
-        input_demands: vec![RuntimeDemand::ignore(); executable.activation.input_len(types)],
+        input_demands: vec![RuntimeDemand::ignore(); executable.input_len(types)],
         value_demands: ValueMap::with_capacity(facts.body.value_count()),
         ..ExecutableRuntimeDemand::default()
     };
@@ -1825,7 +1826,14 @@ fn push_step_sources(step: &LoweredStep, value: ValueId, out: &mut PendingValues
         LoweredStep::FieldAccess {
             value: defined, base, ..
         } if *defined == value => out.push(*base),
-        LoweredStep::Const { .. }
+        LoweredStep::Open {
+            value: defined,
+            constructor,
+            ..
+        } if *defined == value => out.extend(constructor.operands()),
+        LoweredStep::Open { .. }
+        | LoweredStep::Fill { .. }
+        | LoweredStep::Const { .. }
         | LoweredStep::FunctionRef { .. }
         | LoweredStep::Lambda { .. }
         | LoweredStep::PopHandler
@@ -2017,6 +2025,26 @@ pub(super) fn propagate_steps_reverse(
                 if !take_live_demand(live, *value).is_ignore() {
                     note_live_demand(facts, out, live, *base, RuntimeDemand::whole());
                 }
+            }
+            LoweredStep::Open {
+                value,
+                dest,
+                constructor,
+            } => {
+                // The callee writes into the open field whether or not anything
+                // reads the constructor afterwards, so the constructor is built.
+                take_live_demand(live, *dest);
+                note_live_demand(facts, out, live, *value, RuntimeDemand::whole());
+                take_live_demand(live, *value);
+                for operand in constructor.operands() {
+                    let demand = boundary_value_flow_demand(facts, callable_flows, operand, RuntimeDemand::whole());
+                    note_live_demand(facts, out, live, operand, demand);
+                }
+            }
+            LoweredStep::Fill { dest, value, .. } => {
+                let demand = boundary_value_flow_demand(facts, callable_flows, *value, RuntimeDemand::whole());
+                note_live_demand(facts, out, live, *value, demand);
+                note_live_demand(facts, out, live, *dest, RuntimeDemand::whole());
             }
             LoweredStep::PopHandler => {}
         }
@@ -2342,7 +2370,9 @@ fn arg_demands_for_summary(
             let offset = target
                 .activation
                 .as_ref()
-                .and_then(|activation| input_mode.semantic_index(activation.input_len(types), args.len(), index))
+                .and_then(|activation| {
+                    input_mode.semantic_index(activation.input_len(types) + need.extra_inputs(), args.len(), index)
+                })
                 .unwrap_or(index);
             let observed = target_demands
                 .get(offset)
@@ -2468,8 +2498,14 @@ fn local_target_input_demands<'a>(
                 .get(&ExecutableKey { activation, need })
                 .map_or_else(
                     || {
-                        vec![RuntimeDemand::ignore(); target.activation.as_ref().map_or(0, |a| a.input_len(types))]
-                            .into()
+                        vec![
+                            RuntimeDemand::ignore();
+                            target
+                                .activation
+                                .as_ref()
+                                .map_or(0, |a| a.input_len(types) + need.extra_inputs())
+                        ]
+                        .into()
                     },
                     |stored| Cow::Borrowed(stored.as_slice()),
                 )

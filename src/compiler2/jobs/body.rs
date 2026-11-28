@@ -3896,40 +3896,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 RewritePermission::RetainOnly,
             );
         }
-        let value_count = body.value_count();
-        let clause_bounds = clause_bounds(body);
-        let LoweredBody::Clauses {
-            clauses,
-            entries,
-            tables,
-            ..
-        } = body;
-        let semantic = compute_entry_captures(entries, tables, &clause_bounds, value_count, false);
-        let mut physical = compute_entry_captures(entries, tables, &clause_bounds, value_count, true);
-        for entry in entries.iter() {
-            let LoweredTail::Receive(receive) = &entry.tail else {
-                continue;
-            };
-            let targets = receive
-                .outcomes
-                .iter()
-                .map(|edge| edge.target)
-                .chain(receive.after.iter().map(|after| after.entry));
-            let mut shared = targets
-                .clone()
-                .flat_map(|target| physical[target.as_u32() as usize].iter().copied())
-                .collect::<Vec<_>>();
-            shared.sort_unstable_by_key(|value| value.as_u32());
-            shared.dedup();
-            for target in targets {
-                physical[target.as_u32() as usize] = shared.clone();
-            }
-        }
-        for ((entry, captures), retained) in entries.iter_mut().zip(semantic).zip(physical) {
-            entry.physical_captures = retained.into_iter().filter(|value| !captures.contains(value)).collect();
-            entry.captures = captures;
-        }
-        super::capture_owners::record_capture_owners(entries, clauses.iter().map(|clause| clause.entry));
+        record_entry_captures_of(body);
         let origins = collect_value_origins(body, None);
         let index = StorageRootIndex::new(body, &origins);
         construct_call_ownership(body, &origins, &index, &compared);
@@ -4497,6 +4464,46 @@ fn scan_steps<'a>(
     })
 }
 
+/// Records on every entry what it captures, how the captures are held, and
+/// which entry owns each capture's layout, from the steps the entries hold now.
+/// An entry keeps the captures it already has.
+pub(crate) fn record_entry_captures_of(body: &mut LoweredBody) {
+    let value_count = body.value_count();
+    let clause_bounds = clause_bounds(body);
+    let LoweredBody::Clauses {
+        clauses,
+        entries,
+        tables,
+        ..
+    } = body;
+    let semantic = compute_entry_captures(entries, tables, &clause_bounds, value_count, false);
+    let mut physical = compute_entry_captures(entries, tables, &clause_bounds, value_count, true);
+    for entry in entries.iter() {
+        let LoweredTail::Receive(receive) = &entry.tail else {
+            continue;
+        };
+        let targets = receive
+            .outcomes
+            .iter()
+            .map(|edge| edge.target)
+            .chain(receive.after.iter().map(|after| after.entry));
+        let mut shared = targets
+            .clone()
+            .flat_map(|target| physical[target.as_u32() as usize].iter().copied())
+            .collect::<Vec<_>>();
+        shared.sort_unstable_by_key(|value| value.as_u32());
+        shared.dedup();
+        for target in targets {
+            physical[target.as_u32() as usize] = shared.clone();
+        }
+    }
+    for ((entry, captures), retained) in entries.iter_mut().zip(semantic).zip(physical) {
+        entry.physical_captures = retained.into_iter().filter(|value| !captures.contains(value)).collect();
+        entry.captures = captures;
+    }
+    super::capture_owners::record_capture_owners(entries, clauses.iter().map(|clause| clause.entry));
+}
+
 fn compute_entry_captures(
     entries: &[LoweredEntry],
     tables: &BodyTables,
@@ -4898,7 +4905,7 @@ fn origin_may_retain_source(
         TransportOrigin::Join(alternatives) => alternatives
             .iter()
             .any(|origin| origin_may_retain_source(body, origins, origin, source, exempt, visiting)),
-        TransportOrigin::TupleValue(items) => items
+        TransportOrigin::TupleValue(items) | TransportOrigin::OpenConstructor(items) => items
             .iter()
             .any(|value| value_may_retain_source(body, origins, *value, source, exempt, visiting)),
         TransportOrigin::CallableValue(producer) => producer

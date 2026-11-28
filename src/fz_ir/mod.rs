@@ -638,6 +638,17 @@ pub enum FrameLane {
     Float,
     Atom,
     Stored,
+    /// A destination word, always of kind `DESTINATION`.
+    Destination,
+}
+
+/// Which field of an open constructor a destination names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenSlot {
+    /// The tail of a list cell.
+    ListTail,
+    /// Field `index` of a tuple or struct of `fields` fields.
+    Field { fields: usize, index: usize },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -663,6 +674,25 @@ pub enum Prim {
     MakeStruct {
         module: fz_runtime::module_name::ModuleName,
         fields: Vec<(String, Var)>,
+    },
+    /// A list cell holding the head with its tail open, rebuilt from the cell
+    /// of the retention's source when the list's head is its own.
+    OpenListCell(Var, Option<ListRetention<Var>>),
+    /// A tuple (no module) or struct whose `None` fields are open.
+    OpenStruct {
+        module: Option<fz_runtime::module_name::ModuleName>,
+        fields: Vec<Option<Var>>,
+    },
+    /// The destination of the open field `slot` of the constructor.
+    OpenSlot {
+        object: Var,
+        slot: OpenSlot,
+    },
+    /// Write the value into the open field the destination names.
+    Fill {
+        dest: Var,
+        value: Var,
+        slot: OpenSlot,
     },
     /// Project the i-th element of a tuple.
     TupleField(Var, u32),
@@ -904,6 +934,24 @@ impl Prim {
                 for (_, v) in fields {
                     used(*v);
                 }
+            }
+            Prim::OpenListCell(head, retention) => {
+                used(*head);
+                if let Some(retention) = retention {
+                    used(retention.source);
+                }
+            }
+            Prim::OpenStruct { fields, .. } => {
+                for v in fields.iter().flatten() {
+                    used(*v);
+                }
+            }
+            Prim::OpenSlot { object, .. } => {
+                used(*object);
+            }
+            Prim::Fill { dest, value, .. } => {
+                used(*dest);
+                used(*value);
             }
             Prim::TupleField(a, _)
             | Prim::StructField(a, _)
@@ -1771,6 +1819,25 @@ impl fmt::Display for Prim {
                     .join(", ");
                 write!(f, "struct({}, [{}])", module, fields)
             }
+            Prim::OpenListCell(head, None) => write!(f, "open_list_cell({})", head),
+            Prim::OpenListCell(head, Some(retention)) => write!(
+                f,
+                "open_list_cell({}, retain={} {:?})",
+                head, retention.source, retention.permission
+            ),
+            Prim::OpenStruct { module, fields } => {
+                let fields = fields
+                    .iter()
+                    .map(|field| field.map_or_else(|| "open".to_string(), |var| var.to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                match module {
+                    Some(module) => write!(f, "open_struct({}, [{}])", module, fields),
+                    None => write!(f, "open_tuple([{}])", fields),
+                }
+            }
+            Prim::OpenSlot { object, slot } => write!(f, "open_slot({}, {:?})", object, slot),
+            Prim::Fill { dest, value, slot } => write!(f, "fill({}, {}, {:?})", dest, value, slot),
             Prim::TupleField(v, i) => write!(f, "tuple_field({}, {})", v, i),
             Prim::StructField(v, name) => write!(f, "struct_field({}, {})", v, name),
             Prim::MapField(v, name) => write!(f, "map_field({}, {})", v, name),

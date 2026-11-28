@@ -14,15 +14,18 @@ use crate::dispatch_matrix::demand::DispatchDemand;
 use super::artifact::ExecutableDispatch;
 use super::body::{
     CallSiteId, ControlDestination, ControlEntryId, DeliveredValueJoin, DeliveredValueSource, LoweredBody,
-    LoweredClause, LoweredEntry, LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, consulted_entries,
-    delivered_value_joins,
+    LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, consulted_entries, delivered_value_joins,
 };
 use super::callsite_dispatch::{CallDestinations, call_destinations};
+use super::callsite_needs::{NeedContext, callsite_needs};
+use super::drive::FactKey;
+use super::identity::ActivationKey;
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
+use super::into_body::{DerivedTys, derive_into_body};
 use super::pruned_body::{PrunedBodyMemo, PrunedLoweredBody};
 use super::semantic::{
     ActivationAnalysis, CallSiteKey, CallSiteSummary, CallableActivationInput, CallableDemand, CallableSurface,
-    RuntimeDemand, RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, ShapeDemand, TUPLE_LANE_BUDGET,
+    RuntimeDemand, RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, ShapeDemand,
 };
 use super::types::{Ty, Types};
 use super::value_sources::ValueSources;
@@ -99,6 +102,9 @@ pub(crate) enum TransportOrigin {
     },
     Join(Box<[TransportOrigin]>),
     TupleValue(Box<[ValueId]>),
+    /// A constructor built with a field still open. It is one reference to
+    /// the built value: its field cannot be read out until the hole is filled.
+    OpenConstructor(Box<[ValueId]>),
     Projection {
         source: ValueId,
         kind: crate::dispatch_matrix::ProjectionKind,
@@ -308,30 +314,13 @@ impl RuntimeDemandTypeBuilder {
     }
 }
 
-/// Folds one executable's settled semantic inputs into its immutable shared
-/// projection. The caller owns readiness and dependency recording; this
-/// function owns only value construction.
-pub(crate) fn project_executable_facts(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    executable: &ExecutableKey,
-    mut analysis: ActivationAnalysis,
-) -> Rc<ExecutableFacts> {
-    let activation = &executable.activation;
-    // An extern has no lowered body -- its wire ABI lives on its contract
-    // instead, and everything downstream that walks entries and clauses sees
-    // an executable with none of either.
-    let (body, extern_wire) = if world.function_body_shape(activation.function).is_extern() {
-        (
-            LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()),
-            world.extern_wire(activation.function),
-        )
-    } else {
-        let mut body = (*world.lowered_body(activation.function)).clone();
-        body.adopt_trimmed_plans(&analysis.trimmed.cases);
-        (body, None)
-    };
-    let callsites: HashMap<_, _> = analysis
+/// The summaries of every call site of a settled activation analysis.
+pub(crate) fn settled_callsites(
+    world: &World,
+    activation: &ActivationKey,
+    analysis: &ActivationAnalysis,
+) -> HashMap<CallSiteId, CallSiteSummary> {
+    analysis
         .callsites
         .iter()
         .map(|callsite| {
@@ -347,13 +336,118 @@ pub(crate) fn project_executable_facts(
                     .clone(),
             )
         })
-        .collect();
+        .collect()
+}
+
+/// The static reaches the need walk reads: those of the callees it may ask to fill a field.
+pub(crate) fn field_filling_reaches(
+    world: &mut World,
+    executable: &ExecutableKey,
+    analysis: &ActivationAnalysis,
+) -> Vec<FactKey> {
+    let activation = &executable.activation;
+    if world.function_body_shape(activation.function).is_extern() {
+        return Vec::new();
+    }
+    let callsites = settled_callsites(world, activation, analysis);
+    let body = world.lowered_body(activation.function);
+    let any_list = world.types_mut().any_list();
+    let context = NeedContext {
+        world,
+        callsites: &callsites,
+        caller: activation.function,
+        any_list,
+    };
+    let mut callees = context.field_filling_callees(&body, executable.need);
+    callees.sort_unstable();
+    callees.dedup();
+    callees.into_iter().map(FactKey::StaticReach).collect()
+}
+
+/// The facts of the callees a field-filling call out of the cycle may write into,
+/// which the need walk reads once the static reaches are settled.
+pub(crate) fn out_of_cycle_callee_facts(
+    world: &mut World,
+    executable: &ExecutableKey,
+    analysis: &ActivationAnalysis,
+) -> Vec<FactKey> {
+    let activation = &executable.activation;
+    if world.function_body_shape(activation.function).is_extern() {
+        return Vec::new();
+    }
+    let callsites = settled_callsites(world, activation, analysis);
+    let body = world.lowered_body(activation.function);
+    let any_list = world.types_mut().any_list();
+    let context = NeedContext {
+        world,
+        callsites: &callsites,
+        caller: activation.function,
+        any_list,
+    };
+    let mut keys: Vec<ExecutableKey> = Vec::new();
+    for key in context.out_of_cycle_callees(&body) {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys.into_iter().map(FactKey::ExecutableFacts).collect()
+}
+
+/// Folds one executable's settled semantic inputs into its immutable shared
+/// projection. The caller owns readiness and dependency recording; this
+/// function owns only value construction.
+pub(crate) fn project_executable_facts(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    executable: &ExecutableKey,
+    mut analysis: ActivationAnalysis,
+) -> Rc<ExecutableFacts> {
+    let activation = &executable.activation;
+    // An extern has no lowered body -- its wire ABI lives on its contract
+    // instead, and everything downstream that walks entries and clauses sees
+    // an executable with none of either.
+    let (mut body, extern_wire) = if world.function_body_shape(activation.function).is_extern() {
+        (
+            LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()),
+            world.extern_wire(activation.function),
+        )
+    } else {
+        let mut body = (*world.lowered_body(activation.function)).clone();
+        body.adopt_trimmed_plans(&analysis.trimmed.cases);
+        (body, None)
+    };
+    let callsites = settled_callsites(world, activation, &analysis);
     complete_settled_call_result_types(world, &body, &callsites, &mut analysis);
     // An extern has no fz control flow to walk: every one of these facts
     // about clauses and entries is empty by construction, rather than
     // derived from an `analysis.entry_reachability` that names clause ids a
     // body-less executable does not have.
-    let (delivered_value_joins, value_sources, value_origins, callable_origins, return_origins, callsite_needs) =
+    let callsite_needs = if extern_wire.is_some() {
+        HashMap::default()
+    } else {
+        let any_list = world.types_mut().any_list();
+        let tys = DerivedTys {
+            destination: world.types_mut().destination(),
+            nothing: world.types_mut().none(),
+        };
+        let context = NeedContext {
+            world,
+            callsites: &callsites,
+            caller: activation.function,
+            any_list,
+        };
+        let needs = callsite_needs(
+            &context,
+            &body,
+            analysis.entry_reachability.clauses(),
+            executable.need,
+            tel,
+            activation.function,
+        );
+        body = derive_into_body(&context, body, &mut analysis, executable.need, &needs, &tys);
+        needs
+    };
+    let (delivered_value_joins, value_sources, value_origins, callable_origins, return_origins) =
         if extern_wire.is_some() {
             (
                 ValueMap::new(),
@@ -361,7 +455,6 @@ pub(crate) fn project_executable_facts(
                 ValueMap::new(),
                 ValueMap::new(),
                 Box::default(),
-                HashMap::default(),
             )
         } else {
             let reachable = analysis.reachable_entries.iter().copied().collect::<HashSet<_>>();
@@ -375,20 +468,12 @@ pub(crate) fn project_executable_facts(
                 })
                 .collect();
             let return_origins = collect_return_origins(&body, &analysis);
-            let callsite_needs = executable_callsite_needs(
-                &body,
-                analysis.entry_reachability.clauses(),
-                executable.need,
-                tel,
-                activation.function,
-            );
             (
                 delivered_value_joins,
                 value_sources,
                 value_origins,
                 callable_origins,
                 return_origins,
-                callsite_needs,
             )
         };
     let entry_dispatch = executable_dispatch(&analysis);
@@ -768,227 +853,6 @@ fn captured_inputs_called_with_own_surface(body: &LoweredBody, capture_count: us
         .collect()
 }
 
-/// One walk's memo: an entry reached again with the same outgoing need
-/// answers with the same tuple arity it already recorded, because that
-/// answer is derived from nothing else. The first arrival walks and records
-/// the answer (including its callsite need, via [`record_callsite_need`]); a
-/// later arrival with an equal outgoing need reuses the stored answer and
-/// walks nothing below it. The table lives for one
-/// [`executable_callsite_needs`] call and is never published.
-#[derive(Default)]
-struct CallsiteNeedWalkTable {
-    answers: HashMap<(ControlEntryId, ExecutableNeed), Option<usize>>,
-    /// How many entries this walk actually visited, as opposed to answered
-    /// from the memo. [`emit_executable_facts_walk`] reports it.
-    entries_walked: u64,
-}
-
-impl CallsiteNeedWalkTable {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    fn get(&self, key: &(ControlEntryId, ExecutableNeed)) -> Option<Option<usize>> {
-        self.answers.get(key).copied()
-    }
-
-    fn record(&mut self, key: (ControlEntryId, ExecutableNeed), answer: Option<usize>) {
-        self.answers.insert(key, answer);
-        self.entries_walked += 1;
-    }
-}
-
-/// How many distinct (entry, outgoing need) pairs this walk actually
-/// visited. A join reached again with a need the walk table already answered
-/// costs nothing further, so this count grows with the entries the body
-/// contains rather than with the number of paths that reach them.
-fn emit_executable_facts_walk(tel: &impl crate::telemetry::Telemetry, function: FunctionId, entries_walked: u64) {
-    tel.dispatch(
-        &["fz", "compiler2", "executable_facts", "walk"],
-        &crate::measurements! { entries_walked: entries_walked },
-        &crate::metadata! { function_id: u64::from(function.as_u32()) },
-    );
-}
-
-fn executable_callsite_needs(
-    body: &LoweredBody,
-    reachable_clauses: &[u32],
-    executable_need: ExecutableNeed,
-    tel: &impl crate::telemetry::Telemetry,
-    function: FunctionId,
-) -> HashMap<CallSiteId, ExecutableNeed> {
-    let mut needs = HashMap::default();
-    let LoweredBody::Clauses { clauses, entries, .. } = body;
-    let mut walks = CallsiteNeedWalkTable::new();
-    for clause_id in reachable_clauses {
-        collect_clause_callsite_needs(
-            &clauses[*clause_id as usize],
-            entries,
-            executable_need,
-            &mut needs,
-            &mut walks,
-        );
-    }
-    emit_executable_facts_walk(tel, function, walks.entries_walked);
-    needs
-}
-
-fn collect_clause_callsite_needs(
-    clause: &LoweredClause,
-    entries: &[LoweredEntry],
-    executable_need: ExecutableNeed,
-    out: &mut HashMap<CallSiteId, ExecutableNeed>,
-    walks: &mut CallsiteNeedWalkTable,
-) {
-    collect_entry_callsite_needs(entries, clause.entry, executable_need, out, walks);
-}
-
-fn collect_entry_callsite_needs(
-    entries: &[LoweredEntry],
-    entry_id: ControlEntryId,
-    outgoing_need: ExecutableNeed,
-    out: &mut HashMap<CallSiteId, ExecutableNeed>,
-    walks: &mut CallsiteNeedWalkTable,
-) -> Option<usize> {
-    // What this entry answers depends only on itself and the need flowing out
-    // of it. A join reached again with the same outgoing need answers with
-    // the arity it already recorded -- walking it again would record nothing
-    // new (`record_callsite_need` joins by union), so the second arrival just
-    // returns the stored answer.
-    let key = (entry_id, outgoing_need);
-    if let Some(answer) = walks.get(&key) {
-        return answer;
-    }
-    let entry = &entries[entry_id.as_u32() as usize];
-    let mut tuple_demands = ValueMap::new();
-    match &entry.tail {
-        LoweredTail::Value { value, dest } => {
-            if let Some(arity) = destination_need(entries, dest, outgoing_need, out, walks) {
-                tuple_demands.insert(*value, arity);
-            }
-        }
-        LoweredTail::DirectCall {
-            value, callsite, dest, ..
-        }
-        | LoweredTail::ClosureCall {
-            value, callsite, dest, ..
-        } => {
-            let need = destination_need(entries, dest, outgoing_need, out, walks)
-                .map(ExecutableNeed::TupleFields)
-                .unwrap_or(ExecutableNeed::Value);
-            record_callsite_need(out, *callsite, need);
-            if let ExecutableNeed::TupleFields(arity) = need {
-                tuple_demands.insert(*value, arity);
-            }
-        }
-        LoweredTail::If {
-            then_entry, else_entry, ..
-        } => {
-            let _ = collect_entry_callsite_needs(entries, *then_entry, outgoing_need, out, walks);
-            let _ = collect_entry_callsite_needs(entries, *else_entry, outgoing_need, out, walks);
-        }
-        LoweredTail::Dispatch { inputs, dispatch, .. } => {
-            for target in dispatch.successors() {
-                let _ = collect_entry_callsite_needs(entries, target, outgoing_need, out, walks);
-            }
-            // A decision that cannot fail, and whose every outcome proves its
-            // input to be an N-tuple, reads that input as N fields while N
-            // fields fit the lane budget; a wider tuple arrives as one value.
-            if !dispatch.plan.can_fail() {
-                for (ordinal, input) in inputs.iter().enumerate() {
-                    if let Some(arity) = dispatch.plan.proven_tuple_arity(ordinal)
-                        && arity <= TUPLE_LANE_BUDGET
-                    {
-                        tuple_demands.insert(*input, arity);
-                    }
-                }
-            }
-        }
-        LoweredTail::Receive(receive) => {
-            for clause in &receive.outcomes {
-                let _ = collect_entry_callsite_needs(entries, clause.target, outgoing_need, out, walks);
-            }
-            if let Some(after) = &receive.after {
-                let _ = collect_entry_callsite_needs(entries, after.entry, outgoing_need, out, walks);
-            }
-        }
-        LoweredTail::Try { body, handler } => {
-            let _ = collect_entry_callsite_needs(entries, *body, outgoing_need, out, walks);
-            let _ = collect_entry_callsite_needs(entries, *handler, outgoing_need, out, walks);
-        }
-        LoweredTail::Unreachable => {}
-    }
-    for step in entry.steps.iter().rev() {
-        match step {
-            LoweredStep::Const { value, .. }
-            | LoweredStep::Tuple { value, .. }
-            | LoweredStep::List { value, .. }
-            | LoweredStep::Map { value, .. }
-            | LoweredStep::Struct { value, .. }
-            | LoweredStep::Bitstring { value, .. }
-            | LoweredStep::FunctionRef { value, .. }
-            | LoweredStep::Lambda { value, .. }
-            | LoweredStep::BinaryOp { value, .. }
-            | LoweredStep::UnaryOp { value, .. }
-            | LoweredStep::MapIndex { value, .. }
-            | LoweredStep::FieldAccess { value, .. } => {
-                tuple_demands.remove(value);
-            }
-            LoweredStep::MapUpdate { value, ok, .. } => {
-                tuple_demands.remove(value);
-                tuple_demands.remove(ok);
-            }
-            LoweredStep::PopHandler => {}
-        }
-    }
-    let answer = entry
-        .origin
-        .input_value()
-        .and_then(|value| tuple_demands.remove(&value));
-    walks.record(key, answer);
-    answer
-}
-
-fn destination_need(
-    entries: &[LoweredEntry],
-    dest: &ControlDestination,
-    outgoing_need: ExecutableNeed,
-    out: &mut HashMap<CallSiteId, ExecutableNeed>,
-    walks: &mut CallsiteNeedWalkTable,
-) -> Option<usize> {
-    match dest {
-        ControlDestination::Return => match outgoing_need {
-            ExecutableNeed::Value => None,
-            ExecutableNeed::TupleFields(arity) => Some(arity),
-        },
-        ControlDestination::Deliver(entry_id) => {
-            collect_entry_callsite_needs(entries, *entry_id, outgoing_need, out, walks)
-        }
-    }
-}
-
-fn record_callsite_need(out: &mut HashMap<CallSiteId, ExecutableNeed>, callsite: CallSiteId, observed: ExecutableNeed) {
-    use std::collections::hash_map::Entry;
-    match out.entry(callsite) {
-        Entry::Vacant(entry) => {
-            entry.insert(observed);
-        }
-        Entry::Occupied(mut entry) => match (*entry.get(), observed) {
-            (ExecutableNeed::Value, ExecutableNeed::Value)
-            | (ExecutableNeed::TupleFields(_), ExecutableNeed::Value) => {}
-            (ExecutableNeed::Value, tuple_fields @ ExecutableNeed::TupleFields(_)) => {
-                entry.insert(tuple_fields);
-            }
-            (ExecutableNeed::TupleFields(existing), ExecutableNeed::TupleFields(observed)) => {
-                assert_eq!(
-                    existing, observed,
-                    "one callsite cannot require two different tuple-field return arities"
-                );
-            }
-        },
-    }
-}
-
 /// What a call's returned value is made of: the call itself.
 pub(crate) fn callsite_return_origin(body: &LoweredBody, callsite: CallSiteId) -> Option<TransportOrigin> {
     call_return_origin(body.callsite_tail(callsite)?)
@@ -1126,6 +990,10 @@ pub(crate) fn collect_value_origins(
 fn step_transport_origin(step: &LoweredStep) -> Option<(ValueId, TransportOrigin)> {
     use crate::dispatch_matrix::ProjectionKind;
     let origin = match step {
+        LoweredStep::Open { value, constructor, .. } => (
+            *value,
+            TransportOrigin::OpenConstructor(constructor.operands().into_boxed_slice()),
+        ),
         LoweredStep::Tuple { value, items } => (
             *value,
             TransportOrigin::TupleValue(items.iter().map(|item| item.value).collect()),

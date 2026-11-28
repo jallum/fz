@@ -25,6 +25,11 @@ pub enum BuiltinOpaque {
     Pid,
     Ref,
     CPointer,
+    /// An open field of a cell under construction: the word a body-recursive
+    /// call writes its result through. It is never a source type and no value
+    /// of it is ever a term; it names the one parameter a derived body takes
+    /// beyond its activation's inputs.
+    Destination,
 }
 
 impl BuiltinOpaque {
@@ -33,6 +38,7 @@ impl BuiltinOpaque {
             Self::Pid => "pid",
             Self::Ref => "ref",
             Self::CPointer => "c_pointer",
+            Self::Destination => "destination",
         }
     }
 }
@@ -117,6 +123,9 @@ pub trait Types {
     }
     fn c_pointer(&mut self) -> Self::Ty {
         self.builtin_opaque(BuiltinOpaque::CPointer)
+    }
+    fn destination(&mut self) -> Self::Ty {
+        self.builtin_opaque(BuiltinOpaque::Destination)
     }
     fn resource(&mut self, payload: Self::Ty) -> Self::Ty;
     fn arrow(&mut self, args: &[Self::Ty], ret: Self::Ty) -> Self::Ty;

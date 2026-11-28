@@ -499,8 +499,12 @@ fn generic_owner_ty_fact(executable: &ExecutableKey, position: &TransportPositio
 }
 
 /// The column type of an executable's input, read from the joined input
-/// evidence when it exists and from the activation key otherwise.
+/// evidence when it exists and from the activation key otherwise. The input
+/// an executable takes beyond its activation's is a destination.
 pub(super) fn joined_input_ty(world: &mut World, executable: &ExecutableKey, index: usize) -> Ty {
+    if index >= executable.activation.input_len(world.types()) && executable.need.extra_inputs() > 0 {
+        return world.types_mut().destination();
+    }
     let column = match world.activation_inputs_joined(&executable.activation) {
         Some(joined) => joined.get(index).copied(),
         None => executable.activation.inputs(world.types()).get(index).copied(),
@@ -971,6 +975,8 @@ pub(super) enum TransportRecipe {
     /// never be read here, because reading it would close a cycle in the
     /// position graph. It is the one recipe node with no product behind it.
     CutEdge,
+    /// A value that travels as one reference to itself, whatever its readers ask.
+    WholeValue,
     Alternatives(Vec<Self>),
     Tuple(Vec<Self>),
     Projection {
@@ -1039,6 +1045,7 @@ pub(super) fn evaluate_transport_recipe(
             }
         }
         TransportRecipe::CutEdge => RecipeLayout::Cut(Vec::new()),
+        TransportRecipe::WholeValue => RecipeLayout::Exact(whole_value_layout(world, ty)),
         TransportRecipe::Alias(child) => match layouts.read(world, child) {
             Some(layout) => RecipeLayout::Exact(layout),
             None => RecipeLayout::Waiting,
@@ -1428,6 +1435,7 @@ pub(super) fn origin_transport_recipe(
                 }),
             }
         }
+        TransportSource::OpenConstructor(_) => TransportRecipe::WholeValue,
         TransportSource::Join(origins) => TransportRecipe::Alternatives(
             origins
                 .iter()
@@ -2031,6 +2039,7 @@ fn append_origin_children(
                 value: source,
             });
         }
+        TransportSource::OpenConstructor(_) => {}
         TransportSource::CallableValue(_) => return false,
     }
     let _ = executable;

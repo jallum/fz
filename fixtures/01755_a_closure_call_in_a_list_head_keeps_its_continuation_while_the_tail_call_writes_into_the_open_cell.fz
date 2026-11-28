@@ -1,0 +1,49 @@
+#---
+# purpose: in [f.(h) | map(t, f)] the closure call in the head is not a constructor field with a layout, so it keeps one continuation per element, and the call in the tail builds none
+# kind: run
+# oracle: 01755_a_closure_call_in_a_list_head_keeps_its_continuation_while_the_tail_call_writes_into_the_open_cell.oracle.exs
+# oracle.stamp: 9afd405246ff0c5f
+#---
+#
+# `map` calls its closure on each head before the cell exists, so each element
+# still costs the closure call's continuation. The tail call adds none: the
+# continuations a map makes, beyond the one per reduction yield, are one per
+# element plus a constant. The program prints the length and sum of each
+# result, then checks the continuations at a thousand and at a hundred
+# thousand elements. The interpreter builds no continuations.
+defmodule P do
+  def map([], _f), do: []
+  def map([h | t], f), do: [f.(h) | map(t, f)]
+
+  def sum([], acc), do: acc
+  def sum([h | t], acc), do: sum(t, acc + h)
+
+  def beyond_one_per_element(0, _elements), do: 0
+  def beyond_one_per_element(continuations, elements), do: continuations - elements
+
+  def continuations(before, after_run) do
+    after_run[:continuation_allocs] - before[:continuation_allocs] -
+      (after_run[:reduction_yields] - before[:reduction_yields])
+  end
+end
+
+step = fn x -> x * 2 end
+xs1 = Enum.to_list(1..1000)
+xs2 = Enum.to_list(1..100_000)
+
+b1 = System.alloc_stats()
+ys1 = P.map(xs1, step)
+a1 = System.alloc_stats()
+b2 = System.alloc_stats()
+ys2 = P.map(xs2, step)
+a2 = System.alloc_stats()
+
+dbg({length(ys1), P.sum(ys1, 0)})
+dbg({length(ys2), P.sum(ys2, 0)})
+
+conts_small = P.continuations(b1, a1)
+conts_large = P.continuations(b2, a2)
+extra_small = P.beyond_one_per_element(conts_small, 1000)
+extra_large = P.beyond_one_per_element(conts_large, 100_000)
+extra_small <= 3 || raise("map built #{conts_small} continuations for a thousand elements, one per closure call and no more")
+extra_large == extra_small || raise("map built #{conts_large} continuations for a hundred thousand elements, one per closure call and no more")

@@ -122,7 +122,11 @@ pub(super) fn emit_list_cell<M: cranelift_module::Module>(
 /// The head a stored word and kind name, as a cell stores it. A scalar of a
 /// constant kind needs no sharing and no read of the kind; any other head is
 /// shared as the ref it spells would be.
-fn stored_head<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, word: ir::Value, kind: ir::Value) -> Head {
+pub(super) fn stored_head<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    word: ir::Value,
+    kind: ir::Value,
+) -> Head {
     let constant = constant_of(body.b, kind).and_then(|tag| ValueKind::new(u8::try_from(tag).ok()?));
     match constant {
         Some(kind) if kind.is_scalar() => Head::known(word, kind),
@@ -179,6 +183,29 @@ pub(super) fn place_cell<M: cranelift_module::Module>(
     let address = emit_place(body, HeapAllocKind::ListCons, CELL_BYTES);
     store_cell(body.b, address, head.raw, link);
     body.heap_ref_word_from_addr(address, ValueKind::LIST)
+}
+
+/// Place a cell holding `head`, which is already shared, whose tail is open:
+/// its link names no tail and carries the terminator flag, as a hole does.
+/// Answer its ref word.
+pub(super) fn place_open_cell<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, head: &Head) -> ir::Value {
+    let zero = body.b.ins().iconst(types::I64, 0);
+    let link = link_word(body, head, zero);
+    let link = body.b.ins().bor_imm_u(link, LIST_LINK_TERMINATOR_MASK as i64);
+    let address = emit_place(body, HeapAllocKind::ListCons, CELL_BYTES);
+    store_cell(body.b, address, head.raw, link);
+    body.heap_ref_word_from_addr(address, ValueKind::LIST)
+}
+
+/// Close the open tail of the cell at `cell` with the list at `tail_address`,
+/// zero for `[]`: the terminator flag goes and the address takes its place.
+/// The head's kind and the alias bit stay as the cell has them.
+pub(super) fn close_tail(b: &mut FunctionBuilder<'_>, cell: ir::Value, tail_address: ir::Value) {
+    let open = load_link(b, cell);
+    let closed = b.ins().band_imm_u(open, !LIST_LINK_TERMINATOR_MASK as i64);
+    let linked = b.ins().bor(closed, tail_address);
+    b.ins()
+        .store(MemFlagsData::trusted(), linked, cell, LIST_CONS_LINK_OFFSET as i32);
 }
 
 /// The address of the cell a list ref names; zero for `[]`.

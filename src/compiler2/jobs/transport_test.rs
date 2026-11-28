@@ -670,7 +670,7 @@ fn a_recipe_with_three_unready_children_starts_once_all_three_have_settled() {
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
         name: Some("three_unready.fz".to_string()),
-        text: "def a(x), do: x + 1\ndef b(x), do: {x, x}\ndef c(x), do: [x]\ndef main(), do: {a(1), b(2), c(3)}\n"
+        text: "def a(x), do: x + 1\ndef b(x), do: {x, x}\ndef c(x), do: [x]\ndef main() do\n  x = a(1)\n  y = b(2)\n  z = c(3)\n  {{x, y, z}, {z, y, x}}\nend\n"
             .to_string(),
     });
     let root = compiler.submit_root(RootSubmission {

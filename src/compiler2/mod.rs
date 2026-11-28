@@ -4,6 +4,7 @@ mod bad_arguments;
 mod body;
 pub(crate) use body::{OutcomeEdge, outcome_argument_subjects};
 pub(crate) mod callsite_dispatch;
+mod callsite_needs;
 mod canon;
 mod cli;
 mod code;
@@ -22,6 +23,9 @@ mod executable_facts;
 mod frontdoor;
 mod identity;
 pub(crate) mod incoming_inputs;
+mod into_body;
+#[cfg(test)]
+mod into_body_test;
 mod jobs;
 mod kernel_imports;
 mod key_read;
@@ -72,7 +76,7 @@ pub(crate) use artifact::NativeEntryAbi;
 pub use artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendBody, BackendCallArg, BackendClause,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
-    BackendEntryOrigin, BackendExecutable, BackendProgram, BackendReceive, BackendReturnLayout,
+    BackendEntryOrigin, BackendExecutable, BackendOpen, BackendProgram, BackendReceive, BackendReturnLayout,
     BackendSemanticInputLayout, BackendStep, BackendTail, BackendValueLayout, CallEdge, CallTarget, ClosureCallEdge,
     DirectCallEdge, DispatchCallArm, DispatchCallEdge, ExecutableDispatch, MaterializedCallEdge,
     MaterializedExecutable,

@@ -31,8 +31,8 @@ use crate::dispatch_matrix::{ComparisonValue, DispatchNode, GraphNodeId, ListReg
 use crate::fz_ir::{
     BinOp as IrBinOp, BitMatchField, BitSizeIr, BlockId, BranchOrigin, CallsiteIdent, Const, Cont, DirectCallTarget,
     ExternAbi, ExternArg, ExternDecl, ExternId, ExternMarshalSite, ExternReturn, ExternTy, FieldLoad, FieldSizeIr,
-    FieldStart, FnBuilder, FnCategory, FnId, ModuleAtoms, ModuleBuilder, Prim, ReceiveAfter, ReceiveClause, SlotStore,
-    Term, UnOp as IrUnOp, Var,
+    FieldStart, FnBuilder, FnCategory, FnId, ModuleAtoms, ModuleBuilder, OpenSlot, Prim, ReceiveAfter, ReceiveClause,
+    SlotStore, Term, UnOp as IrUnOp, Var,
 };
 use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
@@ -43,14 +43,14 @@ use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 
 use super::super::artifact::{
     AbiValueRepr, BackendBody, BackendClause, BackendEntry, BackendEntryCapture, BackendEntryOrigin, BackendExecutable,
-    BackendProgram, BackendReturnFlow, BackendStep, BackendTail, BackendValueLayout, CallEdge, CallTarget,
+    BackendOpen, BackendProgram, BackendReturnFlow, BackendStep, BackendTail, BackendValueLayout, CallEdge, CallTarget,
     ClosureCallEdge, DispatchCallEdge, EffectSummary, EntryTransfer, NativeBody, NativeBodyOrigin,
     NativeCallableBoundary, NativeCallableBoundaryId, NativeConstructionMember, NativeEntryAbi, NativeExecutableEntry,
     NativeProgram,
 };
 use super::super::body::{ControlDestination, ControlEntryId, DispatchBindings, LoweredExtern, ValueId};
 use super::super::dispatch_reachability::project_subject;
-use super::super::identity::RootId;
+use super::super::identity::{FieldRecipe, RootId};
 use super::super::key_read::{KeyRead, key_read};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome};
 use super::super::semantic::{RuntimeDemand, ShapeDemand, UndefinedFunction};
@@ -1458,6 +1458,115 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         ctx.set_term(term);
     }
 
+    /// The field of an open constructor a recipe names.
+    fn open_slot(&self, recipe: FieldRecipe) -> OpenSlot {
+        match recipe {
+            FieldRecipe::ListTail => OpenSlot::ListTail,
+            FieldRecipe::TupleField { arity, index } => OpenSlot::Field {
+                fields: arity as usize,
+                index: index as usize,
+            },
+            FieldRecipe::StructField { module, ordinal } => OpenSlot::Field {
+                fields: self
+                    .world
+                    .struct_def_fields(module)
+                    .expect("a struct recipe names a defined struct")
+                    .len(),
+                index: ordinal as usize,
+            },
+        }
+    }
+
+    /// Build the constructor with its open field, and bind it and the
+    /// destination of that field.
+    fn lower_open(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        executable: &BackendExecutable,
+        env: &mut ValueEnv,
+        value: ValueId,
+        dest: ValueId,
+        constructor: &BackendOpen,
+    ) {
+        let (object, slot) = match constructor {
+            BackendOpen::List { items, retention } => {
+                let (last, leading) = items
+                    .split_last()
+                    .expect("an open list has an element before its open tail");
+                let head = self.env_runtime_var(ctx, executable, env, *last);
+                let retention = retention.map(|retention| crate::fz_ir::ListRetention {
+                    source: self.env_runtime_var(ctx, executable, env, retention.source),
+                    permission: retention.permission,
+                });
+                let (mut cell, _) = ctx.emit_let(Prim::OpenListCell(head, retention));
+                let whole = executable.abi.materialized.value_types.get(&value).copied();
+                let open_cell = cell;
+                for item in leading.iter().rev() {
+                    if let Some(ty) = whole {
+                        ctx.record_carried_type(cell, ty);
+                    }
+                    let head = self.env_runtime_var(ctx, executable, env, *item);
+                    cell = ctx.emit_let(Prim::MakeList(vec![head], Some(cell), None)).0;
+                }
+                let (destination, _) = ctx.emit_let(Prim::OpenSlot {
+                    object: open_cell,
+                    slot: OpenSlot::ListTail,
+                });
+                self.bind_runtime_value(ctx, executable, env, dest, destination);
+                self.bind_runtime_value(ctx, executable, env, value, cell);
+                return;
+            }
+            BackendOpen::Tuple { items } => {
+                share_native_values(
+                    ctx,
+                    env,
+                    items
+                        .iter()
+                        .flatten()
+                        .filter(|item| item.mode == crate::fz_ir::OwnershipMode::Share)
+                        .map(|item| item.value),
+                );
+                let fields = items
+                    .iter()
+                    .map(|item| item.map(|item| self.env_runtime_var(ctx, executable, env, item.value)))
+                    .collect();
+                (
+                    Prim::OpenStruct { module: None, fields },
+                    items.iter().position(Option::is_none),
+                )
+            }
+            BackendOpen::Struct { module_name, fields } => {
+                let open = fields.iter().position(|(_, field)| field.is_none());
+                let fields = fields
+                    .iter()
+                    .map(|(_, field)| field.map(|field| self.env_runtime_var(ctx, executable, env, field)))
+                    .collect();
+                (
+                    Prim::OpenStruct {
+                        module: Some(module_name.clone()),
+                        fields,
+                    },
+                    open,
+                )
+            }
+        };
+        let field_count = match &object {
+            Prim::OpenStruct { fields, .. } => fields.len(),
+            _ => unreachable!("a list is opened above"),
+        };
+        let index = slot.expect("an open constructor has an open field");
+        let (object, _) = ctx.emit_let(object);
+        let (destination, _) = ctx.emit_let(Prim::OpenSlot {
+            object,
+            slot: OpenSlot::Field {
+                fields: field_count,
+                index,
+            },
+        });
+        self.bind_runtime_value(ctx, executable, env, dest, destination);
+        self.bind_runtime_value(ctx, executable, env, value, object);
+    }
+
     fn lower_entry_steps(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -1617,6 +1726,22 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         fields: lowered,
                     });
                     self.bind_runtime_value(ctx, executable, env, *value, var);
+                }
+                BackendStep::Open {
+                    value,
+                    dest,
+                    constructor,
+                } => self.lower_open(ctx, executable, env, *value, *dest, constructor),
+                BackendStep::Fill {
+                    dest,
+                    value,
+                    recipe,
+                    mode: _,
+                } => {
+                    let slot = self.open_slot(*recipe);
+                    let dest = self.env_runtime_var(ctx, executable, env, *dest);
+                    let value = self.env_runtime_var(ctx, executable, env, *value);
+                    ctx.emit_let(Prim::Fill { dest, value, slot });
                 }
                 BackendStep::Bitstring { value, fields } => {
                     let mut lowered = Vec::with_capacity(fields.len());
@@ -2252,6 +2377,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<(), FatalError> {
         if let CallTarget::Undefined(undefined) = callee {
             return self.raise_undefined_function(ctx, executable, env, undefined, selector);
+        }
+        if let CallTarget::Local(key) = callee {
+            debug_assert_eq!(
+                args.len(),
+                key.input_len(self.world.types()),
+                "a direct call passes exactly the inputs of the executable it names, a destination included"
+            );
         }
         if in_place && (ctx.returns_here() || !matches!(return_flow, BackendReturnFlow::NoReturn)) {
             let CallTarget::Local(callee) = callee else {
@@ -3493,7 +3625,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         executable: &BackendExecutable,
         params: &[Var],
     ) -> Result<Vec<Option<NativeBoundValue>>, FatalError> {
-        let semantic_arity = executable.key.activation.input_len(self.world.types());
+        let semantic_arity = executable.key.input_len(self.world.types());
         let mut bound = vec![None; semantic_arity];
         let mut lane_index = 0;
         for input in &executable.abi.semantic_inputs {
@@ -3980,7 +4112,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             AbiValueRepr::RawInt => ValueKind::INT,
             AbiValueRepr::RawF64 => ValueKind::FLOAT,
             AbiValueRepr::RawAtom => ValueKind::ATOM,
-            AbiValueRepr::ValueRef | AbiValueRepr::Stored => return None,
+            AbiValueRepr::ValueRef | AbiValueRepr::Stored | AbiValueRepr::Destination => return None,
         };
         predicate.settled_for_scalar_lane(kind)
     }

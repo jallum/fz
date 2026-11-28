@@ -121,6 +121,9 @@ impl Roots for BackendParkRecord {
             if let Some(heap_ref) = word.heap_ref_mut() {
                 forwarder.forward(heap_ref);
             }
+            if let Some(destination) = word.destination_mut() {
+                unsafe { forwarder.forward_slot(destination, fz_runtime::any_value::ValueKind::DESTINATION) };
+            }
         };
         let continuation_envs = self.continuations.iter_mut().map(|frame| &mut frame.env);
         for env in std::iter::once(&mut self.env).chain(continuation_envs) {

@@ -2400,20 +2400,23 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         executable_fact_readiness, formula_totals.readiness_caused,
         "all readiness-caused work in this fixture comes from the direct executable-fact boundary"
     );
+    // `main` fills both fields of its tuple from calls to `Enum.reduce/3`, which
+    // is outside its call cycle, so its executable facts wait once for that
+    // callee's facts: one blocked evaluation, then one content-caused rerun.
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 643,
+            evaluations: 644,
             runtime_demand_evaluations: 63,
             initial: 503,
-            content_caused: 138,
+            content_caused: 139,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
             changed_outputs: 589,
-            unchanged_outputs: 54,
+            unchanged_outputs: 55,
             already_pending: 7,
-            blocked_completions: 129,
+            blocked_completions: 130,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2428,12 +2431,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             .filter(|(_, count)| *count > 0)
             .collect::<BTreeMap<_, _>>()
     };
+    // `main`'s wait on the out-of-cycle callee's facts queues that callee's facts
+    // and demand jobs as blocked-waiter expansions, where the gate and a
+    // changed-revision wake would otherwise have started them.
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 87),
+            ("blocked_waiter_expansion", 89),
             ("changed_revision_wake", 371),
-            ("gate_expansion", 184),
+            ("gate_expansion", 183),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"

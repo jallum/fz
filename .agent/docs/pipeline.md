@@ -1022,6 +1022,51 @@ decomposition. The budget is one constant for every target, so a layout does
 not depend on the machine the compiler runs on; an executable asks for a
 tuple input as `ExecutableNeed::TupleFields` only inside the budget.
 
+## An executable can build into an open field
+
+`ExecutableNeed` has a third answer next to `Value` and `TupleFields`:
+`Into(FieldRecipe)`. A callsite asks for it when the call's result is used only
+as one field of a constructor that is then returned, and when every callee is a
+body of this compiler (not an extern or a provider boundary) and the field can
+be named by a destination (`FieldRecipe::fits`). `FieldRecipe` is `ListTail`,
+`TupleField { arity, index }` or `StructField { module, ordinal }`; a map value
+is never asked for, and a closure call is never asked. The walk is
+`callsite_needs.rs`; a resume entry that joins several deliveries is not the
+continuation of one call and is never an `Into` site.
+
+An executable that is asked to return `Into` takes the destination as one more
+input after its activation's inputs. `ExecutableKey::input_len` counts it
+(`extra_inputs`), and every place that sizes an executable's inputs asks it. The
+destination is a declared parameter of type `destination`, one word of kind
+`DESTINATION`; it is never a subject of the dispatch plan and is appended to the
+call's arguments after dispatch.
+
+`into_body.rs` derives the body from the activation's own: each return of `v`
+becomes a `Fill` of the destination with `v`, a call returned under another need
+is filled where its result arrives, and a returned constructor whose field is a
+call becomes an `Open` of the constructor with that field open, a `Fill` of this
+executable's destination with it, and the call made under `Into` with the new
+hole. The caller of an `Into` executable builds the outer constructor with the
+field open, calls the `Into` variant, and returns the constructor: one
+continuation per outer call, however deep the recursion goes. An open
+constructor travels as one reference to itself (`TransportRecipe::WholeValue`),
+because its open field cannot be read out into lanes.
+
+A call that fills a constructor field uses the callee's `Into` body whenever
+the callee repeats into the field's recipe. Inside the call cycle the site is
+the evidence: the callsite asked for `Into`. Outside it, the callee's
+`ExecutableFacts` are the evidence, and the caller's `ExecutableFacts` job waits
+on them (`out_of_cycle_callee_facts`); that wait cannot cycle because the callee
+is not in the caller's cycle. A tail call inside an `Into` body passes the
+destination on.
+
+A destination travels in `ArgRepr::Destination` and is held in a body frame
+as `FrameLane::Destination`, so the collector rebases it wherever it is saved.
+
+`Fill` has the semantics of `Heap::fill_destination`. The interpreter runs that
+method. Native code fills a struct or tuple field with the struct store (sharing
+a heap value first) and a list tail with a link store.
+
 A tuple travels field by field only when its type's values are all tuples of
 one arity (`Types::exact_tuple_arity`). Any other value, such as a union of a
 2-tuple and a 3-tuple, or a tuple that may be `nil`, travels as one reference

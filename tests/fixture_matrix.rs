@@ -301,6 +301,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields,
         ),
         (
+            "a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build",
+            a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build,
+        ),
+        (
             "a_long_body_copies_its_frame_forward_when_a_collection_kept_it",
             a_long_body_copies_its_frame_forward_when_a_collection_kept_it,
         ),
@@ -3888,7 +3892,7 @@ fn enum_sort_constant_sorter_erased_under_return_demand_specs() {
         stats,
         ListRetentionTelemetryStats {
             construction_count: 4,
-            physical_capture_count: 8,
+            physical_capture_count: 4,
             runtime_attempted_count: 48,
             runtime_reused_count: 48,
         },
@@ -4278,10 +4282,13 @@ fn a_programs_allocation_sites_are_reported_on_every_path_and_agree_between_run_
 }
 
 /// One `fz.runtime.gc` event as the jsonl log renders it.
+#[derive(Debug)]
 struct GcEvent {
     pid: usize,
     boundary: String,
+    generation: String,
     copied_bytes: usize,
+    open_holes: usize,
 }
 
 /// Every collection the fixture reports on `path`, in emission order.
@@ -4292,7 +4299,9 @@ fn gc_events_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, label: 
         .map(|line| GcEvent {
             pid: required_json_u64_field(line, "pid", "gc event"),
             boundary: json_str_field(line, "boundary").unwrap_or_else(|| panic!("gc event missing boundary")),
+            generation: json_str_field(line, "generation").unwrap_or_else(|| panic!("gc event missing generation")),
             copied_bytes: required_json_u64_field(line, "copied_bytes", "gc event"),
+            open_holes: required_json_u64_field(line, "open_holes", "gc event"),
         })
         .collect()
 }
@@ -4456,6 +4465,33 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
     assert!(
         events.is_empty(),
         "interp: no yield mid-run and no parent collection, so nothing is collected"
+    );
+}
+
+/// Fixture 01758 builds a list whose last cell has an open tail while the
+/// process yields, so the collector must find an open hole in a minor pass and
+/// in a major pass (`open_holes` of the `fz.runtime.gc` event); the fill that
+/// follows stores a younger cell into the older one, and the fixture's output
+/// proves no element was lost. The interpreter charges no reductions, so it
+/// never yields mid-build and is never collected: no pass can see a hole.
+fn a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build() {
+    let fixture =
+        FixtureCase::new("fixtures/01758_a_list_whose_open_tail_is_held_across_collections_keeps_every_element.fz");
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let events = gc_events_for_fixture(&fixture, path, label);
+        for generation in ["minor", "major"] {
+            assert!(
+                events
+                    .iter()
+                    .any(|event| event.generation == generation && event.open_holes >= 1),
+                "{label}: no {generation} collection found the builder's last cell open: {events:?}"
+            );
+        }
+    }
+    let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp");
+    assert!(
+        events.is_empty(),
+        "interp: nothing yields mid-build, so nothing is collected"
     );
 }
 

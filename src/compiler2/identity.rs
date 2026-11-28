@@ -172,12 +172,59 @@ impl ActivationKey {
 pub enum ExecutableNeed {
     Value,
     TupleFields(usize),
+    /// The result is written into the open field a destination names, which
+    /// the executable takes as one more input after its activation's. It
+    /// returns nothing.
+    Into(FieldRecipe),
+}
+
+/// Which field of which kind of cell a destination names: how a fill writes
+/// the value it is given. A fill is compiled for exactly one recipe, so the
+/// need names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FieldRecipe {
+    /// The tail of a list cell.
+    ListTail,
+    /// Field `index` of a tuple of `arity` fields.
+    TupleField { arity: u32, index: u32 },
+    /// Value field `ordinal` of a struct of `module`.
+    StructField { module: ModuleId, ordinal: u32 },
+}
+
+impl FieldRecipe {
+    /// Whether the runtime can name this field with a destination word.
+    pub fn fits(self) -> bool {
+        use fz_runtime::heap::{FieldDestination, Layout};
+        match self {
+            Self::ListTail => FieldDestination::fits(Layout::ListTail),
+            Self::TupleField { index, .. } => FieldDestination::fits(Layout::StructField(index as usize)),
+            Self::StructField { ordinal, .. } => FieldDestination::fits(Layout::StructField(ordinal as usize)),
+        }
+    }
+}
+
+impl ExecutableNeed {
+    /// How many inputs beyond its activation's an executable of this need
+    /// takes.
+    pub fn extra_inputs(self) -> usize {
+        usize::from(matches!(self, Self::Into(_)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExecutableKey {
     pub activation: ActivationKey,
     pub need: ExecutableNeed,
+}
+
+impl ExecutableKey {
+    /// How many inputs this executable takes: its activation's, and the
+    /// destination an `Into` need adds. Every reader of an executable's arity
+    /// asks here; an activation's own length is the arity its source was
+    /// written with.
+    pub fn input_len(&self, types: &super::types::Types) -> usize {
+        self.activation.input_len(types) + self.need.extra_inputs()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

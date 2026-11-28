@@ -584,6 +584,8 @@ impl RuntimeDemand {
         match need {
             ExecutableNeed::Value => Self::whole(),
             ExecutableNeed::TupleFields(arity) => Self::tuple_fields(vec![Self::whole(); arity]),
+            // The result is written into a field instead of returned.
+            ExecutableNeed::Into(_) => Self::ignore(),
         }
     }
 

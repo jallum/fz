@@ -1470,7 +1470,7 @@ pub(crate) fn kind_of_opaque(opaque: crate::types::BuiltinOpaque) -> Option<Valu
     match opaque {
         crate::types::BuiltinOpaque::Pid => Some(ValueKind::PID),
         crate::types::BuiltinOpaque::Ref => Some(ValueKind::REF),
-        crate::types::BuiltinOpaque::CPointer => None,
+        crate::types::BuiltinOpaque::CPointer | crate::types::BuiltinOpaque::Destination => None,
     }
 }
 

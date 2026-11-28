@@ -2,11 +2,11 @@
 # purpose: A receive guard that compares the message to `[]`, alone or after a type test through `or`, takes the message Elixir takes and leaves the others in the mailbox on all three paths
 # root: main/0
 # assert.metric.semantic.activations: 5
-# assert.metric.semantic.executables: 5
+# assert.metric.semantic.executables: 6
 # assert.metric.semantic.callsites: 20
 # assert.metric.call_edges.count: 20
 # oracle: self
-# oracle.stamp: 1c3030b3756f9cce
+# oracle.stamp: 9beade9521febe3d
 #---
 #
 # The receive's dispatch evaluates the guard against each message in turn, so

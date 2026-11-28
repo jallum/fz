@@ -16,8 +16,8 @@ use crate::compiler2::pull::TransportCarrier;
 use crate::compiler2::transport::{ShapeDescr, ShapeId, TransportLayout, TransportPosition, TransportStore};
 use crate::compiler2::{
     BackendBody, BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendExecutable,
-    BackendProgram, BackendReceive, BackendStep as ProgramStep, BackendTail, CallEdge, CallTarget, ClosureCallEdge,
-    ControlDestination, ExecutableDispatch, UndefinedFunction, ValueId,
+    BackendOpen, BackendProgram, BackendReceive, BackendStep as ProgramStep, BackendTail, CallEdge, CallTarget,
+    ClosureCallEdge, ControlDestination, ExecutableDispatch, UndefinedFunction, ValueId,
 };
 use crate::compiler2::{ExecutableKey, FunctionId, RunFailure};
 use crate::dispatch_matrix::pattern::{FieldTerm, LastResort, RaisedField, ReasonTerm};
@@ -32,7 +32,7 @@ use fz_runtime::any_value::{
 use fz_runtime::construction::FzBsField;
 use fz_runtime::delivery::Delivery;
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV, timer_cancel, timer_schedule};
-use fz_runtime::heap::{Collected, Schema};
+use fz_runtime::heap::{Collected, FieldDestination, Schema};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_begin_update,
     fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_get_field_ref,
@@ -1839,6 +1839,33 @@ fn eval_steps<T: Telemetry + ?Sized>(
                 let bound = literal_term_bound(transport, program, runtime, literal, layout)?;
                 env.insert(*value, bound);
             }
+            ProgramStep::Open {
+                value,
+                dest,
+                constructor,
+            } => {
+                let (object, destination) = open_step(runtime, transport, env, constructor)?;
+                env.insert(*value, BackendBoundValue::Runtime(object));
+                env.insert(
+                    *dest,
+                    BackendBoundValue::Runtime(AnyValue::Opaque(ValueKind::DESTINATION, destination.word())),
+                );
+            }
+            ProgramStep::Fill {
+                dest,
+                value,
+                recipe: _,
+                mode: _,
+            } => {
+                let proc = runtime.cur_proc();
+                let AnyValue::Opaque(ValueKind::DESTINATION, word) = env_get(transport, proc, env, *dest)? else {
+                    return Err(format!("backend value {} is not a destination", dest.as_u32()));
+                };
+                let filled = env_get(transport, proc, env, *value)?.value(proc)?;
+                unsafe { &mut *proc }
+                    .heap
+                    .fill_destination(FieldDestination::from_word(word), filled);
+            }
             ProgramStep::Tuple { value, items } => {
                 let bound = tuple_step_value(transport, program, runtime.cur_proc(), executable, env, *value, items)?;
                 env.insert(*value, bound);
@@ -2741,7 +2768,7 @@ fn bind_executable_inputs(
     executable: &BackendExecutable,
     args: &[AnyValue],
 ) -> Result<Vec<Option<BackendBoundValue>>, String> {
-    let semantic_arity = executable.key.activation.input_len(types);
+    let semantic_arity = executable.key.input_len(types);
     let mut bound = vec![None; semantic_arity];
     let mut lane_index = 0;
     for input in &executable.abi.semantic_inputs {
@@ -3072,7 +3099,7 @@ impl ConstructionInputEncoder<'_> {
         // `semantic_index`. What must hold is that each published index addresses
         // a real input, since the lookups below are by that key and it indexes
         // `semantic_values` / `explicit_values`.
-        let semantic_arity = self.target.key.activation.input_len(self.types);
+        let semantic_arity = self.target.key.input_len(self.types);
         if let Some(input) = self
             .member
             .target_inputs
@@ -3250,11 +3277,7 @@ fn encode_call_args(
     args: &[crate::compiler2::BackendCallArg],
     semantic_start: usize,
 ) -> Result<Lanes, String> {
-    let expected = executable
-        .key
-        .activation
-        .input_len(types)
-        .saturating_sub(semantic_start);
+    let expected = executable.key.input_len(types).saturating_sub(semantic_start);
     if args.len() != expected {
         return Err(format!(
             "backend executable {} expected {} semantic call arg(s), got {}",
@@ -3901,6 +3924,92 @@ fn tuple_step_value(
         &items.iter().map(|item| item.value).collect::<Vec<_>>(),
     )?;
     Ok(BackendBoundValue::Runtime(make_tuple_on_proc(proc, items)?))
+}
+
+/// The constructor with its open field, and the destination of that field.
+fn open_step(
+    runtime: &mut IrInterpRuntime,
+    transport: &TransportStore,
+    env: &Frame,
+    constructor: &BackendOpen,
+) -> Result<(AnyValue, FieldDestination), String> {
+    let proc = runtime.cur_proc();
+    match constructor {
+        BackendOpen::List { items, retention } => {
+            let (last, leading) = items
+                .split_last()
+                .ok_or("an open list has an element before its open tail")?;
+            let head = env_get(transport, proc, env, *last)?;
+            let (cell, destination) = match retention {
+                Some(retention) => {
+                    let source = env_get(transport, proc, env, retention.source)?.as_any_value_ref(proc)?;
+                    let head = head.value(proc)?;
+                    let may_rewrite = retention.permission == crate::fz_ir::RewritePermission::Rewrite;
+                    unsafe { &mut *proc }.heap.reuse_or_alloc_open_list_cell(
+                        source,
+                        head.raw(),
+                        head.kind(),
+                        may_rewrite,
+                    )
+                }
+                None => unsafe { &mut *proc }.heap.alloc_open_list_cell(head.value(proc)?),
+            };
+            let mut list = AnyValue::Ref(HeapRef::new(cell)?);
+            for item in leading.iter().rev() {
+                list = interp_list_cons(proc, env_get(transport, proc, env, *item)?, list, "backend open list")?;
+            }
+            Ok((list, destination))
+        }
+        BackendOpen::Tuple { items } => {
+            for item in items.iter().flatten() {
+                if item.mode == crate::fz_ir::OwnershipMode::Share {
+                    publish_backend_capture(proc, env_get_value(env, item.value)?)?;
+                }
+            }
+            let schema_id = runtime.tuple_schema_id(items.len());
+            let fields = items.iter().map(|item| item.map(|item| item.value));
+            open_struct_step(runtime, transport, env, schema_id, fields)
+        }
+        BackendOpen::Struct { module_name, fields } => {
+            let schema_id = runtime.named_schema_id(module_name)?;
+            open_struct_step(
+                runtime,
+                transport,
+                env,
+                schema_id,
+                fields.iter().map(|(_, field)| *field),
+            )
+        }
+    }
+}
+
+fn open_struct_step(
+    runtime: &mut IrInterpRuntime,
+    transport: &TransportStore,
+    env: &Frame,
+    schema_id: u32,
+    fields: impl Iterator<Item = Option<ValueId>>,
+) -> Result<(AnyValue, FieldDestination), String> {
+    let proc = runtime.cur_proc();
+    let ptr = unsafe { &mut *proc }.heap.alloc_struct(schema_id);
+    let mut open = None;
+    for (index, field) in fields.enumerate() {
+        match field {
+            Some(field) => {
+                let item = publish_runtime_value(proc, env_get(transport, proc, env, field)?)?;
+                unsafe {
+                    (&mut *proc)
+                        .heap
+                        .write_field_slot(ptr, (index as u32) * 8, item.value(proc)?)
+                };
+            }
+            None => open = Some(index),
+        }
+    }
+    let index = open.ok_or("an open constructor has an open field")?;
+    let destination = unsafe { (&mut *proc).heap.open_struct_field(ptr, index) };
+    let object = AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).expect("backend open struct ref");
+    Ok((AnyValue::Ref(HeapRef::new(object)?), destination))
 }
 
 fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyValue, String> {

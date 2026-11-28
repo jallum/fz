@@ -25,6 +25,8 @@ pub(crate) enum ArgRepr {
     RawF64,
     RawAtom,
     Stored,
+    /// A destination word. Its kind is the constant `DESTINATION`.
+    Destination,
     /// A raw condition (`I8`) from a comparison or type test whose var is in
     /// `VarUses::branch_only`: only branches read it, so the tagged form is never
     /// built. It is also the form of a block parameter that only branches
@@ -44,7 +46,12 @@ impl ArgRepr {
 
     pub(crate) fn abi_arity(&self) -> usize {
         match self {
-            ArgRepr::ValueRef | ArgRepr::RawInt | ArgRepr::RawF64 | ArgRepr::RawAtom | ArgRepr::Condition => 1,
+            ArgRepr::ValueRef
+            | ArgRepr::RawInt
+            | ArgRepr::RawF64
+            | ArgRepr::RawAtom
+            | ArgRepr::Destination
+            | ArgRepr::Condition => 1,
             ArgRepr::Stored => 2,
         }
     }
@@ -58,6 +65,7 @@ impl ArgRepr {
             ArgRepr::RawF64 => 2,
             ArgRepr::RawAtom => 3,
             ArgRepr::Stored => 4,
+            ArgRepr::Destination => unreachable!("a destination never reaches halt-cont"),
             ArgRepr::Condition => unreachable!("Condition vars never reach halt-cont"),
         }
     }
@@ -133,6 +141,7 @@ pub(crate) fn arg_repr_from_compiler2(repr: crate::compiler2::AbiValueRepr) -> A
         crate::compiler2::AbiValueRepr::RawF64 => ArgRepr::RawF64,
         crate::compiler2::AbiValueRepr::RawAtom => ArgRepr::RawAtom,
         crate::compiler2::AbiValueRepr::Stored => ArgRepr::Stored,
+        crate::compiler2::AbiValueRepr::Destination => ArgRepr::Destination,
     }
 }
 
@@ -174,7 +183,7 @@ impl MidFlightArgShape {
             MidFlightArgShape::Value(ArgRepr::RawF64) => {
                 out.push(body.value_raw_float(value));
             }
-            MidFlightArgShape::Value(ArgRepr::RawInt) => {
+            MidFlightArgShape::Value(ArgRepr::RawInt | ArgRepr::Destination) => {
                 out.push(body.value_raw_int(value));
             }
             MidFlightArgShape::Value(ArgRepr::RawAtom) => {

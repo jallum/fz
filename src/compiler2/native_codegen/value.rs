@@ -62,6 +62,7 @@ pub(crate) enum ClosureCapture {
     RawInt(ir::Value),
     RawF64(ir::Value),
     RawAtom(ir::Value),
+    Destination(ir::Value),
     /// A word and the kind it is read as, held as the slot's raw word and
     /// kind byte.
     Stored {
@@ -111,6 +112,7 @@ pub(crate) fn closure_capture_for_var_as<M: Module>(
         ArgRepr::RawInt => ClosureCapture::RawInt(body.coerce_binding_to(binding, repr)),
         ArgRepr::RawF64 => ClosureCapture::RawF64(body.coerce_binding_to(binding, repr)),
         ArgRepr::RawAtom => ClosureCapture::RawAtom(body.coerce_binding_to(binding, repr)),
+        ArgRepr::Destination => ClosureCapture::Destination(body.coerce_binding_to(binding, ArgRepr::RawInt)),
         ArgRepr::ValueRef => ClosureCapture::RefWord(body.tagged_var(var_env, v)),
         ArgRepr::Stored => {
             let [word, kind] = stored_parts(body, binding);
@@ -244,6 +246,7 @@ impl CodegenValue {
             ArgRepr::RawInt => Self::RawInt(values[0]),
             ArgRepr::RawF64 => Self::RawF64(values[0]),
             ArgRepr::RawAtom => Self::RawAtom(values[0]),
+            ArgRepr::Destination => Self::RawInt(values[0]),
             ArgRepr::Stored => Self::Stored {
                 word: values[0],
                 kind: values[1],

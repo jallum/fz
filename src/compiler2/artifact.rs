@@ -30,7 +30,7 @@ use super::body::{
     CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DispatchBindings, LoweredBitField, LoweredBody,
     LoweredExtern, OutcomeEdge, ReceiveAfter, ValueId,
 };
-use super::identity::{ExecutableKey, FunctionId};
+use super::identity::{ExecutableKey, FieldRecipe, FunctionId};
 use super::semantic::{ExecutableRuntimeDemand, UndefinedFunction};
 use super::transport::{
     BoundaryId, CallableConstructionOwner, CallableId, ExecutableSymbol, ShapeId, TransportCarrier, TransportLayout,
@@ -1630,7 +1630,37 @@ pub enum BackendStep {
         slot: u32,
         field: String,
     },
+    /// A constructor built with one field open, and the destination that
+    /// closes it.
+    Open {
+        value: ValueId,
+        dest: ValueId,
+        constructor: BackendOpen,
+    },
+    /// Write `value` into the open field `dest` names.
+    Fill {
+        dest: ValueId,
+        value: ValueId,
+        recipe: FieldRecipe,
+        mode: crate::fz_ir::OwnershipMode,
+    },
     PopHandler,
+}
+
+/// A constructor with the field a callee fills left out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BackendOpen {
+    List {
+        items: Vec<ValueId>,
+        retention: Option<crate::fz_ir::ListRetention<ValueId>>,
+    },
+    Tuple {
+        items: Vec<Option<crate::fz_ir::OwnershipUse<ValueId>>>,
+    },
+    Struct {
+        module_name: fz_runtime::module_name::ModuleName,
+        fields: Vec<(String, Option<ValueId>)>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1643,6 +1673,9 @@ pub enum AbiValueRepr {
     /// words. A value whose type admits a number alongside another kind
     /// travels this way, so no number is boxed to cross a call.
     Stored,
+    /// The one word that names a field an executable fills, beside no kind:
+    /// it is always of kind `DESTINATION`.
+    Destination,
 }
 
 impl AbiValueRepr {
@@ -1665,6 +1698,10 @@ impl AbiValueRepr {
         }
         if world.types().is_integer(&ty) {
             return Self::RawInt;
+        }
+        let destination = world.types_mut().destination();
+        if ty == destination {
+            return Self::Destination;
         }
         let atom = world.types_mut().atom();
         if world.types().is_subtype(&ty, &atom) {

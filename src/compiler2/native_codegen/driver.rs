@@ -40,6 +40,9 @@ fn collect_tuple_arities_and_register_schemas(
                     Prim::MakeTuple(args) => {
                         tuple_arities.insert(args.len());
                     }
+                    Prim::OpenStruct { module: None, fields } => {
+                        tuple_arities.insert(fields.len());
+                    }
                     Prim::RuntimeTypeTest(_, descr) => {
                         tuple_arities.extend(descr.tuple_arities_at_every_depth());
                     }
@@ -803,7 +806,11 @@ fn emit_mid_flight_cont_bodies<M: cranelift_module::Module>(
             for (i, arg_shape) in arg_shapes.iter().enumerate() {
                 match arg_shape {
                     MidFlightArgShape::Value(
-                        repr @ (ArgRepr::RawInt | ArgRepr::RawF64 | ArgRepr::RawAtom | ArgRepr::Stored),
+                        repr @ (ArgRepr::RawInt
+                        | ArgRepr::RawF64
+                        | ArgRepr::RawAtom
+                        | ArgRepr::Destination
+                        | ArgRepr::Stored),
                     ) => {
                         let binding = cg.closure_capture_as_binding(self_bits, i, *repr, count);
                         arg_shape.replay_from_capture(&mut cg, binding, &mut args);

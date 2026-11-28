@@ -134,6 +134,7 @@ fn fill_cont_captures<M: cranelift_module::Module>(
             stores.store_raw(body, idx, bits, ValueKind::FLOAT);
         }
         ClosureCapture::RawAtom(raw) => stores.store_raw(body, idx, raw, ValueKind::ATOM),
+        ClosureCapture::Destination(raw) => stores.store_raw(body, idx, raw, ValueKind::DESTINATION),
         ClosureCapture::Stored { word, kind } => stores.store_stored(body, idx, word, kind),
     });
     let nil = body.b.ins().iconst(types::I64, i64::from(NIL_ATOM_ID));

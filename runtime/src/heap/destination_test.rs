@@ -126,6 +126,51 @@ fn a_list_hole_closes_with_a_list_and_keeps_the_head_kind_and_the_shared_mark() 
 }
 
 #[test]
+fn closing_the_hole_of_a_shared_cell_shares_the_spine_it_is_given() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let (cell, dest) = heap.alloc_open_list_cell(AnyValue::int(7));
+    unsafe { &mut *(cell.list_addr().unwrap() as *mut ListCons) }.mark_aliased();
+    let second = heap.alloc_list_cons_slot(AnyValue::int(8), crate::any_value::EMPTY_LIST);
+    let third = list_ref(heap.alloc_list_cons_slot(AnyValue::int(9), second));
+    heap.fill_destination(dest, third);
+    let mut at = third.ref_word().list_addr().unwrap();
+    while !at.is_null() {
+        let cons = unsafe { &*(at as *const ListCons) };
+        assert!(cons.aliased(), "a shared cell holds only shared cells after it");
+        at = cons.tail_cell_addr() as *mut u8;
+    }
+}
+
+#[test]
+fn closing_the_hole_of_an_unshared_cell_leaves_the_spine_as_it_is() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let (_, dest) = heap.alloc_open_list_cell(AnyValue::int(7));
+    let rest = list_ref(heap.alloc_list_cons_slot(AnyValue::int(8), crate::any_value::EMPTY_LIST));
+    heap.fill_destination(dest, rest);
+    let cons = unsafe { &*(rest.ref_word().list_addr().unwrap() as *const ListCons) };
+    assert!(!cons.aliased());
+}
+
+#[test]
+fn an_unshared_cell_is_rewritten_into_an_open_cell_and_a_shared_one_is_not() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let source = list_ref(heap.alloc_list_cons_slot(AnyValue::int(1), crate::any_value::EMPTY_LIST));
+    let (cell, dest) =
+        heap.reuse_or_alloc_open_list_cell(source.ref_word(), AnyValue::int(2).raw(), ValueKind::INT, true);
+    assert_eq!(cell, source.ref_word(), "an unshared cell is reused");
+    assert!(heap.destination_is_open(dest));
+    heap.fill_destination(dest, AnyValue::empty_list());
+
+    unsafe { &mut *(source.ref_word().list_addr().unwrap() as *mut ListCons) }.mark_aliased();
+    let (cell, dest) =
+        heap.reuse_or_alloc_open_list_cell(source.ref_word(), AnyValue::int(3).raw(), ValueKind::INT, true);
+    assert_ne!(cell, source.ref_word(), "a shared cell is never rewritten");
+    assert!(heap.destination_is_open(dest));
+    let original = unsafe { &*(source.ref_word().list_addr().unwrap() as *const ListCons) };
+    assert_eq!(original.head_value(), AnyValue::int(2));
+}
+
+#[test]
 fn a_list_hole_closes_with_the_empty_list() {
     let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
     let (cell, dest) = heap.alloc_open_list_cell(AnyValue::int(7));

@@ -1478,6 +1478,20 @@ reaches it through `forward_slot`, including the handler stack's records
 `RootForwarder::forward_slot`). A destination whose holder is
 dead still keeps its listed field's value until the next major collection.
 
+`Heap::reuse_or_alloc_open_list_cell` opens a cell that a list match holds: an
+unshared source cell is rewritten to hold the head with its tail open, a shared
+one is left alone and a new open cell is placed. Filling the tail of a shared
+cell shares the spine the fill links (`ListCons::share_spine`): a shared cell
+holds only shared cells after it, which is what lets `share_spine` stop at the
+first shared cell. Generated code does the same at a fill: it tests the cell's
+shared bit and, only when set, calls `fz_share_list_spine` on the tail.
+
+Generated code opens a tuple or struct with one allocation whose open field is
+`OPEN_FIELD`, and a closure's capture slot holds a destination under kind
+`DESTINATION` (`fz_closure_set_capture_destination`), so a frame, a yield stub's
+captures and a park record keep the destination's kind and the collector rebases
+it.
+
 ## GC: Roots, Edges, And Lifetime
 
 The process heap is a moving, generational Cheney collector

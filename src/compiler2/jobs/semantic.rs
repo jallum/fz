@@ -1069,6 +1069,9 @@ fn apply_step_evidence(
             values.insert(*value, map_read_ty(world, &base_ty, &key));
         }
         LoweredStep::PopHandler => {}
+        LoweredStep::Open { .. } | LoweredStep::Fill { .. } => {
+            unreachable!("destination steps are derived for an executable after its activation is analysed")
+        }
     }
     Ok(())
 }

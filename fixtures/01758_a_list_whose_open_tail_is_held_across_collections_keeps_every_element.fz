@@ -1,0 +1,35 @@
+#---
+# purpose: a builder that yields many times while its last cell's tail is still open keeps every element it built, across minor and major collections
+# kind: run
+# oracle: 01758_a_list_whose_open_tail_is_held_across_collections_keeps_every_element.oracle.exs
+# oracle.stamp: 99f76e110df6f016
+#---
+#
+# `inc` over ten thousand elements runs for several reduction quanta,
+# and a process collects at the end of a quantum. Each collection finds the
+# builder's last cell, already moved out of the nursery, with its tail open,
+# and the next fill stores a younger cell into it. Between builds the program
+# allocates garbage so collections run, and it keeps the first result alive
+# across the second build. The program prints the length and sum of each list.
+defmodule P do
+  def inc([]), do: []
+  def inc([h | t]), do: [h + 1 | inc(t)]
+
+  def sum([], acc), do: acc
+  def sum([h | t], acc), do: sum(t, acc + h)
+
+  def garbage(0, acc), do: acc
+  def garbage(n, acc), do: garbage(n - 1, [n | Enum.take(acc, 3)])
+end
+
+xs = Enum.to_list(1..10_000)
+first = P.inc(xs)
+_ = P.garbage(3_000, [])
+second = P.inc(first)
+_ = P.garbage(3_000, [])
+third = P.inc(second)
+
+dbg({length(first), P.sum(first, 0)})
+dbg({length(second), P.sum(second, 0)})
+dbg({length(third), P.sum(third, 0)})
+dbg(P.sum(xs, 0))

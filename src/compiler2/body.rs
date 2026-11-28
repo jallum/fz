@@ -16,7 +16,7 @@ use crate::ground_value::GroundValue;
 use crate::literal_term::LiteralTerm;
 use crate::source::Span;
 
-use super::identity::{FunctionId, ModuleId};
+use super::identity::{FieldRecipe, FunctionId, ModuleId};
 use super::types::Ty;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -183,7 +183,8 @@ pub(crate) fn step_defined_values(step: &LoweredStep) -> impl Iterator<Item = Va
         | LoweredStep::MapIndex { value, .. }
         | LoweredStep::FieldAccess { value, .. } => [Some(*value), None, None],
         LoweredStep::MapUpdate { value, ok, .. } => [Some(*value), Some(*ok), None],
-        LoweredStep::PopHandler => [None; 3],
+        LoweredStep::Open { value, dest, .. } => [Some(*value), Some(*dest), None],
+        LoweredStep::PopHandler | LoweredStep::Fill { .. } => [None; 3],
     };
     values.into_iter().flatten()
 }
@@ -232,6 +233,11 @@ pub(crate) fn step_used_values(step: &LoweredStep, out: &mut Vec<ValueId>) {
         }
         LoweredStep::FieldAccess { base, .. } => {
             out.push(*base);
+        }
+        LoweredStep::Open { constructor, .. } => out.extend(constructor.operands()),
+        LoweredStep::Fill { dest, value, .. } => {
+            out.push(*dest);
+            out.push(*value);
         }
     }
 }
@@ -306,6 +312,13 @@ impl StepUses {
             operands.clear();
             step_used_values(step, &mut operands);
             table.used.extend(operands.iter().map(|value| (index as u32, *value)));
+            if let LoweredStep::List {
+                retention: Some(retention),
+                ..
+            } = step
+            {
+                table.retained.push((index as u32, retention.source));
+            }
         }
         if let Some(tail) = tail {
             operands.clear();
@@ -554,6 +567,21 @@ impl LoweredBody {
             }
             _ => None,
         })
+    }
+
+    /// The body after its steps, tails or parameters were edited: the tables
+    /// are read from the steps again and `value_count` counts the values the
+    /// edit minted.
+    pub(crate) fn edited(mut self, value_count: usize) -> Self {
+        let Self::Clauses {
+            entries,
+            tables,
+            value_count: count,
+            ..
+        } = &mut self;
+        *tables = BodyTables::of(entries);
+        *count = value_count;
+        self
     }
 
     pub(crate) fn with_value_count(mut self, count: usize) -> Self {
@@ -1267,9 +1295,77 @@ pub enum LoweredStep {
         base: ValueId,
         field: String,
     },
+    /// A constructor built with one field left open, and the destination that
+    /// closes it. `value` is the constructor itself, so a later reader holds
+    /// the cell before its field is written.
+    Open {
+        value: ValueId,
+        dest: ValueId,
+        constructor: OpenConstructor,
+    },
+    /// Close the open field `dest` names with `value`.
+    Fill {
+        dest: ValueId,
+        value: ValueId,
+        recipe: FieldRecipe,
+        mode: crate::fz_ir::OwnershipMode,
+    },
     /// The `try` body completed: its handler leaves the process's handler
     /// stack before the body's value travels on.
     PopHandler,
+}
+
+/// A constructor with the one field a call's result will fill left out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OpenConstructor {
+    /// `[items... | open]`, rebuilding the cell of `retention`'s source when
+    /// the head is its own.
+    List {
+        items: Vec<ValueId>,
+        retention: Option<crate::fz_ir::ListRetention<ValueId>>,
+    },
+    /// A tuple whose open field is the `None`.
+    Tuple {
+        items: Vec<Option<crate::fz_ir::OwnershipUse<ValueId>>>,
+    },
+    /// A struct whose open field is the `None`.
+    Struct {
+        module: ModuleId,
+        fields: Vec<(String, Option<ValueId>)>,
+    },
+}
+
+impl OpenConstructor {
+    /// The field left open.
+    pub fn recipe(&self) -> FieldRecipe {
+        match self {
+            Self::List { .. } => FieldRecipe::ListTail,
+            Self::Tuple { items } => FieldRecipe::TupleField {
+                arity: items.len() as u32,
+                index: items.iter().position(Option::is_none).expect("one open field") as u32,
+            },
+            Self::Struct { module, fields } => FieldRecipe::StructField {
+                module: *module,
+                ordinal: fields
+                    .iter()
+                    .position(|(_, field)| field.is_none())
+                    .expect("one open field") as u32,
+            },
+        }
+    }
+
+    /// The values the constructor is built from.
+    pub fn operands(&self) -> Vec<ValueId> {
+        match self {
+            Self::List { items, retention } => items
+                .iter()
+                .copied()
+                .chain(retention.map(|retention| retention.source))
+                .collect(),
+            Self::Tuple { items } => items.iter().flatten().map(|item| item.value).collect(),
+            Self::Struct { fields, .. } => fields.iter().filter_map(|(_, field)| *field).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

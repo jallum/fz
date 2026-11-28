@@ -2242,6 +2242,13 @@ fn write_executable_need(out: &mut String, need: crate::compiler2::ExecutableNee
             out.push(':');
             push_u64(out, n as u64);
         }
+        ExecutableNeed::Into(recipe) => {
+            write_str_lit(out, "into");
+            out.push(',');
+            write_str_lit(out, "into");
+            out.push(':');
+            write_str_lit(out, &format!("{recipe:?}"));
+        }
     }
 }
 

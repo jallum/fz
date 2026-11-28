@@ -1,0 +1,44 @@
+#---
+# purpose: a function that returns %Link{value: n, next: f(...)} writes the callee's struct into the open field of the struct it just built, so a chain of structs builds no continuation per link
+# kind: run
+# oracle: 01754_a_struct_built_around_a_body_recursive_call_writes_the_call_s_result_into_its_open_field_without_a_continuation_per_link.oracle.exs
+# oracle.stamp: 05f8b56901d688a9
+#---
+#
+# `chain` builds one struct per link and leaves `next` open for the recursive
+# call to fill. The continuations it makes, beyond the one per reduction
+# yield, are the same at a hundred thousand links as at a thousand. The
+# program prints the length and the sum of each chain, then checks the
+# continuations and that one struct was allocated per link.
+defmodule Link do
+  defstruct [:value, :next]
+end
+
+defmodule P do
+  def chain(0), do: nil
+  def chain(n), do: %Link{value: n, next: chain(n - 1)}
+
+  def sum(nil, length, acc), do: {length, acc}
+  def sum(%Link{value: value, next: next}, length, acc), do: sum(next, length + 1, acc + value)
+
+  def continuations(before, after_run) do
+    after_run[:continuation_allocs] - before[:continuation_allocs] -
+      (after_run[:reduction_yields] - before[:reduction_yields])
+  end
+end
+
+b1 = System.alloc_stats()
+small = P.chain(1000)
+a1 = System.alloc_stats()
+b2 = System.alloc_stats()
+large = P.chain(100_000)
+a2 = System.alloc_stats()
+
+dbg(P.sum(small, 0, 0))
+dbg(P.sum(large, 0, 0))
+
+conts_small = P.continuations(b1, a1)
+conts_large = P.continuations(b2, a2)
+conts_small <= 3 || raise("chain built #{conts_small} continuations for a thousand links")
+conts_large == conts_small || raise("chain built #{conts_large} continuations for a hundred thousand links, not as many as for a thousand")
+a2[:struct_allocs] - b2[:struct_allocs] == 100_000 || raise("chain allocates one struct per link")

@@ -860,6 +860,9 @@ fn step_value_uses(step: &LoweredStep, add: &mut impl FnMut(ValueId, ValueUse)) 
         LoweredStep::Const { .. } | LoweredStep::FunctionRef { .. } | LoweredStep::FieldAccess { .. } => {}
         // Leaving a `try` reads no value.
         LoweredStep::PopHandler => {}
+        LoweredStep::Open { .. } | LoweredStep::Fill { .. } => {
+            unreachable!("destination steps are derived for an executable after its keys are read")
+        }
         LoweredStep::Tuple { value, items } => {
             for (index, item) in items.iter().enumerate() {
                 add(item.value, within(*value, DemandPathStep::TupleField(index as u32)));
@@ -1524,6 +1527,8 @@ fn collect_step_edges(steps: &[LoweredStep], edges: &mut Vec<StaticEdge>) {
             | LoweredStep::UnaryOp { .. }
             | LoweredStep::MapIndex { .. }
             | LoweredStep::FieldAccess { .. }
+            | LoweredStep::Open { .. }
+            | LoweredStep::Fill { .. }
             | LoweredStep::PopHandler => {}
         }
     }

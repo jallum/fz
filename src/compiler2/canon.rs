@@ -52,9 +52,9 @@ use crate::source::Span;
 use super::artifact::{
     AbiValueRepr, BackendBody, BackendCallArg, BackendClause, BackendConstructionCapture,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
-    BackendEntryOrigin, BackendExecutable, BackendProgram, BackendReceive, BackendReturnFlow, BackendReturnLayout,
-    BackendSemanticInputLayout, BackendStep, BackendTail, BackendValueLayout, CallEdge, CallTarget, ClosureCallEdge,
-    EffectSummary, ExecutableDispatch,
+    BackendEntryOrigin, BackendExecutable, BackendOpen, BackendProgram, BackendReceive, BackendReturnFlow,
+    BackendReturnLayout, BackendSemanticInputLayout, BackendStep, BackendTail, BackendValueLayout, CallEdge,
+    CallTarget, ClosureCallEdge, EffectSummary, ExecutableDispatch,
 };
 use super::body::{
     CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DispatchBindings, LoweredBitField,
@@ -1052,6 +1052,60 @@ impl ProgramCanon<'_> {
                     .collect();
                 format!("{name} = struct %{module_name}{{{}}}", fields.join(", "))
             }
+            BackendStep::Open {
+                value,
+                dest,
+                constructor,
+            } => {
+                let name = self.names.value(*value);
+                let dest = self.names.value(*dest);
+                let shape = match constructor {
+                    BackendOpen::List { items, retention } => {
+                        let retention = retention
+                            .map(|retention| {
+                                format!(
+                                    " retain={} {:?}",
+                                    self.names.value(retention.source),
+                                    retention.permission
+                                )
+                            })
+                            .unwrap_or_default();
+                        format!("list [{}] tail=open{retention}", self.value_list(items))
+                    }
+                    BackendOpen::Tuple { items } => {
+                        let items = items
+                            .iter()
+                            .map(|item| match item {
+                                Some(item) => format!("{} {:?}", self.names.value(item.value), item.mode),
+                                None => "open".to_string(),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!("tuple [{items}]")
+                    }
+                    BackendOpen::Struct { module_name, fields } => {
+                        let fields: Vec<String> = fields
+                            .iter()
+                            .map(|(field, value)| match value {
+                                Some(value) => format!("{field}: {}", self.names.value(*value)),
+                                None => format!("{field}: open"),
+                            })
+                            .collect();
+                        format!("struct %{module_name}{{{}}}", fields.join(", "))
+                    }
+                };
+                format!("{name}, {dest} = open {shape}")
+            }
+            BackendStep::Fill {
+                dest,
+                value,
+                recipe,
+                mode,
+            } => format!(
+                "fill {} <- {} {recipe:?} {mode:?}",
+                self.names.value(*dest),
+                self.names.value(*value)
+            ),
             BackendStep::Bitstring { value, fields } => {
                 let name = self.names.value(*value);
                 let fields: Vec<String> = fields.iter().map(|field| self.bit_field(field)).collect();

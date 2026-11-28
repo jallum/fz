@@ -1,0 +1,37 @@
+#---
+# purpose: a caller that fills a list tail with a call to a function that does not build its list by recursion calls that function for its value, and no open-cell variant of it exists
+# kind: run
+# root: main/0
+# assert.metric.semantic.executables: 5
+# oracle: 01759_a_list_tail_filled_by_a_callee_that_does_not_repeat_into_it_is_called_for_its_value.oracle.exs
+# oracle.stamp: 18f8a9ce96311ceb
+#---
+#
+# `second/1` returns a tail of its argument; it never opens a cell around a call
+# to itself, so no callee fact says it writes into a list tail. `start/1` calls
+# it for its value and builds the one cell around the result. The executable
+# count is the pin: it is the count of the activations, with none added for an
+# open-cell variant.
+defmodule P do
+  def second([]), do: []
+  def second([_ | t]), do: t
+
+  def start(l), do: [0 | second(l)]
+
+  def sum([], acc), do: acc
+  def sum([h | t], acc), do: sum(t, acc + h)
+
+  def continuations(before, after_run) do
+    after_run[:continuation_allocs] - before[:continuation_allocs] -
+      (after_run[:reduction_yields] - before[:reduction_yields])
+  end
+end
+
+xs = Enum.to_list(1..1000)
+b = System.alloc_stats()
+ys = P.start(xs)
+a = System.alloc_stats()
+dbg({length(ys), P.sum(ys, 0)})
+
+c = P.continuations(b, a)
+c <= 3 || raise("start built #{c} continuations")

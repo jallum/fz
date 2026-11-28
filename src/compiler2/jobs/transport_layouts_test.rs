@@ -78,8 +78,9 @@ fn last_runs(runs: &[Run], select: impl Fn(&Job) -> bool) -> Vec<Run> {
 /// job stands on a foreign body, and a body job reads foreign interfaces only.
 #[test]
 fn a_foreign_input_or_return_is_one_read_of_the_interface() {
-    let (mut observed, root) =
-        Observed::new("def a(x), do: x + 1\ndef b(x), do: {x, x}\ndef main(), do: {a(1), b(2), a(1)}\n");
+    let (mut observed, root) = Observed::new(
+        "def a(x), do: x + 1\ndef b(x), do: {x, x}\ndef main() do\n  x = a(1)\n  y = b(2)\n  {x, y, x, y}\nend\n",
+    );
     let main = observed.compiler.root_function(root);
     observed.compiler.compile_root_jit(root).expect("compiles");
     let runs = observed.runs();
@@ -378,7 +379,7 @@ fn recursive_executables_sharing_a_function_cut_one_edge_and_settle() {
         "def twice(x), do: {x, x}\n\
          def even(n), do: if n == 0, do: twice(true), else: odd(n - 1)\n\
          def odd(n), do: if n == 0, do: twice(false), else: even(n - 1)\n\
-         def main(), do: {even(4), odd(3)}\n",
+         def main() do\n  e = even(4)\n  o = odd(3)\n  {e, o, e, o}\nend\n",
     );
     observed.compiler.compile_root_jit(root).expect("compiles");
     let edges = interface_edges(&observed.runs());

@@ -325,6 +325,7 @@ struct CoreTypes {
     pid: Ty,
     reference: Ty,
     c_pointer: Ty,
+    destination: Ty,
 }
 
 impl Default for Types {
@@ -798,6 +799,7 @@ impl Types {
             pid: interner.intern(Descr::builtin_opaque(BuiltinOpaque::Pid)),
             reference: interner.intern(Descr::builtin_opaque(BuiltinOpaque::Ref)),
             c_pointer: interner.intern(Descr::builtin_opaque(BuiltinOpaque::CPointer)),
+            destination: interner.intern(Descr::builtin_opaque(BuiltinOpaque::Destination)),
         };
         let mut types = Self {
             interner,
@@ -850,6 +852,10 @@ impl Types {
 
     pub fn pid(&mut self) -> Ty {
         self.builtin_opaque(BuiltinOpaque::Pid)
+    }
+
+    pub fn destination(&mut self) -> Ty {
+        self.builtin_opaque(BuiltinOpaque::Destination)
     }
 
     pub fn reference(&mut self) -> Ty {
@@ -2012,6 +2018,7 @@ impl Types {
                     OpaqueTag::Builtin(BuiltinOpaque::Pid) => kinds.domains.push(MapDomain::Pid),
                     OpaqueTag::Builtin(BuiltinOpaque::Ref) => kinds.domains.push(MapDomain::Reference),
                     OpaqueTag::Builtin(BuiltinOpaque::CPointer) => kinds.domains.push(MapDomain::CPointer),
+                    OpaqueTag::Builtin(BuiltinOpaque::Destination) => return None,
                     OpaqueTag::ProtocolDomain(_) | OpaqueTag::ProtocolTarget(_) => return None,
                 }
             }
@@ -2119,6 +2126,7 @@ impl Types {
             BuiltinOpaque::Pid => self.core.pid,
             BuiltinOpaque::Ref => self.core.reference,
             BuiltinOpaque::CPointer => self.core.c_pointer,
+            BuiltinOpaque::Destination => self.core.destination,
         }
     }
 
