@@ -6,6 +6,7 @@
   ],
   "blocks": [
     "fz-mue.142",
+    "fz-mue.144",
     "fz-sc8.65"
   ],
   "created": "2026-11-27T21:56:53Z",
@@ -17,5 +18,5 @@
   "status": "open",
   "title": "A field read on a base proven not a map is a compile error",
   "type": "bug",
-  "updated_at": "2026-11-28T18:44:29Z"
+  "updated_at": "2026-11-28T18:47:31Z"
 }
