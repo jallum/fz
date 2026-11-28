@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T18:44:28Z",
+  "description": "Proposed by Binary Handling (2026-11-28), split out of fz-mue.125 (PR #1070), which judges field reads only.\n\nUnder the user's rule (\"if we can prove something at compile time, we should raise the issue _then_. if we cannot, we should deliver the same result as elixr would\"), an index read `v[k]` is a proven fault when the base's type holds no map, no list, no nil and no struct implementing Access. Those are everything outside Access.get/3's domain. Elixir's run-time result on such a base is Access.get's FunctionClauseError, not BadMapError, which is why \"proven not a map\" (fz-mue.125) does not cover it.\n\nWhat: reuse `base_verdict`, the one three-outcome proof site shared with fz-mue.105 and fz-mue.125, with an Access-domain reach in place of the map reach. One implementation; the same three tiers (compile error / warning then Elixir's result / Elixir's result) and the same row-split provenance rule.\n\nDone when:\n- `1[:a]` is a compile error;\n- `x[:a]` with `x :: map | integer` warns, then raises Elixir's error when it is the integer;\n- nil, list and map bases are unchanged;\n- fixtures cover each case on all three paths.",
+  "id": "fz-mue.142",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "An index read on a base proven outside Access.get's domain is a compile error",
+  "type": "bug",
+  "updated_at": "2026-11-28T18:44:28Z"
+}
