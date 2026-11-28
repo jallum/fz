@@ -39,6 +39,7 @@ use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePo
 use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
 use fz_runtime::any_value::ValueKind;
+use fz_runtime::heap::struct_map_key_count;
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 
 use super::super::artifact::{
@@ -2474,6 +2475,16 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         )
     }
 
+    /// The count `fz_map_count` answers, known where the map or struct it
+    /// counts was made in this function: a constant in place of the call.
+    fn fold_map_count(&mut self, ctx: &mut NativeFnCtx, signature: &LoweredExtern, lanes: &[Var]) -> Option<Var> {
+        let ([map], "fz_map_count") = (lanes, signature.symbol.as_str()) else {
+            return None;
+        };
+        let count = ctx.provenance.get(map)?.map_count()?;
+        Some(ctx.emit_let(Prim::Const(Const::Int(count as i64))).0)
+    }
+
     /// The literal a variable was made as, when it was made as one.
     fn literal_of(&self, provenance: &Provenance) -> Option<GroundValue> {
         let Provenance::Literal(prim) = provenance else {
@@ -2501,7 +2512,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         signature: &LoweredExtern,
         lanes: Vec<Var>,
     ) -> Result<Option<Var>, FatalError> {
-        if let Some(folded) = self.fold_map_put(ctx, signature, &lanes) {
+        if let Some(folded) = self
+            .fold_map_put(ctx, signature, &lanes)
+            .or_else(|| self.fold_map_count(ctx, signature, &lanes))
+        {
             return Ok(Some(folded));
         }
         let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());
@@ -6675,6 +6689,22 @@ enum Provenance {
     Literal(Prim),
     /// A map of literal keys built in key order: its entries.
     OrderedMap(Vec<(Var, Var)>),
+    /// A struct in the struct layout of a schema whose map reading has this
+    /// many keys: the module's, and one for each field.
+    Struct { map_keys: usize },
+}
+
+impl Provenance {
+    /// What `map_size` answers of the value, when how it was made says: a map
+    /// built in key order holds each of its entries once, and a struct in its
+    /// own layout holds the keys its schema reads as.
+    fn map_count(&self) -> Option<usize> {
+        match self {
+            Self::Literal(_) => None,
+            Self::OrderedMap(entries) => Some(entries.len()),
+            Self::Struct { map_keys } => Some(*map_keys),
+        }
+    }
 }
 
 impl NativeFnCtx {
@@ -6826,6 +6856,15 @@ impl NativeFnCtx {
                 entries,
                 in_key_order: true,
             } => Some(Provenance::OrderedMap(entries.clone())),
+            Prim::MakeStruct { fields, .. } => Some(Provenance::Struct {
+                map_keys: struct_map_key_count(fields.len()),
+            }),
+            // The fields it stores are the keys the base already has.
+            Prim::StructWith { base, .. } => self
+                .provenance
+                .get(base)
+                .filter(|known| matches!(known, Provenance::Struct { .. }))
+                .cloned(),
             _ => None,
         };
         let stmt_idx = self.stmt_counts.entry(self.current_block).or_insert(0);

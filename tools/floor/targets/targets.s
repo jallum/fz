@@ -599,6 +599,16 @@ _t_map_size:
 6:  mov x5, #-1
     b 2b
 
+// ---- 12b: map_size of a struct, or of a map made in the same function -------------------------
+// Its key count is the schema's, or the number of distinct literal keys it was built from, so
+// the compiler knows it: the answer is an immediate and the loop is the empty loop's. The value
+// is never read, called or tested.
+.globl _t_map_size_const
+_t_map_size_const:
+    HEAD
+    mov x5, #3              // map_size(%{a: x, b: y, c: z})
+    TAIL
+
 // ---- 10a: send(self(), b), then receive x -> byte_size(x) -----------------------------------------
 // The sender is the receiver, so the message is the word b itself: one 16-byte mailbox cell
 // {next, value} linked at the tail, and the receive unlinks the head. An arm that takes any

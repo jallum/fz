@@ -949,6 +949,20 @@ or onto a map of another origin, is the runtime's `fz_map_put`. The interpreter
 builds the same literal on the heap, so the map-allocation counts of the two
 differ, and a rendered map is walked whether or not its address is a literal.
 
+`map_size` of a value made in the function is a constant, by the same
+provenance. A map built in key order holds each of its entries once, so
+`fold_map_count` answers `Provenance::map_count` (the number of entries) in
+place of the `fz_map_count` call; a struct made by `Prim::MakeStruct`, or
+stored into by `Prim::StructWith`, is in its own layout and answers
+`struct_map_key_count` of its fields (one more than the field count: the
+`__struct__` key counts, as `map_size(%Pt{})` does in Elixir). The map or
+struct is then read by nothing and is not built. A struct that arrives as a
+parameter is not folded, though its type names one module: a type that names
+a struct is open, and a struct grown by a put of a new key is in the entries
+layout, still of that type, with more keys than its schema has. A `Map.put` of
+a key known only at run time, or of a map of another origin, is counted at run
+time.
+
 A map literal whose keys are all ground literals, or that has one entry, is
 sorted by the compiler, not the runtime. `entries_in_key_order`
 (`src/ground_value.rs`) is the one function that answers a literal's
@@ -1021,7 +1035,8 @@ the root answers `map_size` in constant time and bounds a map at 2^25 entries.
 Compiled code reads that count from the header where it stands (`map_count.rs`,
 the `fz_map_count` row of the recipe table): a flat map's `count << 4`, a trie
 root's `total`. A struct, whose count is its schema's, and a destination still
-being filled call `fz_map_count`.
+being filled call `fz_map_count`. A value made in the function has no count to
+read (see the `map_size` fold above).
 The collector traces a node's own entries and its children from the header, and
 deep copy and gift copy each node once per path that reaches it.
 

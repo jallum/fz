@@ -1,0 +1,50 @@
+#---
+# purpose: "map_size of a struct, a struct after an update, a map literal, a chain of puts and a map literal with a repeated key and a put of a present key are the count its construction gives, and map_size of a map literal with run-time keys, a map that arrives as an argument, a struct that has grown, or a map after a put of a run-time key still counts at run time"
+# oracle: self
+# oracle.stamp: 3e9454fd01619ffd
+#---
+defmodule Pt do
+  defstruct a: 1, b: 2, c: 3
+end
+
+defmodule Main do
+  @spec of_point(%Pt{}) :: integer
+  def of_point(point), do: map_size(point)
+
+  def of_map(map), do: map_size(map)
+
+  def struct_literal(n), do: map_size(%Pt{a: n})
+
+  def struct_updated(n), do: map_size(%{%Pt{} | a: n, c: n})
+
+  def literal(x, y), do: map_size(%{a: x, b: y})
+
+  def literal_with_a_run_time_key(k, v), do: map_size(%{k => v})
+
+  def literal_with_a_repeated_key(x, y), do: map_size(%{a: x, b: 0, a: y})
+
+  def literal_with_two_run_time_keys(k, j), do: map_size(%{k => 1, j => 2})
+
+  def put_chain(n), do: map_size(Map.put(Map.put(%{a: n}, :b, n), :c, n))
+
+  def put_of_a_present_key(n), do: map_size(Map.put(%{a: 1, b: 2}, :a, n))
+
+  def put_of_a_run_time_key(key, n), do: map_size(Map.put(%{a: 1, b: 2}, key, n))
+
+  def total(0, sum), do: sum
+  def total(n, sum), do: total(n - 1, sum + map_size(%{a: n, b: n}) + map_size(%Pt{a: n}))
+
+  def main() do
+    IO.inspect([of_point(%Pt{}), of_point(%Pt{a: 9}), of_point(%{%Pt{} | b: 0})])
+    IO.inspect([of_point(Map.put(%Pt{}, :d, 4)), of_point(Map.delete(%Pt{}, :a)), of_point(Map.put(%Pt{}, :a, 7))])
+    IO.inspect([of_map(%{}), of_map(%{a: 1}), of_map(Map.put(%{a: 1}, :b, 2)), of_map(%Pt{})])
+    IO.inspect([struct_literal(1), struct_literal(2), struct_updated(3)])
+    IO.inspect([literal(1, 2), literal(:x, "y"), literal_with_a_run_time_key(:k, 1), literal_with_a_run_time_key("k", nil)])
+    IO.inspect([literal_with_two_run_time_keys(:a, :a), literal_with_two_run_time_keys(:a, :b), literal_with_two_run_time_keys(1, 1.0)])
+    IO.inspect([literal_with_a_repeated_key(1, 2), put_chain(1), put_chain(2), put_of_a_present_key(5)])
+    IO.inspect([put_of_a_run_time_key(:a, 1), put_of_a_run_time_key(:c, 1), put_of_a_run_time_key("a", 1)])
+    IO.inspect(total(100, 0))
+  end
+end
+
+Main.main()
