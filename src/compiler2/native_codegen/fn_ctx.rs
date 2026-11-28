@@ -402,10 +402,10 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// since nothing may read the object until then.
     pub(crate) fn alloc_struct(&mut self, schema_id: u32, name: StructName, fields: usize) -> NewStruct {
         let layout = SlotLayout::of(fields);
-        let schema = self
-            .b
-            .ins()
-            .iconst(types::I64, struct_header_word(schema_id, name) as i64);
+        let schema = self.b.ins().iconst(
+            types::I64,
+            struct_header_word(schema_id, name, fields, layout.size()) as i64,
+        );
         let size = self.b.ins().iconst(types::I32, layout.size() as i64);
         let process = self.process_arg();
         let placed = emit_object(self, "Heap::alloc_struct_unwritten", &[process, schema, size]);

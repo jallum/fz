@@ -38,8 +38,7 @@ use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
 use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
-use fz_runtime::any_value::ValueKind;
-use fz_runtime::heap::struct_map_key_count;
+use fz_runtime::any_value::{ValueKind, struct_map_key_count};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 
 use super::super::artifact::{

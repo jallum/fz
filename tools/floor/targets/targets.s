@@ -582,20 +582,25 @@ _t_match_sum:
 // ---- 12: map_size(m), m known to be a map or a struct ----------------------------------------
 // A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3, so bit 56 alone
 // tells them apart. A flat map's first word is `count << 4` with bits 62 and 63 clear; a trie
-// node sets bit 62 and an unpublished map destination sets bit 63, and a struct's first word is
-// its schema id above bit 32. The cold stand-in answers -1 where the runtime answers for a
-// struct, a trie or a destination.
+// node sets bit 62 and an unpublished map destination sets bit 63. A struct's first word holds
+// the entry count of the struct read as a map in bits 6-18, the allocated words in bits 19-31
+// and the schema id above bit 32; a count of all ones (8191) says the schema answers. The cold
+// stand-in answers -1 where the runtime answers for a trie, a destination or an oversize struct.
 .globl _t_map_size
 _t_map_size:
     HEAD
-    tbnz x2, #56, 6f        // a struct: its count is its schema's, not its header's
     and x8, x2, #ADDR       // address: drops the kind and the literal bit
-    ldr x9, [x8]            // the header word
+    ldr x9, [x8]            // the header word, whichever layout
+    tbnz x2, #56, 5f        // a struct
     tst x9, #(3 << 62)      // a trie node or a destination
     b.ne 6f
     lsr x5, x9, #4          // map_size(m) is the count
 2:
     TAIL
+5:  ubfx x5, x9, #6, #13    // a struct's key count
+    add x10, x5, #1         // 8191 + 1 sets bit 13: the field says "ask the schema"
+    tbnz x10, #13, 6f
+    b 2b
 6:  mov x5, #-1
     b 2b
 

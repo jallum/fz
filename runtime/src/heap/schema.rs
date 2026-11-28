@@ -1,6 +1,6 @@
 //! Strict struct layout descriptors + per-process registry.
 
-use crate::any_value::{StructName, struct_header_word};
+use crate::any_value::{StructName, struct_header_word, struct_map_key_count, struct_size_for_payload};
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -180,12 +180,6 @@ pub enum StructKey {
     Field(usize),
 }
 
-/// How many keys a named struct of `field_count` fields reads as a map: one
-/// for each field and the `__struct__` key.
-pub const fn struct_map_key_count(field_count: usize) -> usize {
-    field_count + 1
-}
-
 impl Schema {
     /// The keys of this schema read as a map, in map key order (atom names
     /// compare by their text), or `None` when its values are not maps: a tuple
@@ -256,7 +250,9 @@ impl SchemaRegistry {
 
     /// The first word of a struct of schema `id`.
     pub fn struct_header(&self, id: u32) -> u64 {
-        struct_header_word(id, self.get(id).struct_name())
+        let schema = self.get(id);
+        let size = struct_size_for_payload(schema.allocation_payload_size());
+        struct_header_word(id, schema.struct_name(), schema.fields.len(), size)
     }
 
     pub fn get(&self, id: u32) -> &Schema {

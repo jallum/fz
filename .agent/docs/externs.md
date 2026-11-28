@@ -388,16 +388,17 @@ kinds.
 `Emit::MapCount` row, a `Value` row that may call the runtime, so a call site
 asks `emit_in_body`; `emit_inline` declines it. Its arguments are the process
 and the map's tagged word. `native_codegen/map_count.rs` emits it: the kind
-field of a map and of a struct differ in one bit, so one test sends a struct to
-the cold block; a map's header word is loaded at the word's address (the literal
-bit is dropped, so a literal map reads the same); a flat map answers
-`header >> MAP_FLAT_COUNT_SHIFT` and a trie root the `total` between
-`MAP_TOTAL_SHIFT` and the trie and collision bits. A struct and an unpublished
-destination (`MAP_DESTINATION_FLAG`) reach the cold block that calls
-`fz_map_count`. `recipe_test` proves the row against the function over flat maps
+field of a map and of a struct differ in one bit; the first word is loaded at the
+word's address (the literal bit is dropped, so a literal map reads the same) and
+that bit picks the count. A flat map answers `header >> MAP_FLAT_COUNT_SHIFT` and
+a trie root the `total` between `MAP_TOTAL_SHIFT` and the trie and collision
+bits; a struct answers the key count field of its header
+(`STRUCT_HEADER_KEY_COUNT_SHIFT`, `STRUCT_HEADER_FIELD_BITS`). A struct whose
+field is `STRUCT_HEADER_ASK_SCHEMA` and an unpublished destination
+(`MAP_DESTINATION_FLAG`) reach the cold block that calls `fz_map_count`. `recipe_test` proves the row against the function over flat maps
 of every size class, tries, a collision node at the root, a destination, named
-structs, and each with the literal bit. The hand-written arm64 for it is the
-`map_size` target in `tools/floor` (6 instructions on the flat path). A call
+structs (shared, and past each header field), and each with the literal bit. The hand-written arm64 for it is the
+`map_size` target in `tools/floor` (6 instructions on the flat path, 7 on the struct path). A call
 whose map or struct this function made does not reach the row: it is the
 constant `fold_map_count` gives (the `map_size_const` target, which is the
 empty loop), see [the map literal](any-value.md).

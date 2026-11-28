@@ -1164,7 +1164,27 @@ fn struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectCase> {
         "a named struct of five fields".to_owned(),
         Schema::named_struct(name, ["a", "b", "c", "d", "e"].map(String::from)),
     ));
+    cases.extend(wide_named_struct_cases(schemas));
     cases
+}
+
+/// Named structs of a field count that fits both header fields, one whose size
+/// alone is past the field, and one whose key count is too.
+fn wide_named_struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectCase> {
+    [100, 4100, 7000, 7300, 8190]
+        .into_iter()
+        .map(|fields| ObjectCase {
+            name: format!("a named struct of {fields} fields"),
+            object: Object::Struct {
+                schema: schemas.borrow_mut().register(wide_named_struct(fields)),
+            },
+        })
+        .collect()
+}
+
+fn wide_named_struct(fields: usize) -> Schema {
+    let name = fz_runtime::module_name::ModuleName::from_segments(vec![format!("Wide{fields}")]);
+    Schema::named_struct(name, (0..fields).map(|field| format!("f{field}")))
 }
 
 /// Flat maps of every size from none to the most a flat map holds, across the
@@ -2554,9 +2574,20 @@ fn map_count_inputs() -> (*mut Process, Vec<(String, u64)>) {
             AnyValueRef::from_raw_word(destination).expect("a map ref"),
         );
     }
-    for fields in [0, 1, 2, 5, 9] {
+    for fields in [0, 1, 2, 5, 9, 100, 4100] {
         let object = struct_map(process, &format!("Layout{fields}"), fields);
         push(format!("a struct of {fields} fields"), object);
+    }
+    // Past the header's count field the schema answers; past its size field only
+    // the size does.
+    for fields in [7300, 8189, 8190, 8191] {
+        let object = struct_map(process, &format!("Layout{fields}"), fields);
+        push(format!("an oversize struct of {fields} fields"), object);
+    }
+    for fields in [0, 3, 40] {
+        let object = struct_map(process, &format!("Shared{fields}"), fields);
+        unsafe { fz_runtime::any_value::share_struct(object.struct_addr().expect("a struct")) };
+        push(format!("a shared struct of {fields} fields"), object);
     }
     (process, words)
 }
@@ -2609,6 +2640,77 @@ fn the_map_count_inputs_hold_flat_trie_and_struct_layouts() {
             .expect("a map") as *const u64)
     };
     assert_ne!(header & fz_runtime::any_value::MAP_DESTINATION_FLAG, 0);
+}
+
+/// The struct inputs hold each header state the row distinguishes: a count the
+/// header holds, a count it leaves to the schema, and a size it leaves to the
+/// schema beside a count it holds.
+#[test]
+fn the_map_count_inputs_hold_every_struct_header_state() {
+    use fz_runtime::any_value::{struct_map_keys_of_header, struct_words_of_header};
+    let (_process, words) = map_count_inputs();
+    let header = |name: &str| {
+        let word = words.iter().find(|(n, _)| n == name).expect("a named input").1;
+        let addr = AnyValueRef::from_raw_word(word)
+            .expect("a ref")
+            .struct_addr()
+            .expect("a struct");
+        unsafe { *(addr as *const u64) }
+    };
+    assert_eq!(struct_map_keys_of_header(header("a struct of 9 fields")), Some(10));
+    assert_eq!(
+        struct_map_keys_of_header(header("an oversize struct of 8189 fields")),
+        Some(8190)
+    );
+    assert_eq!(
+        struct_map_keys_of_header(header("an oversize struct of 8190 fields")),
+        None
+    );
+    assert_eq!(
+        struct_map_keys_of_header(header("an oversize struct of 7300 fields")),
+        Some(7301)
+    );
+    assert_eq!(
+        struct_words_of_header(header("an oversize struct of 7300 fields")),
+        None
+    );
+    assert!(struct_words_of_header(header("a struct of 4100 fields")).is_some());
+    let shared = header("a shared struct of 3 fields");
+    assert_ne!(shared & fz_runtime::any_value::STRUCT_HEADER_SHARED_MASK, 0);
+    assert_eq!(struct_map_keys_of_header(shared), Some(4));
+}
+
+/// The row answers a struct's count from the field of its header, not from its
+/// schema: a header edited to hold another count answers that count, and one
+/// edited to hold the ask-the-schema value answers the schema's.
+#[test]
+fn the_map_count_row_reads_a_structs_count_from_its_header() {
+    use fz_runtime::any_value::{STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_KEY_COUNT_SHIFT};
+    let (process, words) = map_count_inputs();
+    let compiled = compile_row(MAP_COUNT_SYMBOL, Operands::Map);
+    let field = STRUCT_HEADER_ASK_SCHEMA << STRUCT_HEADER_KEY_COUNT_SHIFT;
+    let word = words
+        .iter()
+        .find(|(n, _)| n == "a struct of 9 fields")
+        .expect("a struct")
+        .1;
+    let addr = AnyValueRef::from_raw_word(word)
+        .expect("a ref")
+        .struct_addr()
+        .expect("a struct") as *mut u64;
+    let header = unsafe { *addr };
+    let row = || unsafe { pinned_abi::call1(compiled.code as *const u8, process, word) };
+    for count in [0u64, 1, 77, STRUCT_HEADER_ASK_SCHEMA - 1] {
+        unsafe { *addr = header & !field | count << STRUCT_HEADER_KEY_COUNT_SHIFT };
+        assert_eq!(row() as u64, count, "a header that holds {count}");
+    }
+    unsafe { *addr = header | field };
+    assert_eq!(
+        row(),
+        10,
+        "a header that asks the schema answers its 9 fields and `__struct__`"
+    );
+    unsafe { *addr = header };
 }
 
 /// The row calls the runtime function once, in a cold block, and reads no

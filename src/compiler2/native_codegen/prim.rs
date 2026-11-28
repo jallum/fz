@@ -251,7 +251,7 @@ fn define_static_struct_literal<M: cranelift_module::Module>(
 ) -> Result<DataId, CodegenError> {
     let layout = SlotLayout::of(fields.len());
     let mut buf = vec![0u8; layout.size()];
-    buf[0..8].copy_from_slice(&shared_struct_header_word(schema_id, name).to_le_bytes());
+    buf[0..8].copy_from_slice(&shared_struct_header_word(schema_id, name, fields.len(), layout.size()).to_le_bytes());
 
     let mut child_relocs = Vec::new();
     for (idx, field) in fields.iter().enumerate() {

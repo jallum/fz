@@ -1559,24 +1559,93 @@ pub enum StructName {
     Anonymous,
 }
 
-/// A struct's first word: the schema id in the high 32 bits, the named bit,
-/// the shared bit and the forwarding nibble below. A live struct's low nibble
-/// is clear; only a forwarding marker sets it. Bits 6 to 31 are clear.
+/// A struct's first word: the schema id in the high 32 bits, below it the
+/// object's size in words and the entry count of the struct read as a map, and
+/// below those the named bit, the shared bit and the forwarding nibble. A live
+/// struct's low nibble is clear; only a forwarding marker sets it.
 ///
 /// The named bit repeats a fact of the schema, so that "is this struct a map"
-/// is one test of the word a type test already loads. The constructor takes
-/// both, so a writer cannot place a schema id without deciding it.
+/// is one test of the word a type test already loads. The count and the size
+/// are facts of the schema too, written once here at birth and copied verbatim,
+/// so that `map_size` and a copy read them from the word they already hold. A
+/// count or size that does not fit its field, and the count of a struct that is
+/// not a map, holds `STRUCT_HEADER_ASK_SCHEMA`. The constructor takes all of
+/// them, so a writer cannot place a schema id without deciding each.
+///
+/// `fields` is the number of fields of a named struct, and `size` the bytes the
+/// object is allocated, as `struct_size_for_payload` gives them.
 #[inline]
-pub const fn struct_header_word(schema_id: u32, name: StructName) -> u64 {
-    let named = match name {
-        StructName::Named => STRUCT_HEADER_NAMED_MASK,
-        StructName::Anonymous => 0,
+pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
+    let (named, key_count) = match name {
+        StructName::Named => (STRUCT_HEADER_NAMED_MASK, struct_map_key_count(fields)),
+        StructName::Anonymous => (0, STRUCT_HEADER_ASK_SCHEMA as usize),
     };
-    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | named
+    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT)
+        | (struct_header_field(size / 8) << STRUCT_HEADER_SIZE_SHIFT)
+        | (struct_header_field(key_count) << STRUCT_HEADER_KEY_COUNT_SHIFT)
+        | named
+}
+
+/// How many keys a named struct of `field_count` fields reads as a map: one
+/// for each field and the `__struct__` key.
+pub const fn struct_map_key_count(field_count: usize) -> usize {
+    field_count + 1
 }
 
 /// Where a struct's first word keeps its schema id.
 pub const STRUCT_HEADER_SCHEMA_SHIFT: i64 = 32;
+
+/// The bits of each of the two counts a struct's first word keeps.
+pub const STRUCT_HEADER_FIELD_BITS: u32 = 13;
+
+/// Where a struct's first word keeps the entry count of the struct read as a
+/// map, the answer of `map_size`: a named struct's fields and `__struct__`.
+pub const STRUCT_HEADER_KEY_COUNT_SHIFT: u32 = 6;
+
+/// Where a struct's first word keeps the object's allocated size in 8-byte
+/// words, header included.
+pub const STRUCT_HEADER_SIZE_SHIFT: u32 = STRUCT_HEADER_KEY_COUNT_SHIFT + STRUCT_HEADER_FIELD_BITS;
+
+/// What either count holds when the header cannot say: the value does not fit
+/// the field, or the struct is not a map. The schema answers instead.
+pub const STRUCT_HEADER_ASK_SCHEMA: u64 = (1 << STRUCT_HEADER_FIELD_BITS) - 1;
+
+const _: () = assert!(STRUCT_HEADER_SIZE_SHIFT + STRUCT_HEADER_FIELD_BITS == STRUCT_HEADER_SCHEMA_SHIFT as u32);
+
+/// `value` as a header field, or `STRUCT_HEADER_ASK_SCHEMA` when it does not
+/// fit below it.
+const fn struct_header_field(value: usize) -> u64 {
+    if value < STRUCT_HEADER_ASK_SCHEMA as usize {
+        value as u64
+    } else {
+        STRUCT_HEADER_ASK_SCHEMA
+    }
+}
+
+/// `field` of a struct's first word, `None` when it asks the schema.
+const fn struct_header_value(header: u64, shift: u32) -> Option<usize> {
+    let field = (header >> shift) & STRUCT_HEADER_ASK_SCHEMA;
+    if field == STRUCT_HEADER_ASK_SCHEMA {
+        None
+    } else {
+        Some(field as usize)
+    }
+}
+
+/// The entry count a struct's first word holds for the struct read as a map,
+/// or `None` when the schema answers.
+#[inline]
+pub const fn struct_map_keys_of_header(header: u64) -> Option<usize> {
+    struct_header_value(header, STRUCT_HEADER_KEY_COUNT_SHIFT)
+}
+
+/// The allocated size in 8-byte words of the object whose first word is
+/// `header`: header included and rounded to a whole 16-byte slot, as
+/// `struct_size_for_payload` places it. `None` when the schema answers.
+#[inline]
+pub const fn struct_words_of_header(header: u64) -> Option<usize> {
+    struct_header_value(header, STRUCT_HEADER_SIZE_SHIFT)
+}
 
 /// The bit of a struct's first word that says a second holder may exist, so
 /// the struct is never written again. It means what a list cell's alias bit
@@ -1590,8 +1659,8 @@ pub const STRUCT_HEADER_NAMED_MASK: u64 = 1 << 5;
 /// The first word of a struct that is shared from birth: one in read-only
 /// program data, which must never be written.
 #[inline]
-pub const fn shared_struct_header_word(schema_id: u32, name: StructName) -> u64 {
-    struct_header_word(schema_id, name) | STRUCT_HEADER_SHARED_MASK
+pub const fn shared_struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
+    struct_header_word(schema_id, name, fields, size) | STRUCT_HEADER_SHARED_MASK
 }
 
 /// Whether the struct at `addr` belongs to a named struct schema.
