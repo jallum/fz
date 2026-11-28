@@ -30,6 +30,7 @@ mod inline_object;
 mod list_cell;
 mod list_question;
 mod list_reuse;
+mod map_count;
 mod map_literal;
 mod place;
 mod prim;

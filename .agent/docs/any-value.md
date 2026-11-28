@@ -1018,6 +1018,10 @@ only where two or more keys share the path, so a key set has one trie whatever
 order built it. Keys with equal 64-bit hashes share a collision node and are
 told apart by equality. `total` counts the entries at and beneath a node, so
 the root answers `map_size` in constant time and bounds a map at 2^25 entries.
+Compiled code reads that count from the header where it stands (`map_count.rs`,
+the `fz_map_count` row of the recipe table): a flat map's `count << 4`, a trie
+root's `total`. A struct, whose count is its schema's, and a destination still
+being filled call `fz_map_count`.
 The collector traces a node's own entries and its children from the header, and
 deep copy and gift copy each node once per path that reaches it.
 

@@ -49,6 +49,11 @@
 //! window lies inside the source. The test compares the binary it makes, the
 //! source's header, the tip and the placements it counts with the function's.
 //!
+//! The map count row, `fz_map_count`, answers the entry count of a map from its
+//! header word and calls the runtime function for a struct and for a map
+//! destination still being filled. It is asked for through `emit_in_body`, and
+//! the test compares its answer over every layout.
+//!
 //! A recipe does not validate its arguments. The Rust function panics on a
 //! malformed word; the instructions read whatever the word says.
 //!
@@ -70,6 +75,7 @@ use super::binary_slice::emit_binary_slice;
 use super::inline_object::{Placed, emit_closure, emit_flat_map, emit_struct};
 use super::list_cell::{HeadLane, emit_list_cell};
 use super::list_reuse::{ReuseLane, emit_list_reuse};
+use super::map_count::emit_map_count;
 use super::prim::bit_len_of_header;
 use super::scalar_box::{BoxLane, emit_scalar_box};
 use super::*;
@@ -87,13 +93,13 @@ use fz_runtime::heap::{Heap, HeapAllocKind};
 use fz_runtime::ir_runtime::{
     fz_bitstring_bit_extent, fz_bitstring_byte_extent, fz_box_float_for_any, fz_box_int_for_any, fz_box_opaque_for_any,
     fz_bs_slice_ref, fz_c_pointer_null, fz_list_cons_any, fz_list_cons_stored, fz_list_reuse_or_cons_parts,
-    fz_op_abs_f, fz_op_add_ii, fz_op_band_ii, fz_op_bnot_i, fz_op_bor_ii, fz_op_bsl_ii, fz_op_bsr_ii, fz_op_bxor_ii,
-    fz_op_eq, fz_op_eq_bb, fz_op_eq_ff, fz_op_eq_ii, fz_op_gt_bb, fz_op_gt_ff, fz_op_gt_ii, fz_op_gte_bb, fz_op_gte_ff,
-    fz_op_gte_ii, fz_op_identical, fz_op_identical_ii, fz_op_lt_bb, fz_op_lt_ff, fz_op_lt_ii, fz_op_lte_bb,
-    fz_op_lte_ff, fz_op_lte_ii, fz_op_mul_ii, fz_op_neg_f, fz_op_neg_i, fz_op_neq, fz_op_neq_bb, fz_op_neq_ff,
-    fz_op_neq_ii, fz_op_not_identical, fz_op_not_identical_ii, fz_op_sub_ii, fz_struct_is_named_ref,
-    fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_int, fz_value_cmp_ref,
-    fz_value_eq_raw_const,
+    fz_map_count, fz_op_abs_f, fz_op_add_ii, fz_op_band_ii, fz_op_bnot_i, fz_op_bor_ii, fz_op_bsl_ii, fz_op_bsr_ii,
+    fz_op_bxor_ii, fz_op_eq, fz_op_eq_bb, fz_op_eq_ff, fz_op_eq_ii, fz_op_gt_bb, fz_op_gt_ff, fz_op_gt_ii,
+    fz_op_gte_bb, fz_op_gte_ff, fz_op_gte_ii, fz_op_identical, fz_op_identical_ii, fz_op_lt_bb, fz_op_lt_ff,
+    fz_op_lt_ii, fz_op_lte_bb, fz_op_lte_ff, fz_op_lte_ii, fz_op_mul_ii, fz_op_neg_f, fz_op_neg_i, fz_op_neq,
+    fz_op_neq_bb, fz_op_neq_ff, fz_op_neq_ii, fz_op_not_identical, fz_op_not_identical_ii, fz_op_sub_ii,
+    fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_int,
+    fz_value_cmp_ref, fz_value_eq_raw_const,
 };
 
 /// What a recipe computed, in one of the three shapes.
@@ -127,6 +133,10 @@ enum Emit {
     /// runtime function on a cold path, so it needs the body that declares the
     /// import.
     AtomCompare,
+    /// The entry count of a map or struct from its header word, calling the
+    /// runtime function on a cold path, so it needs the body that declares the
+    /// import.
+    MapCount,
 }
 
 /// One row: the runtime function's symbol, its parameter count, and the
@@ -274,6 +284,22 @@ macro_rules! atom_compare {
             },
             arity: 5,
             emit: Emit::AtomCompare,
+        }
+    };
+}
+
+/// The map count row: the runtime function counts the entries of a map or
+/// struct, and the row reads a flat map's count from its header, calling it
+/// otherwise. The row takes the process first, as the `fz` extern does.
+macro_rules! map_count {
+    ($item:ident) => {
+        Recipe {
+            symbol: {
+                let _: extern "C" fn(_, _) -> _ = $item;
+                stringify!($item)
+            },
+            arity: 2,
+            emit: Emit::MapCount,
         }
     };
 }
@@ -462,6 +488,8 @@ pub(crate) const RECIPES: &[Recipe] = &[
         both_atoms(b, left_kind, right_kind).then(|| Emitted::Condition(b.ins().icmp(IntCC::NotEqual, left, right)))
     }),
     atom_compare!(fz_value_cmp_ref),
+    // The entry count of a map or struct.
+    map_count!(fz_map_count),
     // Float comparison. `NotEqual` is Cranelift's unordered-or-not-equal and
     // the rest are ordered, which is how Rust's `!=`, `<`, `<=`, `>`, `>=` and
     // `==` treat a NaN.
@@ -544,7 +572,7 @@ pub(crate) fn emit_inline(b: &mut FunctionBuilder<'_>, symbol: &str, args: &[ir:
         }
         // The symbol is also called from sites that have no body to host the
         // cold call: they get the runtime function.
-        Emit::AtomCompare => None,
+        Emit::AtomCompare | Emit::MapCount => None,
         Emit::Cell(_) | Emit::Reuse(_) | Emit::Struct | Emit::Map | Emit::Closure | Emit::Box(_) | Emit::Slice => {
             panic!(
                 "`{symbol}` places an object; ask for it through `emit_cell`, `emit_reuse`, `emit_box`, `emit_slice` or `emit_object`"
@@ -564,6 +592,7 @@ pub(crate) fn emit_in_body<M: cranelift_module::Module>(
     match recipe_for(symbol)?.emit {
         Emit::BinaryCompare(which) => Some(Emitted::Condition(emit_binary_compare(body, which, args))),
         Emit::AtomCompare => emit_atom_compare(body, args),
+        Emit::MapCount => Some(Emitted::Value(emit_map_count(body, args))),
         _ => emit_inline(body.b, symbol, args),
     }
 }
@@ -587,7 +616,7 @@ pub(crate) fn emit_cell<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Cell(lane) => emit_list_cell(body, lane, args),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare => {
+        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Reuse(_) => panic!("`{symbol}` reuses or places a list cell; ask for it through `emit_reuse`"),
@@ -620,7 +649,7 @@ pub(crate) fn emit_reuse<M: cranelift_module::Module>(
         Emit::Reuse(lane) => emit_list_reuse(body, lane, args, |body, value| {
             constant_of(body.b, value).unwrap_or_else(|| panic!("`{symbol}` needs its permission constant"))
         }),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare => {
+        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Cell(_) => panic!("`{symbol}` places a list cell; ask for it through `emit_cell`"),
@@ -650,7 +679,7 @@ pub(crate) fn emit_box<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Box(lane) => emit_scalar_box(body, lane, args),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare => {
+        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Cell(_) => panic!("`{symbol}` places a list cell; ask for it through `emit_cell`"),
@@ -681,7 +710,7 @@ pub(crate) fn emit_slice<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Slice => emit_binary_slice(body, args),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare => {
+        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Cell(_) => panic!("`{symbol}` places a list cell; ask for it through `emit_cell`"),
@@ -730,6 +759,7 @@ pub(crate) fn emit_object<M: cranelift_module::Module>(
         Emit::InPlace(_)
         | Emit::BinaryCompare(_)
         | Emit::AtomCompare
+        | Emit::MapCount
         | Emit::Cell(_)
         | Emit::Reuse(_)
         | Emit::Box(_)
