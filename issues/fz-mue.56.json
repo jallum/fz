@@ -1,7 +1,8 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [
-    "fz-mue.55"
+    "fz-mue.55",
+    "fz-sc8.300"
   ],
   "blocks": [
     "fz-sc8.303"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": ":maps.iterator(M, ordered) walks keys in term order, through :lists.sort/2 and :erts_internal.cmp_term/2",
   "type": "feature",
-  "updated_at": "2026-11-28T17:31:13Z"
+  "updated_at": "2026-11-28T17:36:30Z"
 }
