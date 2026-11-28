@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-08T13:06:21Z",
-  "description": "The spec/violation diagnostic prints every clause's domain in one parenthesis: 'the declared domain is (int, int | float, float | int, float | float, int)' for +/2's four clauses (int, int), (int, float), (float, int), (float, float). It reads as one flat tuple of eight columns. Print one clause per line (or separate the tuples), e.g. 'declared clauses: (int, int) | (int, float) | ...'. Source: FunctionContract::matched_domain_display and the diagnostic in src/compiler2 that formats it; contract_test.rs pins the current wording ('declared domain is (int)') and is restated.",
+  "description": "The spec/violation diagnostic prints every clause's domain in one parenthesis: 'the declared domain is (int, int | float, float | int, float | float, int)' for +/2's four clauses (int, int), (int, float), (float, int), (float, float). It reads as one flat tuple of eight columns. Print one clause per line (or separate the tuples), e.g. 'declared clauses: (int, int) | (int, float) | ...'. Source: FunctionContract::matched_domain_display and the diagnostic in src/compiler2 that formats it; contract_test.rs pins the current wording ('declared domain is (int)') and is restated.\n\nFolded in 2026-11-28 (Bugs and Cleanup, from fz-sc8.318 research): the same diagnostic prints a domain declared through a named type as its expanded union, not as written. `hd([])` against `@spec hd(nonempty_maybe_improper_list(a, any))` prints the domain as `[any | int | float | ...]`. Observed with the .318 prototype (/Users/j5n/Workspace/fz-sc8.318, fixture 01388 before its opaque-source change); on develop hd's result is any, so the violation is not proven there and this form has no develop witness yet. Not traced.\nDone when: each declared clause prints on its own, in the spelling its @spec wrote (named types kept, e.g. nonempty_maybe_improper_list(a, any)); contract_test.rs restated; a fixture's expected.diagnostics shows both forms.",
   "id": "fz-sc8.94",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A spec violation lists the declared clauses one per clause",
   "type": "task",
-  "updated_at": "2026-11-08T13:06:21Z"
+  "updated_at": "2026-11-28T23:30:36Z"
 }
