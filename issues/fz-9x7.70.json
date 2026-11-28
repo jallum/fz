@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "GC",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:44:01Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An AOT binary linked against a runtime archive of a different layout fails loudly",
   "type": "bug",
-  "updated_at": "2026-11-28T19:44:01Z"
+  "updated_at": "2026-11-28T19:44:03Z"
 }
