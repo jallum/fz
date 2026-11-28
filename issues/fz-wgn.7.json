@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:05:21Z",
+  "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m).\n\nThe pid generation is 12 bits (src proc_table.rs:15-24), so after 4096 reuses of a slot a stale pid can name a new process. Once exit signals exist, Process.exit(stale, :kill) could kill an unrelated process.\nDone when: a pid names one process for the program's life (a stale pid is never resolved to a later occupant of its slot), with a fixture or test that drives a slot past 4096 reuses.",
+  "id": "fz-wgn.7",
+  "labels": [],
+  "parent": "fz-wgn",
+  "priority": 3,
+  "status": "open",
+  "title": "A pid names one process for the program's life",
+  "type": "bug",
+  "updated_at": "2026-11-28T22:05:21Z"
+}
