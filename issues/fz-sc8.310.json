@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:19:06Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A new process shell allocates once",
   "type": "task",
-  "updated_at": "2026-11-28T20:19:06Z"
+  "updated_at": "2026-11-28T20:19:07Z"
 }
