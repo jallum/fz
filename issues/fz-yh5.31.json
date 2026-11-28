@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T22:39:00Z",
-  "description": "Proposed by Optimize from fz-yh5.26 (2026-11-25); filed by the Coordinator. In the README's qsort (qsort([p | xs]) = append(qsort(lo), [p | qsort(hi)]), fed by partition), partition's list parameter comes out as any, so the recursion widens list(int) away. Consequence: #986's inline compare keeps its runtime slow path behind an INT test instead of a bare register cmp, and #985's tail read keeps its terminator-flag test. qsort 200k ints: 4,327 instr/element after #985/#986 vs BEAM 1,650.\n\nEvidence: #986 PR body; disassembly partition.{base,c1,c2}.s in Optimize's scratchpad yh5 dir. First step: locate the widening (likely the join of the recursive call's argument type with the entry's).",
+  "description": "Proposed by Optimize from fz-yh5.26 (2026-11-25); filed by the Coordinator. In the README's qsort (qsort([p | xs]) = append(qsort(lo), [p | qsort(hi)]), fed by partition), partition's list parameter comes out as any, so the recursion widens list(int) away. Consequence: #986's inline compare keeps its runtime slow path behind an INT test instead of a bare register cmp, and #985's tail read keeps its terminator-flag test. qsort 200k ints: 4,327 instr/element after #985/#986 vs BEAM 1,650.\n\nEvidence: #986 PR body; disassembly partition.{base,c1,c2}.s in Optimize's scratchpad yh5 dir. First step: locate the widening (likely the join of the recursive call's argument type with the entry's).\n\nContradiction (fz-engine, 2026-11-28): an agent found NO `any` at activation level for the README qsort on develop, contrary to this ticket's wording. A second agent (../fz-edge, detached at origin/develop) is tracing where the widening actually is (binding types, dispatch roots or backend lanes) with a corpus census of every site that writes an unearned `any`. Re-scope this description from that result.",
   "id": "fz-yh5.31",
   "labels": [],
   "parent": "fz-yh5",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "qsort's list keeps the type list(int) through its recursion",
   "type": "bug",
-  "updated_at": "2026-11-25T22:39:04Z"
+  "updated_at": "2026-11-28T16:23:53Z"
 }
