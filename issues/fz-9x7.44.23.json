@@ -4,14 +4,15 @@
   "blocks": [
     "fz-9x7.69"
   ],
+  "closed_at": "2026-11-28T22:17:52Z",
   "created": "2026-11-28T18:32:36Z",
   "description": "Since fz-9x7.44.8 (#1013, de70663b0) the JSON decoder allocates a fresh list cell for each array element, where before it reused cells in place.\n\nEvidence (Make Distiller Fast, 2026-11-28). Bisect over 0d385c090..db5349db4 with allocation telemetry, on 1,000 lines of `[1,2,3,4]`:\n- fbd770c9e (the commit before de70663b0): 5,021 list_cons allocations.\n- de70663b0, and every later commit tested up to db5349db4: 9,017, so +4 per 4-element line.\n- Real input, parse-only: list_cons 1,896,973 -\u003e 3,169,880 (+1,272,907 allocations, +20.4 MB allocated).\n- Disassembly of exact5: `reverse` lacks the in-place reuse sequence (21 instructions at 0d385c090) and allocates a fresh 16-byte cell per element. This comes from reading the disassembly; it is not yet traced to a source line.\n- #1013's message says \"a Stored list head reaches fz_list_reuse_or_cons_parts as it is\"; its \"What rises\" section does not list this, so the rise looks unintended.\n- Probe: cons5/cons.sh in Make Distiller Fast's hunt directory. It is a telemetry count, no timing.\n- Not checked: whether fz-9x7.44.17/.44.20 were meant to restore reuse (merged; the count is still 9,017), and whether lists of non-number elements are affected.\n\nFails before, passes after: a telemetry test pins the list_cons count on the 1,000-line `[1,2,3,4]` probe at the pre-de70663b0 figure (5,021), so a reused cell is reused again.\nAcceptance: full gate green; no pin rises unexplained.\n\nResearch (Callables, 2026-11-28; page https://claude.ai/artifact/1bB9sFKqnT3vpEwcBgVAiH, with the user):\n- Cause, support.rs:75-79: #1013 made inline cons reuse bail out for a Stored head, because list_reuse.rs takes the head's kind as a compile-time constant.\n- Scope: JIT and AOT only, and only for heads that may be a number beside another kind. Interp is unaffected.\n- Proposed fix: the reuse row takes a Head whose kind is Known or Read at run time (three sites).",
   "id": "fz-9x7.44.23",
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A list cell reused before fz-9x7.44.8 is reused again: decoding an array allocates no fresh cell per element",
   "type": "bug",
-  "updated_at": "2026-11-28T19:09:48Z"
+  "updated_at": "2026-11-28T22:17:52Z"
 }
