@@ -1,6 +1,8 @@
 {
   "assignee": "Callables",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.45.2"
+  ],
   "blocks": [],
   "created": "2026-11-28T15:59:10Z",
   "description": "From: Callables. A deferral the user authorized when approving C1 revision 2 of fz-9x7.45.2 (page https://claude.ai/artifact/Rp3VwCpvwSvZ7dKUdG84ZU). Filed by the Coordinator.\n\nBuilds on fz-9x7.45.2 (rev 2):\n- Into is an ordinary derived body, with dest as a real parameter.\n- Return becomes Fill.\n- The need names its field.\n- dest travels in a one-word lane whose kind is constant.\nfz-9x7.45.2 covers direct calls; this ticket covers calls through a closure.\n\nDone when:\n- A closure call (`f.(t)`) whose result fills a list tail, or a tuple or struct field, gets the Into need.\n- The call goes through a callable wrapper variant that takes dest, so no continuation is made per element.\n- A three-path fixture with an Elixir oracle twin pins continuations and bytes.\n- No runtime pin rises.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A body-recursive call through a closure whose result fills a constructor field writes it into the caller's hole",
   "type": "feature",
-  "updated_at": "2026-11-28T15:59:11Z"
+  "updated_at": "2026-11-28T15:59:12Z"
 }
