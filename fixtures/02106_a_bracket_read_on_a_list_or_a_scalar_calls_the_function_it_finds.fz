@@ -1,0 +1,18 @@
+#---
+# purpose: reading a key out of a value that is a keyword list or an integer, then calling what was found, answers as Elixir does
+# oracle: self
+# oracle.stamp: ea0e0acce7233e4b
+#---
+#
+# `pick(true)` is a keyword list holding a function, and `pick(false)` is an
+# integer. The bracket read's base is that union: no map can reach it, so the
+# read is `Access.get/3` alone, and its answer is called.
+defmodule Main do
+  def pick(b) when is_boolean(b), do: if(b, do: [fun: &String.upcase/1], else: 1)
+
+  def main() do
+    IO.inspect(pick(true)[:fun].("ef"))
+  end
+end
+
+Main.main()

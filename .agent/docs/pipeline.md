@@ -434,6 +434,14 @@ the entry the call table names, and `calls` lists every call. Building the table
 refuses a body in which two entries name one call site. The table is indexed by
 call-site number, so a call site that pruning dropped answers `None`.
 
+Value origins (`collect_value_origins`) and delivered-value joins
+(`delivered_value_joins`) are read from the entries the analysis proved
+reachable (`ActivationAnalysis::reachable_entries`), as return origins are. A
+value defined in an unreachable entry is not published by the pruned body, so
+no origin of a reachable value names it: a bracket read whose base cannot be a
+map joins only the `Access.get/3` call's return. Lowering-time readers have no
+analysis yet and read every entry.
+
 - `ControlEntryOrigin::Clause` is a clause body entry.
 - `ControlEntryOrigin::Branch` is a compiler-made join/arm entry.
 - `ControlEntryOrigin::DeliveredResume { value }` is where a continuation-owned

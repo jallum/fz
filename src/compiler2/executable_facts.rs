@@ -14,7 +14,8 @@ use crate::dispatch_matrix::demand::DispatchDemand;
 use super::artifact::ExecutableDispatch;
 use super::body::{
     CallSiteId, ControlDestination, ControlEntryId, DeliveredValueJoin, DeliveredValueSource, LoweredBody,
-    LoweredClause, LoweredEntry, LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, delivered_value_joins,
+    LoweredClause, LoweredEntry, LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, consulted_entries,
+    delivered_value_joins,
 };
 use super::callsite_dispatch::{CallDestinations, call_destinations};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
@@ -363,9 +364,10 @@ pub(crate) fn project_executable_facts(
                 HashMap::default(),
             )
         } else {
-            let delivered_value_joins = delivered_value_joins(&body);
+            let reachable = analysis.reachable_entries.iter().copied().collect::<HashSet<_>>();
+            let delivered_value_joins = delivered_value_joins(&body, Some(&reachable));
             let value_sources = ValueSources::of(&body);
-            let value_origins = collect_value_origins(&body);
+            let value_origins = collect_value_origins(&body, Some(&reachable));
             let callable_origins: ValueMap<LocalCallableProducer> = value_origins
                 .keys()
                 .filter_map(|value| {
@@ -1050,7 +1052,13 @@ fn local_callable_origin_from<'a>(
     }
 }
 
-pub(crate) fn collect_value_origins(body: &LoweredBody) -> ValueMap<TransportOrigin> {
+/// Where each value of the body comes from. `reachable` limits the entries
+/// consulted to those an analysis proved reachable, as `collect_return_origins`
+/// reads them; `None` consults every entry.
+pub(crate) fn collect_value_origins(
+    body: &LoweredBody,
+    reachable: Option<&HashSet<ControlEntryId>>,
+) -> ValueMap<TransportOrigin> {
     let mut origins = ValueMap::with_capacity(body.value_count());
     let LoweredBody::Clauses { clauses, entries, .. } = body;
     for (index, clause) in clauses.iter().enumerate() {
@@ -1067,7 +1075,7 @@ pub(crate) fn collect_value_origins(body: &LoweredBody) -> ValueMap<TransportOri
             );
         }
     }
-    for (owner, entry) in entries.iter().enumerate() {
+    for (owner, entry) in consulted_entries(entries, reachable) {
         for (value, origin) in entry.steps.iter().filter_map(step_transport_origin) {
             origins.insert(value, origin);
         }
@@ -1076,7 +1084,7 @@ pub(crate) fn collect_value_origins(body: &LoweredBody) -> ValueMap<TransportOri
                 origins.insert(
                     argument.parameter,
                     TransportOrigin::OutcomeSubject {
-                        owner: SubjectOwner::Entry(ControlEntryId::from_u32(owner as u32)),
+                        owner: SubjectOwner::Entry(owner),
                         subject: argument.subject,
                     },
                 );
@@ -1089,7 +1097,7 @@ pub(crate) fn collect_value_origins(body: &LoweredBody) -> ValueMap<TransportOri
             );
         }
     }
-    for (delivered, join) in delivered_value_joins(body) {
+    for (delivered, join) in delivered_value_joins(body, reachable) {
         let mut sources =
             join.sources
                 .into_iter()

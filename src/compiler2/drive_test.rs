@@ -121,7 +121,7 @@ fn compiler2_pinned_equality_does_not_define_or_merge_value_origins() {
     assert_resolved(compiler.drive(), "pinned constraint body");
 
     let body = lowered_body(&bodies, function);
-    let origins = collect_value_origins(&body);
+    let origins = collect_value_origins(&body, None);
     let LoweredBody::Clauses { entries, .. } = &body;
 
     let (source, value) = entries
@@ -1186,7 +1186,7 @@ fn compiler2_receive_outcomes_own_typed_semantic_and_physical_arguments() {
             .world()
             .executable_facts(&executable.key)
             .expect("executable facts");
-        let origins = collect_value_origins(facts.body());
+        let origins = collect_value_origins(facts.body(), None);
         let LoweredBody::Clauses { entries, .. } = facts.body();
 
         for (owner, entry) in entries.iter().enumerate() {
@@ -27135,4 +27135,70 @@ fn compiler2_native_list_clause_pair_on_an_unproven_value_asks_the_kind_of_a_sto
             .any(|line| line.contains(" = icmp eq ") && line.ends_with(&list_kind)),
         "[] holds only under the list kind:\n{clif}"
     );
+}
+
+/// A bracket read whose base cannot be a map has no live map arm. The values
+/// that arm defines are not published, so no value origin may name one.
+#[test]
+fn compiler2_value_origins_name_no_value_of_an_unreachable_entry() {
+    use super::body::{ControlEntryId, step_defined_values};
+    use super::executable_facts::TransportOrigin;
+
+    fn named_values(origin: &TransportOrigin, out: &mut Vec<ValueId>) {
+        match origin {
+            TransportOrigin::LocalValue(value) => out.push(*value),
+            TransportOrigin::Join(alternatives) => alternatives.iter().for_each(|each| named_values(each, out)),
+            _ => {}
+        }
+    }
+
+    let tel = ConfiguredTelemetry::new();
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("list_or_scalar_bracket_read.fz".into()),
+        text: "defmodule Main do
+  def pick(b) when is_boolean(b), do: if(b, do: [n: 1], else: 1)
+  def main(), do: pick(true)[:n]
+end"
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: Some("Main".into()),
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).expect("the read runs");
+    let backend = compiler.retained_backend_program(root);
+    let mut unreachable_entries_seen = 0;
+    for executable in backend.executables() {
+        let facts = compiler
+            .world()
+            .executable_facts(&executable.key)
+            .expect("executable facts");
+        let LoweredBody::Clauses { entries, .. } = facts.body();
+        let reachable = &facts.analysis().reachable_entries;
+        let mut dead_values = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            if !reachable.contains(&ControlEntryId::from_u32(index as u32)) {
+                unreachable_entries_seen += 1;
+                dead_values.extend(entry.steps.iter().flat_map(step_defined_values));
+            }
+        }
+        for index in 0..facts.body().value_count() {
+            let Some(origin) = facts.value_origin(ValueId::from_u32(index as u32)) else {
+                continue;
+            };
+            let mut named = Vec::new();
+            named_values(origin, &mut named);
+            for value in named {
+                assert!(
+                    !dead_values.contains(&value),
+                    "{:?} has an origin that names {value:?}, a value of an unreachable entry",
+                    executable.key
+                );
+            }
+        }
+    }
+    assert!(unreachable_entries_seen > 0, "the map arm of the read is unreachable");
 }
