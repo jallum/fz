@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:56:36Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct's field count is in its header, so map_size of any struct is a header read",
   "type": "task",
-  "updated_at": "2026-11-28T18:56:36Z"
+  "updated_at": "2026-11-28T18:56:38Z"
 }
