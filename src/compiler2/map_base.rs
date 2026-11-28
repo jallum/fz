@@ -13,8 +13,13 @@
 //! by `or`, which is monotone and finite, and so rows and walk scopes can carry
 //! them without the towers a carried `Ty` would grow.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+
+use super::identity::FunctionId;
 use super::types::{Ty, Types};
 use crate::diag::{Diagnostic, codes};
+use crate::source::Span;
 
 use super::body::{MapAccess, MapBaseSite};
 
@@ -56,6 +61,10 @@ impl MapReach {
         }
     }
 
+    pub(crate) fn is_dynamic(self) -> bool {
+        self.dynamic
+    }
+
     pub(crate) fn join(self, other: Self) -> Self {
         Self {
             maps: self.maps || other.maps,
@@ -70,14 +79,102 @@ impl MapReach {
     }
 }
 
-/// Column-wise join of two equally long reach rows.
-pub(crate) fn join_reach_rows(into: &mut [MapReach], other: &[MapReach]) -> bool {
-    let mut grew = false;
-    for (slot, reach) in into.iter_mut().zip(other) {
-        if slot.grows_by(*reach) {
-            *slot = slot.join(*reach);
-            grew = true;
+/// A call in user code that handed a library function a value. A warning
+/// proven inside the library reaches the user here, at the call that made the
+/// library's entry type, naming the library function it called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct UserCall {
+    pub(crate) span: Span,
+    pub(crate) callee: FunctionId,
+}
+
+/// What a value admitted where its callers passed it, and which user calls
+/// stand behind that.
+///
+/// `calls` names each user call that handed a library function this value,
+/// with what it passed; `rest` is everything no user call accounts for (a user
+/// function's caller, a value a library function derived). A library function
+/// that passes its parameter on to another library function passes `calls`
+/// unchanged, so the origin is the outermost user call however many library
+/// frames lie between. The set is bounded by the program's user call sites,
+/// and it only grows as rows merge.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Entered {
+    rest: MapReach,
+    calls: BTreeMap<UserCall, MapReach>,
+}
+
+impl From<MapReach> for Entered {
+    fn from(rest: MapReach) -> Self {
+        Self {
+            rest,
+            calls: BTreeMap::new(),
         }
+    }
+}
+
+impl Entered {
+    /// What `call` handed its callee: the call's own fact, with nothing else
+    /// standing behind it.
+    pub(crate) fn by_call(call: UserCall, passed: MapReach) -> Self {
+        Self {
+            rest: MapReach::NONE,
+            calls: BTreeMap::from([(call, passed)]),
+        }
+    }
+
+    /// Everything the value admitted, whichever call sent it.
+    pub(crate) fn reach(&self) -> MapReach {
+        self.calls.values().fold(self.rest, |all, passed| all.join(*passed))
+    }
+
+    pub(crate) fn rest(&self) -> MapReach {
+        self.rest
+    }
+
+    pub(crate) fn calls(&self) -> impl Iterator<Item = (&UserCall, MapReach)> {
+        self.calls.iter().map(|(call, passed)| (call, *passed))
+    }
+
+    pub(crate) fn has_calls(&self) -> bool {
+        !self.calls.is_empty()
+    }
+
+    /// Takes in what `other` says. Answers whether this grew.
+    pub(crate) fn absorb(&mut self, other: &Self) -> bool {
+        let mut grew = self.rest.grows_by(other.rest);
+        self.rest = self.rest.join(other.rest);
+        for (call, passed) in &other.calls {
+            match self.calls.entry(*call) {
+                Entry::Vacant(slot) => {
+                    slot.insert(*passed);
+                    grew = true;
+                }
+                Entry::Occupied(mut slot) if slot.get().grows_by(*passed) => {
+                    let joined = slot.get().join(*passed);
+                    slot.insert(joined);
+                    grew = true;
+                }
+                Entry::Occupied(_) => {}
+            }
+        }
+        grew
+    }
+
+    /// This, plus whatever of `typed` it does not already cover.
+    pub(crate) fn covering(mut self, typed: MapReach) -> Self {
+        if self.reach().grows_by(typed) {
+            self.rest = self.rest.join(typed);
+        }
+        self
+    }
+}
+
+/// Column-wise join of two equally long entry rows.
+pub(crate) fn join_entry_rows(into: &mut [Entered], other: &[Entered]) -> bool {
+    let mut grew = false;
+    for (slot, entered) in into.iter_mut().zip(other) {
+        grew |= slot.absorb(entered);
     }
     grew
 }
@@ -118,16 +215,35 @@ pub(crate) fn base_verdict(at_site: MapReach, entered: MapReach) -> BaseVerdict 
 pub(crate) struct BaseObservation {
     pub(crate) site: MapBaseSite,
     /// The row's entry types, which tell the rows of different callers apart.
-    pub(crate) row: std::rc::Rc<[MapReach]>,
+    pub(crate) row: std::rc::Rc<[Entered]>,
     pub(crate) at_site: MapReach,
     /// The base's type as printed for the error, joined over scopes.
     pub(crate) shown: Option<Ty>,
-    pub(crate) entered: MapReach,
+    pub(crate) entered: Entered,
 }
 
 impl BaseObservation {
+    /// The verdict on what no user call accounts for. A base that user calls
+    /// account for entirely is judged at those calls instead.
     pub(crate) fn verdict(&self) -> BaseVerdict {
-        base_verdict(self.at_site, self.entered)
+        if self.entered.has_calls() && self.entered.rest() == MapReach::NONE {
+            return BaseVerdict::Silent;
+        }
+        base_verdict(self.at_site, self.entered.rest())
+    }
+
+    /// The verdict on each user call that handed the base's function a value.
+    /// A call that passed no non-map has nothing to answer for, however the
+    /// function's other callers fare.
+    pub(crate) fn call_verdicts(&self) -> impl Iterator<Item = (UserCall, BaseVerdict)> + '_ {
+        self.entered.calls().map(|(call, passed)| {
+            let verdict = if passed.others {
+                base_verdict(self.at_site, passed)
+            } else {
+                BaseVerdict::Silent
+            };
+            (*call, verdict)
+        })
     }
 }
 
@@ -150,6 +266,30 @@ pub(crate) fn maybe_not_a_map_warning(site: &MapBaseSite) -> Diagnostic {
         site.span,
     )
     .with_label(format!("this {}'s base may not be a map", site_noun(site)))
+}
+
+/// The warning for a user call that handed `callee` a value that may not be a
+/// map, where `callee` reads or updates it as a map.
+pub(crate) fn maybe_not_a_map_warning_at_call(site: &MapBaseSite, call: &UserCall, callee: &str) -> Diagnostic {
+    let (what, _) = site_words(site);
+    Diagnostic::warning(
+        codes::TYPE_MAYBE_NOT_A_MAP,
+        format!("this call hands `{callee}` a value that may not be a map, and there {what}"),
+        call.span,
+    )
+    .with_label("this call's argument may not be a map")
+}
+
+/// The error for a user call that handed `callee` a value that is never a
+/// map, where `callee` reads or updates it as a map.
+pub(crate) fn not_a_map_error_at_call(site: &MapBaseSite, call: &UserCall, callee: &str) -> Diagnostic {
+    let (what, _) = site_words(site);
+    Diagnostic::error(
+        codes::TYPE_NOT_A_MAP,
+        format!("this call hands `{callee}` a value that is never a map, and there {what}"),
+        call.span,
+    )
+    .with_label("this call's argument is never a map")
 }
 
 fn site_noun(site: &MapBaseSite) -> &'static str {

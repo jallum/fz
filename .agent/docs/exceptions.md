@@ -715,6 +715,31 @@ whose arms hand a callee a map and an integer is one call passing `map | integer
 A narrowed value remembers what it entered as (`SemanticValues::narrow`), and a
 value defined in the body entered as its own type.
 
+What a column entered as is an `Entered`: the `MapReach` that no user call
+accounts for (`rest`), and a set of user calls, each with the `MapReach` it
+passed. A call in user code that hands a library function (a runtime module, or
+the prelude) its arguments is the origin of what they admitted: the callee's row
+holds `Entered::by_call(UserCall { span, callee }, passed)`, where `passed` is the
+argument's type at the call, or its entry when the callers sent it as `any`. A
+library function that passes its parameter on to another library function passes
+its `Entered` unchanged, so the origin is the outermost user call however many
+library frames lie between, and a value a library function derives is `rest`.
+Rows that merge join the sets: the same call joins the reach it passed, a new call
+is added, and the set is bounded by the program's user call sites. A call with no
+source span (`Span::DUMMY`) is no user call. The set is judged, never keyed: it is
+no part of an activation's key or a row's identity, and a change of it re-runs
+the activation (`ActivationInputAlternatives::equivalent` compares entries).
+
+`judge_map_bases` judges the `rest` of a site's base as above, at the site. It
+judges each user call of the set on its own (`BaseObservation::call_verdicts`):
+a call that passed no non-map is silent whatever its siblings passed, a call that
+passed a map and a non-map is a warning, and a call that passed no map is an
+error, each reported at that call with a message that names the library function
+(`Exception.message/1`) and the access it makes. So `Exception.message(e)` with
+`e :: integer | map` warns at that call, once per call site, and not at the
+`exception.__struct__` read inside `lib/exception.fz`. A site whose base no user
+call accounts for (a base the library derived) still reports at the site.
+
 The verdict is the walk's last word. The semantic walk reaches a site (an update
 or a field read) once per scope, and a base that is a map on one scope and an
 integer on another is neither, so each visit joins into one observation per site

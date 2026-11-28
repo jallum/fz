@@ -44,7 +44,7 @@ use super::identity::{
 use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot};
 use super::keying::{BodyKeying, BodyKeyingMap, InputDemand, InputDemandMap, StaticCalleeMap, StaticReachMap};
 use super::macro_run::{ExpansionAnswer, MacroExpansion, MacroRun, MacroRunOutput};
-use super::map_base::MapReach;
+use super::map_base::{Entered, MapReach};
 use super::module_interface::{
     InterfaceCallableKind, InterfaceExpectation, InterfaceRequester, ModuleInterface, ModuleReferenceExpectation,
     ModuleReferenceExpectationMap, ReferencingCall,
@@ -1126,15 +1126,16 @@ impl World {
         next
     }
 
-    /// What each column admitted where the caller passed it: the columns as
-    /// typed, joined with what the caller passed before narrowing them.
-    fn entry_reach(&mut self, columns: &[Ty], passed: &[MapReach]) -> Vec<MapReach> {
+    /// What each column admitted where the caller passed it: what the caller
+    /// passed before narrowing it, plus whatever of the columns as typed that
+    /// says does not cover.
+    fn entry_reach(&mut self, columns: &[Ty], passed: &[Entered]) -> Vec<Entered> {
         columns
             .iter()
             .enumerate()
             .map(|(index, column)| {
                 let typed = MapReach::of(&mut self.types, column);
-                passed.get(index).map_or(typed, |passed| typed.join(*passed))
+                passed.get(index).cloned().unwrap_or_default().covering(typed)
             })
             .collect()
     }

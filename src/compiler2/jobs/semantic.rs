@@ -26,7 +26,10 @@ use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised, function_id_of_closure_target};
-use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
+use super::super::map_base::{
+    BaseObservation, BaseVerdict, Entered, MapReach, UserCall, join_entry_rows, maybe_not_a_map_warning,
+    maybe_not_a_map_warning_at_call, not_a_map_error, not_a_map_error_at_call,
+};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
@@ -54,10 +57,10 @@ struct SemanticValues {
     unknown: BTreeSet<ValueId>,
     /// What a narrowed value admitted before the narrowing, where that differs
     /// from what its type now admits. A value absent here entered as typed.
-    entered: BTreeMap<ValueId, MapReach>,
+    entered: BTreeMap<ValueId, Entered>,
     /// What each input of the row this walk follows admitted where its callers
     /// passed it. It tells the walks of one function's different callers apart.
-    row: Rc<[MapReach]>,
+    row: Rc<[Entered]>,
 }
 
 impl SemanticValues {
@@ -72,7 +75,7 @@ impl SemanticValues {
 
     /// Binds an input of the row: typed as `ty`, which a clause head may have
     /// narrowed from what the caller `entered` it as.
-    fn bind_input(&mut self, types: &mut Types, value: ValueId, ty: Ty, entered: MapReach) {
+    fn bind_input(&mut self, types: &mut Types, value: ValueId, ty: Ty, entered: Entered) {
         self.types.insert(value, ty);
         self.keep_entry(types, value, entered);
     }
@@ -85,9 +88,9 @@ impl SemanticValues {
         self.keep_entry(types, value, entered);
     }
 
-    fn keep_entry(&mut self, types: &mut Types, value: ValueId, entered: MapReach) {
-        let now = self.types.get(&value).map(|ty| MapReach::of(types, ty));
-        if now == Some(entered) {
+    fn keep_entry(&mut self, types: &mut Types, value: ValueId, entered: Entered) {
+        let now = self.types.get(&value).map(|ty| Entered::from(MapReach::of(types, ty)));
+        if now.as_ref() == Some(&entered) {
             self.entered.remove(&value);
         } else {
             self.entered.insert(value, entered);
@@ -96,13 +99,14 @@ impl SemanticValues {
 
     /// What `value` admitted where it entered: its binding for a narrowed
     /// value, its own type for any other.
-    fn entered(&self, types: &mut Types, value: ValueId) -> MapReach {
+    fn entered(&self, types: &mut Types, value: ValueId) -> Entered {
         match self.entered.get(&value) {
-            Some(entered) => *entered,
+            Some(entered) => entered.clone(),
             None => self
                 .types
                 .get(&value)
-                .map_or(MapReach::NONE, |ty| MapReach::of(types, ty)),
+                .map_or(MapReach::NONE, |ty| MapReach::of(types, ty))
+                .into(),
         }
     }
 
@@ -112,7 +116,7 @@ impl SemanticValues {
             self.types.insert(value, *ty);
         }
         if let Some(entered) = from.entered.get(&value) {
-            self.entered.insert(value, *entered);
+            self.entered.insert(value, entered.clone());
         }
     }
 
@@ -181,7 +185,7 @@ impl EntryWalkTable {
             return;
         };
         standing.at_site = standing.at_site.join(observed.at_site);
-        standing.entered = standing.entered.join(observed.entered);
+        standing.entered.absorb(&observed.entered);
         standing.shown = match (standing.shown, observed.shown) {
             (Some(left), Some(right)) => Some(world.types_mut().union(left, right)),
             (left, right) => left.or(right),
@@ -228,7 +232,7 @@ struct ActivationContribution {
     inputs: Vec<Ty>,
     /// What each input admitted where the caller passed it, before any
     /// narrowing of the caller's own. Empty until the call that sent it says.
-    passed: Vec<MapReach>,
+    passed: Vec<Entered>,
 }
 
 impl ActivationContribution {
@@ -242,31 +246,82 @@ impl ActivationContribution {
 
     /// Records what the call's arguments were before the caller narrowed
     /// them. They are the last inputs: a closure's captures come first.
-    fn passed_as(&mut self, args: &[MapReach]) {
+    fn passed_as(&mut self, args: Vec<Entered>) {
         let Some(captures) = self.inputs.len().checked_sub(args.len()) else {
             return;
         };
-        self.passed = std::iter::repeat_n(MapReach::NONE, captures)
-            .chain(args.iter().copied())
-            .collect();
+        self.passed = std::iter::repeat_n(Entered::default(), captures).chain(args).collect();
     }
 }
 
 impl CallEmission {
-    fn passed_as(&mut self, args: &[MapReach]) {
+    /// Records what the call's arguments entered as, for each callee. Where
+    /// user code hands a library function its arguments, the call itself is
+    /// the origin of what they admitted: the library's own findings about them
+    /// are the call's to answer for.
+    fn passed_as(
+        &mut self,
+        world: &mut World,
+        caller: &ActivationKey,
+        call_span: Span,
+        values: &SemanticValues,
+        args: &[CallArg],
+    ) {
+        let entered: Vec<Entered> = args
+            .iter()
+            .map(|arg| values.entered(world.types_mut(), arg.value))
+            .collect();
+        let from_user = call_span != Span::DUMMY && !is_library(world, caller.function);
         for activation in &mut self.activations {
-            activation.passed_as(args);
+            let callee = activation.key.function;
+            if from_user && is_library(world, callee) {
+                let call = UserCall {
+                    span: call_span,
+                    callee,
+                };
+                let by_call = args
+                    .iter()
+                    .zip(&entered)
+                    .map(|(arg, entered)| {
+                        let passed = call_passed(world, values, arg.value, entered);
+                        Entered::by_call(call, passed)
+                    })
+                    .collect();
+                activation.passed_as(by_call);
+            } else {
+                activation.passed_as(entered.clone());
+            }
         }
     }
 }
 
+/// What the argument `value` admits at a call from user code: what it was
+/// typed as there, unless its callers sent it as `any`, where the type at the
+/// call may be a narrowing no caller takes.
+fn call_passed(world: &mut World, values: &SemanticValues, value: ValueId, entered: &Entered) -> MapReach {
+    let entered = entered.reach();
+    match values.get(&value) {
+        Some(ty) if !entered.is_dynamic() => MapReach::of(world.types_mut(), ty),
+        _ => entered,
+    }
+}
+
+/// Whether `function` is defined by the compiler's own library, not by the
+/// program being compiled.
+fn is_library(world: &World, function: FunctionId) -> bool {
+    world.is_runtime_module(world.function_ref(function).module)
+        || world
+            .function_source(function)
+            .is_some_and(|source| world.is_bootstrap(source.owner))
+}
+
 /// Joins what a call's arguments entered as into what the contributions of the
 /// same call already say.
-fn join_passed(into: &mut Vec<MapReach>, other: &[MapReach]) {
+fn join_passed(into: &mut Vec<Entered>, other: &[Entered]) {
     if into.is_empty() {
         into.extend_from_slice(other);
     } else {
-        super::super::map_base::join_reach_rows(into, other);
+        join_entry_rows(into, other);
     }
 }
 
@@ -275,7 +330,7 @@ fn join_passed(into: &mut Vec<MapReach>, other: &[MapReach]) {
 /// scope's contribution keeps its own narrowed inputs; what they entered as
 /// is the join over the scopes.
 fn join_passed_across_scopes(call: &mut CallEmission) {
-    let mut joined = HashMap::<(FunctionId, usize), Vec<MapReach>>::default();
+    let mut joined = HashMap::<(FunctionId, usize), Vec<Entered>>::default();
     for activation in &call.activations {
         join_passed(
             joined
@@ -402,7 +457,7 @@ pub(super) fn analyze_activation(
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
     let input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
-    let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
+    let row_entries: Vec<Rc<[Entered]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
 
     // `FunctionDefined`, `EntryDispatch(function)`, and `LoweredBody`
     // (non-extern only) are this job's start gate (`analyze_activation_gates`,
@@ -484,7 +539,7 @@ pub(super) fn analyze_activation(
                     .iter()
                     .copied()
                     .zip(clause_inputs.iter().cloned())
-                    .zip(row_entry.iter().copied())
+                    .zip(row_entry.iter().cloned())
                 {
                     values.bind_input(world.types_mut(), value, ty, entered);
                 }
@@ -1244,11 +1299,7 @@ fn analyze_tail(
                 }
             };
             if let Some(mut emission) = emission {
-                let passed = args
-                    .iter()
-                    .map(|arg| values.entered(world.types_mut(), arg.value))
-                    .collect::<Vec<_>>();
-                emission.passed_as(&passed);
+                emission.passed_as(world, activation, callsite.span(), values, args);
                 calls.push(emission);
             }
             deliver_call_return(
@@ -1289,11 +1340,7 @@ fn analyze_tail(
                 resolve_closure_call(world, tel, activation, *callsite, callee_ty, arg_types, walk.uses)?
             };
             if let Some(mut emission) = emission {
-                let passed = args
-                    .iter()
-                    .map(|arg| values.entered(world.types_mut(), arg.value))
-                    .collect::<Vec<_>>();
-                emission.passed_as(&passed);
+                emission.passed_as(world, activation, callsite.span(), values, args);
                 calls.push(emission);
             }
             deliver_call_return(
@@ -2103,11 +2150,7 @@ fn emit_return_did_not_converge(
     function: FunctionId,
     diverged: crate::compiler2::semantic::ReturnDiverged,
 ) -> FatalError {
-    let denotation = world.function_ref(function);
-    let name = match world.module_name(denotation.module) {
-        Some(module) => format!("{module}.{}/{}", denotation.display_name(), denotation.arity),
-        None => format!("{}/{}", denotation.display_name(), denotation.arity),
-    };
+    let name = function_label(world, function);
     let reached = world.types().display_for_diag(&diverged.reached);
     let message = format!(
         "the return type of `{name}` did not converge: it grew for {} rounds without repeating itself, \
@@ -3028,8 +3071,32 @@ fn judge_map_bases(
                 ));
             }
         }
+        for (call, verdict) in base.call_verdicts() {
+            let callee = function_label(world, call.callee);
+            match verdict {
+                BaseVerdict::Silent => {}
+                BaseVerdict::Warn => {
+                    world.note_warning_once(maybe_not_a_map_warning_at_call(&base.site, &call, &callee));
+                }
+                BaseVerdict::Error => {
+                    refused = Some(emit_job_diagnostic(
+                        tel,
+                        not_a_map_error_at_call(&base.site, &call, &callee),
+                    ));
+                }
+            }
+        }
     }
     refused.map_or(Ok(()), Err)
+}
+
+/// `Module.name/arity`, as a person names the function.
+fn function_label(world: &World, function: FunctionId) -> String {
+    let denotation = world.function_ref(function);
+    match world.module_name(denotation.module) {
+        Some(module) => format!("{module}.{}/{}", denotation.display_name(), denotation.arity),
+        None => format!("{}/{}", denotation.display_name(), denotation.arity),
+    }
 }
 
 fn emit_spec_violation(

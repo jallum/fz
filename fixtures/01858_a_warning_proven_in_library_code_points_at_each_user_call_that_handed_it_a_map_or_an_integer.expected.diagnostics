@@ -1,0 +1,14 @@
+warning[type/maybe-not-a-map]: this call hands `Exception.message/1` a value that may not be a map, and there `exception.__struct__` reads a field of a map
+  --> fixtures/01858_a_warning_proven_in_library_code_points_at_each_user_call_that_handed_it_a_map_or_an_integer.fz:9:5
+   |
+9 |     Exception.message(pick(n))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ this call's argument may not be a map
+   |
+
+warning[type/maybe-not-a-map]: this call hands `Exception.message/1` a value that may not be a map, and there `exception.__struct__` reads a field of a map
+  --> fixtures/01858_a_warning_proven_in_library_code_points_at_each_user_call_that_handed_it_a_map_or_an_integer.fz:15:5
+   |
+15 |     Exception.message(pick(n))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ this call's argument may not be a map
+   |
+

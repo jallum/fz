@@ -1839,18 +1839,20 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         activations: lifecycle(195, 195, 0),
         callsites: lifecycle(248, 248, 0),
         shifts: shifts(25, 75),
-        analyze_evaluations: 593,
+        // A row's entry (the user calls behind it) is part of what an activation
+        // is run on, so a call that joins a standing row runs it again.
+        analyze_evaluations: 599,
         analyze_zero_change: 25,
-        total_evaluations: 1210,
+        total_evaluations: 1216,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
         activations: lifecycle(223, 223, 0),
         callsites: lifecycle(384, 384, 0),
         shifts: shifts(44, 91),
-        analyze_evaluations: 663,
-        analyze_zero_change: 23,
-        total_evaluations: 1658,
+        analyze_evaluations: 687,
+        analyze_zero_change: 25,
+        total_evaluations: 1682,
     },
 ];
 

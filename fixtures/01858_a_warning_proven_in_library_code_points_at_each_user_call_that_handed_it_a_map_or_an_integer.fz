@@ -1,0 +1,38 @@
+#---
+# purpose: "each user call that hands a library function a map or an integer gets the warning, at the call; a call that hands it a map gets none; the integer raises at run time, as in Elixir"
+# oracle: self
+# oracle.stamp: 8afd251b2ee3a14a
+#---
+defmodule Main do
+  def opaque(x), do: Enum.at([x, String.to_atom("a")], 0)
+
+  def pick(n) do
+    if n > 5, do: %ArgumentError{message: "boom"}, else: 7
+  end
+
+  def first(n) do
+    Exception.message(pick(n))
+  rescue
+    _ -> :raised
+  end
+
+  def second(n) do
+    Exception.message(pick(n))
+  rescue
+    _ -> :raised
+  end
+
+  def third() do
+    Exception.message(%ArgumentError{message: "plain"})
+  end
+
+  def main() do
+    IO.inspect(first(opaque(9)))
+    IO.inspect(first(opaque(1)))
+    IO.inspect(second(opaque(9)))
+    IO.inspect(second(opaque(1)))
+    IO.inspect(third())
+  end
+end
+
+Main.main()

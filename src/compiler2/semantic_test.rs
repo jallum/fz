@@ -212,7 +212,7 @@ mod tests {
 
     use super::super::*;
     use crate::compiler2::drive::JobEffects;
-    use crate::compiler2::map_base::MapReach;
+    use crate::compiler2::map_base::{Entered, MapReach, UserCall};
     use crate::compiler2::{ExecutableNeed, FactKey, Job, RootId, World};
     use crate::telemetry::ConfiguredTelemetry;
     use crate::types::{ClosureTarget, Sigma};
@@ -220,7 +220,7 @@ mod tests {
     /// A row whose callers passed its columns as typed: it says nothing about what
     /// they entered as, which the tests of the column antichain do not ask.
     fn typed_row(columns: Vec<crate::compiler2::types::Ty>) -> ActivationInputRow {
-        let entry = vec![MapReach::NONE; columns.len()];
+        let entry = vec![Entered::default(); columns.len()];
         ActivationInputRow::new(columns, entry)
     }
     use fz_engine::FactUse;
@@ -918,9 +918,9 @@ mod tests {
         let int = world.types_mut().int();
         let atom = world.types_mut().atom();
         let any = world.types_mut().any();
-        let integer_entry = vec![MapReach::of(world.types_mut(), &int)];
-        let dynamic_entry = vec![MapReach::of(world.types_mut(), &any)];
-        let row_of = |column, entry: &Vec<MapReach>| ActivationInputRow::new(vec![column], entry.clone());
+        let integer_entry = vec![Entered::from(MapReach::of(world.types_mut(), &int))];
+        let dynamic_entry = vec![Entered::from(MapReach::of(world.types_mut(), &any))];
+        let row_of = |column, entry: &Vec<Entered>| ActivationInputRow::new(vec![column], entry.clone());
 
         let mut rows = ActivationInputAlternatives::from_row(row_of(int, &integer_entry));
         let widened = rows.join_assign(
@@ -935,15 +935,83 @@ mod tests {
         let union = world.types_mut().union(int, atom);
         let wide_row = ActivationInputAlternatives::from_row(ActivationInputRow::new(
             vec![union],
-            vec![MapReach::of(world.types_mut(), &union)],
+            vec![Entered::from(MapReach::of(world.types_mut(), &union))],
         ));
         dominated.join_assign(&wide_row, world.types_mut());
         assert_eq!(dominated.rows().len(), 1, "the wider row covers the narrower one");
-        let entered = dominated.rows()[0].entry()[0];
+        let entered = dominated.rows()[0].entry()[0].reach();
         assert!(
             !entered.grows_by(MapReach::of(world.types_mut(), &int)),
             "the row that covered it kept what the dominated row's caller passed"
         );
+    }
+
+    /// Two user calls that hand one library function the same column are one
+    /// row, and the row names both calls with what each passed: a call that
+    /// passed a plain map is not charged with what the other passed.
+    #[test]
+    fn rows_that_merge_keep_each_user_call_and_what_it_passed() {
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let map = world.types_mut().map_top();
+        let mixed = world.types_mut().union(int, map);
+        let callee = FunctionId::from_coordinate(0);
+        let call = |start| UserCall {
+            span: crate::source::Span::new(crate::source::SourceVersion::from_index(1), start, start + 1),
+            callee,
+        };
+        let plain = MapReach::of(world.types_mut(), &map);
+        let both = MapReach::of(world.types_mut(), &mixed);
+        let row_of = |call, passed| {
+            ActivationInputAlternatives::from_row(ActivationInputRow::new(
+                vec![mixed],
+                vec![Entered::by_call(call, passed)],
+            ))
+        };
+
+        let mut rows = row_of(call(1), plain);
+        assert!(
+            rows.join_assign(&row_of(call(2), both), world.types_mut()),
+            "a new call is news"
+        );
+        assert!(
+            !rows.join_assign(&row_of(call(2), both), world.types_mut()),
+            "a call already named with what it passed is not"
+        );
+
+        assert_eq!(rows.rows().len(), 1, "the calls are no part of a row's identity");
+        let calls: Vec<_> = rows.rows()[0].entry()[0]
+            .calls()
+            .map(|(call, passed)| (call.span.start, passed))
+            .collect();
+        assert_eq!(calls, vec![(1, plain), (2, both)]);
+    }
+
+    /// A second user call that joins a standing library row moves the row, so
+    /// the activation is judged again and the call gets its warning. Rows that
+    /// differ only by the calls behind them are not equivalent to the scheduler.
+    #[test]
+    fn a_second_user_call_joining_a_row_is_not_equivalent_to_the_row_without_it() {
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let map = world.types_mut().map_top();
+        let mixed = world.types_mut().union(int, map);
+        let both = MapReach::of(world.types_mut(), &mixed);
+        let call = |start| UserCall {
+            span: crate::source::Span::new(crate::source::SourceVersion::from_index(1), start, start + 1),
+            callee: FunctionId::from_coordinate(0),
+        };
+        let row_of = |call| {
+            ActivationInputAlternatives::from_row(ActivationInputRow::new(
+                vec![mixed],
+                vec![Entered::by_call(call, both)],
+            ))
+        };
+        let standing = row_of(call(1));
+        let mut joined = standing.clone();
+        joined.join_assign(&row_of(call(2)), world.types_mut());
+        assert!(standing.equivalent(&standing.clone(), world.types()));
+        assert!(!standing.equivalent(&joined, world.types()));
     }
 
     /// A `[]`-seeded accumulator and the accumulator built from it are one

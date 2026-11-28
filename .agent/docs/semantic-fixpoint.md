@@ -36,11 +36,13 @@ ActivationInputs(key) # correlated caller evidence (cumulative; per-publisher
 ```
 
 Each publication is one `ActivationInputRow`: columns that arrived together
-from one call analysis and may only be read together. A row also carries `entry`, one `MapReach` per column: what the
-column's value admitted where the caller passed it, before any narrowing (see
+from one call analysis and may only be read together. A row also carries `entry`, one `Entered` per column: what the
+column's value admitted where the caller passed it, before any narrowing, and the
+user calls that handed it to a library function with what each passed (see
 [exceptions](exceptions.md) for how a map update or a field read reads it). Rows that merge by
 equivalence, dominance, emptiness fusion or the budget collapse join their
-entries, and the entry is never part of a row's identity. Rows join by set
+entries, and the entry is never part of a row's identity; a change of an entry
+is still a change of the aggregate, so the activation runs again. Rows join by set
 insertion — never by column-wise union, which would invent Cartesian input
 combinations (fz-9i4.7.10.2). Two compressions run at the insertion point
 (`ActivationInputAlternatives::insert_row`), and they are different

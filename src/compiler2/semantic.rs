@@ -15,7 +15,7 @@ use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan};
 use super::body::{CallSiteId, ControlEntryId, ValueId};
 use super::dispatch_reachability::ReachedEdges;
 use super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, cmp_activation_entry};
-use super::map_base::{MapReach, join_reach_rows};
+use super::map_base::{Entered, join_entry_rows};
 use super::types::{Ty, Types};
 use fz_engine::SemanticOrd;
 
@@ -1101,11 +1101,11 @@ pub struct ActivationInputRow {
     /// of this row stood to send. Rows that merge join their entries, so it
     /// only grows. It is judged, never keyed: the two rows of one function
     /// that differ only here are one row.
-    entry: Vec<MapReach>,
+    entry: Vec<Entered>,
 }
 
 impl ActivationInputRow {
-    pub fn new(columns: Vec<Ty>, entry: Vec<MapReach>) -> Self {
+    pub(crate) fn new(columns: Vec<Ty>, entry: Vec<Entered>) -> Self {
         debug_assert_eq!(columns.len(), entry.len());
         Self { columns, entry }
     }
@@ -1114,14 +1114,14 @@ impl ActivationInputRow {
         &self.columns
     }
 
-    pub(crate) fn entry(&self) -> &[MapReach] {
+    pub(crate) fn entry(&self) -> &[Entered] {
         &self.entry
     }
 
     /// Takes in the entry of a row this one stands for. Answers whether it
     /// grew.
-    fn absorb_entry(&mut self, other: &[MapReach]) -> bool {
-        join_reach_rows(&mut self.entry, other)
+    fn absorb_entry(&mut self, other: &[Entered]) -> bool {
+        join_entry_rows(&mut self.entry, other)
     }
 }
 
@@ -1131,7 +1131,7 @@ impl ActivationInputRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInput {
     pub columns: Vec<Ty>,
-    pub passed: Vec<MapReach>,
+    pub(crate) passed: Vec<Entered>,
 }
 
 impl From<Vec<Ty>> for ActivationInput {
@@ -1293,13 +1293,13 @@ impl ActivationInputAlternatives {
     /// they fuse to (`Types::fuse_rows_by_emptiness`): a `[]`-seeded
     /// accumulator and the accumulator built from it are one reduce, so they
     /// are one alternative, as a possibly-empty accumulator.
-    fn fusion_with(&self, types: &mut Types, row: &ActivationInputRow) -> Option<(usize, Vec<Ty>, Vec<MapReach>)> {
+    fn fusion_with(&self, types: &mut Types, row: &ActivationInputRow) -> Option<(usize, Vec<Ty>, Vec<Entered>)> {
         self.members.iter().enumerate().find_map(|(index, standing)| {
             let fused = types
                 .fuse_rows_by_emptiness(&row.columns, &standing.columns)
                 .or_else(|| types.fuse_rows_by_emptiness(&standing.columns, &row.columns))?;
             let mut entry = standing.entry.clone();
-            join_reach_rows(&mut entry, &row.entry);
+            join_entry_rows(&mut entry, &row.entry);
             Some((index, fused, entry))
         })
     }
@@ -1324,7 +1324,7 @@ impl ActivationInputAlternatives {
         }
         let mut entry = self.members[0].entry.clone();
         for row in &self.members[1..] {
-            join_reach_rows(&mut entry, &row.entry);
+            join_entry_rows(&mut entry, &row.entry);
         }
         self.collapsed = Some(ActivationInputRow::new(self.joined.clone(), entry));
     }
@@ -1386,7 +1386,7 @@ impl JoinContribution for ActivationInputAlternatives {
                 .members
                 .iter()
                 .zip(&other.members)
-                .all(|(left, right)| left.columns.equivalent(&right.columns, types))
+                .all(|(left, right)| left.columns.equivalent(&right.columns, types) && left.entry == right.entry)
     }
 }
 

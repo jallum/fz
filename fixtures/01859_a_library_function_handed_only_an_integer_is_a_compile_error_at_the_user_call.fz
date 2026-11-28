@@ -1,0 +1,8 @@
+#---
+# purpose: a user call that hands a library function that reads a field of its argument only an integer is a compile error at that call, not inside the library
+# expect: diagnostic
+# diagnostic.code: type/not-a-map
+#---
+def main() do
+  Exception.message(7)
+end
