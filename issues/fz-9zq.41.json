@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:48:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A recursive list whose only recursion is its own tail is the plain list type",
   "type": "bug",
-  "updated_at": "2026-11-28T15:48:57Z"
+  "updated_at": "2026-11-28T15:48:59Z"
 }
