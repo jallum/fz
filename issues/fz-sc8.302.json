@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T17:26:24Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A backend value with no transport decision is an error, not any",
   "type": "bug",
-  "updated_at": "2026-11-28T17:26:24Z"
+  "updated_at": "2026-11-28T17:26:26Z"
 }
