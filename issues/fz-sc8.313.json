@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T21:35:14Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The whole-root sibling-graph sharing pass is proven necessary or removed",
   "type": "task",
-  "updated_at": "2026-11-28T21:35:14Z"
+  "updated_at": "2026-11-28T21:35:15Z"
 }
