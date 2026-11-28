@@ -103,7 +103,7 @@ impl Heap {
 /// against the source view, and, like the copy, it keeps no record of what it
 /// has reached: a subterm reached twice is counted twice, as the copy makes it
 /// twice. A copied object has the size of its source, which
-/// `strict_object_size` states for the collector too. A number, an atom, a pid
+/// `object_size_of_kind` states for the collector too. A number, an atom, a pid
 /// or the empty list is its own copy and measures nothing.
 pub fn measure_deep_copy(values: &[Stored], src_heap: &HeapView) -> usize {
     let mut measure = CopyMeasure { src_heap, bytes: 0 };

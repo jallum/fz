@@ -2,12 +2,11 @@
 //! a value's object from from-space into to-space.
 
 use super::super::Heap;
-use super::super::ref_io::strict_object_size;
 use super::super::schema::SchemaRegistry;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
 use super::{CopiedObject, FromSpace};
-use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind};
-use std::ptr::{copy_nonoverlapping, write};
+use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, object_size_of_kind};
+use std::ptr::{copy_nonoverlapping, read, write};
 
 /// One collection's working state: what moves, where it goes, and the queue of
 /// copied objects whose own edges are still to be forwarded.
@@ -112,12 +111,20 @@ impl<'a> Tracer<'a> {
     }
 
     /// Move the object of `kind` at `p` into to-space unless an earlier visit
-    /// already did, and return its to-space address.
+    /// already did, and return its to-space address. The size comes from the
+    /// kind: a constant for a cell, a view, a BinRef or a resource, the schema
+    /// for a struct, and the header for the rest.
+    ///
+    /// Inlined with `forward`, so a trace that names the kind (a list's tail)
+    /// copies a constant size.
+    #[inline(always)]
     fn copy_object(&mut self, kind: ValueKind, p: *mut u8) -> *mut u8 {
         if let Some(forwarded) = forwarded_target(p, kind) {
             return forwarded;
         }
-        let size = strict_object_size(kind, p, self.schemas);
+        let schemas = self.schemas;
+        let size =
+            unsafe { object_size_of_kind(kind, p, |schema_id| schemas.get(schema_id).allocation_payload_size()) };
         let copy = self.copy_to_space(p, size);
         write_forwarding_marker(p, kind, copy);
         self.worklist.push(CopiedObject { ptr: copy, kind });
@@ -132,13 +139,40 @@ impl<'a> Tracer<'a> {
 
     /// Copy `size` bytes at `p` to where the heap's to-space bump places them,
     /// so to-space is the tip plus the overflow blocks it parks.
+    #[inline(always)]
     fn copy_to_space(&mut self, p: *mut u8, size: usize) -> *mut u8 {
         let dst = self.heap.bump_to_space(size);
-        unsafe {
-            copy_nonoverlapping(p, dst, size);
-        }
+        unsafe { copy_slots(p, dst, size) };
         dst
     }
+}
+
+/// Copy `size` bytes, whole 16-byte slots, from `src` to `dst`. An object of
+/// up to four slots, which is nearly every object, is copied as paired words;
+/// a larger one by the library copy.
+///
+/// # Safety
+/// `src` and `dst` must each span `size` bytes and must not overlap.
+#[inline(always)]
+unsafe fn copy_slots(src: *const u8, dst: *mut u8, size: usize) {
+    unsafe {
+        match size {
+            16 => copy_words::<2>(src, dst),
+            32 => copy_words::<4>(src, dst),
+            48 => copy_words::<6>(src, dst),
+            64 => copy_words::<8>(src, dst),
+            _ => copy_nonoverlapping(src, dst, size),
+        }
+    }
+}
+
+/// Copy `N` words from `src` to `dst`.
+///
+/// # Safety
+/// As `copy_slots`, for `N` words.
+#[inline(always)]
+unsafe fn copy_words<const N: usize>(src: *const u8, dst: *mut u8) {
+    unsafe { write(dst as *mut [u64; N], read(src as *const [u64; N])) }
 }
 
 #[cfg(test)]

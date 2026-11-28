@@ -1107,7 +1107,7 @@ pub fn object_size_with_struct_payload(heap_word: u64, struct_payload_size: impl
 ///
 /// `addr` must point to an initialized object of `kind`, and `kind` must be a
 /// heap kind.
-#[inline]
+#[inline(always)]
 pub unsafe fn object_size_of_kind(
     kind: ValueKind,
     addr: *const u8,

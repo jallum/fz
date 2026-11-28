@@ -1375,3 +1375,44 @@ fn a_young_unshared_cell_is_rewritten_in_place_after_a_collection() {
     assert_eq!(heads(rewritten), [6]);
     assert_eq!(heap.old_targets_copied(), 0);
 }
+
+/// The bytes of `root`'s object up to its last payload byte.
+fn object_bytes(root: AnyValueRef, len: usize) -> Vec<u8> {
+    unsafe { std::slice::from_raw_parts(root.storage_addr() as *const u8, len) }.to_vec()
+}
+
+#[test]
+fn a_copy_holds_every_byte_of_its_object_at_each_size() {
+    // Inline bitstrings run from one 16-byte slot to 80 bytes, across the
+    // 64-byte line where a copy stops being paired words and becomes a
+    // library copy.
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let lens: Vec<usize> = (0..=SHARED_BIN_THRESHOLD_BYTES).collect();
+    let mut roots: Vec<AnyValueRef> = lens
+        .iter()
+        .map(|&len| {
+            let bytes: Vec<u8> = (0..len)
+                .map(|i| (i as u8).wrapping_mul(37).wrapping_add(len as u8))
+                .collect();
+            root_of(
+                heap.alloc_bitstring(&bytes, len as u64 * 8)
+                    .heap_object_word()
+                    .expect("inline bitstring"),
+            )
+        })
+        .collect();
+    let before: Vec<(usize, Vec<u8>)> = roots
+        .iter()
+        .zip(&lens)
+        .map(|(root, &len)| (root.storage_addr() as usize, object_bytes(*root, 8 + len)))
+        .collect();
+    heap.collect_stats(&mut roots[..]);
+    for ((root, &len), (from, bytes)) in roots.iter().zip(&lens).zip(&before) {
+        assert_ne!(root.storage_addr() as usize, *from, "a {len}-byte bitstring moved");
+        assert_eq!(
+            &object_bytes(*root, 8 + len),
+            bytes,
+            "a {len}-byte bitstring's copy is whole"
+        );
+    }
+}
