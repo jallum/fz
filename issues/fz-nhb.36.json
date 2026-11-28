@@ -1,6 +1,8 @@
 {
   "assignee": "Elixir Parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.23"
+  ],
   "blocks": [],
   "created": "2026-11-27T22:46:02Z",
   "description": "Develop red since 6b26e46ed (fz-nhb.15, #1043). Found on #1047's CI (run 46075843055), the first fixture_matrix run since #1043 merged; #1043's own CI stopped at the lib suite on fz-9e2.26.\nFailure: fixture 01387 (`defguard_and_defguardp_hold_in_a_head_a_case_a_receive_and_outside_a_guard`) fails on interp, run and build on CI: \"fz2 did not signal execution ready within 20s of CPU\".\nA/B (Binary Handling, same-kind dev opt-level 1 builds, timeout 120, user+sys CPU):\n\n| build | interp | run | build |\n|---|---|---|---|\n| develop 6b26e46ed | exit 0, 8.59 s | exit 0, 8.81 s | exit 0, 9.43 s |\n| #1047 merged with 6b26e46ed | exit 0, 9.08 s | exit 0, 8.73 s | exit 0, 9.11 s |\n\nSo it does not hang, and #1047 does not cause it. It takes about 9 s of CPU locally, and the slower CI runner crosses the 20 s limit. About 9 s on a fixture this small is a correctness signal: the defguard compile does far more work than the program needs.\nDone when: the job trace (--log-telemetry) names the work that grows; 01387 compiles in work proportional to its size, with a work pin (activations or requests, not a clock); and the matrix passes on CI. Raising the CPU limit is not a fix.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "develop: fixture 01387's defguards compile in work proportional to the program",
   "type": "bug",
-  "updated_at": "2026-11-27T22:46:02Z"
+  "updated_at": "2026-11-28T15:52:38Z"
 }
