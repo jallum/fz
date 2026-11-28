@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:19:02Z",
+  "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nMap.put / :maps.put / delete / merge / take / drop / replace / update / Map.new / :maps.from_list return top `map` today (audit rows 18-20), so every read after a map write is `any`; this is why Enum.frequencies, group_by and into are spec'd any. widen_map_at_key_type (src types/mod.rs:2418) exists but no extern tail exposes it. The audit calls this the largest win.\nPage first (paper-first method): how a write's result type is computed and exposed, removal ledger included.\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit. Lands on the map PR stack.",
+  "id": "fz-sc8.315",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A map write returns the map it writes, typed",
+  "type": "task",
+  "updated_at": "2026-11-28T22:19:02Z"
+}
