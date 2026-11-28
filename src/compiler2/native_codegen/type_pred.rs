@@ -72,7 +72,7 @@ pub(crate) fn ty_is_non_empty_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &H
 /// Where the list `v` names ends, as its type proves it: a list type with no
 /// improper member ends in `[]`.
 pub(crate) fn list_shape<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> ListShape {
-    if ty_is_non_empty_list(t, value_types, v) {
+    if ty_is_list(t, value_types, v) {
         ListShape::Proper
     } else {
         ListShape::MayEndInAValue

@@ -136,8 +136,13 @@ barrier and every reader go through it. An integer or float head is the word at
 +0; any other head is that word with the kind the link holds, built as
 `list_head_ref` builds it (a boxed scalar's ref names the head word in the
 cell). A tail is the link's address under the list kind when the type proves a
-proper list; otherwise the link's terminator flag (bit 63) is tested and only a
-terminated link calls `fz_list_tail_ref` for the value the list ends in. The
+proper list, of any emptiness (`list_shape`); otherwise the link's terminator
+flag (bit 63) is tested and only a terminated link calls `fz_list_tail_ref` for
+the value the list ends in. A list parameter of an executable is born with the
+joined input type its callers prove, not the list lane type (`any_list`) its
+layout publishes (`entry_value_tys`, used wherever an executable's inputs enter,
+including a copy inlined into its caller), so a parameter proven proper is read
+without the test. The
 inline reads carry no kind check: the type, or the cons edge of the dispatch
 plan that projects the head, is the authority. A head the dispatch
 projects carries the element type of the plan's input list, so an integer head

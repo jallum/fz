@@ -9,6 +9,7 @@
 use super::super::drive::emit_job_diagnostic;
 use super::super::identity::{ExecutableKey, FunctionId};
 use super::super::transport::TransportPosition;
+use super::transport::joined_input_ty;
 use crate::compiler2::ValueMap;
 use crate::literal_term::LiteralTerm;
 
@@ -774,7 +775,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             return_reprs,
             executable.abi.effects,
         );
-        let entry_tys = executable_input_tys(executable);
+        let entry_tys = self.entry_value_tys(executable);
         let entry_vars = ctx.entry_params(entry_tys.as_slice());
         if let Some(result) = self.lower_extern_here(&mut ctx, index, executable, signature, &entry_vars)? {
             ctx.set_term(Term::Return(result));
@@ -798,7 +799,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if !executable.asks_anything_of_inputs() {
             return self.emit_extern_call(ctx, index, signature, entry_vars).map(Some);
         }
-        let entry_tys = executable_input_tys(executable);
+        let entry_tys = self.entry_value_tys(executable);
         let mut call_block = None;
         self.lower_executable_entry_dispatch(ctx, executable, entry_vars, [], &mut |_, ctx, _clause, state| {
             let block = call_block
@@ -919,9 +920,37 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
         let mut ctx = self.executable_ctx(fn_id, name, entry_abi, executable);
-        let entry_vars = ctx.entry_params(executable_input_tys(executable).as_slice());
+        let entry_tys = self.entry_value_tys(executable);
+        let entry_vars = ctx.entry_params(entry_tys.as_slice());
         self.lower_clauses_here(&mut ctx, executable, clauses, entries, &entry_vars)?;
         self.finish_entry_lowering_fn(ctx, executable, entries, entry_fns)
+    }
+
+    /// The type each input lane of `executable` is born with, wherever the
+    /// executable's inputs enter: its own function, a copy of it in a caller,
+    /// an extern's call block, a clause's entry block. A lane carries the lane
+    /// type its layout publishes, a representative shared by every value of
+    /// that representation (every list rides one list lane). An input one lane
+    /// wide is that whole value, so it is born with the type its callers prove,
+    /// the joined input type, when that is inhabited and the lane admits it:
+    /// the reads of a list are lowered from its element and terminator. An
+    /// input spread over several lanes keeps each lane's own type, since no one
+    /// joined type describes a lane of it. The layout's lane types alone are
+    /// for signatures and representations.
+    fn entry_value_tys(&mut self, executable: &BackendExecutable) -> Vec<Ty> {
+        let mut tys = Vec::new();
+        for input in &executable.abi.semantic_inputs {
+            let lanes = input.layout.tys.as_ref();
+            let [lane] = lanes else {
+                tys.extend_from_slice(lanes);
+                continue;
+            };
+            let joined = joined_input_ty(self.world, &executable.key, input.semantic_index);
+            let types = self.world.types_mut();
+            let proven = !types.is_empty(&joined) && types.is_subtype(&joined, lane);
+            tys.push(if proven { joined } else { *lane });
+        }
+        tys
     }
 
     /// Lowers frame-free executable `index` as machine function `machine`: its
@@ -964,7 +993,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<(), FatalError> {
         let name = self.executable_fn_name(index, executable);
         let mut ctx = self.executable_ctx(self.executable_fns[index], &name, NativeEntryAbi::Direct, executable);
-        let entry_vars = ctx.entry_params(executable_input_tys(executable).as_slice());
+        let entry_tys = self.entry_value_tys(executable);
+        let entry_vars = ctx.entry_params(entry_tys.as_slice());
         let lanes = ctx.emit_machine_call(machine, entry_vars, &executable.abi.return_layout.layout.tys);
         ctx.set_term(Term::ReturnLanes(lanes));
         self.finish_native_fn(ctx);
@@ -1125,7 +1155,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .plan();
         let mut args = state.forwarded_args.clone();
         args.extend(self.encode_outcome_arguments(ctx, executable, plan, state, &clause.arguments)?);
-        let mut tys = executable_input_tys(executable);
+        let mut tys = self.entry_value_tys(executable);
         tys.extend(self.entry_signature(executable, entry).0);
         let block = ctx.entry_block(clause.entry, &tys);
         ctx.set_term(Term::Goto(block, args));
@@ -1144,7 +1174,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         clause: &BackendClause,
         entry_vars: &[Var],
     ) -> Result<(), FatalError> {
-        let (input_vars, argument_vars) = entry_vars.split_at(executable_input_tys(executable).len());
+        let (input_vars, argument_vars) = entry_vars.split_at(executable_lane_count(executable));
         let mut env = ValueEnv::default();
         let semantic_inputs = self.bind_executable_inputs(executable, input_vars)?;
         for (value, bound) in clause.params.iter().copied().zip(semantic_inputs) {
@@ -2377,7 +2407,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         else {
             unreachable!("only an executable of clauses is copied; an extern is called where control is")
         };
-        let inputs = ctx.typed_params(executable_input_tys(callee_executable).iter());
+        let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());
         let head = ctx.builder.block(inputs.clone());
         ctx.set_term(Term::Goto(head, lanes));
         ctx.inherit_sole_goto(head, &inputs);
@@ -2474,7 +2504,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if let Some(folded) = self.fold_map_put(ctx, signature, &lanes) {
             return Ok(Some(folded));
         }
-        let inputs = ctx.typed_params(executable_input_tys(callee_executable).iter());
+        let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());
         let head = ctx.builder.block(inputs.clone());
         ctx.set_term(Term::Goto(head, lanes));
         ctx.inherit_sole_goto(head, &inputs);
@@ -6858,13 +6888,13 @@ fn env_local_value(env: &ValueEnv, value: ValueId) -> Result<&NativeBoundValue, 
     env.value(value).ok_or(FatalError)
 }
 
-fn executable_input_tys(executable: &BackendExecutable) -> Vec<Ty> {
+fn executable_lane_count(executable: &BackendExecutable) -> usize {
     executable
         .abi
         .semantic_inputs
         .iter()
-        .flat_map(|input| input.layout.tys.iter().copied())
-        .collect()
+        .map(|input| input.layout.tys.len())
+        .sum()
 }
 
 fn value_shape(executable: &BackendExecutable, value: ValueId) -> ShapeId {
