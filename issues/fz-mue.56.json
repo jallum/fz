@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-21T04:50:02Z",
-  "description": "Split from fz-mue.7 (user approved 2026-11-20, relayed by Optimize; page /Users/j5n/Workspace/fz-mue.7.html, Decision 2).\n\njson.erl's encoder sorts a map's keys through maps:to_list(maps:iterator(Map, ordered)) (json.erl:671). iterator(M, ordered) is [lists:sort(fun cmp_term/2 =\u003c 0, maps:keys(M)) | M] and next on a key-list path looks each key up.\n\n- :lists.sort/2: OTP's merge sort with a compare fun (lists.erl:1882 and the fsplit/rmerge family), ported faithfully.\n- :erts_internal.cmp_term/2: one extern over the existing term-order comparator (map key order is term order on stored words, fz-sc8.192.6).\n- iterator/2 and map_next on a key-list path.\n- BEAM per entry for to_list(iterator(M, ordered)): 1,092 at 40 keys, 3,121 at 100,000. Predictions on this ticket's page, page first.\n\nAfter the improper iterator (blocked by the .7b ticket). Owner: Optimize.",
+  "description": "Split from fz-mue.7 (user approved 2026-11-20, relayed by Optimize; page /Users/j5n/Workspace/fz-mue.7.html, Decision 2).\n\njson.erl's encoder sorts a map's keys through maps:to_list(maps:iterator(Map, ordered)) (json.erl:671). iterator(M, ordered) is [lists:sort(fun cmp_term/2 =\u003c 0, maps:keys(M)) | M] and next on a key-list path looks each key up.\n\n- :lists.sort/2: OTP's merge sort with a compare fun (lists.erl:1882 and the fsplit/rmerge family), ported faithfully.\n- :erts_internal.cmp_term/2: one extern over the existing term-order comparator (map key order is term order on stored words, fz-sc8.192.6).\n- iterator/2 and map_next on a key-list path.\n- BEAM per entry for to_list(iterator(M, ordered)): 1,092 at 40 keys, 3,121 at 100,000. Predictions on this ticket's page, page first.\n\nAfter the improper iterator (blocked by the .7b ticket). Owner: Optimize.\n\nDecided by the user 2026-11-28 (relayed by Elixir Parity; page https://claude.ai/artifact/PGCPA6ui2ppTS161HYnhHH): option A, the line-for-line port of OTP maps:iterator/2, :lists.sort/2, :erts_internal.cmp_term/2 and map_next. B′ (small-map shortcut) dropped. Distiller rise approved: +66 requests, +227 derivations, +1,123 reads (record in tests/distill_telemetry/ceiling_moves/fz-mue.56.moves). Stacked on #1051 (uses TermComparator in term.rs). Most of the rise is a clause that cannot match the caller's proven argument type yet is lowered (filed separately); its fix should lower the rise.",
   "id": "fz-mue.56",
   "labels": [],
   "parent": "fz-mue",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": ":maps.iterator(M, ordered) walks keys in term order, through :lists.sort/2 and :erts_internal.cmp_term/2",
   "type": "feature",
-  "updated_at": "2026-11-27T22:03:49Z"
+  "updated_at": "2026-11-28T16:54:58Z"
 }
