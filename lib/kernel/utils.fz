@@ -84,36 +84,4 @@ defmodule Kernel.Utils do
   defp defguard_variable(_call, {ref, _meta, context}) when is_atom(ref) and is_atom(context), do: :ok
   defp defguard_variable(_call, {:\\, _, [{ref, _, context}, _default]}) when is_atom(ref) and is_atom(context), do: :ok
   defp defguard_variable(call, _other), do: raise(ArgumentError, "invalid syntax in defguard #{Macro.to_string(call)}")
-
-  @doc """
-  Returns the variables among `args` that `body` uses, in the order of `args`.
-  A default stands for its variable.
-
-  ## Examples
-
-      Kernel.Utils.defguard_used([quote(do: x), quote(do: y)], quote(do: x > 0))
-      #=> [x]
-
-  """
-  @spec defguard_used([any], any) :: [any]
-  def defguard_used(args, body) do
-    {_, mentioned} = Macro.postwalk(body, [], &defguard_mention/2)
-    args |> Enum.map(&defguard_bare/1) |> Enum.filter(fn {name, _, context} -> {name, context} in mentioned end)
-  end
-
-  @spec defguard_mention(any, [{atom, atom}]) :: {any, [{atom, atom}]}
-  defp defguard_mention({name, _, context} = node, mentioned) when is_atom(name) and is_atom(context), do: {node, [{name, context} | mentioned]}
-  defp defguard_mention(node, mentioned), do: {node, mentioned}
-
-  @spec defguard_bare(any) :: any
-  defp defguard_bare({:\\, _, [variable, _default]}), do: variable
-  defp defguard_bare(variable), do: variable
-
-  @doc """
-  The code a guard macro expands to: a call to `helper` in `module`, or a
-  local call when `module` is `nil`, given the arguments the guard's body uses.
-  """
-  @spec defguard_call(atom, atom, [any]) :: any
-  def defguard_call(nil, helper, used), do: {helper, [], used}
-  def defguard_call(module, helper, used), do: {{:., [], [module, helper]}, [], used}
 end
