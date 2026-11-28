@@ -796,8 +796,7 @@ and the clause behind it is not redundant. A guard that is a type test
 parameter annotation that actually partitions the input (`f(x :: integer)`
 beside `f(x :: atom)`) is never mistaken for overlap; each clause's own
 precondition row is what the plan branches on. Integer and float literals are
-type facts too (`int | c_pointer` and `float`: a null `c_pointer` is matched by
-the literal `0` in `lib/file.fz`).
+type facts too (`int` and `float`).
 
 `plan_entry_dispatch` (function clauses) and `compile_match_dispatch` (`case`
 and `with` arms) each run this check once, right after their own plan

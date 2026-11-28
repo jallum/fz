@@ -511,6 +511,14 @@ fn proofs() -> Vec<Parity> {
         }),
         integer_shift("fz_op_bsl_ii", fz_op_bsl_ii),
         integer_shift("fz_op_bsr_ii", fz_op_bsr_ii),
+        // The process word is ignored; the row's lane is the stream.
+        parity(
+            "fz_c_pointer_null",
+            Shape::Condition,
+            &[Lane::Word; 2],
+            pairs(&[0, 1], &ints),
+            |a| value(fz_c_pointer_null(std::ptr::null_mut(), a[1])),
+        ),
         integer_compare("fz_op_lt_ii", fz_op_lt_ii),
         integer_compare("fz_op_lte_ii", fz_op_lte_ii),
         integer_compare("fz_op_gt_ii", fz_op_gt_ii),

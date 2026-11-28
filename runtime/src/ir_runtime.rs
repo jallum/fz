@@ -1230,6 +1230,12 @@ unsafe extern "C" {
     fn fread(buffer: *mut std::ffi::c_void, size: usize, count: usize, stream: *mut std::ffi::c_void) -> usize;
 }
 
+/// Whether `stream` is the null pointer a C function returns when it fails.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_c_pointer_null(_process: *mut Process, stream: u64) -> u64 {
+    u64::from(stream == 0)
+}
+
 /// `File.Stream`'s line reader: `[]` at end of file, else `[line]`, where `line`
 /// is the bytes up to and including the next `\n` (or the trailing bytes of a
 /// file that does not end in one). A line that ends in `\r\n` comes back
