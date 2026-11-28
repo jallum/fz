@@ -4,7 +4,8 @@
     "fz-sc8.192.17"
   ],
   "blocks": [
-    "fz-sc8.192.20"
+    "fz-sc8.192.20",
+    "fz-sc8.192.24"
   ],
   "created": "2026-11-28T18:45:39Z",
   "description": "Proposed by JSON (2026-11-28) from fz-sc8.192.17 (PR #1075).\n\nA struct's key count is its schema's key count, known at compile time. Yet map_size of a struct costs about 210 instructions per call: 209.2 before #1075 and 212.2 after it, the +3 being the kind test before the cold call. Evidence: probes/sc8-192-17/logs, s_param, in JSON's worktree. A map made by Prim::MakeMap in the same function also has a count known at compile time.\n\nWhat: map_size of a value whose count is known at compile time (a struct of a known module, or a map built in the function) lowers to that constant (see the scope correction below: this holds only for a struct made in the function), with no header read and no call.\n\nDone when:\n- map_size of a struct or map built in the same function compiles to a constant, checked by disassembly or instruction count on the s_param probe;\n- a fixture covers both on all three paths;\n- no pin rises.\n\n\n## Scope correction (JSON, 2026-11-28, PR #1080)\nA struct that arrives as a parameter cannot be folded from its type, even with a @spec, because a type naming a struct also admits a grown struct. Example: `@spec of_point(%Pt{})`, where of_point(%Pt{}) is 4 but of_point(Map.put(%Pt{}, :d, 4)) is 5, in Elixir and in fz (fixture 02119 holds it). So this ticket covers maps and structs made in the same function. The struct-parameter cost (199 instructions vs BEAM's 8) belongs entirely to fz-sc8.192.20, and the +2 on #1075's struct shape stays until .192.20.",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "map_size of a map or struct made in the same function is a compile-time constant",
   "type": "task",
-  "updated_at": "2026-11-28T19:32:37Z"
+  "updated_at": "2026-11-28T19:55:49Z"
 }
