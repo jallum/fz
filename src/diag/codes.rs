@@ -78,6 +78,7 @@ pub const TYPE_NUMERIC_LITERAL_WIDENED: DiagCode = DiagCode("type/numeric-litera
 pub const SPEC_VIOLATION: DiagCode = DiagCode("spec/violation");
 pub const SPEC_TYPE_PREDICATE_CLAUSE: DiagCode = DiagCode("spec/type-predicate-clause");
 pub const TYPE_NOT_A_MAP: DiagCode = DiagCode("type/not-a-map");
+pub const TYPE_MAYBE_NOT_A_MAP: DiagCode = DiagCode("type/maybe-not-a-map");
 pub const TYPE_RETURN_DID_NOT_CONVERGE: DiagCode = DiagCode("type/return-did-not-converge");
 
 // ----- codegen -----

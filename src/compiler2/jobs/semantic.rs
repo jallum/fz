@@ -7,6 +7,7 @@
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet, hash_map::Entry};
+use std::rc::Rc;
 
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
@@ -18,18 +19,19 @@ use crate::source::Span;
 
 use super::super::body::{
     CallArg, CallSiteId, ControlDestination, DirectCallee, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
-    LoweredTail, MapBaseSite, ValueId,
+    LoweredTail, ValueId,
 };
 use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised, function_id_of_closure_target};
+use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
-    ActivationAnalysis, CallSiteKey, CallSiteResolution, CallSiteSummary, CallSiteTargets, CallTargetSummary,
-    SelectedCallee, TrimmedPlans, UndefinedFunction,
+    ActivationAnalysis, ActivationInput, CallSiteKey, CallSiteResolution, CallSiteSummary, CallSiteTargets,
+    CallTargetSummary, SelectedCallee, TrimmedPlans, UndefinedFunction,
 };
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
@@ -53,6 +55,12 @@ struct SemanticValues {
     unknown: BTreeSet<ValueId>,
     /// Integer constants the source wrote, by value.
     int_constants: BTreeMap<ValueId, i64>,
+    /// What a narrowed value admitted before the narrowing, where that differs
+    /// from what its type now admits. A value absent here entered as typed.
+    entered: BTreeMap<ValueId, MapReach>,
+    /// What each input of the row this walk follows admitted where its callers
+    /// passed it. It tells the walks of one function's different callers apart.
+    row: Rc<[MapReach]>,
 }
 
 impl SemanticValues {
@@ -62,6 +70,53 @@ impl SemanticValues {
 
     fn insert(&mut self, value: ValueId, ty: Ty) {
         self.types.insert(value, ty);
+        self.entered.remove(&value);
+    }
+
+    /// Binds an input of the row: typed as `ty`, which a clause head may have
+    /// narrowed from what the caller `entered` it as.
+    fn bind_input(&mut self, types: &mut Types, value: ValueId, ty: Ty, entered: MapReach) {
+        self.types.insert(value, ty);
+        self.keep_entry(types, value, entered);
+    }
+
+    /// Narrows a value to `ty` where a decision proved it: the type it was
+    /// bound with stays what it entered as.
+    fn narrow(&mut self, types: &mut Types, value: ValueId, ty: Ty) {
+        let entered = self.entered(types, value);
+        self.types.insert(value, ty);
+        self.keep_entry(types, value, entered);
+    }
+
+    fn keep_entry(&mut self, types: &mut Types, value: ValueId, entered: MapReach) {
+        let now = self.types.get(&value).map(|ty| MapReach::of(types, ty));
+        if now == Some(entered) {
+            self.entered.remove(&value);
+        } else {
+            self.entered.insert(value, entered);
+        }
+    }
+
+    /// What `value` admitted where it entered: its binding for a narrowed
+    /// value, its own type for any other.
+    fn entered(&self, types: &mut Types, value: ValueId) -> MapReach {
+        match self.entered.get(&value) {
+            Some(entered) => *entered,
+            None => self
+                .types
+                .get(&value)
+                .map_or(MapReach::NONE, |ty| MapReach::of(types, ty)),
+        }
+    }
+
+    /// Carries `value` from `scope` into this one with what it entered as.
+    fn inherit(&mut self, from: &Self, value: ValueId) {
+        if let Some(ty) = from.types.get(&value) {
+            self.types.insert(value, *ty);
+        }
+        if let Some(entered) = from.entered.get(&value) {
+            self.entered.insert(value, *entered);
+        }
     }
 
     fn contains_key(&self, value: &ValueId) -> bool {
@@ -85,6 +140,8 @@ impl SemanticValues {
             types: BTreeMap::new(),
             unknown: self.unknown.clone(),
             int_constants: BTreeMap::new(),
+            entered: BTreeMap::new(),
+            row: self.row.clone(),
         }
     }
 }
@@ -106,11 +163,33 @@ struct EntryWalkTable {
     /// What each raise that writes its value where it is raised can hand a
     /// handler: that value's type.
     raised: Vec<Ty>,
+    /// What each map update the walk reached saw of its base, joined over
+    /// every scope that reached it, per input row. The verdict is the walk's
+    /// last word, because a base that is a map on one scope and an integer on
+    /// another is neither.
+    map_bases: Vec<BaseObservation>,
 }
 
 impl EntryWalkTable {
     fn new() -> Self {
         Self::default()
+    }
+
+    fn observe_map_base(&mut self, world: &mut World, observed: BaseObservation) {
+        let Some(standing) = self
+            .map_bases
+            .iter_mut()
+            .find(|standing| standing.site.span == observed.site.span && standing.row == observed.row)
+        else {
+            self.map_bases.push(observed);
+            return;
+        };
+        standing.at_site = standing.at_site.join(observed.at_site);
+        standing.entered = standing.entered.join(observed.entered);
+        standing.shown = match (standing.shown, observed.shown) {
+            (Some(left), Some(right)) => Some(world.types_mut().union(left, right)),
+            (left, right) => left.or(right),
+        };
     }
 
     fn get(&self, entry: super::super::body::ControlEntryId, values: &SemanticValues) -> Option<Option<Ty>> {
@@ -155,6 +234,67 @@ struct CallEmission {
 struct ActivationContribution {
     key: ActivationKey,
     inputs: Vec<Ty>,
+    /// What each input admitted where the caller passed it, before any
+    /// narrowing of the caller's own. Empty until the call that sent it says.
+    passed: Vec<MapReach>,
+}
+
+impl ActivationContribution {
+    fn new(key: ActivationKey, inputs: Vec<Ty>) -> Self {
+        Self {
+            key,
+            inputs,
+            passed: Vec::new(),
+        }
+    }
+
+    /// Records what the call's arguments were before the caller narrowed
+    /// them. They are the last inputs: a closure's captures come first.
+    fn passed_as(&mut self, args: &[MapReach]) {
+        let Some(captures) = self.inputs.len().checked_sub(args.len()) else {
+            return;
+        };
+        self.passed = std::iter::repeat_n(MapReach::NONE, captures)
+            .chain(args.iter().copied())
+            .collect();
+    }
+}
+
+impl CallEmission {
+    fn passed_as(&mut self, args: &[MapReach]) {
+        for activation in &mut self.activations {
+            activation.passed_as(args);
+        }
+    }
+}
+
+/// Joins what a call's arguments entered as into what the contributions of the
+/// same call already say.
+fn join_passed(into: &mut Vec<MapReach>, other: &[MapReach]) {
+    if into.is_empty() {
+        into.extend_from_slice(other);
+    } else {
+        super::super::map_base::join_reach_rows(into, other);
+    }
+}
+
+/// A callsite reached down several scopes sends each callee one thing as far
+/// as its callers are concerned: what the call site passes as a whole. Each
+/// scope's contribution keeps its own narrowed inputs; what they entered as
+/// is the join over the scopes.
+fn join_passed_across_scopes(call: &mut CallEmission) {
+    let mut joined = HashMap::<(FunctionId, usize), Vec<MapReach>>::default();
+    for activation in &call.activations {
+        join_passed(
+            joined
+                .entry((activation.key.function, activation.inputs.len()))
+                .or_default(),
+            &activation.passed,
+        );
+    }
+    for activation in &mut call.activations {
+        activation.passed = joined[&(activation.key.function, activation.inputs.len())].clone();
+    }
 }
 
 /// The facts `Job::AnalyzeActivation` cannot conclude without: the activation's
@@ -270,6 +410,7 @@ pub(super) fn analyze_activation(
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
     let input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
+    let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
 
     // `FunctionDefined`, `EntryDispatch(function)`, and `LoweredBody`
     // (non-extern only) are this job's start gate (`analyze_activation_gates`,
@@ -333,47 +474,59 @@ pub(super) fn analyze_activation(
     if !is_extern {
         let lowered_body = world.lowered_body(function);
         let LoweredBody::Clauses { clauses, entries, .. } = &*lowered_body;
-        for (clause_id, clause_inputs) in row_clause_inputs.iter().flatten() {
-            let clause = &clauses[*clause_id as usize];
-            // Input evidence that has not caught up to the clause's
-            // arity cannot bind its params. Like an absent capture,
-            // incomplete evidence yields no evidence — the analysis
-            // re-runs when the joined inputs grow. Never `any`.
-            if clause.params.len() > clause_inputs.len() {
-                continue;
+        for (row_entry, row_clauses) in row_entries.iter().zip(&row_clause_inputs) {
+            for (clause_id, clause_inputs) in row_clauses {
+                let clause = &clauses[*clause_id as usize];
+                // Input evidence that has not caught up to the clause's
+                // arity cannot bind its params. Like an absent capture,
+                // incomplete evidence yields no evidence — the analysis
+                // re-runs when the joined inputs grow. Never `any`.
+                if clause.params.len() > clause_inputs.len() {
+                    continue;
+                }
+                let mut values = SemanticValues {
+                    row: row_entry.clone(),
+                    ..SemanticValues::default()
+                };
+                for ((value, ty), entered) in clause
+                    .params
+                    .iter()
+                    .copied()
+                    .zip(clause_inputs.iter().cloned())
+                    .zip(row_entry.iter().copied())
+                {
+                    values.bind_input(world.types_mut(), value, ty, entered);
+                }
+                for argument in &clause.arguments {
+                    let ty = super::super::dispatch_reachability::project_subject(
+                        world.types_mut(),
+                        &entry_dispatch,
+                        clause_inputs,
+                        &[],
+                        argument.subject,
+                    );
+                    values.insert(argument.parameter, ty);
+                }
+                merge_value_types(world, &mut value_types, &values);
+                let clause_return = analyze_entry(
+                    world,
+                    tel,
+                    entries.as_slice(),
+                    clause.entry,
+                    values,
+                    &mut walks,
+                    &mut value_types,
+                    &mut analysis_calls,
+                    activation,
+                    &mut walk,
+                )?;
+                if clause_return.is_some_and(|ty| !world.types().is_empty(&ty)) {
+                    answering_clauses.push(*clause_id);
+                }
+                return_evidence = join_evidence(world, return_evidence, clause_return);
             }
-            let mut values = SemanticValues::default();
-            for (value, ty) in clause.params.iter().copied().zip(clause_inputs.iter().cloned()) {
-                values.insert(value, ty);
-            }
-            for argument in &clause.arguments {
-                let ty = super::super::dispatch_reachability::project_subject(
-                    world.types_mut(),
-                    &entry_dispatch,
-                    clause_inputs,
-                    &[],
-                    argument.subject,
-                );
-                values.insert(argument.parameter, ty);
-            }
-            merge_value_types(world, &mut value_types, &values);
-            let clause_return = analyze_entry(
-                world,
-                tel,
-                entries.as_slice(),
-                clause.entry,
-                values,
-                &mut walks,
-                &mut value_types,
-                &mut analysis_calls,
-                activation,
-                &mut walk,
-            )?;
-            if clause_return.is_some_and(|ty| !world.types().is_empty(&ty)) {
-                answering_clauses.push(*clause_id);
-            }
-            return_evidence = join_evidence(world, return_evidence, clause_return);
         }
+        judge_map_bases(world, tel, std::mem::take(&mut walks.map_bases))?;
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
@@ -396,8 +549,8 @@ pub(super) fn analyze_activation(
     // Read before the loop below overwrites each callsite's stored targets.
     let withdrawn_activations = superseded_activations(world, activation, &analysis_calls);
     let mut emitted_activations = HashSet::default();
-    let mut emitted_activation_inputs = HashSet::default();
-    let mut activation_input_contributions = Vec::new();
+    let mut emitted_activation_inputs = HashMap::<(&ActivationKey, &[Ty]), usize>::default();
+    let mut activation_input_contributions: Vec<(ActivationKey, ActivationInput)> = Vec::new();
     for call in &analysis_calls {
         // EVERY reached callsite publishes its edge, resolved or not: the
         // unresolved answer is a value, so the analysis's silence about a
@@ -424,8 +577,21 @@ pub(super) fn analyze_activation(
             // One analysis is one publisher. The same exact evidence reached
             // through several rows or arms is therefore one contribution,
             // while another row for this key remains a distinct alternative.
-            if emitted_activation_inputs.insert((&callee_activation.key, callee_activation.inputs.as_slice())) {
-                activation_input_contributions.push((callee_activation.key.clone(), callee_activation.inputs.clone()));
+            match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
+                Entry::Vacant(slot) => {
+                    slot.insert(activation_input_contributions.len());
+                    activation_input_contributions.push((
+                        callee_activation.key.clone(),
+                        ActivationInput {
+                            columns: callee_activation.inputs.clone(),
+                            passed: callee_activation.passed.clone(),
+                        },
+                    ));
+                }
+                Entry::Occupied(slot) => {
+                    let (_, standing) = &mut activation_input_contributions[*slot.get()];
+                    join_passed(&mut standing.passed, &callee_activation.passed);
+                }
             }
             // Publishing `Activation(callee_activation.key)` is unconditional
             // here, regardless of what `prepare_function_call` read or
@@ -1270,7 +1436,12 @@ fn analyze_tail(
                 call_return,
                 walk.uses,
             )?;
-            if let Some(emission) = emission {
+            if let Some(mut emission) = emission {
+                let passed = args
+                    .iter()
+                    .map(|arg| values.entered(world.types_mut(), arg.value))
+                    .collect::<Vec<_>>();
+                emission.passed_as(&passed);
                 calls.push(emission);
             }
             deliver_call_return(
@@ -1310,7 +1481,12 @@ fn analyze_tail(
             } else {
                 resolve_closure_call(world, tel, activation, *callsite, callee_ty, arg_types, walk.uses)?
             };
-            if let Some(emission) = emission {
+            if let Some(mut emission) = emission {
+                let passed = args
+                    .iter()
+                    .map(|arg| values.entered(world.types_mut(), arg.value))
+                    .collect::<Vec<_>>();
+                emission.passed_as(&passed);
                 calls.push(emission);
             }
             deliver_call_return(
@@ -1382,11 +1558,19 @@ fn analyze_tail(
             }
             let pins = pinned_tys(values, &bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &dispatch.plan, &input_tys, &pins);
-            if let Some(site) = &dispatch.map_base
-                && reachability.outcome_inputs.is_empty()
-                && !world.types().is_empty(&input_tys[0])
-            {
-                return Err(emit_not_a_map(tel, world, site, &input_tys[0]));
+            if let Some(site) = &dispatch.map_base {
+                let at_site = MapReach::of(world.types_mut(), &input_tys[0]);
+                let entered = values.entered(world.types_mut(), inputs[0]);
+                walks.observe_map_base(
+                    world,
+                    BaseObservation {
+                        site: site.clone(),
+                        row: values.row.clone(),
+                        at_site,
+                        shown: Some(input_tys[0]),
+                        entered,
+                    },
+                );
             }
             walks
                 .cases
@@ -1419,7 +1603,7 @@ fn analyze_tail(
                     .collect::<Vec<_>>();
                 let mut refined_values = values.clone();
                 for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
-                    refined_values.insert(input, ty);
+                    refined_values.narrow(world.types_mut(), input, ty);
                 }
                 let arm_ty = analyze_branch(
                     world,
@@ -1704,9 +1888,7 @@ fn entry_scope(
         if scope.contains_key(capture) {
             continue;
         }
-        if let Some(value) = values.get(capture).copied() {
-            scope.insert(*capture, value);
-        }
+        scope.inherit(values, *capture);
     }
     scope
 }
@@ -2196,9 +2378,10 @@ fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Resul
 
     let mut coalesced = Vec::with_capacity(order.len());
     for key in order {
-        let grouped = grouped
+        let mut grouped = grouped
             .remove(&key)
             .expect("callsite order should resolve to a coalesced call");
+        join_passed_across_scopes(&mut grouped);
         coalesced.push(grouped);
     }
     Ok(coalesced)
@@ -2382,10 +2565,7 @@ fn prepare_keyed_call(
             return_ty,
             last_resort: None,
         }),
-        vec![ActivationContribution {
-            key: activation,
-            inputs: input_types.clone(),
-        }],
+        vec![ActivationContribution::new(activation, input_types.clone())],
         call_return,
     )
 }
@@ -2581,10 +2761,7 @@ fn resolve_protocol_call(
             Some(refined_inputs.clone()),
             target_return.evidence(),
         ));
-        activations.push(ActivationContribution {
-            key: activation,
-            inputs: refined_inputs.clone(),
-        });
+        activations.push(ActivationContribution::new(activation, refined_inputs.clone()));
     }
     let return_ty = call_return.evidence();
     Ok((
@@ -3036,26 +3213,36 @@ fn surface_reads(world: &World, function: FunctionId) -> Option<crate::function_
 }
 
 /// A map update whose base can be no map at all, by the type the base has.
-fn emit_not_a_map(
+/// The verdict on every map update the walk reached, once the walk has seen
+/// every scope that reaches it. An error is loud and stops the compile; a
+/// warning is noted once and the program runs as Elixir would run it.
+fn judge_map_bases(
+    world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
-    world: &World,
-    site: &MapBaseSite,
-    base_ty: &Ty,
-) -> FatalError {
-    let observed = world.types().display_for_diag(base_ty);
-    let (written, base) = match &site.base {
-        Some(name) => (name.as_str(), format!("`{name}`")),
-        None => ("base", "its base".to_string()),
-    };
-    emit_job_diagnostic(
-        tel,
-        Diagnostic::error(
-            codes::TYPE_NOT_A_MAP,
-            format!("`%{{{written} | ...}}` updates a map, but {base} is never one: {observed}"),
-            site.span,
+    mut observed: Vec<BaseObservation>,
+) -> Result<(), FatalError> {
+    observed.sort_by_key(|base| {
+        (
+            base.site.span.source_version.as_u32(),
+            base.site.span.start,
+            base.site.span.end,
         )
-        .with_label("this update's base is not a map"),
-    )
+    });
+    let mut refused = None;
+    for base in &observed {
+        match base.verdict() {
+            BaseVerdict::Silent => {}
+            BaseVerdict::Warn => world.note_warning_once(maybe_not_a_map_warning(&base.site)),
+            BaseVerdict::Error => {
+                let shown = base.shown.expect("an update judged on a base it saw");
+                refused = Some(emit_job_diagnostic(
+                    tel,
+                    not_a_map_error(world.types(), &base.site, &shown),
+                ));
+            }
+        }
+    }
+    refused.map_or(Ok(()), Err)
 }
 
 fn emit_spec_violation(

@@ -836,7 +836,7 @@ pub(crate) struct JobEffects {
     pub(crate) product_waits: Vec<ProductAddress>,
     pub(crate) outputs: Vec<FactKey>,
     pub(crate) changed: Vec<FactKey>,
-    pub(crate) activation_input_contributions: Vec<(ActivationKey, Vec<super::types::Ty>)>,
+    pub(crate) activation_input_contributions: Vec<(ActivationKey, super::semantic::ActivationInput)>,
     /// Callees this publisher's rows are stale for: a resolved callsite now
     /// names another activation, or nothing calls the publisher any more.
     pub(crate) withdrawn_activations: Vec<ActivationKey>,

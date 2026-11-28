@@ -26,6 +26,7 @@ mod jobs;
 mod kernel_imports;
 mod keying;
 mod macro_run;
+mod map_base;
 mod module_interface;
 mod namespace;
 mod native_body_frame;

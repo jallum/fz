@@ -1,0 +1,39 @@
+#---
+# purpose: "a value of unknown type that a clause head splits into a map and a non-map reaches a map update only on the non-map path: the compiler proves nothing about the caller's value, so it reports nothing and the update raises BadMapError when that path runs, as in Elixir"
+# oracle: self
+# oracle.stamp: 17fd4b2fe24294b0
+#---
+#
+# `f` is handed a value received from the mailbox, whose type is `any`. Its
+# `is_map` clause splits the value, and the second clause passes the non-map
+# half to `g`. `g`'s argument is never a map in that clause, but no caller
+# passed a non-map that the compiler can see, so nothing is diagnosed.
+defmodule L do
+  def g(env), do: %{env | a: 1}
+
+  def f(env) when is_map(env), do: :map
+  def f(other), do: g(other)
+end
+
+defmodule Main do
+  def try_f(x) do
+    L.f(x)
+  rescue
+    e -> {:raised, e.__struct__}
+  end
+
+  def main() do
+    send(self(), %{a: 0})
+    send(self(), 1)
+
+    receive do
+      first -> IO.inspect(try_f(first))
+    end
+
+    receive do
+      second -> IO.inspect(try_f(second))
+    end
+  end
+end
+
+Main.main()

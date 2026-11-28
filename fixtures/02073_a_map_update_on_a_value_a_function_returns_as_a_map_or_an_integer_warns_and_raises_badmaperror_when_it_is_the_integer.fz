@@ -1,0 +1,29 @@
+#---
+# purpose: "a function that returns a map or an integer, handed to a map update, warns at the update, and the update raises BadMapError when the integer is returned, as in Elixir"
+# oracle: self
+# oracle.stamp: ee2aa03e0d498ded
+#---
+defmodule L do
+  def f(m), do: %{m | a: 1}
+
+  def pick(n) do
+    if n > 5, do: %{a: 0}, else: 7
+  end
+end
+
+defmodule Main do
+  def opaque(x), do: Enum.at([x, String.to_atom("a")], 0)
+
+  def via(n) do
+    L.f(L.pick(n))
+  rescue
+    e -> {:raised, e.__struct__}
+  end
+
+  def main() do
+    IO.inspect(via(opaque(9)))
+    IO.inspect(via(opaque(1)))
+  end
+end
+
+Main.main()

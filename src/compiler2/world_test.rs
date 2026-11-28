@@ -713,7 +713,7 @@ fn compiler2_activation_inputs_are_distinct_from_the_canonical_activation_key() 
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![raw_input])],
+            activation_input_contributions: vec![(key.clone(), vec![raw_input].into())],
             ..JobEffects::default()
         },
     );
@@ -766,7 +766,7 @@ fn compiler2_an_evidence_row_folds_a_self_nested_closure_the_way_its_key_does() 
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![nested])],
+            activation_input_contributions: vec![(key.clone(), vec![nested].into())],
             ..JobEffects::default()
         },
     );
@@ -909,7 +909,7 @@ fn compiler2_activation_input_join_is_quiet_for_absorbed_list_evidence() {
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![list_int])],
+            activation_input_contributions: vec![(key.clone(), vec![list_int].into())],
             ..JobEffects::default()
         },
     );
@@ -940,7 +940,7 @@ fn compiler2_activation_input_join_is_quiet_for_absorbed_list_evidence() {
     let step = world.complete_job(
         Job::AnalyzeActivation(key.clone()),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![empty_then_list])],
+            activation_input_contributions: vec![(key.clone(), vec![empty_then_list].into())],
             ..JobEffects::default()
         },
     );
@@ -998,7 +998,7 @@ fn compiler2_activation_analysis_preserves_prior_input_frontier() {
     world.complete_job(
         Job::AnalyzeActivation(caller_key.clone()),
         JobEffects {
-            activation_input_contributions: vec![(callee_key.clone(), vec![int])],
+            activation_input_contributions: vec![(callee_key.clone(), vec![int].into())],
             ..JobEffects::default()
         },
     );
@@ -1095,7 +1095,7 @@ fn a_repeated_activation_input_contribution_refolds_nothing() {
             .complete_job(
                 job,
                 JobEffects {
-                    activation_input_contributions: vec![(key.clone(), vec![input])],
+                    activation_input_contributions: vec![(key.clone(), vec![input].into())],
                     ..JobEffects::default()
                 },
             )
@@ -1148,14 +1148,14 @@ fn compiler2_activation_inputs_retract_one_publishers_stale_contribution() {
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![input_a])],
+            activation_input_contributions: vec![(key.clone(), vec![input_a].into())],
             ..JobEffects::default()
         },
     );
     world.complete_job(
         Job::AnalyzeActivation(key.clone()),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![input_b])],
+            activation_input_contributions: vec![(key.clone(), vec![input_b].into())],
             ..JobEffects::default()
         },
     );
@@ -1239,8 +1239,8 @@ fn compiler2_correlated_activation_input_rows_stay_alternatives() {
         Job::SeedRoot(root),
         JobEffects {
             activation_input_contributions: vec![
-                (key.clone(), vec![int_list, int]),
-                (key.clone(), vec![atom_list, atom]),
+                (key.clone(), vec![int_list, int].into()),
+                (key.clone(), vec![atom_list, atom].into()),
             ],
             ..JobEffects::default()
         },
@@ -1313,14 +1313,14 @@ fn compiler2_withdrawing_a_publisher_retracts_only_its_rows() {
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![input_a])],
+            activation_input_contributions: vec![(key.clone(), vec![input_a].into())],
             ..JobEffects::default()
         },
     );
     world.complete_job(
         Job::AnalyzeActivation(key.clone()),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![input_b])],
+            activation_input_contributions: vec![(key.clone(), vec![input_b].into())],
             ..JobEffects::default()
         },
     );
@@ -1372,7 +1372,7 @@ fn compiler2_activation_input_rows_widen_past_the_budget() {
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: inputs.iter().map(|input| (key.clone(), vec![*input])).collect(),
+            activation_input_contributions: inputs.iter().map(|input| (key.clone(), vec![*input].into())).collect(),
             ..JobEffects::default()
         },
     );
@@ -1415,7 +1415,7 @@ fn compiler2_waiting_job_keeps_activation_input_contributions() {
     world.complete_job(
         Job::SeedRoot(root),
         JobEffects {
-            activation_input_contributions: vec![(key.clone(), vec![input])],
+            activation_input_contributions: vec![(key.clone(), vec![input].into())],
             ..JobEffects::default()
         },
     );
@@ -1669,7 +1669,7 @@ fn a_withdrawn_caller_discovered_activation_is_never_reseeded() {
                 FactKey::Activation(callee.clone()),
                 FactKey::ActivationInputs(callee.clone()),
             ],
-            activation_input_contributions: vec![(callee.clone(), vec![input])],
+            activation_input_contributions: vec![(callee.clone(), vec![input].into())],
             ..JobEffects::default()
         },
     );
@@ -2735,7 +2735,7 @@ impl RowWithdrawalFixture {
     /// The publisher concludes feeding `fed`, knowing it no longer feeds `withdrawn`.
     fn concludes(&mut self, fed: &[(&super::ActivationKey, super::types::Ty)], withdrawn: &[&super::ActivationKey]) {
         let effects = JobEffects {
-            activation_input_contributions: fed.iter().map(|(key, ty)| ((*key).clone(), vec![*ty])).collect(),
+            activation_input_contributions: fed.iter().map(|(key, ty)| ((*key).clone(), vec![*ty].into())).collect(),
             withdrawn_activations: withdrawn.iter().map(|key| (*key).clone()).collect(),
             ..JobEffects::default()
         };
