@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:20Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Macro.update_meta/2 is defined",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:20Z"
+  "updated_at": "2026-11-28T16:55:21Z"
 }
