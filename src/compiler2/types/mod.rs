@@ -1843,6 +1843,13 @@ impl Types {
     /// equation graph can lead back to itself, and the walk visits each tail
     /// once.
     fn fold_tail(&mut self, elem: Ty, tail: Ty) -> (Ty, Ty) {
+        self.fold_tail_read_by(elem, tail, &mut |_, tail| tail)
+    }
+
+    /// [`Self::fold_tail`] where each tail is read through `read`: the type
+    /// whose lists and terminator stand for it. A binder that is still a
+    /// variable is read as the type its equation gives it.
+    fn fold_tail_read_by(&mut self, elem: Ty, tail: Ty, read: &mut dyn FnMut(&mut Self, Ty) -> Ty) -> (Ty, Ty) {
         let mut elems = vec![elem];
         let mut ends = Vec::new();
         let mut seen: Vec<Ty> = Vec::new();
@@ -1852,6 +1859,7 @@ impl Types {
                 continue;
             }
             seen.push(t);
+            let t = read(self, t);
             let (tail_elem, tail_last) = {
                 let cx = self.ctx();
                 let d = cx.descr(&t);

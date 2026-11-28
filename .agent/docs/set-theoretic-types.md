@@ -958,3 +958,20 @@ has to stop where it started.
   The list-terminator fold (`fold_tail`) is the closure over every tail a
   terminator leads to, visited once each, so a tail that comes back to itself
   folds in one step and mints no unfolding of it.
+- **List tails.** A list's terminator holds what ends it and never a list: the
+  elements of the lists a tail leads to join the clause's elements, and only
+  the non-list ends stay terminators. That is the one normal form of a list
+  tail, and `fold_tail` is the one function that computes it. `Types::cons`,
+  `possibly_empty_cons` and the list normal form call it on an ordinary tail;
+  the solver calls it on each plain list clause of the equation graph before
+  the graph is searched for cycles (`unfold_folded`), reading a binder in a
+  tail as its right-hand side (`fold_tail_read_by`). A terminator that is the
+  clause's own binder therefore leaves no cycle: `[] | cons(int, X)` is
+  `[int]`, `binary | [int | X]` is `binary | [int | binary | []]`, and
+  `μt. int | binary | [t | t]` is `μt. int | binary | [t | int | binary | []]`.
+  A tail with several list clauses folds them into one, as `cons` does for a
+  tail that is not recursive, so `μt. binary | [int] | [t | t]` allows an int
+  before a non-int element, as `cons(x, [int] | binary)` does. A cycle through
+  the elements (`μt. int | [t]`) is not a terminator and stays a recursive
+  type distinct from `[int]`. A clause that intersects or subtracts keeps its
+  spelling.
