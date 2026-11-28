@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T23:32:28Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A map iterator carries its map's entry types, so next, fold and the Map functions built on them read the same types as Map.to_list",
   "type": "task",
-  "updated_at": "2026-11-28T23:32:28Z"
+  "updated_at": "2026-11-28T23:32:29Z"
 }
