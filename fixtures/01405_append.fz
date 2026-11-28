@@ -11,8 +11,8 @@
 # def append([h | t], ys), do: [h | append(t, ys)]
 # ```
 #
-# The program appends `[1, 2, 3]` to `[4, 5]`, prints the result, snapshots
-# current-process heap allocation counters, and prints the allocation counts and bytes of the value
+# The program appends `[1, 2, 3]` to `[4, 5]`, prints the result, reads what
+# `main` has allocated since it began, and prints the allocation counts and bytes of the value
 # families (list cells, structs, closures, maps) and their heap headline. The
 # continuation row is not printed: it differs between the native paths and the
 # interpreter, which builds no continuation frames.
@@ -23,8 +23,7 @@
 # - exact source retention and strict-tail Transfer avoid an append prefix copy;
 # - no tuple/struct or map objects are needed for the value path;
 # - `heap_bytes = 80`;
-# - no closures beyond the two closures the scheduler builds to start the program: `closure_allocs = 2`,
-#   `closure_bytes = 64` on the native paths, 0 on the interpreter.
+# - no closures: `closure_allocs = 0`, `closure_bytes = 0`.
 #
 # This fixture is deliberately not an append BIF test. The accompanying dump
 # assertion proves that `append` remains a source function in the typed specs and
@@ -32,12 +31,18 @@
 def append([], ys), do: ys
 def append([h | t], ys), do: [h | append(t, ys)]
 
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   out = append([1, 2, 3], [4, 5])
   dbg(out)
 
-  stats = System.alloc_stats()
-  dbg(%{list_cons_allocs: stats[:list_cons_allocs], list_cons_bytes: stats[:list_cons_bytes], struct_allocs: stats[:struct_allocs], struct_bytes: stats[:struct_bytes], closure_allocs: stats[:closure_allocs], closure_bytes: stats[:closure_bytes], map_allocs: stats[:map_allocs], map_bytes: stats[:map_bytes]})
-  heap_bytes = stats[:list_cons_bytes] + stats[:struct_bytes] + stats[:map_bytes]
+  now = System.alloc_stats()
+  dbg(%{list_cons_allocs: net(now, start, idle, :list_cons_allocs), list_cons_bytes: net(now, start, idle, :list_cons_bytes), struct_allocs: net(now, start, idle, :struct_allocs), struct_bytes: net(now, start, idle, :struct_bytes), closure_allocs: net(now, start, idle, :closure_allocs), closure_bytes: net(now, start, idle, :closure_bytes), map_allocs: net(now, start, idle, :map_allocs), map_bytes: net(now, start, idle, :map_bytes)})
+  heap_bytes = net(now, start, idle, :list_cons_bytes) + net(now, start, idle, :struct_bytes) + net(now, start, idle, :map_bytes)
   dbg(heap_bytes)
 end

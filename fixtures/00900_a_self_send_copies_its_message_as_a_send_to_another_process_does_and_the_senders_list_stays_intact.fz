@@ -1,5 +1,5 @@
 #---
-# purpose: "a self-send copies its message into a gift, as a send to another process does, so the sender's list stays intact and the copy is counted as the sender's allocation"
+# purpose: "a self-send copies its message into a gift, as a send to another process does, so the sender's list stays intact and each cell is copied once, at the send"
 #---
 #
 # The program runs the same alias-and-rewrite shape twice. `retail` takes a
@@ -15,7 +15,8 @@
 # The sent case builds `ys` the same way from `xs`, sends `xs` to self, then
 # passes `ys` to `retail`. The send copies the three cells of `xs` into a gift
 # that waits in the sender's mailbox, so the `list_cons_allocs` delta across
-# the send is 3, and the mailbox holds no cell that `ys` or `xs` holds. The
+# the send is 3, the run's `runtime::copy_list_cell` site counts those 3 and no
+# more, and the mailbox holds no cell that `ys` or `xs` holds. The
 # message is `[4, 5, 6]` when received. The rewrite of `ys` is still refused,
 # because the compiler's call-site ownership rule
 # (`construct_call_ownership` in src/compiler2/jobs/body.rs) marks the send

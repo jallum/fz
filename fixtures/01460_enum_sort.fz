@@ -30,8 +30,7 @@
 # Interpreter/JIT/AOT floor:
 #
 # - `list_cons_allocs = 22`
-# - `closure_allocs = 0` on the interpreter and 2 on the native paths: the only
-#   closures are the two closures the scheduler builds to start the program (`closure_bytes` 0 and 64)
+# - `closure_allocs = 0`
 # - `scalar_box_allocs = 0`
 # - `heap_bytes = 352`
 #
@@ -53,21 +52,27 @@
 # This merge-sort fixture allocates 22 cons cells; the source quicksort fixture
 # allocates 11. Both pin their exact construction costs. All 48 runtime list
 # retention attempts in this fixture retain their source cell.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   sorted = Enum.sort([3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5])
   dbg(sorted)
 
-  stats = System.alloc_stats()
+  now = System.alloc_stats()
   dbg({
-    stats[:list_cons_allocs],
-    stats[:list_cons_bytes],
-    stats[:struct_allocs],
-    stats[:struct_bytes],
-    stats[:closure_allocs],
-    stats[:closure_bytes],
-    stats[:scalar_box_allocs],
-    stats[:scalar_box_bytes]
+    net(now, start, idle, :list_cons_allocs),
+    net(now, start, idle, :list_cons_bytes),
+    net(now, start, idle, :struct_allocs),
+    net(now, start, idle, :struct_bytes),
+    net(now, start, idle, :closure_allocs),
+    net(now, start, idle, :closure_bytes),
+    net(now, start, idle, :scalar_box_allocs),
+    net(now, start, idle, :scalar_box_bytes)
   })
-  heap_bytes = stats[:list_cons_bytes] + stats[:struct_bytes] + stats[:map_bytes]
+  heap_bytes = net(now, start, idle, :list_cons_bytes) + net(now, start, idle, :struct_bytes) + net(now, start, idle, :map_bytes)
   dbg(heap_bytes)
 end
