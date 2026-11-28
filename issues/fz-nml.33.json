@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:12:36Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A call argument whose callee parameter is only read is not share-marked",
   "type": "bug",
-  "updated_at": "2026-11-28T20:12:36Z"
+  "updated_at": "2026-11-28T20:12:38Z"
 }
