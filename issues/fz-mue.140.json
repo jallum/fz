@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:20Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Next to fz-mue.129. (Macro.to_string/1 raising on quoted calls is fz-mue.52's named not-supported error until fz-xlx; not this ticket.)\nDone when: an oracle fixture using Macro.update_meta/2 matches Elixir on three paths.",
+  "id": "fz-mue.140",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Macro.update_meta/2 is defined",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:20Z"
+}
