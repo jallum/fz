@@ -917,8 +917,8 @@ control to) is not a call: `fold_map_put` builds the one map of all the entries,
 in the order `entries_in_key_order` gives, a put key replacing the value of an
 equal key. The maps the chain
 passed through are read by nothing, so `lower_make_map` does not build them
-(`ir_dce::live_vars`: a value forwarded only to block parameters nothing reads
-is dead). A put after a join of several paths, onto a key that is not a literal,
+(`ir_dce::VarUses::live`: a value forwarded only to block parameters nothing
+reads is dead). A put after a join of several paths, onto a key that is not a literal,
 or onto a map of another origin, is the runtime's `fz_map_put`. The interpreter
 builds the same literal on the heap, so the map-allocation counts of the two
 differ, and a rendered map is walked whether or not its address is a literal.

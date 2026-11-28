@@ -105,14 +105,11 @@ pub(crate) enum StaticLiteralField {
 /// - `extern_calls` / `extern_addrs`: FuncRef per extern per function, one for
 ///   calling it and one for taking its address.
 /// - `runtime_funcs`: FuncRef per runtime helper per function, keyed by linker name.
-/// - `used_vars`: all var IDs that appear as operands anywhere in the function;
-///   unit-return extern results whose dest ID is absent skip the nil iconst.
-/// - `if_only_conds`: var IDs whose only readers are branches: a Term::If
-///   condition, or an argument of a Term::Goto to a single-predecessor block
-///   whose parameter is itself such a var. Their boolean prims emit
-///   ArgRepr::Condition (raw i8) instead of bool_to_fz, and those block
-///   parameters are Conditions, so the tagged form is never materialised and
-///   brif consumes the i8 directly.
+/// - `uses`: how the function reads each var (`ir_dce::VarUses`). A
+///   unit-return extern result nothing uses skips the nil iconst; a map nothing
+///   reads is not built; a boolean prim only branches read emits
+///   ArgRepr::Condition (raw i8) instead of bool_to_fz, and so does a block
+///   parameter only branches read, so brif consumes the i8 directly.
 #[derive(Default)]
 pub(crate) struct CodegenCache {
     /// A continuation's own descriptor, which is the body frame it runs in
@@ -143,16 +140,9 @@ pub(crate) struct CodegenCache {
     /// FuncRef for each runtime helper, keyed by its linker name and
     /// deduplicated per function.
     pub(super) runtime_funcs: HashMap<&'static str, ir::FuncRef>,
-    /// Var IDs referenced anywhere in the function's IR. Unit-return
-    /// extern results whose dest ID is absent here can skip the nil iconst.
-    pub(super) used_vars: HashSet<u32>,
-    /// The vars something reads (`ir_dce::live_vars`): a value that is only
-    /// ever forwarded to block parameters nothing reads is not one.
-    pub(super) live_vars: HashSet<u32>,
-    /// Var IDs used exclusively as Term::If conditions — eligible for
-    /// lazy bool_to_fz (stored as ArgRepr::Condition, materialised only
-    /// if tagged_get is called).
-    pub(super) if_only_conds: HashSet<u32>,
+    /// How the function reads each var: which are used at all, which are
+    /// live, and which only branches read.
+    pub(super) uses: crate::ir_dce::VarUses,
     /// Proven list refs already packed in the current block, keyed by fz block
     /// and source Var. CLIF values are only reused inside their defining block.
     pub(super) known_list_refs: HashMap<(BlockId, u32), ir::Value>,

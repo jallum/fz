@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::compiler2::NativeEntryAbi;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::HashMap;
 use crate::fz_ir::{Block, FnIr, Prim, SourceInfo, Stmt};
-use crate::ir_dce::classify_var_uses;
+use crate::ir_dce::VarUses;
 use crate::source::Span;
 use crate::types::{ClosureTypes, Types};
 use cranelift_codegen::{
@@ -63,15 +63,14 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         }
     }
 
-    let (if_only, all_used) = classify_var_uses(f);
-    let if_only: HashSet<u32> = if_only.into_iter().map(|v| v.0).collect();
+    let uses = VarUses::of(f);
     for blk in &f.blocks {
         if blk.id == f.entry {
             continue;
         }
         let cl_blk = *block_map.get(&blk.id.0).unwrap();
         for p in &blk.params {
-            append_block_param_for_repr(&mut b, cl_blk, block_param_repr(native_body, &if_only, p));
+            append_block_param_for_repr(&mut b, cl_blk, block_param_repr(native_body, &uses.branch_only, p));
         }
     }
 
@@ -107,9 +106,7 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
 
     body.cache.own_continuation = self_ref;
     body.cache.loop_head = loops.then_some(entry_cl);
-    body.cache.used_vars = all_used.into_iter().map(|v| v.0).collect();
-    body.cache.if_only_conds = if_only;
-    body.cache.live_vars = crate::ir_dce::live_vars(f).into_iter().map(|v| v.0).collect();
+    body.cache.uses = uses;
     // Walk blocks in declared order with entry first.
     let mut order: Vec<&Block> = Vec::with_capacity(f.blocks.len());
     order.push(f.block(f.entry));
@@ -126,7 +123,7 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             let params: Vec<ir::Value> = body.b.block_params(cl_blk).to_vec();
             let mut param_cursor = 0;
             for p in &blk.params {
-                let repr = block_param_repr(native_body, &body.cache.if_only_conds, p);
+                let repr = block_param_repr(native_body, &body.cache.uses.branch_only, p);
                 var_env.insert(p.0, take_param_binding(&params, &mut param_cursor, repr));
             }
         }
@@ -135,7 +132,7 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         // SourceInfo.stmt_spans; encode each as a Cranelift SourceLoc so
         // Compiler2 CLIF dumps can render `; @file:line:col` comments.
         let stmt_spans = source.stmt_spans.get(&(f.id, blk.id));
-        let branching_test = type_test_that_only_branches(blk, &body.cache.if_only_conds, &block_map);
+        let branching_test = type_test_that_only_branches(blk, &body.cache.uses.branch_only, &block_map);
         let lowered = blk.stmts.len() - usize::from(branching_test.is_some());
         for (idx, stmt) in blk.stmts[..lowered].iter().enumerate() {
             let span = stmt_spans.and_then(|v| v.get(idx)).copied().unwrap_or(Span::DUMMY);

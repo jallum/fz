@@ -6,7 +6,7 @@ use super::*;
 use crate::compiler2::artifact::{BodyFrame, FrameRole};
 use crate::compiler2::{NativeBody, NativeEntryAbi};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::HashMap;
 use crate::fz_ir::{
     self as fz_ir, Block, BlockId, Cont, DirectCallTarget, EmitSlot, FnId, FnIr, Prim, ReceiveAfter, ReceiveClause,
     Stmt, Term, Var,
@@ -400,7 +400,7 @@ impl GotoEdges<'_> {
             body.push_binding_as_abi_arg(
                 &mut arg_vals,
                 binding,
-                block_param_repr(self.native_body, &body.cache.if_only_conds, param),
+                block_param_repr(self.native_body, &body.cache.uses.branch_only, param),
             );
         }
         let arg_vals: Vec<BlockArg> = arg_vals.into_iter().map(BlockArg::Value).collect();
@@ -422,7 +422,7 @@ pub(super) struct BranchingTypeTest<'a> {
 /// straight to the successors; its answer is never held as a value.
 pub(super) fn type_test_that_only_branches<'a>(
     blk: &'a Block,
-    if_only_conds: &HashSet<u32>,
+    branch_only: &crate::ir_dce::VarMarks,
     block_map: &HashMap<u32, ir::Block>,
 ) -> Option<BranchingTypeTest<'a>> {
     let Term::If {
@@ -434,7 +434,7 @@ pub(super) fn type_test_that_only_branches<'a>(
     let Some(Stmt::Let(tested, Prim::RuntimeTypeTest(subject, predicate))) = blk.stmts.last() else {
         return None;
     };
-    (tested == cond && if_only_conds.contains(&cond.0)).then_some(())?;
+    (tested == cond && branch_only.contains(*cond)).then_some(())?;
     Some(BranchingTypeTest {
         subject: *subject,
         predicate,

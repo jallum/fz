@@ -21,7 +21,7 @@ pub(crate) enum LowerOut {
     RawI64(ir::Value),
     /// Unit-return extern whose dest var is dead — no CLIF value emitted.
     DeadUnit,
-    /// Raw i1 from a boolean prim whose var is in `if_only_conds`; tagged form is
+    /// Raw i1 from a boolean prim whose var is in `VarUses::branch_only`; tagged form is
     /// never materialised unless tagged_get is called, which emits bool_to_fz lazily
     /// at the use site.
     Condition(ir::Value),

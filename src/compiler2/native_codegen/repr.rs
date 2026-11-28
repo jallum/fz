@@ -26,7 +26,7 @@ pub(crate) enum ArgRepr {
     RawAtom,
     Stored,
     /// A raw condition (`I8`) from a comparison or type test whose var is in
-    /// `if_only_conds`: only branches read it, so the tagged form is never
+    /// `VarUses::branch_only`: only branches read it, so the tagged form is never
     /// built. It is also the form of a block parameter that only branches
     /// read; such a block has one predecessor and is not the entry, so no
     /// call, frame or continuation supplies the parameter.
@@ -108,14 +108,14 @@ impl ExternLane for ExternTy {
 }
 
 /// The form a block parameter arrives in. A parameter only branches read
-/// (`if_only_conds`) arrives as the raw condition; a parameter the native body
+/// (`VarUses::branch_only`) arrives as the raw condition; a parameter the native body
 /// does not name travels as a value reference.
 pub(crate) fn block_param_repr(
     native_body: &crate::compiler2::NativeBody,
-    if_only_conds: &crate::fast_hash::HashSet<u32>,
+    branch_only: &crate::ir_dce::VarMarks,
     param: &crate::fz_ir::Var,
 ) -> ArgRepr {
-    if if_only_conds.contains(&param.0) {
+    if branch_only.contains(*param) {
         return ArgRepr::Condition;
     }
     native_body

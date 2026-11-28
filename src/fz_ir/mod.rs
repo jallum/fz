@@ -830,17 +830,17 @@ pub enum Prim {
 }
 
 impl Prim {
-    /// Insert every `Var` this prim reads into `used`. The single exhaustive
+    /// Calls `used` with every `Var` this prim reads. The single exhaustive
     /// source of truth for prim operand vars — backward slices (dispatch-mask
     /// analysis) and liveness (`ir_dce`) both rely on it, so the compiler-
     /// enforced exhaustive match guarantees no operand is ever silently missed.
-    pub fn collect_used_vars(&self, used: &mut HashSet<Var>) {
+    pub fn for_each_used_var(&self, used: &mut impl FnMut(Var)) {
         match self {
             Prim::Const(_) | Prim::MakeFnRef(_, _) | Prim::PopHandler => {}
             Prim::ConstBitstring(_, _) => {}
             Prim::BinOp(_, a, b) => {
-                used.insert(*a);
-                used.insert(*b);
+                used(*a);
+                used(*b);
             }
             Prim::Share(a)
             | Prim::UnOp(_, a)
@@ -848,122 +848,126 @@ impl Prim {
             | Prim::ListTail(a)
             | Prim::IsEmptyList(a)
             | Prim::IsListCons(a) => {
-                used.insert(*a);
+                used(*a);
             }
             Prim::Extern(_, _, args) => {
                 for arg in args {
-                    used.insert(arg.var);
+                    used(arg.var);
                 }
             }
             Prim::MachineCall(_, args) | Prim::MakeTuple(args) => {
                 for v in args {
-                    used.insert(*v);
+                    used(*v);
                 }
             }
             Prim::MakeStruct { fields, .. } => {
                 for (_, v) in fields {
-                    used.insert(*v);
+                    used(*v);
                 }
             }
             Prim::TupleField(a, _)
             | Prim::StructField(a, _)
             | Prim::StructSlot { base: a, .. }
             | Prim::StructModule(a) => {
-                used.insert(*a);
+                used(*a);
             }
             Prim::MakeList(els, tail, retention) => {
                 for v in els {
-                    used.insert(*v);
+                    used(*v);
                 }
                 if let Some(t) = tail {
-                    used.insert(*t);
+                    used(*t);
                 }
                 if let Some(retention) = retention {
-                    used.insert(retention.source);
+                    used(retention.source);
                 }
             }
             Prim::MakeClosure(_, _, caps) => {
                 for v in caps {
-                    used.insert(*v);
+                    used(*v);
                 }
             }
             Prim::MakeMap { entries, .. } => {
                 for (key, value) in entries {
-                    used.insert(*key);
-                    used.insert(*value);
+                    used(*key);
+                    used(*value);
                 }
             }
             Prim::DestMapBeginUpdate(base) => {
-                used.insert(*base);
+                used(*base);
             }
             Prim::DestMapPut { map, key, value } => {
-                used.insert(*map);
-                used.insert(*key);
-                used.insert(*value);
+                used(*map);
+                used(*key);
+                used(*value);
             }
             Prim::DestMapFreeze(map) => {
-                used.insert(*map);
+                used(*map);
             }
             Prim::StructWith { base, stores, .. } => {
-                used.insert(*base);
+                used(*base);
                 for store in stores {
-                    used.insert(store.key);
-                    used.insert(store.value);
+                    used(store.key);
+                    used(store.value);
                 }
             }
             Prim::MapGet(a, b) | Prim::MatcherMapGet(a, b) => {
-                used.insert(*a);
-                used.insert(*b);
+                used(*a);
+                used(*b);
             }
             Prim::IsMapMiss(v) => {
-                used.insert(*v);
+                used(*v);
             }
             Prim::MakeBitstring(fields) => {
                 for f in fields {
-                    used.insert(f.value);
-                    used.extend(f.size.as_ref().and_then(FieldSizeIr::var));
+                    used(f.value);
+                    f.size
+                        .as_ref()
+                        .and_then(FieldSizeIr::var)
+                        .into_iter()
+                        .for_each(&mut *used);
                 }
             }
             Prim::BitstringBitLen(a) | Prim::BinaryBitLen(a) => {
-                used.insert(*a);
+                used(*a);
             }
             Prim::BitstringBase(a) => {
-                used.insert(*a);
+                used(*a);
             }
             Prim::BitReadByteInt { base, .. } => {
-                used.insert(*base);
+                used(*base);
             }
             Prim::BitReadByteIntAt { base, pos, .. } => {
-                used.insert(*base);
-                used.insert(*pos);
+                used(*base);
+                used(*pos);
             }
             Prim::BitFieldFits { pos, bit_len, field } => {
-                used.insert(*pos);
-                used.insert(*bit_len);
-                used.extend(field.size_var());
+                used(*pos);
+                used(*bit_len);
+                field.size_var().into_iter().for_each(&mut *used);
             }
             Prim::BitFieldNext { pos, field } => {
-                used.insert(*pos);
-                used.extend(field.size_var());
+                used(*pos);
+                field.size_var().into_iter().for_each(&mut *used);
             }
             Prim::BitFieldEnd { source, pos, field } | Prim::BitReadField { source, pos, field } => {
-                used.insert(*source);
-                used.insert(*pos);
-                used.extend(field.size_var());
+                used(*source);
+                used(*pos);
+                field.size_var().into_iter().for_each(&mut *used);
             }
             Prim::RuntimeTypeTest(v, _) => {
-                used.insert(*v);
+                used(*v);
             }
             Prim::ClosureCapture { closure, .. } => {
-                used.insert(*closure);
+                used(*closure);
             }
             Prim::Frame => {}
             Prim::FrameLoad { frame, .. } | Prim::FrameClear { frame, .. } => {
-                used.insert(*frame);
+                used(*frame);
             }
             Prim::FrameStore { frame, value, .. } => {
-                used.insert(*frame);
-                used.insert(*value);
+                used(*frame);
+                used(*value);
             }
         }
     }

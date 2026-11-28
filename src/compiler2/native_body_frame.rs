@@ -15,7 +15,7 @@
 
 use crate::fast_hash::{HashMap, HashSet};
 use crate::fz_ir::{Block, BlockId, DirectCallTarget, FnId, FnIr, FrameLane, Prim, Stmt, Term, Var};
-use crate::ir_dce::classify_var_uses;
+use crate::ir_dce::used_vars;
 use crate::source::Span;
 
 use super::artifact::{AbiValueRepr, BodyFrame, FrameRole, NativeBodyOrigin, NativeEntryAbi, NativeProgram};
@@ -603,11 +603,11 @@ impl<'p> Rewrite<'p> {
     /// frame the values it uses.
     fn resume_in_frame(&mut self, join: &Join) {
         let frame = self.running_frame(join.member);
-        let (_, used) = classify_var_uses(self.program.module.fn_by_id(join.member));
+        let used = used_vars(self.program.module.fn_by_id(join.member));
         let loads: Vec<Stmt> = join
             .loads
             .iter()
-            .filter(|(param, _)| used.contains(param))
+            .filter(|(param, _)| used.contains(*param))
             .map(|(param, slot)| {
                 let load = Prim::FrameLoad {
                     frame,

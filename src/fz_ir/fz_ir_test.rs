@@ -78,7 +78,9 @@ fn list_retention_source_is_a_traced_construction_operand() {
         }),
     );
     let mut used = crate::fast_hash::HashSet::default();
-    prim.collect_used_vars(&mut used);
+    prim.for_each_used_var(&mut |v| {
+        used.insert(v);
+    });
     assert_eq!(used, [source, head, tail].into_iter().collect());
 }
 

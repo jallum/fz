@@ -108,7 +108,7 @@ pub(super) fn lower_make_map<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     entries: &[(Var, Var)],
     in_key_order: bool,
 ) -> Result<LowerOut, CodegenError> {
-    if !body.cache.live_vars.contains(&dest_var.0) {
+    if !body.cache.uses.live.contains(dest_var) {
         // Nothing reads the map: a build is no effect, so it is not made.
         return Ok(LowerOut::Strict(strict_const_value(body.b, AnyValue::nil_atom())));
     }

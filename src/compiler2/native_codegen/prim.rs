@@ -813,7 +813,7 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
             let bit_len = body.as_raw_i64(var_env, bit_len.0);
             let field = operand_field(body, var_env, field);
             let fits = field_fits(body.b, pos, bit_len, &field);
-            if body.cache.if_only_conds.contains(&dest_var.0) {
+            if body.cache.uses.branch_only.contains(dest_var) {
                 return Ok(LowerOut::Condition(fits));
             }
             LowerOut::Strict(strict_bool(body.b, fits))
@@ -1010,7 +1010,7 @@ fn emit_variadic_extern_call<M: cranelift_module::Module>(
     let result = emit_variadic_c_call(body.b, isa, callee, &fixed, &variadic, ret.lane());
 
     let Some(raw) = result else {
-        if body.cache.used_vars.contains(&dest_var.0) {
+        if body.cache.uses.used.contains(dest_var) {
             return Ok(LowerOut::Strict(strict_const_value(body.b, AnyValue::nil_atom())));
         }
         return Ok(LowerOut::DeadUnit);
@@ -1022,7 +1022,7 @@ fn emit_variadic_extern_call<M: cranelift_module::Module>(
         ExternTy::Bool => Ok(LowerOut::Strict(decode_foreign_boolean_word(
             body,
             raw,
-            body.cache.if_only_conds.contains(&dest_var.0),
+            body.cache.uses.branch_only.contains(dest_var),
         ))),
         ExternTy::Any | ExternTy::Binary | ExternTy::CString => Ok(LowerOut::ValueRef(raw)),
         ExternTy::F64 => unreachable!("a float-returning variadic extern is refused above"),
@@ -1157,7 +1157,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
                 let truthy = body.value_truthy(xv);
                 let zero = body.b.ins().iconst(types::I8, 0);
                 let inv = body.b.ins().icmp(IntCC::Equal, truthy, zero);
-                if body.cache.if_only_conds.contains(&dest_var.0) {
+                if body.cache.uses.branch_only.contains(dest_var) {
                     return Ok(LowerOut::Condition(inv));
                 }
                 Ok(LowerOut::Strict(strict_bool(body.b, inv)))
@@ -1175,14 +1175,14 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         }
         Prim::IsEmptyList(c) => {
             let cmp = emit_is_empty_list_flag(body, binding_for_var(var_env, c.0));
-            if body.cache.if_only_conds.contains(&dest_var.0) {
+            if body.cache.uses.branch_only.contains(dest_var) {
                 return Ok(LowerOut::Condition(cmp));
             }
             Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
         }
         Prim::IsListCons(c) => {
             let cmp = emit_is_list_cons_flag(body, binding_for_var(var_env, c.0));
-            if body.cache.if_only_conds.contains(&dest_var.0) {
+            if body.cache.uses.branch_only.contains(dest_var) {
                 return Ok(LowerOut::Condition(cmp));
             }
             Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
@@ -1358,7 +1358,7 @@ fn lower_runtime_type_predicate<M: cranelift_module::Module>(
     let value = *var_env.get(&v.0).expect("type-test subject");
     let mut emitter = PrimTestEmitter { body, env };
     let flag = emit_runtime_type_flag(&mut emitter, value, predicate)?;
-    if body.cache.if_only_conds.contains(&dest_var.0) {
+    if body.cache.uses.branch_only.contains(dest_var) {
         return Ok(LowerOut::Condition(flag));
     }
     Ok(LowerOut::Strict(strict_bool(body.b, flag)))
@@ -1794,7 +1794,7 @@ where
     if mixed_numeric {
         let ordering = emit_mixed_numeric_cmp(body, var_env, a, bv, a_is_int);
         let cmp = body.b.ins().icmp_imm_s(int_cc, ordering, 0);
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -1833,7 +1833,7 @@ where
             let bi = body.b.ins().bitcast(types::I64, MemFlagsData::new(), bf);
             body.b.ins().icmp(int_cc, ai, bi)
         };
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -1847,7 +1847,7 @@ where
         let ai = body.as_raw_i64(var_env, a.0);
         let bi = body.as_raw_i64(var_env, bv.0);
         let cmp = body.b.ins().icmp(int_cc, ai, bi);
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -1860,7 +1860,7 @@ where
         let which = if is_eq { BinaryCompare::Eq } else { BinaryCompare::Neq };
         let process = body.process_arg();
         let cmp = emit_binary_compare(body, which, &[process, left, right]);
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -1872,7 +1872,7 @@ where
         let avp = body.value_raw_atom(binding_for_var(var_env, a.0));
         let bvp = body.value_raw_atom(binding_for_var(var_env, bv.0));
         let same_raw = body.b.ins().icmp(int_cc, avp, bvp);
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(same_raw));
         }
         Ok(LowerOut::Strict(strict_bool(body.b, same_raw)))
@@ -1897,7 +1897,7 @@ where
         } else {
             body.b.ins().bxor_imm_u(eq_bool, 1)
         };
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
@@ -1924,7 +1924,7 @@ where
         } else {
             body.b.ins().bxor_imm_u(eq_bool, 1)
         };
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
@@ -1973,7 +1973,7 @@ where
         let right = body.tagged_var(var_env, bv.0);
         let process = body.process_arg();
         let cmp = emit_binary_compare(body, which, &[process, left, right]);
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -1984,7 +1984,7 @@ where
     {
         let ordering = emit_mixed_numeric_cmp(body, var_env, a, bv, a_is_int);
         let cmp = body.b.ins().icmp_imm_s(icc, ordering, 0);
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -1993,7 +1993,7 @@ where
     // Safety: the two closures are mutually exclusive — only the
     // float arm fires for float operands and only the int arm fires
     // for int operands, so the two reborrow sites never alias.
-    let if_only = body.cache.if_only_conds.contains(&dest_var.0);
+    let if_only = body.cache.uses.branch_only.contains(dest_var);
     if let Some(out) = try_typed_binop_fast_path(
         body,
         t,
@@ -2071,7 +2071,7 @@ where
         } else {
             ordered_slow(body)
         };
-        if body.cache.if_only_conds.contains(&dest_var.0) {
+        if body.cache.uses.branch_only.contains(dest_var) {
             return Ok(LowerOut::Condition(cmp));
         }
         return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
@@ -2144,7 +2144,7 @@ fn lower_bool_binop<M: cranelift_module::Module>(
         BinOp::Or => body.b.ins().bor(at, bt),
         _ => unreachable!(),
     };
-    if body.cache.if_only_conds.contains(&dest_var.0) {
+    if body.cache.uses.branch_only.contains(dest_var) {
         return Ok(LowerOut::Condition(combined));
     }
     Ok(LowerOut::Strict(strict_bool(body.b, combined)))
@@ -2256,7 +2256,7 @@ fn lower_extern_generic<M: cranelift_module::Module>(
             ExternTy::Bool => LowerOut::Strict(decode_foreign_boolean_word(
                 body,
                 raw,
-                body.cache.if_only_conds.contains(&dest_var.0),
+                body.cache.uses.branch_only.contains(dest_var),
             )),
             ExternTy::F64 => LowerOut::RawF64(raw),
             ExternTy::Any | ExternTy::Binary | ExternTy::CString => LowerOut::ValueRef(raw),
@@ -2270,7 +2270,7 @@ fn lower_extern_generic<M: cranelift_module::Module>(
             }
         });
     }
-    if body.cache.used_vars.contains(&dest_var.0) {
+    if body.cache.uses.used.contains(dest_var) {
         return Ok(LowerOut::Strict(strict_const_value(body.b, AnyValue::nil_atom())));
     }
     Ok(LowerOut::DeadUnit)
@@ -2305,7 +2305,7 @@ fn inline_scalar_extern<M: cranelift_module::Module>(
         (Emitted::Condition(condition), ExternTy::Bool) => LowerOut::Strict(condition_value(
             body.b,
             condition,
-            body.cache.if_only_conds.contains(&dest_var.0),
+            body.cache.uses.branch_only.contains(dest_var),
         )),
         (Emitted::Value(_), _) => return Err(disagreement("a value of another lane")),
         (Emitted::Condition(_), _) => return Err(disagreement("a condition")),
@@ -2440,7 +2440,7 @@ pub(crate) fn lower_extern_pair<M: cranelift_module::Module>(
             decl.params.len()
         )));
     }
-    let branch_only = [0, 1].map(|field| body.cache.if_only_conds.contains(&vars[field].0));
+    let branch_only = [0, 1].map(|field| body.cache.uses.branch_only.contains(vars[field]));
     let call_args = args
         .iter()
         .zip(decl.params.iter().copied())
