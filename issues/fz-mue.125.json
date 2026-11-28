@@ -1,6 +1,7 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [
+    "fz-mue.105",
     "fz-mue.106"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A field or index read on a base proven not a map is a compile error",
   "type": "bug",
-  "updated_at": "2026-11-28T15:36:05Z"
+  "updated_at": "2026-11-28T15:43:51Z"
 }
