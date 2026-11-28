@@ -1,0 +1,201 @@
+//! Which parameters of an executable it only reads.
+//!
+//! A parameter is borrowed when the specialized body does nothing with it but
+//! look: a dispatch or guard test, an extern argument, or an argument handed to
+//! a callee parameter that is itself borrowed. It is never returned, stored,
+//! captured, used as an update base, bound by a pattern, named by a raise or
+//! passed to a closure call. Anything this module
+//! cannot prove counts as not borrowed, and a parameter handed to a member of
+//! its own recursive group is not borrowed: nothing here widens a cycle's
+//! answer toward "borrowed".
+//!
+//! The answer is per executable, because the executable's key decides which
+//! clauses the body keeps: `Kernel.map_size/1` keyed by a map keeps one clause
+//! that calls an extern, and keyed by `any` also keeps the clause that stores
+//! its argument in a `BadMapError`.
+
+use super::super::artifact::{BorrowedParams, MaterializedExecutable};
+use super::super::body::{
+    LoweredBody, LoweredStep, LoweredTail, ValueId, outcome_argument_subjects, step_used_values, tail_used_values,
+};
+use super::super::identity::ExecutableKey;
+use super::super::types::Ty;
+use crate::dispatch_matrix::pattern::{FieldTerm, LastResort, PatternDispatchPlan, ReasonTerm};
+use crate::fast_hash::HashMap;
+
+/// The parameters of `materialized` that are only read. `callee_borrowed`
+/// answers whether a callee's parameter is borrowed; a parameter handed to a
+/// callee parameter it refuses is not borrowed.
+pub(crate) fn borrowed_params(
+    materialized: &MaterializedExecutable,
+    callee_borrowed: impl Fn(&ExecutableKey, usize) -> bool,
+) -> BorrowedParams {
+    let Some(uses) = param_uses(materialized) else {
+        return BorrowedParams::ALL;
+    };
+    uses.iter()
+        .enumerate()
+        .filter(|(_, usage)| match usage {
+            ParamUse::Escapes => false,
+            ParamUse::Reads { passes } => passes.iter().all(|(callee, at)| callee_borrowed(callee, *at)),
+        })
+        .fold(BorrowedParams::default(), |mask, (position, _)| mask.with(position))
+}
+
+/// What the body alone shows of one parameter.
+#[derive(Debug, Clone)]
+enum ParamUse {
+    Escapes,
+    /// Only read, except that it is handed to these callee parameters, each of
+    /// which must itself be borrowed.
+    Reads {
+        passes: Vec<(ExecutableKey, usize)>,
+    },
+}
+
+/// The use of each parameter, or `None` for an extern, whose arguments are all
+/// borrowed.
+fn param_uses(materialized: &MaterializedExecutable) -> Option<Vec<ParamUse>> {
+    if materialized.extern_wire.is_some() {
+        return None;
+    }
+    let LoweredBody::Clauses { clauses, entries, .. } = &materialized.body;
+    let arity = clauses.iter().map(|clause| clause.params.len()).max().unwrap_or(0);
+    let mut walk = ParamWalk {
+        uses: vec![ParamUse::Reads { passes: Vec::new() }; arity],
+        position_of: HashMap::default(),
+    };
+    for clause in clauses {
+        for (position, value) in clause.params.iter().enumerate() {
+            walk.position_of.insert(*value, position);
+        }
+        // A pattern that binds a part of an input hands the body a value
+        // derived from it, which this analysis does not follow.
+        if !clause.arguments.is_empty() {
+            walk.escape_all_params();
+        }
+    }
+    if let Some(dispatch) = &materialized.entry_dispatch {
+        walk.escape_leading(last_resort_reach(dispatch.plan()));
+    }
+    for entry in entries {
+        entry.steps.iter().for_each(|step| walk.step(step));
+        walk.tail(materialized, &entry.tail);
+    }
+    Some(walk.uses)
+}
+
+/// How many leading inputs of a plan its last resort may put in a raise.
+fn last_resort_reach(plan: &PatternDispatchPlan<Ty>) -> usize {
+    match &plan.last_resort {
+        None => 0,
+        Some(LastResort::Raise) => 2,
+        Some(LastResort::Reraise) => 3,
+        Some(LastResort::Exception { fields, reason, .. }) => {
+            let in_reason = |reason: &ReasonTerm| match reason {
+                ReasonTerm::Atom(_) => false,
+                ReasonTerm::Tuple(elements) => elements.contains(&FieldTerm::Subject),
+            };
+            let names_subject =
+                fields.iter().any(|(_, term)| *term == FieldTerm::Subject) || reason.as_ref().is_some_and(in_reason);
+            usize::from(names_subject)
+        }
+    }
+}
+
+/// The reading of one body: what each parameter has been seen to do.
+struct ParamWalk {
+    uses: Vec<ParamUse>,
+    position_of: HashMap<ValueId, usize>,
+}
+
+impl ParamWalk {
+    fn escape(&mut self, value: &ValueId) {
+        if let Some(position) = self.position_of.get(value) {
+            self.uses[*position] = ParamUse::Escapes;
+        }
+    }
+
+    fn escape_all(&mut self, values: &[ValueId]) {
+        values.iter().for_each(|value| self.escape(value));
+    }
+
+    fn escape_all_params(&mut self) {
+        self.uses.iter_mut().for_each(|usage| *usage = ParamUse::Escapes);
+    }
+
+    fn escape_leading(&mut self, count: usize) {
+        self.uses
+            .iter_mut()
+            .take(count)
+            .for_each(|usage| *usage = ParamUse::Escapes);
+    }
+
+    fn step(&mut self, step: &LoweredStep) {
+        match step {
+            // Their results are scalars or booleans; a read.
+            LoweredStep::BinaryOp { .. } | LoweredStep::UnaryOp { .. } => {}
+            step => {
+                let mut operands = Vec::new();
+                step_used_values(step, &mut operands);
+                self.escape_all(&operands);
+            }
+        }
+    }
+
+    fn tail(&mut self, materialized: &MaterializedExecutable, tail: &LoweredTail) {
+        match tail {
+            LoweredTail::If { .. } | LoweredTail::Try { .. } | LoweredTail::Unreachable => {}
+            LoweredTail::DirectCall {
+                callsite, args, callee, ..
+            } => {
+                callee.module_value().iter().for_each(|value| self.escape(value));
+                let callees = materialized
+                    .call_edges
+                    .get(callsite)
+                    .and_then(|edge| edge.target().only_local_callees());
+                for (index, arg) in args.iter().enumerate() {
+                    self.pass(&arg.value, callees.as_deref(), index);
+                }
+            }
+            LoweredTail::Dispatch {
+                inputs,
+                bindings,
+                dispatch,
+            } => {
+                let binds_a_part = outcome_argument_subjects(&dispatch.outcomes).next().is_some();
+                let reach = last_resort_reach(&dispatch.plan);
+                for (index, input) in inputs.iter().enumerate() {
+                    if binds_a_part || dispatch.map_base.is_some() || index < reach {
+                        self.escape(input);
+                    }
+                }
+                self.escape_all(&bindings.pinned);
+                self.escape_all(&bindings.prepared);
+            }
+            tail => {
+                let mut operands = Vec::new();
+                tail_used_values(tail, &mut operands);
+                self.escape_all(&operands);
+            }
+        }
+    }
+
+    /// A call argument: borrowed only if it is a parameter and every callee
+    /// position it reaches is; a call with no resolvable local callee keeps it.
+    fn pass(&mut self, value: &ValueId, callees: Option<&[&ExecutableKey]>, index: usize) {
+        let Some(position) = self.position_of.get(value).copied() else {
+            return;
+        };
+        match (&mut self.uses[position], callees) {
+            (ParamUse::Reads { passes }, Some(callees)) => {
+                passes.extend(callees.iter().map(|callee| ((*callee).clone(), index)));
+            }
+            (usage, _) => *usage = ParamUse::Escapes,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "borrows_test.rs"]
+mod borrows_test;

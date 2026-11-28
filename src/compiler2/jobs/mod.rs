@@ -14,6 +14,7 @@ pub(crate) mod backend;
 mod body;
 #[cfg(test)]
 mod body_test;
+mod borrows;
 mod callable_target;
 mod capture_owners;
 mod contract;

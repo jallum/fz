@@ -1265,9 +1265,15 @@ since it may be read-only program data. A share is reached wherever a struct
 can gain a second holder:
 
 - a call argument or tuple field passed `Share` (`Prim::Share` natively,
-  `publish_backend_capture` in the interpreter);
-- a closure capture, including the mid-flight continuation a reduction yield
-  builds (`store_closure_capture_ref_word`);
+  `publish_backend_capture` in the interpreter). The body lowering marks a
+  call argument the caller keeps or another argument overlaps; the backend job
+  then hands it over unmarked when every local callee it can reach only reads
+  that parameter (see "A call argument whose callee only reads it" below), so
+  `BackendCallArg.ownership` is what every path reads;
+- a closure capture (`store_closure_capture_value`). The mid-flight
+  continuation a reduction yield builds is not one: it takes the frame's values
+  over rather than adding a holder, so it stores them unmarked
+  (`store_closure_capture_taken`);
 - a store into a container: a struct or tuple field, a list head, a map key
   or value (`publish_contained_parts`; natively `CodegenFn::stored_form`,
   shaped by the stored value's type as a call argument's share is, and the
@@ -1296,12 +1302,35 @@ clear; a window of a buffer, a message copy and a static literal are born
 shared (`StubSite::born_shared`). A small bitstring is born clear, a message
 copy of one included, since the copy is the receiver's own; a literal image is
 born shared. `fz_bs_slice_ref` returning its whole source marks it, as
-the source then has two names. A reduction yield in native code marks the
-yielding function's arguments when it builds their continuation; the
-interpreter keeps its frame across the yield and marks nothing. The process
-counts each binary it marks in `binaries_shared`, reported on
+the source then has two names. A reduction yield in native code marks nothing:
+its continuation takes the yielding function's arguments over, and the
+interpreter keeps its frame across the yield, so every path counts the same.
+The process counts each binary it marks in `binaries_shared`, reported on
 `process_exited`; native code adds to it inline at
 `PROCESS_BINARIES_SHARED_OFFSET`.
+
+### A call argument whose callee only reads it
+
+A mark protects a value from the in-place update or cell reuse another holder
+would otherwise suffer; a callee that only reads a parameter never keeps it, so
+the mark on its argument protects nothing. `ExecutableEffects(E)` carries a
+`BorrowedParams` mask beside its effects (`jobs/borrows.rs`): parameter `i` is
+borrowed when every use in `E`'s specialized body is a dispatch or guard input,
+an extern argument, or an argument to a callee position that is itself
+borrowed. Returned, delivered, stored, captured, an update base or retention
+source, bound by a head or case pattern, named by a raise or failure, passed to
+or a closure call all keep it, and anything unproven is not borrowed. A
+parameter handed on in `Transfer` mode, as its last use usually is, counts by
+the callee position it reaches like any other argument. A parameter handed to a member of its own recursive group is not
+borrowed, and positions past 63 never are. The answer belongs to the
+executable, not the function: `Kernel.map_size/1` keyed by `map` keeps only the
+clause that calls an extern, and keyed by `any` also keeps the clause that
+stores its argument in a `BadMapError`.
+
+`produce_backend_executable_product` reads the mask of every local callee a
+`Share` argument reaches, and `lower_call_args` writes `Transfer` into
+`BackendCallArg.ownership` when every such callee borrows that position. A call
+whose callee is not a local executable, and every closure call, keeps its mark.
 
 ## Open Fields
 

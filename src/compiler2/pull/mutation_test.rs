@@ -348,7 +348,7 @@ fn mutation_wave_cannot_refresh_a_reader_invalidated_by_the_same_group() {
             (equal.clone(), ProductValue::Unit, ProductDependencies::default()),
             (
                 changed.clone(),
-                ProductValue::ExecutableEffects(EffectSummary::default()),
+                ProductValue::ExecutableEffects(EffectSummary::default().into()),
                 ProductDependencies::default(),
             ),
         ];

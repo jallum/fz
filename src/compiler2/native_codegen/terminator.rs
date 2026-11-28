@@ -856,7 +856,8 @@ pub(super) fn back_edge_yield_stub_signature(arg_shapes: &[MidFlightArgShape]) -
 
 /// Define the yield stub for one back-edge key: capture the next-iteration args
 /// into a scheduler-runnable closure over the key's resume continuation and
-/// report it as the primary mid-flight root.
+/// report it as the primary mid-flight root. The continuation takes the
+/// frame's values over rather than adding a holder, so it stores them unmarked.
 pub(super) fn define_back_edge_yield_stub<M: cranelift_module::Module>(
     m: &mut M,
     fbctx: &mut cranelift_frontend::FunctionBuilderContext,
@@ -895,7 +896,7 @@ pub(super) fn define_back_edge_yield_stub<M: cranelift_module::Module>(
                 CodegenValue::RawInt(word) => body.store_closure_capture_i64(cont_closure, i, word),
                 CodegenValue::RawF64(word) => body.store_closure_capture_f64(cont_closure, i, word),
                 CodegenValue::RawAtom(word) => body.store_closure_capture_atom(cont_closure, i, word),
-                root => body.store_closure_capture_value(cont_closure, i, root),
+                root => body.store_closure_capture_taken(cont_closure, i, root),
             }
         }
         let reason = body.b.ins().iconst(types::I32, YIELD_REASON_REDUCTIONS as i64);

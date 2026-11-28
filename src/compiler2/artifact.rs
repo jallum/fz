@@ -323,6 +323,13 @@ impl<T, F> CallEdge<T, F> {
         self.callees().filter_map(CallTarget::local).collect()
     }
 
+    /// Every callee of the edge when each is a local executable; `None` when
+    /// the edge reaches nothing, or any target that is not one.
+    pub fn only_local_callees(&self) -> Option<Vec<&T>> {
+        let local = self.local_callees();
+        (!local.is_empty() && local.len() == self.callees().count()).then_some(local)
+    }
+
     /// Every target the edge can reach: the direct target, or all dispatch
     /// arms. A closure edge names none.
     pub fn callees(&self) -> impl Iterator<Item = &CallTarget<T>> {
@@ -1677,6 +1684,45 @@ impl AbiValueRepr {
         };
         let types = world.types();
         !types.is_value_disjoint(&ty, &int) || !types.is_value_disjoint(&ty, &float)
+    }
+}
+
+/// Which parameters of an executable it only reads. Bit `i` is parameter `i`;
+/// a parameter past the mask's width is never borrowed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BorrowedParams(u64);
+
+impl BorrowedParams {
+    pub const ALL: Self = Self(u64::MAX);
+
+    pub fn contains(self, position: usize) -> bool {
+        position < u64::BITS as usize && self.0 & (1 << position) != 0
+    }
+
+    pub fn with(self, position: usize) -> Self {
+        if position < u64::BITS as usize {
+            Self(self.0 | 1 << position)
+        } else {
+            self
+        }
+    }
+}
+
+/// What the effects product answers for one executable: its transitive
+/// effects, and which of its parameters it only reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExecutableSummary {
+    pub effects: EffectSummary,
+    pub borrowed: BorrowedParams,
+}
+
+#[cfg(test)]
+impl From<EffectSummary> for ExecutableSummary {
+    fn from(effects: EffectSummary) -> Self {
+        Self {
+            effects,
+            borrowed: BorrowedParams::default(),
+        }
     }
 }
 

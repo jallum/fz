@@ -21,9 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 
-use super::artifact::{
-    AbiReadyExecutable, BackendExecutable, BackendProgram, EffectSummary, MaterializedExecutable, NativeProgram,
-};
+use super::artifact::{AbiReadyExecutable, BackendExecutable, BackendProgram, MaterializedExecutable, NativeProgram};
 use super::drive::{DependencyKey, FactKey, ProductAddress};
 use super::executable_facts::ExecutableFacts;
 use super::identity::{ExecutableKey, ModuleId, RootId};
@@ -223,7 +221,7 @@ pub enum ProductValue {
     BackendExecutable(Rc<BackendExecutable>),
     AbiExecutable(Rc<AbiReadyExecutable>),
     MaterializedExecutable(Rc<MaterializedExecutable>),
-    ExecutableEffects(EffectSummary),
+    ExecutableEffects(super::artifact::ExecutableSummary),
     CallableConstruction(Rc<CallableConstructionOwner>),
     StructSchema(Rc<super::backend_program::BackendSchema>),
 }

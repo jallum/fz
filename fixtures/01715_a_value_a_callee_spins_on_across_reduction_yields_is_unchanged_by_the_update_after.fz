@@ -1,0 +1,92 @@
+#---
+# purpose: "a struct, a list, a map and a returned struct handed to a callee that yields many times are unchanged by the in-place update that follows"
+# oracle: self
+# oracle.stamp: e372c4fcb63c5ce2
+#---
+#
+# Each case hands a value to a callee that spins for enough reductions to
+# yield the process many times, then updates the value in place while still
+# reading the original. A yield parks the frame's values in a continuation
+# that takes them over; no case observes the original change.
+defmodule Box do
+  defstruct [:v, :w]
+end
+
+defmodule Main do
+  def spin(0), do: 0
+  def spin(n), do: spin(n - 1)
+
+  def lazy(_x, n), do: spin(n)
+  def sized(m, n) do
+    spin(n)
+    map_size(m)
+  end
+
+  def keep(x, n) do
+    spin(n)
+    x
+  end
+
+  def read_after(b, n) do
+    spin(n)
+    b.v
+  end
+  def seed(), do: String.to_integer("7")
+
+  def struct_case() do
+    s = %Box{v: seed(), w: seed() + 1}
+    k = lazy(s, 400_000)
+    t = %{s | v: k + 10}
+    {s.v, t.v, s.w, t.w}
+  end
+
+  def list_case() do
+    l = [seed(), seed() + 1, seed() + 2]
+    k = lazy(l, 400_000)
+    [h | rest] = l
+    l2 = [k + h | rest]
+    {l, l2}
+  end
+
+  def returned_struct_case() do
+    s = %Box{v: seed(), w: 1}
+    r = keep(s, 400_000)
+    t = %{s | v: 99}
+    {r.v, s.v, t.v}
+  end
+
+  def map_case() do
+    m = %{a: seed()}
+    n = sized(m, 400_000)
+    m2 = Map.put(m, :b, n)
+    {map_size(m), map_size(m2), m2.b}
+  end
+
+  def read_case() do
+    s = %Box{v: seed(), w: 1}
+    n = read_after(s, 400_000)
+    t = %{s | v: n + 1}
+    {s.v, t.v}
+  end
+
+  def loop_struct(s, 0), do: s
+  def loop_struct(s, n), do: loop_struct(s, n - 1)
+
+  def loop_case() do
+    s = %Box{v: seed(), w: 1}
+    r = loop_struct(s, 400_000)
+    t = %{r | v: 5}
+    {s.v, r.v, t.v}
+  end
+
+  def main() do
+    IO.inspect(struct_case())
+    IO.inspect(list_case())
+    IO.inspect(returned_struct_case())
+    IO.inspect(map_case())
+    IO.inspect(read_case())
+    IO.inspect(loop_case())
+  end
+end
+
+Main.main()

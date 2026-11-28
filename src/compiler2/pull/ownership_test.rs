@@ -128,7 +128,7 @@ impl ProductProducers for OwnershipProducers<'_> {
                 else {
                     return PullOutcome::wait_on_product(selector);
                 };
-                let seed = if choice.allocates { selected } else { otherwise };
+                let seed = if choice.effects.allocates { selected } else { otherwise };
                 match context.read_rooted_products(tel, key.clone(), seed, &self.types) {
                     Ok(_) => PullOutcome::Produced(ProductValue::Unit),
                     Err(waits) => PullOutcome::Waiting(waits),
@@ -143,7 +143,7 @@ impl ProductProducers for OwnershipProducers<'_> {
                 let selected = if select_from_data {
                     rooted.as_ref().is_ok_and(|changes| {
                         changes.iter().any(|(_, value)| {
-                        matches!(value, Some(ProductValue::ExecutableEffects(effects)) if effects.allocates)
+                        matches!(value, Some(ProductValue::ExecutableEffects(effects)) if effects.effects.allocates)
                     })
                     })
                 } else {
@@ -166,7 +166,7 @@ impl ProductProducers for OwnershipProducers<'_> {
                 else {
                     return PullOutcome::wait_on_product(selector);
                 };
-                if selected.allocates {
+                if selected.effects.allocates {
                     context.include_product(child);
                 }
                 PullOutcome::Produced(ProductValue::Unit)
@@ -188,7 +188,7 @@ impl ProductProducers for OwnershipProducers<'_> {
                 else {
                     return PullOutcome::wait_on_product(selector);
                 };
-                if !selected.allocates {
+                if !selected.effects.allocates {
                     return PullOutcome::Produced(value);
                 }
                 if recursive {
@@ -572,7 +572,7 @@ fn ownership_selected(selected: bool) -> ProductValue {
     ProductValue::ExecutableEffects(EffectSummary {
         allocates: selected,
         ..EffectSummary::default()
-    })
+    }.into())
 }
 
 #[test]

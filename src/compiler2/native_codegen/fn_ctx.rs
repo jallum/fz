@@ -1119,6 +1119,14 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// closure now holds it too. A number held in a register is stored as is.
     pub(crate) fn store_closure_capture_value(&mut self, closure_ref: ir::Value, idx: usize, value: CodegenValue) {
         self.share(value);
+        self.store_closure_capture_taken(closure_ref, idx, value);
+    }
+
+    /// Capture `value` as the word and kind it is held as, for a closure that
+    /// takes the value over from the frame that held it: the closure adds no
+    /// holder, so nothing is marked. A number held in a register is stored as
+    /// is.
+    pub(crate) fn store_closure_capture_taken(&mut self, closure_ref: ir::Value, idx: usize, value: CodegenValue) {
         let [word, kind] = super::support::stored_parts(self, value);
         let index = self.index_const(idx);
         self.set_closure_capture_ref(closure_ref, index, word, kind);

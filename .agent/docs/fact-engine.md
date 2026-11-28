@@ -1152,7 +1152,9 @@ one ordinary formula over `MaterializedExecutable(E)` and the exact
 `ExecutableEffects(callee)` products named by its local call edges. A pending
 back-edge lets the generic group query identify the members; idempotent effect
 union gives every member the join of the group's local and settled external
-inputs without another traversal or fixpoint. `RuntimeDemand(E)` is not a
+inputs without another traversal or fixpoint. Each member's borrowed-parameter
+mask is read from its own body, and a parameter handed to a member of the same
+group is not borrowed, so no cycle widens toward "borrowed". `RuntimeDemand(E)` is not a
 product and never enters this graph; its exact World-fact dependencies converge
 through ordinary content-changing wakes. Reach is a fact too, never a product:
 `StaticReach(f)` is the set of functions `f` reaches over `StaticCallees`, and

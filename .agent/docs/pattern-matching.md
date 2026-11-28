@@ -590,7 +590,10 @@ does not reach its parent. Another construction's retention is an exact-cell
 identity edge, not access to the source's old children. The result and its pure
 projections are the new owner; exclusive arms may each receive conditional Rewrite.
 
-Actual call arguments and tuple fields own `Transfer | Share` annotations.
+Actual call arguments and tuple fields own `Transfer | Share` annotations;
+the backend job later downgrades a call argument's `Share` to `Transfer` when
+every local callee only reads that parameter (see
+[any value](any-value.md#a-call-argument-whose-callee-only-reads-it)).
 Peer overlap and caller-retained semantic/physical sources force Share before
 independent incoming or returned roots are used. Both questions -- where a value
 is defined, and whether a use that can still happen wants it -- are answered
