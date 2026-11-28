@@ -2,14 +2,15 @@
   "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:18:03Z",
   "created": "2026-11-25T22:39:00Z",
   "description": "Proposed by Optimize from fz-yh5.26 (2026-11-25); filed by the Coordinator. Re-diagnosed by fz-engine 2026-11-28 (develop a275cc92f; /Users/j5n/Workspace/fz-probes/zq43/paper.md, zq43_instrumentation.diff). The original cause (\"partition's list parameter comes out as any, so the recursion widens list(int) away\") is wrong; it is kept below for the record.\n\nMeasured:\n- The README qsort has no `any` at any typed level: activation keys, joined inputs, returns, bindings and the dispatch plan are lists of int. (partition's key prints `[]` for lo/hi because a call back to the cycle entry keeps the entry's columns; its joined evidence is `[int]`.)\n- The INT test is already gone: partition's compare is a load and `icmp slt`.\n- What remains is the terminator-flag test and the `fz_list_tail_ref` call, both from native lowering: (1) `value_lane_repr` maps every list to the lane type `any_list`, and `lower_executable_head` uses that lane type as the entry parameter's value type, an `any` nobody earned; (2) `list_shape` returns Proper only for `non_empty_list(any)`.\n- Experiment: entry params take the joined input type, and `list_shape` accepts proper lists. The flag test goes; the tail read becomes load, AND address mask, OR list tag. Fixture matrix 4646 pass, 0 fail. Two lib tests fail because they pin the symptom: compiler2_native_partition_step_reads_its_cells_without_a_runtime_call and compiler2_native_program_shares_runtime_selected_predicate_invocation_only. Removing the `value_lane_repr` arm alone changes nothing and breaks 01577. Not measured: instruction counts, bench.\n\nWhat: a list parameter proven proper is read without a terminator test: the entry parameter's value type is the proven joined input type, not the lane type, and list_shape answers Proper for any proper list.\nDone when: partition's tail read is load/AND/OR with no flag test and no fz_list_tail_ref call (disassembly), the two symptom-pinning tests are re-expressed by intent, matrix green, and the instruction count is measured on the bench.\n\nOriginal evidence: #986 PR body; disassembly partition.{base,c1,c2}.s in Optimize's scratchpad yh5 dir.",
   "id": "fz-yh5.31",
   "labels": [],
   "parent": "fz-yh5",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A list parameter proven proper is read without a terminator test",
   "type": "bug",
-  "updated_at": "2026-11-28T17:27:09Z"
+  "updated_at": "2026-11-28T22:18:03Z"
 }
