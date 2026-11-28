@@ -3,7 +3,8 @@
   "blocked_by": [],
   "blocks": [
     "fz-9zq.24",
-    "fz-9zq.35"
+    "fz-9zq.35",
+    "fz-9zq.37"
   ],
   "created": "2026-11-27T21:44:16Z",
   "description": "Now first in order (fz-engine, 2026-11-28, user's go-ahead): fz-9zq.35's eleven rounds showed the walk programs fail at the activation key, not at the return site. The paper here also answers one question for fz-9zq.35: once keys are settled, does a ladder across activations become a single-binder return equation? fz-9zq.24 and fz-9zq.37 are steps of this ticket.\n\nProposed by fz-engine (2026-11-27). Paper-first: the frame that fz-9zq.24, .35 and .37 hang off. Not a ticket to start building now.\nWhy: the question \"does this value come back round a cycle?\" is answered separately by six mechanisms:\n- the key rule (`call_key` with its ENTRY_COLUMN / ANY_SLOT arms and `cycle_handoffs`: static call graph, direct tail calls only);\n- the `entry` recorded in the activation key;\n- the evidence fold against a standing row;\n- the return fold;\n- the self-nested-closure fold;\n- the 16-round bound, as backstop.\nThey use two different notions (the static call graph vs one activation's history), and each witness family (fz-9zq.24, .35, .37) falls through a gap between two of them. The list with file:line is in /Users/j5n/Workspace/fz-probes/zq37/paper.md Part 2; the fold side is in fz-probes/zq35/paper.md Round 8.\nRelations: fz-9zq.24, .35 and .37 may land as its steps, or be folded into it once fz-9zq.35's round 9 says whether the scheduler group can be the authority (round 9's design uses the group of in-progress reads as the cycle, which is a candidate).\nDone when:\n- one definition of \"cycle-fed\" is stated in the agent docs, and one place in the code computes it;\n- keys, argument rows and returns all read that one answer;\n- a closure call, and an out-of-cycle callee fed from the cycle, are covered by it;\n- every mechanism it replaces is deleted, with the count of removed concepts in the commit;\n- the witnesses of fz-9zq.24, .35 and .37 pass and match Elixir;\n- no count pin rises.",
@@ -14,5 +15,5 @@
   "status": "in_progress",
   "title": "One authority says what is fed by a cycle",
   "type": "task",
-  "updated_at": "2026-11-28T15:19:12Z"
+  "updated_at": "2026-11-28T15:19:13Z"
 }
