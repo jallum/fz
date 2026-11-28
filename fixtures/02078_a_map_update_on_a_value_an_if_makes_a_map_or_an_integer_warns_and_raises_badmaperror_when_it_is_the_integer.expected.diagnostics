@@ -1,0 +1,7 @@
+warning[type/maybe-not-a-map]: `%{m | ...}` updates a map, but `m` may not be one
+  --> fixtures/02078_a_map_update_on_a_value_an_if_makes_a_map_or_an_integer_warns_and_raises_badmaperror_when_it_is_the_integer.fz:2:17
+   |
+2 |   def f(m), do: %{m | a: 1}
+   |                 ^^^^^^^^^^^ this update's base may not be a map
+   |
+

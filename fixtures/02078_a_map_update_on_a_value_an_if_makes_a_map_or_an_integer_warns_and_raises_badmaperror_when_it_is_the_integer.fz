@@ -1,0 +1,30 @@
+#---
+# purpose: "a caller whose `if` hands a map update's function either a map or an integer is warned at the update, and the update raises BadMapError when the integer arrives, as in Elixir"
+# oracle: self
+# oracle.stamp: 9c2b41f7396a71a6
+#---
+#
+# The two arms of the `if` reach the call one at a time, so the callee sees a
+# map and an integer as two inputs; the warning is judged by what the call
+# site passed as a whole, a map or an integer.
+defmodule L do
+  def f(m), do: %{m | a: 1}
+end
+
+defmodule Main do
+  def opaque(x), do: Enum.at([x, String.to_atom("a")], 0)
+
+  def via(n) do
+    v = if n > 5, do: %{a: 0}, else: 7
+    L.f(v)
+  rescue
+    e -> {:raised, e.__struct__}
+  end
+
+  def main() do
+    IO.inspect(via(opaque(9)))
+    IO.inspect(via(opaque(1)))
+  end
+end
+
+Main.main()

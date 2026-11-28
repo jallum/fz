@@ -1,0 +1,14 @@
+warning[type/maybe-not-a-map]: `%{base | ...}` updates a map, but `base` may not be one
+  --> fixtures/01925_a_map_update_on_a_non_map_raises_badmap_and_a_missing_key_raises_keyerror.fz:6:25
+   |
+6 |   def update(base), do: %{base | 1 => :new}
+   |                         ^^^^^^^^^^^^^^^^^^^ this update's base may not be a map
+   |
+
+warning[type/maybe-not-a-map]: `%{base | ...}` updates a map, but its base may not be one
+  --> fixtures/01925_a_map_update_on_a_non_map_raises_badmap_and_a_missing_key_raises_keyerror.fz:24:16
+   |
+24 |     IO.inspect(%{pick([s, 7]) | b: 20})
+   |                ^^^^^^^^^^^^^^^^^^^^^^^ this update's base may not be a map
+   |
+
