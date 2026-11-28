@@ -1,0 +1,5 @@
+# Map.drop/2 of a non-map raises BadMapError as in Elixir, so the decoded `any` the distiller drops keys from never reaches :maps.to_list/1 (falls)
+largest drive requests -16
+total requests -16
+derivations -21
+reads handed -123
