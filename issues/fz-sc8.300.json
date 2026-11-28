@@ -1,7 +1,8 @@
 {
   "assignee": "fz-engine",
   "blocked_by": [
-    "fz-9zq.39"
+    "fz-9zq.39",
+    "fz-mue.56"
   ],
   "blocks": [],
   "created": "2026-11-28T16:55:03Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "One call graph: the type-blind StaticCallees/StaticReach graph folds into the typed one, so code that cannot run is never lowered",
   "type": "bug",
-  "updated_at": "2026-11-28T20:06:31Z"
+  "updated_at": "2026-11-28T20:06:32Z"
 }
