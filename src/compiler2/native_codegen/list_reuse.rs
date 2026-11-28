@@ -20,14 +20,18 @@
 //!
 //! Each outcome bumps one counter of the row's own reuse site.
 //!
-//! Whether the construction may rewrite, and the head's kind when the call
-//! site knows it, are constants the call site passes; the row reads them when
-//! the code is emitted.
+//! Whether the construction may rewrite is a constant the call site passes;
+//! the row reads it when the code is emitted. The head's kind is a constant
+//! when the call site knows it, and a register read at run time when it does
+//! not: a head that may be a number beside another kind. The row takes the
+//! head as the cell placer does, so it never needs the kind at compile time.
 
+use super::clif::kind_is_one_of;
 use super::list_cell::{
-    Head, assert_tail_is_list, cell_address, decode, link_is_shared, link_word, links_agree_but_for_sharing, load_head,
-    load_link, place_cell, store_cell,
+    Head, HeadKind, assert_tail_is_list, cell_address, decode, link_is_shared, link_word, links_agree_but_for_sharing,
+    load_head, load_link, place_cell, store_cell,
 };
+use super::recipe::constant_of;
 use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, condcodes::IntCC, types};
 use fz_runtime::any_value::ValueKind;
@@ -38,7 +42,7 @@ use fz_runtime::reuse_site::ReuseKind;
 pub(crate) enum ReuseLane {
     /// The head is a ref word.
     Ref,
-    /// The head is a payload word and a kind constant.
+    /// The head is a payload word and its kind, a constant or read at run time.
     Parts,
 }
 
@@ -67,9 +71,14 @@ pub(super) fn emit_list_reuse<M: cranelift_module::Module>(
         }
         (ReuseLane::Parts, &[_process, source, raw, kind, tail, tail_kind, rewrite]) => {
             assert_tail_is_list(body, tail_kind);
-            let kind = u8::try_from(constant(body, kind)).expect("a head kind fits a byte");
-            let kind = ValueKind::new(kind).expect("a head kind");
-            (source, tail, rewrite, Replacement::Parts { raw, kind })
+            let kind = match constant_of(body.b, kind) {
+                Some(tag) => {
+                    let tag = u8::try_from(tag).expect("a head kind fits a byte");
+                    HeadKind::Known(ValueKind::new(tag).expect("a head kind"))
+                }
+                None => HeadKind::Read(kind),
+            };
+            (source, tail, rewrite, Replacement::Parts(Head { raw, kind }))
         }
         _ => panic!(
             "a list reuse row is given the wrong number of arguments: {}",
@@ -101,13 +110,13 @@ pub(super) fn emit_list_reuse<M: cranelift_module::Module>(
 
     body.b.switch_to_block(changed);
     body.b.seal_block(changed);
-    head.share(body);
+    let current = head.share(body, may_rewrite.then_some((source_address, old_link)));
     let fresh = body.b.create_block();
     if may_rewrite {
         let rewrite = body.b.create_block();
         let age = body.b.create_block();
         let old = body.b.create_block();
-        let current = load_link(body.b, source_address);
+        let current = current.expect("a rewrite reads the link as it stands after sharing");
         let aliased = link_is_shared(body.b, current);
         body.b.ins().brif(aliased, fresh, &[], age, &[]);
         body.b.switch_to_block(age);
@@ -143,26 +152,75 @@ pub(super) fn emit_list_reuse<M: cranelift_module::Module>(
 #[derive(Clone, Copy)]
 enum Replacement {
     Ref(ir::Value),
-    Parts { raw: ir::Value, kind: ValueKind },
+    Parts(Head),
 }
 
 impl Replacement {
     fn decode<M: cranelift_module::Module>(self, body: &mut CodegenFn<'_, '_, M>) -> Head {
         match self {
             Self::Ref(head) => decode(body, head),
-            Self::Parts { raw, kind } => Head::known(raw, kind),
+            Self::Parts(head) => head,
         }
     }
 
-    /// Share the head the cell is about to hold.
-    fn share<M: cranelift_module::Module>(self, body: &mut CodegenFn<'_, '_, M>) {
+    /// Share the head the cell is about to hold. When `source` names the
+    /// cell and the link read from it before, answer the link as it stands
+    /// afterwards: sharing a head that is the source itself marks it. A head
+    /// that is not of a marked kind leaves it as it was.
+    fn share<M: cranelift_module::Module>(
+        self,
+        body: &mut CodegenFn<'_, '_, M>,
+        source: Option<(ir::Value, ir::Value)>,
+    ) -> Option<ir::Value> {
+        let reread = |body: &mut CodegenFn<'_, '_, M>| source.map(|(address, _)| load_link(body.b, address));
         match self {
             Self::Ref(head) => body.share(CodegenValue::AnyRef(head)),
-            Self::Parts { raw, kind } if MARKED_KINDS.contains(&kind) => {
+            Self::Parts(Head {
+                raw,
+                kind: HeadKind::Known(kind),
+            }) if MARKED_KINDS.contains(&kind) => {
                 let reference = body.heap_ref_word_from_addr(raw, kind);
                 body.share_kind(reference, kind);
             }
-            Self::Parts { .. } => {}
+            Self::Parts(Head {
+                kind: HeadKind::Known(_),
+                ..
+            }) => {}
+            Self::Parts(Head {
+                raw,
+                kind: HeadKind::Read(kind),
+            }) => return share_when_marked(body, raw, kind, source),
         }
+        reread(body)
     }
+}
+
+/// Share the head `raw` whose kind is read at run time, when that kind carries
+/// a mark; with `source`, answer the source's link as it stands afterwards,
+/// read again only where a head was shared.
+fn share_when_marked<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    raw: ir::Value,
+    kind: ir::Value,
+    source: Option<(ir::Value, ir::Value)>,
+) -> Option<ir::Value> {
+    let marked = kind_is_one_of(body.b, kind, |kind| MARKED_KINDS.contains(&kind));
+    let share = body.b.create_block();
+    let done = body.b.create_block();
+    if source.is_some() {
+        body.b.append_block_param(done, types::I64);
+    }
+    let unshared: Vec<BlockArg> = source.iter().map(|&(_, old_link)| BlockArg::Value(old_link)).collect();
+    body.b.ins().brif(marked, share, &[], done, &unshared);
+    body.b.switch_to_block(share);
+    body.b.seal_block(share);
+    body.share(CodegenValue::Stored { word: raw, kind });
+    let reread: Vec<BlockArg> = source
+        .iter()
+        .map(|&(address, _)| BlockArg::Value(load_link(body.b, address)))
+        .collect();
+    body.b.ins().jump(done, &reread);
+    body.b.switch_to_block(done);
+    body.b.seal_block(done);
+    source.map(|_| body.b.block_params(done)[0])
 }

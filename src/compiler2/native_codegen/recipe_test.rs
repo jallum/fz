@@ -1890,8 +1890,10 @@ fn run_reuse(
 }
 
 /// A reuse row compiled to a function of the source, head and tail words,
-/// with the head's kind and the permission to rewrite as constants.
-fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool) -> CompiledCell {
+/// with the permission to rewrite a constant. The parts lane's head kind is a
+/// constant, or a sum of two constants the row cannot read while compiling
+/// when `kind_at_run_time`.
+fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool, kind_at_run_time: bool) -> CompiledCell {
     let mut backend = JitBackend::new();
     let module = backend.module_mut();
     let mut ctx = module.make_context();
@@ -1925,6 +1927,12 @@ fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool) -> CompiledCel
             ),
             ReuseLane::Parts => {
                 let kind = body.b.ins().iconst(types::I64, i64::from(kind.tag()));
+                let kind = if kind_at_run_time {
+                    let nothing = body.b.ins().iconst(types::I64, 0);
+                    body.b.ins().iadd(kind, nothing)
+                } else {
+                    kind
+                };
                 emit_reuse(
                     &mut body,
                     "fz_list_reuse_or_cons_parts",
@@ -1989,8 +1997,11 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
                 let world = reuse_world(&mut probe.heap, false);
                 (head.make)(&mut probe.heap, &world).0.tag()
             };
-            for rewrite in [false, true] {
-                let compiled = compile_reuse(lane, kind, rewrite);
+            for (rewrite, kind_at_run_time) in [(false, false), (true, false), (false, true), (true, true)]
+                .into_iter()
+                .filter(|(_, run_time)| parts || !run_time)
+            {
+                let compiled = compile_reuse(lane, kind, rewrite, kind_at_run_time);
                 let mut fresh_runs = 0;
                 let mut runs = 0;
                 for tail in [ReuseTail::Same, ReuseTail::Other, ReuseTail::Empty] {
@@ -2115,7 +2126,7 @@ impl ReuseCoverage {
 #[test]
 fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::INT, true);
+    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::INT, true, false);
     let heads = reuse_heads();
     let own_int = heads
         .iter()
@@ -2155,7 +2166,7 @@ fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
 #[test]
 fn a_source_that_is_its_own_new_head_is_replaced_not_rewritten() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::LIST, true);
+    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::LIST, true, false);
     let heads = reuse_heads();
     let head = heads
         .iter()
@@ -2181,7 +2192,7 @@ fn a_source_that_is_its_own_new_head_is_replaced_not_rewritten() {
 #[test]
 fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let compiled = compile_reuse(ReuseLane::Parts, ValueKind::INT, true);
+    let compiled = compile_reuse(ReuseLane::Parts, ValueKind::INT, true, false);
     let kept_source = |process: &mut Process| {
         let (tail, _) = int_list(&mut process.heap, 2);
         let mut roots = [process.heap.alloc_list_cons_int(1, tail).expect("a source cell")];
