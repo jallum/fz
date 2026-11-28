@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-wgn.2"
+  ],
   "created": "2026-11-28T22:05:13Z",
   "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m). Page sections: \"Steps 1\" and \"The design\".\n\nAdds:\n- exit_reason: Option\u003cStored\u003e on Process, with Elixir's rules: :normal; {reason, st}; {{:nocatch, v}, st}; exit(r) -\u003e r; kill -\u003e :killed.\n- The fallback handler (D1) on all three paths; the interpreter uses the Process::raised path. It is told whether the process is main, and for main prints the command-line form fz already matches.\n- D3 output for spawned processes.\n- lib/process.fz with Process.alive?/1.\n- process_exited telemetry carries the reason's class (normal, shutdown, error, throw, exit, killed).\n\nRemoves:\n- Kernel.spawn's try/rescue (lib/kernel.fz:776-784).\n- __entry__'s try/rescue (source_publish.rs:2154).\n- The exit_status: i32 field: the exit code is a function of main's reason, through shutdown_status. System.halt keeps its own route.\n- failed: bool if it derives from exit_reason (the builder checks and says which).\n- Covers Optimize's held \"drop spawn's rescue frame\" item.\n\nStays: the Rust failure_line, for processes with no fz handler (compile-time evaluation).\n\nDone when:\n- Fixtures (block 02200-02239) for every \"ends by\" row of the page's behaviour table, Elixir oracle, interp/JIT/AOT agree.\n- A bench spawn A/B (slot via the Coordinator). Expected saving per parked process: 32 B of continuation plus the 512 B handler stack, together with Optimize's sized-by-need handler stack. The measured figures go in the commit.\n- Docs: .agent/docs/exceptions.md updated; new .agent/docs/process-exit.md describing the four stages.",
   "id": "fz-wgn.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A process ends with an exit reason, through one exit path",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:13Z"
+  "updated_at": "2026-11-28T22:05:23Z"
 }

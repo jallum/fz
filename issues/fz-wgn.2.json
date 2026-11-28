@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-wgn.1"
+  ],
   "blocks": [],
   "created": "2026-11-28T22:05:14Z",
   "description": "Plan: https://claude.ai/artifact/3yPQT9kRhUuAToQjk3E1px (approved by the user 2026-11-28, via README/fz-80m). Page section: \"Monitors\".\n\nAdds:\n- Relations as Option\u003cBox\u003cRelations\u003e\u003e on Process, allocated on first use (+8 B fixed).\n- Monitor and demonitor signals (GiftPayload::Signal).\n- Process.monitor/1, Process.demonitor/1,2 (including :flush), spawn_monitor/1.\n- :DOWN delivered in exit stage 3 as an ordinary message, after the process's earlier sends.\n- :noproc for a monitor of an exited pid.\n- Monitor signals still pending at exit are answered.\n- A signal telemetry event (kind, sent/handled).\n\nDone when: fixtures (block 02200-02239), Elixir oracle, three paths agree; a guard that a process with no monitors allocates nothing new (the fz-sc8.310 malloc-count test).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Monitors",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:14Z"
+  "updated_at": "2026-11-28T22:05:23Z"
 }
