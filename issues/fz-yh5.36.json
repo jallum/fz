@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:00:24Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The literal-bit comment in any_value.rs names only what carries the bit",
   "type": "chore",
-  "updated_at": "2026-11-28T20:00:24Z"
+  "updated_at": "2026-11-28T20:00:25Z"
 }
