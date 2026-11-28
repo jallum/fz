@@ -79,6 +79,18 @@ impl StorageRootIndex {
         }
     }
 
+    /// The values that can share storage with `value`, each possibly more than
+    /// once, or `None` when `value` is open or unknown and every other value
+    /// must be asked.
+    pub(super) fn sharing(&self, value: ValueId) -> Option<impl Iterator<Item = ValueId> + '_> {
+        let footprint = self.footprints.get(&value).filter(|footprint| !footprint.open)?;
+        let sharing = footprint
+            .roots
+            .iter()
+            .flat_map(|root| self.users.get(root).into_iter().flatten());
+        Some(self.open_users.iter().chain(sharing).copied())
+    }
+
     /// The values used after `later` that can share storage with `item`, or
     /// `None` when `item` is open and every later use must be asked.
     pub(super) fn competitors_after(&self, item: ValueId, later: &LaterUses<'_>) -> Option<Vec<ValueId>> {

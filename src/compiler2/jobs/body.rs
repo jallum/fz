@@ -3995,8 +3995,9 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         }
         super::capture_owners::record_capture_owners(entries, clauses.iter().map(|clause| clause.entry));
         let origins = collect_value_origins(body);
-        construct_call_ownership(body, &origins);
-        construct_tuple_ownership(body, &origins, &scanned, &compared);
+        let index = StorageRootIndex::new(body, &origins);
+        construct_call_ownership(body, &origins, &index, &compared);
+        construct_tuple_ownership(body, &origins, &index, &scanned, &compared);
         let rebuilds = sources
             .into_iter()
             .map(|(entry, step, _, _)| (entry, step))
@@ -5100,50 +5101,37 @@ fn construction_children<'a>(
 fn construct_call_ownership(
     body: &mut LoweredBody,
     origins: &ValueMap<super::super::executable_facts::TransportOrigin>,
+    index: &StorageRootIndex,
+    compared: &Cell<u64>,
 ) {
-    use super::super::executable_facts::TransportOrigin;
     use crate::fz_ir::OwnershipMode;
     let LoweredBody::Clauses { entries, .. } = &*body;
     let entry_count = entries.len();
-    for index in 0..entry_count {
+    for entry_index in 0..entry_count {
         let LoweredBody::Clauses { entries, .. } = &*body;
-        let (args, dest) = match &entries[index].tail {
+        let (args, dest) = match &entries[entry_index].tail {
             LoweredTail::DirectCall { args, dest, .. } | LoweredTail::ClosureCall { args, dest, .. } => (args, dest),
             _ => continue,
         };
+        let peers = overlapping_peers(
+            index,
+            args,
+            |arg| arg.value,
+            |left, right| {
+                compared.set(compared.get() + 1);
+                values_overlap(body, origins, left, right)
+            },
+        );
         let modes = args
             .iter()
-            .enumerate()
-            .map(|(arg_index, arg)| {
+            .zip(peers)
+            .map(|(arg, peers_overlap)| {
                 let arg = arg.value;
-                let peers_overlap = args.iter().enumerate().any(|(peer_index, peer)| {
-                    arg_index != peer_index && values_overlap(body, origins, arg, peer.value)
-                });
-                let retained_overlap = if let ControlDestination::Deliver(target) = dest {
-                    let target = &entries[target.as_u32() as usize];
-                    target
-                        .captures
-                        .iter()
-                        .any(|capture| values_overlap(body, origins, arg, *capture))
-                        || target.physical_captures.iter().any(|capture| {
-                            if let Some(deliverers) = join_deliverers(origins, *capture) {
-                                return deliverers.iter().any(|deliverer| {
-                                    delivered_value(body, deliverer)
-                                        .and_then(|value| {
-                                            origin_source_path(body, origins, &TransportOrigin::LocalValue(value))
-                                        })
-                                        .is_none_or(|source| value_retains_source(body, origins, arg, &source, None))
-                                });
-                            }
-                            let Some(source) =
-                                origin_source_path(body, origins, &TransportOrigin::LocalValue(*capture))
-                            else {
-                                return true;
-                            };
-                            value_retains_source(body, origins, arg, &source, None)
-                        })
-                } else {
-                    false
+                let retained_overlap = match dest {
+                    ControlDestination::Deliver(target) => {
+                        call_arg_overlaps_resume_captures(body, origins, index, compared, arg, *target)
+                    }
+                    _ => false,
                 };
                 if peers_overlap || retained_overlap {
                     OwnershipMode::Share
@@ -5153,7 +5141,7 @@ fn construct_call_ownership(
             })
             .collect::<Vec<_>>();
         let LoweredBody::Clauses { entries, .. } = &mut *body;
-        let args = match &mut entries[index].tail {
+        let args = match &mut entries[entry_index].tail {
             LoweredTail::DirectCall { args, .. } | LoweredTail::ClosureCall { args, .. } => args,
             _ => unreachable!(),
         };
@@ -5163,9 +5151,89 @@ fn construct_call_ownership(
     }
 }
 
+/// For each of `items`, whether it overlaps another of them. Only items that
+/// share a storage root can overlap, so each is set against the items its
+/// roots lead to, and against every item when its provenance is open.
+fn overlapping_peers<T>(
+    index: &StorageRootIndex,
+    items: &[T],
+    value_of: impl Fn(&T) -> ValueId,
+    mut overlaps: impl FnMut(ValueId, ValueId) -> bool,
+) -> Vec<bool> {
+    let mut positions: ValueMap<Vec<usize>> = ValueMap::new();
+    for (position, item) in items.iter().enumerate() {
+        positions.entry(value_of(item)).or_default().push(position);
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(position, item)| {
+            let item = value_of(item);
+            let peers_of = |candidate: ValueId| positions.get(&candidate).into_iter().flatten().copied();
+            let mut asked = HashSet::default();
+            let mut ask =
+                |peer: usize| position != peer && asked.insert(peer) && overlaps(item, value_of(&items[peer]));
+            match index.sharing(item) {
+                Some(candidates) => candidates.flat_map(peers_of).any(&mut ask),
+                None => (0..items.len()).any(&mut ask),
+            }
+        })
+        .collect()
+}
+
+/// Whether `arg` of a call that resumes in `target` can share storage with a
+/// value `target` holds across the call. A value shares storage with `arg`
+/// only when their roots meet, so only the holders `arg`'s roots lead to are
+/// asked; an open `arg` is asked about every one.
+fn call_arg_overlaps_resume_captures(
+    body: &LoweredBody,
+    origins: &ValueMap<super::super::executable_facts::TransportOrigin>,
+    index: &StorageRootIndex,
+    compared: &Cell<u64>,
+    arg: ValueId,
+    target: ControlEntryId,
+) -> bool {
+    use super::super::executable_facts::TransportOrigin;
+    let LoweredBody::Clauses { entries, .. } = body;
+    let target = &entries[target.as_u32() as usize];
+    let overlaps_capture = |capture: ValueId| {
+        compared.set(compared.get() + 1);
+        values_overlap(body, origins, arg, capture)
+    };
+    let retains_physical_capture = |capture: ValueId| {
+        compared.set(compared.get() + 1);
+        if let Some(deliverers) = join_deliverers(origins, capture) {
+            return deliverers.iter().any(|deliverer| {
+                delivered_value(body, deliverer)
+                    .and_then(|value| origin_source_path(body, origins, &TransportOrigin::LocalValue(value)))
+                    .is_none_or(|source| value_retains_source(body, origins, arg, &source, None))
+            });
+        }
+        let Some(source) = origin_source_path(body, origins, &TransportOrigin::LocalValue(capture)) else {
+            return true;
+        };
+        value_retains_source(body, origins, arg, &source, None)
+    };
+    let holds = |held: &[ValueId], value: &ValueId| held.binary_search(value).is_ok();
+    match index.sharing(arg) {
+        Some(candidates) => candidates.collect::<HashSet<_>>().into_iter().any(|candidate| {
+            (holds(&target.captures, &candidate) && overlaps_capture(candidate))
+                || (holds(&target.physical_captures, &candidate) && retains_physical_capture(candidate))
+        }),
+        None => {
+            target.captures.iter().any(|capture| overlaps_capture(*capture))
+                || target
+                    .physical_captures
+                    .iter()
+                    .any(|capture| retains_physical_capture(*capture))
+        }
+    }
+}
+
 fn construct_tuple_ownership(
     body: &mut LoweredBody,
     origins: &ValueMap<super::super::executable_facts::TransportOrigin>,
+    index: &StorageRootIndex,
     scanned: &Cell<u64>,
     compared: &Cell<u64>,
 ) {
@@ -5176,7 +5244,6 @@ fn construct_tuple_ownership(
             matches!(instruction, LoweredStep::Tuple { .. }).then_some((entry, step))
         })
         .collect::<Vec<_>>();
-    let index = StorageRootIndex::new(body, origins);
     let mut reached = (usize::MAX, HashSet::default());
     for (entry, step) in tuples {
         let LoweredBody::Clauses { entries, .. } = &*body;
@@ -5187,16 +5254,21 @@ fn construct_tuple_ownership(
             reached = (entry, entries_reached_from(body, entry));
         }
         let later = LaterUses::after(entry, step, &reached.1);
+        let peers = overlapping_peers(
+            index,
+            items,
+            |item| item.value,
+            |left, right| {
+                compared.set(compared.get() + 1);
+                values_overlap(body, origins, left, right)
+            },
+        );
         let modes = items
             .iter()
-            .enumerate()
-            .map(|(position, item)| {
-                let peers_overlap = items
-                    .iter()
-                    .enumerate()
-                    .any(|(peer, other)| position != peer && values_overlap(body, origins, item.value, other.value));
+            .zip(peers)
+            .map(|(item, peers_overlap)| {
                 let shares = peers_overlap
-                    || tuple_item_has_old_owner(body, origins, &index, &later, *result, item.value, compared);
+                    || tuple_item_has_old_owner(body, origins, index, &later, *result, item.value, compared);
                 if shares {
                     OwnershipMode::Share
                 } else {

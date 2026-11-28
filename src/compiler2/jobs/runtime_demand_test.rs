@@ -11,6 +11,7 @@ use crate::compiler2::semantic::{
     ActivationAnalysis, EntryReachability, ExecutableRuntimeDemand, RuntimeDemand, RuntimeDemandTypeInputs, ShapeDemand,
 };
 use crate::compiler2::types::Types;
+use crate::compiler2::value_sources::ValueSources;
 
 /// A field-demand vector is a prefix, and a prefix can be longer than the
 /// tuple in front of it: one value's type spans several arities, and a clause
@@ -117,6 +118,7 @@ fn propagate_tuple_step_demand(
         callsites: HashMap::default(),
         callsite_needs: HashMap::default(),
         delivered_value_joins: ValueMap::new(),
+        value_sources: ValueSources::empty(),
         value_origins: ValueMap::new(),
         callable_origins: ValueMap::new(),
         return_origins: Box::new([]),
@@ -264,6 +266,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         callsites: summaries,
         callsite_needs: HashMap::default(),
         delivered_value_joins: ValueMap::new(),
+        value_sources: ValueSources::empty(),
         value_origins: ValueMap::new(),
         callable_origins: ValueMap::new(),
         return_origins: Box::new([]),
@@ -297,6 +300,7 @@ mod tests {
     use super::super::*;
     use crate::compiler2::body::ControlEntryOrigin;
     use crate::compiler2::types::Types;
+    use crate::compiler2::value_sources::ValueSources;
     use crate::source::Span;
 
     #[test]
@@ -332,6 +336,7 @@ mod tests {
             callsites: HashMap::default(),
             callsite_needs: HashMap::default(),
             delivered_value_joins: ValueMap::new(),
+            value_sources: ValueSources::empty(),
             value_origins: ValueMap::new(),
             callable_origins: ValueMap::new(),
             return_origins: Box::new([]),
