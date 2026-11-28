@@ -1,6 +1,7 @@
 {
   "assignee": "Callables",
   "blocked_by": [
+    "fz-9x7.44.21",
     "fz-9x7.45.2"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A body-recursive call through a closure whose result fills a constructor field writes it into the caller's hole",
   "type": "feature",
-  "updated_at": "2026-11-28T15:59:32Z"
+  "updated_at": "2026-11-28T15:59:33Z"
 }
