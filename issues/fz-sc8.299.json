@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:29:30Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A clause that can never match on its own is reported when it is defined",
   "type": "bug",
-  "updated_at": "2026-11-28T16:29:30Z"
+  "updated_at": "2026-11-28T16:29:32Z"
 }
