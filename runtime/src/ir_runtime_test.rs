@@ -1262,11 +1262,12 @@ fn list_reuse_or_cons_parts_counts_at_its_runtime_site() {
 
 fn point_process() -> (Box<Process>, u32) {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let point = schemas.borrow_mut().register(Schema::named_struct(
+    let process = Box::new(Process::new(schemas));
+    let point = process.heap.register_schema(Schema::named_struct(
         crate::module_name::ModuleName::from_segments(vec!["Point".to_string()]),
         ["x".to_string(), "y".to_string()],
     ));
-    (Box::new(Process::new(schemas)), point)
+    (process, point)
 }
 
 fn is_shared(value: AnyValueRef) -> bool {
@@ -1425,12 +1426,12 @@ fn tuple_ref(process: &mut Process, schema_id: u32, fields: &[AnyValue]) -> AnyV
 #[test]
 fn tuple_primitives_answer_for_every_value_they_are_handed() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let pair = schemas.borrow_mut().register(Schema::tuple_of_arity(2));
-    let named = schemas.borrow_mut().register(Schema::named_struct(
+    let mut process = Box::new(Process::new(schemas));
+    let pair = process.heap.register_schema(Schema::tuple_of_arity(2));
+    let named = process.heap.register_schema(Schema::named_struct(
         crate::module_name::ModuleName::from_segments(vec!["Point".to_string()]),
         ["x".to_string(), "y".to_string()],
     ));
-    let mut process = Box::new(Process::new(schemas));
     let process_ptr: *mut Process = &mut *process;
     let tuple = tuple_ref(&mut process, pair, &[AnyValue::int(7), AnyValue::int(8)]);
     let record = tuple_ref(&mut process, named, &[AnyValue::int(1), AnyValue::int(2)]);
@@ -1850,11 +1851,11 @@ fn read_rest_entry_allocates_the_bytes_as_one_binary() {
 #[test]
 fn a_struct_answers_its_module_and_a_map_answers_its_struct_entry() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let named = schemas.borrow_mut().register(Schema::named_struct(
+    let mut process = Box::new(Process::new(schemas));
+    let named = process.heap.register_schema(Schema::named_struct(
         crate::module_name::ModuleName::from_segments(vec!["Point".to_string()]),
         ["x".to_string()],
     ));
-    let mut process = Box::new(Process::new(schemas));
     let process_ptr: *mut Process = &mut *process;
     let record = tuple_ref(&mut process, named, &[AnyValue::int(1)]);
     let key = process.node.intern_atom("__struct__");

@@ -8,6 +8,7 @@ mod contribution_test;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process::AtomName;
 
 use super::artifact::{BackendConstructionWrapper, BackendExecutable};
@@ -27,21 +28,40 @@ pub struct BackendSchema {
     pub defaults: Rc<Vec<LiteralTerm>>,
 }
 
+impl BackendSchema {
+    /// The atoms the runtime reads a struct of this schema as a map with: its
+    /// module, `__struct__`, and each field name. They are in the program's
+    /// atom table, so reading the struct as a map appends no atom.
+    pub fn atom_names(&self) -> impl Iterator<Item = AtomName> + '_ {
+        [self.name.atom_name(), STRUCT_MODULE_FIELD.to_string()]
+            .into_iter()
+            .chain(self.fields.iter().cloned())
+            .map(|name| AtomName::from(name.as_str()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AtomOccurrence {
     Builtin(usize),
     Executable(ExecutableKey, usize),
+    /// The atom at an index of `BackendSchema::atom_names`.
+    Schema(ModuleId, usize),
 }
 
 impl SemanticOrd<Types> for AtomOccurrence {
     fn semantic_cmp(&self, other: &Self, types: &Types) -> std::cmp::Ordering {
+        let rank = |occurrence: &Self| match occurrence {
+            Self::Builtin(_) => 0,
+            Self::Executable(..) => 1,
+            Self::Schema(..) => 2,
+        };
         match (self, other) {
             (Self::Builtin(left), Self::Builtin(right)) => left.cmp(right),
-            (Self::Builtin(_), Self::Executable(..)) => std::cmp::Ordering::Less,
-            (Self::Executable(..), Self::Builtin(_)) => std::cmp::Ordering::Greater,
             (Self::Executable(left, index), Self::Executable(right, next)) => {
                 left.semantic_cmp(right, types).then_with(|| index.cmp(next))
             }
+            (Self::Schema(left, index), Self::Schema(right, next)) => left.cmp(right).then_with(|| index.cmp(next)),
+            _ => rank(self).cmp(&rank(other)),
         }
     }
 }
@@ -377,12 +397,18 @@ impl BackendProgram {
         self.reconcile_executables(vec![(backend.key.clone(), Some(backend))], types);
     }
 
-    pub(crate) fn replace_schema(&mut self, module: ModuleId, next: Option<Rc<BackendSchema>>) {
+    pub(crate) fn replace_schema(&mut self, module: ModuleId, next: Option<Rc<BackendSchema>>, types: &Types) {
         if let Some(previous) = self.schemas.remove(&module, &ModuleId::cmp) {
             self.struct_schemas.remove(&previous.name, &Rc::cmp);
             self.struct_defaults.remove(&previous.name, &Rc::cmp);
+            for (index, atom) in previous.atom_names().enumerate() {
+                self.remove_atom(&atom, &AtomOccurrence::Schema(module, index), types);
+            }
         }
         if let Some(schema) = next {
+            for (index, atom) in schema.atom_names().enumerate() {
+                self.add_atom(atom, AtomOccurrence::Schema(module, index), types);
+            }
             self.struct_schemas
                 .insert(Rc::clone(&schema.name), Rc::clone(&schema.fields), &Rc::cmp);
             self.struct_defaults

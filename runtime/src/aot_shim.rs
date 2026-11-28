@@ -419,10 +419,8 @@ pub extern "C" fn fz_aot_register_tuple_schemas(proc: *mut Process, arities: *co
 pub extern "C" fn fz_aot_register_named_schemas(proc: *mut Process, blob: *const u8, len: u32) {
     assert!(!proc.is_null(), "fz_aot_register_named_schemas: null process");
     let process = unsafe { &mut *proc };
-    let registry = process.heap.schemas_registry();
-    let mut reg = registry.borrow_mut();
     for (name, fields) in parse_named_schema_blob(blob, len) {
-        reg.register(Schema::named_struct(name, fields));
+        process.heap.register_schema(Schema::named_struct(name, fields));
     }
 }
 

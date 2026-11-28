@@ -1,0 +1,52 @@
+#---
+# purpose: "a struct that arrives in a fresh process answers Map.get, Map.fetch!, Map.has_key?, Map.put, map_size, Map.keys, Map.values, Map.to_list and a map pattern, the same in each of many processes, for structs of two widths"
+# oracle: self
+# oracle.stamp: 04b31ba259aae5d2
+#---
+defmodule Pt do
+  defstruct a: 1, b: 2, c: 3
+end
+
+defmodule Wide do
+  defstruct a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12
+end
+
+defmodule Main do
+  def report(s) do
+    %{b: b} = s
+    keys = Enum.sort(Map.keys(s))
+    pairs = Map.to_list(s)
+    updated = Map.put(s, :b, 99)
+
+    sum = Enum.sum(Enum.filter(Map.values(s), &is_integer/1))
+    agrees = Enum.sort(pairs) == Enum.sort(Enum.zip(Map.keys(s), Map.values(s)))
+
+    {{Map.get(s, :b), b, Map.fetch!(s, :c), Map.has_key?(s, :a), Map.has_key?(s, :missing), map_size(s), sum},
+     {length(keys), length(pairs), agrees, Map.get(updated, :b), Map.get(updated, :a), Map.get(s, :__struct__)},
+     {Enum.take(keys, 3), Enum.take(keys, -2)}}
+  end
+
+  def ask(value) do
+    parent = self()
+    pid = spawn(fn -> send(parent, {:report, report(receive do: (v -> v))}) end)
+    send(pid, value)
+    receive do: ({:report, report} -> report)
+  end
+
+  def main() do
+    points = Enum.map(1..300, fn i -> ask(%Pt{a: i, b: i * 2, c: i * 3}) end)
+    wides = Enum.map(1..100, fn i -> ask(%Wide{a: i, l: i * 12}) end)
+
+    for report <- [Enum.at(points, 0), Enum.at(points, 299), Enum.at(wides, 0), Enum.at(wides, 99)] do
+      IO.inspect(elem(report, 0))
+      IO.inspect(elem(report, 1))
+      IO.inspect(elem(report, 2))
+    end
+
+    IO.inspect(Enum.sum(Enum.map(points, fn report -> elem(elem(report, 0), 0) end)))
+    IO.inspect(Enum.sum(Enum.map(wides, fn report -> elem(elem(report, 0), 6) end)))
+    IO.inspect(Enum.uniq(Enum.map(points, fn report -> elem(report, 2) end)))
+  end
+end
+
+Main.main()

@@ -18,8 +18,8 @@ use super::{BinaryBudget, Heap, MapLayout, SHARED_BIN_THRESHOLD_BYTES};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ListCons, ListLink, ListTail, MAP_FLAT_MAX, MAP_HEADER_FIELD_SHIFT,
-    MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind,
-    bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_kind_slot,
+    MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout,
+    ValueKind, bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_kind_slot,
     closure_capture_raw_slot, closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word,
     closure_header_write, closure_size_for_count, heap_object_word, list_addr_from_tagged, map_addr_from_tagged,
     map_count, map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key,
@@ -164,7 +164,7 @@ impl Heap {
             gift: None,
             node,
             schemas,
-            struct_maps: Default::default(),
+            module_schemas: Default::default(),
             gc_run_count: 0,
             old_objects: 0,
             binaries_shared: 0,
@@ -503,7 +503,9 @@ impl Heap {
     /// # Safety
     /// `object` must be a published struct of `layout`'s field count.
     pub unsafe fn copy_struct(&mut self, object: *const u8, layout: SlotLayout) -> *mut u8 {
-        let header = self.schemas.borrow().struct_header(unsafe { struct_schema_id(object) });
+        // The copy has one holder, so it is the original's header without the shared mark; a
+        // debug build checks the result against the registry.
+        let header = unsafe { read(object.cast::<u64>()) } & !STRUCT_HEADER_SHARED_MASK;
         let copy = self.alloc_struct_unwritten(header, layout.size());
         unsafe {
             copy_nonoverlapping(
@@ -1491,8 +1493,18 @@ impl Heap {
     /// Read a canonical value from a Struct's generic payload slot.
     pub fn read_field_slot(&self, obj: *mut u8, field_offset: u32) -> AnyValue {
         let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        let schema = self.schemas.borrow();
-        let kind_offset = schema.get(schema_id).value_field_kind_offset(field_offset);
+        let kind_offset = self
+            .schemas
+            .borrow()
+            .get(schema_id)
+            .value_field_kind_offset(field_offset);
+        self.read_field_slot_at(obj, field_offset, kind_offset)
+    }
+
+    /// A field whose raw word and kind byte the caller has located. It is
+    /// always inlined, as `read_struct_field_ref_at` is.
+    #[inline(always)]
+    pub(super) fn read_field_slot_at(&self, obj: *mut u8, field_offset: u32, kind_offset: u32) -> AnyValue {
         unsafe {
             let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
             let kind = read(struct_field_kind_slot(obj as *const u8, kind_offset));
@@ -1613,8 +1625,25 @@ impl Heap {
     pub fn read_struct_field_ref(&self, obj: AnyValueRef, field_offset: u32) -> Result<AnyValueRef, AnyValueRefError> {
         let addr = obj.struct_addr()?;
         let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        let schema = self.schemas.borrow();
-        let kind_offset = schema.get(schema_id).value_field_kind_offset(field_offset);
+        let kind_offset = self
+            .schemas
+            .borrow()
+            .get(schema_id)
+            .value_field_kind_offset(field_offset);
+        self.read_struct_field_ref_at(obj, field_offset, kind_offset)
+    }
+
+    /// The field of `obj` whose raw word and kind byte the caller has located.
+    /// It is always inlined: as a call of its own, the field reads behind
+    /// `fz_struct_get_field_ref` cost the distiller 1.5% more instructions.
+    #[inline(always)]
+    pub(super) fn read_struct_field_ref_at(
+        &self,
+        obj: AnyValueRef,
+        field_offset: u32,
+        kind_offset: u32,
+    ) -> Result<AnyValueRef, AnyValueRefError> {
+        let addr = obj.struct_addr()?;
         let raw_slot = unsafe { struct_field_raw_slot(addr as *const u8, field_offset) };
         let kind = unsafe { read(struct_field_kind_slot(addr as *const u8, kind_offset)) };
         let field =
@@ -1640,7 +1669,10 @@ impl Heap {
     /// uses this to register tuple-arity / record schemas at JIT
     /// compile time so the tracer can walk their typed fields.
     pub fn register_schema(&self, schema: Schema) -> u32 {
-        self.schemas.borrow_mut().register(schema)
+        let mut schemas = self.schemas.borrow_mut();
+        let id = schemas.register(schema);
+        self.node.read_struct_schemas(&schemas);
+        id
     }
 
     /// Borrow the SchemaRegistry handle. Used by render paths that need to

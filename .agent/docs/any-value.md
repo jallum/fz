@@ -1113,6 +1113,32 @@ struct, and `None` for every other value, a tuple included. A struct's keys
 come in map key order, `__struct__` among them; `SchemaRegistry::map_keys`
 holds that order once per schema.
 
+A struct answers a map question through its schema's `StructReading`
+(`runtime/src/heap/struct_reading.rs`): the keys in map order, each key's atom
+id, and for a field its declaration index, its slot offset and its kind offset;
+for `__struct__` the module atom. A `Node` holds one reading per named schema,
+indexed by schema id (`Node::struct_readings`), because atom ids belong to the
+node. `Node::read_struct_schemas` builds the reading of each named schema its
+registry gained since the last call; `Heap::register_schema` calls it, and the
+three paths call it once their program's schemas are registered (the JIT when
+the node is made, the AOT in `fz_aot_register_named_schemas`, the interpreter
+in `register_struct_schemas`, which the macro path calls again on a running
+process). A tuple schema has no reading. A reading is never changed or freed,
+and the table only grows, so a reading stays where it was built. Asking a
+schema nobody read panics.
+
+A lookup answers values: `StructReadings::locate` gives a key's position, what
+answers it (`KeySlot::Module` or `KeySlot::Field`) and the struct's `SlotLayout`,
+so no borrow of the table is alive while the heap is written. A walk over every
+key (`map_list`, `map_view_entries`, `map_batch`, `entries_spelling_a_struct`)
+takes one `Rc<StructReading>` per walk. The kind offset is the schema's
+`any_value_fields_with_kind_offsets`, and a test holds it equal to `SlotLayout`
+for every registered schema. A struct's module, `__struct__` and field names are
+atoms of the program's build-time table (`BackendSchema::atom_names`, owned by
+`AtomOccurrence::Schema`), so building a reading appends no atom at run time.
+`Heap::copy_struct` keeps the original's header without the shared mark; a
+debug build checks it against the registry in `alloc_struct_unwritten`.
+
 Comparison and printing read the map, not the layout.
 `TermComparator` (`runtime/src/term.rs`) places a named struct in the map
 category of the term order, after every tuple, and compares two maps by size,
