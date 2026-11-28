@@ -11,7 +11,7 @@
   "parent": "fz-mue",
   "priority": 2,
   "status": "open",
-  "title": "Exception.message/1 is Elixir's: it refuses a non-exception, and reports a message/1 that raises or answers a non-binary",
+  "title": "Exception.message/1 refuses a non-exception, as Elixir's head does",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:16Z"
+  "updated_at": "2026-11-28T22:12:19Z"
 }
