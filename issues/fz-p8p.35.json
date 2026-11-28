@@ -2,14 +2,15 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T17:24:29Z",
   "created": "2026-11-27T21:42:06Z",
   "description": "Found by Bugs and Cleanup (fz-sc8.268's full matrix run, develop 8fa3c1152 + one-line world.rs change, 2026-11-27).\nFailure: `kind_test_timeouts_kill_the_outer_command_and_its_hung_root` (tests/fixture_matrix.rs:2063) panicked: \"a root that spins is charged its CPU: fz2 test --interp exceeded the 10s wall ceiling (CPU 0.8s)\". 4615 passed, 1 failed, 354.33 s. Run alone, it passed in 15.8 s.\nMechanism: the test spawns `fz2 test` / `fz2 test --interp` on a `loop()` that never returns, gives the child 1 s of CPU through `fixture_command_output`, and asserts the error starts with \"exceeded 1s of CPU (wall \". `fixture_command_output` also imposes a 10 s wall ceiling. Under full-matrix load the --interp child got 0.8 s of CPU in 10 s of wall, so the wall ceiling fired first. The test races a CPU budget against a wall clock, so its outcome depends on machine load.\nRule: tests do not depend on clock margins. Their verdict follows from events, or from a budget that cannot be raced (CPU only, or a wall ceiling that is only a hang backstop and never part of the assertion).\nSame shape, to audit in the same commit: tests/fixture_matrix.rs:1791 (\"did not signal execution ready within the 1s wall ceiling\") and :2104 (the 200 ms build-output probe).\nDone when: none of the three verdicts depends on load. Prove it by running them under deliberate CPU contention (e.g. the full matrix with extra parallel load) with no failure, and state the mechanism in the commit.",
   "id": "fz-p8p.35",
   "labels": [],
   "parent": "fz-p8p",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A fixture test's verdict never races a CPU budget against a wall clock",
   "type": "bug",
-  "updated_at": "2026-11-27T21:42:07Z"
+  "updated_at": "2026-11-28T17:24:29Z"
 }
