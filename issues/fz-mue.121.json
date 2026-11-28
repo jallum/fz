@@ -2,7 +2,8 @@
   "assignee": "Elixir Parity",
   "blocked_by": [
     "fz-mue.12",
-    "fz-nhb.15"
+    "fz-nhb.15",
+    "fz-nhb.37"
   ],
   "blocks": [],
   "created": "2026-11-27T17:36:08Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "Record.is_record/1,2 are written with defguard, as in record.ex",
   "type": "task",
-  "updated_at": "2026-11-27T17:36:34Z"
+  "updated_at": "2026-11-28T16:04:01Z"
 }
