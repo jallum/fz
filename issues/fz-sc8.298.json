@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T15:42:49Z",
+  "description": "From: Binary Handling, following the user's restatement in BH's session on 2026-11-28: \"`any` must be earned or declared.\" Filed by the Coordinator.\n\nWhy: fz-mue.106's `__CALLER__` was an unearned any. entry_source_patterns gives a root's entry slot a bare Var pattern (src/compiler2/jobs/dispatch.rs:440-443). That one seed made a row activation, [any, non-map], that the proof-site rule (page https://claude.ai/artifact/Edn4ypRnU8Cw9t5wXdzqyk) would have refused. Under the pre-split rule, an unearned any also hides faults: it lands in the silent tier when the input was really knowable.\n\nWhat: list every place compiler2 seeds an activation or entry input as any. Classify each one:\n- earned: a real runtime boundary, such as receive, an extern's result, or a value crossing spawn or apply;\n- declared: covered by a @spec;\n- unearned.\n\nCases to cover: macro roots (beyond __CALLER__, which fz-mue.106 types), other roots, receive, externs, spawn and apply boundaries. Each unearned seed is typed at its seed site in this ticket, or gets its own ticket filed under fz-sc8 if it is large.\n\nDone when:\n- The audit table is in .agent/docs, present tense and grounded in code locations.\n- A test pins that every seed site is classified, so a new unclassified seed fails loudly.\n- Each unearned seed is either fixed here or ticketed.",
+  "id": "fz-sc8.298",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Every entry input typed any is earned or declared",
+  "type": "task",
+  "updated_at": "2026-11-28T15:42:49Z"
+}
