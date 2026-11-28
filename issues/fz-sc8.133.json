@@ -24,8 +24,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A public closure callsite's settled return agrees with its semantic result",
   "type": "bug",
-  "updated_at": "2026-11-28T23:33:09Z"
+  "updated_at": "2026-11-28T23:33:10Z"
 }
