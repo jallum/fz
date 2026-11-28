@@ -14,7 +14,7 @@
   "parent": "fz-wgn",
   "priority": 2,
   "status": "open",
-  "title": "Links",
+  "title": "Linked processes end together unless one traps exits",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:34Z"
+  "updated_at": "2026-11-28T22:05:49Z"
 }
