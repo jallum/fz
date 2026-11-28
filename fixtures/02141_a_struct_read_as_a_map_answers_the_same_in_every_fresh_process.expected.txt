@@ -1,0 +1,15 @@
+{2, 2, 3, true, false, 4, 6}
+{4, 4, true, 99, 1, Pt}
+{[:__struct__, :a, :b], [:b, :c]}
+{600, 600, 900, true, false, 4, 1800}
+{4, 4, true, 99, 300, Pt}
+{[:__struct__, :a, :b], [:b, :c]}
+{2, 2, 3, true, false, 13, 78}
+{13, 13, true, 99, 1, Wide}
+{[:__struct__, :a, :b], [:k, :l]}
+{2, 2, 3, true, false, 13, 1365}
+{13, 13, true, 99, 100, Wide}
+{[:__struct__, :a, :b], [:k, :l]}
+90300
+72150
+[{[:__struct__, :a, :b], [:b, :c]}]

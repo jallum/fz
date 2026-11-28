@@ -124,6 +124,7 @@ impl Backend for JitBackend {
         let resume_addr = jmod.get_finalized_function(meta.resume_id);
         // Build the module's shared node once; every Process clones the Rc.
         let node = Rc::new(Node::new(meta.atom_names.clone()));
+        node.read_struct_schemas(&meta.user_schemas.borrow());
         for (id, denotation) in &meta.closure_denotations {
             node.register_closure_denotation(*id, Arc::clone(denotation));
         }

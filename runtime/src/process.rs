@@ -493,6 +493,9 @@ pub struct Node {
     /// The allocation and reuse sites of the module the node runs, once it
     /// is loaded.
     sites: RefCell<Option<SiteTable>>,
+    /// Each named struct schema read as a map in this node's atoms, indexed
+    /// by schema id.
+    struct_readings: crate::heap::StructReadings,
     /// What the runtime's own allocation sites have placed for the program.
     pub runtime_allocs: RuntimeAllocCounts,
     /// What the runtime's own reuse sites have done for the program.
@@ -533,9 +536,21 @@ impl Node {
             static_closures: RefCell::new(HashMap::new()),
             static_bitstrings: RefCell::new(HashMap::new()),
             sites: RefCell::new(None),
+            struct_readings: Default::default(),
             runtime_allocs: RuntimeAllocCounts::default(),
             runtime_reuses: RuntimeReuseCounts::default(),
         }
+    }
+
+    /// Reads each named schema `schemas` has registered since the last call,
+    /// so a struct of it answers map questions. The node and its registry are
+    /// a pair: a node reads one registry.
+    pub fn read_struct_schemas(&self, schemas: &SchemaRegistry) {
+        self.struct_readings.read_registered(self, schemas);
+    }
+
+    pub(crate) fn struct_readings(&self) -> &crate::heap::StructReadings {
+        &self.struct_readings
     }
 
     /// Name the loaded module's sites. A module is loaded once.

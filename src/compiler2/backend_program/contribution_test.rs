@@ -329,6 +329,37 @@ fn a_real_leaf_edit_retains_schema_allocations_without_schema_work() {
     );
 }
 
+/// A struct's module, `__struct__` and field names are in the program's atom
+/// table even when no code spells them, so reading a struct as a map at run
+/// time appends no atom.
+#[test]
+fn a_struct_schema_contributes_the_atoms_the_runtime_reads_it_as_a_map_with() {
+    use crate::compiler2::{CodeSubmission, Compiler2, RootSubmission};
+
+    let mut compiler = Compiler2::new(crate::telemetry::ConfiguredTelemetry::new());
+    compiler.set_output(Box::new(fz_runtime::output::NullOutput));
+    compiler.submit_code(CodeSubmission {
+        name: Some("schema_atoms.fz".to_string()),
+        text: concat!(
+            "defmodule Unspelled.Point do\n  defstruct [:horizontal, :vertical]\nend\n",
+            "def main() do\n  map_size(%Unspelled.Point{})\nend\n",
+        )
+        .to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(3));
+    let program = compiler.retained_backend_program(root);
+    let atoms = atom_order(&program);
+    for name in ["Elixir.Unspelled.Point", "__struct__", "horizontal", "vertical"] {
+        assert!(atoms.contains(&name), "{name} is in the atom table: {atoms:?}");
+    }
+}
+
 #[test]
 fn a_published_schema_edit_moves_only_its_exact_retained_contribution() {
     use crate::compiler2::drive::{ExecutionContext, JobEffects};

@@ -179,9 +179,9 @@ pub(crate) fn produce_root_backend_product(
                 executable_changes.push((key, Some(backend)))
             }
             (ProductKey::StructSchema(module), Some(ProductValue::StructSchema(schema))) => {
-                program.replace_schema(module, Some(schema))
+                program.replace_schema(module, Some(schema), world.types())
             }
-            (ProductKey::StructSchema(module), None) => program.replace_schema(module, None),
+            (ProductKey::StructSchema(module), None) => program.replace_schema(module, None, world.types()),
             (ProductKey::BackendExecutable(key), None) => executable_changes.push((key, None)),
             (key, value) => panic!("root membership names unexpected contribution {key:?}: {value:?}"),
         }

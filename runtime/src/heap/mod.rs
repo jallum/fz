@@ -77,6 +77,7 @@ mod map_view;
 mod ref_io;
 mod schema;
 mod stats;
+mod struct_reading;
 
 #[cfg(test)]
 mod binary_budget_test;
@@ -97,7 +98,7 @@ use self::gc::CopiedObject;
 use self::gift::GiftWindow;
 use crate::process::Node;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 #[cfg(all(test, debug_assertions))]
@@ -120,6 +121,7 @@ pub use self::map_view::{MAP_BATCH_LEN, MapLayout, MapPart};
 pub use self::ref_io::{map_entries_refs, map_entry_refs, map_slot_refs};
 pub use self::schema::{FieldDescriptor, FieldKind, NamedSchema, Schema, SchemaIdentity, SchemaRegistry, StructKey};
 pub use self::stats::{AllocStat, GcStats, Generation, HeapAllocKind, HeapAllocStats, StubCounts, StubSite};
+pub(crate) use self::struct_reading::StructReadings;
 
 /// Bitstrings above this many bytes are routed through the
 /// shared zone (refcounted off-heap `SharedBin`, held by one per-process
@@ -231,9 +233,9 @@ pub struct Heap {
     /// process state.
     pub(crate) node: Rc<Node>,
     pub(crate) schemas: Rc<RefCell<SchemaRegistry>>,
-    /// Each named struct's keys as atoms, so reading a struct as a map
-    /// compares atom ids, never names.
-    pub(crate) struct_maps: map_view::StructMaps,
+    /// The schema each module atom was found to name. A module with no
+    /// schema is asked again, since one may be registered later.
+    pub(crate) module_schemas: RefCell<HashMap<u32, u32>>,
     /// Count of GC invocations.
     pub gc_run_count: u64,
     /// Objects in old blocks: those collections kept.

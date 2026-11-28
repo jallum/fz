@@ -256,6 +256,7 @@ impl IrInterpRuntime {
             let id = registry.register(Schema::named_struct(name.clone(), fields.iter().cloned()));
             self.named_schema_ids.insert(name.clone(), id);
         }
+        self.node.read_struct_schemas(&registry);
     }
 
     fn named_schema_id(&self, module: &fz_runtime::module_name::ModuleName) -> Result<u32, String> {
