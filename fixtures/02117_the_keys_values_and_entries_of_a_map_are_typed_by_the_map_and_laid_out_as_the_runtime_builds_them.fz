@@ -1,0 +1,86 @@
+#---
+# purpose: "Map.keys, Map.values, Map.to_list, Enum and for over a map typed by its @spec hand typed keys and values to binary operations, arithmetic and specced functions, and print what Elixir prints"
+# kind: run
+# oracle: self
+# oracle.stamp: 150116f63d164310
+#---
+#
+# `stock/0` is typed `%{binary => integer}`, `mixed/0` is typed
+# `%{required(:a) => integer, binary => float}` and `counts/0` is typed
+# by seven kinds of key at once. The elements of the lists
+# the runtime builds from them are used as the types say: a key goes to
+# `<>`, `byte_size` and a specced function that takes a binary, a value goes
+# to integer or float arithmetic and a specced function that takes a number.
+# A list or tuple laid out otherwise than the runtime builds it would read
+# garbage here.
+defmodule Main do
+  @spec stock() :: %{binary => integer}
+  def stock(), do: %{"apple" => 3, "pear" => 5, "fig" => 11}
+
+  @spec mixed() :: %{required(:a) => integer, binary => float}
+  def mixed(), do: %{:a => 7, "x" => 2.5, "y" => 4.0}
+
+  @spec counts() :: %{optional(atom() | binary() | integer() | float() | tuple() | list() | map()) => integer}
+  def counts(), do: JSON.decode!("{\"x\": 4, \"y\": 6}")
+
+  @spec shout(binary) :: binary
+  def shout(name), do: String.upcase(name) <> "!"
+
+  @spec double(integer) :: integer
+  def double(n), do: n * 2
+
+  @spec half(float) :: float
+  def half(f), do: f / 2
+
+  def keys_values_entries(m) do
+    {Map.keys(m), Map.values(m), Map.to_list(m)}
+  end
+
+  def destructured(m) do
+    [{k, v} | rest] = Map.to_list(m)
+    {shout(k), double(v) + 1, byte_size(k) + v, length(rest)}
+  end
+
+  def weighed(m) do
+    Enum.reduce(Map.to_list(m), 0, fn {k, v}, acc -> acc + v * byte_size(k) end)
+  end
+
+  def labelled(m) do
+    for {k, v} <- m, do: shout(k) <> Integer.to_string(double(v))
+  end
+
+  def each_line(m) do
+    Enum.each(m, fn {k, v} -> IO.puts(k <> "=" <> Integer.to_string(v + 1)) end)
+  end
+
+  def mapped_keys(m) do
+    Enum.map(m, fn {k, _v} -> k <> "?" end)
+  end
+
+  def mixed_entries(m) do
+    for entry <- Map.to_list(m) do
+      case entry do
+        {:a, n} -> {:a, double(n)}
+        {name, f} -> {shout(name), half(f)}
+      end
+    end
+  end
+
+  def counted(m) do
+    {Enum.reduce(Map.values(m), 0, fn v, acc -> acc + double(v) end), length(Map.keys(m))}
+  end
+
+  def main() do
+    IO.inspect(keys_values_entries(stock()))
+    IO.inspect(destructured(stock()))
+    IO.inspect(weighed(stock()))
+    IO.inspect(labelled(stock()))
+    each_line(stock())
+    IO.inspect(mapped_keys(stock()))
+    IO.inspect(keys_values_entries(mixed()))
+    IO.inspect(mixed_entries(mixed()))
+    IO.inspect(counted(counts()))
+  end
+end
+
+Main.main()

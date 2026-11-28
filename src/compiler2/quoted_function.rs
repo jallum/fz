@@ -352,8 +352,9 @@ fn decode_extern_fn(
     };
     let extern_reads = match details.map_value("reads")? {
         Some(name) => Some(
-            crate::function_surface::ExternReads::from_name(name.atom_name()?.as_str())
-                .ok_or_else(|| QuotedSourceError::new("quoted extern `reads` expects :field"))?,
+            crate::function_surface::ExternReads::from_name(name.atom_name()?.as_str()).ok_or_else(|| {
+                QuotedSourceError::new("quoted extern `reads` expects :field, :keys, :values or :entries")
+            })?,
         ),
         None => None,
     };

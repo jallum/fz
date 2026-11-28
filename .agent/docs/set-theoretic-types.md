@@ -835,6 +835,25 @@ read, bind `any`. The reader composes `nil`: a pattern and a function head take
 its keys when none of them `can_miss`. `Types::map_slot_ty` answers a different
 question, the slot a contract names, and is unchanged.
 
+`Types::map_entries(map)` answers the enumerating question, "what can this map
+hold": one `(key type, value type)` per slot. Each field a map names is a slot
+(an atom key's type is that atom, an integer key's is `int`; an optional field
+typed `none` must be absent and is no slot), and each kind of key the type
+writes, that is each domain not `none`, is a slot of that kind's type. A map
+that writes every kind (`%{optional(any) => integer}`) holds one slot for all
+of them: any key, with the union of the kinds' value types. A map that writes
+no kind of key leaves every domain `any`, so it is the same rule's answer,
+`(any, any)`, beside its named keys; so is a clause that is no single
+signature. A union lists the slots of each member, so the pairing of a key
+with its own value survives it. `None`
+means the type has no map in it. `Types::read_map(map, reading)` lists one
+`MapReading` of those slots: `Keys` is a list of the union of the key types,
+`Values` a list of the union of the value types, `Entries` a list of the union
+of the `{key, value}` pairs. For `%{required(:a) => integer, binary => float}`
+the entries are `[{:a, int} | {binary, float}]`, not `[{:a | binary, int |
+float}]`. Neither adds anything for absence, and a map that holds no entry reads
+as the empty list.
+
 A plain map is a map that names no module: `Types::plain_map` is
 `map_top \ %{__struct__: atom}`. `Types::map_literal_of_entries` intersects it
 into the type of every map literal that writes no `__struct__` key, so a

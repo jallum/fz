@@ -15,7 +15,7 @@ mod render;
 
 pub use closure::{CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, ClosureTypes};
 pub use literal::LiteralTypes;
-pub use map::MapKey;
+pub use map::{MapKey, MapReading};
 
 pub use poly::TypeVarId;
 pub use render::RenderTypes;
