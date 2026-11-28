@@ -12,6 +12,12 @@ defmodule :erts_internal do
 
   Returns `:none` when `path` is the number of entries the map has.
 
+  When `path` is a list of keys, the iterator is an ordered one: the batch is
+  the first 32 of those keys, each with the value the map holds for it, and
+  the iterator that continues after them is `[rest_of_keys | map]`, or `:none`
+  when no keys remain. Raises `ArgumentError` when a key is not in the map or
+  the list is improper.
+
   Raises `ArgumentError` when `map` is not a map, when `path` is not an integer
   from 0 to the map's size, or when the third argument is not `:iterator`.
 
@@ -29,7 +35,43 @@ defmodule :erts_internal do
     do: fz_map_next_batch(map, path)
 
   def map_next(path, map, :iterator) when is_integer(path) and is_map(map) and path == map_size(map), do: :none
+  def map_next(path, map, :iterator) when is_list(path) and is_map(map), do: ordered_batch(path, map, 32)
   def map_next(_path, _map, _mode), do: :erlang.error(:badarg)
 
+  # An ordered iterator's batch: the next entries of the key list `path`, each
+  # looked up in `map`, and the iterator that continues after them.
+  @spec ordered_batch(any, map, integer) :: any
+  defp ordered_batch([], _map, _left), do: :none
+  defp ordered_batch([_ | _] = path, map, 0), do: [path | map]
+
+  defp ordered_batch([key | path], map, left) do
+    case map do
+      %{^key => value} -> {key, value, ordered_batch(path, map, left - 1)}
+      _ -> :erlang.error(:badarg)
+    end
+  end
+
+  defp ordered_batch(_path, _map, _left), do: :erlang.error(:badarg)
+
   extern "fz" defp fz_map_next_batch(map, integer) :: {any, any, any}
+
+  @doc """
+  Compares two terms in the exact term order, the order a map keeps its keys
+  in: `-1` when `a` sorts before `b`, `0` when they are the same term and `1`
+  when `a` sorts after `b`. `1` and `1.0` are different terms, and an integer
+  sorts before a float.
+
+  ## Examples
+
+      :erts_internal.cmp_term(1, 1.0)
+      #=> -1
+
+      :erts_internal.cmp_term(:b, :a)
+      #=> 1
+
+  """
+  @spec cmp_term(any, any) :: integer
+  def cmp_term(a, b), do: fz_cmp_term(a, b)
+
+  extern "fz" defp fz_cmp_term(stored_value, stored_value) :: integer
 end

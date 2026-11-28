@@ -1,0 +1,58 @@
+#---
+# purpose: ":lists.sort/2 sorts by a function, stably, and calls the function as many times as OTP does, on sorted, reversed and pseudo-random input"
+# oracle: self
+# oracle.stamp: 61ec76a74006de09
+#---
+defmodule Main do
+  def show(label, value), do: IO.puts("#{label}: " <> inspect(value, limit: :infinity))
+
+  # lists:sort/2's answer and the number of times it calls its function, each call announced by a message.
+  def counted(list, cmp) do
+    me = self()
+
+    sorted =
+      :lists.sort(
+        fn a, b ->
+          send(me, :call)
+          cmp.(a, b)
+        end,
+        list
+      )
+
+    {sorted, drain(0)}
+  end
+
+  def drain(calls) do
+    receive do
+      :call -> drain(calls + 1)
+    after
+      0 -> calls
+    end
+  end
+
+  def pseudo_random(n), do: Enum.map(Enum.scan(1..n//1, 12345, fn _, s -> rem(s * 1_103_515_245 + 12345, 2_147_483_648) end), &rem(&1, 1000))
+
+  def main() do
+    le = fn a, b -> a <= b end
+    ge = fn a, b -> a >= b end
+    by_first = fn {a, _}, {b, _} -> a <= b end
+
+    IO.puts("lists:sort/2")
+
+    for n <- [0, 1, 2, 3, 4, 5, 7, 10, 40, 100, 1000] do
+      sorted = Enum.to_list(1..n//1)
+      random = pseudo_random(n)
+      pairs = Enum.with_index(Enum.map(random, &rem(&1, 5)))
+      {s1, c1} = counted(sorted, le)
+      {s2, c2} = counted(Enum.reverse(sorted), le)
+      {s3, c3} = counted(random, le)
+      {s4, c4} = counted(random, ge)
+      {s5, c5} = counted(pairs, by_first)
+      show("n=#{n}", {{s1 == sorted, c1}, {s2 == sorted, c2}, {s3 == Enum.sort(random), c3}, {s4 == Enum.reverse(Enum.sort(random)), c4}, {s5 == Enum.sort_by(pairs, &elem(&1, 0)), c5}})
+    end
+
+    show("small", {:lists.sort(le, [3, 1, 2]), :lists.sort(ge, [3, 1, 2]), :lists.sort(by_first, [{2, :a}, {1, :b}, {2, :c}, {1, :d}, {0, :e}])})
+  end
+end
+
+Main.main()

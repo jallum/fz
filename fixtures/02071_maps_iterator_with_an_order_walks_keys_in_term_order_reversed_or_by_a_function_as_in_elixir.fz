@@ -1,0 +1,110 @@
+#---
+# purpose: ":maps.iterator/2 walks a map's keys in term order, reversed, or by a function, for every kind of key, and :maps.next on a key list looks each key up and fails on a missing one, as in Elixir"
+# oracle: self
+# oracle.stamp: b869c415a2b1e348
+#---
+defmodule Main do
+  # The values of a map's entries, in the order the iterator walks them: each key's value is its index
+  # in the key list, so the output names the walk without printing a pid or a reference.
+  def walk(m, order), do: Enum.map(:maps.to_list(:maps.iterator(m, order)), fn {_k, v} -> v end)
+
+  def next_walk(it) do
+    case :maps.next(it) do
+      :none -> []
+      {_k, v, rest} -> [v | next_walk(rest)]
+    end
+  end
+
+  def indexed(keys), do: keys |> Enum.with_index() |> Map.new()
+
+  def keys_in_mixed_order() do
+    pid1 = self()
+    pid2 = spawn(fn -> :ok end)
+    ref1 = make_ref()
+    ref2 = make_ref()
+
+    [-5, 0, 1, 2, 100, 1.0, 1.5, 2.0, -0.0, 0.0, -1.5, 0.5, 9_007_199_254_740_992.0, 9_007_199_254_740_993,
+     9_007_199_254_740_992, 9_223_372_036_854_775_807, -9_223_372_036_854_775_807, 1.0e300, -1.0e300,
+     :a, :b, :ab, :z, nil, true, false, :"", :A, :aaa, :é,
+     "", "a", "b", "ab", "abc", <<255>>, <<0>>, <<1::3>>, <<1, 2::3>>, "é", "zz",
+     {}, {1}, {2}, {1, 2}, {1, 1.0}, {1.0, 1}, {:a}, {:a, :b}, {{}}, {[]},
+     [], [1], [1, 2], [2], [1.0], [1 | 2], ~c"ab", ["a"], [[]], [:a, :b],
+     %{}, %{a: 1}, %{a: 2}, %{b: 1}, %{a: 1, b: 2}, %{1 => 1}, %{1.0 => 1}, %{a: 1.0},
+     pid1, pid2, ref1, ref2]
+  end
+
+  def groups() do
+    mixed = keys_in_mixed_order()
+
+    [
+      {"ints", [3, 1, 2, -7, 0, 99]},
+      {"flat 20 mixed", Enum.take(Enum.take_every(mixed, 3), 20)},
+      {"flat 32 mixed", Enum.take(mixed, 32)},
+      {"trie, all mixed", mixed},
+      {"flat 32 ints", Enum.map(32..1//-1, &(&1 * 7919 - 100_000))},
+      {"flat 32 binaries", Enum.map(1..32, &Integer.to_string(&1 * 31))},
+      {"flat 32 atoms", Enum.map(1..32, fn i -> String.to_atom("k" <> Integer.to_string(i * 13)) end)},
+      {"flat 32 floats", Enum.map(1..32, &(&1 * 0.37 - 5.0))},
+      {"flat 32 ints and floats", Enum.map(16..1//-1, & &1) ++ Enum.map(1..16, &(&1 * 1.0))},
+      {"flat 32 tuples", Enum.map(1..32, &{rem(&1 * 7, 5), &1})},
+      {"flat 32 lists", Enum.map(1..32, &[rem(&1 * 7, 5), &1])},
+      {"flat 32 maps", Enum.map(1..32, &%{rem(&1, 3) => &1})},
+      {"flat 32 mixed from the tail", Enum.take(Enum.reverse(mixed), 32)},
+      {"ints 40", Enum.map(40..1//-1, &(&1 * 7919))},
+      {"ints 100", Enum.map(1..100, &(&1 * 7919 - 300_000))},
+      {"ints and floats 60", Enum.map(30..1//-1, & &1) ++ Enum.map(1..30, &(&1 * 1.0))},
+      {"binaries 50", Enum.map(1..50, &Integer.to_string(&1 * 31))},
+      {"atoms 40", Enum.map(1..40, fn i -> String.to_atom("k" <> Integer.to_string(i * 13)) end)},
+      {"floats 40", Enum.map(1..40, &(&1 * 0.37 - 5.0))},
+      {"tuples 40", Enum.map(1..40, &{rem(&1 * 7, 5), &1})},
+      {"lists 40", Enum.map(1..40, &[rem(&1 * 7, 5), &1])},
+      {"maps 40", Enum.map(1..40, &%{rem(&1, 3) => &1})},
+      {"zeros and ones", [0.0, -0.0, 1, 1.0]},
+      {"zeros and ones and 40 ints", [1.0, 1, 0, 0.0, -0.0] ++ Enum.to_list(100..140)},
+      {"empty", []}
+    ]
+  end
+
+  def show(label, value), do: IO.puts("  #{label}: " <> inspect(value, limit: :infinity))
+
+  def failure(fun) do
+    try do
+      fun.()
+    catch
+      kind, reason -> {kind, reason}
+    end
+  end
+
+  def opaque(value), do: Enum.at([value], 0)
+
+  def main() do
+    for {label, keys} <- groups() do
+      m = indexed(keys)
+      IO.puts("#{label} (#{map_size(m)})")
+      show("ordered", walk(m, :ordered))
+      show("reversed", walk(m, :reversed))
+      show("function", walk(m, fn a, b -> :erts_internal.cmp_term(b, a) <= 0 end))
+      show("next", next_walk(:maps.iterator(m, :ordered)))
+    end
+
+
+    m = %{c: 3, a: 1, b: 2}
+    IO.inspect(:maps.iterator(m, :ordered) |> :maps.next())
+    IO.inspect(:maps.next([[] | m]))
+
+    failures = [
+      fn -> :maps.iterator(m, :nope) end,
+      fn -> :maps.iterator(opaque(5), :ordered) end,
+      fn -> :maps.iterator(m, fn a -> a end) end,
+      fn -> :maps.next([[:zz] | m]) end,
+      fn -> :maps.next([[:a | :b] | m]) end,
+      fn -> :maps.next([[:a, :zz] | m]) |> elem(2) |> :maps.next() end,
+      fn -> :maps.to_list([[:a, :zz] | %{a: 1}]) end,
+      fn -> :maps.fold(fn _k, v, acc -> v + acc end, 0, [[:a, :zz] | %{a: 1}]) end
+    ]
+
+    for f <- failures, do: IO.inspect(failure(f))
+  end
+end
+
+Main.main()

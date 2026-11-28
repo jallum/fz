@@ -1,0 +1,13 @@
+lists:sort/2
+n=0: {{true, 0}, {true, 0}, {true, 0}, {true, 0}, {true, 0}}
+n=1: {{true, 0}, {true, 0}, {true, 0}, {true, 0}, {true, 0}}
+n=2: {{true, 1}, {true, 1}, {true, 1}, {true, 1}, {true, 1}}
+n=3: {{true, 2}, {true, 2}, {true, 2}, {true, 2}, {true, 3}}
+n=4: {{true, 3}, {true, 3}, {true, 7}, {true, 7}, {true, 8}}
+n=5: {{true, 4}, {true, 4}, {true, 10}, {true, 10}, {true, 12}}
+n=7: {{true, 6}, {true, 6}, {true, 18}, {true, 18}, {true, 17}}
+n=10: {{true, 9}, {true, 9}, {true, 32}, {true, 32}, {true, 32}}
+n=40: {{true, 39}, {true, 39}, {true, 195}, {true, 194}, {true, 194}}
+n=100: {{true, 99}, {true, 99}, {true, 619}, {true, 619}, {true, 605}}
+n=1000: {{true, 999}, {true, 999}, {true, 9297}, {true, 9299}, {true, 8952}}
+small: {[1, 2, 3], [3, 2, 1], [{0, :e}, {1, :b}, {1, :d}, {2, :a}, {2, :c}]}
