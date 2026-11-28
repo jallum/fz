@@ -9356,6 +9356,86 @@ fn compiler2_native_map_size_of_a_map_parameter_reads_its_count_from_the_header(
     );
 }
 
+/// The compiled loop `total` of a module whose loop adds `map_size` of `value`
+/// to the sum on every iteration.
+fn clif_of_map_size_loop(prelude: &str, value: &str) -> String {
+    lowered_clif_of(
+        &format!(
+            "{prelude}defmodule P do\n\
+             \x20 def total(0, s), do: s\n\
+             \x20 def total(n, s) when is_integer(n) and is_integer(s),\n\
+             \x20   do: total(n - 1, s + map_size({value}))\n\
+             end\n\
+             def main(), do: P.total(3, 0)\n"
+        ),
+        "total",
+    )
+}
+
+const POINT: &str = "defmodule Pt do\n  defstruct a: 1, b: 2, c: 3\nend\n";
+
+/// A `map_size` whose answer the function itself decides asks nothing of the
+/// value: the runtime function that answers for a value of unknown layout is
+/// not imported, so no block calls it.
+fn assert_map_size_is_a_constant(clif: &str, what: &str) {
+    assert!(
+        !clif.contains("fz_map_count"),
+        "{what}: the count is a constant, so the runtime is not even imported:\n{clif}"
+    );
+}
+
+/// `map_size` of a map literal of literal keys, a chain of puts onto one, and
+/// a struct made or updated in the function is the number of entries those
+/// say, whatever the values are.
+#[test]
+fn compiler2_native_map_size_of_a_value_made_in_the_function_is_a_constant() {
+    for (what, prelude, value) in [
+        ("a map literal", "", "%{a: n, b: n}"),
+        ("a map literal with a run-time key", "", "%{n => 1}"),
+        ("a chain of puts", "", "Map.put(Map.put(%{a: n}, :b, 1), :c, n)"),
+        ("a map literal with a repeated key", "", "%{a: n, b: 0, a: 1}"),
+        ("a put of a key the map has", "", "Map.put(%{a: 1, b: 2}, :a, n)"),
+        ("an empty map literal", "", "%{}"),
+        ("a struct literal", POINT, "%Pt{a: n}"),
+        ("a struct after an update", POINT, "%{%Pt{} | a: n}"),
+    ] {
+        assert_map_size_is_a_constant(&clif_of_map_size_loop(prelude, value), what);
+    }
+}
+
+/// A value whose size the function does not decide still asks the runtime
+/// or reads its header: a map that arrives as a parameter, and a map after a
+/// put of a key known only at run time.
+#[test]
+fn compiler2_native_map_size_of_a_value_not_made_in_the_function_is_not_a_constant() {
+    let parameter = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def total(_m, 0, s), do: s\n\
+         \x20 def total(m, n, s) when is_map(m) and is_integer(n) and is_integer(s),\n\
+         \x20   do: total(m, n - 1, s + map_size(m))\n\
+         end\n\
+         def main(), do: P.total(Map.put(%{1 => 1, 2 => 2}, 3, 3), 3, 0)\n",
+        "total",
+    );
+    assert_eq!(
+        blocks_calling(&parameter, "fz_map_count").len(),
+        1,
+        "a parameter reads its count at run time:\n{parameter}"
+    );
+    let run_time_keys = clif_of_map_size_loop("", "%{n => 1, n + 1 => 2}");
+    assert_eq!(
+        blocks_calling(&run_time_keys, "fz_map_count").len(),
+        1,
+        "two keys known only at run time may be one key:\n{run_time_keys}"
+    );
+    let run_time_key = clif_of_map_size_loop("", "Map.put(%{a: 1}, n, n)");
+    assert_eq!(
+        blocks_calling(&run_time_key, "fz_map_count").len(),
+        1,
+        "a put of a run-time key may or may not add an entry:\n{run_time_key}"
+    );
+}
+
 /// A map literal of literal keys of any kind and run-time values is placed
 /// inline, whatever the order of its keys: binary, integer, float and boolean.
 #[test]

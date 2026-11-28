@@ -180,6 +180,12 @@ pub enum StructKey {
     Field(usize),
 }
 
+/// How many keys a named struct of `field_count` fields reads as a map: one
+/// for each field and the `__struct__` key.
+pub const fn struct_map_key_count(field_count: usize) -> usize {
+    field_count + 1
+}
+
 impl Schema {
     /// The keys of this schema read as a map, in map key order (atom names
     /// compare by their text), or `None` when its values are not maps: a tuple
@@ -199,6 +205,7 @@ impl Schema {
             .chain((0..self.fields.len()).map(StructKey::Field))
             .collect();
         keys.sort_by(|a, b| name(a).cmp(name(b)));
+        debug_assert_eq!(keys.len(), struct_map_key_count(self.fields.len()));
         Some(keys)
     }
 }

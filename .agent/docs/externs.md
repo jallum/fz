@@ -397,7 +397,10 @@ destination (`MAP_DESTINATION_FLAG`) reach the cold block that calls
 `fz_map_count`. `recipe_test` proves the row against the function over flat maps
 of every size class, tries, a collision node at the root, a destination, named
 structs, and each with the literal bit. The hand-written arm64 for it is the
-`map_size` target in `tools/floor` (6 instructions on the flat path).
+`map_size` target in `tools/floor` (6 instructions on the flat path). A call
+whose map or struct this function made does not reach the row: it is the
+constant `fold_map_count` gives (the `map_size_const` target, which is the
+empty loop), see [the map literal](any-value.md).
 
 A row that allocates is the other kind of row (`Emit::Cell`, `Emit::Reuse`, `Emit::Struct`,
 `Emit::Closure`, `Emit::Box`): it takes the

@@ -8,7 +8,7 @@
 typedef struct { uint64_t hp, hlimit; uint32_t reds, pad; uint64_t arena, mbox_head, mbox_tail; } Proc;
 typedef struct { uint64_t refcount; uint8_t *bytes; uint64_t bytes_len; void *destructor; uint64_t room; } SharedBin;
 typedef uint64_t T(uint64_t, Proc *, uint64_t, uint64_t);
-T t_empty, t_byte_size, t_byte_size_today, t_eq, t_ctor_byte, t_ctor_segments, t_slice, t_append, t_through_call, t_eq_wide, t_interp, t_match_tail, t_concat, t_match_sum, t_send_self, t_map_size;
+T t_empty, t_byte_size, t_byte_size_today, t_eq, t_ctor_byte, t_ctor_segments, t_slice, t_append, t_through_call, t_eq_wide, t_interp, t_match_tail, t_concat, t_match_sum, t_send_self, t_map_size, t_map_size_const;
 #define ADDR 0x00ffffffffffffffull
 static uint64_t *obj(size_t bytes) { void *p; if (posix_memalign(&p, 16, (bytes + 15) & ~15ull)) abort(); memset(p, 0xAA, (bytes + 15) & ~15ull); return p; }
 static uint64_t mk_inline(const uint8_t *b, size_t n) { uint64_t *o = obj(8 + n); o[0] = (uint64_t)n << 7; memcpy(o + 1, b, n); return (5ull << 56) | (uint64_t)o; }
@@ -77,6 +77,9 @@ static int test(void) {
     CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 62 | 1ull << 61 | count << 36, lit), 0) == cold, "map_size collision");
     CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 63 | count << 4, lit), 0) == cold, "map_size destination");
   }
+  for (uint64_t n = 0; n < 50; n++) { // map_size of a value made in the function: an immediate per iteration, whatever the arguments
+    Proc p = proc(64); CHECK(t_map_size_const(n, &p, random(), random()) == 3 * n, "map_size_const n=%llu", n);
+  }
   printf("ok: %ld random rounds\n", rounds); return 0;
 }
 int main(int argc, char **argv) {
@@ -105,6 +108,7 @@ int main(int argc, char **argv) {
   else if (!strcmp(t, "slice")) r = t_slice(n, &p, mk_view(x, 202), 0);
   else if (!strcmp(t, "append")) { SharedBin *sb = mk_buf(x, 1, 2 * n + 16); r = t_append(n, &p, mk_view_on(sb, sb->bytes, 1), 0) + sb->bytes_len; }
   else if (!strcmp(t, "map_size")) r = t_map_size(n, &p, mk_map_ref(2, 3ull << 4, 0), 0);
+  else if (!strcmp(t, "map_size_const")) r = t_map_size_const(n, &p, 0, 0);
   else if (!strcmp(t, "through_call")) r = t_through_call(n, &p, mk_inline(x, 22), 0);
   else { printf("unknown target %s\n", t); return 1; }
   printf("%llu\n", r); return 0;
