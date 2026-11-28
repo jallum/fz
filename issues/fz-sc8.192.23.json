@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:36:13Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A map pattern %{b: b} = m costs what Map.get does",
   "type": "task",
-  "updated_at": "2026-11-28T19:36:13Z"
+  "updated_at": "2026-11-28T19:36:14Z"
 }
