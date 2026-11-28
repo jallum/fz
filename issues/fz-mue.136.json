@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:10Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":erlang.phash2/1 answers as in Erlang",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:10Z"
+  "updated_at": "2026-11-28T16:55:11Z"
 }
