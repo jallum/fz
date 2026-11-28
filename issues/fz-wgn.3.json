@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "README",
   "blocked_by": [
     "fz-wgn.1"
   ],
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "Exit signals and trapping exits",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:28Z"
+  "updated_at": "2026-11-28T22:05:33Z"
 }
