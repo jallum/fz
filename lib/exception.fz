@@ -3,6 +3,7 @@ defmodule Exception do
 
   @doc """
   Returns the message of `exception`: what its module's `message/1` answers.
+  A term that is not an exception is refused with a `FunctionClauseError`.
 
   ## Examples
 
@@ -11,7 +12,7 @@ defmodule Exception do
 
   """
   @spec message(any) :: any
-  def message(exception), do: exception.__struct__.message(exception)
+  def message(%module{__exception__: _} = exception), do: module.message(exception)
 
   @doc """
   Returns the exception `:erlang.error/1` raises for `term`, as Elixir's
