@@ -262,6 +262,10 @@ pub struct GcStats {
     pub generation: Generation,
     /// Objects the collection copied: the survivors of its from-space.
     pub copied_objects: u64,
+    /// Objects of `copied_objects` the scan visited, to forward what they
+    /// hold: cells, structs, closures and map nodes. A leaf holds no edge, and
+    /// a view's one edge is forwarded as the view is copied.
+    pub scanned_objects: u64,
     /// Bytes the collection copied.
     pub copied_bytes: u64,
     /// Objects the heap holds once the collection finishes: what earlier

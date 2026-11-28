@@ -6,7 +6,6 @@ use crate::any_value::{
     map_key_kind, map_keys_ptr, map_node_child_count, map_node_children_ptr, map_node_entry_count, map_tag_ptr,
     map_value_kind, map_values_ptr, struct_field_kind_slot, struct_field_raw_slot, struct_is_named, struct_schema_id,
 };
-use crate::bits::BinView;
 use std::ptr::read;
 
 impl Tracer<'_> {
@@ -22,10 +21,7 @@ impl Tracer<'_> {
                 ValueKind::MAP => self.trace_map(copied.ptr),
                 ValueKind::CLOSURE => self.trace_closure(copied.ptr),
                 ValueKind::STRUCT => self.trace_struct(copied.ptr),
-                ValueKind::BINVIEW => self.trace_binview(copied.ptr),
-                // These hold no heap edge for the scan to forward.
-                ValueKind::BITSTRING | ValueKind::BINREF | ValueKind::RESOURCE => {}
-                kind => panic!("Cheney scan: invalid copied object kind {kind:?}"),
+                kind => unreachable!("only an object with edges is listed, not a {kind:?}"),
             }
         }
     }
@@ -51,17 +47,6 @@ impl Tracer<'_> {
             let kind = ValueKind::new(unsafe { read(kind_slot) }).expect("struct field kind");
             unsafe { self.forward_slot(struct_field_raw_slot(obj as *const u8, field.offset), kind) };
         }
-    }
-
-    /// A view's one child edge is its BinRef. Forwarding it copies the BinRef
-    /// the first time any view reaches it, and every later view of that buffer
-    /// in the same heap finds it already forwarded, so each live BinRef is
-    /// copied once. A BinRef an earlier collection kept is not in from-space
-    /// and stays where it is.
-    #[inline]
-    fn trace_binview(&mut self, obj: *mut u8) {
-        let view = unsafe { BinView::from_raw(obj) };
-        view.binref_word_set(self.forward(view.binref_word(), ValueKind::BINREF));
     }
 
     #[inline]

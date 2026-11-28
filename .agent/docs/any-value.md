@@ -1334,8 +1334,12 @@ dead still keeps its listed field's value until the next major collection.
 The process heap is a moving, generational Cheney collector
 (`runtime/src/heap/gc/`). The copy keeps no per-object counter: once the scan
 finishes, `copied_bytes` is the fill of to-space (the fresh tip plus the blocks the
-copy parked, `Heap::young_bytes`) and `copied_objects` is the worklist length plus
-the scalar boxes the roots copied. Blocks have an age: the tip and the blocks allocation
+copy parked, `Heap::young_bytes`). Only an object with edges (a cell, struct,
+closure or map node) is listed for the scan, and `scanned_objects` is the
+worklist's length. A leaf (a bitstring, BinRef or resource) is finished as it is
+copied, and so is a view, whose one edge, its BinRef, is forwarded then
+(`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
+copied to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
 has parked since the last collection, and the blocks a graft brought, are young;
 blocks a collection filled with survivors are old. A minor collection copies the
 reachable objects of the young blocks into fresh blocks, which become old, and
