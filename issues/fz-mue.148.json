@@ -1,7 +1,9 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.147"
+  ],
   "created": "2026-11-28T20:13:12Z",
   "description": "From: Elixir Parity (2026-11-28), found while porting fz-mue.147 (Exception.message/1, whose Elixir head is `%module{__exception__: _} = exception`). A faithful port does not work around it with `%{__struct__: module, ...}`.\n\n## Repro\n```elixir\ndefmodule Main do\n  def name(%module{}), do: module\n  def any(%_{}), do: :struct\n  def any(_), do: :other\n  def main() do\n    IO.inspect(name(%ArgumentError{}))\n    IO.inspect(any(%ArgumentError{}))\n    IO.inspect(any(%{}))\n  end\nend\nMain.main()\n```\nElixir prints `ArgumentError`, `:struct`, `:other`. fz: `error[parse/expected-token]: expected uppercase struct path, got Ident(\"module\")`.\n\n## Elixir's meaning\n`%m{...}` matches a map whose `:__struct__` binds to `m`, plus the listed fields. `%_{}` matches any struct. `%^m{}` matches the pinned module.\n\nNo `%_{` / `%var{` pattern exists in lib/; no board match (`bw list --all`).\n\n## Done when\n- The repro prints Elixir's output on interp, run and build (fixture, golden from Elixir).\n- `%^m{}` pinned form included.\n- fz-mue.147's port uses Elixir's head unchanged.",
   "id": "fz-mue.148",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A struct pattern may name its module with a variable or `_` (`%module{}`, `%_{}`), as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T20:13:14Z"
+  "updated_at": "2026-11-28T20:13:15Z"
 }
