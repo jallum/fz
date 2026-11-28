@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Test Hygiene agent",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T21:10:13Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Every ignored or deferred test runs, names its live blocker, or is deleted",
   "type": "task",
-  "updated_at": "2026-11-28T21:10:13Z"
+  "updated_at": "2026-11-28T21:10:24Z"
 }
