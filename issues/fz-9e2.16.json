@@ -11,7 +11,7 @@
   "parent": "fz-9e2",
   "priority": 3,
   "status": "open",
-  "title": "A loop parameter already marked shared is not checked again",
+  "title": "A loop parameter already marked shared is not checked again (met by fz-nml.33)",
   "type": "task",
-  "updated_at": "2026-11-28T22:41:43Z"
+  "updated_at": "2026-11-28T22:41:44Z"
 }
