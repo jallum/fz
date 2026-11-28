@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:56:22Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-11-28T19:56:22Z"
+  "updated_at": "2026-11-28T19:56:23Z"
 }
