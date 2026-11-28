@@ -544,7 +544,11 @@ the way `defoverridable` does. Two written definitions apart stay a second
 definition and are refused, so a function that gains no clause later is
 published once. Fixture `01933` holds the join.
 
-A `defstruct` form defines the module's `__struct__/0`. The walk reserves it
+A `defstruct` form defines the module's `__struct__/0`. Written outside any
+module (under `ModuleId::GLOBAL`, the one module with no name) it is refused
+with `resolve/struct-outside-module` (fixture `02105`), as Elixir refuses it, so
+every struct and every struct diagnostic names a module with a name
+(`World::diagnosed_module_name`). The walk reserves it
 with the body's other names and applies `def __struct__(), do: %__MODULE__{}`
 (`build_struct_function`) where the form stands, through the path a written
 `def` takes, so a module that writes its own `__struct__/0` is refused with

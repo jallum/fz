@@ -1,0 +1,7 @@
+#---
+# purpose: "defstruct belongs to a module, as in Elixir; written at the top level it is refused at the defstruct"
+# expect: diagnostic
+#---
+defstruct [:a]
+
+def main(), do: 1
