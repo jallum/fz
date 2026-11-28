@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T20:13:12Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct pattern may name its module with a variable or `_` (`%module{}`, `%_{}`), as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T20:13:12Z"
+  "updated_at": "2026-11-28T20:13:14Z"
 }
