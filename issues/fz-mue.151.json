@@ -9,7 +9,7 @@
   "parent": "fz-mue",
   "priority": 3,
   "status": "open",
-  "title": "A %{__struct__: mod} map pattern is accepted in a function head, as in Elixir",
+  "title": "A %{__struct__: mod} map pattern is accepted, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:25Z"
+  "updated_at": "2026-11-28T22:12:33Z"
 }
