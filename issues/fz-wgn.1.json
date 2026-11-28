@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "README",
   "blocked_by": [],
   "blocks": [
     "fz-wgn.2",
@@ -14,5 +14,5 @@
   "status": "open",
   "title": "A process ends with an exit reason, through one exit path",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:25Z"
+  "updated_at": "2026-11-28T22:05:32Z"
 }
