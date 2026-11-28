@@ -125,11 +125,14 @@ expects</em> (and vice versa for returns).</p>
 </tbody>
 </table>
 
-<h3>One scalar result</h3>
+<h3>One result word</h3>
 
-<p>An extern returns one scalar. A tuple result such as
-<code>:: {integer, boolean}</code> is refused at compile time; a C function that
-can have no result declares that with <code>raises:</code>, below.</p>
+<p>An extern result is one word. An <code>fz</code> extern may declare a tuple
+result such as <code>:: {any, any, any}</code>; the tuple travels as one value
+reference, like a list or a map. A <code>C</code> extern may not return a
+tuple or any other aggregate: the compiler refuses it at the declaration. A C
+function that can have no result declares that with <code>raises:</code>,
+below.</p>
 
 <h3>A result that can fail</h3>
 
