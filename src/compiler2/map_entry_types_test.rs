@@ -146,3 +146,56 @@ fn a_map_that_writes_no_kind_of_key_is_open_and_its_keys_and_values_are_any() {
     probe_returns("map", "%{a: 1}", "Map.keys(m)", open, "keys of an open map");
     probe_returns("map", "%{a: 1}", "Map.values(m)", open, "values of an open map");
 }
+
+fn list_of_any(types: &mut Types) -> Ty {
+    let any = types.any();
+    types.list(any)
+}
+
+fn list_of_any_pairs(types: &mut Types) -> Ty {
+    let any = types.any();
+    let pair = types.tuple(&[any, any]);
+    types.list(pair)
+}
+
+/// Whatever is known of the map, its entries are a list of `{key, value}`
+/// pairs: an open map's are `[{any, any}]`, never a bare `any`.
+#[test]
+fn the_entries_of_an_open_map_are_a_list_of_pairs() {
+    probe_returns(
+        "map",
+        "%{a: 1}",
+        "Map.to_list(m)",
+        list_of_any_pairs,
+        "entries of an open map",
+    );
+}
+
+/// A struct read as a map lists its keys, values and pairs as lists.
+#[test]
+fn a_struct_read_as_a_map_lists_its_parts_as_lists() {
+    let program = |body: &str| {
+        format!(
+            "defmodule Pt do\n  defstruct [:a, :b]\nend\ndefmodule Main do\n  def the_map(), do: %Pt{{a: 1, b: 2}}\n  def probe(m), do: {body}\nend\ndef main(), do: Main.probe(Main.the_map())\n"
+        )
+    };
+    for (body, expected, intent) in [
+        ("Map.keys(m)", list_of_any as fn(&mut Types) -> Ty, "keys of a struct"),
+        ("Map.values(m)", list_of_any, "values of a struct"),
+        ("Map.to_list(m)", list_of_any_pairs, "entries of a struct"),
+    ] {
+        let mut settled = Drive::source("map_entry_types.fz", &program(body)).settle();
+        let function = settled.functions().id_in_module("Main", "probe", 1);
+        let actual = settled
+            .return_types()
+            .last_for_function(settled.root(), function)
+            .return_ty;
+        let expected = expected(settled.compiler_mut().types_mut_for_test());
+        assert!(
+            settled.compiler().types_equivalent_for_test(actual, expected),
+            "{intent}: probe/1 settles to `{}`, expected `{}`",
+            settled.compiler().display_ty_for_test(actual),
+            settled.compiler().display_ty_for_test(expected),
+        );
+    }
+}
