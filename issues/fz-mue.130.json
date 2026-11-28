@@ -1,7 +1,9 @@
 {
   "assignee": "Elixir Parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.131"
+  ],
   "created": "2026-11-28T15:34:43Z",
   "description": "From: Elixir Parity. Approved by the user: constant defaults now match Elixir, and any other default is refused at compile time. Filed by the Coordinator.\n\nCause of both #791 crashes: `Record.defrecordp` stores a capture default as quoted AST, so a call made through the record's field calls a tuple.\n\nWitnesses:\n- /Users/j5n/Workspace/fz-otp-json/probes/walk791b/record_default_capture.fz: `Record.defrecordp(:rec, :decode, integer: \u0026:erlang.binary_to_integer/1)`, then `rec(rec(), :integer).(\"12\")`. Elixir prints 12; fz faults.\n- /Users/j5n/Workspace/fz-otp-json/probes/walk791b/record_default_is_ast.fz: `is_function(elem(rec(), 1))`. Elixir prints true; fz prints false.\n- /Users/j5n/Workspace/fz-otp-json/probes/walk791b/w3_record_default_removed.fz: the #791 port with the record default removed.\n- Elixir references for the out-of-scope defaults: /Users/j5n/Workspace/fz-otp-json/probes/recdefault/attr.exs (a module attribute default) and once.exs (System.unique_integer, an anonymous fn; evaluated once at definition time).\n\nRule applied: if we can prove it at compile time, raise then; if not, deliver Elixir's result.\n- A constant default evaluates exactly as in Elixir. A constant is a literal, a remote capture `\u0026M.f/a`, or a list, tuple or map containing only those.\n- Any other default is a compile-time error that names the gap and points at the ticket that lifts it (the bind_quoted / definition-time evaluation ticket).\n\nDone when:\n- record_default_capture prints 12 and record_default_is_ast prints true, on interp, run and build.\n- An oracle fixture pins the constant-default cases.\n- A diagnostic fixture pins the refusal of a non-constant default.\n- PR #791's two record crashes are gone.",
   "id": "fz-mue.130",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A Record default that is a constant (literal, remote capture, or container of those) evaluates as in Elixir; any other default is refused at compile time",
   "type": "bug",
-  "updated_at": "2026-11-28T15:34:44Z"
+  "updated_at": "2026-11-28T15:34:47Z"
 }
