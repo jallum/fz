@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:33:27Z",
+  "description": "Found by JSON 2026-11-28 on fz-sc8.314 row 4 (any-audit, /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md).\n\nWitness: declaring `fz_map_next_batch(map, integer) :: {any, any, any}` fails every iterator fixture (01943, 02069, 02071; all three paths) with\n  error[lower/unsupported]: an extern returns one scalar, not a {value, failed} tuple; declare the failure with raises: and message:\n\nCause: extern_return_wire (src/compiler2/jobs/contract.rs:410-425), added by fz-rs7.5 (#368) when the old {value, failed} pair return retired, refuses every tuple-typed extern return, on the fz ABI too. An fz-ABI tuple result is one ref word, like a list or map result. The argument check just above it already limits its aggregate refusal to the C ABI. The guard has outlived its purpose and forces `:: any` on every extern that returns a tuple.\n\nDone when: an fz-ABI extern may declare a tuple return (one ref word); a C-ABI extern returning an aggregate is still refused with a spanned diagnostic (test kept or added); the refusal message no longer names the retired {value, failed} pair; fz_map_next_batch declares `{any, any, any}` with 01943/02069/02071 green on interp/JIT/AOT; .agent/docs/externs.md says which ABI may return an aggregate.",
+  "id": "fz-sc8.321",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "An fz-ABI extern may return a tuple; only a C extern is refused an aggregate",
+  "type": "bug",
+  "updated_at": "2026-11-28T22:33:27Z"
+}
