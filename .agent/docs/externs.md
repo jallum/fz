@@ -406,7 +406,7 @@ and a list or struct head is shared first by a call to
 (`fz_heap_room`) is asked only for room when the tip is full.
 
 A list cell rebuilt from the cell it replaces is decided in place too.
-`fz_list_reuse_or_cons_parts` (the head's payload word and a kind constant, then
+`fz_list_reuse_or_cons_parts` (the head's payload word and its kind, then
 the tail's word and kind)
 and the same function applied to a head given as a ref word (decoded by
 `storage_raw` and `tag`; `REUSE_REF_HEAD`) are rows, and a call site asks `emit_reuse(body, symbol, args)`;
@@ -415,10 +415,13 @@ row owns one reuse site, and each outcome bumps one of its two counters. A cell 
 word, head kind and tail already are the new ones is the answer and counts a
 hit, with nothing written. Otherwise the head is shared, then a cell the
 construction may rewrite (a constant the call site passes) whose alias bit is
-clear is rewritten in place and counts a hit, and any other is replaced by a
+clear and which is young is rewritten in place and counts a hit, and any other is replaced by a
 new cell placed through `emit_place` and written by `list_cell.rs`, and counts a miss. The alias
 bit is read after the head is shared, because a head that is the source cell
-itself marks it. The interpreter calls `fz_list_reuse_or_cons_parts`.
+itself marks it. A head's kind is a constant when the call site knows it and a
+value read at run time when it does not (a number beside another kind): the row
+takes the head as the cell placer does, and a run-time kind is shared only when
+it is one that carries a mark. Either way the cell is reused inline. The interpreter calls `fz_list_reuse_or_cons_parts`.
 
 A struct or tuple, a flat map and a closure are placed the same way, and their
 rows are named by the heap method the interpreter calls, as the runtime has no

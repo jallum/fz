@@ -50,11 +50,9 @@ impl FunctionId {
 
     /// Rebuilds an id from its raw coordinate.
     ///
-    /// Two things hold a bare coordinate: a quoted callable classification,
-    /// which carries one so a retained target survives the trip through a
-    /// runtime value, and a test standing in for the interner. Neither knows
-    /// whether the coordinate names a function — the world does, and
-    /// `World::retained_callable_symbol` asks it before a target is used.
+    /// A bare coordinate names a function only in the world that minted it;
+    /// a test standing in for the interner is the one holder.
+    #[cfg(test)]
     pub(crate) fn from_coordinate(raw: u32) -> Self {
         Self(raw)
     }

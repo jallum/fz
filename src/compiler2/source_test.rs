@@ -72,7 +72,6 @@ fn meta(_source_name: &str, line: u32) -> QuotedSourceMetadata {
     let mut sources = crate::source::SourceMap::new();
     let version = sources.add_code(Some("quoted-structural-test.fz"), " ".repeat(256));
     QuotedSourceMetadata {
-        bound_callable: None,
         from_brackets: false,
         no_parens: false,
         span: Some(Span::new(
@@ -832,4 +831,43 @@ fn two_nodes_that_differ_only_in_span_are_equal_and_in_another_entry_are_not() {
         !node(0, 1).semantically_eq(&node(0, 2), Horizon::Full),
         "a counter is meaning"
     );
+}
+
+/// Metadata with `context:` and `imports:` entries, as a node of quoted code
+/// carries them.
+fn import_meta(entries: &[(&str, bool)]) -> QuotedSourceCursor {
+    let root = parse_src("imports.fz", "1\n");
+    let builder = root.builder();
+    let pair = |arity: i64, module: &str| builder.tuple(&[builder.int(arity), builder.atom(module)]).unwrap();
+    let imports = builder.list(&[pair(1, "Kernel"), pair(2, "String")]).unwrap();
+    let mut meta = Vec::new();
+    for &(key, present) in entries {
+        if present {
+            let value = if key == "imports" {
+                imports
+            } else {
+                builder.atom("Main")
+            };
+            meta.push(builder.tuple(&[builder.atom(key), value]).unwrap());
+        }
+    }
+    root.interned_list_subroot(&meta).unwrap().cursor()
+}
+
+#[test]
+fn a_call_is_imported_from_the_module_listing_its_arity_when_context_is_present() {
+    let meta = import_meta(&[("context", true), ("imports", true)]);
+    assert_eq!(meta.imported_from(1).unwrap().unwrap().as_str(), "Kernel");
+    assert_eq!(meta.imported_from(2).unwrap().unwrap().as_str(), "String");
+    assert_eq!(
+        meta.imported_from(3).unwrap(),
+        None,
+        "an arity the list omits is not imported"
+    );
+}
+
+#[test]
+fn imports_without_a_context_name_no_import() {
+    assert_eq!(import_meta(&[("imports", true)]).imported_from(1).unwrap(), None);
+    assert_eq!(import_meta(&[("context", true)]).imported_from(1).unwrap(), None);
 }

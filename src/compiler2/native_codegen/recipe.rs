@@ -618,7 +618,7 @@ pub(crate) fn emit_reuse<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Reuse(lane) => emit_list_reuse(body, lane, args, |body, value| {
-            constant_of(body.b, value).unwrap_or_else(|| panic!("`{symbol}` needs its kind and permission constant"))
+            constant_of(body.b, value).unwrap_or_else(|| panic!("`{symbol}` needs its permission constant"))
         }),
         Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")

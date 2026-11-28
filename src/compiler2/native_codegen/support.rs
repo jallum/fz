@@ -73,9 +73,6 @@ pub(crate) fn emit_list_retention_or_alloc<M: Module>(
         ));
     }
     let [head_raw, head_kind] = if let CodegenValue::Stored { .. } = head_value {
-        if tail.is_list() {
-            return None;
-        }
         stored_parts(body, head_value)
     } else {
         match value_raw_kind_parts(body, head_value) {

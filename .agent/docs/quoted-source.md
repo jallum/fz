@@ -306,25 +306,22 @@ old entry goes and the new one is put first).
   [macro-expansion.md](macro-expansion.md#variable-hygiene)).
 - `__fz_from_operator__`: the operator atom on a pattern's `<>` or a `++` call the
   expander made from that operator (see Source Shape).
-- `__fz_bound__`: the exact callable a quoted call was resolved to, as that
-  function's coordinate in the world that stamped it; semantic content,
-  compared by `semantically_eq`. Quote lowering classifies a call once, where
-  the quote is written, and stamps the result here. The head atom beside it
-  stays the spelling the call was written with: display data that no later
-  stage reads to choose a target. Decoding turns the entry into
-  `Expr::BoundFunction`, and every reader asks the world about the retained
-  function rather than the head: expansion asks whether it is a macro
-  (`World::retained_callable_symbol`), and body lowering confirms the
-  coordinate, the supplied arity, and that it is a function before calling it.
-  A call the quote's own context cannot classify carries no entry and is
-  classified where it is inserted.
-
-  This key lives among the visible entries, so a macro building raw AST can
-  write one. What it cannot write is a callable: a coordinate outside the
-  function space, a macro, or a wrong arity is refused at the read boundary. A
-  coordinate that lands on a real function of the right arity is not
-  distinguishable from a genuine one today, which is what moving the carrier
-  out of the visible entries settles.
+- `context` and `imports`: Elixir's own quote metadata, the one carrier of how
+  a quoted call finds its import (`quote_imports.rs`, after `elixir_quote.erl`).
+  `quote` records, on a node named like something its scope imports, `context:`
+  (the quote's context) and `imports:` (`[{arity, Module}, ...]`, sorted); it
+  adds nothing when the node already lists imports. A variable's tail is the
+  quote's context. `&name/arity` of an imported function lists that one
+  import, and `import`/`alias`/`require` calls and `quote` itself carry
+  `context:`. A call to a function the scope defines locally carries neither,
+  and means what it names where it is inserted. Wherever the code lands, an
+  unqualified call whose meta holds `context:` and an `imports:` entry for its
+  arity calls that module's function (`QuotedSourceCursor::imported_from`,
+  Elixir's `is_import`). Nothing else in the node says where a call goes, and
+  the metadata is ordinary data a macro may write or strip: `imports:` naming a
+  module or function that does not exist is a call to it, refused as such.
+  Compiler-owned Kernel forms are named from `kernel_imports.rs`, Kernel's
+  name/arity table.
 
 ## Scope Authority
 

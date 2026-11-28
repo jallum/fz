@@ -9,6 +9,7 @@
 use super::super::drive::emit_job_diagnostic;
 use super::super::identity::{ExecutableKey, FunctionId};
 use super::super::transport::TransportPosition;
+use super::transport::joined_input_ty;
 use crate::compiler2::ValueMap;
 use crate::literal_term::LiteralTerm;
 
@@ -774,7 +775,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             return_reprs,
             executable.abi.effects,
         );
-        let entry_tys = executable_input_tys(executable);
+        let entry_tys = self.entry_value_tys(executable);
         let entry_vars = ctx.entry_params(entry_tys.as_slice());
         if let Some(result) = self.lower_extern_here(&mut ctx, index, executable, signature, &entry_vars)? {
             ctx.set_term(Term::Return(result));
@@ -798,7 +799,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if !executable.asks_anything_of_inputs() {
             return self.emit_extern_call(ctx, index, signature, entry_vars).map(Some);
         }
-        let entry_tys = executable_input_tys(executable);
+        let entry_tys = self.entry_value_tys(executable);
         let mut call_block = None;
         self.lower_executable_entry_dispatch(ctx, executable, entry_vars, [], &mut |_, ctx, _clause, state| {
             let block = call_block
@@ -919,9 +920,37 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
         let mut ctx = self.executable_ctx(fn_id, name, entry_abi, executable);
-        let entry_vars = ctx.entry_params(executable_input_tys(executable).as_slice());
+        let entry_tys = self.entry_value_tys(executable);
+        let entry_vars = ctx.entry_params(entry_tys.as_slice());
         self.lower_clauses_here(&mut ctx, executable, clauses, entries, &entry_vars)?;
         self.finish_entry_lowering_fn(ctx, executable, entries, entry_fns)
+    }
+
+    /// The type each input lane of `executable` is born with, wherever the
+    /// executable's inputs enter: its own function, a copy of it in a caller,
+    /// an extern's call block, a clause's entry block. A lane carries the lane
+    /// type its layout publishes, a representative shared by every value of
+    /// that representation (every list rides one list lane). An input one lane
+    /// wide is that whole value, so it is born with the type its callers prove,
+    /// the joined input type, when that is inhabited and the lane admits it:
+    /// the reads of a list are lowered from its element and terminator. An
+    /// input spread over several lanes keeps each lane's own type, since no one
+    /// joined type describes a lane of it. The layout's lane types alone are
+    /// for signatures and representations.
+    fn entry_value_tys(&mut self, executable: &BackendExecutable) -> Vec<Ty> {
+        let mut tys = Vec::new();
+        for input in &executable.abi.semantic_inputs {
+            let lanes = input.layout.tys.as_ref();
+            let [lane] = lanes else {
+                tys.extend_from_slice(lanes);
+                continue;
+            };
+            let joined = joined_input_ty(self.world, &executable.key, input.semantic_index);
+            let types = self.world.types_mut();
+            let proven = !types.is_empty(&joined) && types.is_subtype(&joined, lane);
+            tys.push(if proven { joined } else { *lane });
+        }
+        tys
     }
 
     /// Lowers frame-free executable `index` as machine function `machine`: its
@@ -964,7 +993,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<(), FatalError> {
         let name = self.executable_fn_name(index, executable);
         let mut ctx = self.executable_ctx(self.executable_fns[index], &name, NativeEntryAbi::Direct, executable);
-        let entry_vars = ctx.entry_params(executable_input_tys(executable).as_slice());
+        let entry_tys = self.entry_value_tys(executable);
+        let entry_vars = ctx.entry_params(entry_tys.as_slice());
         let lanes = ctx.emit_machine_call(machine, entry_vars, &executable.abi.return_layout.layout.tys);
         ctx.set_term(Term::ReturnLanes(lanes));
         self.finish_native_fn(ctx);
@@ -1125,7 +1155,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .plan();
         let mut args = state.forwarded_args.clone();
         args.extend(self.encode_outcome_arguments(ctx, executable, plan, state, &clause.arguments)?);
-        let mut tys = executable_input_tys(executable);
+        let mut tys = self.entry_value_tys(executable);
         tys.extend(self.entry_signature(executable, entry).0);
         let block = ctx.entry_block(clause.entry, &tys);
         ctx.set_term(Term::Goto(block, args));
@@ -1144,7 +1174,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         clause: &BackendClause,
         entry_vars: &[Var],
     ) -> Result<(), FatalError> {
-        let (input_vars, argument_vars) = entry_vars.split_at(executable_input_tys(executable).len());
+        let (input_vars, argument_vars) = entry_vars.split_at(executable_lane_count(executable));
         let mut env = ValueEnv::default();
         let semantic_inputs = self.bind_executable_inputs(executable, input_vars)?;
         for (value, bound) in clause.params.iter().copied().zip(semantic_inputs) {
@@ -2377,7 +2407,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         else {
             unreachable!("only an executable of clauses is copied; an extern is called where control is")
         };
-        let inputs = ctx.typed_params(executable_input_tys(callee_executable).iter());
+        let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());
         let head = ctx.builder.block(inputs.clone());
         ctx.set_term(Term::Goto(head, lanes));
         ctx.inherit_sole_goto(head, &inputs);
@@ -2474,7 +2504,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if let Some(folded) = self.fold_map_put(ctx, signature, &lanes) {
             return Ok(Some(folded));
         }
-        let inputs = ctx.typed_params(executable_input_tys(callee_executable).iter());
+        let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());
         let head = ctx.builder.block(inputs.clone());
         ctx.set_term(Term::Goto(head, lanes));
         ctx.inherit_sole_goto(head, &inputs);
@@ -4643,17 +4673,22 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 unit: spec.unit,
                 is_last: extraction.is_last,
             };
-            if cursor_position.is_none() && shape.start.is_none() && index == 0 && Self::fit_ignores_length(&field) {
+            let asks_runtime = field.asks_runtime(start);
+            if cursor_position.is_none()
+                && shape.start.is_none()
+                && index == 0
+                && Self::fit_ignores_length(&field, asks_runtime)
+            {
                 self.require_binary(ctx, pos, bit_len, fail_b);
             }
             let question = match (index, shape.start, cursor_position) {
                 (0, None, Some(position)) => FitQuestion::of(subject_var, position, &extraction.spec),
                 _ => None,
             };
-            let utf8_end = if question.is_some_and(|question| state.fit_answers.get(&question) == Some(&true)) {
+            let runtime_end = if question.is_some_and(|question| state.fit_answers.get(&question) == Some(&true)) {
                 None
             } else {
-                let (fits, utf8_end) = self.emit_bit_fits(ctx, subject_var, pos, bit_len, &field);
+                let (fits, runtime_end) = self.emit_bit_fits(ctx, subject_var, pos, bit_len, &field, asks_runtime);
                 let next_b = ctx.builder.block(vec![]);
                 let else_b = match question {
                     Some(question) => {
@@ -4670,14 +4705,24 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     origin: BranchOrigin::ClauseDispatch,
                 });
                 ctx.current_block = next_b;
-                utf8_end
+                runtime_end
             };
             if let Some(question) = question {
                 state.fit_answers.insert(question, true);
             }
+            let float_read = match field.inline_float(start) {
+                Some(_) => {
+                    let float = self.emit_bit_read(ctx, facts.base, subject_var, pos, start, &field)?;
+                    self.require_finite(ctx, float, fail_b);
+                    Some(float)
+                }
+                None => None,
+            };
             let consumed = plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject);
             let value = if !consumed {
                 None
+            } else if let Some(float) = float_read {
+                Some(NativeBoundValue::Runtime(float))
             } else if self.is_rest_read(&field) {
                 Some(NativeBoundValue::Transport {
                     shape: self.world.binary_cursor_shape(),
@@ -4701,11 +4746,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             if reads_to_end {
                 pos = bit_len;
                 start = FieldStart::Unknown;
-            } else if let Some(end) = utf8_end {
+            } else if let Some(end) = runtime_end {
                 pos = end;
-                start = start.advanced_by(None);
+                start = start.advanced_by(field.static_bits());
             } else {
-                pos = self.emit_bit_next(ctx, subject_var, pos, field.clone());
+                pos = self.emit_bit_next(ctx, pos, field.clone());
                 start = start.advanced_by(field.static_bits());
             }
             state.field_ends.insert(*field_subject, (pos, start));
@@ -4777,8 +4822,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok((source, cursor_position, facts))
     }
 
-    /// Whether some field of `shape` that the dispatch builds is a whole-byte
-    /// integer, which is read by a load from the binary's address.
+    /// Whether some field of `shape` is read by a load from the binary's
+    /// address: a whole-byte integer that the dispatch builds, or a float of 32
+    /// or 64 bits.
     fn reads_bytes_by_address(
         &self,
         plan: &PatternDispatchPlan<Ty>,
@@ -4788,8 +4834,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         shape.fields.iter().any(|field_subject| {
             let spec = &plan.bitstring_extraction(*field_subject).spec;
             spec.literal_field().is_some_and(|field| {
-                field.whole_byte_integer_width().is_some()
-                    && (plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject))
+                let consumed = plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject);
+                // A float is read to learn whether it is finite, consumed or not.
+                (field.whole_byte_integer_width().is_some() && consumed)
+                    || (field.ty == BitType::Float && matches!(field.static_bits(), Some(32 | 64)))
             })
         })
     }
@@ -4865,6 +4913,17 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 )
             })
         };
+        let float = self.world.types_mut().float();
+        if let Some((byte_offset, bits)) = field.inline_float(start) {
+            let (value, _) = ctx.emit_let(Prim::BitReadFloat {
+                base: base_of_subject()?,
+                byte_offset,
+                bits,
+                endian: field.endian,
+            });
+            ctx.record_value_type(value, float);
+            return Ok(value);
+        }
         let prim = match (start.load(), field.whole_byte_integer_width()) {
             (Some(FieldLoad::FromFirstByte(byte_offset)), Some(bytes)) => Prim::BitReadByteInt {
                 base: base_of_subject()?,
@@ -4886,13 +4945,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if field.ty.reads_as_integer() {
             let int = self.world.types_mut().int();
             ctx.record_value_type(value, int);
+        } else if field.ty == BitType::Float {
+            ctx.record_value_type(value, float);
         }
         Ok(value)
     }
 
-    /// Whether `field` fits at `pos`, and for a field whose width the binary's
-    /// bytes decide, where it ends: the one question the runtime answers for
-    /// both, so the position is never asked for twice.
+    /// Whether `field` fits at `pos`, and for a field the runtime decodes
+    /// (`BitMatchField::asks_runtime`), where it ends: the one question the
+    /// runtime answers for both, so the position is never asked for twice.
     fn emit_bit_fits(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -4900,10 +4961,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         pos: Var,
         bit_len: Var,
         field: &BitMatchField,
+        asks_runtime: bool,
     ) -> (Var, Option<Var>) {
         let int = self.world.types_mut().int();
         let bool_ty = self.world.types_mut().bool();
-        if field.ty != BitType::Utf8 {
+        if !asks_runtime {
             let (fits, _) = ctx.emit_let(Prim::BitFieldFits {
                 pos,
                 bit_len,
@@ -4929,9 +4991,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// `bits` rest, and a field the runtime reads. At the start of a subject
     /// that may not be a binary, only `require_binary` keeps such a field from
     /// fitting a value that is not one.
-    fn fit_ignores_length(field: &BitMatchField) -> bool {
-        matches!(field.ty, BitType::Utf8 | BitType::Utf16 | BitType::Utf32)
-            || (field.ty == BitType::Bits && field.size.is_none())
+    fn fit_ignores_length(field: &BitMatchField, asks_runtime: bool) -> bool {
+        asks_runtime || (field.ty == BitType::Bits && field.size.is_none())
+    }
+
+    /// Leave for `miss` unless the float `value` is finite.
+    fn require_finite(&mut self, ctx: &mut NativeFnCtx, value: Var, miss: BlockId) {
+        let (finite, _) = ctx.emit_let(Prim::FloatIsFinite(value));
+        let bool_ty = self.world.types_mut().bool();
+        ctx.record_value_type(finite, bool_ty);
+        let next_b = ctx.builder.block(vec![]);
+        ctx.set_term(Term::If {
+            cond: finite,
+            then_b: next_b,
+            else_b: miss,
+            origin: BranchOrigin::ClauseDispatch,
+        });
+        ctx.current_block = next_b;
     }
 
     /// Leave for `miss` unless `pos` is within the binary. A value that is not
@@ -4950,13 +5026,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         ctx.current_block = next_b;
     }
 
-    /// The position after a sized `field` that starts at `pos`.
-    fn emit_bit_next(&mut self, ctx: &mut NativeFnCtx, source: Var, pos: Var, field: BitMatchField) -> Var {
-        let prim = match field.ty {
-            BitType::Utf8 => Prim::BitFieldEnd { source, pos, field },
-            _ => Prim::BitFieldNext { pos, field },
-        };
-        let (next, _) = ctx.emit_let(prim);
+    /// The position after a field of known width that starts at `pos`; the
+    /// position after a field the runtime decodes is the runtime's answer.
+    fn emit_bit_next(&mut self, ctx: &mut NativeFnCtx, pos: Var, field: BitMatchField) -> Var {
+        let (next, _) = ctx.emit_let(Prim::BitFieldNext { pos, field });
         let int = self.world.types_mut().int();
         ctx.record_value_type(next, int);
         next
@@ -6385,8 +6458,13 @@ struct FitQuestion {
 
 impl FitQuestion {
     /// The question of `spec`'s field fitting at `position` of `source`, when
-    /// the field's width is known without running the program.
+    /// the field's width is known without running the program and its fit is
+    /// the width alone: a float also asks that it be finite, which no answer
+    /// cached by width can know.
     fn of(source: Var, position: Var, spec: &crate::dispatch_matrix::BitstringFieldShape) -> Option<Self> {
+        if spec.kind.is_decoded() {
+            return None;
+        }
         let bits = spec.literal_field()?.static_bits()?;
         Some(Self { source, position, bits })
     }
@@ -6858,13 +6936,13 @@ fn env_local_value(env: &ValueEnv, value: ValueId) -> Result<&NativeBoundValue, 
     env.value(value).ok_or(FatalError)
 }
 
-fn executable_input_tys(executable: &BackendExecutable) -> Vec<Ty> {
+fn executable_lane_count(executable: &BackendExecutable) -> usize {
     executable
         .abi
         .semantic_inputs
         .iter()
-        .flat_map(|input| input.layout.tys.iter().copied())
-        .collect()
+        .map(|input| input.layout.tys.len())
+        .sum()
 }
 
 fn value_shape(executable: &BackendExecutable, value: ValueId) -> ShapeId {

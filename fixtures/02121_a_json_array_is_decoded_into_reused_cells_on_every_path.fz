@@ -1,0 +1,32 @@
+#---
+# purpose: decoding 1,000 lines of `[1,2,3,4]` rebuilds the array's reversed cells in place, so each path allocates only the cells the decoder's own structure needs
+# kind: run
+#---
+#
+# An array's elements are collected in a list and reversed; the elements are
+# numbers beside other JSON kinds, so their kind is read when the program
+# runs, and the reversal reuses each cell it takes apart. The program prints
+# the number of lists the decode produced and the list cells it allocated:
+# 4 per array and the one cell each array adds to the `Enum.map` result. The
+# native paths allocate 12 cells more than the interpreter at 1,000 lines; the
+# interpreter's figure is in `expected.interp.txt`. The 12 are reuse misses:
+# a cell a collection keeps is no longer young, a cell is rewritten in place
+# only while it is young, and so the cells of an array whose reversal a
+# collection interrupts are replaced by new ones. The interpreter never yields, so it is
+# never collected. At 100 and 300 lines no collection falls inside a
+# reversal (0 and 1 collections, 0 misses); at 1,000 lines 5 collections cost
+# 12 misses, and at 3,000 lines 12 collections cost 27.
+defmodule P do
+  def lines(0, acc), do: acc
+  def lines(n, acc), do: lines(n - 1, ["[1,2,3,4]" | acc])
+
+  def cells(docs) do
+    a = System.alloc_stats()
+    a2 = System.alloc_stats()
+    decoded = Enum.map(docs, fn doc -> JSON.decode!(doc) end)
+    b = System.alloc_stats()
+    {length(decoded), (b[:list_cons_allocs] - a2[:list_cons_allocs]) - (a2[:list_cons_allocs] - a[:list_cons_allocs])}
+  end
+end
+
+dbg(P.cells(P.lines(1000, [])))

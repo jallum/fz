@@ -3,6 +3,7 @@
 use crate::fast_hash::HashMap;
 
 use super::list_cell::ListShape;
+use super::list_question::ListEvidence;
 use crate::compiler2::Ty;
 use crate::fz_ir::Var;
 use crate::types::Types;
@@ -58,6 +59,16 @@ pub(crate) fn ty_is_any_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap
     var_ty_satisfies(t, value_types, v, want)
 }
 
+/// What `v`'s type proves for a question asked of a list: that every value of
+/// it is a list, so its kind need not be read.
+pub(crate) fn list_evidence<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> ListEvidence {
+    if ty_is_any_list(t, value_types, v) {
+        ListEvidence::Proven
+    } else {
+        ListEvidence::Unproven
+    }
+}
+
 pub(crate) fn ty_is_empty_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> bool {
     let want = t.empty_list();
     var_ty_satisfies(t, value_types, v, want)
@@ -72,7 +83,7 @@ pub(crate) fn ty_is_non_empty_list<T: Types<Ty = Ty>>(t: &mut T, value_types: &H
 /// Where the list `v` names ends, as its type proves it: a list type with no
 /// improper member ends in `[]`.
 pub(crate) fn list_shape<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> ListShape {
-    if ty_is_non_empty_list(t, value_types, v) {
+    if ty_is_list(t, value_types, v) {
         ListShape::Proper
     } else {
         ListShape::MayEndInAValue
@@ -110,13 +121,47 @@ pub(crate) fn addressed_object_share<T: Types<Ty = Ty>>(
 
 /// What sharing `v` must do, by its type.
 pub(crate) enum ShareClass {
-    /// Every value of the type is a number or an atom, which carries no mark.
+    /// Every value of the type holds no mark: a number, an atom, or a map that
+    /// is not a named struct is never marked.
     Markless,
     /// Every value of the type keeps its mark the way objects of this kind
     /// do: a binary of either layout, a tuple, or a list.
     Kind(fz_runtime::any_value::ValueKind),
-    /// The type does not say; the reference's kind does, when the program runs.
-    Dynamic,
+    /// The type admits these marked kinds, and possibly values that carry no
+    /// mark; the reference's kind says which applies when the program runs.
+    Among(AdmittedKinds),
+}
+
+/// A non-empty set of the kinds whose objects carry a share mark. A type
+/// that admits none is `ShareClass::Markless`, so an empty set cannot be built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AdmittedKinds(u8);
+
+impl AdmittedKinds {
+    const STRUCT: u8 = 1;
+    const BINARY: u8 = 2;
+    const LIST: u8 = 4;
+
+    /// Every marked kind: what a reference of unknown type may be.
+    pub(crate) const ALL: AdmittedKinds = AdmittedKinds(Self::STRUCT | Self::BINARY | Self::LIST);
+
+    fn new(bits: u8) -> Option<Self> {
+        (bits != 0).then_some(AdmittedKinds(bits))
+    }
+
+    /// The kinds to test, each group sharing one mark: a struct (tuples and
+    /// named structs), then a binary of either layout, then a list.
+    pub(crate) fn groups(self) -> impl Iterator<Item = &'static [fz_runtime::any_value::ValueKind]> {
+        use fz_runtime::any_value::ValueKind;
+        [
+            (Self::STRUCT, &[ValueKind::STRUCT][..]),
+            (Self::BINARY, &[ValueKind::BITSTRING, ValueKind::BINVIEW][..]),
+            (Self::LIST, &[ValueKind::LIST][..]),
+        ]
+        .into_iter()
+        .filter(move |(bit, _)| self.0 & bit != 0)
+        .map(|(_, kinds)| kinds)
+    }
 }
 
 pub(crate) fn share_class<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> ShareClass {
@@ -137,10 +182,25 @@ pub(crate) fn share_class<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Va
     if var_ty_satisfies(t, value_types, v, tuples) {
         return ShareClass::Kind(ValueKind::STRUCT);
     }
-    if ty_is_list(t, value_types, v) {
+    if ty_is_any_list(t, value_types, v) {
         return ShareClass::Kind(ValueKind::LIST);
     }
-    ShareClass::Dynamic
+    let got = value_types.get(&v).cloned().unwrap_or_else(|| t.any());
+    let maps = t.map_top();
+    let structs = t.union(tuples, maps);
+    let lists = t.any_list();
+    let mut bits = 0;
+    for (bit, kind_top) in [
+        (AdmittedKinds::STRUCT, structs),
+        (AdmittedKinds::BINARY, bitstrings),
+        (AdmittedKinds::LIST, lists),
+    ] {
+        let admitted = t.intersect(got, kind_top);
+        if !t.is_empty(&admitted) {
+            bits |= bit;
+        }
+    }
+    AdmittedKinds::new(bits).map_or(ShareClass::Markless, ShareClass::Among)
 }
 
 /// True when `v` is statically nil-or-bool. Both occupy disjoint, fixed raw

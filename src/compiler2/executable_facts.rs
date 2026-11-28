@@ -24,6 +24,7 @@ use super::semantic::{
     RuntimeDemand, RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, ShapeDemand, TUPLE_LANE_BUDGET,
 };
 use super::types::{Ty, Types};
+use super::value_sources::ValueSources;
 use super::world::World;
 
 #[cfg_attr(test, derive(Clone))]
@@ -42,6 +43,7 @@ pub(crate) struct ExecutableFacts {
     pub(super) callsites: HashMap<CallSiteId, CallSiteSummary>,
     pub(super) callsite_needs: HashMap<CallSiteId, ExecutableNeed>,
     pub(super) delivered_value_joins: ValueMap<DeliveredValueJoin>,
+    pub(super) value_sources: ValueSources,
     pub(super) value_origins: ValueMap<TransportOrigin>,
     pub(super) callable_origins: ValueMap<LocalCallableProducer>,
     pub(super) return_origins: Box<[TransportOrigin]>,
@@ -73,10 +75,14 @@ pub(crate) struct RuntimeDemandFacts<'a> {
     pub(crate) callsites: &'a HashMap<CallSiteId, CallSiteSummary>,
     pub(crate) callsite_needs: &'a HashMap<CallSiteId, ExecutableNeed>,
     pub(crate) delivered_value_joins: &'a ValueMap<DeliveredValueJoin>,
+    pub(crate) value_sources: &'a ValueSources,
     pub(crate) callable_origins: &'a ValueMap<LocalCallableProducer>,
     pub(crate) demand_types: &'a RuntimeDemandTypeInputs,
     type_projections: &'a HashMap<Ty, Rc<RuntimeDemandTypeProjection>>,
     pub(crate) callable_activation_inputs: &'a [CallableActivationInput],
+    /// Steps and tails runtime demand has examined to find where a value comes
+    /// from or whether it is called; `fz.compiler2.runtime_demand.walk` reports it.
+    pub(crate) sources_inspected: std::cell::Cell<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -173,10 +179,12 @@ impl ExecutableFacts {
             callsites: &self.callsites,
             callsite_needs: &self.callsite_needs,
             delivered_value_joins: &self.delivered_value_joins,
+            value_sources: &self.value_sources,
             callable_origins: &self.callable_origins,
             demand_types: &self.demand_types,
             type_projections,
             callable_activation_inputs: &self.callable_activation_inputs,
+            sources_inspected: std::cell::Cell::new(0),
         }
     }
 }
@@ -344,10 +352,11 @@ pub(crate) fn project_executable_facts(
     // about clauses and entries is empty by construction, rather than
     // derived from an `analysis.entry_reachability` that names clause ids a
     // body-less executable does not have.
-    let (delivered_value_joins, value_origins, callable_origins, return_origins, callsite_needs) =
+    let (delivered_value_joins, value_sources, value_origins, callable_origins, return_origins, callsite_needs) =
         if extern_wire.is_some() {
             (
                 ValueMap::new(),
+                ValueSources::empty(),
                 ValueMap::new(),
                 ValueMap::new(),
                 Box::default(),
@@ -355,6 +364,7 @@ pub(crate) fn project_executable_facts(
             )
         } else {
             let delivered_value_joins = delivered_value_joins(&body);
+            let value_sources = ValueSources::of(&body);
             let value_origins = collect_value_origins(&body);
             let callable_origins: ValueMap<LocalCallableProducer> = value_origins
                 .keys()
@@ -372,6 +382,7 @@ pub(crate) fn project_executable_facts(
             );
             (
                 delivered_value_joins,
+                value_sources,
                 value_origins,
                 callable_origins,
                 return_origins,
@@ -415,6 +426,7 @@ pub(crate) fn project_executable_facts(
         callsites,
         callsite_needs,
         delivered_value_joins,
+        value_sources,
         value_origins,
         callable_origins,
         return_origins,

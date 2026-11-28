@@ -68,8 +68,8 @@ use cranelift_module::{FuncId, Linkage};
 use fz_runtime::any_value::{AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind};
 use fz_runtime::ir_runtime::{
     fz_binary_equals_literal, fz_bitstring_byte_size_of, fz_box_float_for_any, fz_box_int_for_any,
-    fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_list_is_cons, fz_map_is_map, fz_map_named_schema_ref,
-    fz_map_size_of, fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref,
+    fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_map_is_map, fz_map_named_schema_ref, fz_map_size_of,
+    fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref,
     fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref, fz_struct_schema_id_ref,
     fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref,
     fz_value_eq_ref, fz_value_eq_widening_ref,
@@ -79,10 +79,11 @@ use std::cell::RefCell;
 use super::BitstringLiterals;
 use super::binary_compare::{BinaryCompare, emit_comparison_of_refs};
 use super::bit_match::{
-    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, int_read_at_bit, read_int,
-    window_bits,
+    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, float_is_finite, float_read_at_byte,
+    int_read_at_bit, read_float, read_int, window_bits,
 };
 use super::list_cell::{ListShape, emit_head_ref, emit_tail_ref};
+use super::list_question::{ListEvidence, ListQuestion, list_flag};
 use super::prim::{c_pair_return_types, emit_binary_base, emit_proven_binary_bit_len};
 use super::repr::ExternLane;
 use super::runtime_call::{RuntimeCaller, RuntimeFn, runtime_call, runtime_call_ref, runtime_call1, runtime_condition};
@@ -823,11 +824,11 @@ fn emit_region_test<M: cranelift_module::Module>(
         }
         Region::List(ListRegion::Empty) => {
             let val = resolve_dispatch_subject(body, ctx, subject, state)?;
-            emit_list_empty_test(body.b, val, true_b, false_b);
+            emit_list_test(body.b, val, ListQuestion::Empty, true_b, false_b);
         }
         Region::List(ListRegion::Cons) => {
             let val = resolve_dispatch_subject(body, ctx, subject, state)?;
-            emit_list_cons_test(body, ctx, val, true_b, false_b)?;
+            emit_list_test(body.b, val, ListQuestion::Cons, true_b, false_b);
         }
         Region::MapKind => {
             let val = resolve_dispatch_subject(body, ctx, subject, state)?;
@@ -1014,11 +1015,21 @@ impl<'f, M: cranelift_module::Module> RuntimeTestEmitter<'f> for ReceiveTestEmit
     }
 
     fn empty_list_flag(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        emit_receive_is_empty_list_flag(self.body, value)
+        Ok(list_flag(
+            self.body.b,
+            value,
+            ListQuestion::Empty,
+            ListEvidence::Unproven,
+        ))
     }
 
     fn cons_flag(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        emit_receive_is_list_cons_flag(self.body, value)
+        Ok(list_flag(
+            self.body.b,
+            value,
+            ListQuestion::Cons,
+            ListEvidence::Unproven,
+        ))
     }
 
     fn schema_id(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
@@ -1094,76 +1105,6 @@ fn emit_receive_value_kind_flag<M: cranelift_module::Module>(
         CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
     };
     Ok(body.b.ins().icmp_imm_s(IntCC::Equal, kind_word, kind.tag() as i64))
-}
-
-fn emit_receive_is_empty_list_flag<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    value: CodegenValue,
-) -> Result<ir::Value, CodegenError> {
-    Ok(match value {
-        CodegenValue::AnyRef(value_ref) => {
-            let tag = receive_value_tag(body, value)?;
-            let tag64 = body.b.ins().uextend(types::I64, tag);
-            let empty = body
-                .b
-                .ins()
-                .iconst(types::I64, AnyValueRef::empty_list().raw_word() as i64);
-            let is_list = body
-                .b
-                .ins()
-                .icmp_imm_s(IntCC::Equal, tag64, ValueKind::LIST.tag() as i64);
-            let is_empty = body.b.ins().icmp(IntCC::Equal, value_ref, empty);
-            body.b.ins().band(is_list, is_empty)
-        }
-        CodegenValue::Stored { word, kind } => {
-            let (is_list, is_empty) = stored_list_flags(body.b, word, kind);
-            body.b.ins().band(is_list, is_empty)
-        }
-        CodegenValue::RawInt(_) | CodegenValue::RawF64(_) | CodegenValue::RawAtom(_) => {
-            body.b.ins().iconst(types::I8, 0)
-        }
-        CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
-    })
-}
-
-/// Whether the stored pair is a list, and whether its word is the empty
-/// list's. The empty list is the list kind with word zero.
-fn stored_list_flags(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> (ir::Value, ir::Value) {
-    let is_list = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::LIST.tag() as i64);
-    let is_empty = b.ins().icmp_imm_s(IntCC::Equal, word, 0);
-    (is_list, is_empty)
-}
-
-fn emit_receive_is_list_cons_flag<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    value: CodegenValue,
-) -> Result<ir::Value, CodegenError> {
-    Ok(match value {
-        CodegenValue::AnyRef(value_ref) => {
-            let tag = receive_value_tag(body, value)?;
-            let tag64 = body.b.ins().uextend(types::I64, tag);
-            let empty = body
-                .b
-                .ins()
-                .iconst(types::I64, AnyValueRef::empty_list().raw_word() as i64);
-            let is_list = body
-                .b
-                .ins()
-                .icmp_imm_s(IntCC::Equal, tag64, ValueKind::LIST.tag() as i64);
-            let is_empty = body.b.ins().icmp(IntCC::Equal, value_ref, empty);
-            let not_empty = body.b.ins().icmp_imm_s(IntCC::Equal, is_empty, 0);
-            body.b.ins().band(is_list, not_empty)
-        }
-        CodegenValue::Stored { word, kind } => {
-            let (is_list, is_empty) = stored_list_flags(body.b, word, kind);
-            let not_empty = body.b.ins().icmp_imm_s(IntCC::Equal, is_empty, 0);
-            body.b.ins().band(is_list, not_empty)
-        }
-        CodegenValue::RawInt(_) | CodegenValue::RawF64(_) | CodegenValue::RawAtom(_) => {
-            body.b.ins().iconst(types::I8, 0)
-        }
-        CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
-    })
 }
 
 fn is_bitstring_field(ctx: &DispatchCtx<'_>, subject: SubjectId) -> bool {
@@ -1444,9 +1385,28 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
         let spec = &extraction.spec;
         let literal = spec.literal_field();
         let field = emit_operand_field(body, ctx, spec, extraction.is_last, false_b, state)?;
-        let utf8_end = emit_field_fit(body, value_ref, bit_len, pos, &field, false_b)?;
+        let inline_float = literal.as_ref().and_then(|literal| literal.inline_float(start));
+        let asks_runtime = field.ty.is_decoded() && inline_float.is_none();
+        let runtime_end = emit_field_fit(body, value_ref, bit_len, pos, &field, asks_runtime, false_b)?;
+        let float_read = match inline_float {
+            Some((byte_offset, bits)) => {
+                let base = *base.get_or_insert_with(|| emit_binary_base(body.b, value_ref));
+                let float = float_read_at_byte(body.b, base, byte_offset, bits, field.endian);
+                let finite = float_is_finite(body.b, float);
+                let next_b = body.b.create_block();
+                body.b.ins().brif(finite, next_b, &[], false_b, &[]);
+                body.b.switch_to_block(next_b);
+                body.b.seal_block(next_b);
+                Some(float)
+            }
+            None => None,
+        };
         if ctx.dispatch.graph.asks(*field_subject) || ctx.outcome_reads.contains(field_subject) {
-            let extracted = if field.ty.reads_as_integer() {
+            let extracted = if let Some(float) = float_read {
+                CodegenValue::RawF64(float)
+            } else if field.ty == BitType::Float {
+                CodegenValue::RawF64(read_float(body, value_ref, pos, &field))
+            } else if field.ty.reads_as_integer() {
                 let whole_bytes = literal.as_ref().and_then(BitMatchField::whole_byte_integer_width);
                 let loaded = match (start.load(), whole_bytes) {
                     (Some(load), Some(bytes)) => {
@@ -1471,9 +1431,9 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
         if reads_to_end {
             pos = bit_len;
             start = FieldStart::Unknown;
-        } else if let Some(end) = utf8_end {
+        } else if let Some(end) = runtime_end {
             pos = end;
-            start = start.advanced_by(None);
+            start = start.advanced_by(literal.as_ref().and_then(BitMatchField::static_bits));
         } else {
             pos = field_next(body.b, pos, &field);
             start = start.advanced_by(literal.as_ref().and_then(BitMatchField::static_bits));
@@ -1491,23 +1451,18 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
 }
 
 /// Leave for `miss` unless `field` fits at `pos`, and continue in the block
-/// where it does. A `utf8` field's width is the bytes', so the runtime answers
-/// where it ends; that end is returned.
+/// where it does. A field the runtime decodes (`asks_runtime`) is held when its
+/// bytes decode, so the runtime answers where it ends; that end is returned.
 fn emit_field_fit<M: cranelift_module::Module>(
     body: &mut DispatchBody<'_, '_, M>,
     value_ref: ir::Value,
     bit_len: ir::Value,
     pos: ir::Value,
     field: &OperandField,
+    asks_runtime: bool,
     miss: ir::Block,
 ) -> Result<Option<ir::Value>, CodegenError> {
-    if matches!(field.ty, BitType::Utf16 | BitType::Utf32) {
-        return Err(CodegenError::new(format!(
-            "a receive pattern on a {:?} field is not supported",
-            field.ty
-        )));
-    }
-    let (fits, utf8_end) = if field.ty == BitType::Utf8 {
+    let (fits, runtime_end) = if asks_runtime {
         let end = field_end(body, value_ref, pos, field);
         (
             body.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, end, 0),
@@ -1520,7 +1475,7 @@ fn emit_field_fit<M: cranelift_module::Module>(
     body.b.ins().brif(fits, next_b, &[], miss, &[]);
     body.b.switch_to_block(next_b);
     body.b.seal_block(next_b);
-    Ok(utf8_end)
+    Ok(runtime_end)
 }
 
 /// The `binary` or `bits` field that fits at `pos`, as a binary.
@@ -1532,11 +1487,6 @@ fn emit_field_window<M: cranelift_module::Module>(
     pos: ir::Value,
     field: &OperandField,
 ) -> Result<ir::Value, CodegenError> {
-    if field.ty == BitType::Float {
-        return Err(CodegenError::new(
-            "a float field cannot be materialized as a one-word value",
-        ));
-    }
     let window = window_bits(body.b, bit_len, pos, field);
     let call = runtime_call!(body, fz_bs_slice_ref, [ctx.process, value_ref, pos, window]);
     Ok(body.sole_result(call))
@@ -2363,44 +2313,17 @@ fn emit_binary_literal_test<M: cranelift_module::Module>(
     Ok(())
 }
 
-/// Verify `val` is the canonical empty list (`[]`). The empty list is a
-/// single interned sentinel ref (`ValueKind::LIST` with raw word `0`), so
-/// this compares directly instead of routing through a runtime predicate.
-fn emit_list_empty_test(b: &mut FunctionBuilder<'_>, val: CodegenValue, match_b: ir::Block, next_b: ir::Block) {
-    match val {
-        CodegenValue::AnyRef(value_ref) => {
-            let empty = b.ins().iconst(types::I64, AnyValueRef::empty_list().raw_word() as i64);
-            let ok = b.ins().icmp(IntCC::Equal, value_ref, empty);
-            b.ins().brif(ok, match_b, &[], next_b, &[]);
-        }
-        CodegenValue::Stored { word, kind } => {
-            let (is_list, is_empty) = stored_list_flags(b, word, kind);
-            let ok = b.ins().band(is_list, is_empty);
-            b.ins().brif(ok, match_b, &[], next_b, &[]);
-        }
-        CodegenValue::RawInt(_) | CodegenValue::RawF64(_) | CodegenValue::RawAtom(_) => {
-            b.ins().jump(next_b, &[]);
-        }
-        CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
-    }
-}
-
-/// Verify `val` is a List cons cell. A list cell has no header; the ref
-/// word's kind says it is a list, so this routes through the runtime
-/// predicate instead of reading a prefix kind.
-fn emit_list_cons_test<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    ctx: &DispatchCtx<'_>,
+/// Branch to `match_b` when `val` answers `question` of a list, else to `next_b`.
+/// A receive's message is never proven a list, so the kind is asked too.
+fn emit_list_test(
+    b: &mut FunctionBuilder<'_>,
     val: CodegenValue,
+    question: ListQuestion,
     match_b: ir::Block,
     next_b: ir::Block,
-) -> Result<(), CodegenError> {
-    let list_ref = emit_receive_value_ref(body, ctx, val)?;
-    let ok = runtime_call1!(body, fz_list_is_cons, [list_ref]);
-    let zero = body.b.ins().iconst(types::I64, 0);
-    let cmp = body.b.ins().icmp(IntCC::NotEqual, ok, zero);
-    body.b.ins().brif(cmp, match_b, &[], next_b, &[]);
-    Ok(())
+) {
+    let ok = list_flag(b, val, question, ListEvidence::Unproven);
+    b.ins().brif(ok, match_b, &[], next_b, &[]);
 }
 
 #[cfg(test)]

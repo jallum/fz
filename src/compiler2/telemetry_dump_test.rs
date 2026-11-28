@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -117,56 +116,6 @@ fn semantic_dumps_serve_from_the_product_path() {
         "product-path activations dump should carry per-activation return facts"
     );
     std::fs::remove_dir_all(&dir).ok();
-}
-
-#[test]
-#[ignore = "manual trace harness for one-off Compiler2 telemetry analysis"]
-fn dump_quicksort_compiler2_telemetry_to_jsonl() {
-    let path = Path::new("/tmp/fz-compiler2-quicksort.jsonl");
-    let tel = ConfiguredTelemetry::new();
-    JsonlBackend::new_file(path).expect("open log file").install(&tel);
-
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/quicksort_plus_foo.fz".to_string()),
-        text: include_str!("../../fixtures2/00001_quicksort_plus_foo.fz").to_string(),
-    });
-    compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-
-    match compiler.drive() {
-        DriveOutcome::Resolved => {}
-        other => panic!("expected resolved quicksort compilation, got {other:?}"),
-    }
-}
-
-#[test]
-#[ignore = "manual trace harness for one-off Compiler2 telemetry analysis"]
-fn dump_enum_reduce_compiler2_telemetry_to_jsonl() {
-    let path = Path::new("/tmp/fz-compiler2-enum-reduce.jsonl");
-    let tel = ConfiguredTelemetry::new();
-    JsonlBackend::new_file(path).expect("open log file").install(&tel);
-
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/enum_reduce_runtime_graph.fz".to_string()),
-        text: include_str!("../../fixtures2/00010_enum_reduce_main.fz").to_string(),
-    });
-    compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-
-    match compiler.drive() {
-        DriveOutcome::Resolved => {}
-        other => panic!("expected resolved Enum.reduce compilation, got {other:?}"),
-    }
 }
 
 #[test]

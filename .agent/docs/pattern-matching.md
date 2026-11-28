@@ -111,6 +111,16 @@ ordinary struct-reference and field obligations before executable planning.
 This rule is the reason the matrix carries branch evidence rather than letting
 lowering freely materialize paths from syntax.
 
+## A Struct Named By A Variable
+
+`%m{f: p}`, `%_{}` and `%^m{}` decode (`decode_struct_binder_pattern`) to the
+map pattern `%{__struct__: m = <atom>, f: p}`, where `<atom>` is
+`Pattern::AnyAtom`, which asks `Region::Type(atom)` of the subject. Elixir
+guards the module with `is_atom`, so a map whose `__struct__` is `3` is no
+struct for any of the three. The same spelling as an expression is refused with
+`parse/struct-name`. `fixtures/02055_*` checks the patterns against Elixir on
+all three paths.
+
 ## Pattern Payloads
 
 `PatternDispatchPlan` keeps producer-specific payloads outside the generic

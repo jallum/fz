@@ -101,6 +101,8 @@ use std::time::{Duration, Instant};
 mod child_limit;
 #[path = "fixture_matrix/child_limit_test.rs"]
 mod child_limit_test;
+#[path = "fixture_matrix/deferral_test.rs"]
+mod deferral_test;
 
 use child_limit::{ChildLimit, SAMPLE_INTERVAL, Window, group_cpu_time};
 
@@ -155,49 +157,39 @@ fn main() {
             }
         };
         if header.paths.is_empty() {
-            // Deferred fixture (no paths wired). Surface as an ignored
-            // trial so the reason is visible but the run doesn't fail.
             let why = header.defer.clone().unwrap_or_default();
-            trials.push(
-                Trial::test(format!("matrix::{}", name), move || {
-                    eprintln!("deferred: {}", why);
-                    Ok(())
-                })
-                .with_ignored_flag(true),
-            );
+            trials.push(deferred_trial(format!("matrix::{}", name), why));
             continue;
         }
         for path in &header.paths {
             let trial_name = format!("matrix::{}::{}", name, path.id());
+            if let Some(reason) = header.defer_for_path(*path) {
+                trials.push(deferred_trial(trial_name, reason.to_string()));
+                continue;
+            }
             let fixture = fixture.clone();
             let header = header.clone();
             let path = *path;
-            let deferred_reason = header.defer_for_path(path).map(str::to_string);
-            let is_deferred = deferred_reason.is_some();
-            let mut trial = Trial::test(trial_name, move || {
-                if let Some(reason) = &deferred_reason {
-                    eprintln!("deferred: {}", reason);
-                    return Ok(());
-                }
+            trials.push(Trial::test(trial_name, move || {
                 match check(&fixture, &header, path, bless) {
                     CheckOutcome::Pass => Ok(()),
-                    CheckOutcome::Deferred(msg) => {
-                        // Path declared but not yet wired (exit 75). Don't
-                        // fail; surface the reason on stderr.
-                        eprintln!("deferred: {}", msg);
-                        Ok(())
-                    }
                     CheckOutcome::Fail(e) => Err(Failed::from(e)),
                 }
-            });
-            if is_deferred {
-                trial = trial.with_ignored_flag(true);
-            }
-            trials.push(trial);
+            }));
         }
     }
 
     libtest_mimic::run(&args, trials).exit();
+}
+
+/// A trial for a check that is declared but does not run: ignored, with its
+/// reason as the trial's kind so the ignored list names it. Forced to run, it
+/// fails rather than pass without checking anything.
+fn deferred_trial(name: String, reason: String) -> Trial {
+    let failure = format!("deferred: {reason}");
+    Trial::test(name, move || Err(Failed::from(failure)))
+        .with_kind(reason)
+        .with_ignored_flag(true)
 }
 
 /// List of (trial-name, fn-pointer) for every static invariant test in
@@ -293,6 +285,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_send_probes_on_the_sender_and_gifts_its_result_through_the_receivers_in_queue,
         ),
         (
+            "a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path",
+            a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path,
+        ),
+        (
             "a_hit_gifts_the_roots_a_clause_reads_and_not_one_copy_per_variable",
             a_hit_gifts_the_roots_a_clause_reads_and_not_one_copy_per_variable,
         ),
@@ -345,6 +341,14 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_receive_timer_is_armed_then_fired_or_cancelled_and_fires_in_deadline_order_on_every_path,
         ),
         ("fixture_hang_guard_policy", fixture_hang_guard_policy),
+        (
+            "a_kind_test_fixture_declares_its_build_leg_deferred",
+            deferral_test::a_kind_test_fixture_declares_its_build_leg_deferred,
+        ),
+        (
+            "a_deferred_trial_is_ignored_and_fails_when_forced_to_run",
+            deferral_test::a_deferred_trial_is_ignored_and_fails_when_forced_to_run,
+        ),
         (
             "a_child_kept_off_the_cpu_is_not_charged_for_waiting",
             child_limit_test::a_child_kept_off_the_cpu_is_not_charged_for_waiting,
@@ -1069,6 +1073,18 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
             ));
         }
     }
+    let mut path_deferrals: Vec<(FixtureMatrixPath, String)> = metadata
+        .matrix
+        .path_deferrals
+        .iter()
+        .map(|deferral| (deferral.path, deferral.rationale.clone()))
+        .collect();
+    if kind == Kind::Test && paths.contains(&FixtureMatrixPath::Build) {
+        path_deferrals.push((
+            FixtureMatrixPath::Build,
+            "kind: test fixtures don't yet run via build".into(),
+        ));
+    }
     let path_timeouts = metadata
         .matrix
         .path_timeouts
@@ -1081,12 +1097,7 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         expect,
         diagnostic_code: metadata.matrix.diagnostic_code.clone(),
         defer: metadata.matrix.defer.clone(),
-        path_deferrals: metadata
-            .matrix
-            .path_deferrals
-            .iter()
-            .map(|deferral| (deferral.path, deferral.rationale.clone()))
-            .collect(),
+        path_deferrals,
         oracle: metadata.matrix.oracle.clone(),
         oracle_stamp: metadata.matrix.oracle_stamp.clone(),
         args: metadata.matrix.args.clone(),
@@ -1128,10 +1139,6 @@ struct Ran {
 enum RunOutcome {
     /// The program ran to completion; see [`Ran`].
     Ran(Ran),
-    /// Process exited 75 (EX_TEMPFAIL): the path is declared by the fixture
-    /// but not yet wired (e.g. `fz interp` stub before fz-ul4.23.5.2). The
-    /// matrix logs but does not fail.
-    Deferred(String),
     /// The harness itself failed — spawn error, timeout, or a build that was
     /// required to succeed (for an `expect: success`/`abort` AOT fixture) but
     /// didn't. Never the program's own nonzero exit.
@@ -2210,9 +2217,6 @@ fn program_args(header: &Header) -> &[String] {
 }
 
 fn run_fz2_build_path(fixture: &FixtureCase, header: &Header) -> RunOutcome {
-    if header.kind == Kind::Test {
-        return RunOutcome::Deferred("kind: test fixtures don't yet run via build".into());
-    }
     let stem = fixture.name();
     let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let out_path = temp_dir().join(format!("fz2_matrix_{}_{}_{}", stem, id(), nonce));
@@ -2388,9 +2392,6 @@ fn mask_reductions_remaining(text: &str) -> String {
 enum CheckOutcome {
     /// Real pass against the .expected sidecar.
     Pass,
-    /// Path is declared but not yet wired (subcommand returned exit 75).
-    /// Surfaced in the test output but doesn't fail.
-    Deferred(String),
     /// Mismatch or fatal error.
     Fail(String),
 }
@@ -2398,7 +2399,6 @@ enum CheckOutcome {
 fn check(fixture: &FixtureCase, header: &Header, path: FixtureMatrixPath, bless: bool) -> CheckOutcome {
     let ran = match run_path(fixture, header, path) {
         RunOutcome::Ran(ran) => ran,
-        RunOutcome::Deferred(msg) => return CheckOutcome::Deferred(msg),
         RunOutcome::Failed(e) => return CheckOutcome::Fail(e),
     };
     match header.expect {
@@ -4022,13 +4022,19 @@ fn a_struct_update_rewrites_only_a_base_nothing_else_holds() {
     // Thirteen struct updates on every path. Natively only the threaded
     // loop's second and third steps store into their base: its first base is
     // read-only program data, and every other base is published -- passed to
-    // a call its caller still reads, stored in a tuple, captured, received as
-    // a message, or kept by a collection.
+    // a call its caller still reads, stored in a tuple, captured or received
+    // as a message -- or old, because a collection kept it. The old base is
+    // the one update counted as an old target.
     for path in [FixtureMatrixPath::Run, FixtureMatrixPath::Build] {
         assert_eq!(
             struct_retention_for_fixture(&fixture, path),
             (13, 2),
             "{path:?}: only the threaded loop's own copies are rewritten",
+        );
+        assert_eq!(
+            old_targets_copied_for_fixture(&fixture, path, "old targets"),
+            1,
+            "{path:?}: the struct a collection kept is copied, not written",
         );
     }
 
@@ -4039,6 +4045,11 @@ fn a_struct_update_rewrites_only_a_base_nothing_else_holds() {
         struct_retention_for_fixture(&fixture, FixtureMatrixPath::Interp),
         (13, 9),
         "interp: the literals and the uncollected `kept` are rewritten as well",
+    );
+    assert_eq!(
+        old_targets_copied_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp old targets"),
+        0,
+        "interp: nothing is old"
     );
 }
 
@@ -4106,6 +4117,25 @@ fn hit_gift_roots_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, la
         .filter(|line| json_str_field(line, "outcome").as_deref() == Some("hit"))
         .map(|line| required_json_u64_field(line, "gift_roots", "send probe"))
         .collect()
+}
+
+/// `rev` rebuilds each cell from the cell it took apart, whose head is a number
+/// beside an atom. Both reversals of the 1,000-cell list reuse every cell, on
+/// the paths that decide it inline and on the one that asks the runtime.
+fn a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path() {
+    let fixture =
+        FixtureCase::new("fixtures/02120_a_list_of_numbers_and_atoms_is_reversed_in_place_by_reusing_each_cell.fz");
+    for (path, label) in RUNTIME_TELEMETRY_PATHS {
+        let sites = reuse_sites_in(&telemetry_log_for_fixture(&fixture, path, label));
+        let rev: Vec<_> = sites.iter().filter(|site| site.object == "list").collect();
+        assert_eq!(
+            rev.iter()
+                .map(|site| (site.hits, site.misses))
+                .fold((0, 0), |(h, m), (sh, sm)| (h + sh, m + sm)),
+            (2_000, 0),
+            "{label}: every cell of both reversals is reused: {sites:?}"
+        );
+    }
 }
 
 /// The clause of 01740 binds seven variables: a tuple field, a list cell with
@@ -4481,7 +4511,7 @@ fn a_long_body_copies_its_frame_forward_when_a_collection_kept_it() {
         (FixtureMatrixPath::Interp, "interp", 0),
     ] {
         assert_eq!(
-            frame_copies_for_fixture(&fixture, path, label),
+            old_targets_copied_for_fixture(&fixture, path, label),
             copies,
             "{label}: body frames copied to the tip"
         );
@@ -4511,11 +4541,11 @@ fn a_list_the_body_no_longer_uses_is_not_kept_by_its_frame() {
 
 /// The body frames the fixture's exiting processes report having copied to the
 /// heap tip.
-fn frame_copies_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, label: &str) -> usize {
+fn old_targets_copied_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, label: &str) -> usize {
     telemetry_log_for_fixture(fixture, path, label)
         .lines()
         .filter(|line| line.contains("\"name\":[\"fz\",\"runtime\",\"process_exited\"]"))
-        .map(|line| required_json_u64_field(line, "frame_copies", "process_exited event"))
+        .map(|line| required_json_u64_field(line, "old_targets_copied", "process_exited event"))
         .sum()
 }
 

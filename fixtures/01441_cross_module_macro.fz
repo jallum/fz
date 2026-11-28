@@ -5,7 +5,7 @@ defmodule Helpers do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 

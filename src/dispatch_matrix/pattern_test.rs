@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::{BinOp, Callee, FnClause, Spanned, TypeExprBody, UnOp};
+use crate::ast::{BinOp, CallableName, FnClause, Spanned, TypeExprBody, UnOp};
 use crate::compiler2::{Ty, Types};
 use crate::dispatch_matrix::demand::DispatchDemand;
 use crate::dispatch_matrix::{DispatchNode, SubjectSource};
@@ -81,7 +81,7 @@ fn row(arity: usize, annotated: &[(u32, Ty)], body_id: PatternBodyId) -> Pattern
     }
 }
 
-fn no_calls() -> impl FnMut(&Callee, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+fn no_calls() -> impl FnMut(&CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
     |_callee, _arity| Ok(None)
 }
 
@@ -154,8 +154,8 @@ fn number_helper(int: Ty, float: Ty) -> PatternGuardDispatch<Ty> {
         guard: None,
         body_id: 0,
     };
-    let mut resolver = |callee: &Callee, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
-        let Callee::Name(name) = callee else { return Ok(None) };
+    let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+        let name = callee;
         Ok(match name.name.as_str() {
             "is_int" => Some(GuardCallee::Helper(Arc::clone(&is_int))),
             "is_float" => Some(GuardCallee::Helper(Arc::clone(&is_float))),
@@ -175,8 +175,8 @@ fn checked_helper() -> PatternGuardDispatch<Ty> {
         row_over_n(compare(BinOp::Lt, var("n"), Expr::Int(0)), 0),
         row(1, &[], 1),
     ];
-    let mut resolver = |callee: &Callee, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
-        let Callee::Name(name) = callee else { return Ok(None) };
+    let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+        let name = callee;
         Ok((name.name == "abort").then(|| GuardCallee::Extern(aborting_extern())))
     };
     guard_dispatch_from_rows(&surface, rows, &mut resolver).expect("checked helper reifies")
@@ -224,9 +224,9 @@ impl Helpers {
         }
     }
 
-    fn resolver(&self) -> impl FnMut(&Callee, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> + '_ {
+    fn resolver(&self) -> impl FnMut(&CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> + '_ {
         |callee, _arity| {
-            let Callee::Name(name) = callee else { return Ok(None) };
+            let name = callee;
             let helper = |helper: &Arc<PatternGuardDispatch<Ty>>| Some(GuardCallee::Helper(Arc::clone(helper)));
             Ok(match name.name.as_str() {
                 "is_int" => helper(&self.is_int),
@@ -727,16 +727,16 @@ fn aborting_extern() -> Arc<GuardExtern> {
 /// `def fails(_), do: abort(1)` over an aborting extern.
 fn failing_helper() -> Arc<PatternGuardDispatch<Ty>> {
     let surface = Surface(vec![clause(1, None, call("abort", vec![Expr::Int(1)]))]);
-    let mut resolver = |callee: &Callee, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
-        let Callee::Name(name) = callee else { return Ok(None) };
+    let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+        let name = callee;
         Ok((name.name == "abort").then(|| GuardCallee::Extern(aborting_extern())))
     };
     Arc::new(guard_dispatch_from_rows(&surface, vec![row(1, &[], 0)], &mut resolver).expect("a failing helper reifies"))
 }
 
 fn guard_of(expr: &Expr, helper: Arc<PatternGuardDispatch<Ty>>) -> Result<PatternGuardExpr<Ty>, SourcePatternError> {
-    let mut resolver = |callee: &Callee, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
-        let Callee::Name(name) = callee else { return Ok(None) };
+    let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+        let name = callee;
         Ok(match name.name.as_str() {
             "abort" => Some(GuardCallee::Extern(aborting_extern())),
             "fails" => Some(GuardCallee::Helper(Arc::clone(&helper))),
@@ -1064,8 +1064,8 @@ fn answers_or_raises_helper(int: Ty) -> Arc<PatternGuardDispatch<Ty>> {
         clause(1, None, call("abort", vec![Expr::Int(1)])),
     ]);
     let rows = vec![row(1, &[(0, int)], 0), row(1, &[], 1)];
-    let mut resolver = |callee: &Callee, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
-        let Callee::Name(name) = callee else { return Ok(None) };
+    let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+        let name = callee;
         Ok((name.name == "abort").then(|| GuardCallee::Extern(aborting_extern())))
     };
     Arc::new(guard_dispatch_from_rows(&surface, rows, &mut resolver).expect("int? reifies"))
@@ -1074,9 +1074,9 @@ fn answers_or_raises_helper(int: Ty) -> Arc<PatternGuardDispatch<Ty>> {
 fn projection_resolver(
     property: ProjectedProperty,
     size_is: Option<Arc<PatternGuardDispatch<Ty>>>,
-) -> impl FnMut(&Callee, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+) -> impl FnMut(&CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
     move |callee, _arity| {
-        let Callee::Name(name) = callee else { return Ok(None) };
+        let name = callee;
         Ok(match name.name.as_str() {
             "count" => Some(GuardCallee::Extern(projecting_extern(property))),
             "size_is" => size_is.as_ref().map(|helper| GuardCallee::Helper(Arc::clone(helper))),
@@ -1182,8 +1182,8 @@ fn a_negated_helper_that_raises_where_it_does_not_answer_stays_the_guard_that_fa
         body_id: 0,
     };
     let rows = SourcePatternRows::lexical(1, vec![row]);
-    let mut resolver = |callee: &Callee, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
-        let Callee::Name(name) = callee else { return Ok(None) };
+    let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
+        let name = callee;
         Ok((name.name == "int?").then(|| GuardCallee::Helper(Arc::clone(&int_or_raises))))
     };
     let plan = pattern_dispatch_from_source_with_resolver(&rows, &mut resolver).expect("the row compiles");

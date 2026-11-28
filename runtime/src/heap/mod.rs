@@ -30,9 +30,8 @@
 //! its tip parks it and climbs the table, like an allocation); those blocks are
 //! old, and the from-space is released. A minor collection's from-space is the
 //! young blocks, so old blocks stay where they are and are not traced through:
-//! nothing old points at anything young, because data is immutable and the
-//! collector marks every list cell it keeps as shared, so none is rewritten in
-//! place. A major collection's from-space is every block, and runs once the old
+//! nothing old points at anything young, because data is immutable and a write in
+//! place goes only to an object the age table reads young: an old one is copied. A major collection's from-space is every block, and runs once the old
 //! blocks have outgrown what the last major collection left. A grafted gift
 //! block is young, parked with the blocks allocation parked: a minor
 //! collection reclaims it if the message is dead and copies it once if live.
@@ -52,8 +51,12 @@
 //! and the object is in from-space, in which case it comes back naming the
 //! to-space copy. Roots and every trace method go through it. The collection
 //! counts nothing per object: `copied_bytes` is the fill of to-space, read once
-//! at the end, and `copied_objects` is the length of the queue of copied
-//! objects plus the scalar boxes the roots copied.
+//! at the end. An object with edges (a cell, struct, closure or map node)
+//! waits on the queue of copied objects for the scan; a leaf (a bitstring,
+//! BinRef or resource) and a view, whose one edge is forwarded as it is
+//! copied, never do. `scanned_objects` is the queue's length, and
+//! `copied_objects` adds the leaves, the views and the scalar boxes the roots
+//! copied, each counted as it was made.
 //!
 //! Forwarding marker: every heap object is 16-byte aligned, so a live
 //! pointer's low nibble is clear. A copied from-space object has the one
@@ -65,6 +68,7 @@ mod binary_budget;
 mod block_pool;
 mod collected;
 mod deep_copy;
+mod destination;
 mod gc;
 mod gift;
 mod imp;
@@ -107,6 +111,7 @@ pub use self::collected::{Collected, CollectedBlocks};
 pub use self::deep_copy::{
     HeapView, deep_copy_any_value, deep_copy_any_value_ref, deep_copy_slot, deep_copy_stored, measure_deep_copy,
 };
+pub use self::destination::{FieldDestination, Layout};
 pub(crate) use self::gc::forwarding::forwarded_target;
 pub use self::gc::roots::{RootForwarder, Roots};
 pub use self::gift::GiftSegment;
@@ -124,24 +129,41 @@ pub const SHARED_BIN_THRESHOLD_BYTES: usize = 64;
 
 /// Byte offsets, from the start of a `Heap`, of the fields compiled code
 /// updates to place an object at the tip without calling the runtime: the
-/// bump pointer and its block's start and end.
+/// bump pointer and its block's start and end, and the biased age table that
+/// answers whether an object may be written in place.
 #[derive(Clone, Copy, Debug)]
 pub struct InlineAllocLayout {
     pub block_start: usize,
     pub bump_top: usize,
     pub block_end: usize,
+    pub age_bias: usize,
 }
+
+/// How far an address is shifted right to name its granule in the age table:
+/// compiled code reads the table byte at `age_bias + (address >> AGE_GRANULE_SHIFT)`.
+pub const AGE_GRANULE_SHIFT: u32 = arena::GRANULE_SHIFT;
 
 pub const INLINE_ALLOC_LAYOUT: InlineAllocLayout = InlineAllocLayout {
     block_start: std::mem::offset_of!(Heap, block_start),
     bump_top: std::mem::offset_of!(Heap, bump_top),
     block_end: std::mem::offset_of!(Heap, block_end),
+    age_bias: std::mem::offset_of!(Heap, age_bias),
 };
 
 pub struct Heap {
     block_start: *mut u8,
     bump_top: *mut u8,
     block_end: *mut u8,
+    /// The address the age table is read at: the byte at
+    /// `age_bias + (address >> 5)` has bit 0 set when the address lies in a
+    /// young block. It is the process's `Reservation::age_bias`, copied here
+    /// so compiled code reaches it with one load from the heap.
+    age_bias: usize,
+    /// How many writes into an object a collection had kept were made to a
+    /// copy instead: a list cell, struct or body frame found old when a write
+    /// in place was asked for. A kept object may hold no pointer to a younger
+    /// one, so the copy is the write.
+    pub(crate) old_targets_copied: u64,
     /// The tip's capacity in bytes: a `SIZE_TABLE` entry, or an exact size
     /// above the table for a block made to hold a larger object.
     block_size: usize,
@@ -176,6 +198,12 @@ pub struct Heap {
     /// The worklist a collection's trace scans, emptied when the collection
     /// ends and kept for the next one.
     worklist: Vec<CopiedObject>,
+    /// The destinations whose fields were still open when the latest
+    /// collection met them, one per running builder. The next minor
+    /// collection reads each as a root before anything else, since the field
+    /// may hold a young value by then; a major collection ignores the list. The
+    /// collector rebuilds it and the program never touches it.
+    open_holes: Vec<FieldDestination>,
     /// The bump pointer at which the young bytes reach the collection budget:
     /// `should_gc` is `bump_top >= collect_at`. It is the tip's start plus
     /// `collect_room`, moved when a tip is installed, and never by compiled

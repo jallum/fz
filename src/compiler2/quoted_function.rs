@@ -10,7 +10,6 @@ use crate::parser::lexer::{Tok, Token};
 use crate::source::{SourceMap, Span};
 
 use super::bad_arguments::{DeclaredFailure, failure_clause};
-use super::identity::FunctionId;
 use super::quoted_concat_pattern::{concat_operands, decode_concat_pattern, refuse_concat_call};
 use super::source::{META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot};
 use super::token_payload;
@@ -511,30 +510,18 @@ fn decode_expr(
                 }
             }
             // This is an ordinary call with an expression callee (a remote
-            // call, most often). A retained callable settles its target; the
-            // head is then only the spelling the call was written with, and
-            // is never read back as source.
+            // call, most often).
             let call_args = decode_exprs(occurrences, &args, Some(span), sources)?;
-            let callee = match node.meta.bound_callable()? {
-                Some(function) => Spanned::new(Expr::BoundFunction(function), span),
-                None => match node.head.ast_node(sources)? {
-                    Some(head_node) if is_remote_target(&head_node)? => {
-                        decode_remote_target(occurrences, &head_node, sources)?
-                    }
-                    _ => decode_expr(occurrences, &node.head, Some(span), sources)?,
-                },
+            let callee = match node.head.ast_node(sources)? {
+                Some(head_node) if is_remote_target(&head_node)? => {
+                    decode_remote_target(occurrences, &head_node, sources)?
+                }
+                _ => decode_expr(occurrences, &node.head, Some(span), sources)?,
             };
             return Ok(Spanned::new(Expr::Call(Box::new(callee), call_args), span));
         }
 
-        return decode_named_expr(
-            occurrences,
-            node.head.atom_name()?.to_string(),
-            node.meta.bound_callable()?,
-            &args,
-            span,
-            sources,
-        );
+        return decode_named_expr(occurrences, node.head.atom_name()?.to_string(), &args, span, sources);
     }
 
     let span = fallback_span.unwrap_or(Span::DUMMY);
@@ -588,13 +575,22 @@ fn decode_expr(
 fn decode_named_expr(
     occurrences: &mut LambdaOccurrences,
     name: String,
-    bound: Option<FunctionId>,
     args: &[QuotedSourceCursor],
     span: Span,
     sources: &SourceMap,
 ) -> Result<Spanned<Expr>, QuotedSourceError> {
     if name == "%" && args.len() == 2 && names_a_module(&args[0], sources)? {
         return decode_struct_expr(occurrences, args, span, sources);
+    }
+    if name == "%" && args.len() == 2 && is_struct_payload(&args[1], sources)? {
+        return Err(QuotedSourceError::user(
+            crate::diag::codes::PARSE_STRUCT_NAME,
+            Some(span),
+            format!(
+                "expected struct name to be a compile time atom or alias, got: {}",
+                struct_name_written(&args[0], sources)?
+            ),
+        ));
     }
     if let Some(op) = binop_from_name(&name)
         && args.len() == 2
@@ -657,7 +653,9 @@ fn decode_named_expr(
             decode_try(occurrences, &args[0], span, TryForm::Try, sources)
         }
         ("fn", _) => decode_lambda(occurrences, args, span, sources),
-        ("quote", 1) if quoted_do_entry(&args[0]).is_some() => decode_quote(occurrences, args, span, sources),
+        ("quote", 1 | 2) if args.last().is_some_and(|last| quoted_do_entry(last).is_some()) => {
+            decode_quote(occurrences, args, span, sources)
+        }
         ("unquote", 1) => {
             let inner = decode_expr(occurrences, &args[0], Some(span), sources)?;
             Ok(Spanned::new(Expr::Unquote(Box::new(inner)), span))
@@ -670,13 +668,8 @@ fn decode_named_expr(
         ("<<>>", _) => decode_bitstring_expr(occurrences, args, span, sources),
         ("&", 1) => decode_fn_ref_expr(&args[0], span, sources),
         _ => {
-            // An ordinary call named `name`. A retained callable settles its
-            // target; the head is then only the spelling the call was
-            // written with, and is never read back as source.
-            let callee = match bound {
-                Some(function) => Spanned::new(Expr::BoundFunction(function), span),
-                None => Spanned::new(Expr::Var(Var::user(name)), span),
-            };
+            // An ordinary call named `name`.
+            let callee = Spanned::new(Expr::Var(Var::user(name)), span);
             let call_args = decode_exprs(occurrences, args, Some(span), sources)?;
             Ok(Spanned::new(Expr::Call(Box::new(callee), call_args), span))
         }
@@ -730,6 +723,9 @@ pub(super) fn decode_pattern(
             }
             "%{}" => decode_map_pattern(&args, span, sources),
             "%" if names_a_module(&args[0], sources)? => decode_struct_pattern(&args, span, sources),
+            "%" if args.len() == 2 && is_struct_payload(&args[1], sources)? => {
+                decode_struct_binder_pattern(&args, span, sources)
+            }
             "{}" => Ok(Spanned::new(
                 Pattern::Tuple(
                     args.iter()
@@ -870,7 +866,7 @@ fn decode_cond(
     span: Span,
     sources: &SourceMap,
 ) -> Result<Spanned<Expr>, QuotedSourceError> {
-    let entries = decode_keyword_entries(&args[0])?;
+    let entries = decode_keyword_entries(&args[args.len() - 1])?;
     let Some((_, body)) = entries.into_iter().find(|(key, _)| key == "do") else {
         return Err(QuotedSourceError::new("quoted `cond` is missing `do` clauses"));
     };
@@ -1378,7 +1374,7 @@ fn decode_quote(
     span: Span,
     sources: &SourceMap,
 ) -> Result<Spanned<Expr>, QuotedSourceError> {
-    let entries = decode_keyword_entries(&args[0])?;
+    let entries = decode_keyword_entries(&args[args.len() - 1])?;
     let Some((_, body)) = entries.into_iter().find(|(key, _)| key == "do") else {
         return Err(QuotedSourceError::new("quoted `quote` is missing `do` body"));
     };
@@ -1719,6 +1715,68 @@ fn decode_map_pattern(
         .map(|entry| decode_pattern_pair(entry, Some(span), sources))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Spanned::new(Pattern::Map(entries), span))
+}
+
+/// The key a struct keeps its module under.
+const STRUCT_KEY: &str = "__struct__";
+
+/// `%m{f: p}` is the map pattern `%{__struct__: m, f: p}` whose `__struct__`
+/// is also an atom, as Elixir guards it: `m` is a variable, `_` or a pin.
+fn decode_struct_binder_pattern(
+    args: &[QuotedSourceCursor],
+    span: Span,
+    sources: &SourceMap,
+) -> Result<Spanned<Pattern>, QuotedSourceError> {
+    let module = decode_pattern(&args[0], Some(span), sources)?;
+    let Pattern::Map(mut entries) = decode_map_pattern(&expect_struct_payload(&args[1], sources)?, span, sources)?.node
+    else {
+        unreachable!("decode_map_pattern builds a map pattern");
+    };
+    let atom_module = Spanned::new(
+        Pattern::Both(Box::new(module), Box::new(Spanned::new(Pattern::AnyAtom, span))),
+        span,
+    );
+    entries.insert(
+        0,
+        (Spanned::new(Pattern::Atom(STRUCT_KEY.to_string()), span), atom_module),
+    );
+    Ok(Spanned::new(Pattern::Map(entries), span))
+}
+
+/// The variable a refused `%name{}` expression wrote, as Elixir prints it.
+fn struct_name_written(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
+    let Some(node) = cursor.ast_node(sources)? else {
+        return Ok("_".to_string());
+    };
+    if node_head_is_atom_named(&node, "^")? {
+        let pinned = node.tail.list_items()?;
+        if let [pinned] = pinned.as_slice() {
+            return Ok(format!("^{}", struct_name_written(pinned, sources)?));
+        }
+    }
+    if node.tail.is_list_like() {
+        return Ok("_".to_string());
+    }
+    Ok(node.head.atom_name()?.to_string())
+}
+
+/// The entries of a struct's `%{}` payload.
+fn expect_struct_payload(
+    payload: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<Vec<QuotedSourceCursor>, QuotedSourceError> {
+    expect_ast_node(payload, "struct pattern payload", sources)?
+        .tail
+        .list_items()
+}
+
+/// Whether a `%` node's second operand is the `%{}` map a struct names its
+/// fields in, which is what tells `%m{}` from the `%` operator.
+fn is_struct_payload(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    let Some(node) = cursor.ast_node(sources)? else {
+        return Ok(false);
+    };
+    node_head_is_atom_named(&node, "%{}")
 }
 
 fn decode_struct_pattern(

@@ -1459,6 +1459,9 @@ DispatchMatrix has three layers that must stay separate:
 - **Backend emission:** the current IR can still use `TypeTest`, equality,
   `IsListCons`, `IsEmptyList`, or `MatcherMapGet` plus `IsMapMiss`.
   Those names are lowering choices, not DispatchMatrix source vocabulary.
+  A native body and a receive's dispatch function lower both list questions
+  through `list_flag` (`native_codegen/list_question.rs`), which reads a kind only
+  when the subject's type does not prove it a list.
 
 Future dispatch changes should add producers on top of this model instead of
 adding one-off pattern, protocol, or planner dispatch passes. Graph compilation

@@ -1,24 +1,23 @@
 #---
-# purpose: "a quoted call reaches the helper its own module resolved, whatever the caller calls that module"
+# purpose: "a quoted call names its provider by the module atom, so whatever the caller calls that module cannot redirect it"
 #---
 #
 # # quoted_helper_keeps_its_provider
 #
 # `FutureMacros.twice/1` quotes a call to `double/1`, a helper of its own
-# module. Every caller of that macro ends up holding those quoted words, and
-# `double` is not a name any of them wrote.
+# module, written `unquote(__MODULE__).double(..)`: a bare `double` would
+# resolve in the caller, as it does in Elixir.
 #
 # A caller that binds `FutureMacros` only as `F` has no `FutureMacros` alias to
 # look the helper up under, and `Shadowed` has one that points somewhere else
-# entirely. Neither can change where the quoted call goes: the macro's own
-# module resolved `double/1` once, when the quote was written, and the call
-# carries that exact function from then on.
+# entirely. Neither can change where the quoted call goes: it names the module
+# by its atom, and an alias rewrites only the spellings a caller wrote.
 #
 defmodule FutureMacros do
   def double(x), do: x * 2
 
   defmacro twice(x) do
-    quote do: double(unquote(x))
+    quote do: unquote(__MODULE__).double(unquote(x))
   end
 end
 

@@ -1,0 +1,271 @@
+//! What `quote` records about the scope it is written in, as Elixir's
+//! `elixir_quote.erl` records it: a node named like something the scope
+//! imports carries `context:` and `imports:` metadata, and a variable carries
+//! the quote's context as its tail. That metadata is the only thing that
+//! carries a quoted call's meaning across the macro boundary: wherever the
+//! quoted code lands, an unqualified call of a listed arity calls the import
+//! (`QuotedSourceCursor::imported_from`), and a call with no entry means what
+//! it names where it lands.
+//!
+//! The scope is known where a function body is expanded, so the expander
+//! annotates the body of each `quote` it meets, and quote lowering copies the
+//! annotations into the code it builds.
+
+use fz_runtime::any_value::{AnyValueRef, ValueKind};
+use fz_runtime::process::AtomName;
+
+use crate::source::SourceMap;
+
+use super::identity::ModuleId;
+use super::namespace::Namespace;
+use super::source::{
+    META_CONTEXT_KEY, META_IMPORTS_KEY, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError,
+};
+use super::world::World;
+
+/// The quote whose body is being annotated: its context, and how many `quote`s
+/// of the body enclose the node in hand.
+pub(super) struct QuoteSite {
+    context: AtomName,
+    nested: usize,
+}
+
+impl QuoteSite {
+    pub(super) fn new(context: AtomName) -> Self {
+        Self { context, nested: 0 }
+    }
+
+    /// The site of the body of a `quote` this one's body contains.
+    pub(super) fn inside_quote(&self) -> Self {
+        Self {
+            context: self.context.clone(),
+            nested: self.nested + 1,
+        }
+    }
+
+    /// Whether an `unquote` here belongs to this quote, and so is code.
+    pub(super) fn unquotes_here(&self) -> bool {
+        self.nested == 0
+    }
+}
+
+/// Whether `name` heads a definition whose first argument names what it
+/// defines (Elixir's `?defs`).
+pub(super) fn is_definition_head(name: &str) -> bool {
+    matches!(name, "def" | "defp" | "defmacro" | "defmacrop" | "@")
+}
+
+/// The metadata and tail `node` has once `quote` has recorded what `namespace`
+/// imports under its name: Elixir's `do_quote` clauses for a node whose head is
+/// an atom.
+pub(super) fn annotated_parts(
+    world: &mut World,
+    builder: &QuotedSourceBuilder,
+    namespace: Namespace,
+    site: &QuoteSite,
+    node: &QuotedAstNode,
+    sources: &SourceMap,
+) -> Result<(AnyValueRef, AnyValueRef), QuotedSourceError> {
+    let unchanged = (node.meta.root(), node.tail.root());
+    if node.head.root().tag() != ValueKind::ATOM {
+        return Ok(unchanged);
+    }
+    let name = node.head.atom_name()?;
+    let mut entries = MetaEntries::of(&node.meta)?;
+    if !node.tail.is_list_like() {
+        record_imports(world, builder, namespace, site, &mut entries, &name)?;
+        return Ok((entries.build(builder)?, context_tail(builder, site, node)));
+    }
+    let arguments = node.tail.list_items()?;
+    match (name.as_str(), arguments.len()) {
+        ("__aliases__", _) => {}
+        ("quote", 1 | 2) => entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str())),
+        ("&", 1) => record_capture(world, builder, namespace, site, &mut entries, &arguments[0], sources)?,
+        _ => {
+            record_imports(world, builder, namespace, site, &mut entries, &name)?;
+            if !arguments.is_empty() && matches!(name.as_str(), "import" | "alias" | "require") {
+                entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+            }
+        }
+    }
+    Ok((entries.build(builder)?, node.tail.root()))
+}
+
+/// `definition`, the first argument of a `def`, `defp`, `defmacro`,
+/// `defmacrop` or `@`, with the quote's context on the function it names
+/// (Elixir's `annotate_def`). A `when` guards the head, and names the function
+/// on its left.
+pub(super) fn annotated_definition_head(
+    builder: &QuotedSourceBuilder,
+    site: &QuoteSite,
+    definition: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<AnyValueRef, QuotedSourceError> {
+    let Some(node) = definition.ast_node(sources)? else {
+        return Ok(definition.root());
+    };
+    if node.head.root().tag() == ValueKind::ATOM && node.head.atom_name()? == "when" {
+        let arguments = node.tail.call_args().collect::<Result<Vec<_>, _>>()?;
+        let [signature, rest @ ..] = arguments.as_slice() else {
+            return Ok(definition.root());
+        };
+        if rest.len() != 1 {
+            return Ok(definition.root());
+        }
+        let signature = annotated_definition_head(builder, site, signature, sources)?;
+        let tail = builder.list(&[signature, rest[0].root()])?;
+        return builder.tuple(&[node.head.root(), node.meta.root(), tail]);
+    }
+    let mut entries = MetaEntries::of(&node.meta)?;
+    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+    builder.tuple(&[node.head.root(), entries.build(builder)?, node.tail.root()])
+}
+
+/// Elixir's `import_meta/5`: when the scope imports something under `name` and
+/// the node lists no imports of its own, the node records the quote's context
+/// and every `{arity, module}` imported.
+fn record_imports(
+    world: &mut World,
+    builder: &QuotedSourceBuilder,
+    namespace: Namespace,
+    site: &QuoteSite,
+    entries: &mut MetaEntries,
+    name: &str,
+) -> Result<(), QuotedSourceError> {
+    if entries.has(META_IMPORTS_KEY) {
+        return Ok(());
+    }
+    let imports = world.imports_named(namespace, name);
+    if imports.is_empty() {
+        return Ok(());
+    }
+    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+    entries.keystore(builder, META_IMPORTS_KEY, import_list(world, builder, &imports)?);
+    Ok(())
+}
+
+/// `&name/arity` of an imported function lists that one import, then the
+/// context; any other capture is left as written.
+fn record_capture(
+    world: &mut World,
+    builder: &QuotedSourceBuilder,
+    namespace: Namespace,
+    site: &QuoteSite,
+    entries: &mut MetaEntries,
+    operand: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<(), QuotedSourceError> {
+    let Some((name, arity)) = captured_name_and_arity(operand, sources)? else {
+        return Ok(());
+    };
+    let Some(&import) = world
+        .imports_named(namespace, &name)
+        .iter()
+        .find(|(imported, _)| *imported == arity)
+    else {
+        return Ok(());
+    };
+    entries.keystore(builder, META_IMPORTS_KEY, import_list(world, builder, &[import])?);
+    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+    Ok(())
+}
+
+/// The name and arity `name/arity` captures, when `operand` is that and the
+/// name is a bare one.
+fn captured_name_and_arity(
+    operand: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<Option<(String, usize)>, QuotedSourceError> {
+    let Some(slash) = operand.ast_node(sources)? else {
+        return Ok(None);
+    };
+    if slash.head.root().tag() != ValueKind::ATOM || slash.head.atom_name()? != "/" || !slash.tail.is_list_like() {
+        return Ok(None);
+    }
+    let Some((target, arity)) = slash.tail.list_pair()? else {
+        return Ok(None);
+    };
+    let Some(target) = target.ast_node(sources)? else {
+        return Ok(None);
+    };
+    if target.head.root().tag() != ValueKind::ATOM || target.tail.is_list_like() || arity.root().tag() != ValueKind::INT
+    {
+        return Ok(None);
+    }
+    let Ok(arity) = usize::try_from(arity.int_value()?) else {
+        return Ok(None);
+    };
+    Ok(Some((target.head.atom_name()?.to_string(), arity)))
+}
+
+/// A variable's tail is its context: the quote's, where the source wrote none.
+fn context_tail(builder: &QuotedSourceBuilder, site: &QuoteSite, node: &QuotedAstNode) -> AnyValueRef {
+    let written_none =
+        node.tail.root().tag() == ValueKind::ATOM && node.tail.atom_name().is_ok_and(|name| name == "nil");
+    if written_none {
+        builder.atom(site.context.as_str())
+    } else {
+        node.tail.root()
+    }
+}
+
+/// `[{arity, module}, ...]`, the modules as the atoms they are in value
+/// position.
+fn import_list(
+    world: &World,
+    builder: &QuotedSourceBuilder,
+    imports: &[(usize, ModuleId)],
+) -> Result<AnyValueRef, QuotedSourceError> {
+    let pairs = imports
+        .iter()
+        .map(|&(arity, module)| {
+            let name = world.module_name(module).expect("an imported module is a named module");
+            builder.tuple(&[builder.int(arity as i64), builder.atom(&name.atom_name())])
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    builder.list(&pairs)
+}
+
+/// A node's metadata entries, for the `Keyword` edits `quote` makes.
+struct MetaEntries {
+    original: AnyValueRef,
+    entries: Vec<(String, AnyValueRef, AnyValueRef)>,
+    edited: bool,
+}
+
+impl MetaEntries {
+    fn of(meta: &QuotedSourceCursor) -> Result<Self, QuotedSourceError> {
+        Ok(Self {
+            original: meta.root(),
+            entries: meta
+                .meta_entries()?
+                .into_iter()
+                .map(|(key, value)| Ok((key.atom_name()?.to_string(), key.root(), value.root())))
+                .collect::<Result<_, QuotedSourceError>>()?,
+            edited: false,
+        })
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.entries.iter().any(|(name, ..)| name == key)
+    }
+
+    /// `Keyword.keystore`: `value` replaces the first `key` entry where it
+    /// stands, and is added at the end when there is none.
+    fn keystore(&mut self, builder: &QuotedSourceBuilder, key: &str, value: AnyValueRef) {
+        self.edited = true;
+        match self.entries.iter_mut().find(|(name, ..)| name == key) {
+            Some(entry) => entry.2 = value,
+            None => self.entries.push((key.to_string(), builder.atom(key), value)),
+        }
+    }
+
+    /// The metadata as edited: the list it started as when nothing was.
+    fn build(&self, builder: &QuotedSourceBuilder) -> Result<AnyValueRef, QuotedSourceError> {
+        if !self.edited {
+            return Ok(self.original);
+        }
+        let entries: Vec<_> = self.entries.iter().map(|(_, key, value)| (*key, *value)).collect();
+        builder.keyword_list(&entries)
+    }
+}

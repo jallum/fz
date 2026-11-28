@@ -262,6 +262,10 @@ pub struct GcStats {
     pub generation: Generation,
     /// Objects the collection copied: the survivors of its from-space.
     pub copied_objects: u64,
+    /// Objects of `copied_objects` the scan visited, to forward what they
+    /// hold: cells, structs, closures and map nodes. A leaf holds no edge, and
+    /// a view's one edge is forwarded as the view is copied.
+    pub scanned_objects: u64,
     /// Bytes the collection copied.
     pub copied_bytes: u64,
     /// Objects the heap holds once the collection finishes: what earlier
@@ -306,4 +310,7 @@ pub struct GcStats {
     /// that holds data a collection kept or a gift brought. The fresh tip is
     /// empty and is not counted.
     pub blocks_after: u64,
+    /// Destinations whose fields were still open when this collection met
+    /// them: the length of the list the next minor collection reads first.
+    pub open_holes: u64,
 }

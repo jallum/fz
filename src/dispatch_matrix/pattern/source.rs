@@ -103,6 +103,8 @@ impl Prematch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SourcePatternError {
     UnresolvedStruct(crate::ast::ModuleTarget),
+    /// A resolver with no type calculator met `Pattern::AnyAtom`.
+    UnresolvedAtomType,
     UnsupportedGuardExpr,
     UnsupportedMapKey,
     /// A parameter annotation that does not resolve to a type.
@@ -211,6 +213,7 @@ pub(crate) fn collect_bound_names_in_pattern(pattern: &Pattern, out: &mut BTreeS
         | Pattern::Binary(_)
         | Pattern::Atom(_)
         | Pattern::Bool(_)
+        | Pattern::AnyAtom
         | Pattern::Nil => {}
     }
 }
@@ -230,7 +233,7 @@ pub(crate) fn collect_guard_capture_names(
         Expr::Call(target, args) => {
             // A target the callee authority recognises names a callable, not a
             // captured value; anything else is an expression to walk.
-            if crate::ast::Callee::for_call(&target.node, args.len()).is_none() {
+            if crate::ast::CallableName::for_call(&target.node, args.len()).is_none() {
                 collect_guard_capture_names(target, bound, out);
             }
             for arg in args {
@@ -279,6 +282,7 @@ fn collect_pinned_names_in_pattern(pattern: &Spanned<Pattern>, out: &mut Vec<Pat
         | Pattern::Binary(_)
         | Pattern::Atom(_)
         | Pattern::Bool(_)
+        | Pattern::AnyAtom
         | Pattern::Nil => {}
     }
 }

@@ -1,0 +1,12 @@
+#---
+# purpose: "quote after an import inside a function body records that import's module and arity"
+# oracle: self
+# oracle.stamp: d1b4c529975dc59b
+#---
+defmodule Main do
+  def main() do
+    import String, only: [upcase: 1]
+    IO.inspect(quote(do: upcase(x)))
+  end
+end
+Main.main()

@@ -2,20 +2,22 @@
 //! a value's object from from-space into to-space.
 
 use super::super::Heap;
-use super::super::ref_io::strict_object_size;
 use super::super::schema::SchemaRegistry;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
-use super::{CopiedObject, FromSpace};
-use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind};
-use std::ptr::{copy_nonoverlapping, write};
+use super::{CopiedCounts, CopiedObject, FromSpace};
+use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, object_size_of_kind};
+use crate::bits::BinView;
+use std::ptr::{copy_nonoverlapping, read, write};
 
-/// One collection's working state: what moves, where it goes, and the queue of
-/// copied objects whose own edges are still to be forwarded.
+/// One collection's working state: what moves, where it goes, the queue of
+/// copied objects whose own edges are still to be forwarded, and the count of
+/// the copies that are finished as they are made.
 pub(in super::super) struct Tracer<'a> {
     pub(super) from_space: FromSpace,
     pub(super) heap: &'a mut Heap,
     pub(super) schemas: &'a SchemaRegistry,
     pub(super) worklist: Vec<CopiedObject>,
+    leaves: u64,
     scalar_boxes: u64,
 }
 
@@ -27,26 +29,31 @@ impl<'a> Tracer<'a> {
             heap,
             schemas,
             worklist,
+            leaves: 0,
             scalar_boxes: 0,
         }
     }
 
-    /// How many objects the collection kept, and how many scalar boxes its
-    /// roots copied besides. Every kept object went through the worklist, so
-    /// its length is the count; a scalar box is copied without being queued.
-    /// The worklist goes back to the heap emptied, with the capacity it grew
-    /// to.
-    pub(in super::super) fn finish(self) -> (u64, u64) {
+    /// What the collection copied. Every object with edges went through the
+    /// worklist, so its length is the count the scan visited; a leaf, a view
+    /// and a root's scalar box were counted as they were copied. The worklist
+    /// goes back to the heap emptied, with the capacity it grew to.
+    pub(in super::super) fn finish(self) -> CopiedCounts {
         let Self {
             heap,
             mut worklist,
+            leaves,
             scalar_boxes,
             ..
         } = self;
-        let kept = worklist.len() as u64;
+        let scanned = worklist.len() as u64;
         worklist.clear();
         heap.worklist = worklist;
-        (kept, scalar_boxes)
+        CopiedCounts {
+            scanned,
+            leaves,
+            scalar_boxes,
+        }
     }
 
     /// Forward a root. A boxed scalar root is the one place a scalar box is
@@ -54,6 +61,10 @@ impl<'a> Tracer<'a> {
     /// forwards as the word it is.
     pub(in super::super) fn forward_root(&mut self, root: &mut AnyValueRef) {
         let kind = root.tag();
+        debug_assert!(
+            !kind.is_destination(),
+            "a root is a value; a destination names only a slot"
+        );
         if kind.is_boxed_scalar() {
             let p = root.storage_addr();
             if self.from_space.moves(self.heap, p, root.is_literal()) {
@@ -73,8 +84,15 @@ impl<'a> Tracer<'a> {
     /// `slot` must be a readable, writable word in a to-space object.
     #[inline(always)]
     pub(super) unsafe fn forward_slot(&mut self, slot: *mut u64, kind: ValueKind) {
-        if kind.is_heap() {
-            unsafe { write(slot, self.forward(slot.read(), kind)) };
+        // One range test sorts out the scalar kinds a slot mostly holds; only a
+        // kind inside the range (the heap kinds, pid, reference, destination)
+        // looks further.
+        if kind.may_need_forwarding() {
+            if kind.is_heap() {
+                unsafe { write(slot, self.forward(slot.read(), kind)) };
+            } else if kind.is_destination() {
+                unsafe { write(slot, self.forward_destination(slot.read())) };
+            }
         }
     }
 
@@ -91,25 +109,76 @@ impl<'a> Tracer<'a> {
         if !kind.is_heap() {
             return word;
         }
+        match self.moving_object(word) {
+            Some(addr) => naming(word, self.copy_object(kind, addr)),
+            None => word,
+        }
+    }
+
+    /// The object `word` names, when this collection moves it: not null, and
+    /// in from-space.
+    #[inline(always)]
+    fn moving_object(&self, word: u64) -> Option<*mut u8> {
         let packing = AnyValueRefPacking::current();
         let addr = packing.raw_address(word) as *mut u8;
-        if addr.is_null() || !self.from_space.moves(self.heap, addr, packing.is_literal(word)) {
-            return word;
-        }
-        let copy = self.copy_object(kind, addr);
-        (word & !packing.address_mask()) | copy as u64
+        (!addr.is_null() && self.from_space.moves(self.heap, addr, packing.is_literal(word))).then_some(addr)
     }
 
     /// Move the object of `kind` at `p` into to-space unless an earlier visit
-    /// already did, and return its to-space address.
+    /// already did, and return its to-space address. The size comes from the
+    /// kind: a constant for a cell, a view, a BinRef or a resource, the schema
+    /// for a struct, and the header for the rest.
+    ///
+    /// Inlined with `forward`, so a trace that names the kind (a list's tail)
+    /// copies a constant size.
+    #[inline(always)]
     fn copy_object(&mut self, kind: ValueKind, p: *mut u8) -> *mut u8 {
         if let Some(forwarded) = forwarded_target(p, kind) {
             return forwarded;
         }
-        let size = strict_object_size(kind, p, self.schemas);
+        let schemas = self.schemas;
+        let size =
+            unsafe { object_size_of_kind(kind, p, |schema_id| schemas.get(schema_id).allocation_payload_size()) };
         let copy = self.copy_to_space(p, size);
         write_forwarding_marker(p, kind, copy);
-        self.worklist.push(CopiedObject { ptr: copy, kind });
+        self.finish_copy(copy, kind);
+        copy
+    }
+
+    /// Leave the copy at `copy` with nothing for the scan to do, or list it.
+    /// A bitstring, a BinRef or a resource holds no edge. A view's one edge
+    /// names a BinRef, a leaf, so it is forwarded now. Anything else waits on
+    /// the worklist.
+    #[inline(always)]
+    fn finish_copy(&mut self, copy: *mut u8, kind: ValueKind) {
+        match kind {
+            ValueKind::BITSTRING | ValueKind::BINREF | ValueKind::RESOURCE => self.leaves += 1,
+            ValueKind::BINVIEW => self.finish_view(copy),
+            _ => self.worklist.push(CopiedObject { ptr: copy, kind }),
+        }
+    }
+
+    /// Forward a copied view's BinRef. The first view to reach a BinRef copies
+    /// it, and every later view of that buffer in the same heap finds it
+    /// already forwarded, so each live BinRef is copied once. A BinRef an
+    /// earlier collection kept is not in from-space and stays where it is.
+    fn finish_view(&mut self, copy: *mut u8) {
+        let view = unsafe { BinView::from_raw(copy) };
+        let binref = view.binref_word();
+        if let Some(addr) = self.moving_object(binref) {
+            view.binref_word_set(naming(binref, self.copy_binref(addr)));
+        }
+        self.leaves += 1;
+    }
+
+    /// Copy the BinRef at `p` unless a view already did.
+    fn copy_binref(&mut self, p: *mut u8) -> *mut u8 {
+        if let Some(forwarded) = forwarded_target(p, ValueKind::BINREF) {
+            return forwarded;
+        }
+        let copy = self.copy_to_space(p, crate::bits::BINREF_BYTES);
+        write_forwarding_marker(p, ValueKind::BINREF, copy);
+        self.leaves += 1;
         copy
     }
 
@@ -121,13 +190,47 @@ impl<'a> Tracer<'a> {
 
     /// Copy `size` bytes at `p` to where the heap's to-space bump places them,
     /// so to-space is the tip plus the overflow blocks it parks.
+    #[inline(always)]
     fn copy_to_space(&mut self, p: *mut u8, size: usize) -> *mut u8 {
         let dst = self.heap.bump_to_space(size);
-        unsafe {
-            copy_nonoverlapping(p, dst, size);
-        }
+        unsafe { copy_slots(p, dst, size) };
         dst
     }
+}
+
+/// `word` with its address bits replaced by `copy`'s, so a tag above the
+/// address is kept.
+#[inline(always)]
+fn naming(word: u64, copy: *mut u8) -> u64 {
+    (word & !AnyValueRefPacking::current().address_mask()) | copy as u64
+}
+
+/// Copy `size` bytes, whole 16-byte slots, from `src` to `dst`. An object of
+/// up to four slots, which is nearly every object, is copied as paired words;
+/// a larger one by the library copy.
+///
+/// # Safety
+/// `src` and `dst` must each span `size` bytes and must not overlap.
+#[inline(always)]
+unsafe fn copy_slots(src: *const u8, dst: *mut u8, size: usize) {
+    unsafe {
+        match size {
+            16 => copy_words::<2>(src, dst),
+            32 => copy_words::<4>(src, dst),
+            48 => copy_words::<6>(src, dst),
+            64 => copy_words::<8>(src, dst),
+            _ => copy_nonoverlapping(src, dst, size),
+        }
+    }
+}
+
+/// Copy `N` words from `src` to `dst`.
+///
+/// # Safety
+/// As `copy_slots`, for `N` words.
+#[inline(always)]
+unsafe fn copy_words<const N: usize>(src: *const u8, dst: *mut u8) {
+    unsafe { write(dst as *mut [u64; N], read(src as *const [u64; N])) }
 }
 
 #[cfg(test)]

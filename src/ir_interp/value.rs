@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::BitType;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{FnId, Module};
 use crate::runtime_type_predicate::RuntimeTypePredicate;
@@ -7,7 +8,8 @@ use fz_runtime::any_value::{
     AnyValue as RuntimeAnyValue, AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind,
 };
 use fz_runtime::ir_runtime::{
-    fz_box_float_for_any, fz_box_int_for_any, fz_bs_read_binary_ref, fz_bs_read_int_ref, fz_struct_get_named_field_ref,
+    fz_box_float_for_any, fz_box_int_for_any, fz_bs_read_binary_ref, fz_bs_read_float_ref, fz_bs_read_int_ref,
+    fz_struct_get_named_field_ref,
 };
 use fz_runtime::process::Process;
 
@@ -352,10 +354,15 @@ pub(super) fn interp_read_bit_field(
     pos: u64,
     field_spec: u64,
     size_value: u32,
-    integer: bool,
+    ty: BitType,
 ) -> Result<AnyValue, String> {
-    if integer {
+    if ty.reads_as_integer() {
         return Ok(AnyValue::Int(fz_bs_read_int_ref(
+            source_ref, pos, field_spec, size_value,
+        )));
+    }
+    if ty == BitType::Float {
+        return Ok(AnyValue::Float(fz_bs_read_float_ref(
             source_ref, pos, field_spec, size_value,
         )));
     }

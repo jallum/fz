@@ -1,0 +1,28 @@
+#---
+# purpose: reversing a list whose elements are an int or an atom rewrites each cell in place on every path, so the double reverse allocates no cell of its own
+# kind: run
+#---
+#
+# `rev` takes a cell apart and builds the reversed cell from its head, so the
+# cell it took apart is the cell it builds. The head is an `int | :odd`: a
+# number beside another kind, whose kind is read when the program runs. The
+# list is built with 1,000 cells; both reversals reuse every cell of it. The
+# program prints the length and the list cells allocated while building and
+# reversing, which are the 1,000 of `mk` and the one the argument list of
+# `main` makes.
+defmodule P do
+  def rev([], acc), do: acc
+  def rev([h | t], acc), do: rev(t, [h | acc])
+  def mk(0), do: []
+  def mk(n), do: [(if rem(n, 2) == 0, do: n, else: :odd) | mk(n - 1)]
+
+  def cells(n) do
+    a = System.alloc_stats()
+    a2 = System.alloc_stats()
+    l = rev(rev(mk(n), []), [])
+    b = System.alloc_stats()
+    {length(l), (b[:list_cons_allocs] - a2[:list_cons_allocs]) - (a2[:list_cons_allocs] - a[:list_cons_allocs])}
+  end
+end
+
+dbg(P.cells(1000))

@@ -122,6 +122,15 @@ enum StructName {
     Path(Vec<String>),
     /// `__MODULE__` and the `.Upper` segments after it, if any.
     EnclosingModule(Vec<String>),
+    /// A variable (`%module{}`), `_` or a pinned variable (`%^module{}`): the
+    /// quoted form Elixir reads, which only a pattern can use.
+    Binder(StructBinder),
+}
+
+enum StructBinder {
+    Variable(String),
+    Underscore,
+    Pinned(String),
 }
 
 const ENCLOSING_MODULE: &str = "__MODULE__";
@@ -1540,6 +1549,7 @@ impl<'t> FrontDoorParser<'t> {
         let meta = self.meta(span)?;
         let alias = match name {
             StructName::Path(path) => self.builder.alias(&meta, &segments_ref(&path))?,
+            StructName::Binder(binder) => self.struct_binder_node(binder, &meta)?,
             StructName::EnclosingModule(rest) => {
                 let module = self.builder.user_variable(ENCLOSING_MODULE, &meta)?;
                 if rest.is_empty() {
@@ -1553,9 +1563,44 @@ impl<'t> FrontDoorParser<'t> {
         Ok(ParsedExpr::plain(self.builder.call("%", &meta, &[alias, map])?, span))
     }
 
-    /// The struct a `%Name{}` names: a module path, or `__MODULE__` for the
-    /// module the expression stands in.
+    fn struct_binder_node(
+        &self,
+        binder: StructBinder,
+        meta: &QuotedSourceMetadata,
+    ) -> Result<AnyValueRef, FrontDoorError> {
+        Ok(match binder {
+            StructBinder::Variable(name) => self.builder.user_variable(&name, meta)?,
+            StructBinder::Underscore => self.builder.user_variable("_", meta)?,
+            StructBinder::Pinned(name) => {
+                let variable = self.builder.user_variable(&name, meta)?;
+                self.builder.call("^", meta, &[variable])?
+            }
+        })
+    }
+
+    /// The struct a `%Name{}` names: a module path, `__MODULE__` for the
+    /// module the expression stands in, or, in a pattern, a variable, `_` or a
+    /// pin that stands for the module.
     fn parse_struct_name(&mut self) -> Result<StructName, FrontDoorError> {
+        match self.peek() {
+            Tok::Underscore => {
+                self.advance();
+                return Ok(StructName::Binder(StructBinder::Underscore));
+            }
+            Tok::Caret => {
+                self.advance();
+                return match self.bump() {
+                    Tok::Ident(name) => Ok(StructName::Binder(StructBinder::Pinned(name.clone()))),
+                    other => self.err(format!("expected a variable after `^`, got {:?}", other)),
+                };
+            }
+            Tok::Ident(name) if name != ENCLOSING_MODULE => {
+                let name = name.clone();
+                self.advance();
+                return Ok(StructName::Binder(StructBinder::Variable(name)));
+            }
+            _ => {}
+        }
         if matches!(self.peek(), Tok::Ident(name) if name == ENCLOSING_MODULE) {
             self.advance();
             return Ok(StructName::EnclosingModule(self.parse_dotted_upper_segments()?));
@@ -2493,7 +2538,6 @@ impl<'t> FrontDoorParser<'t> {
 
     fn meta(&self, span: Span) -> Result<QuotedSourceMetadata, FrontDoorError> {
         Ok(QuotedSourceMetadata {
-            bound_callable: None,
             from_brackets: false,
             no_parens: false,
             // The lexer's byte-offset span travels verbatim into the quoted
