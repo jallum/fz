@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:12:22Z",
+  "description": "Found by Elixir Parity 2026-11-28.\nThe `%{__struct__: Mod}` map pattern (Mod a variable binding the struct's module) is refused by the quoted-function decoder; Elixir accepts it.\nDone when: the pattern is accepted and binds Mod as in Elixir; a fixture with an Elixir oracle; interp/JIT/AOT agree.",
+  "id": "fz-mue.151",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A %{__struct__: mod} map pattern is accepted in a function head, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T22:12:22Z"
+}
