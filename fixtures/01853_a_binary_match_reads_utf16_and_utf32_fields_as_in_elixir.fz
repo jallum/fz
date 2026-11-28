@@ -1,0 +1,131 @@
+#---
+# purpose: "a binary match binds a utf16 or utf32 field, big or little, and fails on a surrogate, a value past U+10FFFF or a truncated unit, in a function clause, a case and a receive; a failed utf field leaves the next clause the whole binary"
+# oracle: self
+# oracle.stamp: 282d0eb2425edfb8
+# args: 0
+#---
+defmodule Main do
+  def u16(<<x::utf16, r::binary>>), do: {:ok, x, r}
+  def u16(_), do: :other
+  def u16le(<<x::utf16-little, r::binary>>), do: {:ok, x, r}
+  def u16le(_), do: :other
+  def u32(<<x::utf32, r::binary>>), do: {:ok, x, r}
+  def u32(_), do: :other
+  def u32le(<<x::utf32-little, r::binary>>), do: {:ok, x, r}
+  def u32le(_), do: :other
+  def u16ignored(<<_::utf16, r::binary>>), do: {:ok, r}
+  def u16ignored(_), do: :other
+  def u32ignored(<<_::utf32, r::binary>>), do: {:ok, r}
+  def u32ignored(_), do: :other
+  def u16literal(<<0x1F600::utf16, r::binary>>), do: {:literal, r}
+  def u16literal(_), do: :other
+  def u32literal(<<0x1F600::utf32-little, r::binary>>), do: {:literal, r}
+  def u32literal(_), do: :other
+  def u16offset(<<_::4, x::utf16, r::bits>>), do: {:ok, x, r}
+  def u16offset(_), do: :other
+  def u16two(<<a::utf16, b::utf16>>), do: {a, b}
+  def u16two(_), do: :other
+  def u16fallback(<<x::utf16, r::binary>>), do: {:utf16, x, r}
+  def u16fallback(<<x, r::binary>>), do: {:byte, x, r}
+  def u16fallback(_), do: :empty
+  def u32fallback(<<x::utf32, r::binary>>), do: {:utf32, x, r}
+  def u32fallback(<<x, r::binary>>), do: {:byte, x, r}
+  def u32fallback(_), do: :empty
+  def u16sized(<<n, x::utf16, r::binary-size(n)>>), do: {n, x, r}
+  def u16sized(_), do: :other
+
+  def u16_case(b) do
+    case b do
+      <<x::utf16-little, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def u32_case(b) do
+    case b do
+      <<x::utf32, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def u16_receive() do
+    receive do
+      <<x::utf16, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def u16le_receive() do
+    receive do
+      <<0x1F600::utf16-little, r::binary>> -> {:literal, r}
+      <<x::utf16-little, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def u32_receive() do
+    receive do
+      <<x::utf32, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def u32le_receive() do
+    receive do
+      <<x::utf32-little, r::binary>> -> {:ok, x, r}
+      _ -> :other
+    end
+  end
+
+  def fallback_receive() do
+    receive do
+      <<x::utf16, r::binary>> -> {:utf16, x, r}
+      <<x, r::binary>> -> {:byte, x, r}
+      _ -> :empty
+    end
+  end
+
+  def through(message, taker) do
+    send(self(), message)
+    taker.()
+  end
+
+  def show(label, messages, fun) do
+    Enum.each(messages, fn message -> IO.inspect({label, message, fun.(message)}) end)
+  end
+
+  def main() do
+    _ = String.to_integer(hd(System.argv()))
+    u16s = [
+      <<233::utf16, "r">>, <<0x1F600::utf16, "r">>, <<0xD800::16>>, <<0xD800::16, 0x41::16>>, <<0xDC00::16>>,
+      <<0xDC00::16, 0xD800::16>>, <<0xD8, 0x3D, 0xDE>>, <<0>>, <<>>, <<0xFFFF::16>>, <<0xFFFE::16>>, <<0::16>>,
+      <<0xD7FF::16>>, <<0xE000::16>>, <<0xDBFF::16, 0xDFFF::16>>, <<0xD800::16, 0xDC00::16>>, <<0xFEFF::16>>, :a, <<233::utf16, 1::3>>
+    ]
+    u32s = [
+      <<233::utf32, "r">>, <<0x1F600::utf32, "r">>, <<0xD800::32>>, <<0xDFFF::32>>, <<0x110000::32>>,
+      <<0x10FFFF::32>>, <<0xFFFFFFFF::32>>, <<0, 0, 0>>, <<>>, <<0::32>>, <<0xD7FF::32>>, <<0xE000::32>>, :a
+    ]
+    show(:u16, u16s, &u16/1)
+    show(:u16le, [<<233::utf16-little, "r">>, <<0x1F600::utf16-little, "r">>, <<233::utf16, "r">>, <<0x00D8::16, 0x00DC::16>>, <<0xFF, 0xFE>>, <<0x3D, 0xD8, 0x00, 0xDE>>], &u16le/1)
+    show(:u32, u32s, &u32/1)
+    show(:u32le, [<<233::utf32-little, "r">>, <<0x1F600::utf32-little, "r">>, <<233::utf32>>, <<0xD800::32-little>>], &u32le/1)
+    show(:u16ignored, [<<233::utf16, "r">>, <<0xD800::16>>, <<0x1F600::utf16>>, <<1>>], &u16ignored/1)
+    show(:u32ignored, [<<233::utf32, "r">>, <<0xD800::32>>, <<1, 2, 3>>], &u32ignored/1)
+    show(:u16literal, [<<0x1F600::utf16, "r">>, <<0x1F601::utf16, "r">>, <<0x1F600::utf16-little, "r">>], &u16literal/1)
+    show(:u32literal, [<<0x1F600::utf32-little, "r">>, <<0x1F601::utf32-little, "r">>, <<0x1F600::utf32, "r">>], &u32literal/1)
+    show(:u16offset, [<<0::4, 233::utf16, 1::4>>, <<0::4, 233::utf16>>, <<0::4, 0xD800::16>>, <<0::4>>], &u16offset/1)
+    show(:u16two, [<<233::utf16, 0x1F600::utf16>>, <<233::utf16, 0x1F600::utf16, 1>>, <<233::utf16>>], &u16two/1)
+    show(:u16fallback, [<<233::utf16, "r">>, <<0xD8, 0x00>>, <<0xD8>>, <<>>], &u16fallback/1)
+    show(:u32fallback, [<<233::utf32, "r">>, <<0xD8, 0, 0, 0>>, <<0, 0, 0xD8>>, <<>>], &u32fallback/1)
+    show(:u16sized, [<<2, 233::utf16, "ab">>, <<3, 233::utf16, "ab">>, <<2, 0xD800::16, "ab">>], &u16sized/1)
+    show(:case16le, u16s, &u16_case/1)
+    show(:case32, u32s, &u32_case/1)
+    show(:recv16, u16s, fn m -> through(m, &u16_receive/0) end)
+    show(:recv16le, [<<0x1F600::utf16-little, "r">>, <<233::utf16-little, "r">>, <<0x00D8::16>>, <<1>>], fn m -> through(m, &u16le_receive/0) end)
+    show(:recv32, u32s, fn m -> through(m, &u32_receive/0) end)
+    show(:recv32le, [<<233::utf32-little, "r">>, <<0x1F600::utf32-little, "r">>, <<233::utf32>>, <<0xD800::32-little>>], fn m -> through(m, &u32le_receive/0) end)
+    show(:recv_fallback, [<<233::utf16, "r">>, <<0xD8, 0x00>>, <<0xD8>>, <<>>], fn m -> through(m, &fallback_receive/0) end)
+  end
+end
+
+Main.main()

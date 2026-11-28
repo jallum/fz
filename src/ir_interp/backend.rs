@@ -3237,7 +3237,7 @@ pub(super) fn materialize_cursor(proc: *mut Process, source: AnyValue, position:
         0,
         1,
     );
-    interp_read_bit_field(proc, source_ref, position, rest, 0, false)
+    interp_read_bit_field(proc, source_ref, position, rest, 0, crate::ast::BitType::Bits)
 }
 
 fn encode_call_args(

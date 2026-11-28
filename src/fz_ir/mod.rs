@@ -178,6 +178,24 @@ impl BitMatchField {
         (bits % 8 == 0 && (8..=56).contains(&bits)).then_some((bits / 8) as u8)
     }
 
+    /// Where and how wide the float this field is when it is read by a load from
+    /// the binary's address: a `float` of a literal 32 or 64 bits that starts a
+    /// whole number of bytes from the first bit. Any other float, and every
+    /// other decoded field, is read by the runtime (`BitType::is_decoded`).
+    pub fn inline_float(&self, start: FieldStart) -> Option<(u32, u8)> {
+        let bits = self.static_bits().filter(|_| self.ty == BitType::Float)?;
+        match (start.load()?, bits) {
+            (FieldLoad::FromFirstByte(byte_offset), 32 | 64) => Some((byte_offset, bits as u8)),
+            _ => None,
+        }
+    }
+
+    /// Whether the runtime answers if the field fits and where it ends: its
+    /// bytes decide, and no load reads them.
+    pub fn asks_runtime(&self, start: FieldStart) -> bool {
+        self.ty.is_decoded() && self.inline_float(start).is_none()
+    }
+
     fn literal_size(&self) -> Option<u32> {
         match self.size {
             Some(BitSizeIr::Literal(n)) => Some(n),
@@ -787,6 +805,18 @@ pub enum Prim {
         pos: Var,
         bytes: u8,
     },
+    /// The float of `bits` (32 or 64) bits, in the byte order `endian`, that
+    /// starts `byte_offset` bytes past `base`, a `BitstringBase`, as a raw f64.
+    /// The field is known to fit; whether it is finite is `FloatIsFinite`'s
+    /// question.
+    BitReadFloat {
+        base: Var,
+        byte_offset: u32,
+        bits: u8,
+        endian: Endian,
+    },
+    /// True when a float is neither NaN nor infinite.
+    FloatIsFinite(Var),
     /// The `try` body completed: pop the process's innermost handler.
     PopHandler,
     /// Runtime-membership check over the first-class runtime-observable
@@ -934,8 +964,11 @@ impl Prim {
             Prim::BitstringBase(a) => {
                 used(*a);
             }
-            Prim::BitReadByteInt { base, .. } => {
+            Prim::BitReadByteInt { base, .. } | Prim::BitReadFloat { base, .. } => {
                 used(*base);
+            }
+            Prim::FloatIsFinite(v) => {
+                used(*v);
             }
             Prim::BitReadByteIntAt { base, pos, .. } => {
                 used(*base);
@@ -1784,6 +1817,13 @@ impl fmt::Display for Prim {
             Prim::BitReadByteIntAt { base, pos, bytes } => {
                 write!(f, "bit_read_byte_int_at({}, {}, {})", base, pos, bytes)
             }
+            Prim::BitReadFloat {
+                base,
+                byte_offset,
+                bits,
+                ..
+            } => write!(f, "bit_read_float({}, {}, {})", base, byte_offset, bits),
+            Prim::FloatIsFinite(v) => write!(f, "float_is_finite({})", v),
             Prim::BitFieldFits { pos, bit_len, .. } => write!(f, "bit_field_fits({}, {})", pos, bit_len),
             Prim::BitFieldNext { pos, .. } => write!(f, "bit_field_next({})", pos),
             Prim::BitFieldEnd { source, pos, .. } => write!(f, "bit_field_end({}, {})", source, pos),

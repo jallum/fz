@@ -319,6 +319,20 @@ bytes that hold a bitstring, so <code>byte_size(&lt;&lt;1::3&gt;&gt;)</code>
 is <code>1</code>, and <code>bit_size</code> counts its bits, so
 <code>bit_size(&lt;&lt;1::3&gt;&gt;)</code> is <code>3</code>.</p>
 
+<p>A <code>float</code> field of 16, 32 or 64 bits binds the float its bytes
+hold, in the byte order the field names (<code>big</code> by default). Bytes that
+are NaN or an infinity are no float, so the clause does not match and the next
+one is tried, even for <code>_::float</code>. A size read from an earlier field
+may be 0, which binds <code>0.0</code> and consumes nothing; any size other than
+0, 16, 32 and 64 does not match. A <code>utf16</code> or <code>utf32</code> field
+binds one Unicode scalar value, so <code>&lt;&lt;x::utf16, r::binary&gt;&gt;</code>
+matches <code>&lt;&lt;0xD8, 0x3D, 0xDE, 0x00&gt;&gt;</code> with <code>x</code> =
+<code>0x1F600</code>. A surrogate that is not half of a pair, a pair out of order,
+a value past <code>0x10FFFF</code> and a truncated unit do not match, and the next
+clause sees the binary whole. <code>float</code>, <code>utf16</code> and
+<code>utf32</code> fields match the same way in a function head, a <code>case</code>
+and a <code>receive</code>.</p>
+
 <!-- ─────────────────────────────── 4 ─────────────────────────────── -->
 <h2 id="share">4. We destructure once</h2>
 

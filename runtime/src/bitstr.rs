@@ -56,9 +56,25 @@ impl BitType {
     }
 
     /// A match binds this field's value as an integer: an `integer`'s bits, or
-    /// the scalar value a `utf8` field decodes.
+    /// the scalar value a utf field decodes.
     pub fn reads_as_integer(self) -> bool {
-        matches!(self, BitType::Integer | BitType::Utf8)
+        matches!(self, BitType::Integer | BitType::Utf8 | BitType::Utf16 | BitType::Utf32)
+    }
+
+    /// The bytes of the field decide whether the binary holds it: a utf field
+    /// is one scalar value whose width the bytes say, and a `float` must not be
+    /// NaN or infinite. The runtime's `decode_field` answers for all of them.
+    pub fn is_decoded(self) -> bool {
+        matches!(self, BitType::Float | BitType::Utf8 | BitType::Utf16 | BitType::Utf32)
+    }
+
+    /// The bits a `float` field spans: 16, 32 or 64 (64 when it names no size),
+    /// or 0 when it names the size 0, which a size read from the bytes may be.
+    /// Any other width is no float. `size` is the field's size as written;
+    /// `unit` its unit.
+    pub fn float_width(size: Option<u64>, unit: u64) -> Option<u64> {
+        let bits = size.unwrap_or(64) * unit;
+        (matches!(bits, 16 | 32 | 64) || (size.is_some() && bits == 0)).then_some(bits)
     }
 
     /// A construction writes this field from the scalar it holds, as the raw
@@ -320,7 +336,7 @@ impl Encoded {
     }
 }
 
-fn is_scalar_value(cp: u32) -> bool {
+pub fn is_scalar_value(cp: u32) -> bool {
     cp <= 0x10ffff && !(0xd800..=0xdfff).contains(&cp)
 }
 

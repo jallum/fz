@@ -12,7 +12,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{Linkage, Module};
 use fz_runtime::heap::{Heap, SchemaRegistry};
-use fz_runtime::ir_runtime::{bs_field_end, fz_bs_read_int_ref};
+use fz_runtime::ir_runtime::{bs_field_end, fz_bs_read_float_ref, fz_bs_read_int_ref};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -125,6 +125,15 @@ fn literal_binary(heap: &mut Heap, bit_len: u64) -> u64 {
     heap.alloc_bitstring(&bytes, bit_len).ref_word().raw_word()
 }
 
+/// A binary whose every byte is 1, which every 16, 32 and 64-bit pattern reads
+/// as a finite float: the emitters ask a float's width alone, so the bounds
+/// matrix compares them with the runtime where the runtime's finite test never
+/// answers differently.
+fn finite_float_binary(heap: &mut Heap, bit_len: u64) -> u64 {
+    let bytes = vec![1u8; bit_len.div_ceil(8) as usize];
+    heap.alloc_bitstring(&bytes, bit_len).ref_word().raw_word()
+}
+
 fn heap() -> Heap {
     Heap::new(1 << 16, Rc::new(RefCell::new(SchemaRegistry::new())))
 }
@@ -180,6 +189,10 @@ fn the_bounds_emitters_answer_what_the_runtimes_field_end_answers() {
         .iter()
         .map(|bit_len| (*bit_len, literal_binary(&mut heap, *bit_len)))
         .collect();
+    let finite_floats: Vec<(u64, u64)> = BIT_LENS
+        .iter()
+        .map(|bit_len| (*bit_len, finite_float_binary(&mut heap, *bit_len)))
+        .collect();
 
     let mut compared = 0;
     for (case, id) in all.iter().zip(ids) {
@@ -193,8 +206,13 @@ fn the_bounds_emitters_answer_what_the_runtimes_field_end_answers() {
             case.signed as u32,
             case.is_last as u32,
         );
+        let sources = if case.ty == BitType::Float {
+            &finite_floats
+        } else {
+            &sources
+        };
         for size in sizes_asked(*case) {
-            for (bit_len, source) in &sources {
+            for (bit_len, source) in sources {
                 for pos in (0..=*bit_len).filter(|pos| [0, 1, 3, 8, 11].contains(pos) || pos + 8 > *bit_len) {
                     let mut answer = [0i64; 2];
                     compiled(u64::from(size), pos, *bit_len, &mut answer);
@@ -285,4 +303,112 @@ fn the_byte_loads_read_what_the_runtime_reads() {
 fn big_endian_load_at(b: &mut FunctionBuilder<'_>, base: ir::Value, byte_pos: ir::Value, bytes: u8) -> ir::Value {
     let address = b.ins().iadd(base, byte_pos);
     big_endian_load(b, address, 0, bytes)
+}
+
+/// The value of a float at a known byte offset, and whether it is finite.
+fn float_reader(jit: &mut Compiled, byte_offset: u32, bits: u8, endian: Endian) -> cranelift_module::FuncId {
+    jit.define(|b, params| {
+        let &[source, _, _, out] = params else {
+            unreachable!("four parameters")
+        };
+        let base = emit_binary_base(b, source);
+        let float = float_read_at_byte(b, base, byte_offset, bits, endian);
+        let word = b.ins().bitcast(types::I64, MemFlagsData::new(), float);
+        let finite = float_is_finite(b, float);
+        let finite = b.ins().uextend(types::I64, finite);
+        b.ins().store(MemFlagsData::trusted(), word, out, 0);
+        b.ins().store(MemFlagsData::trusted(), finite, out, 8);
+    })
+}
+
+/// The inline float read is the runtime decoder: it reads the same value from
+/// the same bytes in each byte order and at each byte offset, and it calls a
+/// float finite exactly when the runtime holds the field.
+#[test]
+fn the_inline_float_read_is_the_runtimes_decoder_including_what_it_refuses() {
+    let patterns64: [f64; 12] = [
+        1.5,
+        -0.0,
+        0.0,
+        5e-324,
+        -5e-324,
+        f64::MAX,
+        f64::MIN_POSITIVE,
+        0.1,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0x7ff0_0000_0000_0001),
+    ];
+    let patterns32: [f32; 11] = [
+        1.5,
+        -0.0,
+        0.0,
+        1e-45,
+        f32::MAX,
+        f32::MIN_POSITIVE,
+        0.1,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::from_bits(0x7f80_0001),
+    ];
+    let mut jit = Compiled::new();
+    let mut readers = Vec::new();
+    for (bits, endian, byte_offset) in [32u8, 64]
+        .into_iter()
+        .flat_map(|bits| [Endian::Big, Endian::Little, Endian::Native].map(move |endian| (bits, endian)))
+        .flat_map(|(bits, endian)| [0u32, 1, 3].map(move |offset| (bits, endian, offset)))
+    {
+        readers.push((
+            bits,
+            endian,
+            byte_offset,
+            float_reader(&mut jit, byte_offset, bits, endian),
+        ));
+    }
+    jit.module.finalize_definitions().expect("finalize the test functions");
+    let mut heap = heap();
+    let mut compared = 0;
+    for (bits, endian, byte_offset, id) in readers {
+        let compiled: Read = unsafe { std::mem::transmute(jit.module.get_finalized_function(id)) };
+        let spec = fz_bs_field_spec(BitType::Float.tag(), 1, 1, endian.tag(), 0, 0);
+        let words: Vec<u64> = match bits {
+            64 => patterns64.iter().map(|f| f.to_bits()).collect(),
+            _ => patterns32.iter().map(|f| u64::from(f.to_bits())).collect(),
+        };
+        for word in words {
+            let field = match (bits, endian.is_big()) {
+                (64, true) => word.to_be_bytes().to_vec(),
+                (64, false) => word.to_le_bytes().to_vec(),
+                (_, true) => (word as u32).to_be_bytes().to_vec(),
+                (_, false) => (word as u32).to_le_bytes().to_vec(),
+            };
+            let mut bytes = vec![0xa5u8; byte_offset as usize];
+            bytes.extend(field);
+            bytes.extend([0x5a; 2]);
+            let bit_len = bytes.len() as u64 * 8;
+            let source = heap.alloc_bitstring(&bytes, bit_len).ref_word().raw_word();
+            let mut answer = [0i64; 2];
+            compiled(source, 0, 0, &mut answer);
+            let pos = u64::from(byte_offset) * 8;
+            let held = bs_field_end(spec, u32::from(bits), pos, source);
+            let finite = answer[1] & 1 == 1;
+            assert_eq!(
+                finite,
+                held.is_some(),
+                "{bits} bits {endian:?} at byte {byte_offset}: {word:#x}"
+            );
+            if finite {
+                let wanted = fz_bs_read_float_ref(source, pos, spec, u32::from(bits));
+                assert_eq!(
+                    answer[0] as u64,
+                    wanted.to_bits(),
+                    "{bits} bits {endian:?} at byte {byte_offset}: {word:#x}"
+                );
+            }
+            compared += 1;
+        }
+    }
+    assert!(compared > 150, "{compared} reads compared");
 }

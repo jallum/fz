@@ -1048,14 +1048,9 @@ impl<'a> Dispatch<'a> {
                         lanes: vec![source, AnyValue::Int(pos as i64)],
                     }
                 } else {
-                    let Ok(extracted) = interp_read_bit_field(
-                        proc,
-                        source_ref,
-                        pos,
-                        field_spec,
-                        size_value,
-                        field.kind.reads_as_integer(),
-                    ) else {
+                    let Ok(extracted) =
+                        interp_read_bit_field(proc, source_ref, pos, field_spec, size_value, field.kind)
+                    else {
                         return Ok(false);
                     };
                     BackendBoundValue::Runtime(extracted)
