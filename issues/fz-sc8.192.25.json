@@ -9,7 +9,7 @@
   "parent": "fz-sc8.192",
   "priority": 1,
   "status": "open",
-  "title": "A long body with no map literal compiles in the time it took before map literals were built once",
+  "title": "Fixture 01253's run costs what it did before map literals were built once (+78% instructions)",
   "type": "bug",
-  "updated_at": "2026-11-28T20:13:49Z"
+  "updated_at": "2026-11-28T20:14:00Z"
 }
