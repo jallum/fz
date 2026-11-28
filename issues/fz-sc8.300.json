@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:03Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A clause that cannot match the caller's proven argument type is not reached or lowered",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:03Z"
+  "updated_at": "2026-11-28T16:55:04Z"
 }
