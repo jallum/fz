@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:34:48Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Calling a value that is not a function, or a function of the wrong arity, raises on run instead of faulting",
   "type": "bug",
-  "updated_at": "2026-11-28T15:34:48Z"
+  "updated_at": "2026-11-28T15:34:49Z"
 }
