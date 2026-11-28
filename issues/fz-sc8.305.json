@@ -1,7 +1,8 @@
 {
   "assignee": "JSON",
   "blocked_by": [
-    "fz-sc8.271"
+    "fz-sc8.271",
+    "fz-sc8.306"
   ],
   "blocks": [],
   "created": "2026-11-28T17:31:10Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Map.drop, take, put, merge and delete return a typed map, not bare map",
   "type": "bug",
-  "updated_at": "2026-11-28T17:31:14Z"
+  "updated_at": "2026-11-28T18:19:15Z"
 }
