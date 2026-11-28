@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T18:33:24Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A higher-order function called with two closures at the same argument types gives each call its own closure's result type",
   "type": "bug",
-  "updated_at": "2026-11-28T18:33:24Z"
+  "updated_at": "2026-11-28T18:33:26Z"
 }
