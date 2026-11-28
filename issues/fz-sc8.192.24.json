@@ -1,7 +1,8 @@
 {
   "assignee": "JSON",
   "blocked_by": [
-    "fz-sc8.192.19"
+    "fz-sc8.192.19",
+    "fz-sc8.309"
   ],
   "blocks": [],
   "created": "2026-11-28T19:55:45Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "map_size of a value whose type is one struct is a compile-time constant",
   "type": "task",
-  "updated_at": "2026-11-28T19:55:49Z"
+  "updated_at": "2026-11-28T19:56:25Z"
 }
