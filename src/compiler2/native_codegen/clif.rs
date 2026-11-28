@@ -102,12 +102,28 @@ pub(crate) fn emit_fn_body<M: Module>(
     func_id: FuncId,
     body: impl FnOnce(&mut M, &mut FunctionBuilder<'_>),
 ) -> Result<(), Box<ModuleError>> {
+    emit_fn_body_listed(module, fbctx, sig, func_id, None, body)
+}
+
+/// `emit_fn_body`, handing the finished function's listing to `listing` before
+/// it is defined.
+pub(crate) fn emit_fn_body_listed<M: Module>(
+    module: &mut M,
+    fbctx: &mut FunctionBuilderContext,
+    sig: Signature,
+    func_id: FuncId,
+    listing: Option<&mut dyn FnMut(&str)>,
+    body: impl FnOnce(&mut M, &mut FunctionBuilder<'_>),
+) -> Result<(), Box<ModuleError>> {
     let mut ctx = module.make_context();
     ctx.func.signature = sig;
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, fbctx);
         body(module, &mut b);
         b.finalize(module.target_config());
+    }
+    if let Some(listing) = listing {
+        listing(&crate::compiler2::dump::clif_text(&ctx.func, module.declarations()));
     }
     module.define_function(func_id, &mut ctx).map_err(Box::new)?;
     module.clear_context(&mut ctx);

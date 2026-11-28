@@ -38,6 +38,7 @@
 //! attached to `Term::ReceiveMatched`; it does not rebuild source clauses.
 
 use super::value::CodegenValue;
+use crate::ast::BitType;
 use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins, DispatchLeaf};
 use crate::dispatch_matrix::pattern::{
     GuardExtern, OutcomeRoots, PatternDispatchPlan, PatternGuardBinOp, PatternGuardDispatch, PatternGuardExpr,
@@ -47,7 +48,9 @@ use crate::dispatch_matrix::{
     BitstringFieldSize, BitstringShape, ComparisonValue, DispatchNode, EdgeEvidence, GraphNodeId, GroundValue,
     ListRegion, PinnedValueId, ProjectionKind, Region, SubjectId, SubjectSource,
 };
-use crate::fz_ir::{ExternReturn, ExternTy, Module, ModuleAtoms, ReceiveClause, Var};
+use crate::fz_ir::{
+    BitMatchField, ExternReturn, ExternTy, FieldLoad, FieldStart, Module, ModuleAtoms, ReceiveClause, Var,
+};
 
 use super::clif::{kind_field, kind_is_one_of};
 use super::runtime_test::{
@@ -65,23 +68,29 @@ use cranelift_module::{FuncId, Linkage};
 use fz_runtime::any_value::{AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind};
 use fz_runtime::ir_runtime::{
     fz_binary_equals_literal, fz_bitstring_byte_size_of, fz_box_float_for_any, fz_box_int_for_any,
-    fz_box_opaque_for_any, fz_bs_field_end, fz_bs_field_spec, fz_bs_read_binary_ref, fz_bs_read_int_ref,
-    fz_function_arity, fz_list_is_cons, fz_map_is_map, fz_map_named_schema_ref, fz_map_size_of, fz_matcher_map_get_ref,
-    fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref, fz_struct_get_field_ref,
-    fz_struct_get_named_field_ref, fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of,
-    fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref, fz_value_eq_ref,
-    fz_value_eq_widening_ref,
+    fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_list_is_cons, fz_map_is_map, fz_map_named_schema_ref,
+    fz_map_size_of, fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref,
+    fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref, fz_struct_schema_id_ref,
+    fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref,
+    fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use std::cell::RefCell;
 
 use super::BitstringLiterals;
 use super::binary_compare::{BinaryCompare, emit_comparison_of_refs};
+use super::bit_match::{
+    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, int_read_at_bit, read_int,
+    window_bits,
+};
 use super::list_cell::{ListShape, emit_head_ref, emit_tail_ref};
-use super::prim::{c_pair_return_types, emit_proven_binary_bit_len};
+use super::prim::{c_pair_return_types, emit_binary_base, emit_proven_binary_bit_len};
 use super::repr::ExternLane;
 use super::runtime_call::{RuntimeCaller, RuntimeFn, runtime_call, runtime_call_ref, runtime_call1, runtime_condition};
 use super::static_object::data_addr;
-use super::{CodegenError, SLOT_BYTES, WordKeyFind, address_field, emit_fn_body, immediate_ref_word, import_call_ref};
+use super::{
+    CodegenError, SLOT_BYTES, WordKeyFind, address_field, emit_fn_body, emit_fn_body_listed, immediate_ref_word,
+    import_call_ref,
+};
 
 type ReceiveDispatchPlan = PatternDispatchPlan<RuntimeTypePredicate>;
 type ReceiveRegion = Region<RuntimeTypePredicate>;
@@ -216,6 +225,7 @@ pub(crate) fn emit_receive_dispatch_body<M: cranelift_module::Module>(
     pinned: &[Var],
     clauses: &[ReceiveClause],
     dispatch: &ReceiveDispatchPlan,
+    listing: Option<&mut dyn FnMut(&str)>,
 ) -> Result<(), CodegenError> {
     let expected = dispatch.pinned.len() + dispatch.prepared_keys.len();
     if pinned.len() != expected {
@@ -232,7 +242,7 @@ pub(crate) fn emit_receive_dispatch_body<M: cranelift_module::Module>(
 
     let mut compile_err: Option<CodegenError> = None;
     let sig = receive_dispatch_signature(module);
-    let defined = emit_fn_body(module, fbctx, sig, dispatch_id, |m, b| {
+    let defined = emit_fn_body_listed(module, fbctx, sig, dispatch_id, listing, |m, b| {
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
@@ -407,7 +417,7 @@ struct DispatchEmitState {
     values: HashMap<SubjectId, CodegenValue>,
     /// Where each bitstring field ended, by field subject: the position the
     /// next question of the same bitstring starts from.
-    field_ends: HashMap<SubjectId, ir::Value>,
+    field_ends: HashMap<SubjectId, (ir::Value, FieldStart)>,
 }
 
 /// A join keeps the values and field ends every arrival holds. One held on
@@ -1421,50 +1431,54 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
     }
     let value_ref = emit_receive_value_ref(body, ctx, value)?;
     let bit_len = emit_proven_binary_bit_len(body.b, value_ref);
-    let mut pos = match shape.start {
+    let (mut pos, mut start) = match shape.start {
         Some(previous) => *state.field_ends.get(&previous).expect(
             "a field question is reached only through its predecessor's match, which records the predecessor's end",
         ),
-        None => body.b.ins().iconst(types::I64, 0),
+        None => (body.b.ins().iconst(types::I64, 0), FieldStart::Fixed(0)),
     };
+    let mut base = None;
 
     for field_subject in &shape.fields {
         let extraction = ctx.dispatch.bitstring_extraction(*field_subject);
-        let field = &extraction.spec;
-        let (size_present, size_value) = emit_dispatch_bit_size(body, ctx, field, false_b, state)?;
-        let field_spec = fz_bs_field_spec(
-            field.runtime_kind().tag(),
-            size_present,
-            field.unit.unwrap_or(field.kind.default_unit()),
-            field.endian.tag(),
-            field.signed as u32,
-            extraction.is_last as u32,
-        );
-        let field_spec = body.b.ins().iconst(types::I64, field_spec as i64);
-        let end = runtime_call1!(body, fz_bs_field_end, [field_spec, size_value, pos, value_ref]);
-        let fits = body.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, end, 0);
-        let next_b = body.b.create_block();
-        body.b.ins().brif(fits, next_b, &[], false_b, &[]);
-        body.b.switch_to_block(next_b);
-        body.b.seal_block(next_b);
+        let spec = &extraction.spec;
+        let literal = spec.literal_field();
+        let field = emit_operand_field(body, ctx, spec, extraction.is_last, false_b, state)?;
+        let utf8_end = emit_field_fit(body, value_ref, bit_len, pos, &field, false_b)?;
         if ctx.dispatch.graph.asks(*field_subject) || ctx.outcome_reads.contains(field_subject) {
-            let extracted = if field.kind.reads_as_integer() {
-                CodegenValue::RawInt(runtime_call1!(
-                    body,
-                    fz_bs_read_int_ref,
-                    [value_ref, pos, field_spec, size_value]
-                ))
+            let extracted = if field.ty.reads_as_integer() {
+                let whole_bytes = literal.as_ref().and_then(BitMatchField::whole_byte_integer_width);
+                let loaded = match (start.load(), whole_bytes) {
+                    (Some(load), Some(bytes)) => {
+                        let base = *base.get_or_insert_with(|| emit_binary_base(body.b, value_ref));
+                        Some(match load {
+                            FieldLoad::FromFirstByte(offset) => big_endian_load(body.b, base, offset, bytes),
+                            FieldLoad::AtPosition => int_read_at_bit(body.b, base, pos, bytes),
+                        })
+                    }
+                    _ => None,
+                };
+                CodegenValue::RawInt(match loaded {
+                    Some(loaded) => loaded,
+                    None => read_int(body, value_ref, pos, &field),
+                })
             } else {
-                CodegenValue::AnyRef(runtime_call1!(
-                    body,
-                    fz_bs_read_binary_ref,
-                    [ctx.process, value_ref, pos, field_spec, size_value]
-                ))
+                CodegenValue::AnyRef(emit_field_window(body, ctx, value_ref, bit_len, pos, &field)?)
             };
             state.values.insert(*field_subject, extracted);
         }
-        state.field_ends.insert(*field_subject, end);
-        pos = end;
+        let reads_to_end = field.size.is_none() && matches!(field.ty, BitType::Binary | BitType::Bits);
+        if reads_to_end {
+            pos = bit_len;
+            start = FieldStart::Unknown;
+        } else if let Some(end) = utf8_end {
+            pos = end;
+            start = start.advanced_by(None);
+        } else {
+            pos = field_next(body.b, pos, &field);
+            start = start.advanced_by(literal.as_ref().and_then(BitMatchField::static_bits));
+        }
+        state.field_ends.insert(*field_subject, (pos, start));
     }
 
     if !shape.require_done {
@@ -1474,6 +1488,58 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
     let done = body.b.ins().icmp(IntCC::Equal, bit_len, pos);
     body.b.ins().brif(done, true_b, &[], false_b, &[]);
     Ok(())
+}
+
+/// Leave for `miss` unless `field` fits at `pos`, and continue in the block
+/// where it does. A `utf8` field's width is the bytes', so the runtime answers
+/// where it ends; that end is returned.
+fn emit_field_fit<M: cranelift_module::Module>(
+    body: &mut DispatchBody<'_, '_, M>,
+    value_ref: ir::Value,
+    bit_len: ir::Value,
+    pos: ir::Value,
+    field: &OperandField,
+    miss: ir::Block,
+) -> Result<Option<ir::Value>, CodegenError> {
+    if matches!(field.ty, BitType::Utf16 | BitType::Utf32) {
+        return Err(CodegenError::new(format!(
+            "a receive pattern on a {:?} field is not supported",
+            field.ty
+        )));
+    }
+    let (fits, utf8_end) = if field.ty == BitType::Utf8 {
+        let end = field_end(body, value_ref, pos, field);
+        (
+            body.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, end, 0),
+            Some(end),
+        )
+    } else {
+        (field_fits(body.b, pos, bit_len, field), None)
+    };
+    let next_b = body.b.create_block();
+    body.b.ins().brif(fits, next_b, &[], miss, &[]);
+    body.b.switch_to_block(next_b);
+    body.b.seal_block(next_b);
+    Ok(utf8_end)
+}
+
+/// The `binary` or `bits` field that fits at `pos`, as a binary.
+fn emit_field_window<M: cranelift_module::Module>(
+    body: &mut DispatchBody<'_, '_, M>,
+    ctx: &DispatchCtx<'_>,
+    value_ref: ir::Value,
+    bit_len: ir::Value,
+    pos: ir::Value,
+    field: &OperandField,
+) -> Result<ir::Value, CodegenError> {
+    if field.ty == BitType::Float {
+        return Err(CodegenError::new(
+            "a float field cannot be materialized as a one-word value",
+        ));
+    }
+    let window = window_bits(body.b, bit_len, pos, field);
+    let call = runtime_call!(body, fz_bs_slice_ref, [ctx.process, value_ref, pos, window]);
+    Ok(body.sole_result(call))
 }
 
 fn emit_struct_get_field<M: cranelift_module::Module>(
@@ -1524,35 +1590,55 @@ fn emit_bitstring_like_guard<M: cranelift_module::Module>(
     Ok(())
 }
 
+/// The field of `spec` with its size resolved to an operand. A guard that
+/// fails leaves through `miss`.
+fn emit_operand_field<M: cranelift_module::Module>(
+    body: &mut DispatchBody<'_, '_, M>,
+    ctx: &DispatchCtx<'_>,
+    spec: &crate::dispatch_matrix::BitstringFieldShape,
+    is_last: bool,
+    miss: ir::Block,
+    state: &mut DispatchEmitState,
+) -> Result<OperandField, CodegenError> {
+    Ok(OperandField {
+        ty: spec.runtime_kind(),
+        size: emit_dispatch_bit_size(body, ctx, spec, miss, state)?,
+        endian: spec.endian,
+        signed: spec.signed,
+        unit: spec.unit,
+        is_last,
+    })
+}
+
 fn emit_dispatch_bit_size<M: cranelift_module::Module>(
     body: &mut DispatchBody<'_, '_, M>,
     ctx: &DispatchCtx<'_>,
     field: &crate::dispatch_matrix::BitstringFieldShape,
     miss: ir::Block,
     state: &mut DispatchEmitState,
-) -> Result<(u32, ir::Value), CodegenError> {
-    match &field.size {
-        None => Ok((0, body.b.ins().iconst(types::I32, 0))),
-        Some(BitstringFieldSize::Literal(n)) => Ok((1, body.b.ins().iconst(types::I32, *n as i64))),
+) -> Result<Option<SizeOperand>, CodegenError> {
+    let size = match &field.size {
+        None => return Ok(None),
+        Some(BitstringFieldSize::Literal(n)) => return Ok(Some(SizeOperand::Literal(*n))),
         Some(BitstringFieldSize::Binding(subject)) => {
             let value = state
                 .values
                 .get(subject)
                 .copied()
                 .ok_or_else(|| CodegenError::new(format!("bitstring size subject {:?} not available", subject)))?;
-            Ok((1, strict_int_i32(body, value)?))
+            strict_int_i32(body, value)?
         }
         // A size bound before the pattern began arrives as a PIN.
         Some(BitstringFieldSize::Pinned(pinned)) => {
             let value = load_pinned_dispatch_value(ctx, *pinned)?;
-            Ok((1, strict_int_i32(body, value)?))
+            strict_int_i32(body, value)?
         }
         Some(BitstringFieldSize::PinnedByteSize(pinned)) => {
             let CodegenValue::AnyRef(binary) = load_pinned_dispatch_value(ctx, *pinned)? else {
                 // A scalar is no binary, so the segment gets a size no subject can hold.
-                return Ok((1, body.b.ins().iconst(types::I32, i64::from(u32::MAX))));
+                return Ok(Some(SizeOperand::Literal(u32::MAX)));
             };
-            Ok((1, runtime_call1!(body, fz_pinned_binary_segment_size, [binary])))
+            runtime_call1!(body, fz_pinned_binary_segment_size, [binary])
         }
         Some(BitstringFieldSize::Guard(guard)) => {
             let expr = ctx
@@ -1561,9 +1647,10 @@ fn emit_dispatch_bit_size<M: cranelift_module::Module>(
                 .get(guard.0 as usize)
                 .ok_or_else(|| CodegenError::new(format!("bitstring size guard {:?} out of bounds", guard)))?;
             let value = emit_dispatch_guard_expr(body, ctx, expr, miss, state)?;
-            Ok((1, strict_int_i32(body, value)?))
+            strict_int_i32(body, value)?
         }
-    }
+    };
+    Ok(Some(SizeOperand::Runtime(body.b.ins().uextend(types::I64, size))))
 }
 
 fn strict_int_i32<M: cranelift_module::Module>(

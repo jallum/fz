@@ -29,9 +29,9 @@ use crate::dispatch_matrix::pattern::{
 use crate::dispatch_matrix::{ComparisonValue, DispatchNode, GraphNodeId, ListRegion, Region, SubjectId};
 use crate::fz_ir::{
     BinOp as IrBinOp, BitMatchField, BitSizeIr, BlockId, BranchOrigin, CallsiteIdent, Const, Cont, DirectCallTarget,
-    ExternAbi, ExternArg, ExternDecl, ExternId, ExternMarshalSite, ExternReturn, ExternTy, FieldSizeIr, FnBuilder,
-    FnCategory, FnId, ModuleAtoms, ModuleBuilder, Prim, ReceiveAfter, ReceiveClause, SlotStore, Term, UnOp as IrUnOp,
-    Var,
+    ExternAbi, ExternArg, ExternDecl, ExternId, ExternMarshalSite, ExternReturn, ExternTy, FieldLoad, FieldSizeIr,
+    FieldStart, FnBuilder, FnCategory, FnId, ModuleAtoms, ModuleBuilder, Prim, ReceiveAfter, ReceiveClause, SlotStore,
+    Term, UnOp as IrUnOp, Var,
 };
 use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
@@ -4787,7 +4787,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> bool {
         shape.fields.iter().any(|field_subject| {
             let spec = &plan.bitstring_extraction(*field_subject).spec;
-            literal_bit_field(spec).is_some_and(|field| {
+            spec.literal_field().is_some_and(|field| {
                 field.whole_byte_integer_width().is_some()
                     && (plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject))
             })
@@ -4865,13 +4865,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 )
             })
         };
-        let prim = match (start, field.whole_byte_integer_width()) {
-            (FieldStart::Fixed(at), Some(bytes)) if at % 8 == 0 => Prim::BitReadByteInt {
+        let prim = match (start.load(), field.whole_byte_integer_width()) {
+            (Some(FieldLoad::FromFirstByte(byte_offset)), Some(bytes)) => Prim::BitReadByteInt {
                 base: base_of_subject()?,
-                byte_offset: (at / 8) as u32,
+                byte_offset,
                 bytes,
             },
-            (FieldStart::PastCursor(Some(offset)), Some(bytes)) if offset % 8 == 0 => Prim::BitReadByteIntAt {
+            (Some(FieldLoad::AtPosition), Some(bytes)) => Prim::BitReadByteIntAt {
                 base: base_of_subject()?,
                 pos,
                 bytes,
@@ -6387,27 +6387,9 @@ impl FitQuestion {
     /// The question of `spec`'s field fitting at `position` of `source`, when
     /// the field's width is known without running the program.
     fn of(source: Var, position: Var, spec: &crate::dispatch_matrix::BitstringFieldShape) -> Option<Self> {
-        let bits = literal_bit_field(spec)?.static_bits()?;
+        let bits = spec.literal_field()?.static_bits()?;
         Some(Self { source, position, bits })
     }
-}
-
-/// `spec` as a field to match, when its size is absent or a literal.
-fn literal_bit_field(spec: &crate::dispatch_matrix::BitstringFieldShape) -> Option<BitMatchField> {
-    use crate::dispatch_matrix::BitstringFieldSize;
-    let size = match &spec.size {
-        None => None,
-        Some(BitstringFieldSize::Literal(bits)) => Some(BitSizeIr::Literal(*bits)),
-        Some(_) => return None,
-    };
-    Some(BitMatchField {
-        ty: spec.runtime_kind(),
-        size,
-        endian: spec.endian,
-        signed: spec.signed,
-        unit: spec.unit,
-        is_last: false,
-    })
 }
 
 /// A field read where it fits: what the bits are read as, and the variable
@@ -6883,30 +6865,6 @@ fn executable_input_tys(executable: &BackendExecutable) -> Vec<Ty> {
         .iter()
         .flat_map(|input| input.layout.tys.iter().copied())
         .collect()
-}
-
-/// What the program text says of where a bitstring field starts.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum FieldStart {
-    /// This many bits from the first bit of the binary.
-    Fixed(u64),
-    /// Past the position of a cursor, by this many bits when the text says.
-    PastCursor(Option<u64>),
-    /// Somewhere only the running program knows.
-    Unknown,
-}
-
-impl FieldStart {
-    /// The start of the field after one that spans `extent` bits, when the
-    /// text says how many.
-    fn advanced_by(self, extent: Option<u64>) -> Self {
-        match (self, extent) {
-            (Self::Fixed(at), Some(extent)) => Self::Fixed(at + extent),
-            (Self::PastCursor(Some(offset)), Some(extent)) => Self::PastCursor(Some(offset + extent)),
-            (Self::PastCursor(_), _) => Self::PastCursor(None),
-            (Self::Fixed(_) | Self::Unknown, _) => Self::Unknown,
-        }
-    }
 }
 
 fn value_shape(executable: &BackendExecutable, value: ValueId) -> ShapeId {

@@ -1,6 +1,10 @@
 //! Primitive lowering helpers for codegen.
 
 use super::binary_compare::{BinaryCompare, emit_binary_compare};
+use super::bit_match::{
+    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, int_read_at_bit, read_int,
+    window_bits,
+};
 use super::bitstring_literal::BitstringLiteral;
 use super::construction::{
     AlignedSegment, aligned_segments, descriptor_spec, emit_aligned_construction, emit_append,
@@ -36,12 +40,12 @@ use fz_runtime::construction::FzBsField;
 use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
 use fz_runtime::ir_runtime::fz_unbox_opaque;
 use fz_runtime::ir_runtime::{
-    fz_alloc_binview_from_static, fz_bs_build, fz_bs_field_end, fz_bs_field_spec, fz_bs_read_int_ref,
-    fz_function_arity, fz_int_float_cmp, fz_list_cons_any, fz_list_cons_stored, fz_map_dest_begin_update,
-    fz_map_dest_freeze, fz_map_dest_put, fz_map_get_ref, fz_map_named_schema_ref, fz_matcher_map_get_ref,
-    fz_pinned_binary_segment_size, fz_ref_load_atom, fz_ref_load_float, fz_ref_load_int, fz_struct_get_field_ref,
-    fz_struct_get_named_field_ref, fz_struct_is_named_ref, fz_struct_module, fz_struct_schema_id_ref,
-    fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const, fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
+    fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_get_ref,
+    fz_map_named_schema_ref, fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_ref_load_atom,
+    fz_ref_load_float, fz_ref_load_int, fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref,
+    fz_struct_module, fz_struct_schema_id_ref, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const,
+    fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use std::mem::{align_of, offset_of, size_of};
@@ -638,30 +642,15 @@ fn one_word_key<M: Module>(body: &mut CodegenFn<'_, '_, M>, key: CodegenValue) -
     value_raw_kind_parts(body, key).filter(|(_, kind)| matches!(*kind, ValueKind::INT | ValueKind::ATOM))
 }
 
-/// How far a match field reaches from where it starts.
-enum MatchExtent {
-    /// A fixed number of bits: `size * unit`.
-    Bits(ir::Value),
-    /// To the end of the binary: the last, unsized `binary` or `bits` field.
-    Rest,
-    /// No extent: an unsized `binary` or `bits` field that is not the last.
-    Never,
-    /// A `utf8` field: its bytes say how wide it is, so only the runtime that
-    /// reads them can say where it ends (`BitFieldEnd`).
-    Bytes,
-    /// A `utf16` or `utf32` field, which the runtime refuses when it reads.
-    Unsupported,
-}
-
-/// A match field's size operand widened to 64 bits. A size is the low 32 bits
-/// of the integer it names.
+/// A match field's size as an operand: a literal, or the low 32 bits of the
+/// integer it names, widened to 64 bits.
 fn emit_match_field_size<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     var_env: &HashMap<u32, CodegenValue>,
     size: &Option<BitSizeIr>,
-) -> Option<ir::Value> {
+) -> Option<SizeOperand> {
     let narrow = match size.as_ref()? {
-        BitSizeIr::Literal(n) => return Some(body.b.ins().iconst(types::I64, *n as i64)),
+        BitSizeIr::Literal(n) => return Some(SizeOperand::Literal(*n)),
         BitSizeIr::Var(v) => {
             let raw = body.as_raw_i64(var_env, v.0);
             body.b.ins().ireduce(types::I32, raw)
@@ -671,57 +660,22 @@ fn emit_match_field_size<M: cranelift_module::Module>(
             runtime_call1!(body, fz_pinned_binary_segment_size, [pinned])
         }
     };
-    Some(body.b.ins().uextend(types::I64, narrow))
+    Some(SizeOperand::Runtime(body.b.ins().uextend(types::I64, narrow)))
 }
 
-/// The operands the runtime's field functions take: the field's packed spec and
-/// its size, which is 0 when the field names none.
-fn emit_runtime_field_operands<M: cranelift_module::Module>(
+/// `field` with its size resolved to an operand.
+fn operand_field<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     var_env: &HashMap<u32, CodegenValue>,
     field: &BitMatchField,
-) -> (ir::Value, ir::Value) {
-    let size_value = match emit_match_field_size(body, var_env, &field.size) {
-        Some(size) => body.b.ins().ireduce(types::I32, size),
-        None => body.b.ins().iconst(types::I32, 0),
-    };
-    let field_spec = fz_bs_field_spec(
-        field.ty.tag(),
-        field.size.is_some() as u32,
-        field.unit.unwrap_or(field.ty.default_unit()),
-        field.endian.tag(),
-        field.signed as u32,
-        field.is_last as u32,
-    );
-    (body.b.ins().iconst(types::I64, field_spec as i64), size_value)
-}
-
-fn match_field_extent<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    var_env: &HashMap<u32, CodegenValue>,
-    field: &BitMatchField,
-) -> MatchExtent {
-    if let Some(bits) = field.static_bits() {
-        return MatchExtent::Bits(body.b.ins().iconst(types::I64, bits as i64));
-    }
-    let unit = field.unit.unwrap_or(field.ty.default_unit()) as i64;
-    let sized = |body: &mut CodegenFn<'_, '_, M>, default_size: i64| {
-        let bits = match emit_match_field_size(body, var_env, &field.size) {
-            Some(size) => body.b.ins().imul_imm_s(size, unit),
-            None => body.b.ins().iconst(types::I64, default_size * unit),
-        };
-        MatchExtent::Bits(bits)
-    };
-    match field.ty {
-        BitType::Integer => sized(body, 8),
-        BitType::Float => sized(body, 64),
-        BitType::Binary | BitType::Bits => match (&field.size, field.is_last) {
-            (Some(_), _) => sized(body, 0),
-            (None, true) => MatchExtent::Rest,
-            (None, false) => MatchExtent::Never,
-        },
-        BitType::Utf8 => MatchExtent::Bytes,
-        BitType::Utf16 | BitType::Utf32 => MatchExtent::Unsupported,
+) -> OperandField {
+    OperandField {
+        ty: field.ty,
+        size: emit_match_field_size(body, var_env, &field.size),
+        endian: field.endian,
+        signed: field.signed,
+        unit: field.unit,
+        is_last: field.is_last,
     }
 }
 
@@ -794,65 +748,29 @@ fn emit_binary_bit_len<M: cranelift_module::Module>(
 
 /// The address of a binary's first byte: inline bytes follow the header, and a
 /// view holds the address in its second word.
-fn emit_binary_base<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, source_ref: ir::Value) -> ir::Value {
-    let addr = address_field(body.b, source_ref);
-    let kind = kind_field(body.b, source_ref);
-    let is_view = body
-        .b
-        .ins()
-        .icmp_imm_s(IntCC::Equal, kind, ValueKind::BINVIEW.tag() as i64);
-    let view_b = body.b.create_block();
-    let inline_b = body.b.create_block();
-    let join_b = body.b.create_block();
-    body.b.append_block_param(join_b, types::I64);
-    body.b.ins().brif(is_view, view_b, &[], inline_b, &[]);
+pub(crate) fn emit_binary_base(b: &mut FunctionBuilder<'_>, source_ref: ir::Value) -> ir::Value {
+    let addr = address_field(b, source_ref);
+    let kind = kind_field(b, source_ref);
+    let is_view = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::BINVIEW.tag() as i64);
+    let view_b = b.create_block();
+    let inline_b = b.create_block();
+    let join_b = b.create_block();
+    b.append_block_param(join_b, types::I64);
+    b.ins().brif(is_view, view_b, &[], inline_b, &[]);
 
-    body.b.switch_to_block(view_b);
-    body.b.seal_block(view_b);
-    let from_view = load_word(body.b, addr, BINVIEW_BYTES_PTR_OFFSET);
-    body.b.ins().jump(join_b, &[BlockArg::Value(from_view)]);
+    b.switch_to_block(view_b);
+    b.seal_block(view_b);
+    let from_view = load_word(b, addr, BINVIEW_BYTES_PTR_OFFSET);
+    b.ins().jump(join_b, &[BlockArg::Value(from_view)]);
 
-    body.b.switch_to_block(inline_b);
-    body.b.seal_block(inline_b);
-    let from_inline = body.b.ins().iadd_imm_s(addr, BITSTRING_BYTES_OFFSET as i64);
-    body.b.ins().jump(join_b, &[BlockArg::Value(from_inline)]);
+    b.switch_to_block(inline_b);
+    b.seal_block(inline_b);
+    let from_inline = b.ins().iadd_imm_s(addr, BITSTRING_BYTES_OFFSET as i64);
+    b.ins().jump(join_b, &[BlockArg::Value(from_inline)]);
 
-    body.b.switch_to_block(join_b);
-    body.b.seal_block(join_b);
-    body.b.block_params(join_b)[0]
-}
-
-/// The big-endian integer of `bytes` bytes at `base + offset`, read in loads of
-/// four, two and one bytes, most significant first.
-fn emit_big_endian_load<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    base: ir::Value,
-    byte_offset: u32,
-    bytes: u8,
-) -> ir::Value {
-    let mut value = body.b.ins().iconst(types::I64, 0);
-    let mut at = byte_offset as i32;
-    let mut remaining = bytes;
-    while remaining > 0 {
-        let chunk: u8 = match remaining {
-            4.. => 4,
-            2..=3 => 2,
-            _ => 1,
-        };
-        let ty = match chunk {
-            4 => types::I32,
-            2 => types::I16,
-            _ => types::I8,
-        };
-        let loaded = body.b.ins().load(ty, MemFlagsData::new(), base, at);
-        let ordered = if chunk > 1 { body.b.ins().bswap(loaded) } else { loaded };
-        let widened = body.b.ins().uextend(types::I64, ordered);
-        let shifted = body.b.ins().ishl_imm_u(value, i64::from(chunk) * 8);
-        value = body.b.ins().bor(shifted, widened);
-        at += i32::from(chunk);
-        remaining -= chunk;
-    }
-    value
+    b.switch_to_block(join_b);
+    b.seal_block(join_b);
+    b.block_params(join_b)[0]
 }
 
 /// The match prims: the position a match carries is an integer, so "does the
@@ -875,7 +793,7 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
         }
         Prim::BitstringBase(source) => {
             let source_ref = body.tagged_var(var_env, source.0);
-            LowerOut::RawI64(emit_binary_base(body, source_ref))
+            LowerOut::RawI64(emit_binary_base(body.b, source_ref))
         }
         Prim::BitReadByteInt {
             base,
@@ -883,43 +801,18 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
             bytes,
         } => {
             let base = body.as_raw_i64(var_env, base.0);
-            LowerOut::RawI64(emit_big_endian_load(body, base, *byte_offset, *bytes))
+            LowerOut::RawI64(big_endian_load(body.b, base, *byte_offset, *bytes))
         }
         Prim::BitReadByteIntAt { base, pos, bytes } => {
             let base = body.as_raw_i64(var_env, base.0);
             let pos = body.as_raw_i64(var_env, pos.0);
-            LowerOut::RawI64(emit_int_read_at_bit(body, base, pos, *bytes))
+            LowerOut::RawI64(int_read_at_bit(body.b, base, pos, *bytes))
         }
         Prim::BitFieldFits { pos, bit_len, field } => {
             let pos = body.as_raw_i64(var_env, pos.0);
             let bit_len = body.as_raw_i64(var_env, bit_len.0);
-            let fits = match match_field_extent(body, var_env, field) {
-                MatchExtent::Never => body.b.ins().iconst(types::I8, 0),
-                MatchExtent::Rest if field.ty == BitType::Binary => {
-                    let rest = body.b.ins().isub(bit_len, pos);
-                    let negative_or_partial = body.b.ins().band_imm_u(rest, i64::MIN | 7);
-                    body.b.ins().icmp_imm_s(IntCC::Equal, negative_or_partial, 0)
-                }
-                MatchExtent::Rest | MatchExtent::Unsupported => body.b.ins().iconst(types::I8, 1),
-                MatchExtent::Bytes => panic!("BitFieldFits is asked of a utf8 field: its end is BitFieldEnd's"),
-                MatchExtent::Bits(total) => {
-                    let end = body.b.ins().iadd(pos, total);
-                    let within = body.b.ins().icmp(IntCC::SignedLessThanOrEqual, end, bit_len);
-                    let width_ok = match field.ty {
-                        BitType::Integer => Some(body.b.ins().icmp_imm_s(IntCC::UnsignedLessThanOrEqual, total, 64)),
-                        BitType::Float => {
-                            let is_32 = body.b.ins().icmp_imm_s(IntCC::Equal, total, 32);
-                            let is_64 = body.b.ins().icmp_imm_s(IntCC::Equal, total, 64);
-                            Some(body.b.ins().bor(is_32, is_64))
-                        }
-                        _ => None,
-                    };
-                    match width_ok {
-                        Some(width_ok) => body.b.ins().band(width_ok, within),
-                        None => within,
-                    }
-                }
-            };
+            let field = operand_field(body, var_env, field);
+            let fits = field_fits(body.b, pos, bit_len, &field);
             if body.cache.if_only_conds.contains(&dest_var.0) {
                 return Ok(LowerOut::Condition(fits));
             }
@@ -927,42 +820,24 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
         }
         Prim::BitFieldNext { pos, field } => {
             let pos = body.as_raw_i64(var_env, pos.0);
-            let MatchExtent::Bits(total) = match_field_extent(body, var_env, field) else {
-                panic!("BitFieldNext is asked of a sized field: the last field reads to the end");
-            };
-            LowerOut::RawI64(body.b.ins().iadd(pos, total))
+            let field = operand_field(body, var_env, field);
+            LowerOut::RawI64(field_next(body.b, pos, &field))
         }
         Prim::BitFieldEnd { source, pos, field } => {
             let source_ref = body.tagged_var(var_env, source.0);
             let pos = body.as_raw_i64(var_env, pos.0);
-            let (field_spec, size_value) = emit_runtime_field_operands(body, var_env, field);
-            LowerOut::RawI64(runtime_call1!(
-                body,
-                fz_bs_field_end,
-                [field_spec, size_value, pos, source_ref]
-            ))
+            let field = operand_field(body, var_env, field);
+            LowerOut::RawI64(field_end(body, source_ref, pos, &field))
         }
         Prim::BitReadField { source, pos, field } => {
             let source_ref = body.tagged_var(var_env, source.0);
             let pos = body.as_raw_i64(var_env, pos.0);
+            let field = operand_field(body, var_env, field);
             if field.ty.reads_as_integer() {
-                let (field_spec, size_value) = emit_runtime_field_operands(body, var_env, field);
-                LowerOut::RawI64(runtime_call1!(
-                    body,
-                    fz_bs_read_int_ref,
-                    [source_ref, pos, field_spec, size_value]
-                ))
+                LowerOut::RawI64(read_int(body, source_ref, pos, &field))
             } else {
-                let bit_len = match match_field_extent(body, var_env, field) {
-                    MatchExtent::Bits(bits) => bits,
-                    MatchExtent::Rest => {
-                        let source_bits = emit_proven_binary_bit_len(body.b, source_ref);
-                        body.b.ins().isub(source_bits, pos)
-                    }
-                    MatchExtent::Never | MatchExtent::Bytes | MatchExtent::Unsupported => {
-                        panic!("a binary field with no extent is never read")
-                    }
-                };
+                let source_bits = emit_proven_binary_bit_len(body.b, source_ref);
+                let bit_len = window_bits(body.b, source_bits, pos, &field);
                 let process = body.process_arg();
                 LowerOut::ValueRef(emit_slice(
                     body,
@@ -973,47 +848,6 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
         }
         _ => unreachable!("lower_bit_match_prim: not a bit match prim"),
     })
-}
-
-/// A whole-byte integer field at a runtime bit position, loaded from the
-/// binary's bytes at `base`. On a byte boundary the field is the `bytes` bytes
-/// there; off it, the field sits inside the `bytes + 1` bytes that cover it,
-/// shifted down past the bits before it. The field is known to fit, so both
-/// loads stay inside the binary.
-fn emit_int_read_at_bit<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    base: ir::Value,
-    pos: ir::Value,
-    bytes: u8,
-) -> ir::Value {
-    let byte_pos = body.b.ins().ushr_imm_u(pos, 3);
-    let address = body.b.ins().iadd(base, byte_pos);
-    let bit_in_byte = body.b.ins().band_imm_u(pos, 7);
-    let on_boundary = body.b.ins().icmp_imm_s(IntCC::Equal, bit_in_byte, 0);
-    let aligned_b = body.b.create_block();
-    let straddling_b = body.b.create_block();
-    let join_b = body.b.create_block();
-    body.b.append_block_param(join_b, types::I64);
-    body.b.ins().brif(on_boundary, aligned_b, &[], straddling_b, &[]);
-
-    body.b.switch_to_block(aligned_b);
-    body.b.seal_block(aligned_b);
-    let aligned = emit_big_endian_load(body, address, 0, bytes);
-    body.b.ins().jump(join_b, &[BlockArg::Value(aligned)]);
-
-    body.b.switch_to_block(straddling_b);
-    body.b.seal_block(straddling_b);
-    let covering = emit_big_endian_load(body, address, 0, bytes + 1);
-    let eight = body.b.ins().iconst(types::I64, 8);
-    let drop_bits = body.b.ins().isub(eight, bit_in_byte);
-    let shifted = body.b.ins().ushr(covering, drop_bits);
-    let mask = (1_u64 << (u32::from(bytes) * 8)) - 1;
-    let straddling = body.b.ins().band_imm_u(shifted, mask as i64);
-    body.b.ins().jump(join_b, &[BlockArg::Value(straddling)]);
-
-    body.b.switch_to_block(join_b);
-    body.b.seal_block(join_b);
-    body.b.block_params(join_b)[0]
 }
 
 /// `fz_abi` selects what a declared parameter type MEANS.
