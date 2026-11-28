@@ -1,7 +1,9 @@
 {
   "assignee": "Callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.192.27"
+  ],
   "created": "2026-11-27T20:23:02Z",
   "description": "Proposed by Callables 2026-11-27 from the post-merge bench of fz-9x7.44.17 (run 4417: 01281 +1.63%, 01166 +1.37%, dist-full +0.20%, dist-p28000 +0.17% instructions; base ab485df3b vs .44.17 alone).\nMechanism (lldb call counts, instruction stepping, CLIF diffs): wherever a Stored (word, kind) value is used as a ref, codegen calls runtime fz_stored_ref (ir_runtime.rs:301), 43 instructions per call, from tagged_var and value_as_any_ref (fn_ctx.rs:1065/1075/1119). Nothing reuses the result and a runtime call is never CSE'd: a wrapper reading two tuple fields of one argument calls it twice; callable_wrapper_10 makes 4 calls for 2 args. In Enum.reduce loops the identity callable_wrapper_return_* decodes the callback's ref into a pair and the resume continuation calls fz_stored_ref to re-make the ref. On 01281: ~305k calls per run vs 0 on base; 305k x 43 + setup ~ 14.6M vs measured +14.4M (36% wrapper args, 50% reduce continuations, 14% other wrappers). 01166: ~210k new calls.\nfz-9x7.44.21 (skip the identity return continuation) removes the decode/re-encode: about half.\nWhat: for heap and atom kinds the ref is (word \u0026 mask) | kind \u003c\u003c shift, the encoding of stored_ref_word (clif.rs:464), emitted inline; only INT, FLOAT and REF kinds call the runtime. Inline pure instructions are CSE'd, so repeated uses of one argument collapse with no memo table.\nDone when: 01281 and 01166 at or below base instruction counts on ssh bench; 0 fz_stored_ref calls on 01281; distiller at or below base. Built as one stack with fz-9x7.44.21.\n\nWhole-distiller evidence (Make Distiller Fast, 2026-11-28, bench /usr/bin/sample, 5 runs each, 0d385c090 vs db5349db4; page 4JyVHKjbDBw1bzRDu17PZd section 6): \"other runtime helpers\" share 10.5% -\u003e 13.8%, gaining fz_stored_ref (plus an Enum.reverse machine entry and group_put). fz_stored_ref adds two runtime calls at JSON decode entry: the `[]` line 685 -\u003e 775 instructions.\n\nBench witness (JSON, 2026-11-28, #1087 A/B on ssh bench; /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-20/bench/RESULTS.md and LEDGER.md; program s_untyped in probes/sc8-192-20/bench/progs): map_size of a struct of unknown type (via send/receive) is 119 net / 137 gross instr/iter vs BEAM 8.0. The value is a Stored (word, kind) pair in an `any` lane; making it a ref calls fz_stored_ref then box_any_value_ref twice per iteration (is_map guard, then the count): 86 + 8 call setup = 94 of the 137. fz-sc8.192.20's acceptance (\"an unproven struct or map reaches BEAM's number\") cannot be met for an unknown-type value until this lands; estimate with it ~34 gross / 16 net (inferred).",
   "id": "fz-9x7.44.22",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A Stored value whose kind is not a number becomes a ref inline",
   "type": "bug",
-  "updated_at": "2026-11-28T20:48:22Z"
+  "updated_at": "2026-11-28T20:48:35Z"
 }

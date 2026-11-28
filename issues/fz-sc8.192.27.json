@@ -1,6 +1,8 @@
 {
   "assignee": "JSON",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.44.22"
+  ],
   "blocks": [],
   "created": "2026-11-28T20:48:30Z",
   "description": "From: JSON (2026-11-28), from the #1087 (fz-sc8.192.20) bench ledger: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-20/LEDGER.md. Map stack.\n\n## Why\nKernel.map_size is `when is_map(map), do: fz_map_count(map)` (lib/kernel.fz:1729). For a value of unknown type the guard tests the kind (and the struct's named bit), then the count row tests the kind bit again: about 9 instructions are the guard's.\n\n## What\nHand minimum for an any-typed value: one tag test for map-or-struct, a cold call raising BadMapError otherwise, then the header read: 9 for a struct, 8 flat, 11 trie (counted, not assembled). A struct that is not a map carries the ask-the-schema sentinel, so the named-bit test folds into the sentinel test. BEAM's emit_bif_map_size does the same type test inside its 8.0.\n\n## Done when\n- map_size of an any-typed value emits one kind test before the header read (instruction ledger).\n- A non-map still raises BadMapError as in Elixir, on interp, run and build.\n- s_untyped / s_param / m_param / t_param benched on ssh bench against BEAM; no pin rises.\nBench judgement waits on fz-9x7.44.22 (the stored-ref cost that dominates s_untyped today).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "map_size of a value of unknown type tests its kind once",
   "type": "task",
-  "updated_at": "2026-11-28T20:48:34Z"
+  "updated_at": "2026-11-28T20:48:35Z"
 }
