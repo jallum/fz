@@ -272,7 +272,9 @@ expanded as a call.
 
 `__ENV__` and `__CALLER__` are `%Macro.Env{}` structs, projected by
 `World::project_env_value` (`src/compiler2/env_projection.rs`) with Elixir's
-field order. The `Macro.Env` module (`lib/macro_env.fz`) holds the
+field order. A macro root types `__CALLER__` as `%Macro.Env{}` with every field `any`
+(`World::macro_env_ty`, built from `MACRO_ENV_FIELDS` because the macros that define
+`Macro.Env` run before its schema exists), so no plan holds a non-map env. The `Macro.Env` module (`lib/macro_env.fz`) holds the
 `defstruct` and `in_match?/1` and `in_guard?/1`. Where each field comes from:
 
 | field | value |

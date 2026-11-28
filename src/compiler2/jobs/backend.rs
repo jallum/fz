@@ -31,6 +31,7 @@ use super::super::body::{
     LoweredTail, ValueId,
 };
 use super::super::drive::{FactKey, Job, emit_job_diagnostic};
+use super::super::env_projection::macro_env_module_name;
 use super::super::identity::{ActivationKey, ExecutableKey, ModuleId, RootId, RootKind};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait};
 use super::super::transport::{
@@ -378,7 +379,9 @@ pub(crate) fn produce_backend_executable_product(
 /// while the program runs, and the program holds that module's atom one of
 /// two ways: a body `writes` it, or the program makes it from text, and then
 /// it can be any module a value can name. A macro root runs while its source
-/// is still being defined, so it waits on neither.
+/// is still being defined, so it waits on neither, and it does not wait for
+/// `Macro.Env`: the compiler builds that caller env whole, and the macros that
+/// define `Macro.Env` run before it exists.
 fn struct_candidates(
     world: &mut World,
     context: &mut ProductReadContext<'_>,
@@ -391,6 +394,10 @@ fn struct_candidates(
         .iter()
         .map(|name| world.reference_module(name.clone()))
         .collect();
+    if world.root_entry(root).kind == RootKind::Macro {
+        let env = world.reference_module(macro_env_module_name());
+        candidates.shift_remove(&env);
+    }
     if world.root_entry(root).kind != RootKind::Runtime {
         return candidates;
     }

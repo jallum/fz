@@ -1053,3 +1053,43 @@ fn a_pattern_on_an_atom_key_cannot_match_a_type_that_writes_only_binary_keys() {
 
     assert!(!arm_survives(&mut types, input, Pattern::Atom("a".to_string()), &[]));
 }
+
+/// A miss of a clause with several components only says that SOME component
+/// failed. The later clause is reached on every way the miss can happen, each
+/// way a row of its own, so no component is refined on its own account: the
+/// rows together still cover every value the second component can hold.
+#[test]
+fn a_multi_component_miss_leaves_each_component_unrefined_unless_the_others_match() {
+    let pair = |first: Pattern| Pattern::Tuple(vec![Spanned::dummy(first), Spanned::dummy(Pattern::Wildcard)]);
+    let has_k = Pattern::Map(vec![(
+        Spanned::dummy(Pattern::Atom("k".to_string())),
+        Spanned::dummy(Pattern::Wildcard),
+    )]);
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
+        2,
+        vec![
+            row2(pair(Pattern::Atom("a".to_string())), has_k, 0),
+            row2(pair(Pattern::Wildcard), Pattern::Var(Var::user("m")), 1),
+        ],
+    ))
+    .expect("two clauses over a tuple and a map compile");
+    let mut types = Types::new();
+    let any = types.any();
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[any, any], &[]);
+
+    let second_columns = reachability
+        .outcome_inputs
+        .iter()
+        .filter(|(outcome, _)| plan.outcome(*outcome).is_some_and(|outcome| outcome.body_id == 1))
+        .map(|(_, inputs)| inputs[1])
+        .collect::<Vec<_>>();
+    let covered = second_columns
+        .iter()
+        .fold(types.none(), |covered, column| types.union(covered, *column));
+    assert!(
+        types.is_equivalent(&covered, &any),
+        "the rows reaching the later clause must still cover maps and non-maps alike: {}",
+        types.display(&covered)
+    );
+}

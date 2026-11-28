@@ -34,7 +34,7 @@ use super::definition_time;
 use super::dispatch::{EntryDispatchMap, GuardDispatchMap};
 use super::drive::{DependencyKey, emit_job_diagnostic, fact_dependency};
 use super::drive::{ExecutionContext, FactKey, Job, JobEffects, UseCollector, WorkGraph};
-use super::env_projection::CallSite;
+use super::env_projection::{self, CallSite};
 use super::identity::{
     ActivationKey, DeclaredCallableKind, ExecutableKey, ExecutableNeed, ExpandedFunctionSourceMap, FunctionBody,
     FunctionId, FunctionMap, FunctionRef, FunctionSource, ModuleId, ModuleMap, ModuleSourceKind, ModuleState,
@@ -1206,14 +1206,19 @@ impl World {
         self.runtime_demand_input_contributions.get(key)
     }
 
+    /// The root that runs the macro `function`. Its `__CALLER__` is the
+    /// `%Macro.Env{}` the compiler builds for every call site; the quoted
+    /// arguments are any term.
     pub(crate) fn macro_root(&mut self, function: FunctionId) -> RootId {
         if let Some(root) = self.macro_roots.get(&function).copied() {
             return root;
         }
+        let caller = self.macro_env_ty();
         let (source, surface) = self.function_definition(function);
         let width = 1 + source.capture_params.len() + surface.arity();
         let any = self.types.any();
-        let input = vec![any; width];
+        let mut input = vec![any; width];
+        input[0] = caller;
         let root = self.roots.define(RootEntry {
             function,
             input,
@@ -1222,6 +1227,23 @@ impl World {
         });
         self.macro_roots.insert(function, root);
         root
+    }
+
+    /// The type of the env the compiler projects for a macro call: `%Macro.Env{}`
+    /// with the fields `env_projection` fills. It is built from those fields,
+    /// not read from the struct's schema, because the macros that define
+    /// `Macro.Env` itself run before that schema exists.
+    fn macro_env_ty(&mut self) -> Ty {
+        let module = self.reference_module(env_projection::macro_env_module_name());
+        let any = self.types.any();
+        let fields = env_projection::MACRO_ENV_FIELDS.map(String::from);
+        struct_value_ty(
+            &self.modules,
+            &mut self.types,
+            module,
+            &fields,
+            &[any; env_projection::MACRO_ENV_FIELDS.len()],
+        )
     }
 
     pub(crate) fn memoized_macro_expansion(

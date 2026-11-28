@@ -19,6 +19,29 @@ use super::world::World;
 /// The file `%Macro.Env{}` names when the call has no source position.
 const NO_FILE: &str = "nofile";
 
+/// The fields of `%Macro.Env{}` that `World::project_env_value` fills, in the
+/// order `lib/macro_env.fz` declares them.
+pub(crate) const MACRO_ENV_FIELDS: [&str; 14] = [
+    "aliases",
+    "context",
+    "context_modules",
+    "file",
+    "function",
+    "functions",
+    "lexical_tracker",
+    "line",
+    "macro_aliases",
+    "macros",
+    "module",
+    "requires",
+    "tracers",
+    "versioned_vars",
+];
+
+pub(crate) fn macro_env_module_name() -> ModuleName {
+    ModuleName::from_segments(vec!["Macro".into(), "Env".into()])
+}
+
 /// Where a macro call, or a definition, is written: the file's name and the
 /// 1-based line, as `%Macro.Env{}` reports them. Two calls on different
 /// lines of one file expand independently, since each reads its own line.
@@ -57,52 +80,61 @@ impl World {
         context: ExpansionContext,
         call_site: &CallSite,
     ) -> Result<AnyValueRef, QuotedSourceError> {
-        let function = match scope.function_id() {
-            Some(function) => {
-                let function_ref = self.function_ref(function).lexical_owner();
-                builder.tuple(&[
-                    builder.atom(function_ref.name()),
-                    builder.int(function_ref.arity as i64),
-                ])?
-            }
-            None => builder.nil(),
-        };
-        let module = self.module_atom_value(builder, scope.module_id());
-        let context_modules = match scope.module_id() {
-            id if id.is_global() => builder.empty_list(),
-            id => builder.list(&[self.module_atom_value(builder, id)])?,
-        };
         let (functions, macros) = self.imports_in_scope(scope);
-        let entries = [
-            (
-                "__struct__",
-                builder.atom(&ModuleName::from_segments(vec!["Macro".into(), "Env".into()]).atom_name()),
-            ),
-            ("aliases", self.project_aliases(builder, scope)?),
-            (
-                "context",
-                context
-                    .atom_name()
-                    .map_or_else(|| builder.nil(), |name| builder.atom(name)),
-            ),
-            ("context_modules", context_modules),
-            ("file", builder.utf8_binary(&call_site.file)?),
-            ("function", function),
-            ("functions", project_imports(builder, &functions)?),
-            ("lexical_tracker", builder.nil()),
-            ("line", builder.int(i64::from(call_site.line))),
-            ("macro_aliases", builder.empty_list()),
-            ("macros", project_imports(builder, &macros)?),
-            ("module", module),
-            ("requires", self.project_requires(builder, scope, &functions, &macros)?),
-            ("tracers", builder.empty_list()),
-            ("versioned_vars", builder.map(&[])?),
-        ];
-        let entries: Vec<_> = entries
-            .into_iter()
-            .map(|(key, value)| (builder.atom(key), value))
-            .collect();
+        let mut entries = vec![(
+            builder.atom("__struct__"),
+            builder.atom(&macro_env_module_name().atom_name()),
+        )];
+        for field in MACRO_ENV_FIELDS {
+            let value = self.project_env_field(field, builder, scope, context, call_site, &functions, &macros)?;
+            entries.push((builder.atom(field), value));
+        }
         builder.map(&entries)
+    }
+
+    /// The value of one of `MACRO_ENV_FIELDS`: one arm per field, so the
+    /// projection fills exactly the fields the env's type names.
+    #[allow(clippy::too_many_arguments)]
+    fn project_env_field(
+        &self,
+        field: &str,
+        builder: &QuotedSourceBuilder,
+        scope: ScopeSnapshot,
+        context: ExpansionContext,
+        call_site: &CallSite,
+        functions: &ImportsByModule,
+        macros: &ImportsByModule,
+    ) -> Result<AnyValueRef, QuotedSourceError> {
+        match field {
+            "aliases" => self.project_aliases(builder, scope),
+            "context" => Ok(context
+                .atom_name()
+                .map_or_else(|| builder.nil(), |name| builder.atom(name))),
+            "context_modules" => match scope.module_id() {
+                id if id.is_global() => Ok(builder.empty_list()),
+                id => builder.list(&[self.module_atom_value(builder, id)]),
+            },
+            "file" => builder.utf8_binary(&call_site.file),
+            "function" => match scope.function_id() {
+                Some(function) => {
+                    let function_ref = self.function_ref(function).lexical_owner();
+                    builder.tuple(&[
+                        builder.atom(function_ref.name()),
+                        builder.int(function_ref.arity as i64),
+                    ])
+                }
+                None => Ok(builder.nil()),
+            },
+            "functions" => project_imports(builder, functions),
+            "lexical_tracker" => Ok(builder.nil()),
+            "line" => Ok(builder.int(i64::from(call_site.line))),
+            "macro_aliases" | "tracers" => Ok(builder.empty_list()),
+            "macros" => project_imports(builder, macros),
+            "module" => Ok(self.module_atom_value(builder, scope.module_id())),
+            "requires" => self.project_requires(builder, scope, functions, macros),
+            "versioned_vars" => builder.map(&[]),
+            _ => unreachable!("`{field}` is not in MACRO_ENV_FIELDS"),
+        }
     }
 
     /// `[{Short, Full}]` for each module the scope binds under a name that is
