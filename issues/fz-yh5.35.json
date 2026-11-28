@@ -4,14 +4,15 @@
   "blocks": [
     "fz-nml.32"
   ],
+  "closed_at": "2026-11-28T22:18:01Z",
   "created": "2026-11-28T19:09:41Z",
   "description": "Proposed by Optimize (2026-11-28), from the qsort-vs-BEAM ledger requested by fz-0d. The ledger takes per-block hit counts × block lengths on the README qsort at develop ff37fb8f8. Data: /private/tmp/claude-501/-Users-j5n-Workspace-fz/464fcf92-8f92-4767-a8fb-4e4eea4b6d45/scratchpad/qsledger/\n- The whole gap is compiled code: fz runs 3,542 instructions per element, BEAM 867.\n- In partition's and append's clause dispatch, telling `[]` from a cons costs 11 instructions: a kind-byte test AND a word test. BEAM uses one `tbnz`.\n- Saving: about 330 instructions per element (an inference from the ledger, not yet measured).\n- Hand target: 2 instructions.\n- Related: fz-yh5.31 (#1074, a proven-proper list read without a terminator test) is a different site. This ticket is the clause dispatch itself.\n- Page with measured arms (bench cycle arms from fz-0d) to the user before building. #1074 showed an instruction cut can be off the critical path: -2.9% instructions with flat cycles.\n\nDone when: the native dump of a list clause's `[]`/cons dispatch is at most 2 instructions, the 01577 matrix is green, and qsort is measured on the bench; no pin rises.",
   "id": "fz-yh5.35",
   "labels": [],
   "parent": "fz-yh5",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A clause's [] test is one bit test",
   "type": "task",
-  "updated_at": "2026-11-28T19:33:07Z"
+  "updated_at": "2026-11-28T22:18:01Z"
 }
