@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:09:44Z",
+  "description": "Proposed by Optimize (2026-11-28), from the qsort-vs-BEAM ledger (develop ff37fb8f8; data: /private/tmp/claude-501/-Users-j5n-Workspace-fz/464fcf92-8f92-4767-a8fb-4e4eea4b6d45/scratchpad/qsledger/).\n- Partition's in-place cell reuse spends 18 instructions per iteration on the same-cell token test plus a shared-cell `tbnz`.\n- Append's resume spends 10 + 15 decoding and testing a reuse token.\n- BEAM has none of this. Reuse halves partition's allocations, so the question is its cost against that saving.\n- Saving: up to about 900 instructions per element (an inference from the ledger, not yet measured).\n- Overlaps: fz-9x7.45 (append's continuation; Callables) and fz-9x7.44.23 (the inline reuse row; Callables, building). Both land first; this ticket then measures what is left.\n- First step: a page measuring reuse against alloc at the same site, with bench cycle arms from fz-0d, to the user before building.\n\nDone when: where uniqueness is proven at compile time, the test is gone; where it is not proven, the test costs no more than an alloc. qsort is bench-measured; no pin rises.",
+  "id": "fz-9x7.69",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "A cell reuse costs its proof, not a runtime test",
+  "type": "task",
+  "updated_at": "2026-11-28T19:09:44Z"
+}
