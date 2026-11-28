@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:37:27Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Kernel.is_map_key/2 is defined, in guards and in bodies, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T19:37:27Z"
+  "updated_at": "2026-11-28T19:37:28Z"
 }
