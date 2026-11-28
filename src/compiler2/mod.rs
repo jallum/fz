@@ -58,6 +58,7 @@ mod typedef;
 mod types;
 mod value_map;
 mod value_set;
+mod value_sources;
 pub use value_map::ValueMap;
 pub use value_set::ValueSet;
 mod work_start;

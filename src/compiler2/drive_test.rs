@@ -769,6 +769,112 @@ fn compiler2_tuple_ownership_work_at_most_doubles_when_a_nested_chain_doubles() 
     );
 }
 
+/// One body of `n` repeats of a shape that holds each of its values live to
+/// the end: `n` computed tuple elements, `n` calls whose results are summed, or
+/// `n` closures each capturing its own integer and all called at the end.
+fn long_body_source(shape: &str, n: usize) -> String {
+    match shape {
+        "tuple" => {
+            let defs = (0..n).map(|i| format!("  a{i} = {i} + 1\n")).collect::<String>();
+            let items = (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(", ");
+            format!("def main() do\n{defs}  t = {{{items}}}\n  dbg(elem(t, 0))\nend\n")
+        }
+        "seq" => {
+            let defs = (0..n).map(|i| format!("  a{i} = f({i})\n")).collect::<String>();
+            let sum = (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(" + ");
+            format!("def f(x), do: x + 1\ndef main() do\n{defs}  dbg({sum})\nend\n")
+        }
+        "pair" => {
+            let defs = (0..n)
+                .map(|i| format!("  k{i} = {i}\n  c{i} = fn x -> x + k{i} end\n"))
+                .collect::<String>();
+            let sum = (0..n).map(|i| format!("c{i}.({i})")).collect::<Vec<_>>().join(" + ");
+            format!("def main() do\n{defs}  dbg(0 + {sum})\nend\n")
+        }
+        other => panic!("no long-body shape named {other}"),
+    }
+}
+
+/// Telemetry measurement `measurement` of `event` for `main`, summed over every
+/// time `main` ran it, after driving `text` to its backend product.
+fn long_body_measurement(text: String, event: &[&'static str], measurement: &str) -> u64 {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "compiler2"]);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("long_body.fz".into()),
+        text,
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    demand_backend_product(&mut compiler, root);
+    assert_resolved(compiler.drive(), "the long body reaches the backend product");
+    let main = function_id(&functions, "main", 0);
+    capture
+        .events()
+        .iter()
+        .filter(|event_seen| event_seen.name == event)
+        .filter(|event_seen| {
+            matches!(event_seen.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(main.as_u32()))
+        })
+        .filter_map(|event_seen| match event_seen.measurements.get(measurement) {
+            Some(Value::U64(count)) => Some(*count),
+            _ => None,
+        })
+        .sum()
+}
+
+/// Doubling the body at most doubles `measurement`, with a few units to spare
+/// for the constant per-body part. A shape that needs none of the work counts
+/// zero, which doubles to zero.
+fn assert_doubling_at_most_doubles(shape: &str, what: &str, event: &[&'static str], measurement: &str) {
+    let one = long_body_measurement(long_body_source(shape, 40), event, measurement);
+    let two = long_body_measurement(long_body_source(shape, 80), event, measurement);
+    assert!(
+        two <= 2 * one + 16,
+        "{shape}: doubling the body took {what} from {one} to {two}"
+    );
+}
+
+/// The ownership overlap checks a long body runs, over tuple elements and over
+/// summed call results, grow at most in step with the body. This pins the
+/// storage-sharing lookup only: a value is set against the values its storage
+/// roots lead to. It says nothing about the other per-body jobs.
+#[test]
+fn compiler2_ownership_overlap_checks_follow_the_length_of_a_long_body() {
+    for shape in ["tuple", "seq"] {
+        assert_doubling_at_most_doubles(
+            shape,
+            "ownership overlap checks",
+            &["fz", "compiler2", "lowered_body", "ownership"],
+            "pairs_compared",
+        );
+    }
+}
+
+/// The steps runtime demand examines to find where a value comes from, or
+/// whether it is called, grow at most in step with a long body. The question
+/// is asked of the closures a body holds across its calls, so the shape is a
+/// body of closures. This pins the value-source lookup only: each value asked
+/// costs its own definition, not a scan of the body. It says nothing about the
+/// walk's other work.
+#[test]
+fn compiler2_runtime_demand_value_source_lookups_follow_the_length_of_a_long_body() {
+    assert_doubling_at_most_doubles(
+        "pair",
+        "value sources inspected",
+        &["fz", "compiler2", "runtime_demand", "walk"],
+        "sources_inspected",
+    );
+}
+
 /// Source for the join-walk probe: `if`, `case`, `cond` and `with` chained in
 /// one body, each result checked right after it by `check/1`. Every construct lowers to
 /// one shared resume entry that both arms flow into, so this body

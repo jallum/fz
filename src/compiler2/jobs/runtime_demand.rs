@@ -96,6 +96,8 @@ struct DerivedExecutableDemand {
     demand: ExecutableRuntimeDemand,
     call_return_demands: HashMap<CallSiteId, RuntimeDemand>,
     callable_flows: CallableFlowBuilder,
+    /// How many (entry, outgoing demand) pairs the walk visited.
+    entries_walked: u64,
 }
 
 /// One walk's memo: an entry reached again with the same outgoing demand
@@ -246,13 +248,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let mut callable_target_reads = HashSet::default();
     let mut runtime_demand_evaluations = 0;
     let (mut derived, plans, unresolved_construction_targets) = loop {
-        let derived = derive_up_before_down(
-            world.types(),
-            tel,
-            &mut input,
-            calls_itself,
-            &mut runtime_demand_evaluations,
-        );
+        let derived = derive_up_before_down(world.types(), &mut input, calls_itself, &mut runtime_demand_evaluations);
         let (plans, requested, unresolved) =
             plan_callable_flows(world, &input, &derived.callable_flows, &derived.demand);
         callable_target_reads.extend(requested);
@@ -297,6 +293,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         }
         break (derived, plans, unresolved);
     };
+    let derived_entries_walked = derived.entries_walked;
     let returns_awaiting_answers = callsite_returns_reaching(&input.facts, &answers.unanswered);
     let return_contributions =
         call_return_demand_contributions(&input.facts, &derived.call_return_demands, &HashSet::default());
@@ -393,6 +390,12 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         &reads,
         runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
     );
+    emit_runtime_demand_walk(
+        tel,
+        executable.activation.function,
+        derived_entries_walked,
+        input.facts.sources_inspected.get(),
+    );
     let inputs_changed = if blocked {
         world.extend_runtime_demand_inputs(executable.clone(), demand.input_demands.clone())
     } else {
@@ -475,14 +478,13 @@ impl CalleeAnswers {
 /// computed, from that stable answer.
 fn derive_up_before_down(
     types: &Types,
-    tel: &impl Telemetry,
     input: &mut RuntimeDemandFormulaInput<'_>,
     calls_itself: bool,
     evaluations: &mut u64,
 ) -> DerivedExecutableDemand {
     loop {
         *evaluations += 1;
-        let derived = derive_executable_runtime_demand(types, tel, input);
+        let derived = derive_executable_runtime_demand(types, input);
         if !calls_itself || input.current.target_inputs.get(input.member) == Some(&derived.demand.input_demands) {
             return derived;
         }
@@ -1134,19 +1136,17 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// visited. A join reached again with a demand the walk table already
 /// answered costs nothing further, so this count grows with the entries the
 /// body contains rather than with the number of paths that reach them.
-fn emit_runtime_demand_walk(tel: &impl Telemetry, function: FunctionId, entries_walked: u64) {
+/// `sources_inspected` counts the steps and tails examined to find where a
+/// value comes from or whether it is called: one per value asked.
+fn emit_runtime_demand_walk(tel: &impl Telemetry, function: FunctionId, entries_walked: u64, sources_inspected: u64) {
     tel.dispatch(
         &["fz", "compiler2", "runtime_demand", "walk"],
-        &crate::measurements! { entries_walked: entries_walked },
+        &crate::measurements! { entries_walked: entries_walked, sources_inspected: sources_inspected },
         &crate::metadata! { function_id: u64::from(function.as_u32()) },
     );
 }
 
-fn derive_executable_runtime_demand(
-    types: &Types,
-    tel: &impl Telemetry,
-    input: &RuntimeDemandFormulaInput,
-) -> DerivedExecutableDemand {
+fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaInput) -> DerivedExecutableDemand {
     let executable = &input.member;
     let facts = &input.facts;
     let demands = &input.current;
@@ -1175,11 +1175,11 @@ fn derive_executable_runtime_demand(
             })
             .collect();
         read_input_demands_against(facts, &mut out.input_demands, executable.activation.inputs(types));
-        emit_runtime_demand_walk(tel, executable.activation.function, 0);
         return DerivedExecutableDemand {
             demand: out,
             call_return_demands,
             callable_flows: CallableFlowBuilder::new(),
+            entries_walked: 0,
         };
     }
     let LoweredBody::Clauses { clauses, entries, .. } = &facts.body;
@@ -1238,12 +1238,12 @@ fn derive_executable_runtime_demand(
     }
 
     read_input_demands_against(facts, &mut out.input_demands, input.joined_inputs);
-    emit_runtime_demand_walk(tel, executable.activation.function, walks.entries_walked);
 
     DerivedExecutableDemand {
         demand: out,
         call_return_demands,
         callable_flows,
+        entries_walked: walks.entries_walked,
     }
 }
 
@@ -1722,28 +1722,15 @@ fn continuation_capture_demand(
         && facts.callable_origin(capture).is_none()
         && value_is_callable(facts, capture)
         && value_depends_on_callsite_return(facts, capture)
-        && value_is_closure_callee(facts.body, capture)
+        && {
+            facts.sources_inspected.set(facts.sources_inspected.get() + 1);
+            facts.value_sources.is_closure_callee(capture)
+        }
     {
         demand.callable.escape = true;
     }
     record_first_class_boundary_demand(facts, callable_flows, capture, &demand, None);
     demand
-}
-
-fn value_is_closure_callee(body: &LoweredBody, value: ValueId) -> bool {
-    let LoweredBody::Clauses { clauses, entries, .. } = body;
-    clauses
-        .iter()
-        .any(|clause| tail_closure_callee(&clause.entry, entries, value))
-        || entries
-            .iter()
-            .any(|entry| matches!(&entry.tail, LoweredTail::ClosureCall { callee, .. } if *callee == value))
-}
-
-fn tail_closure_callee(entry_id: &ControlEntryId, entries: &[LoweredEntry], value: ValueId) -> bool {
-    entries
-        .get(entry_id.as_u32() as usize)
-        .is_some_and(|entry| matches!(&entry.tail, LoweredTail::ClosureCall { callee, .. } if *callee == value))
 }
 
 fn value_depends_on_callsite_return(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> bool {
@@ -1774,31 +1761,13 @@ fn callsite_returns_feeding(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> H
                 }
             }
         }
-        let LoweredBody::Clauses { entries, .. } = &facts.body;
-        for step in entries.iter().flat_map(|entry| entry.steps.iter()) {
+        facts.sources_inspected.set(facts.sources_inspected.get() + 1);
+        if let Some(step) = facts.body.value_definition(value) {
             push_step_sources(step, value, &mut pending);
         }
-        pending.extend(
-            entries
-                .iter()
-                .filter_map(|entry| decision_source_of(&entry.tail, value)),
-        );
+        pending.extend(facts.value_sources.carved_from(value));
     }
     feeding
-}
-
-/// The input an inline decision carves `value` out of when it hands `value`
-/// to one of its arms.
-fn decision_source_of(tail: &LoweredTail, value: ValueId) -> Option<ValueId> {
-    let LoweredTail::Dispatch { inputs, dispatch, .. } = tail else {
-        return None;
-    };
-    dispatch
-        .outcomes
-        .iter()
-        .flat_map(|edge| edge.arguments.iter())
-        .find(|argument| argument.parameter == value)
-        .map(|argument| inputs[subject_input_ordinal(&dispatch.plan, argument.subject) as usize])
 }
 
 /// Appends to `out` the values `step` reads to define `value`; appends nothing
@@ -2132,10 +2101,6 @@ fn input_demand_through_subject(
             }
         }
     }
-}
-
-fn subject_input_ordinal(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> u32 {
-    input_demand_through_subject(plan, subject, RuntimeDemand::ignore()).0
 }
 
 /// A dispatch demand as a runtime demand. A tuple whose fields are read is
