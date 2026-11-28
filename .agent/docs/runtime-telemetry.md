@@ -78,9 +78,9 @@ signature:    (&PidId, &Process)
 `ExitRecord` is the test-side projection: `{ pid, halt_value: i64,
 bytes_used: usize, raises_delivered: u64, reduction_yields: u64,
 failed: bool, dtors_dispatched: u64, old_targets_copied: u64 }`. `failed` is
-`Process::ended_in_failure`: whether the process ended through an uncaught raise
-with a non-zero exit status (see [exceptions](exceptions.md)); an exit with a
-shutdown reason of status 0 ends a process without failing it. A failed
+`Process::ended_in_failure`: whether the process ended with a non-zero exit
+status (see [process-exit](process-exit.md)); an exit with a shutdown reason of
+status 0 ends a process without failing it. A failed
 process's `halt_value` is not a return value. `raises_delivered` counts the
 raises a handler took in this process, and `reduction_yields` the times its
 reduction budget ran out and it yielded to the scheduler. `write_line` also
@@ -99,8 +99,8 @@ is counted on the cold path that takes the copy and allocates nothing of its own
 `ProcessExitCapture`
 builds it during dispatch by reading the live process. `write_line` reads the
 same fields when it renders the event, nested under
-`"process":{"opaque_type":"fz_runtime::process::Process",...}` with `failed` as
-a JSON boolean. The emitter does not traverse the process for telemetry.
+`"process":{"opaque_type":"fz_runtime::process::Process",...}` with `exit` as the
+class the process ended in (`normal`, `shutdown`, `error`, `throw` or `exit`). The emitter does not traverse the process for telemetry.
 
 Retention is not a per-process figure. What a program reused in place or
 replaced is counted at its reuse sites and reported by

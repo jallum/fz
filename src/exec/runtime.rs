@@ -135,6 +135,10 @@ extern "C" fn spawn_hook_thunk<T: Telemetry + ?Sized>(
     spawn_closure_via::<T>(sender, scheduler, closure_bits)
 }
 
+extern "C" fn alive_hook_thunk<T: Telemetry + ?Sized>(scheduler: *mut (), pid: u32) -> bool {
+    unsafe { &*(scheduler as *mut Runtime<'_, T>) }.tasks.get(pid).is_some()
+}
+
 extern "C" fn send_hook_thunk<T: Telemetry + ?Sized>(
     sender: *mut Process,
     scheduler: *mut (),
@@ -306,6 +310,7 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             output_context: output.as_ptr(),
             spawn: Some(spawn_hook_thunk::<T>),
             send: Some(send_hook_thunk::<T>),
+            alive: Some(alive_hook_thunk::<T>),
             fault: Some(fz_runtime::failure::STDERR_FAULT_HOOK),
             halt: Some(halt_hook::<Self>()),
             raise: Some(raise_hook_thunk::<T>),

@@ -172,6 +172,12 @@ pub(crate) struct IrInterpRuntime {
     /// runtime that hands out a trampoline owns the module it lives in.
     variadic_trampolines: Option<Box<extern_call::VariadicTrampolines>>,
     counts: InterpRan,
+    /// The handler of the program's entry, which a process with none of its
+    /// own is delivered: its executable and the entry that runs the handler.
+    fallback: Option<(
+        Rc<crate::compiler2::BackendExecutable>,
+        crate::compiler2::ControlEntryId,
+    )>,
 }
 
 impl IrInterpRuntime {
@@ -188,6 +194,7 @@ impl IrInterpRuntime {
             current_proc: std::ptr::null_mut(),
             callback_error: None,
             variadic_trampolines: None,
+            fallback: None,
             counts: InterpRan::default(),
         }
     }

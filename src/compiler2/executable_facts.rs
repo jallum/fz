@@ -1087,7 +1087,7 @@ fn collect_return_origins(body: &LoweredBody, analysis: &ActivationAnalysis) -> 
                     pending.push(target);
                 }
             }
-            LoweredTail::Try { body, handler } => pending.extend([*body, *handler]),
+            LoweredTail::Try { body, handler, .. } => pending.extend([*body, *handler]),
             LoweredTail::Unreachable => {}
         }
     }

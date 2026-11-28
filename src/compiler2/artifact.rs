@@ -1469,6 +1469,8 @@ pub enum BackendTail {
     Try {
         body: ControlEntryId,
         handler: ControlEntryId,
+        /// Whether the handler is the program's bottom handler.
+        bottom: bool,
     },
 }
 
@@ -1518,7 +1520,7 @@ impl BackendTail {
                 .collect(),
             // The body is entered by the function that pushes the handler record;
             // only a raise, delivered by the runtime, reaches the handler.
-            Self::Try { body, handler } => vec![(*body, EntryTransfer::Direct), (*handler, EntryTransfer::Runtime)],
+            Self::Try { body, handler, .. } => vec![(*body, EntryTransfer::Direct), (*handler, EntryTransfer::Runtime)],
             Self::Unreachable => Vec::new(),
         }
     }
@@ -1980,13 +1982,20 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
                 handler: left_handler,
                 captures: left_captures,
                 body: left_body,
+                bottom: left_bottom,
             },
             IrTerm::Try {
                 handler: right_handler,
                 captures: right_captures,
                 body: right_body,
+                bottom: right_bottom,
             },
-        ) => left_handler == right_handler && left_captures == right_captures && left_body == right_body,
+        ) => {
+            left_handler == right_handler
+                && left_captures == right_captures
+                && left_body == right_body
+                && left_bottom == right_bottom
+        }
         (
             IrTerm::ReceiveMatched {
                 ident: left_ident,

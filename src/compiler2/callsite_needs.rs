@@ -428,7 +428,7 @@ impl Walk<'_, '_> {
                     self.entry(after.entry, outgoing);
                 }
             }
-            LoweredTail::Try { body, handler } => {
+            LoweredTail::Try { body, handler, .. } => {
                 self.entry(*body, outgoing);
                 self.entry(*handler, outgoing);
             }

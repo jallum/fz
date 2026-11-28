@@ -1021,12 +1021,12 @@ fn a_scheduler_sleep_renders_its_wait_in_nanoseconds() {
 }
 
 #[test]
-fn process_exited_says_whether_the_process_failed() {
+fn process_exited_names_how_the_process_ended() {
     use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission, RunFailure};
 
-    for ((source, failed), jit) in [
-        ("def main(), do: 0\n", false),
-        ("def main(), do: raise(\"boom\")\n", true),
+    for ((source, class), jit) in [
+        ("def main(), do: 0\n", "normal"),
+        ("def main(), do: raise(\"boom\")\n", "error"),
     ]
     .into_iter()
     .flat_map(|case| [(case, false), (case, true)])
@@ -1051,7 +1051,7 @@ fn process_exited_says_whether_the_process_failed() {
             compiler.run_root_interp(root).map(|_| ())
         }
         .is_err_and(|failure| failure == RunFailure::MainFailed);
-        assert_eq!(main_failed, failed, "jit: {jit}");
+        assert_eq!(main_failed, class == "error", "jit: {jit}");
         drop(compiler);
 
         let output = String::from_utf8(buf.borrow().clone()).unwrap();
@@ -1060,8 +1060,8 @@ fn process_exited_says_whether_the_process_failed() {
             .find(|line| line.contains("\"process_exited\""))
             .expect("the main process exits through the exit event");
         assert!(
-            exited.contains(&format!("\"failed\":{failed}")),
-            "the exit event carries `failed: {failed}` (jit: {jit}): {exited}"
+            exited.contains(&format!("\"exit\":\"{class}\"")),
+            "the exit event carries `exit: {class}` (jit: {jit}): {exited}"
         );
     }
 }

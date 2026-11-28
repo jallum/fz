@@ -2255,7 +2255,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     },
                 )
             }
-            BackendTail::Try { body, handler } => {
+            BackendTail::Try { body, handler, bottom } => {
                 let executable_index = self
                     .program
                     .executable_index(&executable.key, self.world.types())
@@ -2280,6 +2280,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     handler: handler_fn,
                     captures,
                     body: body_block,
+                    bottom: *bottom,
                 });
                 ctx.current_block = body_block;
                 let body_args = self.entry_capture_args(ctx, executable, entries, *body, env)?;

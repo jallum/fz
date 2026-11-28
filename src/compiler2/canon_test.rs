@@ -435,8 +435,10 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
             570, // actor_ring
             // The ring's `got == 5` compares a mailbox value, so all three
             // reachable `==` clauses emit: `fz_op_eq_ii`, `fz_op_eq_fi` and
-            // the `any`/`any` `fz_op_eq`.
-            40,
+            // the `any`/`any` `fz_op_eq`. `spawn` hands its closure to the
+            // runtime as it is, so no wrapper lambda or handler specialization
+            // stands beside each spawned closure.
+            27,
         ),
         (
             571, // enum_predicate_search

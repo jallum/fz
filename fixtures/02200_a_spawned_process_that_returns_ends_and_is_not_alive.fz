@@ -1,0 +1,25 @@
+#---
+# purpose: "a spawned process whose function returns ends, and its pid is no longer alive"
+# oracle: self
+# oracle.stamp: 8a9552c65dab9087
+#---
+defmodule Main do
+  def await_end(pid) do
+    if Process.alive?(pid), do: await_end(pid), else: :ok
+  end
+
+  def main() do
+    me = self()
+    pid = spawn(fn ->
+      send(me, :ending)
+      :done
+    end)
+    receive do
+      :ending -> await_end(pid)
+    end
+    IO.inspect(Process.alive?(pid))
+    IO.inspect(:parent_continues)
+  end
+end
+
+Main.main()

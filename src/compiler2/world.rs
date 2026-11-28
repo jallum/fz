@@ -4507,6 +4507,12 @@ impl World {
         function.display_name()
     }
 
+    /// Whether `function` is the program's entry, `__entry__/0`.
+    pub(crate) fn is_program_entry(&self, function: FunctionId) -> bool {
+        let reference = self.function_ref(function);
+        reference.is_named(super::source_publish::PROGRAM_ENTRY) && reference.arity == 0
+    }
+
     /// The function whose defining file also defines `function`: a program's
     /// entry is published by the file that has `main/0`, and every other
     /// function by the file that writes it.

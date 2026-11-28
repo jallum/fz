@@ -37,6 +37,10 @@ pub type SpawnHook = extern "C" fn(sender: *mut Process, scheduler: *mut (), clo
 pub type SendHook =
     extern "C" fn(sender: *mut Process, scheduler: *mut (), receiver_pid: u32, msg_word: u64, msg_kind: u64);
 
+/// The liveness hook: whether `pid` names a process that has not exited. A pid
+/// names one process, so a pid whose slot a later process took is not alive.
+pub type AliveHook = extern "C" fn(scheduler: *mut (), pid: u32) -> bool;
+
 /// The fault sink: where a failing process's line goes. `fz_panic` renders
 /// the line and passes it here with the context's scheduler handle; the sink
 /// decides only the destination (stderr for a running program, a compile

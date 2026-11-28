@@ -1620,7 +1620,7 @@ fn collect_entry_live_demands(
                 record_entry_capture_demands(out, target, shared);
             }
         }
-        LoweredTail::Try { body, handler } => {
+        LoweredTail::Try { body, handler, .. } => {
             for target in [*body, *handler] {
                 merge_live_demands(
                     &mut live,

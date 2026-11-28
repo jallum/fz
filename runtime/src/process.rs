@@ -100,19 +100,23 @@ pub struct Process {
     /// through it, so two schedulers can be live at once.
     pub ctx: *mut ExecCtx,
     pub halt_value: i64,
-    /// Whether the process ended by a raise no handler took: set only by the
-    /// raise route, never inferred from `halt_value`. An exit with a shutdown
-    /// reason ends a process this way too, with status 0.
-    pub failed: bool,
     /// Whether the code running must unwind to the quantum entry: the process
-    /// failed, or a raise delivered a handler. Compiled code reads only this
-    /// word after a call that may raise; it is `failed || delivered.is_some()`,
-    /// kept so by `fail`, `deliver_handler` and `run_quantum`.
+    /// ended, or a raise delivered a handler. Compiled code reads only this
+    /// word after a call that may raise; it is `has_ended() ||
+    /// delivered.is_some()`, kept so by `end_with`, `deliver_handler` and
+    /// `run_quantum`.
     pub unwinding: bool,
-    /// The status a process that ended by an uncaught raise leaves: 1, or what
-    /// the exit's shutdown reason says. Drivers read it at the exit boundary
-    /// for the main process; it is 0 until the process fails.
-    pub exit_status: i32,
+    /// Why the process ended, once something ended it other than its function
+    /// returning: the value Elixir gives an exit signal as its reason. A
+    /// return leaves it empty until the scheduler's exit step settles it as
+    /// `:normal` (`settle_exit_reason`). A collection forwards it.
+    pub exit_reason: Option<Stored>,
+    /// Which kind of ending `exit_reason` is, as the exit event names it.
+    pub exit_class: ExitClass,
+    /// Whether `exit_reason` is an error's reason the process has not yet
+    /// ended with: the fallback handler is running to word the error, and
+    /// `fz_end_uncaught` ends the process from that reason.
+    pub fallback_running: bool,
     /// Node-global state shared by every Process in this execution context:
     /// the atom table and the per-fn frame-size table. Cloned (`Rc`) into each
     /// process, so spawn is a pointer copy, not a table copy. The atom table is
@@ -282,6 +286,7 @@ struct ProcessRoots<'a, T: Roots + ?Sized> {
     park_frame: Option<&'a mut AnyValueRef>,
     delivered: &'a mut Option<ClosureRef>,
     handlers: &'a mut HandlerStack,
+    exit_reason: &'a mut Option<Stored>,
     transient: &'a mut T,
 }
 
@@ -298,7 +303,49 @@ impl<T: Roots + ?Sized> Roots for ProcessRoots<'_, T> {
         }
         self.handlers
             .for_each_capture(|slot, kind| unsafe { forwarder.forward_slot(slot, kind) });
+        if let Some(stored) = self.exit_reason {
+            let kind = ValueKind::new(stored.kind as u8).expect("an exit reason is a value");
+            unsafe { forwarder.forward_slot(&mut stored.word, kind) };
+        }
         self.transient.forward_into(forwarder);
+    }
+}
+
+/// The program's bottom handler, which a process that has none of its own is
+/// delivered: the handler its first process runs under.
+pub enum Fallback {
+    /// A copy of the compiled handler's record image, with the continuation
+    /// it would return to cleared: the handler never returns. The words are
+    /// 16-aligned like a heap object.
+    Compiled(Box<[u128]>),
+    /// The interpreter holds the handler as a frame, which it keeps itself.
+    Interpreter,
+}
+
+/// How a process ended, as the exit event names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitClass {
+    /// The function returned, or the process exited with `:normal`.
+    Normal,
+    /// The process exited with `:shutdown` or `{:shutdown, _}`.
+    Shutdown,
+    /// An error nothing caught.
+    Error,
+    /// A throw nothing caught.
+    Throw,
+    /// An exit with any other reason.
+    Exit,
+}
+
+impl ExitClass {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Shutdown => "shutdown",
+            Self::Error => "error",
+            Self::Throw => "throw",
+            Self::Exit => "exit",
+        }
     }
 }
 
@@ -500,6 +547,12 @@ pub struct Node {
     pub runtime_allocs: RuntimeAllocCounts,
     /// What the runtime's own reuse sites have done for the program.
     pub runtime_reuses: RuntimeReuseCounts,
+    /// The id of `:normal`, the reason a process that returns ends with;
+    /// interned when the node is built so that no ending interns it.
+    normal_atom: u32,
+    /// The handler a process with none of its own is delivered, once the
+    /// program has registered one.
+    fallback: RefCell<Option<Fallback>>,
 }
 
 /// A bitstring literal's bytes and bit length; one object exists per key.
@@ -530,8 +583,11 @@ struct ClosureOrigin {
 
 impl Node {
     pub fn new(atoms: Vec<AtomName>) -> Self {
+        let mut table = AtomTable::new(atoms);
+        let normal_atom = table.intern("normal");
         Self {
-            atoms: RefCell::new(AtomTable::new(atoms)),
+            atoms: RefCell::new(table),
+            normal_atom,
             closure_denotations: RefCell::new(HashMap::new()),
             static_closures: RefCell::new(HashMap::new()),
             static_bitstrings: RefCell::new(HashMap::new()),
@@ -539,6 +595,32 @@ impl Node {
             struct_readings: Default::default(),
             runtime_allocs: RuntimeAllocCounts::default(),
             runtime_reuses: RuntimeReuseCounts::default(),
+            fallback: RefCell::new(None),
+        }
+    }
+
+    pub fn normal_atom(&self) -> u32 {
+        self.normal_atom
+    }
+
+    /// Register the handler a process with none of its own is delivered: the
+    /// program's bottom handler. A program registers one, once.
+    pub fn register_fallback(&self, fallback: Fallback) {
+        let previous = self.fallback.borrow_mut().replace(fallback);
+        assert!(previous.is_none(), "a node's fallback handler is registered once");
+    }
+
+    pub fn has_fallback(&self) -> bool {
+        self.fallback.borrow().is_some()
+    }
+
+    /// The registered compiled handler's image, a closure whose captures are
+    /// the ones a handler record holds, or `None` when the program is
+    /// interpreted or registered none.
+    pub fn fallback_image(&self) -> Option<*mut u8> {
+        match self.fallback.borrow_mut().as_mut() {
+            Some(Fallback::Compiled(image)) => Some(image.as_mut_ptr() as *mut u8),
+            _ => None,
         }
     }
 
@@ -634,9 +716,10 @@ impl Node {
         Retention::sum(&self.reuse_site_counts())
     }
 
-    /// No node-global tables: the shape a bare `Process::new` carries.
+    /// The tables a bare `Process::new` carries: the atoms every linked
+    /// program seeds first, and no code.
     pub fn empty() -> Self {
-        Self::new(Vec::new())
+        Self::new(["nil", "true", "false"].map(AtomName::from).to_vec())
     }
 
     pub fn register_closure_denotation(&self, id: ClosureDenotationId, origin: Arc<FunctionDenotation>) {
@@ -892,9 +975,10 @@ impl Process {
             heap: Heap::with_node(SIZE_TABLE[0], schemas, Rc::clone(&node)),
             ctx: null_mut(),
             halt_value: 0,
-            failed: false,
             unwinding: false,
-            exit_status: 0,
+            exit_reason: None,
+            exit_class: ExitClass::Normal,
+            fallback_running: false,
             atom_key_hashes: node.atom_key_hashes_at(),
             atom_name_prefixes: node.atom_name_prefixes_at(),
             node,
@@ -948,11 +1032,45 @@ impl Process {
         self.unwinding = true;
     }
 
-    /// End the process by a raise no handler took, or by a halt, with `status`.
-    pub fn fail(&mut self, status: i32) {
-        self.failed = true;
+    /// End the process with `reason`, a `class` of ending: the one place a
+    /// process that is not returning ends. The code running unwinds to its
+    /// quantum entry and the scheduler's exit step takes it from there.
+    pub fn end_with(&mut self, class: ExitClass, reason: Stored) {
+        self.exit_reason = Some(reason);
+        self.exit_class = class;
+        self.fallback_running = false;
         self.unwinding = true;
-        self.exit_status = status;
+    }
+
+    /// Note the error no handler took: its reason waits as the exit reason
+    /// while the fallback handler words it, and the process has not ended.
+    pub fn pend_error(&mut self, reason: Stored) {
+        self.exit_reason = Some(reason);
+        self.exit_class = ExitClass::Error;
+        self.fallback_running = true;
+    }
+
+    /// Whether the process ended: its reason is final.
+    pub fn has_ended(&self) -> bool {
+        self.exit_reason.is_some() && !self.fallback_running
+    }
+
+    /// Give a process that returned its reason, `:normal`. Every other ending
+    /// set its reason already.
+    pub fn settle_exit_reason(&mut self) {
+        if self.exit_reason.is_none() {
+            self.exit_reason = Some(Stored::of(AnyValue::atom(self.node.normal_atom)));
+        }
+    }
+
+    /// The status the program ends with when this process is its main one:
+    /// what Elixir's command line makes of the reason, 0 for `:normal`,
+    /// `:shutdown` and `{:shutdown, status}`'s own status, 1 for any other.
+    pub fn exit_status(&self) -> i32 {
+        match self.exit_reason {
+            None => 0,
+            Some(reason) => crate::failure::exit_status(self, reason),
+        }
     }
 
     /// Whether a compiled raise delivered a handler the quantum has yet to run.
@@ -973,7 +1091,7 @@ impl Process {
         loop {
             resume(self, closure);
             let delivered = self.delivered.take();
-            self.unwinding = self.failed;
+            self.unwinding = self.has_ended();
             match delivered {
                 Some(handler) => closure = handler.as_ref(),
                 None => break,
@@ -992,17 +1110,17 @@ impl Process {
         self.runnable.map(ClosureRef::as_ref)
     }
 
-    /// Whether an uncaught raise ended the process with a non-zero status. An
-    /// exit with a shutdown reason of 0 ends a process without failing it.
+    /// Whether the process ended with a status other than 0: by an error, a
+    /// throw, an exit nobody shuts down, or a shutdown that names a status.
     pub fn ended_in_failure(&self) -> bool {
-        self.failed && self.exit_status != 0
+        self.exit_status() != 0
     }
 
     /// Whether a `none`-returning call has ended this process's current
-    /// work: it failed, or a raise is waiting for the interpreter's handler
-    /// frame.
+    /// work: it ended, or a raise is waiting for the interpreter's handler
+    /// frame or for the fallback handler's run.
     pub fn diverged(&self) -> bool {
-        self.failed || self.raised.is_some()
+        self.exit_reason.is_some() || self.raised.is_some()
     }
 
     /// Enter an interpreted `try`: the next raise reaches the interpreter's
@@ -1072,6 +1190,7 @@ impl Process {
             park_frame: delivery.park_mut().map(|park| &mut park.frame),
             delivered: &mut self.delivered,
             handlers: &mut self.handlers,
+            exit_reason: &mut self.exit_reason,
             transient,
         };
         self.heap.collect(&mut roots, &mut self.gc_stats)

@@ -1,12 +1,13 @@
 #---
 # purpose: "a spawned process that raises prints its failure line and ends; main carries on and the program exits 0"
 # oracle: self
-# oracle.stamp: ae3a70729f728fe2
+# oracle.stamp: abc65c2a7241482c
 #---
 # Elixir reports the same `** (RuntimeError) child boom` line through its
-# logger, wrapped in a timestamped `[error] Process ... raised an exception`
-# line and a stacktrace, on stderr. The fixture's stdout is the program's own
-# output.
+# logger, behind a timestamped `[error] Process ... raised an exception` line
+# and before a stacktrace, on stderr; fz prints the first two, with no
+# stacktrace. The golden holds the time of day as HH:MM:SS.mmm. The fixture's
+# stdout is the program's own output.
 defmodule Main do
   def main() do
     parent = self()

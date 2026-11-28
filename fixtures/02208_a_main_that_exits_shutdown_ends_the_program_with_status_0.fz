@@ -1,0 +1,14 @@
+#---
+# purpose: "a main that exits with :shutdown ends the program with status 0, as Elixir's command line does"
+# oracle: self
+# oracle.stamp: 52433c9f12c320c1
+#---
+defmodule Main do
+  def main() do
+    IO.inspect(:before)
+    exit(:shutdown)
+    IO.inspect(:unreached)
+  end
+end
+
+Main.main()

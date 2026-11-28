@@ -16,7 +16,9 @@ use cranelift_codegen::ir::TrapCode;
 use cranelift_codegen::ir::{self, AbiParam, BlockArg, InstBuilder, MemFlagsData, Signature, condcodes::IntCC, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_module::FuncId;
-use fz_runtime::failure::{fz_panic, fz_panic_reason, fz_raise_undefined_function, fz_reraise};
+use fz_runtime::failure::{
+    fz_panic, fz_panic_reason, fz_raise_undefined_function, fz_register_fallback_handler, fz_reraise,
+};
 use fz_runtime::ir_runtime::{fz_receive_park_matched, fz_yield_mid_flight_report, fz_yield_slow_path_begin};
 use fz_runtime::process::YIELD_REASON_REDUCTIONS;
 use fz_runtime::process_abi::PROCESS_REDUCTIONS_REMAINING_OFFSET;
@@ -270,7 +272,18 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
             handler,
             captures,
             body: body_block,
-        } => emit_try(body, env, var_env, &edges, cont(), *handler, captures, body_block),
+            bottom,
+        } => emit_try(
+            body,
+            env,
+            var_env,
+            &edges,
+            cont(),
+            *handler,
+            captures,
+            body_block,
+            *bottom,
+        ),
         Term::If {
             cond, then_b, else_b, ..
         } => emit_if(body, var_env, block_map, caller_fn_id, blk.id, cond, then_b, else_b),
@@ -348,6 +361,7 @@ fn emit_try<M: cranelift_module::Module>(
     handler: FnId,
     captures: &[Var],
     body_block: &BlockId,
+    bottom: bool,
 ) -> Result<(), CodegenError> {
     let cont_sid = env
         .body_id_for_fn(handler)
@@ -357,6 +371,12 @@ fn emit_try<M: cranelift_module::Module>(
         .map(|cv| closure_capture_for_var(body, var_env, cv.0))
         .collect();
     ContinuationPayload::from_parts(env, cont_sid, cap_bindings).push_handler_record(body, cont_param);
+    if bottom {
+        // The program's bottom handler: a process with none of its own is
+        // delivered a copy of it.
+        let process = body.process_arg();
+        runtime_call!(body, fz_register_fallback_handler, [process]);
+    }
     edges.emit(body, var_env, body_block, &[])
 }
 

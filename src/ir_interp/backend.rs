@@ -40,7 +40,7 @@ use fz_runtime::ir_runtime::{
 };
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use fz_runtime::output::{EXPAND_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, WARN_HOOK};
-use fz_runtime::process::{Disposition, Process, ProcessState};
+use fz_runtime::process::{Disposition, Fallback, Process, ProcessState};
 use fz_runtime::sched::spawn_copying;
 use fz_runtime::sched::{ProbeOutcome, SendProbe, drain_in_queue, gift_match, gift_message, self_send};
 use fz_runtime::sched_core::{
@@ -646,6 +646,11 @@ extern "C" fn interp_spawn_hook<T: Telemetry + ?Sized>(
     }
 }
 
+extern "C" fn interp_alive_hook<T: Telemetry + ?Sized>(scheduler: *mut (), pid: u32) -> bool {
+    let adapter = unsafe { &mut *(scheduler as *mut BackendSchedulerAdapter<T>) };
+    unsafe { &*adapter.runtime }.tasks.get(pid).is_some()
+}
+
 extern "C" fn interp_send_hook<T: Telemetry + ?Sized>(
     sender: *mut Process,
     scheduler: *mut (),
@@ -700,6 +705,7 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
         output_context: output.as_ptr(),
         spawn: Some(interp_spawn_hook::<T>),
         send: Some(interp_send_hook::<T>),
+        alive: Some(interp_alive_hook::<T>),
         fault: Some(match run {
             BackendRun::Program => fz_runtime::failure::STDERR_FAULT_HOOK,
             BackendRun::Macro => macro_fault_hook::<T>,
@@ -1710,8 +1716,11 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
             );
             Ok(BackendEvalTransition::Blocked)
         }
-        BackendTail::Try { body, handler } => {
+        BackendTail::Try { body, handler, bottom } => {
             let mut continuations = continuations;
+            if *bottom {
+                register_bottom_handler(runtime, transport, entries, executable, *handler)?;
+            }
             continuations.push(BackendContinuation {
                 executable: executable.clone(),
                 entry: *handler,
@@ -1733,6 +1742,27 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
             entry_id.as_u32()
         )),
     }
+}
+
+/// Keep the handler of the program's bottom `try` as the handler any process
+/// with none of its own is delivered. The first process enters it once, and
+/// it captures nothing: a process that never ran the `try` has no frame to
+/// give it.
+fn register_bottom_handler(
+    runtime: &mut IrInterpRuntime,
+    transport: &TransportStore,
+    entries: &[BackendEntry],
+    executable: &Rc<BackendExecutable>,
+    handler: crate::compiler2::ControlEntryId,
+) -> Result<(), String> {
+    if !continuation_capture_ids(transport, entries, handler)?.is_empty() {
+        return Err("the program's bottom handler captures nothing".to_string());
+    }
+    runtime.fallback = Some((executable.clone(), handler));
+    unsafe { &*runtime.cur_proc() }
+        .node
+        .register_fallback(Fallback::Interpreter);
+    Ok(())
 }
 
 /// A receive hit: the winning outcome's index and its roots, the outermost
@@ -2584,6 +2614,21 @@ fn exception_fields<'a>(program: &'a BackendProgram, module: &ModuleName) -> Res
 /// calls the raise unwound, and the handler entry runs with the raise's kind,
 /// value, reason and exception name as its params. With no handler the process has
 /// failed and nothing after it runs.
+/// The frame that runs the program's bottom handler for a process with none
+/// of its own.
+fn bottom_handler_frame(runtime: &IrInterpRuntime) -> Result<BackendContinuation, String> {
+    let (executable, entry) = runtime
+        .fallback
+        .as_ref()
+        .ok_or("a raise delivered to the interpreter has its handler frame")?;
+    Ok(BackendContinuation {
+        executable: executable.clone(),
+        entry: *entry,
+        env: Frame::sized(executable.value_count),
+        handler: true,
+    })
+}
+
 fn after_panic(
     runtime: &mut IrInterpRuntime,
     transport: &TransportStore,
@@ -2594,13 +2639,23 @@ fn after_panic(
         return Ok(BackendEvalTransition::Failed);
     };
     let frame = loop {
-        let frame = continuations
-            .pop()
-            .expect("a raise delivered to the interpreter has its handler frame");
-        if frame.handler {
-            break frame;
+        match continuations.pop() {
+            Some(frame) if frame.handler => break frame,
+            Some(_) => {}
+            None => break bottom_handler_frame(runtime)?,
         }
     };
+    if runtime
+        .fallback
+        .as_ref()
+        .is_some_and(|(executable, entry)| Rc::ptr_eq(executable, &frame.executable) && *entry == frame.entry)
+    {
+        // SAFETY: the current process is the one the raise came from.
+        let process = unsafe { &mut *runtime.cur_proc() };
+        if !process.fallback_running {
+            fz_runtime::failure::pend_error(process, raised.reason);
+        }
+    }
     let executable = frame.executable.as_ref();
     let BackendBody::Clauses { entries, .. } = &executable.body else {
         return Err(format!(

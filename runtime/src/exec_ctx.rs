@@ -19,8 +19,8 @@
 
 use crate::process::Process;
 use crate::scheduler_hooks::{
-    ExpandHook, FaultHook, HaltHook, OutputHook, RaiseHook, SendHook, SpawnHook, TimerCancelHook, TimerScheduleHook,
-    WarnHook,
+    AliveHook, ExpandHook, FaultHook, HaltHook, OutputHook, RaiseHook, SendHook, SpawnHook, TimerCancelHook,
+    TimerScheduleHook, WarnHook,
 };
 use std::ptr::{null, null_mut};
 
@@ -59,6 +59,8 @@ pub struct ExecCtx {
     pub spawn: Option<SpawnHook>,
     pub send: Option<SendHook>,
     pub fault: Option<FaultHook>,
+    /// Where `Process.alive?/1` asks the scheduler's process table.
+    pub alive: Option<AliveHook>,
     /// Where `System.halt/1` ends the program; `None` when the scheduler has
     /// no program to end.
     pub halt: Option<HaltHook>,
@@ -88,6 +90,7 @@ impl ExecCtx {
             output_context: null(),
             spawn: None,
             send: None,
+            alive: None,
             fault: None,
             halt: None,
             raise: None,

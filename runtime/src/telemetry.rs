@@ -356,7 +356,7 @@ fn write_collection(out: &mut String, collection: Collection, stats: &GcStats, h
 fn write_process_exited(out: &mut String, process: &Process) {
     write!(
         out,
-        "\"pid\":{},\"process\":{{\"opaque_type\":\"{}\",\"bytes_used\":{},\"binaries_shared\":{},\"raises_delivered\":{},\"reduction_yields\":{},\"parks\":{},\"dtors_dispatched\":{},\"old_targets_copied\":{},\"halt_value\":{},\"failed\":{}}}",
+        "\"pid\":{},\"process\":{{\"opaque_type\":\"{}\",\"bytes_used\":{},\"binaries_shared\":{},\"raises_delivered\":{},\"reduction_yields\":{},\"parks\":{},\"dtors_dispatched\":{},\"old_targets_copied\":{},\"halt_value\":{},\"exit\":\"{}\"}}",
         process.pid,
         std::any::type_name::<Process>(),
         process.heap.bytes_used(),
@@ -367,7 +367,7 @@ fn write_process_exited(out: &mut String, process: &Process) {
         process.dtors_dispatched,
         process.heap.old_targets_copied(),
         process.halt_value,
-        process.failed
+        process.exit_class.name()
     )
     .unwrap();
 }

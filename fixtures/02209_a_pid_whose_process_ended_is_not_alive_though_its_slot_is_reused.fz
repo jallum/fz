@@ -1,0 +1,33 @@
+#---
+# purpose: "a pid names one process: after it ends it stays not alive while a later process lives in the same table slot"
+# oracle: self
+# oracle.stamp: 09773e166c4f108b
+#---
+defmodule Main do
+  def await_end(pid) do
+    if Process.alive?(pid), do: await_end(pid), else: :ok
+  end
+
+  def main() do
+    me = self()
+    first = spawn(fn ->
+      send(me, :ending)
+    end)
+    receive do
+      :ending -> await_end(first)
+    end
+    second = spawn(fn ->
+      receive do
+        :stop -> send(me, :ending)
+      end
+    end)
+    IO.inspect({Process.alive?(first), Process.alive?(second)})
+    send(second, :stop)
+    receive do
+      :ending -> await_end(second)
+    end
+    IO.inspect({Process.alive?(first), Process.alive?(second)})
+  end
+end
+
+Main.main()

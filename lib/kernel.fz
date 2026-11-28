@@ -788,15 +788,7 @@ defmodule Kernel do
 
   """
   @spec spawn((-> any)) :: pid
-  def spawn(fun) do
-    fz_spawn(fn ->
-      try do
-        fun.()
-      rescue
-        exception -> Exception.__uncaught__(exception)
-      end
-    end)
-  end
+  def spawn(fun), do: fz_spawn(fun)
 
   extern "fz" defp fz_spawn((-> any)) :: pid
 

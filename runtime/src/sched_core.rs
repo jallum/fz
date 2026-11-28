@@ -180,8 +180,9 @@ pub trait Scheduler {
 /// clears the quantum's yield reasons. A halted process is not collected: it
 /// is marked Exited and releases every stub on its off-heap chain, since nothing is
 /// live. Every destructor the collection or the exit queued then runs through `scheduler`,
-/// `process.dtors_dispatched` counts them, the exit is observed, and the scheduler
-/// retires the process last.
+/// `process.dtors_dispatched` counts them, the process's exit reason is settled and
+/// the exit is observed, and the scheduler retires the process last. This is the one
+/// place every process's end passes through.
 pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) -> Disposition {
     let disposition = process.quantum_end();
     if disposition == Disposition::Parked {
@@ -207,9 +208,11 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
     }
     drain_destructors(scheduler, process);
     if disposition == Disposition::Exited {
-        scheduler
-            .core()
-            .process_ended(process.pid, process.exit_status, process.halt_value);
+        process.settle_exit_reason();
+        // Whatever the process's end does to others (links, monitors) goes
+        // here, between its reason being known and its release.
+        let status = process.exit_status();
+        scheduler.core().process_ended(process.pid, status, process.halt_value);
         scheduler.observe(RuntimeEvent::ProcessExited(process));
         scheduler.retire(process);
     }

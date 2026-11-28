@@ -7,7 +7,7 @@ use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::Innermost;
 use crate::handler_stack::handler_stack_test::push_template;
 use crate::heap::{Schema, SchemaRegistry};
-use crate::process::ClosureRef;
+use crate::process::{ClosureRef, ExitClass};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::slice;
@@ -15,6 +15,7 @@ use std::slice;
 fn with_process<R>(f: impl FnOnce(&mut Process) -> R) -> R {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let mut process = Box::new(Process::new(schemas));
+    process.pid = crate::sched_core::MAIN_PID;
     // A linked module seeds the reserved atom ids first; this bare process does not.
     for reserved in ["nil", "true", "false"] {
         process.node.intern_atom(reserved);
@@ -70,7 +71,7 @@ fn exception(process: &mut Process, name: &str, message: &str) -> AnyValue {
 }
 
 fn line(process: &mut Process, kind: RaiseKind, value: AnyValue) -> Option<String> {
-    failure_line(process, kind, value)
+    failure_line(process, kind, value, true)
 }
 
 /// `fz_panic` called as compiled code calls it: with the value's word and kind.
@@ -155,11 +156,11 @@ fn a_panic_hands_its_line_to_the_fault_sink_marks_the_process_failed_and_returns
         };
         process.ctx = &mut ctx;
         let value = exception(process, "Elixir.RuntimeError", "boom");
-        assert!(!process.failed, "a fresh process has not failed");
+        assert!(!process.ended_in_failure(), "a fresh process has not failed");
 
         panic_with(process, value);
 
-        assert!(process.failed, "the panic marks the process failed");
+        assert!(process.ended_in_failure(), "the panic marks the process failed");
         assert_eq!(
             lines,
             ["** (RuntimeError) boom"],
@@ -241,7 +242,7 @@ fn a_panic_under_a_compiled_handler_delivers_the_handler_with_kind_value_and_nam
 
         panic_with(process, value);
 
-        assert!(!process.failed, "a caught raise is not a failure");
+        assert!(!process.ended_in_failure(), "a caught raise is not a failure");
         assert!(
             process.handlers.depth() == 0,
             "the handler is consumed by the raise it catches"
@@ -288,7 +289,7 @@ fn a_panic_under_an_interpreter_handler_leaves_the_raise_for_the_interpreter_to_
 
         panic_with(process, value);
 
-        assert!(!process.failed);
+        assert!(!process.ended_in_failure());
         assert!(process.handlers.depth() == 0);
         assert!(
             process.runnable_closure().is_none(),
@@ -337,7 +338,7 @@ fn a_panic_without_a_handler_is_reported_at_depth_zero_and_still_fails_the_proce
 
         panic_with(process, value);
 
-        assert!(process.failed);
+        assert!(process.ended_in_failure());
         assert_eq!(process.raises_delivered, 0);
         assert_eq!(observed.lines, ["** (RuntimeError) boom"]);
         assert_eq!(
@@ -410,7 +411,7 @@ fn a_throw_delivers_kind_throw_and_an_exit_delivers_kind_exit() {
         let (kind, value) = delivered_by(process, reason, |process, word, kind| fz_exit(process, word, kind));
         assert_eq!((kind, value), (atom(process, "exit"), reason));
 
-        assert!(!process.failed, "a caught throw or exit is not a failure");
+        assert!(!process.ended_in_failure(), "a caught throw or exit is not a failure");
         assert!(observed.lines.is_empty());
     });
 }
@@ -490,7 +491,10 @@ fn a_reraise_continues_with_the_kind_it_was_delivered() {
                 ("exit".to_string(), String::new(), 1),
             ]
         );
-        assert!(!process.failed, "a re-raise a handler takes is not a failure");
+        assert!(
+            !process.ended_in_failure(),
+            "a re-raise a handler takes is not a failure"
+        );
     });
 }
 
@@ -503,7 +507,7 @@ fn a_reraise_nothing_handles_fails_the_process_like_the_original_raise() {
 
         fz_reraise(process, kind_ref.raw_word(), word, kind, word, kind);
 
-        assert!(process.failed);
+        assert!(process.ended_in_failure());
         assert_eq!(observed.lines, ["** (throw) {:ball, 1}"]);
     });
 }
@@ -526,8 +530,8 @@ fn an_uncaught_throw_prints_its_value_and_ends_the_process_with_status_1() {
 
         fz_throw(process, word, kind);
 
-        assert!(process.failed);
-        assert_eq!(process.exit_status, 1);
+        assert!(process.ended_in_failure());
+        assert_eq!(process.exit_status(), 1);
         assert_eq!(observed.lines, ["** (throw) {:ball, 1}"]);
         assert_eq!(observed.raises, [("throw".to_string(), String::new(), 0)]);
     });
@@ -535,12 +539,15 @@ fn an_uncaught_throw_prints_its_value_and_ends_the_process_with_status_1() {
 
 fn uncaught_exit(process: &mut Process, reason: AnyValue) -> Option<String> {
     let Stored { word, kind } = Stored::of(reason);
-    process.failed = false;
+    process.exit_reason = None;
+    process.exit_class = ExitClass::Normal;
     process.unwinding = false;
-    process.exit_status = 0;
     fz_exit(process, word, kind);
-    assert!(process.failed, "an exit nothing handles ends the process");
-    failure_line(process, RaiseKind::Exit, reason)
+    assert!(
+        process.exit_reason.is_some(),
+        "an exit nothing handles ends the process"
+    );
+    failure_line(process, RaiseKind::Exit, reason, true)
 }
 
 #[test]
@@ -551,12 +558,12 @@ fn an_uncaught_exit_prints_its_reason_and_exits_1_unless_the_reason_is_a_shutdow
             uncaught_exit(process, reason).as_deref(),
             Some("** (exit) {:bad, :reason}")
         );
-        assert_eq!(process.exit_status, 1);
+        assert_eq!(process.exit_status(), 1);
         assert_eq!(observed.lines, ["** (exit) {:bad, :reason}"]);
 
         let reason = pair(process, atom(process, "other"), AnyValue::int(7));
         assert_eq!(uncaught_exit(process, reason).as_deref(), Some("** (exit) {:other, 7}"));
-        assert_eq!(process.exit_status, 1, "only a tuple led by :shutdown is a shutdown");
+        assert_eq!(process.exit_status(), 1, "only a tuple led by :shutdown is a shutdown");
     });
 }
 
@@ -567,7 +574,7 @@ fn an_exit_with_a_shutdown_reason_ends_silently_with_the_status_elixirs_cli_give
             .into_iter()
             .map(|reason| {
                 assert_eq!(uncaught_exit(process, reason), None, "a shutdown prints nothing");
-                process.exit_status
+                process.exit_status()
             })
             .collect::<Vec<_>>()
     };
@@ -606,7 +613,7 @@ fn recording(f: impl FnOnce(&mut Process)) -> (Vec<String>, bool) {
         process.ctx = &mut ctx;
         f(process);
         process.ctx = std::ptr::null_mut();
-        (lines, process.failed)
+        (lines, process.ended_in_failure())
     })
 }
 
@@ -821,8 +828,12 @@ fn a_halt_reports_its_status_and_ends_the_process_past_every_handler_without_a_l
         fz_system_halt(process, 3);
 
         assert_eq!(halts, [3], "the scheduler is told the program's status once");
-        assert!(process.failed, "the process ends as an uncaught raise ends it");
-        assert_eq!(process.exit_status, 3);
+        assert!(process.exit_reason.is_some(), "the process ends");
+        assert_eq!(
+            process.exit_class,
+            ExitClass::Normal,
+            "a halt is no failure of the process"
+        );
         assert_eq!(
             process.handlers.depth(),
             1,
