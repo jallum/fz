@@ -189,8 +189,11 @@ impl TaggedRefArch {
 /// address (a struct field, closure capture, map key or value, list head) has
 /// the same bit at the same position, so moving an address between a ref word
 /// and a payload keeps it. An object a program ships as read-only data (a
-/// static struct, a static closure, a halt continuation, the nil slot) is
-/// referenced only through addresses that carry the bit; nothing else sets it.
+/// struct, tuple, map or bitstring literal, a static closure, a halt
+/// continuation) is referenced only through addresses that carry the bit, and
+/// so is the payload of a literal struct's integer, float or reference field.
+/// Nothing else sets it: `[]` is the list kind with a null address and never
+/// carries the bit.
 const LITERAL_BIT_OFFSET: u8 = TAG_BITS as u8 + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
