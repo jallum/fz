@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:19:07Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "elem/2 and :erlang.element/2 return the tuple's field type",
   "type": "task",
-  "updated_at": "2026-11-28T22:19:07Z"
+  "updated_at": "2026-11-28T22:19:16Z"
 }
