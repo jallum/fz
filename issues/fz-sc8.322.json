@@ -1,7 +1,9 @@
 {
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.320"
+  ],
   "created": "2026-11-28T22:54:56Z",
   "description": "Found by Bugs and Cleanup 2026-11-28 while researching fz-sc8.320; reproduced on develop (interp and run), no elem, no extern. Probe: /Users/j5n/Workspace/fz-probes/s320/cl7.fz. Elixir prints \"EF\".\n\n    def pick(b) when is_boolean(b), do: if(b, do: [fun: \u0026String.upcase/1], else: 1)\n    def main(), do: IO.inspect(pick(true)[:fun].(\"ef\"))\n\nThe Access read's receiver is `list | int`. fz panics at src/compiler2/jobs/transport.rs:245: \"the transport fact of ExecutableKey{..} publishes Value{..}\".\n\nDone when: the program prints Elixir's result on interp/JIT/AOT, no panic; a fixture with an Elixir oracle. Blocks fz-sc8.320 (typing elem's result as the union of the tuple's fields exposes this; fixture 02047 fails on all three paths).",
   "id": "fz-sc8.322",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An Access read on a list-or-scalar union publishes a transport fact, not a panic",
   "type": "bug",
-  "updated_at": "2026-11-28T22:54:58Z"
+  "updated_at": "2026-11-28T22:54:59Z"
 }
