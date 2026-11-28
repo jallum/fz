@@ -2,14 +2,15 @@
   "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:00:34Z",
   "created": "2026-11-28T19:22:05Z",
   "description": "Split from fz-jxo (fz-engine, 2026-11-28). This ticket is the first, banked step; fz-jxo stays open for the capture model.\n\nMeasured (debug opt-level 1, instructions, N=1000, base vs uncommitted change in ../fz-edge):\n- tuple: 25.3G -\u003e 16.1G\n- seq: 35.4G -\u003e 28.0G\n- pair: 401G -\u003e 392G\nBase growth is N^2.0 for tuple and seq, and about N^2.9 for pair.\n\nWhat: two of fz-jxo's four per-step scans become lookups:\n- storage sharing, looked up by root;\n- value sources in runtime demand.\n\nWhat remains for fz-jxo:\n- The data model: each entry of a body carries its full live set as an explicit capture list, so a straight-line body of N values holds O(N^2) capture elements, and analysis and runtime demand copy and merge them per entry.\n- The pair shape's extra factor: a ContributionMap refold on each completion, plus scheduler sorts.\n\nThe builder's first tests passed on the base (their counter did not cover the quadratic walks), so they are being redone fail-first.\n\nDone when:\n- fail-first telemetry tests pin each of the two lookups;\n- fixture 01253's run CPU falls, with before/after recorded on run and interp;\n- full suites green;\n- no pin rises.\nAfter this, 01253 is still near the CI CPU limit (seq falls about 21%), so it does not answer fz-9x7.10.",
   "id": "fz-jxo.1",
   "labels": [],
   "parent": "fz-jxo",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Storage sharing and value sources are looked up, not rescanned, on a long body",
   "type": "bug",
-  "updated_at": "2026-11-28T20:22:42Z"
+  "updated_at": "2026-11-28T22:00:34Z"
 }
