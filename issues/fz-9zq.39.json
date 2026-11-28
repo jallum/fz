@@ -1,5 +1,5 @@
 {
-  "assignee": "fz-engine",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.35"
@@ -10,7 +10,7 @@
   "labels": [],
   "parent": "fz-9zq",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "One authority says what is fed by a cycle",
   "type": "task",
   "updated_at": "2026-11-28T15:17:54Z"
