@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:16Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Next to fz-mue.129.\nWhy: `alias:` meta is missing on `__aliases__`; Elixir gives alias: false or alias: A.Foo.\nDone when: an oracle fixture inspecting quoted aliases (aliased and not) matches Elixir on three paths.",
+  "id": "fz-mue.138",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "__aliases__ carries alias: meta, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:16Z"
+}
