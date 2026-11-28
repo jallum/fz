@@ -376,7 +376,7 @@ impl Heap {
     /// parks alone. The to-space block's own size, which is a guess and may be
     /// huge, never sets the next block's size. Allocation outside a collection
     /// never comes here: it climbs from the tip it holds (`bump`).
-    #[inline]
+    #[inline(always)]
     pub(super) fn bump_to_space(&mut self, size: usize) -> *mut u8 {
         debug_assert!(
             size >= 16 && size.is_multiple_of(16),
@@ -385,7 +385,17 @@ impl Heap {
         let new_top = unsafe { self.bump_top.add(size) };
         if new_top <= self.block_end {
             self.take_from_tip(size)
-        } else if size > self.overflow_step {
+        } else {
+            self.overflow_to_space(size)
+        }
+    }
+
+    /// Place a copy that does not fit the to-space block: in an overflow block,
+    /// or parked alone above the overflow step.
+    #[cold]
+    #[inline(never)]
+    fn overflow_to_space(&mut self, size: usize) -> *mut u8 {
+        if size > self.overflow_step {
             self.alloc_parked(size, Age::Old)
         } else {
             self.park_tip_and_install(self.overflow_step, Age::Old);
@@ -1704,6 +1714,11 @@ impl Heap {
     /// The from-space is released when the returned [`Collected`] is dropped,
     /// after the fresh tip is installed. The heap must not have a gift window
     /// open.
+    ///
+    /// Never inlined: a collection is rare next to the quantum that may start
+    /// one, and inlined into its caller it would make every quantum pay for
+    /// the collector's frame and saved registers.
+    #[inline(never)]
     pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized), stats: &'h mut GcStats) -> Collected<'h> {
         assert!(
             self.gift.is_none(),

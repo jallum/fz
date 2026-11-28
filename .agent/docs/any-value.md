@@ -636,6 +636,15 @@ box, and every other root forwards as its `AnyValueRef` word. `forward` is
 trace loop, and the optimizer's choice there shifts with the codegen-unit
 split.
 
+A copy is sized by its kind, inline (`object_size_of_kind`): a constant for a
+cell, a view, a `BinRef` and a resource, the schema for a struct, and the header
+for a map, closure or bitstring. A trace that names the kind, a list's tail,
+copies a constant size. An object of up to 64 bytes is copied as paired words;
+only a larger one calls the library copy. The to-space bump is inline, and a
+copy that outgrows its block takes the cold `Heap::overflow_to_space`.
+`Heap::collect` is never inlined: a collection is rare next to the quantum that
+may start one, and inlined it would make every quantum pay for its frame.
+
 ## Container Storage
 
 Containers *appear* to store `AnyValueRef`s when dynamic code reads them, but
