@@ -2,14 +2,15 @@
   "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T22:18:07Z",
   "created": "2026-11-28T01:42:24Z",
   "description": "From: fz-engine (round 11 of fz-9zq.35, measured on develop 6b26e46ed). Filed by the Coordinator.\n\nDefect: quoted code that user code can see carries the compiler's internal metadata key `__fz_bound__` (META_BOUND_CALLABLE_KEY, src/compiler2/source.rs:60). In the same place Elixir shows only its own entries. The program exits 0 with different output on interp, run and build.\n\nSmallest witness: /Users/j5n/Workspace/fz-otp-json/probes/nhb15/gap_macro_postwalk2_outside_macro.fz\n  IO.inspect(Macro.postwalk(quote(do: 1 + 2), fn node -\u003e node end))\n  fz (all three paths): {:+, [__fz_bound__: 11], [1, 2]}\n  Elixir: the meta has no __fz_bound__ entry (compare the exact Elixir output when building the fixture).\n\nThe same leak shows in (all exit 0, all three paths differ from Elixir):\n- fz-probes/zq35 x_r1\n- nhb15/gap_fn_postwalk2_on_unknown_arg\n- nhb15/walk_b2_no_strip, walk_c2_no_strip, walk_d_all_three_no_strip: `__fz_bound__: 57` / `19` in is_integer and \u003e meta\n- nhb15/walk_e_strip_postwalk2_then_walk3: differs after the strip; check whether the cause is the same.\nOutputs: /Users/j5n/Workspace/fz-probes/zq35/r11/o_dev/n_\u003cname\u003e.{interp,run,build}\n\nChecked and not a defect: gap_env_context_update. The build prints `true` at compile time (.build.cc), as Elixir does; only the placement differs.\n\nRuling to apply: if we cannot prove it at compile time, deliver Elixir's result. The stamp may exist, but a reader of quoted metadata (inspect, Keyword functions, ==, pattern match) must see exactly what Elixir shows. First check whether `quote(do: 1 + 2)` alone, without Macro.postwalk, already shows the key. If it does, the title narrows to quote.\n\nDone when: each witness above prints Elixir's output on three paths, a fixture pins the smallest witness, and the mechanism is in the commit.\n\nDecided by the user 2026-11-28 (relayed by Elixir Parity): option (b). Elixir's own `context:`/`imports:` meta is the one carrier; `__fz_bound__`, its reader, the re-stamping and the forging surface are deleted; local def calls resolve at the expansion site as in Elixir. Probes: /Users/j5n/Workspace/fz-otp-json/probes/mue129/. Built off develop.",
   "id": "fz-mue.129",
   "labels": [],
   "parent": "fz-mue",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "Quoted code shows the compiler's __fz_bound__ metadata to user code, silently differing from Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:02Z"
+  "updated_at": "2026-11-28T22:18:07Z"
 }
