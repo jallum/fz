@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:37:02Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "map_size of a flat map reads its count from the header",
   "type": "task",
-  "updated_at": "2026-11-28T15:37:02Z"
+  "updated_at": "2026-11-28T15:37:03Z"
 }
