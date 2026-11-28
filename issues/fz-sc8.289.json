@@ -4,14 +4,15 @@
   "blocks": [
     "fz-sc8.65"
   ],
+  "closed_at": "2026-11-28T17:24:34Z",
   "created": "2026-11-27T19:52:40Z",
   "description": "User-approved 2026-11-27 (relayed by Binary Handling) as a prerequisite of fz-sc8.65. Owner Binary Handling.\nThe gap: in `rescue e in ArgumentError -\u003e e.message`, rescue_arms (jobs/body.rs) matches only the exception-name atom in a separate tuple slot and binds e as a plain Var, so e keeps the union of every raised exception. Struct patterns are typed without their declared fields (struct_record_ty(module, []) in dispatch.rs). defexception's message/1 reads exception.message on a union, because Exception.message dispatches __struct__.message(e) over all exception modules; hand-written bodies (BadMapError's exception.term, the file_* exceptions) do the same.\nEvidence: sc8.65's builder measured distiller derivations +86, reads +470, exception_cost per handler 17 -\u003e 22 jobs, 6 fz2_cli pins; the suspected drag is e.message pulling in KeyError.\nFix: (1) bind `e in Mod` as %Mod{}; (2) a struct pattern's type carries the declared fields; (3) message/1 bodies match their field.\nDone when: sc8.65's prototype shows each handler stays at 17 jobs, fz2_cli back from 6 reds to 1, canon 00570 stays at 40. This ticket lands with no pin rise (lowerings are fine).\nAfter it, sc8.65's remaining rise (~+51/+51/+60/+297, 32 demand walks on the fz2_cli aggregate: the distiller's live reads of any) goes to the user measured before it lands.",
   "id": "fz-sc8.289",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A rescued exception has the type of the exception it names",
   "type": "bug",
-  "updated_at": "2026-11-27T19:53:11Z"
+  "updated_at": "2026-11-28T17:24:34Z"
 }
