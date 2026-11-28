@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:10Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Parity gap hit by the mue.56 prototype (off #791's path).\nDone when: :erlang.phash2/1 returns Erlang's values for a range of terms (ints, atoms, binaries, tuples, lists, maps), proven by an oracle fixture on interp, run and build.",
+  "id": "fz-mue.136",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": ":erlang.phash2/1 answers as in Erlang",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:10Z"
+}
