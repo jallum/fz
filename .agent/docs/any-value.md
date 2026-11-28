@@ -703,7 +703,8 @@ Every header word keeps its low nibble clear, because the low nibble belongs to
 the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below). Little-endian:
 
 ```text
-Struct:    (schema_id << 32) | named bit (bit 5) | shared mark (bit 4)
+Struct:    (schema_id << 32) | words << 19 | map keys << 6 | named bit (bit 5) | shared mark (bit 4)
+           words, map keys: 13 bits each, all ones = ask the schema
 Closure:   (denotation << 32) | (flags << 4) | (arity << 20)   arity < 4096
 Bitstring: bit_len << 4 | shared mark (BINARY_SHARED_MASK)
 Map:       count << 4                                  (published)
@@ -767,6 +768,18 @@ A `RuntimeTypePredicate` carries two answers about maps. `maps` admits the
 maps that name no module. `named_structs` is the set of modules a map may
 name. The test for every map (`RuntimeTypePredicate::map_kind`) sets `maps`
 and admits every module.
+
+A struct's header word also holds two counts of its schema, written once at
+birth by `struct_header_word` and copied verbatim. Bits 6 to 18 hold the entry
+count of the struct read as a map, what `map_size` answers: a named struct's
+fields and the `__struct__` key (`struct_map_key_count`). Bits 19 to 31 hold the
+object's allocated size in 8-byte words, header included and rounded to the
+16-byte slot, as `struct_size_for_payload` places it. A field that does not fit
+below all ones (`STRUCT_HEADER_ASK_SCHEMA`, 8191) holds all ones, and so does
+the count of a struct that is not a map (a tuple or an internal schema): the
+reader asks the schema. `struct_map_keys_of_header` and `struct_words_of_header`
+answer each field or `None`, and the shifts are `STRUCT_HEADER_KEY_COUNT_SHIFT`
+and `STRUCT_HEADER_SIZE_SHIFT`, which generated code shares.
 
 A value of kind `STRUCT` is asked by its header. Its named bit (bit 5 of the
 header word, `STRUCT_HEADER_NAMED_MASK`) says its schema is a named struct's, so
@@ -847,7 +860,7 @@ place a field by it.
 Compiled code builds one in `build_struct`. When every field is a constant
 the object is read-only program data. Otherwise `CodegenFn::alloc_struct`
 places the object with `emit_place` (the one inline bump) and writes its header
-word itself, the schema id in the high half and the named bit (`emit_struct`,
+word itself, the schema id in the high half, the size and key count, and the named bit (`emit_struct`,
 `native_codegen/inline_object.rs`; the row is `Heap::alloc_struct_unwritten`
 in the recipe table, which takes the header word and the size as constants).
 The size is the layout's, a constant. The runtime is
@@ -959,7 +972,8 @@ stored into by `Prim::StructWith`, is in its own layout and answers
 struct is then read by nothing and is not built. A struct that arrives as a
 parameter is not folded, though its type names one module: a type that names
 a struct is open, and a struct grown by a put of a new key is in the entries
-layout, still of that type, with more keys than its schema has. A `Map.put` of
+layout, still of that type, with more keys than its schema has; it reads the
+count from its header, whichever layout it is in. A `Map.put` of
 a key known only at run time, or of a map of another origin, is counted at run
 time.
 
@@ -1034,8 +1048,8 @@ told apart by equality. `total` counts the entries at and beneath a node, so
 the root answers `map_size` in constant time and bounds a map at 2^25 entries.
 Compiled code reads that count from the header where it stands (`map_count.rs`,
 the `fz_map_count` row of the recipe table): a flat map's `count << 4`, a trie
-root's `total`. A struct, whose count is its schema's, and a destination still
-being filled call `fz_map_count`. A value made in the function has no count to
+root's `total`; a struct's is the key count field of its header. A struct whose
+field is all ones, and a destination still being filled, call `fz_map_count`. A value made in the function has no count to
 read (see the `map_size` fold above).
 The collector traces a node's own entries and its children from the header, and
 deep copy and gift copy each node once per path that reaches it.

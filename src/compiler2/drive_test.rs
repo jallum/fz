@@ -9356,6 +9356,61 @@ fn compiler2_native_map_size_of_a_map_parameter_reads_its_count_from_the_header(
     );
 }
 
+/// The label of the first block of `clif` holding a line that `matches`.
+fn block_of_line(clif: &str, matches: impl Fn(&str) -> bool) -> Option<String> {
+    let mut block = "";
+    for line in clif.lines() {
+        if line.starts_with("block") && line.ends_with(':') {
+            block = line.trim_end_matches(':').split(['(', ' ']).next().unwrap_or(block);
+        } else if matches(line) {
+            return Some(block.to_owned());
+        }
+    }
+    None
+}
+
+/// Whether a `brif` or `jump` of `clif` names `block` as a target.
+fn is_branched_to(clif: &str, block: &str) -> bool {
+    clif.lines()
+        .filter(|line| line.contains("brif") || line.contains("jump"))
+        .any(|line| line.split(|c: char| !c.is_alphanumeric()).any(|word| word == block))
+}
+
+/// `map_size` of a struct that arrives as a parameter, typed or not, reads the
+/// count from the struct's header in place: the runtime is called only in a
+/// cold block, for a header that leaves the count to the schema.
+#[test]
+fn compiler2_native_map_size_of_a_struct_parameter_calls_the_runtime_only_in_a_cold_block() {
+    for (what, guard) in [
+        ("an untyped parameter", "is_map(s)"),
+        ("a struct-typed parameter", "is_struct(s, Pt)"),
+    ] {
+        let clif = lowered_clif_of(
+            &format!(
+                "{POINT}defmodule P do\n\
+                 \x20 def total(_s, 0, acc), do: acc\n\
+                 \x20 def total(s, n, acc) when {guard} and is_integer(n) and is_integer(acc),\n\
+                 \x20   do: total(s, n - 1, acc + map_size(s))\n\
+                 end\n\
+                 def main(), do: P.total(%Pt{{a: 5}}, 3, 0)\n"
+            ),
+            "total",
+        );
+        let calls: Vec<bool> = blocks_calling(&clif, "fz_map_count")
+            .into_iter()
+            .map(|(_, cold)| cold)
+            .collect();
+        assert_eq!(calls, [true], "{what}: one call, in a cold block:\n{clif}");
+        let ask_schema = format!("= {}", fz_runtime::any_value::STRUCT_HEADER_ASK_SCHEMA);
+        let reads_count = block_of_line(&clif, |line| line.contains("band") && line.ends_with(&ask_schema))
+            .unwrap_or_else(|| panic!("{what}: the count is not masked out of the header:\n{clif}"));
+        assert!(
+            is_branched_to(&clif, &reads_count),
+            "{what}: the block that masks the count out of the header is never entered:\n{clif}"
+        );
+    }
+}
+
 /// The compiled loop `total` of a module whose loop adds `map_size` of `value`
 /// to the sum on every iteration.
 fn clif_of_map_size_loop(prelude: &str, value: &str) -> String {

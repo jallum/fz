@@ -26,8 +26,8 @@ use crate::any_value::{
     AnyValue, AnyValueRef, ListCons, STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind, heap_object_word,
     map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from, map_header_is_trie, map_key_kind,
     map_keys_ptr, map_node_child, map_node_child_count, map_node_entry_count, map_slot, map_tag_ptr, map_value_kind,
-    map_values_ptr, struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id,
-    struct_size_for_payload,
+    map_values_ptr, struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_map_keys_of_header,
+    struct_schema_id, struct_size_for_payload,
 };
 use crate::heap::map_slot_refs;
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
@@ -289,7 +289,16 @@ impl Heap {
     pub fn map_view_count(&self, layout: MapLayout) -> usize {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_count(addr) },
-            MapLayout::Struct { schema_id, .. } => self.struct_map(schema_id).keys.len(),
+            MapLayout::Struct { object, schema_id } => {
+                let header = unsafe { read(struct_addr(object) as *const u64) };
+                struct_map_keys_of_header(header).unwrap_or_else(|| {
+                    self.schemas
+                        .borrow()
+                        .map_keys(schema_id)
+                        .expect("a map-layout struct has map keys")
+                        .len()
+                })
+            }
         }
     }
 

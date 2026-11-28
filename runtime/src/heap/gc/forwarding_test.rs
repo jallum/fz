@@ -99,7 +99,7 @@ fn live_headers_of_every_kind_have_a_clear_low_nibble() {
     for schema_id in [0, 1, 8, 24, 40, u32::MAX] {
         for name in [StructName::Named, StructName::Anonymous] {
             assert_eq!(
-                struct_header_word(schema_id, name) & LOW_NIBBLE,
+                struct_header_word(schema_id, name, 3, 64) & LOW_NIBBLE,
                 0,
                 "struct schema {schema_id} {name:?}"
             );

@@ -72,7 +72,10 @@ static int test(void) {
   for (int r = 0; r < 20000; r++) { // map_size: a flat map answers its count, every other header the cold stand-in's -1
     Proc p = proc(64); uint64_t count = random() % 100000, lit = random() % 2, cold = -1ull;
     CHECK(t_map_size(1, &p, mk_map_ref(2, count << 4, lit), 0) == count, "map_size flat count=%llu", count);
-    CHECK(t_map_size(1, &p, mk_map_ref(3, ((uint64_t)(random() % 100000) << 32) | 1 << 5, lit), 0) == cold, "map_size struct");
+    uint64_t keys = random() % 8191, words = random() % 8192, schema = (uint64_t)(random() % 100000) << 32;
+    CHECK(t_map_size(1, &p, mk_map_ref(3, schema | words << 19 | keys << 6 | 1 << 5, lit), 0) == keys, "map_size struct keys=%llu", keys);
+    CHECK(t_map_size(1, &p, mk_map_ref(3, schema | words << 19 | 1ull << 4 | 8191ull << 6 | 1 << 5, lit), 0) == cold, "map_size oversize struct");
+    CHECK(t_map_size(1, &p, mk_map_ref(3, schema | 8191ull << 19 | keys << 6 | 1 << 5, lit), 0) == keys, "map_size struct, size field all ones");
     CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 62 | count << 36 | (uint64_t)(random() & 0xffff) << 20 | (uint64_t)(random() & 0xffff) << 4, lit), 0) == cold, "map_size trie");
     CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 62 | 1ull << 61 | count << 36, lit), 0) == cold, "map_size collision");
     CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 63 | count << 4, lit), 0) == cold, "map_size destination");
@@ -108,6 +111,7 @@ int main(int argc, char **argv) {
   else if (!strcmp(t, "slice")) r = t_slice(n, &p, mk_view(x, 202), 0);
   else if (!strcmp(t, "append")) { SharedBin *sb = mk_buf(x, 1, 2 * n + 16); r = t_append(n, &p, mk_view_on(sb, sb->bytes, 1), 0) + sb->bytes_len; }
   else if (!strcmp(t, "map_size")) r = t_map_size(n, &p, mk_map_ref(2, 3ull << 4, 0), 0);
+  else if (!strcmp(t, "map_size_struct")) r = t_map_size(n, &p, mk_map_ref(3, (5ull << 32) | 4ull << 19 | 4ull << 6 | 1 << 5, 0), 0);
   else if (!strcmp(t, "map_size_const")) r = t_map_size_const(n, &p, 0, 0);
   else if (!strcmp(t, "through_call")) r = t_through_call(n, &p, mk_inline(x, 22), 0);
   else { printf("unknown target %s\n", t); return 1; }
