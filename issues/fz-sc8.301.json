@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T17:26:17Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An unbound variable in a runtime envelope has the type its uses prove, not any",
   "type": "bug",
-  "updated_at": "2026-11-28T17:26:17Z"
+  "updated_at": "2026-11-28T17:26:20Z"
 }
