@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:19:06Z",
+  "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit row 7: fz_tuple_put's value parameter is `any`, so put_elem boxes every scalar it stores. Pass the value as a stored word (see fz-9x7.44.7, which lowered extern any parameters to a stored word and its kind) instead of a box.\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit. Plus a boxes-count probe or pin showing the box gone.",
+  "id": "fz-sc8.319",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "put_elem passes its value as a stored word, not a box",
+  "type": "task",
+  "updated_at": "2026-11-28T22:19:06Z"
+}
