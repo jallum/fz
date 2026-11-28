@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T15:34:45Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A macro's module-body expressions are evaluated at definition time (bind_quoted), so any Record default works as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-28T15:34:45Z"
+  "updated_at": "2026-11-28T15:34:46Z"
 }
