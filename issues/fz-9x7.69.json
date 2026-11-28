@@ -1,6 +1,7 @@
 {
   "assignee": "Optimize",
   "blocked_by": [
+    "fz-9x7.44.23",
     "fz-9x7.45"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A cell reuse costs its proof, not a runtime test",
   "type": "task",
-  "updated_at": "2026-11-28T19:09:47Z"
+  "updated_at": "2026-11-28T19:09:48Z"
 }
