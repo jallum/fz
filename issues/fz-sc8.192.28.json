@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T22:06:43Z",
+  "description": "Follow-up to fz-sc8.192.21, authorized by the user with that page's approval (2026-11-28, via JSON).\n\nWhy: once a struct has one map reading per schema (fz-sc8.192.21), the operations that read a struct as a map should cost no more than a plain map of the same size, and should reach a hand-written floor.\n\nFloors measured in /Users/j5n/Workspace/fz-otp-json/probes/struct-floor/FLOOR.md (instructions per operation, hand-written sequence), e.g.: Map.get on an unproven struct 10; Map.has_key? 8; copy 15; Map.keys 21 heap-built, or 2 as a constant list.\n\nDone when: each operation in FLOOR.md runs as its hand-written sequence (or a named, justified difference per instruction), the FLOOR.md Target column is the ceiling, and no struct-as-map operation costs more than the same operation on a plain map of the same size. Measured on the bench (slot via the Coordinator); interp/JIT/AOT agree.",
+  "id": "fz-sc8.192.28",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 2,
+  "status": "open",
+  "title": "A struct read as a map costs less than a plain map of the same size, and never more",
+  "type": "task",
+  "updated_at": "2026-11-28T22:06:43Z"
+}
