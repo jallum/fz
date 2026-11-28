@@ -1,5 +1,5 @@
 #---
-# purpose: "An extern return is one scalar; a failure is declared with raises:, not returned as a {value, failed} tuple"
+# purpose: "A C extern returns one scalar, never an aggregate; an fz extern may return a tuple as one value reference"
 # expect: diagnostic
 # diagnostic.code: lower/unsupported
 #---

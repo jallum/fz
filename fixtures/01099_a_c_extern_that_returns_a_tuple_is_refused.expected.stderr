@@ -1,0 +1,1 @@
+`fz_take`: C extern aggregate results are unsupported; return an opaque value reference or define an exact scalar C signature

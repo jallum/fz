@@ -31,5 +31,5 @@ defmodule :erts_internal do
   def map_next(path, map, :iterator) when is_integer(path) and is_map(map) and path == map_size(map), do: :none
   def map_next(_path, _map, _mode), do: :erlang.error(:badarg)
 
-  extern "fz" defp fz_map_next_batch(map, integer) :: any
+  extern "fz" defp fz_map_next_batch(map, integer) :: {any, any, any}
 end

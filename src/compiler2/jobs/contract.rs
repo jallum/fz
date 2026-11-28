@@ -239,6 +239,7 @@ fn resolve_extern_wire(
         &surface.extern_ret_tokens,
         &result_ty,
         &clause.bounds,
+        abi,
     )
     .map_err(|message| extern_abi_error(tel, surface, format!("`{}`: {message}", surface.name)))?;
     let refuse = |message: String| extern_abi_error(tel, surface, format!("`{}`: {message}", surface.name));
@@ -412,17 +413,15 @@ fn extern_return_wire(
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
     constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    abi: crate::fz_ir::ExternAbi,
 ) -> Result<crate::fz_ir::ExternReturn, String> {
     let resolved = if constraints.is_empty() {
         *semantic_ty
     } else {
         types.instantiate(semantic_ty, constraints)
     };
-    if types.is_tuple_type(&resolved) {
-        return Err(
-            "an extern returns one scalar, not a `{value, failed}` tuple; declare the failure with `raises:` and `message:`"
-                .to_string(),
-        );
+    if abi == crate::fz_ir::ExternAbi::C && types.is_tuple_type(&resolved) {
+        return Err("C extern aggregate results are unsupported; return an opaque value reference or define an exact scalar C signature".to_string());
     }
     Ok(crate::fz_ir::ExternReturn::Scalar(extern_wire_ty(
         types,

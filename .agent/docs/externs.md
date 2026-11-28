@@ -58,7 +58,7 @@ marshalling code rather than being consumed at the front door. `integer` and
 `float` are unaffected BY THE ABI: they are raw scalars under both. They are
 not interchangeable, though — see the register banks below.
 
-**An fz extern's answer is one scalar or an `any`.** A helper that can fail
+**An fz extern's answer is one scalar or an `any`, which may hold a tuple.** A helper that can fail
 returns a tagged list. `fz_unescape_string(binary)`, behind
 `Macro.unescape_string/1`, answers `[1, text]` on success and `[0, message]` on
 a malformed escape, and the library function raises `ArgumentError` for the
@@ -605,13 +605,18 @@ the misplaced-spelling refusal above.
 pins the reduce and the sign extension in the lowered CLIF, which is what the
 declaration means on every host rather than on this one.
 
-### One scalar result
+### One result word
 
-An extern result is one scalar. A tuple result, `:: {integer, boolean}` for
-instance, is refused where the contract is derived (`extern_return_wire`,
-`src/compiler2/jobs/contract.rs`) with `lower/unsupported`, and the message names
-`raises:` and `message:`, which declare a failure the operation can report. A `def` declares its failure with `raises:` and `reason:` too; that failure is a synthesized final clause (`.agent/docs/exceptions.md`, "A built-in function's bad argument").
-Aggregate arguments are refused at the same boundary.
+An extern result is one word. An `fz` extern may declare a tuple result,
+`:: {any, any, any}` for instance: the wire type is `any`, the tuple travels as
+one value ref like a list or map result, and `position_requires_value_ref`
+(`src/compiler2/jobs/transport.rs`) keeps the result boxed on all three paths.
+A `C` extern may not return an aggregate: `extern_return_wire`
+(`src/compiler2/jobs/contract.rs`) refuses it with `lower/unsupported` at the
+declaration's name, as it refuses an aggregate argument (`extern_param_wire`).
+`fixtures/01099_a_c_extern_that_returns_a_tuple_is_refused` pins the refusal. A
+failure the operation can report is declared with `raises:` and `message:`
+below, never returned as a tuple. A `def` declares its failure with `raises:` and `reason:` too; that failure is a synthesized final clause (`.agent/docs/exceptions.md`, "A built-in function's bad argument").
 
 ### A declared failure
 
