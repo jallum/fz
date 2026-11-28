@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:56:22Z",
+  "description": "Proposed by fz-engine (2026-11-28) as a sibling of fz-sc8.288, not a widening of it. Needed by fz-sc8.192.24 (the user's \"if we know the kind of struct by type, it's a constant\").\n\nWhy a separate ticket:\n- Different source of the fact. fz-sc8.288 closes a map literal because of how it was written. A struct is closed because defstruct declares its keys: the \"declared\" half of the earned-or-declared rule.\n- Different evidence. The fz-sc8.276 rounds measured map literals and written map types. Structs were only measured as arguments to closed map types: a struct passed to `%{a: integer}` was one of rule B's three refusals of programs Elixir runs, and Elixir's checker says a struct is not a subtype of a closed map type. Nothing measures closing the struct type itself.\n- Possibly a different blocker. .288 waits on the fold defect (01291 does not converge with any narrow seed). Whether closed structs hit it is unmeasured. If they do not, this lands before .288, and fz-sc8.192.24 does not wait on fold work for nothing.\n\nWhat: a struct type has exactly the keys its defstruct declares.\n- A struct literal, a struct update and a `%Pt{}` pattern give the closed type.\n- A put of a key the struct lacks gives a type that is no longer that struct.\n- Scope point: a `%Pt{}` pattern being closed departs from .288's rule that patterns stay open. It holds for structs because the pattern names the struct.\n\nResearch first: a prototype behind a switch, measured on the corpus, the suites and kernel precision, plus the 01291 seed check with a struct. No edge to fz-sc8.288 unless the 01291 check says one is needed.\n\nDone when: the prototype's measurements are on a page to the user, and, as approved, struct types are closed with no program Elixir runs refused; no pin rises unexplained.",
+  "id": "fz-sc8.309",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A struct type has exactly the keys its defstruct declares",
+  "type": "task",
+  "updated_at": "2026-11-28T19:56:22Z"
+}
