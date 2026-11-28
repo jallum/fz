@@ -1,12 +1,10 @@
 # Native helper emission cutover
 
-The predecessor is `537280e35` (fz-tfn.18). Both versions use the same
-deterministic fixture selection in
-`compiler2::drive_test::measure_native_cps_sharing_corpus`:
-
-```sh
-cargo test --lib compiler2::drive_test::measure_native_cps_sharing_corpus -- --ignored --exact --nocapture
-```
+The predecessor is `537280e35` (fz-tfn.18). Both versions use the same deterministic fixture selection: every direct child
+of `fixtures2/` and `fixtures/` whose extension is `.fz` and whose source
+contains a `main`. The generating test was removed once the sharing pass it
+measured was slated for deletion, so these numbers are a record, not a
+reproducible command.
 
 511 source candidates produce 475 native programs; 473 support paired native
 codegen. Both versions have the same exclusions, 5,771 semantic executable

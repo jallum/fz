@@ -787,9 +787,7 @@ Useful reruns:
 
 - `cargo test --lib compiler2_ -- --nocapture`
 - `cargo test --test fz2_cli -- --nocapture`
-- `cargo test --lib compiler2::telemetry_dump_test::dump_quicksort_compiler2_telemetry_to_jsonl -- --ignored --exact --nocapture`
-
-The ignored harness writes its log to `/tmp/fz-compiler2-quicksort.jsonl`.
+- `fz2 --log-telemetry /tmp/quicksort.jsonl run fixtures/01577_quicksort.fz` writes a compile's JSONL log.
 
 For runtime-membership regressions below the native handoff, the fast probes are
 the explicit runtime-predicate projection tests and the cached receive-dispatch

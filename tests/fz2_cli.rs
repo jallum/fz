@@ -1569,6 +1569,47 @@ fn quicksort_run_lexes_each_source_once() {
     let _ = remove_file(&telemetry_path);
 }
 
+/// The same build command yields the same compile every time. Each `fz2` process
+/// gets its own hash seed, and a build that depended on it once produced 2.5MB
+/// telemetry logs on one run and 700MB runaways on the next. Twenty builds of
+/// quicksort must each leave a small log, all with event counts in a tight band.
+#[test]
+fn twenty_builds_of_quicksort_leave_small_logs_of_the_same_size() {
+    let fixture = "fixtures/01577_quicksort.fz";
+    let mut line_counts = Vec::new();
+    for run in 0..20 {
+        let log = unique_temp_path("fz2_stable_build", ".jsonl");
+        let out_bin = unique_temp_path("fz2_stable_build", ".bin");
+        let build = run_fz2(&[
+            OsStr::new("--log-telemetry"),
+            log.as_os_str(),
+            OsStr::new("build"),
+            OsStr::new(fixture),
+            OsStr::new("-o"),
+            out_bin.as_os_str(),
+        ]);
+        assert!(
+            build.status.success(),
+            "build {run} should succeed; stderr={:?}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let bytes = metadata(&log).expect("telemetry log").len();
+        assert!(
+            bytes < 8 * 1024 * 1024,
+            "build {run}: telemetry log must stay in the megabytes, was {bytes} bytes"
+        );
+        line_counts.push(read_to_string(&log).expect("read log").lines().count());
+        let _ = remove_file(&log);
+        let _ = remove_file(&out_bin);
+    }
+    let min = *line_counts.iter().min().expect("runs");
+    let max = *line_counts.iter().max().expect("runs");
+    assert!(
+        max <= min + min / 10,
+        "event counts must stay in a tight band: {line_counts:?}"
+    );
+}
+
 /// A profile or a backtrace of a built program names what the program's author
 /// wrote: each compiled function's symbol carries its source name after its id.
 #[test]
