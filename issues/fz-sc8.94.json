@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-08T13:06:21Z",
@@ -9,7 +9,7 @@
   "parent": "fz-sc8",
   "priority": 3,
   "status": "open",
-  "title": "A spec violation lists the declared clauses one per clause",
+  "title": "A spec violation lists each declared clause on its own, as its @spec wrote it",
   "type": "task",
-  "updated_at": "2026-11-28T23:30:36Z"
+  "updated_at": "2026-11-28T23:30:37Z"
 }
