@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T20:12:36Z",
+  "description": "From: Optimize (2026-11-28), split from fz-nml.32's half (a) after investigation. Report: /private/tmp/claude-501/-Users-j5n-Workspace-fz/464fcf92-8f92-4767-a8fb-4e4eea4b6d45/scratchpad/nml32/report.md.\n\n## Why\nThe repeated share mark on a map_size loop (JSON's LEDGER rows 10-17, /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-19/LEDGER.md) and Binary Handling's p96 probes (fz-9e2.16: byte_size/1, ==/2) are not in front of externs. Externs are already borrow-only (.agent/docs/externs.md:950). The Share sits on the DirectCall to the fz wrapper (Kernel.map_size/1, kernel.fz:1716; likewise byte_size/1 and ==/2). construct_call_ownership (src/compiler2/jobs/body.rs:5099) shares any argument the call's continuation keeps (retained_overlap) and knows nothing about the callee. No fact says \"this fz parameter is only read\".\n\nA declaration on the wrapper would be wrong: map_size's second clause stores `map` in %BadMapError{term: map} (kernel.fz:1717).\n\n## What\nPaper first (.agent/strategies/paper-first.md), page to the user before any build.\n- A callee-borrow fact derived from the specialized callee body: a parameter whose every use is a guard input, an extern argument, or a borrowed parameter of another callee is borrowed; anything unproven is not.\n- The downgrade happens at backend lowering, where the callee is known (src/compiler2/backend/native.rs ~1766-1791), reading the fact as a subscribed job input; the interpreter mirrors it (ir_interp/backend.rs ~1270, ~3862).\n- What the mark protects: only struct/tuple in-place update and list cons reuse read it; nothing reads the bitstring bit; kind MAP has no bit.\n- The page says whether the four kind answers to \"does this value need a mark\" (share_class, addressed_object_share, share/share_any by form, Heap::share by tag) and the five edge sites fold into this.\n\n## Done when\n- The map_size loop over a map parameter emits no share mark (JSON's ledger), and p96's byte_size / == loops carry no Share (Binary Handling re-measures, closing or narrowing fz-9e2.16).\n- A callee that stores the parameter (map_size's BadMapError clause path) still gets the mark: a fixture pins both on interp, run and build.\n- Bench-judged; no pin rises.",
+  "id": "fz-nml.33",
+  "labels": [],
+  "parent": "fz-nml",
+  "priority": 2,
+  "status": "open",
+  "title": "A call argument whose callee parameter is only read is not share-marked",
+  "type": "bug",
+  "updated_at": "2026-11-28T20:12:36Z"
+}
