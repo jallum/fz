@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T20:13:48Z",
+  "description": "Evidence (fz-engine, 2026-11-28): /Users/j5n/Workspace/fz-probes/jxo/hist/table.md (debug opt-level 1, instructions retired, minimum of 3; stdout identical at every commit; each binary also run on one fixed copy of the source, same picture). Fixture 01253 (1,000 sequential calls of f(x) -\u003e bump(x,1); no map literal, no `if`) `run` instructions: 45.4G at a9cc70662 -\u003e 133.6G at develop c5ed2a0c9 (+194%; user CPU 3.0 s -\u003e 11.9 s), over the 20 s coverage CPU limit (tests/fixture_matrix.rs:115) on CI. `interp` flat (35.7G -\u003e 35.9G). From the fixture's arrival (2026-11-14) to this morning `run` stayed within 44-49.5G. This is not fz-jxo (front-end quadratic, flat across the period); fz-jxo.1 does not fix it. Two steps, each its own ticket:\n- ef20e2335 fz-sc8.192.9 (#1053): 45.4G -\u003e 80.9G (+78%); parent a275cc92f 45.4G.\n- db5349db4 fz-9e2.18 (#1038): 80.6G -\u003e 133.4G (+65%); parent 1f63a8bea 80.7G.\nProbes between are flat (80.6-81.0G). Not yet measured: `build`; which jobs carry the added work. The fixture has neither construct, so the added work is likely per long body on the native path and wider than 01253.\n\n## This ticket\nThe +78% step from fz-sc8.192.9 (\"A map literal is built once\", #1053, merged as ef20e2335).\n\n## What\nFind which jobs/codegen carry the added work on a body with no map literal (telemetry job anatomy at ef20e2335 vs a275cc92f), and remove the cost at its source.\n\n## Done when\nFails before, passes after: 01253 `run` instructions return to the parent's figure (a275cc92f, 45.4G, same method), with #1053's map-literal behavior kept. A pin or guard that would have caught this is added.",
+  "id": "fz-sc8.192.25",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 1,
+  "status": "open",
+  "title": "A long body with no map literal compiles in the time it took before map literals were built once",
+  "type": "bug",
+  "updated_at": "2026-11-28T20:13:48Z"
+}
