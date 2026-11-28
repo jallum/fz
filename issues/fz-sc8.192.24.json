@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T19:55:45Z",
+  "description": "Requested by the user (2026-11-28, on #1075's struct row, 199 instructions vs BEAM's 8; relayed by JSON): \"if we know the kind of struct by type, it's a constant. if we don't, then we should be at the beam's number. file a ticket in this arc if none exists for this.\" This ticket is the first half; fz-sc8.192.20 is the second.\n\nWhy it is not yet possible:\n- fz-sc8.192.19 (#1080) folds only a struct made in the same function, because a struct TYPE is open.\n- `@spec of_point(%Pt{})` admits `Map.put(%Pt{}, :d, 4)`, whose map_size is 5 in Elixir and in fz (fixture 02119).\n- For the type to give the constant, the type must say \"exactly these keys\". So this depends on struct types being closed: a struct literal, a struct update and a `%Pt{}` pattern give the closed type, and a put of a key the struct lacks gives a type that is no longer that struct.\n- fz-sc8.288 closes map LITERAL types (fz-engine; its text says structs stay open). Either .288 widens to structs or a sibling ticket does: fz-engine's call.\n- What a `%Pt{}` @spec admits for a grown struct is fz-qbh's admission rule and is decided there. Under the user's rule, a grown struct proven at compile time to reach a `%Pt{}` spec is a diagnostic, and an unproven one behaves as Elixir. So the fold may only use a type the compiler proved, not one a spec merely declared, unless admission checks it.\n\nDone when:\n- map_size of a parameter whose proven type is one closed struct is `Const` with no load (the hand target `_t_map_size_const` exists);\n- the grown-struct case still answers Elixir's number on three paths;\n- unions of structs with equal key counts fold, others do not;\n- a fixture covers these;\n- bench-judged; no pin rises.\n\nDesign page first, since it leans on fz-engine's and fz-qbh's rules. Blocked by fz-sc8.192.19 and by the closed-struct-type ticket (fz-sc8.288 or its sibling).",
+  "id": "fz-sc8.192.24",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 2,
+  "status": "open",
+  "title": "map_size of a value whose type is one struct is a compile-time constant",
+  "type": "task",
+  "updated_at": "2026-11-28T19:55:45Z"
+}
