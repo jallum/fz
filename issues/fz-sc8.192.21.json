@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-sc8.192",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A struct answers map questions from fixed per-node data: no per-process learning, no hash lookup, no reference counting",
   "type": "task",
-  "updated_at": "2026-11-28T22:06:45Z"
+  "updated_at": "2026-11-28T22:06:46Z"
 }
