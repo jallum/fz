@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "README",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:05:12Z",
@@ -10,5 +10,5 @@
   "status": "open",
   "title": "Processes end through one exit path, and links, monitors and supervision build on it",
   "type": "epic",
-  "updated_at": "2026-11-28T22:05:12Z"
+  "updated_at": "2026-11-28T22:05:31Z"
 }
