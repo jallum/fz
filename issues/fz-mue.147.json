@@ -4,6 +4,7 @@
     "fz-mue.148"
   ],
   "blocks": [
+    "fz-mue.144",
     "fz-mue.149"
   ],
   "created": "2026-11-28T19:51:07Z",
@@ -15,5 +16,5 @@
   "status": "in_progress",
   "title": "Exception.message/1 refuses a non-exception, as Elixir's head does",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:27Z"
+  "updated_at": "2026-11-28T22:15:55Z"
 }

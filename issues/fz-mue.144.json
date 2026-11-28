@@ -1,7 +1,8 @@
 {
   "assignee": "Binary Handling",
   "blocked_by": [
-    "fz-mue.125"
+    "fz-mue.125",
+    "fz-mue.147"
   ],
   "blocks": [
     "fz-mue.146"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A warning proven inside library code points at the user's call that handed it the mixed type",
   "type": "bug",
-  "updated_at": "2026-11-28T19:50:07Z"
+  "updated_at": "2026-11-28T22:15:55Z"
 }
