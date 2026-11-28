@@ -10488,6 +10488,58 @@ fn an_integer_field_off_a_byte_boundary_is_still_read_by_the_runtime() {
     );
 }
 
+/// A big-endian float64 field at a byte offset the text knows is one 64-bit
+/// load, one byte swap and the finite test, with no call into the runtime.
+#[test]
+fn a_float64_field_at_a_known_byte_offset_is_one_load_one_swap_and_a_finite_test() {
+    let functions = lowered_clif_by_function(concat!(
+        "defmodule P do\n",
+        "  def go(b), do: field(b)\n",
+        "  defp field(<<x :: float, _r :: binary>>), do: x\n",
+        "  defp field(_b), do: 0.0\n",
+        "end\n",
+        "def main(), do: P.go(hd(System.argv()))\n",
+    ));
+    let (_, body) = functions
+        .iter()
+        .find(|(_, text)| text.contains("fsub"))
+        .unwrap_or_else(|| panic!("no function carries the finite test: {functions:#?}"));
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let swaps: Vec<usize> = (0..lines.len()).filter(|at| lines[*at].contains("= bswap ")).collect();
+    assert_eq!(swaps.len(), 1, "one byte swap:\n{body}");
+    let at = swaps[0];
+    let window = &lines[at - 1..=at + 3];
+    let expected = ["= load.i64 ", "= bswap ", "= bitcast.f64 ", "= fsub ", "= fcmp ord "];
+    for (line, wanted) in window.iter().zip(expected) {
+        assert!(line.contains(wanted), "`{line}` is not `{wanted}`:\n{body}");
+    }
+    assert!(
+        !window.iter().any(|line| line.contains("call")),
+        "the float is read with no call into the runtime:\n{body}"
+    );
+    assert!(
+        !body.contains("fz_bs_field_end") && !body.contains("fz_bs_read_float_ref"),
+        "the runtime decoder is not imported:\n{body}"
+    );
+}
+
+/// A float that does not start on a byte, and a float16, are read by the runtime.
+#[test]
+fn a_float_off_a_byte_boundary_and_a_float16_are_read_by_the_runtime() {
+    for pattern in [
+        "<<_flag :: 3, x :: float, _r :: bitstring>>",
+        "<<x :: float-16, _r :: binary>>",
+    ] {
+        let clif = lowered_clif_text(&format!(
+            "defmodule P do\n  def go(b), do: field(b)\n  defp field({pattern}), do: x\n  defp field(_b), do: 0.0\nend\ndef main(), do: P.go(\"abcdefghij\")\n"
+        ));
+        assert!(
+            clif.contains("fz_bs_field_end") && clif.contains("fz_bs_read_float_ref"),
+            "`{pattern}` is decoded by the runtime:\n{clif}"
+        );
+    }
+}
+
 #[test]
 fn compiler2_private_extern_capture_flows_through_an_ordinary_higher_order_call() {
     let tel = ConfiguredTelemetry::new();

@@ -79,8 +79,8 @@ use std::cell::RefCell;
 use super::BitstringLiterals;
 use super::binary_compare::{BinaryCompare, emit_comparison_of_refs};
 use super::bit_match::{
-    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, int_read_at_bit, read_int,
-    window_bits,
+    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, float_is_finite, float_read_at_byte,
+    int_read_at_bit, read_float, read_int, window_bits,
 };
 use super::list_cell::{ListShape, emit_head_ref, emit_tail_ref};
 use super::prim::{c_pair_return_types, emit_binary_base, emit_proven_binary_bit_len};
@@ -1444,9 +1444,28 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
         let spec = &extraction.spec;
         let literal = spec.literal_field();
         let field = emit_operand_field(body, ctx, spec, extraction.is_last, false_b, state)?;
-        let utf8_end = emit_field_fit(body, value_ref, bit_len, pos, &field, false_b)?;
+        let inline_float = literal.as_ref().and_then(|literal| literal.inline_float(start));
+        let asks_runtime = field.ty.is_decoded() && inline_float.is_none();
+        let runtime_end = emit_field_fit(body, value_ref, bit_len, pos, &field, asks_runtime, false_b)?;
+        let float_read = match inline_float {
+            Some((byte_offset, bits)) => {
+                let base = *base.get_or_insert_with(|| emit_binary_base(body.b, value_ref));
+                let float = float_read_at_byte(body.b, base, byte_offset, bits, field.endian);
+                let finite = float_is_finite(body.b, float);
+                let next_b = body.b.create_block();
+                body.b.ins().brif(finite, next_b, &[], false_b, &[]);
+                body.b.switch_to_block(next_b);
+                body.b.seal_block(next_b);
+                Some(float)
+            }
+            None => None,
+        };
         if ctx.dispatch.graph.asks(*field_subject) || ctx.outcome_reads.contains(field_subject) {
-            let extracted = if field.ty.reads_as_integer() {
+            let extracted = if let Some(float) = float_read {
+                CodegenValue::RawF64(float)
+            } else if field.ty == BitType::Float {
+                CodegenValue::RawF64(read_float(body, value_ref, pos, &field))
+            } else if field.ty.reads_as_integer() {
                 let whole_bytes = literal.as_ref().and_then(BitMatchField::whole_byte_integer_width);
                 let loaded = match (start.load(), whole_bytes) {
                     (Some(load), Some(bytes)) => {
@@ -1471,9 +1490,9 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
         if reads_to_end {
             pos = bit_len;
             start = FieldStart::Unknown;
-        } else if let Some(end) = utf8_end {
+        } else if let Some(end) = runtime_end {
             pos = end;
-            start = start.advanced_by(None);
+            start = start.advanced_by(literal.as_ref().and_then(BitMatchField::static_bits));
         } else {
             pos = field_next(body.b, pos, &field);
             start = start.advanced_by(literal.as_ref().and_then(BitMatchField::static_bits));
@@ -1491,23 +1510,18 @@ fn emit_bitstring_test<M: cranelift_module::Module>(
 }
 
 /// Leave for `miss` unless `field` fits at `pos`, and continue in the block
-/// where it does. A `utf8` field's width is the bytes', so the runtime answers
-/// where it ends; that end is returned.
+/// where it does. A field the runtime decodes (`asks_runtime`) is held when its
+/// bytes decode, so the runtime answers where it ends; that end is returned.
 fn emit_field_fit<M: cranelift_module::Module>(
     body: &mut DispatchBody<'_, '_, M>,
     value_ref: ir::Value,
     bit_len: ir::Value,
     pos: ir::Value,
     field: &OperandField,
+    asks_runtime: bool,
     miss: ir::Block,
 ) -> Result<Option<ir::Value>, CodegenError> {
-    if matches!(field.ty, BitType::Utf16 | BitType::Utf32) {
-        return Err(CodegenError::new(format!(
-            "a receive pattern on a {:?} field is not supported",
-            field.ty
-        )));
-    }
-    let (fits, utf8_end) = if field.ty == BitType::Utf8 {
+    let (fits, runtime_end) = if asks_runtime {
         let end = field_end(body, value_ref, pos, field);
         (
             body.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, end, 0),
@@ -1520,7 +1534,7 @@ fn emit_field_fit<M: cranelift_module::Module>(
     body.b.ins().brif(fits, next_b, &[], miss, &[]);
     body.b.switch_to_block(next_b);
     body.b.seal_block(next_b);
-    Ok(utf8_end)
+    Ok(runtime_end)
 }
 
 /// The `binary` or `bits` field that fits at `pos`, as a binary.
@@ -1532,11 +1546,6 @@ fn emit_field_window<M: cranelift_module::Module>(
     pos: ir::Value,
     field: &OperandField,
 ) -> Result<ir::Value, CodegenError> {
-    if field.ty == BitType::Float {
-        return Err(CodegenError::new(
-            "a float field cannot be materialized as a one-word value",
-        ));
-    }
     let window = window_bits(body.b, bit_len, pos, field);
     let call = runtime_call!(body, fz_bs_slice_ref, [ctx.process, value_ref, pos, window]);
     Ok(body.sole_result(call))

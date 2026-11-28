@@ -391,6 +391,107 @@ fn utf8_scalar_at_reads_every_unicode_scalar_at_any_bit_offset() {
     );
 }
 
+/// The scalar of the utf16 or utf32 field (`ty`) at the start of `bytes`, and its bits.
+fn decoded_scalar(ty: BitType, endian: Endian, bytes: &[u8], pos: u64) -> Option<(u32, u64)> {
+    let spec = fz_bs_field_spec(ty.tag(), 0, 1, endian.tag(), 0, 0);
+    match decode_field(spec, 0, pos, bytes, bytes.len() as u64 * 8)? {
+        (Decoded::Scalar(scalar), bits) => Some((scalar, bits)),
+        (Decoded::Float(_), _) => unreachable!("a utf field decodes to a scalar"),
+    }
+}
+
+#[test]
+fn a_utf16_field_is_one_unit_or_a_surrogate_pair_in_its_byte_order() {
+    let big = |bytes: &[u8]| decoded_scalar(BitType::Utf16, Endian::Big, bytes, 0);
+    let little = |bytes: &[u8]| decoded_scalar(BitType::Utf16, Endian::Little, bytes, 0);
+    assert_eq!(big(&[0x00, 0xe9]), Some((0xe9, 16)));
+    assert_eq!(little(&[0xe9, 0x00]), Some((0xe9, 16)));
+    assert_eq!(big(&[0xd8, 0x3d, 0xde, 0x00]), Some((0x1f600, 32)));
+    assert_eq!(little(&[0x3d, 0xd8, 0x00, 0xde]), Some((0x1f600, 32)));
+    assert_eq!(big(&[0xd7, 0xff]), Some((0xd7ff, 16)));
+    assert_eq!(big(&[0xe0, 0x00]), Some((0xe000, 16)));
+    assert_eq!(big(&[0xff, 0xfe]), Some((0xfffe, 16)));
+    assert_eq!(big(&[0xdb, 0xff, 0xdf, 0xff]), Some((0x10ffff, 32)));
+    let refused: &[&[u8]] = &[
+        &[],
+        &[0x00],
+        &[0xd8, 0x00],
+        &[0xd8, 0x00, 0x00, 0x41],
+        &[0xdc, 0x00],
+        &[0xdc, 0x00, 0xd8, 0x00],
+        &[0xd8, 0x3d, 0xde],
+    ];
+    for bytes in refused {
+        assert_eq!(big(bytes), None, "{bytes:?}");
+    }
+}
+
+#[test]
+fn a_utf32_field_is_one_scalar_value_in_its_byte_order() {
+    let big = |bytes: &[u8]| decoded_scalar(BitType::Utf32, Endian::Big, bytes, 0);
+    assert_eq!(big(&[0, 0, 0, 0xe9]), Some((0xe9, 32)));
+    assert_eq!(big(&[0, 0x10, 0xff, 0xff]), Some((0x10ffff, 32)));
+    assert_eq!(
+        decoded_scalar(BitType::Utf32, Endian::Little, &[0xe9, 0, 0, 0], 0),
+        Some((0xe9, 32))
+    );
+    let refused: &[&[u8]] = &[
+        &[],
+        &[0, 0, 0],
+        &[0, 0, 0xd8, 0],
+        &[0, 0, 0xdf, 0xff],
+        &[0, 0x11, 0, 0],
+        &[0xff; 4],
+    ];
+    for bytes in refused {
+        assert_eq!(big(bytes), None, "{bytes:?}");
+    }
+}
+
+#[test]
+fn a_utf16_field_reads_at_any_bit_offset() {
+    // U+00E9 written after four bits of padding.
+    let bytes = [0x00, 0x0e, 0x90];
+    assert_eq!(decoded_scalar(BitType::Utf16, Endian::Big, &bytes, 4), Some((0xe9, 16)));
+}
+
+/// The float of `bits` bits at the start of `bytes` (`size` None: the default 64).
+fn decoded_float(size: Option<u32>, endian: Endian, bytes: &[u8]) -> Option<(f64, u64)> {
+    let spec = fz_bs_field_spec(BitType::Float.tag(), size.is_some() as u32, 1, endian.tag(), 0, 0);
+    match decode_field(spec, size.unwrap_or(0), 0, bytes, bytes.len() as u64 * 8)? {
+        (Decoded::Float(value), bits) => Some((value, bits)),
+        (Decoded::Scalar(_), _) => unreachable!("a float field decodes to a float"),
+    }
+}
+
+#[test]
+fn a_float_field_is_a_finite_16_32_or_64_bit_float_or_a_size_of_zero() {
+    let be = Endian::Big;
+    assert_eq!(decoded_float(None, be, &1.5f64.to_be_bytes()), Some((1.5, 64)));
+    assert_eq!(decoded_float(Some(32), be, &1.5f32.to_be_bytes()), Some((1.5, 32)));
+    assert_eq!(decoded_float(Some(16), be, &[0x3e, 0x00]), Some((1.5, 16)));
+    assert_eq!(decoded_float(Some(16), Endian::Little, &[0x00, 0x3e]), Some((1.5, 16)));
+    assert_eq!(decoded_float(Some(0), be, &[]), Some((0.0, 0)));
+    assert_eq!(decoded_float(Some(16), be, &[0x00, 0x01]), Some((2f64.powi(-24), 16)));
+    let negative_zero = decoded_float(None, be, &(-0.0f64).to_be_bytes()).expect("-0.0 is finite");
+    assert!(negative_zero.0.is_sign_negative() && negative_zero.0 == 0.0);
+    for size in [Some(1), Some(8), Some(24), Some(65), Some(128)] {
+        assert_eq!(decoded_float(size, be, &[0; 17]), None, "size {size:?}");
+    }
+    let refused: [(Option<u32>, Vec<u8>); 7] = [
+        (None, f64::NAN.to_be_bytes().to_vec()),
+        (None, f64::INFINITY.to_be_bytes().to_vec()),
+        (None, f64::NEG_INFINITY.to_be_bytes().to_vec()),
+        (Some(32), f32::NAN.to_be_bytes().to_vec()),
+        (Some(32), f32::INFINITY.to_be_bytes().to_vec()),
+        (Some(16), vec![0x7c, 0x00]),
+        (None, vec![0; 7]),
+    ];
+    for (size, bytes) in refused {
+        assert_eq!(decoded_float(size, be, &bytes), None, "size {size:?} bytes {bytes:?}");
+    }
+}
+
 #[test]
 fn utf8_scalar_at_misses_what_elixir_rejects() {
     let rejected: &[&[u8]] = &[

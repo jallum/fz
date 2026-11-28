@@ -352,6 +352,20 @@ pub fn f64_to_half_bits(value: f64) -> u16 {
     sign | (kept + rounded_up as u64) as u16
 }
 
+/// The f64 that IEEE 754 binary16 bits name, exactly: the inverse of
+/// `f64_to_half_bits` on every half.
+pub fn half_bits_to_f64(bits: u16) -> f64 {
+    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exponent = i32::from((bits >> 10) & 0x1f);
+    let fraction = f64::from(bits & 0x3ff);
+    match exponent {
+        0 => sign * fraction * 2f64.powi(-24),
+        0x1f if fraction == 0.0 => sign * f64::INFINITY,
+        0x1f => f64::NAN,
+        _ => sign * (1.0 + fraction / 1024.0) * 2f64.powi(exponent - 15),
+    }
+}
+
 #[cfg(test)]
 #[path = "construction_test.rs"]
 mod construction_test;

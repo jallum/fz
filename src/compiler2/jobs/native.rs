@@ -4643,17 +4643,22 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 unit: spec.unit,
                 is_last: extraction.is_last,
             };
-            if cursor_position.is_none() && shape.start.is_none() && index == 0 && Self::fit_ignores_length(&field) {
+            let asks_runtime = field.asks_runtime(start);
+            if cursor_position.is_none()
+                && shape.start.is_none()
+                && index == 0
+                && Self::fit_ignores_length(&field, asks_runtime)
+            {
                 self.require_binary(ctx, pos, bit_len, fail_b);
             }
             let question = match (index, shape.start, cursor_position) {
                 (0, None, Some(position)) => FitQuestion::of(subject_var, position, &extraction.spec),
                 _ => None,
             };
-            let utf8_end = if question.is_some_and(|question| state.fit_answers.get(&question) == Some(&true)) {
+            let runtime_end = if question.is_some_and(|question| state.fit_answers.get(&question) == Some(&true)) {
                 None
             } else {
-                let (fits, utf8_end) = self.emit_bit_fits(ctx, subject_var, pos, bit_len, &field);
+                let (fits, runtime_end) = self.emit_bit_fits(ctx, subject_var, pos, bit_len, &field, asks_runtime);
                 let next_b = ctx.builder.block(vec![]);
                 let else_b = match question {
                     Some(question) => {
@@ -4670,14 +4675,24 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     origin: BranchOrigin::ClauseDispatch,
                 });
                 ctx.current_block = next_b;
-                utf8_end
+                runtime_end
             };
             if let Some(question) = question {
                 state.fit_answers.insert(question, true);
             }
+            let float_read = match field.inline_float(start) {
+                Some(_) => {
+                    let float = self.emit_bit_read(ctx, facts.base, subject_var, pos, start, &field)?;
+                    self.require_finite(ctx, float, fail_b);
+                    Some(float)
+                }
+                None => None,
+            };
             let consumed = plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject);
             let value = if !consumed {
                 None
+            } else if let Some(float) = float_read {
+                Some(NativeBoundValue::Runtime(float))
             } else if self.is_rest_read(&field) {
                 Some(NativeBoundValue::Transport {
                     shape: self.world.binary_cursor_shape(),
@@ -4701,11 +4716,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             if reads_to_end {
                 pos = bit_len;
                 start = FieldStart::Unknown;
-            } else if let Some(end) = utf8_end {
+            } else if let Some(end) = runtime_end {
                 pos = end;
-                start = start.advanced_by(None);
+                start = start.advanced_by(field.static_bits());
             } else {
-                pos = self.emit_bit_next(ctx, subject_var, pos, field.clone());
+                pos = self.emit_bit_next(ctx, pos, field.clone());
                 start = start.advanced_by(field.static_bits());
             }
             state.field_ends.insert(*field_subject, (pos, start));
@@ -4777,8 +4792,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok((source, cursor_position, facts))
     }
 
-    /// Whether some field of `shape` that the dispatch builds is a whole-byte
-    /// integer, which is read by a load from the binary's address.
+    /// Whether some field of `shape` is read by a load from the binary's
+    /// address: a whole-byte integer that the dispatch builds, or a float of 32
+    /// or 64 bits.
     fn reads_bytes_by_address(
         &self,
         plan: &PatternDispatchPlan<Ty>,
@@ -4788,8 +4804,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         shape.fields.iter().any(|field_subject| {
             let spec = &plan.bitstring_extraction(*field_subject).spec;
             spec.literal_field().is_some_and(|field| {
-                field.whole_byte_integer_width().is_some()
-                    && (plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject))
+                let consumed = plan.graph.asks(*field_subject) || state.outcome_reads.contains(field_subject);
+                // A float is read to learn whether it is finite, consumed or not.
+                (field.whole_byte_integer_width().is_some() && consumed)
+                    || (field.ty == BitType::Float && matches!(field.static_bits(), Some(32 | 64)))
             })
         })
     }
@@ -4865,6 +4883,17 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 )
             })
         };
+        let float = self.world.types_mut().float();
+        if let Some((byte_offset, bits)) = field.inline_float(start) {
+            let (value, _) = ctx.emit_let(Prim::BitReadFloat {
+                base: base_of_subject()?,
+                byte_offset,
+                bits,
+                endian: field.endian,
+            });
+            ctx.record_value_type(value, float);
+            return Ok(value);
+        }
         let prim = match (start.load(), field.whole_byte_integer_width()) {
             (Some(FieldLoad::FromFirstByte(byte_offset)), Some(bytes)) => Prim::BitReadByteInt {
                 base: base_of_subject()?,
@@ -4886,13 +4915,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if field.ty.reads_as_integer() {
             let int = self.world.types_mut().int();
             ctx.record_value_type(value, int);
+        } else if field.ty == BitType::Float {
+            ctx.record_value_type(value, float);
         }
         Ok(value)
     }
 
-    /// Whether `field` fits at `pos`, and for a field whose width the binary's
-    /// bytes decide, where it ends: the one question the runtime answers for
-    /// both, so the position is never asked for twice.
+    /// Whether `field` fits at `pos`, and for a field the runtime decodes
+    /// (`BitMatchField::asks_runtime`), where it ends: the one question the
+    /// runtime answers for both, so the position is never asked for twice.
     fn emit_bit_fits(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -4900,10 +4931,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         pos: Var,
         bit_len: Var,
         field: &BitMatchField,
+        asks_runtime: bool,
     ) -> (Var, Option<Var>) {
         let int = self.world.types_mut().int();
         let bool_ty = self.world.types_mut().bool();
-        if field.ty != BitType::Utf8 {
+        if !asks_runtime {
             let (fits, _) = ctx.emit_let(Prim::BitFieldFits {
                 pos,
                 bit_len,
@@ -4929,9 +4961,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// `bits` rest, and a field the runtime reads. At the start of a subject
     /// that may not be a binary, only `require_binary` keeps such a field from
     /// fitting a value that is not one.
-    fn fit_ignores_length(field: &BitMatchField) -> bool {
-        matches!(field.ty, BitType::Utf8 | BitType::Utf16 | BitType::Utf32)
-            || (field.ty == BitType::Bits && field.size.is_none())
+    fn fit_ignores_length(field: &BitMatchField, asks_runtime: bool) -> bool {
+        asks_runtime || (field.ty == BitType::Bits && field.size.is_none())
+    }
+
+    /// Leave for `miss` unless the float `value` is finite.
+    fn require_finite(&mut self, ctx: &mut NativeFnCtx, value: Var, miss: BlockId) {
+        let (finite, _) = ctx.emit_let(Prim::FloatIsFinite(value));
+        let bool_ty = self.world.types_mut().bool();
+        ctx.record_value_type(finite, bool_ty);
+        let next_b = ctx.builder.block(vec![]);
+        ctx.set_term(Term::If {
+            cond: finite,
+            then_b: next_b,
+            else_b: miss,
+            origin: BranchOrigin::ClauseDispatch,
+        });
+        ctx.current_block = next_b;
     }
 
     /// Leave for `miss` unless `pos` is within the binary. A value that is not
@@ -4950,13 +4996,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         ctx.current_block = next_b;
     }
 
-    /// The position after a sized `field` that starts at `pos`.
-    fn emit_bit_next(&mut self, ctx: &mut NativeFnCtx, source: Var, pos: Var, field: BitMatchField) -> Var {
-        let prim = match field.ty {
-            BitType::Utf8 => Prim::BitFieldEnd { source, pos, field },
-            _ => Prim::BitFieldNext { pos, field },
-        };
-        let (next, _) = ctx.emit_let(prim);
+    /// The position after a field of known width that starts at `pos`; the
+    /// position after a field the runtime decodes is the runtime's answer.
+    fn emit_bit_next(&mut self, ctx: &mut NativeFnCtx, pos: Var, field: BitMatchField) -> Var {
+        let (next, _) = ctx.emit_let(Prim::BitFieldNext { pos, field });
         let int = self.world.types_mut().int();
         ctx.record_value_type(next, int);
         next
@@ -6385,8 +6428,13 @@ struct FitQuestion {
 
 impl FitQuestion {
     /// The question of `spec`'s field fitting at `position` of `source`, when
-    /// the field's width is known without running the program.
+    /// the field's width is known without running the program and its fit is
+    /// the width alone: a float also asks that it be finite, which no answer
+    /// cached by width can know.
     fn of(source: Var, position: Var, spec: &crate::dispatch_matrix::BitstringFieldShape) -> Option<Self> {
+        if spec.kind.is_decoded() {
+            return None;
+        }
         let bits = spec.literal_field()?.static_bits()?;
         Some(Self { source, position, bits })
     }

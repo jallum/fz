@@ -2,8 +2,8 @@
 
 use super::binary_compare::{BinaryCompare, emit_binary_compare};
 use super::bit_match::{
-    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, int_read_at_bit, read_int,
-    window_bits,
+    OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, float_is_finite, float_read_at_byte,
+    int_read_at_bit, read_float, read_int, window_bits,
 };
 use super::bitstring_literal::BitstringLiteral;
 use super::construction::{
@@ -808,6 +808,23 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
             let pos = body.as_raw_i64(var_env, pos.0);
             LowerOut::RawI64(int_read_at_bit(body.b, base, pos, *bytes))
         }
+        Prim::BitReadFloat {
+            base,
+            byte_offset,
+            bits,
+            endian,
+        } => {
+            let base = body.as_raw_i64(var_env, base.0);
+            LowerOut::RawF64(float_read_at_byte(body.b, base, *byte_offset, *bits, *endian))
+        }
+        Prim::FloatIsFinite(value) => {
+            let value = body.as_raw_f64(var_env, value.0);
+            let finite = float_is_finite(body.b, value);
+            if body.cache.uses.branch_only.contains(dest_var) {
+                return Ok(LowerOut::Condition(finite));
+            }
+            LowerOut::Strict(strict_bool(body.b, finite))
+        }
         Prim::BitFieldFits { pos, bit_len, field } => {
             let pos = body.as_raw_i64(var_env, pos.0);
             let bit_len = body.as_raw_i64(var_env, bit_len.0);
@@ -835,6 +852,8 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
             let field = operand_field(body, var_env, field);
             if field.ty.reads_as_integer() {
                 LowerOut::RawI64(read_int(body, source_ref, pos, &field))
+            } else if field.ty == BitType::Float {
+                LowerOut::RawF64(read_float(body, source_ref, pos, &field))
             } else {
                 let source_bits = emit_proven_binary_bit_len(body.b, source_ref);
                 let bit_len = window_bits(body.b, source_bits, pos, &field);
@@ -1265,6 +1284,8 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         | Prim::BitstringBase(..)
         | Prim::BitReadByteInt { .. }
         | Prim::BitReadByteIntAt { .. }
+        | Prim::BitReadFloat { .. }
+        | Prim::FloatIsFinite(..)
         | Prim::BitFieldFits { .. }
         | Prim::BitFieldNext { .. }
         | Prim::BitFieldEnd { .. }
