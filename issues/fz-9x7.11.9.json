@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-18T23:59:20Z",
-  "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step C7 of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC.",
+  "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step C7 of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC.\n\nScope change (user-approved fold, 2026-11-28): the struct allocation size in words moves into the struct header, under fz-sc8.192.20 (13-bit field count + 13-bit word size in bits 6-31; all-ones means ask the schema). This ticket loses its size part and keeps the field-walk descriptor only. If .192.20 lands first, the collector's copy size becomes a header read here; otherwise it is its own step after .192.20.",
   "id": "fz-9x7.11.9",
   "labels": [],
   "parent": "fz-9x7.11",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Schemas are a flat descriptor array for the collector",
   "type": "task",
-  "updated_at": "2026-11-18T23:59:27Z"
+  "updated_at": "2026-11-28T19:00:13Z"
 }
