@@ -9412,9 +9412,29 @@ fn compiler2_native_map_put_passes_an_integer_as_its_word_and_kind() {
     );
 }
 
+/// The code of a map made where it stands: it calls neither the runtime's put
+/// nor its destination protocol, and asks the runtime only for room on the
+/// cold path.
+fn assert_map_is_one_inline_allocation(clif: &str, what: &str) {
+    for runtime_build in [
+        "fz_map_put",
+        "fz_map_dest_begin",
+        "fz_map_dest_put",
+        "fz_map_dest_publish",
+    ] {
+        assert!(
+            !clif.contains(runtime_build),
+            "{what} makes its map where it stands, not through `{runtime_build}`:\n{clif}"
+        );
+    }
+    assert!(
+        clif.contains("fz_heap_room"),
+        "{what}: the map is placed where it stands, with the runtime asked only for room:\n{clif}"
+    );
+}
+
 /// A chain of puts onto a map literal is the one map of all its entries,
-/// placed inline: the code calls neither the runtime's put nor its destination
-/// protocol, and asks the runtime only for room on the cold path.
+/// placed inline.
 #[test]
 fn compiler2_native_chain_of_puts_onto_a_map_literal_is_one_inline_allocation() {
     let clif = lowered_clif_of(
@@ -9426,21 +9446,39 @@ fn compiler2_native_chain_of_puts_onto_a_map_literal_is_one_inline_allocation() 
          def main(), do: P.last(1, 2, %{})\n",
         "last",
     );
-    for runtime_build in [
-        "fz_map_put",
-        "fz_map_dest_begin",
-        "fz_map_dest_put",
-        "fz_map_dest_publish",
-    ] {
-        assert!(
-            !clif.contains(runtime_build),
-            "the chain makes its map where it stands, not through `{runtime_build}`:\n{clif}"
-        );
-    }
-    assert!(
-        clif.contains("fz_heap_room"),
-        "the map is placed where the chain stands, with the runtime asked only for room:\n{clif}"
+    assert_map_is_one_inline_allocation(&clif, "the chain");
+}
+
+/// A map literal of literal keys of any kind and run-time values is placed
+/// inline, whatever the order of its keys: binary, integer, float and boolean.
+#[test]
+fn compiler2_native_map_literal_of_non_atom_keys_is_one_inline_allocation() {
+    let clif = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def last(_x, 0, m), do: m\n\
+         \x20 def last(x, n, _m) when is_integer(x) and is_integer(n),\n\
+         \x20   do: last(x, n - 1, %{\"b\" => n, 2 => x, 1.5 => n, true => x, \"a\" => x})\n\
+         end\n\
+         def main(), do: P.last(1, 2, %{})\n",
+        "last",
     );
+    assert_map_is_one_inline_allocation(&clif, "the literal");
+}
+
+/// A chain of puts over literal keys of any kind, one of them repeated and `1`
+/// beside `1.0`, is the one map of all its entries, placed inline.
+#[test]
+fn compiler2_native_chain_of_puts_over_non_atom_keys_is_one_inline_allocation() {
+    let clif = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def last(_x, 0, m), do: m\n\
+         \x20 def last(x, n, _m) when is_integer(x) and is_integer(n),\n\
+         \x20   do: last(x, n - 1, %{} |> Map.put(\"b\", n) |> Map.put(1, x) |> Map.put(1.0, n) |> Map.put(\"b\", x) |> Map.put(:k, n))\n\
+         end\n\
+         def main(), do: P.last(1, 2, %{})\n",
+        "last",
+    );
+    assert_map_is_one_inline_allocation(&clif, "the chain");
 }
 
 /// `a + b` over integers in a function that cannot suspend is the add itself:

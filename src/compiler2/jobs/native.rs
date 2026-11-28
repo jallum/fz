@@ -33,7 +33,7 @@ use crate::fz_ir::{
     FnCategory, FnId, ModuleAtoms, ModuleBuilder, Prim, ReceiveAfter, ReceiveClause, SlotStore, Term, UnOp as IrUnOp,
     Var,
 };
-use crate::ground_value::GroundValue;
+use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
 use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
@@ -2410,9 +2410,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     }
 
     /// The map `fz_map_put` answers, built here and now, when the map it puts
-    /// onto was built in this function in key order from literal atom keys and
-    /// the key put is a literal atom: the one build of all the entries, the
-    /// key put in name order and replacing its value if the map holds it.
+    /// onto was built in this function in key order from literal keys and the
+    /// key put is a literal: the one build of all the entries, in the order
+    /// `entries_in_key_order` gives, the put key replacing the value of an
+    /// equal key the map holds.
     fn fold_map_put(&mut self, ctx: &mut NativeFnCtx, signature: &LoweredExtern, lanes: &[Var]) -> Option<Var> {
         let ([map, key, value], "fz_map_put") = (lanes, signature.symbol.as_str()) else {
             return None;
@@ -2420,25 +2421,20 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let Some(Provenance::OrderedMap(base)) = ctx.provenance.get(map) else {
             return None;
         };
-        let Some(Provenance::Atom(key_id)) = ctx.provenance.get(key) else {
+        let Some(Provenance::Literal(key_prim)) = ctx.provenance.get(key) else {
             return None;
         };
-        let name_of = |ctx: &NativeFnCtx, var: Var| match ctx.provenance.get(&var)? {
-            Provenance::Atom(id) => Some((*id, self.atoms.name(*id)?)),
-            Provenance::OrderedMap(_) => None,
-        };
-        let put_name = self.atoms.name(*key_id)?;
-        let base_names: Vec<_> = base.iter().map(|(k, _)| name_of(ctx, *k)).collect::<Option<_>>()?;
-        let at = base_names.partition_point(|(_, name)| *name < put_name);
-        let (value, key_id) = (*value, *key_id);
-        let mut entries = base.clone();
-        match base_names.get(at) {
-            Some((id, _)) if *id == key_id => entries[at].1 = value,
-            _ => {
-                let key = ctx.emit_let(Prim::Const(Const::Atom(key_id))).0;
-                entries.insert(at, (key, value));
-            }
-        }
+        let mut keys: Vec<GroundValue> = base
+            .iter()
+            .map(|(key, _)| self.literal_of(ctx.provenance.get(key)?))
+            .collect::<Option<_>>()?;
+        keys.push(self.literal_of(ctx.provenance.get(key)?)?);
+        let order = entries_in_key_order(keys.iter().map(Some).zip(0..))?;
+        let (base, key_prim, value) = (base.clone(), key_prim.clone(), *value);
+        // The put's own key may be read by nothing else, so the map names a key of its own.
+        let key = ctx.emit_let(key_prim).0;
+        let written: Vec<(Var, Var)> = base.into_iter().chain([(key, value)]).collect();
+        let entries = order.into_iter().map(|at| written[at]).collect();
         Some(
             ctx.emit_let(Prim::MakeMap {
                 entries,
@@ -2446,6 +2442,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             })
             .0,
         )
+    }
+
+    /// The literal a variable was made as, when it was made as one.
+    fn literal_of(&self, provenance: &Provenance) -> Option<GroundValue> {
+        let Provenance::Literal(prim) = provenance else {
+            return None;
+        };
+        Some(match prim {
+            Prim::Const(Const::Int(value)) => GroundValue::Int(*value),
+            Prim::Const(Const::Float(value)) => GroundValue::from_f64(*value),
+            Prim::Const(Const::Atom(id)) => GroundValue::Atom(self.atoms.name(*id)?.to_string()),
+            Prim::Const(Const::True) => GroundValue::Bool(true),
+            Prim::Const(Const::False) => GroundValue::Bool(false),
+            Prim::Const(Const::Nil) => GroundValue::Nil,
+            Prim::ConstBitstring(bytes, bits) if *bits == 8 * bytes.len() as u64 => GroundValue::Binary(bytes.clone()),
+            _ => return None,
+        })
     }
 
     /// Calls extern executable `callee` on `lanes` where control is, and
@@ -6598,9 +6611,9 @@ enum Entered {
 /// How a variable was made.
 #[derive(Clone)]
 enum Provenance {
-    /// A literal atom, by its id.
-    Atom(u32),
-    /// A map of literal atom keys built in key order: its entries.
+    /// A literal, as the constant that made it.
+    Literal(Prim),
+    /// A map of literal keys built in key order: its entries.
     OrderedMap(Vec<(Var, Var)>),
 }
 
@@ -6748,7 +6761,7 @@ impl NativeFnCtx {
 
     fn emit_let(&mut self, prim: Prim) -> (Var, usize) {
         let provenance = match &prim {
-            Prim::Const(Const::Atom(id)) => Some(Provenance::Atom(*id)),
+            Prim::Const(_) | Prim::ConstBitstring(..) => Some(Provenance::Literal(prim.clone())),
             Prim::MakeMap {
                 entries,
                 in_key_order: true,

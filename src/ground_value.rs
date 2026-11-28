@@ -38,25 +38,80 @@ pub enum GroundValue {
 }
 
 /// A map literal's entries in the runtime's key order with no key repeated,
-/// when the compiler can know that order: every key is a literal atom, which
-/// orders by name, or there is one entry, which has no order to keep. Of two
-/// entries with one key the later one written is the one the map holds. `None`
-/// when a key is not a literal atom among several, which the runtime then
-/// orders as the entries are put. Atoms order by name and never by id, so the
-/// answer is the same whatever numbers a build gives them.
+/// when the compiler can know that order: every key is a ground literal, or
+/// there is one entry, which has no order to keep. Of two entries with one key
+/// the later one written is the one the map holds. `None` when a key is not a
+/// ground literal among several, and when a float key is not finite, which the
+/// runtime refuses as it orders the entries.
+///
+/// The order is the runtime's strict order of map keys: every integer before
+/// every float, integers by value, floats by IEEE total order (so `-0.0` and
+/// `0.0` are two keys), numbers before atoms, atoms by name, atoms before
+/// binaries, binaries by their bytes with a prefix before what it begins.
+/// `true`, `false` and `nil` are the atoms of those names, and a `Binary` and
+/// a `Utf8Binary` of one text are one key. Atoms order by name and never by
+/// id, so the answer is the same whatever numbers a build gives them.
 pub fn entries_in_key_order<'a, T>(entries: impl IntoIterator<Item = (Option<&'a GroundValue>, T)>) -> Option<Vec<T>> {
     let entries: Vec<_> = entries.into_iter().collect();
     if entries.len() == 1 {
         return Some(entries.into_iter().map(|(_, entry)| entry).collect());
     }
-    let mut by_name = std::collections::BTreeMap::new();
+    let mut by_key = std::collections::BTreeMap::new();
     for (key, entry) in entries {
-        let GroundValue::Atom(name) = key? else {
-            return None;
-        };
-        by_name.insert(name.as_str(), entry);
+        by_key.insert(StrictKey::of(key?)?, entry);
     }
-    Some(by_name.into_values().collect())
+    Some(by_key.into_values().collect())
+}
+
+/// A literal as the runtime's strict map-key order sees it. The variants are
+/// in term order, so the derived order is the runtime's.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum StrictKey<'a> {
+    Int(i64),
+    Float(TotalFloat),
+    Atom(&'a str),
+    Binary(&'a [u8]),
+}
+
+impl<'a> StrictKey<'a> {
+    fn of(value: &'a GroundValue) -> Option<Self> {
+        Some(match value {
+            GroundValue::Int(value) => Self::Int(*value),
+            GroundValue::Float(bits) => {
+                let float = f64::from_bits(*bits);
+                float.is_finite().then_some(Self::Float(TotalFloat(float)))?
+            }
+            GroundValue::Atom(name) => Self::Atom(name),
+            GroundValue::Bool(true) => Self::Atom("true"),
+            GroundValue::Bool(false) => Self::Atom("false"),
+            GroundValue::Nil => Self::Atom("nil"),
+            GroundValue::Binary(bytes) | GroundValue::Utf8Binary(bytes) => Self::Binary(bytes),
+        })
+    }
+}
+
+/// A float in IEEE total order, as the runtime orders float keys: `-0.0`
+/// before `0.0`.
+struct TotalFloat(f64);
+
+impl PartialEq for TotalFloat {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for TotalFloat {}
+
+impl PartialOrd for TotalFloat {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for TotalFloat {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
 }
 
 impl GroundValue {

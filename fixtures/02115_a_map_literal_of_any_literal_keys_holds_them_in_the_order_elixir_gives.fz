@@ -1,0 +1,103 @@
+#---
+# purpose: "A map literal whose keys are integers, floats, atoms, booleans, nil and binaries, in any mix and with a key repeated, holds the entries Elixir holds, with run-time values and with constants"
+# oracle: self
+# oracle.stamp: 33dc8ec76c0b9c38
+#---
+defmodule Main do
+  def probes(),
+    do: [-1, 0, 1, 2, 3, 1.0, 0.0, -0.0, 2.5, -1.5, true, false, nil, :a, "", "a", "b", "ab"]
+
+  def show(m) do
+    IO.inspect(map_size(m))
+    m |> Map.to_list() |> Enum.sort_by(fn {k, _} -> inspect(k) end) |> Enum.each(&IO.inspect/1)
+    m |> Map.keys() |> Enum.sort_by(&inspect/1) |> Enum.each(&IO.inspect/1)
+    Enum.each(probes(), fn k -> IO.inspect({k, Map.fetch(m, k)}) end)
+  end
+
+  def raw(m) do
+    IO.inspect(m)
+    IO.inspect(Map.keys(m))
+  end
+
+  def ints(x, y, z), do: %{3 => x, -1 => y, 2 => z, 0 => x}
+  def floats(x, y, z), do: %{2.5 => x, -0.0 => y, 0.0 => z, -1.5 => x}
+  def one_and_one_point_zero(x, y), do: %{1.0 => x, 1 => y}
+  def words(x, y, z), do: %{true => x, false => y, nil => z}
+  def binaries(x, y, z), do: %{"b" => x, "a" => y, "ab" => z, "" => x}
+  def mixed(x, y, z), do: %{"a" => x, :a => y, 1 => z, 1.0 => x, true => y, nil => z, "" => x, 0.0 => y, -0.0 => z}
+  def repeated(x, y, z), do: %{1 => x, 2 => y, 1 => z}
+  def repeated_binary(x, y), do: %{"a" => x, "a" => y}
+  def repeated_numbers(x, y, z), do: %{1 => x, 1.0 => y, 1 => z, 1.0 => x}
+
+  def chain_binaries(x, y, z), do: %{} |> Map.put("b", x) |> Map.put("a", y) |> Map.put("", z)
+  def chain_mixed(x, y, z), do: %{} |> Map.put("b", x) |> Map.put(1, y) |> Map.put(:k, z)
+  def chain_repeated(x, y, z), do: %{} |> Map.put(1, x) |> Map.put(2, y) |> Map.put(1, z)
+  def chain_one_then_one_point_zero(x, y, z), do: %{} |> Map.put(1, x) |> Map.put(1.0, y) |> Map.put(-0.0, z) |> Map.put(0.0, x)
+  def chain_onto_literal(x, y, z), do: %{"a" => x, 2 => y} |> Map.put(1.5, z) |> Map.put("a", z) |> Map.put(nil, y)
+
+  def chains() do
+    [
+      %{} |> Map.put("b", :b) |> Map.put("a", :a) |> Map.put("", :empty),
+      %{} |> Map.put("b", :b) |> Map.put(1, :one) |> Map.put(:k, :k),
+      %{} |> Map.put(1, :first) |> Map.put(2, :two) |> Map.put(1, :last),
+      %{} |> Map.put(1, :int) |> Map.put(1.0, :float) |> Map.put(-0.0, :neg) |> Map.put(0.0, :pos)
+    ]
+  end
+
+  def constants() do
+    [
+      %{3 => :c, -1 => :a, 2 => :b, 0 => :z},
+      %{2.5 => :p, -0.0 => :n, 0.0 => :z, -1.5 => :q},
+      %{1.0 => :float, 1 => :int},
+      %{true => :t, false => :f, nil => :n},
+      %{"b" => 2, "a" => 1, "ab" => 12, "" => 0},
+      %{"a" => 1, :a => 2, 1 => 3, 1.0 => 4, true => 5, nil => 6, "" => 7, 0.0 => 8, -0.0 => 9},
+      %{1 => :first, 2 => :two, 1 => :last},
+      %{"a" => :first, "a" => :last},
+      %{1 => :i, 1.0 => :f, 1 => :i2, 1.0 => :f2}
+    ]
+  end
+
+  def main() do
+    {x, y, z} = {10, "text", [1, 2]}
+    Enum.each(constants(), &show/1)
+
+    maps = [
+      ints(x, y, z),
+      floats(x, y, z),
+      one_and_one_point_zero(x, y),
+      words(x, y, z),
+      binaries(x, y, z),
+      mixed(x, y, z),
+      repeated(x, y, z),
+      repeated_binary(x, y),
+      repeated_numbers(x, y, z)
+    ]
+
+    Enum.each(maps, &show/1)
+    Enum.each(chains(), &show/1)
+
+    [
+      chain_binaries(x, y, z),
+      chain_mixed(x, y, z),
+      chain_repeated(x, y, z),
+      chain_one_then_one_point_zero(x, y, z),
+      chain_onto_literal(x, y, z)
+    ]
+    |> Enum.each(&show/1)
+
+    raw(chain_binaries(x, y, z))
+    raw(chain_repeated(x, y, z))
+    raw(chain_one_then_one_point_zero(x, y, z))
+    raw(ints(x, y, z))
+    raw(floats(x, y, z))
+    raw(one_and_one_point_zero(x, y))
+    raw(binaries(x, y, z))
+    raw(%{3 => :c, -1 => :a, 2 => :b, 0 => :z})
+    raw(%{2.5 => :p, -0.0 => :n, 0.0 => :z, -1.5 => :q})
+    raw(%{"b" => 2, "a" => 1, "ab" => 12, "" => 0})
+    raw(%{1.0 => :float, 1 => :int})
+  end
+end
+
+Main.main()

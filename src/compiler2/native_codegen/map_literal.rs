@@ -11,11 +11,13 @@
 //!   and deep copy pass a literal by pointer. A static map holds only
 //!   immediates and read-only objects, because the collector neither moves nor
 //!   traces it, so a heap reference in one would never be updated.
-//! - One inline allocation, when every key is a literal atom or other
-//!   immediate and the values are run-time values. The tag bytes, key words
-//!   and value words are stored in place. The allocation never collects, so
-//!   the values stay where they are until the last store, and a heap value is
-//!   marked shared as the runtime marks the values it puts.
+//! - One inline allocation, when every key is a literal and the values are
+//!   run-time values. A literal key is an immediate or a read-only object,
+//!   such as a binary, named by its address; it is stored as it is and never
+//!   marked. The tag bytes, key words and value words are stored in place. The
+//!   allocation never collects, so the values stay where they are until the
+//!   last store, and a heap value is marked shared as the runtime marks the
+//!   values it puts.
 //! - The runtime's destination protocol otherwise: begin, one put per entry,
 //!   then publish.
 //!
@@ -72,10 +74,7 @@ impl StaticMapImage {
     /// Write `field` as the word at `offset` and answer its kind. An
     /// immediate is its raw word; an object is the address the linker fills in.
     fn store(&mut self, field: StaticLiteralField, offset: usize) -> Result<ValueKind, CodegenError> {
-        match field {
-            StaticLiteralField::Scalar(AnyValue::HeapRef(_) | AnyValue::Null) => Err(CodegenError::new(
-                "a read-only map holds immediates and read-only objects, never a heap reference",
-            )),
+        match read_only(field)? {
             StaticLiteralField::Scalar(value) => {
                 self.bytes[offset..offset + 8].copy_from_slice(&value.raw().to_le_bytes());
                 Ok(value.kind())
@@ -85,6 +84,17 @@ impl StaticMapImage {
                 Ok(object.kind)
             }
         }
+    }
+}
+
+/// `field` itself, when it is an immediate or a read-only object: the two
+/// things a map the collector does not trace may name.
+fn read_only(field: StaticLiteralField) -> Result<StaticLiteralField, CodegenError> {
+    match field {
+        StaticLiteralField::Scalar(AnyValue::HeapRef(_) | AnyValue::Null) => Err(CodegenError::new(
+            "a read-only map holds immediates and read-only objects, never a heap reference",
+        )),
+        field => Ok(field),
     }
 }
 
@@ -102,21 +112,21 @@ pub(super) fn lower_make_map<M: cranelift_module::Module, T: Types<Ty = Ty>>(
         // Nothing reads the map: a build is no effect, so it is not made.
         return Ok(LowerOut::Strict(strict_const_value(body.b, AnyValue::nil_atom())));
     }
-    if in_key_order && let Some(fields) = static_entries(body.cache, var_env, entries) {
-        let image = static_map_image(&fields)?;
-        let name = static_object_name(body, env, "map", dest_var);
-        let data_id = define_read_only_object(body.jmod, &name, image.bytes, &image.addresses)?;
-        return Ok(LowerOut::Strict(static_object_literal(
-            body,
-            dest_var,
-            data_id,
-            ValueKind::MAP,
-        )));
-    }
-    if in_key_order && let Some(keys) = immediate_keys(body.cache, var_env, entries) {
+    if in_key_order && let Some(keys) = literal_fields(body.cache, var_env, entries.iter().map(|(key, _)| *key)) {
+        if let Some(values) = literal_fields(body.cache, var_env, entries.iter().map(|(_, value)| *value)) {
+            let image = static_map_image(&keys.into_iter().zip(values).collect::<Vec<_>>())?;
+            let name = static_object_name(body, env, "map", dest_var);
+            let data_id = define_read_only_object(body.jmod, &name, image.bytes, &image.addresses)?;
+            return Ok(LowerOut::Strict(static_object_literal(
+                body,
+                dest_var,
+                data_id,
+                ValueKind::MAP,
+            )));
+        }
         return Ok(LowerOut::ValueRef(emit_inline_map(
-            body, t, env, var_env, entries, &keys,
-        )));
+            body, t, env, var_env, entries, keys,
+        )?));
     }
     Ok(LowerOut::ValueRef(emit_destination_map(
         body,
@@ -126,65 +136,42 @@ pub(super) fn lower_make_map<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     )))
 }
 
-/// Every entry as read-only slots, when every key and value is one and the
-/// map is flat.
-fn static_entries(
+/// Each of `vars` as read-only slot content, when every one is an immediate
+/// or a read-only object and the map they fill is flat.
+fn literal_fields(
     cache: &CodegenCache,
     var_env: &HashMap<u32, CodegenValue>,
-    entries: &[(Var, Var)],
-) -> Option<Vec<(StaticLiteralField, StaticLiteralField)>> {
-    if entries.len() > MAP_FLAT_MAX {
+    vars: impl ExactSizeIterator<Item = Var>,
+) -> Option<Vec<StaticLiteralField>> {
+    if vars.len() > MAP_FLAT_MAX {
         return None;
     }
-    entries
-        .iter()
-        .map(|(key, value)| {
-            Some((
-                static_literal_field_for_var(cache, var_env, *key)?,
-                static_literal_field_for_var(cache, var_env, *value)?,
-            ))
-        })
+    vars.map(|var| static_literal_field_for_var(cache, var_env, var))
         .collect()
 }
 
-/// The key of every entry as an immediate, when each is one and the map is
-/// flat.
-fn immediate_keys(
-    cache: &CodegenCache,
-    var_env: &HashMap<u32, CodegenValue>,
-    entries: &[(Var, Var)],
-) -> Option<Vec<AnyValue>> {
-    if entries.len() > MAP_FLAT_MAX {
-        return None;
-    }
-    entries
-        .iter()
-        .map(|(key, _)| match static_literal_field_for_var(cache, var_env, *key)? {
-            StaticLiteralField::Scalar(key @ (AnyValue::Atom(_) | AnyValue::Int(_))) => Some(key),
-            _ => None,
-        })
-        .collect()
-}
-
-/// A flat map placed in one allocation: the tag bytes a word at a time, the
-/// key words as constants and each value as its stored form. A tag byte is a
-/// constant when the value's kind is known while compiling.
+/// A flat map placed in one allocation: the tag bytes a word at a time, each
+/// key as the word and kind a read-only map stores for it, and each value as
+/// its stored form. A tag byte is a constant when the value's kind is known
+/// while compiling. A key that is a read-only object is its address, which no
+/// code marks or writes through.
 fn emit_inline_map<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
     env: &CodegenEnv<'_>,
     var_env: &HashMap<u32, CodegenValue>,
     entries: &[(Var, Var)],
-    keys: &[AnyValue],
-) -> ir::Value {
+    keys: Vec<StaticLiteralField>,
+) -> Result<ir::Value, CodegenError> {
     let count = entries.len();
     let map = body.alloc_flat_map(count);
     let flags = MemFlagsData::trusted();
     let mut tags = vec![(0u64, Vec::<(usize, ir::Value)>::new()); map_tag_bytes_len(count) / 8];
-    for (index, ((_, value), key_word)) in entries.iter().zip(keys).enumerate() {
+    for (index, ((_, value), key)) in entries.iter().zip(keys).enumerate() {
+        let (key_word, key_kind) = literal_key_word(body, key)?;
         let addressed = addressed_object_share(t, env.active_value_types(), *value);
         let (word, kind) = body.stored_entry(binding_for_var(var_env, value.0), addressed);
-        let key_tag = u64::from(key_word.kind().tag()) << 4;
+        let key_tag = u64::from(key_kind.tag()) << 4;
         let (constant_tags, dynamic_kinds) = &mut tags[index / 8];
         match constant_of(body.b, kind) {
             Some(known) => *constant_tags |= (key_tag | known as u64) << (8 * (index % 8)),
@@ -193,7 +180,6 @@ fn emit_inline_map<M: cranelift_module::Module, T: Types<Ty = Ty>>(
                 dynamic_kinds.push((index % 8, kind));
             }
         }
-        let key_word = body.b.ins().iconst(types::I64, key_word.raw() as i64);
         body.b.ins().store(
             flags,
             key_word,
@@ -215,7 +201,23 @@ fn emit_inline_map<M: cranelift_module::Module, T: Types<Ty = Ty>>(
             .ins()
             .store(flags, tag_word, map.address, (8 + 8 * word_index) as i32);
     }
-    map.reference
+    Ok(map.reference)
+}
+
+/// The word a map stores for a literal key, and its kind: an immediate is its
+/// raw word and an object is its address with the literal bit, as the linker
+/// fills it in a read-only map.
+fn literal_key_word<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    key: StaticLiteralField,
+) -> Result<(ir::Value, ValueKind), CodegenError> {
+    Ok(match read_only(key)? {
+        StaticLiteralField::Scalar(value) => (body.b.ins().iconst(types::I64, value.raw() as i64), value.kind()),
+        StaticLiteralField::Object(object) => {
+            let reference = body.static_object_ref(object.data_id, object.kind);
+            (payload_field(body.b, reference), object.kind)
+        }
+    })
 }
 
 /// The map built by the runtime's destination protocol: an entry put at a

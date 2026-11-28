@@ -899,42 +899,52 @@ object (tuple, binary, map) is one `.fz_static_map_*` object, written with the
 runtime's own layout functions, and a use is its address. It is never
 allocated or written, the collector and deep copy pass it by pointer, and the
 emitter refuses a heap reference or a map past the flat limit. A flat map in
-key order whose keys are all literal atoms or integers but whose values are
+key order whose keys are all literals (an immediate, or a read-only object such as a
+binary, named by its address with the literal bit, never marked) but whose values are
 computed is one inline allocation (`emit_inline_map`, `Heap::alloc_flat_map_unwritten`
 in the recipe table): the header word, the tag bytes a word at a time (a
-constant unless a value's kind is known only at run time), the key words as
-constants and each value's stored form (`CodegenFn::stored_entry`, which marks
-a heap value shared as `Heap::write_map_entries` does). Any other literal fills
-a destination through the runtime. A `Map.put` of a literal atom key onto a map
-this function built in key order from literal atom keys (`Provenance` in
+constant unless a value's kind is known only at run time), each key's word and
+kind as the read-only map stores them (`literal_key_word`) and each value's stored
+form (`CodegenFn::stored_entry`, which marks a heap value shared as
+`Heap::write_map_entries` does). One question, `literal_fields`, decides both
+read-only and inline: whether every key (and then every value) is an immediate or a
+read-only object. Any other literal fills
+a destination through the runtime. A `Map.put` of a literal key onto a map
+this function built in key order from literal keys (`Provenance` in
 `NativeFnCtx`, which follows a map through block parameters entered once:
 copied-call heads, a single return, a clause entry and an entry one tail hands
 control to) is not a call: `fold_map_put` builds the one map of all the entries,
-the key in name order and replacing its value if present. The maps the chain
+in the order `entries_in_key_order` gives, a put key replacing the value of an
+equal key. The maps the chain
 passed through are read by nothing, so `lower_make_map` does not build them
 (`ir_dce::live_vars`: a value forwarded only to block parameters nothing reads
-is dead). A put after a join of several paths, onto a key that is not a literal
-atom, or onto a map of another origin, is the runtime's `fz_map_put`. The interpreter
+is dead). A put after a join of several paths, onto a key that is not a literal,
+or onto a map of another origin, is the runtime's `fz_map_put`. The interpreter
 builds the same literal on the heap, so the map-allocation counts of the two
 differ, and a rendered map is walked whether or not its address is a literal.
 
-A map literal whose keys are all literal atoms, or that has one entry, is
+A map literal whose keys are all ground literals, or that has one entry, is
 sorted by the compiler, not the runtime. `entries_in_key_order`
 (`src/ground_value.rs`) is the one function that answers a literal's
-compile-time order: atoms order by name and never by id, so the answer does not
-depend on the numbers a build gives them, and one entry has no order to keep
-whatever its key. It writes `BackendStep::Map`'s entries in key order, keeping
-the last entry written for a repeated key, and marks the step `in_key_order`.
-A literal of several keys that are not all literal atoms (integers, binaries,
-a key known only at run time) leaves their order to the runtime, because
-whether the compiler's order equals term order across kinds (`1` against
-`1.0`) is not established. Every value is its own earlier step, so each is still
+compile-time order, and it is the runtime's strict key order
+(`TermComparator::key_order`): every integer before every float, integers by
+value, floats by IEEE total order (`-0.0` before `0.0`, `1` and `1.0` two
+keys), numbers before atoms, atoms by name and never by id (`true`, `false` and
+`nil` are atoms of those names), atoms before binaries, binaries by bytes with
+a prefix first (`Bin::cmp`; a `Binary` and a `Utf8Binary` of one text are one
+key). The answer does not depend on the numbers a build gives atoms, and one
+entry has no order to keep whatever its key. It writes `BackendStep::Map`'s
+entries in key order, keeping the last entry written for a repeated key, and
+marks the step `in_key_order`. The parity test in `map_literal_test.rs` holds
+the compiler's order to the runtime's over generated keys of every kind. A
+literal with a key known only at run time, or a float that is not finite,
+leaves the order to the runtime. Every value is its own earlier step, so each is still
 evaluated, in source order. Such a literal fills its destination in order and
 ends in `fz_map_dest_publish` (`Heap::map_destination_publish`), which
 publishes the entries where they stand; a debug build asserts the order. For
 example, `%{b: f(), a: g(), b: h()}` calls `f`, `g` and `h` in that order and
-puts `a` then `b`, with `h`'s value. A literal of several keys that are not all
-literal atoms keeps its source order and ends in the freeze. A flat build destination is sorted where
+puts `a` then `b`, with `h`'s value. A literal with a key not known while compiling
+keeps its source order and ends in the freeze. A flat build destination is sorted where
 it stands (`Heap::normalize_destination_entries`): entries move as the tag
 byte and key and value words they are stored as, and only keys are decoded,
 to be compared. A repeated key keeps its first slot and its last value, and
