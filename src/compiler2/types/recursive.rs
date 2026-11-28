@@ -62,6 +62,7 @@ use super::attrs::{self, TyAttrs};
 use super::axis;
 use super::descr::Descr;
 use super::order::ClauseOrder;
+use super::sigs::ConsSig;
 use super::{BinaryTypeOperation, Ty, TyCtx, TypeVarId, Types};
 
 /// The tag of a binder variable: a placeholder for a member of a recursive
@@ -372,10 +373,15 @@ impl Types {
     /// The equations as a graph over descriptors. Node `i < binders.len()` is
     /// binder `i`; every other node is a child type that mentions a binder.
     /// A child naming node `n` is written `NODE_BASE + n`.
-    fn equation_graph(&self, binders: &[TypeVarId], bodies: &[Ty]) -> Vec<Descr> {
+    fn equation_graph(&mut self, binders: &[TypeVarId], bodies: &[Ty]) -> Vec<Descr> {
         let solving: HashSet<TypeVarId> = binders.iter().copied().collect();
-        let mentions = |ty: &Ty| self.has_vars(ty) && self.free_var_ids(ty).iter().any(|id| solving.contains(id));
-        let mut nodes: Vec<Descr> = bodies.iter().map(|body| self.unfold(body, binders, bodies)).collect();
+        let mentions =
+            |types: &Types, ty: &Ty| types.has_vars(ty) && types.free_var_ids(ty).iter().any(|id| solving.contains(id));
+        let mut nodes: Vec<Descr> = Vec::new();
+        for body in bodies {
+            let node = self.unfold_folded(body, binders, bodies);
+            nodes.push(node);
+        }
         let mut node_of: HashMap<Ty, usize> = HashMap::default();
         for (i, binder) in binders.iter().enumerate() {
             let var = self
@@ -388,9 +394,10 @@ impl Types {
         while next < nodes.len() {
             let children: Vec<Ty> = nodes[next].children().map(|(child, _)| child).collect();
             for child in children {
-                if mentions(&child) && !node_of.contains_key(&child) {
+                if mentions(self, &child) && !node_of.contains_key(&child) {
                     node_of.insert(child, nodes.len());
-                    nodes.push(self.unfold(&child, binders, bodies));
+                    let node = self.unfold_folded(&child, binders, bodies);
+                    nodes.push(node);
                 }
             }
             next += 1;
@@ -402,6 +409,42 @@ impl Types {
             });
         }
         nodes
+    }
+
+    /// [`Self::unfold`] with each list clause's terminator folded through the
+    /// tails it leads to, binders included, as `Types::cons` folds a tail that
+    /// is not a binder: `[] | cons(int, X)` where `X` is itself reads `[int]`.
+    /// Only a clause that is one plain sig is folded; a clause that
+    /// intersects or subtracts keeps its spelling.
+    fn unfold_folded(&mut self, ty: &Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Descr {
+        let mut d = self.unfold(ty, binders, bodies);
+        for at in 0..d.lists.len() {
+            let clause = &d.lists[at];
+            let plain = clause.neg.is_empty() && clause.pos.len() == 1;
+            let Some(cons) = clause.pos.first().and_then(|sig| sig.cons).filter(|_| plain) else {
+                continue;
+            };
+            let (elem, last) = self.fold_tail_read_by(cons.elem, cons.last, &mut |types, tail| {
+                types.read_binder_tail(tail, binders, bodies)
+            });
+            if self.is_empty(&elem) || self.is_empty(&last) {
+                continue;
+            }
+            d.lists[at].pos[0].cons = Some(ConsSig { elem, last });
+        }
+        d
+    }
+
+    /// `tail` with the binders that stand alone in it replaced by their
+    /// right-hand sides, so its lists can be read; a tail that names no
+    /// binder is itself.
+    fn read_binder_tail(&mut self, tail: Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Ty {
+        let names_binder = self.has_vars(&tail) && self.free_var_ids(&tail).iter().any(|id| binders.contains(id));
+        if !names_binder {
+            return tail;
+        }
+        let unfolded = self.unfold(&tail, binders, bodies);
+        self.intern(unfolded)
     }
 
     /// `ty`'s descriptor with every binder that stands alone in it replaced by

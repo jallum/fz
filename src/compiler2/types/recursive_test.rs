@@ -517,3 +517,190 @@ fn erasing_closure_identity_of_a_closure_that_captures_its_own_type_ends() {
         "erasing is idempotent on the recursive result"
     );
 }
+
+/// `[] | cons(int, X)` spelled every way production code reaches it.
+fn proper_int_list_spellings(t: &mut Types) -> Vec<(&'static str, Ty)> {
+    let (int, empty) = (t.int(), t.empty_list());
+    vec![
+        (
+            "[] | cons(int, X)",
+            t.recursive(1, |t, me| {
+                let cell = t.cons(int, me[0]);
+                vec![t.union(empty, cell)]
+            })[0],
+        ),
+        (
+            "possibly_empty_cons(int, X)",
+            t.recursive(1, |t, me| vec![t.possibly_empty_cons(int, me[0])])[0],
+        ),
+        (
+            "possibly_empty_cons(int, X | [])",
+            t.recursive(1, |t, me| {
+                let tail = t.union(me[0], empty);
+                vec![t.possibly_empty_cons(int, tail)]
+            })[0],
+        ),
+        (
+            "[int] | cons(int, X)",
+            t.recursive(1, |t, me| {
+                let proper = t.list(int);
+                let cell = t.cons(int, me[0]);
+                vec![t.union(proper, cell)]
+            })[0],
+        ),
+        (
+            "[] | cons(int, X | [])",
+            t.recursive(1, |t, me| {
+                let tail = t.union(me[0], empty);
+                let cell = t.cons(int, tail);
+                vec![t.union(empty, cell)]
+            })[0],
+        ),
+    ]
+}
+
+#[test]
+fn a_list_whose_only_recursion_is_its_own_tail_is_the_plain_list_type() {
+    let mut t = Types::new();
+    let int = t.int();
+    let plain = t.list(int);
+    for (spelling, ty) in proper_int_list_spellings(&mut t) {
+        assert_eq!(ty, plain, "{spelling} is the proper lists of int");
+        assert!(t.is_subtype(&ty, &plain), "{spelling} <: [int]");
+        assert!(t.is_subtype(&plain, &ty), "[int] <: {spelling}");
+    }
+}
+
+#[test]
+fn clauses_that_all_return_to_the_binder_are_the_plain_list_type_they_spell() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let ends = t.union(binary, empty);
+    let ints = t.list(int);
+    let element = {
+        let nested = t.union(binary, ints);
+        t.union(nested, int)
+    };
+    let plain = {
+        let cell = t.possibly_empty_cons(element, ends);
+        t.union(binary, cell)
+    };
+    let mixed = t.recursive(1, |t, me| {
+        let bins_and_ints = t.union(binary, ints);
+        let first = t.possibly_empty_cons(bins_and_ints, me[0]);
+        let second = t.possibly_empty_cons(int, me[0]);
+        let cells = t.union(first, second);
+        vec![t.union(binary, cells)]
+    })[0];
+    assert_eq!(
+        mixed, plain,
+        "every clause returns to X, so any cell may follow any cell"
+    );
+    assert!(t.is_subtype(&mixed, &plain) && t.is_subtype(&plain, &mixed));
+
+    let one_clause = t.recursive(1, |t, me| {
+        let cell = t.possibly_empty_cons(int, me[0]);
+        vec![t.union(binary, cell)]
+    })[0];
+    let one_clause_plain = {
+        let cell = t.possibly_empty_cons(int, ends);
+        t.union(binary, cell)
+    };
+    assert_eq!(one_clause, one_clause_plain);
+
+    let non_empty = {
+        let proper = t.non_empty_list(binary);
+        let element = t.union(binary, proper);
+        t.recursive(1, |t, me| {
+            let cell = t.cons(element, me[0]);
+            vec![t.union(binary, cell)]
+        })[0]
+    };
+    let non_empty_plain = {
+        let proper = t.non_empty_list(binary);
+        let element = t.union(binary, proper);
+        let cell = t.cons(element, binary);
+        t.union(binary, cell)
+    };
+    assert_eq!(non_empty, non_empty_plain, "a non-empty chain ending in a binary");
+}
+
+#[test]
+fn chardata_whose_terminator_is_itself_reads_as_chardata_ending_in_an_int_binary_or_nothing() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let atoms = t.union(int, binary);
+    let self_ended = t.recursive(1, |t, me| {
+        let cell = t.possibly_empty_cons(me[0], me[0]);
+        vec![t.union(atoms, cell)]
+    })[0];
+    let folded_end = t.recursive(1, |t, me| {
+        let ends = t.union(atoms, empty);
+        let cell = t.possibly_empty_cons(me[0], ends);
+        vec![t.union(atoms, cell)]
+    })[0];
+    assert_eq!(self_ended, folded_end);
+}
+
+#[test]
+fn a_list_whose_elements_recurse_stays_apart_from_the_plain_list() {
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let int = t.int();
+        let held = t.list(me[0]);
+        vec![t.union(int, held)]
+    })[0];
+    let int = t.int();
+    let plain = t.list(int);
+    assert_ne!(nested, plain);
+    assert!(!t.is_subtype(&nested, &plain), "[[1]] is not a list of ints");
+    assert!(t.is_subtype(&plain, &nested), "[1] is a list of ints or lists");
+}
+
+#[test]
+fn a_list_with_no_base_denotes_nothing_whatever_its_tail() {
+    let mut t = Types::new();
+    let int = t.int();
+    let endless = t.recursive(1, |t, me| vec![t.cons(int, me[0])])[0];
+    assert_eq!(endless, t.none());
+}
+
+#[test]
+fn a_solved_list_type_is_what_the_constructors_build_from_it() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let ints = t.list(int);
+    let nested = t.recursive(1, |t, me| {
+        let cell = t.possibly_empty_cons(me[0], me[0]);
+        let leaf = t.union(binary, ints);
+        vec![t.union(leaf, cell)]
+    })[0];
+    let rebuilt = {
+        let cell = t.possibly_empty_cons(nested, nested);
+        let leaf = t.union(binary, ints);
+        t.union(leaf, cell)
+    };
+    assert_eq!(
+        rebuilt, nested,
+        "a tail with two clauses is folded the way a ground tail is"
+    );
+    let int_then_list = {
+        let inner = t.cons(nested, empty);
+        t.cons(int, inner)
+    };
+    assert!(
+        t.is_subtype(&int_then_list, &nested),
+        "[1, x] is in it, as cons(int, cons(x, [])) reaches it from the tail"
+    );
+    let non_empty_ints = t.non_empty_list(int);
+    let leaf = t.union(binary, non_empty_ints);
+    let non_empty = t.recursive(1, |t, me| {
+        let cell = t.cons(me[0], me[0]);
+        vec![t.union(leaf, cell)]
+    })[0];
+    let non_empty_rebuilt = {
+        let cell = t.cons(non_empty, non_empty);
+        t.union(leaf, cell)
+    };
+    assert_eq!(non_empty_rebuilt, non_empty);
+}
