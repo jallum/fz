@@ -4,14 +4,15 @@
     "fz-9x7.45.1"
   ],
   "blocks": [],
+  "closed_at": "2026-11-28T22:00:30Z",
   "created": "2026-11-27T19:52:38Z",
   "description": "Decided by the user 2026-11-27 on GC's page https://claude.ai/artifact/QTMx7Z632ZCowVqznnUJkG (\"Writes into kept objects: one rule\"): option C, stacked on PR #993 (fz-9x7.45.1). \"we want as few instructions / cycles for this as possible in the runtime / gc hotpaths\". Owner GC.\nWhy: the shared mark carries two meanings, \"a second holder may exist\" and \"a collection kept this\". Four writers keep old objects from pointing at young ones four ways: list rewrite and struct rewrite rely on the collector's mark (trace.rs:37, :47); frames use a tip test plus fz_frame_for_write; destinations use G's list. Probe on develop ab485df3b: 7 kept-only rewrite misses (112 B) per distiller-full run, 0 on every other workload; the collector writes about 113k marks per distiller run.\nWhat: the collector stops setting the alias bit and the struct shared bit, so the mark means only real sharing. Native list and struct rewrites, the runtime rewrite paths and the frame check use one inline age-table test (heap holds a biased table pointer; ldr, lsr, ldrb, cbz). An old target is copied, as frames are today. Destinations stay G's collector-side record.\nRemoves: keep_across_collection (a gift copy calls share); trace_struct's share_struct; assert_written_object_is_young as a separate debug check; the frame's tip-range test; the any-value.md paragraph \"a collection marks every cell it keeps\".\nTelemetry: the exit line gains old_rewrites_copied, counted on the cold path.\nProof: tests (a kept young cell or struct is rewritten in place; an old target is copied and survives the next minor; a collection leaves the shared bit alone); distiller full keeps 73 reuse misses and frame_copies 1 with collector marks at 0; bench A/B within ±0.1% instructions on distiller full, p2c and the GC suite, aiming for fewer collector instructions (run cw1); outputs identical on 14 workloads.\nDocs: any-value.md, the arena.rs module comment, scheduler-zero-arg-closures.md.",
   "id": "fz-9x7.67",
   "labels": [],
   "parent": "fz-9x7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A write in place needs a young, unshared target; a collection marks nothing",
   "type": "task",
-  "updated_at": "2026-11-27T19:53:10Z"
+  "updated_at": "2026-11-28T22:00:30Z"
 }
