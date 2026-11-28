@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T19:37:25Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Map.to_list/1 and Map.keys/1 on a small map cost what a hand-written copy costs",
   "type": "task",
-  "updated_at": "2026-11-28T19:37:25Z"
+  "updated_at": "2026-11-28T19:37:26Z"
 }
