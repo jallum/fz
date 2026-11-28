@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:12:21Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A bare rescue binding carries the declared fields of the exceptions it can be",
   "type": "bug",
-  "updated_at": "2026-11-28T22:12:21Z"
+  "updated_at": "2026-11-28T22:12:24Z"
 }
