@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Test Hygiene agent",
   "blocked_by": [
     "fz-afu.15",
     "fz-afu.4"
@@ -16,5 +16,5 @@
   "status": "open",
   "title": "A deferred matrix trial reports as ignored, never as passed",
   "type": "bug",
-  "updated_at": "2026-10-04T03:34:17Z"
+  "updated_at": "2026-11-28T21:10:21Z"
 }
