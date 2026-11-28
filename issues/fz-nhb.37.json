@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:03:08Z",
+  "description": "From: Elixir Parity. The user decided this on fz-nhb.36, 2026-11-28, verbatim: \"we can revert, temporarily, and replace our defguard/p definitions with macros that simply work out to def/defp as a short term solution. we must not drop this issue, however.\" Then: \"we can disable that one test, and use it as acceptance criteria for the more comprehensive solution.\" Filed by the Coordinator.\n\nScaffolding this ticket removes: fz-nhb.36's PR (984281fc2, branch fz-nhb.36/defguard-def) makes defguard emit `def name(args), do: body` and defguardp emit `defp`. The postwalk helpers are gone; defguard_parts keeps Elixir's syntax checks. Fixture 01389 is parked as `fixtures/01389_….fz.disabled`, with its golden left beside it.\n\nDesign to restore: #1043's commit 5d6cef17b (fz-nhb.15). A macro that calls a function holding the guard, dropping the arguments the body leaves unused.\n\nWhy it is blocked: a macro-time Macro.postwalk over an unknown AST does not converge. The return type of Macro.do_postwalk/2 climbs one tuple level per round, so 01387 took 5–9 s. That mechanism is fz-engine's, and the probes are in /Users/j5n/Workspace/fz-otp-json/probes/nhb36/. The candidate fix may be fz-9zq.37's keying rule (fz-engine round 2, /Users/j5n/Workspace/fz-probes/zq39/r2/nhb36.md); if that is confirmed, the blocking edge moves to .37.\n\nDone when:\n- 01389 is renamed back to .fz and passes on interp, run and build.\n- A remote guard needs `require` again, as in Elixir.\n- defguard stays near-instant on 01387, pinned by a work count, not a clock.\n- The def/defp stand-in is deleted.",
+  "id": "fz-nhb.37",
+  "labels": [],
+  "parent": "fz-nhb",
+  "priority": 1,
+  "status": "open",
+  "title": "defguard and defguardp define a macro that drops arguments the body leaves unused, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:03:08Z"
+}
