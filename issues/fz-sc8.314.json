@@ -9,7 +9,7 @@
   "parent": "fz-sc8",
   "priority": 2,
   "status": "open",
-  "title": "A library extern declares the type it returns, not any",
+  "title": "A map library extern declares the type it returns, not any",
   "type": "task",
-  "updated_at": "2026-11-28T22:10:04Z"
+  "updated_at": "2026-11-28T22:10:58Z"
 }
