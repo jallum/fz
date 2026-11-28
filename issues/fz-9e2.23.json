@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-25T18:45:08Z",
-  "description": "Proposed by Elixir Parity; user approved 2026-11-25, P3, parked (#791 does not need it). Owner chosen by the Coordinator: Binary Handling (segment construction). Evidence: \u003c\u003c\"b\"::utf8\u003e\u003e raises 'expected a non-negative integer encodable as utf8 but got: \"b\"'; Elixir gives \"b\". Repro: /Users/j5n/Workspace/fz-otp-json/probes/mue9/binary_match_utf8_string.fz. Acceptance: a string literal in a ::utf8 (and ::utf16/::utf32) segment builds its bytes as Elixir does, on interp, run and build.",
+  "description": "Proposed by Elixir Parity; user approved 2026-11-25, P3, parked (#791 does not need it). Owner chosen by the Coordinator: Binary Handling (segment construction). Evidence: \u003c\u003c\"b\"::utf8\u003e\u003e raises 'expected a non-negative integer encodable as utf8 but got: \"b\"'; Elixir gives \"b\". Repro: /Users/j5n/Workspace/fz-otp-json/probes/mue9/binary_match_utf8_string.fz. Acceptance: a string literal in a ::utf8 (and ::utf16/::utf32) segment builds its bytes as Elixir does, on interp, run and build.\n\n\nSecond witness (Binary Handling, 2026-11-28, #1054 A/B): `\u003c\u003c\"é\"::utf16\u003e\u003e` raises ArgumentError on all three paths; Elixir encodes the string. The utf16/utf32 construction case is part of this ticket, as its acceptance already says.",
   "id": "fz-9e2.23",
   "labels": [],
   "parent": "fz-9e2",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A string literal in a ::utf8 segment builds its bytes, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:09Z"
+  "updated_at": "2026-11-28T15:51:11Z"
 }
