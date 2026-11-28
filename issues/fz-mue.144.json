@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T18:47:29Z",
+  "description": "Proposed by Binary Handling (2026-11-28). User's decision in BH's session, on fixture 01151 (#1070), whose `Exception.message(e)` gets a warning at runtime:Exception.fz:14: \"At the user's call\".\n\nWhat:\n- When a `base_verdict` warning arises in a library activation (lib/ or runtime: source), its span is the nearest user call whose argument made the row's entry type. For 01151 that is `Exception.message(e)`, not runtime:Exception.fz:14. The message names the library function.\n- The call site travels with the row's entry, as the entry type does (#1063): one fact set when the row is made, joined as rows merge, with no rescan.\n- If several user calls reach one library row, each user call that passed a mixed type gets the warning, once per call site.\n- Errors follow the same rule.\n\nDone when:\n- 01151's warning sits at its own call line, and no fixture's .expected.diagnostics names a lib/ or runtime: span for these codes.\n- A fixture where two user calls pass `int | map` to one library function shows two warnings, one at each call.\n- A user call passing a plain map shows none.\n\nLands as the next PR above fz-mue.125 (#1070) on the map stack. #1070 keeps the lib-span warning until then.",
+  "id": "fz-mue.144",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A warning proven inside library code points at the user's call that handed it the mixed type",
+  "type": "bug",
+  "updated_at": "2026-11-28T18:47:29Z"
+}
