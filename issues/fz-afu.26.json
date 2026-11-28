@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T21:10:13Z",
+  "description": "From: the user (2026-11-28): \"we should also send an agent to look into the deferred tests we have ... and see if we can't turn those on, or delete them if they've been supplanted by better tests.\"\n\nThe #[ignore]d unit tests on develop 9adc28826:\n- src/compiler2/drive_test.rs:18178 compiler2_jit_and_backend_interp_agree_on_list_retention_exit_counters: \"blocked on fz-k22: generic Enum HOF leaves a backend value unbound\". fz-k22 no longer exists on the board, so the blocker is unverifiable.\n- src/compiler2/drive_test.rs:7378 measure_native_cps_sharing_corpus: \"full-corpus fz-kdt.163 native CPS sharing census\" (regenerates .agent/measurements/fz-kdt.163-native-cps-sharing.txt).\n- src/compiler2/drive_test.rs:22492: \"manual end-to-end smoke: shells the release fz2 binary 20x\".\n- src/compiler2/telemetry_dump_test.rs:123 and :148: \"manual trace harness for one-off Compiler2 telemetry analysis\".\nHeader-declared fixture defers: fixtures/00069 (no standalone root; Math via hand-built ModuleInterface) and 00576 (second-file fragment).\n\n## What\nFor each: run it on develop.\n- Passes: turn it on (remove #[ignore]).\n- Fails: name the live ticket that owns the failure (file one through the Coordinator if none), or delete it if a better test already covers what it asserts (name that test).\n- A manual harness / measurement generator that is not a test: keep it only if something still uses its output (check .agent/ and docs); otherwise delete it with its output file. A kept one moves out of the test suite (a bin/script or an example), so `#[ignore]` stops meaning \"tool\".\n- The two header defers: confirm each is still the only way that fixture can be checked (the second-file / interface test that covers it exists and runs); otherwise delete or wire them.\n\n## Done when\n- No #[ignore] remains without a live ticket id in its reason; every removal names the test that supersedes it.\n- Each decision is listed in the PR body with its evidence.\n- Full gate green; no pin moves.",
+  "id": "fz-afu.26",
+  "labels": [],
+  "parent": "fz-afu",
+  "priority": 2,
+  "status": "open",
+  "title": "Every ignored or deferred test runs, names its live blocker, or is deleted",
+  "type": "task",
+  "updated_at": "2026-11-28T21:10:13Z"
+}
