@@ -65,7 +65,7 @@ defmodule :maps do
   defp to_list_from_iterator({key, value, iterator}), do: [{key, value} | to_list_from_iterator(next(iterator))]
   defp to_list_from_iterator(:none), do: []
 
-  extern "fz" defp fz_map_to_list(map) :: any, reads: :entries
+  extern "fz" defp fz_map_to_list(map) :: [{any, any}], reads: :entries
 
   @doc """
   Returns the map's keys, in the map's iteration order.
@@ -80,7 +80,7 @@ defmodule :maps do
   def keys(map) when is_map(map), do: fz_map_keys(map)
   def keys(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_keys(map) :: any, reads: :keys
+  extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 
   @doc """
   Returns the map's values, in the map's iteration order.
@@ -95,7 +95,7 @@ defmodule :maps do
   def values(map) when is_map(map), do: fz_map_values(map)
   def values(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_values(map) :: any, reads: :values
+  extern "fz" defp fz_map_values(map) :: [any], reads: :values
 
   @doc """
   Returns an iterator over the map's entries, in the map's iteration order.
@@ -274,5 +274,5 @@ defmodule :maps do
   defp build([], ks, vs), do: fz_map_from_kv(:lists.reverse(ks, []), :lists.reverse(vs, []))
   defp build([{k, v} | t], ks, vs), do: build(t, [k | ks], [v | vs])
 
-  extern "fz" defp fz_map_from_kv(any, any) :: map
+  extern "fz" defp fz_map_from_kv(list, list) :: map
 end

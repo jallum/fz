@@ -766,7 +766,7 @@ An extern whose result is part of the tuple or map it is given says which part:
 
 ```fz
 extern "fz" defp fz_tuple_elem(any, integer) :: any, reads: :field
-extern "fz" defp fz_map_keys(map) :: any, reads: :keys
+extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 ```
 
 `parse_extern_reads` accepts `:field`, `:keys`, `:values` and `:entries`, the
@@ -775,21 +775,22 @@ are `MapReading` (`src/types/map.rs`). The tail rides the quoted extern map as
 `reads`, and `decode_extern_fn` carries it on `FunctionSurface::extern_reads`.
 Argument 0 is the tuple or the map. `activation_contract_return` in
 `jobs/semantic.rs` reads argument 0's type with `reads_return` and meets it
-with the declared return, so the declared `:: any` is only the physical lane:
+with the declared return:
 
 - `:field` is the union of the tuple argument's fields
   (`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
-  arity the type admits), or `any` when the argument constrains no tuple.
-  `lib/kernel.fz` marks `fz_tuple_elem`, which `Kernel.elem/2` calls once its
-  guard has passed.
+  arity the type admits), or `any` when the argument constrains no tuple, so
+  the declared `:: any` is only the physical lane. `lib/kernel.fz` marks
+  `fz_tuple_elem`, which `Kernel.elem/2` calls once its guard has passed.
 - `:keys`, `:values` and `:entries` are the list of that part of the map's type
   (`Types::read_map`, see [set-theoretic types](set-theoretic-types.md)), so
   `Map.keys` of a `%{binary => integer}` is `[binary]`, `Map.values`
   `[integer]` and `Map.to_list` `[{binary, integer}]`; every `Enum` call and
   `for` over a map reads its elements from `Map.to_list`. `lib/maps.fz` marks
   `fz_map_keys` (`:keys`), `fz_map_values` (`:values`) and `fz_map_to_list`
-  (`:entries`). The runtime extern and the lists it builds are unchanged: the
-  declaration only says what they hold.
+  (`:entries`). Each declares what it returns for any map: `[any]` for the
+  keys and the values, `[{any, any}]` for the entries. The runtime extern and
+  the lists it builds are unchanged: the declaration only says what they hold.
 
 A function that forwards to a `:field` extern carries the property to its
 callers (`forwarded_read` in `jobs/semantic.rs`): its first clause body is a
