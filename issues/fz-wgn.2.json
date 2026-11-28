@@ -13,7 +13,7 @@
   "parent": "fz-wgn",
   "priority": 2,
   "status": "open",
-  "title": "Monitors",
+  "title": "A monitor of a process hears :DOWN when it ends",
   "type": "feature",
-  "updated_at": "2026-11-28T22:05:33Z"
+  "updated_at": "2026-11-28T22:05:47Z"
 }
