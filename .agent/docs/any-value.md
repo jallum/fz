@@ -1234,8 +1234,17 @@ code writes the same share where it stands (`CodegenFn::share`), shaped by
 what the compiler knows of the value: nothing for a type whose values are
 numbers or atoms, a test and a store of the mark for a struct, tuple or
 binary, a test of a list's first cell before the runtime walks its spine
-(`fz_share_list_spine`), and a branch on the reference's kind when the type
-does not say (`share_class` decides). An object already marked is only read,
+(`fz_share_list_spine`), and, when the type admits a mix, a branch on the
+reference's kind that tests only the marked kinds the type admits
+(`share_class` decides, as `ShareClass::Among`). A kind is admitted when the
+type's intersection with that kind's top type is not empty: a struct kind
+holds tuples and named structs, so a map type admits it; a binary kind marks
+`BITSTRING` and `BINVIEW` alike; a list kind is any list. A value typed as a
+map therefore costs one test, for a struct, because a flat or trie map's header
+carries no mark (bit 4 is the low bit of its entry count, so it is never
+written), while a named struct reached through the same lane is marked. A type
+of unknown kind admits all three and tests them in that order (struct, binary,
+list); a type that admits none is markless. An object already marked is only read,
 since it may be read-only program data. A share is reached wherever a struct
 can gain a second holder:
 

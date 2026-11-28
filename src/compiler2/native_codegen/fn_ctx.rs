@@ -8,7 +8,7 @@
 
 use super::list_cell::{self, ListShape};
 use super::recipe::{emit_box, emit_object};
-use super::type_pred::ShareClass;
+use super::type_pred::{AdmittedKinds, ShareClass};
 use super::*;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::Var;
@@ -259,10 +259,10 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// written in place.
     pub(crate) fn share(&mut self, value: CodegenValue) {
         match value {
-            CodegenValue::AnyRef(reference) => self.share_any(reference),
+            CodegenValue::AnyRef(reference) => self.share_among(reference, AdmittedKinds::ALL),
             CodegenValue::Stored { word, kind } => {
                 let reference = heap_ref_of_stored(self.b, word, kind);
-                self.share_any(reference);
+                self.share_among(reference, AdmittedKinds::ALL);
             }
             CodegenValue::Known {
                 kind: ValueKind::LIST, ..
@@ -281,21 +281,24 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         match (value, class) {
             (_, ShareClass::Markless) => {}
             (CodegenValue::AnyRef(reference), ShareClass::Kind(kind)) => self.share_kind(reference, kind),
+            (CodegenValue::AnyRef(reference), ShareClass::Among(kinds)) => self.share_among(reference, kinds),
             _ => self.share(value),
         }
     }
 
-    /// Share a reference whose kind is read from the reference itself.
-    fn share_any(&mut self, reference: ir::Value) {
+    /// Share a reference whose kind is read from the reference itself, testing
+    /// only the marked kinds its type admits.
+    fn share_among(&mut self, reference: ir::Value, admitted: AdmittedKinds) {
         let done = self.b.create_block();
         let kind = kind_field(self.b, reference);
-        for marked_kinds in [
-            &[ValueKind::STRUCT][..],
-            &[ValueKind::BITSTRING, ValueKind::BINVIEW],
-            &[ValueKind::LIST],
-        ] {
+        let mut groups = admitted.groups().peekable();
+        while let Some(marked_kinds) = groups.next() {
             let this_kind = self.b.create_block();
-            let next = self.b.create_block();
+            let next = if groups.peek().is_some() {
+                self.b.create_block()
+            } else {
+                done
+            };
             let is_kind = self.kind_in(kind, marked_kinds);
             self.b.ins().brif(is_kind, this_kind, &[], next, &[]);
             self.b.switch_to_block(this_kind);
@@ -303,10 +306,10 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             self.share_kind(reference, marked_kinds[0]);
             self.b.ins().jump(done, &[]);
             self.b.switch_to_block(next);
-            self.b.seal_block(next);
+            if next != done {
+                self.b.seal_block(next);
+            }
         }
-        self.b.ins().jump(done, &[]);
-        self.b.switch_to_block(done);
         self.b.seal_block(done);
     }
 
