@@ -285,6 +285,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_send_probes_on_the_sender_and_gifts_its_result_through_the_receivers_in_queue,
         ),
         (
+            "a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path",
+            a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path,
+        ),
+        (
             "a_hit_gifts_the_roots_a_clause_reads_and_not_one_copy_per_variable",
             a_hit_gifts_the_roots_a_clause_reads_and_not_one_copy_per_variable,
         ),
@@ -4113,6 +4117,25 @@ fn hit_gift_roots_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, la
         .filter(|line| json_str_field(line, "outcome").as_deref() == Some("hit"))
         .map(|line| required_json_u64_field(line, "gift_roots", "send probe"))
         .collect()
+}
+
+/// `rev` rebuilds each cell from the cell it took apart, whose head is a number
+/// beside an atom. Both reversals of the 1,000-cell list reuse every cell, on
+/// the paths that decide it inline and on the one that asks the runtime.
+fn a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path() {
+    let fixture =
+        FixtureCase::new("fixtures/02120_a_list_of_numbers_and_atoms_is_reversed_in_place_by_reusing_each_cell.fz");
+    for (path, label) in RUNTIME_TELEMETRY_PATHS {
+        let sites = reuse_sites_in(&telemetry_log_for_fixture(&fixture, path, label));
+        let rev: Vec<_> = sites.iter().filter(|site| site.object == "list").collect();
+        assert_eq!(
+            rev.iter()
+                .map(|site| (site.hits, site.misses))
+                .fold((0, 0), |(h, m), (sh, sm)| (h + sh, m + sm)),
+            (2_000, 0),
+            "{label}: every cell of both reversals is reused: {sites:?}"
+        );
+    }
 }
 
 /// The clause of 01740 binds seven variables: a tuple field, a list cell with
