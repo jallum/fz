@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T23:01:43Z",
+  "description": "Found 2026-11-28 by a Coordinator probe while classifying develop's 01376 coverage-job failures (fz-9x7.10).\n\nFixture 01376 (2,000,000 self-tail-call iterations, `fz2 interp`, dev profile opt-level 1, user+sys CPU, min/median of 5 runs, local, all rc 0):\n- 2eff1dec2: 2.44 / 2.55 s\n- 9adc28826: 3.95 / 4.04 s\n- develop 892022b7d: 3.93 / 4.03 s\n+58%, flat since 9adc28826. Bisect (min of 3, local noise about ±0.1 s): 086a48222 2.52 s; dc114f30b 3.28; 2c5583cb0 3.28; 17c9d8b90 3.22; 4c32b4708 3.25; 183ad39ef 3.37; ec0ca8a8a 3.32; e9842a96d 3.67. The first span 086a48222..dc114f30b holds the largest rise (about +30%); no single commit crosses 15% later.\n01281 interp moved +12% over the same range.\n\nDone when: the commits that raised the interpreted loop's cost are named (instruction counts, not wall time, per commit across 086a48222..9adc28826), each rise is either justified per instruction or removed, and 01376 interp is back at or below its 086a48222 cost; interp/JIT/AOT outputs unchanged.",
+  "id": "fz-sc8.323",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "An interpreted self-tail-call loop costs what it did at 086a48222",
+  "type": "bug",
+  "updated_at": "2026-11-28T23:01:43Z"
+}
