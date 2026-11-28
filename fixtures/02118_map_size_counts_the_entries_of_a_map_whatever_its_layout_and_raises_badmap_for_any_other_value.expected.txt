@@ -1,0 +1,17 @@
+[0, 1, 2, 3]
+[4, 5, 3, 4]
+[1, 8, 32, 33, 100]
+[30, 0, 32]
+[4, 4, 5, 3, 4]
+61
+{:badmap, 1, "expected a map, got:\n\n    1\n"}
+{:badmap, :a, "expected a map, got:\n\n    :a\n"}
+{:badmap, "s", "expected a map, got:\n\n    \"s\"\n"}
+{:badmap, [1], "expected a map, got:\n\n    [1]\n"}
+{:badmap, {1, 2}, "expected a map, got:\n\n    {1, 2}\n"}
+{:badmap, 1.5, "expected a map, got:\n\n    1.5\n"}
+{:badmap, nil, "expected a map, got:\n\n    nil\n"}
+{:error, {:badmap, 1}}
+{:error, {:badmap, :a}}
+{:error, {:badmap, [1]}}
+{:error, {:badmap, {1, 2}}}
