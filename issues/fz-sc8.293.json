@@ -4,14 +4,15 @@
   "blocks": [
     "fz-sc8.296"
   ],
+  "closed_at": "2026-11-28T17:44:45Z",
   "created": "2026-11-27T21:01:53Z",
   "description": "Proposed by the README session (fz-0d), 2026-11-27, under the user's rule (provable at compile time ⇒ raise then).\nProbe (fz2 at 23b3c99b2): `def g(x) when is_integer(x)` then `def g(1)` is silent, and Elixir 1.19.4 is silent too. type/redundant-clause fires only when the earlier covering clause is unguarded (`def g(_)` then `def g(0)` warns, fixtures 00151, 00581, 00582). The coverage is provable, so the rule asks for the warning, beyond Elixir.\nWhat: redundancy uses the earlier clauses' guards as facts, so a clause an earlier guarded clause always covers is reported as type/redundant-clause.\nDone when: a fixture with the guarded case carries expected.diagnostics, and 00151/00581/00582 are unchanged.",
   "id": "fz-sc8.293",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A clause an earlier guarded clause always covers warns as redundant",
   "type": "bug",
-  "updated_at": "2026-11-27T21:43:58Z"
+  "updated_at": "2026-11-28T17:44:45Z"
 }
