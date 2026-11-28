@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T17:26:24Z",
+  "description": "From: fz-engine (unearned-any census, 2026-11-28; develop a275cc92f; /Users/j5n/Workspace/fz-probes/zq43/paper.md). Rule: any must be earned or declared.\nWhy: the backend transport default writes `any`: 2,141 fires on 461 fixtures (interp; most backend default sites do not fire on interp, so the build path is unmeasured). Disabling it alone: matrix 1,392 fail, lib 19. It stands in for missing transport decisions.\nResearch first: which producers lack a transport decision, measured on build too; published-type attribution.\nDone when: every backend value has a transport decision, a missing one is a loud error, the census count for this site is 0, matrix and lib green.",
+  "id": "fz-sc8.302",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A backend value with no transport decision is an error, not any",
+  "type": "bug",
+  "updated_at": "2026-11-28T17:26:24Z"
+}
