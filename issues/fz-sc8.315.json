@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T22:19:02Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A map write returns the map it writes, typed",
   "type": "task",
-  "updated_at": "2026-11-28T22:19:02Z"
+  "updated_at": "2026-11-28T22:19:08Z"
 }
