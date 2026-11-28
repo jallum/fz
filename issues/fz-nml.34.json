@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T21:59:31Z",
+  "description": "Found by Optimize 2026-11-28 in the fz-nml.33 spike (section 3; page https://claude.ai/artifact/79Hm95nYuGe5SfvD7ZTsdD, approved by the user as written).\n\nWhy: in fz-nml.33's borrow fact (BorrowedParams mask on ExecutableEffects), any clause whose head destructures a parameter marks every parameter of the function as not borrowed. That accounts for 6,998 of the 13,288 Share marks still kept across the corpus after fz-nml.33.\n\nDone when: only a parameter of which a head pattern binds a part is escaped; kept Shares on the corpus drop by the measured amount (count before/after reported in the commit); interp, JIT and AOT agree.\n\nBlocked by fz-nml.33 (the fact it narrows).",
+  "id": "fz-nml.34",
+  "labels": [],
+  "parent": "fz-nml",
+  "priority": 2,
+  "status": "open",
+  "title": "A function head escapes only the arguments it destructures",
+  "type": "task",
+  "updated_at": "2026-11-28T21:59:31Z"
+}
