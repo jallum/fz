@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T17:31:08Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Map.new/2's closure parameter is typed from the collection it walks",
   "type": "bug",
-  "updated_at": "2026-11-28T17:31:08Z"
+  "updated_at": "2026-11-28T17:31:09Z"
 }
