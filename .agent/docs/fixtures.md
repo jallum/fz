@@ -84,6 +84,11 @@ unique across `fixtures/` and `fixtures2/`, checked by the static trial
 `fixtures_describe_themselves`. `fixtures2/` predates both rules and is not
 held to them.
 
+A fixture renamed to `NNNNN_name.fz.disabled` waits on a ticket: it is that
+ticket's acceptance program, and the ticket renames it back to `.fz`. The
+matrix discovers only `.fz` files, so it does not run, and its golden stays
+beside it.
+
 Fixtures already live in that comment-frontmatter form:
 
 ```text
