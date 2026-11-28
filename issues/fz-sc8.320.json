@@ -5,7 +5,7 @@
     "fz-9x7.44.15"
   ],
   "created": "2026-11-28T22:19:07Z",
-  "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit rows 21, 29, 30: elem/2 and :erlang.element/2 return `any`; needs a tuple-read tail that uses tuple_field_type. Page first (paper-first method).\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit.",
+  "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit rows 21, 29, 30: elem/2 and :erlang.element/2 return `any`; needs a tuple-read tail that uses tuple_field_type. Page first (paper-first method).\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit.\n\nBlocks fz-9x7.44.15 (Callables), which lowers the number-valued results of hd, tl, elem and map value reads once their types are known; this ticket types them, that one lowers them.",
   "id": "fz-sc8.320",
   "labels": [],
   "parent": "fz-sc8",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "elem/2 and :erlang.element/2 return the tuple's field type",
   "type": "task",
-  "updated_at": "2026-11-28T22:19:34Z"
+  "updated_at": "2026-11-28T22:19:43Z"
 }
