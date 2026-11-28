@@ -9,7 +9,7 @@
   "parent": "fz-wgn",
   "priority": 3,
   "status": "open",
-  "title": "A pid names one process for the program's life",
+  "title": "A pid names one process for the program's life, past 4096 slot reuses",
   "type": "bug",
-  "updated_at": "2026-11-28T22:05:37Z"
+  "updated_at": "2026-11-28T22:05:50Z"
 }
