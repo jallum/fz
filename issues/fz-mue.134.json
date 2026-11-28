@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T16:55:07Z",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Parity gap hit by the mue.56 prototype (off #791's path).\nDone when: an oracle fixture with a capture (\u0026fun/arity or \u0026(\u00261 ...)) inside \"#{...}\" matches Elixir on interp, run and build.",
+  "id": "fz-mue.134",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A capture inside string interpolation works as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-28T16:55:07Z"
+}
