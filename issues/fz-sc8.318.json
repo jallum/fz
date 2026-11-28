@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "hd/1 and tl/1 return the list's element and tail types",
   "type": "task",
-  "updated_at": "2026-11-28T22:20:57Z"
+  "updated_at": "2026-11-28T22:21:38Z"
 }
