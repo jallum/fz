@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T17:31:04Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":maps.iterator, :maps.next and :maps.fold carry a map's entry types",
   "type": "bug",
-  "updated_at": "2026-11-28T17:31:04Z"
+  "updated_at": "2026-11-28T17:31:07Z"
 }
