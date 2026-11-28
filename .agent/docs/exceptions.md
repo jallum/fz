@@ -692,11 +692,11 @@ requests no module: the arm names `Map.update_failure/2` through the atom
 semantic walk resolves only on reaching the call, so a program that only
 updates maps it knows are maps never loads `Map`. What the compiler claims about a base is
 a verdict (`base_verdict`, `src/compiler2/map_base.rs`) over two things: what the
-base's type admits at the update (`MapReach`: holds a map, holds a non-map, is
+base's type admits at the update or field read (`MapReach`: holds a map, holds a non-map, is
 `any`), and what it admitted where it entered the function, before any clause
 head, guard or `if` arm narrowed it:
 
-| base entered as | at the update | result |
+| base entered as | at the site | result |
 | --- | --- | --- |
 | no map in it | holds a non-map | compile error `type/not-a-map` |
 | a known type with a map and a non-map | holds a non-map | warning `type/maybe-not-a-map`, then `BadMapError` when that path runs |
@@ -715,9 +715,10 @@ whose arms hand a callee a map and an integer is one call passing `map | integer
 A narrowed value remembers what it entered as (`SemanticValues::narrow`), and a
 value defined in the body entered as its own type.
 
-The verdict is the walk's last word. The semantic walk reaches an update once
-per scope, and a base that is a map on one scope and an integer on another is
-neither, so each visit joins into one observation per update and input row
+The verdict is the walk's last word. The semantic walk reaches a site (an update
+or a field read) once per scope, and a base that is a map on one scope and an
+integer on another is neither, so each visit joins into one observation per site
+and input row
 (`EntryWalkTable::observe_map_base`), and `judge_map_bases` decides them when the
 activation's walk ends. An error is a `FatalError` through `emit_job_diagnostic`;
 a warning is `World::note_warning_once`, deduplicated by code, message and span,
@@ -728,12 +729,19 @@ A field read `v.a` and an index read `v[k]` are two expressions from the front
 door on (`Expr::Field` and `Expr::Index`), and each lowers to the same dispatch
 on `%{}` over its base. The arm of a field read is the read by name, and the
 miss calls `Map.field_failure/1`, which raises `BadMapError`; a base whose type
-is a map folds the dispatch away, and a base whose type is no map takes the miss
-arm and raises when the read runs: a read is never a compile error, as in Elixir,
-which only warns. Only a map update carries the `map_base` site that is judged. The one field of a resource, `value`, reads without a raise: its
-arm takes a resource as well as a map (the decision tests the runtime kinds map
-and resource together), so `r.value` reads the payload of a resource and a base
-that is neither still raises. The arm of an index read is the inline map read,
+is a map folds the dispatch away. A field read carries the same `map_base` site
+(`MapBaseSite`, access `MapAccess::FieldRead`) as an update, so it gets the same
+verdict through the same `base_verdict` and the same deferred observation: a base
+that entered holding no map is `type/not-a-map` (Elixir only warns there; fz
+proves the fault), one that entered a map and a non-map is
+`type/maybe-not-a-map`, and an `any` base is silent; the last two still reach
+the miss arm and raise `BadMapError` when the read runs. The one field of a
+resource, `value`, reads without a raise: its arm takes a resource as well as a
+map (the decision tests the runtime kinds map and resource together), so
+`r.value` reads the payload of a resource and a base that is neither still
+raises. That dispatch carries no site, because a resource base is no fault. An
+index read carries no site either: its miss arm is `Access.get/3`, which answers
+for `nil` and for lists, so a base that holds no map is no proven fault. The arm of an index read is the inline map read,
 and the miss calls `Access.get/3` (`lib/access.fz`) with `nil` as the default:
 `nil` answers `nil`, a list is searched for an atom key and refuses any other
 key with `ArgumentError`, and any other value finds no clause of `Access.get/3`
@@ -745,7 +753,7 @@ messages `inspect` a key of unproven type, which brings `Enum`, `Range` and
 subtraction, so the read can also raise `ArithmeticError`. Both reads share the backends' contract
 that the arm's base is a map (or, for `.value`, a resource): the interpreter's
 `MapGet` of a value that is no map is an internal error, as native code's is an
-assertion. Fixtures `01843`, `01844` and `01845` show each path; they differ
+assertion. Fixtures `01843` and `01844` show each path, and `01845`, `01847`-`01850` the verdicts of a field read; they differ
 from Elixir where `m.b` of a map without `:b` answers `nil` (Elixir raises
 `KeyError`), where `s[:a]` of a struct reads the field (Elixir raises
 `UndefinedFunctionError`) and where `:foo.a` reads a field (Elixir calls

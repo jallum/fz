@@ -1,0 +1,22 @@
+#---
+# purpose: a call on a module value whose only function takes an argument it reads a field of is a compile error at the read when the call passes an integer
+# expect: diagnostic
+# diagnostic.code: type/not-a-map
+#---
+defmodule Square do
+  defstruct [:s]
+
+  def area(s), do: s.s * s.s
+end
+
+defmodule Main do
+  def missed(m) do
+    m.area(1)
+  end
+
+  def main() do
+    missed(String.to_atom("Elixir.Square"))
+  end
+end
+
+Main.main()

@@ -9943,14 +9943,22 @@ fn compiler2_native_index_read_asks_the_kind_only_of_an_unproven_base() {
     );
 }
 
-/// A read whose base the types prove is no map is not a compile error: it
-/// compiles, and its miss arm, which raises `BadMapError` for a field read and
-/// asks `Access.get/3` for an index read, is the whole of the read.
+/// A field read whose base the types prove is no map is refused where it is
+/// written, as a map update is. An index read of the same base is no fault the
+/// types can prove, since `Access.get/3` answers for `nil` and for lists: it
+/// compiles, and its miss arm is the whole of the read.
 #[test]
-fn a_read_of_a_value_that_is_never_a_map_compiles_and_raises_when_it_runs() {
+fn a_field_read_of_a_value_that_is_never_a_map_is_refused_and_an_index_read_compiles() {
     let program = |read: &str| format!("def main() do\n  v = \"bin\"\n  {read}\nend\n");
+    let refused = diagnostics_of_a_failed_compile(&program("v.a"));
+    assert_eq!(
+        refused
+            .iter()
+            .map(|(code, _, underlined)| (*code, underlined.as_str()))
+            .collect::<Vec<_>>(),
+        [("type/not-a-map", "v.a")]
+    );
     let defined = |read: &str| defined_exceptions(&Drive::source("never_a_map.fz", &program(read)).settle());
-    assert_eq!(defined("v.a"), ["BadMapError"]);
     assert_eq!(defined("v[:a]"), ["ArgumentError", "ArithmeticError"]);
 }
 

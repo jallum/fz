@@ -1,0 +1,9 @@
+#---
+# purpose: a field read on a value known to be a binary is a compile error at the read
+# expect: diagnostic
+# diagnostic.code: type/not-a-map
+#---
+def main() do
+  v = "bin"
+  v.a
+end

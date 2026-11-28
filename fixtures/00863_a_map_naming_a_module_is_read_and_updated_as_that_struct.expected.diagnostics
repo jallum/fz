@@ -1,0 +1,14 @@
+warning[type/maybe-not-a-map]: `.x` reads a field of a map, but its base may not be one
+  --> fixtures/00863_a_map_naming_a_module_is_read_and_updated_as_that_struct.fz:18:16
+   |
+18 |     IO.inspect(moved(grown).x)
+   |                ^^^^^^^^^^^^^^ this read's base may not be a map
+   |
+
+warning[type/maybe-not-a-map]: `.z` reads a field of a map, but its base may not be one
+  --> fixtures/00863_a_map_naming_a_module_is_read_and_updated_as_that_struct.fz:19:16
+   |
+19 |     IO.inspect(moved(grown).z)
+   |                ^^^^^^^^^^^^^^ this read's base may not be a map
+   |
+

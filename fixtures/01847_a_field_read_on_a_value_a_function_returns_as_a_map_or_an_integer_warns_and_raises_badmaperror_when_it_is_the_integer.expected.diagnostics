@@ -1,0 +1,7 @@
+warning[type/maybe-not-a-map]: `m.a` reads a field of a map, but `m` may not be one
+  --> fixtures/01847_a_field_read_on_a_value_a_function_returns_as_a_map_or_an_integer_warns_and_raises_badmaperror_when_it_is_the_integer.fz:2:17
+   |
+2 |   def f(m), do: m.a
+   |                 ^^^ this read's base may not be a map
+   |
+

@@ -802,19 +802,27 @@ pub struct ControlDispatch {
     /// raises its last resort instead, or has no decision that ends with no
     /// outcome.
     pub(crate) miss_entry: Option<ControlEntryId>,
-    /// Present when this dispatch asks whether the base of a map update is a
-    /// map: the update it belongs to, for the error when no base of the
-    /// dispatch's input type is.
+    /// Present when this dispatch asks whether the base of a map update or a
+    /// field read is a map: the site it belongs to, judged by what the base
+    /// entered as.
     pub(crate) map_base: Option<MapBaseSite>,
 }
 
-/// The map update whose base a dispatch tests for a map.
+/// The map update or field read whose base a dispatch tests for a map.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MapBaseSite {
     pub(crate) span: Span,
     /// The base's variable, when the base is one; otherwise the error names
     /// only the base's type.
     pub(crate) base: Option<String>,
+    pub(crate) access: MapAccess,
+}
+
+/// What the site does with its base once it is a map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum MapAccess {
+    Update,
+    FieldRead { field: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
