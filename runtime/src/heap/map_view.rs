@@ -286,20 +286,27 @@ impl Heap {
 
     /// The entries of `layout`. Constant time in every layout: a trie keeps its
     /// total in its root.
+    #[inline]
     pub fn map_view_count(&self, layout: MapLayout) -> usize {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_count(addr) },
             MapLayout::Struct { object, schema_id } => {
                 let header = unsafe { read(struct_addr(object) as *const u64) };
-                struct_map_keys_of_header(header).unwrap_or_else(|| {
-                    self.schemas
-                        .borrow()
-                        .map_keys(schema_id)
-                        .expect("a map-layout struct has map keys")
-                        .len()
-                })
+                struct_map_keys_of_header(header).unwrap_or_else(|| self.struct_map_keys_from_schema(schema_id))
             }
         }
+    }
+
+    /// A struct too wide for its header's count field asks its schema. Kept out of line so
+    /// that a flat map's count stays inlined where it is asked.
+    #[cold]
+    #[inline(never)]
+    fn struct_map_keys_from_schema(&self, schema_id: u32) -> usize {
+        self.schemas
+            .borrow()
+            .map_keys(schema_id)
+            .expect("a map-layout struct has map keys")
+            .len()
     }
 
     /// The entry at `index` in the map's own order: key order for an entries
