@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T18:45:39Z",
+  "description": "Proposed by JSON (2026-11-28) from fz-sc8.192.17 (PR #1075).\n\nA struct's key count is its schema's key count, known at compile time. Yet map_size of a struct costs about 210 instructions per call: 209.2 before #1075 and 212.2 after it, the +3 being the kind test before the cold call. Evidence: probes/sc8-192-17/logs, s_param, in JSON's worktree. A map made by Prim::MakeMap in the same function also has a count known at compile time.\n\nWhat: map_size of a value whose count is known at compile time (a struct of a known module, or a map built in the function) lowers to that constant, with no header read and no call.\n\nDone when:\n- map_size of a struct parameter, and of a map built in the same function, compiles to a constant, checked by disassembly or instruction count on the s_param probe;\n- a fixture covers both on all three paths;\n- no pin rises.",
+  "id": "fz-sc8.192.19",
+  "labels": [],
+  "parent": "fz-sc8.192",
+  "priority": 3,
+  "status": "open",
+  "title": "map_size of a struct, and of a map built in the same function, is a compile-time constant",
+  "type": "task",
+  "updated_at": "2026-11-28T18:45:39Z"
+}
