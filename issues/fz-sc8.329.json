@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T01:10:39Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct head admits a map that lost a field, and the head still types the field as present",
   "type": "bug",
-  "updated_at": "2026-11-29T01:10:39Z"
+  "updated_at": "2026-11-29T01:10:42Z"
 }
