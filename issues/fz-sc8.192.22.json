@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-sc8.192",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A plain map's m.b and %{b: b} take the inline key scan and end in the value word",
   "type": "task",
-  "updated_at": "2026-11-29T00:28:39Z"
+  "updated_at": "2026-11-29T01:23:53Z"
 }
