@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T17:42:39Z",
+  "close_reason": "Merged as 725bbbf0f (#1166).",
   "created": "2026-11-29T16:25:15Z",
   "description": "Found by Bugs and Cleanup during fz-sc8.334 (predates it).\n\nProbe: /Users/j5n/Workspace/fz-probes/s334/p/op.fz. elem(non_tuple, negative_int) raises ArgumentError listing only \"2nd argument: not a tuple\"; Elixir/OTP's message also lists \"1st argument: out of range\" (both bad arguments are named).\n\nMeasured: the delegating fix (option C on the fz-sc8.334 page, https://claude.ai/artifact/ESRtExk4SrWX1V6o63MZLC) costs +632 reads, 548 over the ceiling; a cheaper form is needed. A ceiling rise needs the user.\n\nDone when: the probe's message matches Elixir's on run, interp and build, with reads under the ceiling (or a user-approved rise).",
   "id": "fz-sc8.345",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "elem/2 on a non-tuple at a negative index lists both bad arguments, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T16:25:15Z"
+  "updated_at": "2026-11-29T17:42:39Z"
 }
