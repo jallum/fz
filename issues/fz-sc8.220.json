@@ -26,11 +26,15 @@
     {
       "text": "Correction (Optimize, 2026-11-29): not blocked by fz-9zq.39. A single-arity tuple in the same cycle with the same [any, any] key already travels in lanes via sc8.220.1's R4' (#1000); the spike read the key's type instead of the settled input types. Remaining: R3, R1+R2 on settled inputs, decoder measurement on p28000, fz-9e2.22 re-count. Owner: Optimize (Coordinator, 2026-11-29); BH's page stands.",
       "timestamp": "2026-11-29T05:16:22Z"
+    },
+    {
+      "text": "Optimize correction 2026-11-29: the 05:15 comment's blocker is wrong. A single-arity tuple in the same cycle, with the same [any, any] key, travels in lanes on develop: chain_single.fz, where item takes 5 words, thanks to R4' (#1000). The spike's union rule read the key type instead of the settled input types. There is no dependency on fz-9zq.39. What remains is this ticket's own R3 and R1+R2.",
+      "timestamp": "2026-11-29T05:16:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A return of two tuple shapes travels as fields",
   "type": "task",
-  "updated_at": "2026-11-29T05:16:23Z"
+  "updated_at": "2026-11-29T05:16:25Z"
 }
