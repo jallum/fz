@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T12:12:22Z",
+  "description": "Owner: fz-engine. Approved by the user as fz-9zq.46's decision 4. It belongs to the t93 order-independence family.\n\nWitnesses:\n- Under fz-9zq.46's frontier rule, 02068's AnalyzeActivation starts rise by 73. The cluster is functions 615–628, and fn 626 blocks once more on ReturnType(615), which is a revision behind.\n- Under fz-9zq.39's marker, changing only the SemanticOrd tie-break moves 02068's plan.\n\nEvidence: fz-probes/zq46/paper.md (section B, item 4) and fz-probes/zq39/r2/paper.md.\n\nDone when: 02068's job starts and plan are the same under any queue order or tie-break, with no sort added.",
+  "id": "fz-t93.37",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "02068's recursive cluster settles in a number of runs that depends on order",
+  "type": "bug",
+  "updated_at": "2026-11-29T12:12:22Z"
+}
