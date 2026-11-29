@@ -7,9 +7,15 @@
   "id": "fz-9zq.56",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Third witness: #1156 (2e0f2973d, base 725bbbf0f) failed 01971 on all three paths at the 20 s CPU limit; fixture_matrix 5099 passed, 3 failed. Now blocking CI broadly.",
+      "timestamp": "2026-11-29T18:11:10Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A recursive type that grew under a covering ancestor folds in the clash walk, so 01971 converges as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T18:09:13Z"
+  "updated_at": "2026-11-29T18:11:10Z"
 }
