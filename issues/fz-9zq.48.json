@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.39"
+  ],
   "blocks": [],
   "created": "2026-11-29T11:32:41Z",
   "description": "Owner: fz-engine, after fz-9zq.39 settles. Found in fz-9zq.39 R2.6. The numbers are in Result 4 of https://claude.ai/artifact/PqWqBqhtSQ3xZcXCLDfvcp. This is a gap in the withdrawal rule fz-t93.27 built (A + B + G).\n\nMechanism [R]:\n- RowWithdrawals::permitted applies only at a wait-free conclusion (world.rs:772-778). It compares against the previous callsite summary, which superseded_activations (semantic.rs:688) proposes from.\n- A blocked conclusion that changes a callsite's targets withdraws nothing, but it still replaces the summary. The old target is therefore never proposed for withdrawal again.\n- A copy requested only by a stale copy can't be withdrawn either, because the stale caller never widens.\n\nWitness: fz-probes/zq39/r2_6/ex. In e2b, gc/1's callsites move to cp 300 and 246 at completion 465, which is blocked. cp 201 and 194 stay published and requested.\n\nCost [M, corpus]:\n- Stale copies are 7.9% of all analysis runs.\n- Runs after supersession, counting stale callers through to their own callers, are 1.8–2.1% of all runs. This ticket saves those, plus published Activation facts and plan size.\n- The remaining ~5.7% is rung cost. That is a keying-design question for fz-9zq.39 R2.1, not this ticket.\n\nDone when:\n- e2b ends with no unreached cp/1 or gc/1 copy that has a wider sibling.\n- A census of unreached-with-sibling runs shows the after-supersession share at 0.\n- Pins only move down.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A callsite's superseded callee is withdrawn even when the widening run is blocked, and so are the copies only it requested",
   "type": "bug",
-  "updated_at": "2026-11-29T11:32:41Z"
+  "updated_at": "2026-11-29T11:32:42Z"
 }
