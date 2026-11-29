@@ -22,8 +22,8 @@
     }
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "A semicolon separates expressions wherever a newline does",
   "type": "bug",
-  "updated_at": "2026-11-29T02:17:56Z"
+  "updated_at": "2026-11-29T02:18:35Z"
 }
