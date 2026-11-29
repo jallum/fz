@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T02:00:38Z",
+  "description": "From: Bugs and Cleanup (2026-11-28). Found while researching fz-sc8.119. Both repros were verified on develop 91e8802cc. Evidence: /Users/j5n/Workspace/fz-probes/s119/facts.md (r5 probe).\n\nWhy: Map.new/1 accepts only a list. Elixir's accepts any enumerable of pairs.\n- `IO.inspect(Map.new(Stream.map([1, 2], fn l -\u003e {l, 1} end)))`. Elixir prints `%{1 =\u003e 1, 2 =\u003e 1}`. fz raises FunctionClauseError in :maps.build/3, and run and build fail the same way.\n- `IO.inspect(Map.new(%{a: 1}))`. Elixir prints `%{a: 1}`. fz gives a compile-time spec/violation (domain [{any, any}]) on a call that Elixir runs. That breaks the prove-or-Elixir rule.\n\nMechanism:\n- lib/map.fz:45-46 is `@spec new([{any, any}])` with `def new(pairs), do: :maps.from_list(pairs)`.\n- :maps.build/3 (lib/maps.fz:222-228) has only list clauses.\n- Map.new/2 already works on any enumerable, because it goes through Enum.map.\n\nRelated, not duplicates: fz-sc8.304, .173, .141, .290.\n\nMap work: it lands on the map stack (#1102). Send \"intends to touch\" to the steward (JSON) and the Coordinator first, and base it on the stack's top ready branch.\n\nDone when:\n- Map.new/1 is a faithful port of Elixir's (a list, a map, and any enumerable).\n- Both repros match Elixir on interp, JIT and AOT, with an Elixir oracle fixture.\n- No pin rises.",
+  "id": "fz-sc8.330",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Map.new/1 takes any enumerable of pairs, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-29T02:00:38Z"
+}
