@@ -18,8 +18,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A key proven absent is a compile error; an unproven missing key raises KeyError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T15:43:55Z"
+  "updated_at": "2026-11-29T03:28:57Z"
 }
