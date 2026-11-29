@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.354"
+  ],
   "blocks": [],
   "created": "2026-11-29T04:27:14Z",
   "description": "File: lib/json.fz (44).\n\nThe rule and the done-when are in the parent epic.\n\nOwner (Coordinator, 2026-11-29): Elixir Parity, prototyping in ../fz-5bq4. Triggered by the user on fz-5bq.12: 'If that's what Erlang's spec says, we should have that too... we shouldn't be hamstringing ourselves with any as a starting point.' Gap: lib/json.fz decode!(binary) :: any, where OTP 28 json.erl says decode(binary()) -\u003e decode_value() = integer | float | boolean | null | binary | list(decode_value) | #{binary =\u003e decode_value}. Elixir says term(), so OTP is the floor. Does not replace fz-5bq.12's fix (the decoded value can still be a list or map). lib/json.fz is also edited by JSON's #1179 (fz-mue.155, decode body); hunks are distinct, but whoever lands second rebases.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "JSON's specs say any only where OTP does",
   "type": "bug",
-  "updated_at": "2026-11-29T22:10:08Z"
+  "updated_at": "2026-11-29T23:13:54Z"
 }
