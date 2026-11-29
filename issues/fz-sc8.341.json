@@ -11,7 +11,7 @@
   "parent": "fz-sc8",
   "priority": 1,
   "status": "in_progress",
-  "title": "A clause after a map pattern still admits a map that pattern did not match",
+  "title": "A clause's spec verdict is judged over every path into it, so a later clause admits what earlier patterns did not match",
   "type": "bug",
-  "updated_at": "2026-11-29T05:37:49Z"
+  "updated_at": "2026-11-29T05:38:00Z"
 }
