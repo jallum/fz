@@ -1187,6 +1187,10 @@ pub enum LoweredTail {
     Try {
         body: ControlEntryId,
         handler: ControlEntryId,
+        /// Whether the handler is the program's bottom handler: the `try` of
+        /// the program's entry, which a process with none of its own is
+        /// delivered.
+        bottom: bool,
     },
 }
 

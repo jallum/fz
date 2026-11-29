@@ -9,27 +9,30 @@
 //! the innermost handler on the process's handler stack: a compiled handler is
 //! a continuation template that becomes the process's delivered handler closure
 //! applied to the raise, the way a receive outcome is materialized; an
-//! interpreter handler reads the raise back from `Process::raised`. With no
-//! handler the raise is rendered as the line Elixir prints for it, that line
-//! goes to the execution context's fault sink, and the process is marked
-//! failed with the exit status its kind and value give. The physical export
-//! returns either way; the caller unwinds to its quantum entry, which resumes
-//! the delivered handler in the same quantum or hands the failed process back
-//! to the scheduler.
+//! interpreter handler reads the raise back from `Process::raised`. The physical
+//! export returns either way; the caller unwinds to its quantum entry, which
+//! resumes the delivered handler in the same quantum or hands the ended process
+//! back to the scheduler.
 //!
-//! An exception is a struct whose `__exception__` field is `true`. Its words
-//! belong to
-//! its module, so the line for an uncaught error is rendered by the handler
-//! the compiler places at the bottom of every process, which ends the process
-//! through `fz_fail` with that line. An error that reaches this module with
-//! no handler left was raised by that bottom handler itself, or in a process
-//! that has none, such as a macro the compiler is expanding. No module can be
-//! asked there, so an exception that carries its words in a binary `message`
+//! A raise no handler took ends the process, through `end_uncaught`. An
+//! exception is a struct whose `__exception__` field is `true`, and its words
+//! belong to its module, so an error that raises one is first handed to the
+//! fallback handler the program registered (`fz_on_uncaught`): ordinary fz code,
+//! which words the line from the exception's module and ends the process with
+//! it (`fz_end_uncaught`). Every other uncaught raise, and one raised while
+//! the fallback is running or in a process whose program registered none, such
+//! as a macro the compiler is expanding, ends at once with the line the runtime
+//! words itself: an exception that carries its words in a binary `message`
 //! field prints as `** (Name) message`, and any other value the way Elixir
-//! prints a raw Erlang error: `** (ErlangError) Erlang error: <value>`. A
-//! throw prints
-//! `** (throw) <value>` and an exit `** (exit) <reason>`, except an exit whose
-//! reason is a shutdown, which prints nothing.
+//! prints a raw Erlang error: `** (ErlangError) Erlang error: <value>`. In the
+//! main process a throw prints `** (throw) <value>` and an exit `** (exit)
+//! <reason>`, except an exit whose reason is a shutdown, which prints nothing.
+//! Any other process reports as Elixir's logger does, and only for an error or
+//! a throw (which Erlang words as the error `{:nocatch, value}`).
+//!
+//! The reason a process ends with is Elixir's: `{reason, stacktrace}` for an
+//! error, `{{:nocatch, value}, stacktrace}` for a throw, the reason itself for
+//! an exit. fz carries no stacktrace, so it is `[]`.
 //!
 //! `raise_exception` builds a struct of an exception's module from its fields
 //! and raises it as an error, for a failure whose exception is chosen as the
@@ -37,7 +40,9 @@
 //! the exception Elixir raises for it, and raises it through `fz_panic`.
 
 use crate::any_value::debug::render_value;
-use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind};
+use crate::any_value::{
+    AnyValue, AnyValueRef, Stored, ValueKind, closure_capture_set, closure_captured_count, closure_size_for_count,
+};
 use crate::bits::{Bin, is_bitstring_like};
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::Innermost;
@@ -45,7 +50,8 @@ use crate::heap::{list_head_ref, list_tail_ref};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::module_name::ModuleName;
 use crate::park::materialize_outcome_closure;
-use crate::process::{Process, Raised};
+use crate::process::{ExitClass, Fallback, Process, Raised};
+use crate::sched_core::MAIN_PID;
 use crate::scheduler_hooks::FaultHook;
 use std::io::Write as _;
 use std::slice;
@@ -81,7 +87,7 @@ impl RaiseKind {
     }
 }
 
-/// The status an uncaught exit leaves its process with when the reason is a
+/// The status an exit leaves its process with when the reason is a
 /// shutdown, as Elixir's CLI reads it: `:normal` and `:shutdown` are 0,
 /// `{:shutdown, status}` is `status` and any other `{:shutdown, _}` is 0.
 /// Every other reason is not a shutdown.
@@ -110,18 +116,42 @@ fn value_of_word(word: u64) -> Option<AnyValue> {
     AnyValue::from_ref(AnyValueRef::from_raw_word(word).ok()?).ok()
 }
 
-/// The status a process ends with when a raise of `kind` and `value` reaches no
-/// handler: 1, except for an exit whose reason is a shutdown.
-pub fn exit_status(process: *mut Process, kind: RaiseKind, value: AnyValue) -> i32 {
-    match kind {
-        RaiseKind::Exit => shutdown_status(process, value).unwrap_or(1),
-        RaiseKind::Error | RaiseKind::Throw => 1,
+/// The class of an exit with `reason`: `:normal` is normal, a shutdown reason
+/// is a shutdown, and any other reason is an exit.
+fn exit_class(process: *mut Process, reason: AnyValue) -> ExitClass {
+    if atom_named(process, reason, "normal") {
+        ExitClass::Normal
+    } else if shutdown_status(process, reason).is_some() {
+        ExitClass::Shutdown
+    } else {
+        ExitClass::Exit
     }
 }
 
-/// The line an uncaught raise of `kind` and `value` prints, as Elixir prints
-/// it; `None` for an exit whose reason is a shutdown, which ends silently.
-pub fn failure_line(process: *mut Process, kind: RaiseKind, value: AnyValue) -> Option<String> {
+/// The status a process that ended with `reason` leaves the program when it is
+/// the main process: what Elixir's command line makes of a normal or shutdown
+/// ending, and 1 for any other. The process's class says which it was, because
+/// an error's reason is a pair, `{:shutdown, stacktrace}` among them.
+pub fn exit_status(process: &Process, reason: Stored) -> i32 {
+    let class = process.exit_class;
+    // The helpers only read the process: its atom table and the reason's tuple.
+    let process = process as *const Process as *mut Process;
+    match class {
+        ExitClass::Normal => 0,
+        ExitClass::Shutdown => shutdown_status(process, reason.value("exit_status")).unwrap_or(0),
+        ExitClass::Error | ExitClass::Throw | ExitClass::Exit => 1,
+    }
+}
+
+/// What a process prints when it ends by an uncaught raise of `kind` and
+/// `value`, `None` when it ends silently.
+///
+/// The main process prints the line Elixir's command line prints: `** (Name)
+/// message` for an error, `** (throw) value`, `** (exit) reason` unless the
+/// reason is a shutdown. Any other process prints what Elixir's logger does
+/// for an error, and a throw is the error `{:nocatch, value}`; an exit prints
+/// nothing.
+pub fn failure_line(process: *mut Process, kind: RaiseKind, value: AnyValue, main: bool) -> Option<String> {
     let rendered = value;
     match kind {
         RaiseKind::Error => Some(
@@ -130,10 +160,15 @@ pub fn failure_line(process: *mut Process, kind: RaiseKind, value: AnyValue) -> 
                 None => format!("** (ErlangError) Erlang error: {}", render_value(process, rendered)),
             },
         ),
-        RaiseKind::Throw => Some(format!("** (throw) {}", render_value(process, rendered))),
-        RaiseKind::Exit => shutdown_status(process, value)
+        RaiseKind::Throw if main => Some(format!("** (throw) {}", render_value(process, rendered))),
+        RaiseKind::Throw => Some(format!(
+            "** (ErlangError) Erlang error: {{:nocatch, {}}}",
+            render_value(process, rendered)
+        )),
+        RaiseKind::Exit if main => shutdown_status(process, value)
             .is_none()
             .then(|| format!("** (exit) {}", render_value(process, rendered))),
+        RaiseKind::Exit => None,
     }
 }
 
@@ -293,19 +328,130 @@ pub extern "C" fn fz_exit(process: *mut Process, reason_word: u64, reason_kind: 
     );
 }
 
-/// End the current process as an uncaught error ends it, with `line` as the
-/// line it prints: the primitive behind `Exception.__uncaught__/1`, which
-/// renders the line from the exception's own module.
+/// Keep the handler record just pushed as the program's bottom handler: the
+/// handler a process with none of its own is delivered. The program's entry
+/// calls this once, in the first process, after pushing the handler that
+/// words an error nothing rescued. The copy keeps the record's captures, which
+/// for that handler are only the continuation it would return to; the handler
+/// never returns, and the copy clears the continuation, which lives on the
+/// first process's heap.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn fz_fail(process: *mut Process, line_ref: u64) {
-    assert!(!process.is_null(), "fz_fail: no current process");
-    let line = binary_text(value_from_word(line_ref, "fz_fail line")).expect("fz_fail: a binary line");
+pub extern "C" fn fz_register_fallback_handler(process: *mut Process) {
+    assert!(!process.is_null(), "fz_register_fallback_handler: no current process");
     let process = unsafe { &mut *process };
-    assert!(!process.ctx.is_null(), "fz_fail: process has no execution context");
+    let Innermost::Compiled(image) = process
+        .handlers
+        .innermost()
+        .expect("fz_register_fallback_handler: the handler was just pushed")
+    else {
+        panic!("fz_register_fallback_handler: the handler is compiled");
+    };
+    let bytes = closure_size_for_count(unsafe { closure_captured_count(image) });
+    let mut copy = vec![0u128; bytes.div_ceil(size_of::<u128>())].into_boxed_slice();
+    // SAFETY: the record's image is `bytes` long, and the copy has room for them.
+    unsafe {
+        std::ptr::copy_nonoverlapping(image, copy.as_mut_ptr() as *mut u8, bytes);
+        closure_capture_set(copy.as_mut_ptr() as *const u8, 0, AnyValue::Null);
+    }
+    process.node.register_fallback(Fallback::Compiled(copy));
+}
+
+/// End the current process by the error the bottom handler is running for,
+/// with `line` as the line it prints: the primitive behind
+/// `Exception.__uncaught__/1`, which words the line from the exception's own
+/// module. The process ends with the reason the error left pending.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_end_uncaught(process: *mut Process, line_ref: u64) {
+    assert!(!process.is_null(), "fz_end_uncaught: no current process");
+    let line = binary_text(value_from_word(line_ref, "fz_end_uncaught line")).expect("fz_end_uncaught: a binary line");
+    let pending = unsafe { &*process };
+    assert!(
+        pending.fallback_running,
+        "fz_end_uncaught: the bottom handler runs for an uncaught error"
+    );
+    let reason = pending
+        .exit_reason
+        .expect("fz_end_uncaught: the pending error has a reason");
+    end_uncaught(process, ExitClass::Error, reason, Some(line));
+}
+
+/// End the process with `reason` as a `class` of ending, after `line` is
+/// reported when there is one.
+fn end_uncaught(process: *mut Process, class: ExitClass, reason: Stored, line: Option<String>) {
+    if let Some(line) = line {
+        report(process, &line);
+    }
+    unsafe { &mut *process }.end_with(class, reason);
+}
+
+/// The class and the reason a raise of `kind` ends its process with: an error
+/// ends it with `{reason, []}`, a throw with `{{:nocatch, value}, []}` and an
+/// exit with its reason.
+fn ending(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Stored) -> (ExitClass, Stored) {
+    match kind {
+        RaiseKind::Error => (ExitClass::Error, with_stacktrace(process, reason.value("ending"))),
+        RaiseKind::Throw => {
+            let nocatch = tuple(process, &[atom(process, "nocatch"), raised.value("ending")]);
+            (ExitClass::Throw, with_stacktrace(process, nocatch))
+        }
+        RaiseKind::Exit => (exit_class(process, raised.value("ending")), raised),
+    }
+}
+
+/// `{reason, []}`: fz keeps no stacktrace, so the pair's second element is empty.
+fn with_stacktrace(process: *mut Process, reason: AnyValue) -> Stored {
+    Stored::of(tuple(process, &[reason, AnyValue::EmptyList]))
+}
+
+/// A tuple of `elements` on the process heap.
+fn tuple(process: *mut Process, elements: &[AnyValue]) -> AnyValue {
+    let process = unsafe { &mut *process };
+    let schema = process.heap.schemas_registry().borrow_mut().tuple(elements.len());
+    let object = process.heap.alloc_struct(schema);
+    for (index, element) in elements.iter().enumerate() {
+        unsafe { process.heap.write_field_slot(object, (index * 8) as u32, *element) };
+    }
+    AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("a tuple ref"))
+}
+
+/// The local time of day as Elixir's logger writes it, `HH:MM:SS.mmm`.
+fn logger_time() -> String {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: both calls write only the structs they are handed.
+    let local = unsafe {
+        libc::clock_gettime(libc::CLOCK_REALTIME, &mut now);
+        let mut local: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now.tv_sec, &mut local);
+        local
+    };
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        local.tm_hour,
+        local.tm_min,
+        local.tm_sec,
+        now.tv_nsec / 1_000_000
+    )
+}
+
+/// Hand `line` to the context's fault sink. A process that is not the main one
+/// reports as Elixir's logger does: a blank line, the time and the process,
+/// then the line.
+fn report(process: *mut Process, line: &str) {
+    let process = unsafe { &*process };
+    assert!(!process.ctx.is_null(), "report: process has no execution context");
     let ctx = unsafe { &*process.ctx };
-    process.fail(1);
-    let sink = ctx.fault.expect("fz_fail: fault sink installed");
+    let sink = ctx.fault.expect("report: fault sink installed");
+    let line = match process.pid == MAIN_PID {
+        true => line.to_string(),
+        false => format!(
+            "\n{} [error] Process #PID<0.{}.{}> raised an exception\n{line}",
+            logger_time(),
+            crate::proc_table::pid_slot(process.pid),
+            crate::proc_table::pid_generation(process.pid)
+        ),
+    };
     unsafe { sink(ctx.scheduler, line.as_ptr(), line.len()) };
 }
 
@@ -327,7 +473,8 @@ pub extern "C" fn fz_system_halt(process: *mut Process, status: i64) {
     let status = status as i32;
     let halt = ctx.halt.expect("fz_system_halt: halt hook installed");
     halt(ctx.scheduler, status);
-    process.fail(status);
+    let normal = Stored::of(AnyValue::atom(process.node.normal_atom()));
+    process.end_with(ExitClass::Normal, normal);
 }
 
 /// Continue the raise a handler was delivered: raise `value` with the kind
@@ -378,11 +525,10 @@ pub extern "C" fn fz_reraise(
 /// innermost handler: a compiled handler becomes the delivered closure applied
 /// to `(kind, value, reason, name)`, an interpreter handler receives the same
 /// four values through `Process::raised`. The reason is the one the raise
-/// carries, or the raised value when it carries none. With no handler the process ends: its
-/// status is recorded, its failure line, when it has one, goes to the context's
-/// fault sink, and `failed` is set. The physical export returns, so each caller
+/// carries, or the raised value when it carries none. With no handler the raise
+/// is uncaught ([`uncaught`]). The physical export returns, so each caller
 /// unwinds itself: compiled code returns to its quantum entry, the interpreter
-/// takes its raised or failed transition.
+/// takes its raised or ended transition.
 fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<Stored>) {
     assert!(!process.is_null(), "raise: no current process");
     let process_ptr = process;
@@ -399,14 +545,7 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
     };
     report_raise(ctx, process, kind, name, process.handlers.depth(), stack_bytes);
     let Some(handler) = process.handlers.innermost() else {
-        let line = failure_line(process_ptr, kind, value);
-        let status = exit_status(process_ptr, kind, value);
-        process.fail(status);
-        if let Some(line) = line {
-            let sink = ctx.fault.expect("raise: fault sink installed");
-            unsafe { sink(ctx.scheduler, line.as_ptr(), line.len()) };
-        }
-        return;
+        return uncaught(process_ptr, kind, raised, reason);
     };
     let kind = Stored::of(AnyValue::atom(process.node.intern_atom(kind.name())));
     let name = Stored::of(name.unwrap_or(AnyValue::nil_atom()));
@@ -419,6 +558,7 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
             process.deliver_handler(
                 AnyValueRef::from_heap_object(ValueKind::CLOSURE, handler).expect("handler closure ref"),
             );
+            note_bottom_handler(process_ptr, image, reason);
         }
         Innermost::Interpreter => {
             process.pop_handler();
@@ -431,6 +571,105 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
         }
     }
     process.raises_delivered += 1;
+}
+
+/// What Elixir prints when asking `original`'s module for its message raised
+/// `nested`: the original's name, then what was raised. The process still ends
+/// with the original's reason.
+fn unwordable_line(process: *mut Process, original: AnyValue, nested: AnyValue) -> String {
+    let named = |value| exception_name(process, value).map(|name| render_value(process, name));
+    let (nested_name, nested_message) = match (named(nested), exception_field(process, nested, "message")) {
+        (Some(name), Some(message)) if binary_text(message).is_some() => (name, render_value(process, message)),
+        _ => (
+            "ErlangError".to_string(),
+            format!("\"Erlang error: {}\"", render_value(process, nested)),
+        ),
+    };
+    format!(
+        "** ({}) got {nested_name} with message {nested_message} while retrieving Exception.message/1 for {}. Stacktrace:",
+        named(original).unwrap_or_else(|| "ErlangError".to_string()),
+        render_value(process, original),
+    )
+}
+
+/// A raise delivered to the program's bottom handler, whether by the handler
+/// stack or by [`uncaught`], leaves the process running it, with the error's
+/// reason pending: a raise in it ends the process instead of coming back to it.
+fn note_bottom_handler(process: *mut Process, image: *mut u8, reason: Stored) {
+    let code = |image: *const u8| unsafe { *(image.add(8) as *const u64) };
+    let bottom = unsafe { &*process }
+        .node
+        .fallback_image()
+        .is_some_and(|fallback| code(fallback) == code(image));
+    if bottom {
+        pend_error(unsafe { &mut *process }, reason);
+    }
+}
+
+/// Leave an error nothing took pending on `process`, as `{reason, []}`, the
+/// reason it ends with once the fallback handler has worded it.
+pub fn pend_error(process: &mut Process, reason: Stored) {
+    let pending = with_stacktrace(process, reason.value("pend_error"));
+    process.pend_error(pending);
+}
+
+/// A raise no handler took. An error goes to the program's bottom handler
+/// when it has registered one and this process is not already running it: the
+/// handler that words the error and ends the process, delivered as it is to
+/// the first process. A raise while the bottom handler runs ends the process
+/// with the reason already pending, and every other raise ends it here, with
+/// the line the runtime words itself.
+fn uncaught(process_ptr: *mut Process, kind: RaiseKind, raised: Stored, reason: Stored) {
+    let process = unsafe { &mut *process_ptr };
+    if kind == RaiseKind::Error && process.fallback_running {
+        let pending = process.exit_reason.expect("a pending error has its reason");
+        let line = unwordable_line(
+            process_ptr,
+            pending_exception(process_ptr, pending),
+            raised.value("raise"),
+        );
+        end_uncaught(process_ptr, ExitClass::Error, pending, Some(line));
+        return;
+    }
+    if kind == RaiseKind::Error && process.node.has_fallback() {
+        pend_error(unsafe { &mut *process_ptr }, reason);
+        let process = unsafe { &mut *process_ptr };
+        let name = exception_name(process_ptr, raised.value("raise"));
+        let kind = Stored::of(AnyValue::atom(process.node.intern_atom(kind.name())));
+        let name = Stored::of(name.unwrap_or(AnyValue::nil_atom()));
+        match process.node.fallback_image() {
+            Some(image) => {
+                // SAFETY: the node keeps the image whole for the program's life.
+                let handler =
+                    unsafe { materialize_outcome_closure(&mut process.heap, image, &[kind, raised, reason, name]) };
+                process.deliver_handler(
+                    AnyValueRef::from_heap_object(ValueKind::CLOSURE, handler).expect("handler closure ref"),
+                );
+            }
+            None => {
+                process.raised = Some(Raised {
+                    kind,
+                    value: raised,
+                    name,
+                    reason,
+                })
+            }
+        }
+        process.raises_delivered += 1;
+        return;
+    }
+    let line = failure_line(process_ptr, kind, raised.value("raise"), process.pid == MAIN_PID);
+    let (class, exit_reason) = ending(process_ptr, kind, raised, reason);
+    end_uncaught(process_ptr, class, exit_reason, line);
+}
+
+/// The first element of a pending error's `{reason, []}`: what the error
+/// raised, which is the exception itself when the raise carried no other reason.
+fn pending_exception(process: *mut Process, pending: Stored) -> AnyValue {
+    let AnyValue::HeapRef(pair) = pending.value("pending_exception") else {
+        panic!("a pending error is a pair");
+    };
+    value_of_word(fz_tuple_elem(process, pair.raw_word(), 0)).expect("a pending error's reason is a value")
 }
 
 /// Tell the context's raise observer about a raise: its kind, the exception's

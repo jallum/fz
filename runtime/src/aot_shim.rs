@@ -355,6 +355,7 @@ pub extern "C" fn fz_aot_setup(
             halt: Some(halt_hook::<AotScheduler>()),
             spawn: Some(aot_spawn_hook),
             send: Some(aot_send_hook),
+            alive: Some(aot_alive_hook),
             timer_schedule: Some(timer_schedule_hook::<AotScheduler>()),
             timer_cancel: Some(timer_cancel_hook::<AotScheduler>()),
             ..ExecCtx::empty()
@@ -503,6 +504,10 @@ extern "C" fn aot_spawn_hook(sender: *mut Process, scheduler: *mut (), closure_b
 /// other arrival routes through `sched::probe_sender`, which matches and
 /// copies on the sender and queues the gift on the receiver; a matched
 /// waiting receiver is made runnable through the scheduling core.
+extern "C" fn aot_alive_hook(scheduler: *mut (), pid: u32) -> bool {
+    unsafe { (*(scheduler as *mut AotScheduler)).tasks.get(pid).is_some() }
+}
+
 extern "C" fn aot_send_hook(
     sender_ptr: *mut Process,
     scheduler: *mut (),

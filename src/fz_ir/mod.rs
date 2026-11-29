@@ -1235,6 +1235,10 @@ pub enum Term {
         handler: FnId,
         captures: Vec<Var>,
         body: BlockId,
+        /// Whether the handler is the program's bottom handler: the process
+        /// that runs it publishes the pushed record for any process with no
+        /// handler of its own.
+        bottom: bool,
     },
     ReceiveMatched {
         ident: CallsiteIdent,
@@ -1995,9 +1999,11 @@ impl fmt::Display for Term {
                 handler,
                 captures,
                 body,
+                bottom,
             } => write!(
                 f,
-                "try handler=fn{} caps=[{}] body={}",
+                "try{} handler=fn{} caps=[{}] body={}",
+                if *bottom { " bottom" } else { "" },
                 handler.0,
                 fmt_var_list(captures),
                 body

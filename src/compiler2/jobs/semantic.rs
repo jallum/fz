@@ -1707,7 +1707,7 @@ fn analyze_tail(
             }
             Ok(merged)
         }
-        LoweredTail::Try { body, handler } => {
+        LoweredTail::Try { body, handler, .. } => {
             let body_ty = analyze_branch(
                 world,
                 tel,

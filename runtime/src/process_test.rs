@@ -1,4 +1,4 @@
-use super::{Disposition, Node, Process, ProcessState, YIELD_REASON_EXPLICIT, YIELD_REASON_REDUCTIONS};
+use super::{Disposition, ExitClass, Node, Process, ProcessState, YIELD_REASON_EXPLICIT, YIELD_REASON_REDUCTIONS};
 use crate::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, Stored, ValueKind, closure_addr_from_tagged,
     closure_capture_set, closure_capture_value, list_addr_from_tagged,
@@ -423,10 +423,12 @@ fn a_park_hands_the_process_back_to_the_scheduler() {
 fn a_failure_hands_the_process_back_to_the_scheduler() {
     let mut process = a_process();
 
-    let entered = entries_of_a_quantum(&mut process, |process, _| process.failed = true);
+    let entered = entries_of_a_quantum(&mut process, |process, _| {
+        process.end_with(ExitClass::Error, Stored::of(AnyValue::int(0)))
+    });
 
     assert_eq!(entered.len(), 1);
-    assert!(process.failed);
+    assert!(process.ended_in_failure());
 }
 
 #[test]

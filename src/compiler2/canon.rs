@@ -1304,7 +1304,7 @@ impl ProgramCanon<'_> {
                 out.exit();
             }
             BackendTail::Unreachable => out.put("tail unreachable"),
-            BackendTail::Try { body, handler } => {
+            BackendTail::Try { body, handler, .. } => {
                 out.put(&format!(
                     "tail try body=e{} handler=e{}",
                     body.as_u32(),

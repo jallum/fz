@@ -563,8 +563,9 @@ An uncaught raise prints what Elixir prints for it, without the stacktrace.
 
 An error is caught before it is uncaught. The function a program starts in is
 `__entry__/0`, published with the program's source (`build_program_entry`,
-`src/compiler2/source_publish.rs`), and `Kernel.spawn` wraps the spawned
-function the same way:
+`src/compiler2/source_publish.rs`). Another process has no `try` of its own;
+the runtime delivers it this same handler when a raise finds none (see
+[process-exit](process-exit.md)):
 
 ```fz
 def __entry__() do
@@ -579,8 +580,8 @@ end
 `Exception.__uncaught__/1` (`lib/exception.fz`) words the line in fz. An
 exception is asked for its message through its own module, a value that is no
 exception (only `Kernel.panic/1` raises one) is shown as an `ErlangError`, and the line
-`** (Name) message` goes to `fz_fail`, which fails the process with status 1
-and hands the line to the fault sink. A throw and an exit pass the clause, reach
+`** (Name) message` goes to `fz_end_uncaught`, which ends the process with
+the error's exit reason and hands the line to the fault sink. A throw and an exit pass the clause, reach
 no handler, and are worded by the runtime.
 
 With no handler at all, `failure_line` (`runtime/src/failure.rs`) words the
@@ -845,11 +846,10 @@ from the interpreter.
   compile error carrying the failure line, never a program exit.
 
 Other processes keep running while main does: a failed spawned process prints
-its line and ends, and the scheduler carries on until main ends, a process halts
-(see "How a program ends"), or the run goes idle. The sink does not know which
-process is main, so a spawned process that exits with a reason that is not a
-shutdown prints its `** (exit)` line; Elixir prints nothing for that, and prints
-an uncaught spawned throw as `** (ErlangError) Erlang error: {:nocatch, value}`.
+its line, behind the logger header Elixir prints, and ends, and the scheduler
+carries on until main ends, a process halts (see "How a program ends"), or the
+run goes idle. A spawned process that exits prints nothing, as in Elixir (see
+[process-exit](process-exit.md)).
 
 ## How a program ends
 
@@ -861,8 +861,8 @@ same place. Two things halt:
 - `System.halt/0,1` calls the extern `fz_system_halt(process, status)`
   (`failure.rs`). It reports the status through the `ExecCtx::halt` hook
   (`halt_hook::<S>()`, one instantiation per scheduler type) and ends the calling
-  process with `failed` set and `exit_status = status`, the state an uncaught
-  raise leaves, with no failure line and no handler search. The raise unwinding
+  process with `:normal`, the status being the halt's, with no failure line and
+  no handler search. The raise unwinding
   then runs as for any failed process, so no `catch` or `after` sees a halt.
   `halt(-1)` raises `ArgumentError` in `lib/system.fz` before reaching the extern.
 - The main process (`MAIN_PID`) ending, normally or by an uncaught raise, records
@@ -877,9 +877,9 @@ partial line reaches stdout on a built binary as well.
 ## Exit status
 
 The main process decides the program's exit status. A raise no handler takes
-ends its process with `Process.exit_status`, which `raise` sets from the kind
-and value (`exit_status` in `failure.rs`), following Elixir's CLI
-(`Kernel.CLI.exec_fun`):
+ends its process with an exit reason, and `Process::exit_status` is a function
+of it (`exit_status` in `failure.rs`, see [process-exit](process-exit.md)),
+following Elixir's CLI (`Kernel.CLI.exec_fun`):
 
 | uncaught | status | prints |
 |---|---|---|
@@ -956,7 +956,7 @@ union replacing the last.
 ## Where it lives
 
 - `runtime/src/failure.rs` — `RaiseKind`, `EXCEPTION_FIELD`, `failure_line`,
-  `exit_status`, `fz_panic`, `fz_throw`, `fz_exit`, `fz_fail`, `reraise`,
+  `exit_status`, `fz_panic`, `fz_throw`, `fz_exit`, `fz_end_uncaught`, `fz_register_fallback_handler`, `reraise`,
   `fz_reraise`, `raise_exception`, `raise_undefined_function`,
   `fz_raise_undefined_function`, `STDERR_FAULT_HOOK`.
 - `lib/exception.fz` — `Exception.message/1`, `__uncaught__/1`,

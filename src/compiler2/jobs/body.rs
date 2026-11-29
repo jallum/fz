@@ -195,6 +195,9 @@ struct ExprTry {
     handler: ExprBlock,
     params: Vec<ValueId>,
     captures: Vec<ValueId>,
+    /// Whether the handler is the program's bottom handler: the `try` of the
+    /// program's entry.
+    bottom: bool,
 }
 
 /// The clause of a `try` whose body a handler row runs.
@@ -3239,6 +3242,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             handler,
             params,
             captures,
+            bottom: self.world.is_program_entry(self.owner),
         })));
         self.lower_expr(after, &mut env.clone(), steps)?;
         Ok(value)
@@ -3374,6 +3378,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             handler,
             params,
             captures,
+            bottom: self.world.is_program_entry(self.owner),
         })));
         Ok(value)
     }
@@ -4177,6 +4182,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         handler,
                         params,
                         captures,
+                        bottom,
                     } = *try_step;
                     unplaced.place_all(&mut lowered);
                     let branch_dest = self.plan_continuation(block, value, dest, Unplaced::default(), entries);
@@ -4196,7 +4202,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         captures,
                         entries,
                     );
-                    return (lowered, LoweredTail::Try { body, handler });
+                    return (lowered, LoweredTail::Try { body, handler, bottom });
                 }
                 ExprStep::Const {
                     value,
@@ -5433,7 +5439,7 @@ pub(super) fn child_entries(tail: &LoweredTail) -> impl Iterator<Item = ControlE
         } => [Some(*then_entry), Some(*else_entry)],
         LoweredTail::Dispatch { dispatch, .. } => [dispatch.miss_entry, None],
         LoweredTail::Receive(receive) => [receive.after.as_ref().map(|after| after.entry), None],
-        LoweredTail::Try { body, handler } => [Some(*body), Some(*handler)],
+        LoweredTail::Try { body, handler, .. } => [Some(*body), Some(*handler)],
         LoweredTail::Unreachable => [None, None],
     };
     tail.outcome_edges()

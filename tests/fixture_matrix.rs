@@ -935,7 +935,7 @@ impl FixtureCase {
             &self.canonical_source_name(),
         );
         text.split_inclusive('\n')
-            .map(|line| self.normalize_gutter_padding(line))
+            .map(|line| self.normalize_gutter_padding(&normalize_logger_clock(line)))
             .collect()
     }
 
@@ -4320,7 +4320,7 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
     assert!(events.iter().all(|e| e.pid != 1), "run: the parent is never collected");
     assert_eq!(
         events.iter().map(|e| e.copied_bytes).sum::<usize>(),
-        512_416,
+        512_352,
         "run: the bytes every collection copied"
     );
 
@@ -4625,11 +4625,12 @@ fn a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_p
     assert_eq!(
         collections_as_tuples(&events),
         vec![
-            // Each entry's call of its body returns to a 32-byte continuation, live in the
-            // parent's collections that copy its oldest values.
+            // The parent's call of main returns to a 32-byte continuation in the program
+            // entry, live in the collections that copy its oldest values; a spawned
+            // process's function is its whole body and returns to nothing.
             (1, "yield", 64_144),
             (1, "yield", 192_144),
-            (2, "park", 320),
+            (2, "park", 288),
             (1, "park", 208),
             (2, "park", 192),
             (1, "park", 144),
@@ -4907,5 +4908,25 @@ fn assert_fixture_output_contains(fixture: &str, file: &str, needles: &[&str]) {
             needle,
             expected
         );
+    }
+}
+
+/// The time of day a logger line starts with, `HH:MM:SS.mmm`, is the moment the
+/// run happened to report; a golden holds it as the pattern's own letters.
+fn normalize_logger_clock(line: &str) -> String {
+    const CLOCK: &str = "HH:MM:SS.mmm";
+    let Some(rest) = line.get(CLOCK.len()..).filter(|rest| rest.starts_with(" [error] ")) else {
+        return line.to_string();
+    };
+    let clock = line.as_bytes();
+    let shaped = (0..CLOCK.len()).all(|index| match index {
+        2 | 5 => clock[index] == b':',
+        8 => clock[index] == b'.',
+        _ => clock[index].is_ascii_digit(),
+    });
+    if shaped {
+        format!("{CLOCK}{rest}")
+    } else {
+        line.to_string()
     }
 }

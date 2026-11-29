@@ -520,6 +520,14 @@ pub extern "C" fn fz_send(process: *mut Process, receiver_pid_bits: u64, msg_wor
     (ctx.send.expect("send callback installed"))(process, ctx.scheduler, receiver_pid, msg_word, msg_kind);
 }
 
+/// `Process.alive?/1`: whether `pid` names a process that has not exited.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_alive(process: *mut Process, pid: u64) -> bool {
+    let ctx = unsafe { process_ctx(process) };
+    (ctx.alive.expect("alive callback installed"))(ctx.scheduler, pid as u32)
+}
+
 /// Make room for a `try`'s handler record when the handler stack is full:
 /// grow it and reserve `bytes` on top, answering where they start. Compiled
 /// code reserves inline while the stack has room and calls this only at its

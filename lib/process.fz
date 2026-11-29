@@ -1,0 +1,18 @@
+defmodule Process do
+  @moduledoc "Processes of the running program."
+
+  @doc """
+  Returns whether `pid` names a process that has not exited. A pid names one
+  process: once it exits, the pid is not alive, even when a later process
+  reuses its slot.
+
+  ## Examples
+
+      Process.alive?(self())
+      #=> true
+  """
+  @spec alive?(pid) :: boolean
+  def alive?(pid), do: fz_process_alive(pid)
+
+  extern "fz" defp fz_process_alive(pid) :: boolean
+end

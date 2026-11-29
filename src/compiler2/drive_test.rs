@@ -8515,7 +8515,6 @@ fn compiler2_native_program_jit_runs_spawn_then_receive_through_compiler2_codege
 
     let program = native.last(root_id).program;
     let child_id = function_id(&functions, "child", 0);
-    let spawn_id = function_id(&functions, "spawn", 1);
     let spawn = program
         .module
         .externs
@@ -8545,15 +8544,10 @@ fn compiler2_native_program_jit_runs_spawn_then_receive_through_compiler2_codege
                 .map(|member| member.target.activation.function)
         })
         .collect::<HashSet<_>>();
-    let uncaught_guard_id = generated_functions_owned_by(&functions, spawn_id)
-        .into_iter()
-        .next()
-        .expect("spawn/1 wraps its callable in a lambda")
-        .function_id;
     assert_eq!(
         callable_targets,
-        HashSet::from_iter([child_id, uncaught_guard_id]),
-        "native closure values should resolve to child/0 and to the lambda spawn/1 wraps it in, which words a raise nothing caught",
+        HashSet::from_iter([child_id]),
+        "native closure values should resolve to child/0: spawn/1 hands its callable to the runtime as it is",
     );
 
     let compiled = jit_compile_native_program(&mut compiler, &program);

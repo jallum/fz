@@ -1,11 +1,12 @@
 #---
 # purpose: "a spawned process that throws with no catch prints the throw line and ends; main carries on and the program exits 0"
 # oracle: self
-# oracle.stamp: 4e79b57bd69bbbee
+# oracle.stamp: 05dd4a891b649092
 #---
 # Elixir reports the spawned throw through its logger as an ErlangError
-# wrapping {:nocatch, :child_ball}; fz prints the throw line, on stderr. The
-# oracle silences the logger so its stdout is the program's own output.
+# wrapping {:nocatch, :child_ball}; fz prints the same two lines, without a
+# stacktrace, on stderr. The oracle silences the logger so its stdout is the
+# program's own output.
 defmodule Main do
   def main() do
     parent = self()

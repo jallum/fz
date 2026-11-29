@@ -1,12 +1,12 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, ValueKind, closure_addr_from_tagged, closure_capture_set,
-    list_addr_from_tagged,
+    AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, Stored, ValueKind, closure_addr_from_tagged,
+    closure_capture_set, list_addr_from_tagged,
 };
 use crate::clock::Clock;
 use crate::heap::GcStats;
 use crate::heap::{Heap, SchemaRegistry};
-use crate::process::{CollectionBoundary, Disposition, ProcessState};
+use crate::process::{CollectionBoundary, Disposition, ExitClass, ProcessState};
 use crate::resource::{ResourceHandle, alloc_resource};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -520,16 +520,15 @@ fn the_main_process_exiting_through_end_quantum_is_the_programs_end() {
     let mut main = new_process();
     main.state = ProcessState::Running;
     main.pid = MAIN_PID;
-    main.exit_status = 3;
+    main.end_with(ExitClass::Error, Stored::of(AnyValue::int(0)));
     let mut child = new_process();
     child.state = ProcessState::Running;
     child.pid = MAIN_PID + 1;
-    child.exit_status = 9;
 
     end_quantum(&mut scheduler, &mut child);
     assert_eq!(scheduler.core.halted(), None, "a child ending is not the program's end");
     end_quantum(&mut scheduler, &mut main);
-    assert_eq!(scheduler.core.halted(), Some(3));
+    assert_eq!(scheduler.core.halted(), Some(1), "an error is status 1");
 }
 
 // ===== end_quantum ==========================================================

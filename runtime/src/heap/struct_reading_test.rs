@@ -156,8 +156,10 @@ fn reading_a_schema_whose_atoms_are_in_the_table_appends_none() {
     let names = ["Elixir.Pt", "__struct__", "a", "b", "c"].map(crate::process::AtomName::from);
     let node = Rc::new(Node::new(names.to_vec()));
     let heap = heap_with_node(&node);
+    let before = node.atom_names();
+    assert!(names.iter().all(|name| before.contains(name)));
     heap.register_schema(Schema::named_struct(module("Pt"), ["a", "b", "c"].map(str::to_string)));
-    assert_eq!(node.atom_names(), names, "no atom was appended");
+    assert_eq!(node.atom_names(), before, "no atom was appended");
 }
 
 /// A struct schema nobody read is loud: a lookup panics rather than answering

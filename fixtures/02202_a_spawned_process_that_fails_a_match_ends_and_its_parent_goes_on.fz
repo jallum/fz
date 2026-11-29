@@ -1,0 +1,25 @@
+#---
+# purpose: "a spawned process whose match fails ends, and its parent goes on"
+# oracle: self
+# oracle.stamp: f56cc4407afd7020
+#---
+defmodule Main do
+  def await_end(pid) do
+    if Process.alive?(pid), do: await_end(pid), else: :ok
+  end
+
+  def main() do
+    me = self()
+    pid = spawn(fn ->
+      send(me, :ending)
+      :a = String.to_atom("b")
+    end)
+    receive do
+      :ending -> await_end(pid)
+    end
+    IO.inspect(Process.alive?(pid))
+    IO.inspect(:parent_continues)
+  end
+end
+
+Main.main()

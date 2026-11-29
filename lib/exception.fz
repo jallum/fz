@@ -69,9 +69,9 @@ defmodule Exception do
   def __uncaught__(reason), do: banner(ErlangError, %ErlangError{original: reason})
 
   @spec banner(atom, any) :: no_return()
-  defp banner(module, exception), do: fz_fail("** (" <> inspect(module) <> ") " <> message(exception))
+  defp banner(module, exception), do: fz_end_uncaught("** (" <> inspect(module) <> ") " <> message(exception))
 
-  extern "fz" defp fz_fail(binary) :: none
+  extern "fz" defp fz_end_uncaught(binary) :: none
 
   @doc """
   Returns `lead`, a blank line, and `term` as `inspect/1` shows it, indented

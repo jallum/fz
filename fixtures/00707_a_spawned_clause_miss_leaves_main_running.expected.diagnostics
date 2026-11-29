@@ -1,1 +1,3 @@
+
+HH:MM:SS.mmm [error] Process #PID<0.2.0> raised an exception
 ** (FunctionClauseError) no function clause matching in Main.zero/1

@@ -131,7 +131,7 @@ fn collect_reachable_entries(
                 collect_reachable_entries(entries, after.entry, reachable_entries, order, out);
             }
         }
-        LoweredTail::Try { body, handler } => {
+        LoweredTail::Try { body, handler, .. } => {
             collect_reachable_entries(entries, *body, reachable_entries, order, out);
             collect_reachable_entries(entries, *handler, reachable_entries, order, out);
         }
@@ -198,7 +198,7 @@ fn reindex_entries(
                     after.entry = ids[&after.entry];
                 }
             }
-            LoweredTail::Try { body, handler } => {
+            LoweredTail::Try { body, handler, .. } => {
                 *body = ids[body];
                 *handler = ids[handler];
             }
