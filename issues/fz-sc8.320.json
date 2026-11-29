@@ -5,14 +5,15 @@
     "fz-sc8.322"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T01:56:12Z",
   "created": "2026-11-28T22:19:07Z",
   "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit rows 21, 29, 30: elem/2 and :erlang.element/2 return `any`; needs a tuple-read tail that uses tuple_field_type. Page first (paper-first method).\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit.\n\nRelated, not blocking: fz-9x7.44.15 (Callables) lowers number-valued extern results, including today's untyped hd/tl/elem; once this ticket types them, a site whose element type cannot be a number keeps the single-ref lane by itself. Either order is correct.",
   "id": "fz-sc8.320",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "elem/2 and :erlang.element/2 return the tuple's field type",
   "type": "task",
-  "updated_at": "2026-11-29T01:00:17Z"
+  "updated_at": "2026-11-29T01:56:12Z"
 }
