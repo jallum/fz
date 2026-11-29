@@ -130,12 +130,12 @@ defmodule :erlang do
     raises: ArgumentError, reason: :badarg,
     do: fz_tuple_put(tuple, index - 1, value)
 
-  extern "fz" defp fz_tuple_put(any, integer, any) :: any
+  extern "fz" defp fz_tuple_put(tuple, integer, any) :: tuple
 
   @spec list_to_tuple(any) :: tuple
-  def list_to_tuple(list), do: fz_list_to_tuple(list, length(list))
+  def list_to_tuple(list) when is_list(list), raises: ArgumentError, reason: :badarg, do: fz_list_to_tuple(list, length(list))
 
-  extern "fz" defp fz_list_to_tuple(any, integer) :: any
+  extern "fz" defp fz_list_to_tuple(maybe_improper_list(any, any), integer) :: tuple
 
   @doc """
   Returns the `index`th element of `tuple`, counting from 1.
@@ -178,7 +178,7 @@ defmodule :erlang do
       raises: ArgumentError, reason: :badarg,
       do: fz_binary_part(binary, min(start, start + length), abs(length))
 
-  extern "fz" defp fz_binary_part(bitstring, integer, integer) :: bitstring
+  extern "fz" defp fz_binary_part(binary, integer, integer) :: binary
 
   @doc """
   Returns the bytes of `iolist` as one binary. An `iolist` is a list whose

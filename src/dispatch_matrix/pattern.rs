@@ -389,7 +389,7 @@ impl GuardExtern {
                         | ExternTy::Any
                         | ExternTy::Bool
                         | ExternTy::Never
-                )
+                ) || (*lane == ExternTy::Binary && abi == ExternAbi::Fz)
             }
         };
         if !carried {

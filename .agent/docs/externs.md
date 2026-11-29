@@ -31,7 +31,7 @@ else is a `lower/unsupported` error, never a silent fall back:
 
 ```fz
 extern "C"  defp libc::close(c_int) :: c_int                # a plain C symbol
-extern "fz" defp fz_binary_part(bitstring, integer, integer) :: bitstring # an fz runtime helper
+extern "fz" defp fz_binary_part(binary, integer, integer) :: binary # an fz runtime helper
 ```
 
 An extern declaration must use `defp`. It binds as an ordinary private function
@@ -58,7 +58,12 @@ marshalling code rather than being consumed at the front door. `integer` and
 `float` are unaffected BY THE ABI: they are raw scalars under both. They are
 not interchangeable, though — see the register banks below.
 
-**An fz extern's answer is one scalar or an `any`, which may hold a tuple.** A helper that can fail
+**An fz extern's answer is one scalar or one value reference, declared as the
+type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, any) ::
+tuple` and `fz_binary_part(binary, integer, integer) :: binary` all answer one word
+that the caller reads at the declared type; `any` is for a word whose type the
+declaration cannot name. A tuple return is refused only for the `C` ABI, whose
+function cannot return an aggregate. A helper that can fail
 returns a tagged list. `fz_unescape_string(binary)`, behind
 `Macro.unescape_string/1`, answers `[1, text]` on success and `[0, message]` on
 a malformed escape, and the library function raises `ArgumentError` for the
@@ -222,7 +227,7 @@ frame or ends the process. See [exceptions](exceptions.md).
 
 `Kernel.inspect/1` wraps a private `extern "fz" defp fz_inspect(stored_value) :: binary`,
 which renders with Elixir's default options. `Kernel.inspect/2` wraps
-`fz_inspect_with(stored_value, any) :: binary`, whose second argument is the option
+`fz_inspect_with(stored_value, keyword) :: binary`, whose second argument is the option
 keyword list; the physical export reads it for `limit:` and `printable_limit:` (`Limits::from_options`)
 before it renders. The two are separate because `inspect/1` must stay a
 dispatch-pure helper (guard helpers such as `map_size/1` call it to word their
@@ -1019,9 +1024,8 @@ member returns.
 
 A helper may read what its driver put on the process's `ExecCtx` instead of
 taking it as an argument. `System.argv/0` wraps a private
-`extern "fz" defp fz_system_argv() :: any` under `@spec argv() :: [binary]`:
-the extern returns a boxed `any`, and the wrapper's spec narrows it to a list of
-binaries. `fz_system_argv(process)` takes only the process the `fz` ABI
+`extern "fz" defp fz_system_argv() :: [binary]`: the extern's declared type is
+the list of binaries it builds. `fz_system_argv(process)` takes only the process the `fz` ABI
 adds, reads `process_ctx(process).argv()`, and allocates one binary per argument
 from its raw bytes. The JIT, the interpreter and the AOT scheduler each fill
 `ExecCtx.argv`; see [`runtime-telemetry`](runtime-telemetry.md), "Program
@@ -1064,9 +1068,9 @@ private `extern "fz" defp fz_function_name(fun) :: any` answers
 an anonymous function or one outside every module.
 
 `File.Stream` reads each line through the same shape: a private
-`extern "fz" defp fz_file_read_line(c_pointer) :: any` answers `[]` at end of
+`extern "fz" defp fz_file_read_line(c_pointer) :: [binary]` answers `[]` at end of
 file and `[line]` otherwise, and the stream's `line_step/4` clauses match the
-two. The `c_pointer` is the `FILE *` the stream reads from its `File.open/2`
+two; `step/3` and `step_while/3` call the extern directly. The `c_pointer` is the `FILE *` the stream reads from its `File.open/2`
 handle's `.value`. The Rust helper gathers the bytes up to and including `\n`
 (or the trailing bytes of a file that does not end in one) with C `getline`, one call per line
 into one buffer and allocates the binary once; a line that ends in `\r\n`
@@ -1190,7 +1194,8 @@ code before they own it.
 Every extern is callable from a guard; the guard-expression node is
 `PatternGuardExpr::Extern`. `GuardExtern::new` (dispatch_matrix/pattern.rs)
 admits parameters of class `I64`, `Opaque`, `F64`, `Any`, `StoredValue` or `BinaryCursor` and returns of `I64`,
-`Opaque`, `F64`, `Any`, `Bool` or `Never`, plain or `Checked`; any other class
+`Opaque`, `F64`, `Any`, `Bool` or `Never`, plain or `Checked`; an `fz` extern may also take and return a
+`Binary`, which is one reference word like `Any` on every path. Any other class
 is `SourcePatternError::GuardExternClass`, a compile error on every path. The
 receive matcher's shim (`emit_guard_extern`) therefore marshals five classes
 of operand: an integer (`receive_value_int`), a float (`receive_value_float`),

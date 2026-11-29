@@ -2820,15 +2820,13 @@ pub extern "C" fn fz_binary_equals_literal(subject: u64, bytes: *const u8, bit_l
     (is_bitstring_like(subject) && unsafe { Bin::of_binary(subject) } == Bin::new(bytes, bit_len)) as u32
 }
 
-/// Identity at the bits level — the brand is a type-system label, not
-/// a runtime tag. The planner must have already certified that `b`
-/// names a bitstring (typically a fresh `ConstBitstring` or the
-/// output of `fz_bitstring_valid_utf8` after a positive check).
-/// Returned bits are the input bits.
+/// Identity at the bits level: the brand is a type-system label, not a
+/// runtime tag. The caller has checked that `b` holds valid UTF-8
+/// (`fz_bitstring_valid_utf8`, or a prefix `fz_bitstring_utf8_prefix`
+/// measured). Returned bits are the input bits.
 ///
-/// Exists as a named seam so the planner can attach the `utf8` brand to
-/// the value's Descr at this call site (the type rule for the L3
-/// desugaring pass references this extern by name).
+/// `lib/utf8.fz` declares this extern `:: utf8`, which is how the brand
+/// reaches the type of the value.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_brand_bitstring_as_utf8(b: u64) -> u64 {
     b
