@@ -9,9 +9,15 @@
   "id": "fz-9zq.53",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Acceptance (agreed with Binary Handling): convergence of 01199, 01373 and 02047 under ALL is measured on a probe binary (.53 + marker + FZ_KEY_ALL_SLOTS). .53 itself lands on develop alone. Built in ../fz-9zq-53 off origin/develop. Paper first: form (ii) vs (ii-r), cost on the bench, removal ledger.",
+      "timestamp": "2026-11-29T14:15:59Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Joining a type with one it already contains returns that type's id",
   "type": "bug",
-  "updated_at": "2026-11-29T14:15:58Z"
+  "updated_at": "2026-11-29T14:15:59Z"
 }
