@@ -47,20 +47,15 @@ pub trait ClientReason: Copy + Debug {
 /// Why a job entered the agenda. This is observation-only: it never changes
 /// which job runs or in what order, it only tags each work-start.
 ///
-/// The engine itself originates two reasons; every other reason is the
+/// The engine itself originates one reason; every other reason is the
 /// client's, carried as `Client`.
 ///
 /// - `ChangedRevisionWake`: `Scheduler::complete`'s wake propagation re-runs
 ///   a job whose fact subscription (read or wait) just changed. Readers wake
 ///   because their ground moved, never because a producer pushed them by name.
-/// - `Unclassified`: the catch-all default, for an agenda entry that carries no
-///   reason. A client that wants to see a start with no sanctioned reason
-///   names it here, so it is counted rather than lost.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WorkStart<R> {
     ChangedRevisionWake,
-    #[default]
-    Unclassified,
     Client(R),
 }
 
@@ -75,7 +70,6 @@ impl<R: ClientReason> WorkStart<R> {
     pub fn name(self) -> &'static str {
         match self {
             WorkStart::ChangedRevisionWake => "changed_revision_wake",
-            WorkStart::Unclassified => "unclassified",
             WorkStart::Client(reason) => reason.name(),
         }
     }
@@ -184,7 +178,7 @@ impl ParkTally {
     }
 }
 
-const ENGINE_REASONS: usize = 2;
+const ENGINE_REASONS: usize = 1;
 
 /// A scheduler's cumulative work-start attribution: how many jobs entered
 /// the agenda under each `WorkStart`, read as `tally[reason]`. Carried out of
@@ -237,7 +231,6 @@ impl<R: ClientReason> std::ops::Index<WorkStart<R>> for WorkStartTally<R> {
     fn index(&self, reason: WorkStart<R>) -> &u64 {
         match reason {
             WorkStart::ChangedRevisionWake => &self.engine[0],
-            WorkStart::Unclassified => &self.engine[1],
             WorkStart::Client(reason) => &self.client.as_ref()[reason.slot()],
         }
     }
@@ -247,7 +240,6 @@ impl<R: ClientReason> std::ops::IndexMut<WorkStart<R>> for WorkStartTally<R> {
     fn index_mut(&mut self, reason: WorkStart<R>) -> &mut u64 {
         match reason {
             WorkStart::ChangedRevisionWake => &mut self.engine[0],
-            WorkStart::Unclassified => &mut self.engine[1],
             WorkStart::Client(reason) => &mut self.client.as_mut()[reason.slot()],
         }
     }
@@ -261,14 +253,6 @@ impl<R: ClientReason> WorkStartTally<R> {
             tally[reason] = count;
         }
         tally
-    }
-
-    /// Jobs that entered the agenda with no attributable sanctioned reason.
-    /// Must stay zero on every sanctioned path: a reintroduced push that
-    /// forgets to name a reason lands here by construction, since
-    /// `WorkStart` defaults to `Unclassified`.
-    pub fn unsanctioned_work_starts(&self) -> u64 {
-        self[WorkStart::Unclassified]
     }
 
     /// Every run this tally has ever charged, summed across every reason.

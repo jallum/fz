@@ -1578,11 +1578,6 @@ fn target_fixture_reports_exercise_all_five_request_scenarios() {
             );
             assert!(report.sessions.sessions > 0, "{fixture} {name}");
             assert_eq!(
-                report.sessions.ledger.ran.unsanctioned_work_starts(),
-                0,
-                "{fixture} {name}"
-            );
-            assert_eq!(
                 report.recursive_searches.len() as u64,
                 report.recursive_search.searches,
                 "{fixture} {name}: every recursive traversal stays exact"

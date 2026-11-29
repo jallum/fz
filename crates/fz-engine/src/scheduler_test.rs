@@ -21,19 +21,22 @@ impl SemanticOrd<TestOrder> for &'static str {
     }
 }
 
-/// The generic tests start work only for the reasons the engine originates.
+/// The one reason the generic tests start work under, besides the wake the
+/// engine originates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoClientReason {}
+pub enum TestReason {
+    Seeded,
+}
 
-impl ClientReason for NoClientReason {
-    type Counts = [u64; 0];
+impl ClientReason for TestReason {
+    type Counts = [u64; 1];
 
     fn slot(self) -> usize {
-        match self {}
+        0
     }
 
     fn name(self) -> &'static str {
-        match self {}
+        "seeded"
     }
 }
 
@@ -41,7 +44,7 @@ impl ClientReason for NoClientReason {
 /// its own publisher.
 impl crate::facts::Publisher for u32 {
     type Run = u32;
-    type Reason = NoClientReason;
+    type Reason = TestReason;
 
     fn run(&self) -> &u32 {
         self
@@ -1783,7 +1786,7 @@ type TestDerivation = (u32, u32);
 
 impl crate::facts::Publisher for TestDerivation {
     type Run = u32;
-    type Reason = NoClientReason;
+    type Reason = TestReason;
 
     fn run(&self) -> &u32 {
         &self.0
@@ -3353,7 +3356,7 @@ fn enqueuing_a_member_reopens_a_closed_group() {
     );
     assert!(scheduler.is_concluded(&"x"));
 
-    assert!(scheduler.enqueue(1, WorkStart::Unclassified));
+    assert!(scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
     assert!(
         !scheduler.is_concluded(&"x"),
         "a queued member is a climb that has not finished"
@@ -3434,14 +3437,14 @@ fn quiescence_does_not_certify_a_fact_whose_publisher_is_in_an_open_group() {
 #[test]
 fn a_demand_that_finds_its_job_queued_is_counted_already_pending() {
     let mut scheduler = TestScheduler::new();
-    assert!(scheduler.enqueue(1, WorkStart::Unclassified));
-    assert!(!scheduler.enqueue(1, WorkStart::Unclassified));
-    assert!(!scheduler.enqueue(1, WorkStart::Unclassified));
+    assert!(scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
+    assert!(!scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
+    assert!(!scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
 
     let ledger = scheduler.work_ledger();
-    assert_eq!(ledger.started[WorkStart::Unclassified], 1);
-    assert_eq!(ledger.already_pending[WorkStart::Unclassified], 2);
-    assert_eq!(ledger.requested(WorkStart::Unclassified), 3);
+    assert_eq!(ledger.started[WorkStart::Client(TestReason::Seeded)], 1);
+    assert_eq!(ledger.already_pending[WorkStart::Client(TestReason::Seeded)], 2);
+    assert_eq!(ledger.requested(WorkStart::Client(TestReason::Seeded)), 3);
     assert_eq!(
         ledger.started[WorkStart::ChangedRevisionWake],
         0,
@@ -3486,7 +3489,7 @@ fn a_wake_that_finds_its_job_queued_is_counted_already_pending() {
 #[test]
 fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
     let mut scheduler = TestScheduler::new();
-    assert!(scheduler.enqueue(1, WorkStart::Unclassified));
+    assert!(scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
     assert!(scheduler.enqueue(2, WorkStart::ChangedRevisionWake));
     assert!(scheduler.enqueue(3, WorkStart::ChangedRevisionWake));
 
@@ -3498,10 +3501,10 @@ fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
     scheduler.record_run_start(&cause);
 
     let ledger = scheduler.work_ledger();
-    assert_eq!(ledger.ran[WorkStart::Unclassified], 1);
+    assert_eq!(ledger.ran[WorkStart::Client(TestReason::Seeded)], 1);
     assert_eq!(ledger.reparked[WorkStart::ChangedRevisionWake], 1);
     assert_eq!(ledger.ran[WorkStart::ChangedRevisionWake], 1);
-    for reason in [WorkStart::Unclassified, WorkStart::ChangedRevisionWake] {
+    for reason in [WorkStart::Client(TestReason::Seeded), WorkStart::ChangedRevisionWake] {
         assert_eq!(
             ledger.started[reason],
             ledger.ran[reason] + ledger.reparked[reason],
@@ -3517,7 +3520,7 @@ fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
 fn each_park_cause_is_tallied_apart_from_the_reason_that_queued_the_job() {
     let mut scheduler = TestScheduler::new();
     for (job, reason) in [
-        (1, WorkStart::Unclassified),
+        (1, WorkStart::Client(TestReason::Seeded)),
         (2, WorkStart::ChangedRevisionWake),
         (3, WorkStart::ChangedRevisionWake),
         (4, WorkStart::ChangedRevisionWake),
@@ -3538,7 +3541,7 @@ fn each_park_cause_is_tallied_apart_from_the_reason_that_queued_the_job() {
     assert_eq!(ledger.parked[ParkCause::Gate], 2);
     assert_eq!(ledger.parked[ParkCause::Read], 1);
     assert_eq!(ledger.parked[ParkCause::StandingWait], 1);
-    assert_eq!(ledger.reparked[WorkStart::Unclassified], 1);
+    assert_eq!(ledger.reparked[WorkStart::Client(TestReason::Seeded)], 1);
     assert_eq!(ledger.reparked[WorkStart::ChangedRevisionWake], 3);
     assert_eq!(
         ledger.parked.total(),
@@ -3552,12 +3555,12 @@ fn each_park_cause_is_tallied_apart_from_the_reason_that_queued_the_job() {
 #[test]
 fn a_job_queued_twice_pops_with_the_cause_of_its_first_request() {
     let mut scheduler = TestScheduler::new();
-    assert!(scheduler.enqueue(1, WorkStart::Unclassified));
+    assert!(scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
     assert!(!scheduler.enqueue(1, WorkStart::ChangedRevisionWake));
 
     assert_eq!(
         scheduler.pop(),
-        Some((1, StartCause::Requested(WorkStart::Unclassified)))
+        Some((1, StartCause::Requested(WorkStart::Client(TestReason::Seeded))))
     );
     assert_eq!(scheduler.pop(), None);
     assert_eq!(
@@ -3612,7 +3615,7 @@ fn a_wake_on_a_requested_job_leaves_the_request_as_its_cause() {
         Vec::new(),
         Vec::new(),
     );
-    assert!(scheduler.enqueue(subscriber, WorkStart::Unclassified));
+    assert!(scheduler.enqueue(subscriber, WorkStart::Client(TestReason::Seeded)));
     let step = complete(
         &mut scheduler,
         1,
@@ -3625,7 +3628,7 @@ fn a_wake_on_a_requested_job_leaves_the_request_as_its_cause() {
 
     assert_eq!(
         scheduler.pop().map(|(_, cause)| cause),
-        Some(StartCause::Requested(WorkStart::Unclassified))
+        Some(StartCause::Requested(WorkStart::Client(TestReason::Seeded)))
     );
 }
 
@@ -3634,14 +3637,14 @@ fn a_wake_on_a_requested_job_leaves_the_request_as_its_cause() {
 #[test]
 fn a_ledger_delta_is_the_requests_made_between_two_snapshots() {
     let mut scheduler = TestScheduler::new();
-    scheduler.enqueue(1, WorkStart::Unclassified);
+    scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded));
     let before = scheduler.work_ledger();
-    scheduler.enqueue(1, WorkStart::Unclassified);
-    scheduler.enqueue(2, WorkStart::Unclassified);
+    scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded));
+    scheduler.enqueue(2, WorkStart::Client(TestReason::Seeded));
 
     let delta = scheduler.work_ledger().delta_since(before);
-    assert_eq!(delta.started[WorkStart::Unclassified], 1);
-    assert_eq!(delta.already_pending[WorkStart::Unclassified], 1);
+    assert_eq!(delta.started[WorkStart::Client(TestReason::Seeded)], 1);
+    assert_eq!(delta.already_pending[WorkStart::Client(TestReason::Seeded)], 1);
 
     let mut sum = before;
     sum.add(delta);

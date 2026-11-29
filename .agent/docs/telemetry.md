@@ -597,17 +597,17 @@ repeating the same snapshot. Standalone `Compiler2::drive` owns the work across
 its balanced boundary, so a nested session excludes the drive's prefix and the
 next retained request cannot inherit it. The event carries the raw
 `PullSession`, from which handlers derive its root and demanded set cardinalities,
-`producer_pokes`, the per-reason runs (the `work_starts` object; its
-`unclassified` entry is the unsanctioned count), the per-reason request
+`producer_pokes`, the per-reason runs (the `work_starts` object), the per-reason request
 counts (the `requests` object: `started`, `already_pending` and `reparked`,
 each an object with one count per reason; see "Request counts at the door" in
 `fact-engine.md`) and the reparks by park cause (the `park_causes` object:
 `gate`, `read` and `standing_wait`) during the callback. The emitter does not
 duplicate those values into measurements. The separate World-cumulative guard
 in `work_start_reason_test` asserts the whole production path: its
-`pull_only_guard_holds_for_*` cases assert `unsanctioned_work_starts == 0` AND
-`ignition == 2` (the true external front-door count: one `submit_code` before
-any root exists, one `submit_root`) for every fixture they drive.
+`pull_only_guard_holds_for_*` cases assert
+`ignition == 1` (the true external front-door count: `submit_code`'s
+`IndexCode`; `submit_root`'s first demand is a gate detour) for every fixture
+they drive.
 
 ### Job start and repark causes
 
@@ -653,7 +653,7 @@ moment `pop_runnable` commits the job to actually run; an entry the pop gate
 parks again without running is spent into `reparked` instead, so a job
 re-enqueued for the same eventual run is not charged twice as work. The finished `PullSession` is
 the raw telemetry authority. The sanctioned reasons mirror the pull model. The engine (`fz_engine::WorkStart`)
-owns `ChangedRevisionWake` and `Unclassified`; `compiler2::WorkStartReason`
+owns `ChangedRevisionWake`; `compiler2::WorkStartReason`
 owns the rest and reaches the engine as `WorkStart::Client`:
 
 - `Ignition` is the one job started by an external code, interface, or root
@@ -680,9 +680,10 @@ owns the rest and reaches the engine as `WorkStart::Client`:
   (walking a blocked job's own wait chain for a producer that failed
   silently and left no record) tags its own demands this way too.
 
-`WorkStart::Unclassified` is the default and makes an untagged enqueue fail the running
-guard through `unsanctioned_work_starts`. The fixture guard also pins
-`ignition == 2`, so internal work mislabeled as an external start fails. Other
+`Agenda::enqueue` takes a reason, so an untagged start cannot be written. A
+test that seeds a job directly (`World::demand`, `cfg(test)`) is an outside
+caller and starts it as `Ignition`. The fixture guard pins `ignition == 1`, so
+internal work mislabeled as an external start fails. Other
 deliberate mislabeling remains a review concern made visible by the session's
 per-reason breakdown. Bounded inner product pulls complete directly rather
 than entering the shared scheduler agenda, so they have no work-start tag.

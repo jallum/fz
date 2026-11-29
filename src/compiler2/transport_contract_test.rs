@@ -6348,11 +6348,6 @@ fn assert_materialized_executable_fact_authority(world: &World, session: &PullSe
         starts[crate::compiler2::WorkStartReason::BlockedWaiterExpansion.into()] >= producer_pokes,
         "each product-triggered fact producer poke must be attributed to BlockedWaiterExpansion: {starts:?}",
     );
-    assert_eq!(
-        starts.unsanctioned_work_starts(),
-        0,
-        "direct fact production must not start unsanctioned work"
-    );
     for (executable, _) in session.memo().materialized_executables() {
         let fact = FactKey::ExecutableFacts(executable.clone());
         let job = Job::DeriveExecutableFacts(executable.clone());

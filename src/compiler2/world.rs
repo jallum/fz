@@ -84,7 +84,7 @@ use fz_engine::ExternalDependencyStates;
 use fz_engine::FactUse;
 use fz_engine::OrderedSet;
 use fz_engine::UnresolvedWait;
-use fz_engine::{CompletionEffects, FatalError, WorkStart};
+use fz_engine::{CompletionEffects, FatalError};
 use fz_runtime::any_value::AnyValueRef;
 use fz_runtime::failure::{EXCEPTION_FIELD, RaiseKind};
 
@@ -951,15 +951,14 @@ impl World {
         (claims, reads)
     }
 
-    /// The manual, unattributed demand entry point: nothing here names a
-    /// sanctioned reason, so this always tallies `Unclassified`. Production
-    /// never calls this directly (the front door is `submit_code`/
-    /// `submit_module_interface`/`submit_root`, and every internal expansion
-    /// carries its own `WorkStartReason` through `work_graph.enqueue`
-    /// directly) -- it exists for tests that seed jobs without going through
-    /// submission.
+    /// Seeds `job` on the agenda as an outside caller would: a test is a
+    /// client of the compiler, so the start carries `Ignition`. The front door
+    /// in production is `submit_code`/`submit_module_interface`/`submit_root`,
+    /// and every internal expansion carries its own `WorkStartReason`.
+    #[cfg(test)]
     pub fn demand(&mut self, job: Job) -> bool {
-        self.work_graph.enqueue(job, WorkStart::Unclassified)
+        self.work_graph
+            .enqueue(job, fz_engine::WorkStart::Client(WorkStartReason::Ignition))
     }
 
     /// The cumulative work-start attribution snapshot for this world: how many

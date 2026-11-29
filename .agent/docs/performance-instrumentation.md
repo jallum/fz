@@ -291,10 +291,8 @@ job to a producer that never ran as a job.
 **Work starts** — `fz.compiler2.pull.session.finished` carries the
 `WorkStartTally` as a `work_starts` object with one count per reason, written
 by iterating `WorkStartReason::TELEMETRY_ORDER` (`ignition`, `changed_revision_wake`,
-`activation_published`, `gate_expansion`, `blocked_waiter_expansion`,
-`unclassified`); the tally is read as `tally[reason.into()]` for a
-compiler reason and `tally[WorkStart::ChangedRevisionWake]` /
-`tally[WorkStart::Unclassified]` for the engine's own. This is the
+`activation_published`, `gate_expansion`, `blocked_waiter_expansion`); the tally is read as `tally[reason.into()]` for a
+compiler reason and `tally[WorkStart::ChangedRevisionWake]` for the engine's own. This is the
 pull-only guard's evidence — every job that enters the agenda must name a
 sanctioned reason, charged once per job per real run (`Scheduler::enqueue`
 records the reason an agenda entry carries without charging anything;
@@ -303,10 +301,8 @@ actually commits to running the job, so a job parked on a missing gate or
 answer and later re-enqueued for the same eventual run is not charged
 twice). `WorkStartTally::total()` sums every reason, equal to the number of
 applied work steps.
-`unsanctioned_work_starts()` reads `unclassified` alone, and
-`compiler2::work_start_reason_test` holds it at zero: a reintroduced
-job-pushes-job path (an enqueue that forgets to name a reason) lands there by
-construction. There is no drain-time scan or sweep left to instrument —
+An enqueue names its reason by construction (`Agenda::enqueue` takes one), so
+no start goes unattributed. There is no drain-time scan or sweep left to instrument —
 `World::demand_recorded_needs` demands every need at the moment it is
 recorded (a job's own waits at completion, and the first analysis of every
 activation a completion publishes), `pop_runnable` demands a never-run job's

@@ -18,9 +18,8 @@ described in full in `.agent/docs/fact-engine.md`.
   waits). `settle_quiescent_ordered` settles the facts it is given once nothing can
   still move them.
   `DriveOutcome`, `FatalError`, `WorkStart` and `WorkStartTally` are the
-  vocabulary a drive loop reports in. The engine originates two work-start
-  reasons itself, `WorkStart::ChangedRevisionWake` (a wake) and
-  `WorkStart::Unclassified` (an entry that names no reason); every other
+  vocabulary a drive loop reports in. The engine originates one work-start
+  reason itself, `WorkStart::ChangedRevisionWake` (a wake); every other
   reason is the client's, carried as `WorkStart::Client`. An agenda entry
   carries a `StartCause`: the requested reason, or for a wake the fact use that
   woke the job.
