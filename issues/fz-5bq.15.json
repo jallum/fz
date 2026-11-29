@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T22:58:19Z",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nRefuse on proof, applied to results; Elixir is silent. Prototype check.patch is pin-neutral. Its only failures: 00144 (deliberately swapped; becomes this check's diagnostic fixture), 01812 (the reverse/2 ticket) and 02061 (the and-guard ticket). Blocked by those two.",
+  "id": "fz-5bq.15",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "A body proven disjoint from its @spec result is a compile error",
+  "type": "task",
+  "updated_at": "2026-11-29T22:58:19Z"
+}
