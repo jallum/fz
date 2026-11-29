@@ -4071,3 +4071,33 @@ fn a_deferred_job_stays_deferred_when_its_producer_parks_on_an_external_wait() {
         "the external source may still answer the park"
     );
 }
+
+/// A run that reports a `Current` wait on a fact that is already present has
+/// asked a question the world has already answered: nothing will ever move
+/// that fact into view again, so no wake can come, and waking it would only
+/// re-run the same question. The completion is refused loudly instead of
+/// leaving the job satisfied-and-asleep.
+#[test]
+#[should_panic(expected = "already met")]
+fn compiler2_scheduler_a_completion_may_not_wait_on_a_current_fact_already_present() {
+    let mut scheduler = TestScheduler::new();
+    let publisher = 1_u32;
+    let waiter = 2_u32;
+
+    complete(
+        &mut scheduler,
+        publisher,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["module_defined"],
+        vec!["module_defined"],
+    );
+    complete(
+        &mut scheduler,
+        waiter,
+        HashSet::default(),
+        HashSet::from_iter([current("module_defined")]),
+        Vec::new(),
+        Vec::new(),
+    );
+}
