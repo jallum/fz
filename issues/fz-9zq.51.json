@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.46"
+  ],
   "blocks": [],
   "created": "2026-11-29T14:07:51Z",
   "description": "Owner: fz-engine. Found by the fz-9zq.46 follow-up probe on #1147 (fz-probes/zq46/fold/paper.md).\n\nStandingWaits is a randomly seeded HashMap. revive_blocked_chain (drive.rs) sorts and dedups in the middle of its walk only to keep hash order out of the agenda.\n\nMeasured: removing the sort changes no starts over 1,619 fixtures, and the dedup dropped 0 entries.\n\nDone when:\n- The store is insertion-ordered.\n- The sort and the dedup are deleted.\n- Builds are deterministic in 20 runs.\n\nOptional: move the walk into fz-engine, next to is_dead_edge.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Standing waits keep the order they were recorded in",
   "type": "task",
-  "updated_at": "2026-11-29T14:07:51Z"
+  "updated_at": "2026-11-29T14:07:53Z"
 }
