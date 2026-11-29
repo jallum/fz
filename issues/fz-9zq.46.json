@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "in_progress",
+  "status": "open",
   "title": "A job's start count is a function of the program, not of wake order",
   "type": "bug",
-  "updated_at": "2026-11-29T07:00:20Z"
+  "updated_at": "2026-11-29T10:04:08Z"
 }
