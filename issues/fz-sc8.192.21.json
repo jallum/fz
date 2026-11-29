@@ -4,14 +4,15 @@
   "blocks": [
     "fz-sc8.192.28"
   ],
+  "closed_at": "2026-11-29T03:28:26Z",
   "created": "2026-11-28T18:56:40Z",
   "description": "Proposed by JSON (2026-11-28). The user added struct-as-map work to the map/struct worklist (\"let's add this to our worklist of map/struct improvements\").\n\nEvidence, from reading runtime/src/heap/map_view.rs (not yet traced):\n- Every struct-as-map operation goes through `Heap::struct_map`: a RefCell borrow, a HashMap\u003cu32, Rc\u003cStructMap\u003e\u003e lookup by schema id, and an Rc clone.\n- The cache `StructMaps` is a field of Heap, so each process re-learns every struct it touches as a map. `learn_struct_map` does three Vec allocations and re-interns the field names. That works against the spawn-frugality goal.\n- Schema ids are dense, so an index would do. The compiler knows every struct's field names at build time.\n- The registry already holds `map_keys` per schema id (schema.rs:261), so even the count never needed the view.\n\nFirst step: measure Map.get, Map.put, Map.keys and iteration on a struct, plus first-use cost in a fresh process, on fz and on BEAM. Then a design page with those measurements goes to the user before any build.\n\nTouches the runtime's struct map view. It overlaps nothing open on the map stack, but GC (fz-9x7.46) and Callables (fz-9x7.45.4, map slot writes) review the page.\n\nDone when: the page is approved, and per the approved design, struct-as-map operations make no per-process allocation, hash lookup or reference-count traffic, bench-judged against the measured baseline.\n\n## Distiller rise and fix (JSON, 2026-11-28)\nBench A/B found #1104 raised the distiller 1.68% in instructions and 1.50% in cycles. The cause was the split of read_struct_field_ref / read_field_slot into a lookup and a located-slot half (`_at`), which rustc did not inline: fz_struct_get_field_ref went from 6.98% to 7.96% inclusive, on the JSON parser's object_value and object_key reads. `#[inline]` was not honoured; `#[inline(always)]` on both halves restores the #1101 figure (amended into 387b11ca3). On the bench, the stack's distiller figure afterwards is +0.22% instructions and +0.53% cycles (within spread). Tables: fz-otp-json/probes/map-arc2/tables.md and map-arc3/tables.md.",
   "id": "fz-sc8.192.21",
   "labels": [],
   "parent": "fz-sc8.192",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A struct answers map questions from fixed per-node data: no per-process learning, no hash lookup, no reference counting",
   "type": "task",
-  "updated_at": "2026-11-29T03:15:55Z"
+  "updated_at": "2026-11-29T03:28:26Z"
 }
