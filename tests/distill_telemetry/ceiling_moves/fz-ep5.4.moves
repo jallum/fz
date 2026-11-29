@@ -1,3 +1,3 @@
-# Kernel's type predicates are published as guard callees from their clause specs, so a guard on one defines no helper (falls)
-derivations -66
+# Kernel's type predicates are published as guard callees from their clause specs, so a guard on one defines no helper (falls). Measured on its merge parent aba64278a: 19624 -> 19584 derivations, 143304 -> 143282 reads handed
+derivations -40
 reads handed -22
