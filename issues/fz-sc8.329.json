@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T01:10:39Z",
+  "description": "From: JSON (2026-11-28). Found while building fz-sc8.192.28 step 1 (fd82c56f4, on #1104 1d2933077). It already happens at that base; step 1 did not cause it.\n\nWhy: in Elixir, a struct pattern `%Pt3{}` checks only `__struct__`. So `Map.delete(%Pt3{a: 1, b: 2, c: 3}, :b)` passes a `%Pt3{}` head. fz then types `b` as present.\n\nGiven `case s do %{b: b} -\u003e {:b, b}; _ -\u003e :no_b end`:\n\n| Path | fz | Elixir |\n|---|---|---|\n| run and build | `{:b, nil}` | `:no_b` |\n| interp | aborts with \"winning outcome lacks subject SubjectId(1)\" | `:no_b` |\n\nCause (inferred by JSON, not yet confirmed): the struct head's refinement asserts the declared fields as required keys, though only `__struct__` was tested.\n\nRelated:\n- fz-sc8.288 (\"A map literal holds only the keys it writes, as in Elixir's checker\"). Check how closing struct types there interacts with this.\n- fz-sc8.192.28 (step 1's fixture 02142 leaves this case out).\n\nMap work: this belongs on the map stack (#1102); the steward is JSON.\n\nDone when:\n- The cause is confirmed with telemetry.\n- A struct head refines only what it tested.\n- The witness gives `:no_b` on interp, JIT and AOT, with an Elixir oracle.\n- No pin rises.",
+  "id": "fz-sc8.329",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A struct head admits a map that lost a field, and the head still types the field as present",
+  "type": "bug",
+  "updated_at": "2026-11-29T01:10:39Z"
+}
