@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T16:57:28Z",
+  "description": "Found by Bugs and Cleanup while measuring fz-sc8.345's delegating option (2026-11-29).\n\nObservation: giving Kernel.elem one live call edge to :erlang.element/2 makes Enum.map_list/2 (arrow 1546) re-analyse 61 times instead of 55 on the distiller, +421 of that option's +596 reads. A program that is only elem(opaque_tuple, 0) shows +140 derivations and +569 reads on its own.\n\nExpectation (proportional compilation): adding a callee to elem changes elem's analysis and its callers', not an unrelated function's re-analysis count.\n\nEvidence: /Users/j5n/Workspace/fz-probes/s345/tr.base.jsonl, tr.b.jsonl, p/tr.t1.*, agg2.py, facts.md section 2. Page: https://claude.ai/artifact/A2a3Ni51erkvzUNWnG5dQu.\n\nBoard search found no direct match (nearest: fz-y11.13, fz-afu.1, fz-t93.27; done or different).\n\nDone when: the wake chain from the new edge to map_list/2's six extra analyses is named from telemetry, and the fix leaves map_list/2's analysis count unchanged by the edge (pins lowered accordingly).\n\nOwner: fz-engine. Not on #791's path.",
+  "id": "fz-9zq.54",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "One more callee in a function re-analyses no unrelated function",
+  "type": "bug",
+  "updated_at": "2026-11-29T16:57:28Z"
+}
