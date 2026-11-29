@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:07:12Z",
+  "description": "Found by Make Distiller Fast (counters survey), 2026-11-29. src/ir_interp/backend.rs:4047 (reuse_or_alloc_open_list_cell) counts no reuse hit or miss, while compiled code counts one. Unknown whether any fixture pins the difference; the first step is to find out. Three-path parity: interp, run and build must report the same reuse counts.\nDone when: the interpreter counts it as compiled code does, or the reason it may differ is named; proven by a fixture reading the reuse counts on all three paths.\nOverlap: fz-9x7.76 (counters opt-in) moves reuse counting into generated call sites; sequence with it. Owner: GC.",
+  "id": "fz-9x7.77",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 3,
+  "status": "open",
+  "title": "The interpreter counts a reuse hit or miss for an open-cell list reuse, as compiled code does",
+  "type": "bug",
+  "updated_at": "2026-11-29T20:07:12Z"
+}
