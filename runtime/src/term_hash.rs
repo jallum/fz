@@ -110,6 +110,24 @@ pub fn atom_key_hash(name: &str) -> u64 {
     finalize(name_hash(name) ^ SALT_ATOM)
 }
 
+/// The hash of a value that is one word and its kind, which needs no schema
+/// to hash; `None` for any other value.
+#[inline]
+pub(crate) fn word_hash(node: &Node, value: AnyValue) -> Option<u64> {
+    match value {
+        AnyValue::Int(i) => Some(int_hash(i)),
+        AnyValue::Atom(id) => Some(node.atom_key_hash(id)),
+        AnyValue::Opaque(kind, word) => Some(finalize(word ^ u64::from(kind.tag()).wrapping_mul(SALT_INT))),
+        _ => None,
+    }
+}
+
+/// The hash of the integer `value`.
+#[inline(always)]
+pub(crate) fn int_hash(value: i64) -> u64 {
+    finalize(value as u64 ^ SALT_INT)
+}
+
 /// One hash walk: the budget it has spent and, once it is spent, the
 /// containers it has already hashed.
 #[derive(Default)]
@@ -141,10 +159,10 @@ impl<'a> TermHasher<'a> {
     #[inline]
     fn hash_in(&self, value: AnyValue, walk: &Walk) -> u64 {
         match value {
-            AnyValue::Int(i) => finalize(i as u64 ^ SALT_INT),
-            AnyValue::Atom(id) => self.node.atom_key_hash(id),
             AnyValue::Float(bits) => finalize(bits ^ SALT_FLOAT),
-            AnyValue::Opaque(kind, word) => finalize(word ^ u64::from(kind.tag()).wrapping_mul(SALT_INT)),
+            AnyValue::Int(_) | AnyValue::Atom(_) | AnyValue::Opaque(..) => {
+                word_hash(self.node, value).expect("a one-word value has a word hash")
+            }
             AnyValue::EmptyList => self.hash_list(std::ptr::null(), walk),
             _ => self.hash_container(value, walk),
         }

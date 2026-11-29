@@ -1,0 +1,13 @@
+[2.5, 2.5, :absent, true, false, {:b, 2.5}]
+[:flat_b, :flat_b, :absent, true, false, {:b, :flat_b}]
+[:trie_b, :trie_b, :absent, true, false, {:b, :trie_b}]
+[2.5, 2.5, :absent, true, false, {:b, 2.5}]
+Pt
+nil
+nil
+[nil, nil, nil, 9]
+[:bad_map, :bad_map, :no_b]
+[:bad_map, :bad_map, :no_b]
+[:bad_map, :bad_map, :no_b]
+[:bad_map, :bad_map, :no_b]
+[:bad_map, :bad_map, :no_b]

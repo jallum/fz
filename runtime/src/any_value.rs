@@ -655,6 +655,13 @@ pub struct Stored {
 }
 
 impl Stored {
+    /// Whether this is an integer or an atom key, a map's one-word keys: the
+    /// word alone, beside the kind, says which key it is.
+    #[inline(always)]
+    pub fn is_word_key(self) -> bool {
+        self.kind == u64::from(ValueKind::INT.tag()) || self.kind == u64::from(ValueKind::ATOM.tag())
+    }
+
     #[inline(always)]
     pub fn of_parts(word: u64, kind: ValueKind) -> Self {
         Self {
@@ -1985,14 +1992,26 @@ pub fn map_pack_tag(key: ValueKind, value: ValueKind) -> u8 {
     (key.tag() << 4) | value.tag()
 }
 
+/// The key's kind tag in a map entry's tag byte.
+#[inline(always)]
+pub const fn map_key_tag(tag_byte: u8) -> u8 {
+    tag_byte >> 4
+}
+
+/// The value's kind tag in a map entry's tag byte.
+#[inline(always)]
+pub const fn map_value_tag(tag_byte: u8) -> u8 {
+    tag_byte & KIND_FIELD_MASK as u8
+}
+
 #[inline]
 pub fn map_key_kind(tag_byte: u8) -> ValueKind {
-    ValueKind::new(tag_byte >> 4).expect("map key kind tag")
+    ValueKind::new(map_key_tag(tag_byte)).expect("map key kind tag")
 }
 
 #[inline]
 pub fn map_value_kind(tag_byte: u8) -> ValueKind {
-    ValueKind::new(tag_byte & KIND_FIELD_MASK as u8).expect("map value kind tag")
+    ValueKind::new(map_value_tag(tag_byte)).expect("map value kind tag")
 }
 
 /// Entry `index` of the map at `addr`, in node order: key order in a flat map,

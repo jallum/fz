@@ -89,9 +89,9 @@ fn a_struct_reads_as_a_map_of_its_fields_and_module() {
     let module = f.heap.map_view_get(layout, module_key).expect("__struct__ is a key");
     assert_eq!(AnyValue::from_ref(module).unwrap(), f.atom("Elixir.Pt"));
     assert!(f.heap.map_view_get(layout, absent).is_none());
-    assert!(f.heap.map_view_has_key(layout, module_key));
+    assert!(f.heap.map_view_read(layout, Stored::of(module_key)).is_some());
     assert!(
-        !f.heap.map_view_has_key(layout, AnyValue::int(0)),
+        !f.heap.map_view_read(layout, Stored::of(AnyValue::int(0))).is_some(),
         "only atoms name struct keys"
     );
 }

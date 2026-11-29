@@ -834,8 +834,8 @@ fn a_one_word_key_is_looked_up_without_ordering_any_keys() {
             (
                 heap.map_view_get(layout, present).map(|value| value.load_int()),
                 heap.map_view_get(layout, number).map(|value| value.load_int()),
-                heap.map_view_has_key(layout, absent),
-                heap.map_view_has_key(layout, AnyValue::int(99)),
+                heap.map_view_read(layout, Stored::of(absent)).is_some(),
+                heap.map_view_read(layout, Stored::of(AnyValue::int(99))).is_some(),
             )
         });
         assert_eq!(found, (Some(Ok(7)), Some(Ok(-2)), false, false), "{count} keys");
@@ -856,7 +856,7 @@ fn an_integer_and_an_atom_with_the_same_word_are_different_keys() {
     assert_eq!(pool.heap.map_view_get(layout, atom).unwrap().load_int(), Ok(2));
     let only_atom = map_of(&mut pool.heap, &[(atom, AnyValue::int(2))]);
     let layout = pool.heap.map_layout(only_atom).unwrap();
-    assert!(!pool.heap.map_view_has_key(layout, twin));
+    assert!(!pool.heap.map_view_read(layout, Stored::of(twin)).is_some());
 }
 
 /// Intent: two scalars of one kind are answered from their stored words, in

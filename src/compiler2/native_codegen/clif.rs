@@ -1,6 +1,5 @@
 //! Low-level Cranelift helpers shared by codegen modules.
 
-use super::list_cell::stored_parts_of_ref;
 use super::*;
 use crate::source::Span;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, Signature, SourceLoc, condcodes::IntCC, types};
@@ -301,12 +300,11 @@ impl WordKeyFind {
         Self { done, found }
     }
 
-    /// Close the slow block with the runtime's answer, a ref word, and
-    /// continue after the search with the value's word and kind, or the
-    /// `Absent` answer for a key that is not there.
-    pub(crate) fn finish(self, b: &mut FunctionBuilder<'_>, slow_answer: ir::Value) -> [ir::Value; 2] {
-        let parts = stored_parts_of_ref(b, slow_answer);
-        b.ins().jump(self.done, &parts.map(BlockArg::Value));
+    /// Close the slow block with the runtime's answer, the value's word and
+    /// kind, and continue after the search with them, or with the `Absent`
+    /// answer for a key that is not there.
+    pub(crate) fn finish(self, b: &mut FunctionBuilder<'_>, slow_answer: [ir::Value; 2]) -> [ir::Value; 2] {
+        b.ins().jump(self.done, &slow_answer.map(BlockArg::Value));
         b.switch_to_block(self.done);
         b.seal_block(self.done);
         self.found

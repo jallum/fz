@@ -775,10 +775,13 @@ impl Node {
     /// The atom's key hash, kept in the table since the atom was interned.
     /// Published values always name registered atoms.
     pub fn atom_key_hash(&self, id: u32) -> u64 {
-        self.atoms
-            .borrow()
-            .key_hash(id)
-            .expect("published atom must be registered")
+        debug_assert!(
+            self.atoms.borrow().key_hash(id).is_some(),
+            "published atom must be registered"
+        );
+        // SAFETY: the word at `atom_key_hashes_at` is where the hashes begin,
+        // and a published atom's id is in the table.
+        unsafe { *(*self.atom_key_hashes_at()).add(id as usize) }
     }
 
     /// The word that holds where the atom key hashes begin. It stays where it

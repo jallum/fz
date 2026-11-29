@@ -391,12 +391,13 @@ defmodule Map do
   @spec field_failure(any) :: no_return()
   def field_failure(term), do: raise(%BadMapError{term: term})
 
-  @spec first_missing_key(map, [any]) :: any
-  defp first_missing_key(map, [key | keys]), do: first_missing_key(map, key, keys, fz_map_has_key(map, key))
-
-  @spec first_missing_key(map, any, [any], boolean) :: any
-  defp first_missing_key(map, _key, keys, true), do: first_missing_key(map, keys)
-  defp first_missing_key(_map, key, _keys, false), do: key
+  @spec first_missing_key(map, [k]) :: k when k: any
+  defp first_missing_key(map, [key | keys]) do
+    case map do
+      %{^key => _} -> first_missing_key(map, keys)
+      _ -> key
+    end
+  end
 
   @doc """
   Returns the map with `fun` applied to the value at `key`, and aborts with
@@ -567,8 +568,6 @@ defmodule Map do
       other -> __raise__(%BadMapError{term: other}, {:badmap, other})
     end
   end
-
-  extern "fz" defp fz_map_has_key(map, stored_value) :: boolean
 
   @doc """
   The `Enumerable.reduce/3` callback body for maps.

@@ -7,6 +7,7 @@ use crate::bits::{BINVIEW_BYTES, Bin};
 use crate::exec_ctx::Argv;
 use crate::heap::{Schema, SchemaRegistry};
 use crate::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Process, YIELD_REASON_REDUCTIONS};
+use crate::resource::ResourceHandle;
 use crate::reuse_site::{ReuseKind, ReuseStat};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -584,15 +585,21 @@ fn ref_projection_helpers_load_scalar_payloads() {
     let atom_ref = AnyValueRef::atom(17);
 
     assert_eq!(fz_type_of(int_ref.raw_word()), ValueKind::INT.tag());
-    assert_eq!(fz_ref_load_int(int_ref.raw_word()), -42);
-    assert_eq!(fz_ref_load_float(float_ref.raw_word()), 3.5);
-    assert_eq!(fz_ref_load_atom(atom_ref.raw_word()), 17);
+    assert_eq!(fz_unbox_int(int_ref.raw_word()), -42);
+    assert_eq!(fz_unbox_float(float_ref.raw_word()), 3.5);
+    assert_eq!(fz_unbox_atom(atom_ref.raw_word()), 17);
 }
 
 /// A value as the two words an entry takes it in: its stored word and kind.
 fn stored(value: AnyValue) -> [u64; 2] {
     let Stored { word, kind } = Stored::of(value);
     [word, kind]
+}
+
+/// One single-key read through `fz_map_read`, the key given as its value.
+fn read_key(process: *mut Process, subject: u64, key: AnyValue, read_as: u64) -> Stored {
+    let [key_word, key_kind] = stored(key);
+    fz_map_read(process, subject, key_word, key_kind, read_as)
 }
 
 #[test]
@@ -609,7 +616,7 @@ fn a_put_binds_a_key_to_a_value_each_given_as_word_and_kind() {
             value_word,
             value_kind,
         );
-        assert_eq!(fz_ref_load_int(fz_map_get_ref(process, map, key_word, key_kind)), 42);
+        assert_eq!(read_key(process, map, key, read_as::GET), Stored::of(AnyValue::int(42)));
     });
 }
 
@@ -971,19 +978,10 @@ fn a_lookup_takes_its_key_as_word_and_kind_and_boxes_nothing() {
         for key in keys {
             let [key_word, key_kind] = stored(key);
             let before = process.heap.node.alloc_stats();
-            let got = fz_map_get_ref(process, map, key_word, key_kind);
-            assert_eq!(any_value_from_ref_word(got, "got"), found, "Map.get finds {key:?}");
-            assert_eq!(
-                fz_map_has_key(process, map, key_word, key_kind),
-                1,
-                "Map.has_key? finds {key:?}"
-            );
-            let matched = fz_matcher_map_get_ref(process, map, key_word, key_kind);
-            assert_eq!(
-                any_value_from_ref_word(matched, "matched"),
-                found,
-                "a pinned key matches {key:?}"
-            );
+            let got = read_key(process, map, key, read_as::GET);
+            assert_eq!(got, Stored::of(found), "Map.get finds {key:?}");
+            let matched = read_key(process, map, key, read_as::MATCHER);
+            assert_eq!(matched, Stored::of(found), "a pinned key matches {key:?}");
             let without = fz_map_delete(process, map, key_word, key_kind);
             assert_eq!(fz_map_count(process, without), 2, "Map.delete drops {key:?}");
             let after = process.heap.node.alloc_stats();
@@ -993,35 +991,16 @@ fn a_lookup_takes_its_key_as_word_and_kind_and_boxes_nothing() {
                 "only the map Map.delete answers is made; {key:?} crosses as its word, unboxed"
             );
         }
-        let [missing_word, missing_kind] = stored(AnyValue::int(8));
+        let missing = AnyValue::int(8);
         assert_eq!(
-            any_value_from_ref_word(fz_map_get_ref(process, map, missing_word, missing_kind), "miss"),
-            AnyValue::nil_atom()
+            read_key(process, map, missing, read_as::GET),
+            Stored::of(AnyValue::nil_atom())
         );
-        assert_eq!(fz_map_has_key(process, map, missing_word, missing_kind), 0);
         assert_eq!(
-            fz_type_of(fz_matcher_map_get_ref(process, map, missing_word, missing_kind)),
-            ValueKind::NULL.tag()
+            read_key(process, map, missing, read_as::MATCHER).kind,
+            u64::from(ValueKind::NULL.tag()),
+            "a miss in a pattern answers no value"
         );
-    });
-}
-
-#[test]
-#[should_panic(expected = "fz_ref_load_int")]
-fn loading_an_int_from_a_map_value_that_is_an_atom_panics() {
-    with_process(|process| {
-        let [key_word, key_kind] = stored(AnyValue::atom(process.node.intern_atom("key")));
-        let [value_word, value_kind] = stored(AnyValue::atom(process.node.intern_atom("value")));
-        let map = fz_map_put(
-            process,
-            fz_map_empty(process),
-            key_word,
-            key_kind,
-            value_word,
-            value_kind,
-        );
-
-        let _ = ref_load_int_impl(fz_map_get_ref(process, map, key_word, key_kind));
     });
 }
 
@@ -1874,28 +1853,23 @@ fn a_struct_answers_its_module_and_a_map_answers_its_struct_entry() {
         crate::module_name::ModuleName::from_segments(vec!["Point".to_string()]),
         ["x".to_string()],
     ));
-    let process_ptr: *mut Process = &mut *process;
     let record = tuple_ref(&mut process, named, &[AnyValue::int(1)]);
-    let key = process.node.intern_atom("__struct__");
+    let key = AnyValue::atom(process.node.intern_atom("__struct__"));
     let module = process.node.intern_atom("Elixir.Oops");
-    let map_bits = process
-        .heap
-        .alloc_map_slots(&[(AnyValue::atom(key), AnyValue::atom(module))]);
+    let map_bits = process.heap.alloc_map_slots(&[(key, AnyValue::atom(module))]);
     let map = AnyValueRef::from_heap_object(
         ValueKind::MAP,
         crate::any_value::map_addr_from_tagged(map_bits).unwrap(),
     )
     .expect("map ref");
+    let process_ptr: *mut Process = &mut *process;
 
-    let of_struct =
-        AnyValueRef::from_raw_word(fz_struct_module(process_ptr, record.raw_word())).expect("struct answer");
-    let of_map = AnyValueRef::from_raw_word(fz_struct_module(process_ptr, map.raw_word())).expect("map answer");
+    let of_struct = read_key(process_ptr, record.raw_word(), key, read_as::GET);
+    let of_map = read_key(process_ptr, map.raw_word(), key, read_as::GET);
 
-    assert_eq!(
-        of_struct.load_atom(),
-        Ok(process.node.intern_atom("Elixir.Point") as u64)
-    );
-    assert_eq!(of_map.load_atom(), Ok(module as u64));
+    let point = process.node.intern_atom("Elixir.Point");
+    assert_eq!(of_struct, Stored::of(AnyValue::atom(point)));
+    assert_eq!(of_map, Stored::of(AnyValue::atom(module)));
 }
 
 /// Compiled code calls `fz_handler_reserve` only when the handler stack is
@@ -2372,4 +2346,172 @@ fn bit_operations_follow_twos_complement_and_fail_only_when_a_shift_overflows() 
     assert_eq!(fz_op_bsr_ii(1, -3), ok(8));
     assert_eq!(fz_op_bsr_ii(1, -63), failed_with(i64::MIN));
     assert_eq!(fz_op_bsr_ii(0, i64::MIN), ok(0));
+}
+
+/// A process whose node holds a struct `Pt{x, y}` and whose heap holds one
+/// such struct, `Pt{x: 10, y: 20}`.
+fn with_point<R>(f: impl FnOnce(&mut Process, AnyValueRef) -> R) -> R {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Box::new(Process::new(schemas));
+    let named = process.heap.register_schema(Schema::named_struct(
+        crate::module_name::ModuleName::from_segments(vec!["Pt".to_string()]),
+        ["x".to_string(), "y".to_string()],
+    ));
+    let point = tuple_ref(&mut process, named, &[AnyValue::int(10), AnyValue::int(20)]);
+    f(&mut process, point)
+}
+
+fn atom(process: &Process, name: &str) -> AnyValue {
+    AnyValue::atom(process.node.intern_atom(name))
+}
+
+/// A struct answers its fields' words and kinds as stored, `__struct__` as its
+/// module, and nothing (nil or no value, by `read_as`) for any other key,
+/// including a key that is not an atom.
+#[test]
+fn a_struct_read_answers_a_field_its_module_and_a_miss_by_read_as() {
+    with_point(|process, point| {
+        let process_ptr: *mut Process = process;
+        let [x, y, module] = [atom(process, "x"), atom(process, "y"), atom(process, "__struct__")];
+        let word = point.raw_word();
+        for read_as in [read_as::GET, read_as::FIELD, read_as::MATCHER] {
+            assert_eq!(read_key(process_ptr, word, x, read_as), Stored::of(AnyValue::int(10)));
+            assert_eq!(read_key(process_ptr, word, y, read_as), Stored::of(AnyValue::int(20)));
+            assert_eq!(
+                read_key(process_ptr, word, module, read_as),
+                Stored::of(atom(process, "Elixir.Pt"))
+            );
+        }
+        for absent in [atom(process, "z"), AnyValue::int(10)] {
+            assert_eq!(
+                read_key(process_ptr, word, absent, read_as::GET),
+                Stored::of(AnyValue::nil_atom())
+            );
+            assert_eq!(
+                read_key(process_ptr, word, absent, read_as::FIELD),
+                Stored::of(AnyValue::nil_atom())
+            );
+            assert_eq!(
+                read_key(process_ptr, word, absent, read_as::MATCHER).kind,
+                u64::from(ValueKind::NULL.tag())
+            );
+        }
+    });
+}
+
+/// A struct that has grown a key its schema lacks is a plain map, and is read
+/// as one.
+#[test]
+fn a_struct_grown_into_a_map_is_read_as_a_map() {
+    with_point(|process, point| {
+        let process_ptr: *mut Process = process;
+        let extra = atom(process, "extra");
+        let [extra_word, extra_kind] = stored(extra);
+        let [value_word, value_kind] = stored(AnyValue::int(5));
+        let grown = fz_map_put(
+            process_ptr,
+            point.raw_word(),
+            extra_word,
+            extra_kind,
+            value_word,
+            value_kind,
+        );
+        let x = atom(process, "x");
+        assert_eq!(
+            AnyValueRef::from_raw_word(grown).expect("map ref").tag(),
+            ValueKind::MAP,
+            "a key outside the schema leaves the struct layout"
+        );
+        assert_eq!(
+            read_key(process_ptr, grown, x, read_as::GET),
+            Stored::of(AnyValue::int(10))
+        );
+        assert_eq!(
+            read_key(process_ptr, grown, extra, read_as::FIELD),
+            Stored::of(AnyValue::int(5))
+        );
+    });
+}
+
+/// A map past the flat limit is a trie; every key reads back, an absent one
+/// misses by `read_as`, and the read allocates nothing.
+#[test]
+fn a_trie_read_answers_every_key_and_allocates_nothing() {
+    with_process(|process| {
+        let keys: Vec<AnyValue> = (0..41).map(|i| AnyValue::int(i * 7919)).collect();
+        let map = keys.iter().fold(fz_map_empty(process), |map, key| {
+            let [key_word, key_kind] = stored(*key);
+            let [value_word, value_kind] = stored(AnyValue::int(key.raw() as i64 + 1));
+            fz_map_put(process, map, key_word, key_kind, value_word, value_kind)
+        });
+        assert!(
+            unsafe { crate::any_value::map_header_is_trie(crate::any_value::map_addr_from_tagged(map).unwrap()) },
+            "41 keys make a trie"
+        );
+        let before = process.heap.node.alloc_stats();
+        for key in &keys {
+            assert_eq!(
+                read_key(process, map, *key, read_as::GET),
+                Stored::of(AnyValue::int(key.raw() as i64 + 1))
+            );
+        }
+        assert_eq!(
+            read_key(process, map, AnyValue::int(-1), read_as::GET),
+            Stored::of(AnyValue::nil_atom())
+        );
+        assert_eq!(
+            read_key(process, map, AnyValue::int(-1), read_as::MATCHER).kind,
+            u64::from(ValueKind::NULL.tag())
+        );
+        let after = process.heap.node.alloc_stats();
+        assert_eq!(after.total.allocs, before.total.allocs, "reading allocates nothing");
+    });
+}
+
+/// A resource has one field, its payload: a field read answers it, `Map.get`
+/// answers nil as it does for every key.
+#[test]
+fn a_resource_read_answers_its_payload_to_a_field_read_and_nil_to_a_get() {
+    with_process(|process| {
+        let stub = crate::resource::alloc_resource(&mut process.heap, ResourceHandle::new(77, 0xD7));
+        let resource = AnyValueRef::from_heap_object(ValueKind::RESOURCE, stub.as_raw() as *const u8)
+            .expect("resource ref")
+            .raw_word();
+        let value = atom(process, "value");
+        assert_eq!(
+            read_key(process, resource, value, read_as::FIELD),
+            Stored::of(AnyValue::int(77))
+        );
+        assert_eq!(
+            read_key(process, resource, value, read_as::GET),
+            Stored::of(AnyValue::nil_atom())
+        );
+    });
+}
+
+/// A resource has no field but its payload.
+#[test]
+#[should_panic(expected = "a resource's one field is its payload")]
+fn a_field_read_of_a_resource_names_the_payload_field() {
+    with_process(|process| {
+        let stub = crate::resource::alloc_resource(&mut process.heap, ResourceHandle::new(77, 0xD7));
+        let resource = AnyValueRef::from_heap_object(ValueKind::RESOURCE, stub.as_raw() as *const u8)
+            .expect("resource ref")
+            .raw_word();
+        let [other, kind] = stored(atom(process, "other"));
+        map_read_impl(process, resource, other, kind, read_as::FIELD);
+    });
+}
+
+/// A value that is neither a map, a struct nor a resource is a defect in the
+/// caller: typed code tests for a map before it reads one, so the runtime
+/// refuses loudly rather than answer from nothing.
+#[test]
+#[should_panic(expected = "expected a map, a struct or a resource")]
+fn reading_a_key_of_a_value_that_is_not_a_map_panics() {
+    with_process(|process| {
+        let integer = process.heap.box_any_value_ref(AnyValue::int(5)).raw_word();
+        let [key, kind] = stored(atom(process, "key"));
+        map_read_impl(process, integer, key, kind, read_as::GET);
+    });
 }

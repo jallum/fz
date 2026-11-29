@@ -90,7 +90,7 @@ caller to take apart again; a ref is made from the pair only where one is
 needed. A subject the types prove is a map that names no module is not asked
 its kind first. A struct, a value not proven a map whose kind is not `MAP`, a
 walk that reaches a collision node and every other kind of key call
-`fz_matcher_map_get_ref`.
+`fz_map_read` in `MATCHER` mode, which answers a word and a kind like the inline search.
 A pinned key whose type is exactly one atom (`Map.get(m, :b)`) and a subject
 that is a plain map holding that key as a required field answer the question
 `MapKeyPresent` as the atom written in the pattern would: the miss edge is dead,

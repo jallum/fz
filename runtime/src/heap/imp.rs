@@ -32,6 +32,7 @@ use crate::bitstr::BitSink;
 use crate::off_heap;
 use crate::process::Node;
 use crate::term::TermComparator;
+use crate::term_hash::int_hash;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::mem::{MaybeUninit, size_of};
@@ -1144,6 +1145,24 @@ impl Heap {
         }
     }
 
+    /// The node and entry slot that hold the key `word` of `kind`, an integer
+    /// or an atom, in the map at `addr`, a flat map or a trie. Nothing is
+    /// decoded: the key is compared and hashed as the word it is.
+    #[inline]
+    pub(super) fn find_word_key(&self, addr: *const u8, word: u64, kind: ValueKind) -> Option<(*const u8, usize)> {
+        if !unsafe { crate::any_value::map_header_is_trie(addr) } {
+            return unsafe { slot_of_word_key(addr, map_count(addr), word, kind) }.map(|slot| (addr, slot));
+        }
+        let hash = if kind == ValueKind::ATOM {
+            self.node.atom_key_hash(word as u32)
+        } else {
+            int_hash(word as i64)
+        };
+        super::map_trie::find(addr, hash, |node, slot| unsafe {
+            slot_holds_word(node, slot, word, kind)
+        })
+    }
+
     /// Whether entry `slot` of the node at `node` holds `key`.
     pub(super) fn slot_holds(&self, node: *const u8, slot: usize, key: AnyValue) -> bool {
         let count = unsafe { crate::any_value::map_node_entry_count(node) };
@@ -1617,12 +1636,6 @@ impl Heap {
         let fresh = self.place_list_cons(RuntimeAllocSite::ListConsStorage, head_raw, link);
         let addr = list_addr_from_tagged(fresh).expect("fresh list cons");
         AnyValueRef::from_heap_object(ValueKind::LIST, addr)
-    }
-
-    /// The value `map`, a map, binds to `key`.
-    pub fn read_map_value(&mut self, map: AnyValueRef, key: AnyValue) -> Option<AnyValueRef> {
-        let layout = self.expect_map_layout(map, "map read");
-        self.map_view_get(layout, key)
     }
 
     pub fn read_struct_field_ref(&self, obj: AnyValueRef, field_offset: u32) -> Result<AnyValueRef, AnyValueRefError> {
@@ -2104,6 +2117,19 @@ fn word_key(key: AnyValue) -> Option<(u64, ValueKind)> {
 #[inline]
 pub(super) unsafe fn position_of_word(words: *const u64, count: usize, word: u64) -> Option<usize> {
     (0..count).find(|&i| unsafe { read(words.add(i)) } == word)
+}
+
+/// Whether entry `slot` of the map node at `node` holds the key `word` of
+/// `kind`.
+///
+/// # Safety
+/// `node` must be a map node and `slot` one of its entries.
+#[inline]
+unsafe fn slot_holds_word(node: *const u8, slot: usize, word: u64, kind: ValueKind) -> bool {
+    let count = unsafe { crate::any_value::map_node_entry_count(node) };
+    unsafe {
+        read(map_keys_ptr(node, count).add(slot)) == word && map_key_kind(read(map_tag_ptr(node).add(slot))) == kind
+    }
 }
 
 /// The slot among the `count` entries of the node at `addr` whose stored key

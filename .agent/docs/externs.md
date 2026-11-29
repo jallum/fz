@@ -582,8 +582,8 @@ the same words. The helper rebuilds each value with `Stored::value`
 `native_codegen::stored_parts`: a value whose kind codegen knows gives its
 word and a constant kind, and any other is read through its reference. The
 interpreter passes the words of `Stored::of`. The lookups compiled code calls
-without an extern, `fz_map_get_ref` for `Map.get` and
-`fz_matcher_map_get_ref` for a map pattern, take their key as the same two
+without an extern, `fz_map_read` for `Map.get`, a field read and a map
+pattern, take their key as the same two
 words, and `fz_struct_store_ref` and `fz_closure_set_capture_ref` take the
 value they store as the same two words. A closure capture slot and a struct
 field each hold a raw word and a kind byte, so a number in a register is
@@ -975,12 +975,12 @@ An extern declares the types it really takes and returns, and the runtime
 helper trusts them: it does not test them again. The type check lives once, in
 fz, where the compiler can see it and drop it when the argument is proven.
 The map externs show the shape. `fz_map_put`, `fz_map_delete`,
-`fz_map_has_key`, `fz_map_count`, `fz_map_keys`, `fz_map_values`,
+`fz_map_count`, `fz_map_keys`, `fz_map_values`,
 `fz_map_to_list` and `fz_map_next_batch` take `map`, and `fz_map_put`, `fz_map_delete` and
 `fz_map_from_kv` return `map`. `Heap::expect_map_layout` reads the layout of
 its argument (flat, trie or struct, a choice of layout and not a type check)
-and asserts only in a debug build that the value is a map; `read_map_value`
-and `map_put_slot` do the same, and `fz_map_get_ref` has no error arm.
+and asserts only in a debug build that the value is a map; `map_view_read`
+and `map_put_slot` do the same, and `fz_map_read` has no error arm.
 
 The library wrapper carries the proof forward:
 
