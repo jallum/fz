@@ -21,7 +21,7 @@ use crate::ast::BitType;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{
     BinOp, BitFieldIr, BitMatchField, BitSizeIr, BlockId, Const, ExternArg, ExternDecl, ExternId, ExternMarshalSite,
-    ExternTy, FieldSizeIr, FnId, FrameLane, ModuleAtoms, Prim, UnOp, Var,
+    ExternTy, FieldSizeIr, FnId, FrameLane, ModuleAtoms, OpenSlot, Prim, UnOp, Var,
 };
 use crate::runtime_type_predicate::{CallableShapes, Listing, RuntimeTypePredicate};
 use cranelift_codegen::ir::{
@@ -32,13 +32,12 @@ use cranelift_codegen::ir::{
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Linkage, Module};
 use fz_runtime::any_value::{
-    AnyValue, BITSTRING_BIT_LEN_SHIFT, BITSTRING_BYTES_OFFSET, BITSTRING_HEADER_LEN_MASK, FALSE_ATOM_ID, SlotLayout,
-    StructName, TRUE_ATOM_ID, ValueKind, shared_struct_header_word,
+    AnyValue, AnyValueRefPacking, BITSTRING_BIT_LEN_SHIFT, BITSTRING_BYTES_OFFSET, BITSTRING_HEADER_LEN_MASK,
+    FALSE_ATOM_ID, SlotLayout, StructName, TRUE_ATOM_ID, ValueKind, shared_struct_header_word,
 };
 use fz_runtime::bits::BINVIEW_BYTES_PTR_OFFSET;
 use fz_runtime::construction::FzBsField;
 use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
-use fz_runtime::ir_runtime::fz_unbox_opaque;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
     fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_get_ref, fz_map_has_key,
@@ -47,6 +46,7 @@ use fz_runtime::ir_runtime::{
     fz_struct_module, fz_struct_schema_id_ref, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const,
     fz_value_eq_ref, fz_value_eq_widening_ref,
 };
+use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
@@ -224,6 +224,73 @@ macro_rules! list_cons_entry {
             $body.sole_result(call)
         }
     }};
+}
+
+/// A list cell holding `head` whose tail is open, answered as a list ref.
+/// Close the open tail of the cell at `cell` with the list at `tail`. A cell
+/// that is shared (a collection kept it) holds a shared tail, so the filled
+/// spine is protected in a cold block.
+fn emit_fill_list_tail<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, cell: ir::Value, tail: ir::Value) {
+    let done = body.with_builder(|b| {
+        let link = super::list_cell::load_link(b, cell);
+        let shared = super::list_cell::link_is_shared(b, link);
+        super::list_cell::close_tail(b, cell, tail);
+        let protect = b.create_block();
+        let done = b.create_block();
+        b.ins().brif(shared, protect, &[], done, &[]);
+        b.switch_to_block(protect);
+        b.seal_block(protect);
+        b.set_cold_block(protect);
+        done
+    });
+    runtime_call!(body, fz_share_list_spine, [tail]);
+    body.with_builder(|b| {
+        b.ins().jump(done, &[]);
+        b.switch_to_block(done);
+        b.seal_block(done);
+    });
+}
+
+/// The cell the retention's source names, rebuilt to hold `head` with its tail
+/// open, or a new open cell when the source cannot be rewritten.
+fn emit_open_list_reuse<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    var_env: &HashMap<u32, CodegenValue>,
+    head: Var,
+    retention: crate::fz_ir::ListRetention<Var>,
+) -> ir::Value {
+    let source = body.any_ref_for_var(var_env, retention.source.0);
+    let [head_raw, head_kind] = super::support::stored_parts(body, binding_for_var(var_env, head.0));
+    let rewrite = body.b.ins().iconst(
+        types::I64,
+        i64::from(retention.permission == crate::fz_ir::RewritePermission::Rewrite),
+    );
+    let process = body.process_arg();
+    let reuse: unsafe extern "C" fn(_, _, _, _, _) -> _ = fz_runtime::ir_runtime::fz_list_reuse_or_open_parts;
+    let call = body.call_runtime(
+        "fz_list_reuse_or_open_parts",
+        reuse,
+        &[process, source, head_raw, head_kind, rewrite],
+    );
+    body.sole_result(call)
+}
+
+fn emit_open_list_cell<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    var_env: &HashMap<u32, CodegenValue>,
+    head: Var,
+    head_kind: Option<ValueKind>,
+) -> ir::Value {
+    let head_value = binding_for_var(var_env, head.0);
+    let head = match cons_head_words(body, head_kind, head_value) {
+        Some([word, kind]) => super::list_cell::stored_head(body, word, kind),
+        None => {
+            let head_ref = body.value_as_any_ref(head_value);
+            body.share(CodegenValue::AnyRef(head_ref));
+            super::list_cell::decode(body, head_ref)
+        }
+    };
+    super::list_cell::place_open_cell(body, &head)
 }
 
 pub(crate) fn emit_list_cons_bif<M: cranelift_module::Module>(
@@ -549,6 +616,72 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
                 ListTailBits::Empty => LowerOut::ValueRefWord(body.empty_list_ref()),
                 ListTailBits::Checked(_) => unreachable!("a list with no elements has no tail to check"),
             }
+        }
+        Prim::OpenListCell(head, retention) => {
+            let head_kind = expected_runtime_value_kind(t, value_types, *head);
+            LowerOut::ValueRef(match retention {
+                Some(retention) => emit_open_list_reuse(body, var_env, *head, *retention),
+                None => emit_open_list_cell(body, var_env, *head, head_kind),
+            })
+        }
+        Prim::OpenStruct { module, fields } => {
+            let (schema_id, name) = match module {
+                None => (
+                    *tuple_schema_ids
+                        .get(&fields.len())
+                        .ok_or_else(|| CodegenError::new(format!("tuple arity {} not pre-registered", fields.len())))?,
+                    StructName::Anonymous,
+                ),
+                Some(module) => (
+                    *env.named_schema_ids
+                        .get(module)
+                        .ok_or_else(|| CodegenError::new(format!("struct schema {module} not pre-registered")))?,
+                    StructName::Named,
+                ),
+            };
+            let object = body.alloc_struct(schema_id, name, fields.len());
+            for (index, field) in fields.iter().enumerate() {
+                match field {
+                    Some(field) => {
+                        let addressed = addressed_object_share(t, value_types, *field);
+                        body.store_field(&object, index, binding_for_var(var_env, field.0), addressed);
+                    }
+                    None => body.open_field(&object, index),
+                }
+            }
+            LowerOut::ValueRef(object.reference)
+        }
+        Prim::OpenSlot { object, slot } => {
+            let object = body.tagged_var(var_env, object.0);
+            let address = address_field(body.b, object);
+            LowerOut::RawI64(match slot {
+                OpenSlot::ListTail => address,
+                OpenSlot::Field { fields, index } => {
+                    let object = body.struct_at(address, object, *fields);
+                    body.field_destination(&object, *index)
+                }
+            })
+        }
+        Prim::Fill { dest, value, slot } => {
+            let dest = body.as_raw_i64(var_env, dest.0);
+            let cell = body
+                .b
+                .ins()
+                .band_imm_u(dest, AnyValueRefPacking::current().address_mask() as i64);
+            match slot {
+                OpenSlot::ListTail => {
+                    let list = body.any_ref_for_var(var_env, value.0);
+                    let tail = address_field(body.b, list);
+                    emit_fill_list_tail(body, cell, tail);
+                }
+                OpenSlot::Field { fields, index } => {
+                    let reference = body.heap_ref_word_from_addr(cell, ValueKind::STRUCT);
+                    let object = body.struct_at(cell, reference, *fields);
+                    let addressed = addressed_object_share(t, value_types, *value);
+                    body.store_field(&object, *index, binding_for_var(var_env, value.0), addressed);
+                }
+            }
+            LowerOut::DeadUnit
         }
         Prim::MakeTuple(elems) => {
             let arity = elems.len();
@@ -1374,6 +1507,10 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         | Prim::MakeList(..)
         | Prim::MakeTuple(..)
         | Prim::MakeStruct { .. }
+        | Prim::OpenListCell(..)
+        | Prim::OpenStruct { .. }
+        | Prim::OpenSlot { .. }
+        | Prim::Fill { .. }
         | Prim::TupleField(..)
         | Prim::StructField(..)
         | Prim::StructModule(..)
@@ -1453,6 +1590,7 @@ fn lane_repr(lane: FrameLane) -> ArgRepr {
         FrameLane::Float => ArgRepr::RawF64,
         FrameLane::Atom => ArgRepr::RawAtom,
         FrameLane::Stored => ArgRepr::Stored,
+        FrameLane::Destination => ArgRepr::Destination,
     }
 }
 
@@ -2906,6 +3044,9 @@ fn emit_capturing_closure<M: cranelift_module::Module>(
             ClosureCapture::RawInt(value) => body.store_closure_capture_i64(cl_ptr, i, value),
             ClosureCapture::RawF64(value) => body.store_closure_capture_f64(cl_ptr, i, value),
             ClosureCapture::RawAtom(value) => body.store_closure_capture_atom(cl_ptr, i, value),
+            ClosureCapture::Destination(_) => {
+                unreachable!("a callable captures no destination")
+            }
         }
     }
     Ok(cl_ptr)

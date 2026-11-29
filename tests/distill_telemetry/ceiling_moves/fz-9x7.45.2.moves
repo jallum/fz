@@ -1,0 +1,5 @@
+# A body-recursive constructor call writes into the caller's hole, so a recursive builder is compiled twice: its value body and its Into body
+largest drive requests +217
+total requests +217
+derivations +191
+reads handed +1277

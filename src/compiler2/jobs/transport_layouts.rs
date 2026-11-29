@@ -225,7 +225,10 @@ fn recipe_positions(recipe: &TransportRecipe, out: &mut Vec<TransportPosition>) 
             children.iter().for_each(|child| recipe_positions(child, out));
         }
         TransportRecipe::Projection { source, .. } => recipe_positions(source, out),
-        TransportRecipe::Terminal | TransportRecipe::PublicCallableReturn | TransportRecipe::CutEdge => {}
+        TransportRecipe::Terminal
+        | TransportRecipe::PublicCallableReturn
+        | TransportRecipe::WholeValue
+        | TransportRecipe::CutEdge => {}
     }
 }
 
@@ -451,8 +454,11 @@ impl LayoutInputs {
             .iter()
             .filter_map(|target| target.activation.as_ref())
             .filter_map(|activation| {
-                let target_index =
-                    mode.semantic_index(activation.input_len(world.types()), args_len, semantic_index)?;
+                let target_index = mode.semantic_index(
+                    activation.input_len(world.types()) + need.extra_inputs(),
+                    args_len,
+                    semantic_index,
+                )?;
                 Some(TransportRecipe::Alias(TransportPosition::ExecutableInput {
                     executable: ExecutableSymbol::new(&ExecutableKey {
                         activation: activation.clone(),
@@ -814,6 +820,7 @@ fn cut_recipe(
         TransportRecipe::ClosureCallReturn { grounded: None, .. }
         | TransportRecipe::Terminal
         | TransportRecipe::PublicCallableReturn
+        | TransportRecipe::WholeValue
         | TransportRecipe::CutEdge
         | TransportRecipe::Alias(_) => false,
     }

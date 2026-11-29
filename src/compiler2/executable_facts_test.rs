@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiler2::body::LoweredEntry;
 
 fn dispatch_projection(world: &mut World, ty: Ty) -> RuntimeDemand {
     let any = world.types_mut().any();

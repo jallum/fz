@@ -1,7 +1,7 @@
 //! Scheduler producer for the World-owned `ExecutableFacts(E)` direct fact.
 
 use super::super::drive::{FactKey, JobEffects, settled_uses};
-use super::super::executable_facts::project_executable_facts;
+use super::super::executable_facts::{field_filling_reaches, out_of_cycle_callee_facts, project_executable_facts};
 use super::super::identity::ExecutableKey;
 use super::super::semantic::CallSiteKey;
 use super::super::world::World;
@@ -60,6 +60,35 @@ pub(super) fn derive_executable_facts(
             ..JobEffects::default()
         });
     }
+
+    let reaches = field_filling_reaches(world, executable, &analysis);
+    let unsettled: Vec<_> = reaches
+        .iter()
+        .filter(|fact| !world.fact_is_settled(fact))
+        .cloned()
+        .collect();
+    if !unsettled.is_empty() {
+        return Ok(JobEffects {
+            reads: settled_uses(prerequisites),
+            waits: settled_uses(unsettled),
+            ..JobEffects::default()
+        });
+    }
+    prerequisites.extend(reaches);
+    let callee_facts = out_of_cycle_callee_facts(world, executable, &analysis);
+    let unsettled: Vec<_> = callee_facts
+        .iter()
+        .filter(|fact| !world.fact_is_settled(fact))
+        .cloned()
+        .collect();
+    if !unsettled.is_empty() {
+        return Ok(JobEffects {
+            reads: settled_uses(prerequisites),
+            waits: settled_uses(unsettled),
+            ..JobEffects::default()
+        });
+    }
+    prerequisites.extend(callee_facts);
 
     let facts = project_executable_facts(world, tel, executable, analysis);
     let fact = FactKey::ExecutableFacts(executable.clone());

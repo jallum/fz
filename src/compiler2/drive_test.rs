@@ -8932,11 +8932,11 @@ fn lowered_clif_by_function(source: &str) -> Vec<(String, String)> {
     observed.take()
 }
 
-/// The lowered CLIF of the body of the one executable of `function`: the
+/// The lowered CLIF of the body of each executable of `function`: the
 /// function named `<function>__e<id>`, or `<function>__e<id>__machine` when
 /// the executable cannot suspend and its body is a machine function, not its
 /// resume points.
-fn lowered_clif_of(source: &str, function: &str) -> String {
+fn lowered_clifs_of(source: &str, function: &str) -> Vec<String> {
     let prefix = format!("{function}__e");
     let found: Vec<(String, String)> = lowered_clif_by_function(source)
         .into_iter()
@@ -8947,15 +8947,24 @@ fn lowered_clif_of(source: &str, function: &str) -> String {
             })
         })
         .collect();
-    let body = found
-        .iter()
-        .find(|(name, _)| name.ends_with("__machine"))
-        .or(found.first());
-    let names: Vec<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
-    if found.iter().filter(|(name, _)| !name.ends_with("__machine")).count() != 1 {
-        panic!("one executable of {function}, found {names:?} in\n{source}");
+    let mut bodies = Vec::new();
+    for (name, clif) in &found {
+        let has_machine_twin = found.iter().any(|(other, _)| other == &format!("{name}__machine"));
+        if name.ends_with("__machine") || !has_machine_twin {
+            bodies.push(clif.clone());
+        }
     }
-    body.expect("one executable").1.clone()
+    assert!(!bodies.is_empty(), "no executable of {function} in\n{source}");
+    bodies
+}
+
+/// The lowered CLIF of the body of the one executable of `function`.
+fn lowered_clif_of(source: &str, function: &str) -> String {
+    let mut bodies = lowered_clifs_of(source, function);
+    if bodies.len() != 1 {
+        panic!("one executable of {function}, found {} in\n{source}", bodies.len());
+    }
+    bodies.remove(0)
 }
 
 /// The line that defines the condition of the branch into the block that
@@ -14630,7 +14639,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 63, 39), ("entry", 114, 107), ("receive", 2, 0)];
+    &[("case", 63, 39), ("entry", 127, 120), ("receive", 2, 0)];
 
 /// The subjects at which seating `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -27339,22 +27348,23 @@ fn instructions_before_first_branch(clif: &str) -> Vec<&str> {
 #[test]
 fn compiler2_native_list_clause_pair_on_a_proven_list_tests_empty_with_one_address_test() {
     for function in ["partition", "append"] {
-        let clif = lowered_clif_of(QSORT_SOURCE, function);
-        let test = instructions_before_first_branch(&clif);
-        let computed: Vec<&str> = test
-            .iter()
-            .filter(|line| !line.contains("iconst"))
-            .filter_map(|line| line.split(" = ").nth(1)?.split_whitespace().next())
-            .collect();
-        assert_eq!(
-            computed,
-            ["band", "icmp"],
-            "{function}: the address field is cut and compared with zero:\n{clif}"
-        );
-        assert!(
-            !declared_functions(&clif).contains(&"fz_type_of"),
-            "{function}: no call reads a kind:\n{clif}"
-        );
+        for clif in lowered_clifs_of(QSORT_SOURCE, function) {
+            let test = instructions_before_first_branch(&clif);
+            let computed: Vec<&str> = test
+                .iter()
+                .filter(|line| !line.contains("iconst"))
+                .filter_map(|line| line.split(" = ").nth(1)?.split_whitespace().next())
+                .collect();
+            assert_eq!(
+                computed,
+                ["band", "icmp"],
+                "{function}: the address field is cut and compared with zero:\n{clif}"
+            );
+            assert!(
+                !declared_functions(&clif).contains(&"fz_type_of"),
+                "{function}: no call reads a kind:\n{clif}"
+            );
+        }
     }
 }
 

@@ -20,7 +20,8 @@ use fz_runtime::process::Process;
 pub(crate) enum AnyValue {
     Null,
     Int(i64),
-    /// A pid or a reference: its kind and its word.
+    /// A pid or a reference: its kind and its word. An open field a callee
+    /// fills is one too, of kind `DESTINATION`.
     Opaque(ValueKind, u64),
     Float(f64),
     Atom(u32),
@@ -83,6 +84,15 @@ impl AnyValue {
     pub(super) fn heap_ref_mut(&mut self) -> Option<&mut AnyValueRef> {
         match self {
             AnyValue::Ref(value) => Some(value.raw_mut()),
+            _ => None,
+        }
+    }
+
+    /// The destination word this value holds, if it holds one. A collection
+    /// moves its cell and rebases it in place.
+    pub(super) fn destination_mut(&mut self) -> Option<&mut u64> {
+        match self {
+            AnyValue::Opaque(ValueKind::DESTINATION, word) => Some(word),
             _ => None,
         }
     }

@@ -281,7 +281,9 @@ fn origin_reaches(body: &LoweredBody, origin: &TransportOrigin, reaches: &mut Ve
                 origin_reaches(body, alternative, reaches, footprint);
             }
         }
-        TransportOrigin::TupleValue(items) => reaches.extend(items.iter().copied()),
+        TransportOrigin::TupleValue(items) | TransportOrigin::OpenConstructor(items) => {
+            reaches.extend(items.iter().copied())
+        }
         TransportOrigin::CallableValue(producer) => reaches.extend(producer.captures.iter().copied()),
         TransportOrigin::ExecutableInput(_)
         | TransportOrigin::CallsiteReturn(_)

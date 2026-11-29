@@ -115,7 +115,7 @@ pub use self::collected::{Collected, CollectedBlocks};
 pub use self::deep_copy::{
     HeapView, deep_copy_any_value, deep_copy_any_value_ref, deep_copy_slot, deep_copy_stored, measure_deep_copy,
 };
-pub use self::destination::{FieldDestination, Layout};
+pub use self::destination::{FieldDestination, Layout, OPEN_FIELD};
 pub(crate) use self::gc::forwarding::forwarded_target;
 pub use self::gc::roots::{RootForwarder, Roots};
 pub use self::gift::GiftSegment;

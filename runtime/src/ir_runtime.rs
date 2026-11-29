@@ -2268,6 +2268,30 @@ pub extern "C" fn fz_list_reuse_or_cons_parts(
     result.raw_word()
 }
 
+/// The cell of `list_ref_word` rebuilt to hold the head with its tail open
+/// when `may_rewrite` and the cell is unaliased, a new open cell otherwise.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_list_reuse_or_open_parts(
+    process: *mut Process,
+    list_ref_word: u64,
+    head_raw: u64,
+    head_kind_tag: u64,
+    may_rewrite: u64,
+) -> u64 {
+    let list = any_value_ref_from_word(list_ref_word, "fz_list_reuse_or_open_parts list");
+    let head_kind = ValueKind::new(head_kind_tag as u8).expect("fz_list_reuse_or_open_parts head kind");
+    let process = unsafe { &mut *process };
+    let (cell, _) = process
+        .heap
+        .reuse_or_alloc_open_list_cell(list, head_raw, head_kind, may_rewrite != 0);
+    if cell == list {
+        process.node.runtime_reuses.hit(RuntimeReuseSite::ListReuse);
+    } else {
+        process.node.runtime_reuses.miss(RuntimeReuseSite::ListReuse);
+    }
+    cell.raw_word()
+}
+
 /// An unpublished copy of a struct of `fields` fields, for an update that
 /// may not rewrite its base. Compiled code stores the fields the update
 /// replaces next, in place, before anything can read it.
@@ -2472,6 +2496,22 @@ pub extern "C" fn fz_closure_set_capture_atom(process: *mut Process, closure_ref
             .heap
             .write_closure_capture_value(addr, index as usize, AnyValue::Atom(value as u32))
     };
+}
+
+/// Store a destination word in capture `index` of a closure being built, under
+/// the kind a collection forwards it by.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_closure_set_capture_destination(
+    _process: *mut Process,
+    closure_ref_word: u64,
+    index: u64,
+    value: u64,
+) {
+    let closure = any_value_ref_from_word(closure_ref_word, "fz_closure_set_capture_destination closure");
+    let addr = closure
+        .closure_addr()
+        .expect("fz_closure_set_capture_destination closure");
+    unsafe { crate::any_value::closure_capture_set_raw_kind(addr, index as usize, value, ValueKind::DESTINATION) };
 }
 
 // ===== Arith / cmp / eq cluster =====

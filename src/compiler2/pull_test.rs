@@ -2656,19 +2656,14 @@ fn callable_owner_products_aggregate_order_free_and_retract_independently() {
     );
 }
 
-type OwnerSymbolKey = (u32, super::super::types::Ty, u8, usize);
+type OwnerSymbolKey = (u32, super::super::types::Ty, ExecutableNeed);
 type OwnerPositionKey = (u8, OwnerSymbolKey, u64, u64, usize);
 
 fn owner_symbol_key(symbol: &ExecutableSymbol) -> OwnerSymbolKey {
-    let need = match symbol.need {
-        ExecutableNeed::Value => (0, 0),
-        ExecutableNeed::TupleFields(arity) => (1, arity),
-    };
     (
         symbol.activation.function.as_u32(),
         symbol.activation.arrow,
-        need.0,
-        need.1,
+        symbol.need,
     )
 }
 

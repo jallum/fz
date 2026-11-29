@@ -21,12 +21,13 @@ use fz_runtime::any_value::{
     STRUCT_HEADER_SHARED_MASK, SlotLayout, StructName, TaggedRefArch, ValueKind, map_header_word, map_size_for_count,
     struct_header_word,
 };
-use fz_runtime::heap::{AGE_GRANULE_SHIFT, INLINE_ALLOC_LAYOUT};
+use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
-    fz_closure_halt_kind_ref, fz_closure_set_capture_atom, fz_closure_set_capture_f64, fz_closure_set_capture_i64,
-    fz_closure_set_capture_ref, fz_halt_implicit_atom, fz_halt_implicit_f64, fz_halt_implicit_i64,
-    fz_halt_implicit_ref, fz_halt_implicit_stored, fz_number_ref_float_bits, fz_share_list_spine, fz_stored_ref,
-    fz_struct_copy, fz_struct_store_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int,
+    fz_closure_halt_kind_ref, fz_closure_set_capture_atom, fz_closure_set_capture_destination,
+    fz_closure_set_capture_f64, fz_closure_set_capture_i64, fz_closure_set_capture_ref, fz_halt_implicit_atom,
+    fz_halt_implicit_f64, fz_halt_implicit_i64, fz_halt_implicit_ref, fz_halt_implicit_stored,
+    fz_number_ref_float_bits, fz_share_list_spine, fz_stored_ref, fz_struct_copy, fz_struct_store_ref, fz_truthy_ref,
+    fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int,
 };
 use fz_runtime::process_abi::{PROCESS_BINARIES_SHARED_OFFSET, PROCESS_HEAP_OFFSET, PROCESS_OLD_TARGETS_COPIED_OFFSET};
 use fz_runtime::reuse_site::ReuseKind;
@@ -449,6 +450,36 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         (word, self.b.ins().ireduce(types::I8, kind))
     }
 
+    /// The struct of `fields` fields at `address`, which is held as `reference`.
+    pub(crate) fn struct_at(&self, address: ir::Value, reference: ir::Value, fields: usize) -> NewStruct {
+        NewStruct {
+            reference,
+            address,
+            layout: SlotLayout::of(fields),
+        }
+    }
+
+    /// Leave field `index` of `object` open: the placeholder a fill replaces.
+    pub(crate) fn open_field(&mut self, object: &NewStruct, index: usize) {
+        let (open_word, open_kind) = OPEN_FIELD;
+        let word = self.b.ins().iconst(types::I64, open_word as i64);
+        let kind = self.b.ins().iconst(types::I8, open_kind.tag() as i64);
+        let flags = MemFlagsData::trusted();
+        self.b
+            .ins()
+            .store(flags, word, object.address, SlotLayout::slot_offset(index) as i32);
+        self.b
+            .ins()
+            .store(flags, kind, object.address, object.layout.kind_offset(index) as i32);
+    }
+
+    /// The destination of field `index` of `object`: its address with the
+    /// field's selector above it.
+    pub(crate) fn field_destination(&mut self, object: &NewStruct, index: usize) -> ir::Value {
+        let selector = FieldDestination::selector_bits(Layout::StructField(index));
+        self.b.ins().bor_imm_u(object.address, selector as i64)
+    }
+
     /// The struct an update of the struct `base_ref` names, which has
     /// `fields` fields, stores into: `base_ref` itself when `rewrite` permits
     /// and its header says it is not shared, otherwise an unpublished copy.
@@ -577,6 +608,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             ArgRepr::RawInt => runtime_call!(self, fz_halt_implicit_i64, [process, value]),
             ArgRepr::RawF64 => runtime_call!(self, fz_halt_implicit_f64, [process, value]),
             ArgRepr::RawAtom => runtime_call!(self, fz_halt_implicit_atom, [process, value]),
+            ArgRepr::Destination => unreachable!("a destination is never a halt value"),
             ArgRepr::ValueRef => runtime_call!(self, fz_halt_implicit_ref, [process, value]),
             ArgRepr::Stored => unreachable!("a stored halt value is two words"),
             ArgRepr::Condition => unreachable!("condition halt values must be materialized"),
@@ -766,6 +798,16 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     pub(crate) fn set_closure_capture_atom(&mut self, closure_ref: ir::Value, index: ir::Value, value: ir::Value) {
         let process = self.process_arg();
         runtime_call!(self, fz_closure_set_capture_atom, [process, closure_ref, index, value]);
+    }
+
+    pub(crate) fn store_closure_capture_destination(&mut self, closure_ref: ir::Value, idx: usize, value: ir::Value) {
+        let index = self.index_const(idx);
+        let process = self.process_arg();
+        runtime_call!(
+            self,
+            fz_closure_set_capture_destination,
+            [process, closure_ref, index, value]
+        );
     }
 
     // -- value classification reads (cache-free) --
@@ -975,6 +1017,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
                 self.b.ins().bitcast(types::F64, MemFlagsData::new(), word)
             }
             (CodegenValue::Condition(value), ArgRepr::RawAtom) => bool_to_fz(self.b, self.cache, value),
+            (CodegenValue::RawInt(word), ArgRepr::Destination) => word,
             (binding, to) => {
                 if binding.repr() == to {
                     binding.value()
@@ -1078,7 +1121,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         count: CaptureCount,
     ) -> CodegenValue {
         match repr {
-            ArgRepr::RawInt => CodegenValue::from_abi_values(&[self.closure_capture_i64_at(closure_ref, idx)], repr),
+            ArgRepr::RawInt | ArgRepr::Destination => {
+                CodegenValue::from_abi_values(&[self.closure_capture_i64_at(closure_ref, idx)], repr)
+            }
             ArgRepr::RawF64 => CodegenValue::from_abi_values(&[self.closure_capture_f64_at(closure_ref, idx)], repr),
             ArgRepr::RawAtom => CodegenValue::from_abi_values(&[self.closure_capture_atom_at(closure_ref, idx)], repr),
             ArgRepr::ValueRef => CodegenValue::any_ref(self.closure_capture_ref_at(closure_ref, idx, count)),

@@ -23,12 +23,12 @@ use fz_runtime::process::AtomName;
 use super::super::artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, BackendBody, BackendCallArg, BackendClause, BackendConstructionCapture,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
-    BackendEntryOrigin, BackendExecutable, BackendProgram, BackendReturnFlow, BackendStep, BackendTail,
+    BackendEntryOrigin, BackendExecutable, BackendOpen, BackendProgram, BackendReturnFlow, BackendStep, BackendTail,
     BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, DirectCallEdge, DispatchCallArm,
 };
 use super::super::body::{
     CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
-    LoweredTail, ValueId,
+    LoweredTail, OpenConstructor, ValueId,
 };
 use super::super::drive::{FactKey, Job, emit_job_diagnostic};
 use super::super::env_projection::macro_env_module_name;
@@ -1150,6 +1150,36 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
             LoweredStep::FieldAccess { value, base, field } => {
                 self.step_or_omitted_when_absent(*value, self.field_read(*value, *base, field))
             }
+            LoweredStep::Open {
+                value,
+                dest,
+                constructor,
+            } => BackendStep::Open {
+                value: *value,
+                dest: *dest,
+                constructor: match constructor {
+                    OpenConstructor::List { items, retention } => BackendOpen::List {
+                        items: items.clone(),
+                        retention: *retention,
+                    },
+                    OpenConstructor::Tuple { items } => BackendOpen::Tuple { items: items.clone() },
+                    OpenConstructor::Struct { module, fields } => BackendOpen::Struct {
+                        module_name: self.module_name(*module).clone(),
+                        fields: fields.clone(),
+                    },
+                },
+            },
+            LoweredStep::Fill {
+                dest,
+                value,
+                recipe,
+                mode,
+            } => BackendStep::Fill {
+                dest: *dest,
+                value: *value,
+                recipe: *recipe,
+                mode: *mode,
+            },
             LoweredStep::PopHandler => BackendStep::PopHandler,
         })
     }
@@ -1496,6 +1526,8 @@ fn collect_step_atoms(_world: &mut World, steps: &[BackendStep], names: &mut Exe
             | BackendStep::BinaryOp { .. }
             | BackendStep::UnaryOp { .. }
             | BackendStep::MapIndex { .. }
+            | BackendStep::Open { .. }
+            | BackendStep::Fill { .. }
             | BackendStep::PopHandler => {}
         }
     }

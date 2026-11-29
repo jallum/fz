@@ -75,6 +75,7 @@ fn lane_of(repr: AbiValueRepr) -> FrameLane {
         AbiValueRepr::RawF64 => FrameLane::Float,
         AbiValueRepr::RawAtom => FrameLane::Atom,
         AbiValueRepr::Stored => FrameLane::Stored,
+        AbiValueRepr::Destination => FrameLane::Destination,
     }
 }
 

@@ -419,7 +419,7 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
         ),
         (
             569, // enum_map_family
-            110,
+            119,
         ),
         (
             562, // mailbox_closure_each

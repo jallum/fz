@@ -1,0 +1,57 @@
+#---
+# purpose: a function that returns [e | f(rest)] writes the callee's list into the open tail of the cell it just built, so mapping and appending a list builds no continuation per element, at a thousand and at a hundred thousand elements
+# kind: run
+# oracle: 01752_a_list_built_by_a_body_recursive_call_in_its_tail_is_written_into_the_open_cell_without_a_continuation_per_element.oracle.exs
+# oracle.stamp: 67c1e40ee2b95ba6
+#---
+#
+# `inc` and `app` each build one cell per element and leave its tail open for
+# the recursive call to fill. Neither makes a continuation per element, so the
+# continuations a call makes, beyond the one per reduction yield, are the same
+# at a hundred thousand elements as at a thousand. The program prints each
+# result's length and sum, then checks the continuations against the bound and
+# the list cells against the element count.
+defmodule P do
+  def inc([]), do: []
+  def inc([h | t]), do: [h + 1 | inc(t)]
+
+  def app([], ys), do: ys
+  def app([h | t], ys), do: [h | app(t, ys)]
+
+  def sum([], acc), do: acc
+  def sum([h | t], acc), do: sum(t, acc + h)
+
+  def continuations(before, after_run) do
+    after_run[:continuation_allocs] - before[:continuation_allocs] -
+      (after_run[:reduction_yields] - before[:reduction_yields])
+  end
+end
+
+xs1 = Enum.to_list(1..1000)
+xs2 = Enum.to_list(1..100_000)
+
+b1 = System.alloc_stats()
+inc1 = P.inc(xs1)
+a1 = System.alloc_stats()
+app1 = P.app(inc1, [0])
+c1 = System.alloc_stats()
+b2 = System.alloc_stats()
+inc2 = P.inc(xs2)
+a2 = System.alloc_stats()
+app2 = P.app(inc2, [0])
+c2 = System.alloc_stats()
+
+dbg({length(inc1), P.sum(inc1, 0)})
+dbg({length(app1), P.sum(app1, 0)})
+dbg({length(inc2), P.sum(inc2, 0)})
+dbg({length(app2), P.sum(app2, 0)})
+
+inc_small = P.continuations(b1, a1)
+inc_large = P.continuations(b2, a2)
+app_small = P.continuations(a1, c1)
+app_large = P.continuations(a2, c2)
+inc_small <= 3 || raise("inc built #{inc_small} continuations for a thousand elements")
+inc_large == inc_small || raise("inc built #{inc_large} continuations for a hundred thousand, not as many as for a thousand")
+app_small <= 3 || raise("app built #{app_small} continuations for a thousand elements")
+app_large == app_small || raise("app built #{app_large} continuations for a hundred thousand, not as many as for a thousand")
+a2[:list_cons_allocs] - b2[:list_cons_allocs] == 100_000 || raise("inc allocates one cell per element")

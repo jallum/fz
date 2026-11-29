@@ -349,9 +349,11 @@ reads its old fields; so is one a collection has moved to an old block.</p>
 sites. The planner records these as <code>ReturnDemand</code> capabilities on the
 selected <code>SpecKey</code>. <code>TupleFields</code> delivers a tuple result
 as independent continuation values; a tail-call edge can instead forward the
-caller's own demand. Recursive list code needs no list-tail delivery shape: it
-builds the list forward with an O(1) continuation (tail recursion modulo cons)
-plus list-retention transport. Codegen implements the planner-selected
+caller's own demand. Recursive list code needs no list-tail delivery shape: a
+call that fills a constructor field runs the callee's <code>Into</code> body,
+which writes its result into the caller's open field, so the list is built
+forward with one continuation per outer call (tail recursion modulo cons) plus
+list-retention transport. Codegen implements the planner-selected
 capability; it does not guess from source names.</p>
 
 <p>For recursive list code this is tail recursion modulo cons: the compiler

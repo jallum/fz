@@ -85,18 +85,23 @@ impl FieldDestination {
         }
     }
 
-    pub fn new(cell: *mut u8, layout: Layout) -> Self {
-        assert!(Self::fits(layout), "{layout:?} does not fit a destination");
-        debug_assert!(
-            (cell as u64) & !ADDRESS_MASK == 0 && (cell as usize).is_multiple_of(16),
-            "a destination names an aligned heap cell"
-        );
+    /// The bits a destination holds above its cell's address to name `layout`.
+    pub const fn selector_bits(layout: Layout) -> u64 {
+        assert!(Self::fits(layout), "the layout does not fit a destination");
         let selector = match layout {
             Layout::ListTail => 0,
             Layout::StructField(ordinal) => 1 + ordinal,
             Layout::MapValue(slot) => 1 + Self::STRUCT_FIELD_LIMIT + slot,
         };
-        Self(cell as u64 | (selector as u64) << SELECTOR_SHIFT)
+        (selector as u64) << SELECTOR_SHIFT
+    }
+
+    pub fn new(cell: *mut u8, layout: Layout) -> Self {
+        debug_assert!(
+            (cell as u64) & !ADDRESS_MASK == 0 && (cell as usize).is_multiple_of(16),
+            "a destination names an aligned heap cell"
+        );
+        Self(cell as u64 | Self::selector_bits(layout))
     }
 
     /// The destination a word of kind `ValueKind::DESTINATION` holds.
@@ -144,7 +149,7 @@ impl FieldDestination {
 /// field that decodes it as a value meets a null heap reference and panics, and
 /// the collector skips a null address of a heap kind, so the placeholder is
 /// traced for free and never read as a value.
-pub(super) const OPEN_FIELD: (u64, ValueKind) = (0, ValueKind::STRUCT);
+pub const OPEN_FIELD: (u64, ValueKind) = (0, ValueKind::STRUCT);
 
 /// Where a destination's field is stored: the two words a fill or a trace
 /// touches, resolved from the cell and its layout.
@@ -246,15 +251,40 @@ impl Heap {
     /// A list cell holding `head` whose tail is open, and the destination
     /// that closes it.
     pub fn alloc_open_list_cell(&mut self, head: AnyValue) -> (AnyValueRef, FieldDestination) {
-        self.publish_contained_parts(head.raw(), head.kind());
-        let bits = self.place_list_cons(
-            RuntimeAllocSite::ListConsStorage,
-            head.raw(),
-            ListLink::hole(head.kind()),
-        );
+        self.alloc_open_list_cell_parts(head.raw(), head.kind())
+    }
+
+    fn alloc_open_list_cell_parts(&mut self, head_raw: u64, head_kind: ValueKind) -> (AnyValueRef, FieldDestination) {
+        self.publish_contained_parts(head_raw, head_kind);
+        let bits = self.place_list_cons(RuntimeAllocSite::ListConsStorage, head_raw, ListLink::hole(head_kind));
         let cell = crate::any_value::list_addr_from_tagged(bits).expect("a new list cell");
         let cell_ref = AnyValueRef::from_heap_object(ValueKind::LIST, cell).expect("a new list cell ref");
         (cell_ref, FieldDestination::new(cell, Layout::ListTail))
+    }
+
+    /// The cell of `list` rebuilt to hold `head` with its tail open, when
+    /// `may_rewrite` and nothing else holds the cell and it is young; a new open cell
+    /// otherwise. The destination closes the tail.
+    pub fn reuse_or_alloc_open_list_cell(
+        &mut self,
+        list: AnyValueRef,
+        head_raw: u64,
+        head_kind: ValueKind,
+        may_rewrite: bool,
+    ) -> (AnyValueRef, FieldDestination) {
+        let addr = list.list_addr().expect("a reused list cell is a non-empty list");
+        let cons = unsafe { &mut *(addr as *mut ListCons) };
+        if may_rewrite && !cons.aliased() {
+            if self.is_young(addr) {
+                self.publish_contained_parts(head_raw, head_kind);
+                let cons = unsafe { &mut *(addr as *mut ListCons) };
+                cons.rewrite(head_raw, ListLink::hole(head_kind));
+                self.assert_written_object_is_young(addr);
+                return (list, FieldDestination::new(addr, Layout::ListTail));
+            }
+            self.count_old_target_copied();
+        }
+        self.alloc_open_list_cell_parts(head_raw, head_kind)
     }
 
     /// Open value field `ordinal` of the struct or tuple at `object`, which
@@ -306,7 +336,12 @@ impl Heap {
             Place::Link(cons) => {
                 let head_kind = unsafe { &*cons }.head_kind();
                 let link = self.link_to_tail(head_kind, value);
-                unsafe { &mut *cons }.close_tail(link);
+                let cons = unsafe { &mut *cons };
+                let shared = cons.aliased();
+                cons.close_tail(link);
+                if shared {
+                    unsafe { ListCons::share_spine(cons.tail_cell_addr() as *mut u8) };
+                }
             }
             Place::Struct { .. } | Place::Map { .. } => {
                 if let AnyValue::HeapRef(heap_value) = value {

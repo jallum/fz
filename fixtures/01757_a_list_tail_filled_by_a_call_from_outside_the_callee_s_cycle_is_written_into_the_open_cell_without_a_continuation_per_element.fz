@@ -1,0 +1,42 @@
+#---
+# purpose: a caller that is not itself recursive and fills a list tail with a call to a function that builds its list by body recursion gets the callee's open-cell variant, so it builds no continuation per element
+# kind: run
+# root: main/0
+# assert.metric.semantic.executables: 5
+# oracle: 01757_a_list_tail_filled_by_a_call_from_outside_the_callee_s_cycle_is_written_into_the_open_cell_without_a_continuation_per_element.oracle.exs
+# oracle.stamp: 0609c9749ff8377a
+#---
+#
+# `start/2` is outside `inc/1`'s call cycle, so nothing at the call site says
+# the callee repeats into a list tail; the callee's own facts do. `start/2`
+# builds `[h | <hole>]` and calls the variant of `inc/1` that fills the hole,
+# so a thousand elements cost two continuations. Without the callee's facts
+# `start/2` makes an ordinary call to `inc/1` and the count is three, and the
+# executable inventory holds one more executable (six). The head is a variable
+# because a literal head is not yet a field the call fills. The program prints
+# the result's length and sum, then checks the continuations the call made
+# beyond the one per reduction yield: two on the native paths, none on the
+# interpreter, which builds no continuations.
+defmodule P do
+  def inc([]), do: []
+  def inc([h | t]), do: [h + 1 | inc(t)]
+
+  def start(h, l), do: [h | inc(l)]
+
+  def sum([], acc), do: acc
+  def sum([h | t], acc), do: sum(t, acc + h)
+
+  def continuations(before, after_run) do
+    after_run[:continuation_allocs] - before[:continuation_allocs] -
+      (after_run[:reduction_yields] - before[:reduction_yields])
+  end
+end
+
+xs = Enum.to_list(1..1000)
+b = System.alloc_stats()
+ys = P.start(0, xs)
+a = System.alloc_stats()
+dbg({length(ys), P.sum(ys, 0)})
+
+c = P.continuations(b, a)
+c in [0, 2] || raise("start built #{c} continuations for a thousand elements")

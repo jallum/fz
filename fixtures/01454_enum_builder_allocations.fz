@@ -28,15 +28,16 @@
 #   answer is the argument itself.
 # - `Enum.map/2` allocates **20** — one cons per produced element. `map`
 #   replaces the head of every cell, so a fresh cell is required.
-# - `Enum.filter/2` retaining every element allocates **0**: unchanged cells
-#   retain their identity even when shared.
-# - `Enum.map |> Enum.filter` allocates **20**: map builds the transformed cells
-#   and filter retains them unchanged.
+# - `Enum.filter/2` retaining every element allocates **20**: a recursive list
+#   builder writes each result into the open tail of the cell before it, so
+#   every kept element is a fresh cell and the source cells are not returned.
+# - `Enum.map |> Enum.filter` allocates **20** in total.
 #
 # ## A note on reuse
 #
-# Immutable retention is separate from destructive rewrite permission. Reading
-# or sharing the input does not prohibit returning an unchanged source cell.
+# Immutable retention is separate from destructive rewrite permission. A
+# builder that fills the caller's open tail allocates its cells; a function that
+# returns its argument allocates none.
 def main() do
   xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
   base = allocs()

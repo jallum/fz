@@ -138,7 +138,7 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // A job gated on a fact its subject already carries never starts to
 // discover that fact missing, then wake once the fact lands
 // (`Job::missing_gates`).
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 431;
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 432;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {
@@ -6051,16 +6051,11 @@ fn sorted_executable_symbols(symbols: &[ExecutableSymbol]) -> Vec<ExecutableSymb
     sorted
 }
 
-fn executable_symbol_test_key(symbol: &ExecutableSymbol) -> (u32, Ty, u8, usize) {
-    let need = match symbol.need {
-        ExecutableNeed::Value => (0, 0),
-        ExecutableNeed::TupleFields(arity) => (1, arity),
-    };
+fn executable_symbol_test_key(symbol: &ExecutableSymbol) -> (u32, Ty, ExecutableNeed) {
     (
         symbol.activation.function.as_u32(),
         symbol.activation.arrow,
-        need.0,
-        need.1,
+        symbol.need,
     )
 }
 

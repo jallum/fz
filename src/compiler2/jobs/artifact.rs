@@ -1494,6 +1494,7 @@ fn step_effects(steps: &[LoweredStep], _call_edges: &HashMap<CallSiteId, Materia
             | LoweredStep::Map { .. }
             | LoweredStep::MapUpdate { .. }
             | LoweredStep::Struct { .. }
+            | LoweredStep::Open { .. }
             | LoweredStep::Bitstring { .. }
             | LoweredStep::Lambda { .. } => {
                 effects.allocates = true;
