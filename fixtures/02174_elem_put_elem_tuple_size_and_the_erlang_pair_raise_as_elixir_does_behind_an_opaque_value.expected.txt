@@ -1,0 +1,67 @@
+ok: 2
+atom index ArithmeticError: bad argument in arithmetic expression
+float index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not an integer
+
+float 0.5 ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not an integer
+
+neg index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+past end ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+non tuple ArgumentError: errors were found at the given arguments:
+
+  * 2nd argument: not a tuple
+
+non tuple, atom index ArithmeticError: bad argument in arithmetic expression
+non tuple, float index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not an integer
+  * 2nd argument: not a tuple
+
+put non tuple ArgumentError: errors were found at the given arguments:
+
+  * 2nd argument: not a tuple
+
+put float ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not an integer
+
+put atom ArithmeticError: bad argument in arithmetic expression
+put past end ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+put ok: {1, :z}
+size ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a tuple
+
+erlang element ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+erlang element not tuple ArgumentError: errors were found at the given arguments:
+
+  * 2nd argument: not a tuple
+
+erlang setelement ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+erlang setelement not tuple ArgumentError: errors were found at the given arguments:
+
+  * 2nd argument: not a tuple
+
+to_list: [1, 2]
+to_list not tuple ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a tuple
+

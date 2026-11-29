@@ -788,7 +788,7 @@ a dispatch question (see [pattern matching](pattern-matching.md#projection-quest
 An extern whose result is part of the tuple or map it is given says which part:
 
 ```fz
-extern "fz" defp fz_tuple_elem(any, integer) :: any, reads: :field
+extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
 extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 ```
 

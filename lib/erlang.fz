@@ -125,7 +125,7 @@ defmodule :erlang do
       #=> {:a, :z, :c}
 
   """
-  @spec setelement(any, any, any) :: tuple
+  @spec setelement(pos_integer, tuple, term) :: tuple
   def setelement(index, tuple, value) when is_integer(index) and is_tuple(tuple) and index >= 1 and index <= tuple_size(tuple),
     raises: ArgumentError, reason: :badarg,
     do: fz_tuple_put(tuple, index - 1, value)
@@ -149,7 +149,7 @@ defmodule :erlang do
       #=> 20
 
   """
-  @spec element(integer, tuple) :: any
+  @spec element(pos_integer, tuple) :: term
   def element(index, tuple) when is_integer(index) and is_tuple(tuple) and index >= 1 and index <= tuple_size(tuple),
     raises: ArgumentError, reason: :badarg,
     do: fz_tuple_elem(tuple, index - 1)

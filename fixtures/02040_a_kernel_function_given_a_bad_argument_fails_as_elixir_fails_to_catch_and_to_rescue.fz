@@ -1,7 +1,7 @@
 #---
 # purpose: "A Kernel function that checks its arguments fails with `:badarg` for `catch` and an `ArgumentError` worded for each bad argument for `rescue`, as Elixir does on all three paths"
 # oracle: self
-# oracle.stamp: 013779a3993dcb3e
+# oracle.stamp: f7ea7d49cd9a464a
 #---
 defmodule Main do
   # `x`, typed as one of the kinds of value a call may be given, so the call
@@ -45,8 +45,8 @@ defmodule Main do
     show("tuple_size", fn -> tuple_size(v(:a)) end)
     show("elem past the end", fn -> elem(v({1}), 5) end)
     show("elem of a non-tuple", fn -> elem(v(1), 0) end)
-    show("elem at a non-integer", fn -> elem(v({1}), :a) end)
-    show("elem of a non-tuple at a non-integer", fn -> elem(v(1), :a) end)
+    show("elem at a non-integer", fn -> elem(v({1}), v(:a)) end)
+    show("elem of a non-tuple at a non-integer", fn -> elem(v(1), v(:a)) end)
     show("length of a non-list", fn -> length(v(:a)) end)
     show("length of an improper list", fn -> length(v([1 | 2])) end)
     show("is_function with a non-integer arity", fn -> is_function(v(:a), :x) end)

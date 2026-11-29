@@ -1,0 +1,10 @@
+#---
+# purpose: "tuple_size/1 takes a tuple, as Elixir's @spec says, so a literal atom is refused at compile time as a spec violation, not left to raise ArgumentError at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main(), do: tuple_size(:x)
+end
+
+Main.main()

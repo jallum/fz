@@ -2,10 +2,18 @@
 # purpose: "tuple_size/1 of a non-tuple aborts with ArgumentError and Elixir's message"
 # expect: abort
 # oracle: self
-# oracle.stamp: c3e8fd5f69b39ccc
+# oracle.stamp: ba0436f1b0c875cd
 #---
 defmodule Main do
-  def main(), do: tuple_size(:x)
+  def opaque(x) do
+    send(self(), x)
+
+    receive do
+      v -> v
+    end
+  end
+
+  def main(), do: tuple_size(opaque(:x))
 end
 
 Main.main()

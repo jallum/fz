@@ -1796,7 +1796,7 @@ defmodule Kernel do
       #=> 0
 
   """
-  @spec tuple_size(any) :: integer
+  @spec tuple_size(tuple) :: non_neg_integer
   def tuple_size(tuple) when is_tuple(tuple), raises: ArgumentError, reason: :badarg, do: fz_tuple_size(tuple)
 
   extern "fz" defp fz_tuple_size(tuple) :: integer, projects: :tuple_size
@@ -1804,8 +1804,9 @@ defmodule Kernel do
   @doc """
   Returns the element of `tuple` at the zero-based `index`.
 
-  Raises `ArgumentError` when `tuple` is not a tuple or `index` is outside it,
-  and `ArithmeticError` when `index` is not an integer.
+  Raises `ArgumentError` when `tuple` is not a tuple, `index` is outside it or
+  `index` is a float, and `ArithmeticError` when `index` is not a number.
+  A literal argument outside `@spec`'s domain is refused when compiled.
   In a guard, either makes the guard false.
 
   ## Examples
@@ -1814,7 +1815,7 @@ defmodule Kernel do
       #=> :b
 
   """
-  @spec elem(any, any) :: any
+  @spec elem(tuple, non_neg_integer) :: term
   def elem(tuple, index) when is_tuple(tuple) and is_integer(index) and index >= 0 and index < tuple_size(tuple),
     do: fz_tuple_elem(tuple, index)
 
@@ -1824,9 +1825,11 @@ defmodule Kernel do
   def elem(_, index) when is_integer(index),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 2nd argument: not a tuple\n"}, :badarg)
 
+  def elem(tuple, index) when is_float(index), do: :erlang.element(index + 1, tuple)
+
   def elem(_, _), do: arithmetic_error()
 
-  extern "fz" defp fz_tuple_elem(any, integer) :: any, reads: :field
+  extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
 
   @doc """
   Puts `value` at the zero-based `index` in `tuple`, returning a new tuple;
@@ -1842,7 +1845,7 @@ defmodule Kernel do
       #=> {:baz, :bar, 3}
 
   """
-  @spec put_elem(any, any, any) :: tuple
+  @spec put_elem(tuple, non_neg_integer, term) :: tuple
   def put_elem(tuple, index, value), do: :erlang.setelement(index + 1, tuple, value)
 
   @doc """

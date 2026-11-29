@@ -1,0 +1,10 @@
+#---
+# purpose: "elem/2 takes a non_neg_integer index as Elixir's @spec says, so a literal float index is refused at compile time as a spec violation, not left to raise ArgumentError at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main(), do: elem({1, 2}, 1.0)
+end
+
+Main.main()
