@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T10:29:01Z",
+  "description": "Owner: Callables. Approved by the user on the fz-9x7.44.21/.22 page (ESqW4wEfs1eLM5ntyvtniG).\n\nIn C1's Into bodies, append's relink calls the runtime's fz_list_reuse_or_cons_parts once per element (site append__e1__resume_2). In the same situation the parent emits the inline sequence that fz-9x7.41.5 made standard.\n\nDone when: the Into body emits the inline reuse sequence, and the runtime call is gone from append__e1__resume_2 (checked with a disassembly pin or a telemetry count).",
+  "id": "fz-9x7.45.13",
+  "labels": [],
+  "parent": "fz-9x7.45",
+  "priority": 2,
+  "status": "open",
+  "title": "A cell relinked inside an Into body takes the inline reuse sequence",
+  "type": "task",
+  "updated_at": "2026-11-29T10:29:01Z"
+}
