@@ -488,7 +488,6 @@ dependencies = [
  "serde_json",
  "serial_test",
  "smallvec",
- "syn",
  "target-lexicon",
  "unicode-ident",
  "unicode-normalization",

@@ -64,7 +64,6 @@ fz-fixture-metadata = { path = "fixture-metadata" }
 # named individually instead of collapsing into one `fixture_matrix ... ok`).
 libtest-mimic = "0.8"
 serial_test = "3"
-syn = { version = "2", features = ["full", "visit"] }
 
 [[test]]
 name = "fixture_matrix"

@@ -85,8 +85,9 @@ pub(crate) trait ExternLane {
     /// full integer word.
     fn lane(self) -> Option<types::Type>;
 
-    /// The lanes one parameter of this class occupies in a C signature: two
-    /// integer words for a `stored_value`, and its one lane for any other.
+    /// The lanes one parameter of this class occupies in a C signature: one
+    /// for each argument class `ExternTy::wire` passes it as, and two integer
+    /// words for a `stored_value`.
     fn param_lanes(self) -> impl Iterator<Item = types::Type>;
 }
 
@@ -108,10 +109,12 @@ impl ExternLane for ExternTy {
     }
 
     fn param_lanes(self) -> impl Iterator<Item = types::Type> {
-        let words = if self == ExternTy::StoredValue { 2 } else { 1 };
         // A parameter that carries no value has no lane; its marshal refuses
         // it, so the word it would occupy is never reached.
-        std::iter::repeat_n(self.lane().unwrap_or(types::I64), words)
+        self.wire().flat_map(|class| {
+            let words = if class == ExternTy::StoredValue { 2 } else { 1 };
+            std::iter::repeat_n(class.lane().unwrap_or(types::I64), words)
+        })
     }
 }
 
@@ -301,3 +304,7 @@ fn build_plain_native_sig(param_reprs: &[ArgRepr]) -> Signature {
     sig.returns.push(AbiParam::new(types::I64));
     sig
 }
+
+#[cfg(test)]
+#[path = "repr_test.rs"]
+mod repr_test;

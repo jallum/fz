@@ -317,15 +317,14 @@ pub extern "C" fn fz_box_float_for_any(process: *mut Process, raw: f64) -> u64 {
 /// given, to the process's output hook. Declared `unit`: the `IO` wrappers
 /// answer `:ok` themselves, so a print allocates nothing.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_io_write(process: *mut Process, binary_ref: u64) -> u64 {
+pub extern "C" fn fz_io_write(process: *mut Process, binary_ref: u64) {
     write_output(process, unsafe { Bin::of_binary(binary_ref) }.bytes());
-    0
 }
 
 /// `IO.warn`'s only output: a message, and the file and line it points at
 /// (an empty file is no location), to the process's warning hook.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_io_warn(process: *mut Process, message_ref: u64, file_ref: u64, line: i64) -> u64 {
+pub extern "C" fn fz_io_warn(process: *mut Process, message_ref: u64, file_ref: u64, line: i64) {
     let message = unsafe { Bin::of_binary(message_ref) }.bytes();
     let file = unsafe { Bin::of_binary(file_ref) }.bytes();
     write_warning(
@@ -336,7 +335,6 @@ pub extern "C" fn fz_io_warn(process: *mut Process, message_ref: u64, file_ref: 
         file.len(),
         u32::try_from(line).unwrap_or(0),
     );
-    0
 }
 
 /// `Macro.expand_once/2` of a macro call, asked of the compiler a macro body
@@ -586,11 +584,12 @@ pub extern "C" fn fz_process_unwind(process: *mut Process) {
     );
 }
 
-/// `Process.flag(:trap_exit, value)`: answers the value it replaces.
+/// `Process.flag(:trap_exit, value)`: answers the value it replaces. `value`
+/// is a boolean word: zero is false and any nonzero word is true.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn fz_process_flag_trap_exit(process: *mut Process, value: bool) -> u64 {
-    std::mem::replace(&mut unsafe { &mut *process }.trap_exit, value) as u64
+pub extern "C" fn fz_process_flag_trap_exit(process: *mut Process, value: u64) -> u64 {
+    std::mem::replace(&mut unsafe { &mut *process }.trap_exit, value != 0) as u64
 }
 
 /// `Process.alive?/1`: whether `pid` names a process that has not exited.
