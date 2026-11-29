@@ -1,0 +1,76 @@
+2
+2
+2
+true
+{:b, 2}
+2
+2
+2
+true
+{:b, 2}
+:trie_b
+:trie_b
+:trie_b
+true
+{:b, :trie_b}
+:atom_b
+:atom_b
+:atom_b
+true
+{:b, :atom_b}
+2
+2
+2
+true
+{:b, 2}
+2
+2
+2
+true
+{:b, 2}
+2
+nil
+2
+26
+:trie_b
+:trie_z
+nil
+:default
+false
+:no_z
+26
+26
+true
+{:z, 26}
+:trie_z
+:trie_z
+true
+{:z, :trie_z}
+nil
+:default
+false
+:no_z
+12
+12
+{:l, 12}
+nil
+0
+:no_l
+:atom_b
+:seven
+{:seven, :seven}
+2
+nil
+:no_seven
+1.5
+"str"
+nil
+{1, 2}
+1.5
+nil
+false
+:no_b
+4000
+2000
+:gone
+20

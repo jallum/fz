@@ -1199,7 +1199,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
                 slot,
                 field,
             }),
-            KeyRead::Runtime => None,
+            KeyRead::Scan | KeyRead::Runtime => None,
         }
     }
 

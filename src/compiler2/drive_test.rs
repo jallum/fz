@@ -9198,7 +9198,8 @@ fn compiler2_native_inline_cell_reads_answer_as_the_runtime_reads_did() {
 }
 
 /// A map pattern whose key is an atom or an integer finds it in a map past the
-/// flat limit where the test stands. The key is hashed in place, an atom by
+/// flat limit where the test stands. A key the type proves held is read as
+/// `Map.get` reads it, and any other is asked as a matcher asks. The key is hashed in place, an atom by
 /// reading the key hash its table keeps through the process, an integer by
 /// the runtime's finalizer, and the trie is walked with a popcount at each
 /// node. The runtime's lookup is left for a value that is not a published map
@@ -9223,7 +9224,12 @@ fn compiler2_native_map_pattern_walks_a_trie_where_the_test_stands() {
         );
         let lookup = clif
             .lines()
-            .find_map(|line| line.strip_prefix("; ")?.strip_suffix(" = fz_matcher_map_get_ref"))
+            .find_map(|line| {
+                let import = line.strip_prefix("; ")?;
+                import
+                    .strip_suffix(" = fz_map_get_ref")
+                    .or_else(|| import.strip_suffix(" = fz_matcher_map_get_ref"))
+            })
             .unwrap_or_else(|| panic!("the runtime's lookup is imported:\n{clif}"));
         assert_eq!(
             clif.matches(&format!(" = call {lookup}(")).count(),
@@ -10063,7 +10069,8 @@ fn kind_tests_before_first_branch(clif: &str) -> (usize, bool) {
 }
 
 /// A field read `v.a` asks its base for a map only when the type does not
-/// already say so. A base proven a map is read with no branch on it. A base the
+/// already say so. A base proven a map is searched for the key with no
+/// comparison of its kind. A base the
 /// compiler knows nothing about has its kind word compared with MAP before the
 /// read.
 #[test]
@@ -10075,9 +10082,10 @@ fn compiler2_native_field_read_asks_the_kind_only_of_an_unproven_base() {
          def main(), do: P.read(%{a: 0, b: 2})\n",
         "main",
     );
-    assert!(
-        !proven.contains("brif "),
-        "a base proven a map is not branched on:\n{proven}"
+    assert_eq!(
+        kind_tests_before_first_branch(&proven),
+        (0, false),
+        "a base proven a map is not asked its kind:\n{proven}"
     );
     let unproven = lowered_clif_of(
         "defmodule P do\n\
@@ -10104,9 +10112,10 @@ fn compiler2_native_index_read_asks_the_kind_only_of_an_unproven_base() {
          def main(), do: P.read(%{a: 0, b: 2})\n",
         "main",
     );
-    assert!(
-        !proven.contains("brif "),
-        "a base proven a map is not branched on:\n{proven}"
+    assert_eq!(
+        kind_tests_before_first_branch(&proven),
+        (0, false),
+        "a base proven a map is not asked its kind:\n{proven}"
     );
     let unproven = lowered_clif_of(
         "defmodule P do\n\

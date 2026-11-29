@@ -1,0 +1,114 @@
+#---
+# purpose: "a map that names no module answers m.b, Map.get/2, Map.get/3, Map.has_key? and a %{b: b} pattern for a key it holds, for one it lacks, for one that shares its word with an integer key, for the last key of twelve and for a trie, as Elixir does; a struct and a map of unknown type answer the same"
+# oracle: self
+# oracle.stamp: 7dfbb382c13590c1
+#---
+defmodule Pt3 do
+  defstruct a: 1, b: 2, c: 3
+end
+
+defmodule Main do
+  # A map written in source types its parameter as that map, so every read of
+  # a key it holds is found without a nil to test for.
+  def held(m) do
+    {m.b, Map.get(m, :b), Map.get(m, :b, :default), Map.has_key?(m, :b), pattern_b(m)}
+  end
+
+  def pattern_b(m) do
+    case m do
+      %{b: b} -> {:b, b}
+      _ -> :no_b
+    end
+  end
+
+  # A key the map lacks answers nil, and the pattern falls to the next clause.
+  def lacking(m) do
+    {Map.get(m, :z), Map.get(m, :z, :default), Map.has_key?(m, :z), pattern_z(m)}
+  end
+
+  def pattern_z(m) do
+    case m do
+      %{z: z} -> {:z, z}
+      _ -> :no_z
+    end
+  end
+
+  def last_of_twelve(m) do
+    {Map.get(m, :l), Map.get(m, :l, 0), pattern_l(m)}
+  end
+
+  def pattern_l(m) do
+    case m do
+      %{l: l} -> {:l, l}
+      _ -> :no_l
+    end
+  end
+
+  # The atom :b and the integer 11 can share a word; only the kind tells them apart.
+  def kinds(m) do
+    {Map.get(m, :b), Map.get(m, 7), pattern_int(m)}
+  end
+
+  def pattern_int(m) do
+    case m do
+      %{7 => v} -> {:seven, v}
+      _ -> :no_seven
+    end
+  end
+
+  def values(m) do
+    {Map.get(m, :f), Map.get(m, :s), Map.get(m, :n), Map.get(m, :t), Map.get(m, :f, 0.0)}
+  end
+
+  # `m[k]` reads the same key without a nil to test for when the type holds it.
+  def indexed(m), do: {m[:b], m[:z]}
+
+  def loop(_m, 0, sum), do: sum
+  def loop(m, n, sum), do: loop(m, n - 1, sum + m.b + Map.get(m, :b))
+
+  def loop_pattern(_m, 0, sum), do: sum
+
+  def loop_pattern(m, n, sum) do
+    %{b: b} = m
+    loop_pattern(m, n - 1, sum + b)
+  end
+
+  def show(parts), do: Enum.each(Tuple.to_list(parts), &IO.inspect/1)
+
+  def main() do
+    three = %{a: 1, b: 2, c: 3}
+    twelve = %{a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12}
+    trie = Map.new(1..60, fn i -> {i, i * 2} end) |> Map.put(:b, :trie_b) |> Map.put(:z, :trie_z)
+    mixed = %{7 => :seven, :b => :atom_b, 11 => :eleven}
+    typed = %{f: 1.5, s: "str", n: nil, t: {1, 2}}
+    unknown = hd([three, %Pt3{}])
+    grown = Map.put(three, :z, 26)
+    dropped = Map.delete(three, :b)
+
+    show(held(three))
+    show(held(grown))
+    show(held(trie))
+    show(held(mixed))
+    show(held(unknown))
+    show(held(%Pt3{}))
+    show(indexed(three))
+    show(indexed(grown))
+    show(indexed(trie))
+    show(lacking(three))
+    show(lacking(grown))
+    show(lacking(trie))
+    show(lacking(%Pt3{}))
+    show(last_of_twelve(twelve))
+    show(last_of_twelve(three))
+    show(kinds(mixed))
+    show(kinds(three))
+    show(values(typed))
+    show({Map.get(dropped, :b), Map.has_key?(dropped, :b), pattern_b(dropped)})
+    IO.inspect(loop(three, 1000, 0))
+    IO.inspect(loop_pattern(three, 1000, 0))
+    IO.inspect(dropped |> Map.get(:b, :gone))
+    IO.inspect(%{three | b: 20}.b)
+  end
+end
+
+Main.main()
