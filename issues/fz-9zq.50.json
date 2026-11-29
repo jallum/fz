@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-9zq.46",
-    "fz-9zq.49"
+    "fz-9zq.49",
+    "fz-9zq.57"
   ],
   "blocks": [],
   "created": "2026-11-29T14:07:50Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "A woken job is ready by the same 'concluded' test its reader uses",
   "type": "bug",
-  "updated_at": "2026-11-29T14:07:53Z"
+  "updated_at": "2026-11-29T18:43:41Z"
 }
