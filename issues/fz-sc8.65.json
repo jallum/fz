@@ -4,7 +4,8 @@
     "fz-mue.125",
     "fz-mue.95",
     "fz-sc8.289",
-    "fz-sc8.335"
+    "fz-sc8.335",
+    "fz-sc8.340"
   ],
   "blocks": [],
   "created": "2026-11-03T13:40:18Z",
@@ -22,5 +23,5 @@
   "status": "in_progress",
   "title": "A key proven absent is a compile error; an unproven missing key raises KeyError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T04:12:44Z"
+  "updated_at": "2026-11-29T05:07:32Z"
 }
