@@ -633,7 +633,7 @@ fn a_map_is_listed_by_its_keys_values_or_pairs_in_the_order_it_numbers_its_entri
 #[test]
 fn a_trie_with_collision_nodes_is_listed_in_the_order_it_numbers_its_entries() {
     let mut f = fixture();
-    let mut hashed: Vec<(u64, (AnyValue, AnyValue))> = (0..200i64)
+    let hashed: Vec<(u64, (AnyValue, AnyValue))> = (0..200i64)
         .map(|i| {
             (
                 ((i % 4) as u64) << 62 | (i % 20) as u64,
@@ -641,7 +641,7 @@ fn a_trie_with_collision_nodes_is_listed_in_the_order_it_numbers_its_entries() {
             )
         })
         .collect();
-    let bits = f.heap.alloc_trie_hashed(&mut hashed);
+    let bits = f.heap.alloc_trie_hashed(&hashed);
     let map =
         AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(bits).expect("trie")).expect("map ref");
     f.assert_lists_its_entries(map);
@@ -875,7 +875,7 @@ fn a_trie_of_whole_batches_ends_in_none() {
 #[test]
 fn a_batch_may_start_and_end_inside_a_collision_node() {
     let mut f = fixture();
-    let mut hashed: Vec<(u64, (AnyValue, AnyValue))> = (0..200i64)
+    let hashed: Vec<(u64, (AnyValue, AnyValue))> = (0..200i64)
         .map(|i| {
             (
                 ((i % 4) as u64) << 62 | (i % 20) as u64,
@@ -883,7 +883,7 @@ fn a_batch_may_start_and_end_inside_a_collision_node() {
             )
         })
         .collect();
-    let bits = f.heap.alloc_trie_hashed(&mut hashed);
+    let bits = f.heap.alloc_trie_hashed(&hashed);
     let map =
         AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(bits).expect("trie")).expect("map ref");
     f.assert_batches_walk_as_the_map_lists(map, &[32, 32, 32, 32, 32, 32, 8]);
