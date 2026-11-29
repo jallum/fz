@@ -23,10 +23,10 @@ pub struct DependencyIndex<P: Publisher, F> {
     subscribers: HashMap<FactUse<F>, OrderedSet<P>>,
     waits: HashMap<P::Run, StandingWaits<F, P::Run>>,
     waiters: HashMap<FactUse<F>, OrderedSet<P::Run>>,
-    /// The wait graph read from the producer's side: each job with the jobs
-    /// whose standing waits name it as the answerer. Always the inverse of
-    /// `waits`' producers.
-    dependents: HashMap<P::Run, OrderedSet<P::Run>>,
+    /// The jobs whose last completion left waits standing: the entries of
+    /// `waits` that are not empty, kept apart so a question about the blocked
+    /// jobs never visits the jobs that concluded.
+    blocked: HashSet<P::Run>,
     outputs: HashMap<P, OrderedSet<F>>,
     /// Every publisher each job currently owns, in emission order. A
     /// conclusion replaces this set, so the publishers a re-run no longer
@@ -46,7 +46,7 @@ impl<P: Publisher, F> Default for DependencyIndex<P, F> {
             subscribers: HashMap::default(),
             waits: HashMap::default(),
             waiters: HashMap::default(),
-            dependents: HashMap::default(),
+            blocked: HashSet::default(),
             outputs: HashMap::default(),
             derivations: HashMap::default(),
             no_outputs: OrderedSet::default(),
@@ -101,28 +101,12 @@ where
     }
 
     pub fn replace_waits(&mut self, job: P::Run, next_waits: StandingWaits<F, P::Run>) {
-        self.forget_dependent(&job);
-        replace_held(&mut self.waits, &mut self.waiters, job.clone(), next_waits);
-        for producer in self.waits.get(&job).into_iter().flat_map(|waits| waits.producers()) {
-            self.dependents.entry(producer.clone()).or_default().insert(job.clone());
+        if next_waits.is_empty() {
+            self.blocked.remove(&job);
+        } else {
+            self.blocked.insert(job.clone());
         }
-    }
-
-    fn forget_dependent(&mut self, job: &P::Run) {
-        for producer in self.waits.get(job).into_iter().flat_map(|waits| waits.producers()) {
-            if let Some(dependents) = self.dependents.get_mut(producer) {
-                dependents.remove(job);
-                if dependents.is_empty() {
-                    self.dependents.remove(producer);
-                }
-            }
-        }
-    }
-
-    /// The jobs whose standing waits name `producer` as their answerer, in the
-    /// order they began to wait.
-    pub fn dependents_of(&self, producer: &P::Run) -> impl Iterator<Item = &P::Run> {
-        self.dependents.get(producer).into_iter().flat_map(|jobs| jobs.iter())
+        replace_held(&mut self.waits, &mut self.waiters, job, next_waits);
     }
 
     pub fn replace_outputs(&mut self, publisher: P, next_outputs: OrderedSet<F>) {
@@ -159,6 +143,11 @@ where
             .unwrap_or_default();
         publishers.sort_by(|left, right| left.semantic_cmp(right, ctx));
         publishers
+    }
+
+    /// The jobs parked on `fact_use`, in no particular order.
+    pub fn waiters_of(&self, fact_use: &FactUse<F>) -> impl Iterator<Item = &P::Run> {
+        self.waiters.get(fact_use).into_iter().flat_map(|jobs| jobs.iter())
     }
 
     pub fn waiters<Ctx>(&self, fact_use: &FactUse<F>, ctx: &Ctx) -> Vec<P::Run>
@@ -229,7 +218,19 @@ where
 
     /// Whether `job`'s most recent completion left waits standing.
     pub fn blocked(&self, job: &P::Run) -> bool {
-        self.waits.get(job).is_some_and(|waits| !waits.is_empty())
+        self.blocked.contains(job)
+    }
+
+    /// Every job whose most recent completion left waits standing.
+    pub fn blocked_jobs(&self) -> impl Iterator<Item = &P::Run> {
+        self.blocked.iter()
+    }
+
+    /// Whether the waiter index lists `job` under one of its standing waits.
+    pub fn is_waited(&self, job: &P::Run) -> bool {
+        self.waits_for(job)
+            .uses()
+            .any(|wait| self.waiters.get(wait).is_some_and(|jobs| jobs.contains(job)))
     }
 
     /// Every completion records its wait set, including an empty conclusion.

@@ -6,10 +6,15 @@ use std::hash::Hash;
 /// The jobs waiting their turn, each with the cause that queued it. A job is
 /// queued at most once: a second request leaves the first request's cause in
 /// place, so the cause a job pops with is the one that placed its entry.
+///
+/// Each entry carries a sequence number, and `queued` holds the number of the
+/// entry that is live. A removed job leaves its queue slot behind; the slot no
+/// longer matches the index, and `pop` skips it.
 #[derive(Debug)]
 pub struct Agenda<J, C> {
-    queue: VecDeque<J>,
-    queued: HashMap<J, C>,
+    queue: VecDeque<(J, u64)>,
+    queued: HashMap<J, (C, u64)>,
+    next_sequence: u64,
 }
 
 impl<J, C> Default for Agenda<J, C> {
@@ -17,6 +22,7 @@ impl<J, C> Default for Agenda<J, C> {
         Self {
             queue: VecDeque::new(),
             queued: HashMap::default(),
+            next_sequence: 0,
         }
     }
 }
@@ -36,26 +42,38 @@ where
         match self.queued.entry(job.clone()) {
             Entry::Occupied(_) => false,
             Entry::Vacant(slot) => {
-                slot.insert(cause());
-                self.queue.push_back(job);
+                let sequence = self.next_sequence;
+                self.next_sequence += 1;
+                slot.insert((cause(), sequence));
+                self.queue.push_back((job, sequence));
                 true
             }
         }
     }
 
+    /// Takes `job` off the agenda, whatever its place in the queue: a hash
+    /// delete, with no scan. Returns the cause that queued it, if it was.
+    pub fn remove(&mut self, job: &J) -> Option<C> {
+        self.queued.remove(job).map(|(cause, _)| cause)
+    }
+
     pub fn pop(&mut self) -> Option<(J, C)> {
-        let job = self.take()?;
-        let cause = self.queued.remove(&job).expect("a queued job has its entry's cause");
-        Some((job, cause))
+        loop {
+            let (job, sequence) = self.take()?;
+            if self.queued.get(&job).is_some_and(|(_, live)| *live == sequence) {
+                let (cause, _) = self.queued.remove(&job).expect("a live entry has its cause");
+                return Some((job, cause));
+            }
+        }
     }
 
     #[cfg(not(feature = "pop_order"))]
-    fn take(&mut self) -> Option<J> {
+    fn take(&mut self) -> Option<(J, u64)> {
         self.queue.pop_front()
     }
 
     #[cfg(feature = "pop_order")]
-    fn take(&mut self) -> Option<J> {
+    fn take(&mut self) -> Option<(J, u64)> {
         match pop_order::current() {
             pop_order::PopOrder::Fifo => self.queue.pop_front(),
             pop_order::PopOrder::Lifo => self.queue.pop_back(),
@@ -71,7 +89,7 @@ where
     }
 
     pub fn len(&self) -> usize {
-        self.queue.len()
+        self.queued.len()
     }
 
     pub fn is_empty(&self) -> bool {

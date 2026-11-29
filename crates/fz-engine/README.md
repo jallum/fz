@@ -16,7 +16,12 @@ described in full in `.agent/docs/fact-engine.md`.
   index. `complete_ordered` records one job run (`CompletionEffects`) and
   returns an `AppliedStep` (changed facts, fact movements, `Wake`s, standing
   waits). `settle_quiescent_ordered` settles the facts it is given once nothing can
-  still move them.
+  still move them. `start_dead_waiters_ordered` is the drain's one decision
+  about deadness: it starts each blocked, unqueued job whose ground moved and
+  that stands on a dead wait. `unheld_waits` answers which of a popped job's
+  standing waits do not hold for it. `assert_no_ready_job_is_asleep` and
+  `assert_every_blocked_job_is_waited` are the debug checks of what a drain
+  leaves.
   `DriveOutcome`, `FatalError`, `WorkStart` and `WorkStartTally` are the
   vocabulary a drive loop reports in. The engine originates two work-start
   reasons itself, `WorkStart::ChangedRevisionWake` (a wake) and
@@ -27,8 +32,8 @@ described in full in `.agent/docs/fact-engine.md`.
 - `facts`: `FactTable`, `FactUse`, `FactChange`, `FactMovement`, `FactState`,
   `FactReadiness`, `FactReplace`, and the three client traits below.
 - `deps`: `DependencyIndex` and `UnresolvedWait`: the reads and output claims
-  of each publisher, the standing waits of each job, and the reverse indexes
-  from a fact use to its readers and waiters. It answers `waits_reach` over the
+  of each publisher, the standing waits of each job, the blocked jobs, and the
+  reverse indexes from a fact use to its readers and waiters. It answers `waits_reach` over the
   waits' answering jobs.
 - `waits`: `StandingWaits`, the waits that stopped one run, each with the job
   the client names as its answerer (or none).
@@ -42,7 +47,7 @@ described in full in `.agent/docs/fact-engine.md`.
   `Scheduler::is_concluded_for(reader, fact)` asks local settledness of a member
   of the publisher's group; `Scheduler::is_concluded(fact)` asks, of any other
   reader, local settledness and every publisher's group closed.
-- `agenda`: `Agenda<J, C>`, a job queue that holds each job at most once, each with the cause `C` of the request that queued it.
+- `agenda`: `Agenda<J, C>`, a job queue that holds each job at most once, each with the cause `C` of the request that queued it. `remove` takes a queued job off by hash delete; `pop` skips the slot it leaves.
 - `ordered_set`, `ordered_worklist`: `OrderedSet` (registration-order set) and
   `OrderedWorklist` (a min-heap under a caller-supplied comparison).
 

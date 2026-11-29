@@ -679,11 +679,9 @@ impl World {
         module
     }
 
-    /// Leaves `job` waiting on `waits` without running it. Any deferred job
-    /// this leaves standing on a dead edge is queued, and is counted under the
-    /// changed-revision wake in the work-start ledger.
+    /// Leaves `job` waiting on `waits` without running it.
     pub(crate) fn park_without_running(&mut self, job: Job, waits: fz_engine::StandingWaits<DependencyKey, Job>) {
-        self.work_graph.wait_without_running(job, waits, &self.types);
+        self.work_graph.wait_without_running(job, waits);
     }
 
     pub(crate) fn complete_job(&mut self, job: Job, effects: JobEffects) -> JobCompletion {
@@ -4104,10 +4102,10 @@ impl World {
         diagnostics
     }
 
-    /// Records one drain-arbiter step for the execution context to emit.
-    /// A step that moved nothing is not news and is dropped here.
+    /// Records one drain step for the execution context to emit. A step that
+    /// moved no fact and started no job is not news and is dropped here.
     pub(crate) fn note_quiescence_step(&mut self, step: fz_engine::AppliedStep<Job, DependencyKey>) {
-        if !step.changed.is_empty() {
+        if !step.changed.is_empty() || !step.wakes.is_empty() {
             self.quiescence_steps.push(step);
         }
     }
