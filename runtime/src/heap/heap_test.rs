@@ -1,4 +1,4 @@
-use super::imp::{BUDGET_FLOOR, MAJOR_GROWTH_FACTOR};
+use super::imp::{BUDGET_FLOOR, MAJOR_GROWTH_FACTOR, split_guess};
 use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, AnyValueRefPacking, EMPTY_LIST, EMPTY_LIST_BITS, ListCons, ListLink,
@@ -1595,15 +1595,40 @@ fn pick_tip_capacity_is_pick_block_capacity_clamped_to_the_last_table_entry() {
     assert_eq!(pick_tip_capacity(TABLE_CEILING * 10 + 3), TABLE_CEILING);
 }
 
-/// Grow a list until its cells hold more than `bytes`, without collecting.
-fn grow_list_past(h: &mut Heap, bytes: usize) -> u64 {
-    let mut head = EMPTY_LIST;
+/// A heap whose survivors are chains of 2-tuples `{i, previous}`: objects with
+/// a header, which a collection copies into its object to-space, not into its
+/// cell region.
+fn tuple_chain_heap(young: usize) -> (Heap, u32) {
+    let registry = fresh_registry();
+    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
+    (Heap::new(young, registry), pair)
+}
+
+/// Prepend `{i, previous}` to a tuple chain, given as tagged bits (`0` for
+/// none), and answer the new chain's tagged bits.
+fn alloc_chain_link(h: &mut Heap, pair: u32, i: i64, previous: u64) -> u64 {
+    let link = h.alloc_struct(pair);
+    let previous = if previous == 0 {
+        AnyValue::int(-1)
+    } else {
+        heap_root(previous)
+    };
+    unsafe {
+        h.write_field_slot(link, 0, AnyValue::int(i));
+        h.write_field_slot(link, 8, previous);
+    }
+    tagged_bits(AnyValue::heap_ptr(link, ValueKind::STRUCT))
+}
+
+/// Grow a tuple chain until it holds more than `bytes`, without collecting.
+fn grow_chain_past(h: &mut Heap, pair: u32, bytes: usize) -> u64 {
+    let mut chain = 0;
     let mut i = 0;
     while h.bytes_used() <= bytes {
-        head = alloc_int_list_cons(h, i, head);
+        chain = alloc_chain_link(h, pair, i, chain);
         i += 1;
     }
-    head
+    chain
 }
 
 /// Survivors larger than the size table's last entry are copied into a chain
@@ -1611,9 +1636,9 @@ fn grow_list_past(h: &mut Heap, bytes: usize) -> u64 {
 /// to-space block is one the pool recycles.
 #[test]
 fn survivors_past_the_table_are_copied_into_table_max_blocks() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let head = grow_list_past(&mut h, 2 * TABLE_CEILING);
-    let mut roots = [heap_ref(head)];
+    let (mut h, pair) = tuple_chain_heap(SIZE_TABLE[0]);
+    let chain = grow_chain_past(&mut h, pair, 2 * TABLE_CEILING);
+    let mut roots = [heap_ref(chain)];
     h.collect_stats(&mut roots);
 
     let stats = h.collect_stats(&mut roots);
@@ -1642,26 +1667,26 @@ fn survivors_past_the_table_are_copied_into_table_max_blocks() {
 /// of them.
 #[test]
 fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let mut head = grow_list_past(&mut h, 2 * TABLE_CEILING);
-    let mut roots = [heap_ref(head)];
+    let (mut h, pair) = tuple_chain_heap(SIZE_TABLE[0]);
+    let mut chain = grow_chain_past(&mut h, pair, 2 * TABLE_CEILING);
+    let mut roots = [heap_ref(chain)];
     h.collect_stats(&mut roots);
     h.collect_stats(&mut roots);
-    head = roots[0].raw_word();
+    chain = roots[0].raw_word();
     let mut i = 0;
     while h.young_bytes() <= h.old_after_last_major {
-        head = alloc_int_list_cons(&mut h, i, head);
+        chain = alloc_chain_link(&mut h, pair, i, chain);
         i += 1;
     }
-    let mut roots = [heap_ref(head)];
+    let mut roots = [heap_ref(chain)];
     assert_eq!(h.collect_stats(&mut roots).generation, Generation::Minor);
-    let chain: Vec<*mut u8> = h
+    let table_max: Vec<*mut u8> = h
         .old_blocks
         .iter()
         .filter(|block| block.capacity == TABLE_CEILING)
         .map(|block| block.start)
         .collect();
-    assert!(chain.len() >= 6, "both collections left table-max blocks old");
+    assert!(table_max.len() >= 6, "both collections left table-max blocks old");
     let held: Vec<*mut u8> = h
         .old_blocks
         .iter()
@@ -1674,7 +1699,7 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
 
     assert_eq!(stats.generation, Generation::Major, "the chain is in the from-space");
     assert!(
-        pool_footprint().idle_bytes >= chain.len() * TABLE_CEILING,
+        pool_footprint().idle_bytes >= table_max.len() * TABLE_CEILING,
         "the released table-max blocks rest in the pool"
     );
     h.collect_stats(&mut roots);
@@ -3719,6 +3744,19 @@ fn inline_alloc_layout_names_the_fields_a_placement_updates() {
 
 /// Prepend `cells` fresh cells to `tail`, collect with the list as the only
 /// root, and return the new head with the collection's stats.
+/// Prepend `links` links to a tuple chain (`0` for none), collect with the
+/// chain as the root, and answer the forwarded chain with what the collection
+/// measured.
+fn grow_chain_and_collect(h: &mut Heap, pair: u32, chain: u64, links: usize) -> (u64, GcStats) {
+    let mut chain = chain;
+    for i in 0..links {
+        chain = alloc_chain_link(h, pair, i as i64, chain);
+    }
+    let mut roots = [heap_ref(chain)];
+    let stats = h.collect_stats(&mut roots);
+    (roots[0].raw_word(), stats)
+}
+
 fn grow_list_and_collect(h: &mut Heap, tail: u64, cells: usize) -> (u64, GcStats) {
     let mut head = tail;
     for i in 0..cells {
@@ -3780,8 +3818,8 @@ fn assert_overflow_leaves_at_most_one_step_unused(stats: &GcStats, h: &Heap, gue
 
 #[test]
 fn a_major_that_outgrows_its_guess_overflows_into_a_block_of_the_overflow_step() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let mut list = EMPTY_LIST;
+    let (mut h, pair) = tuple_chain_heap(SIZE_TABLE[0]);
+    let mut chain = 0;
     loop {
         let raw_guess = h.live_baseline.max(SIZE_TABLE[0]);
         let guess = pick_tip_capacity(raw_guess);
@@ -3790,8 +3828,8 @@ fn a_major_that_outgrows_its_guess_overflows_into_a_block_of_the_overflow_step()
         } else {
             SIZE_TABLE[0]
         };
-        let (next, stats) = grow_list_and_collect(&mut h, list, 8);
-        list = next;
+        let (next, stats) = grow_chain_and_collect(&mut h, pair, chain, 8);
+        chain = next;
         if stats.generation == Generation::Major && stats.copied_bytes as usize > guess {
             assert_overflow_leaves_at_most_one_step_unused(&stats, &h, guess, step);
             assert_eq!(stats.blocks_after, 2);
@@ -3899,28 +3937,28 @@ fn a_collection_forwards_each_root_where_its_holder_keeps_it() {
 /// one starts from the capacity the last one grew to instead of from nothing.
 #[test]
 fn the_worklist_and_the_block_lists_keep_their_capacity_across_collections() {
-    let mut h = Heap::new(1024, fresh_registry());
-    let mut list = EMPTY_LIST;
+    let (mut h, pair) = tuple_chain_heap(1024);
+    let mut chain = 0;
     for i in 0..4000 {
-        list = alloc_int_list_cons(&mut h, i, list);
+        chain = alloc_chain_link(&mut h, pair, i, chain);
     }
     assert!(h.young_blocks.len() >= 3, "the allocation climbed through several tips");
-    let mut root = list as *mut u8;
+    let mut root = chain as *mut u8;
 
     h.collect_tagged(&mut root);
 
     let worklist = h.worklist.capacity();
     let (young, from) = (h.young_blocks.capacity(), h.from_blocks.capacity());
-    assert!(worklist >= 4000, "the worklist grew to hold every copied cell");
+    assert!(worklist >= 4000, "the worklist grew to hold every copied tuple");
     assert!(h.worklist.is_empty(), "and was cleared, not freed");
     assert!(from >= 4, "the from-space list grew to hold the young blocks");
     assert!(h.from_blocks.is_empty(), "the from-space was released");
 
-    let mut list = root as u64;
+    let mut chain = root as u64;
     for i in 0..4000 {
-        list = alloc_int_list_cons(&mut h, i, list);
+        chain = alloc_chain_link(&mut h, pair, i, chain);
     }
-    root = list as *mut u8;
+    root = chain as *mut u8;
     h.collect_tagged(&mut root);
 
     assert!(
@@ -4112,4 +4150,28 @@ fn reading_the_tail_of_a_hole_is_refused() {
     let addr = list_addr_from_tagged(bits).expect("list addr") as *mut ListCons;
     unsafe { *addr = ListCons::with_link(1, ListLink::hole(ValueKind::INT)) };
     let _ = h.read_list_tail_ref(list_ref_from_bits(bits));
+}
+
+/// A collection's two regions share one guess: what fits in one largest
+/// block. Cells take their share and the object to-space the rest, so a
+/// collection past the table never sizes two largest blocks for its first
+/// copies.
+#[test]
+fn the_two_regions_first_blocks_split_one_guess_capped_at_the_largest_block() {
+    let largest = SIZE_TABLE[SIZE_TABLE.len() - 1];
+    assert_eq!(
+        split_guess(4096, 1024),
+        (3072, 1024),
+        "a guess under the cap splits as it is"
+    );
+    assert_eq!(
+        split_guess(largest + 4 * 1024 * 1024, 2 * 1024 * 1024),
+        (largest - 2 * 1024 * 1024, 2 * 1024 * 1024),
+        "the cap applies to the whole guess, not to the objects' part"
+    );
+    assert_eq!(
+        split_guess(2 * largest, 2 * largest),
+        (0, largest),
+        "cells never take more than the capped whole"
+    );
 }

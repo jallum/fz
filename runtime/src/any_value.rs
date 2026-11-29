@@ -1433,6 +1433,14 @@ impl ListCons {
         self.link = self.link().with_tail_addr(tail_addr).raw();
     }
 
+    /// Point this cell, whose link is `link`, at the tail cell `tail_addr`,
+    /// keeping the link's metadata. The collector's spine copy holds the link
+    /// it read, so it is not read again.
+    #[inline(always)]
+    pub(crate) fn relink_for_gc(&mut self, link: ListLink, tail_addr: u64) {
+        self.link = link.with_tail_addr(tail_addr).raw();
+    }
+
     /// Close this cell's open tail with `link`. The cell's shared mark
     /// stays: closing a tail is not a rewrite and never makes a cell reusable.
     pub fn close_tail(&mut self, link: ListLink) {

@@ -710,30 +710,51 @@ whose receives skip a message holds it that long.</p>
 <code>young_blocks</code> and an overflow block is installed, the smallest class
 first (the table's last entry when the guess is at least that large) and one class up for each later overflow, never past the last entry; an object larger than that step
 is parked alone in a block of its own with the tip untouched. The scan pops a
-worklist of copied objects rather than walking an address, so to-space needs no
-contiguity: it is the new tip plus the parked blocks.</p>
+worklist of copied objects rather than walking an address, so this to-space needs
+no contiguity: it is the tip plus the parked blocks.</p>
 
-<p>The to-space block's capacity is only a guess at how many bytes the pass
-copies: a major starts from <code>live_baseline</code>; a minor starts from the
-bytes the previous <em>minor</em> pass copied, since a major's copy says nothing
-about what the young generation keeps. Both are no smaller than the smallest tip and no larger than the table's last entry
-(~7 MiB): a young tip or to-space past that is a chain of last-entry blocks, which the pool recycles.
+<p>List cells have a to-space of their own, the cell region
+(<code>gc/cells.rs</code>). A cell is always 16 bytes, so the scan can walk the
+region one cell at a time instead of listing cells on the worklist. Copying a
+cell copies the young cells its tail leads to in the same loop, so
+<code>[1, 2, 3]</code> lands as three neighbouring cells in list order, and each
+copy's tail already names the next copy. The scan then only looks at heads: an
+integer head needs nothing, and a head that is a list or another object is
+copied when the scan reaches it. The spine stops at <code>[]</code>, at an old
+cell, at a cell already copied (lists share tails, and the copy links to the
+one copy) and at an open hole. Each region takes its first block when its first
+copy is made, so a collection whose survivors are all cells takes no block for
+objects. <code>copied_cells</code> in the gc event counts the cells;
+<code>scanned_objects</code> less it is what the worklist held. A struct or a
+map node that holds only immediates, such as <code>{1, 2}</code> or
+<code>%{a: 1}</code>, has nothing for the scan to forward, so it is finished
+as it is copied and never listed.</p>
+
+<p>The two regions' first blocks split one guess at how many bytes the pass
+copies: a major starts from the old bytes (<code>live_baseline</code>); a
+minor starts from the bytes the previous <em>minor</em> pass copied, since a
+major's copy says nothing about what the young generation keeps. The guess is
+capped at the table's last entry (~7 MiB) before it is split, so the two first
+blocks together are no larger than one: a young tip or to-space past that is a
+chain of last-entry blocks, which the pool recycles. The cell region takes the
+cells' share of the guess and the object to-space the rest; each is no smaller
+than the smallest tip.
 A guess that is too small costs overflow blocks sized for the overflow, not for the
 whole guess, so the room the pass leaves unused in old blocks is bounded by the
 overflow (<code>to_space_capacity_bytes</code> less <code>copied_bytes</code> in
 the gc event; the collector reads <code>copied_bytes</code> once, as the fill of
 to-space, and counts no object as it copies it; the telemetry writer sums the capacity over the old blocks the
 pass filled). The blocks the pass
-filled become old; an empty to-space tip is released. The heap then installs a
+filled become old. The heap then installs a
 fresh young tip sized for <code>live_baseline</code> before the from-space
 blocks go back to the pool, or to the span list when exact. The
 from-space blocks belong to the collection's <code>Collected</code> until it is
 dropped, so the telemetry writer reads them as they were:
 <code>from_space_capacity_bytes</code> and <code>blocks_released</code> in the
 gc event are computed there from those blocks, not stored by the collector.
-The worklist and the two block lists a collection uses (the young blocks and
-the from-space, which swap roles at each collection) are kept by the heap and
-never freed between collections.</p>
+The worklist and the block lists a collection uses (the young blocks and
+the from-space, which swap roles at each collection, and the cell region's) are
+kept by the heap and never freed between collections.</p>
 
 <p>After a major scan, <code>live_baseline</code> is the sum of the sizes of the
 objects copied; after a minor it is the old bytes kept plus the bytes copied.

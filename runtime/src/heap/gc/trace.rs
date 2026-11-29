@@ -14,10 +14,13 @@ impl Tracer<'_> {
     /// frontier. The roots are forwarded first, so this runs once.
     pub(in super::super) fn scan(&mut self) {
         let mut scanned = 0;
-        while let Some(&copied) = self.worklist.get(scanned) {
+        loop {
+            self.scan_cells();
+            let Some(&copied) = self.worklist.get(scanned) else {
+                break;
+            };
             scanned += 1;
             match copied.kind {
-                ValueKind::LIST => self.trace_list(copied.ptr as *mut ListCons),
                 ValueKind::MAP => self.trace_map(copied.ptr),
                 ValueKind::CLOSURE => self.trace_closure(copied.ptr),
                 ValueKind::STRUCT => self.trace_struct(copied.ptr),
@@ -26,11 +29,25 @@ impl Tracer<'_> {
         }
     }
 
-    #[inline]
-    fn trace_list(&mut self, obj: *mut ListCons) {
-        let cons = unsafe { &mut *obj };
-        unsafe { self.forward_slot(&raw mut cons.head, cons.head_kind()) };
-        self.forward_tail(cons);
+    /// Scan the cell region by address until the scan catches up with the
+    /// copy. A copied cell's tail was made final as its spine was copied, so
+    /// only its head is left to forward; a head that may move ends the run,
+    /// since forwarding it can copy more cells.
+    #[inline(always)]
+    fn scan_cells(&mut self) {
+        'runs: while let Some((mut scan, limit)) = self.cells.unscanned_run() {
+            while scan != limit {
+                let cons = unsafe { &mut *(scan as *mut ListCons) };
+                scan = unsafe { scan.add(16) };
+                let kind = cons.head_kind();
+                if kind.may_need_forwarding() {
+                    self.cells.set_scan(scan);
+                    unsafe { self.forward_slot(&raw mut cons.head, kind) };
+                    continue 'runs;
+                }
+            }
+            self.cells.set_scan(scan);
+        }
     }
 
     #[inline]
@@ -68,6 +85,29 @@ impl Tracer<'_> {
         }
     }
 
+    /// Whether a copied struct or map holds anything a collection may move.
+    /// One that holds only immediates is finished at its copy and never listed.
+    #[inline(always)]
+    pub(super) fn has_movable_edge(&self, obj: *mut u8, kind: ValueKind) -> bool {
+        if kind == ValueKind::MAP {
+            map_has_movable_edge(obj)
+        } else {
+            self.struct_has_movable_edge(obj)
+        }
+    }
+
+    #[inline(always)]
+    fn struct_has_movable_edge(&self, obj: *mut u8) -> bool {
+        let schema_id = unsafe { struct_schema_id(obj as *const u8) };
+        self.schemas
+            .get(schema_id)
+            .any_value_fields_with_kind_offsets()
+            .any(|(_, kind_offset)| {
+                let kind = unsafe { read(struct_field_kind_slot(obj as *const u8, kind_offset)) };
+                ValueKind::new(kind).expect("struct field kind").may_need_forwarding()
+            })
+    }
+
     #[inline]
     fn trace_closure(&mut self, obj: *mut u8) {
         for idx in 0..unsafe { closure_captured_count(obj as *const u8) } {
@@ -75,4 +115,16 @@ impl Tracer<'_> {
             unsafe { self.forward_slot(closure_capture_raw_slot(obj as *const u8, idx), kind) };
         }
     }
+}
+
+#[inline(always)]
+fn map_has_movable_edge(obj: *mut u8) -> bool {
+    if unsafe { map_node_child_count(obj as *const u8) } != 0 {
+        return true;
+    }
+    let tags = unsafe { map_tag_ptr(obj as *const u8) };
+    (0..unsafe { map_node_entry_count(obj as *const u8) }).any(|i| {
+        let tag = unsafe { read(tags.add(i)) };
+        map_key_kind(tag).may_need_forwarding() || map_value_kind(tag).may_need_forwarding()
+    })
 }

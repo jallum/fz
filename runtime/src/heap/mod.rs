@@ -45,16 +45,19 @@
 //! roots are traced.
 //!
 //! One `gc::forward::Tracer` carries a collection: the from-space, the heap,
-//! the schemas and the queue of copied objects. Its `forward(word,
+//! the schemas, the cell region and the queue of copied objects. Its `forward(word,
 //! kind)` is the only way a collection moves a value: the word a container
 //! stores, with its kind, comes back unchanged unless the kind is a heap kind
 //! and the object is in from-space, in which case it comes back naming the
 //! to-space copy. Roots and every trace method go through it. The collection
 //! counts nothing per object: `copied_bytes` is the fill of to-space, read once
-//! at the end. An object with edges (a cell, struct, closure or map node)
-//! waits on the queue of copied objects for the scan; a leaf (a bitstring,
-//! BinRef or resource) and a view, whose one edge is forwarded as it is
-//! copied, never do. `scanned_objects` is the queue's length, and
+//! at the end. A list cell is copied into the cell region with the young
+//! cells its tail chain leads to, so its tail is final, and the scan reads
+//! the region by address and forwards only heads. Any other object with edges
+//! (a struct, closure or map node) waits on the queue of copied objects for
+//! the scan; a leaf (a bitstring, BinRef or resource) and a view, whose one
+//! edge is forwarded as it is copied, never do. `scanned_objects` is the
+//! cells plus the queue's length (`copied_cells` is the cells), and
 //! `copied_objects` adds the leaves, the views and the scalar boxes the roots
 //! copied, each counted as it was made.
 //!
@@ -183,6 +186,10 @@ pub struct Heap {
     /// smallest class, or to the last table entry when the to-space guess
     /// reaches it, and raised a class per overflow block up to that entry.
     overflow_step: usize,
+    /// The capacity of the to-space block a collection takes when it copies
+    /// its first object with a header: the to-space guess. Set as each
+    /// collection starts.
+    to_space_first_capacity: usize,
     /// Blocks allocation has stopped bumping into since the last collection:
     /// tips abandoned by `climb_tip`, single-object blocks from
     /// `alloc_parked`, and blocks grafted from gift segments. With the tip they
@@ -198,6 +205,13 @@ pub struct Heap {
     /// The worklist a collection's trace scans, emptied when the collection
     /// ends and kept for the next one.
     worklist: Vec<CopiedObject>,
+    /// The list of the blocks a collection copies cells into, emptied when the
+    /// collection ends and kept for the next one.
+    cell_blocks: Vec<Block>,
+    /// The bytes of cells the last minor collection copied, and the bytes of
+    /// cells in old blocks: the guesses for a collection's first cell block.
+    last_minor_cell_bytes: usize,
+    old_cell_bytes: usize,
     /// The destinations whose fields were still open when the latest
     /// collection met them, one per running builder. The next minor
     /// collection reads each as a root before anything else, since the field

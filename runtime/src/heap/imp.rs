@@ -147,10 +147,14 @@ impl Heap {
             old_after_last_major: 0,
             last_minor_copied_bytes: 0,
             overflow_step: SIZE_TABLE[0],
+            to_space_first_capacity: 0,
             young_blocks: Vec::new(),
             from_blocks: Vec::new(),
             retired_from: 0,
             worklist: Vec::new(),
+            cell_blocks: Vec::new(),
+            last_minor_cell_bytes: 0,
+            old_cell_bytes: 0,
             open_holes: Vec::new(),
             collect_at: std::ptr::null_mut(),
             collect_room: 0,
@@ -382,7 +386,9 @@ impl Heap {
             size >= 16 && size.is_multiple_of(16),
             "placements are whole 16-byte slots"
         );
-        let new_top = unsafe { self.bump_top.add(size) };
+        // Before the collection's first copy the tip is no block, null, and
+        // the test sends the copy to `overflow_to_space`.
+        let new_top = self.bump_top.wrapping_add(size);
         if new_top <= self.block_end {
             self.take_from_tip(size)
         } else {
@@ -390,11 +396,15 @@ impl Heap {
         }
     }
 
-    /// Place a copy that does not fit the to-space block: in an overflow block,
-    /// or parked alone above the overflow step.
+    /// Place a copy that does not fit the to-space block: the collection's
+    /// first, in the block the guess sized; else in an overflow block, or
+    /// parked alone above the overflow step.
     #[cold]
     #[inline(never)]
     fn overflow_to_space(&mut self, size: usize) -> *mut u8 {
+        if self.block_start.is_null() {
+            return self.first_to_space(size);
+        }
         if size > self.overflow_step {
             self.alloc_parked(size, Age::Old)
         } else {
@@ -402,6 +412,22 @@ impl Heap {
             self.overflow_step = next_block_capacity(self.overflow_step);
             self.take_from_tip(size)
         }
+    }
+
+    /// Place the collection's first copied object: in the to-space block the
+    /// guess sized, taken now, or parked alone when the object is larger than
+    /// the guess. A collection that copies nothing into to-space takes no block.
+    fn first_to_space(&mut self, size: usize) -> *mut u8 {
+        if size > self.to_space_first_capacity {
+            return self.alloc_parked(size, Age::Old);
+        }
+        let start = pool_alloc(self.to_space_first_capacity, Age::Old);
+        self.install_block(Block {
+            start,
+            top: start,
+            capacity: self.to_space_first_capacity,
+        });
+        self.take_from_tip(size)
     }
 
     /// Park the tip and install an empty tip of `capacity` and `age`.
@@ -1686,15 +1712,24 @@ impl Heap {
     /// collection's from-space is the young blocks; a major collection's is
     /// every block (`next_generation`).
     ///
-    /// The to-space block's capacity is a guess, at least the smallest tip: the
-    /// old bytes for a major collection, the bytes the last minor collection
-    /// copied for a minor one (a major's much larger copy says nothing about
-    /// what the young generation keeps). A copy that outgrows the guess takes
-    /// overflow blocks sized for the overflow (`bump_to_space`), so the room a
-    /// wrong guess leaves unused is bounded by the overflow, not by the guess;
-    /// a huge object parks alone. A wrong guess costs a block, never
-    /// correctness. The scan reads a worklist of copied objects, not an
-    /// address, so to-space needs no contiguity.
+    /// To-space has two regions. List cells are copied into a cell region of
+    /// their own (`gc::cells`), spine first, and scanned there by address;
+    /// every other copy goes to the object to-space and, if it holds edges,
+    /// onto the worklist. Each region takes its first block when its first
+    /// copy is made, so a collection that copies nothing into a region takes
+    /// no block for it.
+    ///
+    /// The two regions' first blocks split one guess, at least the smallest
+    /// tip each: for a major collection the old bytes, for a minor one the
+    /// bytes the last minor collection copied (a major's much larger copy says
+    /// nothing about what the young generation keeps). The guess is capped at
+    /// the table's last entry before the split, so the two first blocks
+    /// together are no larger than one; cells take their share of it and
+    /// everything else the rest. A copy that
+    /// outgrows the guess takes overflow blocks sized for the overflow
+    /// (`bump_to_space`), so the room a wrong guess leaves unused is bounded by
+    /// the overflow, not by the guess; a huge object parks alone. A wrong guess
+    /// costs a block, never correctness.
     ///
     /// The collection writes its statistics once, into `stats`. Every root
     /// holds its forwarded value on return. A root that is not a pointer into
@@ -1735,10 +1770,11 @@ impl Heap {
         );
         let generation = self.next_generation();
         let from_space = FromSpace::of(generation);
-        let to_capacity_guess = match generation {
-            Generation::Major => self.live_baseline,
-            Generation::Minor => self.last_minor_copied_bytes,
+        let (guess, cell_share) = match generation {
+            Generation::Major => (self.live_baseline, self.old_cell_bytes),
+            Generation::Minor => (self.last_minor_copied_bytes, self.last_minor_cell_bytes),
         };
+        let (to_capacity_guess, cell_guess) = split_guess(guess, cell_share);
         *stats = GcStats {
             generation,
             young_bytes: self.young_bytes() as u64,
@@ -1757,17 +1793,13 @@ impl Heap {
         } else {
             SIZE_TABLE[0]
         };
-        let to_start = pool_alloc(to_capacity, Age::Old);
-        self.install_block(Block {
-            start: to_start,
-            top: to_start,
-            capacity: to_capacity,
-        });
+        self.to_space_first_capacity = to_capacity;
+        self.install_block(Block::EMPTY);
         stats.to_space_guess_bytes = to_capacity as u64;
         let schemas_handle = self.schemas.clone();
 
         let schemas = schemas_handle.borrow();
-        let mut tracer = Tracer::new(from_space, self, &schemas);
+        let mut tracer = Tracer::new(from_space, self, &schemas, cell_guess);
         tracer.read_open_holes(generation);
         roots.forward_into(&mut RootForwarder::new(&mut tracer));
         tracer.scan();
@@ -1776,6 +1808,7 @@ impl Heap {
         // the copy parked, so its fill is what the collection copied.
         stats.copied_objects = copied.copied();
         stats.scanned_objects = copied.scanned;
+        stats.copied_cells = copied.cells;
         stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
         drop(schemas);
@@ -1792,11 +1825,14 @@ impl Heap {
         self.retire_to_space_as_old();
         match generation {
             Generation::Major => {
+                self.old_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline = stats.copied_bytes as usize;
                 self.old_objects = copied.kept();
                 self.old_after_last_major = self.live_baseline;
             }
             Generation::Minor => {
+                self.old_cell_bytes += copied.cells as usize * 16;
+                self.last_minor_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline += stats.copied_bytes as usize;
                 self.old_objects += copied.kept();
                 self.last_minor_copied_bytes = stats.copied_bytes as usize;
@@ -1838,14 +1874,24 @@ impl Heap {
         CollectedBlocks::new(&self.from_blocks, &self.old_blocks[self.retired_from..])
     }
 
-    /// Make the blocks a collection copied into old: its tip, unless it holds
-    /// nothing, and the blocks the copy parked.
+    /// Park the cell blocks a collection filled beside the object blocks its
+    /// copy parked, so to-space is retired as one. A cell block is taken only
+    /// to hold a copy, so none is empty.
+    pub(super) fn park_cell_blocks(&mut self, blocks: &mut Vec<Block>) {
+        for block in blocks.drain(..) {
+            debug_assert!(block.fill() > 0, "a cell block is taken only to hold a copy");
+            self.park(block);
+        }
+    }
+
+    /// Make the blocks a collection copied into old: its tip, if the copy
+    /// took one, and the blocks the copy parked. A block is taken only to hold
+    /// a copy, so none is empty.
     fn retire_to_space_as_old(&mut self) {
         self.retired_from = self.old_blocks.len();
         let tip = self.current_block();
-        if tip.fill() == 0 {
-            tip.release();
-        } else {
+        if !tip.start.is_null() {
+            debug_assert!(tip.fill() > 0, "a to-space block is taken only to hold a copy");
             self.old_blocks.push(tip);
         }
         self.old_blocks.append(&mut self.young_blocks);
@@ -2118,4 +2164,14 @@ impl Edit {
             puts: None,
         }
     }
+}
+
+/// The first-block guesses of a collection's object to-space and cell region,
+/// split from one guess of what it copies, `cell_share` of it cells. The guess
+/// is capped at the table's last entry before the split, so the two first
+/// blocks together are no larger than one.
+pub(super) fn split_guess(guess: usize, cell_share: usize) -> (usize, usize) {
+    let guess = guess.min(SIZE_TABLE[SIZE_TABLE.len() - 1]);
+    let cells = cell_share.min(guess);
+    (guess - cells, cells)
 }

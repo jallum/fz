@@ -3,8 +3,10 @@
 
 use super::super::Heap;
 use super::super::schema::SchemaRegistry;
+use super::cells::CellSpace;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
 use super::{CopiedCounts, CopiedObject, FromSpace};
+use crate::any_value::ListCons;
 use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, object_size_of_kind};
 use crate::bits::BinView;
 use std::ptr::{copy_nonoverlapping, read, write};
@@ -17,40 +19,54 @@ pub(in super::super) struct Tracer<'a> {
     pub(super) heap: &'a mut Heap,
     pub(super) schemas: &'a SchemaRegistry,
     pub(super) worklist: Vec<CopiedObject>,
+    pub(super) cells: CellSpace,
     leaves: u64,
     scalar_boxes: u64,
 }
 
 impl<'a> Tracer<'a> {
-    pub(in super::super) fn new(from_space: FromSpace, heap: &'a mut Heap, schemas: &'a SchemaRegistry) -> Self {
+    pub(in super::super) fn new(
+        from_space: FromSpace,
+        heap: &'a mut Heap,
+        schemas: &'a SchemaRegistry,
+        cell_guess: usize,
+    ) -> Self {
         let worklist = std::mem::take(&mut heap.worklist);
+        let cells = CellSpace::new(std::mem::take(&mut heap.cell_blocks), cell_guess);
         Self {
             from_space,
             heap,
             schemas,
             worklist,
+            cells,
             leaves: 0,
             scalar_boxes: 0,
         }
     }
 
-    /// What the collection copied. Every object with edges went through the
-    /// worklist, so its length is the count the scan visited; a leaf, a view
-    /// and a root's scalar box were counted as they were copied. The worklist
+    /// What the collection copied. The scan visited the cell region's cells
+    /// and every object the worklist held; a leaf, a view, a struct or map
+    /// node holding only immediates, and a root's scalar box were counted as
+    /// they were copied. The worklist
     /// goes back to the heap emptied, with the capacity it grew to.
     pub(in super::super) fn finish(self) -> CopiedCounts {
         let Self {
             heap,
             mut worklist,
+            cells,
             leaves,
             scalar_boxes,
             ..
         } = self;
-        let scanned = worklist.len() as u64;
+        let objects = worklist.len() as u64;
         worklist.clear();
         heap.worklist = worklist;
+        let (mut blocks, cells) = cells.finish();
+        heap.park_cell_blocks(&mut blocks);
+        heap.cell_blocks = blocks;
         CopiedCounts {
-            scanned,
+            scanned: objects + cells,
+            cells,
             leaves,
             scalar_boxes,
         }
@@ -121,6 +137,10 @@ impl<'a> Tracer<'a> {
     fn moving_object(&self, word: u64) -> Option<*mut u8> {
         let packing = AnyValueRefPacking::current();
         let addr = packing.raw_address(word) as *mut u8;
+        debug_assert!(
+            !self.cells.holds(addr),
+            "{addr:p} lies in the cell region while it is being forwarded"
+        );
         (!addr.is_null() && self.from_space.moves(self.heap, addr, packing.is_literal(word))).then_some(addr)
     }
 
@@ -136,6 +156,9 @@ impl<'a> Tracer<'a> {
         if let Some(forwarded) = forwarded_target(p, kind) {
             return forwarded;
         }
+        if kind == ValueKind::LIST {
+            return self.copy_spine(p);
+        }
         let schemas = self.schemas;
         let size =
             unsafe { object_size_of_kind(kind, p, |schema_id| schemas.get(schema_id).allocation_payload_size()) };
@@ -147,13 +170,15 @@ impl<'a> Tracer<'a> {
 
     /// Leave the copy at `copy` with nothing for the scan to do, or list it.
     /// A bitstring, a BinRef or a resource holds no edge. A view's one edge
-    /// names a BinRef, a leaf, so it is forwarded now. Anything else waits on
-    /// the worklist.
+    /// names a BinRef, a leaf, so it is forwarded now. A struct or map node
+    /// whose every field, key and value is an immediate holds nothing a
+    /// collection moves. Anything else waits on the worklist.
     #[inline(always)]
     fn finish_copy(&mut self, copy: *mut u8, kind: ValueKind) {
         match kind {
             ValueKind::BITSTRING | ValueKind::BINREF | ValueKind::RESOURCE => self.leaves += 1,
             ValueKind::BINVIEW => self.finish_view(copy),
+            ValueKind::STRUCT | ValueKind::MAP if !self.has_movable_edge(copy, kind) => self.leaves += 1,
             _ => self.worklist.push(CopiedObject { ptr: copy, kind }),
         }
     }
@@ -180,6 +205,55 @@ impl<'a> Tracer<'a> {
         write_forwarding_marker(p, ValueKind::BINREF, copy);
         self.leaves += 1;
         copy
+    }
+
+    /// Copy the cell at `p` into the cell region, then each cell its tail
+    /// leads to that this collection moves and has not copied yet, each into
+    /// the next slot. Every copy's tail is final when this returns, so the scan
+    /// of a cell reads only its head.
+    #[inline(always)]
+    fn copy_spine(&mut self, p: *mut u8) -> *mut u8 {
+        let from = self.from_space;
+        let first = self.copy_cell(p);
+        let mut copy = first as *mut ListCons;
+        let (mut cursor, mut end) = self.cells.window();
+        loop {
+            let cons = unsafe { &mut *copy };
+            let link = cons.link();
+            let tail = link.tail_cell_addr() as *mut u8;
+            if tail.is_null() || !from.moves(self.heap, tail, false) {
+                break;
+            }
+            if let Some(forwarded) = forwarded_target(tail, ValueKind::LIST) {
+                cons.relink_for_gc(link, forwarded as u64);
+                break;
+            }
+            let next = if cursor.wrapping_add(16) <= end {
+                let next = cursor;
+                cursor = unsafe { cursor.add(16) };
+                next
+            } else {
+                self.cells.set_cursor(cursor);
+                let next = self.cells.bump_new_block();
+                (cursor, end) = self.cells.window();
+                next
+            };
+            unsafe { copy_words::<2>(tail, next) };
+            write_forwarding_marker(tail, ValueKind::LIST, next);
+            cons.relink_for_gc(link, next as u64);
+            copy = next as *mut ListCons;
+        }
+        self.cells.set_cursor(cursor);
+        first
+    }
+
+    /// Copy one cell into the cell region and leave its forwarding marker.
+    #[inline(always)]
+    fn copy_cell(&mut self, p: *mut u8) -> *mut u8 {
+        let dst = self.cells.bump();
+        unsafe { copy_words::<2>(p, dst) };
+        write_forwarding_marker(p, ValueKind::LIST, dst);
+        dst
     }
 
     fn copy_scalar_box(&mut self, p: *mut u8) -> *mut u8 {
