@@ -1850,6 +1850,7 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
             ("started", &ledger.started),
             ("already_pending", &ledger.already_pending),
             ("reparked", &ledger.reparked),
+            ("retracted", &ledger.retracted),
         ]
         .into_iter()
         .enumerate()

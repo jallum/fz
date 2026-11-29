@@ -11,46 +11,16 @@ fn waits(pairs: &[(&'static str, Answerer<u32>)]) -> StandingWaits<&'static str,
         .collect()
 }
 
-/// Every job that names `producer` in its standing waits, read off `waits_for`.
-fn dependents_by_scan(index: &Index, jobs: &[u32], producer: u32) -> Vec<u32> {
-    jobs.iter()
-        .copied()
-        .filter(|job| index.waits_for(job).producers().any(|p| *p == producer))
-        .collect()
-}
-
-/// The reverse map is the inverse of the standing waits after every
-/// replacement, narrowing, widening and clearing of a job's waits.
+/// The blocked set follows each job's latest completion: waits standing put a
+/// job in it, an empty wait set takes it out.
 #[test]
-fn dependents_always_mirror_the_producers_of_the_standing_waits() {
-    let jobs = [1_u32, 2, 3, 4];
-    let mut index = Index::new();
-    let steps: Vec<(u32, StandingWaits<&'static str, u32>)> = vec![
-        (1, waits(&[("a", Answerer::Job(3)), ("b", Answerer::Job(4))])),
-        (2, waits(&[("a", Answerer::Job(3))])),
-        (
-            1,
-            waits(&[
-                ("b", Answerer::Job(4)),
-                ("c", Answerer::Nobody),
-                ("x", Answerer::External),
-            ]),
-        ),
-        (2, waits(&[])),
-        (3, waits(&[("d", Answerer::Job(4)), ("e", Answerer::Job(1))])),
-        (1, waits(&[("a", Answerer::Job(3)), ("a2", Answerer::Job(3))])),
-        (3, waits(&[])),
-    ];
-    for (job, next) in steps {
-        index.replace_waits(job, next);
-        for producer in jobs {
-            let mut stored = index.dependents_of(&producer).copied().collect::<Vec<_>>();
-            stored.sort();
-            assert_eq!(
-                stored,
-                dependents_by_scan(&index, &jobs, producer),
-                "dependents of {producer} after job {job} replaced its waits"
-            );
-        }
-    }
+fn the_blocked_set_follows_the_standing_waits() {
+    let mut deps = Index::new();
+    deps.replace_waits(3, waits(&[("foo", Answerer::External)]));
+    deps.replace_waits(4, StandingWaits::default());
+    assert_eq!(deps.blocked_jobs().copied().collect::<Vec<_>>(), vec![3]);
+    assert!(deps.is_waited(&3));
+    deps.replace_waits(3, StandingWaits::default());
+    assert_eq!(deps.blocked_jobs().count(), 0);
+    assert!(!deps.is_waited(&3));
 }
