@@ -1863,9 +1863,9 @@ fn a_struct_header_field_that_does_not_fit_holds_the_ask_the_schema_value() {
 }
 
 #[test]
-fn a_struct_that_is_not_a_map_leaves_its_key_count_to_the_schema() {
+fn a_tuple_header_holds_its_arity_where_a_struct_keeps_its_key_count() {
     let header = struct_header_word(4, StructName::Anonymous, 3, 48);
-    assert_eq!(struct_map_keys_of_header(header), None);
+    assert_eq!(struct_map_keys_of_header(header), Some(3));
     assert_eq!(struct_words_of_header(header), Some(6));
     assert_eq!(header & STRUCT_HEADER_NAMED_MASK, 0);
 }

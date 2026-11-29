@@ -78,6 +78,7 @@ use super::list_reuse::{ReuseLane, emit_list_reuse};
 use super::map_count::emit_map_count;
 use super::prim::bit_len_of_header;
 use super::scalar_box::{BoxLane, emit_scalar_box};
+use super::tuple_row::{emit_tuple_elem, emit_tuple_put, emit_tuple_size};
 use super::*;
 use cranelift_codegen::ir::{
     self, BlockArg, InstBuilder, InstructionData, MemFlagsData, Opcode, ValueDef,
@@ -98,8 +99,8 @@ use fz_runtime::ir_runtime::{
     fz_op_gte_bb, fz_op_gte_ff, fz_op_gte_ii, fz_op_identical, fz_op_identical_ii, fz_op_lt_bb, fz_op_lt_ff,
     fz_op_lt_ii, fz_op_lte_bb, fz_op_lte_ff, fz_op_lte_ii, fz_op_mul_ii, fz_op_neg_f, fz_op_neg_i, fz_op_neq,
     fz_op_neq_bb, fz_op_neq_ff, fz_op_neq_ii, fz_op_not_identical, fz_op_not_identical_ii, fz_op_sub_ii,
-    fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_int,
-    fz_value_cmp_ref, fz_value_eq_raw_const,
+    fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref, fz_tuple_elem, fz_tuple_put, fz_tuple_size,
+    fz_type_of, fz_unbox_atom, fz_unbox_int, fz_value_cmp_ref, fz_value_eq_raw_const,
 };
 
 /// What a recipe computed, in one of the three shapes.
@@ -107,7 +108,16 @@ use fz_runtime::ir_runtime::{
 pub(crate) enum Emitted {
     Value(ir::Value),
     Condition(ir::Value),
-    Checked { value: ir::Value, failed: ir::Value },
+    Checked {
+        value: ir::Value,
+        failed: ir::Value,
+    },
+    /// A field read as the word a container stores and the kind it stores it
+    /// as, both `I64`: `CodegenValue::Stored`.
+    Stored {
+        word: ir::Value,
+        kind: ir::Value,
+    },
 }
 
 type InPlace = fn(&mut FunctionBuilder<'_>, &[ir::Value]) -> Option<Emitted>;
@@ -133,6 +143,14 @@ enum Emit {
     /// runtime function on a cold path, so it needs the body that declares the
     /// import.
     AtomCompare,
+    /// A tuple copied with one field replaced: it places the copy through the
+    /// runtime and writes the field in place, so it needs the body.
+    TuplePut,
+    /// A tuple's arity from its header word, calling the runtime function on
+    /// a cold path, so it needs the body that declares the import.
+    TupleSize,
+    /// A tuple's field by index, as its stored word and kind.
+    TupleElem,
     /// The entry count of a map or struct from its header word, calling the
     /// runtime function on a cold path, so it needs the body that declares the
     /// import.
@@ -490,6 +508,31 @@ pub(crate) const RECIPES: &[Recipe] = &[
     atom_compare!(fz_value_cmp_ref),
     // The entry count of a map or struct.
     map_count!(fz_map_count),
+    // Tuples: the arity from the header word and the field layout.
+    Recipe {
+        symbol: {
+            let _: unsafe extern "C" fn(_, _) -> _ = fz_tuple_size;
+            stringify!(fz_tuple_size)
+        },
+        arity: 2,
+        emit: Emit::TupleSize,
+    },
+    Recipe {
+        symbol: {
+            let _: unsafe extern "C" fn(_, _, _) -> _ = fz_tuple_elem;
+            stringify!(fz_tuple_elem)
+        },
+        arity: 3,
+        emit: Emit::TupleElem,
+    },
+    Recipe {
+        symbol: {
+            let _: unsafe extern "C" fn(_, _, _, _, _) -> _ = fz_tuple_put;
+            stringify!(fz_tuple_put)
+        },
+        arity: 5,
+        emit: Emit::TuplePut,
+    },
     // Float comparison. `NotEqual` is Cranelift's unordered-or-not-equal and
     // the rest are ordered, which is how Rust's `!=`, `<`, `<=`, `>`, `>=` and
     // `==` treat a NaN.
@@ -572,7 +615,7 @@ pub(crate) fn emit_inline(b: &mut FunctionBuilder<'_>, symbol: &str, args: &[ir:
         }
         // The symbol is also called from sites that have no body to host the
         // cold call: they get the runtime function.
-        Emit::AtomCompare | Emit::MapCount => None,
+        Emit::AtomCompare | Emit::MapCount | Emit::TuplePut | Emit::TupleSize | Emit::TupleElem => None,
         Emit::Cell(_) | Emit::Reuse(_) | Emit::Struct | Emit::Map | Emit::Closure | Emit::Box(_) | Emit::Slice => {
             panic!(
                 "`{symbol}` places an object; ask for it through `emit_cell`, `emit_reuse`, `emit_box`, `emit_slice` or `emit_object`"
@@ -593,6 +636,9 @@ pub(crate) fn emit_in_body<M: cranelift_module::Module>(
         Emit::BinaryCompare(which) => Some(Emitted::Condition(emit_binary_compare(body, which, args))),
         Emit::AtomCompare => emit_atom_compare(body, args),
         Emit::MapCount => Some(Emitted::Value(emit_map_count(body, args))),
+        Emit::TuplePut => Some(Emitted::Value(emit_tuple_put(body, args))),
+        Emit::TupleSize => Some(emit_tuple_size(body, args)),
+        Emit::TupleElem => Some(emit_tuple_elem(body, args)),
         _ => emit_inline(body.b, symbol, args),
     }
 }
@@ -616,7 +662,13 @@ pub(crate) fn emit_cell<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Cell(lane) => emit_list_cell(body, lane, args),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
+        Emit::InPlace(_)
+        | Emit::BinaryCompare(_)
+        | Emit::AtomCompare
+        | Emit::MapCount
+        | Emit::TuplePut
+        | Emit::TupleSize
+        | Emit::TupleElem => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Reuse(_) => panic!("`{symbol}` reuses or places a list cell; ask for it through `emit_reuse`"),
@@ -649,7 +701,13 @@ pub(crate) fn emit_reuse<M: cranelift_module::Module>(
         Emit::Reuse(lane) => emit_list_reuse(body, lane, args, |body, value| {
             constant_of(body.b, value).unwrap_or_else(|| panic!("`{symbol}` needs its permission constant"))
         }),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
+        Emit::InPlace(_)
+        | Emit::BinaryCompare(_)
+        | Emit::AtomCompare
+        | Emit::MapCount
+        | Emit::TuplePut
+        | Emit::TupleSize
+        | Emit::TupleElem => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Cell(_) => panic!("`{symbol}` places a list cell; ask for it through `emit_cell`"),
@@ -679,7 +737,13 @@ pub(crate) fn emit_box<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Box(lane) => emit_scalar_box(body, lane, args),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
+        Emit::InPlace(_)
+        | Emit::BinaryCompare(_)
+        | Emit::AtomCompare
+        | Emit::MapCount
+        | Emit::TuplePut
+        | Emit::TupleSize
+        | Emit::TupleElem => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Cell(_) => panic!("`{symbol}` places a list cell; ask for it through `emit_cell`"),
@@ -710,7 +774,13 @@ pub(crate) fn emit_slice<M: cranelift_module::Module>(
     );
     match row.emit {
         Emit::Slice => emit_binary_slice(body, args),
-        Emit::InPlace(_) | Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
+        Emit::InPlace(_)
+        | Emit::BinaryCompare(_)
+        | Emit::AtomCompare
+        | Emit::MapCount
+        | Emit::TuplePut
+        | Emit::TupleSize
+        | Emit::TupleElem => {
             panic!("`{symbol}` answers in place; ask for it through `emit_in_body`")
         }
         Emit::Cell(_) => panic!("`{symbol}` places a list cell; ask for it through `emit_cell`"),
@@ -760,6 +830,9 @@ pub(crate) fn emit_object<M: cranelift_module::Module>(
         | Emit::BinaryCompare(_)
         | Emit::AtomCompare
         | Emit::MapCount
+        | Emit::TuplePut
+        | Emit::TupleSize
+        | Emit::TupleElem
         | Emit::Cell(_)
         | Emit::Reuse(_)
         | Emit::Box(_)

@@ -1468,9 +1468,9 @@ fn a_tuple_copy_counts_at_a_tuple_site_and_in_the_struct_figure() {
     let mut process = Box::new(Process::new(schemas));
     let process_ptr: *mut Process = &mut *process;
     let tuple = tuple_ref(&mut process, pair, &[AnyValue::int(7), AnyValue::int(8)]);
-    let value = process.heap.box_any_value_ref(AnyValue::int(5));
+    let value = Stored::of(AnyValue::int(5));
 
-    fz_tuple_put(process_ptr, tuple.raw_word(), 0, value.raw_word());
+    fz_tuple_put(process_ptr, tuple.raw_word(), 0, value.word, value.kind);
 
     let node = &process.node;
     assert_eq!(node.reuse_stats(ReuseKind::Tuple), ReuseStat { hits: 0, misses: 1 });
@@ -1518,10 +1518,17 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
         .heap
         .alloc_list_cons_int(3, AnyValueRef::empty_list())
         .expect("list");
-    let integer = process.heap.box_any_value_ref(AnyValue::int(5));
+    let integer = Stored::of(AnyValue::int(5));
+    let list_value = Stored::of(AnyValue::from_ref(list).expect("list value"));
 
-    let replaced =
-        AnyValueRef::from_raw_word(fz_tuple_put(process_ptr, tuple.raw_word(), 1, list.raw_word())).expect("tuple ref");
+    let replaced = AnyValueRef::from_raw_word(fz_tuple_put(
+        process_ptr,
+        tuple.raw_word(),
+        1,
+        list_value.word,
+        list_value.kind,
+    ))
+    .expect("tuple ref");
     assert_ne!(replaced.raw_word(), tuple.raw_word(), "the update is a copy");
     assert_eq!(fz_tuple_size(process_ptr, replaced.raw_word()), 2);
     let read = |tuple: AnyValueRef, index| {
@@ -1535,14 +1542,25 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
     );
     assert_eq!(read(tuple, 1).load_int(), Ok(8), "the original keeps its field");
 
-    let again = AnyValueRef::from_raw_word(fz_tuple_put(process_ptr, replaced.raw_word(), 0, integer.raw_word()))
-        .expect("tuple ref");
+    let again = AnyValueRef::from_raw_word(fz_tuple_put(
+        process_ptr,
+        replaced.raw_word(),
+        0,
+        integer.word,
+        integer.kind,
+    ))
+    .expect("tuple ref");
     assert_eq!(read(again, 0).load_int(), Ok(5));
     assert_eq!(read(replaced, 0).load_int(), Ok(7));
 
-    for outside in [(tuple.raw_word(), 2), (tuple.raw_word(), -1), (integer.raw_word(), 0)] {
+    let not_a_tuple = process.heap.box_any_value_ref(AnyValue::int(5));
+    for outside in [
+        (tuple.raw_word(), 2),
+        (tuple.raw_word(), -1),
+        (not_a_tuple.raw_word(), 0),
+    ] {
         assert_eq!(
-            fz_tuple_put(process_ptr, outside.0, outside.1, integer.raw_word()),
+            fz_tuple_put(process_ptr, outside.0, outside.1, integer.word, integer.kind),
             nil_atom_ref().raw_word(),
             "outside the tuple the answer is nil"
         );

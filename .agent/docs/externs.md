@@ -59,7 +59,7 @@ marshalling code rather than being consumed at the front door. `integer` and
 not interchangeable, though — see the register banks below.
 
 **An fz extern's answer is one scalar or one value reference, declared as the
-type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, any) ::
+type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, stored_value) ::
 tuple` and `fz_binary_part(binary, integer, integer) :: binary` all answer one word
 that the caller reads at the declared type; `any` is for a word whose type the
 declaration cannot name. A tuple return is refused only for the `C` ABI, whose
@@ -306,9 +306,13 @@ lowering of an `extern "C" defp` declaration (`lower_extern_generic`,
 declares no import; a symbol with no row, or a row that declines the instance,
 emits the call.
 
-A row answers in one of three shapes (`Emitted`) and no others:
+A row answers in one of four shapes (`Emitted`) and no others:
 
 - `Value`: one word or float, in the lane the function returns.
+- `Stored`: a value as the pair a container holds, its raw word and its kind
+  (`CodegenValue::Stored`), for a function that answers `any` and reads the value
+  out of a field it does not own, so no reference is built for the caller to
+  decode again. `fz_tuple_elem` answers it.
 - `Condition`: an `I8` the next branch uses directly. It is a
   `CodegenValue::Condition` when every use of the variable is a branch
   (`VarUses::branch_only`), the atom boolean otherwise (`condition_value`).
@@ -402,6 +406,24 @@ structs (shared, and past each header field), and each with the literal bit. The
 whose map or struct this function made does not reach the row: it is the
 constant `fold_map_count` gives (the `map_size_const` target, which is the
 empty loop), see [the map literal](any-value.md).
+
+The three tuple primitives are rows too, `Emit::TupleSize`, `Emit::TupleElem`
+and `Emit::TuplePut`, because each may call the runtime. `native_codegen/tuple_row.rs`
+emits them. A tuple's arity is the key count field of its header
+(`STRUCT_HEADER_KEY_COUNT_SHIFT`; see [any-value.md](any-value.md)), so the
+arity is a kind test, a load, a shift and a mask. A tuple of 8191 fields or
+more (`STRUCT_HEADER_ASK_SCHEMA`) and a named struct (the named bit) reach a
+cold block that calls `fz_tuple_size`. With the arity a field's word lies at
+`SlotLayout::slot_offset(0) + index * 8` and its kind byte `arity * 8 + index`
+after that. `fz_tuple_size` answers the arity, or -1 for any other value;
+`fz_tuple_elem` answers the field's word and kind (`Stored`), or `nil` outside
+the tuple; `fz_tuple_put(tuple, index, stored_value)` calls `fz_tuple_copy` to
+place the copy (counted at the same reuse site as `fz_tuple_put`) and stores
+the value's word and kind byte into it, `nil` outside the tuple. All three are
+total over what they are handed, as the runtime functions are; the interpreter
+and the cold path call the functions. `tuple_row_test` proves each row against its
+function at indices -1 to 9000 over tuples of 0 to 4 fields and of 8189 to 8192,
+named structs and values that are no tuple.
 
 A row that allocates is the other kind of row (`Emit::Cell`, `Emit::Reuse`, `Emit::Struct`,
 `Emit::Closure`, `Emit::Box`): it takes the
@@ -547,7 +569,8 @@ StoredValue  a parameter only: two integer words, the word a container stores
 
 A `stored_value` parameter is how a runtime helper takes a value of any kind
 without a box: `:maps.put` guards `is_map` and calls `fz_map_put(map,
-stored_value, stored_value)`, and `Map.delete` and `Map.has_key?` take their key the same
+stored_value, stored_value)`, `:erlang.setelement` calls `fz_tuple_put(tuple, integer,
+stored_value)`, and `Map.delete` and `Map.has_key?` take their key the same
 way, as do `fz_inspect`, `fz_inspect_with` (its value; the options stay a
 reference), `fz_value_cmp_ref`, the equality externs `fz_op_eq`,
 `fz_op_neq`, `fz_op_identical` and `fz_op_not_identical`, and the raise

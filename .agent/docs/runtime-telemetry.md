@@ -272,8 +272,9 @@ site's kind is `list`, `struct` or `tuple`.
   `fz_list_reuse_or_cons_parts` (`ListReuse`, a hit when the answer is the
   source cell), `fz_struct_copy` (`StructCopy`, a miss), `fz_struct_reuse_or_copy`
   (`StructReuse`, a hit when it answers the base and a miss when it copies) and
-  `fz_tuple_put` (`TupleCopy`, a miss of kind `tuple`). The interpreter has only
-  these.
+  `fz_tuple_put` and `fz_tuple_copy` (`TupleCopy`, a miss of kind `tuple`;
+  compiled code calls `fz_tuple_copy` and stores the field itself). The
+  interpreter has only these.
 
 ```text
 raw event:    fz.runtime.reuse_site

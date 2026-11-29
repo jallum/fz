@@ -41,6 +41,7 @@ impl Shape {
             Emitted::Value(_) => Shape::Value,
             Emitted::Condition(_) => Shape::Condition,
             Emitted::Checked { .. } => Shape::Checked,
+            Emitted::Stored { .. } => unreachable!("the tuple rows have their own test"),
         }
     }
 }
@@ -152,6 +153,7 @@ impl Jit {
                 Emitted::Value(value) => (value, None),
                 Emitted::Condition(condition) => (condition, None),
                 Emitted::Checked { value, failed } => (value, Some(failed)),
+                Emitted::Stored { .. } => unreachable!("a tuple row has its own test"),
             };
             let value = word_of(&mut b, value);
             b.ins().store(MemFlagsData::trusted(), value, *out, 0);
@@ -579,6 +581,7 @@ fn every_row_is_proved_against_its_runtime_function() {
         .chain(box_proofs().iter().map(|proof| proof.symbol))
         .chain(BINARY_COMPARISONS.iter().map(|(symbol, ..)| *symbol))
         .chain(ATOM_ROWS.iter().map(|(symbol, ..)| *symbol))
+        .chain(super::tuple_row::tuple_row_test::TUPLE_SYMBOLS)
         .chain([SLICE_SYMBOL, MAP_COUNT_SYMBOL])
         .chain(REUSE_SYMBOLS)
         .collect();

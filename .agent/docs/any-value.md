@@ -771,15 +771,21 @@ and admits every module.
 
 A struct's header word also holds two counts of its schema, written once at
 birth by `struct_header_word` and copied verbatim. Bits 6 to 18 hold the entry
-count of the struct read as a map, what `map_size` answers: a named struct's
-fields and the `__struct__` key (`struct_map_key_count`). Bits 19 to 31 hold the
-object's allocated size in 8-byte words, header included and rounded to the
-16-byte slot, as `struct_size_for_payload` places it. A field that does not fit
-below all ones (`STRUCT_HEADER_ASK_SCHEMA`, 8191) holds all ones, and so does
-the count of a struct that is not a map (a tuple or an internal schema): the
-reader asks the schema. `struct_map_keys_of_header` and `struct_words_of_header`
-answer each field or `None`, and the shifts are `STRUCT_HEADER_KEY_COUNT_SHIFT`
-and `STRUCT_HEADER_SIZE_SHIFT`, which generated code shares.
+count of a named struct read as a map, what `map_size` answers: its fields and
+the `__struct__` key (`struct_map_key_count`); for a tuple (a struct without the
+named bit) they hold its arity, so the tuple primitives read it from the header
+they already load. Bits 19 to 31 hold the object's allocated size in 8-byte
+words, header included and rounded to the 16-byte slot, as
+`struct_size_for_payload` places it. A field that does not fit below all ones
+(`STRUCT_HEADER_ASK_SCHEMA`, 8191) holds all ones, a tuple of 8191 fields or
+more among them: the reader asks the schema. `struct_map_keys_of_header` and
+`struct_words_of_header` answer each field or `None`, and the shifts are
+`STRUCT_HEADER_KEY_COUNT_SHIFT` and `STRUCT_HEADER_SIZE_SHIFT`, which generated
+code shares. The count field means a map's keys only where the named bit is set, so a
+reader of a map's count tests that bit (`map_size` of a value proved a map or
+struct) or the schema (`fz_map_size_of`) first. A tuple and an `Internal` schema
+are both anonymous, so the header cannot tell them apart: an `Internal` schema
+must never be a runtime value that a tuple row reads.
 
 A value of kind `STRUCT` is asked by its header. Its named bit (bit 5 of the
 header word, `STRUCT_HEADER_NAMED_MASK`) says its schema is a named struct's, so
@@ -1283,7 +1289,7 @@ cold path only (see [runtime-telemetry](runtime-telemetry.md)).
 The writers are `emit_list_reuse` and `Heap::reuse_or_alloc_list_cons_raw_kind` for
 list cells, `CodegenFn::rewrite_unshared_struct` and `fz_struct_reuse_or_copy` for
 structs, and `frame_young_or_copy` with `fz_frame_for_write` for frames.
-`fz_tuple_put` always copies. A binary holds bytes and no pointers, so a write into
+`fz_tuple_put` always copies, and compiled code reaches the same copy through `fz_tuple_copy`. A binary holds bytes and no pointers, so a write into
 one cannot make an old object point at a young one.
 
 The one exception is a destination fill, which cannot be copied because its

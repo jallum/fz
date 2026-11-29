@@ -10368,6 +10368,47 @@ fn typed_integer_arithmetic_and_comparison_declare_no_runtime_import() {
     }
 }
 
+/// `elem`, `tuple_size` and `put_elem` on a tuple the program cannot see are
+/// instructions in the function body: the runtime functions that define them
+/// are not declared, except `fz_tuple_size`, called only in a cold block for a
+/// tuple whose arity the header cannot hold, and `fz_tuple_copy`, the one
+/// allocation a put makes.
+#[test]
+fn elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_in_cold_blocks_and_to_copy() {
+    let clif = lowered_clif_of(
+        concat!(
+            "defmodule P do\n",
+            "  def go(t, i, n, acc), do: if(i == n, do: acc, else: go(put_elem(t, 0, i), i + 1, n, acc + elem(t, 1) + tuple_size(t)))\n",
+            "end\n",
+            "def main() do\n",
+            "  n = String.length(\"abc\")\n",
+            "  IO.inspect(P.go({n, 2, n}, 0, n, 0))\n",
+            "end\n",
+        ),
+        "go",
+    );
+    for runtime in ["fz_tuple_elem", "fz_tuple_put"] {
+        assert!(
+            !declares_import(&clif, runtime),
+            "{runtime} is inline, not called:\n{clif}"
+        );
+    }
+    let size_import = clif
+        .lines()
+        .find_map(|line| line.strip_prefix("; fn")?.strip_suffix(" = fz_tuple_size"))
+        .expect("the cold path declares fz_tuple_size");
+    let size_call = format!("= call fn{size_import}(");
+    let mut cold = false;
+    for line in clif.lines() {
+        if line.starts_with("block") && line.ends_with(':') {
+            cold = line.ends_with(" cold:");
+        }
+        if line.contains(&size_call) {
+            assert!(cold, "fz_tuple_size is called only in a cold block:\n{line}\n{clif}");
+        }
+    }
+}
+
 /// Two atoms the program makes from text, so no comparison folds: `walk` counts
 /// how often `condition` holds of them, branching on it.
 fn atom_comparison_program(condition: &str) -> String {
