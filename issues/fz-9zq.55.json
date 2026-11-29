@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.49"
+  ],
   "blocks": [],
   "created": "2026-11-29T17:19:03Z",
   "description": "Proposed by fz-engine after fz-9zq.49 (PR #1165), 2026-11-29.\n\nWorld::demand / Compiler::demand (src/compiler2/world.rs:954, compiler.rs:180, as of #1165) is a public production entry point whose own doc says it exists only for tests that seed jobs; it is the last producer of WorkStart::Unclassified.\n\nDone when: test seeding uses a cfg(test) helper or a named reason, the entry point leaves production, and WorkStart::Unclassified and its arms are deleted.\n\nOwner: fz-engine. Blocked by fz-9zq.49.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Seeding a job in a test goes through a named reason, so WorkStart::Unclassified goes",
   "type": "task",
-  "updated_at": "2026-11-29T17:19:03Z"
+  "updated_at": "2026-11-29T17:19:04Z"
 }

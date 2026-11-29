@@ -4,7 +4,8 @@
     "fz-9zq.46"
   ],
   "blocks": [
-    "fz-9zq.50"
+    "fz-9zq.50",
+    "fz-9zq.55"
   ],
   "created": "2026-11-29T14:07:49Z",
   "description": "Owner: fz-engine. Found by the fz-9zq.46 follow-up probe on #1147 (fz-probes/zq46/fold/paper.md).\n\nThe reparked ledger files three different causes under one label:\n- missing-gate: 119,407\n- missing-read: 1,080\n- standing-wait: 1,269\n\nDone when each park site records its own cause, so the effect of the wake-readiness fix shows in telemetry. This lands before that ticket.\n\n## Folded in: each job start names its cause\nProposed while tracing #1147's rises. Today a job start has no cause field, so fz-probes/zq46/rise/paper.md inferred causes from the last wake. This is the same telemetry question as the repark cause: why did this job run or park?\nDone also requires: every job-start event carries its cause (a first demand, or a wake by a named producer), so a trace reads causes directly instead of inferring them.",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "Each job start and repark names its cause in telemetry",
   "type": "task",
-  "updated_at": "2026-11-29T14:14:18Z"
+  "updated_at": "2026-11-29T17:19:04Z"
 }
