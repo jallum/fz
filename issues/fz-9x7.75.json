@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:02:00Z",
+  "description": "Found by GC while inventorying fz-9x7.73 (withdrawn), 2026-11-29. Verified: the predicate exists at src/compiler2/native_codegen/fn_ctx.rs:750.\n\nIt tests the kind range REF..=0xE, which includes DESTINATION (0xB) and the unassigned tag (0xC). The runtime's is_boxed_scalar is REF, INT and FLOAT only. Callers: closure.rs:252 and :314, frame.rs:87, fn_ctx.rs:742.\n\nFirst step: a probe of whether a destination can reach any of those callers. If it can, that is a bug to fix. If it cannot, tighten the test to is_boxed_scalar's set anyway, so the codegen predicate and the runtime's are one set.\nDone when: the predicate is the runtime's set (one authority), and a codegen test covers a destination capture.\nOwner: GC.",
+  "id": "fz-9x7.75",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 3,
+  "status": "open",
+  "title": "kind_names_its_slot admits only the kinds that name a slot",
+  "type": "bug",
+  "updated_at": "2026-11-29T20:02:00Z"
+}
