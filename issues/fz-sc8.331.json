@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T02:37:22Z",
+  "description": "Proposed by Bugs and Cleanup (2026-11-28) from the fz-sc8.330 research, filed by the Coordinator. Evidence: /Users/j5n/Workspace/fz-probes/s330/facts.md, \"Why Enum\".\n\nGap: `Map.new([1])` raises ArgumentError (badarg) in Elixir, because :maps.from_list/1 rejects a non-pair element. fz raises FunctionClauseError in :maps.build/3 (lib/maps.fz:273-275, whose clauses accept only lists of pairs). Seen on develop and in the sc8.330 prototype.\n\nWhat: :maps.from_list/1 given a list holding a non-pair element raises ArgumentError, with OTP's badarg reason, as fz-mue.90 established for BIFs: catch sees :badarg, rescue sees ArgumentError. If the element is proven a non-pair at compile time, the diagnostic is raised then, per the user's rule.\n\nDone when: a fixture calling Map.new/1 and :maps.from_list/1 on [1], [{:a, 1}, 2] and a non-proper list prints Elixir's exception struct, message and catch reason on interp, run and build.\n\nPlacement: map work, so it goes on the map PR stack (JSON stewards it; send \"intends to touch\" first). Not on #791's path.\n\nDuplicate search (bw list --all: from_list, badarg, FunctionClause, ArgumentError, build/3): fz-mue.7 and fz-mue.90 are closed and different; fz-mue.124 and fz-mue.115 are different bugs.",
+  "id": "fz-sc8.331",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": ":maps.from_list of a non-pair raises ArgumentError, as in OTP",
+  "type": "bug",
+  "updated_at": "2026-11-29T02:37:22Z"
+}
