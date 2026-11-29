@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T00:47:33Z",
+  "description": "From: Optimize (2026-11-28). Follow-up to fz-sc8.310; the user approved it (decision 3 of https://claude.ai/artifact/XD9qerFxPr6RcqPFGpb8qB).\n\nWhy: after fz-sc8.310, Process is 1328 B. Only 271 B of it are read or written on every spawn, park, wake and exit. The rest is used rarely or never:\n\n| Class | Bytes |\n|---|---|\n| Warm (used when a message arrives) | 336 |\n| Telemetry | 201 |\n| Cold | 329 |\n| Collection-only scratch | 168 |\n| Derivable | 16 |\n\nCensus: sc8.310 spike, section 9.4, and the page above.\n\nDone when:\n- The telemetry, cold and collection-scratch fields sit behind at most one lazily made pointer, or are not stored at all. That includes the derivable atom tables (read through `node`) and `raised` (used only by the interpreter).\n- A page first measures what the first message, the first try and the first GC then pay.\n- The census table is in the commit.\n- The fz-sc8.310 malloc guard still holds for a plain spawn, park and wake.",
+  "id": "fz-sc8.327",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A parked process's shell holds only what park and resume read",
+  "type": "task",
+  "updated_at": "2026-11-29T00:47:33Z"
+}
