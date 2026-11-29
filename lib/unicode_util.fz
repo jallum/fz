@@ -10,6 +10,18 @@ defmodule :unicode_util do
   of the chardata.
   """
 
+  # OTP's unicode:charlist(): codepoints, binaries and charlists, ending in a binary or [].
+  @typep charlist :: maybe_improper_list(integer | binary | charlist, binary | [])
+
+  # OTP's unicode:chardata(): a binary or a charlist.
+  @typep chardata :: charlist | binary
+
+  # OTP's unicode_util:gc(): a codepoint, or the codepoints of one cluster.
+  @typep grapheme_cluster :: integer | [integer]
+
+  # What cp/1 and gc/1 answer, as OTP specs them.
+  @typep next :: maybe_improper_list | {:error, chardata}
+
   @doc """
   Returns the first codepoint of `chardata` and the rest, `[]` when it is
   empty, or `{:error, rest}` when it begins with an invalid binary.
@@ -29,7 +41,7 @@ defmodule :unicode_util do
       #=> {:error, <<255>>}
 
   """
-  @spec cp(any) :: any
+  @spec cp(chardata) :: next
   def cp([c | _] = l) when is_integer(c) and c >= 0 and c <= 1_114_111, do: l
   def cp([list]), do: cp(list)
   def cp([list | r]), do: cpl(list, r)
@@ -38,7 +50,7 @@ defmodule :unicode_util do
   def cp(<<>>), do: []
   def cp(r) when is_binary(r), do: {:error, r}
 
-  @spec cpl(any, any) :: any
+  @spec cpl(chardata, chardata) :: next
   defp cpl([c], r) when is_integer(c) and c >= 0 and c <= 1_114_111, do: [c | cpl_1_cont(r)]
   defp cpl([c | t], r) when is_integer(c) and c >= 0 and c <= 1_114_111, do: [c | cpl_cont(t, r)]
   defp cpl([list], r), do: cpl(list, r)
@@ -48,21 +60,21 @@ defmodule :unicode_util do
   defp cpl(<<>>, r), do: cp(r)
   defp cpl(b, r) when is_binary(b), do: {:error, [b | r]}
 
-  @spec cpl_cont(any, any) :: any
+  @spec cpl_cont(chardata, chardata) :: maybe_improper_list
   defp cpl_cont([c | t], r) when is_integer(c), do: [c | cpl_cont2(t, r)]
   defp cpl_cont([l], r), do: cpl_cont(l, r)
   defp cpl_cont([l | t], r), do: cpl_cont(l, [t | r])
   defp cpl_cont([], r), do: cpl_1_cont(r)
   defp cpl_cont(t, r), do: [t | r]
 
-  @spec cpl_cont2(any, any) :: any
+  @spec cpl_cont2(chardata, chardata) :: maybe_improper_list
   defp cpl_cont2([c | t], r) when is_integer(c), do: [c | cpl_cont3(t, r)]
   defp cpl_cont2([l], r), do: cpl_cont2(l, r)
   defp cpl_cont2([l | t], r), do: cpl_cont2(l, [t | r])
   defp cpl_cont2([], r), do: cpl_1_cont2(r)
   defp cpl_cont2(t, r), do: [t | r]
 
-  @spec cpl_cont3(any, any) :: any
+  @spec cpl_cont3(chardata, chardata) :: maybe_improper_list
   defp cpl_cont3([c], r) when is_integer(c), do: [c | r]
   defp cpl_cont3([c | t], r) when is_integer(c), do: [c, t | r]
   defp cpl_cont3([l], r), do: cpl_cont3(l, r)
@@ -70,32 +82,32 @@ defmodule :unicode_util do
   defp cpl_cont3([], r), do: cpl_1_cont3(r)
   defp cpl_cont3(t, r), do: [t | r]
 
-  @spec cpl_1_cont(any) :: any
+  @spec cpl_1_cont(chardata) :: chardata
   defp cpl_1_cont([c | t]) when is_integer(c), do: [c | cpl_1_cont2(t)]
   defp cpl_1_cont([l]), do: cpl_1_cont(l)
   defp cpl_1_cont([l | t]), do: cpl_cont(l, t)
   defp cpl_1_cont(t), do: t
 
-  @spec cpl_1_cont2(any) :: any
+  @spec cpl_1_cont2(chardata) :: chardata
   defp cpl_1_cont2([c | t]) when is_integer(c), do: [c | cpl_1_cont3(t)]
   defp cpl_1_cont2([l]), do: cpl_1_cont2(l)
   defp cpl_1_cont2([l | t]), do: cpl_cont2(l, t)
   defp cpl_1_cont2(t), do: t
 
-  @spec cpl_1_cont3(any) :: any
+  @spec cpl_1_cont3(chardata) :: chardata
   defp cpl_1_cont3([c | _] = t) when is_integer(c), do: t
   defp cpl_1_cont3([l]), do: cpl_1_cont3(l)
   defp cpl_1_cont3([l | t]), do: cpl_cont3(l, t)
   defp cpl_1_cont3(t), do: t
 
-  @spec cp_no_bin(any) :: any
+  @spec cp_no_bin(chardata) :: maybe_improper_list | :binary_found
   defp cp_no_bin([c | _] = l) when is_integer(c), do: l
   defp cp_no_bin([list]), do: cp_no_bin(list)
   defp cp_no_bin([list | r]), do: cp_no_binl(list, r)
   defp cp_no_bin([]), do: []
   defp cp_no_bin(_), do: :binary_found
 
-  @spec cp_no_binl(any, any) :: any
+  @spec cp_no_binl(chardata, chardata) :: maybe_improper_list | :binary_found
   defp cp_no_binl([c], r) when is_integer(c), do: [c | cpl_1_cont(r)]
   defp cp_no_binl([c | t], r) when is_integer(c), do: [c | cpl_cont(t, r)]
   defp cp_no_binl([list], r), do: cp_no_binl(list, r)
@@ -126,7 +138,7 @@ defmodule :unicode_util do
       #=> []
 
   """
-  @spec gc(any) :: any
+  @spec gc(chardata) :: next
   def gc([] = r), do: r
   def gc([c] = r) when is_integer(c) and c >= 0 and c <= 1_114_111, do: r
 
@@ -167,7 +179,7 @@ defmodule :unicode_util do
   end
 
   # A Latin-1 codepoint keeps its tail untouched when the tail holds a binary.
-  @spec gc_latin1(integer, any) :: any
+  @spec gc_latin1(integer, chardata) :: next
   defp gc_latin1(c1, t1) do
     case cp_no_bin(t1) do
       [c2 | _] = t3 when is_integer(c2) and c2 >= 0 and c2 < 256 -> [c1 | t3]
@@ -180,10 +192,10 @@ defmodule :unicode_util do
   # The text grows by one codepoint at a time until the break rules end the
   # cluster before the newest one; the tail handed back is the chardata
   # before that lookahead codepoint, so a binary tail stays a binary.
-  @spec gc_1(any, integer) :: any
+  @spec gc_1(chardata, integer) :: next
   defp gc_1(rest, c), do: gc_grow(cp(rest), rest, <<c :: utf8>>, [c])
 
-  @spec gc_grow(any, any, binary, [integer]) :: any
+  @spec gc_grow(next, chardata, binary, [integer]) :: next
   defp gc_grow([c | t], rest, text, cps) do
     grown = <<text :: binary, c :: utf8>>
 
@@ -200,7 +212,7 @@ defmodule :unicode_util do
   defp gc_grow({:error, bad}, _rest, _text, cps), do: gc_cluster(cps, [bad])
   defp gc_grow([], rest, _text, cps), do: gc_cluster(cps, rest)
 
-  @spec gc_cluster([integer], any) :: any
+  @spec gc_cluster([integer], chardata) :: next
   defp gc_cluster([c], rest), do: [c | rest]
   defp gc_cluster(cps, rest), do: [:lists.reverse(cps) | rest]
 
