@@ -1991,7 +1991,34 @@ defmodule Enum do
 
   """
   @spec into(Enumerable.t(a), Collectable.t) :: any when a: term()
-  def into(enumerable, collectable) do
+  def into(%_{} = enumerable, collectable), do: into_collectable(enumerable, collectable)
+  def into(enumerable, %_{} = collectable), do: into_collectable(enumerable, collectable)
+
+  def into(enumerable, %{} = collectable) do
+    if map_size(collectable) == 0 do
+      into_map(enumerable)
+    else
+      into_map(enumerable, collectable)
+    end
+  end
+
+  def into(enumerable, collectable), do: into_collectable(enumerable, collectable)
+
+  @spec into_map(Enumerable.t({any, any})) :: map
+  defp into_map(%{} = enumerable), do: enumerable
+  defp into_map(enumerable) when is_list(enumerable), do: :maps.from_list(enumerable)
+  defp into_map(enumerable), do: enumerable |> to_list() |> :maps.from_list()
+
+  @spec into_map(Enumerable.t({any, any}), map) :: map
+  defp into_map(%{} = enumerable, collectable), do: Map.merge(collectable, enumerable)
+  defp into_map(enumerable, collectable) when is_list(enumerable), do: Map.merge(collectable, :maps.from_list(enumerable))
+
+  defp into_map(enumerable, collectable) do
+    reduce(enumerable, collectable, fn {key, value}, acc -> Map.put(acc, key, value) end)
+  end
+
+  @spec into_collectable(Enumerable.t(a), Collectable.t) :: Collectable.t when a: term()
+  defp into_collectable(enumerable, collectable) do
     {initial, collector} = Collectable.into(collectable)
     try do
       reduce(enumerable, initial, fn (entry, acc) -> collector.(acc, {:cont, entry}) end)

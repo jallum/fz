@@ -1,0 +1,20 @@
+[{1, :a}, {2, :b}, {3, :c}]
+[x: 1, y: 2]
+[{1, 1}, {2, 4}, {3, 9}]
+[{1, -1}, {2, -2}]
+[a: 5, b: 4]
+{40, 40, 21, 39}
+[a: 2, b: 1, c: 3]
+[a: 2, b: 1]
+[{1, 1}, {2, 2}, {9, :kept}]
+[a: 1]
+{ArgumentError, "argument error"}
+{ArgumentError, "argument error"}
+{ArgumentError, "collecting into a map requires {key, value} tuples, got: 1"}
+{ArgumentError, "argument error"}
+{3, [1, 2, 3]}
+true
+[1, 2, 3, 4, 5]
+37
+0
+[1, 2, 3]

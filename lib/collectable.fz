@@ -53,6 +53,9 @@ defimpl Collectable, for: Map do
         {:cont, {k, v}} -> Map.put(acc, k, v)
         :done -> acc
         :halt -> :ok
+        {:cont, other} ->
+          raise ArgumentError,
+                "collecting into a map requires {key, value} tuples, got: #{inspect(other)}"
       end
     end}
   end

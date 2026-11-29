@@ -44,7 +44,8 @@ defmodule MapSet do
 
   """
   @spec new(Enumerable.t(a)) :: t when a: term()
-  def new(enumerable), do: Enum.reduce(enumerable, new(), fn x, set -> put(set, x) end)
+  def new(%MapSet{} = set), do: set
+  def new(enumerable), do: %MapSet{map: :maps.from_list(Enum.map(enumerable, fn x -> {x, []} end))}
 
   @doc """
   Adds `value` to `set`; a value already present leaves the set unchanged.
