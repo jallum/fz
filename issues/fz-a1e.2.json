@@ -4,14 +4,16 @@
     "fz-a1e.1"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T17:29:41Z",
+  "close_reason": "Merged as e1b882989 (#1134).",
   "created": "2026-11-29T05:31:43Z",
   "description": "Found during fz-a1e.1 (PR #1133), 2026-11-29. Census of `$TMPDIR/fz2_*` on the dev machine after a1e.1 cleaned up its own:\n\n| prefix | count | source |\n|---|---|---|\n| fz2_quiesced | 78 | tests/fz2_cli.rs:2226 `unique_temp_path(\"fz2_quiesced\", \".jsonl\")` |\n| fz2_matrix* | 32 | tests/fixture_matrix.rs |\n| fz2_run | 10 | |\n| fz2_enum_reduce | 10 | |\n| fz2_exception_cost | 8 | |\n| fz2_quicksort | 7 | |\n| fz2_monitor, fz2_binary_eq_rows | 2 each | |\n\nfz2_quiesced's 78 suggests it leaks on passing runs, not only on failures; verify that first.\n\na1e.1 added a ScratchPath drop guard to tests/distill_telemetry_test.rs. One question, one implementation: lift that guard into the shared test support module and make every test-created temp path go through it, deleting the hand-placed removals and per-file unique_temp_path variants.\n\nDone when:\n- a passing `cargo test --workspace` leaves no `fz2_*` entries in `$TMPDIR`, and a test proves it;\n- one temp-path helper exists across tests/;\n- the leftovers on the dev machine are removed;\n- no assertion is weakened.",
   "id": "fz-a1e.2",
   "labels": [],
   "parent": "fz-a1e",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "Every test's temp path is removed when the test ends, through one shared guard",
   "type": "bug",
-  "updated_at": "2026-11-29T05:31:44Z"
+  "updated_at": "2026-11-29T17:29:41Z"
 }
