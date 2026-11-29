@@ -4,14 +4,15 @@
   "blocks": [
     "fz-nhb.24"
   ],
+  "closed_at": "2026-11-29T03:28:29Z",
   "created": "2026-11-27T17:39:37Z",
   "description": "## Why\nfz-nhb.24's oracle fixtures must print one defined output where Elixir's map order is not defined. Elixir's own mechanism for this is `inspect(x, custom_options: [sort_maps: true])`, available since v1.14.4. It is defined at ../elixir/lib/elixir/lib/inspect/algebra.ex:39, documented \"to make map inspection deterministic for testing, given maps key order is random\", and implemented at inspect.ex:474 as `Map.to_list |\u003e :lists.sort`. Elixir's inspect_test.exs and IEx's tests use it. fz's inspect rejects custom_options today (checked_inspect_options; fz-9un tracks the full option set).\nThis slice of fz-9un was found by Elixir Parity on 2026-11-27, after the user pointed at ../elixir.\n\n## Fix\ninspect/2 accepts `custom_options:`, and `sort_maps: true` sorts a map's pairs before rendering, as inspect.ex does. Every other option in fz-9un stays where it is.\n\n## Signal\nAn oracle fixture inspects nested and atom-keyed maps with sort_maps: true, and its golden matches Elixir on run, interp and build over 20 Elixir runs.\n\n\nUser approved 2026-11-27: build it. sort_maps: true first, then normalize the flaky fixtures under fz-nhb.24 with it.",
   "id": "fz-nhb.25",
   "labels": [],
   "parent": "fz-nhb",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "inspect/2 accepts custom_options, and sort_maps: true sorts a map's pairs, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-27T19:53:48Z"
+  "updated_at": "2026-11-29T03:28:29Z"
 }
