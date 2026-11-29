@@ -7,6 +7,7 @@
   "blocks": [
     "fz-5bq.3",
     "fz-5bq.6",
+    "fz-5bq.7",
     "fz-fzm"
   ],
   "created": "2026-11-29T22:58:19Z",
@@ -18,5 +19,5 @@
   "status": "open",
   "title": "A body proven disjoint from its @spec result is a compile error",
   "type": "task",
-  "updated_at": "2026-11-29T23:42:51Z"
+  "updated_at": "2026-11-29T23:42:52Z"
 }

@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.15"
+  ],
   "blocks": [
     "fz-fzm"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The remaining lib files' specs say any only where the reference does",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:35Z"
+  "updated_at": "2026-11-29T23:42:52Z"
 }
