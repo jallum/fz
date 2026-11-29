@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:07:13Z",
+  "description": "Found by Make Distiller Fast (counters survey), 2026-11-29; verified on develop 9fa5afbbe. runtime/src/reuse_site.rs:97 gives TupleCopy.function() = \"runtime::fz_tuple_put\", but the copy that records the TupleCopy site is fz_tuple_copy (runtime/src/ir_runtime.rs:2099-2101); fz_tuple_put only stores into it.\nDone when: the reported function is fz_tuple_copy, with a test that names it. Likely deleted outright if fz-9x7.76 removes RuntimeReuseCounts; check before building. Owner: GC.",
+  "id": "fz-9x7.78",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 3,
+  "status": "open",
+  "title": "RuntimeReuseSite::TupleCopy names the function that records it",
+  "type": "bug",
+  "updated_at": "2026-11-29T20:07:13Z"
+}
