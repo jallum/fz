@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T05:14:26Z",
+  "description": "Found by the fz-a1e census (test output cleanup, PR #1129), 2026-11-28.\n\nTest: tests/binary_loop_price_test.rs `a_byte_scanner_costs_no_more_than_its_own_tests_per_byte`. It measures instructions_retired for scanner(1) and scanner(1 + EXTRA_PASSES) over BYTES = 1,000,000 bytes, divides the difference by 8,000,000, and asserts per_byte \u003c= MOST_INSTRUCTIONS_PER_BYTE = 40.5 (line 27; last touched by fz-sc8.287, #1014).\n\nSymptom: during a full `cargo test --workspace -q` it read 40.54, over the limit. Run alone it passed 3 of 3. The test also println!s its reading on every pass, which fz-a1e's guard counts as output.\n\nThe open question is whether the reading changes under load. An instruction count should not depend on load. If it does, the measurement includes something outside the program's own work, for example libmalloc's two-cluster behaviour (reference: deadbin malloc bimodality, MallocMaxMagazines=1) or kernel or loader instructions in the count. If it doesn't, 40.5 sits within run-to-run variation of the true cost, and the limit has no headroom. Experiment first: 20 readings alone and 20 under a parallel workspace load, then compare the distributions.\n\nDone when:\n- the cause of the spread is named, with the readings;\n- the test reads the same under load as alone, or its comparand is made faithful (for example with MallocMaxMagazines=1 set in the child);\n- the limit is restated only if the user approves;\n- the reading is asserted, not printed.",
+  "id": "fz-9e2.34",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 2,
+  "status": "open",
+  "title": "The byte-scanner price test reads the same under a full workspace run as alone",
+  "type": "bug",
+  "updated_at": "2026-11-29T05:14:26Z"
+}
