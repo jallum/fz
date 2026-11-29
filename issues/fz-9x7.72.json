@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T17:03:26Z",
+  "description": "Found by GC while hand-testing fz-9x7.70 (PR #1163, 2026-11-29).\n\nObservation: a release fz2 from #1163 linked against the develop archive from 53982a08d (which lacks fz_aot_check_layout) exits 139 on macOS, not a link error. -Wl,-undefined,dynamic_lookup binds any missing runtime symbol to address 0, so the first call faults: an unexplained SIGSEGV. On Linux the same pairing fails at link.\n\nProposed shape (GC): pass -U _name for each user extern symbol only, and drop dynamic_lookup, so runtime symbols must resolve at link.\n\nDone when: linking a program against a runtime archive missing a symbol it calls fails at link on macOS with the symbol named, as on Linux; user externs resolved at load still work.\n\nBoard search (dynamic_lookup, fingerprint): no match. Owner: GC.",
+  "id": "fz-9x7.72",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "An AOT link on macOS fails when the runtime archive lacks a function the program calls",
+  "type": "bug",
+  "updated_at": "2026-11-29T17:03:26Z"
+}
