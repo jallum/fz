@@ -1,0 +1,28 @@
+#---
+# purpose: "a process whose watcher ended before it did ends without disturbing anyone"
+# oracle: self
+# oracle.stamp: b7aa16fd683caa16
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    target = spawn(fn ->
+      receive do
+        :go -> send(me, :target_done)
+      end
+    end)
+    spawn(fn ->
+      Process.monitor(target)
+      send(me, :watching)
+    end)
+    receive do
+      :watching -> IO.inspect(:watching)
+    end
+    send(target, :go)
+    receive do
+      :target_done -> IO.inspect(:target_done)
+    end
+  end
+end
+
+Main.main()

@@ -1,0 +1,24 @@
+#---
+# purpose: "spawn_monitor returns a pid and a ref, and the caller sees the process's earlier message and then its :DOWN"
+# oracle: self
+# oracle.stamp: 7062817309efa50c
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    {pid, ref} = spawn_monitor(fn ->
+      send(me, :m1)
+      exit(:bye)
+    end)
+    IO.inspect(is_pid(pid))
+    IO.inspect(is_reference(ref))
+    receive do
+      :m1 -> IO.inspect(:m1)
+    end
+    receive do
+      {:DOWN, ^ref, :process, ^pid, reason} -> IO.inspect(reason)
+    end
+  end
+end
+
+Main.main()

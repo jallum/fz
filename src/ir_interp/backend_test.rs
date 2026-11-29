@@ -423,7 +423,13 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
         )
         .unwrap();
     runtime
-        .deliver_in_queue(transport, &program, &module, receiver_pid)
+        .deliver_in_queue(
+            transport,
+            &crate::telemetry::ConfiguredTelemetry::new(),
+            &program,
+            &module,
+            receiver_pid,
+        )
         .unwrap();
     let BackendResumeEntry::Entry { env, .. } = runtime.take_backend_resume(receiver_pid).expect("winning wake") else {
         panic!("direct outcome entry")

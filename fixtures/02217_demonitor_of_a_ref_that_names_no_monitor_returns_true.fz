@@ -1,0 +1,13 @@
+#---
+# purpose: "demonitor of a reference that names no monitor returns true"
+# oracle: self
+# oracle.stamp: 742a1f3545867df8
+#---
+defmodule Main do
+  def main() do
+    IO.inspect(Process.demonitor(make_ref()))
+    IO.inspect(Process.demonitor(make_ref(), [:flush]))
+  end
+end
+
+Main.main()

@@ -9,6 +9,7 @@
 use crate::alloc_site::AllocSiteCount;
 use crate::heap::{Footprint, GcStats, Heap, pool_footprint, pool_outstanding_blocks, pool_total_cached_blocks};
 use crate::process::{Collection, PidId, Process};
+use crate::relations::Signal;
 use crate::reuse_site::ReuseSiteCount;
 use crate::sched::{ProbeOutcome, SendProbe};
 use crate::timer::TimerId;
@@ -30,6 +31,9 @@ pub const TIMER_FIRED: [&str; 4] = ["fz", "runtime", "timer", "fired"];
 pub const TIMER_CANCELLED: [&str; 4] = ["fz", "runtime", "timer", "cancelled"];
 /// One per cross-process send; carries the `SendProbe` the sender's probe made.
 pub const SEND_PROBE: [&str; 4] = ["fz", "runtime", "send", "probe"];
+/// One per signal a process sends and one per signal its receiver applies;
+/// carries the `SignalEvent`.
+pub const SIGNAL: [&str; 3] = ["fz", "runtime", "signal"];
 /// One per heap collection a scheduler boundary performs; carries the
 /// `Collection`, the `GcStats` the collection wrote and the `Heap` whose
 /// blocks it left (see `Heap::collected_blocks`).
@@ -138,6 +142,50 @@ pub struct TimerCancelled {
     pub pid: PidId,
 }
 
+/// Where in its life a signal was observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalPhase {
+    /// The sender queued it on the receiver.
+    Sent,
+    /// The receiver applied it to its relations.
+    Handled,
+}
+
+impl SignalPhase {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sent => "sent",
+            Self::Handled => "handled",
+        }
+    }
+}
+
+/// A signal at one phase of its life, with the process it was sent to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignalEvent {
+    pub signal: Signal,
+    pub phase: SignalPhase,
+    pub to: PidId,
+}
+
+impl SignalEvent {
+    pub fn sent(signal: Signal, to: PidId) -> Self {
+        Self {
+            signal,
+            phase: SignalPhase::Sent,
+            to,
+        }
+    }
+
+    pub fn handled(signal: Signal, to: PidId) -> Self {
+        Self {
+            signal,
+            phase: SignalPhase::Handled,
+            to,
+        }
+    }
+}
+
 /// What the block pool holds once a run has torn down every process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunEnded {
@@ -175,6 +223,7 @@ pub enum RuntimeEvent<'a> {
     TimerFired(TimerFired),
     TimerCancelled(TimerCancelled),
     SendProbe(&'a SendProbe),
+    Signal(SignalEvent),
     Raise(&'a Raise<'a>),
     Gc(Collection, &'a GcStats, &'a Heap),
     /// What one allocation site placed during the run.
@@ -194,6 +243,7 @@ impl RuntimeEvent<'_> {
             RuntimeEvent::TimerFired(_) => &TIMER_FIRED,
             RuntimeEvent::TimerCancelled(_) => &TIMER_CANCELLED,
             RuntimeEvent::SendProbe(_) => &SEND_PROBE,
+            RuntimeEvent::Signal(_) => &SIGNAL,
             RuntimeEvent::Raise(_) => &RAISE,
             RuntimeEvent::Gc(..) => &GC,
             RuntimeEvent::AllocSite(..) => &ALLOC_SITE,
@@ -253,6 +303,18 @@ fn write_metadata(out: &mut String, event: &RuntimeEvent<'_>) {
                 out,
                 "\"outcome\":\"{outcome}\",\"receiver\":{},\"reductions\":{},\"gift_bytes\":{},\"gift_blocks\":{},\"gift_roots\":{}",
                 probe.receiver, probe.reductions, probe.gift_bytes, probe.gift_blocks, probe.gift_roots
+            )
+            .unwrap();
+        }
+        RuntimeEvent::Signal(event) => {
+            write!(
+                out,
+                "\"kind\":\"{}\",\"phase\":\"{}\",\"from\":{},\"to\":{},\"ref\":{}",
+                event.signal.kind.name(),
+                event.phase.name(),
+                event.signal.from,
+                event.to,
+                event.signal.reference
             )
             .unwrap();
         }

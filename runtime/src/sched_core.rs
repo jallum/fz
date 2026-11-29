@@ -19,10 +19,13 @@
 //! [`end_quantum`] records. The first halt is the program's end, with its
 //! status, and [`next_runnable`] hands out nothing after it.
 
-use crate::any_value::AnyValue;
+use crate::any_value::{AnyValue, Stored};
 use crate::clock::Clock;
 use crate::heap::Collected;
+use crate::monitor::end_signals;
+use crate::proc_table::ProcTable;
 use crate::process::{Collection, CollectionBoundary, Disposition, PidId, Process, ProcessState};
+use crate::sched::{ProbeOutcome, probe_sender, self_send};
 use crate::scheduler_hooks::{HaltHook, TimerCancelHook, TimerScheduleHook};
 use crate::telemetry::{RuntimeEvent, TimerArmed, TimerCancelled, TimerFired};
 use crate::timer::{TimerId, TimerWheel};
@@ -144,6 +147,32 @@ impl SchedulingCore {
 pub trait Scheduler {
     fn core(&mut self) -> &mut SchedulingCore;
 
+    /// The processes this scheduler runs.
+    fn tasks(&mut self) -> &mut ProcTable;
+
+    /// Send `msg` from `sender`, the running process, to `receiver`: a send to
+    /// a process that has exited does nothing. The sender matches the message
+    /// against the receiver's parked receive and gifts the result, and a hit
+    /// makes the receiver runnable. A scheduler that keeps its receivers'
+    /// parks elsewhere says how it matches.
+    fn send(&mut self, sender: &mut Process, receiver: PidId, msg: Stored) {
+        if sender.pid == receiver {
+            self_send(sender, msg);
+            return;
+        }
+        let Some(task) = self.tasks().get_ptr(receiver) else {
+            return;
+        };
+        // SAFETY: the table keeps the receiver at its address, and nothing
+        // below exits it.
+        let task = unsafe { &mut *task };
+        let probe = probe_sender(sender, task, msg);
+        self.observe(RuntimeEvent::SendProbe(&probe));
+        if probe.outcome == ProbeOutcome::Hit {
+            self.core().make_runnable(receiver, &mut task.state);
+        }
+    }
+
     /// The timer `timer` that `pid` was waiting on has expired. A scheduler
     /// whose process is still waiting on that timer makes it runnable through
     /// its core; a stale timer, whose process a message already woke, is
@@ -178,10 +207,11 @@ pub trait Scheduler {
 /// The step after every quantum, for every state. It reads the boundary off
 /// `process`, collects when the heap is due and observes the collection, and
 /// clears the quantum's yield reasons. A halted process is not collected: it
-/// is marked Exited and releases every stub on its off-heap chain, since nothing is
-/// live. Every destructor the collection or the exit queued then runs through `scheduler`,
-/// `process.dtors_dispatched` counts them, the process's exit reason is settled and
-/// the exit is observed, and the scheduler retires the process last. This is the one
+/// is marked Exited, its exit reason is settled and its exit signals are sent
+/// (`end_signals`), and then it releases every stub on its off-heap chain, since
+/// nothing is live. Every destructor the collection or the exit queued then runs
+/// through `scheduler`, `process.dtors_dispatched` counts them, the exit is
+/// observed, and the scheduler retires the process last. This is the one
 /// place every process's end passes through.
 pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) -> Disposition {
     let disposition = process.quantum_end();
@@ -204,13 +234,15 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
     process.clear_yield_reasons();
     if disposition == Disposition::Exited {
         process.state = ProcessState::Exited;
+        process.settle_exit_reason();
+        // What the end does to other processes (monitors) is sent while the
+        // reason's storage is whole: releasing the off-heap chain below drops
+        // the binaries a reason holds.
+        end_signals(scheduler, process);
         process.heap.release_resources_at_exit();
     }
     drain_destructors(scheduler, process);
     if disposition == Disposition::Exited {
-        process.settle_exit_reason();
-        // Whatever the process's end does to others (links, monitors) goes
-        // here, between its reason being known and its release.
         let status = process.exit_status();
         scheduler.core().process_ended(process.pid, status, process.halt_value);
         scheduler.observe(RuntimeEvent::ProcessExited(process));

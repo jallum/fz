@@ -393,7 +393,9 @@ fn ending(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Stored
     match kind {
         RaiseKind::Error => (ExitClass::Error, with_stacktrace(process, reason.value("ending"))),
         RaiseKind::Throw => {
-            let nocatch = tuple(process, &[atom(process, "nocatch"), raised.value("ending")]);
+            let nocatch = unsafe { &mut *process }
+                .heap
+                .alloc_tuple(&[atom(process, "nocatch"), raised.value("ending")]);
             (ExitClass::Throw, with_stacktrace(process, nocatch))
         }
         RaiseKind::Exit => (exit_class(process, raised.value("ending")), raised),
@@ -402,18 +404,11 @@ fn ending(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Stored
 
 /// `{reason, []}`: fz keeps no stacktrace, so the pair's second element is empty.
 fn with_stacktrace(process: *mut Process, reason: AnyValue) -> Stored {
-    Stored::of(tuple(process, &[reason, AnyValue::EmptyList]))
-}
-
-/// A tuple of `elements` on the process heap.
-fn tuple(process: *mut Process, elements: &[AnyValue]) -> AnyValue {
-    let process = unsafe { &mut *process };
-    let schema = process.heap.schemas_registry().borrow_mut().tuple(elements.len());
-    let object = process.heap.alloc_struct(schema);
-    for (index, element) in elements.iter().enumerate() {
-        unsafe { process.heap.write_field_slot(object, (index * 8) as u32, *element) };
-    }
-    AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("a tuple ref"))
+    Stored::of(
+        unsafe { &mut *process }
+            .heap
+            .alloc_tuple(&[reason, AnyValue::EmptyList]),
+    )
 }
 
 /// The local time of day as Elixir's logger writes it, `HH:MM:SS.mmm`.

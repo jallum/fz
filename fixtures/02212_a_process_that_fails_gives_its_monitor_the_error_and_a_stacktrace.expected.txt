@@ -1,0 +1,6 @@
+%RuntimeError{message: "boom"}
+true
+{:nocatch, :t}
+true
+{:badmatch, :b}
+true

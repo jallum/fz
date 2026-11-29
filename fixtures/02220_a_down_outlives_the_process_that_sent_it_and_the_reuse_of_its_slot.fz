@@ -1,0 +1,35 @@
+#---
+# purpose: "a :DOWN read after the dead process's slot was reused by new processes still carries its reason"
+# oracle: self
+# oracle.stamp: 29d940502e4a20f1
+#---
+defmodule Main do
+  def churn(0), do: :ok
+
+  def churn(n) do
+    me = self()
+    spawn(fn -> send(me, Enum.to_list(1..50)) end)
+    receive do
+      [_ | _] -> :ok
+    end
+    churn(n - 1)
+  end
+
+  def main() do
+    me = self()
+    {pid, ref} = spawn_monitor(fn ->
+      send(me, :ending)
+      exit({:big, String.duplicate("x", 200), [1, 2, 3]})
+    end)
+    receive do
+      :ending -> :ok
+    end
+    churn(20)
+    IO.inspect(Process.alive?(pid))
+    receive do
+      {:DOWN, ^ref, :process, ^pid, {:big, text, list}} -> IO.inspect({byte_size(text), list})
+    end
+  end
+end
+
+Main.main()

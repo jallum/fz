@@ -131,7 +131,7 @@ fn aot_send_gifts_the_message_and_the_receiver_grafts_it_at_its_next_dispatch() 
         receiver_bytes,
         "the sender never writes the receiver's heap"
     );
-    deliver_in_queue(receiver);
+    deliver_in_queue(receiver, |_| {});
     let copied = receiver.mailbox.front().expect("receiver mailbox");
     let copied_addr = copied.heap_ref().list_addr().expect("copied list addr");
     assert!(
@@ -359,7 +359,7 @@ fn one_life(
     // SAFETY: as above.
     let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
     child.state = ProcessState::Running;
-    deliver_in_queue(child);
+    deliver_in_queue(child, |_| {});
     child.take_runnable_closure().expect("a woken receive resumes");
     assert_eq!(end_quantum(sched, child), Disposition::Exited);
     assert!(sched.tasks.get(pid).is_none(), "an exited process leaves the table");
@@ -413,6 +413,10 @@ fn a_spawn_park_send_wake_exit_cycle_allocates_nothing_but_debug_views_after_the
     assert_eq!(
         rounds, [DEBUG_VIEW_RANGES; 4],
         "a reused shell allocates nothing; the first life made {first}"
+    );
+    assert!(
+        parent.relations.is_none(),
+        "processes that never monitor never allocate relations"
     );
 }
 

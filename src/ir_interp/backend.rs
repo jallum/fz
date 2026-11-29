@@ -40,14 +40,16 @@ use fz_runtime::ir_runtime::{
     fz_struct_reuse_or_copy, fz_struct_store_ref, read_as,
 };
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
+use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{EXPAND_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, WARN_HOOK};
+use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::{Disposition, Fallback, Process, ProcessState};
 use fz_runtime::sched::spawn_copying;
 use fz_runtime::sched::{ProbeOutcome, SendProbe, drain_in_queue, gift_match, gift_message, self_send};
 use fz_runtime::sched_core::{
     MAIN_PID, Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
-use fz_runtime::telemetry::{Raise, RunEnded, RuntimeEvent, report_sites};
+use fz_runtime::telemetry::{Raise, RunEnded, RuntimeEvent, SignalEvent, report_sites};
 use fz_runtime::timer::TimerId;
 
 enum BackendRunStep {
@@ -435,9 +437,10 @@ impl IrInterpRuntime {
     /// Graft every gift queued on `pid` into its heap and, when a sender
     /// matched its parked receive, record the winning outcome entry as the
     /// resume. Runs at the start of a dispatch, before the resume is taken.
-    fn deliver_in_queue(
+    fn deliver_in_queue<T: Telemetry + ?Sized>(
         &mut self,
         transport: &TransportStore,
+        tel: &T,
         program: &BackendProgram,
         module: &Module,
         pid: u32,
@@ -447,7 +450,14 @@ impl IrInterpRuntime {
             .expect("backend pid in run queue with no process entry");
         let task = unsafe { &mut *receiver };
         let mut delivery = task.delivery.borrow_mut();
-        let Some((clause_idx, roots)) = drain_in_queue(&mut delivery, &mut task.heap, &mut task.mailbox) else {
+        let matched = drain_in_queue(
+            &mut delivery,
+            &mut task.heap,
+            &mut task.mailbox,
+            &mut task.relations,
+            |signal| emit_runtime_event(tel, RuntimeEvent::Signal(SignalEvent::handled(signal, pid))),
+        );
+        let Some((clause_idx, roots)) = matched else {
             return Ok(());
         };
         let park = self
@@ -516,6 +526,33 @@ struct BackendSchedulerAdapter<T: Telemetry + ?Sized> {
 impl<T: Telemetry + ?Sized> Scheduler for BackendSchedulerAdapter<T> {
     fn core(&mut self) -> &mut SchedulingCore {
         &mut unsafe { &mut *self.runtime }.core
+    }
+
+    fn tasks(&mut self) -> &mut ProcTable {
+        &mut unsafe { &mut *self.runtime }.tasks
+    }
+
+    /// The interpreter keeps a parked receive's matcher in its own record, so
+    /// the send runs through `send_ref`, which matches against that.
+    fn send(&mut self, sender: &mut Process, receiver: u32, msg: Stored) {
+        let runtime = unsafe { &mut *self.runtime };
+        debug_assert_eq!(
+            sender as *mut Process,
+            runtime.cur_proc(),
+            "the sender is the current process"
+        );
+        let sent = runtime.send_ref(
+            unsafe { &mut *self.types },
+            unsafe { &*self.transport },
+            unsafe { &*self.tel },
+            unsafe { &*self.program },
+            unsafe { &*self.module },
+            &receiver,
+            msg,
+        );
+        if let Err(error) = sent {
+            runtime.record_callback_error(error);
+        }
     }
 
     fn wake_expired(&mut self, pid: u32, timer: TimerId) {
@@ -660,23 +697,11 @@ extern "C" fn interp_send_hook<T: Telemetry + ?Sized>(
     msg_kind: u64,
 ) {
     let adapter = unsafe { &mut *(scheduler as *mut BackendSchedulerAdapter<T>) };
-    let runtime = unsafe { &mut *adapter.runtime };
-    debug_assert_eq!(sender, runtime.cur_proc(), "fz_send sender must be current process");
-    let result = runtime.send_ref(
-        unsafe { &mut *adapter.types },
-        unsafe { &*adapter.transport },
-        unsafe { &*adapter.tel },
-        unsafe { &*adapter.program },
-        unsafe { &*adapter.module },
-        &receiver_pid,
-        Stored {
-            word: msg_word,
-            kind: msg_kind,
-        },
-    );
-    if let Err(error) = result {
-        runtime.record_callback_error(error);
-    }
+    let msg = Stored {
+        word: msg_word,
+        kind: msg_kind,
+    };
+    adapter.send(unsafe { &mut *sender }, receiver_pid, msg);
 }
 
 fn drive_backend_until_idle<T: Telemetry + ?Sized>(
@@ -706,6 +731,8 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
         output_context: output.as_ptr(),
         spawn: Some(interp_spawn_hook::<T>),
         send: Some(interp_send_hook::<T>),
+        monitor: Some(monitor_hook::<BackendSchedulerAdapter<T>>()),
+        demonitor: Some(demonitor_hook::<BackendSchedulerAdapter<T>>()),
         alive: Some(interp_alive_hook::<T>),
         fault: Some(match run {
             BackendRun::Program => fz_runtime::failure::STDERR_FAULT_HOOK,
@@ -724,7 +751,7 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
     while let Some(pid) = next_backend_runnable(adapter)? {
         // Gifts queued by senders become this heap's before any code runs; a
         // matched receive becomes the resume entry here.
-        runtime.deliver_in_queue(transport, program, module, pid)?;
+        runtime.deliver_in_queue(transport, tel, program, module, pid)?;
         let resume = runtime
             .take_backend_resume(pid)
             .expect("backend pid in run queue with no backend resume");

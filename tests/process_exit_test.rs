@@ -4,25 +4,12 @@
 //! runs on each door (`run`, `interp` and a built binary), and `--log-telemetry`
 //! says what class of ending each process had.
 
-use std::env::temp_dir;
-use std::ffi::OsStr;
-use std::fs::{read_to_string, remove_file, write};
+use std::fs::{read_to_string, remove_file};
 use std::path::PathBuf;
-use std::process::{Command, Output, id};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn unique_temp_path(prefix: &str, suffix: &str) -> PathBuf {
-    let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    temp_dir().join(format!("{prefix}_{}_{nonce}{suffix}", id()))
-}
-
-fn run_fz2(args: &[&OsStr]) -> Output {
-    Command::new(FZ2_BIN).args(args).output().expect("invoke fz2 binary")
-}
+#[path = "support/every_door.rs"]
+mod every_door;
+use every_door::{on_every_door, unique_temp_path};
 
 /// A program whose main waits for a spawned process that runs `body` to end,
 /// then carries on.
@@ -36,44 +23,6 @@ fn spawned(body: &str) -> String {
 
 fn main_runs(body: &str) -> String {
     format!("def main() do\n  dbg(:before)\n  {body}\nend\n")
-}
-
-/// The three doors' outputs for one program: `run`, `interp` and a built
-/// binary.
-fn on_every_door(source: &str, telemetry: Option<&[PathBuf; 2]>) -> Vec<(&'static str, Output)> {
-    let path = unique_temp_path("fz2_process_exit", ".fz");
-    write(&path, source).expect("write program");
-    let binary = unique_temp_path("fz2_process_exit", ".bin");
-    let built = run_fz2(&[
-        OsStr::new("build"),
-        path.as_os_str(),
-        OsStr::new("-o"),
-        binary.as_os_str(),
-    ]);
-    assert!(
-        built.status.success(),
-        "build: {}{}",
-        String::from_utf8_lossy(&built.stdout),
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let door = |command: &str, log: Option<&PathBuf>| {
-        let mut args: Vec<&OsStr> = Vec::new();
-        if let Some(log) = log {
-            args.push(OsStr::new("--log-telemetry"));
-            args.push(log.as_os_str());
-        }
-        args.push(OsStr::new(command));
-        args.push(path.as_os_str());
-        run_fz2(&args)
-    };
-    let outs = vec![
-        ("run", door("run", telemetry.map(|logs| &logs[0]))),
-        ("interp", door("interp", telemetry.map(|logs| &logs[1]))),
-        ("build", Command::new(&binary).output().expect("run the built program")),
-    ];
-    let _ = remove_file(&path);
-    let _ = remove_file(&binary);
-    outs
 }
 
 fn text(bytes: &[u8]) -> String {

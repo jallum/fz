@@ -39,8 +39,8 @@ use super::value::Value;
 use fz_engine::SemanticOrd;
 use fz_runtime::telemetry::{
     ALLOC_SITE, EXECUTION_READY, GC, PROCESS_EXITED, RAISE, REUSE_SITE, RUN_ENDED, RaiseRecord, RunEnded, RuntimeEvent,
-    SCHEDULER_SLEPT, SEND_PROBE, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED, TimerArmed, TimerCancelled, TimerFired,
-    write_line as write_runtime_line,
+    SCHEDULER_SLEPT, SEND_PROBE, SIGNAL, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED, TimerArmed, TimerCancelled,
+    TimerFired, write_line as write_runtime_line,
 };
 
 #[cfg(test)]
@@ -882,6 +882,10 @@ impl JsonlBackend {
         let probe_backend = Rc::clone(backend);
         telemetry.attach_raw_event1::<fz_runtime::sched::SendProbe, _>(&SEND_PROBE, move |_, _, _, probe| {
             probe_backend.append_runtime_event(&RuntimeEvent::SendProbe(probe));
+        });
+        let signal_backend = Rc::clone(backend);
+        telemetry.attach_raw_event1::<fz_runtime::telemetry::SignalEvent, _>(&SIGNAL, move |_, _, _, signal| {
+            signal_backend.append_runtime_event(&RuntimeEvent::Signal(*signal));
         });
         let ready_backend = Rc::clone(backend);
         telemetry.attach_raw_event0(&EXECUTION_READY, move |_, _, _| {

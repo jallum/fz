@@ -1,0 +1,23 @@
+#---
+# purpose: "a monitored process that raises, throws or fails a match gives its monitor {reason, stacktrace}"
+# oracle: self
+# oracle.stamp: 723a95353ddc94fe
+#---
+defmodule Main do
+  def reason_of(fun) do
+    {pid, ref} = spawn_monitor(fun)
+    receive do
+      {:DOWN, ^ref, :process, ^pid, {why, stacktrace}} ->
+        IO.inspect(why)
+        IO.inspect(is_list(stacktrace))
+    end
+  end
+
+  def main() do
+    reason_of(fn -> raise "boom" end)
+    reason_of(fn -> throw(:t) end)
+    reason_of(fn -> :a = String.to_atom("b") end)
+  end
+end
+
+Main.main()

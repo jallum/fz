@@ -25,7 +25,7 @@ observes a sleep, and the send paths and run teardown observe their own events.
   `write_line`, to the file `FZ_LOG_TELEMETRY` names; see
   [Built binaries](#built-binaries).
 
-Ten events matter:
+Eleven events matter:
 
 - `fz.runtime.execution_ready` — the boundary between compiling a program and
   running it, emitted by `run_root_jit` and `run_root_interp`.
@@ -37,6 +37,9 @@ Ten events matter:
   — the life of one receive-after timer; see [`fz.runtime.timer.*`](#fzruntimetimer).
 - `fz.runtime.send.probe` — one per cross-process send, carrying what the
   sender's probe decided and what it cost.
+- `fz.runtime.signal` — one per monitor, demonitor or down signal, when it is
+  queued on its target and again when the target applies it; see
+  [`fz.runtime.signal`](#fzruntimesignal).
 - `fz.runtime.raise` — one per raise, caught or not, before the runtime decides
   where it goes.
 - `fz.runtime.gc` — one per heap collection a scheduler boundary performs,
@@ -363,8 +366,7 @@ A send to another process runs `sched::probe_sender` on the sender: the
 receiver's parked matcher, if any, is tested against the message with the
 sender as the allocating process, and whatever the receiver will keep (the
 roots of the winning clause on a hit, the whole message on a miss) is copied into a gift on the
-sender's heap and queued on the receiver's `in_queue`. The JIT
-`send_via`, the interpreter's `send_ref` and the AOT send hook each observe
+sender's heap and queued on the receiver's `in_queue`. `Scheduler::send` (the JIT and AOT send path), the interpreter's `send_ref` each observe
 `RuntimeEvent::SendProbe` with the `SendProbe` the probe returned; the first two
 raise it through `emit_runtime_event` and the AOT scheduler writes it to its log:
 
@@ -397,6 +399,29 @@ bytes, the one hit of 48, then forty-nine misses; 7968 bytes in all), and
 pins fixture 00911's nine hits (the empty announcement, then eight balls of
 320016 bytes: 20000 cells plus the bound number as a boxed scalar). Both
 fixtures have the same probes on all three paths.
+
+## `fz.runtime.signal`
+
+A request about a relation between processes travels as a signal queued on the
+target's `in_queue` (see [process exit](process-exit.md#where-signals-go)).
+`monitor::send_signal` observes `RuntimeEvent::Signal(SignalEvent::sent(..))`
+when it queues one, and the target observes `SignalEvent::handled(..)` when
+`deliver_in_queue` applies it (or `end_signals` answers it at the target's
+end):
+
+```text
+raw event:    fz.runtime.signal
+signature:    (&SignalEvent)
+```
+
+`write_line` renders `{"kind", "phase", "from", "to", "ref"}`: `kind` is
+`monitor`, `demonitor` or `down`, `phase` is `sent` or `handled`, `from` and `to`
+are pids and `ref` is the monitor's reference. One `down` signal is sent per
+`:DOWN` message, so the count of `down` sent events is the count of `:DOWN`s. A
+monitor of a process that has ended, and a monitor of oneself, send no signal.
+`tests/monitor_test.rs` pins the sequence for a monitor that waits, a demonitor
+and a monitor of an ended process on `run` and `interp`; the AOT scheduler
+writes the same events to `FZ_LOG_TELEMETRY`.
 
 ## `fz.runtime.gc`
 
@@ -566,7 +591,7 @@ file. With the variable unset no file is opened and `observe` returns on one
 branch. A path that cannot be opened is a loud failure: a message naming the
 path and the error on stderr and a non-zero exit before the program runs.
 
-The binary reports `execution_ready`, `send.probe`, `gc`, `scheduler_slept`,
+The binary reports `execution_ready`, `send.probe`, `signal`, `gc`, `scheduler_slept`,
 the three `timer` events, `process_exited` and `run_ended`. The absolute pool counts in `run_ended` are
 smaller than on `run`, since no compiler heaps share the thread; the guarantee
 is the same equality. In the fixture matrix the build leg of

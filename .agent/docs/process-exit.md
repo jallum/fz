@@ -83,11 +83,50 @@ before comparing a fixture's diagnostics.
 
 ## Where signals go
 
-`end_quantum` marks the place a process's exit signals to links and monitors
-will go, between settling the reason and releasing the process. Nothing
-sends signals yet.
+`end_quantum` runs stage 3 for a process that ended: `settle_exit_reason`, then
+`monitor::end_signals`, then `release_resources_at_exit`. The order is the
+point: the `:DOWN` copies the reason into a gift on the dying process's heap, and
+the release drops the off-heap binaries the reason may name.
+
+`end_signals` (`runtime/src/monitor.rs`) does three things, and nothing at all
+for a process whose `relations` is `None`:
+
+1. It answers the signals still queued on the process (a monitor that arrived
+   after its last dispatch).
+2. For each watcher it sends `{:DOWN, ref, :process, pid, reason}` through
+   `Scheduler::send`, the path `send/2` takes, so the `:DOWN` follows every
+   message the process sent that watcher earlier, and a parked watcher that
+   matches it is woken. It then queues a `down` signal on the watcher, which
+   releases the watcher's hold on the monitor; a signal never wakes anyone.
+3. For each monitor the process itself holds it queues a `demonitor` signal on
+   the target, so a long-lived target keeps no record of a dead watcher.
+
+A signal (`relations::Signal`: kind `monitor`, `demonitor` or `down`, a
+reference and the sender) travels as `GiftPayload::Signal` through the same
+`in_queue` a message does, with an empty segment. The receiver applies it to its
+own `Process::relations` when it drains the queue (`sched::drain_in_queue`), so
+a record is written only by its owner. `Process::relations` is
+`Option<Box<Relations>>`: null until a process first monitors or is monitored.
+`Process.monitor/1` on a pid that names no live process, or that has ended,
+makes the caller send itself `{:DOWN, ref, :process, pid, :noproc}`; a process
+that monitors itself holds nothing and is never sent a `:DOWN`.
+
+`Process.demonitor/1,2` (`monitor::demonitor`) releases the caller's hold and
+queues a `demonitor` signal on the target; the `:flush` option removes a
+matching `:DOWN` from the caller's own mailbox (`monitor::flush_down`). References
+come from the counter `make_ref/0` draws from.
+
+A `:DOWN` is an ordinary message in the watcher's gift queue, copied before the
+sender's heap goes: it outlives the sender's heap and the reuse of its slot in
+the process table (fixture 02220).
+
+Fixtures name the pairs: 02210-02222. See
+[runtime telemetry](runtime-telemetry.md#fzruntimesignal) for the `signal`
+event.
 
 ## Tests
 
-`tests/process_exit_test.rs` (reasons through `Process.alive?`, a raising
+`tests/monitor_test.rs` (the signal events of a monitor, a demonitor and a
+monitor of an ended process), `runtime/src/monitor_test.rs` and
+`runtime/src/relations_test.rs`, and `tests/process_exit_test.rs` (reasons through `Process.alive?`, a raising
 `message/1`, collections while the handler runs) and fixtures 02200-02209.

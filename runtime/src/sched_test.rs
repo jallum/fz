@@ -159,13 +159,19 @@ fn pending_match(task: &Process) -> Option<(usize, Roots)> {
         .queued_gifts()
         .find_map(|gift| match &gift.payload {
             GiftPayload::Match { clause_idx, roots } => Some((*clause_idx, roots.clone())),
-            GiftPayload::Message(_) => None,
+            GiftPayload::Message(_) | GiftPayload::Signal(_) => None,
         })
 }
 
 fn drain(task: &mut Process) -> Option<(usize, Roots)> {
     let mut delivery = task.delivery.borrow_mut();
-    drain_in_queue(&mut delivery, &mut task.heap, &mut task.mailbox)
+    drain_in_queue(
+        &mut delivery,
+        &mut task.heap,
+        &mut task.mailbox,
+        &mut task.relations,
+        |_| {},
+    )
 }
 
 #[test]
@@ -205,7 +211,7 @@ fn deliver_in_queue_finishes_a_matched_receive_with_the_gifted_values() {
     let mut task = fresh_task();
     park_on_42(&mut task, None);
     probe_sender(&mut sender, &task, int_msg(42));
-    deliver_in_queue(&mut task);
+    deliver_in_queue(&mut task, |_| {});
     assert!(task.delivery.borrow().park().is_none());
     assert!(task.delivery.borrow().queued_gifts().next().is_none());
     let runnable = task
@@ -235,7 +241,7 @@ fn probe_sender_miss_queues_the_message_and_keeps_the_park() {
     assert!(task.runnable_closure().is_none());
     assert!(task.mailbox.is_empty(), "the message waits in the in-queue");
     assert_eq!(task.delivery.borrow().queued_gifts().count(), 1);
-    deliver_in_queue(&mut task);
+    deliver_in_queue(&mut task, |_| {});
     assert_eq!(task.mailbox.len(), 1);
     let delivered = task.mailbox.front().expect("delivered");
     let delivered_addr = delivered.heap_ref().list_addr().expect("list");
@@ -322,7 +328,7 @@ fn a_hit_that_binds_nothing_gifts_nothing() {
     assert_eq!(pool_total_cached_blocks(), cached_before, "no block was taken");
     let (clause_idx, bound) = pending_match(&task).expect("the match waits in the in-queue");
     assert_eq!((clause_idx, bound.len()), (0, 0));
-    deliver_in_queue(&mut task);
+    deliver_in_queue(&mut task, |_| {});
     assert!(task.delivery.borrow().park().is_none());
     assert!(task.runnable_closure().is_some());
     drop(task);
@@ -342,7 +348,7 @@ fn a_second_sender_does_not_probe_a_receive_that_is_already_matched() {
         ProbeOutcome::Miss,
         "the receive is decided; a later 42 is an ordinary arrival"
     );
-    deliver_in_queue(&mut task);
+    deliver_in_queue(&mut task, |_| {});
     assert!(task.delivery.borrow().park().is_none());
     assert_eq!(mailbox_ints(&task), vec![42], "the second 42 waits in the mailbox");
 }
@@ -592,7 +598,7 @@ fn a_hit_then_the_timer_decides_the_receive_once_and_the_timer_finds_it_stale() 
     );
     assert!(task.runnable_closure().is_none(), "the stale timer woke nothing");
 
-    deliver_in_queue(&mut task);
+    deliver_in_queue(&mut task, |_| {});
     assert!(task.runnable_closure().is_some(), "the hit's delivery is the one wake");
     assert!(task.delivery.borrow().park().is_none());
 }
@@ -626,7 +632,7 @@ fn the_timer_then_a_sender_decides_the_receive_once_and_the_sender_delivers_a_mi
         "no park, no matcher run"
     );
     assert!(!task.delivery.borrow().has_pending_match());
-    deliver_in_queue(&mut task);
+    deliver_in_queue(&mut task, |_| {});
     assert_eq!(mailbox_ints(&task), vec![42], "the message waits for a later receive");
     assert_eq!(
         task.runnable_closure().map(code_of),

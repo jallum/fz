@@ -1,6 +1,6 @@
 use super::receive::{
     ReceiveFns, clause_roots, declare_receive_dispatch, declare_receive_projector, emit_receive_dispatch_body,
-    emit_receive_projector_body,
+    emit_receive_projector_body, receive_tuple_arities,
 };
 use super::*;
 use crate::compiler2::NativeEntryAbi;
@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// Walk every fn body collecting tuple arities used by MakeTuple /
-/// RuntimeTypeTest facts, then registering a deterministic-id Schema per arity
+/// RuntimeTypeTest facts and receive patterns, then registering a deterministic-id Schema per arity
 /// in `user_schemas`.
 ///
 /// Returns `(tuple_arities, tuple_schema_ids)`. BTreeSet iteration keeps
@@ -35,6 +35,9 @@ fn collect_tuple_arities_and_register_schemas(
     let mut tuple_arities: BTreeSet<usize> = BTreeSet::new();
     for f in &module.fns {
         for blk in &f.blocks {
+            if let Term::ReceiveMatched { dispatch, .. } = &blk.terminator {
+                tuple_arities.extend(receive_tuple_arities(dispatch));
+            }
             for stmt in &blk.stmts {
                 match stmt.prim() {
                     Prim::MakeTuple(args) => {
