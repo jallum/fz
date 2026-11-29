@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T05:02:48Z",
+  "description": "Found by the fz-a1e census (test output cleanup), 2026-11-28, on develop 53982a08d.\n\nTest: tests/guard_matrix_test.rs, `mixed_lane_guard_arithmetic_answers_as_elixir_does_on_every_path`.\n\nMeasured with the test run alone, CARGO_PROFILE_DEV_OPT_LEVEL=1, on a quiet M-series laptop: 65.97 s wall, 55.58 s user + 13.37 s sys, 104% CPU (effectively single-threaded). The test passes. On every run, libtest prints \"has been running for over 60 seconds\" for it.\n\nWhy it matters: slowness on a small test is a correctness signal. fz-a1e's guard counts libtest's 60-second notice as output, so this ticket is what turns that guard green. fz-a1e leaves the test unchanged.\n\nFirst step: find where the time goes (compile vs run, per path, and job counts per case from telemetry), before choosing a fix. 13 s of sys time suggests process or allocation churn.\n\nDone when:\n- the test runs well under libtest's 60 s notice, with its coverage unchanged;\n- the cause is named in the commit;\n- if the cause is compile work, a telemetry-observing guard keeps it from coming back;\n- pins move only down.",
+  "id": "fz-sc8.339",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "The mixed-lane guard arithmetic matrix test runs in well under a minute",
+  "type": "bug",
+  "updated_at": "2026-11-29T05:02:48Z"
+}
