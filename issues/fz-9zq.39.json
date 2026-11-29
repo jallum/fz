@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.53"
+  ],
   "blocks": [
     "fz-9zq.23",
     "fz-9zq.24",
@@ -20,5 +22,5 @@
   "status": "in_progress",
   "title": "One authority says what is fed by a cycle",
   "type": "task",
-  "updated_at": "2026-11-29T14:13:25Z"
+  "updated_at": "2026-11-29T14:15:01Z"
 }
