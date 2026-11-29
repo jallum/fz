@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T18:35:46Z",
   "created": "2026-11-29T16:53:01Z",
   "description": "Found by Readme Claims (fz-0d) on #1157 (fz-wgn.3), 2026-11-29.\n\nDefect: fz_process_exit, fz_process_flag_trap_exit and fz_process_alive returned Rust `bool` while declared `:: boolean`. A boolean extern lane reads the whole 64-bit word (.agent/docs/externs.md: uint64_t, never _Bool). On x86_64 the upper bits are undefined. #1157 and #1161 fixed exit, alive and link.\n\nThe user decided (2026-11-29) that no registration table or signature-check mechanism is added: an extern must be declarable and usable without first being listed anywhere. This ticket fixes the mismatches the survey found on develop 725bbbf0f (fz-probes/s346/facts.md):\n- fz_process_flag_trap_exit(process, value: bool) (runtime/src/ir_runtime.rs:592) takes its `boolean` parameter as a Rust bool; it takes a u64 word.\n- fz_io_write and fz_io_warn are declared `unit` but return u64; they return ().\n- ExternLane::param_lanes (src/compiler2/native_codegen/repr.rs) counts a `binary_cursor` as one word, while every function taking one takes two (ref, bit position), e.g. fz_bitstring_byte_extent(u64, u64). Lowering already expands a cursor into two arguments through ExternTy::wire_classes before param_lanes is asked, so no call was wrong; param_lanes now derives its lanes from ExternTy::wire, one answer for both.\n- The unused `syn` dev-dependency goes.\n- .agent/docs/externs.md states that a Rust bool or any narrower type is never a legal lane type.\n\nDone when: each mismatch above is fixed, with a test that is red before where one can be (param_lanes agreeing with wire), the process/io/bitstring fixtures pass on 3 paths, and the doc line is in place.\n\nOwner: Bugs and Cleanup.",
   "id": "fz-sc8.346",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "Runtime externs found with narrower-than-lane signatures take and return whole words",
   "type": "bug",
-  "updated_at": "2026-11-29T18:33:03Z"
+  "updated_at": "2026-11-29T18:35:46Z"
 }
