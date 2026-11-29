@@ -18,11 +18,15 @@
     {
       "text": "fz-engine review of design page rule R4 (2026-11-25): not as written. Keying a constructor slot by a tuple skeleton taken from the call's argument type makes a member's key depend on the ascent state (several activations per member per entry, job-order-dependent plan), which the any key exists to prevent; a skeleton is safe only as a function of the program (callee clause arities or a column on the Recursive fact). Mixed slots (nil | tuple, as in object_key) collapse to any. Alternative R4': keep the key as identity and read the field demand against the member's settled input type (settle_input_demands, jobs/runtime_demand.rs:1113); R2 then applies unchanged. Interaction: fz-9zq.23's fold works per key; none with .28/.29. Evidence asked before any keying change: activations per member per entry before/after (fixtures + distiller), fifo/lifo plan diff, distiller counts, fold table. Unmeasured.",
       "timestamp": "2026-11-25T18:47:34Z"
+    },
+    {
+      "text": "Optimize spike 2026-11-29: tag atom in lane 0 + positional lanes; a JSON-shaped loop outside a cycle: -54% instr, -48% cycles (local), 3 paths agree. Does not reach JSON: array_item/object_key/object_value are cycle-fed, call_key keys those slots at any (semantic.rs:2980); p28000 unchanged. Blocker: fz-9zq.39 (witness chain.fz sent to fz-engine). Spike adds 4 concepts, removes none; hand-padding to one arity gives same instructions. Page (a revision of this ticket) follows.",
+      "timestamp": "2026-11-29T05:15:05Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A return of two tuple shapes travels as fields",
   "type": "task",
-  "updated_at": "2026-11-25T22:02:26Z"
+  "updated_at": "2026-11-29T05:15:05Z"
 }
