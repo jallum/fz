@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-29T17:19:03Z",
-  "description": "Proposed by fz-engine after fz-9zq.49 (PR #1165), 2026-11-29.\n\nWorld::demand / Compiler::demand (src/compiler2/world.rs:954, compiler.rs:180, as of #1165) is a public production entry point whose own doc says it exists only for tests that seed jobs; it is the last producer of WorkStart::Unclassified.\n\nDone when: test seeding uses a cfg(test) helper or a named reason, the entry point leaves production, and WorkStart::Unclassified and its arms are deleted.\n\nOwner: fz-engine. Blocked by fz-9zq.49.",
+  "description": "Proposed by fz-engine after fz-9zq.49 (PR #1165), 2026-11-29.\n\nWorld::demand / Compiler::demand (src/compiler2/world.rs:954, compiler.rs:180, as of #1165) is a public production entry point whose own doc says it exists only for tests that seed jobs; it is the last producer of WorkStart::Unclassified.\n\nDone when: test seeding uses a cfg(test) helper or a named reason, the entry point leaves production, and WorkStart::Unclassified and its arms are deleted.\n\nOwner: fz-engine. Blocked by fz-9zq.49.\n\nUser go (2026-11-29, relayed by fz-engine from its session): build it now, in parallel with fz-9zq.57 (worktree ../fz-zq55, branch fz-9zq.55/test-seeding). Scope as stated: World::demand and Compiler::demand behind cfg(test), seeded as Ignition; WorkStart::Unclassified, unsanctioned_work_starts and its three assertions deleted; the distiller loses its 'unclassified 0' line; no pins move.",
   "id": "fz-9zq.55",
   "labels": [],
   "parent": "fz-9zq",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Seeding a job in a test goes through a named reason, so WorkStart::Unclassified goes",
   "type": "task",
-  "updated_at": "2026-11-29T17:19:04Z"
+  "updated_at": "2026-11-29T22:23:57Z"
 }
