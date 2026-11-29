@@ -1697,48 +1697,19 @@ pub enum AbiValueRepr {
 }
 
 impl AbiValueRepr {
-    /// The physical form a value of this type travels in. A type that is one
-    /// scalar kind has a raw form; a type that admits a number beside another
-    /// kind is its stored word and kind; everything else -- a callable, a
-    /// tuple, a list, a map -- is one boxed word. This is the single rule
+    /// The physical form a value of this type travels in: its `ValueLane`,
+    /// with every ref lane boxed as the one word. This is the single rule
     /// every lane repr is read from.
-    ///
-    /// The empty type is a subtype of every scalar, so subtyping alone would
-    /// hand it a raw lane. No value of it ever exists, so it names no scalar
-    /// kind and rides as the boxed word, which every raw lane converts to and
-    /// from.
     pub(crate) fn for_ty(world: &mut super::world::World, ty: Ty) -> Self {
-        if world.types().is_empty(&ty) {
-            return Self::ValueRef;
+        use crate::types::{Types as _, ValueLane};
+        match world.types_mut().value_lane(&ty) {
+            ValueLane::Float => Self::RawF64,
+            ValueLane::Int => Self::RawInt,
+            ValueLane::Atom => Self::RawAtom,
+            ValueLane::Destination => Self::Destination,
+            ValueLane::Stored => Self::Stored,
+            ValueLane::List | ValueLane::Word | ValueLane::Reference => Self::ValueRef,
         }
-        if world.types().is_floating(&ty) {
-            return Self::RawF64;
-        }
-        if world.types().is_integer(&ty) {
-            return Self::RawInt;
-        }
-        let destination = world.types_mut().destination();
-        if ty == destination {
-            return Self::Destination;
-        }
-        let atom = world.types_mut().atom();
-        if world.types().is_subtype(&ty, &atom) {
-            Self::RawAtom
-        } else if Self::admits_number(world, ty) {
-            Self::Stored
-        } else {
-            Self::ValueRef
-        }
-    }
-
-    /// Whether some value of `ty` is an integer or a float.
-    fn admits_number(world: &mut super::world::World, ty: Ty) -> bool {
-        let (int, float) = {
-            let types = world.types_mut();
-            (types.int(), types.float())
-        };
-        let types = world.types();
-        !types.is_value_disjoint(&ty, &int) || !types.is_value_disjoint(&ty, &float)
     }
 }
 

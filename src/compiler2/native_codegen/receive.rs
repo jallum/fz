@@ -1073,7 +1073,7 @@ impl<'f, M: cranelift_module::Module> RuntimeTestEmitter<'f> for ReceiveTestEmit
         Ok(self.body.b.ins().uextend(types::I64, raw))
     }
 
-    fn tuple_field(&mut self, value: CodegenValue, index: usize) -> Result<CodegenValue, CodegenError> {
+    fn tuple_field(&mut self, value: CodegenValue, _arity: usize, index: usize) -> Result<CodegenValue, CodegenError> {
         emit_struct_get_field_value(self.body, self.ctx, value, index as u32)
     }
 

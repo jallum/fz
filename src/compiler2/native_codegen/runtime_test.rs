@@ -121,7 +121,7 @@ pub(super) trait RuntimeTestEmitter<'f> {
     fn map_named_schema(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
     /// Field `index` of a struct value. Only asked under a guard that has
     /// established the value's arity, so the read is in bounds.
-    fn tuple_field(&mut self, value: Self::Value, index: usize) -> Result<Self::Value, CodegenError>;
+    fn tuple_field(&mut self, value: Self::Value, arity: usize, index: usize) -> Result<Self::Value, CodegenError>;
 
     /// The first element of a cons cell. Only asked under a guard that has
     /// established the value IS a cons cell, so the read is in bounds.
@@ -799,7 +799,7 @@ fn emit_shapes_of_arity<'f, E: RuntimeTestEmitter<'f>>(
             let field = match fields[index] {
                 Some(field) => field,
                 None => {
-                    let field = e.tuple_field(value, index)?;
+                    let field = e.tuple_field(value, arity, index)?;
                     fields[index] = Some(field);
                     field
                 }

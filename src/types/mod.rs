@@ -86,6 +86,31 @@ pub fn display_key_slots<T: RenderTypes>(t: &T, key: &[KeySlot<T::Ty>]) -> Strin
 /// input `Ty` is replaced by `sigma[id]`.
 pub type Sigma<T> = HashMap<TypeVarId, T>;
 
+/// The physical form a value of a type travels in: the one answer to "given a
+/// type, what lane carries its values". An ABI lane and a struct field's read
+/// are both this lane, the first collapsing the three ref lanes into one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ValueLane {
+    /// Every value is a float.
+    Float,
+    /// Every value is an integer.
+    Int,
+    /// Every value is an atom.
+    Atom,
+    /// The one word that names a field an executable fills.
+    Destination,
+    /// Some value is a number and some is not: the stored word beside its
+    /// kind, so no number is boxed to cross a call.
+    Stored,
+    /// Every value is a list: a ref is the word under the list kind.
+    List,
+    /// No value is a number or a boxed scalar: a ref is the word under its kind.
+    Word,
+    /// Some value may be a boxed scalar, which a ref names by its slot. The
+    /// empty type, which has no value to name, rides here too.
+    Reference,
+}
+
 /// The type universe — owner of every type-system query.
 ///
 /// Methods that may need to materialize new types take `&mut self`;
@@ -320,4 +345,48 @@ pub trait Types {
     /// True iff `a` mentions any free type variable.
     /// Used by the planner to decide whether substitution is required.
     fn has_vars(&self, a: &Self::Ty) -> bool;
+
+    // ---- lanes ----------------------------------------------------------
+
+    /// The lane a value of `ty` travels in. A type that is one scalar kind has
+    /// a raw lane; a type that admits a number beside another kind is stored
+    /// as its word and kind; every other type is a ref, in a finer lane when
+    /// the type says what the ref need not decide at run time.
+    ///
+    /// The empty type is a subtype of every scalar, so subtyping alone would
+    /// hand it a raw lane. No value of it ever exists, so it names no scalar
+    /// kind and rides as a ref, which every raw lane converts to and from.
+    fn value_lane(&mut self, ty: &Self::Ty) -> ValueLane {
+        if self.is_empty(ty) {
+            return ValueLane::Reference;
+        }
+        if self.is_floating(ty) {
+            return ValueLane::Float;
+        }
+        if self.is_integer(ty) {
+            return ValueLane::Int;
+        }
+        let destination = self.destination();
+        if *ty == destination {
+            return ValueLane::Destination;
+        }
+        let atom = self.atom();
+        if self.is_subtype(ty, &atom) {
+            return ValueLane::Atom;
+        }
+        let (int, float) = (self.int(), self.float());
+        if !self.is_value_disjoint(ty, &int) || !self.is_value_disjoint(ty, &float) {
+            return ValueLane::Stored;
+        }
+        let list = self.any_list();
+        if self.is_subtype(ty, &list) {
+            return ValueLane::List;
+        }
+        let reference = self.reference();
+        if self.is_value_disjoint(ty, &reference) {
+            ValueLane::Word
+        } else {
+            ValueLane::Reference
+        }
+    }
 }

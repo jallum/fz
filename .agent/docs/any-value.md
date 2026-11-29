@@ -878,14 +878,28 @@ object's first word is the struct's header word, both tested inline before
 one branch. The read by name is the cold block.
 
 The interpreter reads the slot with `fz_struct_get_field_ref`. Native code
-lowers the step to `Prim::StructSlot`. When
-the field's type is an integer, a float or an atom, `CodegenFn::load_slot`
-emits the read in place: the reference word masked to its address, then one
-load at `STRUCT_PAYLOAD_OFFSET + slot * 8`. The type says what the slot
-holds, so the kind byte is not consulted. A field of any other type keeps the
-runtime call, which reads the kind byte to build the field's reference. For
-example, `p.y` on a `%Point{x: integer, y: integer}` in the struct layout is
-the layout test, a mask and a load.
+lowers the step to `Prim::StructSlot`, and a tuple's `Prim::TupleField`, through
+`struct_field::read`, which answers the lane the field's type travels in
+(`Types::value_lane`, the rule `AbiValueRepr::for_ty` is derived from). A field
+is its word at `SlotLayout::slot_offset(i)` and, when the lane needs it, its kind
+byte at `SlotLayout::of(n).kind_offset(i)`:
+
+- float, integer, atom: the word, one load;
+- list: the word under the list kind;
+- a type that admits a number beside another kind (`Stored`): the word and the
+  kind byte, with no ref built;
+- no number and no boxed scalar (`Word`): the word under its kind byte;
+- a type that may be a boxed scalar (`Reference`): the word and kind, then the
+  kind chooses between the ref to the slot and the word under its kind.
+
+A tuple whose arity the type does not name reads it from the header's count
+field with one bit-field extract, decoded once per object per block; the
+all-ones sentinel (a tuple of 8191 or more fields) asks
+`fz_struct_get_field_ref` in a cold block. A named struct in the entries layout
+keeps the read by name. `elem/2` computes its read through the same
+`struct_field::load_stored` with a run-time index. For example, `p.y` on a
+`%Point{x: integer, y: integer}` in the struct layout is the layout test, a
+mask and a load.
 
 ### A struct or tuple is one allocation, stored in place
 

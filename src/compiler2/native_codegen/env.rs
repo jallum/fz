@@ -146,4 +146,8 @@ pub(crate) struct CodegenCache {
     /// Proven list refs already packed in the current block, keyed by fz block
     /// and source Var. CLIF values are only reused inside their defining block.
     pub(super) known_list_refs: HashMap<(BlockId, u32), ir::Value>,
+    /// The count field of a struct or tuple header already decoded, keyed by
+    /// CLIF block and the object's ref, so a second field of the object read
+    /// in the block does not load and decode the header again.
+    pub(super) header_counts: HashMap<(ir::Block, ir::Value), ir::Value>,
 }

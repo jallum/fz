@@ -388,16 +388,6 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.seal_block(done);
     }
 
-    /// The raw word in `slot` of the struct or tuple `object_ref` names,
-    /// loaded in place. The caller's types say what kind of value the slot
-    /// holds, so its kind byte is not read. The load may trap: a bad
-    /// reference here is a compiler fault that must not pass silently.
-    pub(crate) fn load_slot(&mut self, object_ref: ir::Value, slot: u32, ty: ir::Type) -> ir::Value {
-        let object = address_field(self.b, object_ref);
-        let offset = SlotLayout::slot_offset(slot as usize) as i32;
-        self.b.ins().load(ty, MemFlagsData::new(), object, offset)
-    }
-
     /// Place a struct or tuple of `fields` values and write its header.
     /// `store_field` must follow for every field before any other code runs,
     /// since nothing may read the object until then.
