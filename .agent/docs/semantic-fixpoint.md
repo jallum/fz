@@ -412,7 +412,9 @@ intermediate clause-reachability approximation changed. The row set is compared 
 handle equality, so representative-only changes do not dirty the scheduler.
 `ReturnType(a)` is a CUMULATIVE claim: the store
 (`ActivationMap::define_return`) joins each round's evidence by union (which
-preserves closure identities), reports `changed=false` for equal joins, and
+preserves closure identities), reports `changed=false` for equal joins (equal
+ids: a recursive return joined with evidence it already holds keeps its id, see
+[`type-world`](type-world.md)), and
 only a rebased publisher replaces — within an epoch the return can only
 ascend, which is what makes the iteration converge on every schedule. Before the
 join stores, the clash rule folds a type that repeats itself at the slot where

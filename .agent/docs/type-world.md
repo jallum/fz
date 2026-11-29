@@ -104,6 +104,18 @@ the owning `Types` world. `union` normalizes its operand pair because its exact
 result is order-independent. `difference` stays ordered; so does `intersect`
 while distinct mutually-subtype ids remain an observable survivor choice.
 
+A union with a recursive operand answers with the operand that already holds
+the other, when one does (`Types::recursive_union_standing_operand`). Joined as
+descriptors, a μ and a type inside it come back as the μ unfolded one level:
+the same set under a new id. Every fixpoint that asks "did the join grow?"
+compares ids, so that id would read as growth on every round. Two set-equal
+recursive operands answer with the earlier id, so the answer does not depend on
+argument order. A union of non-recursive operands keeps every alternative as
+the descriptors join them, even one another alternative subsumes:
+`closure(f, [&g/2]) | closure(f, [any])` denotes the set `closure(f, [any])`,
+and its narrower alternative is a case split a call site compiles its own path
+for.
+
 This does not turn constructors into a descriptor cache. `tuple` and `arrow`
 receive interned children, but their *outer* clause sets are newly built; only
 the interner can decide whether that new descriptor names an existing type.
