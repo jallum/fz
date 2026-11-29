@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T01:35:11Z",
+  "description": "From: Bugs and Cleanup (2026-11-28). Found while building fz-sc8.320. Filed by the Coordinator.\n\nWhy: a 20-line program never finishes compiling and never produces a diagnostic. By the tiny-fixture rule, that is a correctness signal.\n\nProbe: /Users/j5n/Workspace/fz-probes/s320/slow_compile/v1.fz.\n- `esc/1` has five clauses: atom, `{:k, v}`, `{a, b}`, an is_tuple clause that goes through Tuple.to_list, and is_list.\n- `esc_list/1` has three clauses, including an improper tail.\n- main calls `esc(opaque({:a, {:k, [:b, {:c, :d}]}, :e}))`, where `opaque` launders the value through send/receive.\n\nWhat happens:\n- `fz2 interp` (fz2 built at e4218e065) was killed by `timeout 90` after 55 s of user CPU, with no output and no diagnostic.\n- The fz-sc8.320 builder saw the same on its branch, at 60 s and 120 s.\n- Without `opaque`, this is fixture 01971's program. On develop that program ends in type/return-did-not-converge \"after a bounded search\". Under #994 (fz-9zq.23) it is accepted, which matches Elixir.\n- With `opaque`, the search appears unbounded.\n\nRelated (same family: the rule for when a repeated shape folds):\n- fz-9zq.23 (#994)\n- fz-9zq.35\n- fz-9zq.39 (activation keys)\n- fz-9zq.42\n\nFirst steps:\n- Run the probe under #994 and under fz-engine's K_join and N=1 variants.\n- Record the job trace (--log-telemetry trace minimal) to see which activation keys keep minting.\n\nDone when:\n- The probe finishes on interp, JIT and AOT, with Elixir's result: Elixir runs it.\n- It is a fixture.\n- If a bound is part of the fix, the bound reports a diagnostic instead of spinning.",
+  "id": "fz-9zq.44",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A recursive escape over tuples and lists of an opaque value does not finish compiling",
+  "type": "bug",
+  "updated_at": "2026-11-29T01:35:11Z"
+}
