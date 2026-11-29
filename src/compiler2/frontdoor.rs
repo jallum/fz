@@ -227,7 +227,7 @@ impl<'t> FrontDoorParser<'t> {
         parse_one: fn(&mut Self, &[String]) -> Result<AnyValueRef, FrontDoorError>,
     ) -> Result<Vec<AnyValueRef>, FrontDoorError> {
         let mut items = Vec::new();
-        self.skip_newlines();
+        self.skip_eoe()?;
         while !terminators.iter().any(|terminator| self.peek_is(terminator)) {
             items.push(parse_one(self, module_path)?);
             self.require_newline_or_terminator(terminators, "unexpected item without a newline")?;
@@ -1167,12 +1167,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::LParen => {
                 let root = self.with_matched_do_boundary(|parser| {
                     parser.with_comma_unbound(|parser| {
-                        let inner = parser.parse_expr(module_path, scope)?;
-                        if parser.peek_is(&Tok::Arrow) {
-                            parser.finish_clause_list(ClauseKind::Pattern, inner, &[Tok::RParen], module_path, scope)
-                        } else {
-                            Ok(inner.root)
-                        }
+                        parser.parse_do_section(ClauseKind::Pattern, &[Tok::RParen], module_path, scope)
                     })
                 })?;
                 self.expect(&Tok::RParen, "`)`")?;
@@ -2038,7 +2033,7 @@ impl<'t> FrontDoorParser<'t> {
         module_path: &[String],
         scope: &[String],
     ) -> Result<AnyValueRef, FrontDoorError> {
-        self.skip_newlines();
+        self.skip_eoe()?;
         if terminators.iter().any(|terminator| self.peek_is(terminator)) {
             let meta = self.meta(self.cur_span())?;
             return self.builder.call("__block__", &meta, &[]).map_err(FrontDoorError::from);
@@ -2658,10 +2653,22 @@ impl<'t> FrontDoorParser<'t> {
         if terminators.iter().any(|terminator| self.peek_is(terminator)) {
             return Ok(());
         }
-        if !self.peek_is(&Tok::Newline) {
+        if !self.peek_is(&Tok::Newline) && !self.peek_is(&Tok::Semi) {
             return self.err(format!("{missing_separator}: {:?}", self.peek()));
         }
+        self.skip_eoe()?;
+        Ok(())
+    }
+
+    fn skip_eoe(&mut self) -> Result<(), FrontDoorError> {
         self.skip_newlines();
+        if self.peek_is(&Tok::Semi) {
+            self.advance();
+            self.skip_newlines();
+            if self.peek_is(&Tok::Semi) {
+                return self.err("unexpected token: \";\"");
+            }
+        }
         Ok(())
     }
 

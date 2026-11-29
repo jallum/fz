@@ -1,0 +1,12 @@
+#---
+# purpose: "quoting a group of expressions separated by a semicolon yields the same __block__ AST as separating them with a newline"
+# kind: run
+# oracle: self
+# oracle.stamp: 649611cb95e8f7f7
+#---
+IO.inspect(quote(do: (x = 1; x)))
+IO.inspect(quote do x = 1; x end)
+IO.inspect(quote(do: (x = 1
+x)))
+IO.inspect(quote(do: (x = 1; x)) == quote(do: (x = 1
+x)))

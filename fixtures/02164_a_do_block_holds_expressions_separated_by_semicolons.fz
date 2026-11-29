@@ -1,0 +1,13 @@
+#---
+# purpose: "the body of a do block holds expressions separated by semicolons, with a leading or trailing semicolon, and the last one is its value"
+# kind: run
+# oracle: self
+# oracle.stamp: 770f6a44f663a0fe
+#---
+if true do _ = 5; IO.inspect(6) end
+IO.inspect(if true do ; 1 end)
+IO.inspect(if true do 1; end)
+IO.inspect(if false do 1; 2 else 3; 4 end)
+IO.inspect(if true, do: (_ = 1; 2))
+IO.inspect(with {:ok, a} <- {:ok, 1} do a; a + 1 end)
+IO.inspect(for i <- [1, 2] do j = i * 2; j + 1 end)

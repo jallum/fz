@@ -1,0 +1,7 @@
+#---
+# purpose: "a semicolon inside a list literal is not an end of expression and is refused at the semicolon"
+# kind: run
+# expect: diagnostic
+# diagnostic.code: parse/expected-token
+#---
+IO.inspect([1; 2])

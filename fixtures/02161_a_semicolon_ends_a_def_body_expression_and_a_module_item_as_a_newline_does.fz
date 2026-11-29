@@ -1,0 +1,36 @@
+#---
+# purpose: "a semicolon ends an expression as a newline does: in a def body, between module items, in a do-block module, and at the top level of a script, with a newline allowed on either side of it"
+# kind: run
+# oracle: self
+# oracle.stamp: a7e9b805c0e3eb8d
+#---
+defmodule M do; def one, do: 1; def two, do: 2; end
+
+defmodule N do
+  def f(x) do
+    y = x + 1; z = y * 2
+    {y, z}
+  end
+
+  def g(x) do x + 1;
+    x + 2
+  end
+
+  def h(x) do
+    x
+    ;
+    x + 3
+  end
+end
+
+x = 1; IO.inspect(x)
+IO.inspect({M.one(), M.two()})
+IO.inspect(N.f(1))
+IO.inspect(N.g(1))
+IO.inspect(N.h(1))
+a = 1 ;
+b = 2
+IO.inspect({a, b})
+;IO.inspect(9)
+IO.inspect(1);
+IO.inspect(2)

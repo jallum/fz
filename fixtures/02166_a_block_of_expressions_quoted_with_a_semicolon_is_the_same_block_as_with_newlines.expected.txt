@@ -1,0 +1,4 @@
+{:__block__, [], [{:=, [], [{:x, [], Elixir}, 1]}, {:x, [], Elixir}]}
+{:__block__, [], [{:=, [], [{:x, [], Elixir}, 1]}, {:x, [], Elixir}]}
+{:__block__, [], [{:=, [], [{:x, [], Elixir}, 1]}, {:x, [], Elixir}]}
+true
