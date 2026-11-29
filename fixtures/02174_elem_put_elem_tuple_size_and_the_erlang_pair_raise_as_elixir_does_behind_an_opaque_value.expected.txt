@@ -26,8 +26,18 @@ non tuple, float index ArgumentError: errors were found at the given arguments:
   * 1st argument: not an integer
   * 2nd argument: not a tuple
 
+non tuple, neg index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+  * 2nd argument: not a tuple
+
 put non tuple ArgumentError: errors were found at the given arguments:
 
+  * 2nd argument: not a tuple
+
+put non tuple, neg index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
   * 2nd argument: not a tuple
 
 put float ArgumentError: errors were found at the given arguments:
@@ -52,12 +62,22 @@ erlang element not tuple ArgumentError: errors were found at the given arguments
 
   * 2nd argument: not a tuple
 
+erlang element not tuple, zero index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
+  * 2nd argument: not a tuple
+
 erlang setelement ArgumentError: errors were found at the given arguments:
 
   * 1st argument: out of range
 
 erlang setelement not tuple ArgumentError: errors were found at the given arguments:
 
+  * 2nd argument: not a tuple
+
+erlang setelement not tuple, zero index ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: out of range
   * 2nd argument: not a tuple
 
 to_list: [1, 2]

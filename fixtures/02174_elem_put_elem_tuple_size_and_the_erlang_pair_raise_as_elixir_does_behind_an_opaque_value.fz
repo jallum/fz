@@ -1,7 +1,7 @@
 #---
 # purpose: "a value the compiler cannot see, handed to elem/2, put_elem/3, tuple_size/1, :erlang.element/2, :erlang.setelement/3 and Tuple.to_list/1 as a non-tuple, a float, an atom, a negative or a too-large index, raises as Elixir raises, including the float index (ArgumentError, not ArithmeticError) and both bad arguments listed together"
 # oracle: self
-# oracle.stamp: a0426e66f1b00a05
+# oracle.stamp: ec77e51524f9f77b
 #---
 defmodule Main do
   def opaque(x) do
@@ -32,7 +32,9 @@ defmodule Main do
     attempt("non tuple", fn -> elem(x, 0) end)
     attempt("non tuple, atom index", fn -> elem(x, opaque(:a)) end)
     attempt("non tuple, float index", fn -> elem(x, opaque(1.0)) end)
+    attempt("non tuple, neg index", fn -> elem(x, opaque(-1)) end)
     attempt("put non tuple", fn -> put_elem(x, 0, 1) end)
+    attempt("put non tuple, neg index", fn -> put_elem(x, opaque(-1), 1) end)
     attempt("put float", fn -> put_elem(t, opaque(1.0), 1) end)
     attempt("put atom", fn -> put_elem(t, opaque(:a), 1) end)
     attempt("put past end", fn -> put_elem(t, opaque(5), 1) end)
@@ -40,8 +42,10 @@ defmodule Main do
     attempt("size", fn -> tuple_size(x) end)
     attempt("erlang element", fn -> :erlang.element(opaque(0), t) end)
     attempt("erlang element not tuple", fn -> :erlang.element(1, x) end)
+    attempt("erlang element not tuple, zero index", fn -> :erlang.element(opaque(0), x) end)
     attempt("erlang setelement", fn -> :erlang.setelement(opaque(3), t, 1) end)
     attempt("erlang setelement not tuple", fn -> :erlang.setelement(1, x, 1) end)
+    attempt("erlang setelement not tuple, zero index", fn -> :erlang.setelement(opaque(0), x, 1) end)
     attempt("to_list", fn -> Tuple.to_list(t) end)
     attempt("to_list not tuple", fn -> Tuple.to_list(x) end)
   end
