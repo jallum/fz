@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9e2",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The byte-scanner price test reads the same under a full workspace run as alone",
   "type": "bug",
-  "updated_at": "2026-11-29T05:14:26Z"
+  "updated_at": "2026-11-29T05:18:17Z"
 }
