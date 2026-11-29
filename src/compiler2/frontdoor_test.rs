@@ -997,6 +997,47 @@ fn compiler2_frontdoor_rejects_keyword_arguments_after_a_closed_parenthesized_ca
 }
 
 #[test]
+fn compiler2_frontdoor_one_semicolon_between_expressions_is_an_end_of_expression() {
+    let tel = ConfiguredTelemetry::new();
+    for source in [
+        "a; b\n",
+        "a;\nb\n",
+        "a\n;b\n",
+        "a\n;\nb\n",
+        ";a\n",
+        "a;\n",
+        "(a; b)\n",
+        "(;)\n",
+    ] {
+        parse_quoted_program("one_semicolon.fz", source, &tel)
+            .unwrap_or_else(|error| panic!("{source:?} must parse: {}", error.msg));
+    }
+}
+
+#[test]
+fn compiler2_frontdoor_a_second_semicolon_is_refused_at_the_second_semicolon() {
+    let tel = ConfiguredTelemetry::new();
+    for (source, second) in [("a;;b\n", 2), ("a; ;b\n", 3), ("a;\n;b\n", 3)] {
+        let (error, version) = parse_quoted_error("two_semicolons.fz", source, &tel);
+        assert_eq!(error.msg, "unexpected token: \";\"", "{source:?}");
+        assert_eq!(
+            error.span,
+            crate::source::Span::new(version, second, second + 1),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn compiler2_frontdoor_a_semicolon_inside_an_open_expression_is_refused() {
+    let tel = ConfiguredTelemetry::new();
+    for source in ["[1; 2]\n", "{1; 2}\n", "f(1; 2)\n", "1 +; 2\n"] {
+        let (error, _) = parse_quoted_error("open_semicolon.fz", source, &tel);
+        assert!(error.msg.contains("Semi"), "{source:?}: {}", error.msg);
+    }
+}
+
+#[test]
 fn compiler2_frontdoor_no_parens_call_keyword_args_plus_trailing_do_appends_second_keyword_list() {
     // Same rule as the paren-call case above, but for a no-parens call whose
     // last argument is a keyword list: `echo label: :work do 42 end` must be

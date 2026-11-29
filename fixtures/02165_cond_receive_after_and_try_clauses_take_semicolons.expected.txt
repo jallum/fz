@@ -1,0 +1,6 @@
+2
+:got
+:none
+:cleanup
+"boom"
+{:caught, :ball}

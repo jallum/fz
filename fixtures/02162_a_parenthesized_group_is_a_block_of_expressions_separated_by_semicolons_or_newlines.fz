@@ -1,0 +1,21 @@
+#---
+# purpose: "a parenthesized group holds expressions separated by semicolons or newlines and is worth its last, with a leading or trailing semicolon, an empty group worth nil, and a clause list inside parentheses"
+# kind: run
+# oracle: self
+# oracle.stamp: 1b9ab79b73faf6b0
+#---
+IO.inspect((x = 2; x))
+IO.inspect((x = 2; x + 1))
+IO.inspect((;1))
+IO.inspect((1;))
+IO.inspect((;))
+IO.inspect((1;
+2))
+IO.inspect((1
+;2))
+IO.inspect((
+  y = 5
+  y * 2
+))
+IO.inspect((a = 1; b = 2; a + b))
+IO.inspect((x = 3; (z = x; z + 1)))

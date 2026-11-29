@@ -167,11 +167,11 @@ newline to guess intent.
   (a leading `+` continues the previous expression), yet the front door's
   prefix parser accepts a `+` inside an expression as unary plus, the call
   `+(n)`, as it does `-`.
-- **Statement/`eoe` separation**: a `Tok::Newline` that reaches `parse_bp`'s
-  Pratt loop matches none of its arms, so the loop returns the completed
-  left-hand side. Every newline-delimited sequence then calls
+- **Statement/`eoe` separation**: a `Tok::Newline` or `Tok::Semi` that reaches
+  `parse_bp`'s Pratt loop matches none of its arms, so the loop returns the
+  completed left-hand side. Every such sequence then calls
   `require_newline_or_terminator`: another expression, item, or clause is legal
-  only after a physical newline; an enclosing `end`/`else`/`after` may follow
+  only after an end of expression; an enclosing `end`/`else`/`after` may follow
   immediately. Spaces alone are never a statement separator, so `a = 1 2` is
   rejected at the `2` instead of becoming a block whose extra expression can
   be discarded downstream. Inline grammar such as call arguments, lambdas,
@@ -181,6 +181,19 @@ newline to guess intent.
   ownership: it consumes newlines only when the next non-newline token is its
   comma or closing delimiter. A newline after a no-parens keyword call is left
   for the enclosing block, so the next call remains a separate statement.
+- **End of expression**: `skip_eoe` reads Elixir's end of expression, newlines,
+  then at most one `;`, then newlines, so `a; b`, `a;\nb`, `a\n;b` and a
+  leading or trailing `;` are all one separator. A second `;` after only
+  newlines is `unexpected token: ";"` at the second `;`. It runs after each
+  item in `require_newline_or_terminator`, and at the start of
+  `parse_items_until` and `parse_do_section`, which is why `do ; 1 end` and
+  `(;1)` are accepted. Every body that reads a `do_section` takes it:
+  `do`/`fn`/`case`/`cond`/`receive`/`try` bodies and clauses, the module items
+  of `defmodule`, and a parenthesized group, which is `parse_do_section` ending
+  at `)` so `(a; b)` is a `__block__` and `(a -> b)` is a clause list. A `;`
+  is refused wherever an expression is still open: inside a list, tuple, map
+  or call arguments, after an operator, and an empty `fn` clause body
+  (`fn -> ; end`) is not accepted. The lexer is unchanged: `;` is `Tok::Semi`.
 
 - **Type attributes**: `@spec`, `@type`, `@typep` and `@opaque` carry their
   type expression as a token payload. Their names are ordinary identifiers;

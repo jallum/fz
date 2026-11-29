@@ -1,0 +1,7 @@
+#---
+# purpose: "a second semicolon with only newlines between it and the first is refused with Elixir's words at the second semicolon"
+# kind: run
+# expect: diagnostic
+# diagnostic.code: parse/expected-token
+#---
+IO.inspect((1;;2))

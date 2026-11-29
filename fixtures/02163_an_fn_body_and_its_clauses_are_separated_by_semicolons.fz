@@ -1,0 +1,17 @@
+#---
+# purpose: "an fn body holds several expressions separated by semicolons, and its clauses and a case's clauses may be separated by one, as in Elixir"
+# kind: run
+# oracle: self
+# oracle.stamp: a11ffbe17f4f6709
+#---
+f = fn x -> y = x + 1; y * 2 end
+IO.inspect(f.(1))
+IO.inspect((fn -> _ = 3; 4 end).())
+IO.inspect((fn 1 -> :a; _ -> :b end).(1))
+IO.inspect((fn 1 -> :a; _ -> :b end).(2))
+g = fn 0 -> :zero; n when n > 0 -> :pos; _ -> :neg end
+IO.inspect(Enum.map([0, 5, -1], g))
+m = %{b: 1}
+IO.inspect(case m do %{b: b} -> {:pat, b}; _ -> :nopat end)
+IO.inspect(case 1 do 1 -> :x; end)
+IO.inspect(case 2 do 1 -> :x; _ -> :y; end)

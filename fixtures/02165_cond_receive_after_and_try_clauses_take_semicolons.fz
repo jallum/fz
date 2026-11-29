@@ -1,0 +1,14 @@
+#---
+# purpose: "cond, receive with an after, and try with rescue, catch and after take semicolons between clauses and between the expressions of a body"
+# kind: run
+# oracle: self
+# oracle.stamp: 0730c92cc2918e7c
+#---
+IO.inspect(cond do false -> 1; true -> 2 end)
+
+send(self(), :hi)
+IO.inspect(receive do :hi -> :got; other -> other after 0 -> :none end)
+IO.inspect(receive do :hi -> :got after 0 -> _ = 1; :none end)
+
+IO.inspect(try do raise "boom"; :unreached rescue e in RuntimeError -> e.message; after IO.inspect(:cleanup); end)
+IO.inspect(try do throw(:ball) catch :throw, v -> {:caught, v}; :exit, _ -> :exit end)
