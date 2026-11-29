@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-5bq",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Kernel's specs say any only where Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-29T04:27:13Z"
+  "updated_at": "2026-11-29T04:28:03Z"
 }
