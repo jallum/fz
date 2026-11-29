@@ -25,7 +25,8 @@ defmodule :lists do
       #=> [3, 2, 1, 4, 5]
 
   """
-  @spec reverse([t], any) :: [t] when t: var
+  @spec reverse([], u) :: u when u: var
+  @spec reverse(nonempty_list(t), u) :: nonempty_maybe_improper_list(t, u) when t: var, u: var
   def reverse([], tail), do: tail
   def reverse([head | rest], tail), do: reverse(rest, [head | tail])
 
