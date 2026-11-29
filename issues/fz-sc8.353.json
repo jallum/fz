@@ -5,7 +5,7 @@
     "fz-qbh"
   ],
   "created": "2026-11-29T21:56:24Z",
-  "description": "Owner: fz-engine (guard/pattern typing). Found by JSON (fz-qbh): the motivating witness, :unicode_util.cp's head passed to Integer.to_string, is not strictness; fz fails to prove the head is int. Probes (each IO.puts(Integer.to_string(hd(f(arg())))), arg() hides a binary behind Enum.at; head is always an integer), run on develop+#1169, release fz2 + interp, develop strict extern rule so a refusal prints the inferred type: /Users/j5n/Workspace/fz-otp-json/probes/list-precision/ and /Users/j5n/Workspace/fz-otp-json/probes/mue9/cp_head_is_int.fz (JSON's worktree fz-otp-json; copy into fixtures when building). Does NOT block #1178 (right for genuine mixes). After landing, JSON re-measures qbh warning noise.\n\nDefect: def f([c | _] = l) when is_integer(c), do: l proves c is int, but l's head comes back int | binary (probe a_guard_whole.fz). Real case: lib/unicode_util.fz:45 cp([c | _] = l) when is_integer(c) ... do: l.\nDone when: a_guard_whole.fz prints 1 under develop's strict rule and mue9/cp_head_is_int.fz types cp's head as int (together with the two siblings).",
+  "description": "Owner: fz-engine (guard/pattern typing). Found by JSON (fz-qbh): the motivating witness, :unicode_util.cp's head passed to Integer.to_string, is not strictness; fz fails to prove the head is int. Probes (each IO.puts(Integer.to_string(hd(f(arg())))), arg() hides a binary behind Enum.at; head is always an integer), run on develop+#1169, release fz2 + interp, develop strict extern rule so a refusal prints the inferred type: /Users/j5n/Workspace/fz-otp-json/probes/list-precision/ and /Users/j5n/Workspace/fz-otp-json/probes/mue9/cp_head_is_int.fz (JSON's worktree fz-otp-json; copy into fixtures when building). Does NOT block #1178 (right for genuine mixes). After landing, JSON re-measures qbh warning noise.\n\nDefect: def f([c | _] = l) when is_integer(c), do: l proves c is int, but l's head comes back int | binary (probe a_guard_whole.fz). Real case: lib/unicode_util.fz:45 cp([c | _] = l) when is_integer(c) ... do: l.\nDone when: a_guard_whole.fz prints 1 under develop's strict rule and mue9/cp_head_is_int.fz types cp's head as int (together with the two siblings).\n\nCoordination (2026-11-29): overlaps fz-sc8.351 (BH). Both need a list type holding its head apart from later cells. BH is writing a paper proposing ONE list shape for both; do not build this ticket before coordinating with BH and reading the paper (two list representations would result).",
   "id": "fz-sc8.353",
   "labels": [],
   "parent": "fz-sc8",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A guard on a pattern's part narrows the bound whole",
   "type": "bug",
-  "updated_at": "2026-11-29T22:18:59Z"
+  "updated_at": "2026-11-29T22:19:35Z"
 }
