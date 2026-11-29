@@ -8,6 +8,8 @@
     "fz-sc8.340"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T17:26:27Z",
+  "close_reason": "Merged to develop (3cba6dcf1).",
   "created": "2026-11-03T13:40:18Z",
   "description": "Probe at d0c490721: x = Enum.fetch!([%{a: 1}], 0); dbg(x.b) prints nil on run, interp and build. Elixir raises ** (KeyError) key :b not found in: %{a: 1}.\n\n\nSecond witness (fz-engine, fz-sc8.276 round 3, 2026-11-25): `m.zzz` on a map returns nil at run time where Elixir raises KeyError. Evidence: /Users/j5n/Workspace/fz-probes/sc276/r3/ (E7 rows; paper4.md names the probe).\n\n## Design (user-approved 2026-11-27, relayed by Binary Handling)\nThe field read's map arm becomes a key match that raises KeyError through a deferred library call, never a compile error. It's built stacked on fz-mue.105. A new fixture covers the fz-sc8.276 E7 witness.\n\n## Re-scope (Binary Handling, 2026-11-27, under the user's rule)\nA key proven absent (a closed map type, or a struct's undeclared field) is a compile error. An unproven miss raises KeyError at run time, as in Elixir. The rest of the approved design stands: key match, slot read, no `| nil`. Blocked by fz-mue.125 (shared proof site).\n\n## Three tiers (user qbh ruling 2026-11-27, \"refuse on proof, warn when parts fall outside\"; adopted by Binary Handling)\nOne proof site, three outcomes, shared by fz-mue.105, fz-mue.125 and fz-sc8.65:\n- no map in the base's type, or a key no map in the type can hold: compile error (type/not-a-map);\n- a base partly outside, e.g. `map | integer`: a warning (type/not-a-map at warning severity, or a sibling code, chosen per the diag-code conventions), then Elixir's result at run time;\n- otherwise: Elixir's result.\nDone when, additionally: a fixture covers the warning tier.\n\n## Rule (Binary Handling's finding, Coordinator-accepted 2026-11-28)\nA fault proven inside a row-split activation is judged by the caller's pre-split input type, never by the row. Example: a `%{context: _}` head splits any into [any, map] and [any, non-map]. `env.functions` is a proven fault in the non-map row, but the caller passed any, so it gets the warning tier at most. The fix is one provenance fact on the row-keyed activation, the pre-split input type, not a rescan. Approved by the user 2026-11-28 (page https://claude.ai/artifact/Edn4ypRnU8Cw9t5wXdzqyk, relayed by Binary Handling), including the recommended choice: an earned or declared any base is silent.\nBuild order, a stack on fz-mue.106's PR: fz-mue.105 adds the shared three-outcome check (semantic.rs ~1190) and the caller's pre-split type on the row activation, and its first step is to locate where rows are made. fz-mue.125 then moves reads onto that check, and fz-sc8.65 adds the key tier. fz-sc8.292 and fz-sc8.295 use the same check.",
   "id": "fz-sc8.65",
@@ -20,8 +22,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A key proven absent is a compile error; an unproven missing key raises KeyError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T05:07:32Z"
+  "updated_at": "2026-11-29T17:26:27Z"
 }
