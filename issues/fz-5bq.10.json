@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T15:56:33Z",
+  "description": "Owner: Elixir Parity. Found by the fz-5bq.2 floor survey.\n\nkernel.fz:509 doesn't check this today, so a result spec tied to the module can't be true yet. fz-mue.46 covers the separate case of a __struct__ pair naming another module.\n\nDone when: a mismatched __struct__ raises Elixir's error, pinned by an oracle fixture on all three paths. A module-tied result spec for struct/2 may follow once this lands.",
+  "id": "fz-5bq.10",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "struct/2 checks that module.__struct__() returns that module's struct, as Elixir's validate_struct does",
+  "type": "bug",
+  "updated_at": "2026-11-29T15:56:33Z"
+}
