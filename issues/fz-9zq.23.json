@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.21"
+    "fz-9zq.21",
+    "fz-9zq.39"
   ],
   "blocks": [
     "fz-9zq.30",
@@ -22,5 +23,5 @@
   "status": "open",
   "title": "A type that comes back beneath itself folds there, and only what is contained folds",
   "type": "task",
-  "updated_at": "2026-11-29T10:08:42Z"
+  "updated_at": "2026-11-29T10:08:54Z"
 }
