@@ -4,14 +4,15 @@
   "blocks": [
     "fz-sc8.297"
   ],
+  "closed_at": "2026-11-29T03:28:18Z",
   "created": "2026-11-27T20:07:42Z",
   "description": "Found by JSON 2026-11-27 while re-measuring for fz-sc8.192.9. Local instruction counts (tools/floor/measure.sh, instructions per put net of the empty loop), not bench.\nRegression: Map.put of an absent key into a 6-key map, develop a96c389b4 vs 271043e73: absent int key 1058 -\u003e 1120 (+6%); absent binary key 1183 -\u003e 1294 (+9%). Three repeat runs agree within 3 instructions. The other 13 map shapes moved \u003c= 1.1%; allocations identical.\nWhere: not compiled code (46-48 instructions both) and not fz_map_put itself (57-59 both). In the binary-key trace an any_value helper went 72 -\u003e 120 instructions and a term-compare helper 84 -\u003e 138.\nNot bisected. Suspects (commits in range touching those files, not a finding): fz-yh5.29 (6b72371fb, stored-word compares), fz-9x7.66 (78a18da5a, map_view put), fz-9x7.44.8 (de70663b0, two-word numbers).\nEvidence: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-9/REMEASURE-a96c389b4.md, remeasure/traces-new.txt.\nWhy it matters: JSON decode does 7.24M binary-key puts through this path; the distiller may show it.\nDone when: bisected to the commit and mechanism; both shapes back at or below 271043e73's counts with the commit's own gains kept; confirmed on ssh bench.\n\n## Bisect and mechanism (Optimize, 2026-11-27)\nThe regression is fz-yh5.29 (6b72371fb, #1010). A/B on its parent and itself: f3_bin_miss 1254.4 -\u003e 1364.8 (+110), f2_int_miss 1129.3 -\u003e 1188.7 (+59), gross; this step is the whole jump.\nIn a map with atom keys an int or binary key meets mismatched kinds: stored_key_order asks stored_scalar_order (term.rs:117), misses, decodes and calls order, which asks the same question again (term.rs:138), re-encoding both decoded values via Stored::of -\u003e AnyValueRef::storage_raw (any_value.rs:350, not inlined, per-kind match): ~+51 instructions per order call, 2 calls per miss. Before, same_simple_kind_cmp matched AnyValue variants in a few instructions.\nFix (one question asked once): split order into its entry (the scalar check) and order_decoded (from the category match); stored_key_order, having asked, calls order_decoded. yh5.29's gains go through paths that do not touch order; its atom-compare probe is re-run to prove they are kept.\n\nBench (ssh bench, 2026-11-27; 35d6ec1fd vs develop 56c1b8baf; median cycles, interleaved, MallocMaxMagazines=1): f2_int_miss -40%, f3_bin_miss -38%, h_json4 +2.4%, distiller p2c +1.3% (4.147G -\u003e 4.201G). Locally p2c retires 0.3% fewer instructions with identical output md5, but its cycles are +1.8%. Optimize treats the cycle rise as real, and is locating its cause before the PR.\n\nBench re-run (amended e2af35403, PR #1051): f2 -41%, f3 -31%, p2c 4.172G -\u003e 4.171G (level, same md5), h_json4 426 -\u003e 431/iter, within noise (spread: develop 407-446, change 385-451). No pin or ceiling moved.",
   "id": "fz-sc8.291",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A put of an absent integer or binary key compares keys in as few instructions as it did at 271043e73",
   "type": "bug",
-  "updated_at": "2026-11-27T22:15:45Z"
+  "updated_at": "2026-11-29T03:28:18Z"
 }
