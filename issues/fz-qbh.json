@@ -1,7 +1,8 @@
 {
   "assignee": "JSON",
   "blocked_by": [
-    "fz-sc8.351"
+    "fz-sc8.351",
+    "fz-sc8.353"
   ],
   "blocks": [],
   "created": "2026-11-14T14:01:10Z",
@@ -18,5 +19,5 @@
   "status": "in_progress",
   "title": "A call's admission keeps what fz can prove: externs fit whole, functions refuse on proof",
   "type": "bug",
-  "updated_at": "2026-11-29T22:18:58Z"
+  "updated_at": "2026-11-29T22:18:59Z"
 }
