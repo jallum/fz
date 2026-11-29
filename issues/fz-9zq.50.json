@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T14:07:50Z",
+  "description": "Owner: fz-engine. Found by the fz-9zq.46 follow-up probe on #1147 (fz-probes/zq46/fold/paper.md).\n\nMechanism:\n- Wake readiness accepts a fact that is locally settled (dependency_is_concluded).\n- pop_runnable's re-check uses the reader-specific is_concluded_for.\n- As a result, 1,269 jobs in 250 fixtures are queued, popped and then reparked. Of those, 789 are not yet settled at pop time, and 528 are withheld by their group.\n\nDone when:\n- The two checks are one question with one implementation.\n- The standing-waits half of concluded_answers_missing is deleted.\n- Job starts don't rise.\n- The engine test helpers record waits as Answerer::Job or Answerer::External, as production does, rather than Answerer::Nobody.",
+  "id": "fz-9zq.50",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A woken job is ready by the same 'concluded' test its reader uses",
+  "type": "bug",
+  "updated_at": "2026-11-29T14:07:50Z"
+}
