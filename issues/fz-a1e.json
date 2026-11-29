@@ -7,8 +7,8 @@
   "id": "fz-a1e",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A passing test run prints nothing but dots: expected output is captured and asserted",
   "type": "task",
-  "updated_at": "2026-11-28T21:10:25Z"
+  "updated_at": "2026-11-29T04:36:51Z"
 }
