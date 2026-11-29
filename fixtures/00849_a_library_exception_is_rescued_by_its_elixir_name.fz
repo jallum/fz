@@ -1,12 +1,14 @@
 #---
 # purpose: "an exception the library raises is rescued by the name Elixir gives it, and its message is Elixir's"
 # oracle: self
-# oracle.stamp: 8c7f65be9ebc9c3a
+# oracle.stamp: c67c793d922af106
 #---
 defmodule Main do
   defp zero(), do: 0
 
   defp empty(), do: []
+
+  defp atom(), do: Enum.at([:x, {1}], 0)
 
   def main() do
     try do
@@ -22,7 +24,7 @@ defmodule Main do
         IO.inspect(e.message)
     end
     try do
-      tuple_size(:x)
+      tuple_size(atom())
     rescue
       e in ArgumentError -> IO.inspect(e.__struct__)
     end

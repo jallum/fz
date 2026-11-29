@@ -1,0 +1,10 @@
+#---
+# purpose: "put_elem/3 takes a tuple, as Elixir's @spec says, so a literal atom for the tuple is refused at compile time as a spec violation, not left to raise ArgumentError at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main(), do: put_elem(:x, 0, 1)
+end
+
+Main.main()

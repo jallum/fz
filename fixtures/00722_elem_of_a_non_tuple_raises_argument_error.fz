@@ -2,10 +2,18 @@
 # purpose: "elem/2 of a non-tuple aborts with ArgumentError and Elixir's message"
 # expect: abort
 # oracle: self
-# oracle.stamp: e28fa421bbc5db1d
+# oracle.stamp: f34ad9953023901a
 #---
 defmodule Main do
-  def main(), do: elem(:x, 0)
+  def opaque(x) do
+    send(self(), x)
+
+    receive do
+      v -> v
+    end
+  end
+
+  def main(), do: elem(opaque(:x), 0)
 end
 
 Main.main()

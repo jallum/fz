@@ -1,0 +1,10 @@
+#---
+# purpose: ":erlang.element/2 takes a tuple, as Erlang's @spec says, so a literal atom for the tuple is refused at compile time as a spec violation, not left to raise ArgumentError at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main(), do: :erlang.element(1, :x)
+end
+
+Main.main()

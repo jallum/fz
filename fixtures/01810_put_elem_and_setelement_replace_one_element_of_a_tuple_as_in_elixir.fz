@@ -1,7 +1,7 @@
 #---
 # purpose: "put_elem/3 and :erlang.setelement/3 return a copy of a tuple with one element replaced, leave the original alone, and raise ArgumentError for a bad index or a non-tuple, as in Elixir"
 # oracle: self
-# oracle.stamp: dddc296635d26b89
+# oracle.stamp: daab70d5619c5ffe
 #---
 defmodule Main do
   def attempt(fun) do
@@ -9,6 +9,14 @@ defmodule Main do
       fun.()
     rescue
       e -> inspect(e.__struct__) <> " " <> inspect(Exception.message(e))
+    end
+  end
+
+  def opaque(x) do
+    send(self(), x)
+
+    receive do
+      v -> v
     end
   end
 
@@ -35,16 +43,16 @@ defmodule Main do
     IO.puts(attempt(fn -> put_elem(two, 2, 0) end))
     IO.puts(attempt(fn -> put_elem(two, -1, 0) end))
     IO.puts(attempt(fn -> put_elem({}, 0, 0) end))
-    IO.puts(attempt(fn -> put_elem(:a, 0, 1) end))
-    IO.puts(attempt(fn -> put_elem([1, 2], 5, 1) end))
-    IO.puts(attempt(fn -> put_elem(two, :a, 1) end))
+    IO.puts(attempt(fn -> put_elem(opaque(:a), 0, 1) end))
+    IO.puts(attempt(fn -> put_elem(opaque([1, 2]), 5, 1) end))
+    IO.puts(attempt(fn -> put_elem(two, opaque(:a), 1) end))
     IO.puts(attempt(fn -> :erlang.setelement(0, {1}, 2) end))
     IO.puts(attempt(fn -> :erlang.setelement(2, {1}, 2) end))
-    IO.puts(attempt(fn -> :erlang.setelement(:a, {1}, 2) end))
-    IO.puts(attempt(fn -> :erlang.setelement(1.0, {1}, 2) end))
-    IO.puts(attempt(fn -> :erlang.setelement(1, :a, 2) end))
-    IO.puts(attempt(fn -> :erlang.setelement(0, :a, 2) end))
-    IO.puts(attempt(fn -> :erlang.setelement(:a, :b, 2) end))
+    IO.puts(attempt(fn -> :erlang.setelement(opaque(:a), {1}, 2) end))
+    IO.puts(attempt(fn -> :erlang.setelement(opaque(1.0), {1}, 2) end))
+    IO.puts(attempt(fn -> :erlang.setelement(1, opaque(:a), 2) end))
+    IO.puts(attempt(fn -> :erlang.setelement(0, opaque(:a), 2) end))
+    IO.puts(attempt(fn -> :erlang.setelement(opaque(:a), opaque(:b), 2) end))
   end
 end
 
