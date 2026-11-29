@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:27:14Z",
+  "description": "File: lib/json.fz (44).\n\nThe rule and the done-when are in the parent epic.",
+  "id": "fz-5bq.4",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "JSON's specs say any only where OTP does",
+  "type": "bug",
+  "updated_at": "2026-11-29T04:27:14Z"
+}
