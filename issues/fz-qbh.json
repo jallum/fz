@@ -1,11 +1,11 @@
 {
-  "assignee": "Jason Allum",
+  "assignee": "JSON",
   "blocked_by": [
     "fz-mue.154"
   ],
   "blocks": [],
   "created": "2026-11-14T14:01:10Z",
-  "description": "\n\n## Rule changed by the user (2026-11-27, relayed by Elixir Parity), verbatim: \"refuse on proof, warn when parts fall outside.\"\n- A call is refused at compile time only when no value the argument can hold fits the @spec.\n- When part of the argument's type falls outside the @spec, fz warns.\n- Otherwise the call runs and gives Elixir's run-time result.\nThis replaces the 11-14 strict rule and the dynamic(T) plan, and applies the general rule (prove at compile time, else Elixir's result). It should also cover fz-sc8.290 (likely folds in here) and fz-mue.9's :unicode_util.cp refusal. fz-qbh is the only remaining blocker on fz-mue.\nNext: a spike measures the rule against develop 6b26e46ed (admission-site census, which fixtures and refusals change, new-warning count with lib/ counted separately). A revised page goes to the user before any build.",
+  "description": "Owner: JSON (2026-11-29).\n\n## Decision (user, 2026-11-29, on the page https://claude.ai/artifact/Bzqn1SBvi1aZiqVwX84Sbz): refuse on proof, no warning tier.\n- A call is refused at compile time only when no value the argument can hold fits the @spec (argument and domain disjoint, or argument empty).\n- Otherwise the call is admitted and runs to Elixir's run-time result. There is no \"partly outside\" warning: Elixir 1.19.4's checker is silent on every partly-outside case measured, and the warning variants added 545-1,932 warnings (most in lib/).\n- This refines the 2026-11-27 rule (\"refuse on proof, warn when parts fall outside\"), which itself replaced the 11-14 strict rule and the dynamic(T) plan.\n\n## What changes\n- Admission has one implementation: FunctionContract::apply (src/compiler2/contract.rs:200), emitted by refine_function_call_surface (jobs/semantic.rs:3167). Ordinary functions already admit on overlap. Externs alone check a strict subtype (admits_instantiated_clause / column_is_admitted). That extern-only branch is removed, so externs share the ordinary rule.\n- The contract_test.rs tests an_extern_refuses_a_union_that_spills_outside_its_domain and an_extern_refuses_a_callable_whose_return_is_outside_the_instantiated_destructor pin the old rule. They are rewritten to pin disjoint-refuses / overlap-admits.\n- Docs: .agent/docs/externs.md and specs.md, plus the guides' @spec section.\n- Fixtures: the cp head feeding Integer.to_string runs to Elixir's output on three paths; a partly-outside extern call raises Elixir's error (needs fz-mue.154).\n\n## Measured (spike, develop 9fa5afbbe; probes in fz-otp-json/probes/qbh/, w0.diff)\n- The matrix changes no verdict (5,084 pass). Every proven refusal stays, including #1170's 02180-02182.\n- Witnesses fz-otp-json/probes/mue9/cp_head_is_int.fz and mixed_head.fz print 123 and 1, as Elixir does. Today both are refused.\n- fz-sc8.290 does not fold in: int + {any, any} is disjoint, so it stays refused.\n- #1156 (fz-sc8.341) composes: it leaves per-path verdict logic untouched, with one textual conflict in the emitter.\n\n## Blocked by\n- fz-mue.154: an extern given an admitted value outside its domain raises FunctionClauseError, where Elixir raises the BIF's own error.",
   "id": "fz-qbh",
   "labels": [],
   "comments": [
@@ -16,7 +16,7 @@
   ],
   "priority": 2,
   "status": "in_progress",
-  "title": "A call is admitted only when everything known about each argument lies inside its @spec domain",
+  "title": "A call is refused only when no value its argument can hold fits the @spec",
   "type": "bug",
-  "updated_at": "2026-11-29T19:49:24Z"
+  "updated_at": "2026-11-29T20:07:30Z"
 }
