@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T22:58:16Z",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nToday reverse([t], any) :: [t], but reverse([], :tail) returns :tail (fixture 01812). OTP's spec has the same flaw; the take/3 ruling applies: the tightest type the code returns. Blocks the result-vs-spec check.",
+  "id": "fz-5bq.13",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": ":lists.reverse/2's @spec admits the tail it returns",
+  "type": "bug",
+  "updated_at": "2026-11-29T22:58:16Z"
+}
