@@ -10,6 +10,7 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::fs::write;
+use std::path::Path;
 use std::process::Command;
 
 mod support;
@@ -22,7 +23,7 @@ const BYTES: u64 = 1_000_000;
 const EXTRA_PASSES: u32 = 8;
 
 /// The price of a byte with the first byte read once and the cursor held in a
-/// register across the iteration: 40.40, within 0.03 from run to run. A
+/// register across the iteration: 40.32, within 0.03 from run to run. A
 /// lowering that costs more has lost a fact the loop carried; one that costs
 /// less lowers this figure.
 const MOST_INSTRUCTIONS_PER_BYTE: f64 = 40.5;
@@ -57,7 +58,16 @@ fn temp_path(name: &str, suffix: &str) -> ScratchPath {
     ScratchPath::new(&format!("fz2_binary_loop_price_{name}"), suffix)
 }
 
-/// Instructions retired by the executable built from `source`.
+/// Runs of each executable; the fewest instructions any of them retires is
+/// its count. Instructions retired include work the kernel does while the
+/// program holds a core -- preemptions, interrupts -- which only ever adds,
+/// and under a loaded machine adds enough to move a single run's price by
+/// half an instruction a byte either way. The smallest of five runs stays
+/// within 0.12 of the unloaded price under a full `cargo test --workspace`.
+const RUNS: usize = 5;
+
+/// Instructions retired by the executable built from `source`: the fewest of
+/// [`RUNS`] runs.
 fn instructions_retired(name: &str, source: &str) -> u64 {
     let source_path = temp_path(name, ".fz");
     let exe_path = temp_path(name, "");
@@ -69,11 +79,18 @@ fn instructions_retired(name: &str, source: &str) -> u64 {
         .output()
         .expect("invoke fz2 build");
     assert!(built.status.success(), "build failed: {built:?}");
+    (0..RUNS)
+        .map(|_| one_run_instructions(&exe_path))
+        .min()
+        .expect("at least one run")
+}
+
+fn one_run_instructions(exe_path: &Path) -> u64 {
     // libmalloc's magazine state makes instruction counts bimodal; one
     // magazine makes them repeatable.
     let run = Command::new("/usr/bin/time")
         .arg("-l")
-        .arg(&exe_path)
+        .arg(exe_path)
         .env("MallocMaxMagazines", "1")
         .output()
         .expect("run the scanner under time");
