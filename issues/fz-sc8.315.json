@@ -4,9 +4,7 @@
     "fz-sc8.271",
     "fz-sc8.306"
   ],
-  "blocks": [
-    "fz-sc8.192.28.1"
-  ],
+  "blocks": [],
   "created": "2026-11-28T22:19:02Z",
   "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nMap.put / :maps.put / delete / merge / take / drop / replace / update / Map.new / :maps.from_list return top `map` today (audit rows 18-20), so every read after a map write is `any`; this is why Enum.frequencies, group_by and into are spec'd any. widen_map_at_key_type (src types/mod.rs:2418) exists but no extern tail exposes it. The audit calls this the largest win.\nPage first (paper-first method): how a write's result type is computed and exposed, removal ledger included.\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit. Lands on the map PR stack.\n\nAlso done when (folded from fz-sc8.305): the distiller's five to_string(any) sites are typed, and a test pins the soundness rule (a written key widens that key's entry).\n\n## Folded from fz-sc8.305\nFrom: JSON (fz-sc8.271 design page https://claude.ai/artifact/KSs37qe86gcytZUU7FmXJP, section 6; the user approved these follow-ups as separate tickets, 2026-11-28). Map stack: send an intends-to-touch to the steward (JSON) and the Coordinator before building.\nWhy: these return bare `map`, losing entry types; this is what lets the distiller's five `to_string(any)` sites get a real type.\nNeeds its own design page first (soundness: a written key widens that key's entry). Relates to Optimize's fz-sc8.263 only in that both concern put; no code overlap expected.\nDone when: each returns the entry-typed map its inputs prove, the soundness rule is pinned by tests, and the distiller's five to_string(any) sites are typed.",
   "id": "fz-sc8.315",
@@ -16,5 +14,5 @@
   "status": "open",
   "title": "A map write returns the map it writes, typed",
   "type": "task",
-  "updated_at": "2026-11-29T01:28:10Z"
+  "updated_at": "2026-11-29T02:42:09Z"
 }
