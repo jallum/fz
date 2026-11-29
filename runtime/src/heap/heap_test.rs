@@ -2962,7 +2962,7 @@ fn a_huge_object_parks_and_the_next_small_allocation_lands_in_the_unmoved_tip() 
     assert_eq!(h.block_size, tip_capacity, "the tip's capacity did not move");
     assert_eq!(h.block_start, tip_start);
     assert_eq!(small, tip_start, "the small object is the tip's first");
-    assert_eq!(h.bump_top, unsafe { tip_start.add(16) });
+    assert_eq!(h.tip.top, unsafe { tip_start.add(16) });
     assert_eq!(h.young_blocks.len(), 1);
     assert_eq!(h.young_blocks[0].start, big);
     assert_eq!(h.young_blocks[0].capacity, pick_block_capacity(huge));
@@ -3740,8 +3740,8 @@ fn inline_alloc_layout_names_the_fields_a_placement_updates() {
     let at = |field: usize| field - base;
     let layout = INLINE_ALLOC_LAYOUT;
     assert_eq!(layout.block_start, at((&heap.block_start as *const *mut u8).addr()));
-    assert_eq!(layout.bump_top, at((&heap.bump_top as *const *mut u8).addr()));
-    assert_eq!(layout.block_end, at((&heap.block_end as *const *mut u8).addr()));
+    assert_eq!(layout.bump_top, at((&heap.tip.top as *const *mut u8).addr()));
+    assert_eq!(layout.block_end, at((&heap.tip.end as *const *mut u8).addr()));
 }
 
 /// Prepend `cells` fresh cells to `tail`, collect with the list as the only
@@ -3869,7 +3869,7 @@ fn room_beyond_a_full_tip_answers_the_start_of_a_fresh_tip() {
         "the tip climbed a step"
     );
     assert_eq!(p, h.block_start, "the object starts the fresh tip");
-    assert_eq!(h.bump_top, unsafe { p.add(32) }, "the tip is advanced past the object");
+    assert_eq!(h.tip.top, unsafe { p.add(32) }, "the tip is advanced past the object");
     assert_eq!(h.young_blocks.len(), 1);
     assert_eq!(h.young_blocks[0].start, tip_start, "the full tip is what was parked");
     assert_eq!(h.node.alloc_stats(), counted, "room does not count the allocation");
@@ -3882,13 +3882,13 @@ fn room_for_a_huge_object_parks_it_alone_and_leaves_the_tip() {
     let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let (tip_start, tip_capacity) = (h.block_start, h.block_size);
     h.alloc(tip_capacity);
-    let (top, counted) = (h.bump_top, h.node.alloc_stats());
+    let (top, counted) = (h.tip.top, h.node.alloc_stats());
     let huge = next_block_capacity(tip_capacity) + 16;
 
     let p = h.room(huge);
 
     assert_eq!(h.block_start, tip_start, "the tip did not move");
-    assert_eq!(h.bump_top, top);
+    assert_eq!(h.tip.top, top);
     assert_eq!(h.young_blocks.len(), 1);
     assert_eq!(h.young_blocks[0].start, p, "the parked block starts with the object");
     assert_eq!(h.young_blocks[0].capacity, pick_block_capacity(huge));

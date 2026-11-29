@@ -1,11 +1,14 @@
 //! Where an inline allocation gets its room.
 //!
-//! Compiled code places an object by bumping the heap's tip: load `bump_top`
-//! and `block_end`, add the size, compare, store the new top. A tip with no
-//! room sends the code to one cold block, which calls the runtime's
-//! `fz_heap_room` and gets back an address; both paths join at one `placed`
-//! block, so each kind writes its object once, after the join. The runtime
-//! only finds room and writes nothing into the object.
+//! Compiled code places an object by claiming the heap's tip: load the tip
+//! and its block's end as one pair, add the size, store the new tip, then
+//! compare it with the end. The claim is made before the compare, so the hot
+//! path computes the new tip once and is one straight run with no block of
+//! its own. A claim the end refuses sends the code to one cold block, which
+//! puts the old tip back and calls the runtime's `fz_heap_room`; the runtime
+//! sees the tip exactly as it was before the placement. Both paths join at
+//! one `placed` block, so each kind writes its object once, after the join.
+//! The runtime only finds room and writes nothing into the object.
 //!
 //! The process register is read afresh in each block that uses it, as the
 //! pinned register is a copy that costs one move. A value held across the
@@ -40,32 +43,31 @@ pub(super) fn emit_place<M: cranelift_module::Module>(
     size: usize,
 ) -> ir::Value {
     let layout = INLINE_ALLOC_LAYOUT;
+    const _: () = assert!(
+        INLINE_ALLOC_LAYOUT.block_end == INLINE_ALLOC_LAYOUT.bump_top + 8,
+        "the tip and its end are one pair"
+    );
     let flags = MemFlagsData::trusted();
     let field = |offset: usize| PROCESS_HEAP_OFFSET + offset as i32;
     let process = body.process_arg();
-    let top = body.b.ins().load(types::I64, flags, process, field(layout.bump_top));
-    let end = body.b.ins().load(types::I64, flags, process, field(layout.block_end));
+    let tip = body.b.ins().load(types::I128, flags, process, field(layout.bump_top));
+    let (top, end) = body.b.ins().isplit(tip);
     let new_top = body.b.ins().iadd_imm_s(top, size as i64);
+    body.b.ins().store(flags, new_top, process, field(layout.bump_top));
     let fits = body.b.ins().icmp(IntCC::UnsignedLessThanOrEqual, new_top, end);
-    let inline = body.b.create_block();
     let room = body.b.create_block();
     let placed = body.b.create_block();
     body.b.append_block_param(placed, types::I64);
-    body.b.ins().brif(fits, inline, &[], room, &[]);
+    body.b.ins().brif(fits, placed, &[top.into()], room, &[]);
 
     body.b.switch_to_block(room);
     body.b.seal_block(room);
     body.b.set_cold_block(room);
     let process = body.process_arg();
+    body.b.ins().store(flags, top, process, field(layout.bump_top));
     let bytes = body.b.ins().iconst(types::I64, size as i64);
     let from_runtime = runtime_call1!(body, fz_heap_room, [process, bytes]);
     body.b.ins().jump(placed, &[from_runtime.into()]);
-
-    body.b.switch_to_block(inline);
-    body.b.seal_block(inline);
-    let process = body.process_arg();
-    body.b.ins().store(flags, new_top, process, field(layout.bump_top));
-    body.b.ins().jump(placed, &[top.into()]);
 
     body.b.switch_to_block(placed);
     body.b.seal_block(placed);
