@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T15:50:29Z",
+  "description": "Owner: Optimize. Found by the fz-sc8.220.2 builder.\n\nApplying the lane-by-lane join to the entry-dispatch join as well (derive_executable_runtime_demand, facts.dispatch_demand(ty)) changes the generated CLIF in 00730, 02121 and 00777, and in the JSON and distiller programs. This is unmeasured and outside the approved fz-sc8.220 design.\n\nSignal: CLIF diffs, pins, and a bench A/B with cycles first.\n\nDone when: the dispatch join is lane-by-lane, every changed pin is explained, and the bench shows no cycle rise (or the user accepts one).",
+  "id": "fz-sc8.220.4",
+  "labels": [],
+  "parent": "fz-sc8.220",
+  "priority": 3,
+  "status": "open",
+  "title": "The entry dispatch demand joins a union's uses lane by lane",
+  "type": "task",
+  "updated_at": "2026-11-29T15:50:29Z"
+}
