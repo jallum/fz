@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-29T04:27:16Z",
   "description": "Files: lib/macro.fz (31), lib/record.fz (20), lib/elixir_quote.fz (6).\n\nThe rule and the done-when are in the parent epic.",
   "id": "fz-5bq.6",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Macro, Record and quote specs say any only where Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-29T04:27:16Z"
+  "updated_at": "2026-11-29T23:42:34Z"
 }
