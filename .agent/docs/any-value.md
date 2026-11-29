@@ -1318,8 +1318,17 @@ the mark on its argument protects nothing. `ExecutableEffects(E)` carries a
 borrowed when every use in `E`'s specialized body is a dispatch or guard input,
 an extern argument, or an argument to a callee position that is itself
 borrowed. Returned, delivered, stored, captured, an update base or retention
-source, bound by a head or case pattern, named by a raise or failure, passed to
-or a closure call all keep it, and anything unproven is not borrowed. A
+source, bound in part by a case pattern, named by a raise or failure, passed to
+a closure call, or a head pattern that binds a part of it all keep it, and
+anything unproven is not borrowed. A function head escapes only the parameters
+it destructures: `def f({a, _}, m)` and `def f([h | t], m)` keep their first
+parameter and leave `m` judged by its uses. A parameter a head only tests (a
+literal, a guard, `_`) or binds whole (`def f(m)`) is judged by its uses, a
+whole binding being that parameter under another name. The head's
+`LoweredClause.arguments` say which: each names a plan subject, and
+`LoweredBody::dispatch_subject_origin` resolves it to the parameter it derives
+from and the projection path from it; an empty path with a semantic role is a
+whole binding, anything else escapes the parameter. A
 parameter handed on in `Transfer` mode, as its last use usually is, counts by
 the callee position it reaches like any other argument. A parameter handed to a member of its own recursive group is not
 borrowed, and positions past 63 never are. The answer belongs to the

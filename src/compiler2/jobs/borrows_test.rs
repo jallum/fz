@@ -149,3 +149,60 @@ fn kernel_map_size_keyed_by_map_borrows_its_parameter_and_keyed_by_any_does_not(
         "any keeps the clause that raises with it: {by_any:?}"
     );
 }
+
+/// `walk` keeps both `m` and `s` for the next iteration (`next` is the state
+/// it carries over, built from `r`, the probe's result, and `s`) and hands them
+/// to `probe(s, m)`: each is marked unless `probe` is shown to only read it.
+fn modes_handed_to_two_parameter_probe(probe: &str, state: &str, next: &str) -> Vec<OwnershipMode> {
+    let source = format!(
+        "def walk(0, _m, s), do: s\n\
+         def walk(n, m, s) do\n\
+           r = probe(s, m)\n\
+           walk(n - 1, m, {next})\n\
+         end\n\
+         {probe}\n\
+         def main(), do: walk(3, %{{a: 1}}, {state})\n"
+    );
+    let modes = modes_at_calls(&source, |settled| settled.function("probe", 2));
+    assert!(
+        modes.iter().all(|call| call == &modes[0]),
+        "one mode per position: {modes:?}"
+    );
+    modes[0].clone()
+}
+
+#[test]
+fn a_head_that_destructures_one_argument_leaves_the_other_borrowed() {
+    let modes = modes_handed_to_two_parameter_probe("def probe({a, _}, m), do: a + map_size(m)", "{1, 2}", "{r, s}");
+    assert_eq!(modes, [Share, Transfer], "destructured, then read");
+}
+
+#[test]
+fn a_head_that_binds_an_argument_whole_leaves_it_judged_by_its_uses() {
+    let read = modes_handed_to_two_parameter_probe(
+        "def probe(s, m), do: map_size(s) + map_size(m)",
+        "%{b: 2}",
+        "Map.put(s, :r, r)",
+    );
+    assert_eq!(read, [Transfer, Transfer], "both bound whole and only read");
+    let returned =
+        modes_handed_to_two_parameter_probe("def probe(s, m), do: {s, map_size(m)}", "%{b: 2}", "Map.put(s, :r, r)");
+    assert_eq!(returned, [Share, Transfer], "a whole binding that is returned escapes");
+}
+
+#[test]
+fn a_head_that_only_tests_an_argument_leaves_the_others_borrowed() {
+    let modes = modes_handed_to_two_parameter_probe(
+        "def probe(1, m), do: map_size(m)\n\
+         def probe(_, m), do: map_size(m) + 1",
+        "1",
+        "r",
+    );
+    assert_eq!(modes, [Transfer, Transfer], "a literal head binds no part of anything");
+}
+
+#[test]
+fn a_list_head_escapes_its_argument_and_not_the_one_passed_to_an_extern() {
+    let modes = modes_handed_to_two_parameter_probe("def probe([h | _], m), do: h + map_size(m)", "[1, 2]", "[r | s]");
+    assert_eq!(modes, [Share, Transfer], "cons head, then extern read");
+}

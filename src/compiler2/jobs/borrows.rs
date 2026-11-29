@@ -3,8 +3,11 @@
 //! A parameter is borrowed when the specialized body does nothing with it but
 //! look: a dispatch or guard test, an extern argument, or an argument handed to
 //! a callee parameter that is itself borrowed. It is never returned, stored,
-//! captured, used as an update base, bound by a pattern, named by a raise or
-//! passed to a closure call. Anything this module
+//! captured, used as an update base, named by a raise or passed to a closure
+//! call. A function head that binds a part of a parameter (`{a, _}`, `[h | t]`)
+//! hands the body a value derived from it, which this module does not follow:
+//! that parameter is not borrowed. A head that only tests a parameter, or binds
+//! it whole, leaves it judged by its uses. Anything this module
 //! cannot prove counts as not borrowed, and a parameter handed to a member of
 //! its own recursive group is not borrowed: nothing here widens a cycle's
 //! answer toward "borrowed".
@@ -16,7 +19,8 @@
 
 use super::super::artifact::{BorrowedParams, MaterializedExecutable};
 use super::super::body::{
-    LoweredBody, LoweredStep, LoweredTail, ValueId, outcome_argument_subjects, step_used_values, tail_used_values,
+    LoweredBody, LoweredClause, LoweredStep, LoweredTail, SubjectOriginRoot, SubjectOwner, ValueId, ValueRole,
+    outcome_argument_subjects, step_used_values, tail_used_values,
 };
 use super::super::identity::ExecutableKey;
 use super::super::types::Ty;
@@ -65,15 +69,11 @@ fn param_uses(materialized: &MaterializedExecutable) -> Option<Vec<ParamUse>> {
         uses: vec![ParamUse::Reads { passes: Vec::new() }; arity],
         position_of: HashMap::default(),
     };
-    for clause in clauses {
+    for (index, clause) in clauses.iter().enumerate() {
         for (position, value) in clause.params.iter().enumerate() {
             walk.position_of.insert(*value, position);
         }
-        // A pattern that binds a part of an input hands the body a value
-        // derived from it, which this analysis does not follow.
-        if !clause.arguments.is_empty() {
-            walk.escape_all_params();
-        }
+        walk.head_bindings(&materialized.body, index as u32, clause);
     }
     if let Some(dispatch) = &materialized.entry_dispatch {
         walk.escape_leading(last_resort_reach(dispatch.plan()));
@@ -120,8 +120,26 @@ impl ParamWalk {
         values.iter().for_each(|value| self.escape(value));
     }
 
-    fn escape_all_params(&mut self) {
-        self.uses.iter_mut().for_each(|usage| *usage = ParamUse::Escapes);
+    /// What a clause's head hands its body. A binding of a whole parameter is
+    /// that parameter under another name, so its uses count as the
+    /// parameter's. A binding of a part is a value derived from the parameter,
+    /// which this analysis does not follow: that parameter escapes. A head
+    /// that only tests a parameter binds nothing and leaves it as it was.
+    fn head_bindings(&mut self, body: &LoweredBody, clause_index: u32, clause: &LoweredClause) {
+        for argument in clause.arguments.iter() {
+            let (root, path) = body.dispatch_subject_origin(SubjectOwner::Clause(clause_index), argument.subject);
+            let SubjectOriginRoot::Value(root) = root else {
+                unreachable!("a clause's head reads the function's parameters")
+            };
+            let Some(position) = self.position_of.get(&root).copied() else {
+                continue;
+            };
+            if path.is_empty() && argument.role == ValueRole::Semantic {
+                self.position_of.insert(argument.parameter, position);
+            } else {
+                self.uses[position] = ParamUse::Escapes;
+            }
+        }
     }
 
     fn escape_leading(&mut self, count: usize) {

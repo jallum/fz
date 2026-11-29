@@ -1,0 +1,54 @@
+#---
+# purpose: "a function head that destructures one argument keeps that argument marked shared and leaves another that is only read unmarked"
+# oracle: self
+# oracle.stamp: 5d4003f318fbd592
+#---
+#
+# `bump` destructures its first argument in its head and only reads its second
+# with `map_size/1`; `first_of` binds a part of its first argument and returns
+# it. The callers keep the argument they pass, then rewrite what came back or
+# what they built from it. A mark wrongly dropped from the destructured
+# argument lets that rewrite change the value the caller still holds, and a
+# value printed twice differs.
+defmodule Cell do
+  defstruct [:v, :tag]
+end
+
+defmodule Main do
+  def bump(%Cell{v: v} = c, m), do: %{c | v: v + map_size(m)}
+
+  def first_of({l, _}, m), do: {l, map_size(m)}
+
+  def head_of([h | _], m), do: h + map_size(m)
+
+  # c is kept in the history while bump builds its successor from it.
+  def history(0, _m, _c, acc), do: acc
+  def history(n, m, c, acc), do: history(n - 1, m, bump(c, m), [c | acc])
+
+  # first_of returns the list inside t; t still holds it, and the case below
+  # rebuilds it.
+  def rewritten(t, m) do
+    {l, n} = first_of(t, m)
+
+    case l do
+      [_ | r] -> {t, [n | r]}
+      other -> {t, other}
+    end
+  end
+
+  def heads(l, m) do
+    {head_of(l, m), l, head_of(l, m) + 1}
+  end
+
+  def main() do
+    k = length(System.argv())
+    m = Map.put(%{1 => 1, 2 => 2, 3 => 3}, 4, 4)
+    IO.inspect(history(3, m, %Cell{v: k + 1, tag: :t}, []))
+    IO.inspect(rewritten({[k + 1, 2, 3], :keep}, m))
+    IO.inspect(rewritten({{k, 2}, :keep}, m))
+    IO.inspect(heads([k + 5, 6], m))
+    IO.inspect(heads([k + 5, 6], %{a: k}))
+  end
+end
+
+Main.main()
