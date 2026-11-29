@@ -7,12 +7,15 @@ use crate::any_value::{
 use crate::heap::{Generation, Heap, SIZE_TABLE};
 use crate::process::Process;
 
+const WORD: usize = size_of::<u64>();
+
 /// Push a compiled record the way compiled code does: a closure image of
 /// `captures`, then the trailer naming the record's size.
 fn push_compiled(stack: &mut HandlerStack, code: u64, captures: &[(u64, ValueKind)]) -> *mut u8 {
     let image_bytes = closure_size_for_count(captures.len());
-    let image = stack.reserve(image_bytes + WORD);
-    // SAFETY: `reserve` handed back `image_bytes + WORD` bytes for this record alone.
+    let record_bytes = handler_record_bytes(image_bytes);
+    let image = stack.reserve(record_bytes);
+    // SAFETY: `reserve` handed back `record_bytes` bytes for this record alone.
     unsafe {
         closure_header_write(
             image,
@@ -22,7 +25,7 @@ fn push_compiled(stack: &mut HandlerStack, code: u64, captures: &[(u64, ValueKin
         for (idx, (raw, kind)) in captures.iter().enumerate() {
             closure_capture_set_raw_kind(image, idx, *raw, *kind);
         }
-        (image.add(image_bytes) as *mut u64).write((image_bytes + WORD) as u64);
+        (image.add(record_bytes - WORD) as *mut u64).write(record_bytes as u64);
     }
     image
 }
@@ -110,11 +113,12 @@ fn every_capture_is_handed_to_the_collector_with_its_kind_innermost_first() {
 pub(crate) fn push_template(stack: &mut HandlerStack, template: *const u8) -> *mut u8 {
     // SAFETY: `template` is a live closure.
     let image_bytes = closure_size_for_count(unsafe { closure_captured_count(template) });
-    let image = stack.reserve(image_bytes + WORD);
-    // SAFETY: `reserve` handed back `image_bytes + WORD` bytes, and `template` spans `image_bytes`.
+    let record_bytes = handler_record_bytes(image_bytes);
+    let image = stack.reserve(record_bytes);
+    // SAFETY: `reserve` handed back `record_bytes` bytes, and `template` spans `image_bytes`.
     unsafe {
         std::ptr::copy_nonoverlapping(template, image, image_bytes);
-        (image.add(image_bytes) as *mut u64).write((image_bytes + WORD) as u64);
+        (image.add(record_bytes - WORD) as *mut u64).write(record_bytes as u64);
     }
     image
 }
@@ -187,4 +191,34 @@ fn a_destination_captured_by_a_try_record_follows_its_cell_through_a_minor_and_a
     assert_eq!(minor.generation, Generation::Minor);
     assert_eq!(minor.open_holes, 0);
     assert_eq!(heads_from(destination_held(&process.handlers).cell_addr()), [7, 40, 41]);
+}
+
+/// Compiled code writes a record's first two words with one 16-byte store, so
+/// every record, of either kind and of any capture count, starts on a 16-byte
+/// boundary, and still does after the stack grows and moves its records.
+#[test]
+fn every_record_starts_on_a_sixteen_byte_boundary() {
+    let mut stack = HandlerStack::default();
+    let mut starts = Vec::new();
+    for round in 0..40u64 {
+        stack.push_interpreter();
+        let captures: Vec<_> = (0..round % 6).map(|value| (value, ValueKind::INT)).collect();
+        starts.push(push_compiled(&mut stack, round, &captures) as usize);
+    }
+    assert!(
+        starts.iter().all(|start| start.is_multiple_of(16)),
+        "record starts: {starts:x?}"
+    );
+    let held: Vec<_> = stack
+        .records()
+        .filter_map(|(record, _)| match record {
+            Innermost::Compiled(image) => Some(image as usize),
+            Innermost::Interpreter => None,
+        })
+        .collect();
+    assert_eq!(held.len(), 40);
+    assert!(
+        held.iter().all(|start| start.is_multiple_of(16)),
+        "records after growth: {held:x?}"
+    );
 }

@@ -1145,9 +1145,6 @@ struct ObjectProof {
     cases: Vec<ObjectCase>,
 }
 
-/// The code address every closure case is given.
-const CODE_ADDRESS: u64 = 0x1234_5678_9abc;
-
 /// Tuples of several sizes, named structs, and a size past the largest block
 /// a tip steps up to, so the runtime parks the object alone.
 fn struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectCase> {
@@ -1243,7 +1240,10 @@ fn object_proofs(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectProof> {
     ]
 }
 
-/// A struct or closure row compiled to a function of the code address.
+/// A struct or closure row compiled to a function. A closure's code is that
+/// function itself, so its head names an address the runtime can be given
+/// too. The function takes one word, which it ignores, because every pinned
+/// call passes at least one.
 struct CompiledObject {
     code: *const u8,
     counts: *const u64,
@@ -1269,6 +1269,9 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
     sig.params = vec![ir::AbiParam::new(types::I64)];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
+    let id = module
+        .declare_function("recipe_parity_object", Linkage::Export, &sig)
+        .expect("declare the object function");
     let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
@@ -1276,7 +1279,6 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
         b.seal_block(entry);
-        let code = b.block_params(entry)[0];
         let mut cache = CodegenCache::default();
         let scope = SiteScope {
             sites: &sites,
@@ -1299,15 +1301,13 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
                 let arity = body.b.ins().iconst(types::I32, i64::from(arity));
                 let captures = body.b.ins().iconst(types::I32, captures as i64);
                 let halt_kind = body.b.ins().iconst(types::I32, i64::from(halt_kind));
+                let code = fn_addr(body.jmod, id, body.b);
                 body.alloc_closure(denotation, arity, captures, halt_kind, code)
             }
         };
         body.b.ins().return_(&[reference]);
         b.finalize(module.target_config());
     }
-    let id = module
-        .declare_function("recipe_parity_object", Linkage::Export, &sig)
-        .expect("declare the object function");
     module
         .define_function(id, &mut ctx)
         .expect("define the object function");
@@ -1396,7 +1396,7 @@ fn run_object(
 
 /// What the runtime does to place the object: the heap method that is the
 /// row's definition, then the ref word a caller holds.
-fn place_in_runtime(object: Object, schemas: &SchemaRegistry, process: *mut Process) -> u64 {
+fn place_in_runtime(object: Object, schemas: &SchemaRegistry, code: *const u8, process: *mut Process) -> u64 {
     let heap = &mut unsafe { &mut *process }.heap;
     match object {
         Object::Struct { schema } => {
@@ -1421,7 +1421,7 @@ fn place_in_runtime(object: Object, schemas: &SchemaRegistry, process: *mut Proc
             captures,
             halt_kind,
         } => {
-            let bits = heap.alloc_closure(denotation, arity, captures, halt_kind, CODE_ADDRESS, &[]);
+            let bits = heap.alloc_closure(denotation, arity, captures, halt_kind, code as u64, &[]);
             let address = closure_addr_from_tagged(bits).expect("a closure address");
             AnyValueRef::from_heap_object(ValueKind::CLOSURE, address)
                 .expect("a closure ref")
@@ -1450,10 +1450,10 @@ fn every_object_row_leaves_the_heap_its_heap_method_leaves() {
             let size = compiled_size(case.object, &schemas.borrow());
             for tip in [Tip::Roomy, Tip::Full] {
                 let expected = run_object(tip, defined, &schemas, |process| {
-                    place_in_runtime(case.object, &schemas.borrow(), process)
+                    place_in_runtime(case.object, &schemas.borrow(), compiled.code, process)
                 });
                 let inline = run_object(tip, defined, &schemas, |process| unsafe {
-                    pinned_abi::call1(compiled.code, process, CODE_ADDRESS) as u64
+                    pinned_abi::call1(compiled.code, process, 0) as u64
                 });
                 if size <= 512 {
                     assert_eq!(
@@ -1490,7 +1490,7 @@ fn a_placed_header_leaves_the_forwarding_nibble_and_the_shared_bit_clear() {
         for case in &proof.cases {
             let compiled = compile_object(case, &schemas);
             let left = run_object(Tip::Roomy, 1, &schemas, |process| unsafe {
-                pinned_abi::call1(compiled.code, process, CODE_ADDRESS) as u64
+                pinned_abi::call1(compiled.code, process, 0) as u64
             });
             assert_eq!(
                 left.words[0] & 0xf,

@@ -1,3 +1,4 @@
+use super::closure_head::write_closure_head;
 use super::inline_object::{Placed, emit_closure};
 use super::*;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, condcodes::IntCC, types};
@@ -6,6 +7,7 @@ use fz_runtime::any_value::{
     CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, ClosureDenotationId, NIL_ATOM_ID, ValueKind, closure_captured_field,
     closure_header_word, closure_size_for_count,
 };
+use fz_runtime::handler_stack::handler_record_bytes;
 use fz_runtime::heap::{HeapAllocKind, INLINE_ALLOC_LAYOUT};
 use fz_runtime::ir_runtime::fz_handler_reserve;
 use fz_runtime::process_abi::{PROCESS_HANDLER_END_OFFSET, PROCESS_HANDLER_TOP_OFFSET, PROCESS_HEAP_OFFSET};
@@ -24,8 +26,7 @@ pub(crate) fn build_cont_closure<M: cranelift_module::Module>(
     empty_slots: usize,
 ) -> ir::Value {
     let count = cap_bindings.len() + empty_slots + 1;
-    let code_addr = fn_addr(body.jmod, cont_fid, body.b);
-    let placed = place_cont_closure(body, count, code_addr);
+    let placed = place_cont_closure(body, count, cont_fid);
     fill_cont_captures(body, placed.address, outer_cont, cap_bindings, empty_slots);
     placed.reference
 }
@@ -44,18 +45,13 @@ pub(crate) fn push_handler_record<M: cranelift_module::Module>(
     empty_slots: usize,
 ) {
     let count = cap_bindings.len() + empty_slots + 1;
-    let image_bytes = closure_size_for_count(count) as i64;
-    let record_bytes = image_bytes + 8;
+    let record_bytes = handler_record_bytes(closure_size_for_count(count)) as i64;
     let address = reserve_handler_record(body, record_bytes);
     let flags = MemFlagsData::trusted();
-    let header = cont_header_word(count);
-    let header = body.b.ins().iconst(types::I64, header as i64);
-    body.b.ins().store(flags, header, address, 0);
-    let code_addr = fn_addr(body.jmod, cont_fid, body.b);
-    body.b.ins().store(flags, code_addr, address, CLOSURE_CODE_OFFSET);
+    write_closure_head(body, address, cont_header_word(count), cont_fid);
     fill_cont_captures(body, address, outer_cont, cap_bindings, empty_slots);
     let trailer = body.b.ins().iconst(types::I64, record_bytes);
-    body.b.ins().store(flags, trailer, address, image_bytes as i32);
+    body.b.ins().store(flags, trailer, address, (record_bytes - 8) as i32);
 }
 
 /// Pop the innermost handler record: the trailer under the stack's top names
@@ -151,15 +147,15 @@ fn cont_header_word(count: usize) -> u64 {
     closure_header_word(ClosureDenotationId::INTERNAL, captured, 0, CONT_ARITY as u16)
 }
 
-/// Place an unfilled continuation closure of `count` captures: the header and
-/// code address are written, the captures are not.
+/// Place an unfilled continuation closure of `count` captures that resumes in
+/// `code`: the header and code address are written, the captures are not.
 pub(super) fn place_cont_closure<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     count: usize,
-    code_addr: ir::Value,
+    code: FuncId,
 ) -> Placed {
     let header = cont_header_word(count);
-    emit_closure(body, HeapAllocKind::Continuation, header, count, code_addr)
+    emit_closure(body, HeapAllocKind::Continuation, header, count, code)
 }
 
 /// What codegen knows, where a ref word is stored, of the kind it names.

@@ -8930,6 +8930,14 @@ fn lowered_clif_text(source: &str) -> String {
     text
 }
 
+/// The name of every function a program lowers.
+fn lowered_function_names(source: &str) -> Vec<String> {
+    lowered_clif_by_function(source)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// The lowered CLIF of every function a program compiles, by function name.
 fn lowered_clif_by_function(source: &str) -> Vec<(String, String)> {
     struct ClifCapture(Rc<RefCell<Vec<(String, String)>>>);
@@ -18523,7 +18531,7 @@ end
         10,
         "each extra level builds one frame, for the recursive call; `n - 1` is the extern inline"
     );
-    let clif = lowered_clif_text(
+    let lowered = lowered_function_names(
         r#"
 def depth(0), do: 0
 def depth(n), do: 1 + depth(n - 1)
@@ -18532,8 +18540,8 @@ def main(), do: depth(20)
 "#,
     );
     assert!(
-        !clif.contains("deliver_lanes"),
-        "no call needs a forwarding continuation when its result already has the entry's layout:\n{clif}"
+        !lowered.iter().any(|name| name.starts_with("deliver_lanes__")),
+        "no call needs a forwarding continuation when its result already has the entry's layout: {lowered:?}"
     );
 }
 
@@ -18543,7 +18551,7 @@ def main(), do: depth(20)
 /// it needs a frame and its call stays a call.
 #[test]
 fn compiler2_a_call_whose_result_layout_differs_from_its_resume_entry_keeps_a_shim() {
-    let clif = lowered_clif_text(
+    let lowered = lowered_function_names(
         r#"
 def classify(0), do: :zero
 def classify(n), do: classify(n - 1)
@@ -18555,8 +18563,8 @@ end
 "#,
     );
     assert!(
-        clif.contains("deliver_lanes"),
-        "a result the entry ignores is adapted by a delivery continuation:\n{clif}"
+        lowered.iter().any(|name| name.starts_with("deliver_lanes__")),
+        "a result the entry ignores is adapted by a delivery continuation: {lowered:?}"
     );
 }
 

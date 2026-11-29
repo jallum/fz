@@ -5,8 +5,13 @@
 //! of its own: one for an allocation, a hit word and a miss word for a
 //! reuse. The counters are one writable, zeroed object of the module, defined
 //! once every function has been lowered and the number of sites is known.
+//!
+//! The table also keeps the read-only head each closure site copies its first
+//! two words from (`closure_head`), so every function that places an object
+//! reaches both through its `SiteScope`.
 
 use super::CodegenError;
+use super::closure_head::ClosureHeads;
 use super::fn_ctx::CodegenFn;
 use super::static_object::data_addr;
 use cranelift_codegen::ir::{InstBuilder, MemFlagsData, types};
@@ -37,6 +42,7 @@ pub(crate) struct SiteTable {
     counts: DataId,
     sites: Vec<Site>,
     words: usize,
+    heads: ClosureHeads,
 }
 
 impl SiteTable {
@@ -48,6 +54,7 @@ impl SiteTable {
             counts,
             sites: Vec::new(),
             words: 0,
+            heads: ClosureHeads::default(),
         })
     }
 
@@ -75,6 +82,16 @@ impl SiteTable {
             hits,
             misses: hits + COUNTER_BYTES as i32,
         }
+    }
+
+    /// The read-only object holding `header` and the address of `code`.
+    pub(crate) fn closure_head<M: Module>(
+        &mut self,
+        jmod: &mut M,
+        header: u64,
+        code: cranelift_module::FuncId,
+    ) -> Result<DataId, CodegenError> {
+        self.heads.object(jmod, header, code)
     }
 
     /// Emit the increment of the counter at `offset`.
