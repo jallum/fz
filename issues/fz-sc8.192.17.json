@@ -4,14 +4,15 @@
   "blocks": [
     "fz-sc8.192.19"
   ],
+  "closed_at": "2026-11-29T03:28:22Z",
   "created": "2026-11-28T15:37:02Z",
   "description": "From: JSON (found in #1053's instruction ledger, confirmed at its head 5cc8e8933). Filed by the Coordinator.\n\nEvidence: a one-iteration instruction trace of `%{a: x, b: y}` followed by `map_size`, in a loop: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-9/build/b_vals.trace (88 instructions).\n- `map_size(m)` on a value typed as a map calls `fz_map_count` (runtime/src/ir_runtime.rs:1764), which decodes a generic layout.\n- That call costs 36 instructions and a stack frame (trace lines from `_fz_map_count+0x0`), 41% of the loop.\n- A flat map's count is its header word shifted right by 4.\n\nDone when:\n- The hand-written target sequence comes first. The expected floor, about 4 instructions with the kind test, is unconfirmed.\n- `map_size` on a flat map is an inline header read, with the trie and struct cases on a cold path.\n- Results match Elixir on interp, run and build (fixture).\n- The gain is judged on the bench.",
   "id": "fz-sc8.192.17",
   "labels": [],
   "parent": "fz-sc8.192",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "map_size of a flat map reads its count from the header",
   "type": "task",
-  "updated_at": "2026-11-28T18:45:41Z"
+  "updated_at": "2026-11-29T03:28:22Z"
 }
