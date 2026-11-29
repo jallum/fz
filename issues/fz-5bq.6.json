@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.15"
+  ],
   "blocks": [
     "fz-fzm"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Macro, Record and quote specs say any only where Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:34Z"
+  "updated_at": "2026-11-29T23:42:51Z"
 }
