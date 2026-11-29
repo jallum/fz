@@ -9,9 +9,15 @@
   "id": "fz-9zq.52",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Related: fz-afu.21 (an analysis waits for a callee's missing lowered body instead of running without it). The owner should check whether one fix answers both.",
+      "timestamp": "2026-11-29T14:14:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An analysis asks for its callees' lowered bodies before its first run, not one run at a time",
   "type": "bug",
-  "updated_at": "2026-11-29T14:14:17Z"
+  "updated_at": "2026-11-29T14:14:23Z"
 }
