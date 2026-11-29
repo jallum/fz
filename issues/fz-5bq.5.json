@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:27:15Z",
+  "description": "Files: lib/map.fz (40), lib/maps.fz (18), lib/keyword.fz (18), lib/map_set.fz (4), lib/access.fz (1). This is map work, so it goes on the map stack under JSON's stewardship.\n\nThe rule and the done-when are in the parent epic.",
+  "id": "fz-5bq.5",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "Map, :maps and Keyword specs say any only where the reference does",
+  "type": "bug",
+  "updated_at": "2026-11-29T04:27:15Z"
+}
