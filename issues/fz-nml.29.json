@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-18T03:29:15Z",
-  "description": "Approved by the user 2026-11-17 (relayed verbatim by JSON: \"B,C,D proceed.\"). Probe evidence: JSON session scratchpad jsonenc/.\n\nBEAM private_append: the compiler proves the accumulator unshared and erts_bs_private_append_checked bumps the existing sub-binary end. fz allocates a new 32 B BinView per append: 171k views, 5.5 MB per docs encode.\n\nNeeds a design page first: an unshared / last-use proof; soundness is the risk. Order: after fz-nml.27 and fz-nml.28 (all touch binary lowering).",
+  "description": "Approved by the user 2026-11-17 (relayed verbatim by JSON: \"B,C,D proceed.\"). Probe evidence: JSON session scratchpad jsonenc/.\n\nBEAM private_append: the compiler proves the accumulator unshared and erts_bs_private_append_checked bumps the existing sub-binary end. fz allocates a new 32 B BinView per append: 171k views, 5.5 MB per docs encode.\n\nNeeds a design page first: an unshared / last-use proof; soundness is the risk. Order: after fz-nml.27 and fz-nml.28 (all touch binary lowering).\n\nChecked 2026-11-29 (Bugs and Cleanup, confirmed against Callables' research): the binary shared mark has no reader in production until this ticket. Production code only sets or counts it. any_value.rs share_bitstring reads it for idempotence (skip re-writing an already-marked object, which may be read-only program data), and the in-place append in alloc_concatenation gates on BinView::ends_at_buffer_end plus spare room, never on the mark. fz-nml.29.1's approved page says \"Nothing reads the mark yet\"; this ticket is step 3, its reader. Its stated blocker, fz-nml.28, is closed.\nIf this ticket is dropped, these go with it: the mark, BinView::is_shared/share, share_bitstring, count_binary_shared, binaries_shared, PROCESS_BINARIES_SHARED_OFFSET, the share_kind binary arm, the literal image's mark and fixture 01711.",
   "id": "fz-nml.29",
   "labels": [],
   "parent": "fz-nml",
@@ -27,5 +27,5 @@
   "status": "open",
   "title": "An append to an unshared accumulator extends it in place",
   "type": "task",
-  "updated_at": "2026-11-25T13:26:06Z"
+  "updated_at": "2026-11-29T19:05:10Z"
 }
