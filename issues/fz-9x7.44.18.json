@@ -8,7 +8,7 @@
     "fz-9x7.44.9"
   ],
   "created": "2026-11-25T22:37:01Z",
-  "description": "Step 3 of 3 of the plan the user approved 2026-11-25: https://claude.ai/artifact/1LYyUfkrY3rijF3KPdc7WG\n\nA list head, struct field or map value whose type admits a number alongside another kind is read as (word, kind) rather than a boxed ref. Builds on fz-yh5.27 (list head/tail inline).",
+  "description": "Step 3 of 3 of the plan the user approved 2026-11-25: https://claude.ai/artifact/1LYyUfkrY3rijF3KPdc7WG. Narrowed 2026-11-29 after the user approved fz-sc8.332's page (https://claude.ai/artifact/T3ChZuuPrg5Jqgu62fbATR, decision 2): fz-sc8.332 reads struct and tuple fields, its Stored lane included, by one rule in native_codegen/struct_field.rs. Map values belong to the map stack.\n\nWhat: a list head whose element type admits a number alongside another kind is read as (word, kind) from the cell's two words, by struct_field's lane rule (AbiValueRepr::for_ty of the element type), rather than as a boxed ref. The list head's lane no longer comes from the scalar ty_is_* arms, and the extern recipe no longer picks HeadLane on its own. Builds on fz-yh5.27 (list head/tail inline) and fz-sc8.332.\n\nDone when: a Stored list head is built directly from the cell's word and kind with no ref round trip (about 2 instructions instead of about 12, measured below), the head lane is chosen by the one lane rule, and a fixture pins zero scalar boxes for a union-element list read.",
   "id": "fz-9x7.44.18",
   "labels": [],
   "parent": "fz-9x7.44",
@@ -20,7 +20,7 @@
   ],
   "priority": 1,
   "status": "open",
-  "title": "A list head, struct field or map value is read as two words",
+  "title": "A list head is read as two words, by struct_field's lane rule",
   "type": "task",
-  "updated_at": "2026-11-28T19:03:53Z"
+  "updated_at": "2026-11-29T04:26:45Z"
 }
