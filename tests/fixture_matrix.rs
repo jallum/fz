@@ -303,6 +303,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path,
         ),
         (
+            "a_list_a_caught_raise_or_throw_holds_is_not_updated_in_place",
+            a_list_a_caught_raise_or_throw_holds_is_not_updated_in_place,
+        ),
+        (
             "a_hit_gifts_the_roots_a_clause_reads_and_not_one_copy_per_variable",
             a_hit_gifts_the_roots_a_clause_reads_and_not_one_copy_per_variable,
         ),
@@ -4053,6 +4057,28 @@ fn a_reversed_list_of_numbers_and_atoms_reuses_every_cell_on_every_path() {
                 .fold((0, 0), |(h, m), (sh, sm)| (h + sh, m + sm)),
             (2_000, 0),
             "{label}: every cell of both reversals is reused: {sites:?}"
+        );
+    }
+}
+
+/// Five of 02122's updates follow a catch of a raise or throw that put the
+/// list into the error or the thrown tuple, so a second holder exists and each
+/// update places a new cell. The sixth catches an error that holds a different
+/// list and rewrites the caller's list in place.
+fn a_list_a_caught_raise_or_throw_holds_is_not_updated_in_place() {
+    let fixture = FixtureCase::new(
+        "fixtures/02122_a_value_updated_after_a_caught_raise_or_throw_keeps_its_other_holders_unchanged.fz",
+    );
+    for (path, label) in RUNTIME_TELEMETRY_PATHS {
+        let sites = reuse_sites_in(&telemetry_log_for_fixture(&fixture, path, label));
+        let (hits, misses) = sites
+            .iter()
+            .filter(|site| site.object == "list")
+            .fold((0, 0), |(h, m), site| (h + site.hits, m + site.misses));
+        assert_eq!(
+            (hits, misses),
+            (1, 7),
+            "{label}: only the control's update reuses its cell: {sites:?}"
         );
     }
 }

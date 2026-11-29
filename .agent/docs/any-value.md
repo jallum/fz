@@ -1424,9 +1424,19 @@ the mark on its argument protects nothing. `ExecutableEffects(E)` carries a
 borrowed when every use in `E`'s specialized body is a dispatch or guard input,
 an extern argument, or an argument to a callee position that is itself
 borrowed. Returned, delivered, stored, captured, an update base or retention
-source, bound in part by a case pattern, named by a raise or failure, passed to
-a closure call, or a head pattern that binds a part of it all keep it, and
-anything unproven is not borrowed. A function head escapes only the parameters
+source, bound in part by a case pattern, passed to a closure call, or a head
+pattern that binds a part of it all keep it, and anything unproven is not
+borrowed. The uses in an entry that never returns are not walked: control leaves
+such an entry for no continuation, so no later holder sees a second name for the
+parameter. The only way back to a holder is a handler, and what reaches it is
+marked: whatever the entry stores of the parameter is marked where the second
+holder is made, and the runtime's `raise` (`failure.rs`) marks the raised value
+and its reason as it delivers them, which covers a parameter linked as the tail
+of a thrown list. `diverging_entries` finds them as a least fixpoint over the entries: one
+ending in `Unreachable`, an `if` or `try` whose branches all diverge, a dispatch
+whose every successor diverges (a dispatch with no arm and a raising last resort
+among them), and a call whose call edge never returns (`CallEdge::never_returns`).
+A branch that returns keeps its uses. A function head escapes only the parameters
 it destructures: `def f({a, _}, m)` and `def f([h | t], m)` keep their first
 parameter and leave `m` judged by its uses. A parameter a head only tests (a
 literal, a guard, `_`) or binds whole (`def f(m)`) is judged by its uses, a
@@ -1440,7 +1450,7 @@ the callee position it reaches like any other argument. A parameter handed to a 
 borrowed, and positions past 63 never are. The answer belongs to the
 executable, not the function: `Kernel.map_size/1` keyed by `map` keeps only the
 clause that calls an extern, and keyed by `any` also keeps the clause that
-stores its argument in a `BadMapError`.
+stores its argument in a `BadMapError`, which never returns, so both borrow it.
 
 `produce_backend_executable_product` reads the mask of every local callee a
 `Share` argument reaches, and `lower_call_args` writes `Transfer` into
