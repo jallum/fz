@@ -64,7 +64,7 @@ An exception the compiler raises itself (a decision that runs out of clauses,
 below) is built by the compiled code as a struct, with the prim a
 `%Mod{...}` literal uses, and raised through `fz_panic`.
 
-`Kernel.inspect/1` renders a value as `dbg` does, as a binary, for the messages
+`Kernel.inspect/1` renders a value as `dbg` does, as a `utf8` binary, for the messages
 that show one; a map prints as `%{a: 1}`, as in Elixir. `Kernel.inspect/2`
 checks its options in fz source, where `raise/2` can fail the process: an
 extern that returns a value cannot, because the caller would carry on past the

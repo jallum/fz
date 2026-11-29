@@ -1,0 +1,6 @@
+#---
+# purpose: "length/1 of a literal that is not a list is rejected at compile time as a spec violation, not left to abort at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+def main(), do: length(:x)

@@ -1,0 +1,20 @@
+#---
+# purpose: "inspect/1 and inspect/2 answer valid UTF-8, so their result is accepted where a spec asks for utf8"
+# oracle: 02183_inspect_answers_a_utf8_binary_that_a_utf8_position_accepts.oracle.exs
+# oracle.stamp: 659948e7a9eb3932
+#---
+#
+# Elixir has no utf8 type, so the oracle twin takes `binary` where this
+# program takes `utf8`; both print what inspect renders.
+defmodule Main do
+  @spec bytes(utf8) :: binary
+  def bytes(text), do: Utf8.to_bytes(text)
+
+  def main() do
+    IO.puts(bytes(inspect(:x)))
+    IO.puts(bytes(inspect([1, "two", 3.0], limit: 2)))
+    IO.puts(bytes(inspect(<<255>>)))
+  end
+end
+
+Main.main()

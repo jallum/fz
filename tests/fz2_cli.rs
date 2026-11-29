@@ -33,20 +33,21 @@ struct TargetFixture {
 // inlined coercion, complete capture retention makes the predicate fixture's
 // late edges exact, and tuple-field demands join as prefixes so a field one
 // consumer reads stays distinct from a field another ignores instead of
-// coarsening the pair to `whole`. A run missing a callee's answer waits for
+// coarsening the pair to `whole`, and `inspect` answers `utf8`, so the
+// fixtures that render a value are specialised on that known result. A run missing a callee's answer waits for
 // it rather than concluding on a guess that a later run has to revise.
 const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 635,
+        runtime_demand_walks: 641,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 593,
+        runtime_demand_walks: 599,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
