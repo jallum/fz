@@ -11,11 +11,15 @@
     {
       "text": "Approved by the user 2026-11-29 (page CxNLGZsvQDvY17SJzJMQch rev 3): build the rule (a path that never returns is not an escape; last_resort_reach/escape_leading deleted). Spec option (a): narrow map_size(map), tuple_size(tuple), length(list), elem(tuple, integer); fixtures that pass provably bad arguments are changed to expect the compile-time spec/violation, after checking whether a better test already serves each one's intent. User: 'stacked commits is fine, one PR' — the rule commit, then the spec ticket's commit, in one PR.",
       "timestamp": "2026-11-29T18:29:16Z"
+    },
+    {
+      "text": "Bench (ssh bench, 5 rotated rounds, MallocMaxMagazines=1, both arms built to the same -o path; A = develop 725bbbf0f, B = #1176 2b7581dce): cycles geomean B/A 0.998 over 20 programs (instructions 0.9999), s_untyped 0.874 cycles / 0.937 instructions; no rise with separate ranges (p3 0.984 is the only separate one, a fall); distill 0.999, full 0.992, p2 1.000; in-use footprint identical. Raw: Callables scratchpad 4427d/run1/raw/results.tsv.",
+      "timestamp": "2026-11-29T19:10:05Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A value that is only read takes no share-mark header test",
   "type": "task",
-  "updated_at": "2026-11-29T18:29:16Z"
+  "updated_at": "2026-11-29T19:10:05Z"
 }
