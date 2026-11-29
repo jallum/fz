@@ -219,7 +219,7 @@ impl FunctionContract {
                     ArrowMatch::Underconstrained { params, result: _ } => (params, None),
                     ArrowMatch::Invalid => continue,
                 };
-            if !Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some()) {
+            if !Self::admits_instantiated_clause(types, arg_tys, &matched_params) {
                 continue;
             }
             if let Some(matched) = matched_result {
@@ -364,35 +364,29 @@ impl ContractArrow {
 }
 
 impl FunctionContract {
-    /// Whether a value outside the instantiated clause could slip past
-    /// unnoticed. `params` are the clause's parameters after the walk bound
+    /// Whether the part of a witness outside the instantiated clause is
+    /// harmless. `params` are the clause's parameters after the walk bound
     /// its variables, so the judgement is on the clause the call actually
     /// meets.
     ///
-    /// - An extern is a raw machine call with no clause tests, so a ground
-    ///   column other than `any` must fit its parameter whole. `any` is the
-    ///   one imprecise witness: the call site does not know the argument's
-    ///   type.
-    /// - A function tests its clauses at run time, so a value outside the
-    ///   parameter meets the callee's arm of last resort. The tests cannot see
-    ///   a brand, so the part of the witness the runtime would let in, its
-    ///   overlap with the parameter's runtime reading, must lie inside the
-    ///   parameter.
+    /// A column that overlaps its parameter admits the call, an extern's and a
+    /// function's alike: the call is refused only when `narrow_row` finds no
+    /// value that fits. What remains to check is a brand, which the run-time
+    /// tests cannot see: the part of the witness they would let in, its
+    /// overlap with the parameter's runtime reading, must lie inside the
+    /// parameter.
     ///
     /// A witness or parameter still carrying variables is evidence in flight
     /// and passes.
-    fn admits_instantiated_clause(types: &mut Types, arg_tys: &[Ty], params: &[Ty], is_extern: bool) -> bool {
+    fn admits_instantiated_clause(types: &mut Types, arg_tys: &[Ty], params: &[Ty]) -> bool {
         let any = types.any();
         arg_tys.iter().zip(params).all(|(witness, param)| {
             let ground = !types.has_vars(witness) && *witness != any && !types.has_vars(param);
-            !ground || Self::column_is_admitted(types, *witness, *param, is_extern)
+            !ground || Self::column_is_admitted(types, *witness, *param)
         })
     }
 
-    fn column_is_admitted(types: &mut Types, witness: Ty, param: Ty, is_extern: bool) -> bool {
-        if is_extern {
-            return types.is_subtype(&witness, &param);
-        }
+    fn column_is_admitted(types: &mut Types, witness: Ty, param: Ty) -> bool {
         let runtime_param = types.runtime_reading(&param);
         if runtime_param == param {
             return true;

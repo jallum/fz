@@ -162,14 +162,17 @@ Compiler2 owns the active contract path:
     raise set at `ArgumentError`, because the guard makes the helpers total; a
     literal `hd([])` fits no clause and is a compile-time `spec/violation`.
     Fixture `02108` pins the keys in its call-edge snapshot.
-  - Admission, extern: an extern is a raw machine call with no clause tests
-    (`FunctionContract::extern_wire` is set), so a column other than `any` must
-    fit its instantiated parameter whole: `witness ⊆ param`. The judgement is on
-    the instantiated clause because the domain envelope reads a variable under
-    an arrow's parameter as `none`, which erases what the parameter constrained:
-    with `t := int`, `(int) -> binary` against `(t) -> nil` is refused. A column
-    whose parameter still carries variables passes. `any` is narrowed for an
-    extern too.
+  - Admission, extern: an extern shares the function rule. A column that
+    overlaps the instantiated parameter admits the call, and a call whose
+    column is disjoint from it is refused by the narrowing above. An extern's
+    entry dispatch carries one type precondition per fixed parameter
+    (see [externs](externs.md#an-extern-is-a-function-with-one-typed-clause)), so
+    the part of the witness outside the domain meets the function-clause error
+    at run time. `integer | :weird` into an extern's `integer` parameter is
+    admitted; `:weird` alone is refused. A head taken from a list whose elements
+    mix integers and binaries feeds `Integer.to_string` (fixture `02280`). A
+    column whose parameter still carries variables passes. `any` is narrowed
+    for an extern too.
   - A call with an uninhabited column cannot be made; it is never refused and
     answers nothing.
   - Result: the union, over the clauses that matched, of each clause's result

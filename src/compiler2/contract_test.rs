@@ -1358,7 +1358,7 @@ fn a_union_overlapping_an_integer_function_domain_is_answered_on_the_overlap() {
 }
 
 #[test]
-fn an_extern_refuses_a_union_that_spills_outside_its_domain() {
+fn an_extern_admits_a_union_that_overlaps_its_domain() {
     let mut types = Types::new();
     let int = types.int();
     let contract = integer_contract(&mut types).with_extern_wire(one_integer_wire());
@@ -1368,8 +1368,24 @@ fn an_extern_refuses_a_union_that_spills_outside_its_domain() {
     let applied = contract.apply(&mut types, &[int_or_weird]);
 
     assert!(
+        applied.satisfied,
+        "integer | :weird holds values that fit, so the call is not proven to fail and runs to the run-time result"
+    );
+    let result = applied.result.expect("the overlap answers the clause's result");
+    assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
+}
+
+#[test]
+fn an_extern_refuses_an_argument_disjoint_from_its_domain() {
+    let mut types = Types::new();
+    let contract = integer_contract(&mut types).with_extern_wire(one_integer_wire());
+
+    let weird = types.atom_lit("weird");
+    let applied = contract.apply(&mut types, &[weird]);
+
+    assert!(
         !applied.satisfied,
-        "an extern is a raw machine call with no clause tests, so a value outside its domain would reach the wire"
+        "no value of :weird fits integer, so the call is proven to fail"
     );
     assert!(applied.result.is_none());
 }
@@ -1437,18 +1453,35 @@ fn an_extern_refuses_a_payload_outside_its_variable_bound() {
 }
 
 #[test]
-fn an_extern_refuses_a_callable_whose_return_is_outside_the_instantiated_destructor() {
+fn an_extern_admits_a_callable_whose_return_overlaps_the_instantiated_destructor() {
     let mut types = Types::new();
     let int = types.int();
+    let nil = types.nil();
     let bin = types.str_t();
     let contract = make_resource_contract(&mut types);
 
-    let wrong_destructor = types.arrow(&[int], bin);
-    let applied = contract.apply(&mut types, &[int, wrong_destructor]);
+    let nil_or_bin = types.union(nil, bin);
+    let destructor = types.arrow(&[int], nil_or_bin);
+    let applied = contract.apply(&mut types, &[int, destructor]);
+
+    assert!(
+        applied.satisfied,
+        "a callable returning nil | binary may return nil, so it is not proven outside (int) -> nil"
+    );
+}
+
+#[test]
+fn an_extern_refuses_a_callable_disjoint_from_the_instantiated_destructor() {
+    let mut types = Types::new();
+    let int = types.int();
+    let contract = make_resource_contract(&mut types);
+
+    let not_a_callable = types.atom_lit("weird");
+    let applied = contract.apply(&mut types, &[int, not_a_callable]);
 
     assert!(
         !applied.satisfied,
-        "at t := int the destructor is (int) -> nil; (int) -> binary is not that"
+        "an atom is no callable, so it fits no destructor the domain admits"
     );
 }
 

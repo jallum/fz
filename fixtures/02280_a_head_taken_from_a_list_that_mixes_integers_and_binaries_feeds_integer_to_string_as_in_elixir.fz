@@ -1,0 +1,26 @@
+#---
+# purpose: a head whose type mixes integers and binaries is passed to an integer-only function, and the call runs to Elixir's result
+# oracle: self
+# oracle.stamp: fea3e0f08603a434
+#---
+defmodule Main do
+  def pick(1), do: [1, 2]
+  def pick(_), do: [<<1>>]
+
+  def head(n) do
+    [c | _] = pick(n)
+    c
+  end
+
+  def codepoint_head(rest) do
+    [cp | _] = :unicode_util.cp(rest)
+    cp
+  end
+
+  def main() do
+    IO.puts(Integer.to_string(head(1)))
+    IO.puts(Integer.to_string(codepoint_head([123, 120])))
+  end
+end
+
+Main.main()

@@ -975,9 +975,12 @@ an `any` argument keeps the test:
   (`lower_extern_executable`, `jobs/native.rs`), and `collect_executable_atoms`
   interns the last resort's atoms for an extern as for any clause body.
 
-Which arguments the compiler refuses outright and which it tests at run time is
-unchanged: an argument whose type is narrower than `any` and outside the
-parameter's type is `spec/violation`; an `any` argument is tested.
+The compiler refuses a call outright only when no value its argument can hold
+fits the parameter: an argument disjoint from the parameter's type, or an empty
+one, is `spec/violation`. An argument that overlaps the parameter without fitting
+it whole (`integer | :weird` into an `integer` parameter), and an `any` argument,
+keep the test and meet the function-clause error at run time for the values
+outside (`FunctionContract::apply`; fixture `02280`).
 
 So a runtime function that reads a binary declares its parameter `binary` or
 `bitstring`, and its body is handed a proven binary. Where Elixir raises
