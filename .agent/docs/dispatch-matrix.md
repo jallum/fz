@@ -1447,7 +1447,11 @@ projected domain is already a list, proper or not, `not empty` therefore
 proves cons and `not cons` proves empty; contradictory tail-shape paths are rejected
 without adding spine length to the type lattice or covering non-list inputs.
 Each reachable outcome retains its refined root inputs for clause analysis, so
-reachability and clause binding consume the same proof.
+reachability and clause binding consume the same proof. An outcome reached by
+several paths -- a clause `other` that follows `%{b: b}` misses it for non-maps
+and for maps without `:b` -- retains one input row per path; the semantic
+consumers (`case`, `receive`, function heads) group them with `outcome_paths`
+and judge a spec refusal over the whole group with `analyze_paths`.
 
 ## Vocabulary Boundary
 

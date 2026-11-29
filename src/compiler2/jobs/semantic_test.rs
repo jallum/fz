@@ -996,6 +996,69 @@ fn a_closure_column_does_not_stop_a_spec_violation_from_being_diagnosed() {
     );
 }
 
+fn refusal() -> WalkStop {
+    WalkStop::Refused(Box::new(Diagnostic::error(
+        codes::SPEC_VIOLATION,
+        "spec".to_string(),
+        crate::source::Span::DUMMY,
+    )))
+}
+
+/// Runs `analyze_paths` over one path per entry of `verdicts`: `true` is a path
+/// the callee's spec refuses, `false` one it admits.
+fn judge_paths(verdicts: &[bool]) -> Result<Option<Ty>, WalkStop> {
+    let mut world = World::new();
+    let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
+    let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
+    let mut walk = SemanticWalk::new(&mut uses);
+    let paths = vec![Vec::new(); verdicts.len()];
+    let mut verdicts = verdicts.iter().copied();
+    analyze_paths(&mut world, &mut walk, paths, |_, _, _| match verdicts.next() {
+        Some(true) => Err(refusal()),
+        _ => Ok(None),
+    })
+}
+
+#[test]
+fn a_call_refused_on_only_one_path_into_a_clause_is_not_refused() {
+    assert!(
+        judge_paths(&[true, false]).is_ok(),
+        "a path that admits the call keeps the clause"
+    );
+    assert!(
+        judge_paths(&[false, true]).is_ok(),
+        "the order of the paths does not matter"
+    );
+}
+
+#[test]
+fn a_call_refused_on_every_path_into_a_clause_is_refused() {
+    assert!(matches!(judge_paths(&[true, true]), Err(WalkStop::Refused(_))));
+    assert!(
+        matches!(judge_paths(&[true]), Err(WalkStop::Refused(_))),
+        "a lone path is judged alone"
+    );
+}
+
+#[test]
+fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_say() {
+    let mut world = World::new();
+    let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
+    let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
+    let mut walk = SemanticWalk::new(&mut uses);
+    let paths = vec![Vec::new(), Vec::new()];
+    let mut seen = 0;
+    let verdict = analyze_paths(&mut world, &mut walk, paths, |_, _, _| {
+        seen += 1;
+        if seen == 1 {
+            Ok(None)
+        } else {
+            Err(WalkStop::Failed(Vec::new()))
+        }
+    });
+    assert!(matches!(verdict, Err(WalkStop::Failed(_))));
+}
+
 /// One activation `caller` with a callee function and two activations of it,
 /// the previous answers of its callsites stored in the world.
 struct SupersessionFixture {

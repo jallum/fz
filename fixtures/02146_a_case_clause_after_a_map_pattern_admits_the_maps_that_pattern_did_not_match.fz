@@ -1,0 +1,26 @@
+#---
+# purpose: "a case clause that follows a map pattern is reached by non-maps and by maps without the key, and a call there whose spec takes a map is accepted because maps reach it"
+# oracle: self
+# oracle.stamp: 6812d047d989eccc
+#---
+defmodule Main do
+  def v(x), do: Enum.at([x, 1, 1.5, "s", <<1::3>>, [1], {1}, %{}, self()], 0)
+
+  @spec size(map) :: integer
+  def size(m), do: map_size(m)
+
+  def classify(m) do
+    case v(m) do
+      %{b: b} -> {:b, b}
+      other -> size(other)
+    end
+  end
+
+  def main() do
+    IO.inspect(classify(%{a: 1}))
+    IO.inspect(classify(%{b: 2}))
+    IO.inspect(classify(%{}))
+  end
+end
+
+Main.main()
