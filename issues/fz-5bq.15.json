@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-5bq.13"
+    "fz-5bq.13",
+    "fz-sc8.355"
   ],
   "blocks": [],
   "created": "2026-11-29T22:58:19Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A body proven disjoint from its @spec result is a compile error",
   "type": "task",
-  "updated_at": "2026-11-29T22:58:24Z"
+  "updated_at": "2026-11-29T22:58:25Z"
 }
