@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T16:15:08Z",
+  "description": "Owner: Elixir Parity. Found by the fz-sc8.82 builder while writing fixture 02164.\n\n- unless/2 is an unresolved direct runtime callee in fz. Elixir accepts it.\n- lib/kernel.fz has no unless definition.\n- The builder dropped the unless line from 02164. It belongs in this ticket's fixture instead.\n- Not yet checked: whether unless ... else, and the keyword form unless x, do: ..., behave differently.\n\nDistinct from fz-mue.78, which is about Macro.expand expanding if/unless. This ticket is about unless existing at all. fz-mue.78 builds on it.\n\nDone when:\n- unless with a do block, with an else branch, and in keyword form (do:/else:) gives Elixir's results on all three paths, in an oracle fixture.\n- A condition proven truthy or falsy behaves as if does.",
+  "id": "fz-mue.153",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "unless/2 compiles, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-11-29T16:15:08Z"
+}
