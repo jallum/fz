@@ -823,19 +823,20 @@ fn emit_back_edge_yield_check<M: cranelift_module::Module>(
     native_args: &[ir::Value],
 ) {
     let process = body.process_arg();
-    let reductions_ptr = body
-        .b
-        .ins()
-        .iadd_imm_s(process, PROCESS_REDUCTIONS_REMAINING_OFFSET as i64);
-    let remaining = body
-        .b
-        .ins()
-        .load(types::I32, MemFlagsData::trusted(), reductions_ptr, 0);
+    let remaining = body.b.ins().load(
+        types::I32,
+        MemFlagsData::trusted(),
+        process,
+        PROCESS_REDUCTIONS_REMAINING_OFFSET,
+    );
     let one = body.b.ins().iconst(types::I32, 1);
     let new_remaining = body.b.ins().isub(remaining, one);
-    body.b
-        .ins()
-        .store(MemFlagsData::trusted(), new_remaining, reductions_ptr, 0);
+    body.b.ins().store(
+        MemFlagsData::trusted(),
+        new_remaining,
+        process,
+        PROCESS_REDUCTIONS_REMAINING_OFFSET,
+    );
     let exhausted = body.b.ins().icmp_imm_s(IntCC::SignedLessThanOrEqual, new_remaining, 0);
     let yield_blk = body.b.create_block();
     let proceed_blk = body.b.create_block();

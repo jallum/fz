@@ -151,8 +151,8 @@ pub const AGE_GRANULE_SHIFT: u32 = arena::GRANULE_SHIFT;
 
 pub const INLINE_ALLOC_LAYOUT: InlineAllocLayout = InlineAllocLayout {
     block_start: std::mem::offset_of!(Heap, block_start),
-    bump_top: std::mem::offset_of!(Heap, bump_top),
-    block_end: std::mem::offset_of!(Heap, block_end),
+    bump_top: std::mem::offset_of!(Heap, tip) + std::mem::offset_of!(Tip, top),
+    block_end: std::mem::offset_of!(Heap, tip) + std::mem::offset_of!(Tip, end),
     age_bias: std::mem::offset_of!(Heap, age_bias),
 };
 
@@ -163,10 +163,18 @@ struct Resumable {
     cells: bool,
 }
 
+/// The heap's tip: where the next object goes and where its block ends.
+/// Compiled code loads the two as one pair, so they are adjacent and in this
+/// order by construction.
+#[repr(C)]
+struct Tip {
+    top: *mut u8,
+    end: *mut u8,
+}
+
 pub struct Heap {
     block_start: *mut u8,
-    bump_top: *mut u8,
-    block_end: *mut u8,
+    tip: Tip,
     /// The address the age table is read at: the byte at
     /// `age_bias + (address >> 5)` has bit 0 set when the address lies in a
     /// young block. It is the process's `Reservation::age_bias`, copied here

@@ -433,10 +433,10 @@ one-argument closure on the process heap. `build_cont_closure`
 The placement is `emit_place` (`native_codegen/place.rs`), the one inline bump:
 
 ```text
-top, end = heap.bump_top, heap.block_end
-if top + closure_size_for_count(n) <= end:        inline
-  heap.bump_top += size
-else:                                              tip block full (cold)
+top, end = heap.bump_top, heap.block_end           one paired load
+heap.bump_top = top + closure_size_for_count(n)    the claim, before the compare
+if heap.bump_top > end:                            tip block full (cold)
+  heap.bump_top = top                              the claim is put back
   top = fz_heap_room(process, size)                the runtime climbs or parks; writes nothing
 placed:                                            both paths join
   the allocation site's counter += 1

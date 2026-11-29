@@ -57,6 +57,8 @@ poison_dead_frames = []
 x1_ignore_pin = []
 
 [dev-dependencies]
+# Codegen tests compile for both targets fz ships, whatever the host.
+cranelift-codegen = { version = "0.137", features = ["arm64", "x86"] }
 fz-engine = { path = "crates/fz-engine", features = ["pop_order"] }
 fz-fixture-metadata = { path = "fixture-metadata" }
 # fz-fkv — fixture matrix uses libtest-mimic so each (fixture, path) pair

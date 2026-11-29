@@ -1,15 +1,17 @@
-//! A placement is counted at its own site and nowhere else: each kind
-//! compiled code places inline, compiled into a one-placement function and run
-//! on a process whose node holds the module's sites.
+//! A placement is counted at its own site and nowhere else, its hot path is
+//! the bump and nothing more, and a claim the tip refuses is put back: each
+//! kind compiled code places inline, compiled into a one-placement function
+//! and run on a process whose node holds the module's sites.
 
 use super::*;
 use crate::ir_codegen::backend::{Backend, JitBackend};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_module::{Linkage, Module};
+use cranelift_module::{DataId, FuncId, Linkage, Module, default_libcall_names};
+use cranelift_object::{ObjectBuilder, ObjectModule};
 use fz_runtime::heap::{AllocStat, HeapAllocStats, INLINE_ALLOC_LAYOUT, SchemaRegistry};
 use fz_runtime::pinned_abi;
 use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
-use fz_runtime::site_table::SiteTable as RuntimeSiteTable;
+use fz_runtime::site_table::{Site, SiteTable as RuntimeSiteTable};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -33,12 +35,27 @@ enum Tip {
     Full,
 }
 
-/// A function that places `size` bytes of `kind` once, with the process that
-/// runs it: its node holds the module's one site, as a loaded program's does.
-fn one_placement(kind: HeapAllocKind, size: usize) -> (Process, *const u8, JitBackend) {
-    let mut backend = JitBackend::new();
-    let module = backend.module_mut();
+/// A compiled one-placement function, the process that runs it and the
+/// machine code Cranelift emitted for it. The process's node holds the
+/// module's one site, as a loaded program's does.
+struct OnePlacement {
+    process: Process,
+    code: *const u8,
+    _backend: JitBackend,
+}
+
+/// The one placement of `kind` and `size`, defined in `module`: its function,
+/// its site counters and the sites they count, and Cranelift's disassembly.
+struct Defined {
+    function: FuncId,
+    counts: DataId,
+    sites: Vec<Site>,
+    disassembly: String,
+}
+
+fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: usize) -> Defined {
     let mut ctx = module.make_context();
+    ctx.set_disasm(true);
     let mut fbctx = FunctionBuilderContext::new();
     let mut sig = module.make_signature();
     sig.params = vec![ir::AbiParam::new(types::I64)];
@@ -61,27 +78,133 @@ fn one_placement(kind: HeapAllocKind, size: usize) -> (Process, *const u8, JitBa
         body.b.ins().return_(&[address]);
         b.finalize(module.target_config());
     }
-    let id = module
+    let function = module
         .declare_function(FUNCTION, Linkage::Export, &sig)
         .expect("declare the function");
-    module.define_function(id, &mut ctx).expect("define the function");
-    let (counts_id, registered) = sites.into_inner().define(module).expect("define the site counters");
-    assert_eq!(registered.len(), 1, "one placement is one site");
+    module.define_function(function, &mut ctx).expect("define the function");
+    let disassembly = ctx
+        .compiled_code()
+        .and_then(|compiled| compiled.vcode.clone())
+        .expect("the function's disassembly");
+    let (counts, sites) = sites.into_inner().define(module).expect("define the site counters");
+    assert_eq!(sites.len(), 1, "one placement is one site");
+    Defined {
+        function,
+        counts,
+        sites,
+        disassembly,
+    }
+}
+
+/// A function that places `size` bytes of `kind` once, ready to run.
+fn one_placement(kind: HeapAllocKind, size: usize) -> OnePlacement {
+    let mut backend = JitBackend::new();
+    let module = backend.module_mut();
+    let defined = define_one_placement(module, kind, size);
     module.finalize_definitions().expect("finalize the function");
-    let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let code = module.get_finalized_function(defined.function);
+    let (counts, _) = module.get_finalized_data(defined.counts);
     let node = Rc::new(Node::empty());
-    node.register_sites(unsafe { RuntimeSiteTable::new(registered, counts.cast_mut().cast()) });
+    node.register_sites(unsafe { RuntimeSiteTable::new(defined.sites, counts.cast_mut().cast()) });
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let process = Process::with_node(node, schemas, 0, DEFAULT_REDUCTIONS_PER_QUANTUM);
-    (process, code, backend)
+    OnePlacement {
+        process,
+        code,
+        _backend: backend,
+    }
+}
+
+/// The machine code of one placement compiled for `triple`, one instruction
+/// per line, as Cranelift prints it after register allocation.
+fn placement_for(triple: &str) -> String {
+    let isa = cranelift_codegen::isa::lookup(triple.parse().expect("a target triple"))
+        .expect("the target is compiled into the test build")
+        .finish(isa_flags(CodeHome::Executable))
+        .expect("the target's ISA");
+    let object = ObjectBuilder::new(isa, "place_test", default_libcall_names()).expect("an object builder");
+    let mut module = ObjectModule::new(object);
+    define_one_placement(&mut module, HeapAllocKind::ListCons, 16).disassembly
+}
+
+/// The instructions of the first block, the hot path, by mnemonic and
+/// operands. A plain register-to-register move is the allocator's choice of
+/// where a value lives and is left out: the bump is what remains.
+fn hot_path(disassembly: &str) -> Vec<String> {
+    let block = disassembly
+        .split("block0:\n")
+        .nth(1)
+        .expect("the function has an entry block");
+    block
+        .lines()
+        .take_while(|line| line.starts_with("  "))
+        .map(str::trim)
+        .filter(|line| !is_register_move(line))
+        .map(String::from)
+        .collect()
+}
+
+fn is_register_move(line: &str) -> bool {
+    let Some(operands) = line.strip_prefix("mov ").or_else(|| line.strip_prefix("movq ")) else {
+        return false;
+    };
+    let pinned = ["x21", "%r15"];
+    !pinned.iter().any(|reg| operands.contains(reg))
+        && operands
+            .split(", ")
+            .all(|operand| operand.starts_with('x') || operand.starts_with('%'))
+}
+
+/// On aarch64 the hot path of a placement is six instructions: the copy of the
+/// process register, one paired load of the tip and its end, the add, the
+/// claim, the compare and the branch to the cold block.
+#[test]
+fn an_aarch64_placement_claims_the_tip_with_one_paired_load() {
+    let hot = hot_path(&placement_for("aarch64-apple-darwin"));
+    let mnemonics: Vec<&str> = hot.iter().map(|line| line.split(' ').next().unwrap()).collect();
+    assert_eq!(
+        mnemonics,
+        ["mov", "ldp", "add", "str", "subs", "b.ls"],
+        "the hot path is the bump and nothing else:\n{}",
+        hot.join("\n")
+    );
+    assert!(
+        hot[0].ends_with(", x21"),
+        "the first is the process register's copy: {}",
+        hot[0]
+    );
+}
+
+/// On x86-64 the hot path of a placement is seven instructions: the copy of
+/// the process register, the tip and its end as two loads (x86-64 has no
+/// paired load), the add, the claim, the compare and the branch.
+#[test]
+fn an_x86_64_placement_claims_the_tip_before_the_compare() {
+    let hot = hot_path(&placement_for("x86_64-unknown-linux-gnu"));
+    let mnemonics: Vec<&str> = hot.iter().map(|line| line.split(' ').next().unwrap()).collect();
+    assert_eq!(
+        mnemonics,
+        ["movq", "movq", "movq", "leaq", "movq", "cmpq", "jbe"],
+        "the hot path is the bump and nothing else:\n{}",
+        hot.join("\n")
+    );
+    assert!(
+        hot[0].contains("%r15,"),
+        "the first is the process register's copy: {}",
+        hot[0]
+    );
+}
+
+fn heap_field(process: &Process, offset: usize) -> usize {
+    unsafe { *(((&process.heap as *const fz_runtime::heap::Heap).cast::<u8>()).add(offset) as *const usize) }
 }
 
 fn tip_room(process: &Process) -> usize {
-    let field = |offset: usize| unsafe {
-        *(((&process.heap as *const fz_runtime::heap::Heap).cast::<u8>()).add(offset) as *const usize)
-    };
-    field(INLINE_ALLOC_LAYOUT.block_end) - field(INLINE_ALLOC_LAYOUT.bump_top)
+    heap_field(process, INLINE_ALLOC_LAYOUT.block_end) - tip_top(process)
+}
+
+fn tip_top(process: &Process) -> usize {
+    heap_field(process, INLINE_ALLOC_LAYOUT.bump_top)
 }
 
 /// One inline placement of each kind raises its site's count by one, and the
@@ -91,7 +214,7 @@ fn tip_room(process: &Process) -> usize {
 fn one_inline_placement_is_one_count_at_its_site_and_one_in_the_total() {
     for (kind, size) in PLACED {
         for tip in [Tip::Roomy, Tip::Full] {
-            let (mut process, code, _backend) = one_placement(kind, size);
+            let OnePlacement { mut process, code, .. } = one_placement(kind, size);
             if let Tip::Full = tip {
                 while tip_room(&process) >= size {
                     process.heap.alloc(16);
@@ -129,4 +252,24 @@ fn one_inline_placement_is_one_count_at_its_site_and_one_in_the_total() {
             );
         }
     }
+}
+
+/// A placement too large for the next tip is parked alone and leaves the tip
+/// as it was. The compiled bump claims the tip before it compares, so this
+/// holds only because the cold path puts the claim back before the runtime
+/// looks at the tip.
+#[test]
+fn a_refused_claim_leaves_the_tip_where_it_was() {
+    let size = 1 << 26;
+    let OnePlacement { mut process, code, .. } = one_placement(HeapAllocKind::Struct, size);
+    let (room, top) = (tip_room(&process), tip_top(&process));
+    assert!(room < size, "the tip cannot hold the object");
+
+    unsafe { pinned_abi::call1(code, &mut process, 0) };
+
+    assert_eq!(
+        (tip_room(&process), tip_top(&process)),
+        (room, top),
+        "the object parked alone and the tip did not move"
+    );
 }

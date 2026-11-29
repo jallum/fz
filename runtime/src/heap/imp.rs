@@ -14,7 +14,7 @@ use super::ref_io::{
 };
 use super::schema::{Schema, SchemaRegistry};
 use super::stats::{GcStats, Generation, StubCounts, StubSite};
-use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES};
+use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ListCons, ListLink, ListTail, MAP_FLAT_MAX, MAP_HEADER_FIELD_SHIFT,
@@ -142,8 +142,10 @@ impl Heap {
         let block_end = unsafe { block_start.add(block_size) };
         let mut heap = Self {
             block_start,
-            bump_top: block_start,
-            block_end,
+            tip: Tip {
+                top: block_start,
+                end: block_end,
+            },
             age_bias: range().age_bias(),
             old_targets_copied: 0,
             block_size,
@@ -197,7 +199,7 @@ impl Heap {
     /// reach the budget, and the tip's start while the binary budget is due.
     #[inline]
     pub fn should_gc(&self) -> bool {
-        let due = self.bump_top >= self.collect_at;
+        let due = self.tip.top >= self.collect_at;
         debug_assert_eq!(
             due,
             self.young_bytes() >= self.collection_budget() || self.binary_budget.is_due(),
@@ -294,7 +296,7 @@ impl Heap {
 
     /// The bytes left in the tip.
     fn tip_room(&self) -> usize {
-        self.block_end as usize - self.bump_top as usize
+        self.tip.end as usize - self.tip.top as usize
     }
 
     /// Place `size` bytes (already a multiple of 16) in the tip, or beyond it
@@ -306,8 +308,8 @@ impl Heap {
             size >= 16 && size.is_multiple_of(16),
             "placements are whole 16-byte slots"
         );
-        let new_top = unsafe { self.bump_top.add(size) };
-        if new_top > self.block_end {
+        let new_top = unsafe { self.tip.top.add(size) };
+        if new_top > self.tip.end {
             self.room(size)
         } else {
             self.take_from_tip(size)
@@ -329,7 +331,7 @@ impl Heap {
             "placements are whole 16-byte slots"
         );
         debug_assert!(
-            unsafe { self.bump_top.add(size) } > self.block_end,
+            unsafe { self.tip.top.add(size) } > self.tip.end,
             "room is asked for only when the tip is full"
         );
         if self.parks_alone(size) {
@@ -342,8 +344,8 @@ impl Heap {
     /// Advance `bump_top` over `size` bytes the tip has room for.
     #[inline]
     fn take_from_tip(&mut self, size: usize) -> *mut u8 {
-        let p = self.bump_top;
-        self.bump_top = unsafe { p.add(size) };
+        let p = self.tip.top;
+        self.tip.top = unsafe { p.add(size) };
         p
     }
 
@@ -395,8 +397,8 @@ impl Heap {
         );
         // Before the collection's first copy the tip is no block, null, and
         // the test sends the copy to `overflow_to_space`.
-        let new_top = self.bump_top.wrapping_add(size);
-        if new_top <= self.block_end {
+        let new_top = self.tip.top.wrapping_add(size);
+        if new_top <= self.tip.end {
             self.take_from_tip(size)
         } else {
             self.overflow_to_space(size)
@@ -460,15 +462,15 @@ impl Heap {
     pub(super) fn current_block(&self) -> Block {
         Block {
             start: self.block_start,
-            top: self.bump_top,
+            top: self.tip.top,
             capacity: self.block_size,
         }
     }
 
     pub(super) fn install_block(&mut self, block: Block) {
         self.block_start = block.start;
-        self.bump_top = block.top;
-        self.block_end = block.end();
+        self.tip.top = block.top;
+        self.tip.end = block.end();
         self.block_size = block.capacity;
         self.collect_at = self.block_start.wrapping_add(self.collect_room);
     }
@@ -1753,7 +1755,7 @@ impl Heap {
     /// the parked blocks are to-space.
     pub(super) fn young_ranges(&self) -> impl Iterator<Item = (*mut u8, *mut u8)> + '_ {
         let saved_tip = self.gift.as_ref().map(|window| window.saved_tip);
-        std::iter::once((self.block_start, self.block_end))
+        std::iter::once((self.block_start, self.tip.end))
             .chain(saved_tip.map(|block| (block.start, block.end())))
             .chain(self.young_blocks.iter().map(|block| (block.start, block.end())))
     }
@@ -1765,7 +1767,7 @@ impl Heap {
     }
 
     pub fn bytes_remaining_in_block(&self) -> usize {
-        unsafe { self.block_end.offset_from(self.bump_top) as usize }
+        unsafe { self.tip.end.offset_from(self.tip.top) as usize }
     }
 
     /// The generation the next collection takes: major once the old bytes have
@@ -2101,8 +2103,8 @@ impl Heap {
             block.release();
         }
         self.block_start = std::ptr::null_mut();
-        self.bump_top = std::ptr::null_mut();
-        self.block_end = std::ptr::null_mut();
+        self.tip.top = std::ptr::null_mut();
+        self.tip.end = std::ptr::null_mut();
         self.block_size = 0;
     }
 }

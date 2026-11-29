@@ -34,6 +34,12 @@ pub(crate) enum CodeHome {
 
 /// Build the host ISA for code that runs in `home`.
 pub(crate) fn host_isa_for(home: CodeHome) -> Arc<dyn TargetIsa> {
+    let isa_builder = builder().expect("host ISA");
+    isa_builder.finish(isa_flags(home)).expect("isa finish")
+}
+
+/// The shared settings every ISA fz compiles for is built with.
+pub(crate) fn isa_flags(home: CodeHome) -> Flags {
     let linked_with_imports = match home {
         CodeHome::ThisProcess => "false",
         CodeHome::Executable => "true",
@@ -49,8 +55,7 @@ pub(crate) fn host_isa_for(home: CodeHome) -> Arc<dyn TargetIsa> {
     // A machine function returns every lane of its result in the return
     // values; past the registers the ABI spills them to the caller's stack.
     flag_builder.set("enable_multi_ret_implicit_sret", "true").unwrap();
-    let isa_builder = builder().expect("host ISA");
-    isa_builder.finish(Flags::new(flag_builder)).expect("isa finish")
+    Flags::new(flag_builder)
 }
 
 /// The span a JIT module's code and data share. JIT code addresses its own

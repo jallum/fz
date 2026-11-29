@@ -454,7 +454,7 @@ fn a_huge_object_parked_alone_is_young_though_it_lies_outside_the_tip() {
 
     assert!(range().is_young(small));
     assert!(range().is_young(huge), "a parked block is young");
-    let in_tip = |p: *mut u8| heap.block_start <= p && p < heap.bump_top;
+    let in_tip = |p: *mut u8| heap.block_start <= p && p < heap.tip.top;
     assert!(in_tip(small));
     assert!(!in_tip(huge), "the huge object does not move the tip");
 }

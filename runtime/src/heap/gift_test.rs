@@ -147,7 +147,7 @@ fn a_gift_below_the_table_occupies_a_pooled_block_of_its_measured_size() {
 fn end_gift_restores_the_senders_tip_and_leaves_its_earlier_allocations_untouched() {
     let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
     let kept = alloc_int_list_cons(&mut sender, 42, EMPTY_LIST);
-    let (start, top, capacity) = (sender.block_start, sender.bump_top, sender.block_size);
+    let (start, top, capacity) = (sender.block_start, sender.tip.top, sender.block_size);
     let bytes_used = sender.bytes_used();
 
     sender.begin_gift(1008 + 64);
@@ -168,7 +168,7 @@ fn end_gift_restores_the_senders_tip_and_leaves_its_earlier_allocations_untouche
     assert_eq!(segment.block_count(), 1, "the segment is the one gift block");
     assert_eq!(segment.fill_bytes(), 1008 + 64);
     assert_eq!(
-        (sender.block_start, sender.bump_top, sender.block_size),
+        (sender.block_start, sender.tip.top, sender.block_size),
         (start, top, capacity)
     );
     assert!(sender.young_blocks.is_empty(), "the sender's own chain is as it was");
