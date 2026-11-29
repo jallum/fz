@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.82"
+  ],
   "blocks": [],
   "created": "2026-11-29T15:43:59Z",
   "description": "Owner: Elixir Parity. The user approved proposing it.\n\nCurrent behaviour:\n- Elixir 1.19.4 accepts fn -\u003e ; end and fn -\u003e\\n end. The value is nil, and Elixir warns with its own text, to be quoted verbatim at build time.\n- fz refuses both with \"unsupported expression prefix … End\", before and after fz-sc8.82.\n\nInvestigate first: which clause forms Elixir accepts with an empty body, and the exact warning for each.\n\nDone when:\n- An empty clause body evaluates to nil: fn clauses, plus case/receive/cond clauses if Elixir also accepts them there.\n- fz emits Elixir's warning text at Elixir's position.\n- Oracle fixtures pass on all three paths, and a frontdoor_test unit test covers it.\n- parser-syntax.md is updated.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An empty fn clause body is nil, with Elixir's warning",
   "type": "bug",
-  "updated_at": "2026-11-29T15:43:59Z"
+  "updated_at": "2026-11-29T15:44:04Z"
 }
