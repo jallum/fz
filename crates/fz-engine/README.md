@@ -21,7 +21,9 @@ described in full in `.agent/docs/fact-engine.md`.
   vocabulary a drive loop reports in. The engine originates two work-start
   reasons itself, `WorkStart::ChangedRevisionWake` (a wake) and
   `WorkStart::Unclassified` (an entry that names no reason); every other
-  reason is the client's, carried as `WorkStart::Client`.
+  reason is the client's, carried as `WorkStart::Client`. An agenda entry
+  carries a `StartCause`: the requested reason, or for a wake the fact use that
+  woke the job.
 - `facts`: `FactTable`, `FactUse`, `FactChange`, `FactMovement`, `FactState`,
   `FactReadiness`, `FactReplace`, and the three client traits below.
 - `deps`: `DependencyIndex` and `UnresolvedWait`: the reads and output claims
@@ -40,7 +42,7 @@ described in full in `.agent/docs/fact-engine.md`.
   `Scheduler::is_concluded_for(reader, fact)` asks local settledness of a member
   of the publisher's group; `Scheduler::is_concluded(fact)` asks, of any other
   reader, local settledness and every publisher's group closed.
-- `agenda`: `Agenda<J>`, a job queue that holds each job at most once.
+- `agenda`: `Agenda<J, C>`, a job queue that holds each job at most once, each with the cause `C` of the request that queued it.
 - `ordered_set`, `ordered_worklist`: `OrderedSet` (registration-order set) and
   `OrderedWorklist` (a min-heap under a caller-supplied comparison).
 

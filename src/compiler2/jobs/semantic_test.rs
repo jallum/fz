@@ -18,9 +18,9 @@ impl JobStarts {
     fn install(tel: &ConfiguredTelemetry) -> Self {
         let starts = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&starts);
-        tel.attach_raw_span1_0::<Job, _, _, _>(
+        tel.attach_raw_span2_0::<Job, crate::compiler2::JobStartCause, _, _, _>(
             &["fz", "compiler2", "job"],
-            move |_, _, _, job| sink.borrow_mut().push(job.clone()),
+            move |_, _, _, job, _| sink.borrow_mut().push(job.clone()),
             |_, _, _, _| {},
             |_, _, _, _| {},
         );

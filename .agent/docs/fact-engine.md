@@ -1672,7 +1672,15 @@ reason in a `WorkLedger`, read as `ledger.<count>[reason]`:
   run. `Scheduler::work_start_tally` is this count.
 - `reparked` (`record_reparked`): a started job was popped and the pop gate
   (`World::pop_runnable`: a missing gate, or a concluded answer being derived
-  again) parked it again without running it.
+  again) parked it again without running it. `parked` counts the same parks by
+  `ParkCause` (`Gate`, `Read`, `StandingWait`) instead of by the reason that
+  queued the job; `parked.total() = reparked.total()`.
+
+Each agenda entry carries its `StartCause` (`Requested(reason)` or
+`Woken(fact_use)`) from the request that placed it until the job is popped;
+`Scheduler::pop` returns the job with that cause, and `record_run_start` and
+`record_reparked` take it. A request that finds its job queued leaves the
+entry's cause in place.
 
 The identities are `requested = started + already_pending` and
 `started = ran + reparked` once the agenda is drained; jobs still queued are

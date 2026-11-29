@@ -17,10 +17,10 @@ use super::pull::{ProductKey, ProductScope, ProductSessions};
 use super::reach::CallChain;
 use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
 use super::types::Types;
-use super::work_start::WorkStartReason;
+use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
 use fz_engine::SemanticOrd;
-use fz_engine::{Answerer, DriveOutcome, FatalError, Scheduler, StandingWaits};
+use fz_engine::{Answerer, DriveOutcome, FatalError, ParkCause, Scheduler, StandingWaits};
 use fz_engine::{ClaimShape, FactUse, Publisher};
 
 pub(crate) struct ExecutionContext<'a, T: crate::telemetry::Telemetry> {
@@ -1071,48 +1071,70 @@ impl World {
         }
     }
 
-    /// The next queued job worth running. This is the one door: a job
-    /// missing a gate is parked on it instead of run (`Job::missing_gates`),
-    /// and a job whose last run read a concluded answer that is now being
-    /// derived again would find that answer missing and wait for it, so it
-    /// waits without running too.
-    pub(crate) fn pop_runnable(&mut self) -> Option<Job> {
-        while let Some(job) = self.work_graph.pop() {
+    /// The next queued job worth running, with the cause that queued it. This
+    /// is the one door: a job missing a gate is parked on it instead of run
+    /// (`Job::missing_gates`), and a job whose last run read a concluded
+    /// answer, or waits on one, that is now being derived again would find
+    /// that answer missing, so it waits without running too. Each park is
+    /// reported as a `fz.compiler2.job.reparked` event naming its cause: a job
+    /// missing both a read and a standing wait is parked as `Read`.
+    pub(crate) fn pop_runnable(&mut self, tel: &impl crate::telemetry::Telemetry) -> Option<(Job, JobStartCause)> {
+        while let Some((job, cause)) = self.work_graph.pop() {
             let gates = job.missing_gates(self);
             if !gates.is_empty() {
-                self.work_graph.record_reparked(&job);
+                self.record_reparked(tel, &job, &cause, ParkCause::Gate);
                 self.park_on_gates(job, &gates);
                 continue;
             }
-            let missing = self.concluded_answers_missing(&job);
-            if missing.is_empty() {
-                self.work_graph.record_run_start(&job);
-                return Some(job);
+            let missing_reads = self.concluded_answers_missing(&job, self.work_graph.reads(&job));
+            let mut missing = self.concluded_answers_missing(&job, self.work_graph.waits_for(&job).uses());
+            if missing_reads.is_empty() && missing.is_empty() {
+                self.work_graph.record_run_start(&cause);
+                return Some((job, cause));
             }
-            self.work_graph.record_reparked(&job);
+            let park = if missing_reads.is_empty() {
+                ParkCause::StandingWait
+            } else {
+                ParkCause::Read
+            };
+            self.record_reparked(tel, &job, &cause, park);
+            missing.extend(missing_reads);
             let waits = self.standing_waits(missing);
             self.park_without_running(job, waits);
         }
         None
     }
 
-    /// A job woken on one of several standing waits must not run while
-    /// another is still unanswered, or it would immediately re-park on the
-    /// one it was never actually given.
-    fn concluded_answers_missing(&self, job: &Job) -> HashSet<FactUse<DependencyKey>> {
-        self.work_graph
-            .reads(job)
-            .chain(self.work_graph.waits_for(job).uses())
-            .filter_map(|use_| match use_ {
-                FactUse::Concluded(DependencyKey::Fact(fact)) => Some(fact.clone()),
-                _ => None,
-            })
-            .filter(|fact| !self.is_read_of_retired_job(fact))
-            .filter_map(|fact| match self.answer_use(job, fact) {
-                AnswerUse::Wait(wait) => Some(fact_dependency(wait)),
-                AnswerUse::Partner(_) | AnswerUse::Concluded(_) => None,
-            })
-            .collect()
+    fn record_reparked(
+        &mut self,
+        tel: &impl crate::telemetry::Telemetry,
+        job: &Job,
+        cause: &JobStartCause,
+        park: ParkCause,
+    ) {
+        self.work_graph.record_reparked(cause, park);
+        tel.raw_event3(&["fz", "compiler2", "job", "reparked"], job, cause, &park);
+    }
+
+    /// The concluded answers among `uses` that are being derived again, which
+    /// the job would find missing: a job woken on one of several standing
+    /// waits must not run while another is still unanswered, or it would
+    /// immediately re-park on the one it was never actually given.
+    fn concluded_answers_missing<'a>(
+        &self,
+        job: &Job,
+        uses: impl Iterator<Item = &'a FactUse<DependencyKey>>,
+    ) -> HashSet<FactUse<DependencyKey>> {
+        uses.filter_map(|use_| match use_ {
+            FactUse::Concluded(DependencyKey::Fact(fact)) => Some(fact.clone()),
+            _ => None,
+        })
+        .filter(|fact| !self.is_read_of_retired_job(fact))
+        .filter_map(|fact| match self.answer_use(job, fact) {
+            AnswerUse::Wait(wait) => Some(fact_dependency(wait)),
+            AnswerUse::Partner(_) | AnswerUse::Concluded(_) => None,
+        })
+        .collect()
     }
 
     /// A retired job concludes empty and will publish nothing, so a reader
@@ -1438,10 +1460,10 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
                         ExecutionContext::new(world, tel).flush_reported_warnings();
                         break 'outcome DriveOutcome::TimedOut { jobs_ran, pending_jobs };
                     }
-                    let Some(job) = world.pop_runnable() else {
+                    let Some((job, cause)) = world.pop_runnable(tel) else {
                         break;
                     };
-                    let job_span = start_job_span(tel, &job);
+                    let job_span = start_job_span(tel, &job, &cause);
                     let result = super::jobs::run(
                         &mut ExecutionContext::with_optional_product_sessions(
                             world,
@@ -1552,8 +1574,9 @@ fn emit_drive_timed_out(tel: &impl crate::telemetry::Telemetry, timeout: &Option
 pub(super) fn start_job_span<'a, T: RawSpanTelemetry>(
     tel: &'a T,
     job: &Job,
-) -> <T as RawSpanTelemetry>::Span1_0<'a, Job> {
-    tel.raw_span1_0::<Job>(&["fz", "compiler2", "job"], job)
+    cause: &JobStartCause,
+) -> <T as RawSpanTelemetry>::Span2_0<'a, Job, JobStartCause> {
+    tel.raw_span2_0::<Job, JobStartCause>(&["fz", "compiler2", "job"], job, cause)
 }
 
 pub(super) fn stop_job_span(span: impl RawSpanStop0) {

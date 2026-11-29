@@ -3,7 +3,7 @@ use crate::fast_hash::HashSet;
 use super::{Agenda, AppliedStep, ClientReason, DependencyIndex, FactUse, Scheduler, Wake};
 use crate::facts::{ClaimShape, SemanticOrd};
 use crate::scheduler::FactChangeQueue;
-use crate::scheduler::{Admission, WorkStart};
+use crate::scheduler::{Admission, ParkCause, StartCause, WorkStart};
 use crate::scheduler::{CompletionEffects, DerivationEffects};
 use crate::waits::{Answerer, StandingWaits};
 
@@ -22,7 +22,7 @@ impl SemanticOrd<TestOrder> for &'static str {
 }
 
 /// The generic tests start work only for the reasons the engine originates.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoClientReason {}
 
 impl ClientReason for NoClientReason {
@@ -54,6 +54,11 @@ impl crate::facts::Publisher for u32 {
 
 type TestScheduler = Scheduler<u32, &'static str>;
 type TestStep = AppliedStep<u32, &'static str>;
+
+/// The next queued job, without the cause that queued it.
+fn popped_job(scheduler: &mut TestScheduler) -> Option<u32> {
+    scheduler.pop().map(|(job, _)| job)
+}
 
 struct ExternalProduct(crate::facts::FactState);
 
@@ -117,7 +122,11 @@ fn external_product_wait_uses_authoritative_readiness_alongside_fact_waits() {
         &product,
         &TestOrder,
     );
-    assert_eq!(scheduler.pop(), None, "the remaining product wait is still unsettled");
+    assert_eq!(
+        popped_job(&mut scheduler),
+        None,
+        "the remaining product wait is still unsettled"
+    );
     product.0.settled = true;
     let step = scheduler.apply_external_changes_ordered(
         vec![FactChange::replacing("product", Some(1), Some(1), false, true)],
@@ -201,7 +210,7 @@ fn quiescence_cannot_certify_a_fact_while_its_external_ground_is_dirty() {
         !scheduler.facts().is_settled(&"downstream") && step.wakes.is_empty(),
         "an empty job queue cannot certify the unsettled product's transitive consumers"
     );
-    assert_eq!(scheduler.pop(), None);
+    assert_eq!(popped_job(&mut scheduler), None);
 }
 
 /// Two clean publishers reading each other: unfinal by counting, dirty
@@ -224,7 +233,7 @@ fn clean_cycle() -> TestScheduler {
         vec!["cum_b"],
         vec!["cum_b"],
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     complete(
         &mut scheduler,
         JOB_A,
@@ -233,7 +242,7 @@ fn clean_cycle() -> TestScheduler {
         vec!["cum_a"],
         Vec::new(),
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     scheduler
 }
 
@@ -290,7 +299,7 @@ fn external_product_equal_validation_restores_finality_without_running_its_reade
             "readiness alone must not evaluate a content reader"
         );
         assert_eq!(scheduler.facts().is_settled(&"answer"), after);
-        assert_eq!(scheduler.pop(), None);
+        assert_eq!(popped_job(&mut scheduler), None);
     }
     product.0.revision = Some(2);
     let step = scheduler.apply_external_changes_ordered(
@@ -458,17 +467,17 @@ fn complete(
 fn compiler2_agenda_coalesces_and_requeues_after_pop() {
     let mut agenda = Agenda::new();
 
-    assert!(agenda.enqueue(7));
-    assert!(!agenda.enqueue(7), "duplicate pending work should coalesce");
+    assert!(agenda.enqueue(7, || ()));
+    assert!(!agenda.enqueue(7, || ()), "duplicate pending work should coalesce");
     assert_eq!(agenda.len(), 1);
-    assert_eq!(agenda.pop(), Some(7));
+    assert_eq!(agenda.pop(), Some((7, ())));
     assert!(agenda.is_empty());
 
     assert!(
-        agenda.enqueue(7),
+        agenda.enqueue(7, || ()),
         "once popped, the same job should be enqueueable again"
     );
-    assert_eq!(agenda.pop(), Some(7));
+    assert_eq!(agenda.pop(), Some((7, ())));
 }
 
 #[test]
@@ -523,7 +532,7 @@ fn compiler2_scheduler_wakes_on_content_change_suppresses_stable_republication()
         Some(1),
         "the table-owned counter starts at 1 on first publication"
     );
-    assert_eq!(scheduler.pop(), Some(subscriber));
+    assert_eq!(popped_job(&mut scheduler), Some(subscriber));
 
     let second = complete(
         &mut scheduler,
@@ -674,7 +683,7 @@ fn compiler2_scheduler_retracts_outputs_a_job_stops_publishing() {
         vec![fact],
     );
     assert_eq!(scheduler.facts().revision(&fact), Some(1));
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
 
     let retracted = complete(
         &mut scheduler,
@@ -749,7 +758,7 @@ fn compiler2_scheduler_parks_waiters_until_their_full_wait_set_is_satisfied() {
         "a waiter blocked on foo + bar should stay parked when only foo appears",
     );
     assert_eq!(
-        scheduler.pop(),
+        popped_job(&mut scheduler),
         None,
         "the partially satisfied waiter should not hit the agenda",
     );
@@ -767,7 +776,7 @@ fn compiler2_scheduler_parks_waiters_until_their_full_wait_set_is_satisfied() {
         vec![waiter],
         "the waiter should wake once every fact in its wait set is satisfied",
     );
-    assert_eq!(scheduler.pop(), Some(waiter));
+    assert_eq!(popped_job(&mut scheduler), Some(waiter));
 }
 
 #[test]
@@ -800,7 +809,7 @@ fn compiler2_scheduler_has_unresolved_tracks_waiter_presence_without_materializi
         vec!["foo"],
     );
     assert_eq!(
-        scheduler.pop(),
+        popped_job(&mut scheduler),
         Some(4_u32),
         "publishing the waited-for fact should enqueue the blocked job to rerun"
     );
@@ -869,7 +878,7 @@ fn compiler2_scheduler_stable_recompute_wakes_settled_waiters_without_revision_b
         vec!["bar"],
     );
     assert!(scheduler.facts().is_settled(&"bar"));
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
 
     let upstream_change = complete(
         &mut scheduler,
@@ -1137,7 +1146,7 @@ fn compiler2_scheduler_replacing_change_rebases_readers_without_retracting() {
         !scheduler.rebased(&reader),
         "first appearance of a fact wakes readers without rebasing them",
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
 
     // A content change to a replacing fact is a ground shift.
     let step = complete(
@@ -1186,7 +1195,7 @@ fn compiler2_scheduler_cumulative_ascent_wakes_without_rebasing() {
         vec!["cum_ret"],
         vec!["cum_ret"],
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     let step = complete(
         &mut scheduler,
         writer,
@@ -1236,7 +1245,7 @@ fn scheduler_with_cumulative_reader_and_two_publishers(
             .into_iter()
             .collect(),
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     (scheduler, withdrawing_writer, reader)
 }
 
@@ -1492,7 +1501,7 @@ fn compiler2_scheduler_contentful_retraction_shifts() {
         vec!["cum_ret"],
         vec!["cum_ret"],
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     // The writer concludes without the fact: retraction, even of a cumulative
     // claim, is never an ascent.
     let step = complete(
@@ -1539,7 +1548,7 @@ fn compiler2_scheduler_rebased_conclusion_propagates_changes_as_shifts() {
         vec!["def"],
         vec!["def"],
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     // Shift middle via a def content change.
     complete(
         &mut scheduler,
@@ -1600,7 +1609,7 @@ fn compiler2_scheduler_rebased_equal_conclusion_stops_the_cone() {
         vec!["def"],
         vec!["def"],
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     complete(
         &mut scheduler,
         upstream,
@@ -1651,7 +1660,7 @@ fn compiler2_scheduler_waiting_keeps_rebase_pending() {
         vec!["def"],
         vec!["def"],
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     complete(
         &mut scheduler,
         writer,
@@ -1712,9 +1721,9 @@ fn compiler2_scheduler_wake_attributes_each_already_pending_cause_to_a_single_ev
         1,
         "coalescing must not double-queue the subscriber's evaluation"
     );
-    assert_eq!(scheduler.pop(), Some(subscriber));
+    assert_eq!(popped_job(&mut scheduler), Some(subscriber));
     assert_eq!(
-        scheduler.pop(),
+        popped_job(&mut scheduler),
         None,
         "the subscriber should appear in the agenda only once"
     );
@@ -1832,7 +1841,7 @@ fn compiler2_scheduler_a_concluded_derivation_is_final_while_its_job_waits() {
     // "b" woke JOB_A; it re-runs and concludes unchanged, so both publishers
     // are clean -- a re-run that redeclared "early" changed would dirty "b"
     // in turn and leave the cycle genuinely unfinished.
-    assert_eq!(scheduler.pop(), Some(JOB_A));
+    assert_eq!(scheduler.pop().map(|(job, _)| job), Some(JOB_A));
     run_a(&mut scheduler, Vec::new());
     while scheduler.pop().is_some() {}
 
@@ -1888,7 +1897,7 @@ fn chain_a_b_c() -> TestScheduler {
         vec!["c"],
         vec!["c"],
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     scheduler
 }
 
@@ -1933,7 +1942,7 @@ fn compiler2_scheduler_dirtying_a_chain_head_unsettles_the_whole_chain_without_e
         "unfinality must not invent a content revision",
     );
 
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     let concluded = complete(
         &mut scheduler,
         JOB_A,
@@ -1973,7 +1982,7 @@ fn compiler2_scheduler_readiness_only_movement_evaluates_nobody() {
         vec!["u"],
         vec!["u"],
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     let concluded = complete(
         &mut scheduler,
         JOB_A,
@@ -2029,8 +2038,8 @@ fn compiler2_scheduler_readiness_flip_wakes_parked_settled_waiters_and_no_comple
         vec!["bar"],
         vec!["bar"],
     );
-    let _ = scheduler.pop();
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
+    let _ = popped_job(&mut scheduler);
     let dirtied = complete(
         &mut scheduler,
         upstream,
@@ -2107,7 +2116,7 @@ fn compiler2_scheduler_content_movement_still_evaluates_only_content_readers() {
         vec!["u"],
         vec!["u"],
     );
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     let moved = complete(
         &mut scheduler,
         JOB_A,
@@ -2122,7 +2131,7 @@ fn compiler2_scheduler_content_movement_still_evaluates_only_content_readers() {
         "a's content moved, so exactly its reader evaluates",
     );
 
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     let moved = complete(
         &mut scheduler,
         JOB_B,
@@ -2133,7 +2142,7 @@ fn compiler2_scheduler_content_movement_still_evaluates_only_content_readers() {
     );
     assert_eq!(started_jobs(&moved), vec![JOB_C]);
 
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     complete(
         &mut scheduler,
         JOB_C,
@@ -2177,7 +2186,7 @@ fn compiler2_scheduler_a_quiesced_cycle_needs_the_drain_arbiter_to_become_final(
         vec!["cum_b"],
     );
     // The peers converge by re-reading each other's current content.
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     complete(
         &mut scheduler,
         JOB_A,
@@ -2194,7 +2203,7 @@ fn compiler2_scheduler_a_quiesced_cycle_needs_the_drain_arbiter_to_become_final(
         Vec::new(),
         Vec::new(),
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
 
     assert!(
         scheduler.facts().is_locally_settled(&"cum_a") && scheduler.facts().is_locally_settled(&"cum_b"),
@@ -2245,7 +2254,7 @@ fn a_publisher_of_many_cone_facts_is_checked_once_by_the_drain() {
             facts.to_vec(),
             changed,
         );
-        while scheduler.pop().is_some() {}
+        while popped_job(&mut scheduler).is_some() {}
     }
     assert!(
         facts.iter().all(|fact| !scheduler.facts().is_settled(fact)),
@@ -2276,7 +2285,7 @@ fn quiescing_one_answer_certifies_its_owning_jobs_cooutputs() {
             vec!["cum_cycle", "answer"],
             changed,
         );
-        while scheduler.pop().is_some() {}
+        while popped_job(&mut scheduler).is_some() {}
     }
     assert!(!scheduler.facts().is_settled(&"cum_cycle"));
     assert!(!scheduler.facts().is_settled(&"answer"));
@@ -2358,7 +2367,7 @@ fn cooutput_arbitration_preserves_other_publishers() {
             vec!["dirty"],
             if changed { vec!["dirty"] } else { vec![] },
         );
-        while scheduler.pop().is_some() {}
+        while popped_job(&mut scheduler).is_some() {}
     }
     let step = scheduler.settle_quiescent_ordered(&["answer"], &TestOrder);
     assert!(scheduler.facts().is_settled(&"answer") && scheduler.facts().is_settled(&"cum_cycle"));
@@ -2395,7 +2404,7 @@ fn cooutput_finality_obeys_external_ground_and_later_readiness_movements() {
             &product,
             &TestOrder,
         );
-        while scheduler.pop().is_some() {}
+        while popped_job(&mut scheduler).is_some() {}
     }
     assert!(
         scheduler
@@ -2468,7 +2477,7 @@ fn cooutput_finality_obeys_external_ground_and_later_readiness_movements() {
         &TestOrder,
     );
     assert_eq!(started_jobs(&moved), vec![1]);
-    assert_eq!(scheduler.pop(), Some(1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
     scheduler.complete_ordered_with_external(
         &1,
         CompletionEffects::single(
@@ -2483,7 +2492,7 @@ fn cooutput_finality_obeys_external_ground_and_later_readiness_movements() {
     );
     scheduler.settle_quiescent_ordered_with_external(&["answer"], &product, &TestOrder);
     assert_eq!(
-        scheduler.pop(),
+        popped_job(&mut scheduler),
         None,
         "equal reproduction does not wake the Current answer reader"
     );
@@ -2519,7 +2528,7 @@ fn quiescent_read_accounting_distinguishes_old_ground_from_new_unquiet_edges() {
     }
     // The peer's publication woke job 10; it re-reads and concludes unchanged,
     // so both publishers are clean.
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     scheduler.complete_ordered_with_external(
         &10,
         CompletionEffects::single(
@@ -2532,7 +2541,7 @@ fn quiescent_read_accounting_distinguishes_old_ground_from_new_unquiet_edges() {
         &product,
         &TestOrder,
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     scheduler.complete_ordered_with_external(
         &1,
         CompletionEffects::single(
@@ -2599,7 +2608,7 @@ fn compiler2_scheduler_the_drain_arbiter_refuses_a_fact_over_a_dirty_publisher()
     );
     // `job_a` is pending, so "a" is dirty. Drain the agenda WITHOUT running
     // it, which is the shape a blocked publisher leaves behind.
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
 
     let step = scheduler.settle_quiescent_ordered(&["a", "c"], &TestOrder);
 
@@ -2655,7 +2664,7 @@ fn compiler2_scheduler_adding_a_read_updates_finality_incrementally() {
         vec!["late"],
         vec!["late"],
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     assert!(scheduler.facts().is_settled(&"late"));
 
     // Dirty the chain head; "late" reads nothing, so it stays final.
@@ -2691,7 +2700,7 @@ fn compiler2_scheduler_adding_a_read_updates_finality_incrementally() {
     assert_eq!(started_jobs(&step), Vec::<u32>::new(), "adding a read evaluates nobody",);
 
     // Replacing the read with one that reaches nothing unfinal restores it.
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     complete(
         &mut scheduler,
         JOB_A,
@@ -2731,7 +2740,7 @@ fn compiler2_scheduler_retraction_reaches_the_fixed_point_without_stale_settled_
         "b is dirty and c is downstream of it",
     );
 
-    let _ = scheduler.pop();
+    let _ = popped_job(&mut scheduler);
     complete(
         &mut scheduler,
         JOB_B,
@@ -2740,7 +2749,7 @@ fn compiler2_scheduler_retraction_reaches_the_fixed_point_without_stale_settled_
         vec!["b"],
         Vec::new(),
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
 
     assert!(
         scheduler.facts().is_settled(&"b"),
@@ -2782,7 +2791,7 @@ fn compiler2_scheduler_changed_read_unsettles_every_cooutput() {
         vec!["x", "y"],
         vec!["x", "y"],
     );
-    while scheduler.pop().is_some() {}
+    while popped_job(&mut scheduler).is_some() {}
     assert!(scheduler.facts().is_settled(&"y"));
 
     complete(
@@ -3172,7 +3181,7 @@ fn a_read_that_joins_a_parked_job_to_the_group_of_its_concluded_wait_wakes_it() 
         vec![(FactUse::concluded("x"), Admission::Started)],
         "the join satisfied 9's wait on x, so the completion names that wait and starts 9"
     );
-    assert_eq!(scheduler.pop(), Some(9));
+    assert_eq!(popped_job(&mut scheduler), Some(9));
 }
 
 #[test]
@@ -3258,7 +3267,7 @@ fn a_group_closes_when_a_completion_leaves_no_member_queued_or_waiting() {
     assert_eq!(started_jobs(&step), vec![1]);
     assert!(!scheduler.is_concluded(&"x"), "a queued member keeps the group open");
 
-    assert_eq!(scheduler.pop(), Some(1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
     complete(
         &mut scheduler,
         1,
@@ -3302,7 +3311,7 @@ fn closing_a_group_wakes_a_waiting_outside_reader_once_with_the_conclusion() {
         !started_jobs(&step).contains(&9),
         "the group is open, so nothing has told the outside reader yet"
     );
-    assert_eq!(scheduler.pop(), Some(1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
 
     let step = complete(
         &mut scheduler,
@@ -3333,7 +3342,7 @@ fn enqueuing_a_member_reopens_a_closed_group() {
         vec!["b", "x"],
         vec!["b"],
     );
-    assert_eq!(scheduler.pop(), Some(1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
     complete(
         &mut scheduler,
         1,
@@ -3350,7 +3359,7 @@ fn enqueuing_a_member_reopens_a_closed_group() {
         "a queued member is a climb that has not finished"
     );
 
-    assert_eq!(scheduler.pop(), Some(1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
     complete(
         &mut scheduler,
         1,
@@ -3373,7 +3382,7 @@ fn a_wake_that_enqueues_a_member_reopens_its_group() {
         vec!["b", "x"],
         vec!["b"],
     );
-    assert_eq!(scheduler.pop(), Some(1));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
     complete(
         &mut scheduler,
         1,
@@ -3472,7 +3481,8 @@ fn a_wake_that_finds_its_job_queued_is_counted_already_pending() {
 
 /// Every started job leaves the agenda exactly one of two ways: it runs
 /// (`record_run_start`) or the pop gate parks it again (`record_reparked`);
-/// each charges the reason of the entry that started it.
+/// each charges the reason of the entry that started it, and a park also
+/// charges why the gate parked it.
 #[test]
 fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
     let mut scheduler = TestScheduler::new();
@@ -3480,12 +3490,12 @@ fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
     assert!(scheduler.enqueue(2, WorkStart::ChangedRevisionWake));
     assert!(scheduler.enqueue(3, WorkStart::ChangedRevisionWake));
 
-    let ran = scheduler.pop().unwrap();
-    scheduler.record_run_start(&ran);
-    let reparked = scheduler.pop().unwrap();
-    scheduler.record_reparked(&reparked);
-    let queued = scheduler.pop().unwrap();
-    scheduler.record_run_start(&queued);
+    let (_, cause) = scheduler.pop().unwrap();
+    scheduler.record_run_start(&cause);
+    let (_, cause) = scheduler.pop().unwrap();
+    scheduler.record_reparked(&cause, ParkCause::Gate);
+    let (_, cause) = scheduler.pop().unwrap();
+    scheduler.record_run_start(&cause);
 
     let ledger = scheduler.work_ledger();
     assert_eq!(ledger.ran[WorkStart::Unclassified], 1);
@@ -3499,6 +3509,124 @@ fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
         );
     }
     assert_eq!(scheduler.work_start_tally(), ledger.ran);
+}
+
+/// A park is tallied under why the pop gate parked the job, apart from the
+/// reason that queued it, and the two tallies count the same parks.
+#[test]
+fn each_park_cause_is_tallied_apart_from_the_reason_that_queued_the_job() {
+    let mut scheduler = TestScheduler::new();
+    for (job, reason) in [
+        (1, WorkStart::Unclassified),
+        (2, WorkStart::ChangedRevisionWake),
+        (3, WorkStart::ChangedRevisionWake),
+        (4, WorkStart::ChangedRevisionWake),
+    ] {
+        assert!(scheduler.enqueue(job, reason));
+    }
+    for park in [
+        ParkCause::Gate,
+        ParkCause::Read,
+        ParkCause::StandingWait,
+        ParkCause::Gate,
+    ] {
+        let (_, cause) = scheduler.pop().unwrap();
+        scheduler.record_reparked(&cause, park);
+    }
+
+    let ledger = scheduler.work_ledger();
+    assert_eq!(ledger.parked[ParkCause::Gate], 2);
+    assert_eq!(ledger.parked[ParkCause::Read], 1);
+    assert_eq!(ledger.parked[ParkCause::StandingWait], 1);
+    assert_eq!(ledger.reparked[WorkStart::Unclassified], 1);
+    assert_eq!(ledger.reparked[WorkStart::ChangedRevisionWake], 3);
+    assert_eq!(
+        ledger.parked.total(),
+        ledger.reparked.total(),
+        "both tallies count the same parked entries"
+    );
+}
+
+/// A job requested twice pops once, under the cause of the request that
+/// placed its entry; the later request is only counted already pending.
+#[test]
+fn a_job_queued_twice_pops_with_the_cause_of_its_first_request() {
+    let mut scheduler = TestScheduler::new();
+    assert!(scheduler.enqueue(1, WorkStart::Unclassified));
+    assert!(!scheduler.enqueue(1, WorkStart::ChangedRevisionWake));
+
+    assert_eq!(
+        scheduler.pop(),
+        Some((1, StartCause::Requested(WorkStart::Unclassified)))
+    );
+    assert_eq!(scheduler.pop(), None);
+    assert_eq!(
+        scheduler.work_ledger().already_pending[WorkStart::ChangedRevisionWake],
+        1
+    );
+}
+
+/// A woken job pops with the fact use that woke it: the first, when several
+/// uses woke it before it ran.
+#[test]
+fn a_woken_job_pops_with_the_first_fact_use_that_woke_it() {
+    let mut scheduler = TestScheduler::new();
+    let subscriber = 5;
+    complete(
+        &mut scheduler,
+        subscriber,
+        HashSet::from_iter([current("f1"), current("f2")]),
+        HashSet::default(),
+        Vec::new(),
+        Vec::new(),
+    );
+    let step = complete(
+        &mut scheduler,
+        1,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["f1", "f2"],
+        vec!["f1", "f2"],
+    );
+    let wakes = wakes_for(&step, subscriber);
+    assert_eq!(wakes.len(), 2, "two uses woke the one subscriber");
+
+    let (job, cause) = scheduler.pop().unwrap();
+    assert_eq!(job, subscriber);
+    assert_eq!(cause, StartCause::Woken(wakes[0].cause.clone()));
+    assert_eq!(cause.reason(), WorkStart::ChangedRevisionWake);
+    assert_eq!(cause.woken_by(), Some(&wakes[0].cause));
+}
+
+/// A wake that finds its job already requested leaves the request's cause on
+/// the entry; the wake is still logged with its own fact use.
+#[test]
+fn a_wake_on_a_requested_job_leaves_the_request_as_its_cause() {
+    let mut scheduler = TestScheduler::new();
+    let subscriber = 5;
+    complete(
+        &mut scheduler,
+        subscriber,
+        HashSet::from_iter([current("f1")]),
+        HashSet::default(),
+        Vec::new(),
+        Vec::new(),
+    );
+    assert!(scheduler.enqueue(subscriber, WorkStart::Unclassified));
+    let step = complete(
+        &mut scheduler,
+        1,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["f1"],
+        vec!["f1"],
+    );
+    assert_eq!(wakes_for(&step, subscriber)[0].admission, Admission::AlreadyPending);
+
+    assert_eq!(
+        scheduler.pop().map(|(_, cause)| cause),
+        Some(StartCause::Requested(WorkStart::Unclassified))
+    );
 }
 
 /// The ledger is cumulative and deltas subtract per ledger, so a session's
@@ -3592,12 +3720,12 @@ fn a_moved_read_defers_a_job_to_its_queued_producer() {
         moved.wakes
     );
 
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
     let concluded = publish_changed(&mut scheduler, producer, "answer");
     assert_eq!(starts_of(&[&moved, &concluded], job), 1);
     assert_eq!(started_jobs(&concluded), vec![job]);
-    assert_eq!(scheduler.pop(), Some(job));
-    assert_eq!(scheduler.pop(), None);
+    assert_eq!(popped_job(&mut scheduler), Some(job));
+    assert_eq!(popped_job(&mut scheduler), None);
 }
 
 /// The same job and producer with the producer queued only after the fact
@@ -3620,12 +3748,12 @@ fn a_moved_read_before_the_producer_is_queued_still_starts_the_job_once_after_it
         moved.wakes
     );
     scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
 
     let concluded = publish_changed(&mut scheduler, producer, "answer");
     assert_eq!(starts_of(&[&moved, &concluded], job), 1);
-    assert_eq!(scheduler.pop(), Some(job));
-    assert_eq!(scheduler.pop(), None);
+    assert_eq!(popped_job(&mut scheduler), Some(job));
+    assert_eq!(popped_job(&mut scheduler), None);
 }
 
 /// A job waiting on a fact nothing produces is stuck on a dead edge, so a
@@ -3638,7 +3766,7 @@ fn a_moved_read_starts_a_job_whose_wait_has_no_producer() {
 
     let moved = publish_changed(&mut scheduler, writer, "read");
     assert_eq!(started_jobs(&moved), vec![job]);
-    assert_eq!(scheduler.pop(), Some(job));
+    assert_eq!(popped_job(&mut scheduler), Some(job));
 }
 
 /// A job waiting on a producer that is itself blocked on a fact nothing
@@ -3662,7 +3790,7 @@ fn a_moved_read_starts_a_job_whose_producer_is_blocked_on_a_dead_edge() {
 
     let moved = publish_changed(&mut scheduler, writer, "read");
     assert_eq!(started_jobs(&moved), vec![job]);
-    assert_eq!(scheduler.pop(), Some(job));
+    assert_eq!(popped_job(&mut scheduler), Some(job));
 }
 
 /// Jobs that wait on each other in a ring can never be answered, so a moved
@@ -3713,7 +3841,7 @@ fn a_deferred_job_starts_when_its_producer_blocks_on_a_dead_edge() {
     );
 
     scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
     let blocked = complete(
         &mut scheduler,
         producer,
@@ -3723,8 +3851,8 @@ fn a_deferred_job_starts_when_its_producer_blocks_on_a_dead_edge() {
         Vec::new(),
     );
     assert_eq!(started_jobs(&blocked), vec![job]);
-    assert_eq!(scheduler.pop(), Some(job));
-    assert_eq!(scheduler.pop(), None);
+    assert_eq!(popped_job(&mut scheduler), Some(job));
+    assert_eq!(popped_job(&mut scheduler), None);
 }
 
 /// The same release reaches through a chain: the job waits on a producer that
@@ -3755,7 +3883,7 @@ fn a_deferred_job_starts_when_a_producer_deep_in_its_chain_blocks_on_a_dead_edge
     assert!(!scheduler.rebased(&middle));
 
     scheduler.enqueue(deep, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(deep));
+    assert_eq!(popped_job(&mut scheduler), Some(deep));
     let blocked = complete(
         &mut scheduler,
         deep,
@@ -3765,8 +3893,8 @@ fn a_deferred_job_starts_when_a_producer_deep_in_its_chain_blocks_on_a_dead_edge
         Vec::new(),
     );
     assert_eq!(started_jobs(&blocked), vec![job]);
-    assert_eq!(scheduler.pop(), Some(job));
-    assert_eq!(scheduler.pop(), None);
+    assert_eq!(popped_job(&mut scheduler), Some(job));
+    assert_eq!(popped_job(&mut scheduler), None);
 }
 
 /// A producer that blocks on another producer that can still answer leaves
@@ -3786,7 +3914,7 @@ fn a_deferred_job_stays_deferred_when_its_producer_blocks_on_a_live_producer() {
     assert!(scheduler.rebased(&job));
 
     scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
     scheduler.enqueue(other, crate::scheduler::WorkStart::ChangedRevisionWake);
     let blocked = complete(
         &mut scheduler,
@@ -3808,8 +3936,12 @@ fn a_deferred_job_stays_deferred_when_its_producer_blocks_on_a_live_producer() {
         ),
         &TestOrder,
     );
-    assert_eq!(scheduler.pop(), Some(other));
-    assert_eq!(scheduler.pop(), None, "the job still waits for its live producer");
+    assert_eq!(popped_job(&mut scheduler), Some(other));
+    assert_eq!(
+        popped_job(&mut scheduler),
+        None,
+        "the job still waits for its live producer"
+    );
 }
 
 /// A job that is popped and parked without running, on a wait nothing
@@ -3830,9 +3962,13 @@ fn a_deferred_job_starts_when_its_producer_parks_without_running_on_a_dead_edge(
     assert!(scheduler.rebased(&job));
 
     scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
     scheduler.wait_without_running(producer, unresolved_waits([current("orphan")]), &TestOrder);
-    assert_eq!(scheduler.pop(), Some(job), "the park released the deferred job");
+    assert_eq!(
+        popped_job(&mut scheduler),
+        Some(job),
+        "the park released the deferred job"
+    );
 
     let next = complete(
         &mut scheduler,
@@ -3886,7 +4022,7 @@ fn a_deferred_job_stays_deferred_while_its_producer_waits_on_a_pending_external(
     assert!(scheduler.rebased(&job));
 
     scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
     let blocked = scheduler.complete_ordered_with_external(
         &producer,
         CompletionEffects::single(
@@ -3904,7 +4040,7 @@ fn a_deferred_job_stays_deferred_while_its_producer_waits_on_a_pending_external(
         "an external wait may still be answered: {:?}",
         blocked.wakes
     );
-    assert_eq!(scheduler.pop(), None);
+    assert_eq!(popped_job(&mut scheduler), None);
 
     let concluded = publish_changed(&mut scheduler, producer, "answer");
     assert_eq!(started_jobs(&concluded), vec![job]);
@@ -3927,7 +4063,11 @@ fn a_deferred_job_stays_deferred_when_its_producer_parks_on_an_external_wait() {
     assert!(scheduler.rebased(&job));
 
     scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
-    assert_eq!(scheduler.pop(), Some(producer));
+    assert_eq!(popped_job(&mut scheduler), Some(producer));
     scheduler.wait_without_running(producer, external_waits([current("product")]), &TestOrder);
-    assert_eq!(scheduler.pop(), None, "the external source may still answer the park");
+    assert_eq!(
+        popped_job(&mut scheduler),
+        None,
+        "the external source may still answer the park"
+    );
 }

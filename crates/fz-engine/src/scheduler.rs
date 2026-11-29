@@ -81,6 +81,109 @@ impl<R: ClientReason> WorkStart<R> {
     }
 }
 
+/// What queued a job: the cause its agenda entry carries from the request that
+/// placed it until the job is popped. A job requested while already queued keeps
+/// the first request's cause.
+///
+/// - `Requested`: a client asked for the job, naming a reason.
+/// - `Woken`: a subscriber wake queued it, and names the fact use whose change
+///   made the job ready. A wake's reason is always `ChangedRevisionWake`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartCause<R, F> {
+    Requested(WorkStart<R>),
+    Woken(FactUse<F>),
+}
+
+impl<R: Copy, F> StartCause<R, F> {
+    /// The reason the work-start ledger counts this cause under.
+    pub fn reason(&self) -> WorkStart<R> {
+        match self {
+            StartCause::Requested(reason) => *reason,
+            StartCause::Woken(_) => WorkStart::ChangedRevisionWake,
+        }
+    }
+
+    /// The fact use whose change woke the job, for a wake.
+    pub fn woken_by(&self) -> Option<&FactUse<F>> {
+        match self {
+            StartCause::Requested(_) => None,
+            StartCause::Woken(cause) => Some(cause),
+        }
+    }
+}
+
+/// A job popped off the agenda, with the cause that queued it.
+pub type PoppedJob<P, F> = (<P as Publisher>::Run, StartCause<<P as Publisher>::Reason, F>);
+
+/// Why the pop gate parked a popped job without running it. A job that misses
+/// both a read and a standing wait is parked as `Read`.
+///
+/// - `Gate`: a fact the job cannot start without is not yet present.
+/// - `Read`: an answer the job's last run read is being derived again.
+/// - `StandingWait`: an answer the job waits on is being derived again, and
+///   none of its reads is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ParkCause {
+    Gate,
+    Read,
+    StandingWait,
+}
+
+impl ParkCause {
+    /// Every park cause, in the order telemetry spells them.
+    pub const TELEMETRY_ORDER: [ParkCause; 3] = [ParkCause::Gate, ParkCause::Read, ParkCause::StandingWait];
+
+    /// The cause's spelling in telemetry.
+    pub fn name(self) -> &'static str {
+        match self {
+            ParkCause::Gate => "gate",
+            ParkCause::Read => "read",
+            ParkCause::StandingWait => "standing_wait",
+        }
+    }
+}
+
+/// How many popped jobs the pop gate parked, by why it parked them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParkTally([u64; 3]);
+
+impl std::ops::Index<ParkCause> for ParkTally {
+    type Output = u64;
+
+    fn index(&self, cause: ParkCause) -> &u64 {
+        &self.0[cause as usize]
+    }
+}
+
+impl std::ops::IndexMut<ParkCause> for ParkTally {
+    fn index_mut(&mut self, cause: ParkCause) -> &mut u64 {
+        &mut self.0[cause as usize]
+    }
+}
+
+impl ParkTally {
+    /// Every park, whatever its cause.
+    pub fn total(&self) -> u64 {
+        self.0.iter().sum()
+    }
+
+    pub fn delta_since(self, earlier: Self) -> Self {
+        let mut delta = self;
+        for (slot, before) in delta.0.iter_mut().zip(earlier.0) {
+            *slot = slot
+                .checked_sub(before)
+                .expect("cumulative park counters cannot move backwards");
+        }
+        delta
+    }
+
+    pub fn add(&mut self, other: Self) {
+        for (slot, added) in self.0.iter_mut().zip(other.0) {
+            *slot += added;
+        }
+    }
+}
+
 const ENGINE_REASONS: usize = 2;
 
 /// A scheduler's cumulative work-start attribution: how many jobs entered
@@ -226,12 +329,17 @@ pub enum Admission {
 ///   without running (`Scheduler::record_reparked`). Entries still queued are
 ///   in neither, so the identity holds once the agenda is drained.
 ///
+/// - `parked.total() = reparked.total()`: `reparked` counts each parked entry
+///   under the reason that queued it; `parked` counts the same entries under why
+///   the pop gate parked them.
+///
 /// `ran` is the work; `already_pending` and `reparked` are churn.
 pub struct WorkLedger<R: ClientReason> {
     pub ran: WorkStartTally<R>,
     pub started: WorkStartTally<R>,
     pub already_pending: WorkStartTally<R>,
     pub reparked: WorkStartTally<R>,
+    pub parked: ParkTally,
 }
 
 impl<R: ClientReason> Clone for WorkLedger<R> {
@@ -249,13 +357,14 @@ impl<R: ClientReason> Default for WorkLedger<R> {
             started: WorkStartTally::default(),
             already_pending: WorkStartTally::default(),
             reparked: WorkStartTally::default(),
+            parked: ParkTally::default(),
         }
     }
 }
 
 impl<R: ClientReason> PartialEq for WorkLedger<R> {
     fn eq(&self, other: &Self) -> bool {
-        self.tallies() == other.tallies()
+        self.tallies() == other.tallies() && self.parked == other.parked
     }
 }
 
@@ -268,6 +377,7 @@ impl<R: ClientReason> Debug for WorkLedger<R> {
             .field("started", &self.started)
             .field("already_pending", &self.already_pending)
             .field("reparked", &self.reparked)
+            .field("parked", &self.parked)
             .finish()
     }
 }
@@ -284,6 +394,7 @@ impl<R: ClientReason> WorkLedger<R> {
             started: self.started.delta_since(earlier.started),
             already_pending: self.already_pending.delta_since(earlier.already_pending),
             reparked: self.reparked.delta_since(earlier.reparked),
+            parked: self.parked.delta_since(earlier.parked),
         }
     }
 
@@ -292,6 +403,7 @@ impl<R: ClientReason> WorkLedger<R> {
         self.started.add(other.started);
         self.already_pending.add(other.already_pending);
         self.reparked.add(other.reparked);
+        self.parked.add(other.parked);
     }
 
     fn tallies(&self) -> [WorkStartTally<R>; 4] {
@@ -495,7 +607,7 @@ struct QuietFlips<F> {
 
 #[derive(Debug)]
 pub struct Scheduler<P: Publisher, F> {
-    agenda: Agenda<P::Run>,
+    agenda: Agenda<P::Run, StartCause<P::Reason, F>>,
     facts: FactTable<P, F>,
     deps: DependencyIndex<P, F>,
     /// Jobs whose ground shifted: a fact they read changed in a way that can
@@ -517,17 +629,6 @@ pub struct Scheduler<P: Publisher, F> {
     /// fate of the entries they started. Observation-only — see `WorkStart`
     /// and `WorkLedger`.
     ledger: WorkLedger<P::Reason>,
-    /// The reason named by each job's current agenda entry, while that
-    /// entry is still unspent. The door records a reason only when the job
-    /// was not already queued, so a request that finds its job pending leaves
-    /// the entry's reason untouched: the first request to place an entry on
-    /// the agenda names it. A job popped off the agenda can still turn out to
-    /// be gated or missing an answer, in which case it is parked without
-    /// running — its entry is spent by `record_reparked`, and the ordinary
-    /// wake that later re-queues it records a fresh reason of its own.
-    /// `record_run_start` spends the entry the one time the pop gate commits
-    /// to actually running it.
-    pending_reason: HashMap<P::Run, WorkStart<P::Reason>>,
     /// The groups of jobs that conclude together (see `groups`). Partner
     /// detection is a question asked through a shared reference, and forming
     /// the group is its answer's side effect, so the groups sit behind a
@@ -651,7 +752,6 @@ where
             parked_wakes: Vec::new(),
             read_finality: HashMap::default(),
             ledger: WorkLedger::default(),
-            pending_reason: HashMap::default(),
             groups: RefCell::default(),
         }
     }
@@ -826,45 +926,52 @@ where
         self.deps.unresolved(ctx)
     }
 
-    /// Enqueues `job`, naming `reason` as its entry's reason when this
+    /// Enqueues `job`, naming `reason` as its entry's cause when this
     /// demand is the one that places the entry on the agenda. Returns
     /// whether the job was newly enqueued (`false` means it was already
     /// pending and this call joined that entry, leaving its own reason in
     /// place).
     pub fn enqueue(&mut self, job: P::Run, reason: impl Into<WorkStart<P::Reason>>) -> bool {
-        self.admit(job, reason.into()) == Admission::Started
+        self.admit(job, reason.into(), None) == Admission::Started
     }
 
     /// The one door: every request to queue a job passes here and is counted
-    /// under its reason as started or already pending.
-    fn admit(&mut self, job: P::Run, reason: WorkStart<P::Reason>) -> Admission {
-        if !self.agenda.enqueue(job.clone()) {
+    /// under its reason as started or already pending. A request that
+    /// carries the fact use that woke the job (`woken_by`) names a `Woken`
+    /// cause for the entry it places, a `Requested` one otherwise.
+    fn admit(&mut self, job: P::Run, reason: WorkStart<P::Reason>, woken_by: Option<&FactUse<F>>) -> Admission {
+        let cause = || match woken_by {
+            Some(fact_use) => StartCause::Woken(fact_use.clone()),
+            None => StartCause::Requested(reason),
+        };
+        if !self.agenda.enqueue(job.clone(), cause) {
             self.ledger.already_pending[reason] += 1;
             return Admission::AlreadyPending;
         }
         self.ledger.started[reason] += 1;
         self.groups.get_mut().reopen(&job);
-        self.pending_reason.insert(job, reason);
         Admission::Started
     }
 
-    pub fn pop(&mut self) -> Option<P::Run> {
+    /// The next queued job and the cause that queued it. Whoever commits to
+    /// running the job hands the cause to `record_run_start`; whoever parks it
+    /// instead hands it to `record_reparked`.
+    pub fn pop(&mut self) -> Option<PoppedJob<P, F>> {
         self.agenda.pop()
     }
 
-    /// Charges `job`'s current agenda entry's reason as a run. Called exactly
-    /// once a job is popped and found genuinely runnable; a pop that turns up
-    /// a missing gate or missing answer is `record_reparked` instead.
-    pub fn record_run_start(&mut self, job: &P::Run) {
-        let reason = self.pending_reason.remove(job).unwrap_or_default();
-        self.ledger.ran[reason] += 1;
+    /// Charges a popped job's cause as a run. Called exactly once a job is
+    /// popped and found genuinely runnable; a pop that turns up a missing gate
+    /// or missing answer is `record_reparked` instead.
+    pub fn record_run_start(&mut self, cause: &StartCause<P::Reason, F>) {
+        self.ledger.ran[cause.reason()] += 1;
     }
 
-    /// Charges `job`'s current agenda entry's reason as parked again: the job
-    /// was popped, found not runnable, and waits without running.
-    pub fn record_reparked(&mut self, job: &P::Run) {
-        let reason = self.pending_reason.remove(job).unwrap_or_default();
-        self.ledger.reparked[reason] += 1;
+    /// Charges a popped job's cause as parked again, and `park` as why: the
+    /// job was popped, found not runnable, and waits without running.
+    pub fn record_reparked(&mut self, cause: &StartCause<P::Reason, F>, park: ParkCause) {
+        self.ledger.reparked[cause.reason()] += 1;
+        self.ledger.parked[park] += 1;
     }
 
     /// Leaves `job` waiting on `waits` without running it, as a run that
@@ -1498,7 +1605,7 @@ where
     /// the entry on the agenda; a cause that lands on an already-pending job
     /// leaves that job's earlier reason in place.
     fn enqueue_step(&mut self, job: P::Run, cause: &FactUse<F>, shift: bool, wakes: &mut Vec<Wake<P::Run, F>>) {
-        let admission = self.admit(job.clone(), WorkStart::ChangedRevisionWake);
+        let admission = self.admit(job.clone(), WorkStart::ChangedRevisionWake, Some(cause));
         wakes.push(Wake {
             cause: cause.clone(),
             job,

@@ -991,8 +991,8 @@ fn drive_product_fact_waits_with_sessions<'facts, T: crate::telemetry::RawSpanTe
             if product_fact_wait_is_satisfied(world, fact) {
                 break;
             }
-            let job = match world.pop_runnable() {
-                Some(job) => job,
+            let (job, cause) = match world.pop_runnable(tel) {
+                Some(popped) => popped,
                 None => {
                     // One producer evaluation owns one exact prerequisite set.
                     // At a drain, arbitrate all of its settled questions in one
@@ -1008,7 +1008,7 @@ fn drive_product_fact_waits_with_sessions<'facts, T: crate::telemetry::RawSpanTe
                         Drained::Silent => true,
                     };
                     producer_pokes += world.demand_fact_producer(fact.fact(), WorkStartReason::BlockedWaiterExpansion);
-                    let Some(job) = world.pop_runnable() else {
+                    let Some(popped) = world.pop_runnable(tel) else {
                         if may_arbitrate {
                             return Err(E::no_ready_producer(world, tel, sessions.as_deref_mut(), scope, fact));
                         }
@@ -1017,10 +1017,10 @@ fn drive_product_fact_waits_with_sessions<'facts, T: crate::telemetry::RawSpanTe
                         }
                         return Ok(Driven::Deferred);
                     };
-                    job
+                    popped
                 }
             };
-            let job_span = super::drive::start_job_span(tel, &job);
+            let job_span = super::drive::start_job_span(tel, &job, &cause);
             let result = super::jobs::run(
                 &mut super::drive::ExecutionContext::with_optional_product_sessions(
                     world,

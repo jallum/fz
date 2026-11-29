@@ -149,6 +149,8 @@ fn compiler_drive_and_job_spans_render_raw_authorities() {
     assert_eq!(jobs.len(), 2);
     assert!(jobs[0].contains("\"kind\":\"span_start\""));
     assert!(jobs[0].contains("\"job\":{\"opaque_type\":"));
+    assert!(jobs[0].contains("\"cause\":{\"opaque_type\":"));
+    assert!(jobs[0].contains("\"reason\":\""));
     assert!(jobs[1].contains("\"kind\":\"span_stop\""));
     assert!(!jobs[1].contains("\"world\":"));
     assert!(!jobs[1].contains("\"completion\":"));

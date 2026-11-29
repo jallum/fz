@@ -1170,7 +1170,7 @@ fn compiler2_activation_inputs_retract_one_publishers_stale_contribution() {
             ..JobEffects::default()
         },
     );
-    while world.work_graph.pop().is_some() {}
+    while world.work_graph.pop().map(|(job, _)| job).is_some() {}
 
     let step = world.complete_job(Job::SeedRoot(root), JobEffects::default());
     assert!(
@@ -1683,7 +1683,7 @@ fn a_withdrawn_caller_discovered_activation_is_never_reseeded() {
     // out now, without running it yet, to hold it exactly where a real drive
     // would have found it pending -- so the ground shift below can retract
     // the claim out from under it before it ever gets to run.
-    let callee_analysis = world.work_graph.pop();
+    let callee_analysis = world.work_graph.pop().map(|(job, _)| job);
     assert_eq!(
         callee_analysis,
         Some(Job::AnalyzeActivation(callee.clone())),
@@ -1695,7 +1695,7 @@ fn a_withdrawn_caller_discovered_activation_is_never_reseeded() {
     // the callee, so its claim on the key is withdrawn.
     world.complete_job(Job::DeriveTypeDef(ground), JobEffects::default());
     assert_eq!(
-        world.work_graph.pop(),
+        world.work_graph.pop().map(|(job, _)| job),
         Some(Job::AnalyzeActivation(caller.clone())),
         "retracting the read fact rebases the caller and re-enqueues it",
     );
@@ -2025,7 +2025,7 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
     // recorded (`World::demand_recorded_needs`, called unconditionally from
     // `complete_job`) -- no later drain or sweep is needed to surface it.
     assert_eq!(
-        world.work_graph.pop(),
+        world.work_graph.pop().map(|(job, _)| job),
         Some(Job::DeriveFunctionContract(function)),
         "the paused producer's own standing wait must demand its producer immediately",
     );
@@ -2085,7 +2085,7 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
     // output), so every recording of this wait keeps asking for it.
     world.complete_job(producer.clone(), pause());
     assert_eq!(
-        world.work_graph.pop(),
+        world.work_graph.pop().map(|(job, _)| job),
         Some(Job::DeriveFunctionContract(function)),
         "the re-recorded standing wait must demand its never-run producer again",
     );
@@ -2110,7 +2110,7 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
     );
 
     let mut started = Vec::new();
-    while let Some(job) = world.work_graph.pop() {
+    while let Some(job) = world.work_graph.pop().map(|(job, _)| job) {
         started.push(job);
     }
     assert!(
@@ -2811,5 +2811,92 @@ fn a_row_withdrawn_and_added_back_is_not_withdrawn_again() {
         *f.refused.borrow(),
         vec![(f.publisher.clone(), old)],
         "the refusal names the publisher and the callee it kept"
+    );
+}
+
+/// What the pop gate reported for each park: the parked job, the reason that
+/// queued it, and why it was parked.
+type Repark = (Job, &'static str, fz_engine::ParkCause);
+
+fn watch_reparks(tel: &ConfiguredTelemetry) -> Rc<std::cell::RefCell<Vec<Repark>>> {
+    let reparks: Rc<std::cell::RefCell<Vec<_>>> = Default::default();
+    let sink = Rc::clone(&reparks);
+    tel.attach_raw_event3::<Job, super::JobStartCause, fz_engine::ParkCause, _>(
+        &["fz", "compiler2", "job", "reparked"],
+        move |_, _, _, job, cause, park| sink.borrow_mut().push((job.clone(), cause.reason().name(), *park)),
+    );
+    reparks
+}
+
+/// A popped job missing a gate is parked by the pop gate as `gate`, and the
+/// repark names the reason that queued it.
+#[test]
+fn the_pop_gate_parks_a_job_missing_a_gate_as_gate() {
+    let tel = ConfiguredTelemetry::new();
+    let reparks = watch_reparks(&tel);
+    let mut world = World::new();
+    let function = world.reference_function(ModuleId::GLOBAL, "undefined", 0);
+    let job = Job::DeriveFunctionContract(function);
+    world.work_graph.enqueue(job.clone(), super::WorkStartReason::Ignition);
+
+    let (started, cause) = world
+        .pop_runnable(&tel)
+        .expect("the gate's producer is demanded and runs");
+    assert_ne!(started, job, "the gated job is parked, not run");
+    assert_eq!(
+        cause.reason(),
+        fz_engine::WorkStart::Client(super::WorkStartReason::GateExpansion),
+        "the producer runs under the gate detour that queued it"
+    );
+
+    assert_eq!(
+        *reparks.borrow(),
+        vec![(job, "ignition", fz_engine::ParkCause::Gate)],
+        "FunctionDefined is missing, so the gate parks the job"
+    );
+    assert_eq!(world.work_graph.work_ledger().parked[fz_engine::ParkCause::Gate], 1);
+}
+
+/// A queued job whose last run read a concluded answer that is not there
+/// again is parked as `read`; one that only waits on such an answer is parked
+/// as `standing_wait`; one that does both is parked as `read`.
+#[test]
+fn the_pop_gate_parks_a_job_missing_an_answer_as_read_or_standing_wait() {
+    use fz_engine::ParkCause::{Read, StandingWait};
+    let tel = ConfiguredTelemetry::new();
+    let reparks = watch_reparks(&tel);
+    let mut world = World::new();
+    let answer = |index| FactUse::concluded(FactKey::CodeIndexed(super::SourceOwner::for_test(index)));
+    let reader = Job::IndexCode(super::SourceOwner::for_test(10));
+    let waiter = Job::IndexCode(super::SourceOwner::for_test(11));
+    let both = Job::IndexCode(super::SourceOwner::for_test(12));
+    for (job, reads, waits) in [
+        (&reader, vec![answer(0)], vec![]),
+        (&waiter, vec![], vec![answer(1)]),
+        (&both, vec![answer(2)], vec![answer(3)]),
+    ] {
+        world.complete_job(
+            job.clone(),
+            JobEffects {
+                reads,
+                waits,
+                ..JobEffects::default()
+            },
+        );
+        world.work_graph.enqueue(job.clone(), super::WorkStartReason::Ignition);
+    }
+
+    while world.pop_runnable(&tel).is_some() {}
+
+    let parks: Vec<_> = reparks
+        .borrow()
+        .iter()
+        .filter(|(job, ..)| [&reader, &waiter, &both].contains(&job))
+        .map(|(job, _, park)| (job.clone(), *park))
+        .collect();
+    assert_eq!(
+        parks,
+        vec![(reader, Read), (waiter, StandingWait), (both, Read)],
+        "each park site records its own cause"
     );
 }

@@ -1,23 +1,27 @@
-use crate::fast_hash::HashSet;
+use crate::fast_hash::HashMap;
 use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
 use std::hash::Hash;
 
+/// The jobs waiting their turn, each with the cause that queued it. A job is
+/// queued at most once: a second request leaves the first request's cause in
+/// place, so the cause a job pops with is the one that placed its entry.
 #[derive(Debug)]
-pub struct Agenda<J> {
+pub struct Agenda<J, C> {
     queue: VecDeque<J>,
-    queued: HashSet<J>,
+    queued: HashMap<J, C>,
 }
 
-impl<J> Default for Agenda<J> {
+impl<J, C> Default for Agenda<J, C> {
     fn default() -> Self {
         Self {
             queue: VecDeque::new(),
-            queued: HashSet::default(),
+            queued: HashMap::default(),
         }
     }
 }
 
-impl<J> Agenda<J>
+impl<J, C> Agenda<J, C>
 where
     J: Clone + Eq + Hash,
 {
@@ -25,18 +29,24 @@ where
         Self::default()
     }
 
-    pub fn enqueue(&mut self, job: J) -> bool {
-        if !self.queued.insert(job.clone()) {
-            return false;
+    /// Queues `job` under the cause `cause` builds, returning whether the job
+    /// was newly queued. `cause` runs only when it is: a job already queued
+    /// keeps its entry's cause.
+    pub fn enqueue(&mut self, job: J, cause: impl FnOnce() -> C) -> bool {
+        match self.queued.entry(job.clone()) {
+            Entry::Occupied(_) => false,
+            Entry::Vacant(slot) => {
+                slot.insert(cause());
+                self.queue.push_back(job);
+                true
+            }
         }
-        self.queue.push_back(job);
-        true
     }
 
-    pub fn pop(&mut self) -> Option<J> {
+    pub fn pop(&mut self) -> Option<(J, C)> {
         let job = self.take()?;
-        self.queued.remove(&job);
-        Some(job)
+        let cause = self.queued.remove(&job).expect("a queued job has its entry's cause");
+        Some((job, cause))
     }
 
     #[cfg(not(feature = "pop_order"))]
@@ -57,7 +67,7 @@ where
     }
 
     pub fn contains(&self, job: &J) -> bool {
-        self.queued.contains(job)
+        self.queued.contains_key(job)
     }
 
     pub fn len(&self) -> usize {

@@ -2397,6 +2397,16 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         BTreeMap::from([("changed_revision_wake", 53)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
+    let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
+        .into_iter()
+        .map(|cause| (cause.name(), ledger.parked[cause]))
+        .filter(|(_, count)| *count > 0)
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        parked_by_cause,
+        BTreeMap::from([("gate", 50), ("standing_wait", 3)]),
+        "{fixture}: the same parked jobs, by why the pop gate parked each"
+    );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
         assert_eq!(
             ledger.started[reason],

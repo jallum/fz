@@ -47,8 +47,9 @@ a new counter that appears empty in the JSONL is usually missing one of them.
 ## What the stream carries
 
 **Job spans** — `fz.compiler2.job`, `span_start`/`span_stop`, carrying the job's
-full identity (kind plus `root_id`/`function_id`/`arrow`/... as applicable) on
-start and elapsed time on a payload-free stop. Pair them by `span_id` for a
+full identity (kind plus `root_id`/`function_id`/`arrow`/... as applicable) and
+its start `cause` (the queue reason, and for a wake the `woken_by` fact use) on
+start, and elapsed time on a payload-free stop. Pair them by `span_id` for a
 per-formula time census. Both job-pop loops open these spans; product
 evaluations have their own pull telemetry. The span
 is the clock — `work_graph.applied` owns the completion payload and causal
@@ -315,6 +316,13 @@ exactly those first-analysis demands. The typed regression in
 current design; see that test for the live numbers rather than a figure
 repeated here, since the eager-demand design means scheduling, not
 discovery-sweep arithmetic, now decides most of them.
+
+**Reparks** — `fz.compiler2.job.reparked` is one event per popped job the pop
+gate parks without running, carrying `job`, its queue `cause` and `park` (`gate`,
+`read` or `standing_wait`). `pull.session.finished` carries the same parks by
+cause as the `park_causes` object, beside `requests.reparked` by queue reason.
+A census of why jobs were parked reads these events; it needs no inference
+from the wakes around them.
 
 **Runtime-demand facts** — `work_graph.applied` names each
 `DeriveRuntimeDemand(E)` completion, its exact reads, content movements,
