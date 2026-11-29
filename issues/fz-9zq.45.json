@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9zq",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Interning a descriptor that is already interned does not re-run its normal form",
   "type": "task",
-  "updated_at": "2026-11-29T02:23:51Z"
+  "updated_at": "2026-11-29T02:24:39Z"
 }
