@@ -8,7 +8,6 @@ use crate::process::Process;
 use std::mem::offset_of;
 
 pub const PROCESS_REDUCTIONS_REMAINING_OFFSET: i32 = offset_of!(Process, reductions_remaining) as i32;
-pub const PROCESS_YIELD_REASONS_OFFSET: i32 = offset_of!(Process, yield_reasons) as i32;
 /// `Process::unwinding`: nonzero when the process failed or a raise delivered a
 /// handler, so code that called something that may raise must return.
 pub const PROCESS_UNWINDING_OFFSET: i32 = offset_of!(Process, unwinding) as i32;

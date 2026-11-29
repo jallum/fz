@@ -26,7 +26,8 @@ use crate::telemetry::{RawSpanStop1 as _, RawSpanTelemetry, TelemetryExt as _};
 /// Set `FZ_AOT_RUNTIME_STATICLIB` to an absolute path to a prebuilt
 /// `libfz_runtime*.a` to replace that path — for example, when packaging a
 /// binary independently of Cargo's build directory. The path must be
-/// absolute, name an existing file, and match the linking `fz2` ABI.
+/// absolute and name an existing file. A program linked with an archive of a
+/// different layout refuses to start (`fz_aot_check_layout`).
 const RUNTIME_ARCHIVE_OVERRIDE_ENV: &str = "FZ_AOT_RUNTIME_STATICLIB";
 const LLVM_COV_TARGET_COMPONENT: &str = "llvm-cov-target";
 const ISOLATED_AOT_TARGET_DIR: &str = "fz-aot-clean-runtime";

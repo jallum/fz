@@ -18,15 +18,6 @@ fn reductions_remaining_offset_matches_process_layout() {
 }
 
 #[test]
-fn yield_reasons_offset_matches_process_layout() {
-    let process = process();
-    let base = (&process as *const Process).addr();
-    let field = (&process.yield_reasons as *const u8).addr();
-
-    assert_eq!(PROCESS_YIELD_REASONS_OFFSET, (field - base) as i32);
-}
-
-#[test]
 fn unwinding_offset_matches_process_layout() {
     let process = process();
     let base = (&process as *const Process).addr();

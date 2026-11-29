@@ -9,10 +9,11 @@ use cranelift_codegen::verifier::verify_function;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module as ClModule};
 use fz_runtime::aot_shim::{
-    fz_aot_register_closure_denotations, fz_aot_register_named_schemas, fz_aot_register_sites,
+    fz_aot_check_layout, fz_aot_register_closure_denotations, fz_aot_register_named_schemas, fz_aot_register_sites,
     fz_aot_register_tuple_schemas, fz_aot_run_main, fz_aot_set_drain_dtor_entry, fz_aot_set_resume_addr, fz_aot_setup,
 };
 use fz_runtime::bits::{SHARED_BIN_BYTES, shared_bin_destructor_noop};
+use fz_runtime::layout_fingerprint::RUNTIME_LAYOUT_FINGERPRINT;
 
 /// The C `main` body under construction: the module that declares a symbol
 /// and the builder that emits the call, together, so the startup calls reach
@@ -57,7 +58,8 @@ impl<M: ClModule> AotMain<'_, '_, M> {
 }
 
 /// Emit the AOT C-callable main entry `main(argc, argv)`. Drives the cps-in-clif startup:
-/// `fz_aot_setup` -> the schema and denotation registrations -> `fz_aot_run_main`.
+/// `fz_aot_check_layout` -> `fz_aot_setup` -> the schema and denotation
+/// registrations -> `fz_aot_run_main`.
 /// Entry-body addresses (fz_entry_thunk, fz_main_trampoline) are taken via
 /// Cranelift `func_addr` against the Local symbols emitted by planned codegen.
 #[allow(clippy::too_many_arguments)]
@@ -99,6 +101,10 @@ pub(crate) fn emit_aot_c_main<M: ClModule>(
             b: &mut b,
             runtime_funcs: HashMap::default(),
         };
+
+        // Refuse a runtime laid out differently before anything reads it.
+        let compiled_layout = main.b.ins().iconst(types::I64, RUNTIME_LAYOUT_FINGERPRINT as i64);
+        runtime_call!(main, fz_aot_check_layout, [compiled_layout]);
 
         // Atom blob: symbol address + byte length.
         let atom_blob_addr = main.data_addr(atom_blob_data);
@@ -244,3 +250,7 @@ pub(crate) fn define_static_sharedbin<M: ClModule>(
         .map_err(|e| CodegenError::new(format!("define {}: {}", sb_name, e)))?;
     Ok(sb_id)
 }
+
+#[cfg(test)]
+#[path = "aot_main_test.rs"]
+mod aot_main_test;

@@ -34,18 +34,23 @@ chosen here:
 ## Process ABI surface
 
 Codegen depends on a small, explicit offset contract — never on the whole Rust
-`Process` layout. `runtime/src/process_abi.rs` owns it:
+`Process` layout. `runtime/src/process_abi.rs` owns it: one `PROCESS_*_OFFSET`
+constant per field compiled code reads or writes in place, for example
 
 ```rust
 pub const PROCESS_REDUCTIONS_REMAINING_OFFSET: i32 = offset_of!(Process, reductions_remaining) as i32;
-pub const PROCESS_YIELD_REASONS_OFFSET: i32 = offset_of!(Process, yield_reasons) as i32;
 ```
 
-`reductions_remaining` is an `i32` (the per-quantum budget); `yield_reasons` is a
-`u8` of pending reason bits. Each offset has a test (`process_abi_test.rs`)
-asserting the constant equals the field's real byte offset (`field_addr -
-base_addr`) in a live `Process`. Only fields exported by this module are fair game
-for direct CLIF access.
+`reductions_remaining` is an `i32` (the per-quantum budget). Each offset has a
+test (`process_abi_test.rs`) asserting the constant equals the field's real byte
+offset (`field_addr - base_addr`) in a live `Process`. Only fields exported by
+this module are fair game for direct CLIF access.
+
+Every one of these offsets is an input to the runtime's layout fingerprint
+(`runtime/src/layout_fingerprint.rs`). An AOT program carries the fingerprint of
+the runtime it was compiled against and refuses to start against a runtime
+archive whose fingerprint differs; see "Native codegen contract" in
+[`pipeline.md`](pipeline.md).
 
 ## Reads in generated code, install at the host boundary
 
