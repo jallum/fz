@@ -9,9 +9,15 @@
   "id": "fz-9zq.47",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "With #1154 (fz-sc8.333) on 5e4ff518b, which still has #994 and so stands in for #1138, #791's interp run gets past line 1568 and then stops with return-did-not-converge on OtpJSON.unescape/9. continue/7 appeared only in the elem-rewrite probe. Both are this ticket's same non-convergence, and #791's real next stop is unescape/9 (JSON, 2026-11-29).",
+      "timestamp": "2026-11-29T15:57:59Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The JSON decoder's return type converges once its record reads are narrowed",
   "type": "bug",
-  "updated_at": "2026-11-29T11:04:50Z"
+  "updated_at": "2026-11-29T15:57:59Z"
 }
