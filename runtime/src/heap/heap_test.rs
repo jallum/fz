@@ -1686,7 +1686,10 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
         .filter(|block| block.capacity == TABLE_CEILING)
         .map(|block| block.start)
         .collect();
-    assert!(table_max.len() >= 6, "both collections left table-max blocks old");
+    assert!(
+        table_max.len() >= 5,
+        "both collections left table-max blocks old: the major's chain and the minor's, which resumed in the major's last"
+    );
     let held: Vec<*mut u8> = h
         .old_blocks
         .iter()
@@ -4071,7 +4074,8 @@ fn a_slice_of_a_small_source_is_a_copy() {
 }
 
 /// The collection counts nothing per object: what it reports as copied is read
-/// from the blocks it filled, and those blocks hold exactly the survivors.
+/// from the blocks it filled, and those blocks hold exactly the survivors,
+/// above what the old blocks it resumed in already held.
 #[test]
 fn the_reported_copy_is_the_fill_of_the_blocks_the_collection_filled() {
     let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
@@ -4084,9 +4088,10 @@ fn the_reported_copy_is_the_fill_of_the_blocks_the_collection_filled() {
         collections += 1;
         let filled = &h.old_blocks[h.retired_from..];
         overflowed |= filled.len() > 1;
+        let resumed: usize = h.resumed.iter().map(Block::fill).sum();
         assert_eq!(
             stats.copied_bytes as usize,
-            filled.iter().map(Block::fill).sum::<usize>(),
+            filled.iter().map(Block::fill).sum::<usize>() - resumed,
             "{:?} collection {collections}: copied bytes are the fill of the blocks it filled",
             stats.generation
         );

@@ -14,7 +14,7 @@ use super::ref_io::{
 };
 use super::schema::{Schema, SchemaRegistry};
 use super::stats::{GcStats, Generation, StubCounts, StubSite};
-use super::{BinaryBudget, Heap, MapLayout, SHARED_BIN_THRESHOLD_BYTES};
+use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ListCons, ListLink, ListTail, MAP_FLAT_MAX, MAP_HEADER_FIELD_SHIFT,
@@ -153,6 +153,9 @@ impl Heap {
             retired_from: 0,
             worklist: Vec::new(),
             cell_blocks: Vec::new(),
+            cell_tip: Block::EMPTY,
+            resumable: Resumable::default(),
+            resumed: [Block::EMPTY; 2],
             last_minor_cell_bytes: 0,
             old_cell_bytes: 0,
             open_holes: Vec::new(),
@@ -1701,9 +1704,11 @@ impl Heap {
     }
 
     /// Bytes written since the last collection, which is also the most a minor
-    /// collection can copy: the tip's fill plus every young parked block's fill.
+    /// collection can copy: the tip's fill plus every young parked block's
+    /// fill. While a collection retires its to-space they are the blocks it
+    /// copied into, with the cell region's tip.
     pub fn young_bytes(&self) -> usize {
-        self.current_block().fill() + self.parked_fill
+        self.current_block().fill() + self.parked_fill + self.cell_tip.fill()
     }
 
     /// The address range of the tip, of the tip set aside by an open gift
@@ -1750,6 +1755,12 @@ impl Heap {
     /// onto the worklist. Each region takes its first block when its first
     /// copy is made, so a collection that copies nothing into a region takes
     /// no block for it.
+    ///
+    /// A minor collection resumes copying in the room left in the last block
+    /// each region ended in (`take_resumable`), so the partly filled blocks a
+    /// collection leaves are filled by the next one instead of piling up until
+    /// a major. A region that resumes takes its first new block only when the
+    /// room is full, sized to the guess less the room.
     ///
     /// The two regions' first blocks split one guess, at least the smallest
     /// tip each: for a major collection the old bytes, for a minor one the
@@ -1818,20 +1829,23 @@ impl Heap {
             binrefs_made: std::mem::take(&mut self.binrefs_made),
             ..GcStats::default()
         };
+        self.resumed = self.take_resumable(generation);
         self.take_from_space(generation);
+        let [object_room, cell_room] = self.resumed.map(room_after_top);
         let to_capacity = pick_tip_capacity(to_capacity_guess.max(SIZE_TABLE[0]));
-        self.overflow_step = if to_capacity_guess >= SIZE_TABLE[SIZE_TABLE.len() - 1] {
-            SIZE_TABLE[SIZE_TABLE.len() - 1]
-        } else {
-            SIZE_TABLE[0]
+        self.overflow_step = match object_room {
+            _ if to_capacity_guess >= SIZE_TABLE[SIZE_TABLE.len() - 1] => SIZE_TABLE[SIZE_TABLE.len() - 1],
+            // The first block a resumed region takes is the guess less the room.
+            Some(room) => pick_tip_capacity(to_capacity_guess.saturating_sub(room.capacity).max(SIZE_TABLE[0])),
+            None => SIZE_TABLE[0],
         };
         self.to_space_first_capacity = to_capacity;
-        self.install_block(Block::EMPTY);
+        self.install_block(object_room.unwrap_or(Block::EMPTY));
         stats.to_space_guess_bytes = to_capacity as u64;
         let schemas_handle = self.schemas.clone();
 
         let schemas = schemas_handle.borrow();
-        let mut tracer = Tracer::new(from_space, self, &schemas, cell_guess);
+        let mut tracer = Tracer::new(from_space, self, &schemas, cell_guess, cell_room);
         tracer.read_open_holes(generation);
         roots.forward_into(&mut RootForwarder::new(&mut tracer));
         tracer.scan();
@@ -1878,6 +1892,27 @@ impl Heap {
         Collected::new(self, stats)
     }
 
+    /// The old blocks a collection of `generation` resumes copying in, taken
+    /// off the end of `old_blocks`: the object region's, then the cell
+    /// region's, each `Block::EMPTY` when that region ended full. A major
+    /// collection copies out of every old block, so it resumes in none.
+    fn take_resumable(&mut self, generation: Generation) -> [Block; 2] {
+        let resumable = std::mem::take(&mut self.resumable);
+        if generation == Generation::Major {
+            return [Block::EMPTY; 2];
+        }
+        let mut take = |resumes: bool| {
+            if resumes {
+                self.old_blocks.pop().expect("a resumable block is old")
+            } else {
+                Block::EMPTY
+            }
+        };
+        let cells = take(resumable.cells);
+        let objects = take(resumable.objects);
+        [objects, cells]
+    }
+
     /// Detach the blocks a collection of `generation` copies out of, onto
     /// `from_blocks`: the tip and the young parked blocks, and for a major
     /// collection the old blocks too. `young_blocks` and `from_blocks` trade
@@ -1903,31 +1938,43 @@ impl Heap {
     /// The blocks of the latest collection: its from-space, until it is
     /// released, and the old blocks it filled.
     pub fn collected_blocks(&self) -> CollectedBlocks<'_> {
-        CollectedBlocks::new(&self.from_blocks, &self.old_blocks[self.retired_from..])
+        let resumed_fill = self.resumed.iter().map(Block::fill).sum();
+        CollectedBlocks::new(&self.from_blocks, &self.old_blocks[self.retired_from..], resumed_fill)
     }
 
     /// Park the cell blocks a collection filled beside the object blocks its
-    /// copy parked, so to-space is retired as one. A cell block is taken only
-    /// to hold a copy, so none is empty.
+    /// copy parked, so to-space is retired as one, all but the last, which is
+    /// held as the cell region's tip. A cell block is the room an old block
+    /// resumes with or is taken to hold a copy, so a parked one is never
+    /// empty: the room fills before a block is taken.
     pub(super) fn park_cell_blocks(&mut self, blocks: &mut Vec<Block>) {
+        self.cell_tip = blocks.pop().unwrap_or(Block::EMPTY);
         for block in blocks.drain(..) {
-            debug_assert!(block.fill() > 0, "a cell block is taken only to hold a copy");
+            debug_assert!(block.fill() > 0, "a cell block is parked only once it is full");
             self.park(block);
         }
     }
 
-    /// Make the blocks a collection copied into old: its tip, if the copy
-    /// took one, and the blocks the copy parked. A block is taken only to hold
-    /// a copy, so none is empty.
+    /// Make the blocks a collection copied into old, each room rejoined to
+    /// the old block it resumed: the blocks the copy parked, then each
+    /// region's tip. A tip with room left is resumable, and the resumable tips
+    /// go last, so the next minor collection takes them off the end.
     fn retire_to_space_as_old(&mut self) {
         self.retired_from = self.old_blocks.len();
-        let tip = self.current_block();
-        if !tip.start.is_null() {
-            debug_assert!(tip.fill() > 0, "a to-space block is taken only to hold a copy");
-            self.old_blocks.push(tip);
-        }
-        self.old_blocks.append(&mut self.young_blocks);
+        let resumed = self.resumed;
+        let parked = self.young_blocks.drain(..).map(|block| rejoined(&resumed, block));
+        self.old_blocks.extend(parked);
         self.parked_fill = 0;
+        let cell_tip = std::mem::replace(&mut self.cell_tip, Block::EMPTY);
+        let tips = [self.current_block(), cell_tip].map(|tip| rejoined(&resumed, tip));
+        let [objects, cells] = tips.map(|tip| has_room(&tip));
+        self.resumable = Resumable { objects, cells };
+        let full = tips.iter().filter(|tip| !tip.start.is_null() && !has_room(tip));
+        let resumable = tips.iter().filter(|tip| has_room(tip));
+        for tip in full.chain(resumable) {
+            debug_assert!(tip.fill() > 0, "a to-space block is taken only to hold a copy");
+            self.old_blocks.push(*tip);
+        }
     }
 
     /// Install the empty tip allocation continues in after a collection,
@@ -1949,6 +1996,34 @@ impl Heap {
     pub fn release_resources_at_exit(&mut self) {
         off_heap::sweep(self, Generation::Major, &mut 0, &mut StubCounts::default());
     }
+}
+
+/// The room left in `block` above its top, as a block of its own; none for no
+/// block. A block holds whole objects of 16-byte multiples, so any room fits
+/// one.
+fn room_after_top(block: Block) -> Option<Block> {
+    (!block.start.is_null()).then(|| Block {
+        start: block.top,
+        top: block.top,
+        capacity: block.capacity - block.fill(),
+    })
+}
+
+/// Whether `block` is a block with room left above its top.
+fn has_room(block: &Block) -> bool {
+    !block.start.is_null() && block.fill() < block.capacity
+}
+
+/// `block`, or the whole old block it is the room of, with the room's top.
+fn rejoined(resumed: &[Block; 2], block: Block) -> Block {
+    resumed
+        .iter()
+        .find(|old| !old.start.is_null() && old.end() == block.end())
+        .map_or(block, |old| Block {
+            start: old.start,
+            top: block.top,
+            capacity: old.capacity,
+        })
 }
 
 fn nonempty_list_addr(list: AnyValueRef) -> Result<*mut u8, AnyValueRefError> {

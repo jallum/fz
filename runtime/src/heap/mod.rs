@@ -155,6 +155,13 @@ pub const INLINE_ALLOC_LAYOUT: InlineAllocLayout = InlineAllocLayout {
     age_bias: std::mem::offset_of!(Heap, age_bias),
 };
 
+/// Which regions of a collection's to-space ended in a block with room left.
+#[derive(Clone, Copy, Debug, Default)]
+struct Resumable {
+    objects: bool,
+    cells: bool,
+}
+
 pub struct Heap {
     block_start: *mut u8,
     bump_top: *mut u8,
@@ -210,6 +217,19 @@ pub struct Heap {
     /// The list of the blocks a collection copies cells into, emptied when the
     /// collection ends and kept for the next one.
     cell_blocks: Vec<Block>,
+    /// The cell region's last block, held apart from the parked blocks from
+    /// the end of a collection's copy until its to-space is retired, as the
+    /// tip is for the object region.
+    cell_tip: Block,
+    /// Which of the latest collection's regions ended in a block with room
+    /// left. Those blocks are the last of `old_blocks`, the object region's
+    /// before the cell region's, and the next minor collection resumes copying
+    /// in them.
+    resumable: Resumable,
+    /// The old blocks the latest collection resumed copying in, as they stood
+    /// when it began: the object region's, then the cell region's, or
+    /// `Block::EMPTY` for a region that resumed in none.
+    resumed: [Block; 2],
     /// The bytes of cells the last minor collection copied, and the bytes of
     /// cells in old blocks: the guesses for a collection's first cell block.
     last_minor_cell_bytes: usize,

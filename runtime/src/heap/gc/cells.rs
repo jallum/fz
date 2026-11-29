@@ -15,27 +15,46 @@ pub(super) struct CellSpace {
     /// The next cell to scan, in `blocks[scan_block]`.
     scan: *mut u8,
     scan_block: usize,
-    /// The capacity of the first block, a guess at what the collection
-    /// copies; the capacity of each later block climbs from the smallest.
+    /// The capacity of the first block the collection takes, a guess at what
+    /// it copies beyond the room it resumes in; the capacity of each later
+    /// block climbs from the smallest.
     first_capacity: usize,
     next_capacity: usize,
 }
 
 impl CellSpace {
-    pub(super) fn new(blocks: Vec<Block>, guess: usize) -> Self {
+    /// A cell space that resumes in `room`, the room left in the region's
+    /// last old block, when there is one. The first block it takes is sized to
+    /// `guess`, less the room.
+    pub(super) fn new(blocks: Vec<Block>, guess: usize, room: Option<Block>) -> Self {
         debug_assert!(
             blocks.is_empty(),
             "the previous collection's cell blocks were handed on"
         );
-        Self {
+        let rest = guess.saturating_sub(room.map_or(0, |room| room.capacity));
+        let mut space = Self {
             blocks,
             cursor: std::ptr::null_mut(),
             end: std::ptr::null_mut(),
             scan: std::ptr::null_mut(),
             scan_block: 0,
-            first_capacity: pick_tip_capacity(guess.max(SIZE_TABLE[0])),
+            first_capacity: pick_tip_capacity(rest.max(SIZE_TABLE[0])),
             next_capacity: SIZE_TABLE[0],
+        };
+        if let Some(room) = room {
+            space.resume_in(room);
         }
+        space
+    }
+
+    /// Copy and scan from the start of `room`; the first block taken after it
+    /// has the first capacity.
+    fn resume_in(&mut self, room: Block) {
+        self.blocks.push(room);
+        self.cursor = room.start;
+        self.end = room.end();
+        self.scan = room.start;
+        self.next_capacity = self.first_capacity;
     }
 
     /// Room for one cell.

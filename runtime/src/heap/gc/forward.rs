@@ -2,6 +2,7 @@
 //! a value's object from from-space into to-space.
 
 use super::super::Heap;
+use super::super::block_pool::Block;
 use super::super::schema::SchemaRegistry;
 use super::cells::CellSpace;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
@@ -30,9 +31,10 @@ impl<'a> Tracer<'a> {
         heap: &'a mut Heap,
         schemas: &'a SchemaRegistry,
         cell_guess: usize,
+        cell_room: Option<Block>,
     ) -> Self {
         let worklist = std::mem::take(&mut heap.worklist);
-        let cells = CellSpace::new(std::mem::take(&mut heap.cell_blocks), cell_guess);
+        let cells = CellSpace::new(std::mem::take(&mut heap.cell_blocks), cell_guess, cell_room);
         Self {
             from_space,
             heap,

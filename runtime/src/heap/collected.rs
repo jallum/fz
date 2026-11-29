@@ -45,11 +45,17 @@ impl Drop for Collected<'_> {
 pub struct CollectedBlocks<'h> {
     from_space: &'h [Block],
     retired: &'h [Block],
+    /// The bytes the old blocks the collection resumed in already held.
+    resumed_fill: usize,
 }
 
 impl<'h> CollectedBlocks<'h> {
-    pub(super) fn new(from_space: &'h [Block], retired: &'h [Block]) -> Self {
-        Self { from_space, retired }
+    pub(super) fn new(from_space: &'h [Block], retired: &'h [Block], resumed_fill: usize) -> Self {
+        Self {
+            from_space,
+            retired,
+            resumed_fill,
+        }
     }
 
     /// Blocks of the from-space the collection releases.
@@ -62,11 +68,12 @@ impl<'h> CollectedBlocks<'h> {
         self.from_space.iter().map(|block| block.capacity as u64).sum()
     }
 
-    /// Capacity of the blocks the collection's copy filled, the guess block and
-    /// any overflow blocks. Less `copied_bytes`, the room the copy left unused
-    /// in old blocks.
+    /// The room the collection's copy had: the room left in the old blocks it
+    /// resumed in, the guess block and any overflow blocks. Less
+    /// `copied_bytes`, the room the copy left unused in old blocks.
     pub fn to_space_capacity_bytes(&self) -> u64 {
-        self.retired.iter().map(|block| block.capacity as u64).sum()
+        let capacity: usize = self.retired.iter().map(|block| block.capacity).sum();
+        (capacity - self.resumed_fill) as u64
     }
 
     /// The thread's `held` footprint once the from-space is released: its
