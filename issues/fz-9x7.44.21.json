@@ -7,13 +7,13 @@
     "fz-9x7.45.5"
   ],
   "created": "2026-11-27T19:52:42Z",
-  "description": "Proposed by Callables 2026-11-27 as a follow-up to fz-9x7.44.17 (PR #1028).\nWhy: after .44.17 a callable wrapper's return lane equals its member's Stored lane, so the callable_wrapper_return_* continuations are identities that only re-deliver the same words.\nWhat: the wrapper delivers the member's return directly; the identity continuations are not emitted, and the code that builds them is removed.\nDone when: no callable_wrapper_return_* continuation appears in the corpus where the lanes agree; outputs identical on three paths; pins lowered, none raised.",
+  "description": "Proposed by Callables 2026-11-27 as a follow-up to fz-9x7.44.17 (PR #1028). Re-scoped 2026-11-29 on the user's approval of page /Users/j5n/Workspace/fz-9x7.44.21.html (artifact ESqW4wEfs1eLM5ntyvtniG), from the .44.21/.22 prototype on bb4b55182.\nWhy: the prototype counted 2,350 callable_wrapper_return_* continuations across the corpus. 283 are identities: the member returns exactly the wrapper's lanes, so the continuation only re-delivers the same words. The other 2,067 convert typed lanes (raw int, raw atom, a typed ref, several words) into the seam's two-word form; those are real work and are not this ticket. 01281's 18 wrapper continuations are all conversions, so its regression is fz-9x7.44.22's alone.\nWhat: where the member's return lanes equal the wrapper's, the wrapper tail-calls the member (about 14 lines in jobs/native.rs, under emit_tail_call_term's existing lane assertion); the identity continuation is not emitted. If fz-9x7.45.5 adds a destination to the return form, the equality predicate excludes it.\nDone when: those 283 continuations are gone from the corpus; outputs identical on three paths; pins lowered, none raised. Built as a PR stacked on fz-9x7.44.22. Prerequisite shape for fz-9x7.45.5.",
   "id": "fz-9x7.44.21",
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 2,
   "status": "in_progress",
-  "title": "A callable wrapper whose return lane equals its member's delivers the member's return directly",
+  "title": "A callable wrapper whose member returns exactly its lanes tail-calls it",
   "type": "task",
-  "updated_at": "2026-11-29T03:51:12Z"
+  "updated_at": "2026-11-29T10:26:48Z"
 }
