@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.23"
+  ],
   "created": "2026-11-29T04:27:12Z",
   "description": "Files: lib/unicode_util.fz (15 any), lib/erlang_string.fz (25). This is 02060's chain. fz-engine measured on 53982a08d: giving OTP's chardata to cp and gc alone took 02060 from 28.6 s to 17.8 s, still over its job budget. Typing erlang_string's callers as well was not measured. The specs alone do not fix 02060, which is fz-9zq.35's ladder.\n\nThe rule and the done-when are in the parent epic.",
   "id": "fz-5bq.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "unicode_util and erlang_string specs name OTP's chardata, as OTP does",
   "type": "bug",
-  "updated_at": "2026-11-29T04:27:12Z"
+  "updated_at": "2026-11-29T10:08:55Z"
 }
