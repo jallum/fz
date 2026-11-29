@@ -1,0 +1,22 @@
+erlang: :none
+elem: :none
+record: :none
+typed: 2
+dynamic: "a"
+errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+errors were found at the given arguments:
+
+  * 1st argument: out of range
+
+errors were found at the given arguments:
+
+  * 1st argument: not an integer
+
+errors were found at the given arguments:
+
+  * 2nd argument: not a tuple
+
+ok: 2

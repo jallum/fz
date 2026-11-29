@@ -16765,6 +16765,33 @@ fn diagnostics_of_a_failed_compile(text: &str) -> Vec<(&'static str, String, Str
         .collect()
 }
 
+/// A literal index that no field of the known tuple can answer is refused at
+/// compile time, whichever way the read is written and whichever side of the
+/// tuple the index falls: `:erlang.element/2` counts from one, so 0 and 3 are
+/// both outside `{integer, binary}`, and `elem/2` counts from zero, so -1 is.
+/// The message names the index as written.
+#[test]
+fn a_literal_index_outside_every_tuple_the_argument_can_be_is_a_spec_violation_naming_the_index() {
+    for (read, written) in [
+        (":erlang.element(0, pair())", 0),
+        (":erlang.element(3, pair())", 3),
+        ("elem(pair(), -1)", -1),
+        ("elem(pair(), 2)", 2),
+    ] {
+        let reports = diagnostics_of_a_failed_compile(&format!(
+            "@spec pair() :: {{integer, binary}}\ndef pair(), do: {{1, \"a\"}}\ndef main(), do: dbg({read})\n"
+        ));
+        let spec_violations: Vec<_> = reports
+            .iter()
+            .filter(|(code, _, _)| *code == codes::SPEC_VIOLATION.0)
+            .collect();
+        assert!(
+            matches!(spec_violations.as_slice(), [(_, message, _)] if message.starts_with(&format!("field {written} lies outside every tuple"))),
+            "{read} is refused as a spec violation naming field {written}: {reports:?}"
+        );
+    }
+}
+
 /// However a call spells a module nothing defines, the compile says one
 /// thing: that module is not defined, under the call that names it. The
 /// function the call sits in is written in the source, so its not finishing

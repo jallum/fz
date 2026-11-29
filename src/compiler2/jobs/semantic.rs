@@ -1165,6 +1165,9 @@ impl CallReturn {
 struct ForwardedRead {
     tuple: usize,
     index: usize,
+    /// What the function adds to its index parameter before the extern reads
+    /// with it: `-1` for `g(t, i - 1)`.
+    index_offset: i64,
 }
 
 /// The `reads:` extern a function's first clause forwards two of its own
@@ -1209,12 +1212,25 @@ fn forwarding_head(world: &World, function: FunctionId) -> Option<(Namespace, St
             .position(|param| matches!(&param.node, Pattern::Var(bound) if bound == var)),
         _ => None,
     };
+    // The index may be a parameter shifted by a constant: `i + 1`, `i - 1`.
+    let shifted_param_of = |arg: &Spanned<Expr>| match &arg.node {
+        Expr::BinOp(op @ (BinOp::Add | BinOp::Sub), base, shift) => {
+            let Expr::Int(shift) = shift.node else {
+                return None;
+            };
+            let offset = if *op == BinOp::Sub { shift.checked_neg()? } else { shift };
+            Some((param_of(base)?, offset))
+        }
+        _ => Some((param_of(arg)?, 0)),
+    };
     let [tuple, index] = call_args.as_slice() else {
         return None;
     };
+    let (index, index_offset) = shifted_param_of(index)?;
     let forwarded = ForwardedRead {
         tuple: param_of(tuple)?,
-        index: param_of(index)?,
+        index,
+        index_offset,
     };
     Some((source.namespace, callee.name, call_args.len(), forwarded))
 }
@@ -1250,6 +1266,19 @@ fn only_reading_clause_answers(
     })
 }
 
+/// The one function a call reaches: the one it names, or, for `m.f(a)`, the one
+/// every callee of the module value resolved to.
+fn callee_function(callee: &DirectCallee, emission: Option<&CallEmission>) -> Option<FunctionId> {
+    match callee {
+        DirectCallee::Function(function) => Some(*function),
+        DirectCallee::ModuleValue { .. } => {
+            let mut functions = emission?.activations.iter().map(|callee| callee.key.function);
+            let first = functions.next()?;
+            functions.all(|function| function == first).then_some(first)
+        }
+    }
+}
+
 /// A call to a function that forwards its parameters to a `reads:` extern,
 /// with a constant index: the call holds field `index` of the tuple's type,
 /// provided no other clause of the function can answer a value.
@@ -1270,34 +1299,50 @@ fn narrow_forwarded_read(
     call_return: CallReturn,
     uses: &mut UseCollector,
 ) -> Result<CallReturn, FatalError> {
-    let (DirectCallee::Function(function), CallReturn::Known(ty)) = (callee, call_return) else {
+    let CallReturn::Known(ty) = call_return else {
         return Ok(call_return);
     };
-    let Some(read) = forwarded_read(world, *function) else {
+    let Some(function) = callee_function(callee, emission) else {
         return Ok(call_return);
     };
-    let Some(index) = args
+    let Some(read) = forwarded_read(world, function) else {
+        return Ok(call_return);
+    };
+    let Some(written) = args
         .get(read.index)
         .and_then(|arg| values.int_constants.get(&arg.value))
-        .and_then(|index| usize::try_from(*index).ok())
     else {
         return Ok(call_return);
     };
     let sound =
-        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, *function, uses));
+        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, function, uses));
     if !sound {
         return Ok(call_return);
     }
     let Some(tuple) = args.get(read.tuple).and_then(|arg| value_ty(values, arg.value)) else {
         return Ok(call_return);
     };
-    let field = world.types_mut().tuple_field_type(&tuple, index);
+    // An index below the first field is past every tuple as surely as one
+    // above the last.
+    let field = match written
+        .checked_add(read.index_offset)
+        .and_then(|at| usize::try_from(at).ok())
+    {
+        Some(index) => world.types_mut().tuple_field_type(&tuple, index),
+        None => none_ty(world),
+    };
     if world.types().is_empty(&field) {
         let judged = world.types().is_tuple_type(&tuple)
             && !world.types().is_empty(&tuple)
             && !world.is_bootstrap(world.function_definition(activation.function).0.owner);
         if judged {
-            return Err(emit_field_past_every_arity(tel, world, &tuple, index, callsite.span()));
+            return Err(emit_field_past_every_arity(
+                tel,
+                world,
+                &tuple,
+                *written,
+                callsite.span(),
+            ));
         }
         return Ok(call_return);
     }
@@ -1309,7 +1354,7 @@ fn emit_field_past_every_arity(
     tel: &impl crate::telemetry::Telemetry,
     world: &World,
     tuple: &Ty,
-    index: usize,
+    index: i64,
     span: Span,
 ) -> FatalError {
     let observed = world.types().display_for_diag(tuple);
@@ -1317,7 +1362,7 @@ fn emit_field_past_every_arity(
         tel,
         Diagnostic::error(
             codes::SPEC_VIOLATION,
-            format!("field {index} is past the end of every tuple the argument can be, {observed}"),
+            format!("field {index} lies outside every tuple the argument can be, {observed}"),
             span,
         )
         .with_label("this read always fails"),

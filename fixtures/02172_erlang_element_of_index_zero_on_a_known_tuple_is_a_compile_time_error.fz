@@ -1,0 +1,13 @@
+#---
+# purpose: ":erlang.element/2 counts from one, so the literal index 0 on a tuple whose type is known is below every field: it is rejected at compile time as a spec violation, as an index past the last field is"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  @spec pair() :: {integer, binary}
+  def pair(), do: {1, "a"}
+
+  def main(), do: :erlang.element(0, pair())
+end
+
+Main.main()

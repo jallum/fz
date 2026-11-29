@@ -1,0 +1,71 @@
+#---
+# purpose: ":erlang.element/2 at a constant index answers the field's own type as elem/2 does, so a record read through it (Record.defrecordp expands to it) is not the union of every field: the default that is a closure never reaches a call in the arm that tests it for :undefined, :erlang.element(1, t) + 1 on {integer, binary} is keyed (int, int), and an index that is not a constant answers the union and fails as Elixir fails"
+# oracle: self
+# oracle.stamp: 6a346f0c5bb5945a
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  require Record
+  Record.defrecordp(:rec, :rec, name: :undefined, decode: &:erlang.binary_to_float/1)
+
+  @spec pair() :: {integer, binary}
+  def pair(), do: {1, "a"}
+
+  def idx(), do: 2
+
+  def opaque(x) do
+    send(self(), x)
+
+    receive do
+      v -> v
+    end
+  end
+
+  def by_erlang(t) do
+    case :erlang.element(2, t) do
+      :undefined -> :none
+      f -> f.(:ok)
+    end
+  end
+
+  def by_elem(t) do
+    case elem(t, 1) do
+      :undefined -> :none
+      f -> f.(:ok)
+    end
+  end
+
+  def by_record(r) do
+    case rec(r, :name) do
+      :undefined -> :none
+      f -> f.(:ok)
+    end
+  end
+
+  def at(t, i), do: :erlang.element(i, t)
+
+  def attempt(f) do
+    try do
+      IO.inspect(f.(), label: "ok")
+    rescue
+      e -> IO.puts(Exception.message(e))
+    end
+  end
+
+  def main() do
+    IO.inspect(by_erlang({:d, :undefined, &:erlang.binary_to_float/1}), label: "erlang")
+    IO.inspect(by_elem({:d, :undefined, &:erlang.binary_to_float/1}), label: "elem")
+    IO.inspect(by_record(rec()), label: "record")
+    IO.inspect(:erlang.element(1, pair()) + 1, label: "typed")
+    IO.inspect(at(pair(), idx()), label: "dynamic")
+    t = opaque({1, 2})
+    attempt(fn -> :erlang.element(0, t) end)
+    attempt(fn -> :erlang.element(3, t) end)
+    attempt(fn -> :erlang.element(:a, t) end)
+    attempt(fn -> :erlang.element(1, opaque(:x)) end)
+    attempt(fn -> :erlang.element(opaque(2), t) end)
+  end
+end
+
+Main.main()

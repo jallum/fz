@@ -512,15 +512,19 @@ the declaration is resolved once.
 records each integer constant the source wrote, by value, because a numeric
 literal is no type: the callee's activation is keyed `(T, integer)` and cannot
 know the index. A function whose first clause forwards two of its own parameters
-to a `reads: :field` extern (`forwarded_read`) is a field reader, and a call of
-it with a constant index N holds `tuple_field_type(T, N)` of the tuple argument.
+to a `reads: :field` extern (`forwarded_read`) is a field reader, the index
+parameter written plain or shifted by an integer literal (`i - 1`), and a call
+of it, by name or as a module value (`:erlang.element(2, t)`), with a constant
+index W holds `tuple_field_type(T, W + shift)` of the tuple argument.
 The narrowing is sound only if no other clause of the callee answers a value:
 `ActivationAnalysis::answering_clauses` lists the reachable clauses whose body
 answers one, and a call is narrowed only when that list is at most the first
 clause. `Kernel.elem/2` qualifies because each of its other clauses raises.
-When the argument is entirely tuples and none the type admits has field N, the
-call can never answer: it is a `spec/violation` at the call (the same
-library-code gate as `function_contract_is_enforced`). An unknown argument, a
+When the argument is entirely tuples and none the type admits the shifted field
+(a shifted index below zero admits none), the call can never answer: it is a
+`spec/violation` at the call (the same library-code gate as
+`function_contract_is_enforced`) whose message names the index as written,
+`field W lies outside every tuple the argument can be`. An unknown argument, a
 union with an admitting arity, a non-constant index and a non-tuple are left to
 run time, which raises Elixir's `ArgumentError`.
 
