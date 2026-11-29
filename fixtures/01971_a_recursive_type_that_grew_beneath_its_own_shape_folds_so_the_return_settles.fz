@@ -1,7 +1,10 @@
 #---
-# purpose: a return type that never settles is reported as one diagnostic, not searched for until the compiler times out.
-# expect: diagnostic
-# diagnostic.code: type/return-did-not-converge
+# purpose: "esc and esc_list nest a recursive type inside itself one rung per round; the clash walk compares the grown recursive type with the previous one, folds the layer that repeats, and the return settles, so the program prints what Elixir prints."
+# root: main/0
+# oracle: self
+# oracle.stamp: 35cf0d6b6285ead6
+# assert.metric.semantic.activations: 6
+# assert.metric.type.clash_folded: 39
 #---
 defmodule Main do
   def esc(v) when is_atom(v), do: v

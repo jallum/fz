@@ -307,3 +307,45 @@ fn a_recursive_member_that_comes_back_beneath_its_ancestor_folds() {
         t.display(&folded)
     );
 }
+
+/// Fixture 01971's `esc_list` return, one rung on. The old iterate is a list
+/// of the recursive `A = μt. atom | {t, t} | {:{}, [], []} | []`. The new one
+/// adds a list of `B = μt. atom | {t, t} | {:{}, [], [C]} | []`, where `C`
+/// wraps `A` in one more layer of the same heads. `B` has grown past `A`, so
+/// it is no repeat, and it is recursive, so a walk that passed over recursive
+/// members would see nothing and leave it standing: the next rung would nest
+/// a fresh recursive type inside `B`, and so on for every round. Every head of
+/// `B` is a head `A` already has, so the walk compares the two like any other
+/// pair of nodes and folds the layer that repeats.
+#[test]
+fn a_recursive_member_that_grew_past_the_old_one_is_walked_and_folds() {
+    let mut t = Types::new();
+    let (atom, empty, brace) = (t.atom(), t.empty_list(), t.atom_lit("{}"));
+    let with_node = |t: &mut Types, me: Ty, node_elements: Ty| {
+        let pair = t.tuple(&[me, me]);
+        let node = t.tuple(&[brace, empty, node_elements]);
+        let some = t.union(atom, pair);
+        let more = t.union(some, node);
+        t.union(more, empty)
+    };
+    let a = t.recursive(1, |t, me| vec![with_node(t, me[0], empty)])[0];
+    let c = {
+        let layer = with_node(&mut t, a, empty);
+        t.list(layer)
+    };
+    let b = t.recursive(1, |t, me| vec![with_node(t, me[0], c)])[0];
+    assert!(t.is_subtype(&a, &b) && !t.is_subtype(&b, &a), "B has grown past A");
+    let old = t.list(a);
+    let grown = t.list(b);
+    let new = t.union(old, grown);
+    let folded = t
+        .clash_fold(old, new)
+        .expect("the grown recursive member folds where it repeats A");
+    assert!(
+        t.is_subtype(&new, &folded),
+        "the fold only adds values: {}",
+        t.display(&folded)
+    );
+    let again = t.union(folded, new);
+    assert_eq!(t.clash_fold(folded, again), None, "folding is idempotent");
+}

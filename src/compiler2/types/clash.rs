@@ -18,6 +18,13 @@
 //! too, and a recursive member does not count as covering a neighbour: tuple
 //! slots gather the members of every rectangle, so a finite tree lying within
 //! a recursive tree from another rectangle has still grown in its own.
+//!
+//! A recursive member that lies within none of its slot's old members is not
+//! that fixpoint: it is a new iterate that happens to be recursive, the next
+//! rung of a ladder that nests a fresh recursive type each round. When nothing
+//! else in the slot is walked, the walk compares it with the old members like
+//! any other node, and a member it meets again on its own frame stack is a back
+//! edge to that frame.
 
 use std::rc::Rc;
 
@@ -279,7 +286,7 @@ impl Walk<'_> {
         let (walked_olds, walked_live) = (walked(olds), walked(live));
         let repeated = self.repeated_ancestor(live);
         if walked_live.is_empty() && repeated.is_none() {
-            return None;
+            return self.judge_grown_recursive(olds, live);
         }
         let (po, pn) = (Pf::of(types, &walked_olds), Pf::of(types, &walked_live));
         if repeated.is_none() && !grew(types, &po, &pn) {
@@ -292,13 +299,50 @@ impl Walk<'_> {
             Some(depth) => depth,
             None => self.frames.iter().rposition(|f| f.pf.covers(types, &here))?,
         };
-        let kind = self.kind(&members, &self.frames[depth].members);
+        Some(self.fold_at(&members, depth))
+    }
+
+    /// A slot whose only new members are recursive. Those lying within an old
+    /// member are already settled; one that lies within none has grown, and is
+    /// walked against the old members. Meeting it again on the frame stack is
+    /// a back edge to that frame; otherwise its heads decide, as any node's do.
+    fn judge_grown_recursive(&mut self, olds: &[Ty], live: &[Ty]) -> Option<Cut> {
+        let types = self.types;
+        let grown: Vec<Ty> = live
+            .iter()
+            .copied()
+            .filter(|n| types.is_recursive_member(n) && !olds.iter().any(|o| types.is_subtype(n, o)))
+            .collect();
+        if grown.is_empty() {
+            return None;
+        }
+        let back_edge = self
+            .frames
+            .iter()
+            .rposition(|f| grown.iter().any(|n| f.members.contains(n)));
+        if let Some(depth) = back_edge {
+            return Some(self.fold_at(live, depth));
+        }
+        let (po, pn) = (Pf::of(types, olds), Pf::of(types, &grown));
+        if !grew(types, &po, &pn) {
+            let sub = self.descend(olds, live, &po, &pn);
+            return (!sub.cuts.is_empty()).then_some(Cut::Below(sub));
+        }
+        let members: Vec<Ty> = olds.iter().chain(live).copied().collect();
+        let here = Pf::of(types, &members);
+        let depth = self.frames.iter().rposition(|f| f.pf.covers(types, &here))?;
+        Some(self.fold_at(&members, depth))
+    }
+
+    /// Fold `node` into the ancestor frame at `depth`, noting the fold.
+    fn fold_at(&mut self, node: &[Ty], depth: usize) -> Cut {
+        let kind = self.kind(node, &self.frames[depth].members);
         self.folds.push(ClashFold {
             path: self.path.clone(),
             kind,
             ancestor_depth: depth,
         });
-        Some(Cut::Fold(kind, depth))
+        Cut::Fold(kind, depth)
     }
 
     /// The innermost ancestor whose previous iterate already holds a recursive

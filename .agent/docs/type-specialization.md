@@ -546,6 +546,15 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
   say. This is how a return whose every round wraps the previous recursive
   return (`escape` of a nested tuple and list) ends at one recursive type
   instead of one rung per round. It applies to recursive members only.
+- A recursive member that lies within none of its slot's old members has grown:
+  it is the next rung of a ladder, not a settled fixpoint. When it is all the
+  slot gains, the walk compares it with the old members like any other node: a
+  member it meets again on its own frame stack is a back edge to that frame,
+  equal heads descend, and grown heads fold at the innermost ancestor that
+  covers them (`Walk::judge_grown_recursive`). Fixture 01971 is the witness:
+  `esc` and `esc_list` nest a fresh recursive type inside the last one every
+  round, and the walk folds the layer that repeats, so the return settles and
+  the program prints what Elixir prints.
 
 Detection is a read-only walk over `&Types` that builds a plan of cut points and
 interns nothing; only a non-empty plan takes `&mut Types` to rebuild the nodes on
