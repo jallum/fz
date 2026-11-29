@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Optimize",
   "blocked_by": [
     "fz-sc8.310"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A spawned closure starts without an entry thunk",
   "type": "task",
-  "updated_at": "2026-11-29T00:47:37Z"
+  "updated_at": "2026-11-29T00:47:38Z"
 }
