@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.44"
+  ],
   "created": "2026-11-29T02:23:01Z",
   "description": "Proposed by fz-engine (2026-11-28) from the fz-9zq.44 diagnosis, filed by the Coordinator.\n\nEvidence: `normalize_and_insert` (types/mod.rs:962) runs the full normal_form, tuple fusion included, before it looks the result up in the interner. In fz-9zq.44's reduced ladder, 99.7% of normalisations (61,381 of 61,595) produce a type that is already interned. Tuple fusion inside normal_form is 84% of that program's time; each rung of esc/1's return ladder costs about 4x the last (rung 12: 14.8 s, 164k interned types). Details: fz-9zq.44's description and fz-probes/q44/paper.md.\n\nWhat: a memo from the pre-normal descriptor to its Ty, consulted before normal_form runs. It is exact, and leaves every canonical form unchanged.\n\nAlternative, not chosen: Elixir bounds tuple fusion (`@fusion_limit 64`, `@fusion_depth 3`; atoms, bitmaps and shallow tuples only) instead of memoising. That would change canonical forms.\n\nFirst step: measure what share of the corpus's compile time (lib suite, fixture matrix, distiller) re-normalising already-interned descriptors costs. This has not been measured.\n\nSignal: in the 9zq.44 ladder, the normal_form call count falls to the number of distinct pre-normal descriptors, the distiller's derivation and compile figures are unchanged or lower, and canonical strings are unchanged across the fixture matrix.\n\nRelated: fz-9zq.33 (normal form reached in one application) is a separate question, idempotence rather than repeated work. fz-9zq.44 (the opaque-escape ladder) is the witness; this does not fix its wrong result, which comes from the fold family.",
   "id": "fz-9zq.45",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Interning a descriptor that is already interned does not re-run its normal form",
   "type": "task",
-  "updated_at": "2026-11-29T02:23:01Z"
+  "updated_at": "2026-11-29T02:23:51Z"
 }
