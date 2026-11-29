@@ -16,9 +16,9 @@ use crate::source::Span;
 
 use super::super::artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendReturnLayout, BackendSemanticInputLayout,
-    BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge, DispatchCallArm,
-    DispatchCallEdge, EffectSummary, MaterializedCallEdge, MaterializedExecutable, MaterializedExecutableTransport,
-    PositionedCallableConstructionOwner, TransportLayouts,
+    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge,
+    DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary, MaterializedCallEdge, MaterializedExecutable,
+    MaterializedExecutableTransport, PositionedCallableConstructionOwner, TransportLayouts,
 };
 use super::super::body::{
     CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
@@ -189,6 +189,7 @@ pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>
     let mut effects = materialized.effects;
     let mut waits = Vec::new();
     let mut recursive_group: Option<Vec<ProductKey>> = None;
+    let mut settled: HashMap<ExecutableKey, ExecutableSummary> = HashMap::default();
     let mut callees = materialized
         .call_edges
         .values()
@@ -198,10 +199,11 @@ pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>
     callees.sort_by(|left, right| left.semantic_cmp(right, types));
     callees.dedup();
     for callee in callees {
-        let key = ProductKey::ExecutableEffects(callee);
+        let key = ProductKey::ExecutableEffects(callee.clone());
         match context.read_recursive_product(tel, &key, &current, types) {
-            RecursiveProductRead::Ready(ProductValue::ExecutableEffects(callee_effects)) => {
-                effects.union_with(*callee_effects);
+            RecursiveProductRead::Ready(ProductValue::ExecutableEffects(callee_summary)) => {
+                effects.union_with(callee_summary.effects);
+                settled.insert(callee, *callee_summary);
             }
             RecursiveProductRead::Ready(other) => {
                 panic!("executable effects product produced unexpected value {other:?}")
@@ -222,16 +224,22 @@ pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>
         return PullOutcome::Waiting(waits);
     }
     let Some(members) = recursive_group else {
-        return PullOutcome::Produced(ProductValue::ExecutableEffects(effects));
+        let borrowed = super::borrows::borrowed_params(&materialized, |callee, at| {
+            settled.get(callee).is_some_and(|summary| summary.borrowed.contains(at))
+        });
+        return PullOutcome::Produced(ProductValue::ExecutableEffects(ExecutableSummary { effects, borrowed }));
     };
     let mut external_waits = Vec::new();
+    let mut member_bodies: HashMap<ExecutableKey, Rc<MaterializedExecutable>> = HashMap::default();
     for (key, value) in context.recorded_recursive_group_inputs(&current, &members, types) {
         match (key.clone(), value) {
-            (ProductKey::MaterializedExecutable(_), Some(ProductValue::MaterializedExecutable(materialized))) => {
+            (ProductKey::MaterializedExecutable(member), Some(ProductValue::MaterializedExecutable(materialized))) => {
                 effects.union_with(materialized.effects);
+                member_bodies.insert(member, materialized);
             }
-            (ProductKey::ExecutableEffects(_), Some(ProductValue::ExecutableEffects(callee_effects))) => {
-                effects.union_with(callee_effects);
+            (ProductKey::ExecutableEffects(callee), Some(ProductValue::ExecutableEffects(callee_summary))) => {
+                effects.union_with(callee_summary.effects);
+                settled.insert(callee, callee_summary);
             }
             (ProductKey::ExecutableEffects(_), None) => external_waits.push(PullWait::Product(key)),
             (ProductKey::MaterializedExecutable(_), None) => {
@@ -243,11 +251,38 @@ pub(crate) fn produce_executable_effects_product<T: crate::telemetry::Telemetry>
     if !external_waits.is_empty() {
         return PullOutcome::Waiting(external_waits);
     }
-    let values = members
+    let group: Vec<&ExecutableKey> = members
         .iter()
-        .map(|_| ProductValue::ExecutableEffects(effects))
+        .filter_map(|member| match member {
+            ProductKey::ExecutableEffects(executable) => Some(executable),
+            _ => None,
+        })
+        .collect();
+    let values = group
+        .iter()
+        .map(|member| {
+            let body = member_bodies
+                .get(*member)
+                .expect("a recursive effect member must have its local materialized product");
+            let borrowed = borrowed_outside_group(body, &group, &settled);
+            ProductValue::ExecutableEffects(ExecutableSummary { effects, borrowed })
+        })
         .collect();
     PullOutcome::Produced(context.stage_recursive_group(&current, &members, values))
+}
+
+/// The parameters a member of a recursive group only reads. A parameter
+/// handed to a member of its own group is not borrowed: nothing here widens a
+/// cycle's answer toward "borrowed". A callee outside the group counts by its
+/// settled summary.
+fn borrowed_outside_group(
+    body: &MaterializedExecutable,
+    group: &[&ExecutableKey],
+    settled: &HashMap<ExecutableKey, ExecutableSummary>,
+) -> BorrowedParams {
+    super::borrows::borrowed_params(body, |callee, at| {
+        !group.contains(&callee) && settled.get(callee).is_some_and(|summary| summary.borrowed.contains(at))
+    })
 }
 
 pub(crate) fn produce_abi_executable_product(
@@ -268,7 +303,7 @@ pub(crate) fn produce_abi_executable_product(
     };
     let effects_key = ProductKey::ExecutableEffects(executable.clone());
     let effects = match context.read_product(tel, &effects_key, world.types()) {
-        Some(ProductValue::ExecutableEffects(effects)) => Some(*effects),
+        Some(ProductValue::ExecutableEffects(summary)) => Some(summary.effects),
         Some(other) => panic!("executable effects product produced unexpected value {other:?}"),
         None => {
             waits.push(PullWait::Product(effects_key));

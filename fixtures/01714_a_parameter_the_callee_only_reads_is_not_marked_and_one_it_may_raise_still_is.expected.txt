@@ -1,0 +1,22 @@
+20
+20
+{:ok, 12}
+{:rescued, {1, 2, 3}, {1, 2, 3}, {:changed, 2, 3}, true}
+{:rescued, {:a, :b}, {:a, :b}, {:changed, :b}, true}
+{:ok, 9}
+{%Cell{v: 1, tag: :t}, %Cell{v: 3, tag: :t}}
+{:rescued, [1, 2, 3], [:new, 2, 3]}
+{:ok, 12}
+{:rescued, {0, 2, 3}, {0, 2, 3}}
+{[1, 2, 3], [:x, 2, 3]}
+{%Cell{v: 0, tag: :t}, %Cell{v: 99, tag: :t}}
+{:rescued, %Cell{v: 0, tag: :t}, %Cell{v: 7, tag: :t}}
+{:ok, 5}
+{:ok, 12}
+{:rescued, {9, 8, 7}, {9, 8, 7}, {:changed, 8, 7}, true}
+{:ok, 9}
+{:rescued, {:x}, {:x}, {:changed}, true}
+{:ok, 12}
+{:rescued, {9, 8, 7}, {9, 8, 7}}
+{:ok, 9}
+{:rescued, {:x}, {:x}}

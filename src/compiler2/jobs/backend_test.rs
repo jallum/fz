@@ -41,6 +41,7 @@ fn named_function_construction_uses_the_materialized_value_layout() {
         &abi.materialized.value_types,
         ReturnEndpoints::default(),
         ValueMap::new(),
+        Default::default(),
     );
     let lowered = lowerer
         .lower_step(&LoweredStep::FunctionRef { value, function })
@@ -307,6 +308,7 @@ fn lower_update_whose_value_is_absent(ok_absent: bool) -> BackendStep {
         &abi.materialized.value_types,
         ReturnEndpoints::default(),
         ValueMap::new(),
+        Default::default(),
     );
     lowerer
         .lower_step(&LoweredStep::MapUpdate {
@@ -419,6 +421,7 @@ fn an_entry_whose_return_flow_is_refused_reports_the_check_that_refused_it() {
         &abi.materialized.value_types,
         endpoints,
         ValueMap::new(),
+        Default::default(),
     );
 
     assert!(lower_backend_entry(&mut lowerer, abi, 0, &entry).is_err());

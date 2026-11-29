@@ -1,0 +1,119 @@
+#---
+# purpose: "a call argument whose callee only reads it is not marked shared, and one the callee may keep, return or raise still is"
+# oracle: self
+# oracle.stamp: f0d057d38e94d313
+#---
+#
+# `sum_map` hands a map to `map_size/1` in a loop. The map's type keeps only
+# the clause that reads it, so the call needs no mark. `sum_any` hands a value
+# of any type to the same function; there the BadMapError clause survives and
+# stores the argument in the raised struct, so the call is marked, and the
+# rescue in `probe` reads both `e.term` and `m` and rewrites one of them. The
+# other callees keep, return or raise their argument, and the caller then
+# updates it in place; any mark wrongly dropped changes a printed value.
+defmodule Cell do
+  defstruct [:v, :tag]
+end
+
+defmodule Boom do
+  defexception [:term]
+  def message(_), do: "boom"
+end
+
+defmodule Main do
+  # m is always a map here: map_size/1 keyed by a map keeps only the clause that
+  # reads, so the call needs no mark.
+  def sum_map(0, _m, s), do: s
+  def sum_map(n, m, s) when is_map(m), do: sum_map(n - 1, m, s + map_size(m))
+
+  # m may be anything: map_size/1 keeps the BadMapError clause, which stores its
+  # argument in the raised struct, and the caller still holds m.
+  def sum_any(0, _m, s), do: s
+  def sum_any(n, m, s), do: sum_any(n - 1, m, s + map_size(m))
+
+  # Both e.term and m are used after the raise, and one of them is updated.
+  def probe(m) do
+    try do
+      {:ok, sum_any(3, m, 0)}
+    rescue
+      e in BadMapError ->
+        term = e.term
+        changed = put_elem(term, 0, :changed)
+        {:rescued, term, m, changed, term == m}
+    end
+  end
+
+  # e.term is the value the caller still holds as m, and its last use is the
+  # in-place-capable update: only a mark made at the call keeps m intact.
+  def probe_last_use(m) do
+    try do
+      {:ok, sum_any(3, m, 0)}
+    rescue
+      e in BadMapError ->
+        case e.term do
+          [_ | rest] -> {:rescued, m, [:new | rest]}
+          other -> {:rescued, m, other}
+        end
+    end
+  end
+
+  # A callee that returns its argument; the caller keeps its own holder.
+  def keep(t), do: t
+
+  def returned_then_updated([_ | _] = l) do
+    [_ | _] = u = keep(l)
+    {l, case(u, do: ([_ | r] -> [:x | r]))}
+  end
+
+  def returned_struct_updated(c) do
+    u = keep(c)
+    {c, %{u | v: 99}}
+  end
+
+  # A struct held by the caller, read through a borrowed call, then updated.
+  def struct_after_read(c) do
+    n = map_size(c)
+    c2 = %{c | v: n}
+    {c, c2}
+  end
+
+  # The second clause stores its argument in the raised struct; the caller's
+  # rescue updates that struct in place while the caller still holds the value.
+  def strict(%Cell{v: v}) when v > 0, do: v
+  def strict(x), do: raise(Boom, term: x)
+
+  def raised_then_updated(c) do
+    try do
+      {:ok, strict(c)}
+    rescue
+      e in Boom -> {:rescued, c, %{e.term | v: 7}}
+    end
+  end
+
+  def main() do
+    big = Map.put(%{1 => 1, 2 => 2, 3 => 3}, 4, 4)
+    IO.inspect(sum_map(5, big, 0))
+    IO.inspect(sum_any(5, big, 0))
+    IO.inspect(probe(big))
+    IO.inspect(probe({1, 2, 3}))
+    IO.inspect(probe({:a, :b}))
+    cell = %Cell{v: 1, tag: :t}
+    IO.inspect(probe(cell))
+    IO.inspect(struct_after_read(cell))
+    k = length(System.argv())
+    lst = [k + 1, 2, 3]
+    IO.inspect(probe_last_use(lst))
+    IO.inspect(probe_last_use(big))
+    IO.inspect(probe_last_use({k, 2, 3}))
+    IO.inspect(returned_then_updated(lst))
+    IO.inspect(returned_struct_updated(%Cell{v: k, tag: :t}))
+    IO.inspect(raised_then_updated(%Cell{v: k, tag: :t}))
+    IO.inspect(raised_then_updated(%Cell{v: k + 5, tag: :t}))
+    # the list picks a value the compiler cannot type
+    vals = [big, {9, 8, 7}, cell, {:x}]
+    Enum.each(vals, fn v -> IO.inspect(probe(v)) end)
+    Enum.each(vals, fn v -> IO.inspect(probe_last_use(v)) end)
+  end
+end
+
+Main.main()

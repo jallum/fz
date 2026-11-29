@@ -1,3 +1,4 @@
+use crate::compiler2::artifact::EffectSummary;
 include!("pull/ownership_test.rs");
 include!("pull/mutation_test.rs");
 use crate::compiler2::ValueMap;
@@ -731,7 +732,7 @@ fn changed_group_drains_produced_and_pending_reader_diamond_in_semantic_order() 
             &["fz", "compiler2", "pull", "product", "displaced"],
             move |_, _, _, key| sink.borrow_mut().push(key.clone()),
         );
-        let replacement = ProductValue::ExecutableEffects(EffectSummary::default());
+        let replacement = ProductValue::ExecutableEffects(EffectSummary::default().into());
         let entries = sources
             .iter()
             .cloned()
@@ -1333,10 +1334,13 @@ fn product_driver_refreshes_deepest_stale_child_without_waking_equal_value_reade
         },
     );
     driver.apply_fact_movements(&[fact_movement(fact.fact().clone(), Some(3), true)]);
-    let changed_value = ProductValue::ExecutableEffects(EffectSummary {
-        allocates: true,
-        ..EffectSummary::default()
-    });
+    let changed_value = ProductValue::ExecutableEffects(
+        EffectSummary {
+            allocates: true,
+            ..EffectSummary::default()
+        }
+        .into(),
+    );
     producers.runtime_value = Some(changed_value.clone());
     assert_eq!(
         driver.pull(&mut producers, parent.clone()),
@@ -1533,10 +1537,13 @@ fn equal_parent_reproduction_does_not_invalidate_its_grandparent() {
             settled: false,
         },
     );
-    let changed_value = ProductValue::ExecutableEffects(EffectSummary {
-        allocates: true,
-        ..EffectSummary::default()
-    });
+    let changed_value = ProductValue::ExecutableEffects(
+        EffectSummary {
+            allocates: true,
+            ..EffectSummary::default()
+        }
+        .into(),
+    );
     producers.backend_value = Some(changed_value.clone());
     driver.apply_fact_movements(&[fact_movement(fact.fact().clone(), Some(2), false)]);
     assert_eq!(
@@ -2250,7 +2257,7 @@ fn record_effect_product(
 
 fn memo_effects(session: &PullSession, executable: &ExecutableKey) -> Option<EffectSummary> {
     match session.memo().get(&ProductKey::ExecutableEffects(executable.clone())) {
-        Some(ProductValue::ExecutableEffects(effects)) => Some(*effects),
+        Some(ProductValue::ExecutableEffects(effects)) => Some(effects.effects),
         _ => None,
     }
 }
@@ -2269,7 +2276,7 @@ fn pull_effects_until_produced(
         };
         match outcome {
             PullOutcome::Produced(ProductValue::ExecutableEffects(effects)) if key == requested => {
-                return effects;
+                return effects.effects;
             }
             PullOutcome::Produced(ProductValue::ExecutableEffects(_)) => {}
             PullOutcome::Produced(other) => panic!("effect pull produced unexpected value {other:?}"),
@@ -2861,10 +2868,13 @@ fn product_group_retains_external_dependencies_on_their_owning_member() {
     let first_layout = TransportLayout::structural(ShapeId::for_test(110));
     let second_layout = TransportLayout::structural(ShapeId::for_test(111));
     let external_value = |allocates| {
-        ProductValue::ExecutableEffects(EffectSummary {
-            allocates,
-            ..EffectSummary::default()
-        })
+        ProductValue::ExecutableEffects(
+            EffectSummary {
+                allocates,
+                ..EffectSummary::default()
+            }
+            .into(),
+        )
     };
 
     for reverse in [false, true] {
@@ -2995,11 +3005,14 @@ fn group_settle_emits_one_settled_event_per_member_with_shared_generation_and_gr
     let right = ProductKey::AbiExecutable(fake_executable_with_function(root, 601));
     let mut memo = ProductMemo::default();
 
-    let first_value = ProductValue::ExecutableEffects(EffectSummary::default());
-    let second_value = ProductValue::ExecutableEffects(EffectSummary {
-        allocates: true,
-        ..EffectSummary::default()
-    });
+    let first_value = ProductValue::ExecutableEffects(EffectSummary::default().into());
+    let second_value = ProductValue::ExecutableEffects(
+        EffectSummary {
+            allocates: true,
+            ..EffectSummary::default()
+        }
+        .into(),
+    );
 
     for key in [&left, &right] {
         assert!(memo.begin(key.clone()));
@@ -3130,11 +3143,14 @@ fn changed_product_authority_discards_pending_reader_snapshots_before_group_sett
     let left = ProductKey::AbiExecutable(fake_executable_with_function(root, 391));
     let right = ProductKey::AbiExecutable(fake_executable_with_function(root, 392));
     let unrelated = ProductKey::AbiExecutable(fake_executable_with_function(root, 393));
-    let first = ProductValue::ExecutableEffects(EffectSummary::default());
-    let second = ProductValue::ExecutableEffects(EffectSummary {
-        allocates: true,
-        ..EffectSummary::default()
-    });
+    let first = ProductValue::ExecutableEffects(EffectSummary::default().into());
+    let second = ProductValue::ExecutableEffects(
+        EffectSummary {
+            allocates: true,
+            ..EffectSummary::default()
+        }
+        .into(),
+    );
 
     for reverse in [false, true] {
         let mut memo = ProductMemo::default();
@@ -3600,7 +3616,7 @@ fn callable_owner_group_is_atomic_replacement_safe_and_frontier_relative() {
         settle_owner_equations(&equations(first_resolution.clone(), terminal_position.clone()), false).0;
     let keys = [x.clone(), y.clone()];
     let external = [terminal.clone(), slot.clone()];
-    let slot_value = ProductValue::ExecutableEffects(EffectSummary::default());
+    let slot_value = ProductValue::ExecutableEffects(EffectSummary::default().into());
 
     let mut memos = Vec::new();
     for reverse in [false, true] {
@@ -3717,10 +3733,13 @@ fn callable_owner_group_is_atomic_replacement_safe_and_frontier_relative() {
     finish_test_product(
         &mut memo,
         &slot,
-        ProductValue::ExecutableEffects(EffectSummary {
-            allocates: true,
-            ..EffectSummary::default()
-        }),
+        ProductValue::ExecutableEffects(
+            EffectSummary {
+                allocates: true,
+                ..EffectSummary::default()
+            }
+            .into(),
+        ),
         [],
     );
     assert!(keys.iter().all(|key| memo.get(key).is_none()));

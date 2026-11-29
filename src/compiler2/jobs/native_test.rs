@@ -912,6 +912,53 @@ fn a_value_passed_twice_in_one_call_is_shared_once() {
     );
 }
 
+/// A loop that keeps `m` for the next pass and hands it to `map_size/1`; `m`
+/// is a map literal, or a value the compiler cannot type.
+fn map_size_loop_source(argument: &str) -> String {
+    format!(
+        "\
+defmodule M do
+  def loop(0, _m, s), do: s
+  def loop(n, m, s), do: loop(n - 1, m, s + map_size(m))
+end
+
+def unknown(), do: if String.to_integer(\"1\") == 1, do: %{{a: 1}}, else: 7
+
+def main() do
+  M.loop(3, {argument}, 0)
+end
+"
+    )
+}
+
+fn shares_in_executable(program: &crate::compiler2::artifact::NativeProgram, function: &str) -> usize {
+    fns_of_executable(program, function)
+        .iter()
+        .flat_map(|function| &function.blocks)
+        .flat_map(|block| &block.stmts)
+        .filter(|stmt| matches!(stmt.prim(), Prim::Share(_)))
+        .count()
+}
+
+#[test]
+fn a_map_handed_to_map_size_in_a_loop_is_not_shared() {
+    let program = native_program_of(&map_size_loop_source("%{a: 1}"));
+    assert_eq!(
+        shares_in_executable(&program, "loop"),
+        0,
+        "map_size/1 keyed by a map only reads it, so the loop marks nothing"
+    );
+}
+
+#[test]
+fn a_value_of_unproven_type_handed_to_map_size_in_a_loop_is_still_shared() {
+    let program = native_program_of(&map_size_loop_source("unknown()"));
+    assert!(
+        shares_in_executable(&program, "loop") >= 1,
+        "map_size/1 keyed by any keeps the clause that raises with its argument, so the loop marks it"
+    );
+}
+
 /// The value each variable of `fns` names, found by following a block
 /// parameter back through the jumps that pass it along; a block that more
 /// than one jump enters keeps its parameters as their own values.

@@ -24,7 +24,7 @@ use super::super::artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, BackendBody, BackendCallArg, BackendClause, BackendConstructionCapture,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
     BackendEntryOrigin, BackendExecutable, BackendProgram, BackendReturnFlow, BackendStep, BackendTail,
-    BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, DirectCallEdge, DispatchCallArm,
+    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, DirectCallEdge, DispatchCallArm,
 };
 use super::super::body::{
     CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
@@ -302,6 +302,24 @@ pub(crate) fn produce_backend_executable_product(
             Some((*value, wrapper.identity.clone()))
         })
         .collect();
+    let mut borrows = HashMap::default();
+    let mut borrow_waits = Vec::new();
+    let mut shared_callees = shared_argument_callees(&abi);
+    shared_callees.sort_by(|left, right| left.semantic_cmp(right, world.types()));
+    shared_callees.dedup();
+    for callee in shared_callees {
+        let key = ProductKey::ExecutableEffects(callee.clone());
+        match context.read_product(tel, &key, world.types()) {
+            Some(ProductValue::ExecutableEffects(summary)) => {
+                borrows.insert(callee, summary.borrowed);
+            }
+            Some(other) => panic!("executable effects product produced unexpected value {other:?}"),
+            None => borrow_waits.push(PullWait::Product(key)),
+        }
+    }
+    if !borrow_waits.is_empty() {
+        return PullOutcome::Waiting(borrow_waits);
+    }
     let mut lowerer = BackendLowerer::new(
         world,
         tel,
@@ -310,6 +328,7 @@ pub(crate) fn produce_backend_executable_product(
         &abi.materialized.value_types,
         return_endpoints,
         constructions,
+        borrows,
     );
     let lowered = lower_backend_body(&mut lowerer, &abi)
         .expect("symbolic backend lowering should be complete after ABI product exists");
@@ -964,6 +983,8 @@ struct BackendLowerer<'a, 'tel, T: crate::telemetry::Telemetry> {
     value_types: &'a ValueMap<Ty>,
     return_endpoints: ReturnEndpoints<'a>,
     constructions: ValueMap<TransportPosition>,
+    /// What each callee a shared argument reaches does to its parameters.
+    borrows: HashMap<ExecutableKey, BorrowedParams>,
 }
 
 impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
@@ -975,6 +996,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         value_types: &'a ValueMap<Ty>,
         return_endpoints: ReturnEndpoints<'a>,
         constructions: ValueMap<TransportPosition>,
+        borrows: HashMap<ExecutableKey, BorrowedParams>,
     ) -> Self {
         Self {
             world,
@@ -984,6 +1006,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
             value_types,
             return_endpoints,
             constructions,
+            borrows,
         }
     }
 
@@ -1272,20 +1295,70 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
 
     fn lower_call_args(
         &mut self,
-        _executable: &AbiReadyExecutable,
-        _callsite: CallSiteId,
-        _closure_callee: Option<super::super::body::ValueId>,
+        executable: &AbiReadyExecutable,
+        callsite: CallSiteId,
+        closure_callee: Option<super::super::body::ValueId>,
         args: &[CallArg],
     ) -> Result<Vec<BackendCallArg>, FatalError> {
-        args.iter()
-            .map(|arg| {
-                Ok(BackendCallArg {
-                    value: arg.value,
-                    ownership: arg.ownership,
-                })
+        let callees = match closure_callee {
+            None => executable
+                .call_edges
+                .get(&callsite)
+                .and_then(|edge| edge.target().only_local_callees()),
+            Some(_) => None,
+        };
+        Ok(args
+            .iter()
+            .enumerate()
+            .map(|(position, arg)| BackendCallArg {
+                value: arg.value,
+                ownership: self.call_arg_ownership(arg, callees.as_deref(), position),
             })
-            .collect()
+            .collect())
     }
+
+    /// A shared argument is handed over unmarked when every callee it can
+    /// reach only reads that parameter; the mark would protect nothing.
+    fn call_arg_ownership(
+        &self,
+        arg: &CallArg,
+        callees: Option<&[&ExecutableKey]>,
+        position: usize,
+    ) -> crate::fz_ir::OwnershipMode {
+        let only_read = callees.is_some_and(|callees| {
+            callees.iter().all(|callee| {
+                self.borrows
+                    .get(*callee)
+                    .is_some_and(|borrowed| borrowed.contains(position))
+            })
+        });
+        match arg.ownership {
+            crate::fz_ir::OwnershipMode::Share if only_read => crate::fz_ir::OwnershipMode::Transfer,
+            ownership => ownership,
+        }
+    }
+}
+
+/// The callees that receive an argument the body marks shared, which are the
+/// executables whose borrows decide whether the mark stays.
+fn shared_argument_callees(executable: &AbiReadyExecutable) -> Vec<ExecutableKey> {
+    let LoweredBody::Clauses { entries, .. } = &executable.materialized.body;
+    let mut callees = Vec::new();
+    for entry in entries {
+        let LoweredTail::DirectCall { callsite, args, .. } = &entry.tail else {
+            continue;
+        };
+        if !args
+            .iter()
+            .any(|arg| arg.ownership == crate::fz_ir::OwnershipMode::Share)
+        {
+            continue;
+        }
+        if let Some(edge) = executable.call_edges.get(callsite) {
+            callees.extend(edge.target().only_local_callees().into_iter().flatten().cloned());
+        }
+    }
+    callees
 }
 
 fn lower_entry_origin(executable: &AbiReadyExecutable, entry_index: usize, entry: &LoweredEntry) -> BackendEntryOrigin {

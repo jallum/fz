@@ -3978,19 +3978,20 @@ fn a_resumed_frame_never_pops_across_a_block_boundary() {
 }
 
 /// Each process publishes one fresh binary at one place and sends what it
-/// published as its last act, so its count is what that publication marked:
-/// a store into a container or a closure marks the binary, as does a call
-/// made while the caller holds it; a message copy leaves the sender's binary
-/// with its one holder, but `send` returns its message, so the sender's
-/// frame holds the binary past `fz_send` and marks it, and so a reduction
-/// yield before the send marks it too. Every path counts the same, because
-/// every mark is `Heap::share` or its inline form. The main process, which
-/// spawns them and prints what they send, comes first and is not part of the
-/// claim.
+/// published as its last act, so its count is what that publication marked.
+/// A store into a container or a closure marks the binary, and so does a call
+/// whose callee keeps its argument: `keep` returns it. A call whose callee only
+/// reads its argument (`send` reaches an extern that copies out of it) marks
+/// nothing, and a message copy leaves the sender's binary with its one holder.
+/// A reduction yield hands the frame's values to the continuation it parks,
+/// which takes them over rather than adding a holder, so it marks nothing
+/// either. Every path counts the same, because every mark is `Heap::share` or
+/// its inline form. The main process, which spawns them and prints what they
+/// send, comes first and is not part of the claim.
 fn each_place_a_binary_gains_a_second_holder_marks_it_shared() {
     let fixture = FixtureCase::new("fixtures/01711_each_place_a_binary_gains_a_second_holder_marks_it_shared.fz");
     let expected = vec![
-        1, 1, // unpublished: `send` returns the message, so the frame holds it past `fz_send`
+        0, 0, // unpublished: `send` only reads its argument
         2, 1, // tuple field
         2, 1, // struct field
         2, 1, // list head
@@ -3998,8 +3999,8 @@ fn each_place_a_binary_gains_a_second_holder_marks_it_shared() {
         2, 1, // map value
         2, 1, // closure capture
         1, 1, // a call made while the caller holds it
-        2, 1, // self-send
-        1, 1, // reduction yield
+        0, 0, // self-send: the mailbox copies; `send` only reads its argument
+        0, 0, // reduction yield: the continuation takes the frame's values over
     ];
     for path in [
         FixtureMatrixPath::Run,
