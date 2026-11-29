@@ -24,8 +24,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "'::' in a pattern is a spanned error; the parameter-annotation machinery is deleted",
   "type": "task",
-  "updated_at": "2026-11-29T00:29:35Z"
+  "updated_at": "2026-11-29T00:45:21Z"
 }
