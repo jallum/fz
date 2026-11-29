@@ -3,6 +3,7 @@
   "blocked_by": [],
   "blocks": [
     "fz-fzm",
+    "fz-mue.155",
     "fz-sc8.360"
   ],
   "created": "2026-11-29T20:54:28Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "A closure given to Enum.reduce over a decoded list of maps is not refused by map_size's spec",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:46Z"
+  "updated_at": "2026-11-29T23:42:55Z"
 }
