@@ -4,6 +4,7 @@
     "fz-sc8.192.21"
   ],
   "blocks": [
+    "fz-sc8.192.22",
     "fz-sc8.192.28.1"
   ],
   "created": "2026-11-28T22:06:43Z",
@@ -15,5 +16,5 @@
   "status": "in_progress",
   "title": "A literal-key read of a known struct is its inline slot read, and a key its schema lacks is a constant",
   "type": "task",
-  "updated_at": "2026-11-29T00:28:24Z"
+  "updated_at": "2026-11-29T00:28:39Z"
 }
