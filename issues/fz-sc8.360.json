@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.12"
+  ],
   "blocks": [
     "fz-sc8.354"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Under the one-composed-fun Stream shape the distiller fails at compile time: s.label with s typed binary (type/not-a-map)",
   "type": "bug",
-  "updated_at": "2026-11-29T23:22:31Z"
+  "updated_at": "2026-11-29T23:22:32Z"
 }
