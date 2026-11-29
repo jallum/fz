@@ -1,0 +1,36 @@
+#---
+# purpose: "Map.new/1 builds a map from a list, a stream, a map (returned as is), a keyword list, a MapSet of pairs and a range-fed stream, the last pair wins on a repeated key, and a struct that is not Enumerable or a non-enumerable raises Protocol.UndefinedError, as Elixir does"
+# oracle: self
+# oracle.stamp: badd5898e54394dd
+#---
+defmodule Pt do
+  defstruct a: 1, b: 2
+end
+
+defmodule Main do
+  def show(map), do: IO.inspect(map, custom_options: [sort_maps: true])
+
+  def undefined(thunk) do
+    try do
+      thunk.()
+    rescue
+      e in Protocol.UndefinedError -> {e.__struct__, e.protocol, e.value}
+    end
+  end
+
+  def main() do
+    show(Map.new(Stream.map([1, 2], fn l -> {l, 1} end)))
+    show(Map.new(Stream.map(1..3, fn i -> {i, i * i} end)))
+    show(Map.new(%{a: 1}))
+    show(Map.new(%{}))
+    show(Map.new(a: 1, b: 2, a: 3))
+    show(Map.new([{:a, 1}, {:a, 2}]))
+    show(Map.new([]))
+    show(Map.new(MapSet.new([{:x, 1}, {:y, 2}])))
+    show(Map.new(Enum.map(1..3, fn i -> {i, i} end)))
+    IO.inspect(undefined(fn -> Map.new(%Pt{}) end))
+    IO.inspect(undefined(fn -> Map.new(5) end))
+  end
+end
+
+Main.main()
