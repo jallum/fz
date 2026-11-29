@@ -6133,3 +6133,102 @@ fn a_union_of_sixteen_four_field_maps_interns_as_sixteen_clauses() {
     assert!(t.is_subtype(&union, &any));
     assert_eq!(t.descr(&union).maps.len(), 16);
 }
+
+mod a_union_with_a_contained_type {
+    use super::*;
+
+    /// The leaves of 01199's return: `int | :a | {int} | {:{}, [], [int]} |
+    /// {int, int, int}`.
+    fn leaves(t: &mut Types) -> Ty {
+        let int = t.int();
+        let a = t.atom_lit("a");
+        let curly = t.atom_lit("{}");
+        let nil = t.empty_list();
+        let ints = t.list(int);
+        let quoted = t.tuple(&[curly, nil, ints]);
+        let triple = t.tuple(&[int, int, int]);
+        let single = t.tuple(&[int]);
+        let mut acc = t.union(int, a);
+        for leaf in [single, quoted, triple] {
+            acc = t.union(acc, leaf);
+        }
+        acc
+    }
+
+    /// `μt. leaves | {t, t} | lists`, where `lists` builds the list
+    /// alternatives from the binder.
+    fn tree(t: &mut Types, lists: impl FnOnce(&mut Types, Ty) -> Ty) -> Ty {
+        let leaves = leaves(t);
+        t.recursive(1, |t, me| {
+            let pair = t.tuple(&[me[0], me[0]]);
+            let listed = lists(t, me[0]);
+            let branches = t.union(pair, listed);
+            vec![t.union(leaves, branches)]
+        })[0]
+    }
+
+    /// A fixpoint asks "did the join grow?" by comparing ids. 01199's
+    /// standing return joined with evidence it already holds must keep its
+    /// id, whichever side the evidence is on. Joined as descriptors, the
+    /// standing type's `[t]` comes back as a copy of the whole μ, `[μu. ...]`:
+    /// the same set under a new id, which reads as growth on every round.
+    #[test]
+    fn answers_with_the_recursive_type_that_holds_the_other() {
+        let mut t = Types::new();
+        let standing = tree(&mut t, |t, me| t.list(me));
+        let evidence = tree(&mut t, |t, _| {
+            let int = t.int();
+            let a = t.atom_lit("a");
+            let single = t.tuple(&[int]);
+            let keyed = t.tuple(&[a, single]);
+            let keyed_list = t.list(keyed);
+            let triple = t.tuple(&[int, int, int]);
+            let inner = t.union(int, triple);
+            let inner = t.union(inner, keyed_list);
+            let inner_list = t.list(inner);
+            t.union(keyed_list, inner_list)
+        });
+        assert!(
+            t.is_subtype(&evidence, &standing),
+            "{} ⊑ {}",
+            t.display(&evidence),
+            t.display(&standing)
+        );
+        assert!(!t.is_subtype(&standing, &evidence));
+        let after = t.union(standing, evidence);
+        assert_eq!(after, standing, "standing ∪ evidence = {}", t.display(&after));
+        let before = t.union(evidence, standing);
+        assert_eq!(before, standing, "evidence ∪ standing = {}", t.display(&before));
+    }
+    /// A non-recursive union keeps an alternative another one subsumes. As
+    /// sets `closure(f, [int]) | closure(f, [any])` is `closure(f, [any])`, but
+    /// the narrower alternative is a case split a call site compiles its own
+    /// path for, so the join does not absorb it.
+    #[test]
+    fn keeps_a_subsumed_closure_alternative_when_nothing_is_recursive() {
+        let mut t = Types::new();
+        let int = t.int();
+        let any = t.any();
+        let over_int = t.closure_lit(ClosureTarget(66), vec![int], 2);
+        let over_any = t.closure_lit(ClosureTarget(66), vec![any], 2);
+        assert!(t.is_subtype(&over_int, &over_any));
+        let joined = t.union(over_int, over_any);
+        assert_ne!(
+            joined,
+            over_any,
+            "the [int] alternative was absorbed: {}",
+            t.display(&joined)
+        );
+        assert!(t.is_equivalent(&joined, &over_any));
+        let captures = t
+            .callable_clauses(&joined)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|clause| clause.closure.map(|closure| closure.captures))
+            .collect::<Vec<_>>();
+        assert!(
+            captures.contains(&vec![int]) && captures.contains(&vec![any]),
+            "{captures:?}"
+        );
+    }
+}

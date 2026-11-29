@@ -260,9 +260,7 @@ fn merge_callsite_optional_input_vec(types: &mut Types, current: &mut Option<Vec
 
 fn join_optional_ty(types: &mut Types, current: Option<Ty>, observed: Option<Ty>) -> Option<Ty> {
     match (current, observed) {
-        (Some(current), Some(observed)) if current != observed && !types.is_equivalent(&current, &observed) => {
-            Some(types.union(current, observed))
-        }
+        (Some(current), Some(observed)) if current != observed => Some(types.union(current, observed)),
         (Some(current), _) => Some(current),
         (None, Some(observed)) => Some(observed),
         (None, None) => None,
@@ -1923,7 +1921,7 @@ impl JoinContribution for Vec<Ty> {
         );
         let mut changed = false;
         for (current, next) in self.iter_mut().zip(other.iter()) {
-            if *current != *next && !types.is_equivalent(current, next) {
+            if *current != *next {
                 let joined = types.union(*current, *next);
                 changed |= joined != *current;
                 *current = joined;

@@ -3138,8 +3138,39 @@ impl Types {
                 let cx = types.ctx();
                 cx.descr(&a).union(cx, cx.descr(&b))
             };
-            types.intern(d)
+            let joined = types.intern(d);
+            if joined == a || joined == b || !key.has_recursive_operand(types.ctx()) {
+                return joined;
+            }
+            types.recursive_union_standing_operand(a, b).unwrap_or(joined)
         })
+    }
+
+    /// The operand a recursive union answers with when one operand already
+    /// holds the other.
+    ///
+    /// Joining a μ with a type it contains unfolds the μ one level and interns
+    /// that unfolding under a new id: the same set, a different id. Every
+    /// caller that asks "did the join grow?" compares ids, so it would see
+    /// growth on every round. Answering with the standing operand keeps the id.
+    ///
+    /// Only a recursive operand is asked about. A non-recursive union keeps
+    /// every alternative as written, even one another alternative subsumes:
+    /// `closure(f, [&g/2]) | closure(f, [any])` is the set `closure(f, [any])`,
+    /// but its narrower alternative is a case split transport compiles a call
+    /// path for.
+    ///
+    /// The operands are asked about in id order, so two set-equal operands
+    /// answer with the earlier id whichever way round the union was called.
+    fn recursive_union_standing_operand(&mut self, a: Ty, b: Ty) -> Option<Ty> {
+        let (earlier, later) = (a.min(b), a.max(b));
+        if self.is_subtype(&later, &earlier) {
+            return Some(earlier);
+        }
+        if self.is_subtype(&earlier, &later) {
+            return Some(later);
+        }
+        None
     }
 
     pub fn intersect(&mut self, a: Ty, b: Ty) -> Ty {

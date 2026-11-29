@@ -1326,7 +1326,9 @@ fn system() -> (Types, System) {
 
 /// The most questions the solve of the system above may ask. Without kept
 /// answers it asks 7,310,572; the system holds about a thousand distinct ones.
-const QUESTIONS_ASKED_AT_MOST: u64 = 19_195;
+/// 177 of them are the containment checks of 30 recursive unions that would
+/// otherwise intern a new id (`Types::recursive_union_standing_operand`).
+const QUESTIONS_ASKED_AT_MOST: u64 = 19_372;
 
 #[test]
 fn a_question_answered_once_is_not_asked_again_while_its_root_is_open() {
