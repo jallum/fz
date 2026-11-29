@@ -141,6 +141,10 @@ struct CallEmission {
     key: CallSiteKey,
     resolution: CallSiteResolution<CallSiteSummary>,
     activations: Vec<ActivationContribution>,
+    /// What a row that names no target answers (a callee nothing can narrow, a
+    /// declared arrow). The row has no summary of its own, so its answer joins
+    /// the callsite's one return when the rows merge.
+    unnamed_return: Option<Ty>,
 }
 
 #[derive(Debug, Clone)]
@@ -1528,6 +1532,7 @@ fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId) -> C
         },
         resolution: CallSiteResolution::Unresolved,
         activations: Vec::new(),
+        unnamed_return: None,
     }
 }
 
@@ -1559,6 +1564,7 @@ fn resolve_direct_call(
             },
             resolution,
             activations,
+            unnamed_return: None,
         }),
         call_return,
     ))
@@ -1591,6 +1597,7 @@ fn resolve_module_value_call(
         },
         resolution,
         activations,
+        unnamed_return: None,
     };
     if world.types().has_vars(&module_ty) {
         return Ok((
@@ -2010,6 +2017,8 @@ fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Resul
 /// One callsite reached down several rows or arms is ONE edge. The
 /// resolutions join on the same lattice the store uses: `Unresolved` is
 /// bottom, so an arm that resolved nothing never erases an arm that did.
+/// A row that names no target joins its answer into the merged return, so the
+/// summary agrees with the value type the same rows produce.
 /// Activation contributions retain the original walked rows; the joined
 /// transport surface is not another call and supplies no new input evidence.
 fn merge_call_emission(
@@ -2017,6 +2026,7 @@ fn merge_call_emission(
     current: &mut CallEmission,
     observed: CallEmission,
 ) -> Result<(), FatalError> {
+    current.unnamed_return = join_evidence(world, current.unnamed_return, observed.unnamed_return);
     match (&mut current.resolution, observed.resolution) {
         (CallSiteResolution::Resolved(current_summary), CallSiteResolution::Resolved(observed_summary)) => {
             merge_call_targets(world, &mut current_summary.targets, observed_summary.targets)?;
@@ -2028,6 +2038,9 @@ fn merge_call_emission(
         (_, CallSiteResolution::Unresolved) => {}
     }
     current.activations.extend(observed.activations);
+    if let CallSiteResolution::Resolved(summary) = &mut current.resolution {
+        summary.return_ty = join_evidence(world, summary.return_ty, current.unnamed_return.take());
+    }
     Ok(())
 }
 
@@ -2529,15 +2542,27 @@ fn resolve_closure_call(
                 key: key.clone(),
                 resolution: CallSiteResolution::Unresolved,
                 activations: Vec::new(),
+                unnamed_return: None,
             }),
             call_return,
+        ))
+    };
+    let answers_without_target = |returned: Ty| {
+        Ok((
+            Some(CallEmission {
+                key: key.clone(),
+                resolution: CallSiteResolution::Unresolved,
+                activations: Vec::new(),
+                unnamed_return: Some(returned),
+            }),
+            CallReturn::Known(returned),
         ))
     };
     let Some(clauses) = world.types_mut().callable_value_clauses(&callee_ty) else {
         if !callee_is_a_dynamic_edge(world, callee_ty) {
             return unresolved(CallReturn::Bottom);
         }
-        return unresolved(CallReturn::Known(any_ty(world)));
+        return answers_without_target(any_ty(world));
     };
     let mut selected_targets = Vec::new();
     let mut activations = Vec::new();
@@ -2614,12 +2639,12 @@ fn resolve_closure_call(
             return unresolved(call_return);
         }
         if let Some(declared) = ground_join(world, bare_arrow_returns) {
-            return unresolved(CallReturn::Known(declared));
+            return answers_without_target(declared);
         }
         if !callee_is_a_dynamic_edge(world, callee_ty) {
             return unresolved(call_return);
         }
-        return unresolved(CallReturn::Known(any_ty(world)));
+        return answers_without_target(any_ty(world));
     };
     Ok((
         Some(CallEmission {
@@ -2630,6 +2655,7 @@ fn resolve_closure_call(
                 last_resort: None,
             }),
             activations,
+            unnamed_return: None,
         }),
         call_return,
     ))

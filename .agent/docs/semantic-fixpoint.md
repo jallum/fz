@@ -290,6 +290,14 @@ Every callsite the walk REACHES publishes its edge, resolved or not
   whose `CallTargetEdge::activation` is `None`, because a boundary names no
   compiler2 activation.
 
+A row that names no target (a callee nothing can narrow, a declared arrow) is
+`Unresolved` and carries what it answers in `CallEmission::unnamed_return`.
+When the rows of one callsite merge, that answer joins the `Resolved` summary's
+return, so the callsite's return agrees with the value type its rows produce
+(a bracket read that reaches a map row answering `any` and a list row
+resolving to a function returning `binary` settles as `any`). A callsite whose
+only rows are unnamed stays `Unresolved`.
+
 Because the walk publishes unconditionally, the analysis's SILENCE about a
 callsite is knowledge — the walk no longer reaches it — and its edge
 withdraws. `World::preserved_analysis_claims` therefore carries no callsite

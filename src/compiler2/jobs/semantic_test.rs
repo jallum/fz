@@ -1075,7 +1075,25 @@ impl SupersessionFixture {
             key: self.callsite(id),
             resolution,
             activations: Vec::new(),
+            unnamed_return: None,
         }
+    }
+
+    /// A row that names no target and answers `returned`.
+    fn unnamed_row(&self, id: u32, returned: Ty) -> CallEmission {
+        CallEmission {
+            unnamed_return: Some(returned),
+            ..self.emission(id, CallSiteResolution::Unresolved)
+        }
+    }
+
+    /// A row that names `target` and returns `returned`.
+    fn named_row(&self, id: u32, returned: Ty) -> CallEmission {
+        let CallSiteResolution::Resolved(mut summary) = self.naming(&self.old) else {
+            unreachable!("naming resolves");
+        };
+        summary.return_ty = Some(returned);
+        self.emission(id, CallSiteResolution::Resolved(summary))
     }
 
     fn superseded(&self, calls: &[CallEmission]) -> Vec<ActivationKey> {
@@ -1243,4 +1261,42 @@ def main(), do: top()
         ],
         "each retirement is reported once, with its ground",
     );
+}
+
+/// A callsite reached down a row that names its target and a row that names
+/// none is one edge whose return is what both rows answer, in whichever order
+/// the rows arrive.
+#[test]
+fn an_unnamed_row_and_a_named_row_merge_to_the_join_of_both_returns() {
+    let mut fixture = SupersessionFixture::new();
+    let binary = fixture.world.types_mut().str_t();
+    let int = fixture.world.types_mut().int();
+    let both = fixture.world.types_mut().union(binary, int);
+
+    for named_first in [true, false] {
+        let (named, unnamed) = (fixture.named_row(1, binary), fixture.unnamed_row(1, int));
+        let (mut current, observed) = if named_first {
+            (named, unnamed)
+        } else {
+            (unnamed, named)
+        };
+        merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
+
+        let CallSiteResolution::Resolved(summary) = current.resolution else {
+            panic!("a named row resolves the callsite (named first: {named_first})");
+        };
+        assert_eq!(summary.return_ty, Some(both), "named first: {named_first}");
+    }
+}
+
+/// A callsite whose every row names no target stays unresolved: the answers
+/// of its rows describe no summary.
+#[test]
+fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
+    let mut fixture = SupersessionFixture::new();
+    let int = fixture.world.types_mut().int();
+    let (mut current, observed) = (fixture.unnamed_row(1, int), fixture.unnamed_row(1, int));
+    merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
+
+    assert!(matches!(current.resolution, CallSiteResolution::Unresolved));
 }
