@@ -256,7 +256,9 @@ expects the *build itself* to fail, so the build outcome is what `check()` judge
 A deferral, whether `defer:`, `defer.<path>:` or the `kind: test` build leg, is an
 ignored trial whose kind is the reason (`--list --ignored` names each); forced to
 run with `--include-ignored` it fails, so no trial passes without checking. The
-default per-fixture limit is `DEFAULT_FIXTURE_CPU_LIMIT` = 20s **of CPU**: the user
+default per-fixture limit is `DEFAULT_FIXTURE_CPU_LIMIT` = 20s **of CPU** (40s when the
+test binary is built under `cargo llvm-cov`, which sets `cfg(coverage)`; instrumented
+code runs several times slower): the user
 plus system time of the child and every member of its process group, read about
 every 200 ms while it runs (`/proc/<pid>/stat` on Linux, `proc_pid_rusage` on
 macOS; `tests/fixture_matrix/child_limit.rs`). A child waiting for a core under
@@ -266,7 +268,7 @@ compiler performance. Performance regressions require deterministic work
 counters from telemetry. A hung child spends no CPU, so every limit also has a
 wall-clock ceiling, a fixed 200s hang backstop independent of its CPU limit,
 so a child that runs always meets its CPU limit first. Every failure names
-both numbers: `<label> exceeded 20s of CPU (wall 31.2s)` or `<label> exceeded the
+both numbers: `<label> exceeded 20s of CPU (wall 31.2s)` (40s in a coverage build) or `<label> exceeded the
 200s wall ceiling (CPU 0.3s)`. A descendant that leaves the process group
 (`setsid`) is not charged. `run`/`interp` have two phases: a setup limit starts at
 spawn, then each execution-ready byte opens a new window for the execution limit
@@ -284,7 +286,7 @@ which only a byte written ahead of the compile can blow.
 `kind: test` announces once per test, from inside the child process that runs
 it, so each test's program gets its own execution window. The residual is
 exact: the compile of test N+1 happens inside test N's execution window, under
-the same 20s CPU limit, and only the first test's compile is covered by the setup
+the same CPU limit, and only the first test's compile is covered by the setup
 guard. The parent `fz2 test` runs no program and writes no byte, so a `kind:
 test` command that starts no program at all is caught the same way any other is.
 Ending without starting a program, or holding the pipe open past the setup guard
@@ -313,12 +315,12 @@ readiness so a final byte from an exited child is counted before classification.
 An inherited writer cannot conceal a leader that starts no program, and
 capturing stderr never waits for inherited writers.
 
-`build` compilation, including an `expect: diagnostic` build, starts a fixed
-20s CPU limit at spawn. A successful build's binary then gets its own execution
+`build` compilation, including an `expect: diagnostic` build, starts the default
+CPU limit (20s; 40s in a coverage build) at spawn. A successful build's binary then gets its own execution
 limit, also starting at spawn; an Elixir oracle does likewise. A
-`timeout.<path>_secs` entry replaces the 20s execution CPU limit for that path
+`timeout.<path>_secs` entry replaces the default execution CPU limit for that path
 (its wall ceiling stays the 200s hang backstop); the setup and compilation limits stay at the
-central 20s policy. Output is captured
+central default policy. Output is captured
 in anonymous temporary regular files, so output collection does not wait for
 inherited descriptors to close. On expiry or a lifecycle error, the runner
 signals its process group, falls back to signaling its owned child directly if

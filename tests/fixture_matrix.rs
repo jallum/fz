@@ -34,7 +34,7 @@
 //!     args: -- "" "a b"    # program command line: after the source path for
 //!                          # run/interp, to the built binary and to `elixir`;
 //!                          # split on spaces, double quotes keep spaces
-//!     timeout.interp_secs: 30  # path-specific CPU-limit override
+//!     timeout.interp_secs: 60  # path-specific CPU-limit override
 //!     #---
 //!
 //! Every program invocation -- each `fz2` command, each built binary, each
@@ -120,7 +120,16 @@ const SELF_ORACLE: &str = "self";
 /// program's own exit. The report is never the program's output, so the oracle
 /// runs Elixir with its logger silenced.
 const ELIXIR_LOGGER_SILENCED: [&str; 2] = ["--erl", "-logger level none"];
-const DEFAULT_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(20);
+/// The CPU limit for an uninstrumented build.
+const PLAIN_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(20);
+/// A coverage-instrumented build runs the same programs several times slower,
+/// so its limit is proportionally larger; it is still a nontermination backstop.
+const COVERAGE_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(40);
+const DEFAULT_FIXTURE_CPU_LIMIT: Duration = if cfg!(coverage) {
+    COVERAGE_FIXTURE_CPU_LIMIT
+} else {
+    PLAIN_FIXTURE_CPU_LIMIT
+};
 const MIN_EXECUTION_READY_WRITE_FD: RawFd = 10;
 
 // fz-fkv — custom main: each (fixture, path) pair becomes its own
@@ -782,7 +791,7 @@ fn fixtures_route_via_filename_not_paths_frontmatter() {
             header
                 .path_timeouts
                 .iter()
-                .all(|(_, timeout)| *timeout > DEFAULT_FIXTURE_CPU_LIMIT),
+                .all(|(_, timeout)| *timeout > COVERAGE_FIXTURE_CPU_LIMIT),
             "{} carries a timeout override no more generous than the shared CPU limit; \
              that is a performance stopwatch, not a nontermination backstop",
             path.display()
@@ -1694,9 +1703,23 @@ fn kill_process_group(leader: libc::pid_t) -> Result<(), String> {
 
 fn fixture_hang_guard_policy() {
     assert_eq!(
-        DEFAULT_FIXTURE_CPU_LIMIT,
+        PLAIN_FIXTURE_CPU_LIMIT,
         Duration::from_secs(20),
-        "the default CPU limit is the CI-proven nontermination backstop, not a performance stopwatch"
+        "the plain-build CPU limit is the CI-proven nontermination backstop, not a performance stopwatch"
+    );
+    assert_eq!(
+        COVERAGE_FIXTURE_CPU_LIMIT,
+        Duration::from_secs(40),
+        "the coverage build's limit is twice the plain one: instrumented code runs several times slower"
+    );
+    assert_eq!(
+        DEFAULT_FIXTURE_CPU_LIMIT,
+        if cfg!(coverage) {
+            COVERAGE_FIXTURE_CPU_LIMIT
+        } else {
+            PLAIN_FIXTURE_CPU_LIMIT
+        },
+        "the default limit follows the build's instrumentation"
     );
     let now = Instant::now();
     assert_eq!(
