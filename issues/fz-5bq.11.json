@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-29T20:36:39Z",
   "description": "Proposed by Binary Handling from Elixir Parity's ruling on fz-5bq.1 (#1180), 2026-11-29. Spec-steward item: Elixir Parity owns the ruling.\n\nToday a remote type whose module is an atom (:unicode.chardata(), :unicode_util.gc()) does not parse. So lib/unicode_util.fz and lib/erlang_string.fz each declare charlist, chardata and grapheme_cluster as local copies, each with a comment naming the OTP source.\n\nDone when: a remote type of an atom-named module parses and resolves, proven by a fixture that names :unicode.chardata() in a @spec; then the copies in unicode_util.fz and erlang_string.fz collapse into references to the one definition, with no behaviour or pin change. Spec-steward: the lib changes go through Elixir Parity's queue.\nOwner: Elixir Parity. Sequence after fz-5bq.1 (#1180).",
   "id": "fz-5bq.11",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A remote type of an atom-named module can be named, as :unicode.chardata()",
   "type": "bug",
-  "updated_at": "2026-11-29T20:36:39Z"
+  "updated_at": "2026-11-29T23:42:37Z"
 }
