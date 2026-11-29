@@ -303,14 +303,30 @@ pub enum CallEdge<T, F = CallReturnFlow> {
     Indirect(F),
 }
 
-impl<T> CallEdge<T, BackendReturnFlow> {
+/// A call's answer to whether control comes back to the caller.
+pub trait ReturnFlow {
+    fn is_no_return(&self) -> bool;
+}
+
+impl ReturnFlow for CallReturnFlow {
+    fn is_no_return(&self) -> bool {
+        matches!(self, Self::NoReturn { .. })
+    }
+}
+
+impl ReturnFlow for BackendReturnFlow {
+    fn is_no_return(&self) -> bool {
+        matches!(self, Self::NoReturn)
+    }
+}
+
+impl<T, F: ReturnFlow> CallEdge<T, F> {
     /// Whether no target of the edge returns to the caller.
     pub fn never_returns(&self) -> bool {
-        let no_return = |flow: &BackendReturnFlow| matches!(flow, BackendReturnFlow::NoReturn);
         match self {
-            Self::Direct(edge) => no_return(&edge.return_flow),
-            Self::Dispatch(edge) => edge.arms.iter().all(|arm| no_return(&arm.return_flow)),
-            Self::Indirect(flow) => no_return(flow),
+            Self::Direct(edge) => edge.return_flow.is_no_return(),
+            Self::Dispatch(edge) => edge.arms.iter().all(|arm| arm.return_flow.is_no_return()),
+            Self::Indirect(flow) => flow.is_no_return(),
         }
     }
 }

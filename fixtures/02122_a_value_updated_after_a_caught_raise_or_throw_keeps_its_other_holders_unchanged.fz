@@ -1,0 +1,146 @@
+#---
+# purpose: a list or tuple that a raise, a throw or an exit hands to a handler, held in an exception, in a thrown tuple or as the tail of a thrown list, is not updated in place by either holder, so each holder keeps its own value, in either order and from a handler two frames up
+# kind: run
+# oracle: self
+# oracle.stamp: 6de46240a8f858f8
+#---
+#
+# `need_map` raises a `BadMapError` that holds its argument; `need` throws a
+# tuple that holds it; `need_tail` throws, and `need_exit` exits with, a new
+# cell whose tail is the argument. After the handler returns, the caller's value and the
+# one in the error are the same object until one of them is updated. Updating
+# either must leave the other as it was, so `bump` and `put_elem` copy: the
+# fixture prints each pair. `control` catches an error that holds a different
+# value, so the caller's list is held once and `bump` rewrites it in place.
+defmodule Main do
+  def need_map(m) when is_map(m), do: 0
+  def need_map(m), do: raise(%BadMapError{term: m})
+
+  def need(m) when is_map(m), do: 0
+  def need(m), do: throw({:bad, m})
+
+  def need_tail(m) when is_map(m), do: 0
+  def need_tail(m), do: throw([0 | m])
+
+  def need_exit(m) when is_map(m), do: 0
+  def need_exit(m), do: exit([0 | m])
+
+  def mid(m), do: need_map(m) + 0
+
+  def caught(m) do
+    try do
+      need_map(m)
+    rescue
+      e in [BadMapError] -> e
+    end
+  end
+
+  def caught_two_up(m) do
+    try do
+      mid(m)
+    rescue
+      e in [BadMapError] -> e
+    end
+  end
+
+  def caught_throw(m) do
+    try do
+      need(m)
+    catch
+      {:bad, t} -> t
+    end
+  end
+
+  def caught_tail(m) do
+    try do
+      need_tail(m)
+    catch
+      [0 | t] -> t
+    end
+  end
+
+  def caught_exit(m) do
+    try do
+      need_exit(m)
+    catch
+      :exit, [0 | t] -> t
+    end
+  end
+
+  def caught_other(_m) do
+    try do
+      need_map([0])
+    rescue
+      e in [BadMapError] -> e
+    end
+  end
+
+  def bump([h | t]), do: [h | [:x | t]]
+
+  def build(0, acc), do: acc
+  def build(n, acc), do: build(n - 1, [n | acc])
+
+  def update_after_catch(m) do
+    e = caught(m)
+    m2 = bump(m)
+    {e.term, m2}
+  end
+
+  def update_the_term(m) do
+    %BadMapError{term: t} = caught(m)
+    t2 = bump(t)
+    {t2, m}
+  end
+
+  def update_the_tuple(m) do
+    %BadMapError{term: t} = caught(m)
+    t2 = put_elem(t, 0, :changed)
+    {t2, m}
+  end
+
+  def update_after_catch_two_up(m) do
+    %BadMapError{term: t} = caught_two_up(m)
+    {t, bump(m)}
+  end
+
+  def update_the_term_two_up(m) do
+    %BadMapError{term: t} = caught_two_up(m)
+    {bump(t), m}
+  end
+
+  def update_after_throw(m) do
+    t = caught_throw(m)
+    m2 = bump(m)
+    {t, m2}
+  end
+
+  def update_after_tail_throw(m) do
+    t = caught_tail(m)
+    {t, bump(m)}
+  end
+
+  def update_after_exit(m) do
+    t = caught_exit(m)
+    {t, bump(m)}
+  end
+
+  def control(m) do
+    e = caught_other(m)
+    m2 = bump(m)
+    {e.term, m2}
+  end
+
+  def main() do
+    IO.inspect(update_after_catch(build(3, [])))
+    IO.inspect(update_the_term(build(3, [])))
+    IO.inspect(update_the_tuple({1, 2, 3}))
+    IO.inspect(update_after_catch_two_up(build(3, [])))
+    IO.inspect(update_the_term_two_up(build(3, [])))
+    IO.inspect(update_after_throw(build(3, [])))
+    IO.inspect(update_after_tail_throw(build(3, [])))
+    IO.inspect(update_after_exit(build(3, [])))
+    IO.inspect(control(build(3, [])))
+  end
+end
+
+Main.main()

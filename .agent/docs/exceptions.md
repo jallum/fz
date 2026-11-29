@@ -145,6 +145,11 @@ is by kind, whatever it holds).
 Both kinds share the one stack, so a raise reaches the innermost `try`
 whichever path entered it.
 
+`raise` marks the raised value and its reason shared before it delivers them, as
+a value stored into a construction is marked: the handler becomes a second
+holder of what the raising code still names, so neither holder updates it in
+place.
+
 `Process::counters.raises_delivered` counts the raises a handler took.
 
 ## Reaching the handler

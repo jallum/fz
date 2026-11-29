@@ -607,6 +607,7 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
     let ctx = unsafe { &*process.ctx };
     let value = raised.value("raise");
     let reason = reason.unwrap_or(raised);
+    publish_to_handler(process, [value, reason.value("raise reason")]);
     let name = exception_name(process_ptr, value);
     let stack_marker = 0u8;
     let stack_bytes = match process.stack_base {
@@ -641,6 +642,20 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
         }
     }
     process.counters.raises_delivered += 1;
+}
+
+/// Mark what a raise hands its handler shared: the handler becomes a second
+/// holder of values the raising code may still name, as a construction that
+/// stores a value does, so neither holder updates it in place.
+fn publish_to_handler(process: &mut Process, delivered: [AnyValue; 2]) {
+    for value in delivered {
+        if let AnyValue::HeapRef(heap_value) = value {
+            process
+                .heap
+                .mark_published_ref_aliased(heap_value)
+                .expect("a raised value is published");
+        }
+    }
 }
 
 /// What Elixir prints when asking `original`'s module for its message raised

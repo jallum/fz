@@ -85,11 +85,11 @@ fn a_parameter_a_head_pattern_binds_a_part_of_stays_marked() {
 }
 
 #[test]
-fn a_parameter_a_raise_may_name_stays_marked() {
+fn a_parameter_only_a_raise_names_is_borrowed() {
     let modes = modes_handed_to_probe("def probe(m), do: map_size(m)", "unknown()");
     assert!(
-        every_call_is(modes.clone(), Share),
-        "the BadMapError clause stores it: {modes:?}"
+        every_call_is(modes.clone(), Transfer),
+        "the BadMapError clause never returns, so storing it there is no escape: {modes:?}"
     );
 }
 
@@ -137,7 +137,7 @@ fn walking_map_size(argument: &str) -> String {
 }
 
 #[test]
-fn kernel_map_size_keyed_by_map_borrows_its_parameter_and_keyed_by_any_does_not() {
+fn kernel_map_size_borrows_its_parameter_keyed_by_map_or_by_any() {
     let by_map = modes_at_calls(&walking_map_size("%{a: 1}"), kernel_map_size);
     assert!(
         every_call_is(by_map.clone(), Transfer),
@@ -145,8 +145,8 @@ fn kernel_map_size_keyed_by_map_borrows_its_parameter_and_keyed_by_any_does_not(
     );
     let by_any = modes_at_calls(&walking_map_size("unknown()"), kernel_map_size);
     assert!(
-        every_call_is(by_any.clone(), Share),
-        "any keeps the clause that raises with it: {by_any:?}"
+        every_call_is(by_any.clone(), Transfer),
+        "any keeps the clause that raises with it, which never returns: {by_any:?}"
     );
 }
 
@@ -205,4 +205,96 @@ fn a_head_that_only_tests_an_argument_leaves_the_others_borrowed() {
 fn a_list_head_escapes_its_argument_and_not_the_one_passed_to_an_extern() {
     let modes = modes_handed_to_two_parameter_probe("def probe([h | _], m), do: h + map_size(m)", "[1, 2]", "[r | s]");
     assert_eq!(modes, [Share, Transfer], "cons head, then extern read");
+}
+
+/// `probe` builds `t = {m, 1}` in its first entry, which escapes `m` unless
+/// that entry never returns; every path from it then ends in `exit`.
+fn modes_handed_to_a_probe_whose_every_exit_is(exit: &str) -> Vec<Vec<OwnershipMode>> {
+    modes_handed_to_probe(&format!("def probe(m) do\n  t = {{m, 1}}\n{exit}\nend"), "unknown()")
+}
+
+#[test]
+fn a_parameter_stored_by_an_entry_that_ends_in_a_throw_is_borrowed() {
+    let modes = modes_handed_to_a_probe_whose_every_exit_is("  throw(t)");
+    assert!(
+        every_call_is(modes.clone(), Transfer),
+        "a throw ends the entry: {modes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_stored_by_an_entry_whose_only_other_path_is_unreachable_is_borrowed() {
+    let modes = modes_handed_to_probe(
+        "def probe(m) do\n  t = {m, 1}\n  case m do\n    %{a: _} -> throw(t)\n    _ -> t\n  end\nend",
+        "%{a: 1}",
+    );
+    assert!(
+        every_call_is(modes.clone(), Transfer),
+        "for a map literal the second arm is pruned to unreachable: {modes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_stored_by_a_dispatch_whose_arms_all_raise_is_borrowed() {
+    let modes = modes_handed_to_a_probe_whose_every_exit_is(
+        "  case m do\n    %{} -> throw(t)\n    _ -> throw({:other, t})\n  end",
+    );
+    assert!(
+        every_call_is(modes.clone(), Transfer),
+        "every arm ends in a throw: {modes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_stored_by_a_dispatch_with_no_arms_and_a_raising_last_resort_is_borrowed() {
+    let modes = modes_handed_to_a_probe_whose_every_exit_is("  case m do\n    :never -> throw(t)\n  end");
+    assert!(
+        every_call_is(modes.clone(), Transfer),
+        "the only other exit is the CaseClauseError: {modes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_stored_before_a_call_that_never_returns_is_borrowed() {
+    let modes = modes_handed_to_probe(
+        "def probe(m) do\n  t = {m, 1}\n  fail(t)\nend\n\
+         def fail(x), do: throw(x)",
+        "unknown()",
+    );
+    assert!(
+        every_call_is(modes.clone(), Transfer),
+        "fail never returns, so the tuple of m is no escape: {modes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_stored_by_an_if_whose_branches_all_raise_is_borrowed() {
+    let modes = modes_handed_to_probe(
+        "def probe(m) do\n  c = String.to_integer(\"1\") == 1\n  t = {m, 1}\n  if c, do: throw(t), else: throw({:many, t})\nend",
+        "unknown()",
+    );
+    assert!(every_call_is(modes.clone(), Transfer), "both branches raise: {modes:?}");
+}
+
+#[test]
+fn a_parameter_stored_by_a_try_whose_body_and_handler_both_raise_is_borrowed() {
+    let modes = modes_handed_to_a_probe_whose_every_exit_is(
+        "  try do\n    throw(t)\n  catch\n    _ -> throw({:handler, t})\n  end",
+    );
+    assert!(
+        every_call_is(modes.clone(), Transfer),
+        "neither the body nor the handler returns: {modes:?}"
+    );
+}
+
+#[test]
+fn a_parameter_stored_on_the_branch_that_returns_stays_marked() {
+    let modes = modes_handed_to_probe(
+        "def probe(m) do\n  c = String.to_integer(\"1\") == 1\n  t = {m, 1}\n  if c, do: throw(t), else: t\nend",
+        "unknown()",
+    );
+    assert!(
+        every_call_is(modes.clone(), Share),
+        "one branch returns the tuple, so the escape stands: {modes:?}"
+    );
 }

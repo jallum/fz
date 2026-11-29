@@ -3,8 +3,10 @@
 //! A parameter is borrowed when the specialized body does nothing with it but
 //! look: a dispatch or guard test, an extern argument, or an argument handed to
 //! a callee parameter that is itself borrowed. It is never returned, stored,
-//! captured, used as an update base, named by a raise or passed to a closure
-//! call. A function head that binds a part of a parameter (`{a, _}`, `[h | t]`)
+//! captured, used as an update base or passed to a closure call, except on a
+//! path whose result is `none`: a raise, a dispatch's last resort or a call that
+//! never returns hands control nowhere, so what it does with a parameter is not
+//! an escape. A function head that binds a part of a parameter (`{a, _}`, `[h | t]`)
 //! hands the body a value derived from it, which this module does not follow:
 //! that parameter is not borrowed. A head that only tests a parameter, or binds
 //! it whole, leaves it judged by its uses. Anything this module
@@ -13,18 +15,14 @@
 //! answer toward "borrowed".
 //!
 //! The answer is per executable, because the executable's key decides which
-//! clauses the body keeps: `Kernel.map_size/1` keyed by a map keeps one clause
-//! that calls an extern, and keyed by `any` also keeps the clause that stores
-//! its argument in a `BadMapError`.
+//! clauses the body keeps.
 
 use super::super::artifact::{BorrowedParams, MaterializedExecutable};
 use super::super::body::{
-    LoweredBody, LoweredClause, LoweredStep, LoweredTail, SubjectOriginRoot, SubjectOwner, ValueId, ValueRole,
-    outcome_argument_subjects, step_used_values, tail_used_values,
+    ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail, SubjectOriginRoot,
+    SubjectOwner, ValueId, ValueRole, outcome_argument_subjects, step_used_values, tail_used_values,
 };
 use super::super::identity::ExecutableKey;
-use super::super::types::Ty;
-use crate::dispatch_matrix::pattern::{FieldTerm, LastResort, PatternDispatchPlan, ReasonTerm};
 use crate::fast_hash::HashMap;
 
 /// The parameters of `materialized` that are only read. `callee_borrowed`
@@ -75,31 +73,47 @@ fn param_uses(materialized: &MaterializedExecutable) -> Option<Vec<ParamUse>> {
         }
         walk.head_bindings(&materialized.body, index as u32, clause);
     }
-    if let Some(dispatch) = &materialized.entry_dispatch {
-        walk.escape_leading(last_resort_reach(dispatch.plan()));
-    }
-    for entry in entries {
+    let diverging = diverging_entries(materialized, entries);
+    for (index, entry) in entries.iter().enumerate() {
+        if diverging[index] {
+            continue;
+        }
         entry.steps.iter().for_each(|step| walk.step(step));
         walk.tail(materialized, &entry.tail);
     }
     Some(walk.uses)
 }
 
-/// How many leading inputs of a plan its last resort may put in a raise.
-fn last_resort_reach(plan: &PatternDispatchPlan<Ty>) -> usize {
-    match &plan.last_resort {
-        None => 0,
-        Some(LastResort::Raise) => 2,
-        Some(LastResort::Reraise) => 3,
-        Some(LastResort::Exception { fields, reason, .. }) => {
-            let in_reason = |reason: &ReasonTerm| match reason {
-                ReasonTerm::Atom(_) => false,
-                ReasonTerm::Tuple(elements) => elements.contains(&FieldTerm::Subject),
-            };
-            let names_subject =
-                fields.iter().any(|(_, term)| *term == FieldTerm::Subject) || reason.as_ref().is_some_and(in_reason);
-            usize::from(names_subject)
+/// The entries whose every path ends in a raise or a call that never returns:
+/// their result is `none`, so control never leaves them for the caller's
+/// continuation, and what they do with a parameter is not an escape.
+fn diverging_entries(materialized: &MaterializedExecutable, entries: &[LoweredEntry]) -> Vec<bool> {
+    let mut diverges = vec![false; entries.len()];
+    loop {
+        let grown = (0..entries.len())
+            .filter(|index| !diverges[*index] && tail_diverges(materialized, &entries[*index].tail, &diverges))
+            .collect::<Vec<_>>();
+        if grown.is_empty() {
+            return diverges;
         }
+        grown.into_iter().for_each(|index| diverges[index] = true);
+    }
+}
+
+fn tail_diverges(materialized: &MaterializedExecutable, tail: &LoweredTail, diverges: &[bool]) -> bool {
+    let entry_diverges = |entry: &ControlEntryId| diverges[entry.as_u32() as usize];
+    match tail {
+        LoweredTail::Unreachable => true,
+        LoweredTail::If {
+            then_entry, else_entry, ..
+        } => entry_diverges(then_entry) && entry_diverges(else_entry),
+        LoweredTail::Try { body, handler, .. } => entry_diverges(body) && entry_diverges(handler),
+        LoweredTail::Dispatch { dispatch, .. } => dispatch.successors().all(|entry| entry_diverges(&entry)),
+        LoweredTail::DirectCall { callsite, .. } | LoweredTail::ClosureCall { callsite, .. } => materialized
+            .call_edges
+            .get(callsite)
+            .is_some_and(|edge| edge.target().never_returns()),
+        LoweredTail::Value { .. } | LoweredTail::Receive(_) => false,
     }
 }
 
@@ -142,13 +156,6 @@ impl ParamWalk {
         }
     }
 
-    fn escape_leading(&mut self, count: usize) {
-        self.uses
-            .iter_mut()
-            .take(count)
-            .for_each(|usage| *usage = ParamUse::Escapes);
-    }
-
     fn step(&mut self, step: &LoweredStep) {
         match step {
             // Their results are scalars or booleans; a read.
@@ -182,9 +189,8 @@ impl ParamWalk {
                 dispatch,
             } => {
                 let binds_a_part = outcome_argument_subjects(&dispatch.outcomes).next().is_some();
-                let reach = last_resort_reach(&dispatch.plan);
-                for (index, input) in inputs.iter().enumerate() {
-                    if binds_a_part || dispatch.map_base.is_some() || index < reach {
+                for input in inputs {
+                    if binds_a_part || dispatch.map_base.is_some() {
                         self.escape(input);
                     }
                 }
