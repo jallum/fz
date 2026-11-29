@@ -1,0 +1,15 @@
+#---
+# purpose: "an empty last clause followed by a comment line and then end is still an empty clause: it evaluates to nil and warns at its ->"
+# oracle: self
+# oracle.stamp: 73a4bd5406fd4830
+#---
+defmodule Main do
+  def main() do
+    f = fn ->
+      # nothing to do here
+    end
+    IO.inspect(f.(), label: "fn")
+  end
+end
+
+Main.main()

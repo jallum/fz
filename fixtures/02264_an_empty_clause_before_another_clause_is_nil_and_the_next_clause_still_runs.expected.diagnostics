@@ -1,0 +1,7 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02264_an_empty_clause_before_another_clause_is_nil_and_the_next_clause_still_runs.fz:3:14
+   |
+3 |     f = fn 1 -> ; 2 -> :b end
+   |              ^^
+   |
+

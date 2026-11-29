@@ -1,0 +1,8 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02269_a_warning_for_an_empty_clause_is_kept_when_a_later_syntax_error_stops_the_file.fz:3:12
+   |
+3 |     f = fn -> end
+   |            ^^
+   |
+
+error[parse/expected-token]

@@ -1,0 +1,13 @@
+#---
+# purpose: "a parenthesised clause list, which is how case 1, do: (...) spells its clauses, reads an empty -> body as nil and warns at the ->"
+# oracle: self
+# oracle.stamp: 0d00429a4368adb6
+#---
+defmodule Main do
+  def main() do
+    IO.inspect(case(1, do: (1 -> )), label: "one clause")
+    IO.inspect(case(1, do: (1 -> ; _ -> 2)), label: "two clauses")
+  end
+end
+
+Main.main()

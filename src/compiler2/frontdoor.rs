@@ -3,7 +3,10 @@ use std::fmt::{self, Display, Formatter};
 use std::mem::discriminant;
 use std::rc::Rc;
 
-use crate::diag::{Diagnostic, codes::PARSE_EXPECTED_TOKEN};
+use crate::diag::{
+    Diagnostic,
+    codes::{PARSE_EMPTY_CLAUSE_BODY, PARSE_EXPECTED_TOKEN},
+};
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::parser::lexer::{Lexer, Sigil, SigilPiece, Tok, Token, is_infix_only_continuation, keyword_spelling};
 use crate::source::{SourceVersion, Span};
@@ -57,7 +60,10 @@ pub fn parse_quoted_program<T: RawSpanTelemetry + ?Sized>(
     let tokens = Lexer::with_source_version_and_name(&source.bytes, source_version, source_name)
         .tokenize(tel)
         .map_err(|error| FrontDoorError::syntax(error.msg, error.span))?;
-    FrontDoorParser::new(&tokens).parse_program()
+    let mut parser = FrontDoorParser::new(&tokens);
+    let root = parser.parse_program();
+    crate::diag::driver::emit_through(tel, &parser.warnings);
+    root
 }
 
 struct FrontDoorParser<'t> {
@@ -69,6 +75,7 @@ struct FrontDoorParser<'t> {
     emit_type_payloads: bool,
     comma_bound: bool,
     saw_no_parens_call: bool,
+    warnings: Vec<Diagnostic>,
 }
 
 /// What a clause head looks like and how its lines are told apart from body
@@ -210,10 +217,11 @@ impl<'t> FrontDoorParser<'t> {
             emit_type_payloads: true,
             comma_bound: false,
             saw_no_parens_call: false,
+            warnings: Vec::new(),
         }
     }
 
-    fn parse_program(mut self) -> Result<QuotedSourceRoot, FrontDoorError> {
+    fn parse_program(&mut self) -> Result<QuotedSourceRoot, FrontDoorError> {
         let items = self.parse_items_until(&[Tok::Eof], &[], Self::parse_file_item)?;
         self.builder
             .root(self.builder.list(&items)?)
@@ -2108,17 +2116,9 @@ impl<'t> FrontDoorParser<'t> {
         let mut head = first;
         loop {
             self.expect(&Tok::Arrow, "`->`")?;
-            let end = self.with_comma_unbound(|parser| {
-                let first_line = parser.parse_expr(module_path, scope)?;
-                parser.parse_block_lines(
-                    Some(first_line),
-                    terminators,
-                    kind.missing_separator(),
-                    Some(kind),
-                    module_path,
-                    scope,
-                )
-            })?;
+            let arrow = self.prev_span();
+            let end = self
+                .with_comma_unbound(|parser| parser.parse_clause_body(kind, arrow, terminators, module_path, scope))?;
             let meta = self.meta(head.span.merge(end.span))?;
             clauses.push(self.builder.call("->", &meta, &[head.patterns, end.body])?);
             match end.next_head {
@@ -2126,6 +2126,69 @@ impl<'t> FrontDoorParser<'t> {
                 None => return Ok(clauses),
             }
         }
+    }
+
+    /// The body after a clause's `->`. A body that is missing, or is only a
+    /// `;`, is the empty `__block__` with Elixir's warning; a `;` directly
+    /// before the next head ends the empty body and hands that head on.
+    fn parse_clause_body(
+        &mut self,
+        kind: ClauseKind,
+        arrow: Span,
+        terminators: &[Tok],
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<BlockEnd, FrontDoorError> {
+        self.skip_newlines();
+        let had_semi = self.peek_is(&Tok::Semi);
+        if had_semi {
+            self.skip_eoe()?;
+        }
+        if terminators.iter().any(|t| self.peek_is(t)) {
+            return self.empty_clause_body(arrow);
+        }
+        if had_semi {
+            return self.empty_clause_body_before_next_head(kind, arrow, module_path, scope);
+        }
+        let first_line = self.parse_expr(module_path, scope)?;
+        self.parse_block_lines(
+            Some(first_line),
+            terminators,
+            kind.missing_separator(),
+            Some(kind),
+            module_path,
+            scope,
+        )
+    }
+
+    fn empty_clause_body_before_next_head(
+        &mut self,
+        kind: ClauseKind,
+        arrow: Span,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<BlockEnd, FrontDoorError> {
+        let ClauseLine::Head(next) = self.parse_clause_line(kind, module_path, scope)? else {
+            return self.err("unexpected token after empty clause body");
+        };
+        let mut end = self.empty_clause_body(arrow)?;
+        end.next_head = Some(next);
+        Ok(end)
+    }
+
+    fn empty_clause_body(&mut self, arrow: Span) -> Result<BlockEnd, FrontDoorError> {
+        self.warnings.push(Diagnostic::warning(
+            PARSE_EMPTY_CLAUSE_BODY,
+            "an expression is always required on the right side of ->. Please provide a value after ->",
+            arrow,
+        ));
+        let meta = self.meta(arrow)?;
+        let body = self.builder.call("__block__", &meta, &[])?;
+        Ok(BlockEnd {
+            body,
+            span: arrow,
+            next_head: None,
+        })
     }
 
     /// Reads one line of a clause body and says whether it is a body line or

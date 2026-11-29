@@ -1,0 +1,14 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02266_an_empty_clause_in_a_parenthesised_clause_list_is_nil_and_warns.fz:3:31
+   |
+3 |     IO.inspect(case(1, do: (1 -> )), label: "one clause")
+   |                               ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02266_an_empty_clause_in_a_parenthesised_clause_list_is_nil_and_warns.fz:4:31
+   |
+4 |     IO.inspect(case(1, do: (1 -> ; _ -> 2)), label: "two clauses")
+   |                               ^^
+   |
+

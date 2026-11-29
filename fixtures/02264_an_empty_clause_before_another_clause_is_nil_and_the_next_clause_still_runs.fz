@@ -1,0 +1,13 @@
+#---
+# purpose: "an empty fn clause ended by a semicolon leaves the next clause intact: the first clause gives nil and the second its value, with one warning at the first ->"
+# oracle: self
+# oracle.stamp: 8ed9f30843c2a99d
+#---
+defmodule Main do
+  def main() do
+    f = fn 1 -> ; 2 -> :b end
+    IO.inspect({f.(1), f.(2)}, label: "fn")
+  end
+end
+
+Main.main()

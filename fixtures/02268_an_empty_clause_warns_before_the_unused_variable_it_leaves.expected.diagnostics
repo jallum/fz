@@ -1,0 +1,14 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02268_an_empty_clause_warns_before_the_unused_variable_it_leaves.fz:3:22
+   |
+3 |     IO.inspect((fn x -> end).(1), label: "unused")
+   |                      ^^
+   |
+
+warning[lower/unused-variable]: variable "x" is unused (if the variable is not meant to be used, prefix it with an underscore)
+  --> fixtures/02268_an_empty_clause_warns_before_the_unused_variable_it_leaves.fz:3:20
+   |
+3 |     IO.inspect((fn x -> end).(1), label: "unused")
+   |                    ^
+   |
+
