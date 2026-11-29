@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T00:30:16Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": ":string.length/1 and :string.next_grapheme/1 are defined, as in OTP",
   "type": "feature",
-  "updated_at": "2026-11-29T00:30:16Z"
+  "updated_at": "2026-11-29T00:30:17Z"
 }
