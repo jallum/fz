@@ -30,6 +30,7 @@ use crate::handler_stack::HandlerStack;
 use crate::heap::{Collected, GcStats, Heap, RootForwarder, Roots, SIZE_TABLE, SchemaRegistry};
 use crate::mailbox::Mailbox;
 use crate::park::ParkRecord;
+use crate::relations::Relations;
 
 pub const DEFAULT_REDUCTIONS_PER_QUANTUM: i32 = 4000;
 pub const YIELD_REASON_REDUCTIONS: u8 = 1 << 0;
@@ -117,6 +118,9 @@ pub struct Process {
     /// ended with: the fallback handler is running to word the error, and
     /// `fz_end_uncaught` ends the process from that reason.
     pub fallback_running: bool,
+    /// The monitors this process holds and the monitors on it, allocated when
+    /// the first one is made. See [`Relations`].
+    pub relations: Option<Box<Relations>>,
     /// Node-global state shared by every Process in this execution context:
     /// the atom table and the per-fn frame-size table. Cloned (`Rc`) into each
     /// process, so spawn is a pointer copy, not a table copy. The atom table is
@@ -947,6 +951,7 @@ impl Process {
         self.delivery.get_mut().clear();
         self.mailbox.clear();
         self.handlers.clear();
+        self.relations = None;
         self.heap.release_all();
     }
 
@@ -982,6 +987,7 @@ impl Process {
             exit_reason: None,
             exit_class: ExitClass::Normal,
             fallback_running: false,
+            relations: None,
             atom_key_hashes: node.atom_key_hashes_at(),
             atom_name_prefixes: node.atom_name_prefixes_at(),
             node,
@@ -1051,6 +1057,11 @@ impl Process {
         self.exit_reason = Some(reason);
         self.exit_class = ExitClass::Error;
         self.fallback_running = true;
+    }
+
+    /// This process's relations, made empty on first use.
+    pub fn relations_mut(&mut self) -> &mut Relations {
+        self.relations.get_or_insert_with(Box::default)
     }
 
     /// Whether the process ended: its reason is final.

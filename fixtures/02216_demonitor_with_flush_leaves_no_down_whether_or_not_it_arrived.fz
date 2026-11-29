@@ -1,0 +1,25 @@
+#---
+# purpose: "demonitor with :flush leaves no :DOWN for the monitor in the mailbox, whether or not it had arrived"
+# oracle: self
+# oracle.stamp: 0b511ad5ff0dffd8
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    {pid, ref} = spawn_monitor(fn ->
+      send(me, :ending)
+      exit(:bye)
+    end)
+    receive do
+      :ending -> :ok
+    end
+    IO.inspect(Process.demonitor(ref, [:flush]))
+    receive do
+      {:DOWN, ^ref, :process, ^pid, why} -> IO.inspect({:kept, why})
+    after
+      0 -> IO.inspect(:flushed)
+    end
+  end
+end
+
+Main.main()

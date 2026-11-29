@@ -1,0 +1,12 @@
+
+HH:MM:SS.mmm [error] Process #PID<0.2.0> raised an exception
+** (RuntimeError) boom
+
+HH:MM:SS.mmm [error] Process #PID<0.3.0> raised an exception
+** (ErlangError) Erlang error: {:nocatch, :t}
+
+HH:MM:SS.mmm [error] Process #PID<0.4.0> raised an exception
+** (MatchError) no match of right hand side value:
+
+    :b
+

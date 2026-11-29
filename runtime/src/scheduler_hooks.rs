@@ -37,6 +37,15 @@ pub type SpawnHook = extern "C" fn(sender: *mut Process, scheduler: *mut (), clo
 pub type SendHook =
     extern "C" fn(sender: *mut Process, scheduler: *mut (), receiver_pid: u32, msg_word: u64, msg_kind: u64);
 
+/// The monitor hook: `watcher`, the running process, monitors process `target`
+/// under `reference`. The scheduler queues the request on the target, or
+/// answers it at once when the target has ended.
+pub type MonitorHook = extern "C" fn(watcher: *mut Process, scheduler: *mut (), target: u32, reference: u64);
+
+/// The demonitor hook: `watcher`, the running process, stops monitoring under
+/// `reference`.
+pub type DemonitorHook = extern "C" fn(watcher: *mut Process, scheduler: *mut (), reference: u64);
+
 /// The liveness hook: whether `pid` names a process that has not exited. A pid
 /// names one process, so a pid whose slot a later process took is not alive.
 pub type AliveHook = extern "C" fn(scheduler: *mut (), pid: u32) -> bool;

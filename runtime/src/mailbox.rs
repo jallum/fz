@@ -71,6 +71,14 @@ impl Mailbox {
         Ok(None)
     }
 
+    /// Remove the message at `index` and give back its block: nothing will
+    /// read it.
+    pub fn discard(&mut self, index: usize) {
+        self.queue
+            .remove(index)
+            .expect("the mailbox discards a message it holds");
+    }
+
     /// Remove the message at `index`: its block joins `heap`, young. An empty
     /// segment adds no block.
     pub fn take(&mut self, index: usize, heap: &mut Heap) {

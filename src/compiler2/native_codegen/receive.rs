@@ -151,6 +151,26 @@ pub(crate) fn clause_argument_subjects(fz_module: &Module, clause: &ReceiveClaus
         .collect()
 }
 
+/// The tuple arities a receive's patterns ask about. A message built by the
+/// runtime, such as a `:DOWN`, is a tuple of an arity no compiled code need
+/// build, so the receive that matches it must have its schema registered.
+pub(crate) fn receive_tuple_arities(dispatch: &ReceiveDispatchPlan) -> std::collections::BTreeSet<usize> {
+    let mut arities = std::collections::BTreeSet::new();
+    for node in &dispatch.graph.nodes {
+        let DispatchNode::Test { predicate, .. } = node else {
+            continue;
+        };
+        match &predicate.region {
+            Region::TupleArity(arity) => {
+                arities.insert(*arity as usize);
+            }
+            Region::Type(ty) => arities.extend(ty.tuple_arities_at_every_depth()),
+            _ => {}
+        }
+    }
+    arities
+}
+
 /// The roots of a clause: what its matcher writes and its projector reads.
 pub(crate) fn clause_roots(fz_module: &Module, dispatch: &ReceiveDispatchPlan, clause: &ReceiveClause) -> OutcomeRoots {
     dispatch.outcome_roots(clause_argument_subjects(fz_module, clause))

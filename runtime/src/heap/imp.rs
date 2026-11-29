@@ -479,6 +479,27 @@ impl Heap {
         p
     }
 
+    /// A tuple of `elements`, each a value that already exists. A list among
+    /// them becomes shared, since the tuple now holds it too.
+    pub fn alloc_tuple(&mut self, elements: &[AnyValue]) -> AnyValue {
+        let schema = self.schemas.borrow_mut().tuple(elements.len());
+        let object = self.alloc_struct(schema);
+        let layout = SlotLayout::of(elements.len());
+        for (index, element) in elements.iter().enumerate() {
+            // SAFETY: the tuple is unpublished and the offsets are the layout's.
+            unsafe {
+                self.store_struct_field(
+                    object,
+                    SlotLayout::slot_offset(index),
+                    layout.kind_offset(index),
+                    *element,
+                )
+            }
+            .expect("a tuple element is a live value");
+        }
+        AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("a tuple ref"))
+    }
+
     /// A struct of `size` bytes whose first word is `header` (see
     /// `SchemaRegistry::struct_header`) and whose payload is not yet written. The caller stores every slot and kind byte
     /// before the object can be read. A collection only runs between quanta,

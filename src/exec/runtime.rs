@@ -30,20 +30,19 @@ use crate::ir_codegen::{CompiledModule, PidId, Process, ProcessState};
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 use fz_runtime::any_value::{AnyValueRef, Stored};
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV};
+use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
 use fz_runtime::pinned_abi::call2;
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::Disposition;
-use fz_runtime::sched::{
-    ProbeOutcome, deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, probe_sender, self_send,
-    spawn_copying_closure,
-};
+use fz_runtime::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
 use fz_runtime::sched_core::{
     Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
 use fz_runtime::telemetry::{
     ALLOC_SITE, EXECUTION_READY, GC, PROCESS_EXITED, RAISE, REUSE_SITE, RUN_ENDED, Raise, RaiseRecord, RunEnded,
-    RuntimeEvent, SCHEDULER_SLEPT, SEND_PROBE, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED, report_sites,
+    RuntimeEvent, SCHEDULER_SLEPT, SEND_PROBE, SIGNAL, SignalEvent, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED,
+    report_sites,
 };
 use fz_runtime::timer::TimerId;
 #[cfg(test)]
@@ -95,6 +94,7 @@ pub fn emit_runtime_event<T: Telemetry + ?Sized>(tel: &T, event: RuntimeEvent<'_
         RuntimeEvent::TimerFired(fired) => tel.raw_event1(&TIMER_FIRED, &fired),
         RuntimeEvent::TimerCancelled(cancelled) => tel.raw_event1(&TIMER_CANCELLED, &cancelled),
         RuntimeEvent::SendProbe(probe) => tel.raw_event1(&SEND_PROBE, probe),
+        RuntimeEvent::Signal(signal) => tel.raw_event1(&SIGNAL, &signal),
         RuntimeEvent::Raise(raise) => {
             if tel.is_raw_event_enabled(&RAISE) {
                 tel.raw_event1(&RAISE, &RaiseRecord::of(raise));
@@ -146,11 +146,17 @@ extern "C" fn send_hook_thunk<T: Telemetry + ?Sized>(
     msg_word: u64,
     msg_kind: u64,
 ) {
+    assert!(
+        !scheduler.is_null(),
+        "send() called with no scheduler in the execution context"
+    );
+    assert!(!sender.is_null(), "send() called with no sender process");
+    let rt = unsafe { &mut *(scheduler as *mut Runtime<'_, T>) };
     let msg = Stored {
         word: msg_word,
         kind: msg_kind,
     };
-    send_via::<T>(sender, scheduler, receiver_pid, msg);
+    rt.send(unsafe { &mut *sender }, receiver_pid, msg);
 }
 
 /// fz-ul4.29.5: called from fz_spawn (runtime FFI) to enqueue a new task
@@ -164,39 +170,6 @@ pub fn spawn_closure_via<T: Telemetry + ?Sized>(sender: *mut Process, scheduler:
     );
     let rt = unsafe { &mut *(scheduler as *mut Runtime<'_, T>) };
     rt.spawn_closure(sender, closure_bits)
-}
-
-/// fz-ul4.19.3: called from fz_send (ir_codegen.rs FFI) to deliver a
-/// message. Deep-copies `msg` from the sender's heap (= current_process's
-/// heap) into the receiver's heap and hands it to `sched::probe_sender`, which
-/// mailboxes it and wakes the receiver when it completes the receive the
-/// receiver is waiting on.
-///
-/// Sender and receiver are distinct Processes — the sender is currently
-/// running (its Box<Process> has been taken OUT of the registry by
-/// run_until_idle), the receiver is sitting in the registry. No borrow
-/// conflict. The sender matches and copies on its own heap and queues the
-/// gift on the receiver; the receiver's heap is untouched until it runs.
-pub fn send_via<T: Telemetry + ?Sized>(sender: *mut Process, scheduler: *mut (), receiver_pid: PidId, msg: Stored) {
-    assert!(
-        !scheduler.is_null(),
-        "send() called with no scheduler in the execution context"
-    );
-    let rt = unsafe { &mut *(scheduler as *mut Runtime<'_, T>) };
-    assert!(!sender.is_null(), "send() called with no sender process");
-    let sender = unsafe { &mut *sender };
-    if sender.pid == receiver_pid {
-        self_send(sender, msg);
-        return;
-    }
-    let Some(receiver) = rt.tasks.get_mut(receiver_pid) else {
-        return;
-    };
-    let probe = probe_sender(sender, receiver, msg);
-    emit_runtime_event(rt.tel, RuntimeEvent::SendProbe(&probe));
-    if probe.outcome == ProbeOutcome::Hit {
-        rt.core.make_runnable(receiver_pid, &mut receiver.state);
-    }
 }
 
 impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
@@ -310,6 +283,8 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             output_context: output.as_ptr(),
             spawn: Some(spawn_hook_thunk::<T>),
             send: Some(send_hook_thunk::<T>),
+            monitor: Some(monitor_hook::<Self>()),
+            demonitor: Some(demonitor_hook::<Self>()),
             alive: Some(alive_hook_thunk::<T>),
             fault: Some(fz_runtime::failure::STDERR_FAULT_HOOK),
             halt: Some(halt_hook::<Self>()),
@@ -332,7 +307,10 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             debug_assert!(!task.ctx.is_null(), "task.ctx installed before dispatch");
             // Gifts queued by senders become this heap's before any code
             // runs; a matched receive becomes the runnable closure here.
-            deliver_in_queue(task);
+            let pid = task.pid;
+            deliver_in_queue(task, |signal| {
+                self.observe(RuntimeEvent::Signal(SignalEvent::handled(signal, pid)))
+            });
             self.compiled.run_quantum(task);
             match end_quantum(self, task) {
                 Disposition::Requeue => {
@@ -364,6 +342,10 @@ impl<T: Telemetry + ?Sized> Drop for Runtime<'_, T> {
 impl<T: Telemetry + ?Sized> Scheduler for Runtime<'_, T> {
     fn core(&mut self) -> &mut SchedulingCore {
         &mut self.core
+    }
+
+    fn tasks(&mut self) -> &mut ProcTable {
+        &mut self.tasks
     }
 
     fn wake_expired(&mut self, pid: PidId, timer: TimerId) {

@@ -1,0 +1,5 @@
+:normal
+:boom
+:normal
+:shutdown
+{:shutdown, 1}

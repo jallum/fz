@@ -28,19 +28,17 @@ use crate::any_value::{AnyValueRef, Stored};
 use crate::exec_ctx::{Argv, ExecCtx};
 use crate::function_denotation::decode_closure_denotations;
 use crate::heap::{Schema, SchemaRegistry, pool_outstanding_blocks};
+use crate::monitor::{demonitor_hook, monitor_hook};
 use crate::output::{OutputSink as _, STDOUT_OUTPUT};
 use crate::pinned_abi::{call1, call2};
 use crate::proc_table::ProcTable;
 use crate::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Disposition, Node, Process, ProcessState};
-use crate::sched::{
-    ProbeOutcome, deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, probe_sender, self_send,
-    spawn_copying_closure,
-};
+use crate::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
 use crate::sched_core::{
     MAIN_PID, Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
 use crate::site_table::{SiteTable, decode_sites};
-use crate::telemetry::{RunEnded, RuntimeEvent, report_sites, write_line};
+use crate::telemetry::{RunEnded, RuntimeEvent, SignalEvent, report_sites, write_line};
 use crate::timer::TimerId;
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char};
@@ -355,6 +353,8 @@ pub extern "C" fn fz_aot_setup(
             halt: Some(halt_hook::<AotScheduler>()),
             spawn: Some(aot_spawn_hook),
             send: Some(aot_send_hook),
+            monitor: Some(monitor_hook::<AotScheduler>()),
+            demonitor: Some(demonitor_hook::<AotScheduler>()),
             alive: Some(aot_alive_hook),
             timer_schedule: Some(timer_schedule_hook::<AotScheduler>()),
             timer_cancel: Some(timer_cancel_hook::<AotScheduler>()),
@@ -500,14 +500,14 @@ extern "C" fn aot_spawn_hook(sender: *mut Process, scheduler: *mut (), closure_b
     pid
 }
 
-/// Send hook. A self-send is a mailbox push on the sender's own heap. Every
-/// other arrival routes through `sched::probe_sender`, which matches and
-/// copies on the sender and queues the gift on the receiver; a matched
-/// waiting receiver is made runnable through the scheduling core.
+/// Liveness hook: whether `pid` names a process that has not exited.
 extern "C" fn aot_alive_hook(scheduler: *mut (), pid: u32) -> bool {
     unsafe { (*(scheduler as *mut AotScheduler)).tasks.get(pid).is_some() }
 }
 
+/// Send hook: the scheduler's own `send`, which is a mailbox push for a
+/// self-send and otherwise matches and copies on the sender, queues the gift on
+/// the receiver and makes a matched receiver runnable.
 extern "C" fn aot_send_hook(
     sender_ptr: *mut Process,
     scheduler: *mut (),
@@ -520,20 +520,7 @@ extern "C" fn aot_send_hook(
         kind: msg_kind,
     };
     assert!(!sender_ptr.is_null(), "aot_send_hook: no sender process");
-    let sched = scheduler as *mut AotScheduler;
-    let Some(task) = (unsafe { (*sched).tasks.get_mut(receiver_pid) }) else {
-        return;
-    };
-    if task.pid == unsafe { (*sender_ptr).pid } {
-        self_send(task, msg);
-        return;
-    }
-    let sender = unsafe { &mut *sender_ptr };
-    let probe = probe_sender(sender, task, msg);
-    unsafe { (*sched).observe(RuntimeEvent::SendProbe(&probe)) };
-    if probe.outcome == ProbeOutcome::Hit {
-        unsafe { (*sched).core.make_runnable(receiver_pid, &mut task.state) };
-    }
+    unsafe { &mut *(scheduler as *mut AotScheduler) }.send(unsafe { &mut *sender_ptr }, receiver_pid, msg);
 }
 
 /// Run main and all spawned processes via the cooperative run-queue, then
@@ -656,7 +643,9 @@ fn dispatch_quantum(sched: *mut AotScheduler, pid: u32, addrs: &ShimAddrs) {
     };
     // Gifts queued by senders become this heap's before any code runs; a
     // matched receive becomes the runnable closure here.
-    deliver_in_queue(unsafe { &mut *proc_ptr });
+    deliver_in_queue(unsafe { &mut *proc_ptr }, |signal| {
+        unsafe { &mut *sched }.observe(RuntimeEvent::Signal(SignalEvent::handled(signal, pid)))
+    });
 
     // One re-entry verb: resume the task's `runnable` closure (a fresh entry
     // thunk for a spawned task / main, or a continuation for a receive or
@@ -674,6 +663,10 @@ fn dispatch_quantum(sched: *mut AotScheduler, pid: u32, addrs: &ShimAddrs) {
 impl Scheduler for AotScheduler {
     fn core(&mut self) -> &mut SchedulingCore {
         &mut self.core
+    }
+
+    fn tasks(&mut self) -> &mut ProcTable {
+        &mut self.tasks
     }
 
     fn wake_expired(&mut self, pid: u32, timer: TimerId) {

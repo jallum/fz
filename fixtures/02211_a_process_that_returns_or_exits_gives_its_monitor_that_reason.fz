@@ -1,0 +1,23 @@
+#---
+# purpose: "a monitored process that returns or exits gives its monitor the reason it ended with"
+# oracle: self
+# oracle.stamp: 5257dff33899e560
+#---
+defmodule Main do
+  def reason_of(fun) do
+    {pid, ref} = spawn_monitor(fun)
+    receive do
+      {:DOWN, ^ref, :process, ^pid, reason} -> reason
+    end
+  end
+
+  def main() do
+    IO.inspect(reason_of(fn -> :done end))
+    IO.inspect(reason_of(fn -> exit(:boom) end))
+    IO.inspect(reason_of(fn -> exit(:normal) end))
+    IO.inspect(reason_of(fn -> exit(:shutdown) end))
+    IO.inspect(reason_of(fn -> exit({:shutdown, 1}) end))
+  end
+end
+
+Main.main()

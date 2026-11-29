@@ -1,0 +1,26 @@
+#---
+# purpose: "a selective receive on a monitor's :DOWN takes it past other waiting mail"
+# oracle: self
+# oracle.stamp: 31c5b48e37a94c75
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    {pid, ref} = spawn_monitor(fn ->
+      send(me, :noise)
+      send(me, {:more, 1})
+      exit(:bye)
+    end)
+    receive do
+      {:DOWN, ^ref, :process, ^pid, why} -> IO.inspect({:down, why})
+    end
+    receive do
+      :noise -> IO.inspect(:noise)
+    end
+    receive do
+      {:more, n} -> IO.inspect({:more, n})
+    end
+  end
+end
+
+Main.main()

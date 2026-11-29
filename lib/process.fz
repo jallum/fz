@@ -15,4 +15,76 @@ defmodule Process do
   def alive?(pid), do: fz_process_alive(pid)
 
   extern "fz" defp fz_process_alive(pid) :: boolean
+
+  @doc """
+  Starts monitoring the process `pid` and returns the monitor's reference. When
+  that process ends, for any reason, the caller is sent
+  `{:DOWN, reference, :process, pid, reason}`, once, after every message the
+  process sent before it. A `pid` that has already ended is answered at once
+  with the reason `:noproc`. A process that monitors itself is never sent
+  anything.
+
+  ## Examples
+
+      pid = spawn(fn -> exit(:bye) end)
+      ref = Process.monitor(pid)
+      receive do
+        {:DOWN, ^ref, :process, ^pid, reason} -> reason
+      end
+      #=> :bye
+
+  """
+  @spec monitor(pid) :: ref
+  def monitor(pid), do: fz_process_monitor(pid)
+
+  extern "fz" defp fz_process_monitor(pid) :: ref
+
+  @doc """
+  Gives up the monitor `reference` and returns `true`. No `:DOWN` for it
+  arrives after this returns, though one that arrived before stays in the
+  mailbox. A reference that names no monitor changes nothing.
+
+  ## Examples
+
+      ref = Process.monitor(spawn(fn -> :ok end))
+      Process.demonitor(ref)
+      #=> true
+
+  """
+  @spec demonitor(ref) :: true
+  def demonitor(reference), do: demonitor(reference, [])
+
+  @doc """
+  Gives up the monitor `reference` and returns `true`. With `:flush` in
+  `options`, a `:DOWN` for it that already arrived leaves the mailbox. Any other
+  option raises `ArgumentError`.
+
+  ## Examples
+
+      Process.demonitor(make_ref(), [:flush])
+      #=> true
+
+  """
+  @spec demonitor(ref, [:flush]) :: true
+  def demonitor(reference, options) when is_list(options) do
+    flush = flush?(options)
+    fz_process_demonitor(reference)
+    if flush, do: fz_process_flush_down(reference)
+    true
+  end
+
+  @spec flush?([any]) :: boolean
+  defp flush?([]), do: false
+
+  defp flush?([:flush | rest]) do
+    flush?(rest)
+    true
+  end
+
+  defp flush?([option | _]) do
+    raise ArgumentError, "unsupported option #{inspect(option)}: demonitor takes :flush"
+  end
+
+  extern "fz" defp fz_process_demonitor(ref) :: unit
+  extern "fz" defp fz_process_flush_down(ref) :: unit
 end

@@ -1,0 +1,26 @@
+#---
+# purpose: "two monitors on one process give two :DOWN messages with distinct refs"
+# oracle: self
+# oracle.stamp: b832c13a5bb3aea0
+#---
+defmodule Main do
+  def main() do
+    pid = spawn(fn ->
+      receive do
+        :go -> exit(:bye)
+      end
+    end)
+    r1 = Process.monitor(pid)
+    r2 = Process.monitor(pid)
+    IO.inspect(r1 != r2)
+    send(pid, :go)
+    receive do
+      {:DOWN, ^r1, :process, ^pid, why} -> IO.inspect({:first, why})
+    end
+    receive do
+      {:DOWN, ^r2, :process, ^pid, why} -> IO.inspect({:second, why})
+    end
+  end
+end
+
+Main.main()

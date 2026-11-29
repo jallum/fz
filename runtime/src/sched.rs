@@ -23,6 +23,7 @@ use crate::mailbox::Mailbox;
 use crate::park::{ParkRecord, Roots};
 use crate::proc_table::{ProcTable, TableFull};
 use crate::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, PidId, Process, ProcessState};
+use crate::relations::{Relations, Signal};
 use crate::timer::TimerId;
 use std::ptr::write;
 use std::rc::Rc;
@@ -136,6 +137,10 @@ pub enum GiftPayload {
     /// the winning clause and the roots its arguments are read from. The
     /// message itself is consumed by the match and never reaches the mailbox.
     Match { clause_idx: usize, roots: Roots },
+    /// A request or notice about a relation between the sender and the
+    /// receiver. It carries no storage and wakes no one: the receiver applies
+    /// it to its own relations when it drains the queue.
+    Signal(Signal),
 }
 
 /// Outcome of `probe_sender`.
@@ -302,7 +307,7 @@ fn queue_gift(
         gift_bytes: segment.fill_bytes(),
         gift_blocks: segment.block_count(),
         gift_roots: match &payload {
-            GiftPayload::Message(_) => 0,
+            GiftPayload::Message(_) | GiftPayload::Signal(_) => 0,
             GiftPayload::Match { roots, .. } => roots.len(),
         },
     };
@@ -312,13 +317,20 @@ fn queue_gift(
 
 /// Drain every queued gift, in arrival order. A message joins the mailbox
 /// with its gift segment and waits outside the heap until a receive takes it.
-/// The match for the parked receive, if a sender queued one, is grafted into
+/// A signal is applied to `relations` and reported to `handled`. The match for
+/// the parked receive, if a sender queued one, is grafted into
 /// the task's heap and returned for the caller to deliver. The caller holds
-/// the task's delivery borrow and passes the task's heap and mailbox. Runs at
-/// the start of a dispatch, before any of the task's code or a collection
-/// touches the heap, so the task never sees a reference into storage it does
-/// not own.
-pub fn drain_in_queue(delivery: &mut Delivery, heap: &mut Heap, mailbox: &mut Mailbox) -> Option<(usize, Roots)> {
+/// the task's delivery borrow and passes the task's heap, mailbox and
+/// relations. Runs at the start of a dispatch, before any of the task's code
+/// or a collection touches the heap, so the task never sees a reference into
+/// storage it does not own.
+pub fn drain_in_queue(
+    delivery: &mut Delivery,
+    heap: &mut Heap,
+    mailbox: &mut Mailbox,
+    relations: &mut Option<Box<Relations>>,
+    mut handled: impl FnMut(Signal),
+) -> Option<(usize, Roots)> {
     let mut matched = None;
     while let Some(Gift { segment, payload }) = delivery.pop_gift() {
         match payload {
@@ -328,6 +340,10 @@ pub fn drain_in_queue(delivery: &mut Delivery, heap: &mut Heap, mailbox: &mut Ma
                 assert!(matched.is_none(), "a receiver takes one match per parked receive");
                 matched = Some((clause_idx, roots));
             }
+            GiftPayload::Signal(signal) => {
+                relations.get_or_insert_with(Box::default).apply(signal);
+                handled(signal);
+            }
         }
     }
     matched
@@ -336,12 +352,20 @@ pub fn drain_in_queue(delivery: &mut Delivery, heap: &mut Heap, mailbox: &mut Ma
 /// Drain the in-queue and, when a sender matched the parked receive, finish
 /// the receive: the park record is taken and the winning clause's outcome
 /// closure, built over the arguments its projector reads out of the gifted
-/// roots, becomes the task's runnable.
+/// roots, becomes the task's runnable. Each signal applied is reported to
+/// `handled`.
 /// The delivery borrow is held from the first entry taken to the park taken.
 /// The compiled paths (JIT and AOT) call this as the first act of a dispatch.
-pub fn deliver_in_queue(task: &mut Process) {
+pub fn deliver_in_queue(task: &mut Process, handled: impl FnMut(Signal)) {
     let mut delivery = task.delivery.borrow_mut();
-    let Some((clause_idx, roots)) = drain_in_queue(&mut delivery, &mut task.heap, &mut task.mailbox) else {
+    let matched = drain_in_queue(
+        &mut delivery,
+        &mut task.heap,
+        &mut task.mailbox,
+        &mut task.relations,
+        handled,
+    );
+    let Some((clause_idx, roots)) = matched else {
         return;
     };
     let park = delivery.take_park().expect("a matched receive is still parked");

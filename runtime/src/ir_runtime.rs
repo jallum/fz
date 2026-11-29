@@ -520,6 +520,34 @@ pub extern "C" fn fz_send(process: *mut Process, receiver_pid_bits: u64, msg_wor
     (ctx.send.expect("send callback installed"))(process, ctx.scheduler, receiver_pid, msg_word, msg_kind);
 }
 
+/// `Process.monitor/1`: a fresh reference for a monitor of `pid`, whose `:DOWN`
+/// arrives as a message when that process ends.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_monitor(process: *mut Process, pid: u64) -> u64 {
+    let ctx = unsafe { process_ctx(process) };
+    let reference = fz_make_ref();
+    (ctx.monitor.expect("monitor callback installed"))(process, ctx.scheduler, pid as u32, reference);
+    reference
+}
+
+/// `Process.demonitor/1`: the monitor `reference` is given up, and no `:DOWN`
+/// for it arrives after this returns.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_demonitor(process: *mut Process, reference: u64) {
+    let ctx = unsafe { process_ctx(process) };
+    (ctx.demonitor.expect("demonitor callback installed"))(process, ctx.scheduler, reference);
+}
+
+/// `Process.demonitor/2` with `:flush`: the `:DOWN` of the monitor `reference`
+/// leaves the caller's mailbox.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_flush_down(process: *mut Process, reference: u64) {
+    crate::monitor::flush_down(unsafe { &mut *process }, reference);
+}
+
 /// `Process.alive?/1`: whether `pid` names a process that has not exited.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]

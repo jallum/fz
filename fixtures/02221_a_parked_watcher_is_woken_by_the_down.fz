@@ -1,0 +1,20 @@
+#---
+# purpose: "a process parked in a receive on :DOWN is woken when the monitored process ends"
+# oracle: self
+# oracle.stamp: b838733afec9120c
+#---
+defmodule Main do
+  def main() do
+    {pid, ref} = spawn_monitor(fn ->
+      receive do
+        :go -> exit(:late)
+      end
+    end)
+    send(pid, :go)
+    receive do
+      {:DOWN, ^ref, :process, ^pid, why} -> IO.inspect(why)
+    end
+  end
+end
+
+Main.main()

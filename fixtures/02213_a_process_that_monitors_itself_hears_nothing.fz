@@ -1,0 +1,18 @@
+#---
+# purpose: "monitoring oneself returns a ref and no :DOWN ever arrives"
+# oracle: self
+# oracle.stamp: 7cf8ce19875148eb
+#---
+defmodule Main do
+  def main() do
+    ref = Process.monitor(self())
+    IO.inspect(is_reference(ref))
+    send(self(), :later)
+    receive do
+      {:DOWN, _, _, _, _} -> IO.inspect(:down)
+      :later -> IO.inspect(:only_later)
+    end
+  end
+end
+
+Main.main()

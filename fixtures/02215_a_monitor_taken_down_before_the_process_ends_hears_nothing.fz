@@ -1,0 +1,30 @@
+#---
+# purpose: "demonitor before the process ends returns true and no :DOWN arrives"
+# oracle: self
+# oracle.stamp: 2a32cfa6abcfb96c
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    pid = spawn(fn ->
+      receive do
+        :go ->
+          send(me, :done)
+          exit(:bye)
+      end
+    end)
+    ref = Process.monitor(pid)
+    IO.inspect(Process.demonitor(ref))
+    send(pid, :go)
+    receive do
+      :done -> IO.inspect(:done)
+    end
+    receive do
+      {:DOWN, _, _, _, _} -> IO.inspect(:down)
+    after
+      0 -> IO.inspect(:no_down)
+    end
+  end
+end
+
+Main.main()

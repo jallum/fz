@@ -32,6 +32,7 @@ struct ObservedCollection {
 /// it. It keeps a state word per pid so the core has something to transition.
 struct Recording {
     core: SchedulingCore,
+    tasks: ProcTable,
     states: HashMap<PidId, ProcessState>,
     wakes_process: bool,
     woken: Vec<(PidId, TimerId)>,
@@ -50,6 +51,7 @@ impl Recording {
     fn new() -> Self {
         Self {
             core: SchedulingCore::with_clock(Clock::manual()),
+            tasks: ProcTable::new(),
             states: HashMap::new(),
             wakes_process: true,
             woken: Vec::new(),
@@ -79,6 +81,10 @@ impl Scheduler for Recording {
         &mut self.core
     }
 
+    fn tasks(&mut self) -> &mut ProcTable {
+        &mut self.tasks
+    }
+
     fn wake_expired(&mut self, pid: PidId, timer: TimerId) {
         self.woken.push((pid, timer));
         if self.wakes_process {
@@ -99,6 +105,7 @@ impl Scheduler for Recording {
             RuntimeEvent::TimerCancelled(cancelled) => self.timer_events.push(TimerEvent::Cancelled(cancelled)),
             RuntimeEvent::ExecutionReady
             | RuntimeEvent::SendProbe(_)
+            | RuntimeEvent::Signal(_)
             | RuntimeEvent::Raise(_)
             | RuntimeEvent::AllocSite(_)
             | RuntimeEvent::ReuseSite(_)
@@ -877,6 +884,9 @@ fn a_destructor_that_yields_is_a_fault() {
     impl Scheduler for Yielding {
         fn core(&mut self) -> &mut SchedulingCore {
             self.0.core()
+        }
+        fn tasks(&mut self) -> &mut ProcTable {
+            self.0.tasks()
         }
         fn wake_expired(&mut self, pid: PidId, timer: TimerId) {
             self.0.wake_expired(pid, timer);

@@ -1,0 +1,20 @@
+#---
+# purpose: "a monitor of a process that already ended delivers :DOWN with reason :noproc"
+# oracle: self
+# oracle.stamp: 609c909f6d2e2ed3
+#---
+defmodule Main do
+  def main() do
+    {pid, first} = spawn_monitor(fn -> :ok end)
+    receive do
+      {:DOWN, ^first, :process, ^pid, why} -> IO.inspect({:first, why})
+    end
+    second = Process.monitor(pid)
+    IO.inspect(second != first)
+    receive do
+      {:DOWN, ^second, :process, ^pid, why} -> IO.inspect({:second, why})
+    end
+  end
+end
+
+Main.main()
