@@ -4,14 +4,15 @@
     "fz-nhb.25"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T03:28:29Z",
   "created": "2026-11-27T17:13:20Z",
   "description": "## Why\nRunning `ORACLE=regen` for fixture 02069 (fz-mue.117) also rewrote the committed goldens of 01174 and 01990: maps like `%{a: 1, b: 2}` printed in a different order.\n\n## Cause (Elixir Parity, 2026-11-27)\nThe Elixir oracle is nondeterministic; the goldens are not stale. On OTP 26+, a small atom-keyed map iterates in atom-index order, and that order depends on the order atoms are created at VM start.\n- 01174 split 10/10 over 20 runs on the same version and input. 01990 and 01760 split too.\n- fz prints the committed order on all three paths, so there is no parity gap.\n- A bare `ORACLE=regen` (without `ORACLE_FIXTURE`) re-runs every oracle fixture and writes whatever each run printed. CI doesn't notice, because it skips Elixir when the stamp matches.\n- Local Elixir 1.19.4 / OTP 28.3 differs from CI's 1.19.5 / 28.5.0.1. The order flips on both.\n\n## Decision (user, 2026-11-27, relayed by Elixir Parity)\n\"if elixir defines no order as expected, then the tests need to normalize results before comparison.\"\n\n## Plan\n1. Audit every oracle fixture by running it 20 times under Elixir and flag any whose output varies.\n2. Each flagged fixture normalizes as Elixir's own tests do: it inspects with `custom_options: [sort_maps: true]`, or Enum.sorts where it enumerates a map, so Elixir and fz print one defined output.\n3. Regenerate only those, with `ORACLE_FIXTURE`.\n4. Docs: oracle fixtures normalize results Elixir leaves unordered.\n\nOut of scope without the user (offered as proposals if the audit shows they matter): a regen determinism guard (run twice, refuse to write on disagreement), and refusing a bare `ORACLE=regen`.\n\n## Signal\nEvery oracle fixture prints identical output over 20 Elixir runs. Every flagged fixture normalizes, its golden matches fz on all three paths, and the docs state the rule.",
   "id": "fz-nhb.24",
   "labels": [],
   "parent": "fz-nhb",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Oracle fixtures print one defined output: results Elixir leaves unordered are normalized",
   "type": "bug",
-  "updated_at": "2026-11-27T17:39:40Z"
+  "updated_at": "2026-11-29T03:28:29Z"
 }
