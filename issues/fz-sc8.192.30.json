@@ -1,6 +1,8 @@
 {
   "assignee": "JSON",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.192.28.1"
+  ],
   "blocks": [],
   "created": "2026-11-29T01:21:57Z",
   "description": "From: JSON (2026-11-28). Split from fz-sc8.192.28.1 (step 3 of the fz-sc8.192.28 page). The user dropped the per-site schema table from step 3 and asked for it as its own ticket.\n\nWhy: FLOOR.md section 4.4 (/Users/j5n/Workspace/fz-otp-json/probes/struct-floor/FLOOR.md) shows that an atom-key read on a union of structs could choose its slot from a schema table kept per call site.\n\nScope: build this only if a hot struct-union read appears. JSON's census of unknown-typed call sites found only cold exception formatting.\n\nDone when:\n- A named hot site exists.\n- That site reads through the per-site table at its FLOOR.md sequence.\n- The bench judges it.\n- interp, JIT and AOT agree.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A struct-union atom-key read selects its slot from a per-site schema table",
   "type": "task",
-  "updated_at": "2026-11-29T01:21:59Z"
+  "updated_at": "2026-11-29T01:22:02Z"
 }
