@@ -13,11 +13,15 @@
     {
       "text": "Folded in fz-9x7.44.26 (map_size tests a struct's kind once), which is the same question. From Callables' map_size ledger: the struct's kind is compared several times. The done-when here now includes: the ledger shows one kind test.",
       "timestamp": "2026-11-29T15:37:19Z"
+    },
+    {
+      "text": "Also folded in fz-9x7.44.28: the dead `mov x0, x21` on map_size's hot path, at 0x5e5c (is_map guard) and 0x6180 (count). It is the cold fz_stored_ref call's process argument, placed ahead of the branch (JSON's LEDGER.md rows 15/21, item 5). .27 deletes it with the second stored_ref_by_kind and the guard's cold path. Done also when: both movs are gone.",
+      "timestamp": "2026-11-29T15:37:43Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "map_size of a value of unknown type tests its kind once",
   "type": "task",
-  "updated_at": "2026-11-29T15:37:19Z"
+  "updated_at": "2026-11-29T15:37:43Z"
 }
