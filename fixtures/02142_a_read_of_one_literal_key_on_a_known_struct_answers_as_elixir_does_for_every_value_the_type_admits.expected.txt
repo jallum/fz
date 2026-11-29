@@ -1,0 +1,13 @@
+{20, 20, Pt3, 30, true, true, true, nil, :default, false}
+{{:b, 20}, :no_z, Pt3}
+{:key_error, :z}
+{20, 20, Pt3, 30, true, true, true, 26, 26, true}
+{{:b, 20}, {:z, 26}, Pt3}
+26
+{20, 20, Pt3, 30, true, true, true, nil, :default, false}
+{{:b, 20}, :no_z, Pt3}
+{:key_error, :z}
+81000
+{nil, :default, Pt3, 30, true, true, false, nil, :default, false}
+{:key_error, :z}
+{nil, false}

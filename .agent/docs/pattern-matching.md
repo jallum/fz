@@ -69,7 +69,9 @@ present `nil` value and an absent key remain distinguishable. The key is a
 `ComparisonValue`, the type an equality question compares against: a literal
 (`%{name: v}`) or a pin (`%{^key => v}`), which looks the map up by the value
 the pinned variable holds, in a `case`, a `receive` or a closure head. A
-pinned key is read as a plan input like any other pin, narrows nothing about the map's type, and projects a value typed `any`.
+pinned key is read as a plan input like any other pin and narrows nothing about
+the map's type. It projects the value the map's type holds at the pin's type, or
+at the one atom the pin's type is when it is exactly one.
 A key that is neither is `SourcePatternError::UnsupportedMapKey`.
 `fixtures/01767_a_map_pattern_looks_a_key_up_by_the_value_of_a_pinned_variable.fz`
 checks the pinned form against Elixir on all three paths.
@@ -83,6 +85,9 @@ stored key word, then the stored key's kind. For a trie it hashes the key as
 with a popcount at each (`docs/any-value.md`, the hash trie). Either way the
 value's ref word is formed from its slot. A struct, a walk that reaches a
 collision node and every other kind of key call `fz_matcher_map_get_ref`.
+A question about a literal atom key of a subject typed as one known struct is
+not asked of the map at all: `key_read` (`docs/any-value.md`) answers it as
+`Prim::StructKeyHeld` and `Prim::StructSlot`.
 Function bodies (`Prim::MatcherMapGet`) and the receive matcher
 (`emit_dispatch_map_get_value`) both go through it. The sequences are
 `fz_flat_get` in `bench/maps/floor/flat.s` and `fz_trie_get` in

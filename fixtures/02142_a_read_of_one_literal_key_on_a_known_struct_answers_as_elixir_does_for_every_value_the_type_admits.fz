@@ -1,0 +1,74 @@
+#---
+# purpose: "a struct typed as one known struct answers Map.get/2, Map.get/3, Map.fetch!, Map.has_key? and a map pattern for a field, for __struct__ and for a key it does not hold, as Elixir does for the struct as built, one that grew a key, one built as a map and (for the reads) one that lost a field"
+# oracle: self
+# oracle.stamp: d56055a537a8fa31
+#---
+defmodule Pt3 do
+  defstruct a: 1, b: 2, c: 3
+end
+
+defmodule Main do
+  # `%Pt3{}` types its parameter as the struct whichever value arrives.
+  def reads(%Pt3{} = s) do
+    {Map.get(s, :b), Map.get(s, :b, :default), Map.get(s, :__struct__), Map.fetch!(s, :c), Map.has_key?(s, :a),
+     Map.has_key?(s, :__struct__), Map.has_key?(s, :b), Map.get(s, :z), Map.get(s, :z, :default), Map.has_key?(s, :z)}
+  end
+
+  def patterns(%Pt3{} = s) do
+    present =
+      case s do
+        %{b: b} -> {:b, b}
+        _ -> :no_b
+      end
+
+    absent =
+      case s do
+        %{z: z} -> {:z, z}
+        _ -> :no_z
+      end
+
+    module =
+      case s do
+        %{__struct__: module} -> module
+      end
+
+    {present, absent, module}
+  end
+
+  def fetch_absent(%Pt3{} = s) do
+    try do
+      Map.fetch!(s, :z)
+    rescue
+      error in KeyError -> {:key_error, error.key}
+    end
+  end
+
+  def report(s), do: {reads(s), patterns(s), fetch_absent(s)}
+
+  def loop(_s, 0, sum), do: sum
+  # Every key is one the struct holds.
+  def loop(s, n, sum) do
+    %{a: a} = s
+    held = if Map.has_key?(s, :a), do: 1, else: 0
+    loop(s, n - 1, sum + a + held + Map.get(s, :b) + Map.get(s, :b, 0) + Map.fetch!(s, :c))
+  end
+
+  def show(parts), do: Enum.each(Tuple.to_list(parts), &IO.inspect/1)
+
+  def main() do
+    built = %Pt3{a: 10, b: 20, c: 30}
+    grown = Map.put(built, :z, 26)
+    lost = Map.delete(built, :b)
+    as_map = %{__struct__: Pt3, a: 10, b: 20, c: 30}
+
+    show(report(built))
+    show(report(grown))
+    show(report(as_map))
+    IO.inspect(loop(built, 1000, 0))
+
+    show({reads(lost), fetch_absent(lost)})
+    IO.inspect({Map.get(lost, :b), Map.has_key?(lost, :b)})
+  end
+end
+
+Main.main()

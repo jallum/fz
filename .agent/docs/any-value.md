@@ -823,14 +823,28 @@ the new value under that key (`Descr::refine_map_field`), so the result names
 the new module, or none where the value is not one atom, and its fields are
 found by name.
 
-`BackendLowerer::field_read` asks that of the receiver of every `base.field`.
-A known struct's declared field becomes
-`BackendStep::StructSlot { base, module, slot, field }`, with `slot` the
-field's position in its `defstruct`. Any other receiver (a
-map, a resource, a union of two structs, `any`) keeps
-`BackendStep::FieldAccess`, which finds the field by name at run time. The
-step is part of the backend program, so the interpreter, the JIT and the
-native build all read by slot.
+`compiler2::key_read::key_read` is the one place a read of one literal atom
+key is decided from the base's type. It answers `KeyRead::Slot` for a known
+struct's declared field (`slot` is the field's position in its `defstruct`),
+`KeyRead::Module` for `__struct__`, and `KeyRead::Runtime` for every other
+base (a map, a resource, a union of two structs, `any`) and for a key the
+schema lacks: struct types are open, so a value of the type may have grown the
+key, and a `%Pt{}` pattern admits a map that lost a field. Every
+single-literal-key read site asks it:
+
+- `BackendLowerer::field_read` (`base.field`) and `index_read` (`base[:key]`)
+  lower a slot to `BackendStep::StructSlot { base, module, slot, field }`, the
+  module to a constant, and the rest to `FieldAccess` / `MapIndex`, which find
+  the key by name at run time. The step is part of the backend program, so the
+  interpreter, the JIT and the native build all read by slot.
+- Native dispatch lowering (`jobs/native.rs`) asks it for the `MapValue` and
+  `StructField` projections of a map or struct pattern and for the
+  `MapKeyPresent` question. `Map.get`, `Map.fetch!` and `Map.has_key?` reach
+  it as ordinary `case` patterns whose pinned key is a variable of exactly one
+  atom type. A slot projection is `Prim::StructSlot`; the presence question is
+  `Prim::StructKeyHeld`, which is true in the struct layout and otherwise asks
+  the runtime; `__struct__` is a constant. The interpreter executes the
+  dispatch plan itself and finds these keys at run time.
 
 The type says which struct a value is, not how it is laid out, so the step
 asks at run time. A value in the struct's own layout is read by slot. A value
