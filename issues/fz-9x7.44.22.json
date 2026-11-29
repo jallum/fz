@@ -19,5 +19,5 @@
   "status": "in_progress",
   "title": "A Stored value whose kind is not a number becomes a ref inline",
   "type": "bug",
-  "updated_at": "2026-11-29T10:26:48Z"
+  "updated_at": "2026-11-29T10:28:35Z"
 }
