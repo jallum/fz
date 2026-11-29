@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-29T22:58:21Z",
   "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nString.upcase(1) names arity 1; Elixir names upcase/2 and downcase/2. Found during the fz-mue.154 survey.",
   "id": "fz-sc8.356",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "String.upcase/1 and String.downcase/1 raise FunctionClauseError with Elixir's arity",
   "type": "bug",
-  "updated_at": "2026-11-29T22:58:21Z"
+  "updated_at": "2026-11-29T23:42:20Z"
 }
