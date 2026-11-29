@@ -5,13 +5,13 @@
     "fz-5bq.15"
   ],
   "created": "2026-11-29T22:58:18Z",
-  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nIn 'if is_tuple(head) and tuple_size(head) \u003e= n and ..., do: head', head is not narrowed to a tuple, so lib/lists.fz:126 keyfind_walk/3 types as int against its ':false | tuple' spec. Found by the census. Blocks the result-vs-spec check.",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nIn 'if is_tuple(head) and tuple_size(head) \u003e= n and ..., do: head', head is not narrowed to a tuple, so lib/lists.fz:126 keyfind_walk/3 types as int against its ':false | tuple' spec. Found by the census. Blocks the result-vs-spec check.\n\nRescope (Elixir Parity prototype, 2026-11-29): no `if` narrows on its condition, not only `and` chains: LoweredTail::If in semantic.rs ignores `cond`, and both branches get unrefined inputs. New title: An if narrows each branch by its condition, as a guard does. Also fixes a false compile error: `if is_tuple(x), do: tuple_size(x)` with x an int is refused today with spec/violation from the dead branch. Prototype lowers the condition through the existing guard dispatch, used only for analysis; pin-neutral apart from +6 reads and one --lib pin (00571 semantic formula work 1186 -\u003e 1200), which EP explains before any page (pin rise needs the user).",
   "id": "fz-sc8.355",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
   "status": "open",
-  "title": "An and guard narrows inside an if's do:",
+  "title": "An if narrows each branch by its condition, as a guard does",
   "type": "bug",
-  "updated_at": "2026-11-29T22:58:25Z"
+  "updated_at": "2026-11-29T23:19:34Z"
 }
