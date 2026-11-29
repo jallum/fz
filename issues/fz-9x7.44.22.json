@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A Stored value whose kind is not a number becomes a ref inline",
   "type": "bug",
-  "updated_at": "2026-11-28T20:48:35Z"
+  "updated_at": "2026-11-29T03:51:13Z"
 }
