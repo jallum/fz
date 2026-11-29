@@ -1415,6 +1415,14 @@ Cargo or scan dependency archives. `FZ_AOT_RUNTIME_STATICLIB` may name an
 absolute, existing prebuilt archive for packaging outside that build tree. The
 caller owns target/profile ABI compatibility for an override.
 
+Building the same program twice to the same output path gives the same bytes.
+Every table whose iteration order reaches a declared symbol, a defined body or a
+data object is ordered by the program: a `Vec`, a `BTreeMap`/`BTreeSet`, or an
+`IndexMap`/`IndexSet` filled in program order (the back-edge continuation keys
+and their shims, in `native_codegen/driver.rs`). A `HashMap` there is
+lookup-only. `three_builds_of_a_program_with_several_back_edge_loops_are_byte_identical`
+in `tests/fz2_cli.rs` holds this.
+
 `build.rs` runs that Cargo build from the workspace under the same profile as
 the compiler, so `[profile.release.package.fz-runtime] codegen-units = 1` in the
 root `Cargo.toml` makes the runtime one codegen unit both in the archive and in

@@ -1549,6 +1549,45 @@ fn twenty_builds_of_quicksort_leave_small_logs_of_the_same_size() {
     );
 }
 
+/// Building the same program again yields the same bytes: no emitted symbol, shim order
+/// or data object depends on the per-process hash seed. Every build writes the same
+/// output path, because the linker derives the image's UUID from it.
+#[test]
+fn three_builds_of_a_program_with_several_back_edge_loops_are_byte_identical() {
+    let source_path = ScratchPath::new("fz2_identical_build", ".fz");
+    let out_bin = ScratchPath::new("fz2_identical_build", ".bin");
+    write(
+        &source_path,
+        "def a(0, acc), do: acc\ndef a(n, acc), do: a(n - 1, acc + 1)\n\
+         def b(0, acc), do: acc\ndef b(n, acc), do: b(n - 1, acc + 2)\n\
+         def c(0, acc), do: acc\ndef c(n, acc), do: c(n - 1, acc + 3)\n\
+         def d(0, acc), do: acc\ndef d(n, acc), do: d(n - 1, acc + 4)\n\
+         def main(), do: a(3, 0) + b(3, 0) + c(3, 0) + d(3, 0)\n",
+    )
+    .expect("write the program");
+    let builds: Vec<Vec<u8>> = (0..3)
+        .map(|run| {
+            let build = run_fz2(&[
+                OsStr::new("build"),
+                source_path.as_os_str(),
+                OsStr::new("-o"),
+                out_bin.as_os_str(),
+            ]);
+            assert!(
+                build.status.success(),
+                "build {run} should succeed; stderr={:?}",
+                String::from_utf8_lossy(&build.stderr)
+            );
+            read(&out_bin).expect("read the built binary")
+        })
+        .collect();
+    assert!(
+        builds.iter().all(|bytes| bytes == &builds[0]),
+        "builds must be byte-identical; sizes {:?}",
+        builds.iter().map(Vec::len).collect::<Vec<_>>()
+    );
+}
+
 /// A profile or a backtrace of a built program names what the program's author
 /// wrote: each compiled function's symbol carries its source name after its id.
 #[test]

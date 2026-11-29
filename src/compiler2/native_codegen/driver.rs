@@ -5,7 +5,7 @@ use super::receive::{
 use super::*;
 use crate::compiler2::NativeEntryAbi;
 use crate::diag::Diagnostics;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet, IndexMap, IndexSet};
 use crate::fz_ir::{BlockId, FnId, Module, Prim, Term};
 use crate::telemetry::{RawSpanStop1 as _, RawSpanTelemetry, TelemetryExt as _};
 use crate::types::{ClosureTypes, LiteralTypes, RenderTypes, Types};
@@ -665,7 +665,7 @@ fn declare_spec_fns<M: cranelift_module::Module>(
 /// symbol; the bodies are emitted in a post-fn-loop pass.
 type ReceiveDispatchFnIds = HashMap<(u32, u32), ReceiveFns>;
 type ReceiveMatchedSites = Vec<(FnId, BlockId)>;
-type MidFlightContFnIds = HashMap<(u32, Vec<MidFlightArgShape>), MidFlightFns>;
+type MidFlightContFnIds = IndexMap<(u32, Vec<MidFlightArgShape>), MidFlightFns>;
 
 fn declare_receive_dispatch_fns<M: cranelift_module::Module>(
     m: &mut M,
@@ -850,7 +850,7 @@ fn declare_mid_flight_conts<M: cranelift_module::Module>(
     m: &mut M,
     surface: &NativeCodegenSurface<'_>,
 ) -> Result<MidFlightContFnIds, CodegenError> {
-    let mut mid_flight_cont_tail_fn_ids: MidFlightContFnIds = HashMap::default();
+    let mut mid_flight_cont_tail_fn_ids: MidFlightContFnIds = IndexMap::default();
     for key in &surface.mid_flight_cont_keys {
         let callee_sid = key.0;
         let cont_name = format!(
@@ -931,13 +931,13 @@ fn build_codegen_callable_boundaries<T: Types<Ty = Ty> + ClosureTypes>(
 fn collect_codegen_mid_flight_cont_keys(
     program: &crate::compiler2::NativeProgram,
     param_reprs: &[Vec<ArgRepr>],
-) -> Vec<(u32, Vec<MidFlightArgShape>)> {
+) -> IndexSet<(u32, Vec<MidFlightArgShape>)> {
     let entry_abis = program
         .bodies
         .iter()
         .map(|body| (body.fn_id, body.entry_abi.clone()))
         .collect::<HashMap<_, _>>();
-    let mut keys = HashSet::default();
+    let mut keys = IndexSet::default();
     for function in &program.module.fns {
         for block in &function.blocks {
             let Term::TailCall {
@@ -978,9 +978,7 @@ fn collect_codegen_mid_flight_cont_keys(
             keys.insert((callee_sid, arg_shapes));
         }
     }
-    let mut out = keys.into_iter().collect::<Vec<_>>();
-    out.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.len().cmp(&right.1.len())));
-    out
+    keys
 }
 
 fn prepare_native_codegen_surface_from_native_program<'a>(

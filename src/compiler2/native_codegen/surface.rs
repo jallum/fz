@@ -11,7 +11,7 @@ use super::{ArgRepr, MidFlightArgShape};
 use crate::compiler2::NativeBody;
 use crate::compiler2::artifact::NativeCallableBoundaryId;
 use crate::diag::Diagnostics;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet, IndexSet};
 use crate::fz_ir::{FnId, FnIr, Module};
 use crate::runtime_type_predicate::{CallableShape, CallableShapes, Listing};
 use std::collections::BTreeMap;
@@ -40,7 +40,8 @@ pub(crate) struct NativeCodegenSurface<'a> {
     pub main_fn_id: Option<FnId>,
     pub body_slots: Vec<Option<NativeCodegenBody<'a>>>,
     pub callable_boundaries: BTreeMap<u32, NativeCallableBoundarySurface>,
-    pub mid_flight_cont_keys: Vec<(u32, Vec<MidFlightArgShape>)>,
+    /// The back-edge continuation keys, in the order the program first reaches them.
+    pub mid_flight_cont_keys: IndexSet<(u32, Vec<MidFlightArgShape>)>,
     pub param_reprs: Vec<Vec<ArgRepr>>,
     pub return_diverges: Vec<bool>,
     pub cont_fns: HashSet<FnId>,

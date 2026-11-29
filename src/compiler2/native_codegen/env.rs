@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::compiler2::NativeBody;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet, IndexMap};
 use crate::fz_ir::{BlockId, ExternId, FnId, Module, Var};
 use cranelift_codegen::ir::{self};
 use cranelift_module::{DataId, FuncId};
@@ -28,7 +28,7 @@ pub(crate) struct CodegenEnv<'a> {
     pub(super) static_closure_data_ids: &'a HashMap<u32, DataId>,
     /// Per back-edge key: the continuation a yielded loop resumes through and
     /// the stub the back edge tail-calls when its budget is spent.
-    pub(super) mid_flight_cont_tail_fn_ids: &'a HashMap<(u32, Vec<MidFlightArgShape>), MidFlightFns>,
+    pub(super) mid_flight_cont_tail_fn_ids: &'a IndexMap<(u32, Vec<MidFlightArgShape>), MidFlightFns>,
     pub(super) tuple_schema_ids: &'a HashMap<usize, u32>,
     pub(super) named_schema_ids: &'a HashMap<fz_runtime::module_name::ModuleName, u32>,
     /// The bitstring literals this module has emitted.
