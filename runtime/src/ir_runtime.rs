@@ -2479,16 +2479,6 @@ pub extern "C" fn fz_struct_store_ref(
     .expect("fz_struct_store_ref");
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_struct_get_field_ref(process: *mut Process, struct_ref_word: u64, field_offset: u32) -> u64 {
-    let value = any_value_ref_from_word(struct_ref_word, "fz_struct_get_field_ref");
-    (unsafe { &mut *process })
-        .heap
-        .read_struct_field_ref(value, field_offset)
-        .expect("fz_struct_get_field_ref")
-        .raw_word()
-}
-
 /// The struct schema of the module a map names, as a `NamedSchema` word.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_map_named_schema_ref(process: *mut Process, map_ref_word: u64) -> u32 {

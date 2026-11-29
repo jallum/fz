@@ -94,7 +94,6 @@ fz_map_read(process, subject, key_word, key_kind, read_as) -> value word, value 
 fz_map_count(process, map) / fz_map_to_list(process, map) / fz_map_keys(process, map) / fz_map_values(process, map)
 fz_map_delete(process, map, key_word, key_kind)     -> map ref
 fz_list_head_ref(list) / fz_list_tail_ref(list)   -- the interpreter's list reads and the compiled tail read of a terminated link; compiled patterns otherwise load the cell inline
-fz_struct_get_field_ref(process, struct, field_offset)
 fz_value_eq_ref / fz_value_eq_widening_ref(process, a_word, a_kind, b_word, b_kind) -> 0 or 1
 fz_value_cmp_ref(process, a_word, a_kind, b_word, b_kind)  -> -1, 0 or 1 (two ints or two atoms: answered from the words, undecoded)
 fz_inspect(process, word, kind) / fz_inspect_with(process, word, kind, options)  -> binary
@@ -105,7 +104,7 @@ fz_binary_part(process, binary, from, size)
 
 **Dynamic reads return refs into existing storage, not copies.**
 `fz_list_head_ref` (the interpreter's head read, mirrored by the compiled cell read,
-below), and `fz_struct_get_field_ref` build a ref over the slot already living in the
+below), and `Heap::read_struct_field_ref` build a ref over the slot already living in the
 container. For an int or float slot the returned ref points straight at that
 payload word (`any_value_ref_from_storage`); for a heap slot it carries the
 slot's heap pointer; for an atom slot it is the atom ref of the id the slot
@@ -877,9 +876,10 @@ interpreter asks `Heap::has_struct_layout_of`. Native code asks
 object's first word is the struct's header word, both tested inline before
 one branch. The read by name is the cold block.
 
-The interpreter reads the slot with `fz_struct_get_field_ref`. Native code
-lowers the step to `Prim::StructSlot`, and a tuple's `Prim::TupleField`, through
-`struct_field::read`, which answers the lane the field's type travels in
+The interpreter reads the slot with `Heap::read_struct_field_ref`, the one
+runtime read of a struct or tuple field. Native code lowers the step to
+`Prim::StructSlot`, and a tuple's `Prim::TupleField`, and a receive's dispatch
+reads a tuple's fields, all through `struct_field::read`, which answers the lane the field's type travels in
 (`Types::value_lane`, the rule `AbiValueRepr::for_ty` is derived from). A field
 is its word at `SlotLayout::slot_offset(i)` and, when the lane needs it, its kind
 byte at `SlotLayout::of(n).kind_offset(i)`:
@@ -894,8 +894,8 @@ byte at `SlotLayout::of(n).kind_offset(i)`:
 
 A tuple whose arity the type does not name reads it from the header's count
 field with one bit-field extract, decoded once per object per block; the
-all-ones sentinel (a tuple of 8191 or more fields) asks
-`fz_struct_get_field_ref` in a cold block. A named struct in the entries layout
+all-ones sentinel (a tuple of 8191 or more fields) asks the schema for the arity
+(`fz_tuple_size`) in a cold block, and the field is then read in place after it. A named struct in the entries layout
 keeps the read by name. `elem/2` computes its read through the same
 `struct_field::load_stored` with a run-time index. For example, `p.y` on a
 `%Point{x: integer, y: integer}` in the struct layout is the layout test, a

@@ -38,7 +38,8 @@
 //! attached to `Term::ReceiveMatched`; it does not rebuild source clauses.
 
 use super::fn_ctx::stored_ref_of;
-use super::value::CodegenValue;
+use super::struct_field::{self, FieldCount, FieldReader};
+use super::value::{CodegenValue, LowerOut};
 use crate::ast::BitType;
 use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins, DispatchLeaf};
 use crate::dispatch_matrix::pattern::{
@@ -52,6 +53,7 @@ use crate::dispatch_matrix::{
 use crate::fz_ir::{
     BitMatchField, ExternReturn, ExternTy, FieldLoad, FieldStart, Module, ModuleAtoms, ReceiveClause, Var,
 };
+use crate::types::ValueLane;
 
 use super::clif::{kind_field, kind_is_one_of};
 use super::runtime_test::{
@@ -71,9 +73,9 @@ use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_binary_equals_literal, fz_bitstring_byte_size_of, fz_box_float_for_any, fz_box_int_for_any,
     fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_map_is_map, fz_map_named_schema_ref, fz_map_size_of,
-    fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_struct_get_field_ref, fz_struct_is_named_ref,
-    fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque,
-    fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_struct_is_named_ref, fz_struct_schema_id_ref,
+    fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref,
+    fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use std::cell::RefCell;
 
@@ -90,8 +92,8 @@ use super::repr::ExternLane;
 use super::runtime_call::{RuntimeCaller, RuntimeFn, runtime_call, runtime_call_ref, runtime_call1, runtime_condition};
 use super::static_object::data_addr;
 use super::{
-    Absent, CodegenError, Lookup, SLOT_BYTES, WordKeyFind, address_field, emit_fn_body, emit_fn_body_listed,
-    immediate_ref_word, import_call_ref,
+    Absent, CodegenError, Lookup, WordKeyFind, address_field, emit_fn_body, emit_fn_body_listed, immediate_ref_word,
+    import_call_ref,
 };
 
 type ReceiveDispatchPlan = PatternDispatchPlan<RuntimeTypePredicate>;
@@ -211,15 +213,29 @@ struct DispatchBody<'a, 'fb, M: cranelift_module::Module> {
     b: &'a mut FunctionBuilder<'fb>,
     module: &'a mut M,
     runtime_funcs: HashMap<&'static str, ir::FuncRef>,
+    process: ir::Value,
+    header_counts: HashMap<(ir::Block, ir::Value), ir::Value>,
 }
 
 impl<'a, 'fb, M: cranelift_module::Module> DispatchBody<'a, 'fb, M> {
-    fn new(b: &'a mut FunctionBuilder<'fb>, module: &'a mut M) -> Self {
+    fn new(b: &'a mut FunctionBuilder<'fb>, module: &'a mut M, process: ir::Value) -> Self {
         Self {
             b,
             module,
             runtime_funcs: HashMap::default(),
+            process,
+            header_counts: HashMap::default(),
         }
+    }
+}
+
+impl<M: cranelift_module::Module> FieldReader for DispatchBody<'_, '_, M> {
+    fn process(&mut self) -> ir::Value {
+        self.process
+    }
+
+    fn header_counts(&mut self) -> &mut HashMap<(ir::Block, ir::Value), ir::Value> {
+        &mut self.header_counts
     }
 }
 
@@ -278,7 +294,7 @@ pub(crate) fn emit_receive_dispatch_body<M: cranelift_module::Module>(
         let out_ptr = b.block_params(entry)[4];
 
         let miss_block = b.create_block();
-        let mut body = DispatchBody::new(b, m);
+        let mut body = DispatchBody::new(b, m, process);
 
         let ctx = DispatchCtx {
             process,
@@ -367,7 +383,7 @@ pub(crate) fn emit_receive_projector_body<M: cranelift_module::Module>(
         let process = b.block_params(entry)[0];
         let roots_ptr = b.block_params(entry)[1];
         let out_ptr = b.block_params(entry)[2];
-        let mut body = DispatchBody::new(b, m);
+        let mut body = DispatchBody::new(b, m, process);
         let ctx = DispatchCtx {
             process,
             fz_module,
@@ -740,7 +756,7 @@ fn resolve_dispatch_subject<M: cranelift_module::Module>(
         SubjectSource::Projection(projection) => match &projection.kind {
             ProjectionKind::TupleField(index) => {
                 let parent = resolve_dispatch_subject(body, ctx, projection.source, state)?;
-                emit_struct_get_field(body, ctx, parent, *index)?
+                emit_tuple_field(body, ctx, parent, FieldCount::TupleHeader, *index as usize)?
             }
             ProjectionKind::StructField(field) => {
                 let parent = resolve_dispatch_subject(body, ctx, projection.source, state)?;
@@ -1073,8 +1089,8 @@ impl<'f, M: cranelift_module::Module> RuntimeTestEmitter<'f> for ReceiveTestEmit
         Ok(self.body.b.ins().uextend(types::I64, raw))
     }
 
-    fn tuple_field(&mut self, value: CodegenValue, _arity: usize, index: usize) -> Result<CodegenValue, CodegenError> {
-        emit_struct_get_field_value(self.body, self.ctx, value, index as u32)
+    fn tuple_field(&mut self, value: CodegenValue, arity: usize, index: usize) -> Result<CodegenValue, CodegenError> {
+        emit_tuple_field(self.body, self.ctx, value, FieldCount::Known(arity), index)
     }
 
     fn list_head(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
@@ -1524,25 +1540,20 @@ fn emit_field_window<M: cranelift_module::Module>(
     Ok(body.sole_result(call))
 }
 
-fn emit_struct_get_field<M: cranelift_module::Module>(
+/// Field `index` of the tuple `tuple`, read where the read stands, as the
+/// stored word and kind a container holds.
+fn emit_tuple_field<M: cranelift_module::Module>(
     body: &mut DispatchBody<'_, '_, M>,
     ctx: &DispatchCtx<'_>,
-    struct_value: CodegenValue,
-    field_index: u32,
+    tuple: CodegenValue,
+    count: FieldCount,
+    index: usize,
 ) -> Result<CodegenValue, CodegenError> {
-    emit_struct_get_field_value(body, ctx, struct_value, field_index)
-}
-
-fn emit_struct_get_field_value<M: cranelift_module::Module>(
-    body: &mut DispatchBody<'_, '_, M>,
-    ctx: &DispatchCtx<'_>,
-    struct_value: CodegenValue,
-    field_index: u32,
-) -> Result<CodegenValue, CodegenError> {
-    let field_offset = body.b.ins().iconst(types::I32, field_index as i64 * SLOT_BYTES as i64);
-    let struct_ref = emit_receive_value_ref(body, ctx, struct_value)?;
-    let out_ref = runtime_call1!(body, fz_struct_get_field_ref, [ctx.process, struct_ref, field_offset]);
-    Ok(receive_value_from_ref_word(body.b, out_ref))
+    let tuple_ref = emit_receive_value_ref(body, ctx, tuple)?;
+    match struct_field::read(body, tuple_ref, count, index, ValueLane::Stored) {
+        LowerOut::Strict(stored @ CodegenValue::Stored { .. }) => Ok(stored),
+        _ => unreachable!("a stored lane reads a stored value"),
+    }
 }
 
 fn emit_bitstring_like_guard<M: cranelift_module::Module>(

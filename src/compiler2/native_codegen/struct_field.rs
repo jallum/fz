@@ -14,8 +14,8 @@
 //! kind.
 
 use super::clif::{address_field, payload_field, word_at};
-use super::list_cell::{ref_at_slot, stored_parts_of_ref};
-use super::runtime_call::runtime_call1;
+use super::list_cell::ref_at_slot;
+use super::runtime_call::{RuntimeCaller, runtime_call1};
 use super::value::heap_ref_of_stored;
 use super::*;
 use crate::compiler2::Ty;
@@ -28,7 +28,7 @@ use fz_runtime::any_value::{
     AnyValueRefPacking, STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_KEY_COUNT_SHIFT, SlotLayout,
     ValueKind,
 };
-use fz_runtime::ir_runtime::fz_struct_get_field_ref;
+use fz_runtime::ir_runtime::fz_tuple_size;
 
 /// How many fields the struct being read has, as far as compiling knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,9 +57,26 @@ pub(super) fn lane_of<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, T
     t.value_lane(&ty)
 }
 
+/// What a body must offer to read a struct or tuple field in place: the
+/// process the runtime is asked with, and the header counts it has decoded.
+pub(super) trait FieldReader: RuntimeCaller {
+    fn process(&mut self) -> ir::Value;
+    fn header_counts(&mut self) -> &mut HashMap<(ir::Block, ir::Value), ir::Value>;
+}
+
+impl<M: cranelift_module::Module> FieldReader for CodegenFn<'_, '_, M> {
+    fn process(&mut self) -> ir::Value {
+        self.process_arg()
+    }
+
+    fn header_counts(&mut self) -> &mut HashMap<(ir::Block, ir::Value), ir::Value> {
+        &mut self.cache.header_counts
+    }
+}
+
 /// Read field `index` of the struct `object_ref` names, in `lane`.
-pub(super) fn read<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
+pub(super) fn read<C: FieldReader>(
+    body: &mut C,
     object_ref: ir::Value,
     count: FieldCount,
     index: usize,
@@ -71,10 +88,10 @@ pub(super) fn read<M: cranelift_module::Module>(
         (known, _) => known,
     };
     match count {
-        FieldCount::Known(fields) => {
-            let field = load(body.b, object_ref, KindsAt::Fixed(fields), FieldAt::Const(index), lane);
-            answer(body.b, object_ref, index, lane, field)
-        }
+        FieldCount::Known(fields) => body.with_builder(|b| {
+            let field = load(b, object_ref, KindsAt::Fixed(fields), FieldAt::Const(index), lane);
+            answer(b, object_ref, index, lane, field)
+        }),
         FieldCount::TupleHeader => read_by_header(body, object_ref, index, lane),
     }
 }
@@ -169,82 +186,84 @@ const HEADER_BITS_ABOVE_COUNT: u32 = HEADER_COUNT_RIGHT_SHIFT - STRUCT_HEADER_KE
 
 /// The header count of the struct `object_ref` names, decoded once per block:
 /// a second field of the same object in the block reuses the first's.
-fn decoded_count<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, object_ref: ir::Value) -> ir::Value {
-    let block = body.b.current_block().expect("a field read has a current block");
-    if let Some(&count) = body.cache.header_counts.get(&(block, object_ref)) {
+fn decoded_count<C: FieldReader>(body: &mut C, object_ref: ir::Value) -> ir::Value {
+    let block = body.with_builder(|b| b.current_block().expect("a field read has a current block"));
+    if let Some(&count) = body.header_counts().get(&(block, object_ref)) {
         return count;
     }
-    let object = address_field(body.b, object_ref);
-    let header = body.b.ins().load(types::I64, MemFlagsData::trusted(), object, 0);
-    let count = header_count(body.b, header);
-    body.cache.header_counts.insert((block, object_ref), count);
+    let count = body.with_builder(|b| {
+        let object = address_field(b, object_ref);
+        let header = b.ins().load(types::I64, MemFlagsData::trusted(), object, 0);
+        header_count(b, header)
+    });
+    body.header_counts().insert((block, object_ref), count);
     count
 }
 
 /// A tuple whose arity its type does not name: the header's count field
-/// holds it, unless the arity is too large for the field, when the runtime
-/// reads the field in a cold block.
-fn read_by_header<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    object_ref: ir::Value,
-    index: usize,
-    lane: ValueLane,
-) -> LowerOut {
-    let [inline, cold, done] = std::array::from_fn(|_| body.b.create_block());
+/// holds it, unless the arity is too large for the field, when the schema
+/// answers it (`fz_tuple_size`) in a cold block. Either way the field is then
+/// read in place: its kind byte lies after as many words as the arity counts.
+fn read_by_header<C: FieldReader>(body: &mut C, object_ref: ir::Value, index: usize, lane: ValueLane) -> LowerOut {
     let stored = lane == ValueLane::Stored;
-    body.b.append_block_param(done, types::I64);
-    if stored {
-        body.b.append_block_param(done, types::I64);
-    }
-    let arity = decoded_count(body, object_ref);
-    let asks_schema = body
-        .b
-        .ins()
-        .icmp_imm_u(IntCC::Equal, arity, STRUCT_HEADER_ASK_SCHEMA as i64);
-    body.b.ins().brif(asks_schema, cold, &[], inline, &[]);
-
-    body.b.switch_to_block(inline);
-    body.b.seal_block(inline);
-    let field = load(body.b, object_ref, KindsAt::After(arity), FieldAt::Const(index), lane);
-    let out = answer(body.b, object_ref, index, lane, field);
-    let args = lane_args(out);
-    body.b.ins().jump(done, &args);
-
-    body.b.switch_to_block(cold);
-    body.b.seal_block(cold);
-    body.b.set_cold_block(cold);
-    let offset = body.b.ins().iconst(types::I32, (index * 8) as i64);
-    let process = body.process_arg();
-    let found = runtime_call1!(body, fz_struct_get_field_ref, [process, object_ref, offset]);
-    let args: Vec<BlockArg> = if stored {
-        let first_decoding_block = body.b.func.dfg.num_blocks();
-        let parts = stored_parts_of_ref(body.b, found);
-        for block in first_decoding_block..body.b.func.dfg.num_blocks() {
-            body.b.set_cold_block(ir::Block::from_u32(block as u32));
+    let [inline, cold, done] = body.with_builder(|b| {
+        let blocks: [ir::Block; 3] = std::array::from_fn(|_| b.create_block());
+        b.append_block_param(blocks[2], types::I64);
+        if stored {
+            b.append_block_param(blocks[2], types::I64);
         }
-        parts.map(BlockArg::Value).to_vec()
-    } else {
-        vec![BlockArg::Value(found)]
-    };
-    body.b.ins().jump(done, &args);
-
-    body.b.switch_to_block(done);
-    body.b.seal_block(done);
-    let block_header_count = (done, object_ref);
-    body.cache.header_counts.insert(block_header_count, arity);
-    let params = body.b.block_params(done);
-    if stored {
-        LowerOut::Strict(CodegenValue::Stored {
-            word: params[0],
-            kind: params[1],
-        })
-    } else {
-        LowerOut::ValueRefWord(params[0])
-    }
+        blocks
+    });
+    let arity = decoded_count(body, object_ref);
+    body.with_builder(|b| {
+        let asks_schema = b.ins().icmp_imm_u(IntCC::Equal, arity, STRUCT_HEADER_ASK_SCHEMA as i64);
+        b.ins().brif(asks_schema, cold, &[], inline, &[]);
+        b.switch_to_block(inline);
+        b.seal_block(inline);
+        let args = read_after(b, object_ref, arity, index, lane);
+        b.ins().jump(done, &args);
+        b.switch_to_block(cold);
+        b.seal_block(cold);
+        b.set_cold_block(cold);
+    });
+    let process = body.process();
+    let schema_arity = runtime_call1!(body, fz_tuple_size, [process, object_ref]);
+    body.with_builder(|b| {
+        let first_answer_block = b.func.dfg.num_blocks();
+        let args = read_after(b, object_ref, schema_arity, index, lane);
+        for block in first_answer_block..b.func.dfg.num_blocks() {
+            b.set_cold_block(ir::Block::from_u32(block as u32));
+        }
+        b.ins().jump(done, &args);
+        b.switch_to_block(done);
+        b.seal_block(done);
+    });
+    let done_block = body.with_builder(|b| b.current_block().expect("the join is current"));
+    body.header_counts().insert((done_block, object_ref), arity);
+    body.with_builder(|b| {
+        let params = b.block_params(done);
+        if stored {
+            LowerOut::Strict(CodegenValue::Stored {
+                word: params[0],
+                kind: params[1],
+            })
+        } else {
+            LowerOut::ValueRefWord(params[0])
+        }
+    })
 }
 
-fn lane_args(out: LowerOut) -> Vec<BlockArg> {
-    match out {
+/// The field at `index` of the struct whose kind bytes follow `arity` words,
+/// as the block arguments of a join: the stored word and kind, or the ref.
+fn read_after(
+    b: &mut FunctionBuilder<'_>,
+    object_ref: ir::Value,
+    arity: ir::Value,
+    index: usize,
+    lane: ValueLane,
+) -> Vec<BlockArg> {
+    let field = load(b, object_ref, KindsAt::After(arity), FieldAt::Const(index), lane);
+    match answer(b, object_ref, index, lane, field) {
         LowerOut::Strict(CodegenValue::Stored { word, kind }) => vec![BlockArg::Value(word), BlockArg::Value(kind)],
         LowerOut::ValueRefWord(word) => vec![BlockArg::Value(word)],
         _ => unreachable!("a header read answers a stored value or a ref word"),
