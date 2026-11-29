@@ -24,6 +24,16 @@ Compiler2 owns the active contract path:
   (`SpecDecl::bounds()` in `ast` leaves it out), since a declared variable
   without a bound is already unbounded.
 - `term` is a builtin type name for `any`, as in Erlang and Elixir.
+- `true`, `false` and `nil` in type position are the atom literals of those
+  names (`TypeExpr::AtomLit`), as in Elixir's typespecs, so `@spec f(x) :: true`
+  promises exactly `true`. `boolean` is the builtin `true | false`.
+- A `@spec` written directly above a clause is that clause's own contract: the
+  clause carries it (`FnClause::specs`, a list because overloads may stack
+  above one clause) and the function-wide set (`FunctionSurface`'s attribute list) still
+  lists every spec. `FunctionContract::apply` reads the function-wide set, so a
+  call site still takes the union over every arrow its row matches; the
+  per-clause attachment is what a type predicate is recognised from (see
+  [`pattern-matching`](pattern-matching.md), "Type predicates").
 - `dynamic` is also `any`. A typespec's `dynamic()` is the statically unknown
   type, and a spec check treats it as `term()`, as Erlang's typespec reference
   says Dialyzer does. `dynamic(T)` is not a typespec, in Elixir or here.

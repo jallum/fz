@@ -21,7 +21,7 @@ use super::definition_time::{self, Evaluated, Evaluation};
 use super::drive::{DerivationKey, FactKey, JobDerivation, JobEffects, current_uses, emit_job_diagnostic};
 use super::identity::{
     DeclaredCallableKind, FunctionBody, FunctionId, FunctionSource, ModuleId, NotedTypeDecl, ProtocolImplSource,
-    TypeName,
+    TypeName, TypePredicate,
 };
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterface, ModuleInterfaceCallable};
 use super::namespace::{Namespace, NamespaceSymbol};
@@ -2358,6 +2358,7 @@ fn publish_function_source(
         namespace,
         capture_params: Vec::new(),
         variadic: function.variadic,
+        type_predicate: type_predicate_of(world, function),
         body: FunctionBody::Declared(function.source.clone()),
     };
     let source_changed =
@@ -2383,6 +2384,18 @@ fn publish_function_source(
     }
 }
 
+/// The type predicate a one-parameter function's clause specs declare. A source
+/// the substrate cannot read has none; its definition reports the fault.
+fn type_predicate_of(world: &World, function: &FunctionForm) -> Option<TypePredicate> {
+    if function.arity != 1 || function.is_macro {
+        return None;
+    }
+    let sources = world.source_map();
+    super::quoted_function::type_predicate(&function.source, &sources.borrow())
+        .ok()
+        .flatten()
+}
+
 fn emit_compiler_service_define(
     world: &World,
     tel: &impl crate::telemetry::Telemetry,
@@ -2401,9 +2414,9 @@ fn emit_compiler_service_define(
 /// consumer waits on (`TypeDefined`), and the modules its `%Mod{...}` records
 /// name (`StructDefined`).
 #[derive(Default)]
-struct TypeReferences {
-    types: Vec<TypeName>,
-    structs: Vec<ModuleId>,
+pub(super) struct TypeReferences {
+    pub(super) types: Vec<TypeName>,
+    pub(super) structs: Vec<ModuleId>,
 }
 
 /// Walks a parsed type expression, collecting what it refers to and noting
@@ -2412,7 +2425,7 @@ struct TypeReferences {
 /// names are not references: resolution decides them, under their own
 /// spans. A `%Mod{...}` record also obliges `Mod` to be a struct with the
 /// fields it names, from `requester` (the enclosing declaration).
-fn collect_type_references(
+pub(super) fn collect_type_references(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     scope: Namespace,
@@ -2479,9 +2492,7 @@ fn collect_type_references(
         | TypeExpr::AtomLit(_)
         | TypeExpr::IntLit(_)
         | TypeExpr::FloatLit(_)
-        | TypeExpr::Wildcard
-        | TypeExpr::Nil
-        | TypeExpr::Bool => {}
+        | TypeExpr::Wildcard => {}
     }
     Ok(())
 }

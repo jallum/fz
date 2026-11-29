@@ -1,3 +1,5 @@
+use super::identity::TypePredicate;
+use super::type_expr::{TypeExpr, parse_type_expr};
 use crate::ast::{
     AfterClause, Attribute, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr,
     FnClause, LambdaClause, MatchClause, Pattern, PatternBitSize, PatternField, RescueClause, Spanned, SpecDecl,
@@ -60,6 +62,74 @@ pub(crate) fn source_heads(root: &QuotedSourceRoot, sources: &SourceMap) -> Resu
     Ok(heads)
 }
 
+/// The type predicate a one-parameter function's grouped source declares, read
+/// from its raw items with no fact and no expansion: the attributes sit among
+/// the clause heads in source order, so each `@spec` is the contract of the
+/// clause right below it. `None` for anything that is not exactly the shape
+/// `TypePredicate` describes.
+pub(crate) fn type_predicate(
+    root: &QuotedSourceRoot,
+    sources: &SourceMap,
+) -> Result<Option<TypePredicate>, QuotedSourceError> {
+    if root.cursor().ast_node(sources)?.is_some() {
+        return Ok(None);
+    }
+    let mut heads = Vec::new();
+    for item in root.cursor().list_iter() {
+        let item = item?;
+        let node = expect_ast_node(&item, "grouped function item", sources)?;
+        heads.push((item, node.head.atom_name()?));
+    }
+    let is_clause = |head: &str| head == "def" || head == "defp";
+    let clauses = heads.iter().filter(|(_, head)| is_clause(head)).count();
+    let specs = heads.iter().filter(|(_, head)| head == "@spec").count();
+    let only_specs_and_clauses = heads
+        .iter()
+        .all(|(_, head)| head == "@doc" || head == "@spec" || is_clause(head));
+    if clauses < 2 || specs != clauses || !only_specs_and_clauses {
+        return Ok(None);
+    }
+    let mut pending: Option<SpecDecl> = None;
+    let mut answered = Vec::new();
+    for (item, head) in &heads {
+        if head == "@spec" {
+            let Attribute::Spec(spec) = decode_attribute(item, sources)? else {
+                return Ok(None);
+            };
+            if pending.replace(spec).is_some() {
+                return Ok(None);
+            }
+        } else if is_clause(head) {
+            let Some(spec) = pending.take() else {
+                return Ok(None);
+            };
+            let answer = match spec.result_body_tokens.0.as_slice() {
+                [token] if matches!(token.tok, Tok::True) => true,
+                [token] if matches!(token.tok, Tok::False) => false,
+                _ => return Ok(None),
+            };
+            let [param] = spec.param_body_tokens.as_slice() else {
+                return Ok(None);
+            };
+            if !spec.constraints.is_empty() {
+                return Ok(None);
+            }
+            let Ok(domain) = parse_type_expr(&param.0) else {
+                return Ok(None);
+            };
+            answered.push((domain, answer));
+        }
+    }
+    let Some(((last, false), earlier)) = answered.split_last().map(|(last, earlier)| (last.clone(), earlier)) else {
+        return Ok(None);
+    };
+    let last_is_any = matches!(&last, TypeExpr::Name { path, args, .. } if args.is_empty() && matches!(path.as_slice(), [name] if name == "any" || name == "term"));
+    if !last_is_any || earlier.iter().any(|(_, answer)| !answer) {
+        return Ok(None);
+    }
+    Ok(Some(TypePredicate { clauses: answered }))
+}
+
 /// Whether a surface form's source declares a contract: a grouped function
 /// with a `@spec`, or an extern. A bare call node is never a grouped
 /// definition, so it declares none.
@@ -82,6 +152,8 @@ pub(crate) fn derive_function_surface(
     let mut attrs = Vec::new();
     let mut attr_spans = Vec::new();
     let mut forms = Vec::new();
+    let mut clause_specs: Vec<Vec<SpecDecl>> = Vec::new();
+    let mut pending_specs = Vec::new();
     for item in root.cursor().list_iter() {
         let item = item?;
         let node = expect_ast_node(&item, "grouped function item", sources)?;
@@ -93,9 +165,16 @@ pub(crate) fn derive_function_surface(
         }
         if head.starts_with('@') {
             attr_spans.push(node.span.unwrap_or(Span::DUMMY));
-            attrs.push(decode_attribute(&item, sources)?);
+            let attr = decode_attribute(&item, sources)?;
+            let Attribute::Spec(spec) = &attr else {
+                attrs.push(attr);
+                continue;
+            };
+            pending_specs.push(spec.clone());
+            attrs.push(attr);
         } else {
             forms.push(item);
+            clause_specs.push(std::mem::take(&mut pending_specs));
         }
     }
 
@@ -121,7 +200,7 @@ pub(crate) fn derive_function_surface(
     let mut name_span = Span::DUMMY;
     let mut group_span = Span::DUMMY;
 
-    for form in forms {
+    for (form, specs) in forms.into_iter().zip(clause_specs) {
         let node = expect_ast_node(&form, "function clause", sources)?;
         let head_name = node.head.atom_name()?;
         if head_name != form_head {
@@ -154,7 +233,7 @@ pub(crate) fn derive_function_surface(
         }
         group_span = group_span.merge(clause.span);
         if has_body {
-            clauses.push(clause);
+            clauses.push(FnClause { specs, ..clause });
         }
     }
 
@@ -329,6 +408,7 @@ fn decode_function_clause(
             param_annotations,
             guard,
             body,
+            specs: Vec::new(),
             span,
         },
         name_span,

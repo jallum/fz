@@ -2403,17 +2403,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 667,
+            evaluations: 643,
             runtime_demand_evaluations: 63,
-            initial: 518,
-            content_caused: 147,
+            initial: 503,
+            content_caused: 138,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 604,
-            unchanged_outputs: 63,
+            changed_outputs: 589,
+            unchanged_outputs: 54,
             already_pending: 7,
-            blocked_completions: 138,
+            blocked_completions: 129,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2431,9 +2431,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 92),
-            ("changed_revision_wake", 385),
-            ("gate_expansion", 189),
+            ("blocked_waiter_expansion", 87),
+            ("changed_revision_wake", 371),
+            ("gate_expansion", 184),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2442,9 +2442,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         by_reason(ledger.already_pending),
         BTreeMap::from([
             ("activation_published", 25),
-            ("blocked_waiter_expansion", 19),
+            ("blocked_waiter_expansion", 14),
             ("changed_revision_wake", 7),
-            ("gate_expansion", 49),
+            ("gate_expansion", 47),
         ]),
         "{fixture}: requests that found their job already queued"
     );
@@ -2474,12 +2474,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (442, 4),
+        (428, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        447,
+        433,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();
@@ -2623,7 +2623,7 @@ fn tail_recursion_plans_one_entry_dispatch_per_compiled_function() {
             .unwrap_or_else(|| panic!("the stats summary must count {name}; got:\n{stats}"))
     };
     let functions = counter("fz.compiler2.function.defined");
-    assert_eq!(functions, 33, "the fixture compiles its known function population");
+    assert_eq!(functions, 29, "the fixture compiles its known function population");
     assert_eq!(
         counter("fz.compiler2.entry_dispatch.defined"),
         29,

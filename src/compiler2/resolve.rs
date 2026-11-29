@@ -466,6 +466,11 @@ impl World {
         self.resolve_ty(namespace, &expr, &mut TypeScope::open())
     }
 
+    /// A parsed type expression against the namespace that wrote it.
+    pub(crate) fn resolve_type_expr(&mut self, namespace: Namespace, expr: &TypeExpr) -> Result<Ty, TypeExprError> {
+        self.resolve_ty(namespace, expr, &mut TypeScope::open())
+    }
+
     /// Resolves one spec to the shared downstream contract shape:
     /// params/result/constraints over hard compiler2 `Ty`.
     pub(crate) fn resolve_spec_decl(
@@ -558,8 +563,6 @@ impl World {
                 Ok(self.types_mut().float())
             }
             TypeExpr::Wildcard => Ok(self.types_mut().any()),
-            TypeExpr::Nil => Ok(self.types_mut().nil()),
-            TypeExpr::Bool => Ok(self.types_mut().bool()),
         }
     }
 

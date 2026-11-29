@@ -722,6 +722,9 @@ pub struct FnClause {
     pub param_annotations: Vec<Option<TypeExprBody>>,
     pub guard: Option<Spanned<Expr>>,
     pub body: Spanned<Expr>,
+    /// The `@spec`s written directly above this clause: the contract of this
+    /// clause alone. The function-wide set is `FunctionSurface::attrs`.
+    pub specs: Vec<SpecDecl>,
     /// Span of the whole clause: from the `fn`/`defmacro` keyword through
     /// the body's last token.
     pub span: Span,

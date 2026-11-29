@@ -1,0 +1,77 @@
+#---
+# purpose: "every Kernel type predicate answers the same in a guard, in a body and as an &is_X/1 capture, for each kind of value"
+# oracle: self
+# oracle.stamp: 8f9996c918c5ec3d
+#---
+#
+# Kernel's `is_X` are written as per-clause specs: one clause that admits the
+# type and answers true, one that admits the rest and answers false. A guard
+# asks the type directly; a body call and a capture run the defined function.
+# Each line is one predicate's answers over the same thirteen values, as T and F.
+defmodule Main do
+  defp guard_tuple(x) when is_tuple(x), do: true
+  defp guard_tuple(_), do: false
+
+  defp guard_integer(x) when is_integer(x), do: true
+  defp guard_integer(_), do: false
+
+  defp guard_float(x) when is_float(x), do: true
+  defp guard_float(_), do: false
+
+  defp guard_number(x) when is_number(x), do: true
+  defp guard_number(_), do: false
+
+  defp guard_binary(x) when is_binary(x), do: true
+  defp guard_binary(_), do: false
+
+  defp guard_bitstring(x) when is_bitstring(x), do: true
+  defp guard_bitstring(_), do: false
+
+  defp guard_list(x) when is_list(x), do: true
+  defp guard_list(_), do: false
+
+  defp guard_map(x) when is_map(x), do: true
+  defp guard_map(_), do: false
+
+  defp guard_atom(x) when is_atom(x), do: true
+  defp guard_atom(_), do: false
+
+  defp guard_pid(x) when is_pid(x), do: true
+  defp guard_pid(_), do: false
+
+  defp guard_reference(x) when is_reference(x), do: true
+  defp guard_reference(_), do: false
+
+  defp guard_function(x) when is_function(x), do: true
+  defp guard_function(_), do: false
+
+  defp guard_boolean(x) when is_boolean(x), do: true
+  defp guard_boolean(_), do: false
+
+  defp guard_nil(x) when is_nil(x), do: true
+  defp guard_nil(_), do: false
+
+  defp samples(), do: [1, 1.5, "s", <<1::3>>, [1], %{a: 1}, :a, true, nil, {1, 2}, self(), make_ref(), fn x -> x end]
+
+  defp render(values, test), do: Enum.map_join(values, fn v -> if test.(v), do: "T", else: "F" end)
+
+  def main() do
+    values = samples()
+
+    IO.inspect({:is_tuple, render(values, &guard_tuple/1), render(values, fn x -> is_tuple(x) end), render(values, &is_tuple/1)})
+    IO.inspect({:is_integer, render(values, &guard_integer/1), render(values, fn x -> is_integer(x) end), render(values, &is_integer/1)})
+    IO.inspect({:is_float, render(values, &guard_float/1), render(values, fn x -> is_float(x) end), render(values, &is_float/1)})
+    IO.inspect({:is_number, render(values, &guard_number/1), render(values, fn x -> is_number(x) end), render(values, &is_number/1)})
+    IO.inspect({:is_binary, render(values, &guard_binary/1), render(values, fn x -> is_binary(x) end), render(values, &is_binary/1)})
+    IO.inspect({:is_bitstring, render(values, &guard_bitstring/1), render(values, fn x -> is_bitstring(x) end), render(values, &is_bitstring/1)})
+    IO.inspect({:is_list, render(values, &guard_list/1), render(values, fn x -> is_list(x) end), render(values, &is_list/1)})
+    IO.inspect({:is_map, render(values, &guard_map/1), render(values, fn x -> is_map(x) end), render(values, &is_map/1)})
+    IO.inspect({:is_atom, render(values, &guard_atom/1), render(values, fn x -> is_atom(x) end), render(values, &is_atom/1)})
+    IO.inspect({:is_pid, render(values, &guard_pid/1), render(values, fn x -> is_pid(x) end), render(values, &is_pid/1)})
+    IO.inspect({:is_reference, render(values, &guard_reference/1), render(values, fn x -> is_reference(x) end), render(values, &is_reference/1)})
+    IO.inspect({:is_function, render(values, &guard_function/1), render(values, fn x -> is_function(x) end), render(values, &is_function/1)})
+    IO.inspect({:is_boolean, render(values, &guard_boolean/1), render(values, fn x -> is_boolean(x) end), render(values, &is_boolean/1)})
+    IO.inspect({:is_nil, render(values, &guard_nil/1), render(values, fn x -> is_nil(x) end), render(values, &is_nil/1)})
+  end
+end
+Main.main()

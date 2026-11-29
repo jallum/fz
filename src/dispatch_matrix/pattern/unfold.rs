@@ -376,6 +376,33 @@ impl<TypeHandle> GuardFacts<TypeHandle> {
     }
 }
 
+impl<TypeHandle: Clone + PartialEq> GuardFacts<TypeHandle> {
+    /// The type tests clause `clause` asks of input `ordinal`, when matching
+    /// that clause is exactly a conjunction of them: one way to match, no
+    /// residual guard expression, nothing else asked of any subject. An empty
+    /// list is a clause that matches every argument.
+    pub(crate) fn type_tests_on_input(&self, clause: usize, ordinal: u32) -> Option<Vec<&TypeHandle>> {
+        let [way] = self.clauses.get(clause)?.matches.ways() else {
+            return None;
+        };
+        if !way.residual.is_empty() || way.refused.is_some() || way.partial {
+            return None;
+        }
+        let input = self
+            .subjects
+            .iter()
+            .find(|subject| subject.source == SubjectSource::Input { ordinal })?
+            .id;
+        way.questions
+            .iter()
+            .map(|question| match &question.predicate.region {
+                Region::Type(ty) if question.predicate.subject == input => Some(ty),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 impl<TypeHandle> Conjunction<TypeHandle> {
     fn map_type_handle<MappedHandle>(
         &self,

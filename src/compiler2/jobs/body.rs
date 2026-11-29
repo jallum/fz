@@ -1032,12 +1032,7 @@ fn collect_local_guard_requirements(
     })?;
     for call in calls {
         let callee = resolve_guard_callee(world, tel, namespace, &call)?;
-        let fact = FactKey::GuardDispatch(callee);
-        if world.fact_revision(&fact).is_some() {
-            reads.push(fact);
-        } else {
-            waits.insert(fact);
-        }
+        super::type_predicate::require_guard_callee(world, tel, callee, reads, waits)?;
     }
     Ok(())
 }
@@ -3749,6 +3744,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     param_annotations: vec![None; clause.params.len()],
                     guard: clause.guard.clone(),
                     body: clause.body.clone(),
+                    specs: Vec::new(),
                     span: clause.span,
                 })
                 .collect(),

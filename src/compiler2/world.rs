@@ -2912,6 +2912,12 @@ impl World {
             .expect("guard dispatch should only be read after its fact is defined")
     }
 
+    /// Whether `function`'s guard callee has been published: a reified helper's
+    /// fact, or a type predicate installed from its clause specs.
+    pub(crate) fn has_guard_callee(&self, function: FunctionId) -> bool {
+        self.guard_dispatches.get(function).is_some()
+    }
+
     pub fn code_source(&self, id: SourceOwner) -> Option<&QuotedCodeSource> {
         match self.code.get(id) {
             super::code::CodeState::Indexed { source, .. } | super::code::CodeState::Scoped { source, .. } => {
@@ -4418,6 +4424,7 @@ impl World {
             namespace,
             capture_params,
             variadic: surface.variadic,
+            type_predicate: None,
             body: FunctionBody::Generated { owner },
         };
         let owner_module = self.functions.reference_for(owner).module;

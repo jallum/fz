@@ -173,8 +173,9 @@ fn literals_and_wildcard_are_syntactic() {
     assert_eq!(parse("_"), TypeExpr::Wildcard);
     assert_eq!(parse("42"), TypeExpr::IntLit(42));
     assert_eq!(parse(":ok"), TypeExpr::AtomLit("ok".to_string()));
-    assert_eq!(parse("nil"), TypeExpr::Nil);
-    assert_eq!(parse("true"), TypeExpr::Bool);
+    assert_eq!(parse("nil"), TypeExpr::AtomLit("nil".to_string()));
+    assert_eq!(parse("true"), TypeExpr::AtomLit("true".to_string()));
+    assert_eq!(parse("false"), TypeExpr::AtomLit("false".to_string()));
 }
 
 #[test]
@@ -347,7 +348,7 @@ fn an_elixir_function_type_nests_inside_a_list_and_as_a_result() {
     assert_eq!(parse("[(any -> any)]"), TypeExpr::List(Box::new(parse("(any -> any)"))),);
     assert_eq!(
         parse("(any, c -> d) | nil"),
-        TypeExpr::Union(vec![reducer, TypeExpr::Nil]),
+        TypeExpr::Union(vec![reducer, TypeExpr::AtomLit("nil".to_string())]),
     );
 }
 

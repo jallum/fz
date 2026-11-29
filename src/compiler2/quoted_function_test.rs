@@ -1127,3 +1127,77 @@ fn a_macros_caller_and_a_handlers_stacktrace_read_the_enclosing_scope_whatever_q
         assert_eq!(read, Var::user(name), "{name} is no quote's hygienic variable");
     }
 }
+
+const NUMERIC_PREDICATE: &str = r#"
+@spec numeric(integer) :: true
+def numeric(x) when is_integer(x), do: true
+
+@spec numeric(float) :: true
+def numeric(x) when is_float(x), do: true
+
+@spec numeric(any) :: false
+def numeric(_), do: false
+"#;
+
+#[test]
+fn a_spec_above_a_clause_is_that_clauses_spec_and_stays_in_the_functions_set() {
+    let (root, sources) = grouped_function_root("numeric.fz", NUMERIC_PREDICATE);
+    let surface = derive_function_surface(&root, &sources).expect("derive function surface");
+
+    assert_eq!(surface.clauses.len(), 3);
+    for clause in &surface.clauses {
+        assert_eq!(clause.specs.len(), 1, "each clause carries the one spec above it");
+    }
+    let answers = surface
+        .clauses
+        .iter()
+        .map(|clause| matches!(clause.specs[0].result_body_tokens.0.as_slice(), [token] if matches!(token.tok, Tok::True)))
+        .collect::<Vec<_>>();
+    assert_eq!(answers, [true, true, false]);
+    assert_eq!(surface.attrs.len(), 3, "the function-wide set still lists every spec");
+}
+
+#[test]
+fn overloaded_specs_above_one_clause_all_belong_to_it() {
+    let source = "@spec twice(integer) :: integer\n@spec twice(float) :: float\ndef twice(x), do: x * 2\n";
+    let (root, sources) = grouped_function_root("twice.fz", source);
+    let surface = derive_function_surface(&root, &sources).expect("derive function surface");
+
+    assert_eq!(surface.clauses[0].specs.len(), 2);
+}
+
+fn predicate_of(source: &str) -> Option<crate::compiler2::identity::TypePredicate> {
+    let (root, sources) = grouped_function_root("predicate.fz", source);
+    super::quoted_function::type_predicate(&root, &sources).expect("the source reads")
+}
+
+#[test]
+fn clauses_that_each_spec_a_literal_answer_are_a_type_predicate() {
+    let predicate = predicate_of(NUMERIC_PREDICATE).expect("a type predicate");
+
+    let answers = predicate.clauses.iter().map(|(_, answer)| *answer).collect::<Vec<_>>();
+    assert_eq!(answers, [true, true, false]);
+}
+
+#[test]
+fn a_function_is_not_a_type_predicate_unless_every_clause_has_its_own_literal_spec() {
+    let no_negation = "@spec p(integer) :: true\ndef p(x) when is_integer(x), do: true\n@spec p(float) :: true\ndef p(x) when is_float(x), do: true\n";
+    let boolean_result = "@spec p(integer) :: boolean\ndef p(x) when is_integer(x), do: true\n@spec p(any) :: boolean\ndef p(_), do: false\n";
+    let last_not_any = "@spec p(integer) :: true\ndef p(x) when is_integer(x), do: true\n@spec p(float) :: false\ndef p(_), do: false\n";
+    let false_first =
+        "@spec p(any) :: false\ndef p(_), do: false\n@spec p(integer) :: true\ndef p(x) when is_integer(x), do: true\n";
+    let one_spec_for_two_clauses =
+        "@spec p(any) :: false\ndef p(x) when is_integer(x), do: true\ndef p(_), do: false\n";
+    let two_parameters = "@spec p(integer, integer) :: true\ndef p(x, y), do: true\n@spec p(any, any) :: false\ndef p(_, _), do: false\n";
+
+    for (label, source) in [
+        ("no false clause", no_negation),
+        ("boolean results", boolean_result),
+        ("last domain is not any", last_not_any),
+        ("false clause first", false_first),
+        ("a clause without its own spec", one_spec_for_two_clauses),
+        ("two parameters", two_parameters),
+    ] {
+        assert!(predicate_of(source).is_none(), "{label}");
+    }
+}

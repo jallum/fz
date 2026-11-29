@@ -391,6 +391,57 @@ not under `and` or `or` within the conjunct, which may decide without their
 right-hand side. A residual that is an extern call on a callable still reads the
 callable whole, so the callable is constructed first-class.
 
+## Type predicates
+
+A one-parameter function is a type predicate when every clause has its own
+`@spec`, each spec answers the literal `true` or `false`, the `true` clauses
+come first, and the last clause's spec takes `any` (or `term`) and answers
+`false`. It tests for the union of the `true` clauses' domains:
+
+```elixir
+@spec is_integer(integer) :: true
+def is_integer(x) when is_integer(x), do: true
+
+@spec is_integer(any) :: false
+def is_integer(_), do: false
+```
+
+The shape is read once, when the function's source is noted
+(`quoted_function::type_predicate`, stored as `FunctionSource::type_predicate`),
+from the raw source: specs sit before their clause among the items, and
+expansion passes them through unchanged, so nothing waits on the definition.
+`jobs/type_predicate.rs` is the one place a guard learns what its callee needs
+(`require_guard_callee`): a callee whose source is not noted waits on
+`FunctionSource`; a type predicate waits on the `TypeDefined` and
+`StructDefined` facts its specs name (builtin names need none) and on the
+`GuardDispatch` of any other helper its clause guards call, and is then
+published into the same `guard_dispatches` slot a reified helper fills, so
+`World::guard_callee` reads either. Any other function waits on its
+`GuardDispatch` as before. The published callee is the helper whose rows hold
+each `true` clause's spec domain as a type precondition, so a guard call
+unfolds to one `Region::Type` question on the argument's subject.
+
+Publishing checks the clauses against their specs, and a mismatch is a
+`spec/type-predicate-clause` error:
+
+- each clause's body is the literal its spec answers;
+- each `true` clause admits exactly its spec's domain, read from the clause's
+  own patterns and guard through the same unfolding a guard call uses
+  (`GuardFacts::type_tests_on_input`), with a call to the predicate itself
+  standing for the callee the specs describe, so `when is_integer(x)` in
+  `is_integer`'s own clause holds by construction. A clause that asks anything
+  but type tests of its parameter (a residual guard expression, a literal or
+  structural pattern) admits more than a type can state and is refused;
+- the last clause (spec domain `any`, answer `false`) admits every argument:
+  its patterns and guard ask no type test of the parameter.
+
+A function whose clauses do not have the shape is an ordinary function; no
+error names it, and its clause bodies are not compared with its specs. The
+check runs when the predicate is first published, whether a guard or the
+function's own entry dispatch asks (`plan_entry_dispatch` requires a predicate's
+own callee), so a body call or a `&is_integer/1` capture and a guard use the
+same definition.
+
 A reified guard helper is an ordinary function, so `guard_dispatch_from_rows`
 builds its plan with an empty `Inputs` list and a pin in the helper's head is
 refused while the helper's own plan is built. The diagnostic therefore lands on

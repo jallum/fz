@@ -65,6 +65,7 @@ fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
         param_annotations: vec![None; arity],
         guard: guard.map(sp),
         body: sp(body),
+        specs: Vec::new(),
         span: crate::source::Span::DUMMY,
     }
 }

@@ -36,6 +36,9 @@ mod source;
 mod source_test;
 pub(crate) mod transport;
 pub(crate) mod transport_layouts;
+mod type_predicate;
+#[cfg(test)]
+mod type_predicate_test;
 mod types;
 
 pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(

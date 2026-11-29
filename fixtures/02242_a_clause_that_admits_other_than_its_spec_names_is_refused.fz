@@ -1,0 +1,17 @@
+#---
+# purpose: "a function written as per-clause specs whose true clause admits more than its spec names is a compile error, not a type test that dispatches wrongly"
+# expect: diagnostic
+# diagnostic.code: spec/type-predicate-clause
+#---
+#
+# The first clause is specced `integer` but admits every number.
+@spec whole(integer) :: true
+def whole(x) when is_number(x), do: true
+
+@spec whole(any) :: false
+def whole(_), do: false
+
+defp kind(v) when whole(v), do: :whole
+defp kind(_), do: :other
+
+def main(), do: dbg(kind(1))
