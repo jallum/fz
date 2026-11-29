@@ -317,7 +317,7 @@ defmodule JSON do
   defp val(<<"null", r :: binary>>), do: {:ok, nil, r}
   defp val(<<"\"", r :: binary>>), do: string(r, r, "")
   defp val(<<"[", r :: binary>>), do: array(skip_ws(r), [])
-  defp val(<<"{", r :: binary>>), do: object(skip_ws(r), %{})
+  defp val(<<"{", r :: binary>>), do: object(skip_ws(r), [])
   defp val(b = <<"-", _ :: binary>>), do: number(b)
   defp val(b = <<c, _ :: binary>>) when c >= 48 and c <= 57, do: number(b)
   # Once a token starts with `t`, `f` or `n` the decoder is committed to a
@@ -544,7 +544,7 @@ defmodule JSON do
   # `}` closes an empty object only at the start. After a comma a key is
   # required, so `{"a": 1,}` is an error.
   @spec object(binary, any) :: any
-  defp object(<<"}", r :: binary>>, acc), do: {:ok, acc, r}
+  defp object(<<"}", r :: binary>>, acc), do: {:ok, :maps.from_list(acc), r}
   defp object(b, acc), do: object_entry(b, acc)
 
   @spec object_entry(binary, any) :: any
@@ -560,12 +560,12 @@ defmodule JSON do
   defp object_colon(b, _k, _acc), do: {:error, b}
 
   @spec object_value(any, binary, any) :: any
-  defp object_value({:ok, v, r}, k, acc), do: object_next(skip_ws(r), Map.put(acc, k, v))
+  defp object_value({:ok, v, r}, k, acc), do: object_next(skip_ws(r), [{k, v} | acc])
   defp object_value(other, _k, _acc), do: other
 
   @spec object_next(binary, any) :: any
   defp object_next(<<",", r :: binary>>, acc), do: object_entry(skip_ws(r), acc)
-  defp object_next(<<"}", r :: binary>>, acc), do: {:ok, acc, r}
+  defp object_next(<<"}", r :: binary>>, acc), do: {:ok, :maps.from_list(acc), r}
   defp object_next(b, _acc), do: {:error, b}
 
   @spec reverse([a], [b]) :: [a | b] when a: var, b: var

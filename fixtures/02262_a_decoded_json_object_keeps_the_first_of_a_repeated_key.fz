@@ -1,0 +1,27 @@
+#---
+# purpose: "a decoded JSON object is built as OTP builds it: the first of a repeated key wins, in an empty, a nested and a 40-key object, on all three paths"
+# kind: run
+# oracle: self
+# oracle.stamp: 476f0a6ab05bb79c
+#---
+defmodule Main do
+  def show(json), do: IO.inspect(JSON.decode!(json))
+
+  def wide(count) do
+    body = Enum.map_join(1..count, ",", fn i -> ~s("k#{i}":#{i}) end)
+    "{" <> body <> ~s(,"k1":"again","k#{count}":"again"})
+  end
+
+  def main do
+    show(~s({"a":1,"b":2,"a":3}))
+    show(~s({}))
+    show(~s({ "a" : { "x" : 1 , "x" : 2 , "y" : {} } , "a" : 0 }))
+    show(~s([{"a":1,"a":2},{"a":3,"a":4,"a":5}]))
+    wide = JSON.decode!(wide(40))
+    IO.inspect(map_size(wide))
+    IO.inspect({wide["k1"], wide["k2"], wide["k40"]})
+    IO.inspect(Enum.sort_by(Map.to_list(wide), fn {k, _} -> String.length(k) * 100 + elem(Integer.parse(binary_part(k, 1, byte_size(k) - 1)), 0) end) |> Enum.take(3))
+  end
+end
+
+Main.main()
