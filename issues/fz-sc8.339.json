@@ -7,9 +7,15 @@
   "id": "fz-sc8.339",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "2026-11-29: #1128 (48a8776b0) removed the serialisation: local wall 65.97 s -\u003e 29.55 s (54.14 user + 11.88 sys, ~66 CPU-s, ~2.2x parallel, opt-level 1, 14 cores). On CI (ubuntu, 4 vCPU, RUST_TEST_THREADS=4) run 46286842105 at d7b676f63 it still takes 67.30 s, so libtest's 60 s notice fires and #1129's quiet-output guard fails. Remaining work is CPU volume (~66 CPU-s: 4 workers each driving fz2 run/build per program). Leads: fewer programs per path, or one build shared across the paths per program. Done when it runs under 60 s on the CI runner; blocks #1129 going green.",
+      "timestamp": "2026-11-29T17:29:42Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The mixed-lane guard arithmetic matrix test runs in well under a minute",
   "type": "bug",
-  "updated_at": "2026-11-29T05:03:08Z"
+  "updated_at": "2026-11-29T17:29:42Z"
 }
