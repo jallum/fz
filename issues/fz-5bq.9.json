@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T15:56:31Z",
+  "description": "Owner: Elixir Parity. Found by the fz-5bq.2 floor survey.\n\nis_struct and is_exception can't be type-predicate pairs today, because the clause check refuses map patterns.\n\nDone when:\n- when is_struct(x) narrows x to struct(), not map.\n- when is_exception(x) narrows the same way.\n- Both are shown by caller probe fixtures on all three paths.\n\nRelated: fz-mue.151 (a %{__struct__: mod} map pattern is accepted).",
+  "id": "fz-5bq.9",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "spec/type-predicate-clause accepts map-pattern clauses",
+  "type": "bug",
+  "updated_at": "2026-11-29T15:56:31Z"
+}
