@@ -1,0 +1,39 @@
+#---
+# purpose: a value of {:ok, n, r} | {:error, 2} | nil taken apart by a loop is also put whole into a list, a map and a message, and each holds the value Elixir holds
+# kind: run
+# oracle: self
+# oracle.stamp: 1a3b9c83ee41395b
+#---
+defmodule E do
+  def step(0), do: nil
+  def step(2), do: {:error, 2}
+  def step(n), do: {:ok, n, n - 1}
+
+  def take({:ok, v, r}, acc, kind), do: take(step(r), acc + v, kind)
+  def take(other, acc, :list), do: [other, acc, other]
+  def take(other, acc, :map), do: %{acc: acc, last: other, again: other}
+
+  def take(other, acc, :msg) do
+    send(self(), {:done, other, acc})
+
+    receive do
+      {:done, o, a} -> {o, a}
+    end
+  end
+
+  def run(n, kind) do
+    case take(step(n), 0, kind) do
+      m when is_map(m) -> Enum.sort(Map.to_list(m))
+      other -> other
+    end
+  end
+end
+
+IO.inspect(E.run(5, :list))
+IO.inspect(E.run(1, :list))
+IO.inspect(E.run(5, :map))
+IO.inspect(E.run(1, :map))
+IO.inspect(E.run(5, :msg))
+IO.inspect(E.run(1, :msg))
+IO.inspect(E.run(2, :list))
+IO.inspect(E.run(0, :map))

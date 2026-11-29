@@ -1067,16 +1067,48 @@ as `FrameLane::Destination`, so the collector rebases it wherever it is saved.
 method. Native code fills a struct or tuple field with the struct store (sharing
 a heap value first) and a list tail with a link store.
 
-A tuple travels field by field only when its type's values are all tuples of
-one arity (`Types::exact_tuple_arity`). Any other value, such as a union of a
-2-tuple and a 3-tuple, or a tuple that may be `nil`, travels as one reference
-to the built value, and a built tuple has every field. Reading a demand against
-its value's type (`read_against_type`) therefore turns a field reading of such
-a value into `Whole`, so the producers of the tuples that flow into it, whether
+A tuple travels field by field when its type's values are all tuples of one
+arity (`Types::exact_tuple_arity`), or when its type is a lane union
+(`Types::lane_union`): every value is a tuple whose field 0 is a literal atom or
+a bare atom, no two members share that atom, the members come in at least two
+shapes (a bare atom is a shape of its own), and the lanes fit
+`TUPLE_LANE_BUDGET`. `{:ok, v, rest} | {:error, reason} | nil` is one. A lane
+union travels in a `ShapeDescr::Union`: a member table (tag and arity) and a
+tuple-shaped field list. Field 0 holds the tag, the atom itself for a bare
+atom; field `i` holds the `i`th field of whichever member the tag names. A
+lane's type is the join over the members that have that field only. A member
+without the field stores a filler chosen by each physical lane's kind (the nil
+word, `0`, `0.0`, the `nil` atom; a cursor's source and position are filled the
+same way). The interpreter's lanes are untyped words, so it stores `nil` in
+every physical lane of the field's layout (`fill_absent_field`), a field laid
+out as a nested tuple included. Every reader -- native encode, re-lay and materialize, native
+dispatch, the interpreter's materialize, encode and dispatch -- tests the tag
+before it reads any field past it. Since the filler is not in the lane's type,
+an integer field stays a raw integer and a binary rest that is matched stays a
+cursor. `ShapeDescr::lane_fields` answers the field list of a `Tuple` and of a
+`Union` alike; `tuple_arity` answers `None` for a union, so no reader takes the
+field count for the arity.
+
+A union travels in lanes only where its demand reads it field by field
+(`lane_union_field_tys`): a union asked for whole is one reference, and so is
+the union at a boundary, which crosses as the one value it is. A held union
+that escapes into a list, a map or a message is built where it escapes, from
+the member its tag names (`materialize_union_lanes`). A consumer's clause
+dispatch on such a value compares lane 0 against the clause's atom, so
+`{:ok, v, r}` has `v` and `r` in registers already. The entry dispatch demand
+is read against the settled input types (`RuntimeDemandFormulaInput::joined_inputs`),
+not the activation key, so a consumer fed by a cycle lays out what its callers
+deliver.
+
+Any other value, such as `{integer, integer} | {integer, integer, integer}`
+(field 0 is no atom) or `{integer, integer} | nil`, travels as one reference to the
+built value, and a built value has every field. Reading a demand against its
+value's type (`read_against_type`) therefore turns a field reading of such a
+value into `Whole`, so the producers of the tuples that flow into it, whether
 returned by a call or met at a join, build every field. The runtime-demand type
-projection's `field_tys` and transport's `decomposed_field_tys` both answer
-from `exact_tuple_arity`, so demand and layout agree on which values travel
-field by field.
+projection's `lane_tys` and transport's `decomposed_field_tys` both answer from
+`exact_tuple_arity` and `lane_union`, so demand and layout agree on which values
+travel field by field.
 
 A value read out of a list cell, a map or a struct is one word there already.
 When its reader's demand is `Whole`, its layout is that one value lane, whatever

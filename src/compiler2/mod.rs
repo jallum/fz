@@ -126,8 +126,8 @@ pub use source::{
 };
 pub(crate) use types::TyCanon;
 pub use types::{
-    BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, Sigma, Ty, TypeVarId,
-    Types,
+    BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, LaneVariant, MapKey, Sigma, Ty,
+    TypeVarId, Types,
 };
 pub use work_start::{JobStartCause, WorkLedger, WorkStartReason, WorkStartTally};
 pub use world::World;

@@ -589,6 +589,11 @@ impl World {
         self.transport.interners().tuple_arity(shape)
     }
 
+    /// The members of a union shape, or `None` for every other shape.
+    pub fn union_variants(&self, shape: ShapeId) -> Option<Rc<[super::types::LaneVariant]>> {
+        self.transport.interners().union_variants(shape)
+    }
+
     pub fn shape_count(&self) -> usize {
         self.transport.interners().shape_count()
     }

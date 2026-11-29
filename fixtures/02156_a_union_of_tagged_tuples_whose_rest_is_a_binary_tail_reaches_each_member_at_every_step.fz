@@ -1,0 +1,22 @@
+#---
+# purpose: a reader returns {:ok, byte, rest} with rest the tail of its input, {:error, :bad} or nil, and a loop reaches each of them at the first step, mid-input and at the end, as Elixir does
+# kind: run
+# oracle: self
+# oracle.stamp: 52ae7476617d8e19
+#---
+defmodule C do
+  def next(<<>>), do: nil
+  def next(<<?e, _::binary>>), do: {:error, :bad}
+  def next(<<c, rest::binary>>), do: {:ok, c, rest}
+
+  def take({:ok, v, rest}, acc), do: take(next(rest), acc + v)
+  def take(nil, acc), do: {:eof, acc}
+  def take({:error, why}, acc), do: {why, acc}
+end
+
+IO.inspect(C.take(C.next("abcdef"), 0))
+IO.inspect(C.take(C.next("abcdeXYZ"), 0))
+IO.inspect(C.take(C.next(""), 0))
+IO.inspect(C.take(C.next("e"), 0))
+IO.inspect(C.take(C.next(String.duplicate("ab", 5000)), 0))
+IO.inspect(C.take(C.next(String.duplicate("ab", 5000) <> "e"), 0))

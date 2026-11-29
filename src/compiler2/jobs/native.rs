@@ -60,6 +60,8 @@ use super::super::world::World;
 use super::frame_free::{self, FrameFree};
 use fz_engine::FatalError;
 
+mod union_lanes;
+
 pub(crate) fn produce_native_program(
     world: &mut World,
     telemetry: &impl crate::telemetry::Telemetry,
@@ -3698,7 +3700,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         match self.world.shape(shape) {
             ShapeDescr::Nothing => Ok(NativeBoundValue::Absent),
             ShapeDescr::Lane(_) => Ok(NativeBoundValue::Runtime(next_runtime_lane(params, lane_index)?)),
-            ShapeDescr::Callable(_) | ShapeDescr::Tuple(_) | ShapeDescr::Cursor { .. } => {
+            ShapeDescr::Callable(_) | ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } | ShapeDescr::Cursor { .. } => {
                 let width = self.world.shape_width(shape);
                 let end = lane_index.checked_add(width).ok_or(FatalError)?;
                 let lanes = params.get(*lane_index..end).ok_or(FatalError)?.to_vec();
@@ -4190,6 +4192,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if matches!(self.world.shape(shape), ShapeDescr::Cursor { .. }) {
             return self.cursor_type_test(ctx, lanes, predicate);
         }
+        if self.world.union_variants(shape).is_some() {
+            return self.union_lane_type_test(ctx, shape, lanes, predicate);
+        }
         let Some(arity) = self.world.tuple_arity(shape) else {
             return Err(incomplete_native_program(
                 self.telemetry,
@@ -4295,6 +4300,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 var
             }
             Region::TupleArity(arity) => {
+                if let NativeBoundValue::Transport { shape, lanes } =
+                    self.dispatch_subject_value(ctx, plan, state, subject)?
+                    && self.world.union_variants(*shape).is_some()
+                {
+                    return self
+                        .union_lane_is_tuple_of(ctx, *shape, lanes, *arity as usize)
+                        .map(RegionOutcome::Answer);
+                }
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let tuple_ty = RuntimeTypePredicate::tuple_arity(*arity as usize);
                 let (var, _) = ctx.emit_let(Prim::RuntimeTypeTest(subject, Box::new(tuple_ty)));
@@ -4345,6 +4358,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 var
             }
             Region::Equal(ComparisonValue::Const(value)) => {
+                if let NativeBoundValue::Transport { shape, lanes } =
+                    self.dispatch_subject_value(ctx, plan, state, subject)?
+                    && self.world.union_variants(*shape).is_some()
+                {
+                    return self
+                        .union_lane_equals_atom(ctx, *shape, lanes, value)
+                        .map(RegionOutcome::Answer);
+                }
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let expected = lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), value)?;
                 let (var, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, subject, expected));
@@ -5836,6 +5857,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 }
                 Ok(ctx.emit_let(Prim::MakeTuple(vars)).0)
             }
+            ShapeDescr::Union { .. } => self.materialize_union_lanes(ctx, shape, lanes),
             ShapeDescr::Callable(callable) => {
                 let descr = self.world.callable(*callable);
                 if descr.function.is_none() && lanes.len() == 1 {
@@ -5899,7 +5921,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let NativeBoundValue::Transport { shape, lanes, .. } = value else {
             return Ok(None);
         };
-        if self.world.tuple_arity(*shape).is_none() {
+        if self.world.tuple_arity(*shape).is_none() && self.world.union_variants(*shape).is_none() {
             return Ok(None);
         }
         let field = self
@@ -6091,10 +6113,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(match self.world.shape(field.structural) {
             ShapeDescr::Nothing => NativeBoundValue::Absent,
             ShapeDescr::Lane(_) => NativeBoundValue::Runtime(first_lane()?),
-            ShapeDescr::Tuple(_) | ShapeDescr::Callable(_) | ShapeDescr::Cursor { .. } => NativeBoundValue::Transport {
-                shape: field.structural,
-                lanes: field_lanes.to_vec(),
-            },
+            ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } | ShapeDescr::Callable(_) | ShapeDescr::Cursor { .. } => {
+                NativeBoundValue::Transport {
+                    shape: field.structural,
+                    lanes: field_lanes.to_vec(),
+                }
+            }
         })
     }
 
@@ -6135,6 +6159,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 let arity = fields.len();
                 self.encode_tuple_fields(ctx, executable, value, shape, arity, lanes)
             }
+            ShapeDescr::Union { .. } => self.encode_union_lanes(ctx, executable, value_id, value, shape, lanes),
             ShapeDescr::Callable(callable) => {
                 let (function_id, capture_count) = {
                     let descr = self.world.callable(*callable);
@@ -6268,6 +6293,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 let arity = fields.len();
                 self.encode_tuple_fields(ctx, executable, value, shape, arity, lanes)
             }
+            ShapeDescr::Union { .. } => self.encode_union_lanes(ctx, executable, value_id, value, shape, lanes),
             ShapeDescr::Callable(_) => self.encode_runtime_value(ctx, executable, value_id, value, shape, lanes),
             ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Cursor { .. } => {
                 self.encode_runtime_value(ctx, executable, value_id, value, shape, lanes)
@@ -7267,7 +7293,11 @@ fn value_shape(executable: &BackendExecutable, value: ValueId) -> ShapeId {
 fn callable_id_for_shape(world: &World, shape: ShapeId) -> Result<CallableId, FatalError> {
     match world.shape(shape) {
         ShapeDescr::Callable(callable) => Ok(*callable),
-        ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Tuple(_) | ShapeDescr::Cursor { .. } => Err(FatalError),
+        ShapeDescr::Nothing
+        | ShapeDescr::Lane(_)
+        | ShapeDescr::Tuple(_)
+        | ShapeDescr::Union { .. }
+        | ShapeDescr::Cursor { .. } => Err(FatalError),
     }
 }
 
@@ -7541,6 +7571,24 @@ fn mark_ignored_lanes_for_demand(
                 ShapeDemand::Whole | ShapeDemand::Matched => skip_runtime_lanes(world, vars, shape, lane_index),
             }
         }
+        ShapeDescr::Union { fields, .. } => {
+            let ShapeDemand::TupleFields(_) = &demand.shape else {
+                return skip_runtime_lanes(world, vars, shape, lane_index);
+            };
+            let field_demands = demand
+                .shape
+                .field_prefix(fields.len())
+                .expect("a field demand reads as a field prefix");
+            for (index, (field, field_demand)) in fields.iter().copied().zip(field_demands).enumerate() {
+                if index == 0 {
+                    // The tag names the member held; it is read whatever the fields' demand.
+                    skip_runtime_lanes_of_layout(world, vars, field, lane_index)?;
+                } else {
+                    mark_ignored_layout_lanes_for_demand(world, builder, vars, field, &field_demand, lane_index)?;
+                }
+            }
+            Ok(())
+        }
         ShapeDescr::Cursor { .. } => skip_runtime_lanes(world, vars, shape, lane_index),
         ShapeDescr::Callable(_callable) => {
             let capture_lanes = world.shape_width(shape);
@@ -7595,6 +7643,15 @@ fn mark_all_layout_lanes_ignored(
         builder.mark_param_ignored(*var);
     }
     Ok(())
+}
+
+fn skip_runtime_lanes_of_layout(
+    world: &World,
+    vars: &[Var],
+    layout: TransportLayout,
+    lane_index: &mut usize,
+) -> Result<(), FatalError> {
+    take_runtime_lanes(vars, lane_index, world.layout_width(layout)).map(|_| ())
 }
 
 fn skip_runtime_lanes(world: &World, vars: &[Var], shape: ShapeId, lane_index: &mut usize) -> Result<(), FatalError> {

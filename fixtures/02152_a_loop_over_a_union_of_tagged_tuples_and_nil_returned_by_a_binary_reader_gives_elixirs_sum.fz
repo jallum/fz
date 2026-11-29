@@ -1,0 +1,19 @@
+#---
+# purpose: a reader returns {:ok, byte, rest}, {:error, :eof} or nil, and the loop that takes its results sums the bytes as Elixir does
+# kind: run
+# oracle: self
+# oracle.stamp: 2a7e0d0e93a639b1
+#---
+defmodule P do
+  def step(<<0, _r::binary>>), do: nil
+  def step(<<c, r::binary>>), do: {:ok, c, r}
+  def step(_), do: {:error, :eof}
+
+  def take({:ok, v, r}, acc), do: take(step(r), acc + v)
+  def take(nil, acc), do: acc + 1000000
+  def take(_other, acc), do: acc
+end
+
+IO.puts(P.take(P.step(:binary.copy(<<1>>, 20000)), 0))
+IO.puts(P.take(P.step(:binary.copy(<<2>>, 500) <> <<0, 9>>), 0))
+IO.puts(P.take(P.step(<<>>), 0))

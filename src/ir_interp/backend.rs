@@ -38,7 +38,7 @@ use fz_runtime::heap::{Collected, FieldDestination, Schema};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_begin_update,
     fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_reuse_or_copy,
-    fz_struct_store_ref, read_as,
+    fz_struct_store_ref, fz_tuple_size, read_as,
 };
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
@@ -3319,6 +3319,20 @@ pub(super) fn materialize_transport_value(
             [source, position] => materialize_cursor(proc, *source, *position),
             _ => Err(format!("backend cursor {shape:?} has {} lanes, not two", lanes.len())),
         },
+        ShapeDescr::Union { .. } => {
+            let arity = held_union_member_arity(transport, proc, shape, lanes)?.expect("a union shape has members");
+            if arity == 0 {
+                return Ok(lanes[0]);
+            }
+            let fields = transport_field_views(transport, shape, lanes)?;
+            make_tuple_on_proc(
+                proc,
+                fields[..arity]
+                    .iter()
+                    .map(|field| materialize_backend_value(transport, proc, field))
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+        }
         ShapeDescr::Tuple(_) => {
             let fields = transport_field_views(transport, shape, lanes)?;
             make_tuple_on_proc(
@@ -3527,6 +3541,7 @@ fn encode_runtime_value(
             }
             Ok(())
         }
+        ShapeDescr::Union { fields, .. } => encode_union_lanes(transport, program, proc, value, shape, fields, lanes),
         ShapeDescr::Callable(callable) => {
             let callable = transport.interners().callable(*callable);
             match callable.function {
@@ -3566,9 +3581,11 @@ fn encode_transport_layout(
             }
             Ok(())
         }
-        ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Callable(_) | ShapeDescr::Cursor { .. } => {
-            encode_runtime_value(transport, program, proc, value, shape, lanes)
-        }
+        ShapeDescr::Nothing
+        | ShapeDescr::Lane(_)
+        | ShapeDescr::Union { .. }
+        | ShapeDescr::Callable(_)
+        | ShapeDescr::Cursor { .. } => encode_runtime_value(transport, program, proc, value, shape, lanes),
     }
 }
 
@@ -3612,7 +3629,7 @@ fn decode_transport_layout(
             let value = next_runtime_lane(args, lane_index)?;
             Ok(BackendBoundValue::Runtime(value))
         }
-        ShapeDescr::Callable(_) | ShapeDescr::Tuple(_) | ShapeDescr::Cursor { .. } => {
+        ShapeDescr::Callable(_) | ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } | ShapeDescr::Cursor { .. } => {
             let width = transport.interners().shape_width(shape);
             let lanes = take_runtime_lanes(args, lane_index, width)?;
             decode_backend_value_from_lanes(transport, shape, lanes)
@@ -3665,10 +3682,12 @@ fn decode_backend_value_from_lanes(
                 .first()
                 .ok_or_else(|| format!("backend scalar transport shape {shape:?} has no runtime lane"))?,
         ),
-        ShapeDescr::Tuple(_) | ShapeDescr::Callable(_) | ShapeDescr::Cursor { .. } => BackendBoundValue::Transport {
-            shape,
-            lanes: lanes.to_vec(),
-        },
+        ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } | ShapeDescr::Callable(_) | ShapeDescr::Cursor { .. } => {
+            BackendBoundValue::Transport {
+                shape,
+                lanes: lanes.to_vec(),
+            }
+        }
     })
 }
 
@@ -3736,6 +3755,85 @@ pub(super) fn transport_field_views(
     field_spans_for(transport, shape, lanes)?
         .map(|(field_layout, span)| decode_field(transport, shape, lanes, field_layout, span))
         .collect()
+}
+
+/// The arity of the member a union held in lanes is, which its tag names: the
+/// lanes past it are filler. None when the shape is no union.
+fn held_union_member_arity(
+    transport: &TransportStore,
+    proc: *mut Process,
+    shape: ShapeId,
+    lanes: &[AnyValue],
+) -> Result<Option<usize>, String> {
+    let Some(variants) = transport.interners().union_variants(shape) else {
+        return Ok(None);
+    };
+    let Some(AnyValue::Atom(tag_id)) = lanes.first().copied() else {
+        return Err(format!("backend union {shape:?} has no atom tag lane"));
+    };
+    let name = unsafe { &*proc }.node.atom_name(tag_id);
+    variants
+        .iter()
+        .find(|variant| name.as_deref().is_some_and(|name| name == variant.tag))
+        .map(|variant| Some(variant.arity))
+        .ok_or_else(|| format!("backend union {shape:?} holds tag {name:?}, which names no member"))
+}
+
+/// A value as the lanes of a union shape: the fields of the one member it is,
+/// then a filler for each field that member does not have. Every reader tests
+/// the tag first, so the filler is never read as a value.
+fn encode_union_lanes(
+    transport: &TransportStore,
+    program: &BackendProgram,
+    proc: *mut Process,
+    value: &BackendBoundValue,
+    shape: ShapeId,
+    fields: &[TransportLayout],
+    lanes: &mut Lanes,
+) -> Result<(), String> {
+    let members = match value {
+        BackendBoundValue::Transport { shape, lanes } if transport.interners().field_layouts(*shape).is_some() => {
+            let mut views = transport_field_views(transport, *shape, lanes)?;
+            if let Some(arity) = held_union_member_arity(transport, proc, *shape, lanes)? {
+                views.truncate(arity.max(1));
+            }
+            views
+        }
+        BackendBoundValue::Runtime(word @ AnyValue::Atom(_)) => vec![BackendBoundValue::Runtime(*word)],
+        BackendBoundValue::Runtime(word) => {
+            let arity = with_value_ref(proc, *word, "backend union member arity", |tuple_ref| {
+                fz_tuple_size(proc, tuple_ref)
+            })?;
+            let arity = usize::try_from(arity)
+                .map_err(|_| format!("backend cannot take union lanes {shape:?} out of {word:?}, which is no tuple"))?;
+            (0..arity)
+                .map(|index| {
+                    interp_struct_field(proc, *word, (index as u32) * 8, "backend union member field")
+                        .map(BackendBoundValue::Runtime)
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        }
+        other => {
+            return Err(format!(
+                "backend cannot take union lanes {shape:?} out of {other:?}, which is neither a member nor lanes"
+            ));
+        }
+    };
+    for (index, layout) in fields.iter().copied().enumerate() {
+        match members.get(index) {
+            Some(field) => encode_transport_layout(transport, program, proc, field, layout, lanes)?,
+            None => fill_absent_field(transport, layout, lanes),
+        }
+    }
+    Ok(())
+}
+
+/// A member without this field fills each physical lane of the field's layout
+/// with `nil`, however the layout nests: its lanes are untyped words, and every
+/// reader tests the tag before it reads past the member's arity.
+fn fill_absent_field(transport: &TransportStore, layout: TransportLayout, lanes: &mut Lanes) {
+    let width = transport.interners().layout_width(layout);
+    lanes.extend(std::iter::repeat_n(interp_nil_value(), width));
 }
 
 fn tuple_field_values_for_encoding(

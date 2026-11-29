@@ -28,6 +28,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::BuildHasher;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use hashbrown::HashTable;
@@ -255,6 +256,8 @@ pub struct Types {
     literal_widenings: TyMemo<Ty>,
     /// Memoized lane count of a whole value, read by the transport layer.
     whole_value_lane_counts: TyMemo<usize>,
+    /// Memoized `lane_union`: the lane form of each type, where it has one.
+    lane_unions: HashMap<Ty, Option<Rc<LaneUnion>>>,
     /// Memoized `fold_self_nested_closures`: each type read under the lambdas
     /// whose captures it sits inside.
     self_nested_closure_folds: HashMap<(Ty, Vec<FnId>), Ty>,
@@ -811,6 +814,7 @@ impl Types {
             runtime_readings: TyMemo::default(),
             literal_widenings: TyMemo::default(),
             whole_value_lane_counts: TyMemo::default(),
+            lane_unions: HashMap::default(),
             self_nested_closure_folds: HashMap::default(),
             activation_key_arrows: HashMap::default(),
             address_vars: HashMap::default(),
@@ -3631,6 +3635,108 @@ impl Types {
         only_tuples.then_some(arity)
     }
 
+    /// The lane form of a union whose members tell themselves apart by one
+    /// atom: tuples whose first field is a literal atom, and bare atoms. A
+    /// union qualifies when every member is one of those, no two members share
+    /// a tag, and the members come in at least two shapes (a bare atom is a
+    /// shape of its own; one tuple size alone is [`Self::exact_tuple_arity`]'s).
+    /// Nothing else may be in the type. How many lanes fit is the transport's
+    /// question, the same budget a tuple's fields meet.
+    ///
+    /// The form is positional: lane 0 holds the tag (the atom itself for a bare
+    /// atom) and lane `i` the `i`th field of whichever member is held. A lane's
+    /// type is the join over the members that carry that field; a member with
+    /// no such field leaves a filler there, which no reader looks at without
+    /// the tag first.
+    pub(crate) fn lane_union(&mut self, a: &Ty) -> Option<Rc<LaneUnion>> {
+        if let Some(known) = self.lane_unions.get(a) {
+            return known.clone();
+        }
+        let union = self.compute_lane_union(a).map(Rc::new);
+        self.lane_unions.insert(*a, union.clone());
+        union
+    }
+
+    fn compute_lane_union(&mut self, a: &Ty) -> Option<LaneUnion> {
+        if self.exact_tuple_arity(a).is_some() || !self.holds_only_tuples_and_atoms(a) {
+            return None;
+        }
+        let members = self.tagged_members(a)?;
+        let shapes: BTreeSet<usize> = members.iter().map(|(variant, _)| variant.arity).collect();
+        if shapes.len() < 2 {
+            return None;
+        }
+        let width = members.iter().map(|(_, fields)| fields.len()).max()?;
+        let mut lanes = vec![self.none(); width];
+        for (_, fields) in &members {
+            for (lane, &field) in lanes.iter_mut().zip(fields) {
+                *lane = self.union(*lane, field);
+            }
+        }
+        let mut variants: Vec<LaneVariant> = members.into_iter().map(|(variant, _)| variant).collect();
+        variants.sort_by(|left, right| left.tag.cmp(&right.tag));
+        Some(LaneUnion {
+            variants: variants.into(),
+            fields: lanes.into(),
+        })
+    }
+
+    /// Whether every value of `a` is a tuple or an atom.
+    fn holds_only_tuples_and_atoms(&self, a: &Ty) -> bool {
+        let descr = self.descr(a);
+        let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
+        !runtime_type_predicate_widens_non_structs(descr)
+            && !descr.basic.contains_all(BasicBits::INT)
+            && !descr.basic.contains_all(BasicBits::FLOAT)
+            && descr.basic.intersect(BasicBits::BITSTRING).is_empty()
+            && runtime_type_predicate_list_shapes(descr).is_none()
+            && runtime_type_predicate_named_structs(descr, tagged_structs).is_none()
+            && !plain_maps
+            && descr.funcs.is_empty()
+            && descr.resources.is_empty()
+            && descr.maps.is_empty()
+            && descr.lists.is_empty()
+    }
+
+    /// Each member of a union of tagged tuples and bare atoms, with the fields
+    /// it puts in the lanes (a bare atom puts itself in lane 0); `None` when a
+    /// member is no such thing or two members share a tag.
+    fn tagged_members(&mut self, a: &Ty) -> Option<Vec<(LaneVariant, Vec<Ty>)>> {
+        let descr = self.descr(a);
+        let bare = descr.atom_literals()?;
+        let mut tuples = Vec::with_capacity(descr.tuples.len());
+        for clause in &descr.tuples {
+            let [sig] = clause.pos.as_slice() else {
+                return None;
+            };
+            // A subtracted signature of another arity removes nothing from a
+            // tuple of this one.
+            if clause.neg.iter().any(|neg| neg.elems.len() == sig.elems.len()) {
+                return None;
+            }
+            tuples.push(sig.elems.clone());
+        }
+        let mut members = Vec::with_capacity(tuples.len() + bare.len());
+        for fields in tuples {
+            let tag = self.literal_atom(*fields.first()?)?;
+            let arity = fields.len();
+            members.push((LaneVariant { tag, arity }, fields));
+        }
+        for tag in bare {
+            let lane = self.atom_lit(&tag);
+            members.push((LaneVariant { tag, arity: 0 }, vec![lane]));
+        }
+        let tags: BTreeSet<&str> = members.iter().map(|(variant, _)| variant.tag.as_str()).collect();
+        (tags.len() == members.len()).then_some(members)
+    }
+
+    /// The one atom every value of `ty` is, if it is exactly one atom.
+    fn literal_atom(&mut self, ty: Ty) -> Option<String> {
+        let [name] = self.atom_literals(&ty).try_into().ok()?;
+        let lit = self.atom_lit(&name);
+        self.is_subtype(&ty, &lit).then_some(name)
+    }
+
     /// The list axis a runtime test can put to a value.
     ///
     /// One head question per list CLAUSE that admits a cons cell, because a
@@ -6254,3 +6360,21 @@ mod walker_cost_test;
 
 #[cfg(test)]
 mod map_domains_test;
+
+/// One member of a union that travels in lanes: the atom that names it and
+/// its arity, where a bare atom has arity 0.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LaneVariant {
+    pub tag: String,
+    pub arity: usize,
+}
+
+/// A union of tagged tuples and bare atoms in the form it travels in lanes:
+/// its members, and the type of each lane. The member table is shared with
+/// every [`ShapeDescr::Union`](super::transport::ShapeDescr::Union) laid out
+/// from it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LaneUnion {
+    pub(crate) variants: Rc<[LaneVariant]>,
+    pub(crate) fields: Box<[Ty]>,
+}

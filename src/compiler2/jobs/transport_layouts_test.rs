@@ -278,6 +278,10 @@ fn layout_skeleton(world: &World, layout: crate::compiler2::pull::TransportLayou
             format!("callable({})", captures.join(","))
         }
         ShapeDescr::Cursor { .. } => "cursor".to_string(),
+        ShapeDescr::Union { fields, .. } => {
+            let fields: Vec<_> = fields.iter().map(|field| layout_skeleton(world, *field)).collect();
+            format!("union({})", fields.join(","))
+        }
     };
     match layout.carrier {
         TransportCarrier::Absent => shape,

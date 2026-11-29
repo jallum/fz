@@ -268,26 +268,26 @@ fn projection_of(projections: &HashMap<Ty, Rc<RuntimeDemandTypeProjection>>, ty:
         .unwrap_or_else(|| panic!("World omitted runtime-demand projection for {ty:?}"))
 }
 
-/// Reads `demand` as a value of type `ty` carries it, field by field through a
-/// tuple.
+/// Reads `demand` as a value of type `ty` carries it, lane by lane through a
+/// tuple or a union of tagged tuples.
 ///
 /// A callable at a position whose type also admits a value that is not a
 /// callable escapes: a reader tells the callable from the rest by its tag, and
-/// only a boxed callable carries one. A value that is not one exact tuple
-/// travels as one built value, and a built tuple has every field, so a reading
-/// of some of its fields is a reading of all of it.
+/// only a boxed callable carries one. A value whose type has no lanes travels
+/// as one built value, and a built value has every field, so a reading of some
+/// of its fields is a reading of all of it.
 fn read_against_type(projections: &HashMap<Ty, Rc<RuntimeDemandTypeProjection>>, demand: &mut RuntimeDemand, ty: Ty) {
     let projection = projection_of(projections, ty);
     if demand.is_callable() && projection.admits_non_callable {
         demand.callable.escape = true;
     }
     if let ShapeDemand::TupleFields(fields) = &mut demand.shape {
-        if projection.field_tys.is_empty() {
+        if projection.lane_tys.is_empty() {
             demand.shape = ShapeDemand::Whole;
             return;
         }
-        for (field, &field_ty) in fields.iter_mut().zip(&projection.field_tys) {
-            read_against_type(projections, field, field_ty);
+        for (field, &lane_ty) in fields.iter_mut().zip(&projection.lane_tys) {
+            read_against_type(projections, field, lane_ty);
         }
     }
 }
@@ -723,12 +723,19 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
             dispatch: RuntimeDemand::whole(),
             callable_value_demand: None,
             admits_non_callable: true,
-            field_tys: Vec::new(),
+            lane_tys: Vec::new(),
         }),
     );
-    let field_tys = prepare_tuple_field_types(world, builder, ty);
-    let boundary = prepare_runtime_demand_for_type(world, builder, ty, &field_tys, true);
-    let dispatch = prepare_runtime_demand_for_type(world, builder, ty, &field_tys, false);
+    let lane_tys = prepare_lane_types(world, builder, ty);
+    // A union crosses a boundary as the one value it is; only a reader that
+    // holds its lanes can tell which member to build.
+    let boundary_lanes: &[Ty] = if world.types().exact_tuple_arity(&ty).is_some() {
+        &lane_tys
+    } else {
+        &[]
+    };
+    let boundary = prepare_runtime_demand_for_type(world, builder, ty, boundary_lanes, true);
+    let dispatch = prepare_runtime_demand_for_type(world, builder, ty, &lane_tys, false);
     let callable_value_demand = world.types_mut().callable_value_clauses(&ty).and_then(|clauses| {
         let unnamed = clauses
             .into_iter()
@@ -746,7 +753,7 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
         dispatch,
         callable_value_demand,
         admits_non_callable: world.types().admits_non_callable(&ty),
-        field_tys,
+        lane_tys,
     };
     let projection = world.memoize_runtime_demand_type_projection(ty, projection);
     builder.projections.insert(ty, projection);
@@ -762,14 +769,14 @@ fn prepare_runtime_demand_for_type(
     world: &mut World,
     builder: &mut RuntimeDemandTypeBuilder,
     ty: Ty,
-    field_tys: &[Ty],
+    lane_tys: &[Ty],
     escape: bool,
 ) -> RuntimeDemand {
     let Some(clauses) = world.types_mut().callable_clauses(&ty) else {
-        if field_tys.is_empty() {
+        if lane_tys.is_empty() {
             return RuntimeDemand::whole();
         }
-        let demands = field_tys
+        let demands = lane_tys
             .iter()
             .map(|&field| {
                 if escape {
@@ -796,19 +803,28 @@ fn prepare_runtime_demand_for_type(
     })
 }
 
-/// The field types of a type whose values are all tuples of one arity, each
-/// with its projection prepared; empty for every other type, the empty tuple
+/// The type of each lane a value of `ty` travels in, each with its projection
+/// prepared: the fields of a type whose values are all tuples of one arity, or
+/// the lanes of a union of tagged tuples and bare atoms
+/// ([`Types::lane_union`]); empty for every other type, the empty tuple
 /// included. These are the values transport can carry field by field.
-fn prepare_tuple_field_types(world: &mut World, builder: &mut RuntimeDemandTypeBuilder, ty: Ty) -> Vec<Ty> {
-    let Some(arity) = world.types().exact_tuple_arity(&ty) else {
-        return Vec::new();
+fn prepare_lane_types(world: &mut World, builder: &mut RuntimeDemandTypeBuilder, ty: Ty) -> Vec<Ty> {
+    let lanes = match world.types().exact_tuple_arity(&ty) {
+        Some(arity) => {
+            let mut fields = world.types_mut().tuple_projections(&ty, arity);
+            fields.resize(arity, builder.inputs.any);
+            fields
+        }
+        None => world
+            .types_mut()
+            .lane_union(&ty)
+            .map(|union| union.fields.to_vec())
+            .unwrap_or_default(),
     };
-    let mut fields = world.types_mut().tuple_projections(&ty, arity);
-    fields.resize(arity, builder.inputs.any);
-    for &field in &fields {
-        prepare_type_projection(world, builder, field);
+    for &lane in &lanes {
+        prepare_type_projection(world, builder, lane);
     }
-    fields
+    lanes
 }
 
 /// A tuple whose fields are all ignored is still a value that was read, so it

@@ -1,4 +1,5 @@
 use std::cell::OnceCell;
+use std::rc::Rc;
 
 use super::backend::{
     backend_callable_identity, decode_field, env_get, field_spans_for, materialize_cursor, materialize_transport_value,
@@ -693,6 +694,12 @@ impl<'a> Dispatch<'a> {
                 if !self.resolved(subject)? {
                     return Ok(false);
                 }
+                if let Some((variants, tag)) = self.union_held(subject) {
+                    let module = self.module;
+                    return Ok(variants
+                        .iter()
+                        .any(|variant| variant.arity == *arity as usize && tag_is(module, tag, &variant.tag)));
+                }
                 let Some(word) = self.subject_value(subject)? else {
                     return Ok(false);
                 };
@@ -706,6 +713,16 @@ impl<'a> Dispatch<'a> {
                     return Ok(false);
                 };
                 return Ok(unsafe { struct_schema_id(heap) } == interp_tuple_schema_id(self.runtime, *arity as usize));
+            }
+            Region::Equal(ComparisonValue::Const(value))
+                if self.resolved(subject)? && self.union_held(subject).is_some() =>
+            {
+                let (variants, tag) = self.union_held(subject).expect("checked above");
+                let module = self.module;
+                return Ok(dispatch_const_eq(self.proc(), module, tag, value)
+                    && variants
+                        .iter()
+                        .any(|variant| variant.arity == 0 && tag_is(module, tag, &variant.tag)));
             }
             Region::Arity(arity) => {
                 if !self.resolved(subject)? {
@@ -815,6 +832,15 @@ impl<'a> Dispatch<'a> {
             return Ok(false);
         };
         self.read_bitstring(value, source, start, shape)
+    }
+
+    /// The members and the tag lane of a subject held as union lanes.
+    fn union_held(&self, subject: SubjectId) -> Option<(Rc<[crate::compiler2::LaneVariant]>, AnyValue)> {
+        let BackendBoundValue::Transport { shape, lanes } = self.state.get(subject)? else {
+            return None;
+        };
+        let variants = self.operands.transport.interners().union_variants(*shape)?;
+        Some((variants, *lanes.first()?))
     }
 
     /// The subject's runtime word, or `None` where it cannot be produced and the
@@ -1169,6 +1195,9 @@ impl TypeTest<'_> {
             let source_bits = unsafe { Bin::of_binary(source_word) }.bit_len();
             return Ok(admitted.admits(source_bits - position as u64));
         }
+        if let Some(variants) = transport.interners().union_variants(shape) {
+            return self.union_matches(predicate, shape, lanes, &variants);
+        }
         let Some(arity) = transport.interners().tuple_arity(shape) else {
             return Err(DispatchStop::broken(format!(
                 "backend type test cannot read lane-form {shape:?}"
@@ -1200,6 +1229,57 @@ impl TypeTest<'_> {
             if matched {
                 return Ok(true);
             }
+        }
+        Ok(false)
+    }
+
+    /// The type test of a union held as lanes: it admits the value when some
+    /// member the test admits is the one held, each member read as a tuple of
+    /// its arity, one position at a time.
+    fn union_matches(
+        &mut self,
+        predicate: &RuntimeTypePredicate,
+        shape: ShapeId,
+        lanes: &[AnyValue],
+        variants: &[crate::compiler2::LaneVariant],
+    ) -> Result<bool, DispatchStop> {
+        let transport = self.transport;
+        let tag = *lanes
+            .first()
+            .ok_or_else(|| DispatchStop::broken("a union has a tag lane".to_string()))?;
+        let spans = field_spans_for(transport, shape, lanes)
+            .map_err(DispatchStop::broken)?
+            .collect::<Vec<_>>();
+        for variant in variants {
+            if !tag_is(self.module, tag, &variant.tag) {
+                continue;
+            }
+            if variant.arity == 0 {
+                return Ok(predicate.atoms.values.contains(&variant.tag) != predicate.atoms.cofinite);
+            }
+            let shapes = match predicate.tuple_positions(variant.arity) {
+                TuplePositions::Never => return Ok(false),
+                TuplePositions::Always => return Ok(true),
+                TuplePositions::AnyOf(shapes) => shapes,
+            };
+            for positions in shapes {
+                let mut matched = true;
+                for (index, position) in positions.iter().enumerate() {
+                    let Some((field_layout, span)) = spans.get(index).cloned() else {
+                        break;
+                    };
+                    let view =
+                        decode_field(transport, shape, lanes, field_layout, span).map_err(DispatchStop::broken)?;
+                    if !self.matches(position, &view)? {
+                        matched = false;
+                        break;
+                    }
+                }
+                if matched {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
         }
         Ok(false)
     }
@@ -1366,7 +1446,7 @@ fn transport_tuple_field(
     let BackendBoundValue::Transport { shape, lanes } = value else {
         return Ok(None);
     };
-    if transport.interners().tuple_arity(*shape).is_none() {
+    if transport.interners().tuple_arity(*shape).is_none() && transport.interners().union_variants(*shape).is_none() {
         return Ok(None);
     }
     transport_field_view(transport, *shape, lanes, index)
@@ -1394,6 +1474,16 @@ pub(super) fn dispatch_const_to_value(proc: *mut Process, module: &Module, c: &G
         DispatchShape::Bool(value) => Some(interp_bool_value(value)),
         DispatchShape::Nil => Some(interp_nil_value()),
         DispatchShape::Utf8Binary(bytes) => binary_literal_value(proc, bytes).ok(),
+    }
+}
+
+/// Whether the tag lane of a union holds the atom `tag`.
+fn tag_is(module: &Module, tag_lane: AnyValue, tag: &str) -> bool {
+    match tag {
+        "nil" => tag_lane.is_nil(),
+        "true" => tag_lane.is_atom_id(TRUE_ATOM_ID),
+        "false" => tag_lane.is_false(),
+        name => module.atoms.id_of(name).is_some_and(|id| tag_lane.is_atom_id(id)),
     }
 }
 

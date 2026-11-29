@@ -6114,7 +6114,7 @@ fn shape_matches_surface_input_ty(world: &mut World, shape: ShapeId, ty: Ty) -> 
             })
         }
         ShapeDescr::Callable(_) => world.types().arrow_result(&ty).is_some(),
-        ShapeDescr::Nothing | ShapeDescr::Cursor { .. } => false,
+        ShapeDescr::Nothing | ShapeDescr::Cursor { .. } | ShapeDescr::Union { .. } => false,
     }
 }
 
@@ -6272,7 +6272,9 @@ fn callable_return_for_executable(
 fn shape_contains_callable(world: &World, shape: ShapeId) -> bool {
     match shape_descr(world, shape) {
         ShapeDescr::Callable(_) => true,
-        ShapeDescr::Tuple(items) => items.iter().any(|item| shape_contains_callable(world, item.structural)),
+        ShapeDescr::Tuple(items) | ShapeDescr::Union { fields: items, .. } => {
+            items.iter().any(|item| shape_contains_callable(world, item.structural))
+        }
         ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Cursor { .. } => false,
     }
 }
@@ -6280,7 +6282,7 @@ fn shape_contains_callable(world: &World, shape: ShapeId) -> bool {
 fn first_callable_in_shape(world: &World, shape: ShapeId) -> Option<super::transport::CallableId> {
     match shape_descr(world, shape) {
         ShapeDescr::Callable(callable) => Some(*callable),
-        ShapeDescr::Tuple(items) => items
+        ShapeDescr::Tuple(items) | ShapeDescr::Union { fields: items, .. } => items
             .iter()
             .find_map(|item| first_callable_in_shape(world, item.structural)),
         ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Cursor { .. } => None,

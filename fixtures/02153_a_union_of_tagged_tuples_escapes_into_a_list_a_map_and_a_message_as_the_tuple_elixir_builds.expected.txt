@@ -1,0 +1,8 @@
+[{:error, 2}, 12, {:error, 2}]
+[nil, 1, nil]
+[acc: 12, again: {:error, 2}, last: {:error, 2}]
+[acc: 1, again: nil, last: nil]
+{{:error, 2}, 12}
+{nil, 1}
+[{:error, 2}, 0, {:error, 2}]
+[acc: 0, again: nil, last: nil]

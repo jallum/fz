@@ -518,6 +518,11 @@ impl ProgramCanon<'_> {
                 let fields: Vec<String> = fields.iter().map(|field| self.transport_layout(*field)).collect();
                 format!("shape{{{}}}", fields.join(", "))
             }
+            ShapeDescr::Union { fields, variants } => {
+                let fields: Vec<String> = fields.iter().map(|field| self.transport_layout(*field)).collect();
+                let variants: Vec<String> = variants.iter().map(|v| format!("{}/{}", v.tag, v.arity)).collect();
+                format!("union<{}>{{{}}}", variants.join("|"), fields.join(", "))
+            }
             ShapeDescr::Callable(callable) => format!("callable({})", self.callable(*callable)),
             ShapeDescr::Cursor { source, position } => {
                 format!("cursor({}, {})", self.lane(*source), self.lane(*position))

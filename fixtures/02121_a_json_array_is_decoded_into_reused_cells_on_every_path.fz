@@ -8,14 +8,14 @@
 # runs, and the reversal reuses each cell it takes apart. The program prints
 # the number of lists the decode produced and the list cells it allocated:
 # 4 per array and the one cell each array adds to the `Enum.map` result. The
-# native paths allocate 12 cells more than the interpreter at 1,000 lines; the
-# interpreter's figure is in `expected.interp.txt`. The 12 are reuse misses:
+# native paths allocate 6 cells more than the interpreter at 1,000 lines; the
+# interpreter's figure is in `expected.interp.txt`. The 6 are reuse misses:
 # a cell a collection keeps is no longer young, a cell is rewritten in place
 # only while it is young, and so the cells of an array whose reversal a
 # collection interrupts are replaced by new ones. The interpreter never yields, so it is
-# never collected. At 100 and 300 lines no collection falls inside a
-# reversal (0 and 1 collections, 0 misses); at 1,000 lines 5 collections cost
-# 12 misses, and at 3,000 lines 12 collections cost 27.
+# never collected. At 100 lines no collection runs and nothing is missed; at
+# 300 lines 1 collection costs 1 miss, at 1,000 lines 4 collections cost 6, and
+# at 3,000 lines 6 collections cost 12.
 defmodule P do
   def lines(0, acc), do: acc
   def lines(n, acc), do: lines(n - 1, ["[1,2,3,4]" | acc])
