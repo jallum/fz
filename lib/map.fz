@@ -560,8 +560,13 @@ defmodule Map do
 
   """
   @spec has_key?(any, any) :: boolean
-  def has_key?(map, key) when is_map(map), do: fz_map_has_key(map, key)
-  def has_key?(map, _key), do: __raise__(%BadMapError{term: map}, {:badmap, map})
+  def has_key?(map, key) do
+    case map do
+      %{^key => _} -> true
+      %{} -> false
+      other -> __raise__(%BadMapError{term: other}, {:badmap, other})
+    end
+  end
 
   extern "fz" defp fz_map_has_key(map, stored_value) :: boolean
 

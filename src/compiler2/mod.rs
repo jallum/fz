@@ -24,6 +24,7 @@ mod identity;
 pub(crate) mod incoming_inputs;
 mod jobs;
 mod kernel_imports;
+mod key_read;
 mod keying;
 mod macro_run;
 mod map_base;

@@ -17,7 +17,7 @@ use crate::fz_ir::SlotStore;
 use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::literal_term::LiteralTerm;
 use crate::source::Span;
-use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
+use fz_runtime::module_name::ModuleName;
 use fz_runtime::process::AtomName;
 
 use super::super::artifact::{
@@ -33,6 +33,7 @@ use super::super::body::{
 use super::super::drive::{FactKey, Job, emit_job_diagnostic};
 use super::super::env_projection::macro_env_module_name;
 use super::super::identity::{ActivationKey, ExecutableKey, ModuleId, RootId, RootKind};
+use super::super::key_read::{KeyRead, key_read, known_struct};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait};
 use super::super::transport::{
     BoundaryFacts, BoundaryId, CallableFacts, CallableId, ExecutableSymbol, PhysicalLaneSource, TransportPosition,
@@ -1143,11 +1144,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
                 op: *op,
                 input: *input,
             },
-            LoweredStep::MapIndex { value, base, key } => BackendStep::MapIndex {
-                value: *value,
-                base: *base,
-                key: key.value,
-            },
+            LoweredStep::MapIndex { value, base, key } => {
+                self.step_or_omitted_when_absent(*value, self.index_read(*value, *base, key))
+            }
             LoweredStep::FieldAccess { value, base, field } => {
                 self.step_or_omitted_when_absent(*value, self.field_read(*value, *base, field))
             }
@@ -1162,37 +1161,52 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         })
     }
 
-    /// `base.field` answered from what the types know of `base`. One known
-    /// struct's module is a constant and its declared field is a slot; any
-    /// other read finds the field by name at run time.
+    /// `base.field` answered from what the types know of `base`: its slot or
+    /// its module when the key read says so, else found by name at run time.
     fn field_read(&self, value: ValueId, base: ValueId, field: &str) -> BackendStep {
-        let by_name = || BackendStep::FieldAccess {
-            value,
-            base,
-            field: field.to_string(),
-        };
-        let Some(module) = self.known_struct(base) else {
-            return by_name();
-        };
-        if field == STRUCT_MODULE_FIELD {
-            return BackendStep::Const {
-                value,
-                literal: GroundValue::Atom(self.module_name(module).atom_name()).into(),
-            };
-        }
-        match self
-            .world
-            .struct_def_fields(module)
-            .and_then(|fields| slot_of(fields, field))
-        {
-            Some(slot) => BackendStep::StructSlot {
+        self.answered_read(value, base, self.key_read_of(base, field))
+            .unwrap_or_else(|| BackendStep::FieldAccess {
                 value,
                 base,
-                module: self.module_name(module).clone(),
-                slot,
                 field: field.to_string(),
-            },
-            None => by_name(),
+            })
+    }
+
+    /// `base[key]` answered the same way when `key` is a literal atom.
+    fn index_read(&self, value: ValueId, base: ValueId, key: &LoweredMapKey) -> BackendStep {
+        let answered = match key.literal.as_ref() {
+            Some(GroundValue::Atom(field)) => self.answered_read(value, base, self.key_read_of(base, field)),
+            _ => None,
+        };
+        answered.unwrap_or(BackendStep::MapIndex {
+            value,
+            base,
+            key: key.value,
+        })
+    }
+
+    /// The step for a key the types answer; `None` for a key found at run time.
+    fn answered_read(&self, value: ValueId, base: ValueId, read: KeyRead) -> Option<BackendStep> {
+        match read {
+            KeyRead::Module(module) => Some(BackendStep::Const {
+                value,
+                literal: GroundValue::Atom(module.atom_name()).into(),
+            }),
+            KeyRead::Slot { module, slot, field } => Some(BackendStep::StructSlot {
+                value,
+                base,
+                module,
+                slot,
+                field,
+            }),
+            KeyRead::Runtime => None,
+        }
+    }
+
+    fn key_read_of(&self, base: ValueId, field: &str) -> KeyRead {
+        match self.value_types.get(&base) {
+            Some(ty) => key_read(self.world, ty, field),
+            None => KeyRead::Runtime,
         }
     }
 
@@ -1255,9 +1269,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
 
     /// The struct `value` is, when its type admits exactly one.
     fn known_struct(&self, value: ValueId) -> Option<ModuleId> {
-        let name = self.world.types().sole_struct(self.value_types.get(&value)?)?;
-        let module = self.world.module_named(&name)?;
-        self.world.struct_def(module).map(|_| module)
+        known_struct(self.world, self.value_types.get(&value)?)
     }
 
     fn module_name(&self, module: ModuleId) -> &ModuleName {

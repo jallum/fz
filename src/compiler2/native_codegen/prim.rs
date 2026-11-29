@@ -41,7 +41,7 @@ use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
 use fz_runtime::ir_runtime::fz_unbox_opaque;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
-    fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_get_ref,
+    fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_get_ref, fz_map_has_key,
     fz_map_named_schema_ref, fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_ref_load_atom,
     fz_ref_load_float, fz_ref_load_int, fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref,
     fz_struct_module, fz_struct_schema_id_ref, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const,
@@ -1228,6 +1228,13 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
                 SlotRead::Reference
             };
             lower_struct_slot(body, env, var_env, *base, module, *slot, field, read)
+        }
+        Prim::StructKeyHeld { base, module, field } => {
+            let held = lower_struct_key_held(body, env, var_env, *base, module, field)?;
+            if body.cache.uses.branch_only.contains(dest_var) {
+                return Ok(LowerOut::Condition(held));
+            }
+            Ok(LowerOut::Strict(strict_bool(body.b, held)))
         }
         Prim::TupleField(object, slot) if ty_is_float(t, value_types, dest_var) => {
             let object_ref = body.tagged_var(var_env, object.0);
@@ -2657,6 +2664,53 @@ fn lower_struct_slot<M: cranelift_module::Module>(
         SlotRead::Atom => LowerOut::Strict(CodegenValue::RawAtom(value)),
         SlotRead::Reference => LowerOut::ValueRefWord(value),
     })
+}
+
+/// Whether `base`, a map the types say is a `module` struct, holds `field`.
+/// In the struct layout it does, and the guard that says so is the whole
+/// answer; in any other layout the field is looked up by name.
+fn lower_struct_key_held<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    env: &CodegenEnv<'_>,
+    var_env: &HashMap<u32, CodegenValue>,
+    base: Var,
+    module: &fz_runtime::module_name::ModuleName,
+    field: &str,
+) -> Result<ir::Value, CodegenError> {
+    let schema_id = struct_schema_id(env, module)?;
+    let field_atom = env
+        .module
+        .atoms
+        .id_of(field)
+        .ok_or_else(|| CodegenError::new(format!("field atom `{field}` not interned")))?;
+    let base_ref = body.tagged_var(var_env, base.0);
+    let named_blk = body.b.create_block();
+    let join_blk = body.b.create_block();
+    body.b.append_block_param(join_blk, types::I8);
+    let no_args: Vec<BlockArg> = Vec::new();
+    let in_struct_layout = body.has_struct_layout(base_ref, schema_id);
+    let held = body.b.ins().iconst(types::I8, 1);
+    body.b.ins().brif(
+        in_struct_layout,
+        join_blk,
+        &[BlockArg::Value(held)],
+        named_blk,
+        &no_args,
+    );
+
+    body.b.switch_to_block(named_blk);
+    body.b.seal_block(named_blk);
+    body.b.set_cold_block(named_blk);
+    let key_word = body.b.ins().iconst(types::I64, field_atom as i64);
+    let key_kind = body.b.ins().iconst(types::I64, i64::from(ValueKind::ATOM.tag()));
+    let process = body.process_arg();
+    let found = runtime_call1!(body, fz_map_has_key, [process, base_ref, key_word, key_kind]);
+    let found = body.b.ins().ireduce(types::I8, found);
+    body.b.ins().jump(join_blk, &[BlockArg::Value(found)]);
+
+    body.b.switch_to_block(join_blk);
+    body.b.seal_block(join_blk);
+    Ok(body.b.block_params(join_blk)[0])
 }
 
 pub(crate) fn lower_make_fn_ref<M: cranelift_module::Module>(

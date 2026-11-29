@@ -536,9 +536,10 @@ pub(crate) fn project_subject(
     }
 }
 
-/// The key a map pattern reads: an atom or integer the source wrote, else the
-/// type of key it is (a binary, a float, a pinned variable's). A key the
-/// plan cannot type is not read.
+/// The key a map pattern reads: an atom or integer the source wrote, a pinned
+/// variable whose type is exactly one atom, else the type of key it is (a
+/// binary, a float, a pinned variable's). A key the plan cannot type is not
+/// read.
 fn map_value_key(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
@@ -552,7 +553,13 @@ fn map_value_key(
             GroundValue::Float(_) => Some(KeyAt::OfType(types.float())),
             other => other.as_map_key().map(KeyAt::Exact),
         },
-        ComparisonValue::Pinned(pin) => pinned_ty(plan, roots, scope_pins, *pin).map(KeyAt::OfType),
+        ComparisonValue::Pinned(pin) => {
+            let key = pinned_ty(plan, roots, scope_pins, *pin)?;
+            Some(match types.as_atom_singleton(&key) {
+                Some(name) => KeyAt::Exact(MapKey::Atom(name)),
+                None => KeyAt::OfType(key),
+            })
+        }
         ComparisonValue::Subject(_) => None,
     }
 }
