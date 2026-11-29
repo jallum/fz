@@ -1,9 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [
-    "fz-sc8.352"
-  ],
+  "blocks": [],
   "created": "2026-11-29T21:56:23Z",
   "description": "Owner: BH (recursive/list type machinery). Found by JSON (fz-qbh): the motivating witness, :unicode_util.cp's head passed to Integer.to_string, is not strictness; fz fails to prove the head is int. Probes (each IO.puts(Integer.to_string(hd(f(arg())))), arg() hides a binary behind Enum.at; head is always an integer), run on develop+#1169, release fz2 + interp, develop strict extern rule so a refusal prints the inferred type: /Users/j5n/Workspace/fz-otp-json/probes/list-precision/ and /Users/j5n/Workspace/fz-otp-json/probes/mue9/cp_head_is_int.fz (JSON's worktree fz-otp-json; copy into fixtures when building). Does NOT block #1178 (right for genuine mixes). After landing, JSON re-measures qbh warning noise.\n\nDefect: [1, t] and [1 | [t]] (t a binary) type their head as int | binary | :nil, while the improper [1 | t] types it int (d_head_only.fz). A cons keeps head and tail apart only while the list is improper; once it ends in [] the cells merge into one element type. Probes: b_positional.fz (def f(t), do: [1, t | []]) and c_two_cons.fz. Real case: lib/unicode_util.fz:59 cpl(\u003c\u003cc::utf8, t::binary\u003e\u003e, r), do: [c, t | r].\nDone when: b_positional.fz and c_two_cons.fz print 1 under develop's strict rule without the head type being widened, and mue9/cp_head_is_int.fz types cp's head as int (together with the two siblings).",
   "id": "fz-sc8.351",
@@ -13,5 +11,5 @@
   "status": "open",
   "title": "A proper list's cells keep their positions: [1, t] has head int",
   "type": "bug",
-  "updated_at": "2026-11-29T21:56:25Z"
+  "updated_at": "2026-11-29T21:56:28Z"
 }
