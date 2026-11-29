@@ -952,18 +952,20 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// executable's inputs enter: its own function, a copy of it in a caller,
     /// an extern's call block, a clause's entry block. A lane carries the lane
     /// type its layout publishes, a representative shared by every value of
-    /// that representation (every list rides one list lane). An input one lane
-    /// wide is that whole value, so it is born with the type its callers prove,
-    /// the joined input type, when that is inhabited and the lane admits it:
-    /// the reads of a list are lowered from its element and terminator. An
-    /// input spread over several lanes keeps each lane's own type, since no one
-    /// joined type describes a lane of it. The layout's lane types alone are
-    /// for signatures and representations.
+    /// that representation (every list rides one list lane). An input whose
+    /// layout is a single lane is that whole value, so it is born with the type
+    /// its callers prove, the joined input type, when that is inhabited and the
+    /// lane admits it: the reads of a list are lowered from its element and
+    /// terminator. A tuple spread over its fields' lanes keeps each lane's own
+    /// type, even when it has one field, since the joined type describes the
+    /// tuple and not a lane of it. The layout's lane types alone are for
+    /// signatures and representations.
     fn entry_value_tys(&mut self, executable: &BackendExecutable) -> Vec<Ty> {
         let mut tys = Vec::new();
         for input in &executable.abi.semantic_inputs {
             let lanes = input.layout.tys.as_ref();
-            let [lane] = lanes else {
+            let whole_value = matches!(self.world.shape(input.layout.structural), ShapeDescr::Lane(_));
+            let ([lane], true) = (lanes, whole_value) else {
                 tys.extend_from_slice(lanes);
                 continue;
             };

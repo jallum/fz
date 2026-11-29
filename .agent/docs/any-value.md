@@ -141,7 +141,10 @@ the value the list ends in. A list parameter of an executable is born with the
 joined input type its callers prove, not the list lane type (`any_list`) its
 layout publishes (`entry_value_tys`, used wherever an executable's inputs enter,
 including a copy inlined into its caller), so a parameter proven proper is read
-without the test. The
+without the test. Only an input whose layout is a single lane is born with its
+joined type. A tuple carried as its fields' lanes keeps each lane's own type,
+even when it has one field, because its joined type describes the tuple, not
+the field the lane carries. The
 inline reads carry no kind check: the type, or the cons edge of the dispatch
 plan that projects the head, is the authority. A head the dispatch
 projects carries the element type of the plan's input list, so an integer head
