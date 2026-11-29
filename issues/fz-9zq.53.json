@@ -4,6 +4,8 @@
   "blocks": [
     "fz-9zq.39"
   ],
+  "closed_at": "2026-11-29T17:28:40Z",
+  "close_reason": "Merged to develop (95d64ec11).",
   "created": "2026-11-29T14:15:00Z",
   "description": "Owner: Binary Handling, as part of the fz-9zq.39 handoff (brief: /Users/j5n/Workspace/fz-probes/zq39/HANDOFF.md). Found by fz-engine's .39 join-defect probe; the evidence is in fz-9zq.39's description.\n\nThe defect:\n- union(c, n) with n ⊑ c unwraps the μ one level and returns a new id.\n- Five sites answer \"did it move?\" differently: define_return, clash_fold/_join, join_optional_ty, Vec\u003cTy\u003e::join_assign and insert_row.\n\nDone when:\n- One implementation answers it, at the join.\n- 01199, 01373 and 02047 converge under ALL.\n\nBefore landing, explain:\n- the 4 pin moves under the general form, including tuple-emptiness walk steps going from 7 to 16;\n- the distiller's +0.4% instructions.\n\nIt comes ahead of fz-9zq.39's next round.",
   "id": "fz-9zq.53",
@@ -16,8 +18,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Joining a type with one it already contains returns that type's id",
   "type": "bug",
-  "updated_at": "2026-11-29T14:15:59Z"
+  "updated_at": "2026-11-29T17:28:40Z"
 }
