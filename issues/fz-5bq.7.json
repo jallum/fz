@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:27:16Z",
+  "description": "Files and counts: erlang 12, option_parser 9, lists 7, io 7, binary 7, unicode 6, range 5, list 5, exception 5, string 4, erts_internal 4, float 2, file_stream 2, tuple 1.\n\nThe rule and the done-when are in the parent epic.",
+  "id": "fz-5bq.7",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "The remaining lib files' specs say any only where the reference does",
+  "type": "bug",
+  "updated_at": "2026-11-29T04:27:16Z"
+}
