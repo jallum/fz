@@ -9,7 +9,7 @@
 use crate::alloc_site::AllocSiteCount;
 use crate::heap::{Footprint, GcStats, Heap, pool_footprint, pool_outstanding_blocks, pool_total_cached_blocks};
 use crate::process::{Collection, PidId, Process};
-use crate::relations::Signal;
+use crate::relations::{ExitOutcome, Signal};
 use crate::reuse_site::ReuseSiteCount;
 use crate::sched::{ProbeOutcome, SendProbe};
 use crate::timer::TimerId;
@@ -160,12 +160,14 @@ impl SignalPhase {
     }
 }
 
-/// A signal at one phase of its life, with the process it was sent to.
+/// A signal at one phase of its life, with the process it was sent to. A
+/// handled exit signal also says what the process did with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SignalEvent {
     pub signal: Signal,
     pub phase: SignalPhase,
     pub to: PidId,
+    pub outcome: Option<ExitOutcome>,
 }
 
 impl SignalEvent {
@@ -174,14 +176,16 @@ impl SignalEvent {
             signal,
             phase: SignalPhase::Sent,
             to,
+            outcome: None,
         }
     }
 
-    pub fn handled(signal: Signal, to: PidId) -> Self {
+    pub fn handled(signal: Signal, to: PidId, outcome: Option<ExitOutcome>) -> Self {
         Self {
             signal,
             phase: SignalPhase::Handled,
             to,
+            outcome,
         }
     }
 }
@@ -309,14 +313,20 @@ fn write_metadata(out: &mut String, event: &RuntimeEvent<'_>) {
         RuntimeEvent::Signal(event) => {
             write!(
                 out,
-                "\"kind\":\"{}\",\"phase\":\"{}\",\"from\":{},\"to\":{},\"ref\":{}",
+                "\"kind\":\"{}\",\"phase\":\"{}\",\"from\":{},\"to\":{}",
                 event.signal.kind.name(),
                 event.phase.name(),
                 event.signal.from,
                 event.to,
-                event.signal.reference
             )
             .unwrap();
+            match event.signal.kind.reference() {
+                Some(reference) => write!(out, ",\"ref\":{reference}").unwrap(),
+                None => out.push_str(",\"ref\":null"),
+            }
+            if let Some(outcome) = event.outcome {
+                write!(out, ",\"outcome\":\"{}\"", outcome.name()).unwrap();
+            }
         }
         RuntimeEvent::Raise(raise) => {
             write!(

@@ -1,0 +1,35 @@
+#---
+# purpose: "Process.exit returns true for a process that is gone, and a process ended by :kill has delivered the messages it sent before"
+# oracle: self
+# oracle.stamp: 155629f52d66e77c
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    {gone, gone_ref} = spawn_monitor(fn -> :ok end)
+    receive do
+      {:DOWN, ^gone_ref, :process, ^gone, reason} -> IO.inspect({:gone, reason})
+    end
+    IO.inspect(Process.exit(gone, :boom))
+    IO.inspect(Process.exit(gone, :kill))
+    {sender, sender_ref} = spawn_monitor(fn ->
+      send(me, :m1)
+      send(me, :m2)
+      receive do
+        :never -> :ok
+      end
+    end)
+    receive do
+      :m1 -> IO.inspect(:m1)
+    end
+    receive do
+      :m2 -> IO.inspect(:m2)
+    end
+    IO.inspect(Process.exit(sender, :kill))
+    receive do
+      {:DOWN, ^sender_ref, :process, ^sender, reason} -> IO.inspect({:sender, reason})
+    end
+  end
+end
+
+Main.main()

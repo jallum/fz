@@ -26,6 +26,7 @@
 
 use crate::any_value::{AnyValueRef, Stored};
 use crate::exec_ctx::{Argv, ExecCtx};
+use crate::exit_signal::exit_hook;
 use crate::function_denotation::decode_closure_denotations;
 use crate::heap::{Schema, SchemaRegistry, pool_outstanding_blocks};
 use crate::monitor::{demonitor_hook, monitor_hook};
@@ -38,7 +39,7 @@ use crate::sched_core::{
     MAIN_PID, Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
 use crate::site_table::{SiteTable, decode_sites};
-use crate::telemetry::{RunEnded, RuntimeEvent, SignalEvent, report_sites, write_line};
+use crate::telemetry::{RunEnded, RuntimeEvent, report_sites, write_line};
 use crate::timer::TimerId;
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char};
@@ -355,6 +356,7 @@ pub extern "C" fn fz_aot_setup(
             send: Some(aot_send_hook),
             monitor: Some(monitor_hook::<AotScheduler>()),
             demonitor: Some(demonitor_hook::<AotScheduler>()),
+            exit: Some(exit_hook::<AotScheduler>()),
             alive: Some(aot_alive_hook),
             timer_schedule: Some(timer_schedule_hook::<AotScheduler>()),
             timer_cancel: Some(timer_cancel_hook::<AotScheduler>()),
@@ -643,9 +645,14 @@ fn dispatch_quantum(sched: *mut AotScheduler, pid: u32, addrs: &ShimAddrs) {
     };
     // Gifts queued by senders become this heap's before any code runs; a
     // matched receive becomes the runnable closure here.
-    deliver_in_queue(unsafe { &mut *proc_ptr }, |signal| {
-        unsafe { &mut *sched }.observe(RuntimeEvent::Signal(SignalEvent::handled(signal, pid)))
+    deliver_in_queue(unsafe { &mut *proc_ptr }, |event| {
+        unsafe { &mut *sched }.observe(RuntimeEvent::Signal(event))
     });
+    if unsafe { &*proc_ptr }.has_ended() {
+        // A signal ended the process: it runs no code, and the scheduler ends it.
+        end_quantum(unsafe { &mut *sched }, unsafe { &mut *proc_ptr });
+        return;
+    }
 
     // One re-entry verb: resume the task's `runnable` closure (a fresh entry
     // thunk for a spawned task / main, or a continuation for a receive or

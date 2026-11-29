@@ -30,7 +30,7 @@ use crate::handler_stack::HandlerStack;
 use crate::heap::{Collected, Heap, RootForwarder, Roots, SchemaRegistry};
 use crate::mailbox::Mailbox;
 use crate::park::ParkRecord;
-use crate::relations::Relations;
+use crate::relations::{ExitOutcome, Relations};
 
 pub const DEFAULT_REDUCTIONS_PER_QUANTUM: i32 = 4000;
 pub const YIELD_REASON_REDUCTIONS: u8 = 1 << 0;
@@ -117,6 +117,10 @@ pub struct Process {
     /// ended with: the fallback handler is running to word the error, and
     /// `fz_end_uncaught` ends the process from that reason.
     pub fallback_running: bool,
+    /// Whether an exit signal to this process becomes the message
+    /// `{:EXIT, from, reason}` instead of ending it (`Process.flag(:trap_exit, _)`).
+    /// `:kill` ends it either way.
+    pub trap_exit: bool,
     /// The monitors this process holds and the monitors on it, allocated when
     /// the first one is made. See [`Relations`].
     pub relations: Option<Box<Relations>>,
@@ -348,6 +352,8 @@ pub enum ExitClass {
     Throw,
     /// An exit with any other reason.
     Exit,
+    /// Ended by an exit signal of `:kill`; the reason is `:killed`.
+    Killed,
 }
 
 impl ExitClass {
@@ -358,6 +364,7 @@ impl ExitClass {
             Self::Error => "error",
             Self::Throw => "throw",
             Self::Exit => "exit",
+            Self::Killed => "killed",
         }
     }
 }
@@ -960,6 +967,7 @@ impl Process {
             exit_class: slot_exit_class,
             fallback_running: slot_fallback_running,
             relations: slot_relations,
+            trap_exit: slot_trap_exit,
             atom_key_hashes: slot_atom_key_hashes,
             atom_name_prefixes: slot_atom_name_prefixes,
             node: slot_node,
@@ -983,6 +991,7 @@ impl Process {
         *slot_exit_class = ExitClass::Normal;
         *slot_fallback_running = false;
         *slot_relations = None;
+        *slot_trap_exit = false;
         *slot_atom_key_hashes = node.atom_key_hashes_at();
         *slot_atom_name_prefixes = node.atom_name_prefixes_at();
         *slot_pid = pid;
@@ -1025,6 +1034,7 @@ impl Process {
             exit_reason: None,
             exit_class: ExitClass::Normal,
             fallback_running: false,
+            trap_exit: false,
             relations: None,
             atom_key_hashes: node.atom_key_hashes_at(),
             atom_name_prefixes: node.atom_name_prefixes_at(),
@@ -1053,6 +1063,16 @@ impl Process {
     /// non-scheduler subsystem such as the quoted-source heap.
     pub fn detach_runtime_state(&mut self) {
         self.ctx = null_mut();
+    }
+
+    /// Forget that the process ended, for a process lent to run again: a macro
+    /// expansion that failed left its reason, and the next entry runs on the
+    /// same process.
+    pub fn forget_ending(&mut self) {
+        self.exit_reason = None;
+        self.exit_class = ExitClass::Normal;
+        self.fallback_running = false;
+        self.unwinding = false;
     }
 
     /// Queue a `(self)`-callable closure (continuation or entry thunk) as the
@@ -1089,6 +1109,56 @@ impl Process {
     /// This process's relations, made empty on first use.
     pub fn relations_mut(&mut self) -> &mut Relations {
         self.relations.get_or_insert_with(Box::default)
+    }
+
+    /// Answer an exit signal `from` the process `from`, whose `reason` is on
+    /// this process's heap: `:kill` ends the process with `:killed`; a process
+    /// that traps exits is sent `{:EXIT, from, reason}`; `:normal` from another
+    /// process is ignored; any other reason ends the process with it. A process
+    /// ended this way runs no code of its own: no handler, no `after`, no
+    /// fallback report.
+    pub fn apply_exit(&mut self, from: PidId, reason: Stored) -> ExitOutcome {
+        let named = |process: &Self, name: &str| match reason.value("an exit signal's reason") {
+            AnyValue::Atom(id) => process.node.atom_name(id).as_deref() == Some(name),
+            _ => false,
+        };
+        if named(self, "kill") {
+            let killed = Stored::of(AnyValue::atom(self.node.intern_atom("killed")));
+            self.end_by_signal(ExitClass::Killed, killed);
+            ExitOutcome::Ended
+        } else if self.trap_exit {
+            let tag = AnyValue::atom(self.node.intern_atom("EXIT"));
+            let message = self.heap.alloc_tuple(&[
+                tag,
+                AnyValue::Opaque(ValueKind::PID, u64::from(from)),
+                reason.value("an exit signal's reason"),
+            ]);
+            self.push_own_message(Stored::of(message));
+            ExitOutcome::Message
+        } else if named(self, "normal") && from != self.pid {
+            ExitOutcome::Ignored
+        } else {
+            let class = crate::failure::exit_class(self, reason.value("an exit signal's reason"));
+            self.end_by_signal(class, reason);
+            ExitOutcome::Ended
+        }
+    }
+
+    /// End the process by a signal: it never runs again, so a receive it was
+    /// parked in is given up, and the timer of that receive's `after` with it.
+    fn end_by_signal(&mut self, class: ExitClass, reason: Stored) {
+        self.end_with(class, reason);
+        let park = self.delivery.get_mut().take_park();
+        if let Some(timer) = park.and_then(|park| park.after_timer_id) {
+            crate::exec_ctx::timer_cancel(self, timer);
+        }
+    }
+
+    /// Put `message`, which is on this process's heap, in its own mailbox as a
+    /// copy in a gift segment of its own, where a receive takes it.
+    pub fn push_own_message(&mut self, message: Stored) {
+        let (segment, copy) = crate::sched::gift_copy_one(&mut self.heap, message);
+        self.mailbox.push(copy, segment);
     }
 
     /// Whether the process ended: its reason is final.
@@ -1202,6 +1272,9 @@ impl Process {
     /// How the quantum a process just ran ended: still runnable, waiting on a
     /// receive, or halted.
     pub fn quantum_end(&self) -> Disposition {
+        if self.has_ended() {
+            return Disposition::Exited;
+        }
         match self.state {
             ProcessState::Running if self.runnable.is_some() => Disposition::Requeue,
             ProcessState::Blocked => Disposition::Parked,

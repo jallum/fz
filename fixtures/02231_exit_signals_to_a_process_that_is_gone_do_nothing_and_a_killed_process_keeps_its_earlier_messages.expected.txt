@@ -1,0 +1,7 @@
+{:gone, :normal}
+true
+true
+:m1
+:m2
+true
+{:sender, :killed}

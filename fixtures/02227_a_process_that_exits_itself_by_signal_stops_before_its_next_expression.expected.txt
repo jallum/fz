@@ -1,0 +1,6 @@
+{:boom, :boom}
+{:normal, :normal}
+:before_boom
+:before_normal
+:no_more_mail
+:no_more_mail

@@ -1,7 +1,10 @@
 use super::*;
 
-fn signal(kind: SignalKind, reference: MonitorRef, from: PidId) -> Signal {
-    Signal { kind, reference, from }
+fn signal(kind: fn(MonitorRef) -> SignalKind, reference: MonitorRef, from: PidId) -> Signal {
+    Signal {
+        kind: kind(reference),
+        from,
+    }
 }
 
 /// Intent: a monitor signal makes its sender a watcher, and watchers come out

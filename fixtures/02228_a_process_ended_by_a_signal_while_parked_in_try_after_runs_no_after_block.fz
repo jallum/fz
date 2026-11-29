@@ -1,0 +1,46 @@
+#---
+# purpose: "a process ended by an exit signal, :kill or another reason, while parked inside try ... after runs no after block"
+# oracle: self
+# oracle.stamp: 3bcd9a54e0eeafa8
+#---
+defmodule Main do
+  def parked_in_try(me) do
+    spawn_monitor(fn ->
+      try do
+        send(me, :ready)
+        receive do
+          :never -> :ok
+        end
+      after
+        send(me, :after_ran)
+      end
+    end)
+  end
+
+  def main() do
+    me = self()
+    {killed, killed_ref} = parked_in_try(me)
+    {stopped, stopped_ref} = parked_in_try(me)
+    receive do
+      :ready -> :ok
+    end
+    receive do
+      :ready -> :ok
+    end
+    Process.exit(killed, :kill)
+    Process.exit(stopped, :boom)
+    receive do
+      {:DOWN, ^killed_ref, :process, ^killed, reason} -> IO.inspect({:killed, reason})
+    end
+    receive do
+      {:DOWN, ^stopped_ref, :process, ^stopped, reason} -> IO.inspect({:stopped, reason})
+    end
+    receive do
+      :after_ran -> IO.inspect(:an_after_block_ran)
+    after
+      0 -> IO.inspect(:no_after_block_ran)
+    end
+  end
+end
+
+Main.main()

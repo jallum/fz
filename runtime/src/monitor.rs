@@ -14,7 +14,7 @@
 use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::process::{PidId, Process};
-use crate::relations::{MonitorRef, Signal, SignalKind};
+use crate::relations::{ExitOutcome, MonitorRef, Signal, SignalKind};
 use crate::sched::{Gift, GiftPayload, self_send};
 use crate::sched_core::Scheduler;
 use crate::scheduler_hooks::{DemonitorHook, MonitorHook};
@@ -27,8 +27,7 @@ pub fn monitor<S: Scheduler + ?Sized>(scheduler: &mut S, watcher: &mut Process, 
         return;
     }
     let signal = Signal {
-        kind: SignalKind::Monitor,
-        reference,
+        kind: SignalKind::Monitor(reference),
         from: watcher.pid,
     };
     if send_signal(scheduler, signal, target) {
@@ -52,8 +51,7 @@ pub fn demonitor<S: Scheduler + ?Sized>(scheduler: &mut S, watcher: &mut Process
         return;
     };
     let signal = Signal {
-        kind: SignalKind::Demonitor,
-        reference,
+        kind: SignalKind::Demonitor(reference),
         from: watcher.pid,
     };
     send_signal(scheduler, signal, target);
@@ -89,8 +87,7 @@ pub fn end_signals<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
     }
     for (reference, target) in relations.drain_holds() {
         let signal = Signal {
-            kind: SignalKind::Demonitor,
-            reference,
+            kind: SignalKind::Demonitor(reference),
             from: pid,
         };
         send_signal(scheduler, signal, target);
@@ -98,15 +95,22 @@ pub fn end_signals<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
 }
 
 /// Apply the signals still queued on `process`: a monitor that arrived after
-/// its last dispatch is answered like any other. Messages queued with them
+/// its last dispatch is answered like any other, and an exit signal changes
+/// nothing, the process being gone. Messages queued with them
 /// go with the process.
 fn apply_pending_signals<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     let pid = process.pid;
     let mut delivery = process.delivery.borrow_mut();
     while let Some(Gift { payload, .. }) = delivery.pop_gift() {
         if let GiftPayload::Signal(signal) = payload {
-            process.relations.get_or_insert_with(Box::default).apply(signal);
-            scheduler.observe(RuntimeEvent::Signal(SignalEvent::handled(signal, pid)));
+            let outcome = match signal.kind {
+                SignalKind::Exit(_) => Some(ExitOutcome::Ignored),
+                _ => {
+                    process.relations.get_or_insert_with(Box::default).apply(signal);
+                    None
+                }
+            };
+            scheduler.observe(RuntimeEvent::Signal(SignalEvent::handled(signal, pid, outcome)));
         }
     }
 }
@@ -124,8 +128,7 @@ fn announce_down<S: Scheduler + ?Sized>(
     let down = down_message(process, reference, process.pid, reason.value("an exit reason"));
     scheduler.send(process, watcher, Stored::of(down));
     let signal = Signal {
-        kind: SignalKind::Down,
-        reference,
+        kind: SignalKind::Down(reference),
         from: process.pid,
     };
     send_signal(scheduler, signal, watcher);

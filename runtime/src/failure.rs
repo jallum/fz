@@ -118,7 +118,7 @@ fn value_of_word(word: u64) -> Option<AnyValue> {
 
 /// The class of an exit with `reason`: `:normal` is normal, a shutdown reason
 /// is a shutdown, and any other reason is an exit.
-fn exit_class(process: *mut Process, reason: AnyValue) -> ExitClass {
+pub(crate) fn exit_class(process: *mut Process, reason: AnyValue) -> ExitClass {
     if atom_named(process, reason, "normal") {
         ExitClass::Normal
     } else if shutdown_status(process, reason).is_some() {
@@ -139,7 +139,7 @@ pub fn exit_status(process: &Process, reason: Stored) -> i32 {
     match class {
         ExitClass::Normal => 0,
         ExitClass::Shutdown => shutdown_status(process, reason.value("exit_status")).unwrap_or(0),
-        ExitClass::Error | ExitClass::Throw | ExitClass::Exit => 1,
+        ExitClass::Error | ExitClass::Throw | ExitClass::Exit | ExitClass::Killed => 1,
     }
 }
 

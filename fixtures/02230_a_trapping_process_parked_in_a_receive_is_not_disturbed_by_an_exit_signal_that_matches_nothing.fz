@@ -1,0 +1,33 @@
+#---
+# purpose: "an exit signal sent to a trapping process parked in a receive it does not match leaves it parked, and it keeps the message for a later receive"
+# oracle: self
+# oracle.stamp: 15e27a7987bf9fe5
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    pid = spawn(fn ->
+      Process.flag(:trap_exit, true)
+      send(me, :trapping)
+      receive do
+        :go -> send(me, :got_go)
+      end
+      receive do
+        {:EXIT, from, reason} -> send(me, {:got_exit, from == me, reason})
+      end
+    end)
+    receive do
+      :trapping -> :ok
+    end
+    Process.exit(pid, :boom)
+    send(pid, :go)
+    receive do
+      :got_go -> IO.inspect(:got_go)
+    end
+    receive do
+      {:got_exit, from_me, reason} -> IO.inspect({:got_exit, from_me, reason})
+    end
+  end
+end
+
+Main.main()

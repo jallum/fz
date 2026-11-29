@@ -1,0 +1,7 @@
+false
+true
+true
+{true, :boom}
+{true, :normal}
+true
+false

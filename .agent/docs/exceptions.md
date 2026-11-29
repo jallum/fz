@@ -341,6 +341,9 @@ A                                (success path, after the join)
   (`lower/try-else-only`).
 - Bindings made in the body or the after body do not reach what follows the
   `try`; reading one is `lower/unbound`.
+- An `after` runs when a raise or a return leaves the body. A process ended by
+  an exit signal (`Process.exit/2`, see [process exit](process-exit.md#exit-signals))
+  leaves no handler and runs no `after`, as `System.halt/1` does not.
 
 The `else` section must be `->` clauses (`expected -> clauses for :else in
 "try"`) and `after` and `else`, like `rescue`, may appear once.

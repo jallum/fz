@@ -1,96 +1,19 @@
 use super::*;
 use crate::bits::Bin;
-use crate::heap::SchemaRegistry;
-use crate::proc_table::{ProcTable, pid_slot};
-use crate::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, ExitClass, Node, ProcessState};
+use crate::proc_table::pid_slot;
+use crate::process::{ExitClass, ProcessState};
 use crate::relations::Signal;
 use crate::sched::{deliver_in_queue, drain_in_queue};
-use crate::sched_core::{SchedulingCore, end_quantum};
+use crate::sched_core::end_quantum;
+use crate::signal_table::Table;
 use crate::telemetry::SignalPhase;
-use std::cell::RefCell;
-use std::rc::Rc;
-
-/// A scheduler of plain processes that remembers the signal events it was
-/// told about.
-struct Table {
-    core: SchedulingCore,
-    tasks: ProcTable,
-    /// What every process shares, as the processes of one program do.
-    node: Rc<Node>,
-    schemas: Rc<RefCell<SchemaRegistry>>,
-    signals: Vec<SignalEvent>,
-}
-
-impl Scheduler for Table {
-    fn core(&mut self) -> &mut SchedulingCore {
-        &mut self.core
-    }
-
-    fn tasks(&mut self) -> &mut ProcTable {
-        &mut self.tasks
-    }
-
-    fn wake_expired(&mut self, _pid: PidId, _timer: crate::timer::TimerId) {}
-
-    fn observe(&mut self, event: RuntimeEvent<'_>) {
-        if let RuntimeEvent::Signal(signal) = event {
-            self.signals.push(signal);
-        }
-    }
-
-    fn retire(&mut self, process: &mut Process) {
-        self.tasks.retire(process.pid);
-    }
-
-    fn run_destructor(&mut self, _process: &mut Process, _closure: u64, _payload: u64) {}
-}
-
-impl Table {
-    fn new() -> Self {
-        Self {
-            core: SchedulingCore::new(),
-            tasks: ProcTable::new(),
-            node: Rc::new(Node::empty()),
-            schemas: Rc::new(RefCell::new(SchemaRegistry::new())),
-            signals: Vec::new(),
-        }
-    }
-
-    /// A process in the table, as a spawn leaves one.
-    fn spawn(&mut self) -> &'static mut Process {
-        let process = self
-            .tasks
-            .spawn(
-                Rc::clone(&self.node),
-                Rc::clone(&self.schemas),
-                DEFAULT_REDUCTIONS_PER_QUANTUM,
-            )
-            .expect("a test table has room");
-        // SAFETY: the table keeps the process at its address until it exits or the table drops.
-        unsafe { &mut *process }
-    }
-
-    /// The process `pid` names, or `None` once it has exited.
-    fn get(&mut self, pid: PidId) -> Option<&'static mut Process> {
-        // SAFETY: as in `spawn`.
-        self.tasks.get_ptr(pid).map(|process| unsafe { &mut *process })
-    }
-}
 
 /// Everything queued on `process` since its last dispatch, applied as a
 /// dispatch applies it. Returns the signals it applied.
 fn dispatch(process: &mut Process) -> Vec<Signal> {
     let mut applied = Vec::new();
-    let mut delivery = process.delivery.borrow_mut();
-    let matched = drain_in_queue(
-        &mut delivery,
-        &mut process.heap,
-        &mut process.mailbox,
-        &mut process.relations,
-        |signal| applied.push(signal),
-    );
+    let matched = drain_in_queue(process, |event| applied.push(event.signal));
     assert!(matched.is_none(), "no process here is parked");
-    drop(delivery);
     applied
 }
 
@@ -148,8 +71,7 @@ fn a_monitor_of_a_live_process_queues_a_signal_that_wakes_no_one() {
         table.signals,
         [SignalEvent::sent(
             Signal {
-                kind: SignalKind::Monitor,
-                reference: 41,
+                kind: SignalKind::Monitor(41),
                 from: watcher.pid
             },
             target.pid
@@ -310,7 +232,7 @@ fn an_ending_process_sends_each_watcher_down_behind_its_earlier_messages() {
         .filter(|event| event.phase == SignalPhase::Sent)
         .map(|event| (event.signal.kind, event.signal.from, event.to))
         .collect();
-    assert_eq!(sent, [(SignalKind::Down, target_pid, watcher_pid)]);
+    assert_eq!(sent, [(SignalKind::Down(41), target_pid, watcher_pid)]);
 }
 
 /// Intent: a `:DOWN` read after the process that sent it is gone, its heap
@@ -389,7 +311,7 @@ fn a_monitor_still_queued_when_the_process_ends_is_answered() {
 
     assert_eq!(queued(watcher), ["message", "down"]);
     assert!(table.signals.iter().any(|event| event.phase == SignalPhase::Handled
-        && event.signal.kind == SignalKind::Monitor
+        && event.signal.kind == SignalKind::Monitor(41)
         && event.to == target_pid));
 }
 
@@ -418,20 +340,17 @@ fn deliver_in_queue_reports_each_signal_it_applies() {
     monitor(&mut table, watcher, target.pid, 41);
     table.signals.clear();
 
-    let pid = target.pid;
-    deliver_in_queue(target, |signal| {
-        table.signals.push(SignalEvent::handled(signal, pid));
-    });
+    deliver_in_queue(target, |event| table.signals.push(event));
 
     assert_eq!(
         table.signals,
         [SignalEvent::handled(
             Signal {
-                kind: SignalKind::Monitor,
-                reference: 41,
+                kind: SignalKind::Monitor(41),
                 from: watcher.pid
             },
-            target.pid
+            target.pid,
+            None
         )]
     );
 }

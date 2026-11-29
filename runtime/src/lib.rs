@@ -20,6 +20,7 @@ pub mod construction_failure;
 pub mod delivery;
 pub mod escape;
 pub mod exec_ctx;
+pub mod exit_signal;
 pub mod extern_binary;
 pub mod failure;
 pub mod function_denotation;
@@ -43,6 +44,8 @@ pub mod reuse_site;
 pub mod sched;
 pub mod sched_core;
 pub mod scheduler_hooks;
+#[cfg(test)]
+mod signal_table;
 pub mod site_table;
 pub mod slot_queue;
 pub mod symbol_lookup;

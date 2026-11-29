@@ -33,6 +33,7 @@ use fz_runtime::any_value::{
 use fz_runtime::construction::FzBsField;
 use fz_runtime::delivery::Delivery;
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV, timer_cancel, timer_schedule};
+use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::heap::{Collected, FieldDestination, Schema};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_begin_update,
@@ -49,7 +50,7 @@ use fz_runtime::sched::{ProbeOutcome, SendProbe, drain_in_queue, gift_match, gif
 use fz_runtime::sched_core::{
     MAIN_PID, Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
-use fz_runtime::telemetry::{Raise, RunEnded, RuntimeEvent, SignalEvent, report_sites};
+use fz_runtime::telemetry::{Raise, RunEnded, RuntimeEvent, report_sites};
 use fz_runtime::timer::TimerId;
 
 enum BackendRunStep {
@@ -434,6 +435,15 @@ impl IrInterpRuntime {
         ))
     }
 
+    /// A signal ended `task`: the receive it was parked in, the timer of that
+    /// receive's `after` and the entry it would have resumed at are given up.
+    fn abandon_receive(&mut self, task: &Process) {
+        if let Some(timer) = self.backend_parked.remove(&task.pid).and_then(|park| park.after_timer) {
+            timer_cancel(task, timer);
+        }
+        self.backend_resume.remove(&task.pid);
+    }
+
     /// Graft every gift queued on `pid` into its heap and, when a sender
     /// matched its parked receive, record the winning outcome entry as the
     /// resume. Runs at the start of a dispatch, before the resume is taken.
@@ -449,14 +459,11 @@ impl IrInterpRuntime {
             .process_ptr(pid)
             .expect("backend pid in run queue with no process entry");
         let task = unsafe { &mut *receiver };
-        let mut delivery = task.delivery.borrow_mut();
-        let matched = drain_in_queue(
-            &mut delivery,
-            &mut task.heap,
-            &mut task.mailbox,
-            &mut task.relations,
-            |signal| emit_runtime_event(tel, RuntimeEvent::Signal(SignalEvent::handled(signal, pid))),
-        );
+        let matched = drain_in_queue(task, |event| emit_runtime_event(tel, RuntimeEvent::Signal(event)));
+        if task.has_ended() {
+            self.abandon_receive(task);
+            return Ok(());
+        }
         let Some((clause_idx, roots)) = matched else {
             return Ok(());
         };
@@ -464,7 +471,6 @@ impl IrInterpRuntime {
             .backend_parked
             .remove(&pid)
             .expect("a matched receive is still parked");
-        drop(delivery);
         let receive = parked_receive(&park)?;
         let edge = receive
             .outcomes
@@ -733,6 +739,7 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
         send: Some(interp_send_hook::<T>),
         monitor: Some(monitor_hook::<BackendSchedulerAdapter<T>>()),
         demonitor: Some(demonitor_hook::<BackendSchedulerAdapter<T>>()),
+        exit: Some(exit_hook::<BackendSchedulerAdapter<T>>()),
         alive: Some(interp_alive_hook::<T>),
         fault: Some(match run {
             BackendRun::Program => fz_runtime::failure::STDERR_FAULT_HOOK,
@@ -749,12 +756,6 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
     };
 
     while let Some(pid) = next_backend_runnable(adapter)? {
-        // Gifts queued by senders become this heap's before any code runs; a
-        // matched receive becomes the resume entry here.
-        runtime.deliver_in_queue(transport, tel, program, module, pid)?;
-        let resume = runtime
-            .take_backend_resume(pid)
-            .expect("backend pid in run queue with no backend resume");
         let proc_ptr = runtime
             .process_ptr(pid)
             .expect("backend pid in run queue with no process entry");
@@ -764,10 +765,22 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
             (*proc_ptr).ctx = &mut exec_ctx;
         }
         runtime.current_proc = proc_ptr;
-        let stack_marker = 0u8;
-        unsafe { (*proc_ptr).stack_base = &stack_marker as *const u8 as usize };
-        let step = run_backend_resume(runtime, types, transport, tel, program, module, resume);
-        unsafe { (*proc_ptr).stack_base = 0 };
+        // Gifts queued by senders become this heap's before any code runs; a
+        // matched receive becomes the resume entry here.
+        runtime.deliver_in_queue(transport, tel, program, module, pid)?;
+        let step = if unsafe { &*proc_ptr }.has_ended() {
+            // A signal ended the process: it runs no code, and the scheduler ends it.
+            Ok(BackendRunStep::Failed)
+        } else {
+            let resume = runtime
+                .take_backend_resume(pid)
+                .expect("backend pid in run queue with no backend resume");
+            let stack_marker = 0u8;
+            unsafe { (*proc_ptr).stack_base = &stack_marker as *const u8 as usize };
+            let step = run_backend_resume(runtime, types, transport, tel, program, module, resume);
+            unsafe { (*proc_ptr).stack_base = 0 };
+            step
+        };
         match step? {
             BackendRunStep::Done(value) => {
                 if run == BackendRun::Macro && pid == MAIN_PID {

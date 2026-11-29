@@ -1,0 +1,40 @@
+#---
+# purpose: "a process that traps exits is sent {:EXIT, from, reason} for :normal, :shutdown and any other reason, and is not ended by them"
+# oracle: self
+# oracle.stamp: 6f11ac79a698d361
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    pid = spawn(fn ->
+      Process.flag(:trap_exit, true)
+      send(me, :trapping)
+      receive do
+        {:EXIT, from, :normal} -> send(me, {:got, from == me, :normal})
+      end
+      receive do
+        {:EXIT, from, :shutdown} -> send(me, {:got, from == me, :shutdown})
+      end
+      receive do
+        {:EXIT, from, {:shutdown, n}} -> send(me, {:got, from == me, {:shutdown, n}})
+      end
+      receive do
+        {:EXIT, from, reason} -> send(me, {:got, from == me, reason})
+      end
+    end)
+    receive do
+      :trapping -> :ok
+    end
+    Process.exit(pid, :normal)
+    Process.exit(pid, :shutdown)
+    Process.exit(pid, {:shutdown, 7})
+    Process.exit(pid, :boom)
+    for _ <- 1..4 do
+      receive do
+        {:got, from_me, reason} -> IO.inspect({from_me, reason})
+      end
+    end
+  end
+end
+
+Main.main()

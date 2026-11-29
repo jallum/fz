@@ -30,6 +30,7 @@ use crate::ir_codegen::{CompiledModule, PidId, Process, ProcessState};
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 use fz_runtime::any_value::{AnyValueRef, Stored};
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV};
+use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
 use fz_runtime::pinned_abi::call2;
@@ -41,8 +42,7 @@ use fz_runtime::sched_core::{
 };
 use fz_runtime::telemetry::{
     ALLOC_SITE, EXECUTION_READY, GC, PROCESS_EXITED, RAISE, REUSE_SITE, RUN_ENDED, Raise, RaiseRecord, RunEnded,
-    RuntimeEvent, SCHEDULER_SLEPT, SEND_PROBE, SIGNAL, SignalEvent, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED,
-    report_sites,
+    RuntimeEvent, SCHEDULER_SLEPT, SEND_PROBE, SIGNAL, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED, report_sites,
 };
 use fz_runtime::timer::TimerId;
 #[cfg(test)]
@@ -285,6 +285,7 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             send: Some(send_hook_thunk::<T>),
             monitor: Some(monitor_hook::<Self>()),
             demonitor: Some(demonitor_hook::<Self>()),
+            exit: Some(exit_hook::<Self>()),
             alive: Some(alive_hook_thunk::<T>),
             fault: Some(fz_runtime::failure::STDERR_FAULT_HOOK),
             halt: Some(halt_hook::<Self>()),
@@ -307,11 +308,11 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             debug_assert!(!task.ctx.is_null(), "task.ctx installed before dispatch");
             // Gifts queued by senders become this heap's before any code
             // runs; a matched receive becomes the runnable closure here.
-            let pid = task.pid;
-            deliver_in_queue(task, |signal| {
-                self.observe(RuntimeEvent::Signal(SignalEvent::handled(signal, pid)))
-            });
-            self.compiled.run_quantum(task);
+            deliver_in_queue(task, |event| self.observe(RuntimeEvent::Signal(event)));
+            // A process a signal ended runs no code: the scheduler ends it.
+            if !task.has_ended() {
+                self.compiled.run_quantum(task);
+            }
             match end_quantum(self, task) {
                 Disposition::Requeue => {
                     self.queue_task(task);

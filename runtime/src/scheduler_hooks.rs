@@ -46,6 +46,12 @@ pub type MonitorHook = extern "C" fn(watcher: *mut Process, scheduler: *mut (), 
 /// `reference`.
 pub type DemonitorHook = extern "C" fn(watcher: *mut Process, scheduler: *mut (), reference: u64);
 
+/// The exit hook: `sender`, the running process, signals process `target` to exit
+/// with the reason the word and kind give, a value on the sender's heap. Answers
+/// whether the signal ended the sender itself.
+pub type ExitHook =
+    extern "C" fn(sender: *mut Process, scheduler: *mut (), target: u32, reason_word: u64, reason_kind: u64) -> bool;
+
 /// The liveness hook: whether `pid` names a process that has not exited. A pid
 /// names one process, so a pid whose slot a later process took is not alive.
 pub type AliveHook = extern "C" fn(scheduler: *mut (), pid: u32) -> bool;

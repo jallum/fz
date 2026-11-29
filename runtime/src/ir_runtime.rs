@@ -548,12 +548,40 @@ pub extern "C" fn fz_process_flush_down(process: *mut Process, reference: u64) {
     crate::monitor::flush_down(unsafe { &mut *process }, reference);
 }
 
+/// `Process.exit/2`: signal `pid` to exit with the reason. Answers whether the
+/// signal ended the caller itself, which then unwinds.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_exit(process: *mut Process, pid: u64, reason_word: u64, reason_kind: u64) -> u64 {
+    let ctx = unsafe { process_ctx(process) };
+    (ctx.exit.expect("exit callback installed"))(process, ctx.scheduler, pid as u32, reason_word, reason_kind) as u64
+}
+
+/// What follows `fz_process_exit` when the caller ended itself: the call that
+/// does not return, so the code above unwinds to the quantum entry as it does
+/// for `System.halt/1`.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_unwind(process: *mut Process) {
+    assert!(
+        unsafe { &*process }.has_ended(),
+        "fz_process_unwind: the process has not ended"
+    );
+}
+
+/// `Process.flag(:trap_exit, value)`: answers the value it replaces.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_flag_trap_exit(process: *mut Process, value: bool) -> u64 {
+    std::mem::replace(&mut unsafe { &mut *process }.trap_exit, value) as u64
+}
+
 /// `Process.alive?/1`: whether `pid` names a process that has not exited.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn fz_process_alive(process: *mut Process, pid: u64) -> bool {
+pub extern "C" fn fz_process_alive(process: *mut Process, pid: u64) -> u64 {
     let ctx = unsafe { process_ctx(process) };
-    (ctx.alive.expect("alive callback installed"))(ctx.scheduler, pid as u32)
+    (ctx.alive.expect("alive callback installed"))(ctx.scheduler, pid as u32) as u64
 }
 
 /// Make room for a `try`'s handler record when the handler stack is full:

@@ -1,0 +1,4 @@
+{true, :normal}
+{true, :shutdown}
+{true, {:shutdown, 7}}
+{true, :boom}
