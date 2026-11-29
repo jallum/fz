@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.45.2"
+  ],
   "blocks": [],
   "created": "2026-11-29T02:44:38Z",
   "description": "Proposed by Callables (2026-11-28) from the fz-9x7.45.2 (C1, #1122) instruction ledger, filed by the Coordinator. Measured on aarch64 AOT steady-state loops: `inc` runs 59 instructions per element against a minimum of about 21, `chain` 48 against about 23. Full sequences: /Users/j5n/Workspace/fz-45.2/c1/gap.md.\n\nGap (gap.md section 7, chain): building a fresh {int, open} tuple cell and linking it into the previous cell costs about 25 instructions.\n- The kind bytes are stored one at a time, each with its own mov.\n- The header's \"has open field\" bit is read-modify-written, although a fresh cell's header is a constant.\n- The fill re-derives the field kind from the tagged value (and, lsr, strb), although the recipe fixes the field's kind.\nMinimum, about 5: `stp` for field 0 and the hole; one constant word for the header and both kind bytes (the mov is hoistable); a link store into the previous cell; and a move.\nDone when: the chain loop's build plus fill is the minimum sequence, pinned by a codegen test over the objdump.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A fresh tuple cell's header and kind bytes are one constant word",
   "type": "task",
-  "updated_at": "2026-11-29T02:44:38Z"
+  "updated_at": "2026-11-29T02:44:39Z"
 }
