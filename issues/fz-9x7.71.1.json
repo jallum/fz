@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T16:06:13Z",
+  "description": "From: Make Distiller Fast.\n\nThe frame write today is 6 instructions (c4 listing lines 42-47; the same at every frame site of the decoder):\n- `mov x1,#-0xffc0; movk x1,#0x10,lsl #16; str x1,[x0]` writes the header word.\n- `adrp x1,..; add x1,..; str x1,[x0,#8]` writes the resume pointer.\n\nThe hand-written write is 4: the same two-instruction header constant, `adr` for the resume pointer (it lies within ±1 MiB of the code that names it), and `stp` for the pair.\n- On the real input that is 2 of 6 for each of 64.2M frames: 0.128G of the 0.382G this part costs.\n- The header constant itself is `movn`+`movk`. A one-instruction header would need its arity and denotation fields rearranged (any_value.rs:744-747, 804-832). That is not here.\n\nCode: fill_cont_captures, closure.rs:119-143.\n\nDone when:\n- Every continuation frame site writes header and resume pointer as `movn; movk; adr; stp`, pinned by a codegen test over the objdump.\n- Closures built by the same code take the same write.\n- No pin rises.",
+  "id": "fz-9x7.71.1",
+  "labels": [],
+  "parent": "fz-9x7.71",
+  "priority": 2,
+  "status": "open",
+  "title": "A frame's header and resume pointer are written by one paired store",
+  "type": "task",
+  "updated_at": "2026-11-29T16:06:13Z"
+}
