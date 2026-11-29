@@ -26,6 +26,16 @@ fn raises_while_running(source: &str, door: Door) -> (Vec<RaiseRecord>, ExitReco
 /// Runs `source` through `door` and returns how the run ended, with every raise
 /// reported and the main process's exit record.
 fn observe_run(source: &str, door: Door) -> (Vec<RaiseRecord>, ExitRecord, Result<(), RunFailure>) {
+    observe_run_capturing(source, door, &crate::exec::runtime::DbgCapture::new())
+}
+
+/// [`observe_run`], with what the program prints and the failure lines it ends
+/// with left in `output`.
+fn observe_run_capturing(
+    source: &str,
+    door: Door,
+    output: &crate::exec::runtime::DbgCapture,
+) -> (Vec<RaiseRecord>, ExitRecord, Result<(), RunFailure>) {
     let tel = ConfiguredTelemetry::new();
     let raises = Rc::new(RefCell::new(Vec::new()));
     let sink = Rc::clone(&raises);
@@ -34,7 +44,7 @@ fn observe_run(source: &str, door: Door) -> (Vec<RaiseRecord>, ExitRecord, Resul
     exits.install(&tel);
 
     let mut compiler = Compiler2::new(tel);
-    compiler.set_output(crate::exec::runtime::DbgCapture::new().sink());
+    compiler.set_output(output.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("fixtures/raise.fz".to_string()),
         text: source.to_string(),
@@ -273,23 +283,44 @@ fn the_interpreter_reports_a_throw_and_an_exit_with_their_kinds() {
 }
 
 /// How a main process that ends by an uncaught raise ends the run: the status
-/// Elixir's CLI gives it, and whether the exit record calls it a failure.
-fn assert_main_status(door: Door, body: &str, ends: Result<(), RunFailure>, failed: bool) {
+/// Elixir's CLI gives it, whether the exit record calls it a failure, and the
+/// line it prints when it does.
+fn assert_main_status(door: Door, body: &str, ends: Result<(), RunFailure>, failed: bool, prints: &[&str]) {
     let source = format!("def main() do\n  {body}\nend\n");
-    let (_, exit, ran) = observe_run(&source, door);
+    let output = crate::exec::runtime::DbgCapture::new();
+    let (_, exit, ran) = observe_run_capturing(&source, door, &output);
     assert_eq!(ran, ends, "{body}");
     assert_eq!(exit.failed, failed, "{body}");
+    assert_eq!(output.faults(), prints, "{body}: the failure line");
 }
 
 fn assert_main_statuses_follow_the_cli(door: Door) {
-    assert_main_status(door, "exit(:normal)", Ok(()), false);
-    assert_main_status(door, "exit(:shutdown)", Ok(()), false);
-    assert_main_status(door, "exit({:shutdown, 0})", Ok(()), false);
-    assert_main_status(door, "exit({:shutdown, 7})", Err(RunFailure::MainExited(7)), true);
-    assert_main_status(door, "exit({:shutdown, 1})", Err(RunFailure::MainFailed), true);
-    assert_main_status(door, "exit(:boom)", Err(RunFailure::MainFailed), true);
-    assert_main_status(door, "throw(:ball)", Err(RunFailure::MainFailed), true);
-    assert_main_status(door, "raise \"boom\"", Err(RunFailure::MainFailed), true);
+    assert_main_status(door, "exit(:normal)", Ok(()), false, &[]);
+    assert_main_status(door, "exit(:shutdown)", Ok(()), false, &[]);
+    assert_main_status(door, "exit({:shutdown, 0})", Ok(()), false, &[]);
+    assert_main_status(door, "exit({:shutdown, 7})", Err(RunFailure::MainExited(7)), true, &[]);
+    assert_main_status(door, "exit({:shutdown, 1})", Err(RunFailure::MainFailed), true, &[]);
+    assert_main_status(
+        door,
+        "exit(:boom)",
+        Err(RunFailure::MainFailed),
+        true,
+        &["** (exit) :boom"],
+    );
+    assert_main_status(
+        door,
+        "throw(:ball)",
+        Err(RunFailure::MainFailed),
+        true,
+        &["** (throw) :ball"],
+    );
+    assert_main_status(
+        door,
+        "raise \"boom\"",
+        Err(RunFailure::MainFailed),
+        true,
+        &["** (RuntimeError) boom"],
+    );
 }
 
 #[test]

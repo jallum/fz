@@ -296,7 +296,7 @@ fn binary_text(value: AnyValue) -> Option<String> {
 /// goes to stderr.
 pub const STDERR_FAULT_HOOK: FaultHook = stderr_fault_hook;
 
-unsafe extern "C" fn stderr_fault_hook(_context: *mut (), line: *const u8, len: usize) {
+unsafe extern "C" fn stderr_fault_hook(_scheduler: *mut (), _output: *const (), line: *const u8, len: usize) {
     let mut stderr = std::io::stderr().lock();
     let _ = stderr.write_all(unsafe { slice::from_raw_parts(line, len) });
     let _ = stderr.write_all(b"\n");
@@ -522,7 +522,7 @@ pub(crate) fn report(process: *mut Process, line: &str) {
             crate::proc_table::pid_generation(process.pid)
         ),
     };
-    unsafe { sink(ctx.scheduler, line.as_ptr(), line.len()) };
+    unsafe { sink(ctx.scheduler, ctx.output_context, line.as_ptr(), line.len()) };
 }
 
 /// `System.halt/1`: end the program with `status`. The context's scheduler

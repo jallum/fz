@@ -94,9 +94,8 @@ fn a_byte_scanner_costs_no_more_than_its_own_tests_per_byte() {
     let once = instructions_retired("once", &scanner(1));
     let many = instructions_retired("many", &scanner(1 + EXTRA_PASSES));
     let per_byte = (many - once) as f64 / (EXTRA_PASSES as u64 * BYTES) as f64;
-    println!("{per_byte:.3} instructions per byte (at most {MOST_INSTRUCTIONS_PER_BYTE})");
     assert!(
         per_byte <= MOST_INSTRUCTIONS_PER_BYTE,
-        "{per_byte:.2} instructions per byte, at most {MOST_INSTRUCTIONS_PER_BYTE}"
+        "{per_byte:.3} instructions per byte, at most {MOST_INSTRUCTIONS_PER_BYTE}"
     );
 }

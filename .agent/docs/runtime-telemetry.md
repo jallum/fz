@@ -688,6 +688,13 @@ report a run-time warning there; `NullOutput` drops it. A macro run installs
 `MacroRunOutput`, which keeps each warning for the compiler (see
 macro-expansion.md).
 
+The line an uncaught raise ends a process with (`** (RuntimeError) boom`) takes
+the same road through `ExecCtx.fault` to `OutputSink::fault`: the default writes
+the line and a newline to stderr, `NullOutput` drops it, and the JIT and the
+interpreter run of a program pass it to the run's sink. A macro run installs its
+own fault hook, which turns the line into the expansion's error; the AOT binary
+writes it to stderr.
+
 Interpreter, JIT, and AOT install the same raw callback boundary. An interpreter
 destructor-drain failure is propagated directly; it is not converted into a
 telemetry-only warning.
@@ -724,7 +731,13 @@ instead of poking task internals:
 - `ReuseSiteCapture` collects the run's `reuse_site` events; `retention()` is
   their sum, the figure `Node::retention_stats` reads.
 - `DbgCapture` is a retaining `OutputSink` that copies each callback-scoped line,
-  read back with `lines()`.
+  read back with `lines()`, and each failure line, read back with `faults()`.
+
+A passing `cargo test -q` prints progress and summary lines only: a test that
+runs a program installs a capturing sink and asserts what it printed and the
+failure line it ended with. `.github/scripts/quiet-output` is the CI check: it
+reads the run's output and fails on any other line, a harness notice that a test
+ran past 60 seconds included. `tests/quiet_output_test.rs` pins what it lets by.
 
 `observe(compiled, entry)` (codegen tests) attaches the exit handler and installs
 the output sink, spawns `entry`, drains `run_until_idle`, and returns the root

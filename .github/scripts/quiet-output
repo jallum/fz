@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Reads the output of `cargo test -q` on stdin and fails on any line that is
+# not the harness's own: progress dots, `running N tests`, a `test result:`
+# summary, the doctest timing line, or a blank line. Whatever else a passing run
+# prints is output a test did not capture and assert, or a harness notice (a
+# test running past 60 seconds) that is a finding. The lines are listed, then
+# the script exits 1.
+set -u
+
+harness='^$|^[.iF]+( [0-9]+/[0-9]+)?$|^running [0-9]+ tests?$|^test result: |^all doctests ran in '
+
+stray="$(grep -Ev "$harness" || true)"
+if [ -n "$stray" ]; then
+  echo "quiet-output: a test run printed more than progress and summary lines:" >&2
+  printf '%s\n' "$stray" | sed 's/^/  | /' >&2
+  exit 1
+fi

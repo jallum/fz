@@ -164,3 +164,30 @@ fn a_sink_that_does_not_answer_expansions_and_a_missing_context_have_no_compiler
         Expansion::NO_COMPILER_CODE
     );
 }
+
+struct FaultCapture(RefCell<Vec<Vec<u8>>>);
+
+impl OutputSink for FaultCapture {
+    fn emit(&self, _bytes: &[u8]) {}
+
+    fn fault(&self, line: &[u8]) {
+        self.0.borrow_mut().push(line.to_vec());
+    }
+}
+
+#[test]
+fn the_fault_hook_hands_a_failure_line_to_the_runs_sink_not_to_stderr() {
+    let sink = FaultCapture(RefCell::new(Vec::new()));
+    let context = OutputContext::new(&sink);
+    let line = b"** (RuntimeError) boom";
+
+    unsafe { FAULT_HOOK(std::ptr::null_mut(), context.as_ptr(), line.as_ptr(), line.len()) };
+
+    assert_eq!(sink.0.borrow().as_slice(), &[line.to_vec()]);
+}
+
+#[test]
+fn null_output_drops_a_failure_line() {
+    let context = OutputContext::new(&NullOutput);
+    unsafe { FAULT_HOOK(std::ptr::null_mut(), context.as_ptr(), b"dropped".as_ptr(), 7) };
+}

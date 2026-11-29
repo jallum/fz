@@ -1038,7 +1038,9 @@ fn process_exited_names_how_the_process_ended() {
         let (buf, writer) = vec_writer();
         let tel = ConfiguredTelemetry::new();
         JsonlBackend::new_writer(writer).install(&tel);
+        let dbg = crate::exec::runtime::DbgCapture::new();
         let mut compiler = Compiler2::new(tel);
+        compiler.set_output(dbg.sink());
         compiler.submit_code(CodeSubmission {
             name: Some("process_exited_failed.fz".into()),
             text: source.into(),
@@ -1057,6 +1059,12 @@ fn process_exited_names_how_the_process_ended() {
         .is_err_and(|failure| failure == RunFailure::MainFailed);
         assert_eq!(main_failed, class == "error", "jit: {jit}");
         drop(compiler);
+        let expected_faults: &[&str] = if class == "error" {
+            &["** (RuntimeError) boom"]
+        } else {
+            &[]
+        };
+        assert_eq!(dbg.faults(), expected_faults, "jit: {jit}: the failure line");
 
         let output = String::from_utf8(buf.borrow().clone()).unwrap();
         let exited = output

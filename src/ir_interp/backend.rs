@@ -44,7 +44,7 @@ use fz_runtime::ir_runtime::{
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
-use fz_runtime::output::{EXPAND_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, WARN_HOOK};
+use fz_runtime::output::{EXPAND_HOOK, FAULT_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, WARN_HOOK};
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::{Disposition, Fallback, Process, ProcessState};
 use fz_runtime::sched::spawn_copying;
@@ -637,7 +637,12 @@ fn next_backend_runnable<T: Telemetry + ?Sized>(
 
 /// The fault sink of a macro run: a failure during expansion is a compile
 /// error carrying the failure's line, never the exit of a program.
-unsafe extern "C" fn macro_fault_hook<T: Telemetry + ?Sized>(scheduler: *mut (), line: *const u8, len: usize) {
+unsafe extern "C" fn macro_fault_hook<T: Telemetry + ?Sized>(
+    scheduler: *mut (),
+    _output: *const (),
+    line: *const u8,
+    len: usize,
+) {
     let adapter = unsafe { &mut *(scheduler as *mut BackendSchedulerAdapter<T>) };
     let runtime = unsafe { &mut *adapter.runtime };
     let line = unsafe { std::slice::from_raw_parts(line, len) };
@@ -747,7 +752,7 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
         exit: Some(exit_hook::<BackendSchedulerAdapter<T>>()),
         alive: Some(interp_alive_hook::<T>),
         fault: Some(match run {
-            BackendRun::Program => fz_runtime::failure::STDERR_FAULT_HOOK,
+            BackendRun::Program => FAULT_HOOK,
             BackendRun::Macro => macro_fault_hook::<T>,
         }),
         halt: Some(halt_hook::<BackendSchedulerAdapter<T>>()),

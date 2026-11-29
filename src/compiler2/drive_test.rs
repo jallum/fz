@@ -1202,8 +1202,10 @@ fn compiler2_receive_outcomes_own_typed_semantic_and_physical_arguments() {
     let tel = ConfiguredTelemetry::new();
     let native = NativeProgramCapture::new();
     native.install(&tel);
+    let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(tel);
     compiler.set_counting(Counting::MEMORY);
+    compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("receive_outcome_identity.fz".into()),
         text: include_str!("../../fixtures/01592_receive_outcome_identity.fz").into(),
@@ -1215,6 +1217,7 @@ fn compiler2_receive_outcomes_own_typed_semantic_and_physical_arguments() {
         need: ExecutableNeed::Value,
     });
     compiler.run_root_interp(root).expect("receive values");
+    assert_eq!(dbg.lines(), ["{[1, 2], 0}"], "the fixture prints its one value");
     let binary = compiler.world_mut().types_mut().str_t();
     let backend = compiler.retained_backend_program(root);
     let mut physical = 0;
@@ -12109,6 +12112,9 @@ end
 
 #[test]
 fn compiler2_interp_runs_variadic_extern_from_backend_artifacts() {
+    // The program asks C's variadic `snprintf` how long the formatted integer
+    // would be, with no buffer to write into: the count it returns depends on
+    // the variadic argument, and nothing is printed.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -12127,9 +12133,12 @@ fn compiler2_interp_runs_variadic_extern_from_backend_artifacts() {
 
     let halt = compiler
         .run_root_interp(root_id)
-        .expect("Compiler2 backend interpreter should run variadic printf main/0");
+        .expect("Compiler2 backend interpreter should run variadic snprintf main/0");
 
-    assert_eq!(halt, 1, "printf(\"%d\", 7) should report one printed character");
+    assert_eq!(
+        halt, 7,
+        "the variadic argument crossed the call: 1234567 formats to seven characters"
+    );
     assert!(
         capture.find(&["fz", "codegen"]).is_empty(),
         "the backend interpreter should not invoke native codegen",
@@ -12196,6 +12205,8 @@ def main(), do: choose(dbg(:b))
         RunFailure::MainFailed,
         "a retained dispatch miss fails the main process with function_clause",
     );
+    assert_eq!(dbg.lines(), [":b"], "dbg printed the opaque value before the miss");
+    assert_function_clause_fault(&dbg.faults(), "choose");
 }
 
 #[test]
@@ -13388,6 +13399,24 @@ end
         vec!["1".to_string(), "1".to_string()],
         "both paths run real side effects up to the trap and nothing after it",
     );
+    let faults = dbg.faults();
+    assert_eq!(faults.len(), 2, "each path's failed main ends with one failure line");
+    for fault in &faults {
+        assert_function_clause_fault(std::slice::from_ref(fault), "handle");
+    }
+}
+
+/// The line an uncaught function-clause miss ends a process with: `function`
+/// names the function that had no clause for its argument.
+fn assert_function_clause_fault(faults: &[String], function: &str) {
+    let [fault] = faults else {
+        panic!("one failed process ends with one failure line, got {faults:?}");
+    };
+    assert!(
+        fault.starts_with("** (ErlangError) Erlang error: %FunctionClauseError{")
+            && fault.contains(&format!("function: :{function}, arity: 1")),
+        "the failure line names the {function}/1 clause miss: {fault}"
+    );
 }
 
 #[test]
@@ -13397,7 +13426,9 @@ fn compiler2_nonreturning_nontail_call_has_a_bottom_resume_payload() {
         ("closure", "callee = &only/1\n  callee.(:bad)"),
     ] {
         let tel = ConfiguredTelemetry::new();
+        let dbg = DbgCapture::new();
         let mut compiler = Compiler2::new(tel);
+        compiler.set_output(dbg.sink());
         compiler.submit_code(CodeSubmission {
             name: Some(format!("nonreturning_nontail_{case}_call.fz")),
             text: format!(
@@ -13428,6 +13459,15 @@ end
             Err(RunFailure::MainFailed),
             "JIT must fail main through the {case} callee's function-clause miss"
         );
+        let faults = dbg.faults();
+        assert_eq!(
+            faults.len(),
+            2,
+            "{case}: each path's failed main ends with one failure line"
+        );
+        for fault in &faults {
+            assert_function_clause_fault(std::slice::from_ref(fault), "only");
+        }
     }
 }
 
@@ -13580,7 +13620,9 @@ fn with_else_lowering_copies_retain_one_source_lambda_denotation() {
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
+    let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(tel);
+    compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("with_else_denotation.fz".into()),
         text: "def make(a, b) do\n  with :ok <- a, :ok <- b do\n    :ok\n  else\n    _ -> fn () -> 42 end\n  end\nend\ndef main() do\n  dbg(make(:bad, :ok))\n  dbg(make(:ok, :bad))\n  0\nend\n".into(),
@@ -13592,6 +13634,13 @@ fn with_else_lowering_copies_retain_one_source_lambda_denotation() {
         need: ExecutableNeed::Value,
     });
     assert_eq!(compiler.run_root_interp(root), Ok(0));
+    let printed = dbg.lines();
+    assert_eq!(printed.len(), 2, "each failed binding prints its else closure");
+    assert!(
+        printed[0].starts_with("#fn<"),
+        "the else arm yields a closure: {printed:?}"
+    );
+    assert_eq!(printed[0], printed[1], "both failed bindings print the one denotation");
     let denotations = functions
         .all()
         .into_iter()
@@ -18032,7 +18081,9 @@ fn contracts_and_lowerings_of(text: &str) -> (Vec<FunctionId>, Vec<FunctionId>, 
     outputs.install(&tel);
     let functions = FunctionCapture::new();
     functions.install(&tel);
+    let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(tel);
+    compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("app.fz".to_string()),
         text: text.to_string(),
@@ -18044,6 +18095,7 @@ fn contracts_and_lowerings_of(text: &str) -> (Vec<FunctionId>, Vec<FunctionId>, 
         need: ExecutableNeed::Value,
     });
     assert!(compiler.run_root_interp(root).is_ok(), "a sound program runs");
+    assert_eq!(dbg.lines(), ["1"], "main prints the one value it is given");
     let stopped = |wanted: fn(&Job) -> Option<FunctionId>| {
         outputs
             .stops_matching(|job| wanted(job).is_some())

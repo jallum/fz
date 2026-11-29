@@ -7,7 +7,7 @@ use super::*;
 use crate::compiler2::artifact::FrameRole;
 use crate::compiler2::drive_harness::NativeProgramCapture;
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
-use crate::exec::runtime::{ExitRecord, ProcessExitCapture};
+use crate::exec::runtime::{DbgCapture, ExitRecord, ProcessExitCapture};
 use crate::telemetry::ConfiguredTelemetry;
 use fz_runtime::any_value::CONTINUATION_COUNT_MAX as COUNT_MAX;
 use std::cell::RefCell;
@@ -23,6 +23,8 @@ struct FramedRun {
     /// The display name of each function that has a body of its own.
     executable_bodies: Vec<String>,
     exit: ExitRecord,
+    /// What the program printed, a line per entry.
+    output: Vec<String>,
 }
 
 /// Runs on a thread with the stack the `fz2` binary's main thread has: a body
@@ -62,7 +64,9 @@ fn compile_and_run_here(name: &str, source: &str) -> FramedRun {
         },
         |_, _, _, _| {},
     );
+    let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(tel);
+    compiler.set_output(dbg.sink());
     let root = compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".to_string(),
@@ -98,6 +102,7 @@ fn compile_and_run_here(name: &str, source: &str) -> FramedRun {
         code_bytes: *code_bytes.borrow(),
         executable_bodies,
         exit: exits.last().expect("runtime process exit telemetry"),
+        output: dbg.lines(),
     }
 }
 
@@ -133,6 +138,7 @@ fn compiler2_a_thousand_sequential_calls_run_in_one_frame_and_compile_to_a_small
     );
 
     assert_eq!(run.exit.halt_value, 501500, "the sum of f(1)..f(1000)");
+    assert_eq!(run.output, ["501500"], "the fixture prints that sum");
     assert_eq!(run.roots, [1000], "one frame holds the thousand results");
     assert_eq!(
         run.members, 984,
@@ -172,6 +178,11 @@ fn compiler2_a_frame_holds_each_live_value_once_however_many_names_the_body_give
         &fixture("02033_two_hundred_closures_that_allocate_when_called_share_a_body_frame_that_holds_each_value_once"),
     );
 
+    assert_eq!(
+        run.output,
+        ["39800"],
+        "the fixture prints what the two hundred closures add up to"
+    );
     assert_eq!(run.roots, [370], "the slots are linear in the closures, not quadratic");
     assert_eq!(run.refused, [], "a frame this size fits the header");
 }

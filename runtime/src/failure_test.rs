@@ -139,7 +139,7 @@ fn a_struct_shaped_map_without_the_exception_flag_is_not_an_exception() {
     });
 }
 
-unsafe extern "C" fn recording_sink(context: *mut (), line: *const u8, len: usize) {
+unsafe extern "C" fn recording_sink(context: *mut (), _output: *const (), line: *const u8, len: usize) {
     let lines = unsafe { &mut *(context as *mut Vec<String>) };
     let line = unsafe { slice::from_raw_parts(line, len) };
     lines.push(String::from_utf8_lossy(line).into_owned());
@@ -212,7 +212,7 @@ struct Observed {
     raises: Vec<(String, String, usize)>,
 }
 
-unsafe extern "C" fn observing_sink(context: *mut (), line: *const u8, len: usize) {
+unsafe extern "C" fn observing_sink(context: *mut (), _output: *const (), line: *const u8, len: usize) {
     let observed = unsafe { &mut *(context as *mut Observed) };
     let line = unsafe { slice::from_raw_parts(line, len) };
     observed.lines.push(String::from_utf8_lossy(line).into_owned());

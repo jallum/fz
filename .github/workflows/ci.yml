@@ -57,7 +57,12 @@ jobs:
         # No `--all-features`: the `poison_dead_frames` feature swaps the
         # continuation pop for poison, which changes the heap pins of every
         # other test. Only its own test runs with it, in the step that follows.
-        run: cargo test --workspace
+        # A passing run prints progress and summary lines only; the output
+        # check lists anything else and fails.
+        run: |
+          set -o pipefail
+          cargo test --workspace -q 2>&1 | tee "$RUNNER_TEMP/test.log"
+          .github/scripts/quiet-output < "$RUNNER_TEMP/test.log"
       - name: Tests leave no temp files behind
         if: github.event_name == 'pull_request'
         run: .github/scripts/no-temp-leftovers "$TMPDIR"

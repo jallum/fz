@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::slice::from_raw_parts;
 
 use crate::any_value::Stored;
-use crate::scheduler_hooks::{ExpandHook, OutputHook, WarnHook};
+use crate::scheduler_hooks::{ExpandHook, FaultHook, OutputHook, WarnHook};
 
 /// What `IO.warn` reports: a message, and where it points when it has a
 /// location. An empty `file` is no location.
@@ -59,6 +59,14 @@ pub trait OutputSink {
         let _ = std::io::stderr().lock().write_all(&warning.render());
     }
 
+    /// Receive the line an uncaught raise ends a process with. Unless a sink
+    /// says otherwise, the line and a newline are written to stderr.
+    fn fault(&self, line: &[u8]) {
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr.write_all(line);
+        let _ = stderr.write_all(b"\n");
+    }
+
     /// Answers a macro body's request to expand the macro call `ast` one step,
     /// standing in `context` (0 an expression, 1 a pattern, 2 a guard). Unless
     /// a sink says otherwise there is no compiler to ask.
@@ -77,6 +85,8 @@ impl OutputSink for NullOutput {
     fn emit(&self, _bytes: &[u8]) {}
 
     fn warn(&self, _warning: &Warning<'_>) {}
+
+    fn fault(&self, _line: &[u8]) {}
 }
 
 pub struct StdoutOutput;
@@ -146,6 +156,14 @@ unsafe extern "C" fn stdout_warn_hook(
     STDOUT_OUTPUT.warn(&unsafe { warning_from_raw(message, message_len, file, file_len, line) });
 }
 
+unsafe extern "C" fn fault_hook(_scheduler: *mut (), context: *const (), line: *const u8, len: usize) {
+    if context.is_null() {
+        return;
+    }
+    let context = unsafe { &*(context as *const OutputContext<'_>) };
+    context.0.fault(unsafe { from_raw_parts(line, len) });
+}
+
 unsafe extern "C" fn expand_hook(
     context: *const (),
     ast: Stored,
@@ -185,6 +203,7 @@ pub const OUTPUT_HOOK: OutputHook = output_hook;
 pub const STDOUT_OUTPUT_HOOK: OutputHook = stdout_output_hook;
 pub const WARN_HOOK: WarnHook = warn_hook;
 pub const STDOUT_WARN_HOOK: WarnHook = stdout_warn_hook;
+pub const FAULT_HOOK: FaultHook = fault_hook;
 pub const EXPAND_HOOK: ExpandHook = expand_hook;
 
 #[cfg(test)]

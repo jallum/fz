@@ -97,6 +97,11 @@ fn a_panicking_main_fails_the_run_without_terminating_the_interpreter_host() {
         "nothing after the panic runs: {:?}",
         dbg.lines()
     );
+    assert_eq!(
+        dbg.faults(),
+        ["** (ErlangError) Erlang error: {:stop, [1, 2]}"],
+        "the panic's value is the line the failed main ends with"
+    );
     let main_exit = exits
         .by_pid(MAIN_PID)
         .expect("the failed main process still exits through the normal exit path");
@@ -120,7 +125,9 @@ fn a_panicking_main_fails_the_run_without_terminating_the_interpreter_host() {
 fn a_panic_during_macro_expansion_becomes_the_expansion_error() {
     use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
 
+    let dbg = crate::exec::runtime::DbgCapture::new();
     let mut compiler = Compiler2::new(crate::telemetry::ConfiguredTelemetry::new());
+    compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("panic_callback_error.fz".into()),
         text: "def main(), do: panic(9)\n".into(),
@@ -134,6 +141,11 @@ fn a_panic_during_macro_expansion_becomes_the_expansion_error() {
     compiler
         .run_root_interp(root)
         .expect_err("compile and execute real Kernel panic path");
+    assert_eq!(
+        dbg.faults(),
+        ["** (ErlangError) Erlang error: 9"],
+        "the program run ends with the panic's line"
+    );
     let program = compiler.retained_backend_program(root);
     let signature = program
         .executables()

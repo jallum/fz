@@ -3332,10 +3332,13 @@ fn fixture_telemetry_cleans_failed_invocations() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         with_fixture_telemetry(|path| {
             reserved = path.to_path_buf();
-            panic!("injected invocation panic");
+            // `resume_unwind` unwinds with this payload without calling the
+            // panic hook, so the injected failure prints nothing.
+            std::panic::resume_unwind(Box::new("injected invocation panic"));
         })
     }));
-    assert!(result.is_err());
+    let payload = result.expect_err("the invocation unwinds");
+    assert_eq!(payload.downcast_ref::<&str>(), Some(&"injected invocation panic"));
     assert!(!reserved.exists(), "unwinding must release the reservation");
 }
 
