@@ -15,11 +15,15 @@
     {
       "text": "From: GC. Investigation done (survey on 807cf8e1d): the captures' kind test is CaptureStores::store_open_ref_word (closure.rs, StoredRefKind::Open), the slot-naming scalar ref of kinds 0xA..=0xE; fz-9x7.44.8 removes it (capture store becomes str + strb) and .44.8 cannot land partly, so it leaves this ticket. Remaining scope is the bump only: process pointer copied twice comes from our IR (process_arg caches get_pinned_reg per block, fn_ctx.rs:101-109; emit_place spans 3 blocks); tip computed twice is Cranelift rematerialising new_top in the inline block (hypothesis: pass it as a block param); ldp fusion and the site-table address once per function are unverified and checked by disassembly.",
       "timestamp": "2026-11-25T01:08:48Z"
+    },
+    {
+      "text": "Measured on the hole-filling inc and chain loops (aarch64 AOT, fz-9x7.45.2 branch): the heap-room check per allocation is 8 instructions: mov x1,x21; ldr x0,[x1,#0xf0]; ldr x2,[x1,#0xf8]; add x1,x0,#0x10; cmp x1,x2; b.hi slow; mov x2,x21; str x1,[x2,#0xf0]. The minimum is 5: ldp x0,x2,[x21,#0xf0]; add x1,x0,#16; cmp x1,x2; b.hi slow; str x1,[x21,#0xf0]. The process pointer is copied for each access, and the bump and limit loads are not paired. Full sequences: ../fz-45.2/c1/gap.md section 3.",
+      "timestamp": "2026-11-29T02:43:58Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The inline bump is the hand-written sequence",
   "type": "task",
-  "updated_at": "2026-11-25T11:31:14Z"
+  "updated_at": "2026-11-29T02:43:58Z"
 }
