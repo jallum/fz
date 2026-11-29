@@ -7,9 +7,15 @@
   "id": "fz-9e2.29",
   "labels": [],
   "parent": "fz-9e2",
+  "comments": [
+    {
+      "text": "Measured on the hole-filling inc and chain loops (aarch64 AOT, fz-9x7.45.2 branch): the reduction check is 6 instructions plus a loop copy: mov x0,x21; ldr w1,[x0,#0x4f8]; sub w5,w1,#1; str w5,[x0,#0x4f8]; cmp w5,#0; b.le yield. The minimum is 4: ldr w5,[x21,#0x4f8]; subs w5,w5,#1; str w5,[x21,#0x4f8]; b.le yield. With the counter in a callee-saved register across the loop it is 2. The process pointer is copied, and sub plus cmp #0 is used where subs suffices. fz-yh5.2 (closed) made the back-edge check the minimum sequence; these loops are recursions, so the check runs at entry rather than on a back edge. First step: find whether the entry check has its own emitter that yh5.2's sequence never reached. Full sequences: ../fz-45.2/c1/gap.md section 5.",
+      "timestamp": "2026-11-29T02:44:54Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The reduction counter costs one decrement and one branch per iteration",
   "type": "task",
-  "updated_at": "2026-11-27T20:40:16Z"
+  "updated_at": "2026-11-29T02:44:54Z"
 }
