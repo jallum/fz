@@ -108,15 +108,15 @@ run, on both the JIT and the AOT backend:</p>
 list_cons_bytes  = 176          <span class="note">11 cons cells × 16 bytes each</span>
 struct_bytes     = 0            <span class="note">no tuples allocated</span>
 closure_bytes    = 64           <span class="note">the two closures the scheduler builds to start the program; the program makes none (the interpreter reports 0)</span>
-continuation_allocs = 52        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
-continuation_bytes  = 2720      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
+continuation_allocs = 44        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
+continuation_bytes  = 2432      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
 map_bytes        = 0
 </pre>
 
 <p>A cons cell in fz is 16 bytes: one word for the head payload, one word for
 the tail pointer plus the head-kind and alias tag bits. The 11 cells are the
 native JIT/AOT fixture target pinned by
-<code>fixtures/quicksort/README.md</code> and
+<code>fixtures/01577_quicksort.fz</code> and
 <code>tests/fixture_matrix.rs</code>: they are exactly the input list literal.
 Partition accumulator cells and pivot cells are handled through owned reuse
 capabilities: lowering records a physical source-cons capability, separate from the
@@ -244,8 +244,8 @@ newer objects stays until a collection.
       borrow marker, uniqueness annotation, or refcount syntax. The
       JIT/AOT output pins <code>list_cons_bytes = 176</code>,
       <code>struct_bytes = 0</code>, <code>closure_bytes = 64</code> (the two closures the scheduler builds to start the program), and
-      <code>map_bytes = 0</code>; the continuation row reports 52 frames and
-      2720 bytes on the native paths.</li>
+      <code>map_bytes = 0</code>; the continuation row reports 44 frames and
+      2432 bytes on the native paths.</li>
   <li><strong>One frame, two roles.</strong> The continuation frame is a
       compiler-known native continuation when it resumes at once, and a
       scheduler-rootable heap object when the process yields or parks. No

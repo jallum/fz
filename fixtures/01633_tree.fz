@@ -16,19 +16,23 @@
 # currently fold the literal input tree into the traversal and allocate only the
 # three rebuilt output nodes. The interpreter/REPL direct IR path now follows the
 # same scalar-box-free shape for this literal input. No list or map allocations
-# are needed in either path, and no closures are built beyond
-# the two closures the scheduler builds to start the program (`closure_allocs = 2`,
-# `closure_bytes = 64` on the native paths, 0 on the interpreter).
+# are needed in either path, and no closures are built (`closure_allocs = 0`).
 def inc_tree(:empty), do: :empty
 def inc_tree({:node, left, value, right}), do: {:node, inc_tree(left), value + 1, inc_tree(right)}
 
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   tree = {:node, {:node, :empty, 1, :empty}, 2, {:node, :empty, 3, :empty}}
   out = inc_tree(tree)
   dbg(out)
 
-  stats = System.alloc_stats()
-  dbg(%{list_cons_allocs: stats[:list_cons_allocs], list_cons_bytes: stats[:list_cons_bytes], struct_allocs: stats[:struct_allocs], struct_bytes: stats[:struct_bytes], closure_allocs: stats[:closure_allocs], closure_bytes: stats[:closure_bytes], map_allocs: stats[:map_allocs], map_bytes: stats[:map_bytes]})
-  heap_bytes = stats[:list_cons_bytes] + stats[:struct_bytes] + stats[:map_bytes]
+  now = System.alloc_stats()
+  dbg(%{list_cons_allocs: net(now, start, idle, :list_cons_allocs), list_cons_bytes: net(now, start, idle, :list_cons_bytes), struct_allocs: net(now, start, idle, :struct_allocs), struct_bytes: net(now, start, idle, :struct_bytes), closure_allocs: net(now, start, idle, :closure_allocs), closure_bytes: net(now, start, idle, :closure_bytes), map_allocs: net(now, start, idle, :map_allocs), map_bytes: net(now, start, idle, :map_bytes)})
+  heap_bytes = net(now, start, idle, :list_cons_bytes) + net(now, start, idle, :struct_bytes) + net(now, start, idle, :map_bytes)
   dbg(heap_bytes)
 end

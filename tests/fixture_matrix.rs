@@ -3829,7 +3829,7 @@ fn enum_sort_constant_sorter_erased_under_return_demand_specs() {
     assert_fixture_output_contains(
         "fixtures/01460_enum_sort.fz",
         "expected.txt",
-        &["{22, 352, 0, 0, 2, 64, 0, 0}"],
+        &["{22, 352, 0, 0, 0, 0, 0, 0}"],
     );
 
     let readme = fs::read_to_string("fixtures/01460_enum_sort.fz").expect("read enum_sort README");
@@ -3879,6 +3879,16 @@ fn self_send_copies_the_message_and_the_senders_list_stays_intact() {
         "self-send fixture pins four retention attempts with exactly one refused rewrite",
     );
     assert_eq!(stats.runtime_fallback_count(), 1);
+
+    // The copy site counts the whole run: the three cells of `xs` are copied
+    // once, by the send, and the receive copies none of them again.
+    for (path, label) in RUNTIME_TELEMETRY_PATHS {
+        assert_eq!(
+            copied_list_cells_for_fixture(&fixture, path, label),
+            3,
+            "{label}: the sent list's three cells are copied once"
+        );
+    }
 }
 
 fn a_list_a_continuation_captures_stays_rewritable_in_place() {

@@ -241,7 +241,7 @@ from the cells the runtime builds for the interpreter and its own helpers
 compiled program's own cells are compiled sites. A message's cells are copied by its sender
 into a gift, so a run whose copy site counts exactly the cells its
 `fz.runtime.send.probe` gifts carry copied nothing on the receiving side;
-fixtures 00901 and 00902 are pinned that way.
+fixtures 00900, 00901 and 00902 are pinned that way.
 
 The sites count for the whole program, from the moment it is loaded, every
 process and the closures the scheduler builds to enter each one. The figure

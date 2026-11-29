@@ -14,8 +14,8 @@
 # ```
 #
 # The program builds one five-element input list, runs those functions through
-# the public runtime `Enum` surface, snapshots the specific heap allocation
-# counters that express the contract, and prints the list/struct/map heap
+# the public runtime `Enum` surface, reads the allocation counts `main` has made
+# since it began that express the contract, and prints the list/struct/map heap
 # headline.
 #
 # Current contract, all paths:
@@ -27,9 +27,7 @@
 # - static protocol dispatch routes the known list receiver to
 #   `Enumerable.List.reduce/3`, which delegates to local `List.reduce_cont/3`;
 # - the public reducer bridge closure is erased on every path, not
-#   materialized as a heap closure: the only closures are the two closures the scheduler builds to start the program
-#   (`closure_allocs = 2`, `closure_bytes = 64` on the native paths, 0 on the
-#   interpreter);
+#   materialized as a heap closure (`closure_allocs = 0`);
 # - the `{:cont, acc}` envelope `Enumerable.reduce/3` still stays lane-wise;
 #   the direct C result/status carrier is unboxed, and the ordinary
 #   `Kernel.arithmetic_result/1` entry decides its clauses from those lanes
@@ -50,26 +48,32 @@
 # This fixture deliberately excludes `Enum.sort/1`. The current runtime sort is
 # a source-level merge sort that builds split/reverse/merge work lists, so it has
 # a different allocation contract from the list-consuming functions pinned here.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   xs = [1, 2, 3, 4, 5]
 
   dbg(Enum.count(xs))
   dbg(Enum.member?(xs, 3))
   dbg(Enum.reduce(xs, 0, fn (x, acc) -> acc + x end))
 
-  stats = System.alloc_stats()
+  now = System.alloc_stats()
   dbg({
-    stats[:list_cons_allocs],
-    stats[:list_cons_bytes],
-    stats[:struct_allocs],
-    stats[:struct_bytes],
-    stats[:closure_allocs],
-    stats[:closure_bytes],
-    stats[:scalar_box_allocs],
-    stats[:scalar_box_bytes],
-    stats[:map_allocs],
-    stats[:map_bytes]
+    net(now, start, idle, :list_cons_allocs),
+    net(now, start, idle, :list_cons_bytes),
+    net(now, start, idle, :struct_allocs),
+    net(now, start, idle, :struct_bytes),
+    net(now, start, idle, :closure_allocs),
+    net(now, start, idle, :closure_bytes),
+    net(now, start, idle, :scalar_box_allocs),
+    net(now, start, idle, :scalar_box_bytes),
+    net(now, start, idle, :map_allocs),
+    net(now, start, idle, :map_bytes)
   })
-  heap_bytes = stats[:list_cons_bytes] + stats[:struct_bytes] + stats[:map_bytes]
+  heap_bytes = net(now, start, idle, :list_cons_bytes) + net(now, start, idle, :struct_bytes) + net(now, start, idle, :map_bytes)
   dbg(heap_bytes)
 end
