@@ -1,10 +1,10 @@
 #---
-# purpose: "esc and esc_list nest a recursive type inside itself one rung per round; the clash walk compares the grown recursive type with the previous one, folds the layer that repeats, and the return settles, so the program prints what Elixir prints."
+# purpose: escaping a tuple whose list holds tuples, through a list the compiler only knows as a list, returns Elixir's quoted form; the return's type settles instead of climbing.
 # root: main/0
 # oracle: self
-# oracle.stamp: 35cf0d6b6285ead6
+# oracle.stamp: c6677d004173c45f
 # assert.metric.semantic.activations: 6
-# assert.metric.type.clash_folded: 39
+# assert.metric.type.clash_folded: 17
 #---
 defmodule Main do
   def esc(v) when is_atom(v), do: v
