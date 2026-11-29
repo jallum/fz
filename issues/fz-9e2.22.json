@@ -13,11 +13,15 @@
     {
       "text": "User decision 2026-11-25 (relayed by Binary Handling): fz-sc8.220 goes first; this waits. Re-measure the views that remain (rests stored in lists or maps, or sent) after sc8.220; keep or close on that evidence.",
       "timestamp": "2026-11-25T17:45:02Z"
+    },
+    {
+      "text": "Optimize, 2026-11-29: sc8.220's revised spike (f2017b2d5, with BH's typeless filler) drops p28000 binviews 2.02M -\u003e 30.7K. Re-count this ticket's witness after sc8.220 lands; it may be met.",
+      "timestamp": "2026-11-29T06:30:14Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A rest that escapes is a view built in line",
   "type": "task",
-  "updated_at": "2026-11-25T17:45:02Z"
+  "updated_at": "2026-11-29T06:30:14Z"
 }
