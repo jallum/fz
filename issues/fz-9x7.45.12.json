@@ -2,6 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T05:58:50Z",
+  "close_reason": "folded into fz-9x7.10: not a #1122 regression (coverage A/B +0.2% instr); 01376 overruns predate #1122",
   "created": "2026-11-29T05:51:40Z",
   "description": "Found by fz-engine, 2026-11-29, reading develop's CI coverage-step matrix.\n\n01376 on interp exceeds the matrix's 20 s CPU guard in all three develop runs since #1122 (fz-9x7.45.2) landed:\n- run 46222251994 on 7069367ce (#1122): 1 failed, 01376 interp; bb4b55182 just before it was green;\n- run 46222280959 on 5e4ff518b: failed, among 11 reds;\n- run 46223675427 on 53982a08d: 7 failed (develop's 6 plus 01376 interp).\nPR CI runs do not show it. Their matrix runs without coverage instrumentation, so this red appears only on develop's coverage step.\n\nNot reproduced locally (debug, opt-level 1, no coverage, load about 35): 01376 interp takes 3.91 s user on 6750384e0, 3.72 s on #1122's head, and 3.89 s on 53982a08d. So the rise appears only under the coverage-instrumented build; the cause is not found.\n\nAlso in run 46222280959: 01281, 01294, 01715 and 02033 on interp exceeded 20 s, but that run's matrix took 2,956 s against 1,351 s for the next one, and none failed at 53982a08d. fz-engine reads them as a slow runner. Recheck if they recur.\n\nFirst step: reproduce under coverage (the CI step's RUSTFLAGS / llvm-cov build) and compare 01376 interp CPU on bb4b55182 against 7069367ce. Then name what #1122 added that coverage makes expensive, for example a hot loop with new counters.\n\nDone when:\n- the cause is named with measurements;\n- 01376 interp is under the guard on develop's coverage step;\n- the guard is not raised without the user's approval.",
   "id": "fz-9x7.45.12",
@@ -14,8 +16,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "01376 interp stays under the 20 s guard under coverage",
   "type": "bug",
-  "updated_at": "2026-11-29T05:53:09Z"
+  "updated_at": "2026-11-29T05:58:50Z"
 }
