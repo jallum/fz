@@ -30,8 +30,11 @@ defmodule Map do
   # One pass, one allocation each. Reach for these when working with several keys.
 
   @doc """
-  Builds a map from a list of `{key, value}` pairs. When a key repeats,
-  the last pair wins.
+  Builds a map from an enumerable of `{key, value}` pairs: a list, a stream,
+  a keyword list, a `MapSet` of pairs. A map is returned as it is. When a key
+  repeats, the last pair wins. Raises `Protocol.UndefinedError` for a value
+  that is not enumerable, a struct that does not implement `Enumerable`
+  included.
 
   ## Examples
 
@@ -41,9 +44,21 @@ defmodule Map do
       Map.new([{:a, 1}, {:a, 2}])
       #=> %{:a => 2}
 
+      Map.new(%{a: 1})
+      #=> %{a: 1}
+
+      Map.new(Stream.map([1, 2], fn (n) -> {n, n} end))
+      #=> %{1 => 1, 2 => 2}
+
   """
-  @spec new([{any, any}]) :: map
-  def new(pairs), do: :maps.from_list(pairs)
+  @spec new(Enumerable.t({any, any})) :: map
+  def new(pairs) when is_list(pairs), do: :maps.from_list(pairs)
+  def new(%{} = map) when not is_struct(map), do: map
+
+  def new(enumerable) do
+    entries = Enumerable.reduce_while(enumerable, [], fn (entry, acc) -> {:cont, [entry | acc]} end)
+    :maps.from_list(:lists.reverse(entries, []))
+  end
 
   @doc """
   Builds a map from the `{key, value}` pairs that `fun` returns for each
