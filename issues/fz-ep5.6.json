@@ -2,14 +2,15 @@
   "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T01:32:42Z",
   "created": "2026-11-29T01:26:02Z",
   "description": "From: Elixir Parity and fz-engine (2026-11-28). This is a defect in fz-ep5.4's ceiling ledger.\n\nWhy: develop has been red on tests/distill_telemetry_test.rs `the_distiller_compiles_inside_its_ceilings` since 22bde9cf3 (#1112): derivations are 19584 against a ceiling of 19572, 12 over. ceiling_moves/fz-ep5.4.moves records `derivations -66`. That figure was measured on the PR's base, 892022b7d. On the real merge parent, aba64278a (after sc8.322/.133/.321/.316 landed), the drop is −40 (19624 → 19584). fz-engine and Elixir Parity measured it independently. The reads-handed row (−22) is correct on both bases. #1112's CI ran on the old base, so nothing caught the difference.\n\nWhat: change one file. The moves row becomes `derivations -40`, with a comment recording the merge-parent measurement. This corrects a measured value; it is not a new rise. The ceiling becomes 19598, which gives back the 14 headroom develop had before #1112.\n\nDone when: distill_telemetry passes on develop, and the full gate runs past it with no other red. Today cargo stops at the first failing test binary, so fixture_matrix has not run on develop or on the PRs stacked on it.",
   "id": "fz-ep5.6",
   "labels": [],
   "parent": "fz-ep5",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "fz-ep5.4's distiller move is the −40 measured on its merge parent",
   "type": "bug",
-  "updated_at": "2026-11-29T01:26:03Z"
+  "updated_at": "2026-11-29T01:32:42Z"
 }
