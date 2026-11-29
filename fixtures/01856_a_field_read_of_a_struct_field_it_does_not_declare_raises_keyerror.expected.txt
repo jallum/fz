@@ -1,0 +1,5 @@
+:z in %S{a: 1}: key :z not found in:
+
+    %S{a: 1}
+
+1

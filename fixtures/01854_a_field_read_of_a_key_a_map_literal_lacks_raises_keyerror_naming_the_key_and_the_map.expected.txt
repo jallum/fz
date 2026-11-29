@@ -1,0 +1,8 @@
+KeyError
+:b
+%{a: 1}
+key :b not found in:
+
+    %{a: 1}
+
+nil

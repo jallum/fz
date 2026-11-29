@@ -114,6 +114,25 @@ impl LastResort {
         Self::about_the_subject("Elixir.MatchError", "badmatch")
     }
 
+    /// `base.key` read a base that is no map.
+    pub(crate) fn bad_map() -> Self {
+        Self::about_the_subject("Elixir.BadMapError", "badmap")
+    }
+
+    /// `base.key` read a map that has no `key`: the `KeyError` whose reason
+    /// is `{:badkey, key, base}`.
+    pub(crate) fn missing_field(key: &str) -> Self {
+        Self::raising(
+            "Elixir.KeyError",
+            vec![("key", FieldTerm::atom(key)), ("term", FieldTerm::Subject)],
+            Some(ReasonTerm::Tuple(vec![
+                FieldTerm::atom("badkey"),
+                FieldTerm::atom(key),
+                FieldTerm::Subject,
+            ])),
+        )
+    }
+
     /// No implementation of the protocol whose atom is `protocol` takes the
     /// receiver.
     pub(crate) fn protocol_undefined(protocol: String) -> Self {

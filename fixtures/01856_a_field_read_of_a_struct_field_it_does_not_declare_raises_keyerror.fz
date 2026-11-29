@@ -1,0 +1,25 @@
+#---
+# purpose: "s.z on a struct that does not declare :z raises KeyError naming the key and the struct, and a declared field reads its value"
+# oracle: self
+# oracle.stamp: 94838c0cddaa6b45
+#---
+defmodule S do
+  defstruct [:a]
+end
+
+defmodule Main do
+  def get(%S{} = s), do: s.z
+
+  def message(thunk) do
+    thunk.()
+  rescue
+    e in KeyError -> "#{inspect(e.key)} in #{inspect(e.term)}: #{Exception.message(e)}"
+  end
+
+  def main() do
+    IO.puts(message(fn -> get(%S{a: 1}) end))
+    IO.inspect(%S{a: 1}.a)
+  end
+end
+
+Main.main()

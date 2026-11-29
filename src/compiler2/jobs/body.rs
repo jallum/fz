@@ -2765,7 +2765,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         let miss_block = self.lower_update_failure_block(span, base, keys)?;
         self.push_map_base_dispatch(
             site,
-            MapBaseAccepts::Maps,
             base,
             ExprBlock {
                 span,
@@ -2777,14 +2776,16 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         )
     }
 
-    /// `base.field` is a dispatch on whether `base` is a map, as `%{base | ...}`
-    /// is: the map arm reads the field, and any other base goes to
-    /// `Map.field_failure/1`, which raises `BadMapError`. A base whose type is
-    /// a map takes the arm with no test, and a base that can never be one
-    /// takes the miss arm and raises when the read runs, as in Elixir.
+    /// `base.field` is a dispatch on the pattern `%{field: v}` over `base`, the
+    /// key match `Map.fetch!/2` makes: its one lookup tests the key and binds
+    /// the value, which the arm answers. A second row, `%{}`, takes a map that
+    /// lacks the key to the `KeyError` raise, and any other base fails to the
+    /// plan's `BadMapError`. A base whose type holds the key takes the arm
+    /// with no test, and a base that can never hold it takes a raise when the
+    /// read runs, as in Elixir.
     ///
-    /// A resource has one field, `value`, which is its payload; the arm for
-    /// that field takes a resource as well, so a resource handle's payload is
+    /// A resource has one field, `value`, which is its payload; that field's
+    /// read has a second arm for a resource, so a resource handle's payload is
     /// read without a raise, and that dispatch is no map-base site.
     fn lower_field_read(
         &mut self,
@@ -2797,33 +2798,120 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             unreachable!("a field read's site is a field read")
         };
         let field = field.clone();
-        let read = self.fresh_value();
-        let raised = self.fresh_value();
-        let mut miss_steps = Vec::new();
-        self.push_library_call(&mut miss_steps, raised, FIELD_FAILURE, span, vec![base]);
-        let miss_block = ExprBlock {
-            span,
-            steps: miss_steps,
-            result: raised,
-        };
         let reads_payload = field == RESOURCE_PAYLOAD_FIELD;
-        let accepts = if reads_payload {
-            MapBaseAccepts::MapsAndResources
-        } else {
-            MapBaseAccepts::Maps
-        };
-        let arm = ExprBlock {
-            span,
-            steps: vec![ExprStep::FieldAccess {
-                value: read,
-                base,
-                field,
-            }],
-            result: read,
-        };
-        let plan = self.compile_map_base_dispatch("field read", accepts, span)?;
+        let found = Var::user("__field__");
+        let mut rows = vec![Self::map_holds_field_row(&field, &found, span)];
+        if reads_payload {
+            rows.push(self.resource_row(span));
+        }
+        let missing_body = if reads_payload { 2 } else { 1 };
+        rows.push(Self::any_map_row(span, missing_body));
+        let missing = single_arm(self.missing_field_block(span, base, &field)?);
+        let plan = self.compile_match_dispatch("field read", span, 1, rows, Some(LastResort::bad_map()))?;
+        let mut env = HashMap::default();
+        let arguments = self.bind_outcome_arguments(&plan.outcomes[0], |_| None, &mut env);
+        let mut arms = vec![ExprOutcome {
+            arguments,
+            block: ExprBlock {
+                span,
+                steps: Vec::new(),
+                result: env[&found],
+            },
+        }];
+        if reads_payload {
+            let read = self.fresh_value();
+            arms.push(ExprOutcome {
+                arguments: Box::default(),
+                block: ExprBlock {
+                    span,
+                    steps: vec![ExprStep::FieldAccess {
+                        value: read,
+                        base,
+                        field,
+                    }],
+                    result: read,
+                },
+            });
+        }
+        arms.push(missing);
         let judged = (!reads_payload).then_some(site);
-        Ok(self.push_dispatch_on_base(plan, base, arm, miss_block, judged, steps))
+        let bindings = self.lower_dispatch_bindings(&plan, &HashMap::default(), steps)?;
+        let value = self.fresh_value();
+        steps.push(ExprStep::Dispatch {
+            value,
+            inputs: vec![base],
+            bindings,
+            dispatch: Box::new(ExprDispatch {
+                plan: Rc::new(plan),
+                arm_blocks: arms,
+                miss_block: None,
+                map_base: judged,
+            }),
+        });
+        Ok(value)
+    }
+
+    /// The raise of a field read whose map lacks the key: the `KeyError`.
+    fn missing_field_block(&mut self, span: Span, base: ValueId, field: &str) -> Result<ExprBlock, FatalError> {
+        let plan = self.compile_match_dispatch(
+            "missing field",
+            span,
+            1,
+            Vec::new(),
+            Some(LastResort::missing_field(field)),
+        )?;
+        let mut steps = Vec::new();
+        let bindings = self.lower_dispatch_bindings(&plan, &HashMap::default(), &mut steps)?;
+        let raised = self.fresh_value();
+        steps.push(ExprStep::Dispatch {
+            value: raised,
+            inputs: vec![base],
+            bindings,
+            dispatch: Box::new(ExprDispatch {
+                plan: Rc::new(plan),
+                arm_blocks: Vec::new(),
+                miss_block: None,
+                map_base: None,
+            }),
+        });
+        Ok(ExprBlock {
+            span,
+            steps,
+            result: raised,
+        })
+    }
+
+    fn any_map_row(span: Span, body_id: u32) -> PatternRow<super::super::types::Ty> {
+        PatternRow {
+            patterns: vec![Spanned::new(Pattern::Map(Vec::new()), span)],
+            preconditions: Vec::new(),
+            guard: None,
+            body_id,
+        }
+    }
+
+    fn map_holds_field_row(field: &str, found: &Var, span: Span) -> PatternRow<super::super::types::Ty> {
+        let key = Spanned::new(Pattern::Atom(field.to_string()), span);
+        let value = Spanned::new(Pattern::Var(found.clone()), span);
+        PatternRow {
+            patterns: vec![Spanned::new(Pattern::Map(vec![(key, value)]), span)],
+            preconditions: Vec::new(),
+            guard: None,
+            body_id: 0,
+        }
+    }
+
+    fn resource_row(&mut self, span: Span) -> PatternRow<super::super::types::Ty> {
+        let types = self.world.types_mut();
+        let any = types.any();
+        let resource = types.resource(any);
+        let envelope = types.runtime_type_test_envelope(resource);
+        PatternRow {
+            patterns: vec![Spanned::new(Pattern::Wildcard, span)],
+            preconditions: vec![(PatternSubjectRef::Input(0), envelope)],
+            guard: None,
+            body_id: 1,
+        }
     }
 
     /// `base[key]` is `Access.get(base, key, nil)`: a dispatch on whether
@@ -2858,82 +2946,55 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             steps: vec![ExprStep::MapIndex { value: read, base, key }],
             result: read,
         };
-        let plan = self.compile_map_base_dispatch("index read", MapBaseAccepts::Maps, span)?;
-        Ok(self.push_dispatch_on_base(plan, base, arm, miss_block, None, steps))
+        let plan = self.compile_map_base_dispatch("index read", span)?;
+        self.push_dispatch_on_base(plan, base, vec![single_arm(arm)], miss_block, None, steps)
     }
 
     fn push_map_base_dispatch(
         &mut self,
         site: MapBaseSite,
-        accepts: MapBaseAccepts,
         base: ValueId,
         arm: ExprBlock,
         miss_block: ExprBlock,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
-        let plan = self.compile_map_base_dispatch("map update", accepts, site.span)?;
-        Ok(self.push_dispatch_on_base(plan, base, arm, miss_block, Some(site), steps))
+        let plan = self.compile_map_base_dispatch("map update", site.span)?;
+        self.push_dispatch_on_base(plan, base, vec![single_arm(arm)], miss_block, Some(site), steps)
     }
 
     fn push_dispatch_on_base(
         &mut self,
         plan: crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>,
         base: ValueId,
-        arm: ExprBlock,
+        arms: Vec<ExprOutcome>,
         miss_block: ExprBlock,
         site: Option<MapBaseSite>,
         steps: &mut Vec<ExprStep>,
-    ) -> ValueId {
+    ) -> Result<ValueId, FatalError> {
+        let bindings = self.lower_dispatch_bindings(&plan, &HashMap::default(), steps)?;
         let value = self.fresh_value();
         steps.push(ExprStep::Dispatch {
             value,
             inputs: vec![base],
-            bindings: DispatchBindings::default(),
+            bindings,
             dispatch: Box::new(ExprDispatch {
                 plan: Rc::new(plan),
-                arm_blocks: vec![ExprOutcome {
-                    arguments: Box::default(),
-                    block: arm,
-                }],
+                arm_blocks: arms,
                 miss_block: Some(miss_block),
                 map_base: site,
             }),
         });
-        value
+        Ok(value)
     }
 
-    /// The decision that sends a map (and, where `accepts` says, a resource) to
-    /// the one arm, and everything else to the miss.
+    /// The decision that sends a map to the one arm and everything else to the
+    /// miss.
     fn compile_map_base_dispatch(
         &mut self,
         label: &str,
-        accepts: MapBaseAccepts,
         span: Span,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
-        let (pattern, preconditions) = match accepts {
-            MapBaseAccepts::Maps => (Pattern::Map(Vec::new()), Vec::new()),
-            MapBaseAccepts::MapsAndResources => {
-                let types = self.world.types_mut();
-                let any = types.any();
-                let resource = types.resource(any);
-                let map = types.map_top();
-                let either = types.union(map, resource);
-                let envelope = types.runtime_type_test_envelope(either);
-                (Pattern::Wildcard, vec![(PatternSubjectRef::Input(0), envelope)])
-            }
-        };
-        self.compile_match_dispatch(
-            label,
-            span,
-            1,
-            vec![PatternRow {
-                patterns: vec![Spanned::new(pattern, span)],
-                preconditions,
-                guard: None,
-                body_id: 0,
-            }],
-            None,
-        )
+        self.compile_single_pattern_dispatch(label, &Spanned::new(Pattern::Map(Vec::new()), span), span, None)
     }
 
     /// The update of a map answers the updated map when `base` has every key,
@@ -5617,25 +5678,11 @@ const UPDATE_FAILURE: LibraryFunction = LibraryFunction {
     function: "update_failure",
 };
 
-/// `Map.field_failure/1`.
-const FIELD_FAILURE: LibraryFunction = LibraryFunction {
-    module_atom: "Elixir.Map",
-    function: "field_failure",
-};
-
 /// `Access.get/3`.
 const ACCESS_GET: LibraryFunction = LibraryFunction {
     module_atom: "Elixir.Access",
     function: "get",
 };
-
-/// What a map-base dispatch sends to its one arm: maps alone, or a resource
-/// as well.
-#[derive(Clone, Copy)]
-enum MapBaseAccepts {
-    Maps,
-    MapsAndResources,
-}
 
 /// The name of the variable a map update or field read is written over, when
 /// it is written over one.
@@ -5643,6 +5690,13 @@ fn written_base(base: &Spanned<Expr>) -> Option<String> {
     match &base.node {
         Expr::Var(var) => Some(var.name.clone()),
         _ => None,
+    }
+}
+
+fn single_arm(block: ExprBlock) -> ExprOutcome {
+    ExprOutcome {
+        arguments: Box::default(),
+        block,
     }
 }
 

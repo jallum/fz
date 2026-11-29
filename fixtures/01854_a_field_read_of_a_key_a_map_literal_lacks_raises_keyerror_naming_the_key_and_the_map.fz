@@ -1,0 +1,25 @@
+#---
+# purpose: "m.b on a map literal without :b raises KeyError carrying the key, the map and Elixir's message"
+# oracle: self
+# oracle.stamp: b3006048888d37b1
+#---
+defmodule Main do
+  def main() do
+    m = %{a: 1}
+
+    try do
+      IO.inspect(m.b)
+    rescue
+      e ->
+        IO.inspect(e.__struct__)
+        IO.inspect(e.key)
+        IO.inspect(e.term)
+        IO.puts(Exception.message(e))
+    end
+
+    n = %{a: nil}
+    IO.inspect(n.a)
+  end
+end
+
+Main.main()

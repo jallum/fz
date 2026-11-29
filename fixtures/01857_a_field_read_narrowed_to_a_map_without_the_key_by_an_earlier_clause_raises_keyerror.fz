@@ -1,0 +1,25 @@
+#---
+# purpose: "m.b in the clause that follows a clause matching %{a: _} reads :b of the maps that lack :a, raising KeyError for a map that lacks :b too"
+# oracle: self
+# oracle.stamp: 94054196d11a99fc
+#---
+defmodule Main do
+  def pick(n), do: if(n > 5, do: %{a: 1}, else: %{b: 2})
+
+  def f(%{a: _}), do: :has_a
+  def f(m), do: m.b
+
+  def message(thunk) do
+    thunk.()
+  rescue
+    e in KeyError -> Exception.message(e)
+  end
+
+  def main() do
+    IO.inspect(f(pick(7)))
+    IO.inspect(f(pick(1)))
+    IO.puts(message(fn -> f(%{c: 1}) end))
+  end
+end
+
+Main.main()

@@ -671,6 +671,7 @@ clause that cannot match is left to the decision's own `FunctionClauseError`.
 | `struct!/2` on a module, given another module as `:__struct__` | `** (ArgumentError) expected struct name returned by <module>.__struct__/1 to be <module>, got: <other>` |
 | `%{map \| k: v}` naming a key `map` lacks | `** (KeyError) key <key> not found`, the first such key in the order written |
 | `%{map \| k: v}` of a `map` that is no map | `** (BadMapError) expected a map, got:` then the value |
+| `m.a` of a map `m` without `:a` | `** (KeyError) key :a not found in:` then the map, with reason `{:badkey, :a, m}` |
 | `v.a` of a `v` that is no map | `** (BadMapError) expected a map, got:` then the value |
 | `v[k]` of a `v` that is a list and a non-atom `k` | `** (ArgumentError) the Access module supports only keyword lists (with atom keys), got: <k>`, or for an integer `k` `the Access module does not support accessing lists by index, got: <k>` |
 | `v[k]` of a `v` that is no map, no list and not `nil` | `** (FunctionClauseError) no function clause matching in Access.get/3` |
@@ -733,17 +734,26 @@ whose message names the base and not its type, and it reaches the user on `run`,
 
 A field read `v.a` and an index read `v[k]` are two expressions from the front
 door on (`Expr::Field` and `Expr::Index`), and each lowers to the same dispatch
-on `%{}` over its base. The arm of a field read is the read by name, and the
-miss calls `Map.field_failure/1`, which raises `BadMapError`; a base whose type
-is a map folds the dispatch away. A field read carries the same `map_base` site
+on a pattern over its base. The decision of a field read is `%{a: v}`, the key
+match `Map.fetch!/2` makes: its one lookup tests the key and binds the value,
+which the arm answers. The decision of an index read is `%{}`. A field read's
+decision has a second row, `%{}`, whose arm raises the `KeyError` naming the
+field for a map lacking it (`LastResort::missing_field`, reason
+`{:badkey, field, map}`), and its own last resort raises the `BadMapError` for a
+base that is no map (`LastResort::bad_map`, reason `{:badmap, base}`). Both are
+raises of the plan, so a field read calls no library function. A base whose type holds the key
+folds the dispatch away. The type of a field read is the type of the value the
+key holds, with no `nil`; an index read keeps the `nil`. A field
+read of a struct the types name reads the declared slot, and one of a value its
+type fixes entirely holds no lanes (the interpreter answers it `Absent`). A field read carries the same `map_base` site
 (`MapBaseSite`, access `MapAccess::FieldRead`) as an update, so it gets the same
 verdict through the same `base_verdict` and the same deferred observation: a base
 that entered holding no map is `type/not-a-map` (Elixir only warns there; fz
 proves the fault), one that entered a map and a non-map is
 `type/maybe-not-a-map`, and an `any` base is silent; the last two still reach
 the miss arm and raise `BadMapError` when the read runs. The one field of a
-resource, `value`, reads without a raise: its arm takes a resource as well as a
-map (the decision tests the runtime kinds map and resource together), so
+resource, `value`, reads without a raise: its read has a second arm for a
+resource (a second decision row that tests the runtime kind resource), so
 `r.value` reads the payload of a resource and a base that is neither still
 raises. That dispatch carries no site, because a resource base is no fault. An
 index read carries no site either: its miss arm is `Access.get/3`, which answers
@@ -759,9 +769,9 @@ messages `inspect` a key of unproven type, which brings `Enum`, `Range` and
 subtraction, so the read can also raise `ArithmeticError`. Both reads share the backends' contract
 that the arm's base is a map (or, for `.value`, a resource): the interpreter's
 `MapGet` of a value that is no map is an internal error, as native code's is an
-assertion. Fixtures `01843` and `01844` show each path, and `01845`, `01847`-`01850` the verdicts of a field read; they differ
-from Elixir where `m.b` of a map without `:b` answers `nil` (Elixir raises
-`KeyError`), where `s[:a]` of a struct reads the field (Elixir raises
+assertion. Fixtures `01843` and `01844` show each path, `01845`, `01847`-`01850` the verdicts of a field read and
+`01854`-`01858` the `KeyError` of a key the map lacks; they differ
+from Elixir where `s[:a]` of a struct reads the field (Elixir raises
 `UndefinedFunctionError`) and where `:foo.a` reads a field (Elixir calls
 `:foo.a()`).
 

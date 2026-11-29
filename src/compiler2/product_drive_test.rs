@@ -3820,71 +3820,6 @@ fn an_update_of_a_known_struct_replaces_slots_and_any_other_update_finds_its_key
     );
 }
 
-/// Where the type says which struct is in hand, the compiler knows the
-/// field's slot and writes it into the backend program, so no path searches
-/// for the field by name at run time. A value that may be something else
-/// keeps the read by name.
-#[test]
-fn a_field_of_a_known_struct_is_read_by_slot_and_any_other_field_by_name() {
-    use crate::compiler2::{BackendBody, BackendStep};
-
-    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
-    compiler.submit_code(CodeSubmission {
-        name: Some("field_read.fz".to_string()),
-        text: concat!(
-            "defmodule Point do\n  defstruct [:x, :y]\nend\n",
-            "def pick(0), do: %{x: 1, y: 2}\n",
-            "def pick(n), do: %Point{x: n, y: 2}\n",
-            "def y_of(p), do: p.y\n",
-            "def module_of(p), do: p.__struct__\n",
-            "def zero(module), do: if(module == Point, do: 0, else: 100)\n",
-            "def main() do\n",
-            "  p = %Point{x: 1, y: 40}\n",
-            "  y_of(p) + pick(1).x + pick(0).y + zero(module_of(p))\n",
-            "end\n",
-        )
-        .to_string(),
-    });
-    let main = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    assert_eq!(compiler.run_root_interp(main), Ok(43));
-
-    let program = compiler.retained_backend_program(main);
-    let steps: Vec<&BackendStep> = program
-        .executables()
-        .into_iter()
-        .filter_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => Some(entries.iter().flat_map(|entry| &entry.steps)),
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let slots: Vec<u32> = steps
-        .iter()
-        .filter_map(|step| match step {
-            BackendStep::StructSlot { slot, .. } => Some(*slot),
-            _ => None,
-        })
-        .collect();
-    let named: Vec<&str> = steps
-        .iter()
-        .filter_map(|step| match step {
-            BackendStep::FieldAccess { field, .. } => Some(field.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(slots, [1], "y is the second field of the Point y_of is given");
-    assert_eq!(
-        named,
-        ["x", "y"],
-        "pick answers a map or a Point, so its fields are found by name; a known Point's module is not read at all"
-    );
-}
-
 /// A producer that is demanded again and runs again without changing anything
 /// moves no fact. The counter behind a serve pass's progress verdict is
 /// `World::fact_movements`; a re-demand of a settled producer starts nothing,
@@ -3974,4 +3909,28 @@ fn a_producer_demanded_again_that_changes_nothing_moves_no_fact() {
 
     publish_left(&mut world, vec![left.clone()]);
     assert!(world.fact_movements() > first_block, "a content movement is counted");
+}
+
+/// A map whose type fixes every key and value holds no lanes at run time. A
+/// field read of it is a decision whose subject is read out of that map, and
+/// the interpreter answers it from the type: the value read holds no lanes
+/// either.
+#[test]
+fn a_field_read_out_of_a_map_the_type_fixes_entirely_runs_in_the_interpreter() {
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.submit_code(CodeSubmission {
+        name: Some("fixed_map_field.fz".to_string()),
+        text: concat!(
+            "defmodule Frozen do\n  def code(), do: 7\nend\n",
+            "def main() do\n  held = %{first: Frozen, second: Frozen}\n  held.second.code()\nend\n",
+        )
+        .to_string(),
+    });
+    let main = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(main), Ok(7));
 }

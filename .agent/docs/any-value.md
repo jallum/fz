@@ -847,10 +847,11 @@ whose type is a plain map (`Types::plain_map`: no `__struct__` atom key), and
 resource, a union of two structs, `any`) and for a key the schema lacks: struct
 types are open, so a value of the type may have grown the key, and a `%Pt{}`
 pattern admits a map that lost a field. `Scan` does not say the key is held:
-`m.b` of a plain map that lacks `b` answers nil. Every single-literal-key read
+a read that finds `b` absent answers nil, and the field read `m.b` is a `%{b: v}`
+key match whose miss raises `KeyError`. Every single-literal-key read
 site asks it:
 
-- `BackendLowerer::field_read` (`base.field`) and `index_read` (`base[:key]`)
+- `BackendLowerer::field_read` (the `value` field of a resource) and `index_read` (`base[:key]`)
   lower a slot to `BackendStep::StructSlot { base, module, slot, field }`, the
   module to a constant, and the rest to `FieldAccess` / `MapIndex`, which find
   the key by name at run time. The step is part of the backend program, so the

@@ -5,32 +5,11 @@ warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` ma
    |      ^^^^^^^^^^^^ this read's base may not be a map
    |
 
-warning[type/maybe-not-a-map]: `e.key` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:15:20
-   |
-15 |     [e.__struct__, e.key, e.term, Exception.message(e)]
-   |                    ^^^^^ this read's base may not be a map
-   |
-
-warning[type/maybe-not-a-map]: `e.term` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:15:27
-   |
-15 |     [e.__struct__, e.key, e.term, Exception.message(e)]
-   |                           ^^^^^^ this read's base may not be a map
-   |
-
 warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` may not be one
   --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:25:6
    |
 25 |     [e.__struct__, e.message, Exception.message(e)]
    |      ^^^^^^^^^^^^ this read's base may not be a map
-   |
-
-warning[type/maybe-not-a-map]: `e.message` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:25:20
-   |
-25 |     [e.__struct__, e.message, Exception.message(e)]
-   |                    ^^^^^^^^^ this read's base may not be a map
    |
 
 warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` may not be one
@@ -40,25 +19,11 @@ warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` ma
    |      ^^^^^^^^^^^^ this read's base may not be a map
    |
 
-warning[type/maybe-not-a-map]: `e.message` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:32:20
-   |
-32 |     [e.__struct__, e.message]
-   |                    ^^^^^^^^^ this read's base may not be a map
-   |
-
 warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` may not be one
   --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:37:6
    |
 37 |     [e.__struct__, e.message, Exception.message(e)]
    |      ^^^^^^^^^^^^ this read's base may not be a map
-   |
-
-warning[type/maybe-not-a-map]: `e.message` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:37:20
-   |
-37 |     [e.__struct__, e.message, Exception.message(e)]
-   |                    ^^^^^^^^^ this read's base may not be a map
    |
 
 warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` may not be one
@@ -73,19 +38,5 @@ warning[type/maybe-not-a-map]: `e.__struct__` reads a field of a map, but `e` ma
    |
 57 |     [e.__struct__, e.path, e.action]
    |      ^^^^^^^^^^^^ this read's base may not be a map
-   |
-
-warning[type/maybe-not-a-map]: `e.path` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:57:20
-   |
-57 |     [e.__struct__, e.path, e.action]
-   |                    ^^^^^^ this read's base may not be a map
-   |
-
-warning[type/maybe-not-a-map]: `e.action` reads a field of a map, but `e` may not be one
-  --> fixtures/01151_an_exception_the_library_raises_carries_elixirs_fields.fz:57:28
-   |
-57 |     [e.__struct__, e.path, e.action]
-   |                            ^^^^^^^^ this read's base may not be a map
    |
 
