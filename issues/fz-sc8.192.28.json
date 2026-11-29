@@ -16,5 +16,5 @@
   "status": "in_progress",
   "title": "A literal-key read of a known struct is its inline slot read, and a key its schema lacks is a constant",
   "type": "task",
-  "updated_at": "2026-11-29T00:28:39Z"
+  "updated_at": "2026-11-29T00:28:47Z"
 }
