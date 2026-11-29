@@ -7,6 +7,23 @@ defmodule :string do
   grapheme cluster is a codepoint or a list of codepoints.
   """
 
+  # OTP's unicode:charlist() (unicode.erl). A type of an atom-named module cannot
+  # be named from another module, so this file and :unicode_util each declare it.
+  @typep charlist :: maybe_improper_list(integer | binary | charlist, binary | [])
+
+  # OTP's unicode:chardata() (unicode.erl), declared here for the same reason.
+  @typep chardata :: charlist | binary
+
+  # What `take` accepts as its set of characters: codepoints, or chardata whose
+  # first codepoint is the one searched for. OTP specs [grapheme_cluster()]
+  # (string.erl), but its search_cp/1 reads any non-integer element through
+  # unicode_util:cp/1, so a binary element such as "  " is taken too.
+  @typep characters :: [integer | chardata]
+
+  # The seps `take` searches by: the clusters, their codepoints, and the compiled
+  # binary pattern of those codepoints, or :undefined until a binary needs it.
+  @typep seps :: {characters, [integer], any}
+
   @doc """
   Splits `string` into the leading run of grapheme clusters that are members of
   `characters` and the rest.
@@ -19,7 +36,7 @@ defmodule :string do
       #=> {"abc", "0z123"}
 
   """
-  @spec take(any, [any]) :: {any, any}
+  @spec take(chardata, characters) :: {chardata, chardata}
   def take(str, sep), do: take(str, sep, false, :leading)
 
   @doc """
@@ -34,7 +51,7 @@ defmodule :string do
       #=> {"abc", "0z123"}
 
   """
-  @spec take(any, [any], boolean) :: {any, any}
+  @spec take(chardata, characters, boolean) :: {chardata, chardata}
   def take(str, sep, complement), do: take(str, sep, complement, :leading)
 
   @doc """
@@ -51,7 +68,7 @@ defmodule :string do
       #=> {"abc0z", "123"}
 
   """
-  @spec take(any, [any], boolean, :leading | :trailing) :: {any, any}
+  @spec take(chardata, characters, boolean, :leading | :trailing) :: {chardata, chardata}
   def take(str, [], complement, dir) do
     empty = if is_binary(str), do: <<>>, else: []
 
@@ -90,20 +107,20 @@ defmodule :string do
       #=> [233 | "!"]
 
   """
-  @spec next_codepoint(any) :: any
+  @spec next_codepoint(chardata) :: maybe_improper_list | {:error, chardata}
   def next_codepoint(cd), do: :unicode_util.cp(cd)
 
-  @spec is_empty(any) :: boolean
+  @spec is_empty(integer | chardata) :: boolean
   defp is_empty([]), do: true
   defp is_empty(<<>>), do: true
   defp is_empty([l | r]), do: is_empty(l) and is_empty(r)
   defp is_empty(_), do: false
 
-  @spec equal(any, any) :: boolean
+  @spec equal(chardata, chardata) :: boolean
   defp equal(a, b) when is_binary(a) and is_binary(b), do: a == b
   defp equal(a, b), do: equal_1(a, b)
 
-  @spec equal_1(any, any) :: boolean
+  @spec equal_1(chardata, chardata) :: boolean
   defp equal_1([a | ar], [b | br]) when is_integer(a) and is_integer(b), do: a == b and equal_1(ar, br)
   defp equal_1([], br), do: is_empty(br)
 
@@ -115,7 +132,7 @@ defmodule :string do
     end
   end
 
-  @spec take_l(any, any, any) :: {any, any}
+  @spec take_l(chardata, characters, any) :: {chardata, chardata}
   defp take_l([cp1 | [cp2 | _] = cont] = str, seps, acc) when is_integer(cp1) and cp1 >= 0 and cp1 <= 255 and is_integer(cp2) and cp2 >= 0 and cp2 <= 255 and cp1 != 13 do
     case :lists.member(cp1, seps) do
       true -> take_l(cont, seps, [cp1 | acc])
@@ -161,7 +178,7 @@ defmodule :string do
     end
   end
 
-  @spec take_lc(any, any, any) :: {any, any}
+  @spec take_lc(chardata, seps, any) :: {chardata, chardata}
   defp take_lc([cp1 | cont] = str0, {gcs, cps, _} = seps, acc) when is_integer(cp1) do
     case :lists.member(cp1, cps) do
       true ->
@@ -219,7 +236,7 @@ defmodule :string do
     end
   end
 
-  @spec take_t(any, integer, any) :: {any, any}
+  @spec take_t(chardata, integer, seps) :: {chardata, chardata}
   defp take_t([cp1 | cont] = str0, _, {gcs, cps, _} = seps) when is_integer(cp1) do
     case :lists.member(cp1, cps) do
       true ->
@@ -322,7 +339,7 @@ defmodule :string do
     end
   end
 
-  @spec take_tc(any, integer, any) :: {any, any}
+  @spec take_tc(chardata, integer, seps) :: {chardata, chardata}
   defp take_tc([cp1 | [cp2 | _] = cont], _, {gcs, _, _} = seps) when is_integer(cp1) and cp1 >= 0 and cp1 <= 255 and is_integer(cp2) and cp2 >= 0 and cp2 <= 255 and cp1 != 13 do
     case :lists.member(cp1, gcs) do
       false ->
@@ -467,7 +484,7 @@ defmodule :string do
   @spec bin_search(any, any, any) :: any
   defp bin_search(bin, cont, {seps, _, bp}), do: bin_search_loop(bin, 0, bp, cont, seps)
 
-  @spec search_pattern(any) :: {any, any, any}
+  @spec search_pattern(characters | seps) :: seps
   defp search_pattern({_, _, _} = p), do: p
 
   defp search_pattern(seps) do
@@ -475,11 +492,11 @@ defmodule :string do
     {seps, cps, :undefined}
   end
 
-  @spec search_compile(any) :: {any, any, any}
+  @spec search_compile(seps) :: seps
   defp search_compile({sep, cps, :undefined}), do: {sep, cps, :binary.compile_pattern(bin_pattern(cps))}
   defp search_compile({_, _, _} = compiled), do: compiled
 
-  @spec search_cp(any) :: [integer]
+  @spec search_cp(characters) :: [integer]
   defp search_cp([cp | seps]) when is_integer(cp), do: [cp | search_cp(seps)]
 
   defp search_cp([pattern | seps]) do
