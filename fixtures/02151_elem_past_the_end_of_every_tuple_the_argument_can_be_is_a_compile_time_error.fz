@@ -1,0 +1,13 @@
+#---
+# purpose: "elem/2 with a literal index past the end of every tuple its typed argument can be is rejected at compile time as a spec violation, not left to abort at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  @spec pair() :: {integer, binary}
+  def pair(), do: {1, "a"}
+
+  def main(), do: elem(pair(), 2)
+end
+
+Main.main()

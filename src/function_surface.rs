@@ -50,8 +50,27 @@ pub struct FunctionSurface {
     /// The property an extern's `projects:` tail declares it reads of its one
     /// argument and nothing else.
     pub(crate) extern_projects: Option<crate::dispatch_matrix::ProjectedProperty>,
+    /// What an extern's `reads:` tail declares its result is: a field of the
+    /// tuple it is given.
+    pub(crate) extern_reads: Option<ExternReads>,
     pub attrs: Vec<Attribute>,
     pub span: Span,
+}
+
+/// What an extern's result is, as a function of its argument types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExternReads {
+    /// A field of the tuple in argument 0: the union of its fields.
+    TupleField,
+}
+
+impl ExternReads {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "field" => Some(Self::TupleField),
+            _ => None,
+        }
+    }
 }
 
 /// The failure an extern declares: the exception a body raises, as written

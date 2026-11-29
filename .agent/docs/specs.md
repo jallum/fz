@@ -233,7 +233,10 @@ Compiler2 owns the active contract path:
   refinement (`compiler2/jobs/semantic.rs`; see
   [`semantic-authorities`](semantic-authorities.md), "what does an activation
   return"). `LoweredExtern` carries only the physical wire ABI; the wire's
-  param and result types are read from the same `FunctionContract` fact.
+  param and result types are read from the same `FunctionContract` fact. An
+  extern declared `reads: :field` is the one whose answer the row's types
+  narrow past the contract: its tuple argument's fields, not the declared
+  `any` (see [externs](externs.md#a-call-that-reads-a-field-of-its-tuple-argument)).
 - Fatal `spec/violation` diagnostics fire at every callsite of an extern:
   its declaration is its whole definition, and the row it is checked against
   comes straight from the one caller that made it, so a rejection is always

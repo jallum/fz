@@ -7,12 +7,23 @@ defmodule Main do
   def esc(v) when is_atom(v), do: v
   def esc({:k, v}), do: {:k, esc_list(v)}
   def esc({a, b}), do: {esc(a), esc(b)}
-  def esc(v) when is_tuple(v), do: {:{}, [], esc_list(Tuple.to_list(v))}
+  def esc(v) when is_tuple(v), do: {:{}, [], esc_list(list_of_any(Tuple.to_list(v)))}
   def esc(v) when is_list(v), do: esc_list(v)
 
   defp esc_list([]), do: []
   defp esc_list([h | t]) when is_list(t), do: [esc(h) | esc_list(t)]
   defp esc_list([h | t]), do: [{:|, [], [esc(h), esc(t)]}]
+
+  def opaque(value) do
+    send(self(), value)
+
+    receive do
+      received -> received
+    end
+  end
+
+  @spec list_of_any(list) :: list
+  def list_of_any(l), do: opaque(l)
 
   def main(), do: IO.inspect(esc({:a, {:k, [:b, {:c, :d}]}, :e}))
 end

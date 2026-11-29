@@ -3756,6 +3756,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             extern_raises: None,
             extern_delivers: None,
             extern_projects: None,
+            extern_reads: None,
             variadic: false,
             attrs: Vec::new(),
             span,

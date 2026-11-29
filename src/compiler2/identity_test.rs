@@ -107,6 +107,7 @@ fn function_surface_with_int(name: &str, value: i64) -> FunctionSurface {
         extern_raises: None,
         extern_delivers: None,
         extern_projects: None,
+        extern_reads: None,
         variadic: false,
         attrs: vec![],
         span: crate::source::Span::DUMMY,

@@ -507,6 +507,23 @@ is a real, earned answer. `LoweredExtern` carries only the physical wire ABI;
 its wire derivation reads the same `FunctionContract` fact the return does, so
 the declaration is resolved once.
 
+**What does a call of a field-reading function return** — owner
+`narrow_forwarded_read` (`compiler2/jobs/semantic.rs`). `SemanticValues`
+records each integer constant the source wrote, by value, because a numeric
+literal is no type: the callee's activation is keyed `(T, integer)` and cannot
+know the index. A function whose first clause forwards two of its own parameters
+to a `reads: :field` extern (`forwarded_read`) is a field reader, and a call of
+it with a constant index N holds `tuple_field_type(T, N)` of the tuple argument.
+The narrowing is sound only if no other clause of the callee answers a value:
+`ActivationAnalysis::answering_clauses` lists the reachable clauses whose body
+answers one, and a call is narrowed only when that list is at most the first
+clause. `Kernel.elem/2` qualifies because each of its other clauses raises.
+When the argument is entirely tuples and none the type admits has field N, the
+call can never answer: it is a `spec/violation` at the call (the same
+library-code gate as `function_contract_is_enforced`). An unknown argument, a
+union with an admitting arity, a non-constant index and a non-tuple are left to
+run time, which raises Elixir's `ArgumentError`.
+
 **Which dispatch plan an activation runs** — owner
 `calculate_dispatch_reachability` (`compiler2/dispatch_reachability.rs`).
 Activation analysis calls it for every function-clause plan and every `case`

@@ -2,10 +2,18 @@
 # purpose: "elem/2 with an index outside the tuple aborts with ArgumentError and Elixir's message"
 # expect: abort
 # oracle: self
-# oracle.stamp: b2b2fc9443f56d10
+# oracle.stamp: 5d7ee4900450668b
 #---
 defmodule Main do
-  def main(), do: elem({1}, 9)
+  def opaque(value) do
+    send(self(), value)
+
+    receive do
+      received -> received
+    end
+  end
+
+  def main(), do: elem(opaque({1}), 9)
 end
 
 Main.main()

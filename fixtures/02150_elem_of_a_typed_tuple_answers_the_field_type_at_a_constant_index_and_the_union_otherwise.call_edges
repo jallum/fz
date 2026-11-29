@@ -1,0 +1,13 @@
+Main.at/2[{int, binary}, int] | @266-276 | direct | Kernel.elem/2({int, binary}, int) => int | binary => int | binary
+Main.main/0[] | @298-344 | direct | IO.inspect/2(int, [{:label, binary}]) => int => int
+Main.main/0[] | @309-324 | direct | Kernel.elem/2({int, binary}, int) => int | binary => int | binary
+Main.main/0[] | @309-328 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @314-320 | direct | Main.pair/0() => {int, binary} => {int, binary}
+Main.main/0[] | @349-395 | direct | IO.inspect/2(int, [{:label, binary}]) => int => int
+Main.main/0[] | @360-375 | direct | Kernel.elem/2({int, binary, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l}, int) => int | binary | :c | :d | :e | :f | :g | :h | :i | :j | :k | :l => int | binary | :c | :d | :e | :f | :g | :h | :i | :j | :k | :l
+Main.main/0[] | @360-379 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @365-371 | direct | Main.wide/0() => {int, binary, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l} => {int, binary, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l}
+Main.main/0[] | @400-443 | direct | IO.inspect/2(int | binary, [{:label, binary}]) => int | binary => int | binary
+Main.main/0[] | @411-424 | direct | Main.at/2({int, binary}, int) => int | binary => int | binary
+Main.main/0[] | @414-420 | direct | Main.pair/0() => {int, binary} => {int, binary}
+main/0[] | @455-466 | direct | Main.main/0() => int | binary => int | binary

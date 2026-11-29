@@ -2281,6 +2281,21 @@ impl Types {
         self.intern(d)
     }
 
+    /// The type of some field of `a`: the union of `tuple_field_type` over
+    /// every index a tuple of `a` has, `any` when `a` constrains no tuple.
+    pub fn tuple_any_field_type(&mut self, a: &Ty) -> Ty {
+        if tuple_axis_unconstrained(self.descr(a)) {
+            return self.any();
+        }
+        let arity = self.max_tuple_arity(a);
+        let mut out = self.none();
+        for index in 0..arity {
+            let field = self.tuple_field_type(a, index);
+            out = self.union(out, field);
+        }
+        out
+    }
+
     pub fn max_tuple_arity(&self, a: &Ty) -> usize {
         self.descr(a).max_tuple_arity()
     }

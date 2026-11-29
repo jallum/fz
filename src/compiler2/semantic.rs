@@ -876,6 +876,9 @@ pub struct ActivationAnalysis {
     /// Correlated rows already read by the activation analysis.
     pub input_rows: Vec<Vec<Ty>>,
     pub entry_reachability: EntryReachability,
+    /// The reachable clauses whose body can answer a value: a clause that
+    /// only raises is absent.
+    pub answering_clauses: Vec<u32>,
     /// The dispatch plans these inputs leave.
     pub(crate) trimmed: TrimmedPlans,
     pub reachable_entries: Vec<ControlEntryId>,

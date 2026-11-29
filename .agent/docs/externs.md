@@ -644,7 +644,7 @@ the pair is physical only: no fz tuple is built, and no declaration spells it.
   literal string: an interpolated one is refused. The exception is a module
   alias. `reason:` is optional, between the two: the atom of the Erlang reason
   a `catch` binds for the failure (`:badarith`); without one a `catch` binds
-  the struct. The tail takes one option, `raises:`, `delivers:` or `projects:` (below)
+  the struct. The tail takes one option, `raises:`, `delivers:`, `projects:` or `reads:` (below)
   (`parse_extern_option`). The parts ride the
   quoted extern map as `raises`, `reason` and `message`, and `decode_extern_fn`
   carries them on `FunctionSurface::extern_raises` as `ExternRaises`, with the
@@ -740,6 +740,35 @@ quoted extern map as `projects`, and `decode_extern_fn` carries it on
 `fz_bitstring_byte_extent`. The declaration changes no code: it lets a guard
 that compares the extern's result with an integer constant ask the property as
 a dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
+
+### A call that reads a field of its tuple argument
+
+An extern whose result is some field of the tuple it is given says so:
+
+```fz
+extern "fz" defp fz_tuple_elem(any, integer) :: any, reads: :field
+```
+
+`parse_extern_reads` accepts `:field`, the closed set `ExternReads` names. The
+property rides the quoted extern map as `reads`, and `decode_extern_fn` carries
+it on `FunctionSurface::extern_reads`. Argument 0 is the tuple and argument 1
+the index.
+
+The extern's return is the union of the tuple argument's fields
+(`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
+arity the type admits), or `any` when the argument constrains no tuple, so the
+declared `:: any` is only the physical lane. `activation_contract_return` in
+`jobs/semantic.rs` applies it. `lib/kernel.fz` marks `fz_tuple_elem`, which
+`Kernel.elem/2` calls once its guard has passed.
+
+A function that forwards to such an extern carries the property to its callers
+(`forwarded_read` in `jobs/semantic.rs`): its first clause body is a call of
+the extern with two of its own parameters as plain variables. At a call of that
+function with an integer constant for the index parameter, the result is
+narrowed to `tuple_field_type(T, N)`, field N of the argument's tuple type T
+(see [semantic authorities](semantic-authorities.md)). `Kernel.elem/2` is such a
+function; `:erlang.element/2` passes `index - 1`, which is no constant, so it
+answers the union.
 
 ### A call that delivers its argument
 
