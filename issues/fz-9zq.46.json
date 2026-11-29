@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-9zq.49",
     "fz-t93.37"
   ],
   "created": "2026-11-29T06:16:27Z",
@@ -13,5 +14,5 @@
   "status": "in_progress",
   "title": "A job's start count is a function of the program, not of wake order",
   "type": "bug",
-  "updated_at": "2026-11-29T12:12:23Z"
+  "updated_at": "2026-11-29T14:07:51Z"
 }
