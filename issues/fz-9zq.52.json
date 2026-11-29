@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.46"
+  ],
   "blocks": [],
   "created": "2026-11-29T14:14:16Z",
   "description": "Owner: fz-engine, after fz-9zq.46. Found while tracing #1147's 00862 +1 (fz-probes/zq46/rise/paper.md).\n\nEvidence:\n- In 00862, f96's two activations each run 3 times, discovering LoweredBody 482, 483 and 484 in turn.\n- Under the frontier rule, f96 discovers its callees one run at a time: 4 runs against the 3 that the rule removed.\n\nDone when:\n- f96 runs once in 00862 under the frontier rule.\n- No job pushes another job. The pull form applies: the job's waits name all of its callees at once.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An analysis asks for its callees' lowered bodies before its first run, not one run at a time",
   "type": "bug",
-  "updated_at": "2026-11-29T14:14:16Z"
+  "updated_at": "2026-11-29T14:14:17Z"
 }
