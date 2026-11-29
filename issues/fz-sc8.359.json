@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.354"
+  ],
   "created": "2026-11-29T23:01:30Z",
   "description": "Owner: Callables (callable transport); found by Elixir Parity during fz-sc8.354. Blocks fz-sc8.354's best shape (shape B, matches Elixir's own Stream; shape A, flatten kept, fixes the Stream.map bug but costs +525 derivations from the flatten branch where enum is any).\n\nA compiler fault on a VALID fz program, latent on develop (develop avoids it only through the Stream flatten branch).\nRepro (EP's scratchpad sc8354/: streamB.patch, streamB_min.exs, b7.interp.txt, b7.run.txt; EP sends the files to Callables): apply streamB.patch to lib/stream.fz, so Stream holds ONE composed fun and the impl recurses through Enumerable.reduce_while(enum, acc, compose(fun, reducer)) as Elixir's Stream does, no flatten branch. Then:\n  IO.inspect(Enum.take(%Stream{enum: %Stream{enum: [1, 2, 3], fun: \u0026(\u00261 + 1)}, fun: \u0026(\u00261 * 10)}, 2))\nrun: error[artifact/incomplete-semantic-plan]: compiler2 native lowering for root 0: native attempted to encode callable shape ShapeId(37) (CallableDescr { function: Some(FunctionId(227)), arity: 1, capture_layouts: [] }) for value None from Absent in Executable(...); callable values must be supplied by matching transport lanes or a published value seam; native executable lowering failed for index 29.\ninterp: function 225 entry 0 step evaluation failed: backend value 0 is unbound.\nEnum.to_list on the same shape works; only the reduce_while path fails. The same lib also fails the distiller with 'this read's base is not a map'.\nWhy valid: B's lib is type-correct; the literal is the struct shape the lib defines (01129 uses the same shape with funs:).\nDone when: the repro prints [20, 30] on three paths with the B shape applied, distiller green; a fixture pins the callable-through-protocol case independent of lib/stream.fz (so it holds once the lib changes). Evidence first (which seam supplies the Absent value), prediction of the trace, then propose before building.",
   "id": "fz-sc8.359",
