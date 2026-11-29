@@ -4,14 +4,16 @@
     "fz-sc8.332"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T21:38:48Z",
+  "close_reason": "Merged #1181 (776efac84)",
   "created": "2026-11-29T04:26:43Z",
   "description": "Follow-up to fz-sc8.332, approved by the user 2026-11-28 (\"Approved.\" on page https://claude.ai/artifact/T3ChZuuPrg5Jqgu62fbATR, relayed by Optimize). Owner: Optimize.\n\nOnce sc8.332's one field-read rule covers every struct field read, the fz_struct_get_field_ref extern has no callers. Delete it, along with its declaration and tests. See the page's removal ledger.\n\nDone when the effect is measured on the bench, cycles first; pins move only down; interp/JIT/AOT agree; docs are updated in the same commit.",
   "id": "fz-sc8.338",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "fz_struct_get_field_ref goes away",
   "type": "bug",
-  "updated_at": "2026-11-29T04:26:44Z"
+  "updated_at": "2026-11-29T21:38:48Z"
 }
