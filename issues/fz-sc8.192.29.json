@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T01:21:56Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "On a closed struct type, a key its schema lacks is a constant, and Map.fetch! of it is a compile-time diagnostic",
   "type": "feature",
-  "updated_at": "2026-11-29T01:21:56Z"
+  "updated_at": "2026-11-29T01:21:58Z"
 }
