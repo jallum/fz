@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T10:57:21Z",
+  "description": "Owner: fz-engine (the fz-9zq.23/.39 family). Proposed by JSON, as a blocker on #791 past fz-sc8.333.\n\nEvidence:\n- B\u0026C's probe A' rewrites all 21 rec_decode(decode, :x) reads as elem(decode, N), with none of the .333 code. On base 5e4ff518b (with #994) it gets past line 1568, then fails with return-did-not-converge on OtpJSON.continue/7. The accumulated JSON value keeps growing: {:continue, {binary, [μt. int | float | binary | ... {:object | :ok, μu. ...\n- JSON reproduced this; the probe is /Users/j5n/Workspace/fz-probes/s333/j/Ap.fz.\n- With the .333 prototype instead of A', the same failure shows on OtpJSON.unescape/9.\n\nDiagnosis: neither function reads the record, so narrowing the reads uncovers this rather than causing it. It is the fz-9zq.23 family: a recursive return whose type comes back beneath itself. #994's fold rule alone does not cover it, because A' ran with #994 and still diverged. Whether .23 plus .39 together cover it is open.\n\nDone when: Ap.fz (and #791's interp run, once fz-sc8.333 lands) passes OtpJSON.continue/7 and unescape/9 with a converged return type, proven by a fixture.",
+  "id": "fz-9zq.47",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "The JSON decoder's return type converges once its record reads are narrowed",
+  "type": "bug",
+  "updated_at": "2026-11-29T10:57:21Z"
+}
