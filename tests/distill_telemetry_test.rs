@@ -66,9 +66,29 @@ const TIED_ARGS: [&str; 3] = ["--top", "32", TIED_TRACE];
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-fn unique_temp_path(prefix: &str, suffix: &str) -> PathBuf {
-    let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    temp_dir().join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix))
+/// A path under the temp dir that is unique to this process and call, and that
+/// is removed (file or directory, and the object file a build leaves beside a
+/// binary) when it goes out of scope, so a test that panics leaves nothing for a
+/// recycled pid to collide with.
+struct ScratchPath(PathBuf);
+
+impl ScratchPath {
+    fn new(prefix: &str, suffix: &str) -> Self {
+        let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        Self(temp_dir().join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix)))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchPath {
+    fn drop(&mut self) {
+        let _ = remove_dir_all(&self.0);
+        let _ = remove_file(&self.0);
+        let _ = remove_file(self.0.with_extension("bin.o"));
+    }
 }
 
 fn expected_stdout() -> String {
@@ -154,19 +174,18 @@ fn run_runs_the_distiller_as_elixir_does() {
 /// The distiller built ahead of time prints exactly what elixir prints.
 #[test]
 fn build_links_the_distiller_that_prints_as_elixir_does() {
-    let binary = unique_temp_path("fz2_distiller", ".bin");
+    let scratch = ScratchPath::new("fz2_distiller", ".bin");
+    let binary = scratch.path();
     let build = Command::new(FZ2_BIN)
         .arg("build")
         .arg("-o")
-        .arg(&binary)
+        .arg(binary)
         .arg(SCRIPT)
         .output()
         .expect("invoke fz2 build");
     stdout_of_success(build, "fz2 build");
-    let run = Command::new(&binary).arg(TRACE).output();
-    let tied = Command::new(&binary).args(TIED_ARGS).output();
-    let _ = remove_file(&binary);
-    let _ = remove_file(binary.with_extension("bin.o"));
+    let run = Command::new(binary).arg(TRACE).output();
+    let tied = Command::new(binary).args(TIED_ARGS).output();
     let run = run.expect("run the built distiller");
     assert_prints_expected(&stdout_of_success(run, "the built distiller"), "the built distiller");
     // Rows that tie at the cut are the same rows elixir keeps, whatever order
@@ -334,16 +353,16 @@ fn ceiling_of(part: &str, base: u64, moves: &[CeilingMove]) -> (u64, String) {
 /// `.moves` file.
 #[test]
 fn the_distiller_compiles_inside_its_ceilings() {
-    let trace = unique_temp_path("fz2_distiller_compile", ".jsonl");
+    let scratch = ScratchPath::new("fz2_distiller_compile", ".jsonl");
+    let trace = scratch.path();
     let output = Command::new(FZ2_BIN)
         .arg("--log-telemetry")
-        .arg(&trace)
+        .arg(trace)
         .args(["interp", SCRIPT, TRACE])
         .output()
         .expect("invoke fz2 interp with telemetry");
     let stdout = stdout_of_success(output, "fz2 interp --log-telemetry");
-    let spend = read_compile_spend(&trace);
-    let _ = remove_file(&trace);
+    let spend = read_compile_spend(trace);
     assert_prints_expected(&stdout, "fz2 interp --log-telemetry");
 
     let measured = [
@@ -373,11 +392,11 @@ fn the_distiller_compiles_inside_its_ceilings() {
     );
 }
 
-fn ceiling_moves_dir(files: &[(&str, &str)]) -> PathBuf {
-    let dir = unique_temp_path("fz2_ceiling_moves", "");
-    create_dir(&dir).expect("create ceiling_moves dir");
+fn ceiling_moves_dir(files: &[(&str, &str)]) -> ScratchPath {
+    let dir = ScratchPath::new("fz2_ceiling_moves", "");
+    create_dir(dir.path()).expect("create ceiling_moves dir");
     for (name, text) in files {
-        write(dir.join(name), text).expect("write a moves file");
+        write(dir.path().join(name), text).expect("write a moves file");
     }
     dir
 }
@@ -391,8 +410,7 @@ fn moves_from_changes_in_flight_add_to_the_base() {
         ("fz-b.moves", "derivations -1\ndrives +1\n"),
         ("README.md", "derivations +1000\n"),
     ]);
-    let moves = read_ceiling_moves(&dir);
-    let _ = remove_dir_all(&dir);
+    let moves = read_ceiling_moves(dir.path());
     assert_eq!(
         ceiling_of("derivations", 100, &moves),
         (101, "100 +2 fz-a -1 fz-b".to_string())
@@ -407,5 +425,19 @@ fn moves_from_changes_in_flight_add_to_the_base() {
 #[should_panic(expected = "which is not a ceiling")]
 fn a_move_of_a_part_that_is_not_a_ceiling_is_refused() {
     let dir = ceiling_moves_dir(&[("fz-c.moves", "derivation +5\n")]);
-    read_ceiling_moves(&dir);
+    read_ceiling_moves(dir.path());
+}
+
+/// A test that panics while it holds a scratch directory leaves nothing behind,
+/// so a recycled pid's `create_dir` never meets a stale one.
+#[test]
+fn a_scratch_directory_is_removed_when_its_test_panics() {
+    let mut leaked = PathBuf::new();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let dir = ceiling_moves_dir(&[("fz-c.moves", "derivation +5\n")]);
+        leaked = dir.path().to_path_buf();
+        std::panic::resume_unwind(Box::new("the test body fails"));
+    }));
+    assert!(unwound.is_err(), "the body unwinds");
+    assert!(!leaked.exists(), "unwinding removed {}", leaked.display());
 }
