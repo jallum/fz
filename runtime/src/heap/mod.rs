@@ -76,6 +76,7 @@ mod gc;
 mod gift;
 mod grow_only;
 mod imp;
+mod map_entries;
 mod map_from_pairs;
 mod map_trie;
 mod map_view;

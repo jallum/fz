@@ -2,11 +2,11 @@ use super::imp::{BUDGET_FLOOR, MAJOR_GROWTH_FACTOR, split_guess};
 use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, AnyValueRefPacking, EMPTY_LIST, EMPTY_LIST_BITS, ListCons, ListLink,
-    ListTail, STRUCT_HEADER_NAMED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, binview_addr_from_tagged,
-    bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_set,
-    closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind, heap_kind_from_tagged,
-    heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count, map_entry,
-    map_size_for_count, object_size, struct_addr_from_tagged, struct_is_named, struct_schema_id,
+    ListTail, MAP_FLAT_MAX, STRUCT_HEADER_NAMED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind,
+    binview_addr_from_tagged, bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged,
+    closure_capture_set, closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind,
+    heap_kind_from_tagged, heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count,
+    map_entry, map_size_for_count, object_size, struct_addr_from_tagged, struct_is_named, struct_schema_id,
     struct_size_for_payload,
 };
 use crate::module_name::ModuleName;
@@ -3465,16 +3465,10 @@ fn a_destination_with_a_repeated_key_publishes_the_map_its_last_values_make() {
 
 #[test]
 fn map_publication_orders_keys_and_keeps_the_last_value_of_a_repeated_key_at_every_size() {
-    // Lists shorter than, equal to and longer than the stack buffer all give
-    // the same map: keys ascending, one entry per key, the last value kept.
-    for distinct in [
-        0usize,
-        1,
-        5,
-        imp::MAP_STACK_ENTRIES - 1,
-        imp::MAP_STACK_ENTRIES,
-        imp::MAP_STACK_ENTRIES + 7,
-    ] {
+    // Lists whose distinct keys number up to a flat map's limit, one more entry
+    // than that at the limit, all give the same map: keys ascending, one entry
+    // per key, the last value kept.
+    for distinct in [0usize, 1, 5, MAP_FLAT_MAX - 1, MAP_FLAT_MAX] {
         let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
         let mut entries: Vec<(AnyValue, AnyValue)> = (0..distinct as i64)
             .rev()

@@ -2,11 +2,11 @@
 //! whatever order they come in and however often a key repeats, and a value
 //! that is no list of pairs is told apart in the order OTP words it.
 
+use super::super::map_entries::map_entries_test::{assert_same_map, reference};
 use super::*;
-use crate::any_value::{AnyValueRef, ListCons, Stored, ValueKind, heap_word_addr, map_addr_from_tagged};
+use crate::any_value::{AnyValue, AnyValueRef, ListCons, Stored, ValueKind, heap_word_addr, map_addr_from_tagged};
 use crate::heap::deep_copy::deep_copy_any_value;
 use crate::heap::{Schema, SchemaRegistry};
-use crate::term::{NumericMode, TermComparator};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -27,22 +27,6 @@ fn pair_list(heap: &mut Heap, entries: &[(AnyValue, AnyValue)]) -> AnyValue {
 fn built(heap: &mut Heap, list: AnyValue) -> Result<AnyValueRef, PairListFault> {
     let bits = heap.alloc_map_from_pairs(Stored::of(list))?;
     Ok(AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(bits).expect("a map")).expect("a map ref"))
-}
-
-/// What the map-building path every other caller uses makes of the same entries.
-fn reference(heap: &mut Heap, entries: &[(AnyValue, AnyValue)]) -> AnyValueRef {
-    let bits = heap.alloc_map_slots(entries);
-    AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(bits).expect("a map")).expect("a map ref")
-}
-
-fn assert_same_map(heap: &Heap, left: AnyValueRef, right: AnyValueRef, context: &str) {
-    let schemas = heap.schemas_registry();
-    let schemas = schemas.borrow();
-    let value = |map: AnyValueRef| AnyValue::from_ref(map).expect("a map value");
-    let order = TermComparator::new(&heap.node, &schemas).compare(value(left), value(right), NumericMode::Strict);
-    assert!(order.is_eq(), "{context}: the maps differ");
-    let entries = |map| heap.map_view_entries(heap.expect_map_layout(map, "test"));
-    assert_eq!(entries(left), entries(right), "{context}: the entries are in one order");
 }
 
 fn int_pairs(keys: impl Iterator<Item = i64>) -> Vec<(AnyValue, AnyValue)> {

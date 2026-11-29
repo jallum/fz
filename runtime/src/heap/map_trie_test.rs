@@ -197,7 +197,7 @@ fn the_trie_of_a_key_set_does_not_depend_on_the_order_the_keys_arrived_in() {
 #[test]
 fn keys_with_equal_hashes_meet_in_a_collision_node_and_are_told_apart_by_equality() {
     let mut heap = heap();
-    let mut hashed: Vec<(u64, (AnyValue, AnyValue))> = (0..200i64)
+    let hashed: Vec<(u64, (AnyValue, AnyValue))> = (0..200i64)
         .map(|i| {
             (
                 ((i % 4) as u64) << 62 | (i % 20) as u64,
@@ -205,7 +205,7 @@ fn keys_with_equal_hashes_meet_in_a_collision_node_and_are_told_apart_by_equalit
             )
         })
         .collect();
-    let root = map_ref(heap.alloc_trie_hashed(&mut hashed));
+    let root = map_ref(heap.alloc_trie_hashed(&hashed));
     let hash_of: &dyn Fn(AnyValue) -> u64 = &|key| hashed.iter().find(|(_, e)| e.0.raw() == key.raw()).unwrap().0;
     assert_eq!(check_node(hash_of, root_addr(root), 0, 0), 200);
     for &(hash, (key, value)) in &hashed {
@@ -595,11 +595,11 @@ fn colliding_ops() -> KeyOps<'static> {
 }
 
 fn colliding_bulk(heap: &mut Heap, model: &BTreeMap<i64, i64>) -> AnyValueRef {
-    let mut hashed: Vec<_> = entries_of(model)
+    let hashed: Vec<_> = entries_of(model)
         .into_iter()
         .map(|e| (colliding_hash(e.0), e))
         .collect();
-    map_ref(heap.alloc_trie_hashed(&mut hashed))
+    map_ref(heap.alloc_trie_hashed(&hashed))
 }
 
 #[test]

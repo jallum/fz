@@ -1130,6 +1130,15 @@ key on a flat map of 32 entries makes one (`map_put_entry`), and a delete on a
 trie of 33 entries makes the flat array (`trie_delete`). Debug builds assert
 that no flat map is published with more than 32 entries.
 
+Entries that come in any order, with a key possibly repeated (`alloc_map_slots`,
+`alloc_map_refs_bits`, `alloc_map_from_pairs` and a build destination of more than
+32 entries), all end in `runtime/src/heap/map_entries.rs`. Up to 32 entries are
+ordered in a stack array by the cheapest comparison their keys allow and written
+into one flat map; more are sorted by key hash, a repeated key being a run of equal
+hashes, and become a trie, or the flat map when the repeats leave 32 or fewer. In
+both the last value of a repeated key wins. `alloc_bulk_map_entries` takes entries
+already in key order with no repeat and sorts nothing.
+
 Put and delete on a trie (`trie_put`, `trie_delete` in
 `runtime/src/heap/map_trie.rs`) copy the nodes on the path from the root to the
 slot the key's hash names, and share every other node by pointer. A put

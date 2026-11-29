@@ -50,10 +50,6 @@ pub(super) const MAJOR_GROWTH_FACTOR: usize = 2;
 /// in this many before a collection is due, and its tip is this large.
 pub(super) const BUDGET_FLOOR: usize = 4096;
 
-/// Map entry lists up to this length are normalized without a heap vector.
-/// It is the longest the standard stable sort orders without allocating.
-pub(super) const MAP_STACK_ENTRIES: usize = 20;
-
 // Pure reads that need no heap state. Reading a list head/tail or a
 // closure capture is a dereference of the self-describing value pointer, so these
 // are free functions (the `Heap::read_*` methods below delegate). BIFs call them
@@ -717,7 +713,7 @@ impl Heap {
 
     /// Publish a map, normalizing its strict structural keys exactly once.
     pub fn alloc_map_refs_bits(&mut self, entries: &[(AnyValueRef, AnyValueRef)]) -> u64 {
-        self.publish_map_entries(entries.iter().map(|&(key, value)| {
+        self.alloc_map_unordered(entries.iter().map(|&(key, value)| {
             (
                 AnyValue::from_ref(key).expect("map key"),
                 AnyValue::from_ref(value).expect("map value"),
@@ -726,29 +722,7 @@ impl Heap {
     }
 
     pub fn alloc_map_slots(&mut self, entries: &[(AnyValue, AnyValue)]) -> u64 {
-        self.publish_map_entries(entries.iter().copied())
-    }
-
-    /// Entries up to `MAP_STACK_ENTRIES` are normalized in a stack buffer; a
-    /// larger list is collected once. The buffer stays within the length the
-    /// standard stable sort handles without allocating.
-    fn publish_map_entries(&mut self, entries: impl ExactSizeIterator<Item = (AnyValue, AnyValue)>) -> u64 {
-        let len = entries.len();
-        if len <= MAP_STACK_ENTRIES {
-            let mut buffer = [(AnyValue::int(0), AnyValue::int(0)); MAP_STACK_ENTRIES];
-            for (slot, entry) in buffer.iter_mut().zip(entries) {
-                *slot = entry;
-            }
-            self.publish_normalized_map_entries(&mut buffer[..len])
-        } else {
-            let mut collected: Vec<_> = entries.collect();
-            self.publish_normalized_map_entries(&mut collected)
-        }
-    }
-
-    fn publish_normalized_map_entries(&mut self, entries: &mut [(AnyValue, AnyValue)]) -> u64 {
-        let count = self.normalize_map_entries(entries);
-        self.alloc_bulk_map_entries(&entries[..count])
+        self.alloc_map_unordered(entries.iter().copied())
     }
 
     /// Publish entries in key order with no key repeated, as a trie when there
@@ -759,24 +733,6 @@ impl Heap {
         } else {
             self.alloc_ordered_map_entries(entries.iter().copied())
         }
-    }
-
-    /// Sort the entries by strict structural key and merge equal keys, the
-    /// last value winning. Answers how many leading entries remain.
-    fn normalize_map_entries(&self, entries: &mut [(AnyValue, AnyValue)]) -> usize {
-        let schemas = self.schemas.borrow();
-        let comparator = TermComparator::new(&self.node, &schemas);
-        entries.sort_by(|a, b| comparator.key_order_of(a.0, b.0));
-        let mut kept = 0;
-        for index in 1..entries.len() {
-            if comparator.key_order_of(entries[index].0, entries[kept].0).is_eq() {
-                entries[kept].1 = entries[index].1;
-            } else {
-                kept += 1;
-                entries[kept] = entries[index];
-            }
-        }
-        if entries.is_empty() { 0 } else { kept + 1 }
     }
 
     /// A flat map of `size` bytes whose first word is `header`, and nothing
@@ -938,8 +894,8 @@ impl Heap {
         let (capacity, filled, kind) = unsafe { map_destination_state(dest) };
         match kind {
             MapDestinationKind::Build if filled > MAP_FLAT_MAX => {
-                let mut entries: Vec<_> = (0..filled).map(|i| unsafe { map_entry(dest, i) }).collect();
-                return Some(map_bits_ref(self.publish_normalized_map_entries(&mut entries)));
+                let entries: Vec<_> = (0..filled).map(|i| unsafe { map_entry(dest, i) }).collect();
+                return Some(map_bits_ref(self.alloc_map_unordered(entries.into_iter())));
             }
             MapDestinationKind::Build => {
                 let count = self.normalize_destination_entries(dest, capacity, filled);

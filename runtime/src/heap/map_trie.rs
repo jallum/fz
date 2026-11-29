@@ -36,7 +36,7 @@ use std::cmp::Ordering;
 use std::mem::MaybeUninit;
 use std::ptr::write;
 
-type Entry = (AnyValue, AnyValue);
+pub(super) type Entry = (AnyValue, AnyValue);
 
 /// What places keys in a trie and tells them apart: a hash, and an order
 /// whose equal keys are one key.
@@ -249,19 +249,18 @@ impl Heap {
             entries.len() > MAP_FLAT_MAX,
             "a trie holds more than {MAP_FLAT_MAX} entries"
         );
-        let mut hashed: Vec<_> = entries.iter().map(|&entry| (self.key_hash(entry.0), entry)).collect();
-        self.alloc_trie_hashed(&mut hashed)
+        let hashed: Vec<_> = entries.iter().map(|&entry| (self.key_hash(entry.0), entry)).collect();
+        self.alloc_trie_hashed(&hashed)
     }
 
     /// A trie placing each entry by the hash it is given. Entries whose hashes
     /// are equal share a collision node.
-    pub(super) fn alloc_trie_hashed(&mut self, hashed: &mut [(u64, Entry)]) -> u64 {
-        hashed.sort_unstable_by_key(|&(hash, _)| hash);
-        self.alloc_trie_sorted(hashed)
+    pub(super) fn alloc_trie_hashed(&mut self, hashed: &[(u64, Entry)]) -> u64 {
+        self.alloc_trie_sorted(&sorted_by_hash(hashed))
     }
 
     /// A trie of entries already sorted by hash.
-    fn alloc_trie_sorted(&mut self, hashed: &[(u64, Entry)]) -> u64 {
+    pub(super) fn alloc_trie_sorted(&mut self, hashed: &[(u64, Entry)]) -> u64 {
         heap_object_word(self.alloc_trie_level(hashed, 0), ValueKind::MAP)
     }
 
@@ -287,17 +286,6 @@ impl Heap {
             }
         }
         hashed.truncate(kept);
-    }
-
-    /// The map of entries sorted by hash that repeat no key: a trie, or the
-    /// flat array when no more than `MAP_FLAT_MAX` remain.
-    pub(super) fn alloc_hashed_entries(&mut self, hashed: &mut [(u64, Entry)]) -> u64 {
-        if hashed.len() > MAP_FLAT_MAX {
-            return self.alloc_trie_sorted(hashed);
-        }
-        let mut entries: Vec<Entry> = hashed.iter().map(|&(_, entry)| entry).collect();
-        self.sort_entries_by_key(&mut entries);
-        self.alloc_ordered_map_entries(entries.into_iter())
     }
 
     /// The node for entries, sorted by hash, that agree on the hash bits above
@@ -519,7 +507,7 @@ impl Heap {
         self.alloc_map_node(map_collision_header_word(entries.len()), entries, &[])
     }
 
-    /// Order entries that have no key repeated by their keys.
+    /// Order the entries of a collision node, which have no key repeated, by their keys.
     pub(super) fn sort_entries_by_key(&self, entries: &mut [Entry]) {
         let schemas = self.schemas.borrow();
         let comparator = TermComparator::new(&self.node, &schemas);
