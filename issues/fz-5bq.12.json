@@ -14,5 +14,5 @@
   "status": "open",
   "title": "A closure given to Enum.reduce over a decoded list of maps is not refused by map_size's spec",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:26Z"
+  "updated_at": "2026-11-29T23:42:46Z"
 }
