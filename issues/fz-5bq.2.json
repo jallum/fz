@@ -4,14 +4,16 @@
     "fz-sc8.341"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T20:27:31Z",
+  "close_reason": "Merged as #1170 (a96faaa33).",
   "created": "2026-11-29T04:27:13Z",
   "description": "File: lib/kernel.fz (69 any lines, develop 53982a08d).\n\nThe rule and the done-when are in the parent epic.",
   "id": "fz-5bq.2",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Kernel's specs say any only where Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-29T16:17:57Z"
+  "updated_at": "2026-11-29T20:27:31Z"
 }
