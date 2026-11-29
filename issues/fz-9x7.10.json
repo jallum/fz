@@ -15,11 +15,15 @@
     {
       "text": "Reopened: the close rested on one passing push run (e81f9ed52, run 43724531150). Make Distiller Fast reports the coverage step is marginal, not fixed: push runs at 69812eaf9, a2dfed67b, 15fab8849 and 11af189c5 passed while runs before and after failed on 01254 and 01294 interp with 'exceeded 20s of CPU (wall 20.3s)'; locally instrumented 01254 fell 77.0G -\u003e 74.9G (#633) -\u003e 72.1G (#637) instructions, so nothing regressed. One green run at a margin is not evidence of 'Done when'. Whether the fix is the limit or smaller fixtures is with the user.",
       "timestamp": "2026-11-15T19:33:14Z"
+    },
+    {
+      "text": "Folded from fz-9x7.45.12 (Callables, 2026-11-29): 01376 interp exceeds 20 s CPU in develop's coverage step in at least 20 of the last 40 develop runs, from before #1122 (e.g. 46171518193 354f968f8, 46193066652 7b314dbf3, 46211630264 ec39b9150, 46212672484 fa25d6061). Develop's last 40 runs: 32 failed, 7 succeeded, 1 cancelled. Coverage build, 3 interleaved runs, bb4b55182 vs 7069367ce: user 5.13/4.93/5.49 s vs 5.05/5.18/5.41 s; instructions median 91.70 G vs 91.90 G (+0.2%); not a #1122 regression. Runner speed varies (matrix 1,080 s green vs 1,356 s red). Same band, intermittent: 01281, 01294, 01166, 02033 interp. Raised to P1: develop's coverage step is red in most runs.",
+      "timestamp": "2026-11-29T05:58:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Interpreter and build fixtures fit the coverage job's 20 s CPU limit",
   "type": "bug",
-  "updated_at": "2026-11-29T03:08:14Z"
+  "updated_at": "2026-11-29T05:58:45Z"
 }
