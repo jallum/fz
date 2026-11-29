@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.192.28"
+  ],
   "blocks": [],
   "created": "2026-11-29T00:28:23Z",
   "description": "Step 3 of the fz-sc8.192.28 plan page (https://claude.ai/artifact/1k6t6tLL2CgDFjv7cTE9z5). The user approved it on 2026-11-28, relayed by JSON.\n\nWhy: a single-key read whose type is unknown at compile time still goes through four runtime functions. The whole Map.get path is 196 instructions, against a hand floor of 10:\n\n| Function | Instructions |\n|---|---|\n| fz_matcher_map_get_ref | 44 |\n| map_view_get | 38 |\n| locate_struct_key | 82 |\n| read_struct_field_ref_at | 32 |\n\nIt carries two known costs from fz-sc8.192.21:\n- The RefCell borrow flag in StructReadings::locate: 7 instructions traced, about 10 measured.\n- A 30-instruction atom-key decode in locate.\n\nWhat:\n- One runtime function replaces the four-function chain.\n- A per-call-site schema table (FLOOR.md section 4.4).\n- Readings are read without a RefCell.\n\nFirst step: a census of unknown-typed call sites, which JSON brings back before building.\n\nDone when:\n- There is one function on the path, with an instruction-by-instruction ledger against /Users/j5n/Workspace/fz-otp-json/probes/struct-floor/FLOOR.md.\n- The bench judges it.\n- interp, JIT and AOT agree.\n- No pin rises.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A single-key read of unknown type is one runtime function, with a per-site schema table and no RefCell on its path",
   "type": "task",
-  "updated_at": "2026-11-29T00:28:23Z"
+  "updated_at": "2026-11-29T00:28:24Z"
 }

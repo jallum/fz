@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-sc8.192.21"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.192.28.1"
+  ],
   "created": "2026-11-28T22:06:43Z",
   "description": "Step 1 of the fz-sc8.192.28 plan page (https://claude.ai/artifact/1k6t6tLL2CgDFjv7cTE9z5). The user approved steps 1-3 on 2026-11-28, relayed by JSON. The later step, \"a struct type implies the struct layout\" (after fz-sc8.288), is not approved and stays a proposal on the page.\n\nPlan of the approved steps:\n- Step 1 is this ticket.\n- Step 2 (a known plain map) is fz-sc8.192.22.\n- Step 3 (an unknown type) is the child fz-sc8.192.28.1.\n\nWhy: once a struct has one map reading per schema (fz-sc8.192.21), the operations that read a struct as a map should cost no more than a plain map of the same size, and should reach a hand-written floor. Floors are in /Users/j5n/Workspace/fz-otp-json/probes/struct-floor/FLOOR.md, in instructions per operation. For example, Map.get on an unproven struct is 10 and Map.has_key? is 8.\n\nWhat: on a known struct with a literal atom key, these lower to the existing inline slot read (lower_struct_slot):\n- Map.get/2 and /3\n- Map.fetch!\n- Map.has_key?\n- map patterns\n\nA key the schema lacks becomes a constant:\n\n| Operation | Result |\n|---|---|\n| Map.get | nil |\n| Map.has_key? | false |\n| A pattern | fails |\n| Map.fetch! | a compile-time diagnostic, because the fault is proven |\n\nDone when:\n- Each of these operations on a known struct runs as its FLOOR.md hand-written sequence, or with a named, justified difference per instruction.\n- The bench (slot via the Coordinator) judges it.\n- interp, JIT and AOT agree, with fixtures in JSON's 02140-02159 block.\n- No pin rises.",
   "id": "fz-sc8.192.28",
@@ -13,5 +15,5 @@
   "status": "in_progress",
   "title": "A literal-key read of a known struct is its inline slot read, and a key its schema lacks is a constant",
   "type": "task",
-  "updated_at": "2026-11-29T00:28:23Z"
+  "updated_at": "2026-11-29T00:28:24Z"
 }
