@@ -517,7 +517,9 @@ RawInt   -> ValueRef : box_int_for_any   (placed in place: native_codegen/scalar
 RawF64   -> ValueRef : box_float_for_any (placed in place when finite)
 RawAtom  -> ValueRef : box_atom_for_any (one `or` of the id with the atom tag)
 Condition-> ValueRef : select true/false atom, then box
-Stored   -> ValueRef : fz_stored_ref (boxes an int or float; a heap kind is its rebuilt ref)
+Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word under its kind bits, inline;
+                       an int, float or reference is boxed by fz_stored_ref; any other kind is refused by it;
+                       a kind known only at run time is one mask test, the runtime call in a cold block
 RawInt/RawF64/RawAtom -> Stored : the word and a constant kind; no box
 ValueRef -> Stored : the ref's payload and kind, read from the ref
 ValueRef -> RawInt/RawF64/RawAtom : unbox via the ref API

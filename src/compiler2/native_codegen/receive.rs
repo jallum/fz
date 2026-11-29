@@ -37,6 +37,7 @@
 //! Production codegen consumes the cached AST-free `PatternDispatchPlan`
 //! attached to `Term::ReceiveMatched`; it does not rebuild source clauses.
 
+use super::fn_ctx::stored_ref_of;
 use super::value::CodegenValue;
 use crate::ast::BitType;
 use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins, DispatchLeaf};
@@ -70,9 +71,9 @@ use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_binary_equals_literal, fz_bitstring_byte_size_of, fz_box_float_for_any, fz_box_int_for_any,
     fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_map_is_map, fz_map_named_schema_ref, fz_map_size_of,
-    fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref, fz_struct_get_field_ref,
-    fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float,
-    fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_struct_get_field_ref, fz_struct_is_named_ref,
+    fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque,
+    fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use std::cell::RefCell;
 
@@ -474,7 +475,7 @@ fn emit_receive_value_ref<M: cranelift_module::Module>(
             Ok(body.sole_result(call))
         }
         CodegenValue::RawAtom(raw) => Ok(immediate_ref_word(body.b, raw, ValueKind::ATOM)),
-        CodegenValue::Stored { word, kind } => Ok(runtime_call1!(body, fz_stored_ref, [ctx.process, word, kind])),
+        CodegenValue::Stored { word, kind } => Ok(stored_ref_of(body, ctx.process, word, kind)),
         CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
     }
 }
