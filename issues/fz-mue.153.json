@@ -4,14 +4,16 @@
   "blocks": [
     "fz-mue.78"
   ],
+  "closed_at": "2026-11-29T19:32:49Z",
+  "close_reason": "Won't do (user, 2026-11-29). unless/2 is soft-deprecated in Elixir: kernel.ex:4095-4096 has @doc deprecated: \"Use if/2 instead\" and a TODO to deprecate it in v1.22. fz leaves it unresolved. Measured before closing: a 10-line decode arm next to if's in quoted_function.rs gave Elixir's results for all four forms on all three paths, so it's cheap if ever wanted.",
   "created": "2026-11-29T16:15:08Z",
   "description": "Owner: Elixir Parity. Found by the fz-sc8.82 builder while writing fixture 02164.\n\n- unless/2 is an unresolved direct runtime callee in fz. Elixir accepts it.\n- lib/kernel.fz has no unless definition.\n- The builder dropped the unless line from 02164. It belongs in this ticket's fixture instead.\n- Not yet checked: whether unless ... else, and the keyword form unless x, do: ..., behave differently.\n\nDistinct from fz-mue.78, which is about Macro.expand expanding if/unless. This ticket is about unless existing at all. fz-mue.78 builds on it.\n\nDone when:\n- unless with a do block, with an else branch, and in keyword form (do:/else:) gives Elixir's results on all three paths, in an oracle fixture.\n- A condition proven truthy or falsy behaves as if does.",
   "id": "fz-mue.153",
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "unless/2 compiles, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T16:15:11Z"
+  "updated_at": "2026-11-29T19:32:49Z"
 }
