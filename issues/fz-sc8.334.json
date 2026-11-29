@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:04:31Z",
+  "description": "Found by JSON, 2026-11-28, while researching fz-sc8.333. Not on #791's path.\n\nToday fz declares wider @specs for the tuple functions than Elixir and Erlang do:\n\n| Function | fz now | Upstream |\n|---|---|---|\n| Kernel.elem | (any, any) :: any | (tuple, non_neg_integer) :: term |\n| Kernel.put_elem | (any, any, any) :: tuple | (tuple, non_neg_integer, term) :: tuple |\n| Kernel.tuple_size | (any) :: integer | (tuple) :: non_neg_integer |\n| :erlang.element | (integer, tuple) :: any | (pos_integer, tuple) :: term |\n| :erlang.setelement | (any, any, any) :: tuple | (pos_integer, tuple, term) :: tuple |\n| :erlang.binary_to_float | (binary) :: float | same (already correct) |\n\nUpstream sources: ../elixir kernel.ex lines 1498, 1974 and 1991; ../otp erlang.erl lines 7002, 7191 and 9007.\n\nWhy: fz's admission rule refuses a call at compile time when an argument is proven wholly outside the domain. With the `any` domains, elem(:x, 0) and put_elem(:x, 0, 1) compile and then raise at run time, which breaks the user rule \"proven fault =\u003e compile-time diagnostic\". An argument typed `any` still reaches the non-tuple clauses and raises exactly as Elixir does. Research should confirm that Elixir 1.19's type checker flags elem on a non-tuple.\n\nPrecision cost: none. non_neg_integer and pos_integer resolve to integer (src/compiler2/resolve.rs:113).\n\nExtern: fz_tuple_elem(any, integer) should declare tuple, as fz_tuple_size(tuple) and fz_tuple_put(tuple, ...) already do.\n\nThis is not a fix for fz-sc8.333: a @spec cannot name \"field i of this tuple\", so sc8.333 comes from element's body, not its spec.\n\nDone when:\n- a fixture compares against Elixir on interp, JIT and AOT;\n- a refusal fixture covers a literal non-tuple argument;\n- no existing fixture relied on the wide domain;\n- pins move only down;\n- docs are updated in the same commit.\n\nBlocked by fz-sc8.333 because both change the same lib lines.",
+  "id": "fz-sc8.334",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "The tuple functions' @specs name Elixir's and Erlang's own domains",
+  "type": "bug",
+  "updated_at": "2026-11-29T04:04:31Z"
+}
