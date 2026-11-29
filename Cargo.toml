@@ -9,9 +9,10 @@ members = ["fixture-metadata", "runtime", "crates/fz-engine"]
 
 [workspace.lints.rust]
 # `runtime` uses `cfg(loom)` to swap in loom's synchronization primitives for
-# model checking. Teach the whole workspace that this cfg is intentional so the
-# runtime can inherit the workspace lint contract without a crate-local carveout.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+# model checking, and `cargo llvm-cov` sets `cfg(coverage)`. Teach the whole
+# workspace that these cfgs are intentional so the runtime can inherit the
+# workspace lint contract without a crate-local carveout.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(coverage)'] }
 
 [workspace.lints.clippy]
 redundant_clone = "warn"

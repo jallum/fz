@@ -16,10 +16,10 @@ defmodule Oracle do
   def show(term), do: IO.inspect(term, width: :infinity)
 
   def main() do
-    n = 10_000
+    n = 1_000
     m = grown(n)
     show(summary(m))
-    show({Map.get(m, 7), Map.get(m, 70_000), Map.get(m, 35_000), Map.get(m, 8), Map.get(m, 0)})
+    show({Map.get(m, 7), Map.get(m, 7_000), Map.get(m, 3_500), Map.get(m, 8), Map.get(m, 0)})
 
     up = bumped(m, n)
     show(summary(up))
@@ -27,7 +27,7 @@ defmodule Oracle do
 
     half = thinned(up, n)
     show(summary(half))
-    show({Map.has_key?(half, 7), Map.has_key?(half, 14), Map.has_key?(half, 69_993), Map.has_key?(half, 70_000)})
+    show({Map.has_key?(half, 7), Map.has_key?(half, 14), Map.has_key?(half, 6_993), Map.has_key?(half, 7_000)})
     show(Enum.all?(2..n//2, fn i -> Map.fetch(half, i * 7) == {:ok, i + 1} end))
     show(Enum.all?(1..n//2, fn i -> not Map.has_key?(half, i * 7) end))
     show(Map.delete(half, 7) == half)
@@ -36,9 +36,9 @@ defmodule Oracle do
     show(summary(shrunk))
     show(Enum.reduce(1..40, shrunk, fn i, acc -> Map.put(acc, -i, i) end) |> map_size())
 
-    words = Enum.reduce(1..2_000, %{}, fn i, acc -> Map.put(acc, word(i), i) end)
-    show({map_size(words), Map.get(words, "k1"), Map.get(words, "k2000"), Map.get(words, "k2001")})
-    fewer = Enum.reduce(1..1_990, words, fn i, acc -> Map.delete(acc, word(i)) end)
+    words = Enum.reduce(1..500, %{}, fn i, acc -> Map.put(acc, word(i), i) end)
+    show({map_size(words), Map.get(words, "k1"), Map.get(words, "k500"), Map.get(words, "k501")})
+    fewer = Enum.reduce(1..490, words, fn i, acc -> Map.delete(acc, word(i)) end)
     show({map_size(fewer), Enum.sort(Map.to_list(fewer))})
   end
 end

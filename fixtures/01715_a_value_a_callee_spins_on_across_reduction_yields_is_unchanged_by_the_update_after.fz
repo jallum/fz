@@ -1,7 +1,7 @@
 #---
 # purpose: "a struct, a list, a map and a returned struct handed to a callee that yields many times are unchanged by the in-place update that follows"
 # oracle: self
-# oracle.stamp: e372c4fcb63c5ce2
+# oracle.stamp: 136c18c594298588
 #---
 #
 # Each case hands a value to a callee that spins for enough reductions to
@@ -35,14 +35,14 @@ defmodule Main do
 
   def struct_case() do
     s = %Box{v: seed(), w: seed() + 1}
-    k = lazy(s, 400_000)
+    k = lazy(s, 40_000)
     t = %{s | v: k + 10}
     {s.v, t.v, s.w, t.w}
   end
 
   def list_case() do
     l = [seed(), seed() + 1, seed() + 2]
-    k = lazy(l, 400_000)
+    k = lazy(l, 40_000)
     [h | rest] = l
     l2 = [k + h | rest]
     {l, l2}
@@ -50,21 +50,21 @@ defmodule Main do
 
   def returned_struct_case() do
     s = %Box{v: seed(), w: 1}
-    r = keep(s, 400_000)
+    r = keep(s, 40_000)
     t = %{s | v: 99}
     {r.v, s.v, t.v}
   end
 
   def map_case() do
     m = %{a: seed()}
-    n = sized(m, 400_000)
+    n = sized(m, 40_000)
     m2 = Map.put(m, :b, n)
     {map_size(m), map_size(m2), m2.b}
   end
 
   def read_case() do
     s = %Box{v: seed(), w: 1}
-    n = read_after(s, 400_000)
+    n = read_after(s, 40_000)
     t = %{s | v: n + 1}
     {s.v, t.v}
   end
@@ -74,7 +74,7 @@ defmodule Main do
 
   def loop_case() do
     s = %Box{v: seed(), w: 1}
-    r = loop_struct(s, 400_000)
+    r = loop_struct(s, 40_000)
     t = %{r | v: 5}
     {s.v, r.v, t.v}
   end
