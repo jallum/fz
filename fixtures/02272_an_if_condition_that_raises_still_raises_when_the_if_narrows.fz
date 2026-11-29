@@ -1,0 +1,16 @@
+#---
+# purpose: "an if condition that raises raises Elixir's error: narrowing the branches by the condition does not stop it from running"
+# expect: abort
+# oracle: self
+# oracle.stamp: 607e80eec1890cb8
+#---
+defmodule Main do
+  def positive_head(x), do: if(is_list(x) and hd(x) > 0, do: :positive, else: :other)
+
+  def main() do
+    IO.inspect(positive_head([1]), label: "one")
+    IO.inspect(positive_head(Enum.filter([1, 2], fn n -> n > 2 end)), label: "none")
+  end
+end
+
+Main.main()

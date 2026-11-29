@@ -1492,6 +1492,7 @@ fn collect_entry_live_demands(
             cond,
             then_entry,
             else_entry,
+            ..
         } => {
             note_live_demand(facts, out, &mut live, *cond, RuntimeDemand::whole());
             merge_live_demands(

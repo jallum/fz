@@ -395,7 +395,7 @@ def name(a1, ..., an), do: body
 ```
 
 An fz guard calls a pure function through the guard check
-(`collect_requirements` and `walk_guard_calls`, `jobs/dispatch.rs`), so a call
+(`Requirements` and `walk_guard_calls`, `jobs/dispatch.rs`), so a call
 to `name` stands in a guard or outside one. A body that raises fails the guard
 that calls it, and raises its own error outside a guard.
 

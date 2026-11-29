@@ -1,0 +1,15 @@
+#---
+# purpose: "an if whose do: branch needs a tuple compiles and returns its else: value for an integer, because that branch cannot run for it"
+# oracle: self
+# oracle.stamp: 1c0d7d6d28feaaab
+#---
+defmodule Main do
+  def size_or_zero(x), do: if(is_tuple(x), do: tuple_size(x), else: 0)
+
+  def main() do
+    IO.inspect(size_or_zero(5), label: "integer")
+    IO.inspect(size_or_zero({1, 2}), label: "tuple")
+  end
+end
+
+Main.main()

@@ -768,7 +768,7 @@ one `PatternGuardExpr::Fails` node, made in `guard_expr_from_ast` for an extern
 returning `none` and for a helper whose every body is itself `Fails`: the callee
 is resolved before its arguments, so they are never built and no evaluator
 lowers them. The walk that gathers what a guard function's reification needs
-(`collect_requirements`, `jobs/dispatch.rs`) follows the same order: it asks
+(`Requirements`, `jobs/dispatch.rs`) follows the same order: it asks
 whether the callee only aborts (`only_aborts`) before it looks at the arguments,
 so an aborting call's arguments may be anything, a struct literal or a call to
 an impure function included, and name no requirement. A function's domain is
@@ -826,6 +826,38 @@ other pair asks `fz_value_eq_widening_ref`, the comparator the
 interpreter and body lowering use for the `==` operator, so `1 == 1.0` and
 `0.0 == -0.0` hold. A pinned match and a literal pattern use `Equality::Strict`
 (`fz_value_eq_ref`, with the same binary test), which tells `1` from `1.0`.
+
+### Whether an expression can be a guard
+
+One query answers it: `Requirements` (`jobs/dispatch.rs`) walks a helper's
+clauses, or an expression written in place, and either gathers the facts
+reifying it reads and waits on (`GuardNeeds`) or names why it cannot
+(`Unreifiable`): an expression a guard cannot evaluate, a call that is no
+function, or a cycle. `reify_guard_dispatch` raises its diagnostic from the
+reason; every other asker reads the reason and goes on.
+
+### An `if` narrows as a two-row guard dispatch
+
+An `if` narrows each branch by its condition as a guard clause narrows its
+body. The lowering builds a `BranchTest` beside the condition: a dispatch over
+the names the condition reads, whose row 0 is `names when cond` and whose row 1
+is the wildcard. `LoweredTail::If` carries it as `test`. Analysis reads it
+(`analyze_tail`): outcome 0 types the `do:` branch with the inputs the guard
+proved, outcome 1 types the `else:` branch with what the guard left, and a
+branch no input reaches is not analyzed, so `if is_tuple(x), do: tuple_size(x)`
+with an integer `x` is not a compile error. The test is never executed; the
+condition runs as written, so a condition that raises raises.
+
+A test is built only when `branch_test_needs` (`jobs/branch_test.rs`) finds the
+condition:
+
+- boolean-shaped: comparisons, `and`, `or`, `not` and type predicates, so its
+  truth is its guard's;
+- asking a name its type: a type predicate, resolved through the namespace and
+  not by its spelling, applied to a variable. An equality or a comparison
+  leaves every name as typed, so a test for it would only be run; and
+- reifiable as a guard by `Requirements`, so a condition that calls an impure
+  function compiles unnarrowed and raises no guard diagnostic.
 
 ### Receive Guards Run On The Sender
 

@@ -1,0 +1,28 @@
+#---
+# purpose: "an if narrows its branches by a type test in its condition, so a value drawn from a list of integers and tuples is a tuple in the branch that tests for one"
+# oracle: self
+# oracle.stamp: 26800b0728890afd
+#---
+defmodule Main do
+  @spec tuple_or_no(integer() | {integer()}) :: :no | {integer()}
+  def tuple_or_no(x), do: if(is_tuple(x) and tuple_size(x) > 0, do: x, else: :no)
+
+  @spec first_or_self(integer() | {integer()}) :: integer()
+  def first_or_self(x), do: if(is_tuple(x), do: elem(x, 0), else: x)
+
+  @spec successor_or_first(integer() | {integer()}) :: integer()
+  def successor_or_first(x), do: if(not is_tuple(x), do: x + 1, else: elem(x, 0))
+
+  @spec first_or_minus_one(integer() | {integer()}) :: integer()
+  def first_or_minus_one(x), do: if(is_tuple(x) or is_integer(x), do: first_or_self(x), else: -1)
+
+  def main() do
+    mixed = [3, {7}]
+    IO.inspect(Enum.map(mixed, &tuple_or_no/1), label: "tuple_or_no")
+    IO.inspect(Enum.map(mixed, &first_or_self/1), label: "first_or_self")
+    IO.inspect(Enum.map(mixed, &successor_or_first/1), label: "successor_or_first")
+    IO.inspect(Enum.map(mixed, &first_or_minus_one/1), label: "first_or_minus_one")
+  end
+end
+
+Main.main()

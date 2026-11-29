@@ -43,11 +43,7 @@ fn a_pruned_body_answers_only_for_the_call_sites_it_kept() {
             entry: root,
         }],
         vec![
-            entry(LoweredTail::If {
-                cond: ValueId::from_u32(0),
-                then_entry: dropped,
-                else_entry: kept,
-            }),
+            entry(LoweredTail::branch(ValueId::from_u32(0), dropped, kept)),
             entry(call(0, 1)),
             entry(call(1, 2)),
         ],

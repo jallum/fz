@@ -30,10 +30,10 @@ use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
 
 use super::super::body::{
-    BodyTables, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
-    DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody, LoweredClause,
-    LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite, OutcomeArgument, ReceiveAfter,
-    SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
+    BodyTables, BranchTest, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId,
+    ControlEntryOrigin, DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize,
+    LoweredBody, LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite,
+    OutcomeArgument, ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
 };
 use super::super::code::SourceOwner;
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
@@ -43,6 +43,7 @@ use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::quoted_expander::{emit_surface_read_error, is_compiler_define_call};
 use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError};
 use super::super::world::World;
+use super::branch_test::branch_test_needs;
 use super::dispatch::{
     collect_guard_calls_in_expr, hoist_zero_argument_guard_calls, resolve_guard_callee, resolve_guard_callee_checked,
 };
@@ -331,6 +332,7 @@ enum ExprStep {
         cond: ValueId,
         then_block: ExprBlock,
         else_block: ExprBlock,
+        test: Option<Box<BranchTest>>,
     },
     Dispatch {
         value: ValueId,
@@ -585,6 +587,11 @@ fn collect_local_dispatch_requirements(
             }
         }
         Expr::If(cond, then_expr, else_expr) => {
+            if let Some(needs) = branch_test_needs(world, tel, namespace, cond)? {
+                reads.extend(needs.reads);
+                waits.extend(needs.waits);
+                collect_local_guard_requirements(world, tel, namespace, cond, reads, waits)?;
+            }
             collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, cond, reads, waits)?;
             collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, then_expr, reads, waits)?;
             if let Some(else_expr) = else_expr {
@@ -1397,6 +1404,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
                 steps: vec![raise],
                 result: raised,
             },
+            test: None,
         });
         Ok(checked)
     }
@@ -2046,8 +2054,9 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 }
                 Ok(last.expect("non-empty block should yield a result"))
             }
-            Expr::If(cond, then_expr, else_expr) => {
-                let cond = self.lower_expr(cond, env, steps)?;
+            Expr::If(cond_expr, then_expr, else_expr) => {
+                let test = self.lower_branch_test(cond_expr, env, steps)?;
+                let cond = self.lower_expr(cond_expr, env, steps)?;
                 let then_block = self.lower_expr_as_block(then_expr, env.clone())?;
                 let else_block = if let Some(else_expr) = else_expr {
                     self.lower_expr_as_block(else_expr, env.clone())?
@@ -2069,6 +2078,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     cond,
                     then_block,
                     else_block,
+                    test,
                 });
                 Ok(value)
             }
@@ -2609,6 +2619,57 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             (false, Spanned::new(Expr::Bool(true), span)),
         ];
         self.lower_boolean_case(span, input, arms, LastResort::argument_error(), env, steps)
+    }
+
+    /// An `if`'s condition as a guard over the names it reads, so analysis
+    /// can tell each branch what the condition proved of them. The `if` still
+    /// evaluates the condition itself: a condition that raises raises.
+    fn lower_branch_test(
+        &mut self,
+        cond: &Spanned<Expr>,
+        env: &HashMap<Var, ValueId>,
+        steps: &mut Vec<ExprStep>,
+    ) -> Result<Option<Box<BranchTest>>, FatalError> {
+        if branch_test_needs(self.world, self.telemetry, self.namespace, cond)?.is_none() {
+            return Ok(None);
+        }
+        let mut tested = super::scope::free_names(&cond.node)
+            .into_iter()
+            .filter_map(|name| env.get(&name).map(|value| (value.as_u32(), name, *value)))
+            .collect::<Vec<_>>();
+        tested.sort_by_key(|(order, _, _)| *order);
+        if tested.is_empty() {
+            return Ok(None);
+        }
+        let span = cond.span;
+        let row = |patterns: Vec<Spanned<Pattern>>, guard, body_id| PatternRow {
+            patterns,
+            preconditions: Vec::new(),
+            guard,
+            body_id,
+        };
+        let rows = vec![
+            row(
+                tested
+                    .iter()
+                    .map(|(_, name, _)| Spanned::new(Pattern::Var(name.clone()), span))
+                    .collect(),
+                Some(cond.clone()),
+                0,
+            ),
+            row(
+                tested.iter().map(|_| Spanned::new(Pattern::Wildcard, span)).collect(),
+                None,
+                1,
+            ),
+        ];
+        let plan = self.compile_match_dispatch("if", span, tested.len(), rows, None)?;
+        let bindings = self.lower_dispatch_bindings(&plan, env, steps)?;
+        Ok(Some(Box::new(BranchTest {
+            inputs: tested.iter().map(|(_, _, value)| *value).collect(),
+            bindings,
+            plan: Rc::new(plan),
+        })))
     }
 
     fn lower_boolean_case(
@@ -4099,6 +4160,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     cond,
                     then_block,
                     else_block,
+                    test,
                 } => {
                     unplaced.place_all(&mut lowered);
                     let branch_dest = self.plan_continuation(block, value, dest, Unplaced::default(), entries);
@@ -4120,11 +4182,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     );
                     return (
                         lowered,
-                        LoweredTail::If {
-                            cond,
-                            then_entry,
-                            else_entry,
-                        },
+                        LoweredTail::branch(cond, then_entry, else_entry).tested_by(test),
                     );
                 }
                 ExprStep::Dispatch {

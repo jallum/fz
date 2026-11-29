@@ -939,6 +939,7 @@ fn lower_backend_tail(
             cond,
             then_entry,
             else_entry,
+            ..
         } => BackendTail::If {
             cond: *cond,
             then_entry: *then_entry,

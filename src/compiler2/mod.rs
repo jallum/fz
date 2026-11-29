@@ -172,6 +172,8 @@ mod guard_membership_test;
 #[cfg(test)]
 mod guard_type_fold_test;
 #[cfg(test)]
+mod if_narrowing_test;
+#[cfg(test)]
 mod input_demand_answers_test;
 #[cfg(test)]
 mod kernel_imports_test;

@@ -1,0 +1,4 @@
+tuple_or_no: [:no, {7}]
+first_or_self: [3, 7]
+successor_or_first: [4, 7]
+first_or_minus_one: [3, 7]

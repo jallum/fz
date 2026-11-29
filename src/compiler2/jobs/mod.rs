@@ -16,11 +16,14 @@ pub(super) use body::record_entry_captures_of;
 #[cfg(test)]
 mod body_test;
 mod borrows;
+mod branch_test;
 mod callable_target;
 mod capture_owners;
 mod contract;
 mod declarations;
 mod dispatch;
+#[cfg(test)]
+mod dispatch_test;
 pub(super) use dispatch::is_guard_expr;
 mod executable_facts;
 mod frame_free;

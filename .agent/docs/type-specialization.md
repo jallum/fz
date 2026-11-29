@@ -97,7 +97,9 @@ extern body types its return as `any()`.
 Control flow refines the environment instead of producing a new value:
 
 ```text
-If              clone `values` into each branch, type both, union the results
+If              clone `values` into each branch, type both, union the results;
+                an `if` with a branch test types each branch with the inputs
+                the test's outcome narrowed, as Dispatch does
 Dispatch        each reachable outcome types its arm with the inputs the
                 plan's questions narrowed (calculate_dispatch_reachability)
 ```
@@ -107,7 +109,8 @@ its `:ok` tuple alternative on the way into its one outcome, and `handle` is
 typed from that narrowed input.
 
 `If` clones the value map per branch so a narrowing in one arm does not leak into
-the other, then unions the arm results — the same shape `union` gives any branch.
+the other (see [pattern-matching](pattern-matching.md#an-if-narrows-as-a-two-row-guard-dispatch)
+for the branch test that narrows), then unions the arm results — the same shape `union` gives any branch.
 The clause-level dispatch already proved the head shape and read the values it
 binds, so a clause's entry parameters are typed by projecting its arguments'
 subjects.

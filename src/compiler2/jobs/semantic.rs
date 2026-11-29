@@ -1644,6 +1644,46 @@ fn analyze_tail(
             )
         }
         LoweredTail::If {
+            then_entry,
+            else_entry,
+            test: Some(test),
+            ..
+        } if let Some(input_tys) = test
+            .inputs
+            .iter()
+            .map(|input| value_ty(values, *input))
+            .collect::<Option<Vec<_>>>()
+            && !values.any_unknown(test.inputs.iter().copied()) =>
+        {
+            let pins = pinned_tys(values, &test.bindings.pinned);
+            let reachability = calculate_dispatch_reachability(world.types_mut(), &test.plan, &input_tys, &pins);
+            let mut merged = None;
+            for (outcome, paths) in outcome_paths(reachability.outcome_inputs) {
+                let branch = if outcome.0 == 0 { *then_entry } else { *else_entry };
+                let branch_ty = analyze_paths(world, walk, paths, |world, walk, refined_inputs| {
+                    let mut refined_values = values.clone();
+                    for (input, ty) in test.inputs.iter().copied().zip(refined_inputs) {
+                        refined_values.narrow(world.types_mut(), input, ty);
+                    }
+                    analyze_branch(
+                        world,
+                        tel,
+                        entries,
+                        branch,
+                        &refined_values,
+                        &[],
+                        walks,
+                        value_types,
+                        calls,
+                        activation,
+                        walk,
+                    )
+                })?;
+                merged = join_evidence(world, merged, branch_ty);
+            }
+            Ok(merged)
+        }
+        LoweredTail::If {
             then_entry, else_entry, ..
         } => {
             let then_ty = analyze_branch(

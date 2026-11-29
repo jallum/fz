@@ -822,6 +822,16 @@ impl<V> Default for DispatchBindings<V> {
     }
 }
 
+/// An `if` condition as a two-outcome dispatch over the values it reads:
+/// outcome 0 is the guard holding (the `do:` branch), outcome 1 is everything
+/// else (the `else:` branch).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BranchTest {
+    pub(crate) inputs: Vec<ValueId>,
+    pub(crate) bindings: DispatchBindings,
+    pub(crate) plan: Rc<PatternDispatchPlan<Ty>>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControlDispatch {
     pub(crate) plan: Rc<PatternDispatchPlan<Ty>>,
@@ -951,6 +961,35 @@ impl ControlDispatch {
 }
 
 impl LoweredTail {
+    /// An `if` that runs `then_entry` when `cond` holds and `else_entry`
+    /// otherwise, with no test to narrow either branch by.
+    pub(crate) fn branch(cond: ValueId, then_entry: ControlEntryId, else_entry: ControlEntryId) -> Self {
+        Self::If {
+            cond,
+            then_entry,
+            else_entry,
+            test: None,
+        }
+    }
+
+    /// This `if` with `test` as the question analysis narrows its branches by.
+    pub(crate) fn tested_by(self, test: Option<Box<BranchTest>>) -> Self {
+        match self {
+            Self::If {
+                cond,
+                then_entry,
+                else_entry,
+                ..
+            } => Self::If {
+                cond,
+                then_entry,
+                else_entry,
+                test,
+            },
+            other => unreachable!("only an `if` has a branch test: {other:?}"),
+        }
+    }
+
     pub(crate) fn outcome_edges(&self) -> &[OutcomeEdge] {
         match self {
             Self::Dispatch { dispatch, .. } => &dispatch.outcomes,
@@ -1172,6 +1211,10 @@ pub enum LoweredTail {
         cond: ValueId,
         then_entry: ControlEntryId,
         else_entry: ControlEntryId,
+        /// The condition as a guard over the names it reads, built when one
+        /// would narrow a branch: analysis narrows each branch's inputs by it
+        /// and never runs it.
+        test: Option<Box<BranchTest>>,
     },
     Dispatch {
         inputs: Vec<ValueId>,

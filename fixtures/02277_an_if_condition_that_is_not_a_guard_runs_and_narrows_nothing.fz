@@ -1,0 +1,23 @@
+#---
+# purpose: "an if whose condition asks no type of a name, a call a guard may not make or a comparison, still compiles and runs, and its branches are typed as the condition alone leaves them"
+# oracle: self
+# oracle.stamp: 53c36d935fb0dd61
+#---
+defmodule Main do
+  def noisy(x) do
+    IO.inspect(x, label: "noisy")
+    true
+  end
+
+  def classify(x), do: if(noisy(x) and is_integer(x), do: :integer, else: :other)
+
+  def bigger_than_three(x), do: if(x > 3, do: :big, else: :small)
+
+  def main() do
+    IO.inspect(classify(1), label: "integer")
+    IO.inspect(classify(:a), label: "atom")
+    IO.inspect(Enum.map([2, 5], &bigger_than_three/1), label: "bigger")
+  end
+end
+
+Main.main()

@@ -1,0 +1,5 @@
+noisy: 1
+integer: :integer
+noisy: :a
+atom: :other
+bigger: [:small, :big]

@@ -63,11 +63,12 @@ pub(super) fn reify_guard_dispatch(
     }
     let fn_span = surface.span;
 
-    let mut reads = Vec::new();
-    let mut waits = HashSet::default();
-    let mut seen = HashSet::default();
-    let mut stack = Vec::new();
-    collect_requirements(world, tel, function, &mut reads, &mut waits, &mut seen, &mut stack)?;
+    let needs = match Requirements::new(world, tel).of_function(function) {
+        Ok(needs) => needs,
+        Err(GuardRefusal::Unreifiable(why)) => return Err(emit_unreifiable(tel, world, why)),
+        Err(GuardRefusal::Fatal(error)) => return Err(error),
+    };
+    let GuardNeeds { reads, waits } = needs;
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
@@ -229,85 +230,198 @@ fn collect_declared_type_requirements(
     }
 }
 
-fn collect_requirements(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    function: FunctionId,
-    reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
-    seen: &mut HashSet<FunctionId>,
-    stack: &mut Vec<FunctionId>,
-) -> Result<(), FatalError> {
-    if let Some(cycle_start) = stack.iter().position(|id| *id == function) {
-        return Err(emit_cycle(tel, world, function, &stack[cycle_start..]));
-    }
-    if !seen.insert(function) {
-        return Ok(());
-    }
-    if is_type_predicate(world, function) || world.function_source(function).is_none() {
-        return require_guard_callee(world, tel, function, reads, waits);
-    }
-    let Some(_) = world.function_defined_revision(function) else {
-        waits.insert(FactKey::FunctionDefined(function));
-        return Ok(());
-    };
-    reads.push(FactKey::FunctionDefined(function));
-    let (source, surface) = world.function_definition(function);
-    // An extern has no clauses to reify: a guard calls it as it is, and what
-    // it needs to know is the wire its contract settles.
-    if surface.extern_abi.is_some() {
-        let contract = FactKey::FunctionContract(function);
-        if world.has_fact(&contract) {
-            reads.push(contract);
-        } else {
-            waits.insert(contract);
-        }
-        return Ok(());
-    }
-    let namespace = source.namespace;
-    let owner_module = source.owner_module;
-    let owner = source.owner;
-    let surface = surface.clone();
-    collect_declared_type_requirements(world, function, reads, waits);
-    stack.push(function);
-    for clause in &surface.clauses {
-        for pattern in &clause.params {
-            super::body::collect_local_pattern_requirements(
-                world,
-                tel,
-                namespace,
-                owner_module,
-                owner,
-                pattern,
-                reads,
-                waits,
-            )?;
+/// What reifying a guard needs settled before it can be done: the facts it
+/// reads, and the ones it waits on.
+#[derive(Debug, Default)]
+pub(super) struct GuardNeeds {
+    pub(super) reads: Vec<FactKey>,
+    pub(super) waits: HashSet<FactKey>,
+}
+
+/// Why an expression cannot be reified as a guard. Each reason carries what
+/// its diagnostic names.
+#[derive(Debug)]
+pub(super) enum Unreifiable {
+    /// The helper `within` holds an expression at `span` that a guard cannot
+    /// evaluate.
+    NotAGuardExpr { within: FunctionId, span: Span },
+    /// A guard calls something that is not a function.
+    Callee { call: GuardCall, why: UnresolvedCallee },
+    /// `function` is called, through `path`, from its own guard.
+    Cycle {
+        function: FunctionId,
+        path: Vec<FunctionId>,
+    },
+}
+
+#[derive(Debug)]
+pub(super) enum GuardRefusal {
+    Unreifiable(Unreifiable),
+    Fatal(FatalError),
+}
+
+/// Why an expression written in place cannot be reified as a guard.
+#[derive(Debug)]
+pub(super) enum ExprRefusal {
+    /// The expression at this span is one a guard cannot evaluate.
+    InPlace(Span),
+    Unreifiable(Unreifiable),
+    Fatal(FatalError),
+}
+
+impl From<GuardRefusal> for ExprRefusal {
+    fn from(refusal: GuardRefusal) -> Self {
+        match refusal {
+            GuardRefusal::Unreifiable(why) => Self::Unreifiable(why),
+            GuardRefusal::Fatal(error) => Self::Fatal(error),
         }
     }
-    let guards = surface.clauses.iter().filter_map(|clause| clause.guard.as_ref());
-    let bodies = surface.clauses.iter().map(|clause| &clause.body);
-    for expr in guards.chain(bodies) {
-        let walked = walk_guard_calls(expr, &mut |call| {
-            let callee = resolve_guard_callee(world, tel, namespace, &call)?;
-            collect_requirements(world, tel, callee, reads, waits, seen, stack)?;
-            Ok(guard_call_arguments(world, callee))
-        });
-        match walked {
-            Ok(()) => {}
-            Err(GuardWalkError::Visit(error)) => return Err(error),
-            Err(GuardWalkError::NotAGuardExpr(span)) => {
-                return Err(emit_guard_dispatch_error(
-                    tel,
-                    world,
-                    function,
-                    span,
-                    SourcePatternError::UnsupportedGuardExpr,
-                ));
+}
+
+impl From<Unreifiable> for ExprRefusal {
+    fn from(why: Unreifiable) -> Self {
+        Self::Unreifiable(why)
+    }
+}
+
+impl ExprRefusal {
+    /// This refusal as one inside the helper `function`'s clauses.
+    fn within(self, function: FunctionId) -> GuardRefusal {
+        match self {
+            Self::InPlace(span) => Unreifiable::NotAGuardExpr { within: function, span }.into(),
+            Self::Unreifiable(why) => why.into(),
+            Self::Fatal(error) => error.into(),
+        }
+    }
+}
+
+impl From<Unreifiable> for GuardRefusal {
+    fn from(why: Unreifiable) -> Self {
+        Self::Unreifiable(why)
+    }
+}
+
+impl From<FatalError> for GuardRefusal {
+    fn from(error: FatalError) -> Self {
+        Self::Fatal(error)
+    }
+}
+
+/// The one question of whether something can be reified as a guard, and what
+/// doing so needs: a helper's clauses, or an expression written in place. The
+/// answer is either the needs, or the reason it cannot be.
+///
+/// A helper reifies when every call its guards and bodies make is to a type
+/// predicate, an extern, or a helper that itself reifies.
+pub(super) struct Requirements<'a, T: crate::telemetry::Telemetry> {
+    world: &'a mut World,
+    tel: &'a T,
+    needs: GuardNeeds,
+    seen: HashSet<FunctionId>,
+    stack: Vec<FunctionId>,
+}
+
+impl<'a, T: crate::telemetry::Telemetry> Requirements<'a, T> {
+    pub(super) fn new(world: &'a mut World, tel: &'a T) -> Self {
+        Self {
+            world,
+            tel,
+            needs: GuardNeeds::default(),
+            seen: HashSet::default(),
+            stack: Vec::new(),
+        }
+    }
+
+    pub(super) fn of_function(mut self, function: FunctionId) -> Result<GuardNeeds, GuardRefusal> {
+        self.function(function)?;
+        Ok(self.needs)
+    }
+
+    /// `expr`, written in place, as a guard.
+    pub(super) fn of_expr(mut self, namespace: Namespace, expr: &Spanned<Expr>) -> Result<GuardNeeds, ExprRefusal> {
+        self.expr(namespace, expr)?;
+        Ok(self.needs)
+    }
+
+    fn function(&mut self, function: FunctionId) -> Result<(), GuardRefusal> {
+        if let Some(cycle_start) = self.stack.iter().position(|id| *id == function) {
+            return Err(Unreifiable::Cycle {
+                function,
+                path: self.stack[cycle_start..].to_vec(),
+            }
+            .into());
+        }
+        if !self.seen.insert(function) {
+            return Ok(());
+        }
+        if is_type_predicate(self.world, function) || self.world.function_source(function).is_none() {
+            return Ok(require_guard_callee(
+                self.world,
+                self.tel,
+                function,
+                &mut self.needs.reads,
+                &mut self.needs.waits,
+            )?);
+        }
+        let Some(_) = self.world.function_defined_revision(function) else {
+            self.needs.waits.insert(FactKey::FunctionDefined(function));
+            return Ok(());
+        };
+        self.needs.reads.push(FactKey::FunctionDefined(function));
+        let (source, surface) = self.world.function_definition(function);
+        // An extern has no clauses to reify: a guard calls it as it is, and what
+        // it needs to know is the wire its contract settles.
+        if surface.extern_abi.is_some() {
+            let contract = FactKey::FunctionContract(function);
+            if self.world.has_fact(&contract) {
+                self.needs.reads.push(contract);
+            } else {
+                self.needs.waits.insert(contract);
+            }
+            return Ok(());
+        }
+        let (namespace, owner_module, owner) = (source.namespace, source.owner_module, source.owner);
+        let surface = surface.clone();
+        collect_declared_type_requirements(self.world, function, &mut self.needs.reads, &mut self.needs.waits);
+        self.stack.push(function);
+        for clause in &surface.clauses {
+            for pattern in &clause.params {
+                super::body::collect_local_pattern_requirements(
+                    self.world,
+                    self.tel,
+                    namespace,
+                    owner_module,
+                    owner,
+                    pattern,
+                    &mut self.needs.reads,
+                    &mut self.needs.waits,
+                )?;
             }
         }
+        let guards = surface.clauses.iter().filter_map(|clause| clause.guard.as_ref());
+        let bodies = surface.clauses.iter().map(|clause| &clause.body);
+        for expr in guards.chain(bodies) {
+            self.expr(namespace, expr).map_err(|refusal| refusal.within(function))?;
+        }
+        self.stack.pop();
+        Ok(())
     }
-    stack.pop();
-    Ok(())
+
+    fn expr(&mut self, namespace: Namespace, expr: &Spanned<Expr>) -> Result<(), ExprRefusal> {
+        let walked = walk_guard_calls(expr, &mut |call| {
+            let callee = match resolve_guard_call(self.world, namespace, &call) {
+                Ok(callee) => callee,
+                Err(why) => return Err(Unreifiable::Callee { call, why }.into()),
+            };
+            self.function(callee)?;
+            Ok(guard_call_arguments(self.world, callee))
+        });
+        match walked {
+            Ok(()) => Ok(()),
+            Err(GuardWalkError::Visit(refusal)) => Err(refusal),
+            Err(GuardWalkError::NotAGuardExpr(span)) => Err(ExprRefusal::InPlace(span)),
+        }
+    }
 }
 
 /// What a guard does with the arguments of a call to `function`. A call that
@@ -690,33 +804,63 @@ fn guard_callee_label(callee: &CallableName, arity: usize) -> String {
     format!("{callee}/{arity}")
 }
 
+/// Why a guard's callee is not a function.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum UnresolvedCallee {
+    Macro,
+    Unbound,
+}
+
+fn resolve_guard_call(
+    world: &mut World,
+    namespace: Namespace,
+    call: &GuardCall,
+) -> Result<FunctionId, UnresolvedCallee> {
+    match world.lookup_callee(namespace, &call.callee, call.arity) {
+        Some(NamespaceSymbol::Function(function)) | Some(NamespaceSymbol::Callable(function)) => Ok(function),
+        Some(NamespaceSymbol::Macro(_)) => Err(UnresolvedCallee::Macro),
+        Some(NamespaceSymbol::Module(_)) | Some(NamespaceSymbol::Type(_)) | Some(NamespaceSymbol::Splice(_)) | None => {
+            Err(UnresolvedCallee::Unbound)
+        }
+    }
+}
+
 pub(super) fn resolve_guard_callee(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
     call: &GuardCall,
 ) -> Result<FunctionId, FatalError> {
+    resolve_guard_call(world, namespace, call).map_err(|why| emit_unresolved_callee(tel, call, why))
+}
+
+fn emit_unresolved_callee(
+    tel: &impl crate::telemetry::Telemetry,
+    call: &GuardCall,
+    why: UnresolvedCallee,
+) -> FatalError {
     let label = guard_callee_label(&call.callee, call.arity);
-    match world.lookup_callee(namespace, &call.callee, call.arity) {
-        Some(NamespaceSymbol::Function(function)) | Some(NamespaceSymbol::Callable(function)) => Ok(function),
-        Some(NamespaceSymbol::Macro(_)) => Err(emit_job_diagnostic(
-            tel,
-            Diagnostic::error(
-                codes::LOWER_UNSUPPORTED,
-                format!("compiler2 guard calls must be expanded before dispatch planning: `{label}`"),
-                call.span,
-            ),
-        )),
-        Some(NamespaceSymbol::Module(_)) | Some(NamespaceSymbol::Type(_)) | Some(NamespaceSymbol::Splice(_)) | None => {
-            Err(emit_job_diagnostic(
-                tel,
-                Diagnostic::error(
-                    codes::LOWER_UNBOUND,
-                    format!("compiler2 guard call `{label}` is unresolved in this namespace"),
-                    call.span,
-                ),
-            ))
+    let (code, message) = match why {
+        UnresolvedCallee::Macro => (
+            codes::LOWER_UNSUPPORTED,
+            format!("compiler2 guard calls must be expanded before dispatch planning: `{label}`"),
+        ),
+        UnresolvedCallee::Unbound => (
+            codes::LOWER_UNBOUND,
+            format!("compiler2 guard call `{label}` is unresolved in this namespace"),
+        ),
+    };
+    emit_job_diagnostic(tel, Diagnostic::error(code, message, call.span))
+}
+
+/// The error a refused reification is reported as.
+fn emit_unreifiable(tel: &impl crate::telemetry::Telemetry, world: &World, why: Unreifiable) -> FatalError {
+    match why {
+        Unreifiable::NotAGuardExpr { within, span } => {
+            emit_guard_dispatch_error(tel, world, within, span, SourcePatternError::UnsupportedGuardExpr)
         }
+        Unreifiable::Callee { call, why } => emit_unresolved_callee(tel, &call, why),
+        Unreifiable::Cycle { function, path } => emit_cycle(tel, world, function, &path),
     }
 }
 
