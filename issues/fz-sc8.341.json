@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A clause after a map pattern still admits a map that pattern did not match",
   "type": "bug",
-  "updated_at": "2026-11-29T05:27:29Z"
+  "updated_at": "2026-11-29T05:28:09Z"
 }
