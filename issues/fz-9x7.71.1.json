@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T18:53:09Z",
+  "close_reason": "Merged as #1164 (becef3cad)",
   "created": "2026-11-29T16:06:13Z",
   "description": "From: Make Distiller Fast.\n\nEvery heap continuation frame and every closure begins with two words that are constants at the site: the header word and the address of the resume code.\n\nToday the write is 6 instructions (c4 listing lines 42-47; the same at every frame site of the decoder):\n- `movn; movk; str` for the header.\n- `adrp; add; str` for the resume pointer.\n`adr` cannot replace `adrp; add`: the resume code is another symbol, and Cranelift 0.137 has no aarch64 `adr` relocation.\n\nTwo options were measured at develop d512adf88. Both were built by one fz2 with the same output path for every arm, with outputs equal to Elixir's; the bench ran 8 interleaved rounds. Page: https://claude.ai/artifact/DHyexV51wBSLkJySrdiY6K. Experiment: /Users/j5n/Workspace/fz-distill-hunt/frame8/.\n- A: `iconcat` the pair and store it as one I128, `movn; movk; adrp; add; stp` (5).\n  - Parse-only: instructions −0.22%, cycles −0.34% (in spread).\n  - Distiller: instructions −0.18%, cycles +0.22% (in spread).\n- B: the pair is a 16-byte constant in the module's site object, read through the base the site counter has already loaded, `ldr q; str q` (2).\n  - Parse-only: instructions −0.89%, cycles −0.37% (in spread).\n  - Distiller: instructions −0.76%, cycles +0.25% (in spread).\n  - If counters are ever omitted, B's pair needs a base of its own and the write is 4.\n\nApproved: B, with the head in its own read-only object, so that it never depends on a site counter. The write is `adrp; add; ldr q; str q` (4). The site records and the runtime's walk are unchanged.\n- Each distinct (header, function) pair is one 16-byte, 16-aligned, read-only object (`native_codegen/closure_head.rs`). Its code word is a function-address relocation. Equal pairs in a module share one object.\n- `emit_closure` and `push_handler_record` write the head through one function, `write_closure_head`.\n- A frame's resume function and a handler's function arrive as a FuncId. A closure built through the `Heap::alloc_closure` recipe row reads its function back from the `func_addr` argument (`function_of`), as the row reads its other arguments back as constants (`constant_of`).\n- Every head store is 16-byte aligned, so it never crosses a cache line. Heap objects already were. The handler stack becomes 16-byte slots, and each record is whole slots: a compiled record's trailer takes a slot (8 bytes of padding, the size in its last word), and an interpreter record is one slot. `handler_stack::handler_record_bytes` is the one authority for a record's size.\n\nDone when:\n- Every closure, continuation frame and handler record site writes its head as `ldr q; str q` from its read-only image, with no header word built in a register. This is pinned by codegen tests over the compiled code (`closure_head_test.rs`).\n- A runtime test proves every handler record starts on a 16-byte boundary, across both kinds and growth.\n- Fixtures run on three paths, including a collection while frames are live.\n- The bench is judged on cycles against develop.\n- No pin rises.\n- The experiment's scaffolding is gone: the FZ_EXP_* switches and the placeholder sites.",
   "id": "fz-9x7.71.1",
   "labels": [],
   "parent": "fz-9x7.71",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A frame's header and resume pointer are written by one paired store",
   "type": "task",
-  "updated_at": "2026-11-29T17:02:00Z"
+  "updated_at": "2026-11-29T18:53:09Z"
 }
