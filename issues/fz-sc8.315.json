@@ -1,7 +1,8 @@
 {
   "assignee": "JSON",
   "blocked_by": [
-    "fz-sc8.271"
+    "fz-sc8.271",
+    "fz-sc8.306"
   ],
   "blocks": [
     "fz-sc8.192.28.1"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A map write returns the map it writes, typed",
   "type": "task",
-  "updated_at": "2026-11-29T01:28:09Z"
+  "updated_at": "2026-11-29T01:28:10Z"
 }

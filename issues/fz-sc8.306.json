@@ -3,7 +3,8 @@
   "blocked_by": [],
   "blocks": [
     "fz-mue.56",
-    "fz-sc8.305"
+    "fz-sc8.305",
+    "fz-sc8.315"
   ],
   "created": "2026-11-28T18:05:41Z",
   "description": "From: fz-engine (joint paper for fz-9zq.39 / fz-sc8.300, /Users/j5n/Workspace/fz-probes/sc300/paper.md, 2026-11-28), split out of fz-sc8.300 by the Coordinator.\n\nWhy: in the distiller, an `any` argument reaches Map.to_list through Map.drop/2 and Map.reduce/3, so #1062's (fz-mue.56) ordered-iterator clause is typed-live there and its functions are analysed: one clause, ~79% of #1062's distiller requests. Graph folding (fz-sc8.300) does not remove them. Whether that rise is necessary depends on whether that `any` is earned (rule: any must be earned or declared). Its source in the distiller is not traced.\nRelated: fz-sc8.305 (Map.drop/take/put/merge/delete return a typed map, not bare map) may be the source; fz-sc8.301/.302 are other unearned-any sites.\n\nDone when: the `any` reaching Map.to_list in the distiller is traced to its writing site; if unearned, the fix (or the existing ticket that fixes it) is named and #1062's distiller ceiling moves are lowered by the measured amount; if earned, the page says why and the rise stands for the user to decide.\n\nAnswer (Elixir Parity, 2026-11-28): the `any` is earned (tools/distill-telemetry.exs:75, `JSON.decode!` is `:: any`). Reaching the iterator clause is not: Distill.subject/2 calls `Map.drop(job, ...)` (:83), and fz's Map.drop (lib/map.fz:104) is unguarded and calls `to_list(map)`. Elixir's Map.drop is `when is_map(map)`, else `:erlang.error({:badmap, non_map}, ...)` (elixir map.ex:836-850). With #1062, fz's `Map.drop(iterator, [:a])` would quietly return a map where Elixir raises BadMapError, a parity defect. `Map.to_list(iterator)` keeps working (Elixir delegates it to :maps), so the guard goes on Map.drop.\nExperiment (#1062 + is_map-guarded Map.drop raising badmap), distiller requests/derivations/reads: base 12,297/19,498/137,720; #1062 12,363/19,726/138,852; #1062+guard 12,281/19,501/137,700 (vs base -16/+3/-20).\nFix: lib/map.fz Map.drop/2 only; PR sits directly below #1062 on the map stack, #1062 restacks onto it. The +3 derivations are with the user.\nDone when: Map.drop/2 of a non-map raises BadMapError as in Elixir (fixture on all three paths), and Map.drop of a map is unchanged.",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "Map.drop/2 of a non-map raises BadMapError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T18:19:15Z"
+  "updated_at": "2026-11-29T01:28:10Z"
 }
