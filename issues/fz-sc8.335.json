@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-sc8.340",
     "fz-sc8.65"
   ],
   "created": "2026-11-29T04:12:43Z",
@@ -13,5 +14,5 @@
   "status": "in_progress",
   "title": "An activation's walk visits each statement once, however many branches before it end in a raise",
   "type": "bug",
-  "updated_at": "2026-11-29T04:13:40Z"
+  "updated_at": "2026-11-29T05:07:31Z"
 }
