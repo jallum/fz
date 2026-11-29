@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.332"
+  ],
   "blocks": [],
   "created": "2026-11-29T04:26:42Z",
   "description": "Follow-up to fz-sc8.332, approved by the user 2026-11-28 (\"Approved.\" on page https://claude.ai/artifact/T3ChZuuPrg5Jqgu62fbATR, relayed by Optimize). Owner: Optimize.\n\nA struct or tuple field whose type is binary is known to hold a reference, never a boxed scalar, so its read takes the single-reference lane under sc8.332's rule. See the page's follow-up section.\n\nDone when the effect is measured on the bench, cycles first; pins move only down; interp/JIT/AOT agree; docs are updated in the same commit.",
