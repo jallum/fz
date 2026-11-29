@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.46"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.50"
+  ],
   "created": "2026-11-29T14:07:49Z",
   "description": "Owner: fz-engine. Found by the fz-9zq.46 follow-up probe on #1147 (fz-probes/zq46/fold/paper.md).\n\nThe reparked ledger files three different causes under one label:\n- missing-gate: 119,407\n- missing-read: 1,080\n- standing-wait: 1,269\n\nDone when each park site records its own cause, so the effect of the wake-readiness fix shows in telemetry. This lands before that ticket.",
   "id": "fz-9zq.49",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The reparked ledger names its cause",
   "type": "task",
-  "updated_at": "2026-11-29T14:07:51Z"
+  "updated_at": "2026-11-29T14:07:53Z"
 }
