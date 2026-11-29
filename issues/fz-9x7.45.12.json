@@ -14,8 +14,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "01376 interp stays under the 20 s guard under coverage",
   "type": "bug",
-  "updated_at": "2026-11-29T05:51:47Z"
+  "updated_at": "2026-11-29T05:53:09Z"
 }
