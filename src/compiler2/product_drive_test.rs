@@ -1128,12 +1128,14 @@ fn reconciliation_failure_retries_pending_work_attributed_to_each_request_alone(
     // completion).
     let started = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Job>::new()));
     let observed_started = std::rc::Rc::clone(&started);
-    compiler.telemetry().attach_raw_span1_0::<Job, _, _, _>(
-        &["fz", "compiler2", "job"],
-        move |_, _, _, job| observed_started.borrow_mut().push(job.clone()),
-        |_, _, _, _| {},
-        |_, _, _, _| {},
-    );
+    compiler
+        .telemetry()
+        .attach_raw_span2_0::<Job, crate::compiler2::JobStartCause, _, _, _>(
+            &["fz", "compiler2", "job"],
+            move |_, _, _, job, _| observed_started.borrow_mut().push(job.clone()),
+            |_, _, _, _| {},
+            |_, _, _, _| {},
+        );
     let third_failure = compiler.run_root_interp(root);
     assert_eq!(
         third_failure, second_failure,
@@ -1717,9 +1719,9 @@ fn compile_enum_predicate_search() -> (Vec<Job>, std::rc::Rc<super::super::Backe
     let tel = ConfiguredTelemetry::new();
     let jobs: std::rc::Rc<std::cell::RefCell<Vec<Job>>> = Default::default();
     let recorded = std::rc::Rc::clone(&jobs);
-    tel.attach_raw_span1_0::<Job, _, _, _>(
+    tel.attach_raw_span2_0::<Job, crate::compiler2::JobStartCause, _, _, _>(
         &["fz", "compiler2", "job"],
-        move |_, _, _, job| recorded.borrow_mut().push(job.clone()),
+        move |_, _, _, job, _| recorded.borrow_mut().push(job.clone()),
         |_, _, _, _| {},
         |_, _, _, _| {},
     );
@@ -2145,7 +2147,7 @@ fn one_product_prerequisite_set_emits_one_quiescence_step_with_both_readiness_ch
         vec![right.clone()],
         vec![right.clone()],
     );
-    assert_eq!(world.work_graph.pop(), Some(left_job.clone()));
+    assert_eq!(world.work_graph.pop().map(|(job, _)| job), Some(left_job.clone()));
     complete(
         &mut world,
         left_job,
@@ -2153,7 +2155,7 @@ fn one_product_prerequisite_set_emits_one_quiescence_step_with_both_readiness_ch
         vec![left.clone()],
         Vec::new(),
     );
-    while world.work_graph.pop().is_some() {}
+    while world.work_graph.pop().map(|(job, _)| job).is_some() {}
     assert!(!world.fact_is_settled(&left));
     assert!(!world.fact_is_settled(&right));
 
@@ -2700,7 +2702,7 @@ fn a_settled_prerequisites_readiness_flip_settles_its_dependent_fact_without_run
     apply_world_fact_movements(&mut driver, &prerequisite_settled.movements);
 
     let mut rerun = Vec::new();
-    while let Some(ready) = world.pop_runnable() {
+    while let Some((ready, _)) = world.pop_runnable(&tel) {
         if ready == observer {
             continue;
         }
@@ -3866,12 +3868,12 @@ fn a_producer_demanded_again_that_changes_nothing_moves_no_fact() {
 
     publish_left(&mut world, vec![left.clone()]);
     publish_right(&mut world);
-    while world.work_graph.pop().is_some() {}
+    while world.work_graph.pop().map(|(job, _)| job).is_some() {}
     let concluded = world.fact_movements();
 
     let pokes = world.demand_fact_producer(&right, WorkStartReason::BlockedWaiterExpansion);
     assert_eq!(pokes, 0, "a settled producer is not started again");
-    assert!(world.pop_runnable().is_none());
+    assert!(world.pop_runnable(&tel).is_none());
     assert_eq!(
         world.fact_movements(),
         concluded,

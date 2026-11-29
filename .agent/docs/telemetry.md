@@ -114,8 +114,8 @@ Lifecycle observers receive the same structure without registering interest in
 the span payload.
 
 ```text
-let span = tel.raw_span1_0(["fz", "compiler2", "job"], job)
-  exact handler → start(id=7, parent=0, &Job)
+let span = tel.raw_span2_0(["fz", "compiler2", "job"], job, cause)
+  exact handler → start(id=7, parent=0, &Job, &JobStartCause)
   ... raw child events carry span_id=7 ...
 tel.raw_event2(["fz", "compiler2", "work_graph", "applied"], world, completion)
   exact handler → event(parent=7, &World, &JobCompletion)
@@ -240,7 +240,8 @@ If a handler wants a rendered type, it must derive that rendering on its side.
 `[fz, compiler2, job]` span. The drive span has no start payload and closes once
 at the return boundary with the raw `DriveOutcome<Job, DependencyKey>` that the caller
 receives. Successful job spans start with the raw `Job` already popped from the
-agenda and close with elapsed time but no payload. The raw `World` and
+agenda and the `JobStartCause` that queued it, and close with elapsed time but
+no payload. The raw `World` and
 `JobCompletion` ride only the separate `[fz, compiler2, work_graph, applied]`
 event, which observes every job completion. Returned job failures and panics close as payloadless
 exceptions under the start/stop signature. JSONL
@@ -413,7 +414,8 @@ wakes and no evaluation is readiness-caused or uncaused.
 `the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_evaluation`
 (`tests/fz2_cli.rs`) pins the cause identities and the surrounding causal and
 output counts, and pins the session `WorkLedger` by reason: runs (work) apart
-from `already_pending` and `reparked` (churn).
+from `already_pending` and `reparked` (churn), and the same reparks by park
+cause.
 
 The public stream is SELF-DESCRIBING (fz-kdt.34.6). A raw `Ty` or `FunctionId`
 is a position in one `World`, so a log that carries only ids means nothing to a
@@ -596,26 +598,60 @@ its balanced boundary, so a nested session excludes the drive's prefix and the
 next retained request cannot inherit it. The event carries the raw
 `PullSession`, from which handlers derive its root and demanded set cardinalities,
 `producer_pokes`, the per-reason runs (the `work_starts` object; its
-`unclassified` entry is the unsanctioned count) and the per-reason request
+`unclassified` entry is the unsanctioned count), the per-reason request
 counts (the `requests` object: `started`, `already_pending` and `reparked`,
 each an object with one count per reason; see "Request counts at the door" in
-`fact-engine.md`) during the callback. The emitter does not
+`fact-engine.md`) and the reparks by park cause (the `park_causes` object:
+`gate`, `read` and `standing_wait`) during the callback. The emitter does not
 duplicate those values into measurements. The separate World-cumulative guard
 in `work_start_reason_test` asserts the whole production path: its
 `pull_only_guard_holds_for_*` cases assert `unsanctioned_work_starts == 0` AND
 `ignition == 2` (the true external front-door count: one `submit_code` before
 any root exists, one `submit_root`) for every fixture they drive.
 
+### Job start and repark causes
+
+Each `[fz, compiler2, job]` span start carries a `cause` object beside `job`,
+rendered from the `JobStartCause` the job's agenda entry held when it was
+popped:
+
+```text
+{"job": {...}, "cause": {"opaque_type": "...", "reason": "ignition"}}
+{"job": {...}, "cause": {"opaque_type": "...", "reason": "changed_revision_wake",
+                         "woken_by": {"use": "current", "kind": "...", ...}}}
+```
+
+`reason` is a `WorkStartReason::TELEMETRY_ORDER` spelling. A wake names the
+fact use that woke the job in `woken_by`, rendered like the `cause` of a wake
+record in `work_graph.applied`; every other reason carries no `woken_by`. A job
+queued twice before it runs keeps the first request's cause. Both job-pop loops
+(the drive loop and the product drive) emit it.
+
+`World::pop_runnable` reports each park as one `[fz, compiler2, job, reparked]`
+event carrying the parked `job`, its queue `cause` (the same rendering) and
+`park`, why the pop gate parked it:
+
+- `gate`: a fact the job cannot start without is missing (`Job::missing_gates`).
+- `read`: a concluded answer the job's last run read is being derived again. A
+  job missing both a read and a standing wait is parked as `read`.
+- `standing_wait`: a concluded answer the job waits on is being derived again,
+  and none of its reads is.
+
+The session `park_causes` object counts the same parks by cause, beside the
+`reparked` request counts by queue reason: `park_causes` summed equals
+`reparked` summed. The session tallies pull sessions only, so the events cover
+at least what `park_causes` counts.
+
 ### Work-Start Attribution (`WorkStart`, `WorkStartReason`)
 
 `Scheduler::admit` (the door under `Scheduler::enqueue` and every wake) tags
-each new agenda entry with the reason it started, recording it in a
-`pending_reason` map and counting the request in the `WorkLedger`.
-`record_run_start` spends that entry's reason into the ledger's `ran`
-`WorkStartTally`, charging it the moment `pop_runnable` commits the job to
-actually run; an entry the pop gate parks again without running is spent into
-`reparked` instead, so a job re-enqueued for the same eventual run is not
-charged twice as work. The finished `PullSession` is
+each new agenda entry with the cause that started it (a `StartCause`) and
+counts the request in the `WorkLedger`. The agenda entry carries the cause until
+the job is popped, and `Scheduler::pop` returns both. `record_run_start` spends
+that cause's reason into the ledger's `ran` `WorkStartTally`, charging it the
+moment `pop_runnable` commits the job to actually run; an entry the pop gate
+parks again without running is spent into `reparked` instead, so a job
+re-enqueued for the same eventual run is not charged twice as work. The finished `PullSession` is
 the raw telemetry authority. The sanctioned reasons mirror the pull model. The engine (`fz_engine::WorkStart`)
 owns `ChangedRevisionWake` and `Unclassified`; `compiler2::WorkStartReason`
 owns the rest and reaches the engine as `WorkStart::Client`:
@@ -688,7 +724,9 @@ typed `ExecutionContext::emit_*` helper runs only when that mutation reports a
 change. The raw callback receives `World` plus the stable
 key that addresses the result: `FunctionId`, `ModuleId`, `RootId`, `TypeName`,
 `ActivationKey`, or `CallSiteKey`. Generated-function publication adds its typed owning
-`FunctionId`. `[fz,compiler2,job,retired]` carries a `JobRetirement` (the
+`FunctionId`. `[fz,compiler2,job,reparked]` carries a popped job the pop gate
+parked without running, its queue cause and its park cause (see "Job start and
+repark causes" below). `[fz,compiler2,job,retired]` carries a `JobRetirement` (the
 retired job and its ground: an orphaned generated function with its owner, or
 an unclaimed activation), once for each job that concludes without running its
 body; the `reason` metadata is `orphaned_lambda` or `unclaimed_activation`. The
@@ -734,8 +772,8 @@ the body's chain then runs a continuation per call.
 
 `work_graph.applied` carries raw `World` and `JobCompletion`; its handlers read
 the job and applied step, including changed facts, movements, wakes, and waits.
-The job span does not duplicate either payload: its start owns job identity and
-its successful stop owns elapsed time. Published keys remain in the scheduler's per-job claim ledger;
+The job span does not duplicate either payload: its start owns job identity
+and the cause that started it, and its successful stop owns elapsed time. Published keys remain in the scheduler's per-job claim ledger;
 test-only output capture reads those standing claims from `World` instead of
 making every completion rebuild them. One `activation_inputs.defined` event
 carries the same completion plus `World`, and handlers iterate its affected

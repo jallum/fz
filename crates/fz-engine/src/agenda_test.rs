@@ -4,13 +4,13 @@ use super::Agenda;
 fn duplicate_demand_preserves_fifo_position() {
     let mut agenda = Agenda::new();
     for job in [2, 1, 3] {
-        assert!(agenda.enqueue(job));
+        assert!(agenda.enqueue(job, || ()));
     }
-    assert!(!agenda.enqueue(1));
-    assert_eq!(agenda.pop(), Some(2));
-    assert!(agenda.enqueue(2));
+    assert!(!agenda.enqueue(1, || ()));
+    assert_eq!(agenda.pop(), Some((2, ())));
+    assert!(agenda.enqueue(2, || ()));
     for expected in [1, 3, 2] {
-        assert_eq!(agenda.pop(), Some(expected));
+        assert_eq!(agenda.pop(), Some((expected, ())));
     }
     assert_eq!(agenda.pop(), None);
     assert!(agenda.is_empty());
@@ -25,9 +25,9 @@ mod seeded_order {
         with(order, || {
             let mut agenda = Agenda::new();
             for job in 0..jobs {
-                agenda.enqueue(job);
+                agenda.enqueue(job, || ());
             }
-            std::iter::from_fn(|| agenda.pop()).collect()
+            std::iter::from_fn(|| agenda.pop().map(|(job, ())| job)).collect()
         })
     }
 
@@ -66,12 +66,12 @@ mod seeded_order {
         let interrupted = with(PopOrder::Seeded(3), || {
             let mut agenda = Agenda::new();
             for job in 0..32u32 {
-                agenda.enqueue(job);
+                agenda.enqueue(job, || ());
             }
-            let mut popped = vec![agenda.pop().unwrap()];
+            let mut popped = vec![agenda.pop().unwrap().0];
             assert_eq!(drain(PopOrder::Seeded(9), 8).len(), 8);
             assert_eq!(drain(PopOrder::Lifo, 3), [2, 1, 0]);
-            popped.extend(std::iter::from_fn(|| agenda.pop()));
+            popped.extend(std::iter::from_fn(|| agenda.pop().map(|(job, ())| job)));
             popped
         });
         assert_eq!(
@@ -84,4 +84,24 @@ mod seeded_order {
             "after `with` the order is fifo again"
         );
     }
+}
+
+#[test]
+fn a_popped_job_carries_the_cause_it_was_first_queued_with() {
+    let mut agenda = Agenda::new();
+
+    assert!(agenda.enqueue(1, || "first"));
+    assert!(
+        !agenda.enqueue(1, || unreachable!("a job already queued builds no new cause")),
+        "a second request joins the queued entry"
+    );
+    assert!(agenda.enqueue(2, || "other"));
+
+    assert_eq!(agenda.pop(), Some((1, "first")));
+    assert_eq!(agenda.pop(), Some((2, "other")));
+    assert!(
+        agenda.enqueue(1, || "again"),
+        "once popped, a job is queued afresh under its new cause"
+    );
+    assert_eq!(agenda.pop(), Some((1, "again")));
 }

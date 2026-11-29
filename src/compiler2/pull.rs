@@ -1692,7 +1692,7 @@ pub(crate) struct ProductSessions {
     active_scopes: HashMap<ProductScope, ActiveRootProduct>,
     work_start_cursor: WorkLedger,
     active_work_starts: Vec<WorkStartOwner>,
-    pending_requests: fz_engine::Agenda<ProductAddress>,
+    pending_requests: fz_engine::Agenda<ProductAddress, ()>,
     requested: HashSet<ProductAddress>,
     /// What each drive that deferred was waiting on, and how deep the stack
     /// was when it did, in the order they deferred. Dropped when the drive
@@ -1709,7 +1709,7 @@ struct ActiveRootProduct {
 #[derive(Debug)]
 enum WorkStartOwner {
     StandaloneDrive,
-    Scope(ProductScope, WorkLedger),
+    Scope(ProductScope, Box<WorkLedger>),
 }
 
 impl ProductSessions {
@@ -1741,12 +1741,12 @@ impl ProductSessions {
 
     fn request(&mut self, address: ProductAddress) {
         if self.requested.insert(address.clone()) {
-            self.pending_requests.enqueue(address);
+            self.pending_requests.enqueue(address, || ());
         }
     }
 
     pub(crate) fn next_request(&mut self) -> Option<ProductAddress> {
-        while let Some(address) = self.pending_requests.pop() {
+        while let Some((address, ())) = self.pending_requests.pop() {
             if !self.requested.contains(&address) {
                 continue;
             }
@@ -1792,7 +1792,7 @@ impl ProductSessions {
     }
 
     pub(crate) fn retry_request(&mut self, address: ProductAddress) {
-        self.pending_requests.enqueue(address);
+        self.pending_requests.enqueue(address, || ());
     }
 
     pub(crate) fn product(&self, address: &ProductAddress) -> Option<ProductValue> {
@@ -1936,7 +1936,8 @@ impl ProductSessions {
             }
             None => delta,
         };
-        self.active_work_starts.push(WorkStartOwner::Scope(scope, initial));
+        self.active_work_starts
+            .push(WorkStartOwner::Scope(scope, Box::new(initial)));
         let retained = self.sessions.contains_key(&scope);
         let session = Rc::clone(
             self.sessions
@@ -1955,7 +1956,7 @@ impl ProductSessions {
     ) {
         let delta = self.take_work_start_delta(work_starts);
         let (active_scope, mut tally) = match self.active_work_starts.pop() {
-            Some(WorkStartOwner::Scope(active_scope, tally)) => (active_scope, tally),
+            Some(WorkStartOwner::Scope(active_scope, tally)) => (active_scope, *tally),
             Some(WorkStartOwner::StandaloneDrive) => {
                 panic!("finishing a product session without an active work tally")
             }
@@ -2071,7 +2072,7 @@ impl ProductSessions {
             .remove(&scope)
             .expect("restoring a scope that is not active");
         for address in active.parked_requests {
-            self.pending_requests.enqueue(address);
+            self.pending_requests.enqueue(address, || ());
         }
         assert!(Rc::ptr_eq(
             self.sessions.get(&scope).expect("active scope retains its session"),

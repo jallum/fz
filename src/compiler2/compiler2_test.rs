@@ -1221,9 +1221,9 @@ impl JobCapture {
         let jobs_by_span = Rc::new(RefCell::new(HashMap::default()));
         let started_jobs = Rc::clone(&jobs_by_span);
         let stopped_jobs = Rc::clone(&jobs_by_span);
-        telemetry.attach_raw_span1_0::<Job, _, _, _>(
+        telemetry.attach_raw_span2_0::<Job, crate::compiler2::JobStartCause, _, _, _>(
             &["fz", "compiler2", "job"],
-            move |_, span_id, parent_span_id, job| {
+            move |_, span_id, parent_span_id, job, _| {
                 started_jobs.borrow_mut().insert(span_id, job.clone());
                 starts.borrow_mut().push(JobSpanStart {
                     job: job.clone(),

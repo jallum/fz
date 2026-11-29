@@ -2042,3 +2042,88 @@ fn an_analysis_asks_for_a_callees_contract_and_keying_facts_in_one_block() {
         blocks[0]
     );
 }
+
+/// Every job start names why the job ran: the reason that queued it, and for a
+/// wake the fact use that woke it, so a trace reads each start's cause
+/// directly instead of inferring it from the last wake.
+#[test]
+fn every_job_start_names_its_cause() {
+    let trace = PublicTrace::compile_requests(TWO_FORMULA_SOURCE, &[None]);
+    let starts: Vec<_> = trace
+        .events()
+        .iter()
+        .filter(|event| event.kind == EventKind::SpanStart && named(event, &["fz", "compiler2", "job"]))
+        .collect();
+    assert!(!starts.is_empty(), "a compile starts jobs");
+    let reasons: Vec<&str> = WorkStartReason::TELEMETRY_ORDER
+        .iter()
+        .map(|reason| reason.name())
+        .collect();
+    let mut wake_starts = 0;
+    for start in starts {
+        let cause = &start.metadata["cause"];
+        let reason = cause["reason"].as_str().expect("a job start names its reason");
+        assert!(reasons.contains(&reason), "{reason} is a work-start reason");
+        match cause.get("woken_by") {
+            Some(woken_by) => {
+                wake_starts += 1;
+                assert_eq!(
+                    reason, "changed_revision_wake",
+                    "only a wake names the use that woke it"
+                );
+                assert!(
+                    woken_by["use"].is_string(),
+                    "a wake start names its fact use: {woken_by}"
+                );
+                assert!(woken_by["kind"].is_string(), "a wake start names its fact: {woken_by}");
+            }
+            None => assert_ne!(
+                reason, "changed_revision_wake",
+                "a wake start names the fact use that woke it"
+            ),
+        }
+    }
+    assert!(wake_starts > 0, "the compile starts at least one job by a wake");
+}
+
+/// Every repark is one event naming the job, the reason that queued it and why
+/// the pop gate parked it. The events cover at least the reparks the session
+/// tallies: the tally counts pull sessions only.
+#[test]
+fn every_repark_names_its_queue_cause_and_its_park_cause() {
+    let trace = PublicTrace::compile_requests(TWO_FORMULA_SOURCE, &[None]);
+    let reparks: Vec<_> = trace
+        .events()
+        .iter()
+        .filter(|event| named(event, &["fz", "compiler2", "job", "reparked"]))
+        .collect();
+    assert!(!reparks.is_empty(), "the compile parks popped jobs at the pop gate");
+    for repark in &reparks {
+        let metadata = &repark.metadata;
+        assert!(metadata["job"]["kind"].is_string(), "a repark names its job");
+        assert!(
+            metadata["cause"]["reason"].is_string(),
+            "a repark names its queue cause"
+        );
+        let park = metadata["park"].as_str().expect("a repark names its park cause");
+        assert!(
+            fz_engine::ParkCause::TELEMETRY_ORDER
+                .iter()
+                .any(|cause| cause.name() == park),
+            "{park} is a park cause"
+        );
+    }
+    let ledger = CausalReport::derive(trace.events()).sessions.ledger;
+    assert_eq!(ledger.parked.total(), ledger.reparked.total());
+    for cause in fz_engine::ParkCause::TELEMETRY_ORDER {
+        let events = reparks
+            .iter()
+            .filter(|repark| repark.metadata["park"] == cause.name())
+            .count() as u64;
+        assert!(
+            events >= ledger.parked[cause],
+            "every {} repark the session tallies is also reported as an event",
+            cause.name()
+        );
+    }
+}

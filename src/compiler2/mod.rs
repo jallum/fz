@@ -129,7 +129,7 @@ pub use types::{
     BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, Sigma, Ty, TypeVarId,
     Types,
 };
-pub use work_start::{WorkLedger, WorkStartReason, WorkStartTally};
+pub use work_start::{JobStartCause, WorkLedger, WorkStartReason, WorkStartTally};
 pub use world::World;
 pub(crate) use world::{JobCompletion, JobRetirement, RetirementGround};
 

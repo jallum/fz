@@ -1671,12 +1671,23 @@ impl Replay {
             }
             counts
         };
+        let park_counts = |tally: Option<&Json>| {
+            let mut counts = fz_engine::ParkTally::default();
+            for cause in fz_engine::ParkCause::TELEMETRY_ORDER {
+                counts[cause] = tally
+                    .and_then(|counts| counts.get(cause.name()))
+                    .and_then(Json::as_u64)
+                    .unwrap_or(0);
+            }
+            counts
+        };
         let requests = session.get("requests");
         tally.ledger.add(crate::compiler2::WorkLedger {
             ran: reason_counts(session.get("work_starts")),
             started: reason_counts(requests.and_then(|requests| requests.get("started"))),
             already_pending: reason_counts(requests.and_then(|requests| requests.get("already_pending"))),
             reparked: reason_counts(requests.and_then(|requests| requests.get("reparked"))),
+            parked: park_counts(session.get("park_causes")),
         });
     }
 }

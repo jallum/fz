@@ -343,6 +343,22 @@ impl JsonlBackend {
                 retirement_backend.handle_raw_event(name, span_id, parent_span_id, metadata);
             },
         );
+        let reparked_backend = Rc::clone(&backend);
+        telemetry.attach_raw_event3::<crate::compiler2::Job, crate::compiler2::JobStartCause, fz_engine::ParkCause, _>(
+            &["fz", "compiler2", "job", "reparked"],
+            move |name, span_id, parent_span_id, job, cause, park| {
+                reparked_backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    crate::metadata! {
+                        job: crate::telemetry::opaque(job),
+                        cause: crate::telemetry::opaque(cause),
+                        park: park.name(),
+                    },
+                );
+            },
+        );
         let refused_backend = Rc::clone(&backend);
         telemetry
             .attach_raw_event3::<crate::compiler2::World, crate::compiler2::Job, crate::compiler2::ActivationKey, _>(
@@ -705,16 +721,19 @@ impl JsonlBackend {
         let job_start = Rc::clone(backend);
         let job_stop = Rc::clone(backend);
         let job_exception = Rc::clone(backend);
-        telemetry.attach_raw_span1_0::<crate::compiler2::Job, _, _, _>(
+        telemetry.attach_raw_span2_0::<crate::compiler2::Job, crate::compiler2::JobStartCause, _, _, _>(
             &["fz", "compiler2", "job"],
-            move |name, span_id, parent_span_id, job| {
+            move |name, span_id, parent_span_id, job, cause| {
                 job_start.handle_raw_span(
                     name,
                     EventKind::SpanStart,
                     span_id,
                     parent_span_id,
                     None,
-                    crate::metadata! { job: crate::telemetry::opaque(job) },
+                    crate::metadata! {
+                        job: crate::telemetry::opaque(job),
+                        cause: crate::telemetry::opaque(cause),
+                    },
                 );
             },
             move |name, span_id, parent_span_id, elapsed_ns| {
@@ -1365,6 +1384,7 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "drive", "timed_out"]
             | ["fz", "compiler2", "job"]
             | ["fz", "compiler2", "job", "retired"]
+            | ["fz", "compiler2", "job", "reparked"]
             | ["fz", "compiler2", "work_graph", "applied"]
             | ["fz", "compiler2", "activation_inputs", "budget_collapsed"]
             | ["fz", "compiler2", "activation_inputs", "withdrawal_refused"]
@@ -1820,6 +1840,10 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
         out.push(':');
         write_reason_counts(out, &ledger.ran);
         out.push(',');
+        write_str_lit(out, "park_causes");
+        out.push(':');
+        write_park_counts(out, &ledger.parked);
+        out.push(',');
         write_str_lit(out, "requests");
         out.push_str(":{");
         for (position, (name, tally)) in [
@@ -2054,6 +2078,15 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
                 crate::aot_link::RuntimeArchiveSource::IsolatedCoverageBuild => "isolated_coverage_build",
             },
         );
+    } else if let Some(cause) = opaque.downcast_ref::<crate::compiler2::JobStartCause>() {
+        out.push(',');
+        write_str_lit(out, "reason");
+        out.push(':');
+        write_str_lit(out, cause.reason().name());
+        if let Some(fact_use) = cause.woken_by() {
+            out.push_str(",\"woken_by\":");
+            write_dependency_use_identity(out, fact_use);
+        }
     } else if let Some(completion) = opaque.downcast_ref::<crate::compiler2::JobCompletion>() {
         out.push(',');
         write_str_lit(out, "kind");
@@ -2583,6 +2616,21 @@ fn write_reason_counts(out: &mut String, tally: &crate::compiler2::WorkStartTall
         write_str_lit(out, reason.name());
         out.push(':');
         push_u64(out, tally[reason]);
+    }
+    out.push('}');
+}
+
+/// A park tally as one object: each park cause's spelling, in telemetry
+/// order, mapped to its count.
+fn write_park_counts(out: &mut String, tally: &fz_engine::ParkTally) {
+    out.push('{');
+    for (position, cause) in fz_engine::ParkCause::TELEMETRY_ORDER.into_iter().enumerate() {
+        if position > 0 {
+            out.push(',');
+        }
+        write_str_lit(out, cause.name());
+        out.push(':');
+        push_u64(out, tally[cause]);
     }
     out.push('}');
 }

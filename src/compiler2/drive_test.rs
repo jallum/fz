@@ -5653,9 +5653,9 @@ fn compiler2_runtime_roots_reject_macro_entries() {
         |_, _, _, _, _| {},
         |_, _, _, _| {},
     );
-    tel.attach_raw_span1_0::<Job, _, _, _>(
+    tel.attach_raw_span2_0::<Job, crate::compiler2::JobStartCause, _, _, _>(
         &["fz", "compiler2", "job"],
-        |_, _, _, _| {},
+        |_, _, _, _, _| {},
         |_, _, _, _| {},
         move |_, span_id, parent_span_id, _| exception_sink.borrow_mut().push((span_id, parent_span_id)),
     );
@@ -26654,9 +26654,9 @@ fn seed_activations_and_reduce_wrapper_activations(source: &str) -> (usize, usiz
     let tel = ConfiguredTelemetry::new();
     let seeds = Rc::new(RefCell::new(0usize));
     let seeded = Rc::clone(&seeds);
-    tel.attach_raw_span1_0::<Job, _, _, _>(
+    tel.attach_raw_span2_0::<Job, crate::compiler2::JobStartCause, _, _, _>(
         &["fz", "compiler2", "job"],
-        move |_, _, _, job| {
+        move |_, _, _, job, _| {
             if matches!(job, Job::SeedActivation(_)) {
                 *seeded.borrow_mut() += 1;
             }

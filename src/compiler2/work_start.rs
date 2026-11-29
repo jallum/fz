@@ -87,3 +87,6 @@ pub type WorkStartTally = fz_engine::WorkStartTally<WorkStartReason>;
 
 /// The scheduler's request accounting, over the compiler's reasons.
 pub type WorkLedger = fz_engine::WorkLedger<WorkStartReason>;
+
+/// What queued a job: the reason, and for a wake the fact use that woke it.
+pub type JobStartCause = fz_engine::StartCause<WorkStartReason, super::DependencyKey>;
