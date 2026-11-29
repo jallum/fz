@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-29T22:58:24Z",
   "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nIt does not today, while [_ | _] = x does. Found in the fz-5bq.4 probes.",
   "id": "fz-sc8.358",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "true = is_list(x) narrows x to a list",
   "type": "task",
-  "updated_at": "2026-11-29T22:58:24Z"
+  "updated_at": "2026-11-29T23:42:19Z"
 }
