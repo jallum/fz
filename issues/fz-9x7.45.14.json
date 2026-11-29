@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T10:29:02Z",
+  "description": "Owner: Callables. Approved by the user on the fz-9x7.44.21/.22 page (ESqW4wEfs1eLM5ntyvtniG).\n\nExecutables grew 16–55 KB: inc by 16.5 KB, the distiller by 55 KB. The C1 page counted only 384 B of extra code, and the runtime archive changed too.\n\nDone when: each symbol that grew between the base and C1 binaries is named and given a reason, and growth with no reason is removed.",
+  "id": "fz-9x7.45.14",
+  "labels": [],
+  "parent": "fz-9x7.45",
+  "priority": 2,
+  "status": "open",
+  "title": "Account for the executable growth since C1",
+  "type": "task",
+  "updated_at": "2026-11-29T10:29:02Z"
+}
