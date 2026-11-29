@@ -18,8 +18,8 @@ use super::{BinaryBudget, Heap, MapLayout, SHARED_BIN_THRESHOLD_BYTES};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ListCons, ListLink, ListTail, MAP_FLAT_MAX, MAP_HEADER_FIELD_SHIFT,
-    MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind,
-    bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_kind_slot,
+    MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout,
+    ValueKind, bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_kind_slot,
     closure_capture_raw_slot, closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word,
     closure_header_write, closure_size_for_count, heap_object_word, list_addr_from_tagged, map_addr_from_tagged,
     map_count, map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key,
@@ -147,10 +147,14 @@ impl Heap {
             old_after_last_major: 0,
             last_minor_copied_bytes: 0,
             overflow_step: SIZE_TABLE[0],
+            to_space_first_capacity: 0,
             young_blocks: Vec::new(),
             from_blocks: Vec::new(),
             retired_from: 0,
             worklist: Vec::new(),
+            cell_blocks: Vec::new(),
+            last_minor_cell_bytes: 0,
+            old_cell_bytes: 0,
             open_holes: Vec::new(),
             collect_at: std::ptr::null_mut(),
             collect_room: 0,
@@ -160,7 +164,7 @@ impl Heap {
             gift: None,
             node,
             schemas,
-            struct_maps: Default::default(),
+            module_schemas: Default::default(),
             gc_run_count: 0,
             old_objects: 0,
             binaries_shared: 0,
@@ -382,7 +386,9 @@ impl Heap {
             size >= 16 && size.is_multiple_of(16),
             "placements are whole 16-byte slots"
         );
-        let new_top = unsafe { self.bump_top.add(size) };
+        // Before the collection's first copy the tip is no block, null, and
+        // the test sends the copy to `overflow_to_space`.
+        let new_top = self.bump_top.wrapping_add(size);
         if new_top <= self.block_end {
             self.take_from_tip(size)
         } else {
@@ -390,11 +396,15 @@ impl Heap {
         }
     }
 
-    /// Place a copy that does not fit the to-space block: in an overflow block,
-    /// or parked alone above the overflow step.
+    /// Place a copy that does not fit the to-space block: the collection's
+    /// first, in the block the guess sized; else in an overflow block, or
+    /// parked alone above the overflow step.
     #[cold]
     #[inline(never)]
     fn overflow_to_space(&mut self, size: usize) -> *mut u8 {
+        if self.block_start.is_null() {
+            return self.first_to_space(size);
+        }
         if size > self.overflow_step {
             self.alloc_parked(size, Age::Old)
         } else {
@@ -402,6 +412,22 @@ impl Heap {
             self.overflow_step = next_block_capacity(self.overflow_step);
             self.take_from_tip(size)
         }
+    }
+
+    /// Place the collection's first copied object: in the to-space block the
+    /// guess sized, taken now, or parked alone when the object is larger than
+    /// the guess. A collection that copies nothing into to-space takes no block.
+    fn first_to_space(&mut self, size: usize) -> *mut u8 {
+        if size > self.to_space_first_capacity {
+            return self.alloc_parked(size, Age::Old);
+        }
+        let start = pool_alloc(self.to_space_first_capacity, Age::Old);
+        self.install_block(Block {
+            start,
+            top: start,
+            capacity: self.to_space_first_capacity,
+        });
+        self.take_from_tip(size)
     }
 
     /// Park the tip and install an empty tip of `capacity` and `age`.
@@ -477,7 +503,9 @@ impl Heap {
     /// # Safety
     /// `object` must be a published struct of `layout`'s field count.
     pub unsafe fn copy_struct(&mut self, object: *const u8, layout: SlotLayout) -> *mut u8 {
-        let header = self.schemas.borrow().struct_header(unsafe { struct_schema_id(object) });
+        // The copy has one holder, so it is the original's header without the shared mark; a
+        // debug build checks the result against the registry.
+        let header = unsafe { read(object.cast::<u64>()) } & !STRUCT_HEADER_SHARED_MASK;
         let copy = self.alloc_struct_unwritten(header, layout.size());
         unsafe {
             copy_nonoverlapping(
@@ -1465,8 +1493,18 @@ impl Heap {
     /// Read a canonical value from a Struct's generic payload slot.
     pub fn read_field_slot(&self, obj: *mut u8, field_offset: u32) -> AnyValue {
         let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        let schema = self.schemas.borrow();
-        let kind_offset = schema.get(schema_id).value_field_kind_offset(field_offset);
+        let kind_offset = self
+            .schemas
+            .borrow()
+            .get(schema_id)
+            .value_field_kind_offset(field_offset);
+        self.read_field_slot_at(obj, field_offset, kind_offset)
+    }
+
+    /// A field whose raw word and kind byte the caller has located. It is
+    /// always inlined, as `read_struct_field_ref_at` is.
+    #[inline(always)]
+    pub(super) fn read_field_slot_at(&self, obj: *mut u8, field_offset: u32, kind_offset: u32) -> AnyValue {
         unsafe {
             let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
             let kind = read(struct_field_kind_slot(obj as *const u8, kind_offset));
@@ -1587,8 +1625,25 @@ impl Heap {
     pub fn read_struct_field_ref(&self, obj: AnyValueRef, field_offset: u32) -> Result<AnyValueRef, AnyValueRefError> {
         let addr = obj.struct_addr()?;
         let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        let schema = self.schemas.borrow();
-        let kind_offset = schema.get(schema_id).value_field_kind_offset(field_offset);
+        let kind_offset = self
+            .schemas
+            .borrow()
+            .get(schema_id)
+            .value_field_kind_offset(field_offset);
+        self.read_struct_field_ref_at(obj, field_offset, kind_offset)
+    }
+
+    /// The field of `obj` whose raw word and kind byte the caller has located.
+    /// It is always inlined: as a call of its own, the field reads behind
+    /// `fz_struct_get_field_ref` cost the distiller 1.5% more instructions.
+    #[inline(always)]
+    pub(super) fn read_struct_field_ref_at(
+        &self,
+        obj: AnyValueRef,
+        field_offset: u32,
+        kind_offset: u32,
+    ) -> Result<AnyValueRef, AnyValueRefError> {
+        let addr = obj.struct_addr()?;
         let raw_slot = unsafe { struct_field_raw_slot(addr as *const u8, field_offset) };
         let kind = unsafe { read(struct_field_kind_slot(addr as *const u8, kind_offset)) };
         let field =
@@ -1614,7 +1669,10 @@ impl Heap {
     /// uses this to register tuple-arity / record schemas at JIT
     /// compile time so the tracer can walk their typed fields.
     pub fn register_schema(&self, schema: Schema) -> u32 {
-        self.schemas.borrow_mut().register(schema)
+        let mut schemas = self.schemas.borrow_mut();
+        let id = schemas.register(schema);
+        self.node.read_struct_schemas(&schemas);
+        id
     }
 
     /// Borrow the SchemaRegistry handle. Used by render paths that need to
@@ -1686,15 +1744,24 @@ impl Heap {
     /// collection's from-space is the young blocks; a major collection's is
     /// every block (`next_generation`).
     ///
-    /// The to-space block's capacity is a guess, at least the smallest tip: the
-    /// old bytes for a major collection, the bytes the last minor collection
-    /// copied for a minor one (a major's much larger copy says nothing about
-    /// what the young generation keeps). A copy that outgrows the guess takes
-    /// overflow blocks sized for the overflow (`bump_to_space`), so the room a
-    /// wrong guess leaves unused is bounded by the overflow, not by the guess;
-    /// a huge object parks alone. A wrong guess costs a block, never
-    /// correctness. The scan reads a worklist of copied objects, not an
-    /// address, so to-space needs no contiguity.
+    /// To-space has two regions. List cells are copied into a cell region of
+    /// their own (`gc::cells`), spine first, and scanned there by address;
+    /// every other copy goes to the object to-space and, if it holds edges,
+    /// onto the worklist. Each region takes its first block when its first
+    /// copy is made, so a collection that copies nothing into a region takes
+    /// no block for it.
+    ///
+    /// The two regions' first blocks split one guess, at least the smallest
+    /// tip each: for a major collection the old bytes, for a minor one the
+    /// bytes the last minor collection copied (a major's much larger copy says
+    /// nothing about what the young generation keeps). The guess is capped at
+    /// the table's last entry before the split, so the two first blocks
+    /// together are no larger than one; cells take their share of it and
+    /// everything else the rest. A copy that
+    /// outgrows the guess takes overflow blocks sized for the overflow
+    /// (`bump_to_space`), so the room a wrong guess leaves unused is bounded by
+    /// the overflow, not by the guess; a huge object parks alone. A wrong guess
+    /// costs a block, never correctness.
     ///
     /// The collection writes its statistics once, into `stats`. Every root
     /// holds its forwarded value on return. A root that is not a pointer into
@@ -1735,10 +1802,11 @@ impl Heap {
         );
         let generation = self.next_generation();
         let from_space = FromSpace::of(generation);
-        let to_capacity_guess = match generation {
-            Generation::Major => self.live_baseline,
-            Generation::Minor => self.last_minor_copied_bytes,
+        let (guess, cell_share) = match generation {
+            Generation::Major => (self.live_baseline, self.old_cell_bytes),
+            Generation::Minor => (self.last_minor_copied_bytes, self.last_minor_cell_bytes),
         };
+        let (to_capacity_guess, cell_guess) = split_guess(guess, cell_share);
         *stats = GcStats {
             generation,
             young_bytes: self.young_bytes() as u64,
@@ -1757,17 +1825,13 @@ impl Heap {
         } else {
             SIZE_TABLE[0]
         };
-        let to_start = pool_alloc(to_capacity, Age::Old);
-        self.install_block(Block {
-            start: to_start,
-            top: to_start,
-            capacity: to_capacity,
-        });
+        self.to_space_first_capacity = to_capacity;
+        self.install_block(Block::EMPTY);
         stats.to_space_guess_bytes = to_capacity as u64;
         let schemas_handle = self.schemas.clone();
 
         let schemas = schemas_handle.borrow();
-        let mut tracer = Tracer::new(from_space, self, &schemas);
+        let mut tracer = Tracer::new(from_space, self, &schemas, cell_guess);
         tracer.read_open_holes(generation);
         roots.forward_into(&mut RootForwarder::new(&mut tracer));
         tracer.scan();
@@ -1776,6 +1840,7 @@ impl Heap {
         // the copy parked, so its fill is what the collection copied.
         stats.copied_objects = copied.copied();
         stats.scanned_objects = copied.scanned;
+        stats.copied_cells = copied.cells;
         stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
         drop(schemas);
@@ -1792,11 +1857,14 @@ impl Heap {
         self.retire_to_space_as_old();
         match generation {
             Generation::Major => {
+                self.old_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline = stats.copied_bytes as usize;
                 self.old_objects = copied.kept();
                 self.old_after_last_major = self.live_baseline;
             }
             Generation::Minor => {
+                self.old_cell_bytes += copied.cells as usize * 16;
+                self.last_minor_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline += stats.copied_bytes as usize;
                 self.old_objects += copied.kept();
                 self.last_minor_copied_bytes = stats.copied_bytes as usize;
@@ -1838,14 +1906,24 @@ impl Heap {
         CollectedBlocks::new(&self.from_blocks, &self.old_blocks[self.retired_from..])
     }
 
-    /// Make the blocks a collection copied into old: its tip, unless it holds
-    /// nothing, and the blocks the copy parked.
+    /// Park the cell blocks a collection filled beside the object blocks its
+    /// copy parked, so to-space is retired as one. A cell block is taken only
+    /// to hold a copy, so none is empty.
+    pub(super) fn park_cell_blocks(&mut self, blocks: &mut Vec<Block>) {
+        for block in blocks.drain(..) {
+            debug_assert!(block.fill() > 0, "a cell block is taken only to hold a copy");
+            self.park(block);
+        }
+    }
+
+    /// Make the blocks a collection copied into old: its tip, if the copy
+    /// took one, and the blocks the copy parked. A block is taken only to hold
+    /// a copy, so none is empty.
     fn retire_to_space_as_old(&mut self) {
         self.retired_from = self.old_blocks.len();
         let tip = self.current_block();
-        if tip.fill() == 0 {
-            tip.release();
-        } else {
+        if !tip.start.is_null() {
+            debug_assert!(tip.fill() > 0, "a to-space block is taken only to hold a copy");
             self.old_blocks.push(tip);
         }
         self.old_blocks.append(&mut self.young_blocks);
@@ -2118,4 +2196,14 @@ impl Edit {
             puts: None,
         }
     }
+}
+
+/// The first-block guesses of a collection's object to-space and cell region,
+/// split from one guess of what it copies, `cell_share` of it cells. The guess
+/// is capped at the table's last entry before the split, so the two first
+/// blocks together are no larger than one.
+pub(super) fn split_guess(guess: usize, cell_share: usize) -> (usize, usize) {
+    let guess = guess.min(SIZE_TABLE[SIZE_TABLE.len() - 1]);
+    let cells = cell_share.min(guess);
+    (guess - cells, cells)
 }

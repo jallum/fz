@@ -279,6 +279,7 @@ pub(crate) fn derive_function_surface(
         extern_raises: None,
         extern_delivers: None,
         extern_projects: None,
+        extern_reads: None,
         attrs,
         span: group_span,
     })
@@ -349,6 +350,14 @@ fn decode_extern_fn(
         ),
         None => None,
     };
+    let extern_reads = match details.map_value("reads")? {
+        Some(name) => Some(
+            crate::function_surface::ExternReads::from_name(name.atom_name()?.as_str()).ok_or_else(|| {
+                QuotedSourceError::new("quoted extern `reads` expects :field, :keys, :values or :entries")
+            })?,
+        ),
+        None => None,
+    };
 
     let extern_param_tokens = params
         .into_iter()
@@ -374,6 +383,7 @@ fn decode_extern_fn(
         extern_raises,
         extern_delivers,
         extern_projects,
+        extern_reads,
         attrs,
         span,
     })

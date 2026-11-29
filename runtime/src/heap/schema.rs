@@ -1,6 +1,6 @@
 //! Strict struct layout descriptors + per-process registry.
 
-use crate::any_value::{StructName, struct_header_word};
+use crate::any_value::{StructName, struct_header_word, struct_map_key_count, struct_size_for_payload};
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -50,6 +50,12 @@ pub struct Schema {
 }
 
 impl Schema {
+    /// The first word of a struct of this schema, registered as `id`.
+    fn struct_header(&self, id: u32) -> u64 {
+        let size = struct_size_for_payload(self.allocation_payload_size());
+        struct_header_word(id, self.struct_name(), self.fields.len(), size)
+    }
+
     pub const RANGE_NAME: &str = "Range";
 
     pub fn is_range_module(module: &ModuleName) -> bool {
@@ -199,6 +205,7 @@ impl Schema {
             .chain((0..self.fields.len()).map(StructKey::Field))
             .collect();
         keys.sort_by(|a, b| name(a).cmp(name(b)));
+        debug_assert_eq!(keys.len(), struct_map_key_count(self.fields.len()));
         Some(keys)
     }
 }
@@ -206,6 +213,7 @@ impl Schema {
 pub struct SchemaRegistry {
     schemas: Vec<Schema>,
     map_keys: Vec<Option<Vec<StructKey>>>,
+    headers: Vec<u64>,
     ids: HashMap<SchemaIdentity, u32>,
 }
 
@@ -214,6 +222,7 @@ impl SchemaRegistry {
         Self {
             schemas: Vec::new(),
             map_keys: Vec::new(),
+            headers: Vec::new(),
             ids: HashMap::new(),
         }
     }
@@ -226,6 +235,7 @@ impl SchemaRegistry {
         let id = self.schemas.len() as u32;
         self.ids.insert(schema.identity.clone(), id);
         self.map_keys.push(schema.map_keys());
+        self.headers.push(schema.struct_header(id));
         self.schemas.push(schema);
         id
     }
@@ -247,9 +257,10 @@ impl SchemaRegistry {
         self.register(Schema::range())
     }
 
-    /// The first word of a struct of schema `id`.
+    /// The first word of a struct of schema `id`, worked out once when the schema was
+    /// registered: every struct copy and allocation writes it.
     pub fn struct_header(&self, id: u32) -> u64 {
-        struct_header_word(id, self.get(id).struct_name())
+        self.headers[id as usize]
     }
 
     pub fn get(&self, id: u32) -> &Schema {

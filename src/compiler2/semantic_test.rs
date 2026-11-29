@@ -212,9 +212,17 @@ mod tests {
 
     use super::super::*;
     use crate::compiler2::drive::JobEffects;
+    use crate::compiler2::map_base::MapReach;
     use crate::compiler2::{ExecutableNeed, FactKey, Job, RootId, World};
     use crate::telemetry::ConfiguredTelemetry;
     use crate::types::{ClosureTarget, Sigma};
+
+    /// A row whose callers passed its columns as typed: it says nothing about what
+    /// they entered as, which the tests of the column antichain do not ask.
+    fn typed_row(columns: Vec<crate::compiler2::types::Ty>) -> ActivationInputRow {
+        let entry = vec![MapReach::NONE; columns.len()];
+        ActivationInputRow::new(columns, entry)
+    }
     use fz_engine::FactUse;
 
     fn test_key(world: &mut World, _tel: &ConfiguredTelemetry) -> ActivationKey {
@@ -872,16 +880,69 @@ mod tests {
 
         let mut rows = ActivationInputAlternatives::bottom();
         assert!(!rows.join_assign(&ActivationInputAlternatives::bottom(), world.types_mut()));
-        assert!(rows.join_assign(&ActivationInputAlternatives::from_row(vec![atom_a]), world.types_mut()));
-        assert!(!rows.join_assign(&ActivationInputAlternatives::from_row(vec![atom_a]), world.types_mut()));
-        assert!(rows.join_assign(&ActivationInputAlternatives::from_row(vec![atom_b]), world.types_mut()));
+        assert!(rows.join_assign(
+            &ActivationInputAlternatives::from_row(typed_row(vec![atom_a])),
+            world.types_mut()
+        ));
+        assert!(!rows.join_assign(
+            &ActivationInputAlternatives::from_row(typed_row(vec![atom_a])),
+            world.types_mut()
+        ));
+        assert!(rows.join_assign(
+            &ActivationInputAlternatives::from_row(typed_row(vec![atom_b])),
+            world.types_mut()
+        ));
         assert!(
-            rows.join_assign(&ActivationInputAlternatives::from_row(vec![union]), world.types_mut()),
+            rows.join_assign(
+                &ActivationInputAlternatives::from_row(typed_row(vec![union])),
+                world.types_mut()
+            ),
             "a row that covers the standing rows replaces them",
         );
         assert!(
-            !rows.join_assign(&ActivationInputAlternatives::from_row(vec![atom_b]), world.types_mut()),
+            !rows.join_assign(
+                &ActivationInputAlternatives::from_row(typed_row(vec![atom_b])),
+                world.types_mut()
+            ),
             "a row the standing rows already cover is not news",
+        );
+    }
+
+    /// What the callers of a row passed is judged, never keyed: a caller that
+    /// sent the row's columns from a wider value says so on a row that already
+    /// stands, and the row it dominates or equals takes it in rather than
+    /// vanishing with it.
+    #[test]
+    fn rows_that_merge_join_what_their_callers_passed() {
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let atom = world.types_mut().atom();
+        let any = world.types_mut().any();
+        let integer_entry = vec![MapReach::of(world.types_mut(), &int)];
+        let dynamic_entry = vec![MapReach::of(world.types_mut(), &any)];
+        let row_of = |column, entry: &Vec<MapReach>| ActivationInputRow::new(vec![column], entry.clone());
+
+        let mut rows = ActivationInputAlternatives::from_row(row_of(int, &integer_entry));
+        let widened = rows.join_assign(
+            &ActivationInputAlternatives::from_row(row_of(int, &dynamic_entry)),
+            world.types_mut(),
+        );
+        assert!(widened, "an equal row from a caller that passed `any` is news");
+        assert_eq!(rows.rows().len(), 1, "the entry is no part of a row's identity");
+        assert_eq!(rows.rows()[0].entry(), dynamic_entry.as_slice());
+
+        let mut dominated = ActivationInputAlternatives::from_row(row_of(int, &integer_entry));
+        let union = world.types_mut().union(int, atom);
+        let wide_row = ActivationInputAlternatives::from_row(ActivationInputRow::new(
+            vec![union],
+            vec![MapReach::of(world.types_mut(), &union)],
+        ));
+        dominated.join_assign(&wide_row, world.types_mut());
+        assert_eq!(dominated.rows().len(), 1, "the wider row covers the narrower one");
+        let entered = dominated.rows()[0].entry()[0];
+        assert!(
+            !entered.grows_by(MapReach::of(world.types_mut(), &int)),
+            "the row that covered it kept what the dominated row's caller passed"
         );
     }
 
@@ -901,8 +962,8 @@ mod tests {
         let fun = types.atom_lit("fun");
         let possibly_empty = types.list(int);
 
-        let seed_row = ActivationInputAlternatives::from_row(vec![arg, seed, fun]);
-        let built_row = ActivationInputAlternatives::from_row(vec![built_arg, built, fun]);
+        let seed_row = ActivationInputAlternatives::from_row(typed_row(vec![arg, seed, fun]));
+        let built_row = ActivationInputAlternatives::from_row(typed_row(vec![built_arg, built, fun]));
         for (first, second) in [(&seed_row, &built_row), (&built_row, &seed_row)] {
             let mut rows = first.clone();
             rows.join_assign(second, types);
@@ -928,8 +989,8 @@ mod tests {
         let empty = types.empty_list();
 
         let apart = |types: &mut Types, left: Vec<Ty>, right: Vec<Ty>| {
-            let mut rows = ActivationInputAlternatives::from_row(left);
-            rows.join_assign(&ActivationInputAlternatives::from_row(right), types);
+            let mut rows = ActivationInputAlternatives::from_row(typed_row(left));
+            rows.join_assign(&ActivationInputAlternatives::from_row(typed_row(right)), types);
             rows.rows().len()
         };
         assert_eq!(
@@ -958,8 +1019,11 @@ mod tests {
         let int = types.int();
         let empty = types.empty_list();
         let ints = types.non_empty_list(int);
-        let mut rows = ActivationInputAlternatives::from_row(vec![empty, ints]);
-        rows.join_assign(&ActivationInputAlternatives::from_row(vec![ints, empty]), types);
+        let mut rows = ActivationInputAlternatives::from_row(typed_row(vec![empty, ints]));
+        rows.join_assign(
+            &ActivationInputAlternatives::from_row(typed_row(vec![ints, empty])),
+            types,
+        );
         assert_eq!(rows.rows().len(), 2);
     }
 
@@ -973,7 +1037,7 @@ mod tests {
             .map(|index| {
                 let first = world.types_mut().atom_lit(&format!("a{index}"));
                 let second = world.types_mut().atom_lit(&format!("b{}", index % 2));
-                ActivationInputAlternatives::from_row(vec![first, second])
+                ActivationInputAlternatives::from_row(typed_row(vec![first, second]))
             })
             .collect::<Vec<_>>();
         for count in [1, 2, ACTIVATION_INPUT_ROW_BUDGET, atoms.len()] {
@@ -999,11 +1063,17 @@ mod tests {
             world.types_mut(),
             publisher.clone(),
             HashSet::default(),
-            HashMap::from_iter([(key.clone(), ActivationInputAlternatives::from_row(vec![input]))]),
+            HashMap::from_iter([(
+                key.clone(),
+                ActivationInputAlternatives::from_row(typed_row(vec![input])),
+            )]),
             false,
         );
         assert_eq!(first.output_keys, HashSet::from_iter([key.clone()]));
-        assert_eq!(map.get(&key), Some(&ActivationInputAlternatives::from_row(vec![input])));
+        assert_eq!(
+            map.get(&key),
+            Some(&ActivationInputAlternatives::from_row(typed_row(vec![input])))
+        );
 
         let rebased = map.conclude_preserving_frontier(
             world.types_mut(),
@@ -1023,7 +1093,10 @@ mod tests {
             rebased.changed_keys.is_empty(),
             "preserving an unchanged frontier should not mark the activation input dirty"
         );
-        assert_eq!(map.get(&key), Some(&ActivationInputAlternatives::from_row(vec![input])));
+        assert_eq!(
+            map.get(&key),
+            Some(&ActivationInputAlternatives::from_row(typed_row(vec![input])))
+        );
     }
 
     /// Silence is not knowledge: a publisher that says nothing about a key it
@@ -1036,7 +1109,12 @@ mod tests {
         let seen = world.types_mut().atom_lit("seen");
         let publisher = Job::AnalyzeActivation(key.clone());
         let mut map = ActivationInputMap::new();
-        let row = || HashMap::from_iter([(key.clone(), ActivationInputAlternatives::from_row(vec![seen]))]);
+        let row = || {
+            HashMap::from_iter([(
+                key.clone(),
+                ActivationInputAlternatives::from_row(typed_row(vec![seen])),
+            )])
+        };
         map.conclude(world.types_mut(), publisher.clone(), HashSet::default(), row(), false);
         let standing = HashSet::from_iter([key.clone()]);
 
@@ -1079,7 +1157,8 @@ mod tests {
             let b = world.types_mut().atom_lit("b");
             let publisher = Job::AnalyzeActivation(key.clone());
             let mut map = ActivationInputMap::new();
-            let entry = |ty| HashMap::from_iter([(key.clone(), ActivationInputAlternatives::from_row(vec![ty]))]);
+            let entry =
+                |ty| HashMap::from_iter([(key.clone(), ActivationInputAlternatives::from_row(typed_row(vec![ty])))]);
             map.conclude(
                 world.types_mut(),
                 publisher.clone(),
@@ -1128,10 +1207,13 @@ mod tests {
             let publisher_a = Job::SeedRoot(root);
             let publisher_b = Job::AnalyzeActivation(list_key.clone());
             let first = HashMap::from_iter([
-                (list_key.clone(), ActivationInputAlternatives::from_row(vec![int])),
+                (
+                    list_key.clone(),
+                    ActivationInputAlternatives::from_row(typed_row(vec![int])),
+                ),
                 (
                     non_empty_key.clone(),
-                    ActivationInputAlternatives::from_row(vec![float]),
+                    ActivationInputAlternatives::from_row(typed_row(vec![float])),
                 ),
             ]);
             map.conclude(world.types_mut(), publisher_a, HashSet::default(), first, false);
@@ -1139,18 +1221,24 @@ mod tests {
                 [
                     (
                         non_empty_key.clone(),
-                        ActivationInputAlternatives::from_row(vec![atom_b]),
+                        ActivationInputAlternatives::from_row(typed_row(vec![atom_b])),
                     ),
-                    (list_key.clone(), ActivationInputAlternatives::from_row(vec![atom_a])),
+                    (
+                        list_key.clone(),
+                        ActivationInputAlternatives::from_row(typed_row(vec![atom_a])),
+                    ),
                 ]
                 .into_iter()
                 .collect()
             } else {
                 HashMap::from_iter([
-                    (list_key.clone(), ActivationInputAlternatives::from_row(vec![atom_a])),
+                    (
+                        list_key.clone(),
+                        ActivationInputAlternatives::from_row(typed_row(vec![atom_a])),
+                    ),
                     (
                         non_empty_key.clone(),
-                        ActivationInputAlternatives::from_row(vec![atom_b]),
+                        ActivationInputAlternatives::from_row(typed_row(vec![atom_b])),
                     ),
                 ])
             };
@@ -1581,9 +1669,9 @@ mod tests {
     /// Push rows into one antichain the way a publisher does, and read back the
     /// column vectors that survived.
     fn settled_rows(world: &mut World, rows: &[Vec<Ty>]) -> Vec<Vec<Ty>> {
-        let mut alternatives = ActivationInputAlternatives::from_row(rows[0].clone());
+        let mut alternatives = ActivationInputAlternatives::from_row(typed_row(rows[0].clone()));
         for row in &rows[1..] {
-            alternatives.push_row(world.types_mut(), row.clone());
+            alternatives.push_row(world.types_mut(), typed_row(row.clone()));
         }
         alternatives.rows().iter().map(|row| row.columns().to_vec()).collect()
     }

@@ -1433,6 +1433,14 @@ impl ListCons {
         self.link = self.link().with_tail_addr(tail_addr).raw();
     }
 
+    /// Point this cell, whose link is `link`, at the tail cell `tail_addr`,
+    /// keeping the link's metadata. The collector's spine copy holds the link
+    /// it read, so it is not read again.
+    #[inline(always)]
+    pub(crate) fn relink_for_gc(&mut self, link: ListLink, tail_addr: u64) {
+        self.link = link.with_tail_addr(tail_addr).raw();
+    }
+
     /// Close this cell's open tail with `link`. The cell's shared mark
     /// stays: closing a tail is not a rewrite and never makes a cell reusable.
     pub fn close_tail(&mut self, link: ListLink) {
@@ -1559,24 +1567,98 @@ pub enum StructName {
     Anonymous,
 }
 
-/// A struct's first word: the schema id in the high 32 bits, the named bit,
-/// the shared bit and the forwarding nibble below. A live struct's low nibble
-/// is clear; only a forwarding marker sets it. Bits 6 to 31 are clear.
+/// A struct's first word: the schema id in the high 32 bits, below it the
+/// object's size in words and the entry count of the struct read as a map (for
+/// a tuple, its arity), and below those the named bit, the shared bit and the
+/// forwarding nibble. A live struct's low nibble is clear; only a forwarding
+/// marker sets it.
 ///
 /// The named bit repeats a fact of the schema, so that "is this struct a map"
-/// is one test of the word a type test already loads. The constructor takes
-/// both, so a writer cannot place a schema id without deciding it.
+/// is one test of the word a type test already loads. The count and the size
+/// are facts of the schema too, written once here at birth and copied verbatim,
+/// so that `map_size`, a tuple's arity and a copy read them from the word they
+/// already hold. A count or size that does not fit its field holds
+/// `STRUCT_HEADER_ASK_SCHEMA`. The constructor takes all of them, so a writer
+/// cannot place a schema id without deciding each.
+///
+/// `fields` is the number of fields of the struct, and `size` the bytes the
+/// object is allocated, as `struct_size_for_payload` gives them. The count
+/// field holds a named struct's map keys and an anonymous struct's fields. A
+/// tuple and an `Internal` schema are both anonymous, so the header cannot tell
+/// them apart; an `Internal` schema must never be a runtime value that a tuple
+/// row can read.
 #[inline]
-pub const fn struct_header_word(schema_id: u32, name: StructName) -> u64 {
-    let named = match name {
-        StructName::Named => STRUCT_HEADER_NAMED_MASK,
-        StructName::Anonymous => 0,
+pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
+    let (named, key_count) = match name {
+        StructName::Named => (STRUCT_HEADER_NAMED_MASK, struct_map_key_count(fields)),
+        StructName::Anonymous => (0, fields),
     };
-    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | named
+    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT)
+        | (struct_header_field(size / 8) << STRUCT_HEADER_SIZE_SHIFT)
+        | (struct_header_field(key_count) << STRUCT_HEADER_KEY_COUNT_SHIFT)
+        | named
+}
+
+/// How many keys a named struct of `field_count` fields reads as a map: one
+/// for each field and the `__struct__` key.
+pub const fn struct_map_key_count(field_count: usize) -> usize {
+    field_count + 1
 }
 
 /// Where a struct's first word keeps its schema id.
 pub const STRUCT_HEADER_SCHEMA_SHIFT: i64 = 32;
+
+/// The bits of each of the two counts a struct's first word keeps.
+pub const STRUCT_HEADER_FIELD_BITS: u32 = 13;
+
+/// Where a struct's first word keeps the entry count of the struct read as a
+/// map, the answer of `map_size`: a named struct's fields and `__struct__`.
+pub const STRUCT_HEADER_KEY_COUNT_SHIFT: u32 = 6;
+
+/// Where a struct's first word keeps the object's allocated size in 8-byte
+/// words, header included.
+pub const STRUCT_HEADER_SIZE_SHIFT: u32 = STRUCT_HEADER_KEY_COUNT_SHIFT + STRUCT_HEADER_FIELD_BITS;
+
+/// What either count holds when the header cannot say: the value does not fit
+/// the field. The schema answers instead.
+pub const STRUCT_HEADER_ASK_SCHEMA: u64 = (1 << STRUCT_HEADER_FIELD_BITS) - 1;
+
+const _: () = assert!(STRUCT_HEADER_SIZE_SHIFT + STRUCT_HEADER_FIELD_BITS == STRUCT_HEADER_SCHEMA_SHIFT as u32);
+
+/// `value` as a header field, or `STRUCT_HEADER_ASK_SCHEMA` when it does not
+/// fit below it.
+const fn struct_header_field(value: usize) -> u64 {
+    if value < STRUCT_HEADER_ASK_SCHEMA as usize {
+        value as u64
+    } else {
+        STRUCT_HEADER_ASK_SCHEMA
+    }
+}
+
+/// `field` of a struct's first word, `None` when it asks the schema.
+const fn struct_header_value(header: u64, shift: u32) -> Option<usize> {
+    let field = (header >> shift) & STRUCT_HEADER_ASK_SCHEMA;
+    if field == STRUCT_HEADER_ASK_SCHEMA {
+        None
+    } else {
+        Some(field as usize)
+    }
+}
+
+/// The count a struct's first word holds, the entries of a named struct read as
+/// a map or the arity of a tuple, or `None` when the schema answers.
+#[inline]
+pub const fn struct_map_keys_of_header(header: u64) -> Option<usize> {
+    struct_header_value(header, STRUCT_HEADER_KEY_COUNT_SHIFT)
+}
+
+/// The allocated size in 8-byte words of the object whose first word is
+/// `header`: header included and rounded to a whole 16-byte slot, as
+/// `struct_size_for_payload` places it. `None` when the schema answers.
+#[inline]
+pub const fn struct_words_of_header(header: u64) -> Option<usize> {
+    struct_header_value(header, STRUCT_HEADER_SIZE_SHIFT)
+}
 
 /// The bit of a struct's first word that says a second holder may exist, so
 /// the struct is never written again. It means what a list cell's alias bit
@@ -1590,8 +1672,8 @@ pub const STRUCT_HEADER_NAMED_MASK: u64 = 1 << 5;
 /// The first word of a struct that is shared from birth: one in read-only
 /// program data, which must never be written.
 #[inline]
-pub const fn shared_struct_header_word(schema_id: u32, name: StructName) -> u64 {
-    struct_header_word(schema_id, name) | STRUCT_HEADER_SHARED_MASK
+pub const fn shared_struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
+    struct_header_word(schema_id, name, fields, size) | STRUCT_HEADER_SHARED_MASK
 }
 
 /// Whether the struct at `addr` belongs to a named struct schema.
@@ -1784,7 +1866,8 @@ const MAP_DESTINATION_FIELD_BITS: u32 = 28;
 const MAP_DESTINATION_FILLED_SHIFT: u32 = MAP_HEADER_FIELD_SHIFT + MAP_DESTINATION_FIELD_BITS;
 const MAP_DESTINATION_FIELD_MASK: u64 = (1 << MAP_DESTINATION_FIELD_BITS) - 1;
 
-pub(crate) const MAP_DESTINATION_FLAG: u64 = 1 << 63;
+/// The header bit of a map destination that is still being filled.
+pub const MAP_DESTINATION_FLAG: u64 = 1 << 63;
 /// Marks a destination that updates existing keys only (`%{map | k: v}`), as
 /// opposed to one that builds a map from the keys it is given.
 const MAP_UPDATE_FLAG: u64 = 1 << 62;
@@ -1975,6 +2058,7 @@ pub mod debug {
     use crate::heap::{FieldKind, SchemaIdentity};
     use crate::module_name::{alias_spelling, is_alias_namespace_atom};
     use crate::process::Process;
+    use crate::term::{NumericMode, TermComparator};
     use std::slice;
     use std::str;
 
@@ -2011,44 +2095,65 @@ pub mod debug {
         }
     }
 
-    /// The `Inspect.Opts` limits: `limit:` is a budget that elements spend as
-    /// they print, and `printable_limit:` is how many characters of a string
-    /// or charlist print, a size that is not spent.
+    /// The `Inspect.Opts` a rendering reads: `limit:` is a budget that
+    /// elements spend as they print, `printable_limit:` is how many characters
+    /// of a string or charlist print, a size that is not spent, and
+    /// `custom_options: [sort_maps: true]` sorts every map's pairs.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct Limits {
+    pub struct InspectOptions {
         pub elements: Limit,
         pub printable: Limit,
+        pub sort_maps: bool,
     }
 
-    impl Limits {
-        /// `%Inspect.Opts{}`'s `limit` and `printable_limit`.
+    impl InspectOptions {
+        /// `%Inspect.Opts{}`'s `limit`, `printable_limit` and `custom_options: []`.
         pub const DEFAULT: Self = Self {
             elements: Limit::Count(100),
             printable: Limit::Count(4096),
+            sort_maps: false,
         };
 
-        /// The limits of an option keyword list `Kernel.inspect/2` has
-        /// already checked: the last of a key wins, and an absent key keeps
-        /// its default.
+        /// The options of a keyword list `Kernel.inspect/2` has already
+        /// checked: the last of a key wins, and an absent key keeps its
+        /// default.
         pub fn from_options(proc: *mut Process, options: AnyValue) -> Self {
-            let mut limits = Self::DEFAULT;
-            let Some(bits) = options.heap_object_word() else {
-                return limits;
-            };
-            for (key, value) in list_walk(bits)
-                .cells
-                .into_iter()
-                .filter_map(|cell| pair(proc, cell.head_value()))
-            {
+            let mut parsed = Self::DEFAULT;
+            for (key, value) in keyword_pairs(proc, options) {
                 let AnyValue::Atom(id) = key else { continue };
                 match atom_name(proc, id).as_deref() {
-                    Some("limit") => limits.elements = Limit::of_option(proc, value),
-                    Some("printable_limit") => limits.printable = Limit::of_option(proc, value),
+                    Some("limit") => parsed.elements = Limit::of_option(proc, value),
+                    Some("printable_limit") => parsed.printable = Limit::of_option(proc, value),
+                    Some("custom_options") => parsed.sort_maps = Self::sorts_maps(proc, value),
                     _ => {}
                 }
             }
-            limits
+            parsed
         }
+
+        /// `Keyword.get(custom_options, :sort_maps)` is truthy: the first
+        /// `:sort_maps` entry that is neither `nil` nor `false`.
+        fn sorts_maps(proc: *mut Process, custom_options: AnyValue) -> bool {
+            let is_sort_maps = |key: &AnyValue| matches!(key, AnyValue::Atom(id) if atom_name(proc, *id).as_deref() == Some("sort_maps"));
+            keyword_pairs(proc, custom_options)
+                .into_iter()
+                .find(|(key, _)| is_sort_maps(key))
+                .is_some_and(
+                    |(_, value)| !matches!(value, AnyValue::Atom(id) if id == NIL_ATOM_ID || id == FALSE_ATOM_ID),
+                )
+        }
+    }
+
+    /// The `{key, value}` pairs of a keyword list, in order.
+    fn keyword_pairs(proc: *mut Process, list: AnyValue) -> Vec<(AnyValue, AnyValue)> {
+        let Some(bits) = list.heap_object_word() else {
+            return Vec::new();
+        };
+        list_walk(bits)
+            .cells
+            .into_iter()
+            .filter_map(|cell| pair(proc, cell.head_value()))
+            .collect()
     }
 
     /// An atom's name, when `proc` has one for it.
@@ -2148,26 +2253,28 @@ pub mod debug {
 
     /// `inspect/1` with Elixir's default options.
     pub fn render_value(proc: *mut Process, value: AnyValue) -> String {
-        render_with_limits(proc, value, Limits::DEFAULT)
+        render_with_options(proc, value, InspectOptions::DEFAULT)
     }
 
-    /// `inspect/2` with `limit:` and `printable_limit:`.
-    pub fn render_with_limits(proc: *mut Process, value: AnyValue, limits: Limits) -> String {
+    /// `inspect/2` with `limit:`, `printable_limit:` and `custom_options:`.
+    pub fn render_with_options(proc: *mut Process, value: AnyValue, options: InspectOptions) -> String {
         Renderer {
             proc,
-            limit: limits.elements,
-            printable: limits.printable,
+            limit: options.elements,
+            printable: options.printable,
+            sort_maps: options.sort_maps,
         }
         .value(value)
     }
 
     /// The process is the heap's schema registry and the atom table; `limit`
-    /// is what is left to spend and `printable` is how much of a string or
-    /// charlist prints.
+    /// is what is left to spend, `printable` is how much of a string or
+    /// charlist prints, and `sort_maps` orders a map's pairs by term order.
     struct Renderer {
         proc: *mut Process,
         limit: Limit,
         printable: Limit,
+        sort_maps: bool,
     }
 
     impl Renderer {
@@ -2379,7 +2486,10 @@ pub mod debug {
             if let Some((module, fields)) = unsafe { &*self.proc }.heap.entries_spelling_a_struct(map_ref) {
                 return self.named_struct(&module, fields);
             }
-            let entries = unsafe { map_entries(p) };
+            let mut entries = unsafe { map_entries(p) };
+            if self.sort_maps {
+                self.sort_by_term_order(&mut entries);
+            }
             let keywords: Option<Vec<(String, AnyValue)>> = entries
                 .iter()
                 .map(|(key, value)| Some((self.keyword_key(*key)?, *value)))
@@ -2391,6 +2501,18 @@ pub mod debug {
                     format!("{key} => {}", renderer.value(value))
                 }),
             }
+        }
+
+        /// `:lists.sort/1` of `{key, value}` pairs: tuples compare by key and
+        /// then by value, with `1` and `1.0` equal, and equal pairs keep
+        /// their order.
+        fn sort_by_term_order(&self, entries: &mut [(AnyValue, AnyValue)]) {
+            let process = unsafe { &*self.proc };
+            let registry = process.heap.schemas_registry();
+            let schemas = registry.borrow();
+            let comparator = TermComparator::new(&process.node, &schemas);
+            let widening = |a, b| comparator.compare(a, b, NumericMode::Widening);
+            entries.sort_by(|(ak, av), (bk, bv)| widening(*ak, *bk).then_with(|| widening(*av, *bv)));
         }
 
         fn bitstring(&mut self, bits: u64) -> String {

@@ -15,7 +15,7 @@ mod render;
 
 pub use closure::{CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, ClosureTypes};
 pub use literal::LiteralTypes;
-pub use map::MapKey;
+pub use map::{MapKey, MapReading};
 
 pub use poly::TypeVarId;
 pub use render::RenderTypes;
@@ -132,6 +132,8 @@ pub trait Types {
     fn str_t(&mut self) -> Self::Ty;
     fn bitstring(&mut self) -> Self::Ty;
     fn map_top(&mut self) -> Self::Ty;
+    /// Every map that names no module.
+    fn plain_map(&mut self) -> Self::Ty;
     fn tuple_top(&mut self) -> Self::Ty;
     fn is_tuple_type(&self, a: &Self::Ty) -> bool;
     /// fz-axu (K3) — brand-mint. Overlay brand tag `name` on inner's

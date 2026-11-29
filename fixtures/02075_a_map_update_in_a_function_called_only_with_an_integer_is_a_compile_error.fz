@@ -1,0 +1,10 @@
+#---
+# purpose: a map update whose base the only caller passes as an integer is a compile error at the update, though the base is a parameter
+# expect: diagnostic
+# diagnostic.code: type/not-a-map
+#---
+def f(m), do: %{m | a: 1}
+
+def main() do
+  f(1)
+end

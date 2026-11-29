@@ -1,24 +1,30 @@
 #---
 # purpose: "Enumerable.reduce/3 suspend returns a real resumable closure at the runtime-value boundary"
 #---
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   xs = [1, 2, 3]
   out = Enumerable.reduce(xs, {:suspend, 0}, fn (x, acc) -> {:cont, acc + x} end)
 
-  stats = System.alloc_stats()
+  now = System.alloc_stats()
   dbg(case out do
     {:suspended, acc, _resume} -> {:suspended, acc}
     _ -> :unexpected
   end)
   dbg({
-    stats[:list_cons_allocs],
-    stats[:list_cons_bytes],
-    stats[:struct_allocs],
-    stats[:struct_bytes],
-    stats[:closure_allocs],
-    stats[:closure_bytes],
-    stats[:scalar_box_allocs],
-    stats[:scalar_box_bytes]
+    net(now, start, idle, :list_cons_allocs),
+    net(now, start, idle, :list_cons_bytes),
+    net(now, start, idle, :struct_allocs),
+    net(now, start, idle, :struct_bytes),
+    net(now, start, idle, :closure_allocs),
+    net(now, start, idle, :closure_bytes),
+    net(now, start, idle, :scalar_box_allocs),
+    net(now, start, idle, :scalar_box_bytes)
   })
   dbg(case out do
     {:suspended, _acc, resume} -> resume.()

@@ -75,7 +75,8 @@ defmodule Map do
   @doc """
   Returns a new map with only the given `keys`.
 
-  Keys with no entry in `map` are ignored. One pass, one allocation.
+  Keys with no entry in `map` are ignored. One pass, one allocation. Raises
+  `BadMapError` when `map` is not a map.
 
   ## Examples
 
@@ -92,7 +93,8 @@ defmodule Map do
   @doc """
   Returns a new map without the given `keys`.
 
-  Keys with no entry in `map` are ignored. One pass, one allocation.
+  Keys with no entry in `map` are ignored. One pass, one allocation. Raises
+  `BadMapError` when `map` is not a map.
 
   ## Examples
 
@@ -101,7 +103,8 @@ defmodule Map do
 
   """
   @spec drop(any, [any]) :: map
-  def drop(map, keys), do: :maps.from_list(dropped(to_list(map), keys, []))
+  def drop(map, keys) when is_map(map), do: :maps.from_list(dropped(to_list(map), keys, []))
+  def drop(non_map, _keys), do: __raise__(%BadMapError{term: non_map}, {:badmap, non_map})
 
   @doc """
   Returns a new map keeping only the `{key, value}` pairs for which `fun`
@@ -557,8 +560,13 @@ defmodule Map do
 
   """
   @spec has_key?(any, any) :: boolean
-  def has_key?(map, key) when is_map(map), do: fz_map_has_key(map, key)
-  def has_key?(map, _key), do: __raise__(%BadMapError{term: map}, {:badmap, map})
+  def has_key?(map, key) do
+    case map do
+      %{^key => _} -> true
+      %{} -> false
+      other -> __raise__(%BadMapError{term: other}, {:badmap, other})
+    end
+  end
 
   extern "fz" defp fz_map_has_key(map, stored_value) :: boolean
 

@@ -36,7 +36,7 @@
 //! writes its mark when it is made and clears it when it is released, and a
 //! free span's table bytes are all zero.
 //!
-//! Nothing reads the age of a free block: `Reservation::is_young`, `FromSpace::moves`
+//! Nothing reads the age of a free block: `Reservation::young_at`, `FromSpace::moves`
 //! and `assert_classified` are asked only about addresses of live objects (a
 //! live frame, a pointer a live object holds, an object just written), and a
 //! block is released only once nothing live points into it. A free pooled block
@@ -52,7 +52,7 @@
 //! into old blocks, and a minor collection never looks inside an old object, so
 //! a write that makes an old object point at a young one would go unseen. A
 //! writer that updates an object in place therefore asks the table first and
-//! copies an old object instead (`Reservation::is_young`; compiled code reads
+//! copies an old object instead (`Reservation::young_at`; compiled code reads
 //! the same byte through `Reservation::age_bias`).
 //!
 //! Off-heap binaries, resources and static literals are the system
@@ -221,23 +221,22 @@ impl Reservation {
         (p as usize).wrapping_sub(self.base) < self.reserved.load(Ordering::Relaxed)
     }
 
-    /// Whether `p` lies in a young block. The one question the collector, the
-    /// writers that update an object in place and the debug asserts ask of
-    /// age. `p` must lie in the range: a heap object, never a literal (whose
-    /// address word carries the literal bit) and never the system allocator's;
-    /// a debug build panics on one, and a release build would read past the
-    /// table. The caller's literal bit is the bounds check.
-    #[inline]
+    /// Whether `p` lies in a young block, for a test: `young_at` from this
+    /// range's bias, with `p` checked to lie in the range.
+    #[cfg(test)]
     pub(crate) fn is_young(&self, p: *const u8) -> bool {
-        debug_assert!(self.contains(p), "{p:p} is outside the heap range");
+        assert!(self.contains(p), "{p:p} is outside the heap range");
         Self::young_at(self.biased, p)
     }
 
     /// Whether `p` lies in a young block, given the range's `age_bias`: one
-    /// shift, one byte load and one bit test. The test every writer in the
-    /// runtime makes, from the bias its heap holds, so it reaches no global;
-    /// compiled code emits the same three steps. The preconditions are
-    /// `is_young`'s.
+    /// shift, one byte load and one bit test. The one question the collector,
+    /// the writers that update an object in place and the debug asserts ask of
+    /// age, from the bias their heap holds, so it reaches no global; compiled
+    /// code emits the same three steps. `p` must lie in the range: a heap
+    /// object, never a literal (whose address word carries the literal bit)
+    /// and never the system allocator's, or the load reads past the table.
+    /// The caller's literal bit is the bounds check.
     #[inline(always)]
     pub(crate) fn young_at(age_bias: usize, p: *const u8) -> bool {
         let byte = unsafe { &*(age_bias.wrapping_add(p as usize >> GRANULE_SHIFT) as *const AtomicU8) };

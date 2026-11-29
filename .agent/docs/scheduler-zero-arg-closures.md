@@ -644,9 +644,8 @@ handler slot (a raise's handler, resumed inside the quantum that raised it, see
 
 - `cargo test --test fixture_matrix enum_reduce_suspend` — a runtime-value suspend
   (`Enumerable.reduce` returning `{:suspended, acc, fn () -> … end}`) stays a real
-  heap closure across all four paths, never optimized away. Native JIT/AOT pin
-  `closure_allocs = 1` (`closure_bytes = 48`, `scalar_box_allocs = 1`); interpreter
-  and REPL pin `closure_allocs = 2`.
+  heap closure across all four paths, never optimized away. Every path pins
+  `closure_allocs = 1` (`closure_bytes = 48`) and `scalar_box_allocs = 0`.
 - `cargo test --test fixture_matrix receive_selective_refs` — selective receive
   with `^`-pinned matchers and an `after` timeout resumes through the closure entry
   across all four paths.

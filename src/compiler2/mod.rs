@@ -24,8 +24,10 @@ mod identity;
 pub(crate) mod incoming_inputs;
 mod jobs;
 mod kernel_imports;
+mod key_read;
 mod keying;
 mod macro_run;
+mod map_base;
 mod module_interface;
 mod namespace;
 mod native_body_frame;
@@ -169,6 +171,8 @@ mod guard_type_fold_test;
 mod input_demand_answers_test;
 #[cfg(test)]
 mod kernel_imports_test;
+#[cfg(test)]
+mod map_entry_types_test;
 #[cfg(test)]
 mod map_value_lookup_test;
 #[cfg(test)]

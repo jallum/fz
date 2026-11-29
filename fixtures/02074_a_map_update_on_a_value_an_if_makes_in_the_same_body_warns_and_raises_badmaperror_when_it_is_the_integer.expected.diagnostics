@@ -1,0 +1,7 @@
+warning[type/maybe-not-a-map]: `%{v | ...}` updates a map, but `v` may not be one
+  --> fixtures/02074_a_map_update_on_a_value_an_if_makes_in_the_same_body_warns_and_raises_badmaperror_when_it_is_the_integer.fz:6:5
+   |
+6 |     %{v | a: 1}
+   |     ^^^^^^^^^^^ this update's base may not be a map
+   |
+

@@ -40,7 +40,9 @@ defmodule :maps do
   end
 
   @doc """
-  Returns the map's entries as `{key, value}` pairs, in the map's iteration order.
+  Returns the map's entries as `{key, value}` pairs, in the map's iteration
+  order, or the entries an iterator has left, in its order. Raises
+  `BadMapError` when the argument is neither a map nor an iterator.
 
   ## Examples
 
@@ -50,9 +52,20 @@ defmodule :maps do
   """
   @spec to_list(any) :: [{any, any}]
   def to_list(map) when is_map(map), do: fz_map_to_list(map)
-  def to_list(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_to_list(map) :: any
+  def to_list(iterator) do
+    try do
+      to_list_from_iterator(next(iterator))
+    catch
+      :error, _ -> __raise__(%BadMapError{term: iterator}, {:badmap, iterator})
+    end
+  end
+
+  @spec to_list_from_iterator(:none | {any, any, any}) :: [{any, any}]
+  defp to_list_from_iterator({key, value, iterator}), do: [{key, value} | to_list_from_iterator(next(iterator))]
+  defp to_list_from_iterator(:none), do: []
+
+  extern "fz" defp fz_map_to_list(map) :: [{any, any}], reads: :entries
 
   @doc """
   Returns the map's keys, in the map's iteration order.
@@ -67,7 +80,7 @@ defmodule :maps do
   def keys(map) when is_map(map), do: fz_map_keys(map)
   def keys(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_keys(map) :: any
+  extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 
   @doc """
   Returns the map's values, in the map's iteration order.
@@ -82,7 +95,7 @@ defmodule :maps do
   def values(map) when is_map(map), do: fz_map_values(map)
   def values(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_values(map) :: any
+  extern "fz" defp fz_map_values(map) :: [any], reads: :values
 
   @doc """
   Returns an iterator over the map's entries, in the map's iteration order.
@@ -99,6 +112,40 @@ defmodule :maps do
   @spec iterator(any) :: any
   def iterator(map) when is_map(map), do: [0 | map]
   def iterator(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
+
+  @doc """
+  Returns an iterator over the map's entries in `order`: `:ordered` for term
+  order, `:reversed` for the reverse of it, a function of two arguments that
+  answers whether its first argument sorts before or with its second, for that
+  order, and `:undefined` for the map's own order. The iterator of an order is
+  the improper list `[keys | map]`: the keys still to come, sorted, and the
+  map. Raises `ArgumentError` when `order` is none of these, and when `map` is
+  not a map.
+
+  ## Examples
+
+      :maps.to_list(:maps.iterator(%{"b" => 2, "a" => 1}, :ordered))
+      #=> [{"a", 1}, {"b", 2}]
+
+      :maps.to_list(:maps.iterator(%{"b" => 2, "a" => 1}, :reversed))
+      #=> [{"b", 2}, {"a", 1}]
+
+  """
+  @spec iterator(any, any) :: any
+  def iterator(map, :undefined) when is_map(map), do: [0 | map]
+
+  def iterator(map, :ordered) when is_map(map) do
+    cmp = fn a, b -> :erts_internal.cmp_term(a, b) <= 0 end
+    [:lists.sort(cmp, keys(map)) | map]
+  end
+
+  def iterator(map, :reversed) when is_map(map) do
+    cmp = fn a, b -> :erts_internal.cmp_term(b, a) <= 0 end
+    [:lists.sort(cmp, keys(map)) | map]
+  end
+
+  def iterator(map, cmp) when is_map(map) and is_function(cmp, 2), do: [:lists.sort(cmp, keys(map)) | map]
+  def iterator(_map, _order), do: :erlang.error(:badarg)
 
   @doc """
   Returns the next entry of an iterator and the iterator after it, as
@@ -227,5 +274,5 @@ defmodule :maps do
   defp build([], ks, vs), do: fz_map_from_kv(:lists.reverse(ks, []), :lists.reverse(vs, []))
   defp build([{k, v} | t], ks, vs), do: build(t, [k | ks], [v | vs])
 
-  extern "fz" defp fz_map_from_kv(any, any) :: map
+  extern "fz" defp fz_map_from_kv(list, list) :: map
 end

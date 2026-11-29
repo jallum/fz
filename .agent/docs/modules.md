@@ -224,7 +224,10 @@ the tuple, so compiling saves no work. A bad subject, pattern or option list
 raises `ArgumentError` worded per argument as Elixir words it (`02050`).
 
 `lib/lists.fz` defines `:lists` with `reverse/1`, `reverse/2`, `duplicate/2`,
-`map/2`, `foldl/3`, `mapfoldl/3`, `member/2`, `keyfind/3`, `keydelete/3` and `unzip/1`, clause for clause as OTP's `lists.erl` writes them.
+`map/2`, `foldl/3`, `mapfoldl/3`, `member/2`, `keyfind/3`, `keydelete/3`, `unzip/1` and `sort/2`, clause for clause as OTP's `lists.erl` writes them.
+`sort/2` is OTP's merge sort with a function: `fsplit_1/6`, `fsplit_2/6` and their `_1` variants cut the list into
+ascending and descending runs, and `fmergel/4`, `rfmergel/4` and the `fmerge2` and `rfmerge2` pairs merge them, so a
+run of equal elements keeps its order and the function is called as many times as OTP calls it (`02072`).
 `reverse/2`, `member/2` and `keyfind/3` are BIFs in OTP and are written in fz here;
 `keyfind/3` raises the `ArgumentError` Elixir words per bad argument (`02061`), while
 `keydelete/3` and `unzip/1` fail with `FunctionClauseError` naming `keydelete3/3` and
@@ -266,7 +269,7 @@ call proven to pass anything else is refused at compile time where Erlang
 raises. `List.to_string/1` is built on it (`01959`).
 
 `lib/maps.fz` defines `:maps` with `to_list/1`, `keys/1`, `values/1`, `put/3`,
-`merge/2`, `from_list/1`, `iterator/1`, `next/1` and `fold/3`. `to_list/1`,
+`merge/2`, `from_list/1`, `iterator/1`, `iterator/2`, `next/1` and `fold/3`. `to_list/1`,
 `keys/1` and `values/1` are each a single runtime walk of the map's entries;
 `put/3` is the extern `fz_map_put`, in OTP's argument order
 (`put(key, value, map)`); `from_list/1` builds through the extern
@@ -285,12 +288,23 @@ map and an arity-3 function is `fold_1/4` over `next(iterator(map))`; over
 anything else it wraps the walk in a `try` that tags a `next/1` failure with a
 fresh `make_ref/0` and raises `BadMapError` for the third argument, as OTP does,
 and a function that is not of arity 3 raises `ArgumentError`. Each `try` in `next/1` and `try_next/2` is
-`catch :error, :badarg`, as in OTP. Ordered iterators
-(`iterator/2`) are not defined.
+`catch :error, :badarg`, as in OTP. `to_list/1` of anything but a map is
+`to_list_from_iterator/1` over `next/1`, in a `try` that raises `BadMapError` for the
+argument, as OTP's.
+
+`iterator/2` is `maps.erl`'s: `:undefined` is `iterator/1`'s `[0 | map]`; `:ordered`, `:reversed`
+and a function of arity 2 are `[keys | map]`, where `keys` is `:lists.sort/2` over `keys/1` with
+`:erts_internal.cmp_term/2` `=< 0` (the arguments swapped for `:reversed`) or with the function;
+any other order raises `ArgumentError`. `next/1` on such an iterator calls `map_next/3` with the key
+list, and a key the map does not hold raises `ArgumentError` there, as OTP does.
 
 `lib/erts_internal.fz` defines `:erts_internal` with `map_next/3` in iterator
-mode only. Its `path` is the number of entries the iterator has gone past, not
-the trie path OTP encodes. It calls the extern `fz_map_next_batch(map, index)`
+mode only, and `cmp_term/2`. `cmp_term/2` is the extern `fz_cmp_term` over `TermComparator::key_order_of`,
+the order a flat map keeps its keys in: `-1`, `0` or `1`, an integer before a float, `1` and `1.0` distinct
+(`02071`). Its `path` is the number of entries the iterator has gone past, not
+the trie path OTP encodes; when `path` is a list of keys it is an ordered iterator's,
+and `ordered_batch/3` looks up each of the first 32 keys in the map and ends the batch
+with `[rest_of_keys | map]`, or `:none` when no keys remain. It calls the extern `fz_map_next_batch(map, index)`
 (`Heap::map_batch`), which answers the `{key, value, next}` tuple of up to
 `MAP_BATCH_LEN` (32) entries from entry `index`, each `next` the tuple holding
 the following entry; the last one's is `:none`, or the improper list
@@ -436,7 +450,7 @@ it raises in the macro, and a macro's raise is a compile error at the call
 (`lower/unsupported`).
 
 Fixtures `00864` (one module), `00865` (several), `00867` (an atom made at
-run time), `00869` (every miss) and `00870` (`apply/3`) agree with Elixir on
+run time), `01851` (every miss) and `00870` (`apply/3`) agree with Elixir on
 interp, run and build; `00866` and `00871` are the refusals.
 
 ## Scoping a body

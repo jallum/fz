@@ -22,7 +22,7 @@
 //! `not_unsafe_ptr_arg_deref` lint is allowed module-wide instead of per-fn.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use crate::any_value::debug::{Limits, render_value, render_with_limits};
+use crate::any_value::debug::{InspectOptions, render_value, render_with_options};
 use crate::any_value::{
     AnyValue, AnyValueRef, FALSE_ATOM_ID, ListCons, NIL_ATOM_ID, SlotLayout, Stored, ValueKind,
     closure_addr_from_tagged, closure_arity, closure_capture_ref_word, closure_captured_count, closure_denotation,
@@ -1362,8 +1362,9 @@ pub extern "C" fn fz_inspect(process: *mut Process, word: u64, kind: u64) -> u64
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_inspect_with(process: *mut Process, word: u64, kind: u64, options_ref: u64) -> u64 {
     let value = Stored { word, kind }.value("fz_inspect_with value");
-    let limits = Limits::from_options(process, any_value_from_ref_word(options_ref, "fz_inspect_with options"));
-    alloc_text(process, &render_with_limits(process, value, limits))
+    let options =
+        InspectOptions::from_options(process, any_value_from_ref_word(options_ref, "fz_inspect_with options"));
+    alloc_text(process, &render_with_options(process, value, options))
 }
 
 /// `:erlang.binary_part/3` once the part is known to lie inside the binary:
@@ -1952,11 +1953,17 @@ pub extern "C" fn fz_tuple_elem(process: *mut Process, tuple_ref_word: u64, inde
 /// A copy of a tuple with the field at a zero-based index replaced by a
 /// value; `nil` where the first argument is no tuple or the index is outside
 /// it, so the call is total over what it is handed. The original is never
-/// written. Callers inside the domain never see the `nil`.
+/// written. Callers inside the domain never see the `nil`. The value arrives as
+/// its stored word and kind, so a number is written into the field as it is.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_tuple_put(process: *mut Process, tuple_ref_word: u64, index: i64, value_ref_word: u64) -> u64 {
+pub extern "C" fn fz_tuple_put(
+    process: *mut Process,
+    tuple_ref_word: u64,
+    index: i64,
+    value_word: u64,
+    value_kind: u64,
+) -> u64 {
     let tuple = any_value_ref_from_word(tuple_ref_word, "fz_tuple_put tuple");
-    let value = any_value_ref_from_word(value_ref_word, "fz_tuple_put value");
     let Some(arity) = tuple_arity_of(process, tuple) else {
         return nil_atom_ref().raw_word();
     };
@@ -1964,17 +1971,24 @@ pub extern "C" fn fz_tuple_put(process: *mut Process, tuple_ref_word: u64, index
         return nil_atom_ref().raw_word();
     };
     let layout = SlotLayout::of(arity);
-    let copy_word = copy_struct_counted(process, tuple_ref_word, arity as u32, RuntimeReuseSite::TupleCopy);
-    let stored = Stored::of(AnyValue::from_ref(value).expect("fz_tuple_put value"));
+    let copy_word = fz_tuple_copy(process, tuple_ref_word, arity as u32);
     fz_struct_store_ref(
         process,
         copy_word,
         SlotLayout::slot_offset(index) as u32,
         layout.kind_offset(index) as u32,
-        stored.word,
-        stored.kind,
+        value_word,
+        value_kind,
     );
     copy_word
+}
+
+/// An unpublished copy of a tuple of `fields` fields, counted at the tuple
+/// site. `fz_tuple_put` stores into it, and compiled code stores into it in
+/// place.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_tuple_copy(process: *mut Process, tuple_ref_word: u64, fields: u32) -> u64 {
+    copy_struct_counted(process, tuple_ref_word, fields, RuntimeReuseSite::TupleCopy)
 }
 
 /// A tuple whose fields are the `arity` elements of a proper list, in order.
@@ -2051,6 +2065,26 @@ pub extern "C" fn fz_map_next_batch(process: *mut Process, map_ref_word: u64, in
     let map = any_value_ref_from_word(map_ref_word, "fz_map_next_batch map");
     let index = usize::try_from(index).expect("fz_map_next_batch index");
     (unsafe { &mut *process }).heap.map_batch(map, index).raw_word()
+}
+
+/// `:erts_internal.cmp_term/2`: the strict term order of two values, each
+/// given as the word and kind a map stores: `-1`, `0` or `1`.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_cmp_term(process: *mut Process, a_word: u64, a_kind: u64, b_word: u64, b_kind: u64) -> i64 {
+    let a = Stored {
+        word: a_word,
+        kind: a_kind,
+    }
+    .value("fz_cmp_term lhs");
+    let b = Stored {
+        word: b_word,
+        kind: b_kind,
+    }
+    .value("fz_cmp_term rhs");
+    let process = unsafe { &*process };
+    let registry = process.heap.schemas_registry();
+    let schemas = registry.borrow();
+    TermComparator::new(&process.node, &schemas).key_order_of(a, b) as i64
 }
 
 fn map_list(process: *mut Process, map_ref_word: u64, part: MapPart, context: &str) -> u64 {

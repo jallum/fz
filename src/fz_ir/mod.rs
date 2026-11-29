@@ -668,12 +668,22 @@ pub enum Prim {
     TupleField(Var, u32),
     /// Project a named field from a schema-backed struct.
     StructField(Var, String),
+    /// The value an atom key names in a map the types say names no module,
+    /// found by an inline scan of its entries; nil when the key is absent.
+    MapField(Var, String),
     /// Project a field of a map the types say is a `module` struct. In the
     /// struct layout it is `slot`; in any other layout it is found as `field`.
     StructSlot {
         base: Var,
         module: fz_runtime::module_name::ModuleName,
         slot: u32,
+        field: String,
+    },
+    /// Whether a map the types say is a `module` struct holds `field`. In the
+    /// struct layout every field is held; in any other layout it is looked up.
+    StructKeyHeld {
+        base: Var,
+        module: fz_runtime::module_name::ModuleName,
         field: String,
     },
     /// Project the module atom a struct belongs to (`p.__struct__`).
@@ -897,7 +907,9 @@ impl Prim {
             }
             Prim::TupleField(a, _)
             | Prim::StructField(a, _)
+            | Prim::MapField(a, _)
             | Prim::StructSlot { base: a, .. }
+            | Prim::StructKeyHeld { base: a, .. }
             | Prim::StructModule(a) => {
                 used(*a);
             }
@@ -1761,7 +1773,9 @@ impl fmt::Display for Prim {
             }
             Prim::TupleField(v, i) => write!(f, "tuple_field({}, {})", v, i),
             Prim::StructField(v, name) => write!(f, "struct_field({}, {})", v, name),
+            Prim::MapField(v, name) => write!(f, "map_field({}, {})", v, name),
             Prim::StructSlot { base, slot, field, .. } => write!(f, "struct_slot({}, {}, {})", base, slot, field),
+            Prim::StructKeyHeld { base, field, .. } => write!(f, "struct_key_held({}, {})", base, field),
             Prim::StructModule(v) => write!(f, "struct_module({})", v),
             Prim::MakeList(els, tail, retention) => {
                 match tail {

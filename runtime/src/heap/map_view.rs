@@ -13,21 +13,19 @@
 //! another module under `__struct__` leaves the schema, so the result is
 //! published in the entries layout with `__struct__` a real key.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::Heap;
-use super::imp::position_of_word;
+use super::schema::NamedSchema;
 use super::schema::SchemaIdentity;
-use super::schema::{NamedSchema, StructKey};
+use super::struct_reading::{KeyHit, KeySlot, StructReading};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, ListCons, STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind, heap_object_word,
     map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from, map_header_is_trie, map_key_kind,
     map_keys_ptr, map_node_child, map_node_child_count, map_node_entry_count, map_slot, map_tag_ptr, map_value_kind,
-    map_values_ptr, struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id,
-    struct_size_for_payload,
+    map_values_ptr, struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_map_keys_of_header,
+    struct_schema_id, struct_size_for_payload,
 };
 use crate::heap::map_slot_refs;
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
@@ -148,24 +146,6 @@ pub enum MapLayout {
     },
 }
 
-/// A named struct's keys in map key order, each with its atom and, for a
-/// field, its slot offset.
-struct StructMap {
-    keys: Vec<StructKey>,
-    atoms: Vec<u64>,
-    offsets: Vec<u32>,
-    module: AnyValue,
-}
-
-/// The atoms a heap's named structs answer as maps, learned once per schema.
-#[derive(Default)]
-pub(crate) struct StructMaps {
-    by_schema: RefCell<HashMap<u32, Rc<StructMap>>>,
-    /// The schema each module atom was found to name. A module with no
-    /// schema is asked again, since one may be registered later.
-    by_module_atom: RefCell<HashMap<u32, u32>>,
-}
-
 impl Heap {
     /// The layout of `value` when it is a map, in either layout; `None` for
     /// every other value, a tuple included.
@@ -219,7 +199,7 @@ impl Heap {
             return NamedSchema::None;
         }
         let atom = module.raw() as u32;
-        if let Some(schema_id) = self.struct_maps.by_module_atom.borrow().get(&atom) {
+        if let Some(schema_id) = self.module_schemas.borrow().get(&atom) {
             return NamedSchema::Schema(*schema_id);
         }
         let declared = self
@@ -229,7 +209,7 @@ impl Heap {
             .and_then(|module| self.schemas.borrow().named(&module));
         match declared {
             Some(schema_id) => {
-                self.struct_maps.by_module_atom.borrow_mut().insert(atom, schema_id);
+                self.module_schemas.borrow_mut().insert(atom, schema_id);
                 NamedSchema::Schema(schema_id)
             }
             None => NamedSchema::Undeclared,
@@ -244,8 +224,8 @@ impl Heap {
         let NamedSchema::Schema(schema_id) = self.entries_named_schema(addr) else {
             return None;
         };
-        let keys = self.struct_map(schema_id);
-        if unsafe { map_count(addr) } != keys.atoms.len() {
+        let reading = self.struct_reading(schema_id);
+        if unsafe { map_count(addr) } != reading.len() {
             return None;
         }
         let schemas = self.schemas.borrow();
@@ -254,11 +234,11 @@ impl Heap {
             return None;
         };
         let mut fields = vec![None; schema.fields.len()];
-        for (key, atom) in keys.keys.iter().zip(&keys.atoms) {
-            let (node, slot) = self.find(addr, AnyValue::atom(*atom as u32))?;
-            if let StructKey::Field(field) = key {
-                let name = schema.fields[*field].name.clone()?;
-                fields[*field] = Some((name, unsafe { map_slot(node, slot) }.1));
+        for (atom, key) in reading.keys() {
+            let (node, slot) = self.find(addr, AnyValue::atom(atom))?;
+            if let KeySlot::Field(field) = key {
+                let name = schema.fields[field.field].name.clone()?;
+                fields[field.field] = Some((name, unsafe { map_slot(node, slot) }.1));
             }
         }
         Some((module.clone(), fields.into_iter().collect::<Option<_>>()?))
@@ -286,11 +266,27 @@ impl Heap {
 
     /// The entries of `layout`. Constant time in every layout: a trie keeps its
     /// total in its root.
+    #[inline]
     pub fn map_view_count(&self, layout: MapLayout) -> usize {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_count(addr) },
-            MapLayout::Struct { schema_id, .. } => self.struct_map(schema_id).keys.len(),
+            MapLayout::Struct { object, schema_id } => {
+                let header = unsafe { read(struct_addr(object) as *const u64) };
+                struct_map_keys_of_header(header).unwrap_or_else(|| self.struct_map_keys_from_schema(schema_id))
+            }
         }
+    }
+
+    /// A struct too wide for its header's count field asks its schema. Kept out of line so
+    /// that a flat map's count stays inlined where it is asked.
+    #[cold]
+    #[inline(never)]
+    fn struct_map_keys_from_schema(&self, schema_id: u32) -> usize {
+        self.schemas
+            .borrow()
+            .map_keys(schema_id)
+            .expect("a map-layout struct has map keys")
+            .len()
     }
 
     /// The entry at `index` in the map's own order: key order for an entries
@@ -302,11 +298,7 @@ impl Heap {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_entry(addr, index) },
             MapLayout::Struct { object, schema_id } => {
-                let map = self.struct_map(schema_id);
-                (
-                    map.key_atom(index),
-                    self.struct_key_value(struct_addr(object), &map, index),
-                )
+                self.struct_entry(struct_addr(object), &self.struct_reading(schema_id), index)
             }
         }
     }
@@ -315,9 +307,13 @@ impl Heap {
     pub fn map_view_entries(&self, layout: MapLayout) -> Vec<(AnyValue, AnyValue)> {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_entries(addr) },
-            MapLayout::Struct { .. } => (0..self.map_view_count(layout))
-                .map(|index| self.map_view_entry(layout, index))
-                .collect(),
+            MapLayout::Struct { object, schema_id } => {
+                let reading = self.struct_reading(schema_id);
+                let addr = struct_addr(object);
+                (0..reading.len())
+                    .map(|index| self.struct_entry(addr, &reading, index))
+                    .collect()
+            }
         }
     }
 
@@ -332,9 +328,11 @@ impl Heap {
         let mut listing = Listing::new(part, pair, self.map_view_count(layout));
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { self.list_node(addr, &mut listing) },
-            MapLayout::Struct { .. } => {
-                for index in (0..self.map_view_count(layout)).rev() {
-                    let (key, value) = self.map_view_entry(layout, index);
+            MapLayout::Struct { object, schema_id } => {
+                let reading = self.struct_reading(schema_id);
+                let addr = struct_addr(object);
+                for index in (0..reading.len()).rev() {
+                    let (key, value) = self.struct_entry(addr, &reading, index);
                     let entry = ((key.raw(), key.kind()), (value.raw(), value.kind()));
                     self.list_part(&mut listing, part, entry);
                 }
@@ -439,9 +437,11 @@ impl Heap {
                     self.write_triple(&mut batch, (key, key_kind), (value, value_kind))
                 })
             },
-            MapLayout::Struct { .. } => {
+            MapLayout::Struct { object, schema_id } => {
+                let reading = self.struct_reading(schema_id);
+                let addr = struct_addr(object);
                 for slot in index..end {
-                    let (key, value) = self.map_view_entry(layout, slot);
+                    let (key, value) = self.struct_entry(addr, &reading, slot);
                     self.write_triple(&mut batch, (key.raw(), key.kind()), (value.raw(), value.kind()));
                 }
             }
@@ -547,9 +547,8 @@ impl Heap {
                 .find(addr, key)
                 .map(|(node, slot)| unsafe { map_slot_refs(node, slot).1 }),
             MapLayout::Struct { object, schema_id } => {
-                let map = self.struct_map(schema_id);
-                let index = map.find(key)?;
-                Some(self.struct_key_value_ref(object, &map, index))
+                let hit = self.locate_struct_key(schema_id, key)?;
+                Some(self.struct_key_value_ref(object, hit.slot))
             }
         }
     }
@@ -557,7 +556,7 @@ impl Heap {
     pub fn map_view_has_key(&self, layout: MapLayout, key: AnyValue) -> bool {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => self.find(addr, key).is_some(),
-            MapLayout::Struct { schema_id, .. } => self.struct_map(schema_id).find(key).is_some(),
+            MapLayout::Struct { schema_id, .. } => self.locate_struct_key(schema_id, key).is_some(),
         }
     }
 
@@ -568,16 +567,17 @@ impl Heap {
         match layout {
             MapLayout::Entries(addr) => entries_ref(self.map_put_entry(addr, key, value)),
             MapLayout::Trie(addr) => entries_ref(self.trie_put(addr, key, value)),
-            MapLayout::Struct { object, schema_id } => {
-                let map = self.struct_map(schema_id);
-                match map.find(key).map(|index| map.keys[index]) {
-                    Some(StructKey::Field(field)) => self.struct_with_field(struct_addr(object), &map, field, value),
-                    _ => {
-                        let entries = self.struct_as_entries(layout);
-                        self.map_put_slot(entries, key, value)
-                    }
+            MapLayout::Struct { object, schema_id } => match self.locate_struct_key(schema_id, key) {
+                Some(KeyHit {
+                    slot: KeySlot::Field(field),
+                    layout,
+                    ..
+                }) => self.struct_with_field(struct_addr(object), layout, field.offset, value),
+                _ => {
+                    let entries = self.struct_as_entries(layout);
+                    self.map_put_slot(entries, key, value)
                 }
-            }
+            },
         }
     }
 
@@ -590,7 +590,7 @@ impl Heap {
                 None => map,
             },
             layout @ MapLayout::Struct { schema_id, .. } => {
-                if self.struct_map(schema_id).find(key).is_none() {
+                if self.locate_struct_key(schema_id, key).is_none() {
                     return map;
                 }
                 let entries = self.struct_as_entries(layout);
@@ -610,7 +610,7 @@ impl Heap {
     /// The struct `object` copied into an unpublished destination of its own
     /// layout.
     pub(super) fn alloc_struct_update(&mut self, object: AnyValueRef, schema_id: u32) -> u64 {
-        let layout = self.struct_map(schema_id).layout();
+        let layout = self.node.struct_readings().layout(schema_id);
         heap_object_word(
             unsafe { self.copy_struct(struct_addr(object), layout) },
             ValueKind::STRUCT,
@@ -629,18 +629,17 @@ impl Heap {
         key: AnyValue,
         value: AnyValue,
     ) -> u64 {
-        let map = self.struct_map(schema_id);
-        let Some(index) = map.find(key) else {
+        let Some(hit) = self.locate_struct_key(schema_id, key) else {
             return 0;
         };
         let addr = struct_addr(object);
-        match map.keys[index] {
-            StructKey::Field(field) => {
-                self.store_field(addr, map.offsets[field], value);
+        match hit.slot {
+            KeySlot::Field(field) => {
+                self.store_field(addr, field.offset, value);
                 heap_object_word(addr, ValueKind::STRUCT)
             }
-            StructKey::Module if value == map.module => heap_object_word(addr, ValueKind::STRUCT),
-            StructKey::Module => {
+            KeySlot::Module(module) if value == module => heap_object_word(addr, ValueKind::STRUCT),
+            KeySlot::Module(_) => {
                 let entries = self.alloc_entries_update(MapLayout::Struct { object, schema_id });
                 unsafe { self.map_destination_put(entries, key, value) }
             }
@@ -655,90 +654,38 @@ impl Heap {
         unsafe { self.write_field_slot(addr, offset, value) };
     }
 
-    fn struct_map(&self, schema_id: u32) -> Rc<StructMap> {
-        if let Some(map) = self.struct_maps.by_schema.borrow().get(&schema_id) {
-            return Rc::clone(map);
-        }
-        let map = Rc::new(self.learn_struct_map(schema_id));
-        self.struct_maps
-            .by_schema
-            .borrow_mut()
-            .insert(schema_id, Rc::clone(&map));
-        map
+    /// The reading of schema `schema_id`, for a walk over its keys.
+    fn struct_reading(&self, schema_id: u32) -> Rc<StructReading> {
+        self.node.struct_readings().of(schema_id)
     }
 
-    fn learn_struct_map(&self, schema_id: u32) -> StructMap {
-        let schemas = self.schemas.borrow();
-        let schema = schemas.get(schema_id);
-        let keys = schemas
-            .map_keys(schema_id)
-            .expect("a map-layout struct has map keys")
-            .to_vec();
-        let atom = |name: &str| self.node.intern_atom(name) as u64;
-        let atoms = keys
-            .iter()
-            .map(|key| match key {
-                StructKey::Module => atom(STRUCT_MODULE_FIELD),
-                StructKey::Field(index) => atom(
-                    schema.fields[*index]
-                        .name
-                        .as_deref()
-                        .expect("a named struct's field has a name"),
-                ),
-            })
-            .collect();
-        let module = match &schema.identity {
-            super::SchemaIdentity::Named(name) => AnyValue::atom(atom(&name.atom_name()) as u32),
-            other => panic!("schema {} has no module", other.display_name()),
+    fn locate_struct_key(&self, schema_id: u32, key: AnyValue) -> Option<KeyHit> {
+        self.node.struct_readings().locate(schema_id, key)
+    }
+
+    fn struct_entry(&self, addr: *mut u8, reading: &StructReading, index: usize) -> (AnyValue, AnyValue) {
+        assert!(index < reading.len(), "map entry index out of bounds");
+        let value = match reading.slot(index) {
+            KeySlot::Module(module) => module,
+            KeySlot::Field(field) => self.read_field_slot_at(addr, field.offset, field.kind_offset),
         };
-        StructMap {
-            keys,
-            atoms,
-            offsets: schema.fields.iter().map(|field| field.offset).collect(),
-            module,
-        }
+        (reading.key_atom(index), value)
     }
 
-    fn struct_key_value(&self, addr: *mut u8, map: &StructMap, index: usize) -> AnyValue {
-        match map.keys[index] {
-            StructKey::Module => map.module,
-            StructKey::Field(field) => self.read_field_slot(addr, map.offsets[field]),
-        }
-    }
-
-    fn struct_key_value_ref(&mut self, object: AnyValueRef, map: &StructMap, index: usize) -> AnyValueRef {
-        match map.keys[index] {
-            StructKey::Module => self.box_any_value_ref(map.module),
-            StructKey::Field(field) => self
-                .read_struct_field_ref(object, map.offsets[field])
+    fn struct_key_value_ref(&mut self, object: AnyValueRef, slot: KeySlot) -> AnyValueRef {
+        match slot {
+            KeySlot::Module(module) => self.box_any_value_ref(module),
+            KeySlot::Field(field) => self
+                .read_struct_field_ref_at(object, field.offset, field.kind_offset)
                 .expect("struct field ref"),
         }
     }
 
-    /// A copy of the struct at `addr` with field `field` replaced by `value`.
-    fn struct_with_field(&mut self, addr: *mut u8, map: &StructMap, field: usize, value: AnyValue) -> AnyValueRef {
-        let copy = unsafe { self.copy_struct(addr, map.layout()) };
-        self.store_field(copy, map.offsets[field], value);
+    /// A copy of the struct at `addr`, whose slots `layout` places, with the field at `offset` replaced by `value`.
+    fn struct_with_field(&mut self, addr: *mut u8, layout: SlotLayout, offset: u32, value: AnyValue) -> AnyValueRef {
+        let copy = unsafe { self.copy_struct(addr, layout) };
+        self.store_field(copy, offset, value);
         AnyValueRef::from_heap_object(ValueKind::STRUCT, copy).expect("struct copy ref")
-    }
-}
-
-impl StructMap {
-    fn layout(&self) -> SlotLayout {
-        SlotLayout::of(self.offsets.len())
-    }
-
-    fn key_atom(&self, index: usize) -> AnyValue {
-        AnyValue::atom(self.atoms[index] as u32)
-    }
-
-    /// Where `key` sits among the struct's keys; only an atom names one, and
-    /// it is found by its word, as a map finds it.
-    fn find(&self, key: AnyValue) -> Option<usize> {
-        if key.kind() != ValueKind::ATOM {
-            return None;
-        }
-        unsafe { position_of_word(self.atoms.as_ptr(), self.atoms.len(), key.raw()) }
     }
 }
 

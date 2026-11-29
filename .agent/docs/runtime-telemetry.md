@@ -241,7 +241,7 @@ from the cells the runtime builds for the interpreter and its own helpers
 compiled program's own cells are compiled sites. A message's cells are copied by its sender
 into a gift, so a run whose copy site counts exactly the cells its
 `fz.runtime.send.probe` gifts carry copied nothing on the receiving side;
-fixtures 00901 and 00902 are pinned that way.
+fixtures 00900, 00901 and 00902 are pinned that way.
 
 The sites count for the whole program, from the moment it is loaded, every
 process and the closures the scheduler builds to enter each one. The figure
@@ -272,8 +272,9 @@ site's kind is `list`, `struct` or `tuple`.
   `fz_list_reuse_or_cons_parts` (`ListReuse`, a hit when the answer is the
   source cell), `fz_struct_copy` (`StructCopy`, a miss), `fz_struct_reuse_or_copy`
   (`StructReuse`, a hit when it answers the base and a miss when it copies) and
-  `fz_tuple_put` (`TupleCopy`, a miss of kind `tuple`). The interpreter has only
-  these.
+  `fz_tuple_put` and `fz_tuple_copy` (`TupleCopy`, a miss of kind `tuple`;
+  compiled code calls `fz_tuple_copy` and stores the field itself). The
+  interpreter has only these.
 
 ```text
 raw event:    fz.runtime.reuse_site
@@ -427,8 +428,12 @@ major collection's from-space is every block (`Heap::next_generation`):
   cell, a tuple, a map, a closure and a binary view each count one;
 - `scanned_objects`: the objects of `copied_objects` the scan visited to forward
   their edges: list cells, structs and tuples, closures and map nodes. A leaf
-  (bitstring, BinRef, resource) and a binary view, whose BinRef is forwarded as
-  it is copied, are finished at the copy and not counted;
+  (bitstring, BinRef, resource), a binary view, whose BinRef is forwarded as
+  it is copied, and a struct or map node holding only immediates are finished
+  at the copy and not counted;
+- `copied_cells`: the list cells of `scanned_objects`. The scan reads them from
+  the collection's cell region by address, so `scanned_objects - copied_cells`
+  is the number of objects the worklist held;
 - `copied_bytes`: bytes the pass copied, the survivors of its from-space; a minor
   pass copies only young survivors, a major pass every live object;
 - `live_bytes`: bytes the heap holds once the pass finished: what earlier

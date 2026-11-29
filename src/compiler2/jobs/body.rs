@@ -32,7 +32,7 @@ use crate::source::{SourceMap, Span};
 use super::super::body::{
     BodyTables, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
     DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody, LoweredClause,
-    LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapBaseSite, OutcomeArgument, ReceiveAfter,
+    LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite, OutcomeArgument, ReceiveAfter,
     SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
 };
 use super::super::code::SourceOwner;
@@ -1896,6 +1896,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 let site = MapBaseSite {
                     span: expr.span,
                     base: written_base(base_expr),
+                    access: MapAccess::Update,
                 };
                 self.lower_map_update(site, base, lowered, steps)
             }
@@ -1903,7 +1904,12 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             Expr::Bitstring(fields) => self.lower_bitstring_expr(expr.span, fields, env, steps),
             Expr::Field(base_expr, field) => {
                 let base = self.lower_expr(base_expr, env, steps)?;
-                self.lower_field_read(expr.span, base, field, steps)
+                let site = MapBaseSite {
+                    span: expr.span,
+                    base: written_base(base_expr),
+                    access: MapAccess::FieldRead { field: field.clone() },
+                };
+                self.lower_field_read(site, base, steps)
             }
             Expr::Index(base_expr, key) => {
                 let base = self.lower_expr(base_expr, env, steps)?;
@@ -2776,14 +2782,18 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
     ///
     /// A resource has one field, `value`, which is its payload; the arm for
     /// that field takes a resource as well, so a resource handle's payload is
-    /// read without a raise.
+    /// read without a raise, and that dispatch is no map-base site.
     fn lower_field_read(
         &mut self,
-        span: Span,
+        site: MapBaseSite,
         base: ValueId,
-        field: &str,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        let span = site.span;
+        let MapAccess::FieldRead { field } = &site.access else {
+            unreachable!("a field read's site is a field read")
+        };
+        let field = field.clone();
         let read = self.fresh_value();
         let raised = self.fresh_value();
         let mut miss_steps = Vec::new();
@@ -2793,7 +2803,8 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             steps: miss_steps,
             result: raised,
         };
-        let accepts = if field == RESOURCE_PAYLOAD_FIELD {
+        let reads_payload = field == RESOURCE_PAYLOAD_FIELD;
+        let accepts = if reads_payload {
             MapBaseAccepts::MapsAndResources
         } else {
             MapBaseAccepts::Maps
@@ -2803,12 +2814,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             steps: vec![ExprStep::FieldAccess {
                 value: read,
                 base,
-                field: field.to_string(),
+                field,
             }],
             result: read,
         };
         let plan = self.compile_map_base_dispatch("field read", accepts, span)?;
-        Ok(self.push_dispatch_on_base(plan, base, arm, miss_block, None, steps))
+        let judged = (!reads_payload).then_some(site);
+        Ok(self.push_dispatch_on_base(plan, base, arm, miss_block, judged, steps))
     }
 
     /// `base[key]` is `Access.get(base, key, nil)`: a dispatch on whether
@@ -3756,6 +3768,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             extern_raises: None,
             extern_delivers: None,
             extern_projects: None,
+            extern_reads: None,
             variadic: false,
             attrs: Vec::new(),
             span,

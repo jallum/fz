@@ -1,0 +1,63 @@
+#---
+# purpose: "map_size of a struct that arrives as a parameter, with or without a spec, is its fields and its __struct__ key, and stays so after an update, after a put of a new key, after a delete of a field, after the struct is sent to another process, after the collector moves it, and for a struct constant"
+# oracle: self
+# oracle.stamp: 99daf35216640076
+#---
+defmodule P0 do
+  defstruct []
+end
+
+defmodule P1 do
+  defstruct a: 1
+end
+
+defmodule Pt do
+  defstruct a: 1, b: 2, c: 3
+end
+
+defmodule Wide do
+  defstruct a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12, m: 13, n: 14
+end
+
+defmodule Main do
+  @constant %Pt{a: 7}
+
+  @spec typed(%Pt{}) :: integer
+  def typed(point), do: map_size(point)
+
+  def untyped(value), do: map_size(value)
+
+  def loop(_value, 0, sum), do: sum
+  def loop(value, n, sum), do: loop(value, n - 1, sum + map_size(value))
+
+  def sizes([]), do: []
+  def sizes([head | tail]), do: [map_size(head) | sizes(tail)]
+
+  def garbage(0, acc), do: acc
+  def garbage(n, _acc), do: garbage(n - 1, Enum.to_list(1..200))
+
+  def sized_elsewhere(value) do
+    parent = self()
+    pid = spawn(fn -> send(parent, {:size, map_size(receive do: (v -> v))}) end)
+    send(pid, value)
+    receive do: ({:size, size} -> size)
+  end
+
+  def main() do
+    IO.inspect([untyped(%P0{}), untyped(%P1{}), untyped(%Pt{}), untyped(%Wide{})])
+    IO.inspect([typed(%Pt{}), typed(%Pt{a: 9}), typed(%{%Pt{} | b: 0, c: 0})])
+    IO.inspect([loop(%Pt{}, 5, 0), loop(%Wide{}, 5, 0), loop(%P0{}, 5, 0), loop(@constant, 5, 0)])
+    IO.inspect([untyped(Map.put(%Pt{}, :d, 4)), untyped(Map.put(%Pt{}, :a, 4)), untyped(Map.delete(%Pt{}, :a))])
+    IO.inspect([untyped(Map.put(Map.put(%P0{}, :x, 1), :y, 2)), untyped(Map.delete(%Wide{}, :n))])
+    IO.inspect([untyped(@constant), untyped(%{@constant | a: 1}), typed(@constant)])
+    IO.inspect([sized_elsewhere(%Pt{}), sized_elsewhere(%Wide{}), sized_elsewhere(%P0{}), sized_elsewhere(@constant)])
+
+    held = [%P0{}, %P1{}, %Pt{a: 5}, %Wide{}, Map.put(%Pt{}, :d, 1)]
+    IO.inspect(sizes(held))
+    IO.inspect(length(garbage(2_000, [])))
+    IO.inspect(sizes(held))
+    IO.inspect(loop(Enum.at(held, 3), 1000, 0))
+  end
+end
+
+Main.main()

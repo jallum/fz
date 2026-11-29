@@ -203,4 +203,161 @@ defmodule :lists do
   @spec keysort(pos_integer, [tuple]) :: [tuple]
   def keysort(index, tuples) when is_integer(index) and index > 0 and is_list(tuples),
     do: Enum.sort_by(tuples, &elem(&1, index - 1))
+
+  @doc """
+  Returns `list` sorted by `fun`, where `fun.(a, b)` is `true` when `a`
+  compares less than or equal to `b`. The sort is stable and is OTP's merge
+  sort: it splits `list` into ascending and descending runs, reverses the
+  descending ones, and merges the runs in pairs.
+
+  ## Examples
+
+      :lists.sort(fn a, b -> tuple_size(a) <= tuple_size(b) end, [{:a, :b, :c}, {:x, :y}, {:q, :w}])
+      #=> [{:x, :y}, {:q, :w}, {:a, :b, :c}]
+
+  """
+  @spec sort((a, a -> boolean), [a]) :: [a] when a: var
+  def sort(fun, []) when is_function(fun, 2), do: []
+  def sort(fun, [_] = l) when is_function(fun, 2), do: l
+
+  def sort(fun, [x, y | t]) do
+    case fun.(x, y) do
+      true -> fsplit_1(y, x, fun, t, [], [])
+      false -> fsplit_2(y, x, fun, t, [], [])
+    end
+  end
+
+  # Ascending run.
+  @spec fsplit_1(a, a, (a, a -> boolean), [a], [a], [[a]]) :: [a] when a: var
+  defp fsplit_1(y, x, fun, [z | l], r, rs) do
+    case fun.(y, z) do
+      true ->
+        fsplit_1(z, y, fun, l, [x | r], rs)
+
+      false ->
+        case fun.(x, z) do
+          true -> fsplit_1(y, z, fun, l, [x | r], rs)
+          false when r == [] -> fsplit_1(y, x, fun, l, [z], rs)
+          false -> fsplit_1_1(y, x, fun, l, r, rs, z)
+        end
+    end
+  end
+
+  defp fsplit_1(y, x, fun, [], r, rs), do: rfmergel([[y, x | r] | rs], [], fun, :asc)
+
+  @spec fsplit_1_1(a, a, (a, a -> boolean), [a], [a], [[a]], a) :: [a] when a: var
+  defp fsplit_1_1(y, x, fun, [z | l], r, rs, s) do
+    case fun.(y, z) do
+      true ->
+        fsplit_1_1(z, y, fun, l, [x | r], rs, s)
+
+      false ->
+        case fun.(x, z) do
+          true ->
+            fsplit_1_1(y, z, fun, l, [x | r], rs, s)
+
+          false ->
+            case fun.(s, z) do
+              true -> fsplit_1(z, s, fun, l, [], [[y, x | r] | rs])
+              false -> fsplit_1(s, z, fun, l, [], [[y, x | r] | rs])
+            end
+        end
+    end
+  end
+
+  defp fsplit_1_1(y, x, fun, [], r, rs, s), do: rfmergel([[s], [y, x | r] | rs], [], fun, :asc)
+
+  # Descending run.
+  @spec fsplit_2(a, a, (a, a -> boolean), [a], [a], [[a]]) :: [a] when a: var
+  defp fsplit_2(y, x, fun, [z | l], r, rs) do
+    case fun.(y, z) do
+      false ->
+        fsplit_2(z, y, fun, l, [x | r], rs)
+
+      true ->
+        case fun.(x, z) do
+          false -> fsplit_2(y, z, fun, l, [x | r], rs)
+          true when r == [] -> fsplit_2(y, x, fun, l, [z], rs)
+          true -> fsplit_2_1(y, x, fun, l, r, rs, z)
+        end
+    end
+  end
+
+  defp fsplit_2(y, x, fun, [], r, rs), do: fmergel([[y, x | r] | rs], [], fun, :desc)
+
+  @spec fsplit_2_1(a, a, (a, a -> boolean), [a], [a], [[a]], a) :: [a] when a: var
+  defp fsplit_2_1(y, x, fun, [z | l], r, rs, s) do
+    case fun.(y, z) do
+      false ->
+        fsplit_2_1(z, y, fun, l, [x | r], rs, s)
+
+      true ->
+        case fun.(x, z) do
+          false ->
+            fsplit_2_1(y, z, fun, l, [x | r], rs, s)
+
+          true ->
+            case fun.(s, z) do
+              false -> fsplit_2(z, s, fun, l, [], [[y, x | r] | rs])
+              true -> fsplit_2(s, z, fun, l, [], [[y, x | r] | rs])
+            end
+        end
+    end
+  end
+
+  defp fsplit_2_1(y, x, fun, [], r, rs, s), do: fmergel([[s], [y, x | r] | rs], [], fun, :desc)
+
+  @spec fmergel([[a]], [[a]], (a, a -> boolean), :asc | :desc) :: [a] when a: var
+  defp fmergel([t1, [h2 | t2] | l], acc, fun, :asc), do: fmergel(l, [fmerge2_1(t1, h2, fun, t2, []) | acc], fun, :asc)
+  defp fmergel([[h2 | t2], t1 | l], acc, fun, :desc), do: fmergel(l, [fmerge2_1(t1, h2, fun, t2, []) | acc], fun, :desc)
+  defp fmergel([l], [], _fun, _o), do: l
+  defp fmergel([l], acc, fun, o), do: rfmergel([reverse(l, []) | acc], [], fun, o)
+  defp fmergel([], acc, fun, o), do: rfmergel(acc, [], fun, o)
+
+  @spec rfmergel([[a]], [[a]], (a, a -> boolean), :asc | :desc) :: [a] when a: var
+  defp rfmergel([[h2 | t2], t1 | l], acc, fun, :asc), do: rfmergel(l, [rfmerge2_1(t1, h2, fun, t2, []) | acc], fun, :asc)
+  defp rfmergel([t1, [h2 | t2] | l], acc, fun, :desc), do: rfmergel(l, [rfmerge2_1(t1, h2, fun, t2, []) | acc], fun, :desc)
+  defp rfmergel([l], acc, fun, o), do: fmergel([reverse(l, []) | acc], [], fun, o)
+  defp rfmergel([], acc, fun, o), do: fmergel(acc, [], fun, o)
+
+  # Elements from the first list are prioritized.
+  @spec fmerge2_1([a], a, (a, a -> boolean), [a], [a]) :: [a] when a: var
+  defp fmerge2_1([h1 | t1], h2, fun, t2, m) do
+    case fun.(h1, h2) do
+      true -> fmerge2_1(t1, h2, fun, t2, [h1 | m])
+      false -> fmerge2_2(h1, t1, fun, t2, [h2 | m])
+    end
+  end
+
+  defp fmerge2_1([], h2, _fun, t2, m), do: reverse(t2, [h2 | m])
+
+  @spec fmerge2_2(a, [a], (a, a -> boolean), [a], [a]) :: [a] when a: var
+  defp fmerge2_2(h1, t1, fun, [h2 | t2], m) do
+    case fun.(h1, h2) do
+      true -> fmerge2_1(t1, h2, fun, t2, [h1 | m])
+      false -> fmerge2_2(h1, t1, fun, t2, [h2 | m])
+    end
+  end
+
+  defp fmerge2_2(h1, t1, _fun, [], m), do: reverse(t1, [h1 | m])
+
+  @spec rfmerge2_1([a], a, (a, a -> boolean), [a], [a]) :: [a] when a: var
+  defp rfmerge2_1([h1 | t1], h2, fun, t2, m) do
+    case fun.(h1, h2) do
+      true -> rfmerge2_2(h1, t1, fun, t2, [h2 | m])
+      false -> rfmerge2_1(t1, h2, fun, t2, [h1 | m])
+    end
+  end
+
+  defp rfmerge2_1([], h2, _fun, t2, m), do: reverse(t2, [h2 | m])
+
+  @spec rfmerge2_2(a, [a], (a, a -> boolean), [a], [a]) :: [a] when a: var
+  defp rfmerge2_2(h1, t1, fun, [h2 | t2], m) do
+    case fun.(h1, h2) do
+      true -> rfmerge2_2(h1, t1, fun, t2, [h2 | m])
+      false -> rfmerge2_1(t1, h2, fun, t2, [h1 | m])
+    end
+  end
+
+  defp rfmerge2_2(h1, t1, _fun, [], m), do: reverse(t1, [h1 | m])
 end

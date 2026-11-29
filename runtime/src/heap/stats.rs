@@ -263,9 +263,14 @@ pub struct GcStats {
     /// Objects the collection copied: the survivors of its from-space.
     pub copied_objects: u64,
     /// Objects of `copied_objects` the scan visited, to forward what they
-    /// hold: cells, structs, closures and map nodes. A leaf holds no edge, and
-    /// a view's one edge is forwarded as the view is copied.
+    /// hold: cells, structs, closures and map nodes. A leaf holds no edge, a
+    /// view's one edge is forwarded as the view is copied, and a struct or map
+    /// node that holds only immediates has nothing to forward.
     pub scanned_objects: u64,
+    /// List cells of `scanned_objects`: the scan reads them from the cell
+    /// region by address, so the worklist held `scanned_objects -
+    /// copied_cells` objects.
+    pub copied_cells: u64,
     /// Bytes the collection copied.
     pub copied_bytes: u64,
     /// Objects the heap holds once the collection finishes: what earlier

@@ -168,7 +168,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
     world.complete_job(
         crate::compiler2::Job::SeedRoot(root),
         crate::compiler2::drive::JobEffects {
-            activation_input_contributions: vec![(activation.clone(), vec![int])],
+            activation_input_contributions: vec![(activation.clone(), vec![int].into())],
             ..crate::compiler2::drive::JobEffects::default()
         },
     );
@@ -317,6 +317,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
             fields: Rc::new(declared.map(str::to_string).to_vec()),
             defaults: Rc::new(defaults),
         })),
+        world.types(),
     );
     program.add_executable(executable.clone(), world.types());
     let telemetry = NullTelemetry;

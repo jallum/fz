@@ -1,4 +1,4 @@
-// Hand-written arm64 targets for binary operations: the code the compiler should emit.
+// Hand-written arm64 targets for binary and map operations: the code the compiler should emit.
 // Each routine is the whole loop of the matching program in ../programs, so its slope
 // compares directly with the measured table. Nothing here calls anything.
 //
@@ -577,6 +577,41 @@ _t_match_sum:
     b.vs 8f
     b 4b
 5:
+    TAIL
+
+// ---- 12: map_size(m), m known to be a map or a struct ----------------------------------------
+// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3, so bit 56 alone
+// tells them apart. A flat map's first word is `count << 4` with bits 62 and 63 clear; a trie
+// node sets bit 62 and an unpublished map destination sets bit 63. A struct's first word holds
+// the entry count of the struct read as a map in bits 6-18, the allocated words in bits 19-31
+// and the schema id above bit 32; a count of all ones (8191) says the schema answers. The cold
+// stand-in answers -1 where the runtime answers for a trie, a destination or an oversize struct.
+.globl _t_map_size
+_t_map_size:
+    HEAD
+    and x8, x2, #ADDR       // address: drops the kind and the literal bit
+    ldr x9, [x8]            // the header word, whichever layout
+    tbnz x2, #56, 5f        // a struct
+    tst x9, #(3 << 62)      // a trie node or a destination
+    b.ne 6f
+    lsr x5, x9, #4          // map_size(m) is the count
+2:
+    TAIL
+5:  ubfx x5, x9, #6, #13    // a struct's key count
+    add x10, x5, #1         // 8191 + 1 sets bit 13: the field says "ask the schema"
+    tbnz x10, #13, 6f
+    b 2b
+6:  mov x5, #-1
+    b 2b
+
+// ---- 12b: map_size of a struct, or of a map made in the same function -------------------------
+// Its key count is the schema's, or the number of distinct literal keys it was built from, so
+// the compiler knows it: the answer is an immediate and the loop is the empty loop's. The value
+// is never read, called or tested.
+.globl _t_map_size_const
+_t_map_size_const:
+    HEAD
+    mov x5, #3              // map_size(%{a: x, b: y, c: z})
     TAIL
 
 // ---- 10a: send(self(), b), then receive x -> byte_size(x) -----------------------------------------

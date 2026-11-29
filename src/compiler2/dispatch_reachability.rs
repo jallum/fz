@@ -270,7 +270,7 @@ impl ReachabilityCalculator<'_> {
         if sense == ProofSense::Holds && self.key_present_holds_nothing(&state, predicate) {
             return None;
         }
-        let Some(target) = predicate_target(self.types, &predicate.region) else {
+        let Some(target) = self.target_of(&state, &predicate.region) else {
             return Some(state);
         };
         let ordinal = subject_input(self.plan, subject)?;
@@ -282,6 +282,16 @@ impl ReachabilityCalculator<'_> {
         for alternative in alternatives {
             row[ordinal] = alternative;
             let projected = project_subject(self.types, self.plan, &row, self.scope_pins, subject);
+            let mut target = target;
+            if target.kind == TargetKind::StatedOfPlainMaps {
+                let plain = self.types.plain_map();
+                if !self.types.is_subtype(&projected, &plain) {
+                    matched = join_optional(self.types, matched, alternative);
+                    missed = join_optional(self.types, missed, alternative);
+                    continue;
+                }
+                target.kind = TargetKind::Stated;
+            }
             let overlap = self.types.intersect(projected, target.ty);
             if self.types.is_empty(&overlap) {
                 missed = join_optional(self.types, missed, alternative);
@@ -331,6 +341,27 @@ impl ReachabilityCalculator<'_> {
             state.to_mut().roots[ordinal] = selected;
         }
         Some(state)
+    }
+
+    /// The type a question tests its subject against. A key a pinned variable
+    /// holds as one atom is asked as that atom would be written.
+    fn target_of(&mut self, state: &ReachabilityState, region: &Region<Ty>) -> Option<PredicateTarget> {
+        let Region::MapKeyPresent {
+            key: key @ ComparisonValue::Pinned(_),
+        } = region
+        else {
+            return predicate_target(self.types, region);
+        };
+        let Some(KeyAt::Exact(key @ MapKey::Atom(_))) =
+            map_value_key(self.types, self.plan, &state.roots, self.scope_pins, key)
+        else {
+            return None;
+        };
+        let any = self.types.any();
+        Some(PredicateTarget {
+            ty: self.types.map(&[(key, any)]),
+            kind: TargetKind::StatedOfPlainMaps,
+        })
     }
 
     /// A key found present binds the value the map holds there, and a map that
@@ -406,6 +437,10 @@ enum TargetKind {
     /// Every value of the type holds the question, and a value outside the
     /// type may hold it too, so the type cannot be taken away on the miss edge.
     Stated,
+    /// `Stated`, for the values of the type that are plain maps only. A struct
+    /// type's required field is a fact about the struct as built, not about
+    /// every value of the type, so a struct holds no such proof.
+    StatedOfPlainMaps,
 }
 
 impl PredicateTarget {
@@ -536,9 +571,10 @@ pub(crate) fn project_subject(
     }
 }
 
-/// The key a map pattern reads: an atom or integer the source wrote, else the
-/// type of key it is (a binary, a float, a pinned variable's). A key the
-/// plan cannot type is not read.
+/// The key a map pattern reads: an atom or integer the source wrote, a pinned
+/// variable whose type is exactly one atom, else the type of key it is (a
+/// binary, a float, a pinned variable's). A key the plan cannot type is not
+/// read.
 fn map_value_key(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
@@ -552,7 +588,13 @@ fn map_value_key(
             GroundValue::Float(_) => Some(KeyAt::OfType(types.float())),
             other => other.as_map_key().map(KeyAt::Exact),
         },
-        ComparisonValue::Pinned(pin) => pinned_ty(plan, roots, scope_pins, *pin).map(KeyAt::OfType),
+        ComparisonValue::Pinned(pin) => {
+            let key = pinned_ty(plan, roots, scope_pins, *pin)?;
+            Some(match types.as_atom_singleton(&key) {
+                Some(name) => KeyAt::Exact(MapKey::Atom(name)),
+                None => KeyAt::OfType(key),
+            })
+        }
         ComparisonValue::Subject(_) => None,
     }
 }

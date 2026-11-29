@@ -41,6 +41,7 @@ impl Shape {
             Emitted::Value(_) => Shape::Value,
             Emitted::Condition(_) => Shape::Condition,
             Emitted::Checked { .. } => Shape::Checked,
+            Emitted::Stored { .. } => unreachable!("the tuple rows have their own test"),
         }
     }
 }
@@ -152,6 +153,7 @@ impl Jit {
                 Emitted::Value(value) => (value, None),
                 Emitted::Condition(condition) => (condition, None),
                 Emitted::Checked { value, failed } => (value, Some(failed)),
+                Emitted::Stored { .. } => unreachable!("a tuple row has its own test"),
             };
             let value = word_of(&mut b, value);
             b.ins().store(MemFlagsData::trusted(), value, *out, 0);
@@ -579,7 +581,8 @@ fn every_row_is_proved_against_its_runtime_function() {
         .chain(box_proofs().iter().map(|proof| proof.symbol))
         .chain(BINARY_COMPARISONS.iter().map(|(symbol, ..)| *symbol))
         .chain(ATOM_ROWS.iter().map(|(symbol, ..)| *symbol))
-        .chain([SLICE_SYMBOL])
+        .chain(super::tuple_row::tuple_row_test::TUPLE_SYMBOLS)
+        .chain([SLICE_SYMBOL, MAP_COUNT_SYMBOL])
         .chain(REUSE_SYMBOLS)
         .collect();
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
@@ -1164,7 +1167,27 @@ fn struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectCase> {
         "a named struct of five fields".to_owned(),
         Schema::named_struct(name, ["a", "b", "c", "d", "e"].map(String::from)),
     ));
+    cases.extend(wide_named_struct_cases(schemas));
     cases
+}
+
+/// Named structs of a field count that fits both header fields, one whose size
+/// alone is past the field, and one whose key count is too.
+fn wide_named_struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectCase> {
+    [100, 4100, 7000, 7300, 8190]
+        .into_iter()
+        .map(|fields| ObjectCase {
+            name: format!("a named struct of {fields} fields"),
+            object: Object::Struct {
+                schema: schemas.borrow_mut().register(wide_named_struct(fields)),
+            },
+        })
+        .collect()
+}
+
+fn wide_named_struct(fields: usize) -> Schema {
+    let name = fz_runtime::module_name::ModuleName::from_segments(vec![format!("Wide{fields}")]);
+    Schema::named_struct(name, (0..fields).map(|field| format!("f{field}")))
 }
 
 /// Flat maps of every size from none to the most a flat map holds, across the
@@ -2267,6 +2290,9 @@ enum Operands {
     Stored,
     /// The process and two atom ids, each known by its constant kind.
     Atoms,
+    /// One map or struct word, with the process in the pinned register as
+    /// compiled code has it.
+    Map,
 }
 
 /// The row of a function of two stored values, each operand's kind the constant
@@ -2281,7 +2307,12 @@ fn compile_row(symbol: &str, operands: Operands) -> CompiledComparison {
     let mut ctx = module.make_context();
     let mut fbctx = FunctionBuilderContext::new();
     let mut sig = module.make_signature();
-    sig.params = vec![ir::AbiParam::new(types::I64); if operands == Operands::Stored { 5 } else { 3 }];
+    let params = match operands {
+        Operands::Stored => 5,
+        Operands::Map => 1,
+        Operands::Words | Operands::Atoms => 3,
+    };
+    sig.params = vec![ir::AbiParam::new(types::I64); params];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
     let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
@@ -2296,6 +2327,10 @@ fn compile_row(symbol: &str, operands: Operands) -> CompiledComparison {
         if operands == Operands::Atoms {
             let kind = b.ins().iconst(types::I64, i64::from(ValueKind::ATOM.tag()));
             args = vec![args[0], args[1], kind, args[2], kind];
+        }
+        if operands == Operands::Map {
+            let process = b.ins().get_pinned_reg(types::I64);
+            args = vec![process, args[0]];
         }
         let mut cache = CodegenCache::default();
         let scope = SiteScope {
@@ -2463,6 +2498,229 @@ fn a_binary_comparison_row_imports_only_its_bytes_comparison() {
         let compiled = compile_comparison(symbol);
         assert_eq!(compiled.imports, [symbol], "`{symbol}` imports");
     }
+}
+
+// The map count row reads a flat map's count from its header and calls the
+// runtime function for a struct and for an unpublished destination. It is
+// proved on every layout a map word can name, with and without the literal bit:
+// flat maps of each size class, trie maps, a collision node at the root, named
+// structs of several field counts, and a destination.
+
+/// The symbol of the map count row.
+const MAP_COUNT_SYMBOL: &str = "fz_map_count";
+
+/// A named struct of `fields` fields, as a map word.
+fn struct_map(process: &mut Process, name: &str, fields: usize) -> AnyValueRef {
+    let module = fz_runtime::module_name::ModuleName::from_segments(vec![name.into()]);
+    let schema = process.heap.register_schema(Schema::named_struct(
+        module,
+        (0..fields).map(|field| format!("f{field}")),
+    ));
+    let object = process.heap.alloc_struct(schema);
+    for field in 0..fields {
+        unsafe {
+            process
+                .heap
+                .write_field_slot(object, field as u32 * 8, AnyValue::int(field as i64))
+        };
+    }
+    AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("a struct ref")
+}
+
+/// A map of `entries` integer keys, flat up to the most a flat map holds and a
+/// trie beyond, built by the same puts a program makes.
+fn int_map(process: &mut Process, entries: i64) -> AnyValueRef {
+    let heap = &mut process.heap;
+    let mut map = heap.alloc_map_slots(&[]);
+    for key in 0..entries {
+        let current = fz_runtime::any_value::map_addr_from_tagged(map).expect("a published map");
+        let current = AnyValueRef::from_heap_object(ValueKind::MAP, current).expect("a map ref");
+        map = heap
+            .map_put_slot(current, AnyValue::int(key), AnyValue::int(key))
+            .raw_word();
+    }
+    AnyValueRef::from_raw_word(map).expect("a map ref")
+}
+
+/// Maps and structs in every layout, each as the word a program holds and as
+/// the word of a literal.
+fn map_count_inputs() -> (*mut Process, Vec<(String, u64)>) {
+    let process = Box::leak(Box::new(Process::new(Rc::new(RefCell::new(SchemaRegistry::new())))));
+    let mut words = Vec::new();
+    let mut push = |name: String, word: AnyValueRef| {
+        words.push((name.clone(), word.raw_word()));
+        words.push((format!("{name}, literal"), word.literal().raw_word()));
+    };
+    for entries in [0, 1, 2, 7, 8, 9, 16, 17, 32, 33, 34, 100, 1000] {
+        let map = int_map(process, entries);
+        push(format!("a map of {entries}"), map);
+    }
+    for count in [2, 3, 1000] {
+        let node = process
+            .heap
+            .alloc_flat_map_unwritten(fz_runtime::any_value::map_header_word(0), 16);
+        unsafe {
+            std::ptr::write(
+                node as *mut u64,
+                fz_runtime::any_value::map_collision_header_word(count),
+            )
+        };
+        push(
+            format!("a collision node of {count}"),
+            AnyValueRef::from_heap_object(ValueKind::MAP, node).expect("a map ref"),
+        );
+    }
+    for extra in [0, 3, 40] {
+        let destination = process.heap.alloc_map_destination(extra);
+        push(
+            format!("a destination of {extra}"),
+            AnyValueRef::from_raw_word(destination).expect("a map ref"),
+        );
+    }
+    for fields in [0, 1, 2, 5, 9, 100, 4100] {
+        let object = struct_map(process, &format!("Layout{fields}"), fields);
+        push(format!("a struct of {fields} fields"), object);
+    }
+    // Past the header's count field the schema answers; past its size field only
+    // the size does.
+    for fields in [7300, 8189, 8190, 8191] {
+        let object = struct_map(process, &format!("Layout{fields}"), fields);
+        push(format!("an oversize struct of {fields} fields"), object);
+    }
+    for fields in [0, 3, 40] {
+        let object = struct_map(process, &format!("Shared{fields}"), fields);
+        unsafe { fz_runtime::any_value::share_struct(object.struct_addr().expect("a struct")) };
+        push(format!("a shared struct of {fields} fields"), object);
+    }
+    (process, words)
+}
+
+/// A map count row answers, for every layout, what `fz_map_count` answers.
+#[test]
+fn the_map_count_row_answers_what_the_runtime_function_answers() {
+    let (process, words) = map_count_inputs();
+    let compiled = compile_row(MAP_COUNT_SYMBOL, Operands::Map);
+    for (name, word) in &words {
+        assert_eq!(
+            unsafe { pinned_abi::call1(compiled.code as *const u8, process, *word) } as u64,
+            fz_map_count(process, *word) as u64,
+            "`{MAP_COUNT_SYMBOL}` on {name}"
+        );
+    }
+}
+
+/// The inputs hold every layout the row distinguishes: flat maps, trie maps
+/// (past the most a flat map holds), a collision node, structs and a
+/// destination, so the cold path is reached by each reason it exists.
+#[test]
+fn the_map_count_inputs_hold_flat_trie_and_struct_layouts() {
+    let (process, words) = map_count_inputs();
+    let heap = unsafe { &(*process).heap };
+    let layout = |name: &str| {
+        let word = words.iter().find(|(n, _)| n == name).expect("a named input").1;
+        heap.map_layout(AnyValueRef::from_raw_word(word).expect("a ref"))
+            .expect("a map or struct")
+    };
+    assert!(matches!(layout("a map of 8"), fz_runtime::heap::MapLayout::Entries(_)));
+    assert!(matches!(layout("a map of 100"), fz_runtime::heap::MapLayout::Trie(_)));
+    assert!(matches!(
+        layout("a collision node of 3"),
+        fz_runtime::heap::MapLayout::Trie(_)
+    ));
+    assert!(matches!(
+        layout("a struct of 5 fields"),
+        fz_runtime::heap::MapLayout::Struct { .. }
+    ));
+    let destination = words
+        .iter()
+        .find(|(n, _)| n == "a destination of 3")
+        .expect("a destination")
+        .1;
+    let header = unsafe {
+        *(AnyValueRef::from_raw_word(destination)
+            .expect("a ref")
+            .map_addr()
+            .expect("a map") as *const u64)
+    };
+    assert_ne!(header & fz_runtime::any_value::MAP_DESTINATION_FLAG, 0);
+}
+
+/// The struct inputs hold each header state the row distinguishes: a count the
+/// header holds, a count it leaves to the schema, and a size it leaves to the
+/// schema beside a count it holds.
+#[test]
+fn the_map_count_inputs_hold_every_struct_header_state() {
+    use fz_runtime::any_value::{struct_map_keys_of_header, struct_words_of_header};
+    let (_process, words) = map_count_inputs();
+    let header = |name: &str| {
+        let word = words.iter().find(|(n, _)| n == name).expect("a named input").1;
+        let addr = AnyValueRef::from_raw_word(word)
+            .expect("a ref")
+            .struct_addr()
+            .expect("a struct");
+        unsafe { *(addr as *const u64) }
+    };
+    assert_eq!(struct_map_keys_of_header(header("a struct of 9 fields")), Some(10));
+    assert_eq!(
+        struct_map_keys_of_header(header("an oversize struct of 8189 fields")),
+        Some(8190)
+    );
+    assert_eq!(
+        struct_map_keys_of_header(header("an oversize struct of 8190 fields")),
+        None
+    );
+    assert_eq!(
+        struct_map_keys_of_header(header("an oversize struct of 7300 fields")),
+        Some(7301)
+    );
+    assert_eq!(
+        struct_words_of_header(header("an oversize struct of 7300 fields")),
+        None
+    );
+    assert!(struct_words_of_header(header("a struct of 4100 fields")).is_some());
+    let shared = header("a shared struct of 3 fields");
+    assert_ne!(shared & fz_runtime::any_value::STRUCT_HEADER_SHARED_MASK, 0);
+    assert_eq!(struct_map_keys_of_header(shared), Some(4));
+}
+
+/// The row answers a struct's count from the field of its header, not from its
+/// schema: a header edited to hold another count answers that count, and one
+/// edited to hold the ask-the-schema value answers the schema's.
+#[test]
+fn the_map_count_row_reads_a_structs_count_from_its_header() {
+    use fz_runtime::any_value::{STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_KEY_COUNT_SHIFT};
+    let (process, words) = map_count_inputs();
+    let compiled = compile_row(MAP_COUNT_SYMBOL, Operands::Map);
+    let field = STRUCT_HEADER_ASK_SCHEMA << STRUCT_HEADER_KEY_COUNT_SHIFT;
+    let word = words
+        .iter()
+        .find(|(n, _)| n == "a struct of 9 fields")
+        .expect("a struct")
+        .1;
+    let addr = AnyValueRef::from_raw_word(word)
+        .expect("a ref")
+        .struct_addr()
+        .expect("a struct") as *mut u64;
+    let header = unsafe { *addr };
+    let row = || unsafe { pinned_abi::call1(compiled.code as *const u8, process, word) };
+    for count in [0u64, 1, 77, STRUCT_HEADER_ASK_SCHEMA - 1] {
+        unsafe { *addr = header & !field | count << STRUCT_HEADER_KEY_COUNT_SHIFT };
+        assert_eq!(row() as u64, count, "a header that holds {count}");
+    }
+    unsafe { *addr = header | field };
+    assert_eq!(
+        row(),
+        10,
+        "a header that asks the schema answers its 9 fields and `__struct__`"
+    );
+    unsafe { *addr = header };
+}
+
+/// The row calls the runtime function once, in a cold block, and reads no
+/// other helper.
+#[test]
+fn the_map_count_row_imports_only_its_runtime_function() {
+    assert_eq!(compile_row(MAP_COUNT_SYMBOL, Operands::Map).imports, [MAP_COUNT_SYMBOL]);
 }
 
 // The atom rows compare two known atoms in place. Equality is one comparison of

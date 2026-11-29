@@ -13,8 +13,9 @@ use crate::heap::Generation;
 /// collection's to-space is made old. A debug build also checks that the literal
 /// bit and the address agree: a tagged pointer lies outside the heap range, an
 /// untagged one lies in a young or an old block, and none lies in to-space.
+#[derive(Clone, Copy)]
 pub(in super::super) struct FromSpace {
-    ages: &'static Reservation,
+    age_bias: usize,
     minor: bool,
 }
 
@@ -22,17 +23,17 @@ impl FromSpace {
     /// The from-space of a collection of `generation` about to start.
     pub(in super::super) fn of(generation: Generation) -> Self {
         Self {
-            ages: range(),
+            age_bias: range().age_bias(),
             minor: generation == Generation::Minor,
         }
     }
 
     /// Whether the collection moves the object at `p`, whose literal bit is
     /// `literal`: untagged and, for a minor collection, young.
-    #[inline]
+    #[inline(always)]
     pub(in super::super) fn moves(&self, heap: &Heap, p: *mut u8, literal: bool) -> bool {
         self.assert_classified(heap, p, literal);
-        !literal && (!self.minor || self.ages.is_young(p))
+        !literal && (!self.minor || Reservation::young_at(self.age_bias, p))
     }
 
     #[inline]
@@ -41,7 +42,7 @@ impl FromSpace {
         {
             use super::super::ref_io::ptr_in_ranges;
             assert_eq!(
-                self.ages.in_block(p),
+                range().in_block(p),
                 !literal,
                 "{p:p} is {} but lies {} a heap block",
                 if literal {

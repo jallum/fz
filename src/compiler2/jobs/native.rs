@@ -38,7 +38,7 @@ use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
 use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
-use fz_runtime::any_value::ValueKind;
+use fz_runtime::any_value::{ValueKind, struct_map_key_count};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 
 use super::super::artifact::{
@@ -51,6 +51,7 @@ use super::super::artifact::{
 use super::super::body::{ControlDestination, ControlEntryId, DispatchBindings, LoweredExtern, ValueId};
 use super::super::dispatch_reachability::project_subject;
 use super::super::identity::RootId;
+use super::super::key_read::{KeyRead, key_read};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome};
 use super::super::semantic::{RuntimeDemand, ShapeDemand, UndefinedFunction};
 use super::super::transport::{BoundValue, CallableId, ShapeDescr, ShapeId, TransportLayout};
@@ -1749,9 +1750,21 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     let (var, _) = ctx.emit_let(Prim::MapGet(base, key));
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
-                BackendStep::FieldAccess { value, base, field } => {
-                    let base = self.env_runtime_var(ctx, executable, env, *base);
-                    let prim = if field == STRUCT_MODULE_FIELD {
+                BackendStep::FieldAccess {
+                    value,
+                    base: base_value,
+                    field,
+                } => {
+                    let scanned = executable
+                        .abi
+                        .materialized
+                        .value_types
+                        .get(base_value)
+                        .is_some_and(|ty| key_read(self.world, ty, field) == KeyRead::Scan);
+                    let base = self.env_runtime_var(ctx, executable, env, *base_value);
+                    let prim = if scanned {
+                        Prim::MapField(base, field.clone())
+                    } else if field == STRUCT_MODULE_FIELD {
                         Prim::StructModule(base)
                     } else {
                         Prim::StructField(base, field.clone())
@@ -2474,6 +2487,16 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         )
     }
 
+    /// The count `fz_map_count` answers, known where the map or struct it
+    /// counts was made in this function: a constant in place of the call.
+    fn fold_map_count(&mut self, ctx: &mut NativeFnCtx, signature: &LoweredExtern, lanes: &[Var]) -> Option<Var> {
+        let ([map], "fz_map_count") = (lanes, signature.symbol.as_str()) else {
+            return None;
+        };
+        let count = ctx.provenance.get(map)?.map_count()?;
+        Some(ctx.emit_let(Prim::Const(Const::Int(count as i64))).0)
+    }
+
     /// The literal a variable was made as, when it was made as one.
     fn literal_of(&self, provenance: &Provenance) -> Option<GroundValue> {
         let Provenance::Literal(prim) = provenance else {
@@ -2501,7 +2524,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         signature: &LoweredExtern,
         lanes: Vec<Var>,
     ) -> Result<Option<Var>, FatalError> {
-        if let Some(folded) = self.fold_map_put(ctx, signature, &lanes) {
+        if let Some(folded) = self
+            .fold_map_put(ctx, signature, &lanes)
+            .or_else(|| self.fold_map_count(ctx, signature, &lanes))
+        {
             return Ok(Some(folded));
         }
         let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());
@@ -4139,6 +4165,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 var
             }
             Region::MapKeyPresent { key } => {
+                match self.literal_key_read(ctx, plan, state, subject, key) {
+                    KeyRead::Module(_) => return Ok(RegionOutcome::Answer(DispatchAnswer::Static(true))),
+                    KeyRead::Slot { module, field, .. } => {
+                        let base = self.dispatch_subject_var(ctx, plan, state, subject)?;
+                        let (held, _) = ctx.emit_let(Prim::StructKeyHeld { base, module, field });
+                        return Ok(RegionOutcome::Answer(DispatchAnswer::Runtime(held)));
+                    }
+                    KeyRead::Scan | KeyRead::Runtime => {}
+                }
                 let map_var = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let key_var = self.dispatch_key_var(ctx, plan, state, key)?;
                 let (value, _) = ctx.emit_let(Prim::MatcherMapGet(map_var, key_var));
@@ -5174,7 +5209,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 }
                 crate::dispatch_matrix::ProjectionKind::StructField(field) => {
                     let record = self.dispatch_subject_var(ctx, plan, state, projection.source)?;
-                    self.emit_projection(ctx, plan, state, subject, Prim::StructField(record, field.clone()))
+                    let read = self.key_read_of(plan, state, projection.source, field);
+                    match self.answered_key_projection(ctx, plan, state, subject, record, read)? {
+                        Some(answered) => answered,
+                        None => {
+                            self.emit_projection(ctx, plan, state, subject, Prim::StructField(record, field.clone()))
+                        }
+                    }
                 }
                 crate::dispatch_matrix::ProjectionKind::ListHead => {
                     let list = self.dispatch_subject_var(ctx, plan, state, projection.source)?;
@@ -5186,8 +5227,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 }
                 crate::dispatch_matrix::ProjectionKind::MapValue { key } => {
                     let map = self.dispatch_subject_var(ctx, plan, state, projection.source)?;
-                    let key = self.dispatch_key_var(ctx, plan, state, key)?;
-                    self.emit_projection(ctx, plan, state, subject, Prim::MapGet(map, key))
+                    let read = self.literal_key_read(ctx, plan, state, projection.source, key);
+                    match self.answered_key_projection(ctx, plan, state, subject, map, read)? {
+                        Some(answered) => answered,
+                        None => {
+                            let key = self.dispatch_key_var(ctx, plan, state, key)?;
+                            self.emit_projection(ctx, plan, state, subject, Prim::MapGet(map, key))
+                        }
+                    }
                 }
                 crate::dispatch_matrix::ProjectionKind::BitstringField(index) => {
                     // `lower_bitstring_region` records every field it extracts
@@ -5221,13 +5268,87 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         prim: Prim,
     ) -> NativeBoundValue {
         let (var, _) = ctx.emit_let(prim);
+        let pins = pinned_types(ctx, state);
         let types = self.world.types_mut();
-        let ty = match project_subject(types, plan, &state.roots, &[], subject) {
+        let ty = match project_subject(types, plan, &state.roots, &pins, subject) {
             ty if ty == types.none() => types.any(),
             ty => ty,
         };
         ctx.record_value_type(var, ty);
         NativeBoundValue::Runtime(var)
+    }
+
+    /// How a read of the atom `key` of `source` is answered from `source`'s
+    /// type: the one question every single-literal-key read asks.
+    fn key_read_of(
+        &mut self,
+        plan: &PatternDispatchPlan<Ty>,
+        state: &DispatchState,
+        source: SubjectId,
+        key: &str,
+    ) -> KeyRead {
+        let base = project_subject(self.world.types_mut(), plan, &state.roots, &[], source);
+        key_read(self.world, &base, key)
+    }
+
+    /// The same question for a key a map pattern or a pinned `Map.get` key
+    /// names: a literal atom, or a variable whose type is exactly one atom.
+    fn literal_key_read(
+        &mut self,
+        ctx: &NativeFnCtx,
+        plan: &PatternDispatchPlan<Ty>,
+        state: &DispatchState,
+        source: SubjectId,
+        key: &ComparisonValue,
+    ) -> KeyRead {
+        match self.literal_key_atom(ctx, state, key) {
+            Some(atom) => self.key_read_of(plan, state, source, &atom),
+            None => KeyRead::Runtime,
+        }
+    }
+
+    fn literal_key_atom(&self, ctx: &NativeFnCtx, state: &DispatchState, key: &ComparisonValue) -> Option<String> {
+        match key {
+            ComparisonValue::Const(GroundValue::Atom(name)) => Some(name.clone()),
+            ComparisonValue::Pinned(pinned) => {
+                let var = state.bindings.pinned.get(pinned.0 as usize)?;
+                self.world.types().as_atom_singleton(ctx.value_types.get(var)?)
+            }
+            ComparisonValue::Const(_) | ComparisonValue::Subject(_) => None,
+        }
+    }
+
+    /// The value of a key the types answer: a field is its slot and
+    /// `__struct__` is the module atom. A key they do not answer is `None`.
+    fn answered_key_projection(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        plan: &PatternDispatchPlan<Ty>,
+        state: &DispatchState,
+        subject: SubjectId,
+        base: Var,
+        read: KeyRead,
+    ) -> Result<Option<NativeBoundValue>, FatalError> {
+        Ok(match read {
+            KeyRead::Slot { module, slot, field } => Some(self.emit_projection(
+                ctx,
+                plan,
+                state,
+                subject,
+                Prim::StructSlot {
+                    base,
+                    module,
+                    slot,
+                    field,
+                },
+            )),
+            KeyRead::Module(module) => {
+                let module = GroundValue::Atom(module.atom_name());
+                let var = lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), &module)?;
+                Some(NativeBoundValue::Runtime(var))
+            }
+            KeyRead::Scan | KeyRead::Runtime => None,
+        })
     }
 
     fn dispatch_pinned_var(
@@ -6416,6 +6537,16 @@ impl DispatchAnswer {
     }
 }
 
+/// The type each pinned operand of the plan holds, as lowering recorded it.
+fn pinned_types(ctx: &NativeFnCtx, state: &DispatchState) -> Vec<Option<Ty>> {
+    state
+        .bindings
+        .pinned
+        .iter()
+        .map(|var| ctx.value_types.get(var).copied())
+        .collect()
+}
+
 #[derive(Clone)]
 struct DispatchState {
     dispatch_inputs: Vec<NativeBoundValue>,
@@ -6675,6 +6806,22 @@ enum Provenance {
     Literal(Prim),
     /// A map of literal keys built in key order: its entries.
     OrderedMap(Vec<(Var, Var)>),
+    /// A struct in the struct layout of a schema whose map reading has this
+    /// many keys: the module's, and one for each field.
+    Struct { map_keys: usize },
+}
+
+impl Provenance {
+    /// What `map_size` answers of the value, when how it was made says: a map
+    /// built in key order holds each of its entries once, and a struct in its
+    /// own layout holds the keys its schema reads as.
+    fn map_count(&self) -> Option<usize> {
+        match self {
+            Self::Literal(_) => None,
+            Self::OrderedMap(entries) => Some(entries.len()),
+            Self::Struct { map_keys } => Some(*map_keys),
+        }
+    }
 }
 
 impl NativeFnCtx {
@@ -6826,6 +6973,15 @@ impl NativeFnCtx {
                 entries,
                 in_key_order: true,
             } => Some(Provenance::OrderedMap(entries.clone())),
+            Prim::MakeStruct { fields, .. } => Some(Provenance::Struct {
+                map_keys: struct_map_key_count(fields.len()),
+            }),
+            // The fields it stores are the keys the base already has.
+            Prim::StructWith { base, .. } => self
+                .provenance
+                .get(base)
+                .filter(|known| matches!(known, Provenance::Struct { .. }))
+                .cloned(),
             _ => None,
         };
         let stmt_idx = self.stmt_counts.entry(self.current_block).or_insert(0);

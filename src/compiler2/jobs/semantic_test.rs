@@ -92,7 +92,7 @@ def main(), do: {relay(0, [1], [:left]), relay(0, [:right], [2])}
         .activation_input_contributions
         .iter()
         .filter(|(key, _)| key == &sink_activation)
-        .map(|(_, inputs)| inputs.clone())
+        .map(|(_, input)| input.columns.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         sink_rows.len(),
@@ -163,7 +163,7 @@ end
     let first_effects = analyze_activation(&mut world, &tel, &first_activation)
         .expect("the actual AnalyzeActivation job should conclude");
     assert_eq!(
-        first_effects.activation_input_contributions,
+        contributed_columns(&first_effects),
         vec![
             (sink_activation.clone(), vec![int_list]),
             (other_activation, vec![int_list]),
@@ -215,7 +215,7 @@ end
     let second_effects = analyze_activation(&mut world, &tel, &second_activation)
         .expect("the second actual AnalyzeActivation job should conclude after the first rebases");
     assert_eq!(
-        second_effects.activation_input_contributions,
+        contributed_columns(&second_effects),
         vec![(sink_activation.clone(), vec![int_list])],
         "another AnalyzeActivation publisher must retain ownership of the same exact contribution",
     );
@@ -1059,6 +1059,7 @@ impl SupersessionFixture {
             ActivationAnalysis {
                 input_rows: Vec::new(),
                 entry_reachability: crate::compiler2::semantic::EntryReachability::new(Vec::new()),
+                answering_clauses: Vec::new(),
                 trimmed: Default::default(),
                 reachable_entries: Vec::new(),
                 callsites: ids
@@ -1299,4 +1300,80 @@ fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
     merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
 
     assert!(matches!(current.resolution, CallSiteResolution::Unresolved));
+}
+
+/// Two callees shaped like `Kernel.elem/2`: a first clause that forwards its
+/// parameters to a `reads: :field` extern (declared `extern "C"` because only
+/// library code may declare an `fz` one; analysis never calls it) behind a run-time guard, and a last
+/// clause for everything else. `raises_otherwise/2` raises there;
+/// `answers_otherwise/2` answers a binary.
+const FORWARDING_READERS: &str = r#"
+extern "C" defp read_field(any, integer) :: any, reads: :field
+
+@spec pair() :: {integer, binary}
+def pair(), do: {1, "a"}
+
+def raises_otherwise(t, i) when is_tuple(t) and is_integer(i) and i >= 0 and i < tuple_size(t), do: read_field(t, i)
+def raises_otherwise(_, _), do: raise(ArgumentError)
+
+def answers_otherwise(t, i) when is_tuple(t) and is_integer(i) and i >= 0 and i < tuple_size(t), do: read_field(t, i)
+def answers_otherwise(_, _), do: "elsewhere"
+
+def narrowed(), do: raises_otherwise(pair(), 0)
+def not_narrowed(), do: answers_otherwise(pair(), 0)
+def main(), do: {narrowed(), not_narrowed()}
+"#;
+
+/// What the one activation of the zero-arity `name` answers.
+fn answer_of(world: &mut World, starts: &JobStarts, name: &str) -> Ty {
+    let function = world.reference_function(ModuleId::GLOBAL, name, 0);
+    let activations = starts.activations(function);
+    assert_eq!(activations.len(), 1, "{name}/0 is analysed at one activation");
+    let activation = activations.into_iter().next().expect("one activation");
+    world
+        .activation_return_evidence(&activation)
+        .unwrap_or_else(|| panic!("{name}/0 settled an answer"))
+}
+
+/// A call with a constant index holds the one field it names when the callee
+/// forwards to a `reads: :field` extern and every other clause only raises.
+#[test]
+fn a_constant_index_narrows_a_read_whose_other_clauses_only_raise() {
+    let (mut world, starts) = driven_cases(FORWARDING_READERS);
+    let int = world.types_mut().int();
+    let answer = answer_of(&mut world, &starts, "narrowed");
+    assert!(
+        world.types().is_equivalent(&answer, &int),
+        "field 0 of {{integer, binary}} is an integer, not the union of its fields",
+    );
+}
+
+/// The narrowing drops what the field is not, which is only sound when no other
+/// clause can answer a value: a callee whose other clause answers one keeps
+/// the extern's union plus that answer.
+#[test]
+fn a_constant_index_does_not_narrow_a_read_whose_other_clause_answers() {
+    let (mut world, starts) = driven_cases(FORWARDING_READERS);
+    let binary = world.types_mut().bitstring();
+    let answer = answer_of(&mut world, &starts, "not_narrowed");
+    let int = world.types_mut().int();
+    assert!(
+        !world.types().is_equivalent(&answer, &int),
+        "a clause that answers a binary keeps the binary in the call's answer",
+    );
+    let meet = world.types_mut().intersect(answer, binary);
+    assert!(
+        !world.types().is_empty(&meet),
+        "the answer still admits the binary the other clause returns",
+    );
+}
+
+/// The activation and the typed columns of each contribution, in the order
+/// the analysis emitted them.
+fn contributed_columns(effects: &JobEffects) -> Vec<(ActivationKey, Vec<Ty>)> {
+    effects
+        .activation_input_contributions
+        .iter()
+        .map(|(key, input)| (key.clone(), input.columns.clone()))
+        .collect()
 }

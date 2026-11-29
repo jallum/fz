@@ -9198,7 +9198,8 @@ fn compiler2_native_inline_cell_reads_answer_as_the_runtime_reads_did() {
 }
 
 /// A map pattern whose key is an atom or an integer finds it in a map past the
-/// flat limit where the test stands. The key is hashed in place, an atom by
+/// flat limit where the test stands. A key the type proves held is read as
+/// `Map.get` reads it, and any other is asked as a matcher asks. The key is hashed in place, an atom by
 /// reading the key hash its table keeps through the process, an integer by
 /// the runtime's finalizer, and the trie is walked with a popcount at each
 /// node. The runtime's lookup is left for a value that is not a published map
@@ -9223,7 +9224,12 @@ fn compiler2_native_map_pattern_walks_a_trie_where_the_test_stands() {
         );
         let lookup = clif
             .lines()
-            .find_map(|line| line.strip_prefix("; ")?.strip_suffix(" = fz_matcher_map_get_ref"))
+            .find_map(|line| {
+                let import = line.strip_prefix("; ")?;
+                import
+                    .strip_suffix(" = fz_map_get_ref")
+                    .or_else(|| import.strip_suffix(" = fz_matcher_map_get_ref"))
+            })
             .unwrap_or_else(|| panic!("the runtime's lookup is imported:\n{clif}"));
         assert_eq!(
             clif.matches(&format!(" = call {lookup}(")).count(),
@@ -9310,6 +9316,185 @@ fn compiler2_native_chain_of_puts_onto_a_map_literal_is_one_inline_allocation() 
         "last",
     );
     assert_map_is_one_inline_allocation(&clif, "the chain");
+}
+
+/// The blocks of `clif` that call the function `name`, each with whether it is
+/// marked cold.
+fn blocks_calling(clif: &str, name: &str) -> Vec<(String, bool)> {
+    let callee = clif
+        .lines()
+        .find_map(|line| line.strip_prefix("; ")?.strip_suffix(&format!(" = {name}")))
+        .unwrap_or_else(|| panic!("`{name}` is not imported:\n{clif}"));
+    let call = format!("call {callee}(");
+    let mut block = "";
+    let mut found = Vec::new();
+    for line in clif.lines() {
+        if line.starts_with("block") && line.ends_with(':') {
+            block = line.trim_end_matches(':');
+        } else if line.contains(&call) {
+            found.push((block.to_owned(), block.ends_with(" cold")));
+        }
+    }
+    found
+}
+
+/// `map_size` of a map that arrives as a parameter reads the count from the
+/// map's header where it stands, and calls the runtime only in a cold block.
+#[test]
+fn compiler2_native_map_size_of_a_map_parameter_reads_its_count_from_the_header() {
+    let clif = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def total(_m, 0, s), do: s\n\
+         \x20 def total(m, n, s) when is_map(m) and is_integer(n) and is_integer(s),\n\
+         \x20   do: total(m, n - 1, s + map_size(m))\n\
+         end\n\
+         def main(), do: P.total(Map.put(%{1 => 1, 2 => 2}, 3, 3), 3, 0)\n",
+        "total",
+    );
+    let calls: Vec<bool> = blocks_calling(&clif, "fz_map_count")
+        .into_iter()
+        .map(|(_, cold)| cold)
+        .collect();
+    assert_eq!(
+        calls,
+        [true],
+        "the runtime count is called once, in a cold block:\n{clif}"
+    );
+}
+
+/// The label of the first block of `clif` holding a line that `matches`.
+fn block_of_line(clif: &str, matches: impl Fn(&str) -> bool) -> Option<String> {
+    let mut block = "";
+    for line in clif.lines() {
+        if line.starts_with("block") && line.ends_with(':') {
+            block = line.trim_end_matches(':').split(['(', ' ']).next().unwrap_or(block);
+        } else if matches(line) {
+            return Some(block.to_owned());
+        }
+    }
+    None
+}
+
+/// Whether a `brif` or `jump` of `clif` names `block` as a target.
+fn is_branched_to(clif: &str, block: &str) -> bool {
+    clif.lines()
+        .filter(|line| line.contains("brif") || line.contains("jump"))
+        .any(|line| line.split(|c: char| !c.is_alphanumeric()).any(|word| word == block))
+}
+
+/// `map_size` of a struct that arrives as a parameter, typed or not, reads the
+/// count from the struct's header in place: the runtime is called only in a
+/// cold block, for a header that leaves the count to the schema.
+#[test]
+fn compiler2_native_map_size_of_a_struct_parameter_calls_the_runtime_only_in_a_cold_block() {
+    for (what, guard) in [
+        ("an untyped parameter", "is_map(s)"),
+        ("a struct-typed parameter", "is_struct(s, Pt)"),
+    ] {
+        let clif = lowered_clif_of(
+            &format!(
+                "{POINT}defmodule P do\n\
+                 \x20 def total(_s, 0, acc), do: acc\n\
+                 \x20 def total(s, n, acc) when {guard} and is_integer(n) and is_integer(acc),\n\
+                 \x20   do: total(s, n - 1, acc + map_size(s))\n\
+                 end\n\
+                 def main(), do: P.total(%Pt{{a: 5}}, 3, 0)\n"
+            ),
+            "total",
+        );
+        let calls: Vec<bool> = blocks_calling(&clif, "fz_map_count")
+            .into_iter()
+            .map(|(_, cold)| cold)
+            .collect();
+        assert_eq!(calls, [true], "{what}: one call, in a cold block:\n{clif}");
+        let ask_schema = format!("= {}", fz_runtime::any_value::STRUCT_HEADER_ASK_SCHEMA);
+        let reads_count = block_of_line(&clif, |line| line.contains("band") && line.ends_with(&ask_schema))
+            .unwrap_or_else(|| panic!("{what}: the count is not masked out of the header:\n{clif}"));
+        assert!(
+            is_branched_to(&clif, &reads_count),
+            "{what}: the block that masks the count out of the header is never entered:\n{clif}"
+        );
+    }
+}
+
+/// The compiled loop `total` of a module whose loop adds `map_size` of `value`
+/// to the sum on every iteration.
+fn clif_of_map_size_loop(prelude: &str, value: &str) -> String {
+    lowered_clif_of(
+        &format!(
+            "{prelude}defmodule P do\n\
+             \x20 def total(0, s), do: s\n\
+             \x20 def total(n, s) when is_integer(n) and is_integer(s),\n\
+             \x20   do: total(n - 1, s + map_size({value}))\n\
+             end\n\
+             def main(), do: P.total(3, 0)\n"
+        ),
+        "total",
+    )
+}
+
+const POINT: &str = "defmodule Pt do\n  defstruct a: 1, b: 2, c: 3\nend\n";
+
+/// A `map_size` whose answer the function itself decides asks nothing of the
+/// value: the runtime function that answers for a value of unknown layout is
+/// not imported, so no block calls it.
+fn assert_map_size_is_a_constant(clif: &str, what: &str) {
+    assert!(
+        !clif.contains("fz_map_count"),
+        "{what}: the count is a constant, so the runtime is not even imported:\n{clif}"
+    );
+}
+
+/// `map_size` of a map literal of literal keys, a chain of puts onto one, and
+/// a struct made or updated in the function is the number of entries those
+/// say, whatever the values are.
+#[test]
+fn compiler2_native_map_size_of_a_value_made_in_the_function_is_a_constant() {
+    for (what, prelude, value) in [
+        ("a map literal", "", "%{a: n, b: n}"),
+        ("a map literal with a run-time key", "", "%{n => 1}"),
+        ("a chain of puts", "", "Map.put(Map.put(%{a: n}, :b, 1), :c, n)"),
+        ("a map literal with a repeated key", "", "%{a: n, b: 0, a: 1}"),
+        ("a put of a key the map has", "", "Map.put(%{a: 1, b: 2}, :a, n)"),
+        ("an empty map literal", "", "%{}"),
+        ("a struct literal", POINT, "%Pt{a: n}"),
+        ("a struct after an update", POINT, "%{%Pt{} | a: n}"),
+    ] {
+        assert_map_size_is_a_constant(&clif_of_map_size_loop(prelude, value), what);
+    }
+}
+
+/// A value whose size the function does not decide still asks the runtime
+/// or reads its header: a map that arrives as a parameter, and a map after a
+/// put of a key known only at run time.
+#[test]
+fn compiler2_native_map_size_of_a_value_not_made_in_the_function_is_not_a_constant() {
+    let parameter = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def total(_m, 0, s), do: s\n\
+         \x20 def total(m, n, s) when is_map(m) and is_integer(n) and is_integer(s),\n\
+         \x20   do: total(m, n - 1, s + map_size(m))\n\
+         end\n\
+         def main(), do: P.total(Map.put(%{1 => 1, 2 => 2}, 3, 3), 3, 0)\n",
+        "total",
+    );
+    assert_eq!(
+        blocks_calling(&parameter, "fz_map_count").len(),
+        1,
+        "a parameter reads its count at run time:\n{parameter}"
+    );
+    let run_time_keys = clif_of_map_size_loop("", "%{n => 1, n + 1 => 2}");
+    assert_eq!(
+        blocks_calling(&run_time_keys, "fz_map_count").len(),
+        1,
+        "two keys known only at run time may be one key:\n{run_time_keys}"
+    );
+    let run_time_key = clif_of_map_size_loop("", "Map.put(%{a: 1}, n, n)");
+    assert_eq!(
+        blocks_calling(&run_time_key, "fz_map_count").len(),
+        1,
+        "a put of a run-time key may or may not add an entry:\n{run_time_key}"
+    );
 }
 
 /// A map literal of literal keys of any kind and run-time values is placed
@@ -9884,7 +10069,8 @@ fn kind_tests_before_first_branch(clif: &str) -> (usize, bool) {
 }
 
 /// A field read `v.a` asks its base for a map only when the type does not
-/// already say so. A base proven a map is read with no branch on it. A base the
+/// already say so. A base proven a map is searched for the key with no
+/// comparison of its kind. A base the
 /// compiler knows nothing about has its kind word compared with MAP before the
 /// read.
 #[test]
@@ -9896,9 +10082,10 @@ fn compiler2_native_field_read_asks_the_kind_only_of_an_unproven_base() {
          def main(), do: P.read(%{a: 0, b: 2})\n",
         "main",
     );
-    assert!(
-        !proven.contains("brif "),
-        "a base proven a map is not branched on:\n{proven}"
+    assert_eq!(
+        kind_tests_before_first_branch(&proven),
+        (0, false),
+        "a base proven a map is not asked its kind:\n{proven}"
     );
     let unproven = lowered_clif_of(
         "defmodule P do\n\
@@ -9925,9 +10112,10 @@ fn compiler2_native_index_read_asks_the_kind_only_of_an_unproven_base() {
          def main(), do: P.read(%{a: 0, b: 2})\n",
         "main",
     );
-    assert!(
-        !proven.contains("brif "),
-        "a base proven a map is not branched on:\n{proven}"
+    assert_eq!(
+        kind_tests_before_first_branch(&proven),
+        (0, false),
+        "a base proven a map is not asked its kind:\n{proven}"
     );
     let unproven = lowered_clif_of(
         "defmodule P do\n\
@@ -9943,14 +10131,22 @@ fn compiler2_native_index_read_asks_the_kind_only_of_an_unproven_base() {
     );
 }
 
-/// A read whose base the types prove is no map is not a compile error: it
-/// compiles, and its miss arm, which raises `BadMapError` for a field read and
-/// asks `Access.get/3` for an index read, is the whole of the read.
+/// A field read whose base the types prove is no map is refused where it is
+/// written, as a map update is. An index read of the same base is no fault the
+/// types can prove, since `Access.get/3` answers for `nil` and for lists: it
+/// compiles, and its miss arm is the whole of the read.
 #[test]
-fn a_read_of_a_value_that_is_never_a_map_compiles_and_raises_when_it_runs() {
+fn a_field_read_of_a_value_that_is_never_a_map_is_refused_and_an_index_read_compiles() {
     let program = |read: &str| format!("def main() do\n  v = \"bin\"\n  {read}\nend\n");
+    let refused = diagnostics_of_a_failed_compile(&program("v.a"));
+    assert_eq!(
+        refused
+            .iter()
+            .map(|(code, _, underlined)| (*code, underlined.as_str()))
+            .collect::<Vec<_>>(),
+        [("type/not-a-map", "v.a")]
+    );
     let defined = |read: &str| defined_exceptions(&Drive::source("never_a_map.fz", &program(read)).settle());
-    assert_eq!(defined("v.a"), ["BadMapError"]);
     assert_eq!(defined("v[:a]"), ["ArgumentError", "ArithmeticError"]);
 }
 
@@ -10169,6 +10365,47 @@ fn typed_integer_arithmetic_and_comparison_declare_no_runtime_import() {
     }
     for instruction in ["sadd_overflow", "ssub_overflow", "smul_overflow"] {
         assert!(clif.contains(instruction), "{instruction} computes the result:\n{clif}");
+    }
+}
+
+/// `elem`, `tuple_size` and `put_elem` on a tuple the program cannot see are
+/// instructions in the function body: the runtime functions that define them
+/// are not declared, except `fz_tuple_size`, called only in a cold block for a
+/// tuple whose arity the header cannot hold, and `fz_tuple_copy`, the one
+/// allocation a put makes.
+#[test]
+fn elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_in_cold_blocks_and_to_copy() {
+    let clif = lowered_clif_of(
+        concat!(
+            "defmodule P do\n",
+            "  def go(t, i, n, acc), do: if(i == n, do: acc, else: go(put_elem(t, 0, i), i + 1, n, acc + elem(t, 1) + tuple_size(t)))\n",
+            "end\n",
+            "def main() do\n",
+            "  n = String.length(\"abc\")\n",
+            "  IO.inspect(P.go({n, 2, n}, 0, n, 0))\n",
+            "end\n",
+        ),
+        "go",
+    );
+    for runtime in ["fz_tuple_elem", "fz_tuple_put"] {
+        assert!(
+            !declares_import(&clif, runtime),
+            "{runtime} is inline, not called:\n{clif}"
+        );
+    }
+    let size_import = clif
+        .lines()
+        .find_map(|line| line.strip_prefix("; fn")?.strip_suffix(" = fz_tuple_size"))
+        .expect("the cold path declares fz_tuple_size");
+    let size_call = format!("= call fn{size_import}(");
+    let mut cold = false;
+    for line in clif.lines() {
+        if line.starts_with("block") && line.ends_with(':') {
+            cold = line.ends_with(" cold:");
+        }
+        if line.contains(&size_call) {
+            assert!(cold, "fz_tuple_size is called only in a cold block:\n{line}\n{clif}");
+        }
     }
 }
 

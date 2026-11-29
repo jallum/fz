@@ -703,7 +703,8 @@ Every header word keeps its low nibble clear, because the low nibble belongs to
 the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below). Little-endian:
 
 ```text
-Struct:    (schema_id << 32) | named bit (bit 5) | shared mark (bit 4)
+Struct:    (schema_id << 32) | words << 19 | map keys << 6 | named bit (bit 5) | shared mark (bit 4)
+           words, map keys: 13 bits each, all ones = ask the schema
 Closure:   (denotation << 32) | (flags << 4) | (arity << 20)   arity < 4096
 Bitstring: bit_len << 4 | shared mark (BINARY_SHARED_MASK)
 Map:       count << 4                                  (published)
@@ -768,6 +769,24 @@ maps that name no module. `named_structs` is the set of modules a map may
 name. The test for every map (`RuntimeTypePredicate::map_kind`) sets `maps`
 and admits every module.
 
+A struct's header word also holds two counts of its schema, written once at
+birth by `struct_header_word` and copied verbatim. Bits 6 to 18 hold the entry
+count of a named struct read as a map, what `map_size` answers: its fields and
+the `__struct__` key (`struct_map_key_count`); for a tuple (a struct without the
+named bit) they hold its arity, so the tuple primitives read it from the header
+they already load. Bits 19 to 31 hold the object's allocated size in 8-byte
+words, header included and rounded to the 16-byte slot, as
+`struct_size_for_payload` places it. A field that does not fit below all ones
+(`STRUCT_HEADER_ASK_SCHEMA`, 8191) holds all ones, a tuple of 8191 fields or
+more among them: the reader asks the schema. `struct_map_keys_of_header` and
+`struct_words_of_header` answer each field or `None`, and the shifts are
+`STRUCT_HEADER_KEY_COUNT_SHIFT` and `STRUCT_HEADER_SIZE_SHIFT`, which generated
+code shares. The count field means a map's keys only where the named bit is set, so a
+reader of a map's count tests that bit (`map_size` of a value proved a map or
+struct) or the schema (`fz_map_size_of`) first. A tuple and an `Internal` schema
+are both anonymous, so the header cannot tell them apart: an `Internal` schema
+must never be a runtime value that a tuple row reads.
+
 A value of kind `STRUCT` is asked by its header. Its named bit (bit 5 of the
 header word, `STRUCT_HEADER_NAMED_MASK`) says its schema is a named struct's, so
 "any named struct" is one test of the word, and "a tuple" is its absence. The
@@ -810,14 +829,35 @@ the new value under that key (`Descr::refine_map_field`), so the result names
 the new module, or none where the value is not one atom, and its fields are
 found by name.
 
-`BackendLowerer::field_read` asks that of the receiver of every `base.field`.
-A known struct's declared field becomes
-`BackendStep::StructSlot { base, module, slot, field }`, with `slot` the
-field's position in its `defstruct`. Any other receiver (a
-map, a resource, a union of two structs, `any`) keeps
-`BackendStep::FieldAccess`, which finds the field by name at run time. The
-step is part of the backend program, so the interpreter, the JIT and the
-native build all read by slot.
+`compiler2::key_read::key_read` is the one place a read of one literal atom
+key is decided from the base's type. It answers `KeyRead::Slot` for a known
+struct's declared field (`slot` is the field's position in its `defstruct`),
+`KeyRead::Module` for `__struct__`, `KeyRead::Scan` for an atom key of a base
+whose type is a plain map (`Types::plain_map`: no `__struct__` atom key), and
+`KeyRead::Runtime` for every other base (a map that may be a struct, a
+resource, a union of two structs, `any`) and for a key the schema lacks: struct
+types are open, so a value of the type may have grown the key, and a `%Pt{}`
+pattern admits a map that lost a field. `Scan` does not say the key is held:
+`m.b` of a plain map that lacks `b` answers nil. Every single-literal-key read
+site asks it:
+
+- `BackendLowerer::field_read` (`base.field`) and `index_read` (`base[:key]`)
+  lower a slot to `BackendStep::StructSlot { base, module, slot, field }`, the
+  module to a constant, and the rest to `FieldAccess` / `MapIndex`, which find
+  the key by name at run time. The step is part of the backend program, so the
+  interpreter, the JIT and the native build all read by slot. Native lowering
+  of `FieldAccess` asks it once more and lowers a `Scan` to `Prim::MapField`,
+  the inline key scan (`WordKeyFind`) that ends in the value's word and kind
+  with nil for an absent key; the interpreter reads by name and answers the
+  same.
+- Native dispatch lowering (`jobs/native.rs`) asks it for the `MapValue` and
+  `StructField` projections of a map or struct pattern and for the
+  `MapKeyPresent` question. `Map.get`, `Map.fetch!` and `Map.has_key?` reach
+  it as ordinary `case` patterns whose pinned key is a variable of exactly one
+  atom type. A slot projection is `Prim::StructSlot`; the presence question is
+  `Prim::StructKeyHeld`, which is true in the struct layout and otherwise asks
+  the runtime; `__struct__` is a constant. The interpreter executes the
+  dispatch plan itself and finds these keys at run time.
 
 The type says which struct a value is, not how it is laid out, so the step
 asks at run time. A value in the struct's own layout is read by slot. A value
@@ -847,7 +887,7 @@ place a field by it.
 Compiled code builds one in `build_struct`. When every field is a constant
 the object is read-only program data. Otherwise `CodegenFn::alloc_struct`
 places the object with `emit_place` (the one inline bump) and writes its header
-word itself, the schema id in the high half and the named bit (`emit_struct`,
+word itself, the schema id in the high half, the size and key count, and the named bit (`emit_struct`,
 `native_codegen/inline_object.rs`; the row is `Heap::alloc_struct_unwritten`
 in the recipe table, which takes the header word and the size as constants).
 The size is the layout's, a constant. The runtime is
@@ -949,6 +989,21 @@ or onto a map of another origin, is the runtime's `fz_map_put`. The interpreter
 builds the same literal on the heap, so the map-allocation counts of the two
 differ, and a rendered map is walked whether or not its address is a literal.
 
+`map_size` of a value made in the function is a constant, by the same
+provenance. A map built in key order holds each of its entries once, so
+`fold_map_count` answers `Provenance::map_count` (the number of entries) in
+place of the `fz_map_count` call; a struct made by `Prim::MakeStruct`, or
+stored into by `Prim::StructWith`, is in its own layout and answers
+`struct_map_key_count` of its fields (one more than the field count: the
+`__struct__` key counts, as `map_size(%Pt{})` does in Elixir). The map or
+struct is then read by nothing and is not built. A struct that arrives as a
+parameter is not folded, though its type names one module: a type that names
+a struct is open, and a struct grown by a put of a new key is in the entries
+layout, still of that type, with more keys than its schema has; it reads the
+count from its header, whichever layout it is in. A `Map.put` of
+a key known only at run time, or of a map of another origin, is counted at run
+time.
+
 A map literal whose keys are all ground literals, or that has one entry, is
 sorted by the compiler, not the runtime. `entries_in_key_order`
 (`src/ground_value.rs`) is the one function that answers a literal's
@@ -1018,6 +1073,11 @@ only where two or more keys share the path, so a key set has one trie whatever
 order built it. Keys with equal 64-bit hashes share a collision node and are
 told apart by equality. `total` counts the entries at and beneath a node, so
 the root answers `map_size` in constant time and bounds a map at 2^25 entries.
+Compiled code reads that count from the header where it stands (`map_count.rs`,
+the `fz_map_count` row of the recipe table): a flat map's `count << 4`, a trie
+root's `total`; a struct's is the key count field of its header. A struct whose
+field is all ones, and a destination still being filled, call `fz_map_count`. A value made in the function has no count to
+read (see the `map_size` fold above).
 The collector traces a node's own entries and its children from the header, and
 deep copy and gift copy each node once per path that reaches it.
 
@@ -1079,6 +1139,32 @@ layout it holds: every map read and write goes through
 struct, and `None` for every other value, a tuple included. A struct's keys
 come in map key order, `__struct__` among them; `SchemaRegistry::map_keys`
 holds that order once per schema.
+
+A struct answers a map question through its schema's `StructReading`
+(`runtime/src/heap/struct_reading.rs`): the keys in map order, each key's atom
+id, and for a field its declaration index, its slot offset and its kind offset;
+for `__struct__` the module atom. A `Node` holds one reading per named schema,
+indexed by schema id (`Node::struct_readings`), because atom ids belong to the
+node. `Node::read_struct_schemas` builds the reading of each named schema its
+registry gained since the last call; `Heap::register_schema` calls it, and the
+three paths call it once their program's schemas are registered (the JIT when
+the node is made, the AOT in `fz_aot_register_named_schemas`, the interpreter
+in `register_struct_schemas`, which the macro path calls again on a running
+process). A tuple schema has no reading. A reading is never changed or freed,
+and the table only grows, so a reading stays where it was built. Asking a
+schema nobody read panics.
+
+A lookup answers values: `StructReadings::locate` gives a key's position, what
+answers it (`KeySlot::Module` or `KeySlot::Field`) and the struct's `SlotLayout`,
+so no borrow of the table is alive while the heap is written. A walk over every
+key (`map_list`, `map_view_entries`, `map_batch`, `entries_spelling_a_struct`)
+takes one `Rc<StructReading>` per walk. The kind offset is the schema's
+`any_value_fields_with_kind_offsets`, and a test holds it equal to `SlotLayout`
+for every registered schema. A struct's module, `__struct__` and field names are
+atoms of the program's build-time table (`BackendSchema::atom_names`, owned by
+`AtomOccurrence::Schema`), so building a reading appends no atom at run time.
+`Heap::copy_struct` keeps the original's header without the shared mark; a
+debug build checks it against the registry in `alloc_struct_unwritten`.
 
 Comparison and printing read the map, not the layout.
 `TermComparator` (`runtime/src/term.rs`) places a named struct in the map
@@ -1203,7 +1289,7 @@ cold path only (see [runtime-telemetry](runtime-telemetry.md)).
 The writers are `emit_list_reuse` and `Heap::reuse_or_alloc_list_cons_raw_kind` for
 list cells, `CodegenFn::rewrite_unshared_struct` and `fz_struct_reuse_or_copy` for
 structs, and `frame_young_or_copy` with `fz_frame_for_write` for frames.
-`fz_tuple_put` always copies. A binary holds bytes and no pointers, so a write into
+`fz_tuple_put` always copies, and compiled code reaches the same copy through `fz_tuple_copy`. A binary holds bytes and no pointers, so a write into
 one cannot make an old object point at a young one.
 
 The one exception is a destination fill, which cannot be copied because its
@@ -1397,11 +1483,25 @@ dead still keeps its listed field's value until the next major collection.
 The process heap is a moving, generational Cheney collector
 (`runtime/src/heap/gc/`). The copy keeps no per-object counter: once the scan
 finishes, `copied_bytes` is the fill of to-space (the fresh tip plus the blocks the
-copy parked, `Heap::young_bytes`). Only an object with edges (a cell, struct,
-closure or map node) is listed for the scan, and `scanned_objects` is the
-worklist's length. A leaf (a bitstring, BinRef or resource) is finished as it is
-copied, and so is a view, whose one edge, its BinRef, is forwarded then
-(`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
+copy parked, `Heap::young_bytes`). To-space has two regions, each taking its
+first block when its first copy is made. A list cell is copied into the cell
+region (`gc/cells.rs`) together with every young, not yet copied cell its tail
+chain leads to (`Tracer::copy_spine`), so a list lands in list order and every
+copied cell's tail is final; the scan reads the region by address and forwards
+only heads (`Tracer::scan_cells`). The spine stops at `[]`, an old cell, a cell
+already copied (it links to the copy) or an open hole. Any other object goes to
+the object to-space. One with an edge to forward (a closure, or a struct or map
+node holding a value a collection may move) is listed on the worklist for the
+scan; a struct or map node holding only immediates is finished at the copy
+(`Tracer::has_movable_edge`), so `scanned_objects` is `copied_cells` plus the
+worklist's length. The two regions' first blocks split one guess of what the
+collection copies: a major's is `live_baseline` with `old_cell_bytes` of cells,
+a minor's is `last_minor_copied_bytes` with `last_minor_cell_bytes` of cells.
+The guess is capped at the table's last entry before the split, so the two
+first blocks together are no larger than one; the cell region takes the cells'
+share and the object to-space the rest. A leaf (a bitstring, BinRef or resource) is finished as it is
+copied, and so is a view, whose one edge, its BinRef, is forwarded then, and a
+struct or map node holding only immediates (`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
 copied to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
 has parked since the last collection, and the blocks a graft brought, are young;
 blocks a collection filled with survivors are old. A minor collection copies the
@@ -1418,7 +1518,8 @@ yield, unless it has been stored in a traced root.
 
 GC copies each reachable object as a whole unit, then follows only the payload
 slots whose object-local kind byte says `is_heap()`
-(`Tracer::trace_list`/`_map`/`_struct`/`_closure`/`_binview`; a resource stub holds
+(`Tracer::scan_cells` for list heads, `trace_map`/`_struct`/`_closure`; a view's
+`BinRef` is forwarded as the view is copied, `Tracer::finish_copy`; a resource stub holds
 no heap edge):
 
 ```text

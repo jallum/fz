@@ -8,7 +8,7 @@
 typedef struct { uint64_t hp, hlimit; uint32_t reds, pad; uint64_t arena, mbox_head, mbox_tail; } Proc;
 typedef struct { uint64_t refcount; uint8_t *bytes; uint64_t bytes_len; void *destructor; uint64_t room; } SharedBin;
 typedef uint64_t T(uint64_t, Proc *, uint64_t, uint64_t);
-T t_empty, t_byte_size, t_byte_size_today, t_eq, t_ctor_byte, t_ctor_segments, t_slice, t_append, t_through_call, t_eq_wide, t_interp, t_match_tail, t_concat, t_match_sum, t_send_self;
+T t_empty, t_byte_size, t_byte_size_today, t_eq, t_ctor_byte, t_ctor_segments, t_slice, t_append, t_through_call, t_eq_wide, t_interp, t_match_tail, t_concat, t_match_sum, t_send_self, t_map_size, t_map_size_const;
 #define ADDR 0x00ffffffffffffffull
 static uint64_t *obj(size_t bytes) { void *p; if (posix_memalign(&p, 16, (bytes + 15) & ~15ull)) abort(); memset(p, 0xAA, (bytes + 15) & ~15ull); return p; }
 static uint64_t mk_inline(const uint8_t *b, size_t n) { uint64_t *o = obj(8 + n); o[0] = (uint64_t)n << 7; memcpy(o + 1, b, n); return (5ull << 56) | (uint64_t)o; }
@@ -20,6 +20,8 @@ static SharedBin *mk_buf(const uint8_t *b, size_t n, size_t room) { SharedBin *s
 static uint64_t mk_view(const uint8_t *b, size_t n) { SharedBin *sb = mk_buf(b, n, n); return mk_view_on(sb, sb->bytes, n); }
 static uint64_t mk_today_view(const uint8_t *b, size_t n) { uint64_t *v = obj(32); v[0] = 0; v[1] = (uint64_t)b; v[2] = (uint64_t)n << 3; return (6ull << 56) | (uint64_t)v; }
 static size_t len_of(uint64_t w) { return ((uint64_t *)(w & ADDR))[0] >> 7; }
+// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3. Only the first word of the object matters here.
+static uint64_t mk_map_ref(uint64_t kind, uint64_t header, int literal) { uint64_t *o = obj(16); o[0] = header; return (kind << 56) | (literal ? 1ull << 61 : 0) | (uint64_t)o; }
 static const uint8_t *bytes_of(uint64_t w) { uint64_t *o = (uint64_t *)(w & ADDR); return (w >> 57) & 1 ? (const uint8_t *)o[1] : (const uint8_t *)(o + 1); }
 static Proc proc(size_t arena) { Proc p; p.arena = (uint64_t)obj(arena); p.hp = p.arena; p.hlimit = p.arena + arena; p.reds = 4000; p.pad = 0; p.mbox_head = p.mbox_tail = 0; return p; }
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); exit(1); } } while (0)
@@ -67,6 +69,20 @@ static int test(void) {
     for (int i = 0; i < 1000; i++) CHECK(sb->bytes[1 + 2 * i] == 'a' && sb->bytes[2 + 2 * i] == 'b', "append bytes");
     uint64_t *v = (uint64_t *)(p.hp - 32); CHECK(v[0] >> 7 == 2001 && (uint8_t *)v[1] == sb->bytes, "append view");
   }
+  for (int r = 0; r < 20000; r++) { // map_size: a flat map answers its count, every other header the cold stand-in's -1
+    Proc p = proc(64); uint64_t count = random() % 100000, lit = random() % 2, cold = -1ull;
+    CHECK(t_map_size(1, &p, mk_map_ref(2, count << 4, lit), 0) == count, "map_size flat count=%llu", count);
+    uint64_t keys = random() % 8191, words = random() % 8192, schema = (uint64_t)(random() % 100000) << 32;
+    CHECK(t_map_size(1, &p, mk_map_ref(3, schema | words << 19 | keys << 6 | 1 << 5, lit), 0) == keys, "map_size struct keys=%llu", keys);
+    CHECK(t_map_size(1, &p, mk_map_ref(3, schema | words << 19 | 1ull << 4 | 8191ull << 6 | 1 << 5, lit), 0) == cold, "map_size oversize struct");
+    CHECK(t_map_size(1, &p, mk_map_ref(3, schema | 8191ull << 19 | keys << 6 | 1 << 5, lit), 0) == keys, "map_size struct, size field all ones");
+    CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 62 | count << 36 | (uint64_t)(random() & 0xffff) << 20 | (uint64_t)(random() & 0xffff) << 4, lit), 0) == cold, "map_size trie");
+    CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 62 | 1ull << 61 | count << 36, lit), 0) == cold, "map_size collision");
+    CHECK(t_map_size(1, &p, mk_map_ref(2, 1ull << 63 | count << 4, lit), 0) == cold, "map_size destination");
+  }
+  for (uint64_t n = 0; n < 50; n++) { // map_size of a value made in the function: an immediate per iteration, whatever the arguments
+    Proc p = proc(64); CHECK(t_map_size_const(n, &p, random(), random()) == 3 * n, "map_size_const n=%llu", n);
+  }
   printf("ok: %ld random rounds\n", rounds); return 0;
 }
 int main(int argc, char **argv) {
@@ -94,6 +110,9 @@ int main(int argc, char **argv) {
   else if (!strcmp(t, "ctor_segments")) r = t_ctor_segments(n, &p, 0, mk_inline(x, 22));
   else if (!strcmp(t, "slice")) r = t_slice(n, &p, mk_view(x, 202), 0);
   else if (!strcmp(t, "append")) { SharedBin *sb = mk_buf(x, 1, 2 * n + 16); r = t_append(n, &p, mk_view_on(sb, sb->bytes, 1), 0) + sb->bytes_len; }
+  else if (!strcmp(t, "map_size")) r = t_map_size(n, &p, mk_map_ref(2, 3ull << 4, 0), 0);
+  else if (!strcmp(t, "map_size_struct")) r = t_map_size(n, &p, mk_map_ref(3, (5ull << 32) | 4ull << 19 | 4ull << 6 | 1 << 5, 0), 0);
+  else if (!strcmp(t, "map_size_const")) r = t_map_size_const(n, &p, 0, 0);
   else if (!strcmp(t, "through_call")) r = t_through_call(n, &p, mk_inline(x, 22), 0);
   else { printf("unknown target %s\n", t); return 1; }
   printf("%llu\n", r); return 0;

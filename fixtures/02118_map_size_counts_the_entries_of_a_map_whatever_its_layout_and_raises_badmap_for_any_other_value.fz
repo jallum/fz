@@ -1,0 +1,50 @@
+#---
+# purpose: "map_size answers the entry count of a map whatever its layout (empty, flat, trie, a struct, a literal that is program data, the result of puts and deletes) and raises BadMapError naming the value for anything that is not a map"
+# oracle: self
+# oracle.stamp: d8da38f0188b191b
+#---
+defmodule Pt do
+  defstruct a: 1, b: 2, c: 3
+end
+
+defmodule Main do
+  @literal %{a: 1, b: 2, c: 3, d: 4}
+
+  def sizes(maps), do: Enum.map(maps, &map_size/1)
+
+  def count_each([], total), do: total
+  def count_each([map | rest], total), do: count_each(rest, total + map_size(map))
+
+  def grown(n), do: Enum.reduce(1..n, %{}, fn i, acc -> Map.put(acc, i, i) end)
+
+  def shrunk(map, n), do: Enum.reduce(1..n, map, fn i, acc -> Map.delete(acc, i) end)
+
+  def attempt(value) do
+    try do
+      map_size(value)
+    rescue
+      e in BadMapError -> {:badmap, e.term, Exception.message(e)}
+    end
+  end
+
+  def caught(value) do
+    try do
+      map_size(value)
+    catch
+      kind, reason -> {kind, reason}
+    end
+  end
+
+  def main() do
+    IO.inspect(sizes([%{}, %{a: 1}, %{a: 1, b: 2}, %{"k" => 1, 2 => 3, 4.0 => 5}]))
+    IO.inspect(sizes([@literal, Map.put(@literal, :e, 5), Map.delete(@literal, :a), Map.put(@literal, :a, 0)]))
+    IO.inspect(sizes([grown(1), grown(8), grown(32), grown(33), grown(100)]))
+    IO.inspect(sizes([shrunk(grown(100), 70), shrunk(grown(40), 40), shrunk(grown(33), 1)]))
+    IO.inspect(sizes([%Pt{}, %Pt{a: 9}, Map.put(%Pt{}, :d, 4), Map.delete(%Pt{}, :a), Map.put(%Pt{}, :a, 7)]))
+    IO.inspect(count_each([%{}, grown(3), grown(50), %Pt{}, @literal], 0))
+    Enum.each([1, :a, "s", [1], {1, 2}, 1.5, nil], fn value -> IO.inspect(attempt(value)) end)
+    Enum.each([1, :a, [1], {1, 2}], fn value -> IO.inspect(caught(value)) end)
+  end
+end
+
+Main.main()
