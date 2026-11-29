@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:16:57Z",
+  "description": "Found by Bugs and Cleanup, proposed by JSON, 2026-11-29. Verified at lib/json.fz:563 on develop.\n\nBug: JSON.decode!(~s({\"a\":1,\"b\":2,\"a\":3})) gives %{\"a\" =\u003e 1, \"b\" =\u003e 2} in Elixir 1.19.4, because json.erl's default object_push builds [{K,V}|Acc] and object_finish calls maps:from_list, so the first occurrence wins. fz gives %{\"a\" =\u003e 3, \"b\" =\u003e 2}: object_value (lib/json.fz:563) does Map.put per key, so the last wins.\n\nFix: collect the pairs and make one :maps.from_list call, which #1169 (fz-sc8.342) makes a single allocation. That also removes N-1 intermediate maps per object.\n\nDone when: a fixture with duplicate keys is checked against Elixir on all three paths, plus a decode of a wide object; one map build per object. Fixture number 02262 (the free slot after 02260/02261 in the fz-sc8 block).\nStacked on #1169; sequence with B\u0026C's removal commits on that PR. No lib spec line changes (a body change); if one does, send intends-to-touch to Elixir Parity first.\nOwner: JSON (map stack).",
+  "id": "fz-mue.155",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A decoded JSON object is built as OTP builds it: the first of a repeated key wins, in one map build",
+  "type": "bug",
+  "updated_at": "2026-11-29T20:16:57Z"
+}
