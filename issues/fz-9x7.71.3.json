@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T17:43:33Z",
+  "description": "Decision (user, in JSON's session, 2026-11-29, from fz-sc8.192.27): fix the loop register copies by having the scheduler yield save the loop's live state to memory and tail-call a stub. Today's yield (#887) tail-calls with live values in fixed ABI registers, which pins loop-invariant values and splits their registers.\n\nMeasured worth (JSON, sc8.192.27 rounds): about 4-5 instructions per iteration on every looping probe; map_size reaches its floor. JSON is prototyping it as a measurement only (cold yield path changed, hot check unchanged); the prototype and its numbers are evidence for this ticket.\n\nOne convention: the yield's cold stub and fz-yh5.16's cold stubs use the same save-and-tail-call convention. The saved state may reuse the continuation frame layout fz-9x7.71.2 (GC) defines; fz-9x7.41.7 (GC) changes the reduction check the yield hangs off. The page settles both interplays before building.\n\nOwner: Make Distiller Fast (owns fz-9x7.71 and fz-yh5.16). Design review: GC (.71.2, .41.7) and JSON (sc8.192.27 measurements). Page first; user approves.\n\nDone when: the looping probes from sc8.192.27 show the register copies gone (instruction and cycle A/B on the bench), the yield and yh5.16 stubs share one convention, and outputs match Elixir on interp, run and build.",
+  "id": "fz-9x7.71.3",
+  "labels": [],
+  "parent": "fz-9x7.71",
+  "priority": 2,
+  "status": "open",
+  "title": "A loop's scheduler yield saves its live state to memory and tail-calls a stub, so no loop value is pinned to an ABI register",
+  "type": "task",
+  "updated_at": "2026-11-29T17:43:33Z"
+}
