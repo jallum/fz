@@ -396,10 +396,10 @@ impl ProcessExitCapture {
                     pid: *pid,
                     halt_value: process.halt_value,
                     bytes_used: process.heap.bytes_used(),
-                    raises_delivered: process.raises_delivered,
-                    reduction_yields: process.reduction_yields,
+                    raises_delivered: process.counters.raises_delivered,
+                    reduction_yields: process.counters.reduction_yields,
                     failed: process.ended_in_failure(),
-                    dtors_dispatched: process.dtors_dispatched,
+                    dtors_dispatched: process.counters.dtors_dispatched,
                     old_targets_copied: process.heap.old_targets_copied(),
                 });
             },

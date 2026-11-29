@@ -168,7 +168,7 @@ impl HandlerStack {
 
     fn grow(&mut self, needed: usize) {
         let used = self.used_words();
-        let mut storage = vec![0u64; needed.max(2 * self.storage.len()).max(64)];
+        let mut storage = vec![0u64; needed.max(2 * self.storage.len())];
         storage[..used].copy_from_slice(&self.storage[..used]);
         self.storage = storage;
         let base = self.storage.as_mut_ptr();

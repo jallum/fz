@@ -262,17 +262,16 @@ fn ref_bits(value: AnyValueRef) -> u64 {
 impl Heap {
     /// Collect and keep what the collection measured, releasing its from-space.
     pub(crate) fn collect_stats(&mut self, roots: &mut (impl Roots + ?Sized)) -> GcStats {
-        let mut stats = GcStats::default();
-        drop(self.collect(roots, &mut stats));
-        stats
+        let collected = self.collect(roots);
+        *collected.stats()
     }
 
     /// Collect with at most one root, given as tagged heap bits (null for no
     /// root); the slot holds the forwarded bits afterwards. The from-space is
     /// released when the returned collection is dropped.
-    pub(crate) fn collect_tagged_held<'h>(&'h mut self, root: &mut *mut u8, stats: &'h mut GcStats) -> Collected<'h> {
+    pub(crate) fn collect_tagged_held<'h>(&'h mut self, root: &mut *mut u8) -> Collected<'h> {
         let mut roots: Vec<AnyValueRef> = (!root.is_null()).then(|| heap_ref(*root as u64)).into_iter().collect();
-        let collected = self.collect(&mut roots, stats);
+        let collected = self.collect(&mut roots);
         if let Some(forwarded) = roots.first() {
             *root = ref_bits(*forwarded) as *mut u8;
         }
@@ -282,9 +281,8 @@ impl Heap {
     /// Collect with at most one root, as `collect_tagged_held`, releasing the
     /// from-space.
     pub(crate) fn collect_tagged(&mut self, root: &mut *mut u8) -> GcStats {
-        let mut stats = GcStats::default();
-        drop(self.collect_tagged_held(root, &mut stats));
-        stats
+        let collected = self.collect_tagged_held(root);
+        *collected.stats()
     }
 }
 
@@ -1563,11 +1561,12 @@ fn pick_block_capacity_below_the_table_is_the_request_rounded_to_16() {
 }
 
 #[test]
-fn a_heap_built_with_a_small_capacity_still_has_a_tip_at_the_first_table_entry() {
+fn a_heap_built_with_a_small_capacity_has_a_first_block_of_that_size() {
     for capacity in [16, 64, 1008] {
         let h = Heap::new(capacity, fresh_registry());
-        assert_eq!(h.block_size, SIZE_TABLE[0], "capacity {capacity}");
+        assert_eq!(h.block_size, capacity, "capacity {capacity}");
     }
+    assert_eq!(Heap::new(SIZE_TABLE[0], fresh_registry()).block_size, SIZE_TABLE[0]);
 }
 
 #[test]
@@ -2999,9 +2998,9 @@ fn a_collection_copies_a_parked_huge_object_and_releases_its_block() {
     assert_eq!(h.young_blocks.len(), 1, "the huge object is parked");
     let mut root = struct_root(big);
 
-    let mut stats = GcStats::default();
-    let collected = h.collect_tagged_held(&mut root, &mut stats);
+    let collected = h.collect_tagged_held(&mut root);
     let released = collected.heap().collected_blocks().blocks_released();
+    let stats = *collected.stats();
     drop(collected);
 
     let moved = struct_addr_from_tagged(root as u64).expect("root is still a struct");

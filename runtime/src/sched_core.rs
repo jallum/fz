@@ -210,13 +210,13 @@ pub trait Scheduler {
 /// is marked Exited, its exit reason is settled and its exit signals are sent
 /// (`end_signals`), and then it releases every stub on its off-heap chain, since
 /// nothing is live. Every destructor the collection or the exit queued then runs
-/// through `scheduler`, `process.dtors_dispatched` counts them, the exit is
+/// through `scheduler`, `process.counters.dtors_dispatched` counts them, the exit is
 /// observed, and the scheduler retires the process last. This is the one
 /// place every process's end passes through.
 pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) -> Disposition {
     let disposition = process.quantum_end();
     if disposition == Disposition::Parked {
-        process.parks = process.parks.saturating_add(1);
+        process.counters.parks = process.counters.parks.saturating_add(1);
     }
     let boundary = match disposition {
         Disposition::Requeue => Some(CollectionBoundary::Yield),
@@ -260,7 +260,7 @@ pub fn drain_destructors<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut
         let continuation = process.runnable_closure();
         process.reset_reduction_budget();
         scheduler.run_destructor(process, closure, payload);
-        process.dtors_dispatched += 1;
+        process.counters.dtors_dispatched += 1;
         assert_eq!(
             process.runnable_closure(),
             continuation,

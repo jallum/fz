@@ -44,6 +44,7 @@ pub mod sched;
 pub mod sched_core;
 pub mod scheduler_hooks;
 pub mod site_table;
+pub mod slot_queue;
 pub mod symbol_lookup;
 pub mod sync;
 pub mod telemetry;

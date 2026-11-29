@@ -104,10 +104,14 @@ quanta through a self tail call beside a second process.
   (`IrInterpRuntime.current_proc`).
 - `reductions_per_quantum: i32` — the budget installed at dispatch
   (`DEFAULT_REDUCTIONS_PER_QUANTUM` is 4000).
-- `reductions_executed: u64` — cumulative reductions reported at yield
-  boundaries.
-- `reduction_yields: u64` — cumulative yields caused by reduction-budget
-  exhaustion.
+- `counters: LifeCounters` — what the life counts about itself, all zero at
+  spawn and reset by one assignment on a reused shell. The budget's share of
+  it: `reductions_executed: u64`, the cumulative reductions reported at yield
+  boundaries, and `reduction_yields: u64`, the cumulative yields caused by
+  reduction-budget exhaustion. The rest of the struct is the other
+  per-process telemetry counts: `raises_delivered`, `scheduler_yields`,
+  `interpreter_yields`, `parks`, `dtors_dispatched` and the yield-continuation
+  margins below.
 - `yield_reasons: u8` — transient reason bits for this quantum's yield report,
   cleared each dispatch/boundary. Runtime code currently raises
   `YIELD_REASON_REDUCTIONS` when a back edge yields.
@@ -156,7 +160,9 @@ move, so the next small allocation lands in the tip it was already filling. This
 scheduler yield to remain total.
 
 `SIZE_TABLE` lists the capacities the block pool recycles, from 1 KiB to about
-7 MiB (32 entries). A tip starts at the first entry and climbs the table, and
+7 MiB (32 entries). A new process's first block is `FIRST_BLOCK_BYTES` (256
+bytes, below the first entry); its first overflow is the first entry, and the
+tip climbs the table from there, and
 `next_block_capacity` stays at the last entry once it reaches it. A request below the first entry gets a block of the request rounded up to 16
 bytes, and the pool keeps a free list for each such multiple of 16, so a small
 block is recycled like a table block and its in-use and idle bytes are its exact
@@ -255,7 +261,7 @@ they live (`ProcessRoots`, a `Roots`): the runnable continuation closure; the pa
 record's frame; a delivered handler; the handler captures; and any transient
 values the caller passes as a `Roots`. No list of roots is built; each slot holds
 its forwarded value when the collection returns, and the statistics are in
-`Process::gc_stats`. The decision is made at scheduler-quantum
+the `Collected` that `Heap::collect` returns, which owns them. The decision is made at scheduler-quantum
 boundaries, never per back edge. Gifts waiting in the delivery in-queue and
 messages waiting in the mailbox are not roots: their blocks join the heap only
 when grafted, and every reference in a gift points into its own segment.

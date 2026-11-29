@@ -350,8 +350,8 @@ refs into its heap, so it is returned whole.
 scheduler. The JIT `Runtime`, the AOT `AotScheduler` and the interpreter's
 `IrInterpRuntime` each own one, and each `Scheduler::retire` is
 `ProcTable::retire`. It is an array of pointers to `Process` indexed by slot, as
-Erlang's process table is: every process is allocated on its own, so none moves
-when the array doubles, and the `*mut Process` that compiled code holds stays
+Erlang's process table is: every process lives in a shell of a chunk that is
+never moved, so none moves when the array doubles, and the `*mut Process` that compiled code holds stays
 valid for the process's whole life. The array starts with 8 slots and doubles
 when every slot is in use, up to 2^20.
 
@@ -373,13 +373,22 @@ An exit is cleaned while its heap is hot. `end_quantum` observes the exit and
 calls `retire`, which runs `Process::vacate` (every heap block returns to the
 pool, the off-heap chain is released, the queued gifts, the mailbox and the
 handlers are dropped), frees the slot with the next generation, and puts the
-shell on a free list. The shell keeps the buffers it grew, emptied: the gift
-queue, the mailbox and the handler stack. `spawn` takes the
-oldest free slot and the newest free shell, and allocates a shell only when none
-waits, so a process spawned after warm-up makes no allocation of its own.
-`Process::with_node` and `Process::reuse` are the one constructor, `Process::on_shell`,
-so a new field is set the same way for both. The program's end drops only the live
-processes, the table and the waiting shells.
+shell on the one idle-shell list (`free_shells`). The shell keeps the buffers it
+grew, emptied: the gift queue, the mailbox and the handler stack. `spawn` takes
+the oldest free slot and the newest idle shell. When the list is empty the
+table refills it with a chunk of shells (8, doubling to 256, one allocation
+each), so a spawn pays for a shell's memory a chunk at a time and a process
+spawned after warm-up makes no allocation of its own. A chunk's shells are
+uninitialized until a spawn carves one. `Process::with_node` builds a process
+and `Process::reuse` resets a shell in place; both name every field, so a new
+field fails the build until both set it. `ProcTable::take` returns only a lent
+process; a spawned process is retired, not taken. The program's end drops the
+live processes and the carved idle shells, then frees the chunks.
+
+A process's gift queue (`DeliveryCell`'s `in_queue`) and mailbox queue are
+`SlotQueue`s (`runtime/src/slot_queue.rs`): the oldest entry sits inline and
+later entries spill to a `VecDeque`, so a process that receives one message at
+a time allocates no queue storage.
 
 Nothing reads an exited process: what the program needs from the main process
 at its end is the core's `halted` status and `main_value`, and an observer of
@@ -569,7 +578,7 @@ The inner closure is one of two things:
 - a spawned user closure, deep-copied from the sender's heap into the new task's
   heap by `sched::spawn_copying_closure` (`spawn_copying` for the interpreter's
   argument lanes), the one spawn copy of the AOT, JIT and interpreter
-  schedulers. The child starts with the normal first block (1 KiB) and the copy
+  schedulers. The child starts with the normal first block (`FIRST_BLOCK_BYTES`, 256 bytes) and the copy
   grows it by the heap's usual chain; the child has not run yet, so nothing
   else reaches its heap and the copy needs no gift; or
 - a synthetic main-style entry. A `main` function has a raw `(cont)` body, so

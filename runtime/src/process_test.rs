@@ -73,8 +73,8 @@ fn reduction_budget_resets_and_spends() {
     assert_eq!(process.reductions_remaining, 3);
     process.finish_yield_report(-1, YIELD_REASON_REDUCTIONS);
     assert_eq!(process.reductions_remaining, -1);
-    assert_eq!(process.reductions_executed, 4);
-    assert_eq!(process.reduction_yields, 1);
+    assert_eq!(process.counters.reductions_executed, 4);
+    assert_eq!(process.counters.reduction_yields, 1);
     assert_eq!(process.yield_reasons & YIELD_REASON_REDUCTIONS, YIELD_REASON_REDUCTIONS);
 }
 
@@ -88,8 +88,8 @@ fn finish_yield_report_charges_only_reduction_exhaustion() {
     process.finish_yield_report(3, YIELD_REASON_REDUCTIONS);
 
     assert_eq!(process.reductions_remaining, 3);
-    assert_eq!(process.reductions_executed, 7);
-    assert_eq!(process.reduction_yields, 1);
+    assert_eq!(process.counters.reductions_executed, 7);
+    assert_eq!(process.counters.reduction_yields, 1);
     assert_eq!(process.yield_reasons, YIELD_REASON_REDUCTIONS);
 }
 
@@ -231,13 +231,16 @@ fn handlers_pop_innermost_first() {
     let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
     let capture = int_list(&mut process.heap, 1);
     let template = closure_capturing(&mut process, capture);
-    let outer = push_template(&mut process.handlers, template.closure_addr().unwrap());
+    push_template(&mut process.handlers, template.closure_addr().unwrap());
     process.push_interpreter_handler();
 
     assert_eq!(process.handlers.depth(), 2);
     assert_eq!(process.handlers.innermost(), Some(Innermost::Interpreter));
     process.pop_handler();
-    assert_eq!(process.handlers.innermost(), Some(Innermost::Compiled(outer)));
+    assert!(
+        matches!(process.handlers.innermost(), Some(Innermost::Compiled(_))),
+        "the compiled handler is innermost again"
+    );
     process.pop_handler();
     assert_eq!(process.handlers.innermost(), None);
 }
@@ -258,12 +261,16 @@ fn collect_forwards_what_every_compiled_handler_captures() {
     let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
     let capture = int_list(&mut process.heap, 11);
     let template = closure_capturing(&mut process, capture);
-    let image = push_template(&mut process.handlers, template.closure_addr().unwrap());
+    push_template(&mut process.handlers, template.closure_addr().unwrap());
     process.push_interpreter_handler();
 
     let stats = process.collect_stats(&mut []);
 
     assert_eq!(process.handlers.depth(), 2, "both records keep their places");
+    process.pop_handler();
+    let Some(Innermost::Compiled(image)) = process.handlers.innermost() else {
+        panic!("the compiled record is below the interpreter's");
+    };
     let moved = AnyValueRef::from_heap_object(ValueKind::CLOSURE, image).unwrap();
     assert_ne!(captured_list(moved), capture, "the captured list moved");
     assert_eq!(list_head(captured_list(moved)), 11);
@@ -391,7 +398,7 @@ fn a_reduction_yield_hands_the_process_back_to_the_scheduler() {
 
     assert_eq!(entered.len(), 1);
     assert_eq!(process.runnable_closure(), Some(continuation));
-    assert_eq!(process.reduction_yields, 1);
+    assert_eq!(process.counters.reduction_yields, 1);
 }
 
 #[test]

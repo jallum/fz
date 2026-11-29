@@ -438,7 +438,7 @@ signature:    (&Collection, &GcStats, &Heap)
 ```
 
 `Collection` is `{ pid, boundary: CollectionBoundary }`. The `GcStats` is the
-slot `Process::gc_stats`, which `Heap::collect` writes once; the `Heap` is the
+one the `Collected` returned by `Heap::collect` owns; the `Heap` is the
 one whose blocks the collection left (`Heap::collected_blocks`). The runtime
 computes nothing only to report it: the writer (`write_collection` in
 `runtime/src/telemetry.rs`) computes the block counts and capacities from those

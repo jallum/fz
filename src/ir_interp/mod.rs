@@ -203,11 +203,17 @@ impl IrInterpRuntime {
         let mut runtime = Self::fresh();
         runtime.node = Rc::new(Node::new(atom_names));
         let user_schemas = runtime.schemas();
-        let main = runtime
+        let main = Process::with_node(
+            Rc::clone(&runtime.node),
+            user_schemas,
+            MAIN_PID,
+            DEFAULT_REDUCTIONS_PER_QUANTUM,
+        );
+        let lent = runtime
             .tasks
-            .spawn(Rc::clone(&runtime.node), user_schemas, DEFAULT_REDUCTIONS_PER_QUANTUM)
+            .lend(Box::new(main))
             .unwrap_or_else(|full| panic!("{full}"));
-        assert_eq!(unsafe { (*main).pid }, MAIN_PID, "the first process of a table is main");
+        assert_eq!(lent, MAIN_PID, "the first process of a table is main");
         runtime
     }
 

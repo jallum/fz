@@ -539,12 +539,15 @@ fn yield_mid_flight_report_stashes_runnable_closure() {
             process.runnable_closure().map(|closure| closure.storage_addr()),
             Some(closure_addr)
         );
-        assert_eq!(process.scheduler_yields, 1);
+        assert_eq!(process.counters.scheduler_yields, 1);
         assert_eq!(process.reductions_remaining, -1);
-        assert_eq!(process.reduction_yields, 1);
+        assert_eq!(process.counters.reduction_yields, 1);
         assert_eq!(process.yield_reasons, YIELD_REASON_REDUCTIONS);
-        assert_eq!(process.max_yield_continuation_bytes, closure_size_for_count(0) as u64);
-        assert!(process.min_yield_continuation_margin_after_bytes > 0);
+        assert_eq!(
+            process.counters.max_yield_continuation_bytes,
+            closure_size_for_count(0) as u64
+        );
+        assert!(process.counters.min_yield_continuation_margin_after_bytes > 0);
     });
 }
 

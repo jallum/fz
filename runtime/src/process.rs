@@ -27,7 +27,7 @@ use crate::any_value::{AnyValue, AnyValueRef};
 use crate::delivery::DeliveryCell;
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::HandlerStack;
-use crate::heap::{Collected, GcStats, Heap, RootForwarder, Roots, SIZE_TABLE, SchemaRegistry};
+use crate::heap::{Collected, Heap, RootForwarder, Roots, SchemaRegistry};
 use crate::mailbox::Mailbox;
 use crate::park::ParkRecord;
 use crate::relations::Relations;
@@ -70,8 +70,7 @@ impl CollectionBoundary {
 
 /// Which heap collection a scheduler boundary performed: the process it
 /// collected and the boundary that asked. The collection's own facts are the
-/// statistics it wrote to the process's `gc_stats` and the blocks it left on
-/// the heap.
+/// statistics its `Collected` holds and the blocks it left on the heap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Collection {
     pub pid: PidId,
@@ -158,79 +157,89 @@ pub struct Process {
     pub delivered: Option<ClosureRef>,
     /// The handlers a raise can reach, innermost on top. See [`HandlerStack`].
     pub handlers: HandlerStack,
-    /// What the latest collection of this process's heap measured and counted:
-    /// the slot `collect` writes its statistics to.
-    pub gc_stats: GcStats,
     /// A raise waiting for the interpreter's handler frame. Set by `fz_panic`
     /// when the innermost handler is the interpreter's; the interpreter takes
     /// it when the panicking extern returns.
     pub raised: Option<Raised>,
-    /// Cumulative raises this process delivered to a handler rather than
-    /// failing on.
-    pub raises_delivered: u64,
     /// The machine-stack address at which the running quantum began; 0 when no
     /// quantum is running. A raise measures its depth against it.
     pub stack_base: usize,
+    /// What this life has counted about itself. See [`LifeCounters`].
+    pub counters: LifeCounters,
 
-    /// Cumulative compiled-code mid-flight yields for this process. Each
-    /// increment means native code built a scheduler-owned continuation
-    /// closure and returned to the scheduler through `fz_yield_mid_flight_report`.
-    pub scheduler_yields: u64,
-    /// Cumulative interpreter back-edge GC yields. These do not allocate
-    /// scheduler continuation closures; the interpreter forwards roots
-    /// synchronously and keeps running.
-    pub interpreter_yields: u64,
     /// Reductions left in the current scheduler quantum. Dispatch resets this
     /// to `reductions_per_quantum`; loop back edges and runtime work spend it.
     pub reductions_remaining: i32,
     /// Reductions granted to this process at each scheduler dispatch.
     pub reductions_per_quantum: i32,
-    /// Cumulative reductions charged to this process.
-    pub reductions_executed: u64,
-    /// Cumulative yields caused by ordinary reduction-budget exhaustion.
-    pub reduction_yields: u64,
-    /// Cumulative quanta that ended with the process parked on a receive.
-    pub parks: u64,
-    /// Cumulative resource destructors the scheduler dispatched for this
-    /// process, after collections and at exit.
-    pub dtors_dispatched: u64,
     /// Compact reason bits pending for the next scheduler boundary. A yielding
     /// back edge sets the reduction bit, and the boundary consumes it via
     /// `finish_yield_report` and `end_quantum`. Collection timing is
     /// decided by the heap, not here: collection has no authority to force a
     /// scheduler yield. See `YIELD_REASON_*`.
     pub yield_reasons: u8,
+}
+
+/// What one life of a process counts about itself, for its exit event and
+/// `Process.stats`. A new life starts every count at zero.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct LifeCounters {
+    /// Cumulative raises this process delivered to a handler rather than
+    /// failing on.
+    pub raises_delivered: u64,
+
+    /// Cumulative compiled-code mid-flight yields for this process. Each
+    /// increment means native code built a scheduler-owned continuation
+    /// closure and returned to the scheduler through `fz_yield_mid_flight_report`.
+    pub scheduler_yields: u64,
+
+    /// Cumulative interpreter back-edge GC yields. These do not allocate
+    /// scheduler continuation closures; the interpreter forwards roots
+    /// synchronously and keeps running.
+    pub interpreter_yields: u64,
+
+    /// Cumulative reductions charged to this process.
+    pub reductions_executed: u64,
+
+    /// Cumulative yields caused by ordinary reduction-budget exhaustion.
+    pub reduction_yields: u64,
+
+    /// Cumulative quanta that ended with the process parked on a receive.
+    pub parks: u64,
+
+    /// Cumulative resource destructors the scheduler dispatched for this
+    /// process, after collections and at exit.
+    pub dtors_dispatched: u64,
+
     /// Heap margin sampled before the compiled yield slow path starts building
     /// its scheduler continuation. Zero means no active sample.
     pub pending_yield_continuation_margin_before_bytes: u64,
+
     /// Largest scheduler continuation allocation window observed at a
     /// mid-flight yield. This includes the closure, scalar capture boxes, and
     /// materialized continuation state when the compiled slow path provides a
     /// begin sample.
     pub max_yield_continuation_bytes: u64,
+
     /// Lowest remaining in-block heap margin immediately before observed
     /// continuation materialization. Zero means no sample yet.
     pub min_yield_continuation_margin_before_bytes: u64,
+
     /// Lowest remaining in-block heap margin immediately after observed
     /// continuation materialization. Zero means no sample yet.
     pub min_yield_continuation_margin_after_bytes: u64,
 }
+
+/// The capacity of the first heap block of every new process: enough for a
+/// process that receives a message or two and returns, and a block of its own
+/// size in the pool's small classes.
+pub const FIRST_BLOCK_BYTES: usize = 256;
 
 /// The identifier a process table hands out at spawn: a slot and the
 /// generation of that slot's occupant, packed in a `u32` (see
 /// [`crate::proc_table`]). A pid names one process, never a later occupant of
 /// its slot.
 pub type PidId = u32;
-
-/// The buffers of a process shell that outlive the process in it: the gift
-/// queue, the mailbox and the handler stack. An exited process's shell keeps
-/// them, emptied, so the next process on it grows none of them again.
-#[derive(Default)]
-struct ShellBuffers {
-    delivery: DeliveryCell,
-    mailbox: Mailbox,
-    handlers: HandlerStack,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessState {
@@ -924,13 +933,14 @@ impl Process {
         pid: PidId,
         reductions_per_quantum: i32,
     ) -> Self {
-        Self::on_shell(ShellBuffers::default(), node, schemas, pid, reductions_per_quantum)
+        Self::fresh(node, schemas, pid, reductions_per_quantum)
     }
 
     /// Begin a new life on this shell: every field is what a fresh process
-    /// has, and the shell's buffers keep the capacity they grew. Construction
-    /// and reuse are the one function `on_shell`, so a field added
-    /// to the process is set the same way by both.
+    /// has, and the shell's gift queue, mailbox and handler stack stay where
+    /// they are, emptied, with the capacity they grew. Reuse names every other
+    /// field of a fresh process, so a field added to the process is set the
+    /// same way by construction and by reuse or the build fails.
     pub fn reuse(
         &mut self,
         node: Rc<Node>,
@@ -938,8 +948,55 @@ impl Process {
         pid: PidId,
         reductions_per_quantum: i32,
     ) {
-        let buffers = self.take_buffers();
-        *self = Self::on_shell(buffers, node, schemas, pid, reductions_per_quantum);
+        let Self {
+            delivery: _,
+            mailbox: _,
+            handlers: _,
+            heap: slot_heap,
+            ctx: slot_ctx,
+            halt_value: slot_halt_value,
+            unwinding: slot_unwinding,
+            exit_reason: slot_exit_reason,
+            exit_class: slot_exit_class,
+            fallback_running: slot_fallback_running,
+            relations: slot_relations,
+            atom_key_hashes: slot_atom_key_hashes,
+            atom_name_prefixes: slot_atom_name_prefixes,
+            node: slot_node,
+            pid: slot_pid,
+            state: slot_state,
+            next_frame: slot_next_frame,
+            runnable: slot_runnable,
+            delivered: slot_delivered,
+            raised: slot_raised,
+            stack_base: slot_stack_base,
+            counters: slot_counters,
+            reductions_remaining: slot_reductions_remaining,
+            reductions_per_quantum: slot_reductions_per_quantum,
+            yield_reasons: slot_yield_reasons,
+        } = self;
+        *slot_heap = Heap::with_node(FIRST_BLOCK_BYTES, schemas, Rc::clone(&node));
+        *slot_ctx = null_mut();
+        *slot_halt_value = 0;
+        *slot_unwinding = false;
+        *slot_exit_reason = None;
+        *slot_exit_class = ExitClass::Normal;
+        *slot_fallback_running = false;
+        *slot_relations = None;
+        *slot_atom_key_hashes = node.atom_key_hashes_at();
+        *slot_atom_name_prefixes = node.atom_name_prefixes_at();
+        *slot_pid = pid;
+        *slot_state = ProcessState::New;
+        *slot_next_frame = null_mut();
+        *slot_runnable = None;
+        *slot_delivered = None;
+        *slot_raised = None;
+        *slot_stack_base = 0;
+        *slot_counters = LifeCounters::default();
+        *slot_reductions_remaining = reductions_per_quantum;
+        *slot_reductions_per_quantum = reductions_per_quantum;
+        *slot_yield_reasons = 0;
+        *slot_node = node;
     }
 
     /// End this life while its heap is hot: every heap block returns to the
@@ -955,32 +1012,13 @@ impl Process {
         self.heap.release_all();
     }
 
-    fn take_buffers(&mut self) -> ShellBuffers {
-        ShellBuffers {
-            delivery: std::mem::take(&mut self.delivery),
-            mailbox: std::mem::take(&mut self.mailbox),
-            handlers: std::mem::take(&mut self.handlers),
-        }
-    }
-
-    fn on_shell(
-        buffers: ShellBuffers,
-        node: Rc<Node>,
-        schemas: Rc<RefCell<SchemaRegistry>>,
-        pid: PidId,
-        reductions_per_quantum: i32,
-    ) -> Self {
-        let ShellBuffers {
-            delivery,
-            mailbox,
-            handlers,
-        } = buffers;
+    fn fresh(node: Rc<Node>, schemas: Rc<RefCell<SchemaRegistry>>, pid: PidId, reductions_per_quantum: i32) -> Self {
         Self {
-            // A new process's tip is the smallest pooled block (1 KiB). Each
+            // A new process's tip is `FIRST_BLOCK_BYTES`, below the pool's table. Each
             // collection installs a tip sized to the young budget, which
             // follows the bytes the heap holds, up or down (`Heap::should_gc`).
-            delivery,
-            heap: Heap::with_node(SIZE_TABLE[0], schemas, Rc::clone(&node)),
+            delivery: DeliveryCell::default(),
+            heap: Heap::with_node(FIRST_BLOCK_BYTES, schemas, Rc::clone(&node)),
             ctx: null_mut(),
             halt_value: 0,
             unwinding: false,
@@ -994,27 +1032,16 @@ impl Process {
             pid,
             state: ProcessState::New,
             next_frame: null_mut(),
-            mailbox,
+            mailbox: Mailbox::default(),
             runnable: None,
             delivered: None,
-            handlers,
-            gc_stats: GcStats::default(),
+            handlers: HandlerStack::default(),
             raised: None,
-            raises_delivered: 0,
             stack_base: 0,
-            scheduler_yields: 0,
-            interpreter_yields: 0,
+            counters: LifeCounters::default(),
             reductions_remaining: reductions_per_quantum,
             reductions_per_quantum,
-            reductions_executed: 0,
-            reduction_yields: 0,
-            parks: 0,
-            dtors_dispatched: 0,
             yield_reasons: 0,
-            pending_yield_continuation_margin_before_bytes: 0,
-            max_yield_continuation_bytes: 0,
-            min_yield_continuation_margin_before_bytes: 0,
-            min_yield_continuation_margin_after_bytes: 0,
         }
     }
 
@@ -1160,11 +1187,11 @@ impl Process {
         let burned = i64::from(self.reductions_per_quantum) - i64::from(remaining_reductions);
         self.reductions_remaining = remaining_reductions;
         if burned > 0 {
-            self.reductions_executed = self.reductions_executed.saturating_add(burned as u64);
+            self.counters.reductions_executed = self.counters.reductions_executed.saturating_add(burned as u64);
         }
         self.yield_reasons |= reason;
         if (self.yield_reasons & YIELD_REASON_REDUCTIONS) == YIELD_REASON_REDUCTIONS {
-            self.reduction_yields = self.reduction_yields.saturating_add(1);
+            self.counters.reduction_yields = self.counters.reduction_yields.saturating_add(1);
         }
     }
 
@@ -1188,7 +1215,7 @@ impl Process {
     /// handlers of the `try` bodies the process is inside capture and the
     /// caller's `transient` values. The mailbox is not a root: its messages wait
     /// in gift segments outside the heap. Each holds its forwarded value on
-    /// return, and the statistics are in `gc_stats`.
+    /// return, and the statistics are in the returned collection.
     ///
     /// The delivery borrow is held throughout, so a sender cannot probe the
     /// park record while its closures and pinned values move. Gifts waiting in
@@ -1207,7 +1234,7 @@ impl Process {
             exit_reason: &mut self.exit_reason,
             transient,
         };
-        self.heap.collect(&mut roots, &mut self.gc_stats)
+        self.heap.collect(&mut roots)
     }
 
     pub fn needs_boundary_gc(&self) -> bool {
@@ -1276,25 +1303,25 @@ impl Process {
     }
 
     pub fn begin_yield_continuation_allocation(&mut self, margin_before: usize) {
-        self.pending_yield_continuation_margin_before_bytes = margin_before as u64;
+        self.counters.pending_yield_continuation_margin_before_bytes = margin_before as u64;
     }
 
     pub fn note_yield_continuation_allocation(&mut self, bytes: usize, margin_after: usize) {
         let observed_bytes = bytes as u64;
         let margin_after = margin_after as u64;
-        let sampled_margin_before = self.pending_yield_continuation_margin_before_bytes;
-        self.pending_yield_continuation_margin_before_bytes = 0;
+        let sampled_margin_before = self.counters.pending_yield_continuation_margin_before_bytes;
+        self.counters.pending_yield_continuation_margin_before_bytes = 0;
         let margin_before = if sampled_margin_before == 0 {
             margin_after.saturating_add(observed_bytes)
         } else {
             sampled_margin_before
         };
         let bytes = margin_before.saturating_sub(margin_after).max(observed_bytes);
-        self.max_yield_continuation_bytes = self.max_yield_continuation_bytes.max(bytes);
-        self.min_yield_continuation_margin_before_bytes =
-            min_nonzero(self.min_yield_continuation_margin_before_bytes, margin_before);
-        self.min_yield_continuation_margin_after_bytes =
-            min_nonzero(self.min_yield_continuation_margin_after_bytes, margin_after);
+        self.counters.max_yield_continuation_bytes = self.counters.max_yield_continuation_bytes.max(bytes);
+        self.counters.min_yield_continuation_margin_before_bytes =
+            min_nonzero(self.counters.min_yield_continuation_margin_before_bytes, margin_before);
+        self.counters.min_yield_continuation_margin_after_bytes =
+            min_nonzero(self.counters.min_yield_continuation_margin_after_bytes, margin_after);
     }
 }
 

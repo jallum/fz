@@ -341,8 +341,6 @@ fn one_life(
     let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
     child.state = ProcessState::Running;
     child.take_runnable_closure().expect("a spawned process has an entry");
-    child.handlers.push_interpreter();
-    child.handlers.pop();
     let frame = frame_of(&mut child.heap, &[]);
     child.delivery.borrow_mut().install_park(ParkRecord {
         site,
@@ -372,7 +370,7 @@ const DEBUG_VIEW_RANGES: usize = if cfg!(debug_assertions) { 2 } else { 0 };
 
 /// The allocation calls of the first life, before any exited shell exists to
 /// reuse. The delivery cell is inline in the shell and is not among them.
-const FIRST_LIFE_ALLOCATIONS: usize = 6;
+const FIRST_LIFE_ALLOCATIONS: usize = 3;
 
 /// Intent: after the first process has grown the buffers a process needs, a
 /// spawn, park, send, wake and exit allocates only what no shell owns (the
@@ -468,4 +466,109 @@ fn a_reused_shell_spawned_with_a_large_closure_holds_the_copy() {
         "the exited process's shell served the spawn"
     );
     assert!(child.heap.young_bytes() > 10_000 * 16, "the list is in the child");
+}
+
+// ---- fresh shells ----
+
+/// A child of `closure` spawned by `parent` and parked in a receive, on a
+/// shell no exited process has left behind.
+fn spawn_and_park(
+    sched: &mut AotScheduler,
+    parent: &mut Process,
+    site: &'static crate::park::ReceiveSite,
+    closure: AnyValueRef,
+) -> crate::process::PidId {
+    use crate::park::ParkRecord;
+    let pid = aot_spawn_hook(parent, sched_handle(sched), closure.raw_word());
+    assert_eq!(next_runnable(sched), Some(pid), "a spawn queues the child");
+    // SAFETY: the table keeps the child at its address until it exits.
+    let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
+    child.state = ProcessState::Running;
+    child.take_runnable_closure().expect("a spawned process has an entry");
+    let frame = frame_of(&mut child.heap, &[]);
+    child.delivery.borrow_mut().install_park(ParkRecord {
+        site,
+        frame,
+        after_deadline_ms: None,
+        after_timer_id: None,
+    });
+    child.state = ProcessState::Blocked;
+    assert_eq!(end_quantum(sched, child), Disposition::Parked);
+    pid
+}
+
+/// The matching message wakes the parked child, which resumes and exits.
+fn wake_and_exit(sched: &mut AotScheduler, parent: &mut Process, pid: crate::process::PidId, msg: AnyValueRef) {
+    let sent = Stored::of_ref(msg);
+    aot_send_hook(parent, sched_handle(sched), pid, sent.word, sent.kind);
+    assert_eq!(next_runnable(sched), Some(pid), "the matching message wakes the child");
+    // SAFETY: as above.
+    let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
+    child.state = ProcessState::Running;
+    deliver_in_queue(child, |_| {});
+    child.take_runnable_closure().expect("a woken receive resumes");
+    assert_eq!(end_quantum(sched, child), Disposition::Exited);
+}
+
+/// The allocation calls of spawning and parking `children` processes that are
+/// all alive at once, then waking each with its message, on a table that has
+/// already run one life.
+fn allocations_for_fresh_children(children: usize) -> usize {
+    let mut sched = test_scheduler();
+    sched.entry_thunk = 0x1000 as *const u8;
+    let parent = spawn_task(&mut sched);
+    let closure = frame_of(&mut parent.heap, &[]);
+    let site = leaked_site(
+        take_anything,
+        None,
+        0,
+        &[crate::park::ReceiveClause {
+            code: 0x10,
+            projector: None,
+            root_count: 0,
+            argument_count: 0,
+            empty_slots: 0,
+        }],
+    );
+    let first = spawn_and_park(&mut sched, parent, site, closure);
+    wake_and_exit(&mut sched, parent, first, closure);
+    let ((), calls) = crate::alloc_probe::allocations_during(|| {
+        let pids: Vec<_> = (0..children)
+            .map(|_| spawn_and_park(&mut sched, parent, site, closure))
+            .collect();
+        for pid in pids {
+            wake_and_exit(&mut sched, parent, pid, closure);
+        }
+    });
+    calls
+}
+
+/// The fresh children the allocation pin counts.
+const FRESH_CHILDREN: usize = 512;
+
+/// The allocation calls `FRESH_CHILDREN` fresh spawns, parks and wakes make
+/// beyond the debug views, each one shared by a run of shells: the arena
+/// opening a chunk, the table's slot array and free-pid queue doubling, the
+/// block pool taking a slab, and the test's own `Vec` of pids. The count
+/// grows by a few calls each time the children double (30 at 512, 36 at
+/// 1024, 56 at 4096), so per shell it tends to nothing.
+const FRESH_CHILDREN_SHARED_CALLS: usize = 37;
+
+/// Intent: a process spawned, parked and woken on a shell nobody has used
+/// allocates nothing of its own. Whatever is allocated is shared by many
+/// shells: a chunk of the arena or a slab of blocks, taken once for a run of
+/// them. A shell, its queues, its handler stack and its first heap block
+/// cost no call each.
+#[test]
+fn a_fresh_spawn_park_wake_allocates_nothing_of_its_own() {
+    let calls = allocations_for_fresh_children(FRESH_CHILDREN);
+    let views = FRESH_CHILDREN * DEBUG_VIEW_RANGES;
+    let beyond = calls.checked_sub(views).unwrap_or_else(|| {
+        panic!("{FRESH_CHILDREN} fresh spawns made {calls} calls, fewer than their {views} debug views")
+    });
+    assert_eq!(
+        beyond, FRESH_CHILDREN_SHARED_CALLS,
+        "{FRESH_CHILDREN} fresh spawn, park, wake made {calls} allocation calls: {beyond} beyond their {views} debug \
+         views, where {FRESH_CHILDREN_SHARED_CALLS} are the growth shared by a run of shells"
+    );
 }

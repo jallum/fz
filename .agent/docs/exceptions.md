@@ -100,7 +100,12 @@ call takes a kind.
 stack of handlers a raise can reach, innermost on top. A `try` pushes one
 record on entry and pops it when its body completes; a raise delivers to the
 innermost record and pops it. Records live in a word stack the process owns,
-so entering a `try` builds nothing on the heap. Each record ends in a trailer
+so entering a `try` builds nothing on the heap. The stack allocates nothing
+until the first record is pushed: a process that never enters a `try` holds
+null `top` and `end`, and the first push (`fz_handler_reserve`) allocates
+the words needed, and each later growth takes the larger of the words needed and twice its length. A growth
+moves the records, so a record's address is valid only until the next push.
+Each record ends in a trailer
 word holding its size in bytes, trailer included, so the innermost record is
 found from the stack's `top` alone.
 
@@ -140,7 +145,7 @@ is by kind, whatever it holds).
 Both kinds share the one stack, so a raise reaches the innermost `try`
 whichever path entered it.
 
-`Process::raises_delivered` counts the raises a handler took.
+`Process::counters.raises_delivered` counts the raises a handler took.
 
 ## Reaching the handler
 
@@ -970,7 +975,7 @@ union replacing the last.
   analysis.
 - `src/dispatch_matrix/pattern/last_resort.rs` — `LastResort`.
 - `runtime/src/process.rs` — `Raised`, `handlers`, `raised`,
-  `delivered`, `raises_delivered`, `exit_status`, `push_interpreter_handler`,
+  `delivered`, `counters`, `exit_status`, `push_interpreter_handler`,
   `pop_handler`, `deliver_handler`, `run_quantum`, `diverged`.
 - `runtime/src/handler_stack.rs` — `HandlerStack`, `Innermost`.
 - `runtime/src/ir_runtime.rs` — `fz_handler_reserve`.
