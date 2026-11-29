@@ -1609,10 +1609,49 @@ fn lists_held_as_heads_are_copied_and_scanned_across_cell_blocks() {
     );
 }
 
-/// A collection sizes its first cell block from the cells collections like it
-/// copied: a minor from the cells the last minor copied, a major from the cells
-/// old blocks hold, all of which survive here. Each round conses `round` young
-/// cells onto the one live list.
+/// A minor collection copies into the room the last collection left in the
+/// block its cell region ended in, before it takes a new block. A run of small
+/// minors fills one block instead of leaving a partly filled block each: four
+/// cells a round, far less than the smallest block holds, all land in the one
+/// block the first minor took.
+#[test]
+fn small_minors_fill_one_block_instead_of_leaving_one_each() {
+    let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut list = EMPTY_LIST;
+    let mut first_block = None;
+    for round in 0..12 {
+        list = list_of(&mut heap, 4 * round, 4, list);
+        let (next, stats) = collect_list(&mut heap, list);
+        list = next;
+        assert_eq!(
+            stats.generation,
+            Generation::Minor,
+            "the live list stays below the major trigger"
+        );
+        assert_eq!(stats.copied_cells, 4, "a minor copies the round's young cells");
+        assert_eq!(
+            stats.blocks_after, 1,
+            "round {round}: every copy lands in one old block"
+        );
+        let block = heap.old_blocks[0];
+        assert_eq!(
+            block.fill(),
+            64 * (round as usize + 1),
+            "round {round}: the block holds every round's cells"
+        );
+        assert_eq!(
+            *first_block.get_or_insert(block.start),
+            block.start,
+            "the block is the first minor's"
+        );
+    }
+}
+
+/// A collection sizes the first cell block it takes from the cells
+/// collections like it copied: a minor from the cells the last minor copied,
+/// less the room it resumes in, a major from the cells old blocks hold, all of
+/// which survive here. Each round conses `round` young cells onto the one live
+/// list, more than any room holds.
 #[test]
 fn the_first_cell_block_is_sized_from_the_cells_like_collections_copied() {
     let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
@@ -1629,9 +1668,15 @@ fn the_first_cell_block_is_sized_from_the_cells_like_collections_copied() {
             Generation::Minor => round as usize * 16,
             Generation::Major => old_cells * 16,
         };
+        let resumed = heap.resumed[1];
+        let room = resumed.capacity - resumed.fill();
+        let taken = blocks_the_last_collection_filled(&heap)
+            .iter()
+            .find(|block| block.start != resumed.start)
+            .expect("the copy outgrew any room it resumed in");
         assert_eq!(
-            blocks_the_last_collection_filled(&heap)[0].capacity,
-            pick_tip_capacity(guess.max(SIZE_TABLE[0])),
+            taken.capacity,
+            pick_tip_capacity(guess.saturating_sub(room).max(SIZE_TABLE[0])),
             "{:?} after {minors} minors and {majors} majors",
             stats.generation
         );

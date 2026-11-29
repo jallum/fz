@@ -741,9 +741,15 @@ blocks together are no larger than one: a young tip or to-space past that is a
 chain of last-entry blocks, which the pool recycles. The cell region takes the
 cells' share of the guess and the object to-space the rest; each is no smaller
 than the smallest tip.
+A minor pass first copies into the room the last collection left in each
+region's last block, above what that block already holds, and takes a new
+block, sized to the guess less that room, only once the room is full. A run of
+small minor passes therefore fills one block per region instead of leaving a
+mostly empty block each, which would sit until the next major pass. A major
+pass copies out of every old block, so it starts in fresh blocks.
 A guess that is too small costs overflow blocks sized for the overflow, not for the
 whole guess, so the room the pass leaves unused in old blocks is bounded by the
-overflow (<code>to_space_capacity_bytes</code> less <code>copied_bytes</code> in
+overflow and is where the next minor pass resumes (<code>to_space_capacity_bytes</code> less <code>copied_bytes</code> in
 the gc event; the collector reads <code>copied_bytes</code> once, as the fill of
 to-space, and counts no object as it copies it; the telemetry writer sums the capacity over the old blocks the
 pass filled). The blocks the pass

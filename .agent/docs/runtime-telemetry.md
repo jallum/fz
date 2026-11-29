@@ -465,13 +465,16 @@ major collection's from-space is every block (`Heap::next_generation`):
   is dropped (`CollectedBlocks::blocks_released`);
 - `to_space_guess_bytes`: capacity of the to-space block the pass started with,
   its guess at how many bytes it would copy;
-- `to_space_capacity_bytes`: capacity of every block the copy filled, the guess
-  block and its overflow blocks: the old blocks from `Heap::retired_from` on,
-  summed by the writer (`CollectedBlocks::to_space_capacity_bytes`). Less
-  `copied_bytes`, the room the pass left unused in old blocks;
+- `to_space_capacity_bytes`: the room the copy had: the room left in the old
+  blocks a minor pass resumed in, then the guess block and its overflow blocks.
+  The writer sums the capacity of the old blocks from `Heap::retired_from` on
+  and takes off what the resumed blocks already held
+  (`CollectedBlocks::to_space_capacity_bytes`). Less `copied_bytes`, it is the
+  room the pass left unused in old blocks, which the next minor pass resumes in;
 - `blocks_after`: old blocks the heap holds once the pass finished, every block
   holding data a collection kept or a gift brought; the fresh empty tip is not
-  counted.
+  counted. A minor pass that copies into the room its regions' last blocks had
+  left adds no block.
 - `open_holes`: destinations whose field was still open when the pass finished,
   the length of the list the next minor pass reads first (`Heap::open_holes`);
 - `stub_visits`: off-heap chain links the pass followed. Every BinRef and resource

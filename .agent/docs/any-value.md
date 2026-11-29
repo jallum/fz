@@ -1513,7 +1513,13 @@ collection copies: a major's is `live_baseline` with `old_cell_bytes` of cells,
 a minor's is `last_minor_copied_bytes` with `last_minor_cell_bytes` of cells.
 The guess is capped at the table's last entry before the split, so the two
 first blocks together are no larger than one; the cell region takes the cells'
-share and the object to-space the rest. A leaf (a bitstring, BinRef or resource) is finished as it is
+share and the object to-space the rest. A minor collection first resumes in the
+room left in the last block each region ended in (`Heap::take_resumable`): the
+blocks a collection ends in with room left are kept last in `old_blocks`, the
+object region's before the cell region's (`Heap::resumable`), and the minor
+takes them off the end, copies above their tops, and joins each room back to
+its block when it retires to-space. Its first new block is then the guess less
+the room. A major copies out of every old block, so it resumes in none. A leaf (a bitstring, BinRef or resource) is finished as it is
 copied, and so is a view, whose one edge, its BinRef, is forwarded then, and a
 struct or map node holding only immediates (`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
 copied to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
