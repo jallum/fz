@@ -360,10 +360,11 @@ there, and **neither asks anything of you**:
 - **Destination planning** — before codegen, the planner asks each call
   not just *what type* it returns but *where the result is going*. If the
   caller is about to destructure a pair, the callee hands back two
-  register values and never builds the tuple. If a list's eventual tail
-  is already known, the callee builds its cons cells pointing at that
-  tail from the start — so the `append` that would walk and re-copy the
-  list has nothing left to do.
+  register values and never builds the tuple. If a call's result is only
+  the tail of a cons cell the caller is building, the caller opens that
+  cell, leaves its tail empty, and the callee writes the rest of the list
+  straight into it, so a list-building recursion like `append` waits for
+  nothing on the way back up.
 - **Owned-cons reuse** — when the compiler can prove a cons cell is still
   private, the runtime reuses it in place instead of allocating. A single
   alias bit in the cell guards it: still private, relink it; already
@@ -373,12 +374,13 @@ there, and **neither asks anything of you**:
 
 The payoff is measurable and pinned. This exact program, sorting its
 eleven-element list, allocates **exactly the eleven input cons cells —
-zero tuples, zero continuation closures** on the native paths:
+zero tuples, zero closures** on the native paths:
 
 ```text
 list_cons_allocs = 11     # the input list's cells, nothing more
 struct_allocs    = 0      # no {lo, hi} tuple ever hits the heap
-closure_allocs   = 0      # no continuation closures on the fast path
+closure_allocs   = 0      # no closures
+continuation_allocs = 39  # native paths only: heap frames for the calls that return to a caller (2240 bytes)
 ```
 
 Here's what we like: **no reference counting, no borrowing annotations.**

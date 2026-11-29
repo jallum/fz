@@ -1317,6 +1317,11 @@ are traced roots, not independent semantic owners. Calls and structural tuple
 fields mark actual `Share` operands before splitting ownership; `Transfer`
 operands and one-shot continuation captures do not blanket-publish cells.
 
+A cell built with its tail open (the result of an `Into` body) has no tail to
+compare, so it is never an identity retention: `Enum.filter` keeping every
+element allocates one cell per element. A private source cell can still be
+relinked under `Rewrite` permission.
+
 Materialized language containers publish their list fields at construction:
 list-valued heads, tuple/named-struct fields, closure captures, and map keys/values.
 Map allocation, put, and freeze share `write_ordered_map_entries`; deep-copy maps
