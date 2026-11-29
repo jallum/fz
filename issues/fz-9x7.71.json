@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9x7.43"
+    "fz-9x7.43",
+    "fz-yh5.1"
   ],
   "blocks": [],
   "created": "2026-11-29T16:06:08Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A pending call is the hand-written sequence",
   "type": "epic",
-  "updated_at": "2026-11-29T16:06:40Z"
+  "updated_at": "2026-11-29T16:06:43Z"
 }
