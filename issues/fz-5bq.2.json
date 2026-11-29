@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.341"
+  ],
   "blocks": [],
   "created": "2026-11-29T04:27:13Z",
   "description": "File: lib/kernel.fz (69 any lines, develop 53982a08d).\n\nThe rule and the done-when are in the parent epic.",
@@ -11,5 +13,5 @@
   "status": "in_progress",
   "title": "Kernel's specs say any only where Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-29T04:28:03Z"
+  "updated_at": "2026-11-29T05:27:29Z"
 }
