@@ -14,5 +14,5 @@
   "status": "open",
   "title": "An if narrows each branch by its condition, as a guard does",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:18Z"
+  "updated_at": "2026-11-29T23:42:49Z"
 }
