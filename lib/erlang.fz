@@ -152,7 +152,9 @@ defmodule :erlang do
   @spec element(integer, tuple) :: any
   def element(index, tuple) when is_integer(index) and is_tuple(tuple) and index >= 1 and index <= tuple_size(tuple),
     raises: ArgumentError, reason: :badarg,
-    do: elem(tuple, index - 1)
+    do: fz_tuple_elem(tuple, index - 1)
+
+  extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
 
   @doc """
   Returns the `length` bytes of `binary` that start at byte `start`. A

@@ -804,7 +804,9 @@ with the declared return:
   (`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
   arity the type admits), or `any` when the argument constrains no tuple, so
   the declared `:: any` is only the physical lane. `lib/kernel.fz` marks
-  `fz_tuple_elem`, which `Kernel.elem/2` calls once its guard has passed.
+  `fz_tuple_elem`, which `Kernel.elem/2` calls once its guard has passed;
+  `lib/erlang.fz` declares its own, which `:erlang.element/2` calls with
+  `index - 1`.
 - `:keys`, `:values` and `:entries` are the list of that part of the map's type
   (`Types::read_map`, see [set-theoretic types](set-theoretic-types.md)), so
   `Map.keys` of a `%{binary => integer}` is `[binary]`, `Map.values`
@@ -817,12 +819,16 @@ with the declared return:
 
 A function that forwards to a `:field` extern carries the property to its
 callers (`forwarded_read` in `jobs/semantic.rs`): its first clause body is a
-call of the extern with two of its own parameters as plain variables. At a call
-of that function with an integer constant for the index parameter, the result
-is narrowed to `tuple_field_type(T, N)`, field N of the argument's tuple type T
-(see [semantic authorities](semantic-authorities.md)). `Kernel.elem/2` is such a
-function; `:erlang.element/2` passes `index - 1`, which is no constant, so it
-answers the union.
+call of the extern with two of its own parameters, the index parameter written
+plain or shifted by an integer literal (`i`, `i + 1`, `i - 1`). The shift is the
+function's `index_offset`. At a call of that function with an integer constant
+W for the index parameter, the result is narrowed to `tuple_field_type(T, W +
+offset)`, that field of the argument's tuple type T (see
+[semantic authorities](semantic-authorities.md)). `Kernel.elem/2` is such a
+function with offset 0; `:erlang.element/2` has offset -1, so
+`:erlang.element(2, t)` holds field 1 of `t`. A call written as a module value,
+`:erlang.element(2, t)`, is narrowed the same way when every callee the module
+value resolved to is one function (`callee_function`).
 
 `reads:` is separate from `projects:`, which names an integer property a guard
 compares with a constant and changes no return.

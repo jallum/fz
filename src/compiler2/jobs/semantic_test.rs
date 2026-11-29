@@ -1319,9 +1319,18 @@ def raises_otherwise(_, _), do: raise(ArgumentError)
 def answers_otherwise(t, i) when is_tuple(t) and is_integer(i) and i >= 0 and i < tuple_size(t), do: read_field(t, i)
 def answers_otherwise(_, _), do: "elsewhere"
 
+def one_based(i, t) when is_tuple(t) and is_integer(i) and i >= 1 and i <= tuple_size(t), do: read_field(t, i - 1)
+def one_based(_, _), do: raise(ArgumentError)
+
+def one_based_answering(i, t) when is_tuple(t) and is_integer(i) and i >= 1 and i <= tuple_size(t), do: read_field(t, i - 1)
+def one_based_answering(_, _), do: "elsewhere"
+
 def narrowed(), do: raises_otherwise(pair(), 0)
 def not_narrowed(), do: answers_otherwise(pair(), 0)
-def main(), do: {narrowed(), not_narrowed()}
+def narrowed_one_based(), do: one_based(1, pair())
+def not_narrowed_one_based(), do: one_based_answering(1, pair())
+def narrowed_module_value(), do: :erlang.element(1, pair())
+def main(), do: {narrowed(), not_narrowed(), narrowed_one_based(), not_narrowed_one_based(), narrowed_module_value()}
 "#;
 
 /// What the one activation of the zero-arity `name` answers.
@@ -1365,6 +1374,46 @@ fn a_constant_index_does_not_narrow_a_read_whose_other_clause_answers() {
     assert!(
         !world.types().is_empty(&meet),
         "the answer still admits the binary the other clause returns",
+    );
+}
+
+/// A forwarder that shifts its index by a constant before the extern reads
+/// (`read_field(t, i - 1)`) holds the field the shifted index names: written
+/// index 1 reads field 0.
+#[test]
+fn a_constant_index_narrows_through_a_forwarder_that_shifts_it_by_a_constant() {
+    let (mut world, starts) = driven_cases(FORWARDING_READERS);
+    let int = world.types_mut().int();
+    let answer = answer_of(&mut world, &starts, "narrowed_one_based");
+    assert!(
+        world.types().is_equivalent(&answer, &int),
+        "index 1 through `i - 1` is field 0 of {{integer, binary}}, an integer",
+    );
+}
+
+/// The shift does not loosen the soundness condition: a clause that answers a
+/// value beside the forwarding one keeps the extern's union.
+#[test]
+fn a_shifted_forwarder_whose_other_clause_answers_is_not_narrowed() {
+    let (mut world, starts) = driven_cases(FORWARDING_READERS);
+    let int = world.types_mut().int();
+    let answer = answer_of(&mut world, &starts, "not_narrowed_one_based");
+    assert!(
+        !world.types().is_equivalent(&answer, &int),
+        "a clause that answers a binary keeps the binary in the call's answer",
+    );
+}
+
+/// A call written as a module value, `:erlang.element(1, t)`, reaches one
+/// function, and narrows as a call by name does.
+#[test]
+fn a_call_written_as_a_module_value_narrows_as_a_call_by_name_does() {
+    let (mut world, starts) = driven_cases(FORWARDING_READERS);
+    let int = world.types_mut().int();
+    let answer = answer_of(&mut world, &starts, "narrowed_module_value");
+    assert!(
+        world.types().is_equivalent(&answer, &int),
+        "field 0 of {{integer, binary}} through :erlang.element/2 is an integer",
     );
 }
 

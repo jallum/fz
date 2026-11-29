@@ -160,6 +160,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02100-02119` | fz-sc8 (the `01980-01999` block is full) |
 | `02120-02139` | fz-9x7 (the `01740-01759` block is full) |
 | `02140-02159` | fz-sc8 (the `02100-02119` block is full; `02120-02139` is fz-9x7) |
+| `02160-02179` | fz-sc8 (the `02140-02159` block is full) |
 | `02200-02239` | fz-wgn |
 | `02240-02259` | fz-ep5 |
 
