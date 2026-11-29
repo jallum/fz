@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T22:58:19Z",
-  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nWhen a body's type and its @spec result only overlap, refine_observed_return (src/compiler2/jobs/semantic.rs:3423) publishes the intersection, so callers trust an unchecked part of the spec. Publish the body's type instead. Prototype honest.patch: green on every suite, every distiller counter falls (requests -28, reads -403). Page: https://claude.ai/artifact/VVgWpvYt6Kz8Ah6bpv2kNq (pending the user's reading; no build until approved).",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nWhen a body's type and its @spec result only overlap, refine_observed_return (src/compiler2/jobs/semantic.rs:3423) publishes the intersection, so callers trust an unchecked part of the spec. Publish the body's type instead. Prototype honest.patch: green on every suite, every distiller counter falls (requests -28, reads -403). Page: https://claude.ai/artifact/VVgWpvYt6Kz8Ah6bpv2kNq (pending the user's reading; no build until approved).\n\nSHELVED (user, 2026-11-29, relayed by Elixir Parity; verbatim): \"I think it makes sense to shelve some or all of these proposals until these other issues have been sorted, and then reevaluate them with fresh eyes.\" Not dropped: re-measure and review fresh once the bugs they exposed are fixed (fz-sc8.354/.355/.359/.360/.361, fz-5bq.13, fz-sc8.356-.358, fz-w0l). Each still gets a page before it is built.",
   "id": "fz-5bq.14",
   "labels": [],
   "parent": "fz-5bq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Callers see only what a body proves",
   "type": "task",
-  "updated_at": "2026-11-29T22:58:19Z"
+  "updated_at": "2026-11-29T23:20:00Z"
 }
