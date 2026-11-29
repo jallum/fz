@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T02:44:36Z",
+  "description": "Proposed by Callables (2026-11-28) from the fz-9x7.45.2 (C1, #1122) instruction ledger, filed by the Coordinator. Measured on aarch64 AOT steady-state loops: `inc` runs 59 instructions per element against a minimum of about 21, `chain` 48 against about 23. Full sequences: /Users/j5n/Workspace/fz-45.2/c1/gap.md.\n\nGap (gap.md section 2, inc and chain): a checked add or subtract that keeps its overflow check costs 5 instructions: `mov #1; adds; cset vs; tst; b.ne`. The immediate goes through a register, and the overflow flag is materialised as a boolean and then tested.\nMinimum: `adds x, x, #1; b.vs` (chain: `subs x, x, #1; b.vs`).\nDistinct from fz-9e2.28, which removes the check when the operand ranges are proven small. This ticket is about the form of the check when it stays.\nDone when: both loops' checked arithmetic is the minimum sequence, pinned by a codegen test over the objdump.",
+  "id": "fz-9x7.45.8",
+  "labels": [],
+  "parent": "fz-9x7.45",
+  "priority": 2,
+  "status": "open",
+  "title": "A checked add or subtract branches on the flag it sets",
+  "type": "task",
+  "updated_at": "2026-11-29T02:44:36Z"
+}
