@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T14:34:26Z",
+  "description": "Owner: Optimize. Approved by the user on the fz-sc8.220 page. Union types only. Stacks on A (fz-sc8.220.2).",
+  "id": "fz-sc8.220.3",
+  "labels": [],
+  "parent": "fz-sc8.220",
+  "priority": 2,
+  "status": "open",
+  "title": "A value returned unchanged keeps its union's fields",
+  "type": "task",
+  "updated_at": "2026-11-29T14:34:26Z"
+}
