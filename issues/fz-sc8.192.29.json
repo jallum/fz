@@ -1,6 +1,8 @@
 {
   "assignee": "JSON",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.288"
+  ],
   "blocks": [],
   "created": "2026-11-29T01:21:56Z",
   "description": "From: JSON (2026-11-28). This is the part of fz-sc8.192.28 step 1 that was cut out. The user authorized it as its own ticket, blocked by fz-sc8.288.\n\nWhy: while struct types are open (src/compiler2/types/mod.rs:2140), fz cannot prove that a key a struct's schema lacks is absent at run time. A struct that went through Map.delete still passes a struct head (fz-sc8.329). So step 1 leaves these reads at run time, where they raise exactly as Elixir does. Once fz-sc8.288 closes the type, the answer is known at compile time.\n\nWhat, on a closed struct type with a literal atom key:\n\n| Read | Key the schema lacks | Key that is present |\n|---|---|---|\n| Map.get/2 | nil | — |\n| Map.get/3 | the default | — |\n| Map.has_key? | false | true |\n| A pattern on the key | fails statically | — |\n| Map.fetch! | a compile-time diagnostic, following fz-mue.125's pattern | — |\n\nMap.has_key? → true on a present key is unsound today for the same reason as fz-sc8.329's lost-field case.\n\nMap work: map stack (#1102); the steward is JSON.\n\nDone when:\n- Each row holds on interp, JIT and AOT, with an Elixir oracle where the program runs.\n- The diagnostic has a fixture.\n- No pin rises.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "On a closed struct type, a key its schema lacks is a constant, and Map.fetch! of it is a compile-time diagnostic",
   "type": "feature",
-  "updated_at": "2026-11-29T01:21:58Z"
+  "updated_at": "2026-11-29T01:22:00Z"
 }
