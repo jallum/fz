@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:12:43Z",
+  "description": "Found by Binary Handling while building fz-sc8.65, on develop bb4b55182, 2026-11-28.\n\nSymptom: compile time is exponential in the number of sequential branches whose arm raises or calls a library function. Each test is `main` with k sequential statements, run under fz2 interp, wall time:\n\n| shape | k=12 | k=16 | k=20 |\n|---|---|---|---|\n| IO.inspect(if pick(n+i) \u003e 3, do: :big, else: :small) | 0.1s | 0.1s | 0.1s |\n| IO.inspect(if pick(n+i) \u003e 3, do: :big, else: raise(\"no\")) | 0.4s | 5.4s | \u003e60s |\n| IO.inspect(case pick(n+i) do %{b: v} -\u003e v; m -\u003e Map.fetch!(m, :b) end) | 0.6s | 6.4s | \u003e60s |\n\nThat is about x13 per 4 more branches, close to 2^k. The generator is BH's scratchpad s65/census/mkif.py (`python3 mkif.py K if|raise|case`).\n\nWhere: a 10s sample spends almost all its time in jobs/semantic.rs, in the nested chain analyze_entry -\u003e analyze_tail -\u003e deliver_call_return -\u003e deliver_tail_value -\u003e analyze_branch, with SemanticValues clone and drop high. The applied job count is the same at k=12 and k=18 (AnalyzeActivation 337 at both), so the time is spent inside one AnalyzeActivation walk. The walk appears to re-follow the continuation once per arm, with no join, when an arm ends in a call. BH's guess, not yet verified, is that the raising call is Awaited on the first pass, so that arm's path does not end.\n\nRelated: fz-p8p.31 (closed) made type analysis walk each join once (the deliver_tail_value -\u003e analyze_entry memo). This looks like a path that memo does not cover. Check whether runtime_demand.rs and executable_facts.rs have the same hole.\n\nWhy it matters: fz-sc8.65 turns a field read m.k into a %{k: v} dispatch whose miss arm calls Map.field_failure/2. A body with about 18 or more such reads then times out. 6 fields x 3 sites takes 7s, and 6 x 4 times out.\n\nDone when:\n- the k=20 raise and case shapes compile in well under 1s;\n- a fixture-sized regression guard (k about 24) runs on all three paths;\n- walk-work telemetry grows linearly in k and a test observes it;\n- pins move only down.",
+  "id": "fz-sc8.335",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "An activation's walk visits each statement once, however many branches before it end in a raise",
+  "type": "bug",
+  "updated_at": "2026-11-29T04:12:43Z"
+}
