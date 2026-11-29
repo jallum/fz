@@ -5,6 +5,7 @@
     "fz-sc8.123"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T02:00:38Z",
   "created": "2026-11-11T21:55:58Z",
   "description": "Failures found while minimizing the distiller over a map built from file lines. Re-probed 2026-11-13 on develop 3f638b736 (includes fz-348.1-.3, fz-sc8.139, fz-rs7.4), argument tests/distill_telemetry/main_returns_one.jsonl:\n1. STILL FAILS: /private/tmp/claude-501/-Users-j5n-Workspace-fz-xxd13-build/d6960461-b7a2-4585-a9e7-9f2477e57ee2/scratchpad/handoff/m2.fz — error[artifact/incomplete-semantic-plan]: boxed closure call in FunctionId(438) expects delivered lane(s) [RawAtom] but the construction wrapper publishes [ValueRef]. Not cured by the GH #302 remedy (fz-348); that hypothesis is refuted.\n2. FIXED by fz-sc8.139: /private/tmp/claude-501/-Users-j5n-Workspace-fz-xxd13-build/d6960461-b7a2-4585-a9e7-9f2477e57ee2/scratchpad/handoff/d2.fz no longer reports 'missed an exhaustive dispatch' or hangs; it reaches the program's own FunctionClauseError in Distill.cell/1. The earlier attribution to Map.new being specced :: any was wrong; the cause was the wide-receiver impl demand.\n3. STILL FAILS: /private/tmp/claude-501/-Users-j5n-Workspace-fz-xxd13-build/d6960461-b7a2-4585-a9e7-9f2477e57ee2/scratchpad/handoff/a2.fz — error[spec/violation]: call to zip/2 violates its @spec for arguments (int | binary, [int | binary]); the declared domain is ([a0_e], [a1_e]).\nRemaining work: after fz-sc8.123 (Map functions return maps), re-run 1 and 3 on all three paths against elixir; one ticket per distinct surviving cause; close this one.\n\nUpdate (Coordinator, 2026-11-28): fz-sc8.123 is closed as met. The repro files under /private/tmp/claude-501/-Users-j5n-Workspace-fz-xxd13-build/.../handoff/ (m2.fz, a2.fz) no longer exist; the scratchpad was cleared. Item 1's cause was fixed as fz-sc8.147. Item 3, the zip/2 spec violation on (int | binary, [int | binary]), has to be rebuilt from its description before it can be re-run. Next step: rebuild item 3's reduced form from tests/distill_telemetry/main_returns_one.jsonl, run it on three paths against Elixir, then file one ticket per surviving cause or close this one.",
   "id": "fz-sc8.119",
@@ -21,8 +22,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Minimize and ticket two failures over a map built from file lines",
   "type": "bug",
-  "updated_at": "2026-11-29T01:57:01Z"
+  "updated_at": "2026-11-29T02:00:38Z"
 }
