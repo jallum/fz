@@ -5,13 +5,13 @@
   ],
   "blocks": [],
   "created": "2026-11-25T13:26:30Z",
-  "description": "Approved by the user, 2026-11-25. Proposed by Elixir Parity; parked until after #791. In Elixir, if/unless/and/or/|| are Kernel macros, so Macro.expand/2 expands them; fz leaves them unexpanded. Not needed for defguard (fz guards accept them directly). Acceptance: Macro.expand of each form matches Elixir's output on three paths.",
+  "description": "Approved by the user, 2026-11-25. Proposed by Elixir Parity; parked until after #791. In Elixir, if/and/or/|| are Kernel macros, so Macro.expand/2 expands them; fz leaves them unexpanded. unless is out of scope: it is soft-deprecated in Elixir, and fz-mue.153 was closed won't-do on 2026-11-29. Not needed for defguard (fz guards accept them directly). Acceptance: Macro.expand of each form matches Elixir's output on three paths.",
   "id": "fz-mue.78",
   "labels": [],
   "parent": "fz-mue",
   "priority": 3,
   "status": "open",
-  "title": "Kernel if/unless/and/or/|| are macros, so Macro.expand expands them, as in Elixir",
+  "title": "Kernel if/and/or/|| are macros, so Macro.expand expands them, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-29T16:15:11Z"
+  "updated_at": "2026-11-29T19:32:51Z"
 }
