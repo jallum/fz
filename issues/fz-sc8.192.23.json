@@ -2,14 +2,15 @@
   "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T00:28:38Z",
   "created": "2026-11-28T19:36:13Z",
   "description": "Proposed by JSON (2026-11-28), from the fz-sc8.192.21 measurements: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/NOTES.md, programs in /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/progs. Figures are local net instructions per iteration, fz at ac847d705 vs Elixir 1.19.4/OTP 28.3.\n\n- A map pattern `%{b: b} = m` costs 211 on a plain map and 417 on a struct, against BEAM's 37.\n- fz's own Map.get on the same map costs 67, so the pattern pays over three times what a lookup does.\n- Related, closed: fz-sc8.192.14 and .15 made the key test the hand-written scan/trie walk. This is the remaining cost around it.\n\nMap work: send \"intends to touch\" to the steward first, and base on the stack's top ready branch.\n\nDone when: the hand-written target sequence comes first; the pattern costs no more than Map.get on the same map, bench-judged; the struct case follows fz-sc8.192.21's design; a fixture on three paths; no pin rises.",
   "id": "fz-sc8.192.23",
   "labels": [],
   "parent": "fz-sc8.192",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A map pattern %{b: b} = m costs what Map.get does",
   "type": "task",
-  "updated_at": "2026-11-28T19:36:14Z"
+  "updated_at": "2026-11-29T00:28:38Z"
 }
