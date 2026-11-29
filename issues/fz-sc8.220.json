@@ -22,11 +22,15 @@
     {
       "text": "Optimize spike 2026-11-29: tag atom in lane 0 + positional lanes; a JSON-shaped loop outside a cycle: -54% instr, -48% cycles (local), 3 paths agree. Does not reach JSON: array_item/object_key/object_value are cycle-fed, call_key keys those slots at any (semantic.rs:2980); p28000 unchanged. Blocker: fz-9zq.39 (witness chain.fz sent to fz-engine). Spike adds 4 concepts, removes none; hand-padding to one arity gives same instructions. Page (a revision of this ticket) follows.",
       "timestamp": "2026-11-29T05:15:05Z"
+    },
+    {
+      "text": "Correction (Optimize, 2026-11-29): not blocked by fz-9zq.39. A single-arity tuple in the same cycle with the same [any, any] key already travels in lanes via sc8.220.1's R4' (#1000); the spike read the key's type instead of the settled input types. Remaining: R3, R1+R2 on settled inputs, decoder measurement on p28000, fz-9e2.22 re-count. Owner: Optimize (Coordinator, 2026-11-29); BH's page stands.",
+      "timestamp": "2026-11-29T05:16:22Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A return of two tuple shapes travels as fields",
   "type": "task",
-  "updated_at": "2026-11-29T05:15:05Z"
+  "updated_at": "2026-11-29T05:16:22Z"
 }
