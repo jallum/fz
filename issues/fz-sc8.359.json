@@ -14,5 +14,5 @@
   "status": "open",
   "title": "Enum.take over a stream whose source is a stream compiles: a composed closure reaching reduce_while through the Enumerable protocol is transported",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:23Z"
+  "updated_at": "2026-11-29T23:42:45Z"
 }
