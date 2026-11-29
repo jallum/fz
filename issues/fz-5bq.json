@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:27:11Z",
+  "description": "The user, 2026-11-28: \"`any` should only be used where absolutely necessary\" (in JSON's session), and \"any is a performance killer, and should be avoided\" (in fz-engine's session). JSON and fz-engine proposed this sweep independently.\n\nRule:\n- Where the Elixir/OTP reference names a narrower type, the port declares that type. For example, OTP's cp/1 and gc/1 take unicode:chardata().\n- Where the reference has no spec (for example OTP's cpl* helpers), the port leaves the function unspecced, so its type is inferred.\n- `any` stays only where the reference says term()/any(), or where a stated reason requires it (for example a stored payload).\n\nSize on develop 53982a08d: lib/ has 983 @spec lines. 416 of them name `any`, and 46 are all-`any`. Many are legitimate term() positions (Enum elements, map keys), so each child compares a file with its reference; none is a blanket replace.\n\nEach child is done when:\n- every spec and extern in its files matches the reference;\n- plans and outputs are identical, or more precise as the kernel judges;\n- the corpus compile CPU change is measured;\n- pins move only down;\n- interp/JIT/AOT agree.\n\nNot covered here: fz-sc8.298 (entry inputs) and fz-sc8.334 (tuple functions).",
+  "id": "fz-5bq",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "A lib spec says any only where Elixir or OTP says term()",
+  "type": "epic",
+  "updated_at": "2026-11-29T04:27:11Z"
+}
