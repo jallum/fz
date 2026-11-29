@@ -27495,3 +27495,47 @@ end"
     }
     assert!(unreachable_entries_seen > 0, "the map arm of the read is unreachable");
 }
+
+/// The names of the functions of `source` that adapt a member's return to its
+/// callable wrapper's.
+fn wrapper_return_continuations(source: &str) -> Vec<String> {
+    lowered_clif_by_function(source)
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("callable_wrapper_return"))
+        .collect()
+}
+
+/// A callable wrapper whose member returns exactly the lanes the wrapper hands
+/// its caller leaves the member to return there: it has no continuation of its
+/// own, and ends in a tail call.
+#[test]
+fn compiler2_native_callable_wrapper_whose_member_returns_its_lanes_makes_no_return_continuation() {
+    for source in [
+        "def main(), do: fn(x) -> x end\n",
+        "def main(), do: fn(x) -> x * 2 end\n",
+    ] {
+        assert_eq!(wrapper_return_continuations(source), Vec::<String>::new(), "{source}");
+        let wrapper = lowered_clif_by_function(source)
+            .into_iter()
+            .find_map(|(name, clif)| name.starts_with("callable_wrapper_").then_some(clif))
+            .expect("the wrapper is lowered");
+        assert!(
+            wrapper.contains("return_call"),
+            "the wrapper tail-calls its member:\n{wrapper}"
+        );
+    }
+}
+
+/// A callable wrapper whose member returns other lanes than the wrapper hands
+/// its caller converts them in a continuation of its own: the tail call is
+/// only for lanes that already match.
+#[test]
+fn compiler2_native_callable_wrapper_whose_member_returns_other_lanes_keeps_its_return_continuation() {
+    for source in [
+        "def main(), do: fn(_x) -> :ok end\n",
+        "def main(), do: fn(x) when is_integer(x) -> x + 1 end\n",
+    ] {
+        assert_eq!(wrapper_return_continuations(source).len(), 1, "{source}");
+    }
+}
