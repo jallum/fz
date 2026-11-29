@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "JSON",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T01:21:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct-union atom-key read selects its slot from a per-site schema table",
   "type": "task",
-  "updated_at": "2026-11-29T01:21:57Z"
+  "updated_at": "2026-11-29T01:21:59Z"
 }
