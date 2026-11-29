@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T15:56:29Z",
+  "description": "Owner: Elixir Parity. Found by the fz-5bq.2 floor survey (scratchpad/5bq2/precise/table.md).\n\n- With an Enumerable.t(e) parameter, the contract publishes no result.\n- So callers of struct/2 and struct!/2 get map, even though both are specced :: struct.\n- With a [e] parameter, the result shows.\n\nDone when: a caller of struct/2 sees struct, proven by a caller probe fixture on all three paths.",
+  "id": "fz-5bq.8",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "A contract with a protocol-typed parameter publishes its result when the result does not depend on that parameter",
+  "type": "bug",
+  "updated_at": "2026-11-29T15:56:29Z"
+}
