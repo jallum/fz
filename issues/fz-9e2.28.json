@@ -7,9 +7,15 @@
   "id": "fz-9e2.28",
   "labels": [],
   "parent": "fz-9e2",
+  "comments": [
+    {
+      "text": "Another instance, from Callables' map_size ledger (ESqW4wEfs1eLM5ntyvtniG): n-1 keeps its overflow check just after n≠0 was tested.",
+      "timestamp": "2026-11-29T10:29:05Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "An add or subtract whose operand ranges are proven small takes no overflow check",
   "type": "task",
-  "updated_at": "2026-11-27T20:57:44Z"
+  "updated_at": "2026-11-29T10:29:05Z"
 }
