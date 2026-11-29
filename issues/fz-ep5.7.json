@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T15:43:56Z",
+  "description": "Owner: Elixir Parity. The user approved proposing it.\n\nCurrent behaviour:\n- fz parses x :: T outside patterns (frontdoor → Expr::Ascribe) and accepts it as a type ascription.\n- Elixir refuses it everywhere except typespecs and bitstring segments, with \"misplaced operator ::/2\".\n- After fz-ep5.5, patterns refuse it with parse/misplaced-type-operator, but expressions still accept it.\n\nInvestigate first: count the uses of :: in expression position across lib/, fixtures/ and Rust test sources.\n\nDone when:\n- x :: T in any expression position gives the same code and Elixir's text, spanned on the x :: T.\n- Expr::Ascribe and every consumer that reads it (lowering, typing, anything else) are deleted, along with their tests.\n- Bitstring segments (\u003c\u003ca :: 8\u003e\u003e) and @spec/@type are unchanged.\n- Fixtures cover each expression form.\n- Every use in lib/ and tests/ is rewritten.\n- Pins are measured.",
+  "id": "fz-ep5.7",
+  "labels": [],
+  "parent": "fz-ep5",
+  "priority": 2,
+  "status": "open",
+  "title": "An expression `x :: T` is Elixir's misplaced-operator error, as it is in a pattern",
+  "type": "bug",
+  "updated_at": "2026-11-29T15:43:56Z"
+}
