@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "A value that is only read takes no share-mark header test",
   "type": "task",
-  "updated_at": "2026-11-29T10:29:04Z"
+  "updated_at": "2026-11-29T15:40:05Z"
 }
