@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T21:58:40Z",
+  "close_reason": "Duplicate symptom of fz-sc8.351 (Enum.at's own a | nil merged into the head by the cell merge); hd([]) check folded into 351",
   "created": "2026-11-29T21:56:24Z",
   "description": "Owner: Elixir Parity (Kernel.hd parity; may be soundness, not only precision). Found by JSON (fz-qbh): the motivating witness, :unicode_util.cp's head passed to Integer.to_string, is not strictness; fz fails to prove the head is int. Probes (each IO.puts(Integer.to_string(hd(f(arg())))), arg() hides a binary behind Enum.at; head is always an integer), run on develop+#1169, release fz2 + interp, develop strict extern rule so a refusal prints the inferred type: /Users/j5n/Workspace/fz-otp-json/probes/list-precision/ and /Users/j5n/Workspace/fz-otp-json/probes/mue9/cp_head_is_int.fz (JSON's worktree fz-otp-json; copy into fixtures when building). Does NOT block #1178 (right for genuine mixes). After landing, JSON re-measures qbh warning noise.\n\nDefect: the same probes show :nil in the head's type for a literal two-element list. Elixir's hd([]) raises, it never returns nil. Either the list type forgets it is non-empty, or hd's declared/inferred result includes nil. FIRST establish where the :nil comes from: Kernel.hd's spec/body at lib/kernel.fz (about line 1249) or the list type. Then fix at that source; if it is the list type, coordinate with the positions ticket (same area) rather than patching around it.\nDone when: the head of a literal non-empty list has no :nil in its type, hd([]) still raises as in Elixir on all three paths.",
   "id": "fz-sc8.352",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "hd of a literal non-empty list never has :nil in its type",
   "type": "bug",
-  "updated_at": "2026-11-29T21:56:28Z"
+  "updated_at": "2026-11-29T21:58:40Z"
 }
