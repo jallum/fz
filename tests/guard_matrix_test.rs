@@ -114,7 +114,8 @@ fn mixed_lane_guard_arithmetic_answers_as_elixir_does_on_every_path() {
                         *next - 1
                     };
                     let Some(program) = programs.get(index) else { return };
-                    failures.lock().unwrap().extend(mismatches(program));
+                    let found = mismatches(program);
+                    failures.lock().unwrap().extend(found);
                 }
             });
         }
