@@ -791,6 +791,18 @@ fn long_body_source(shape: &str, n: usize) -> String {
             let sum = (0..n).map(|i| format!("c{i}.({i})")).collect::<Vec<_>>().join(" + ");
             format!("def main() do\n{defs}  dbg(0 + {sum})\nend\n")
         }
+        "raise_arm" => {
+            let defs = (0..n)
+                .map(|i| format!("  dbg(if pick({i}) > 3, do: :big, else: raise(\"no\"))\n"))
+                .collect::<String>();
+            format!("def pick(x), do: x * 2\ndef main() do\n{defs}end\n")
+        }
+        "call_arm" => {
+            let defs = (0..n)
+                .map(|i| format!("  dbg(case pick({i}) do\n    2 -> :two\n    m -> fallback(m)\n  end)\n"))
+                .collect::<String>();
+            format!("def pick(x), do: x * 2\ndef fallback(x), do: x + 1\ndef main() do\n{defs}end\n")
+        }
         other => panic!("no long-body shape named {other}"),
     }
 }
@@ -835,8 +847,12 @@ fn long_body_measurement(text: String, event: &[&'static str], measurement: &str
 /// for the constant per-body part. A shape that needs none of the work counts
 /// zero, which doubles to zero.
 fn assert_doubling_at_most_doubles(shape: &str, what: &str, event: &[&'static str], measurement: &str) {
-    let one = long_body_measurement(long_body_source(shape, 40), event, measurement);
-    let two = long_body_measurement(long_body_source(shape, 80), event, measurement);
+    assert_doubling_from_at_most_doubles(shape, 40, what, event, measurement);
+}
+
+fn assert_doubling_from_at_most_doubles(shape: &str, n: usize, what: &str, event: &[&'static str], measurement: &str) {
+    let one = long_body_measurement(long_body_source(shape, n), event, measurement);
+    let two = long_body_measurement(long_body_source(shape, 2 * n), event, measurement);
     assert!(
         two <= 2 * one + 16,
         "{shape}: doubling the body took {what} from {one} to {two}"
@@ -873,6 +889,26 @@ fn compiler2_runtime_demand_value_source_lookups_follow_the_length_of_a_long_bod
         &["fz", "compiler2", "runtime_demand", "walk"],
         "sources_inspected",
     );
+}
+
+/// A branch whose other arm raises, or calls a function not yet analyzed, is
+/// still one branch: the walk below the join it flows into is visited once
+/// per distinct live scope, in every round of the fixpoint, not once per
+/// combination of which earlier arms were taken. Doubling a chain of such
+/// branches at most doubles every walker's visits, summed over all rounds.
+#[test]
+fn compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_call() {
+    for shape in ["raise_arm", "call_arm"] {
+        for walker in ["semantic", "runtime_demand", "executable_facts"] {
+            assert_doubling_from_at_most_doubles(
+                shape,
+                8,
+                "entries walked",
+                &["fz", "compiler2", walker, "walk"],
+                "entries_walked",
+            );
+        }
+    }
 }
 
 /// Source for the join-walk probe: `if`, `case`, `cond` and `with` chained in
