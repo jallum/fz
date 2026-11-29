@@ -33,6 +33,7 @@ use crate::any_value::{
 use crate::term::TermComparator;
 use crate::term_hash::{TermHasher, word_hash};
 use std::cmp::Ordering;
+use std::mem::MaybeUninit;
 use std::ptr::write;
 
 type Entry = (AnyValue, AnyValue);
@@ -151,6 +152,39 @@ unsafe fn collision_entries(node: *const u8) -> Vec<Entry> {
         .collect()
 }
 
+/// `entries` stably sorted by hash. The top bits of the hashes, as many as
+/// spread the entries over about one bucket each, place them in one scatter
+/// (a hash is a mix, so its top bits are uniform); a bucket is then ordered
+/// by the whole hash.
+pub(super) fn sorted_by_hash(entries: &[(u64, Entry)]) -> Vec<(u64, Entry)> {
+    const MAX_BUCKET_BITS: u32 = 11;
+    let bits = (usize::BITS - entries.len().leading_zeros()).clamp(4, MAX_BUCKET_BITS);
+    let shift = u64::BITS - bits;
+    let mut starts = [0u32; (1 << MAX_BUCKET_BITS) + 1];
+    for &(hash, _) in entries {
+        starts[(hash >> shift) as usize + 1] += 1;
+    }
+    for bucket in 0..1usize << bits {
+        starts[bucket + 1] += starts[bucket];
+    }
+    let mut next = starts;
+    let mut sorted: Vec<(u64, Entry)> = Vec::with_capacity(entries.len());
+    let out = sorted.as_mut_ptr();
+    for &entry in entries {
+        let at = &mut next[(entry.0 >> shift) as usize];
+        unsafe { write(out.add(*at as usize), entry) };
+        *at += 1;
+    }
+    unsafe { sorted.set_len(entries.len()) };
+    for bucket in 0..1usize << bits {
+        let run = &mut sorted[starts[bucket] as usize..starts[bucket + 1] as usize];
+        if run.len() > 1 {
+            run.sort_by_key(|&(hash, _)| hash);
+        }
+    }
+    sorted
+}
+
 /// Levels of the trie: the 64 bits of a hash, four to a level.
 const LEVELS: u32 = u64::BITS / MAP_TRIE_SLOT_BITS;
 
@@ -195,6 +229,7 @@ pub(super) fn find(
 
 impl Heap {
     /// The hash of `key` that places it in a trie.
+    #[inline]
     pub(super) fn key_hash(&self, key: AnyValue) -> u64 {
         if let Some(hash) = word_hash(&self.node, key) {
             return hash;
@@ -222,7 +257,47 @@ impl Heap {
     /// are equal share a collision node.
     pub(super) fn alloc_trie_hashed(&mut self, hashed: &mut [(u64, Entry)]) -> u64 {
         hashed.sort_unstable_by_key(|&(hash, _)| hash);
+        self.alloc_trie_sorted(hashed)
+    }
+
+    /// A trie of entries already sorted by hash.
+    fn alloc_trie_sorted(&mut self, hashed: &[(u64, Entry)]) -> u64 {
         heap_object_word(self.alloc_trie_level(hashed, 0), ValueKind::MAP)
+    }
+
+    /// Entries sorted by hash, with a key that repeats left once, at its last
+    /// value. Keys of one hash are told apart by order, so only a run of
+    /// equal hashes is compared.
+    pub(super) fn merge_repeated_keys(&self, hashed: &mut Vec<(u64, Entry)>) {
+        let schemas = self.schemas.borrow();
+        let comparator = TermComparator::new(&self.node, &schemas);
+        let mut kept = 0;
+        let mut run_start = 0;
+        for index in 0..hashed.len() {
+            let (hash, (key, value)) = hashed[index];
+            if kept == 0 || hashed[kept - 1].0 != hash {
+                run_start = kept;
+            }
+            match (run_start..kept).find(|&earlier| comparator.key_order_of(hashed[earlier].1.0, key).is_eq()) {
+                Some(earlier) => hashed[earlier].1.1 = value,
+                None => {
+                    hashed[kept] = (hash, (key, value));
+                    kept += 1;
+                }
+            }
+        }
+        hashed.truncate(kept);
+    }
+
+    /// The map of entries sorted by hash that repeat no key: a trie, or the
+    /// flat array when no more than `MAP_FLAT_MAX` remain.
+    pub(super) fn alloc_hashed_entries(&mut self, hashed: &mut [(u64, Entry)]) -> u64 {
+        if hashed.len() > MAP_FLAT_MAX {
+            return self.alloc_trie_sorted(hashed);
+        }
+        let mut entries: Vec<Entry> = hashed.iter().map(|&(_, entry)| entry).collect();
+        self.sort_entries_by_key(&mut entries);
+        self.alloc_ordered_map_entries(entries.into_iter())
     }
 
     /// The node for entries, sorted by hash, that agree on the hash bits above
@@ -234,20 +309,31 @@ impl Heap {
             return self.alloc_collision(&entries);
         }
         let (mut data, mut child_map) = (0u16, 0u16);
-        let mut entries = Vec::with_capacity(16);
-        let mut children = Vec::with_capacity(16);
-        for run in hashed.chunk_by(|a, b| slot_at(a.0, level) == slot_at(b.0, level)) {
-            let bit = 1u16 << slot_at(run[0].0, level);
-            if let [(_, entry)] = run {
+        let mut entries = [MaybeUninit::<Entry>::uninit(); 16];
+        let mut children = [std::ptr::null_mut::<u8>(); 16];
+        let (mut entry_count, mut child_count) = (0, 0);
+        let mut start = 0;
+        while start < hashed.len() {
+            let slot = slot_at(hashed[start].0, level);
+            let mut end = start + 1;
+            while end < hashed.len() && slot_at(hashed[end].0, level) == slot {
+                end += 1;
+            }
+            let bit = 1u16 << slot;
+            if end - start == 1 {
                 data |= bit;
-                entries.push(*entry);
+                entries[entry_count].write(hashed[start].1);
+                entry_count += 1;
             } else {
                 child_map |= bit;
-                children.push(self.alloc_trie_level(run, level + 1));
+                children[child_count] = self.alloc_trie_level(&hashed[start..end], level + 1);
+                child_count += 1;
             }
+            start = end;
         }
+        let entries = unsafe { &*(&entries[..entry_count] as *const [MaybeUninit<Entry>] as *const [Entry]) };
         let header = map_trie_header_word(data, child_map, hashed.len());
-        self.alloc_map_node(header, &entries, &children)
+        self.alloc_map_node(header, entries, &children[..child_count])
     }
 
     /// A node whose header is `header` holding `entries` and `children`.

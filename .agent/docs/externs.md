@@ -67,7 +67,12 @@ function cannot return an aggregate. A helper that can fail
 returns a tagged list. `fz_unescape_string(binary)`, behind
 `Macro.unescape_string/1`, answers `[1, text]` on success and `[0, message]` on
 a malformed escape, and the library function raises `ArgumentError` for the
-second.
+second. An extern that fails in one of a few known ways answers an atom
+beside its result type, as `fz_make_resource` answers `nil`:
+`fz_map_from_list(stored_value) :: map | atom`, behind `:maps.from_list/1`,
+answers `:not_a_list`, `:not_a_proper_list` or `:not_a_pair`
+(`PairListFault`, `runtime/src/heap/map_from_pairs.rs`), and the library function raises
+the `badarg` OTP words for each.
 
 `fz_macro_expand(any, integer)`, behind `Macro.expand/2`, asks the compiler a
 running macro belongs to to expand a macro call one step. It answers `[code]` or
@@ -995,8 +1000,8 @@ helper trusts them: it does not test them again. The type check lives once, in
 fz, where the compiler can see it and drop it when the argument is proven.
 The map externs show the shape. `fz_map_put`, `fz_map_delete`,
 `fz_map_count`, `fz_map_keys`, `fz_map_values`,
-`fz_map_to_list` and `fz_map_next_batch` take `map`, and `fz_map_put`, `fz_map_delete` and
-`fz_map_from_kv` return `map`. `Heap::expect_map_layout` reads the layout of
+`fz_map_to_list` and `fz_map_next_batch` take `map`, and `fz_map_put`, `fz_map_delete` return
+`map`, and `fz_map_from_list` returns `map | atom` (below). `Heap::expect_map_layout` reads the layout of
 its argument (flat, trie or struct, a choice of layout and not a type check)
 and asserts only in a debug build that the value is a map; `map_view_read`
 and `map_put_slot` do the same, and `fz_map_read` has no error arm.
