@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T22:58:19Z",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nWhen a body's type and its @spec result only overlap, refine_observed_return (src/compiler2/jobs/semantic.rs:3423) publishes the intersection, so callers trust an unchecked part of the spec. Publish the body's type instead. Prototype honest.patch: green on every suite, every distiller counter falls (requests -28, reads -403). Page: https://claude.ai/artifact/VVgWpvYt6Kz8Ah6bpv2kNq (pending the user's reading; no build until approved).",
+  "id": "fz-5bq.14",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "Callers see only what a body proves",
+  "type": "task",
+  "updated_at": "2026-11-29T22:58:19Z"
+}
