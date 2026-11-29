@@ -1822,6 +1822,9 @@ defmodule Kernel do
   def elem(tuple, index) when is_tuple(tuple) and is_integer(index),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: out of range\n"}, :badarg)
 
+  def elem(_, index) when is_integer(index) and index < 0,
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: out of range\n  * 2nd argument: not a tuple\n"}, :badarg)
+
   def elem(_, index) when is_integer(index),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 2nd argument: not a tuple\n"}, :badarg)
 
