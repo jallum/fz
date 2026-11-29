@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T04:26:40Z",
+  "description": "Follow-up to fz-sc8.332, approved by the user 2026-11-28 (\"Approved.\" on page https://claude.ai/artifact/T3ChZuuPrg5Jqgu62fbATR, relayed by Optimize). Owner: Optimize.\n\nA tuple_size or arity guard narrows a union of tuples to the arm with that arity, so that field reads after the test use sc8.332's one field-read rule instead of the generic path. See the page's follow-up section for the measured sites.\n\nDone when the effect is measured on the bench, cycles first; pins move only down; interp/JIT/AOT agree; docs are updated in the same commit.",
+  "id": "fz-sc8.336",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "An arity test narrows a tuple union",
+  "type": "bug",
+  "updated_at": "2026-11-29T04:26:40Z"
+}
