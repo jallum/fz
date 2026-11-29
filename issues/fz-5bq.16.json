@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T22:58:20Z",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nPrototype q2.patch is pin-neutral. Blocked by fz-9zq.39: one put of a new key anywhere widens every caller.",
+  "id": "fz-5bq.16",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "Map.put of a key the map already holds keeps the map's shape, as %{m | k: v} does",
+  "type": "task",
+  "updated_at": "2026-11-29T22:58:20Z"
+}
