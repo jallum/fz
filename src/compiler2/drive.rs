@@ -858,6 +858,21 @@ impl JobEffects {
             ..Self::default()
         }
     }
+
+    /// A run that stops for want of `fact`: a fact that is absent is waited
+    /// on; one already present will never move into view again, so waiting on
+    /// it could not be woken, and the run reads it instead, so a later change
+    /// to it re-runs the job.
+    pub(crate) fn needing_current(world: &World, fact: FactKey) -> Self {
+        if world.has_fact(&fact) {
+            Self {
+                reads: current_uses([fact]),
+                ..Self::default()
+            }
+        } else {
+            Self::wait_on_current(fact)
+        }
+    }
 }
 
 /// A job that cannot go on reports why and fails: the diagnostic reaches

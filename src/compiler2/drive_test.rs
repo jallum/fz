@@ -27509,3 +27509,71 @@ fn compiler2_native_callable_wrapper_whose_member_returns_other_lanes_keeps_its_
         assert_eq!(wrapper_return_continuations(source).len(), 1, "{source}");
     }
 }
+
+/// Drives a program whose module `M` is defined, then demands `M`'s type `t`.
+fn demand_module_type_t(source: &str) -> (Compiler2<ConfiguredTelemetry>, ModuleId, TypeName) {
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    let owner = compiler.submit_code(CodeSubmission {
+        name: Some("m.fz".to_string()),
+        text: source.to_string(),
+    });
+    assert_resolved(compiler.drive(), "the first drive indexes the source");
+    assert!(compiler.demand(Job::ScopeCode(owner)));
+    assert_resolved(compiler.drive(), "the second drive scopes the source");
+    let module = compiler.world_mut().reference_module(module_name("M"));
+    assert!(compiler.demand(Job::DefineModule(module)));
+    assert_resolved(compiler.drive(), "the module is defined");
+    assert!(compiler.world().has_fact(&FactKey::ModuleDefined(module)));
+    let t = TypeName {
+        module,
+        name: "t".to_string(),
+        arity: 0,
+    };
+    assert!(compiler.demand(Job::DeriveTypeDef(t.clone())));
+    assert_resolved(compiler.drive(), "the type derivation is attempted");
+    (compiler, module, t)
+}
+
+/// A type a defined module does not declare is answered by reading the
+/// module: the derivation concludes with no standing wait.
+#[test]
+fn a_type_missing_from_a_defined_module_is_read_from_the_module_not_waited_on() {
+    let (compiler, module, t) = demand_module_type_t("defmodule M do\n  def id(x), do: x\nend\n");
+    let job = Job::DeriveTypeDef(t.clone());
+    assert_eq!(
+        compiler.world().job_waits(&job),
+        Vec::<FactUse<FactKey>>::new(),
+        "ModuleDefined is already present, so there is nothing to wait for"
+    );
+    assert!(
+        compiler
+            .world()
+            .job_reads(&job)
+            .contains(&FactUse::current(FactKey::ModuleDefined(module))),
+        "the answer 'M declares no t' depends on M, so it is a read of M"
+    );
+    assert!(!compiler.world().has_fact(&FactKey::TypeDefined(t)));
+}
+
+/// Editing a defined module to declare a type it lacked re-runs the
+/// derivation that found it missing, and the type is defined.
+#[test]
+fn a_type_added_to_a_defined_module_by_an_edit_is_derived_by_the_job_that_found_it_missing() {
+    let (mut compiler, module, t) = demand_module_type_t("defmodule M do\n  def id(x), do: x\nend\n");
+    assert!(!compiler.world().has_fact(&FactKey::TypeDefined(t.clone())));
+
+    let owner = compiler.submit_code(CodeSubmission {
+        name: Some("m.fz".to_string()),
+        text: "defmodule M do\n  @type t :: integer\n  def id(x), do: x\nend\n".to_string(),
+    });
+    assert_resolved(compiler.drive(), "the edit is indexed");
+    assert!(compiler.demand(Job::ScopeCode(owner)));
+    assert_resolved(compiler.drive(), "the edit is scoped");
+    assert!(compiler.demand(Job::DefineModule(module)));
+    assert_resolved(compiler.drive(), "the edited module is defined again");
+
+    assert!(
+        compiler.world().has_fact(&FactKey::TypeDefined(t)),
+        "the derivation read ModuleDefined(M), so M's new declaration re-ran it"
+    );
+}

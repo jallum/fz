@@ -2610,6 +2610,16 @@ impl World {
     }
 
     #[cfg(test)]
+    pub(crate) fn job_waits(&self, job: &Job) -> Vec<FactUse<FactKey>> {
+        self.work_graph
+            .waits_for(job)
+            .uses()
+            .cloned()
+            .filter_map(super::drive::as_fact_use)
+            .collect()
+    }
+
+    #[cfg(test)]
     pub(crate) fn job_outputs(&self, job: &Job) -> Vec<FactKey> {
         self.work_graph
             .output_keys(job)
@@ -4500,7 +4510,7 @@ impl World {
     fn wait_for_type_decl_registration(&mut self, module: ModuleId) -> (JobEffects, Option<RuntimeModuleRegistration>) {
         let registration = self.ensure_runtime_module_registration(module);
         (
-            JobEffects::wait_on_current(FactKey::ModuleDefined(module)),
+            JobEffects::needing_current(self, FactKey::ModuleDefined(module)),
             registration,
         )
     }
@@ -5033,7 +5043,7 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
             return JobEffects::wait_on_current(FactKey::CodeIndexed(source_owner));
         }
         if let Some(parent_module) = self.world.module_named_parent(module) {
-            return JobEffects::wait_on_current(FactKey::ModuleDefined(parent_module));
+            return JobEffects::needing_current(self.world, FactKey::ModuleDefined(parent_module));
         }
         JobEffects::wait_on_current(FactKey::ModuleIndexed(module))
     }

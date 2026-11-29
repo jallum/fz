@@ -138,6 +138,19 @@ is what restarts it. `JobEffects` has no `follow_up` field — nothing in the
 engine or `World` enqueues a job by name from inside another job's
 completion.
 
+A completion never waits on a `Current` fact that is already present. Nothing
+will move a present fact into view again, so such a wait can never be woken;
+the job read the fact, and its answer ("the fact says this") is a read. The
+scheduler asserts this at both places a completion records waits
+(`complete_ordered_with_external`, `wait_without_running`). `Concluded` and
+`Settled` waits are not held to it: they may be met locally and still parked.
+`JobEffects::needing_current(world, fact)` makes it true by construction: a run
+that stops for want of a fact waits on it while absent and reads it once
+present. `DeriveTypeDef` and `DefineModule` use it for `ModuleDefined`: once a
+module is defined it has noted every type it declares, so a missing type is the
+answer "none", read from the module so an edit that adds the type re-runs the
+job.
+
 A job must record `reads` unconditionally for every fact its conclusion
 consulted, including a fact that was absent at read time. A read gated on
 `has_fact` (or any other presence check) drops the subscription exactly when

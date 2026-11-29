@@ -639,7 +639,7 @@ pub struct Scheduler<P: Publisher, F> {
 impl<P, F> Default for Scheduler<P, F>
 where
     P: Publisher,
-    F: Clone + Eq + Hash + ClaimShape,
+    F: Clone + Eq + Hash + ClaimShape + Debug,
 {
     fn default() -> Self {
         Self::new()
@@ -649,7 +649,7 @@ where
 impl<P, F> Scheduler<P, F>
 where
     P: Publisher,
-    F: Clone + Eq + Hash + ClaimShape,
+    F: Clone + Eq + Hash + ClaimShape + Debug,
 {
     pub(crate) fn dependency_state(&self, key: &F, external: &impl ExternalDependencyStates<F>) -> FactState {
         external.external_state(key).unwrap_or_else(|| self.facts.state(key))
@@ -986,10 +986,31 @@ where
         P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
+        self.assert_no_current_wait_already_met(&job, &waits, &NoExternalDependencyStates);
         self.deps.replace_waits(job.clone(), waits);
         let mut wakes = std::mem::take(&mut self.parked_wakes);
         self.release_dependents_of_dead_edge(&job, &mut wakes, &NoExternalDependencyStates, ctx);
         self.parked_wakes = wakes;
+    }
+
+    /// A `Current` wait on a fact that is already present asks a question the
+    /// world has answered: no movement will ever satisfy it again, so no wake
+    /// comes. Such a run read the fact instead of waiting on it. `Concluded`
+    /// and `Settled` waits may be met locally and still parked, so only
+    /// `Current` waits are held to this.
+    fn assert_no_current_wait_already_met(
+        &self,
+        job: &P::Run,
+        waits: &StandingWaits<F, P::Run>,
+        external: &impl ExternalDependencyStates<F>,
+    ) {
+        let met = waits
+            .uses()
+            .find(|usage| matches!(usage, FactUse::Current(_)) && self.dependency_satisfies(usage, external));
+        debug_assert!(
+            met.is_none(),
+            "a completion waits on a Current fact that is already met (job {job:?}, wait {met:?}); it should read the fact"
+        );
     }
 
     /// Concluding replaces reads and claims; waiting extends them and leaves
@@ -1018,6 +1039,7 @@ where
         let own = P::of_run(job);
         let mut blocked = effects.waits.uses().cloned().collect::<Vec<_>>();
         blocked.sort_by(|left, right| left.semantic_cmp(right, ctx));
+        self.assert_no_current_wait_already_met(job, &effects.waits, external);
         self.deps.replace_waits(job.clone(), effects.waits);
 
         let previously_owned = self.deps.derivations_of(job).clone();

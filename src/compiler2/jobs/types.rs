@@ -22,11 +22,14 @@ pub(super) fn derive_type_def(
     name: &TypeName,
 ) -> Result<JobEffects, FatalError> {
     let Some(decl) = world.type_decl(name).cloned() else {
-        // The owning scope has not noted this name yet. A module type is noted
-        // when its module is defined, so demand that and wait. A global name
-        // that is still unnoted names no real `@type`: a recorded reference to
-        // it would have required its scope to have already run, so its absence
-        // here is an unresolved frontier, left cold without an output.
+        // A module type is noted when its module is defined: while
+        // `ModuleDefined` is absent, demand it and wait; once present, a
+        // missing name is a type the module does not declare, an answer read
+        // from the module so that an edit adding the type re-runs this job. A
+        // global name that is still unnoted names no real `@type`: a recorded
+        // reference to it would have required its scope to have already run,
+        // so its absence here is an unresolved frontier, left cold without an
+        // output.
         if name.module.is_global() {
             return Ok(JobEffects::default());
         }
