@@ -9,9 +9,15 @@
   "id": "fz-9x7.44.22",
   "labels": [],
   "parent": "fz-9x7.44",
+  "comments": [
+    {
+      "text": "2026-11-29: approved by the user (page /Users/j5n/Workspace/fz-9x7.44.21.html, artifact ESqW4wEfs1eLM5ntyvtniG). Build: inline packing only for the kinds known to pack (nil, list, map, struct, closure, binary kinds, resource, pid, atom) by one bitmask test; every other kind goes to the cold fz_stored_ref call, which boxes INT/FLOAT/REF and panics on a kind that cannot be a value. No branch when the kind is constant. One helper ref_under_kind shared with list_cell::head_ref. The is_map guard and count read are fz-sc8.192.27's (JSON), not this ticket. Prototype: 0 fz_stored_ref calls on 01281/01166/s_untyped; s_untyped 249-\u003e46 instr/iter at O1.",
+      "timestamp": "2026-11-29T10:26:48Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Stored value whose kind is not a number becomes a ref inline",
   "type": "bug",
-  "updated_at": "2026-11-29T03:51:13Z"
+  "updated_at": "2026-11-29T10:26:48Z"
 }
