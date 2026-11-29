@@ -9,9 +9,15 @@
   "id": "fz-sc8.192.27",
   "labels": [],
   "parent": "fz-sc8.192",
+  "comments": [
+    {
+      "text": "Folded in fz-9x7.44.26 (map_size tests a struct's kind once), which is the same question. From Callables' map_size ledger: the struct's kind is compared several times. The done-when here now includes: the ledger shows one kind test.",
+      "timestamp": "2026-11-29T15:37:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "map_size of a value of unknown type tests its kind once",
   "type": "task",
-  "updated_at": "2026-11-28T20:48:35Z"
+  "updated_at": "2026-11-29T15:37:19Z"
 }
