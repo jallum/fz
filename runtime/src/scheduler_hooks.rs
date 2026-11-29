@@ -46,6 +46,15 @@ pub type MonitorHook = extern "C" fn(watcher: *mut Process, scheduler: *mut (), 
 /// `reference`.
 pub type DemonitorHook = extern "C" fn(watcher: *mut Process, scheduler: *mut (), reference: u64);
 
+/// The link hook: `caller`, the running process, links to process `target`.
+/// Answers whether it did: it does not when `target` has ended and `caller`
+/// does not trap exits.
+pub type LinkHook = extern "C" fn(caller: *mut Process, scheduler: *mut (), target: u32) -> bool;
+
+/// The unlink hook: `caller`, the running process, stops being linked to
+/// process `target`.
+pub type UnlinkHook = extern "C" fn(caller: *mut Process, scheduler: *mut (), target: u32);
+
 /// The exit hook: `sender`, the running process, signals process `target` to exit
 /// with the reason the word and kind give, a value on the sender's heap. Answers
 /// whether the signal ended the sender itself.

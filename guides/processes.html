@@ -22,8 +22,9 @@
   <li><a href="#mailbox">7. The mailbox — why selective matters</a></li>
   <li><a href="#after">8. <code>after</code> — waking up when no message comes</a></li>
   <li><a href="#example">9. A complete example: a tiny request/reply server</a></li>
-  <li><a href="#process-module">10. <code>Process</code> — current-process introspection</a></li>
-  <li><a href="#footguns">11. Footguns and the contract</a></li>
+  <li><a href="#links">10. Links and monitors — hearing that a process ended</a></li>
+  <li><a href="#process-module">11. <code>System.alloc_stats</code> — allocation counters</a></li>
+  <li><a href="#footguns">12. Footguns and the contract</a></li>
 </ul>
 </div>
 
@@ -460,8 +461,127 @@ can't be mistaken for new ones.</p>
       first send went out).</li>
 </ul>
 
-<!-- ─────────────────────────────── 10. PROCESS MODULE ─────────────────────────────── -->
-<h2 id="process-module">10. <code>System.alloc_stats</code> — allocation counters</h2>
+<!-- ─────────────────────────────── 10. LINKS AND MONITORS ─────────────────────────────── -->
+<h2 id="links">10. Links and monitors — hearing that a process ended</h2>
+
+<p>A process that ends says why. The reason is a value: <code>:normal</code>
+when the function returns, the argument of <code>exit(reason)</code>, or
+<code>{error, stacktrace}</code> when an error nothing rescued ended it. Two
+tools let one process hear another's reason: a <strong>monitor</strong>
+listens, and a <strong>link</strong> ties the two processes' fates
+together.</p>
+
+<h3>Monitors — listen, change nothing</h3>
+
+<p><code>spawn_monitor(f)</code> starts a process and monitors it from the
+start. When it ends, for any reason, the monitoring process is sent one
+message:
+<code>{:DOWN, ref, :process, pid, reason}</code>.</p>
+
+<pre><span class="kw">def</span> <span class="fn">main</span>() <span class="kw">do</span>
+  {pid, ref} = <span class="fn">spawn_monitor</span>(<span class="kw">fn</span> -&gt; <span class="fn">exit</span>(<span class="atm">:boom</span>) <span class="kw">end</span>)
+  <span class="kw">receive do</span>
+    {<span class="atm">:DOWN</span>, ^ref, <span class="atm">:process</span>, ^pid, reason} -&gt; <span class="fn">dbg</span>(reason)
+  <span class="kw">end</span>
+<span class="kw">end</span></pre>
+
+<p>Output:</p>
+
+<pre><span class="atm">:boom</span></pre>
+
+<p><code>Process.monitor(pid)</code> monitors a process you already have, and
+<code>Process.demonitor(ref)</code> gives the monitor up. A monitor of a
+process that has already ended is answered at once, with the reason
+<code>:noproc</code>. A <code>:DOWN</code> is an ordinary message, so it
+arrives after every message the process sent before it ended.</p>
+
+<h3>Links — end together</h3>
+
+<p><code>spawn_link(f)</code> starts a process and links the caller to it;
+<code>Process.link(pid)</code> links to one you already have. When either end
+of a link ends, the other is sent an <strong>exit signal</strong> carrying the
+reason. What the signal does depends on the receiver:</p>
+
+<table class="data">
+<thead><tr><th>the other process ended with</th><th>a process that does not trap exits</th><th>a process that traps exits</th></tr></thead>
+<tbody>
+<tr><td><code>:normal</code> (it returned)</td><td>carries on</td><td>is sent <code>{:EXIT, pid, :normal}</code></td></tr>
+<tr><td>any other reason</td><td>ends with the same reason</td><td>is sent <code>{:EXIT, pid, reason}</code></td></tr>
+</tbody>
+</table>
+
+<p>A process that ends this way runs none of its own code: no
+<code>after</code> block runs, and nothing is printed. Its own links then
+carry the reason on, so a chain of linked processes ends together.</p>
+
+<pre><span class="kw">def</span> <span class="fn">main</span>() <span class="kw">do</span>
+  {parent, ref} = <span class="fn">spawn_monitor</span>(<span class="kw">fn</span> -&gt;
+    <span class="fn">spawn_link</span>(<span class="kw">fn</span> -&gt; <span class="fn">exit</span>(<span class="atm">:boom</span>) <span class="kw">end</span>)
+    <span class="kw">receive do</span>
+      <span class="atm">:never</span> -&gt; <span class="atm">:ok</span>
+    <span class="kw">end</span>
+  <span class="kw">end</span>)
+  <span class="kw">receive do</span>
+    {<span class="atm">:DOWN</span>, ^ref, <span class="atm">:process</span>, ^parent, reason} -&gt; <span class="fn">dbg</span>(reason)
+  <span class="kw">end</span>
+<span class="kw">end</span></pre>
+
+<p>Output (the process in the middle was waiting for a message that never
+comes, and the linked child's <code>:boom</code> ended it):</p>
+
+<pre><span class="atm">:boom</span></pre>
+
+<h3>Trapping exits — turn the signal into a message</h3>
+
+<p><code>Process.flag(:trap_exit, true)</code> makes a process take exit signals
+as messages instead of ending. It is how a process stays alive to find out
+that a worker died, and decide what to do about it:</p>
+
+<pre><span class="kw">def</span> <span class="fn">main</span>() <span class="kw">do</span>
+  <span class="fn">Process.flag</span>(<span class="atm">:trap_exit</span>, <span class="atm">true</span>)
+  pid = <span class="fn">spawn_link</span>(<span class="kw">fn</span> -&gt; <span class="fn">exit</span>(<span class="atm">:boom</span>) <span class="kw">end</span>)
+  <span class="kw">receive do</span>
+    {<span class="atm">:EXIT</span>, ^pid, reason} -&gt; <span class="fn">dbg</span>(reason)
+  <span class="kw">end</span>
+<span class="kw">end</span></pre>
+
+<p>Output:</p>
+
+<pre><span class="atm">:boom</span></pre>
+
+<p>The <code>{:EXIT, pid, reason}</code> message comes after every message the
+linked process sent before it ended, so a child that sends
+<code>:m1</code>, then <code>:m2</code>, then exits with <code>:bye</code> is
+seen as <code>:m1</code>, <code>:m2</code>, <code>{:EXIT, child, :bye}</code>.
+<code>Process.exit(pid, :kill)</code> cannot be trapped, but the
+<code>:killed</code> it ends a process with is an ordinary reason along its
+links, so a linked process that traps exits receives
+<code>{:EXIT, pid, :killed}</code>.</p>
+
+<h3>Ending a link, and linking to a process that is gone</h3>
+
+<ul>
+  <li><code>Process.unlink(pid)</code> removes the link on both sides. Once it
+      returns, <code>pid</code>'s ending no longer reaches the caller, though an
+      <code>{:EXIT, pid, reason}</code> that had already arrived stays in the
+      mailbox. Linking to yourself, or linking twice, changes nothing.</li>
+  <li><code>Process.link(pid)</code> to a process that has ended raises an
+      <code>ErlangError</code> with the reason <code>:noproc</code>, unless the
+      caller traps exits: then it returns <code>true</code> and
+      <code>{:EXIT, pid, :noproc}</code> arrives.</li>
+</ul>
+
+<div class="aside">
+When the <em>first</em> process of a program ends this way, there is no one
+left to catch it: the program prints
+<code>** (EXIT from #PID&lt;0.1.0&gt;) :boom</code> and exits with status 1,
+whatever the reason, a shutdown included. Run
+<code>spawn_link(fn -&gt; exit(:boom) end)</code> followed by a
+<code>receive</code> in <code>main</code> to see it.
+</div>
+
+<!-- ─────────────────────────────── 11. PROCESS MODULE ─────────────────────────────── -->
+<h2 id="process-module">11. <code>System.alloc_stats</code> — allocation counters</h2>
 
 <p><code>System.alloc_stats/0</code> exposes the program's allocation counters.
 It reads runtime state, not the compiler telemetry stream.</p>
@@ -498,8 +618,8 @@ planning</a>.</p>
 <p>The counters are reset after process setup, so bootstrap wiring does not
 appear in the baseline.</p>
 
-<!-- ─────────────────────────────── 11. FOOTGUNS ─────────────────────────────── -->
-<h2 id="footguns">11. Footguns and the contract</h2>
+<!-- ─────────────────────────────── 12. FOOTGUNS ─────────────────────────────── -->
+<h2 id="footguns">12. Footguns and the contract</h2>
 
 <div class="box yellow">
 <strong>A process that doesn't <code>receive</code> can't be talked to.</strong>

@@ -1,0 +1,26 @@
+#---
+# purpose: "a linked process that traps exits is sent {:EXIT, pid, reason} for every ending of a process it is linked to, :normal and :kill included"
+# oracle: self
+# oracle.stamp: c7f4db5fbc486c30
+#---
+defmodule Main do
+  def reason_of(fun) do
+    pid = spawn_link(fun)
+    receive do
+      {:EXIT, ^pid, reason} -> reason
+    end
+  end
+
+  def main() do
+    Process.flag(:trap_exit, true)
+    IO.inspect(reason_of(fn -> :ok end), label: "returning")
+    IO.inspect(reason_of(fn -> exit(:normal) end), label: "exit(:normal)")
+    IO.inspect(reason_of(fn -> exit(:boom) end), label: "exit(:boom)")
+    IO.inspect(reason_of(fn -> exit(:shutdown) end), label: "exit(:shutdown)")
+    IO.inspect(reason_of(fn -> exit({:shutdown, 1}) end), label: "exit({:shutdown, 1})")
+    IO.inspect(reason_of(fn -> exit(:kill) end), label: "exit(:kill)")
+    IO.inspect(Process.flag(:trap_exit, false), label: "still trapping")
+  end
+end
+
+Main.main()

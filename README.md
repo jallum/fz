@@ -643,7 +643,8 @@ git config core.hooksPath .githooks
 - modules, imports, simple macros
 - first-class functions and closures
 - processes: `spawn`, `self`, `send`, `receive`, refs, selective
-  receive with sender-side matching
+  receive with sender-side matching; monitors, links, exit signals and
+  `trap_exit`
 - a working interpreter, JIT (Cranelift), AOT path, and REPL
 - C externs with marshal classes and resource destructors
 - destination planning + reusable-cons transport: textbook functional code
@@ -663,8 +664,9 @@ when things surprise you.
 
 What's next, roughly in order:
 
-- **OTP behaviors** (`gen_server`, `supervisor`, links, monitors) —
-  built in fz on top of the existing process primitives
+- **OTP behaviors** (`gen_server`, `supervisor`, `Task`) —
+  built in fz on top of the existing process primitives, which now include
+  links, monitors and exit signals
 - **Blocking-aware externs** so `libc::read` doesn't stall a scheduler
   thread
 - **Distribution via ETF and disterl** — fz nodes that join existing

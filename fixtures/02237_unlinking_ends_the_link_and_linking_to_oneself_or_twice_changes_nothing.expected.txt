@@ -1,0 +1,10 @@
+link to self: true
+unlink self: true
+unlink a stranger: true
+child: :boom
+middle: :survived
+unlink: true
+child: :boom
+message: :none
+exit: :boom
+second message: :none

@@ -1,0 +1,31 @@
+#---
+# purpose: "Process.link to an exited pid raises ErlangError :noproc when the caller does not trap exits; when it does, the call returns true and {:EXIT, pid, :noproc} arrives"
+# oracle: self
+# oracle.stamp: 7dbfabb6bc563dab
+#---
+defmodule Main do
+  def main() do
+    dead = spawn(fn -> :ok end)
+    ref = Process.monitor(dead)
+    receive do
+      {:DOWN, ^ref, :process, ^dead, _} -> :ok
+    end
+
+    try do
+      Process.link(dead)
+    rescue
+      e in ErlangError ->
+        IO.inspect(e.original, label: "original")
+        IO.puts(Exception.message(e))
+    end
+
+    Process.flag(:trap_exit, true)
+    IO.inspect(Process.link(dead), label: "trapping link")
+    receive do
+      {:EXIT, ^dead, reason} -> IO.inspect(reason, label: "EXIT")
+    end
+    IO.inspect(Process.unlink(dead), label: "unlink")
+  end
+end
+
+Main.main()

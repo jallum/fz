@@ -143,6 +143,81 @@ pub fn exit_status(process: &Process, reason: Stored) -> i32 {
     }
 }
 
+/// What Elixir's command line prints when the main process is ended by an exit
+/// signal rather than by its own failure: `** (EXIT from #PID<0.N.G>) ` and
+/// the reason as `Exception.format_exit/1` words it, where `#PID<0.N.G>` is the
+/// main process itself. The command line then exits with status 1 whatever
+/// the reason, `:normal` and a shutdown included.
+pub(crate) fn signalled_main_line(process: *mut Process, reason: AnyValue) -> String {
+    let main = unsafe { &*process };
+    format!(
+        "** (EXIT from #PID<0.{}.{}>) {}",
+        crate::proc_table::pid_slot(main.pid),
+        crate::proc_table::pid_generation(main.pid),
+        format_exit(process, reason)
+    )
+}
+
+/// The words for an exit reason: the atoms Elixir words by name, `shutdown: `
+/// and its detail, an error or a throw that ended a process as the exception
+/// it raised, and any other reason as the value it is.
+fn format_exit(process: *mut Process, reason: AnyValue) -> String {
+    if atom_named(process, reason, "normal") {
+        return "normal".to_string();
+    }
+    if atom_named(process, reason, "shutdown") {
+        return "shutdown".to_string();
+    }
+    if atom_named(process, reason, "killed") {
+        return "killed".to_string();
+    }
+    if atom_named(process, reason, "noproc") {
+        return NOPROC_WORDS.to_string();
+    }
+    let Some((first, second)) = pair(process, reason) else {
+        return render_value(process, reason);
+    };
+    if atom_named(process, first, "shutdown") {
+        return format!("shutdown: {}", render_value(process, second));
+    }
+    if second == AnyValue::EmptyList {
+        if exception_name(process, first).is_some() {
+            return format!(
+                "an exception was raised:\n    {}",
+                raise_line(process, RaiseKind::Error, first)
+            );
+        }
+        if let Some((_, thrown)) = pair(process, first).filter(|(tag, _)| atom_named(process, *tag, "nocatch")) {
+            return format!(
+                "an exception was raised:\n    {}",
+                raise_line(process, RaiseKind::Throw, thrown)
+            );
+        }
+    }
+    render_value(process, reason)
+}
+
+/// What Elixir says of `:noproc`.
+const NOPROC_WORDS: &str = "no process: the process is not alive or there's no process currently associated with the given name, possibly because its application isn't started";
+
+/// The line of a process that is not main when `kind` of `value` ended it.
+fn raise_line(process: *mut Process, kind: RaiseKind, value: AnyValue) -> String {
+    failure_line(process, kind, value, false).expect("an error and a throw have a line")
+}
+
+/// The two elements of a pair, `None` for any other value.
+fn pair(process: *mut Process, value: AnyValue) -> Option<(AnyValue, AnyValue)> {
+    let AnyValue::HeapRef(tuple) = value else {
+        return None;
+    };
+    let word = tuple.raw_word();
+    if fz_tuple_size(process, word) != 2 {
+        return None;
+    }
+    let field = |index| value_of_word(fz_tuple_elem(process, word, index));
+    Some((field(0)?, field(1)?))
+}
+
 /// What a process prints when it ends by an uncaught raise of `kind` and
 /// `value`, `None` when it ends silently.
 ///
@@ -433,7 +508,7 @@ fn logger_time() -> String {
 /// Hand `line` to the context's fault sink. A process that is not the main one
 /// reports as Elixir's logger does: a blank line, the time and the process,
 /// then the line.
-fn report(process: *mut Process, line: &str) {
+pub(crate) fn report(process: *mut Process, line: &str) {
     let process = unsafe { &*process };
     assert!(!process.ctx.is_null(), "report: process has no execution context");
     let ctx = unsafe { &*process.ctx };

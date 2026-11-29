@@ -16,6 +16,10 @@
 //!
 //! A process that exits itself answers the signal at once, so that its end
 //! takes effect before its next expression.
+//!
+//! The end of a linked process reaches the process it is linked to the same
+//! way ([`link_exit`]), as the signal `LinkExit`: the reason is an ordinary one,
+//! so `:kill` is neither untrappable nor turned into `:killed` there.
 
 use crate::any_value::{AnyValue, Stored, ValueKind};
 use crate::process::{PidId, Process};
@@ -30,11 +34,11 @@ use crate::telemetry::{RuntimeEvent, SignalEvent};
 /// itself, which then unwinds before its next expression. A target that has
 /// ended is not signalled.
 pub fn exit<S: Scheduler + ?Sized>(scheduler: &mut S, sender: &mut Process, target: PidId, reason: Stored) -> bool {
-    let signal = Signal {
-        kind: SignalKind::Exit(reason),
-        from: sender.pid,
-    };
     if target == sender.pid {
+        let signal = Signal {
+            kind: SignalKind::Exit(reason),
+            from: sender.pid,
+        };
         let outcome = sender.apply_exit(sender.pid, reason);
         scheduler.observe(RuntimeEvent::Signal(SignalEvent::handled(
             signal,
@@ -48,29 +52,58 @@ pub fn exit<S: Scheduler + ?Sized>(scheduler: &mut S, sender: &mut Process, targ
     };
     // SAFETY: the table keeps the process at its address, and nothing here exits it.
     let task = unsafe { &mut *task };
-    let kill = is_atom(sender, reason, "kill");
+    let kill = sender.is_atom(reason, "kill");
     if task.trap_exit && !kill {
-        send_as_message(scheduler, sender, task.pid, signal);
+        send_as_message(scheduler, sender, task.pid, SignalKind::Exit, reason);
         return false;
     }
-    queue(scheduler, sender, task, reason);
-    if kill || !is_atom(sender, reason, "normal") {
+    queue(scheduler, sender, task, SignalKind::Exit, reason);
+    if kill || !sender.is_atom(reason, "normal") {
         scheduler.core().make_runnable(target, &mut task.state);
     }
     false
 }
 
-/// `{:EXIT, sender, reason}` goes to `target` as an ordinary send does.
-fn send_as_message<S: Scheduler + ?Sized>(scheduler: &mut S, sender: &mut Process, target: PidId, signal: Signal) {
-    let SignalKind::Exit(reason) = signal.kind else {
-        unreachable!("an exit signal");
+/// `ended`, the process whose end is being signalled, tells `target`, which it
+/// was linked to, that it ended with `reason`. The signal is the one
+/// `exit` sends, except that `:kill` is an ordinary reason: a target that traps
+/// exits is sent `{:EXIT, ended, reason}`, and any other reason but `:normal`
+/// ends one that does not. A target that has ended is not signalled.
+pub fn link_exit<S: Scheduler + ?Sized>(scheduler: &mut S, ended: &mut Process, target: PidId, reason: Stored) {
+    let Some(task) = scheduler.tasks().get_ptr(target) else {
+        return;
     };
+    // SAFETY: the table keeps the process at its address, and nothing here exits it.
+    let task = unsafe { &mut *task };
+    if task.trap_exit {
+        send_as_message(scheduler, ended, task.pid, SignalKind::LinkExit, reason);
+        return;
+    }
+    queue(scheduler, ended, task, SignalKind::LinkExit, reason);
+    if !ended.is_atom(reason, "normal") {
+        scheduler.core().make_runnable(target, &mut task.state);
+    }
+}
+
+/// `{:EXIT, sender, reason}` goes to `target` as an ordinary send does, and the
+/// signal `kind` it stands for is reported handled with the outcome `message`.
+fn send_as_message<S: Scheduler + ?Sized>(
+    scheduler: &mut S,
+    sender: &mut Process,
+    target: PidId,
+    kind: fn(Stored) -> SignalKind,
+    reason: Stored,
+) {
     let tag = AnyValue::atom(sender.node.intern_atom("EXIT"));
     let from = AnyValue::Opaque(ValueKind::PID, u64::from(sender.pid));
     let message = sender
         .heap
         .alloc_tuple(&[tag, from, reason.value("an exit signal's reason")]);
     scheduler.send(sender, target, Stored::of(message));
+    let signal = Signal {
+        kind: kind(reason),
+        from: sender.pid,
+    };
     scheduler.observe(RuntimeEvent::Signal(SignalEvent::handled(
         signal,
         target,
@@ -78,11 +111,18 @@ fn send_as_message<S: Scheduler + ?Sized>(scheduler: &mut S, sender: &mut Proces
     )));
 }
 
-/// Copy `reason` into a gift on the sender's heap and queue it on `task`.
-fn queue<S: Scheduler + ?Sized>(scheduler: &mut S, sender: &mut Process, task: &Process, reason: Stored) {
+/// Copy `reason` into a gift on the sender's heap and queue it on `task` as the
+/// signal `kind` makes of it.
+fn queue<S: Scheduler + ?Sized>(
+    scheduler: &mut S,
+    sender: &mut Process,
+    task: &Process,
+    kind: fn(Stored) -> SignalKind,
+    reason: Stored,
+) {
     let (segment, copied) = gift_copy_one(&mut sender.heap, reason);
     let signal = Signal {
-        kind: SignalKind::Exit(copied),
+        kind: kind(copied),
         from: sender.pid,
     };
     task.delivery.borrow_mut().push_gift(Gift {
@@ -90,13 +130,6 @@ fn queue<S: Scheduler + ?Sized>(scheduler: &mut S, sender: &mut Process, task: &
         payload: GiftPayload::Signal(signal),
     });
     scheduler.observe(RuntimeEvent::Signal(SignalEvent::sent(signal, task.pid)));
-}
-
-fn is_atom(process: &Process, value: Stored, name: &str) -> bool {
-    match value.value("an exit signal's reason") {
-        AnyValue::Atom(id) => process.node.atom_name(id).as_deref() == Some(name),
-        _ => false,
-    }
 }
 
 /// The `ExecCtx::exit` hook of scheduler type `S`. The context's erased

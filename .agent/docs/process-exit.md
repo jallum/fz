@@ -19,7 +19,8 @@ the one place a process ends.
 | an error nothing rescued | `{reason, []}` | `Error` |
 | a throw nothing caught | `{{:nocatch, value}, []}` | `Throw` |
 | `exit(reason)` | `reason` | `Shutdown` for `:shutdown` and `{:shutdown, _}`, `Normal` for `:normal`, else `Exit` |
-| an exit signal | the signal's reason, or `:killed` for `:kill` | `Killed` for `:kill`, else as `exit(reason)` |
+| an exit signal | the signal's reason, or `:killed` for `:kill` | `Killed` for `:kill`, else as `exit(reason)`; the main process is never `Normal` or `Shutdown` (see below) |
+| the end of a linked process | the other process's reason, `:kill` included | as `exit(reason)`, or `Normal` ignored by a process that does not trap |
 | `System.halt/1` | `:normal`, with the halt recorded by the scheduler | `Normal` |
 
 fz keeps no stacktrace, so the second element of an error or throw reason is
@@ -78,6 +79,7 @@ pending reason.
 | main | return, `:shutdown`, `{:shutdown, 0}` | nothing, status 0 |
 | other | error, throw | a blank line, `HH:MM:SS.mmm [error] Process #PID<0.N.G> raised an exception`, then the line |
 | other | return, any `exit` | nothing |
+| main | ended by an exit signal or a link | `** (EXIT from #PID<0.1.0>) ` and the reason as `Exception.format_exit/1` words it, status 1 |
 
 `HH:MM:SS.mmm` is the local time; `tests/fixture_matrix.rs` normalizes it
 before comparing a fixture's diagnostics.
@@ -108,6 +110,16 @@ does not trap wakes no one; a target that traps exits is not sent a signal but
 the message, through `Scheduler::send`, so it wakes exactly when that message
 completes its parked receive (fixture 02230).
 
+The main process ended by a signal, `Process.exit(main, _)` from another process
+or from itself and the end of a linked process alike, fails the program whatever
+the reason, as Elixir's command line does (it reports that the evaluating
+process died without a result): `Process::end_by_signal` gives it the class
+`Exit` (`Killed` for `:kill`), so `:normal` and a shutdown are not clean
+endings there, and reports `failure::signalled_main_line` through the fault
+sink. The words follow `Exception.format_exit/1` for `:normal`, `:shutdown`,
+`{:shutdown, detail}`, `:killed`, `:noproc`, an error `{exception, []}`, a throw
+`{{:nocatch, value}, []}`, and render any other reason as a value.
+
 A process ended by `apply_exit` runs no fz code: no handler, no `after`, no
 fallback report. `drain_in_queue` stops at the signal that ended the process;
 the dispatcher (`Runtime`, `aot_shim::dispatch_quantum`, the interpreter loop)
@@ -131,7 +143,7 @@ and fixtures 02223-02231 pin the behavior.
 point: the `:DOWN` copies the reason into a gift on the dying process's heap, and
 the release drops the off-heap binaries the reason may name.
 
-`end_signals` (`runtime/src/monitor.rs`) does three things, and nothing at all
+`end_signals` (`runtime/src/monitor.rs`) does four things, and nothing at all
 for a process whose `relations` is `None`:
 
 1. It answers the signals still queued on the process (a monitor that arrived
@@ -141,16 +153,21 @@ for a process whose `relations` is `None`:
    message the process sent that watcher earlier, and a parked watcher that
    matches it is woken. It then queues a `down` signal on the watcher, which
    releases the watcher's hold on the monitor; a signal never wakes anyone.
-3. For each monitor the process itself holds it queues a `demonitor` signal on
+3. For each process it is linked to (`link::end_link`) it signals the reason
+   (`exit_signal::link_exit`) and then queues an `unlink` signal, so the other
+   end forgets the link whether or not it was ended.
+4. For each monitor the process itself holds it queues a `demonitor` signal on
    the target, so a long-lived target keeps no record of a dead watcher.
 
 A signal (`relations::Signal`: a `SignalKind` and the sender) travels as
 `GiftPayload::Signal` through the same `in_queue` a message does. A relation
-signal (`Monitor`, `Demonitor` or `Down`, each with a reference) has an empty
-segment; an exit signal's segment holds its reason. The receiver applies it to its
+signal (`Monitor`, `Demonitor` or `Down`, each with a reference, and `Link`
+and `Unlink`) has an empty segment; an exit signal's segment (`Exit` and
+`LinkExit`) holds its reason. The receiver applies it to its
 own `Process::relations` when it drains the queue (`sched::drain_in_queue`), so
 a record is written only by its owner. `Process::relations` is
-`Option<Box<Relations>>`: null until a process first monitors or is monitored.
+`Option<Box<Relations>>`: null until a process first monitors, links, or is
+monitored or linked to.
 `Process.monitor/1` on a pid that names no live process, or that has ended,
 makes the caller send itself `{:DOWN, ref, :process, pid, :noproc}`; a process
 that monitors itself holds nothing and is never sent a `:DOWN`.
@@ -164,13 +181,51 @@ A `:DOWN` is an ordinary message in the watcher's gift queue, copied before the
 sender's heap goes: it outlives the sender's heap and the reuse of its slot in
 the process table (fixture 02220).
 
-Fixtures name the pairs: 02210-02222; exit signals: 02223-02231. See
+Fixtures name the pairs: 02210-02222; exit signals: 02223-02231; links: 02232-02239. See
 [runtime telemetry](runtime-telemetry.md#fzruntimesignal) for the `signal`
 event.
+
+## Links
+
+A link is recorded in `Relations::links` at both ends, once each, in the order
+made. `Process.link/1` (`link::link`, the `ExecCtx::link` hook) records the
+caller's end and queues a `link` signal on the other process, which records its
+end when it drains its queue. `Process.unlink/1` (`link::unlink`) forgets the
+caller's end and queues an `unlink` signal. Neither wakes anyone. Linking to
+oneself, or again to a process already linked, changes nothing, and
+unlinking a process one is not linked to changes nothing. `spawn_link/1`
+(`lib/kernel.fz`) is `spawn` followed by `Process.link`.
+
+Linking to a pid that names no live process is answered at once. A caller that
+traps exits is sent `{:EXIT, pid, :noproc}` in its own mailbox and the call
+returns `true`; otherwise `link::link` answers `false` and `Process.link/1`
+raises `ErlangError` with `original: :noproc`.
+
+When a process ends, `end_link` sends each linked process the reason as
+`SignalKind::LinkExit`, the signal of an exit that is not a request. It takes
+the route of `Process.exit/2` (`exit_signal.rs`): a target that traps exits is
+sent `{:EXIT, pid, reason}` through `Scheduler::send`, so it follows every
+message the ended process sent that target and wakes exactly when that message
+completes a parked receive; any other target is queued the signal, which wakes
+it unless the reason is `:normal`. The target answers it in `drain_in_queue`
+with `Process::apply_link_exit`, which differs from `apply_exit` in two ways:
+`:kill` is an ordinary reason (the target traps it as `{:EXIT, pid, :kill}`, or
+ends with `:kill`), and `:normal` is ignored by a target that does not trap
+whoever sent it. `:killed`, the reason of a process ended by `Process.exit(pid,
+:kill)`, passes along links unchanged. The `unlink` that follows the exit makes
+the other end drop its record of the ended process; a process the signal ended
+applies it in `apply_pending_signals`.
+
+A process ends only in its own quantum, so on one scheduler no exit signal can
+reach a running process after the process drained its queue: a
+`Process.unlink/1` is never overtaken by the ending it was meant to hide. An
+`{:EXIT, ..}` message already in the mailbox stays after `Process.unlink/1`.
 
 ## Tests
 
 `tests/monitor_test.rs` (the signal events of a monitor, a demonitor and a
-monitor of an ended process), `runtime/src/monitor_test.rs` and
+monitor of an ended process), `tests/link_test.rs` (the signal events of a link,
+an unlink and a linked ending, and an `{:EXIT, ..}` that survives
+`Process.unlink/1`), `runtime/src/monitor_test.rs`, `runtime/src/link_test.rs` and
 `runtime/src/relations_test.rs`, and `tests/process_exit_test.rs` (reasons through `Process.alive?`, a raising
 `message/1`, collections while the handler runs) and fixtures 02200-02209.

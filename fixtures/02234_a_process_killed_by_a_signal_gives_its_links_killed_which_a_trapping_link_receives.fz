@@ -1,0 +1,42 @@
+#---
+# purpose: "a process ended by Process.exit(pid, :kill) ends its links with :killed, which a link that traps exits receives as {:EXIT, pid, :killed}"
+# oracle: self
+# oracle.stamp: d30b1900f6558c38
+#---
+defmodule Main do
+  def main() do
+    me = self()
+
+    {middle, ref} = spawn_monitor(fn ->
+      child = spawn_link(fn ->
+        receive do
+          :never -> :ok
+        end
+      end)
+      send(me, {:child, child})
+      receive do
+        :never -> :ok
+      end
+    end)
+    child = receive do
+      {:child, child} -> child
+    end
+    Process.exit(child, :kill)
+    receive do
+      {:DOWN, ^ref, :process, ^middle, reason} -> IO.inspect(reason, label: "plain link")
+    end
+
+    Process.flag(:trap_exit, true)
+    victim = spawn_link(fn ->
+      receive do
+        :never -> :ok
+      end
+    end)
+    Process.exit(victim, :kill)
+    receive do
+      {:EXIT, ^victim, reason} -> IO.inspect(reason, label: "trapping link")
+    end
+  end
+end
+
+Main.main()

@@ -1,0 +1,81 @@
+#---
+# purpose: "after Process.unlink the ending of the other process does not reach the caller; a link to oneself does nothing and a second link to the same process adds none"
+# oracle: self
+# oracle.stamp: a22781a761fa6ac8
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    IO.inspect(Process.link(me), label: "link to self")
+    IO.inspect(Process.unlink(me), label: "unlink self")
+    IO.inspect(Process.unlink(spawn(fn -> :ok end)), label: "unlink a stranger")
+
+    # a process that does not trap exits survives the ending of a process it unlinked
+    {middle, _ref} = spawn_monitor(fn ->
+      child = spawn_link(fn ->
+        receive do
+          :go -> exit(:boom)
+        end
+      end)
+      Process.unlink(child)
+      send(me, {:child, child})
+      receive do
+        {:ping, from} -> send(from, :pong)
+      end
+      receive do
+        :never -> :ok
+      end
+    end)
+    child = receive do
+      {:child, child} -> child
+    end
+    child_ref = Process.monitor(child)
+    send(child, :go)
+    receive do
+      {:DOWN, ^child_ref, :process, ^child, reason} -> IO.inspect(reason, label: "child")
+    end
+    send(middle, {:ping, me})
+    receive do
+      :pong -> IO.inspect(:survived, label: "middle")
+    end
+
+    # a process that traps exits is sent nothing after it unlinked
+    Process.flag(:trap_exit, true)
+    child = spawn_link(fn ->
+      receive do
+        :go -> exit(:boom)
+      end
+    end)
+    IO.inspect(Process.unlink(child), label: "unlink")
+    child_ref = Process.monitor(child)
+    send(child, :go)
+    receive do
+      {:DOWN, ^child_ref, :process, ^child, reason} -> IO.inspect(reason, label: "child")
+    end
+    receive do
+      message -> IO.inspect(message, label: "message")
+    after
+      0 -> IO.inspect(:none, label: "message")
+    end
+
+    # linking twice is one link: one exit message
+    child = spawn(fn ->
+      receive do
+        :go -> exit(:boom)
+      end
+    end)
+    Process.link(child)
+    Process.link(child)
+    send(child, :go)
+    receive do
+      {:EXIT, ^child, reason} -> IO.inspect(reason, label: "exit")
+    end
+    receive do
+      message -> IO.inspect(message, label: "second message")
+    after
+      0 -> IO.inspect(:none, label: "second message")
+    end
+  end
+end
+
+Main.main()

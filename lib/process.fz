@@ -89,6 +89,55 @@ defmodule Process do
   extern "fz" defp fz_process_flush_down(ref) :: unit
 
   @doc """
+  Links the caller to the process `pid` and returns `true`. Linked processes
+  end together: when either ends, the other is sent an exit signal with the
+  reason it ended with. Unless the receiver traps exits (`flag/2`), that signal
+  ends it too, except for `:normal`, which it ignores; a receiver that traps
+  exits is sent `{:EXIT, pid, reason}` instead, after every message the process
+  sent it before. Linking again, or to the caller itself, changes nothing.
+
+  A `pid` that has already ended is answered at once: a caller that traps exits
+  is sent `{:EXIT, pid, :noproc}`, and one that does not raises `ErlangError`
+  with the reason `:noproc`.
+
+  ## Examples
+
+      Process.flag(:trap_exit, true)
+      pid = spawn(fn -> exit(:bye) end)
+      Process.link(pid)
+      #=> true
+      receive do
+        {:EXIT, ^pid, reason} -> reason
+      end
+      #=> :bye
+
+  """
+  @spec link(pid) :: true
+  def link(pid) do
+    if fz_process_link(pid), do: true, else: __raise__(%ErlangError{original: :noproc}, :noproc)
+  end
+
+  @doc """
+  Ends the link between the caller and the process `pid` and returns `true`.
+  Once this returns, the exit of `pid` no longer reaches the caller, though an
+  `{:EXIT, pid, reason}` that arrived before stays in the mailbox. A `pid` the
+  caller is not linked to changes nothing.
+
+  ## Examples
+
+      pid = spawn(fn -> receive do :stop -> :ok end end)
+      Process.link(pid)
+      Process.unlink(pid)
+      #=> true
+
+  """
+  @spec unlink(pid) :: true
+  def unlink(pid) do
+    fz_process_unlink(pid)
+    true
+  end
+
+  @doc """
   Sends an exit signal with `reason` to the process `pid` and returns `true`;
   a `pid` that has ended is not signalled. The process answers the signal when
   it next runs, in the order it arrived among its messages:
@@ -146,6 +195,8 @@ defmodule Process do
   defp bad_flag_argument(complaint),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * " <> complaint <> "\n"}, :badarg)
 
+  extern "fz" defp fz_process_link(pid) :: boolean
+  extern "fz" defp fz_process_unlink(pid) :: unit
   extern "fz" defp fz_process_exit(pid, stored_value) :: boolean
   extern "fz" defp fz_process_unwind() :: none
   extern "fz" defp fz_process_flag_trap_exit(boolean) :: boolean

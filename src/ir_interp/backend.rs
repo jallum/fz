@@ -40,6 +40,7 @@ use fz_runtime::ir_runtime::{
     fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_get_field_ref,
     fz_struct_reuse_or_copy, fz_struct_store_ref, read_as,
 };
+use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{EXPAND_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, WARN_HOOK};
@@ -739,6 +740,8 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
         send: Some(interp_send_hook::<T>),
         monitor: Some(monitor_hook::<BackendSchedulerAdapter<T>>()),
         demonitor: Some(demonitor_hook::<BackendSchedulerAdapter<T>>()),
+        link: Some(link_hook::<BackendSchedulerAdapter<T>>()),
+        unlink: Some(unlink_hook::<BackendSchedulerAdapter<T>>()),
         exit: Some(exit_hook::<BackendSchedulerAdapter<T>>()),
         alive: Some(interp_alive_hook::<T>),
         fault: Some(match run {

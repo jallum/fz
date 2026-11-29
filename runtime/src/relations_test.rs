@@ -49,3 +49,29 @@ fn a_held_monitor_is_released_once_by_demonitor_or_by_the_down_that_ends_it() {
 
     assert_eq!(relations.drain_holds().collect::<Vec<_>>(), [(3, 30)]);
 }
+
+/// Intent: a link is recorded once, by a link signal or by its owner, and
+/// forgotten by an unlink signal or by its owner; the links come out in the
+/// order they were made.
+#[test]
+fn a_link_is_recorded_once_and_forgotten_by_an_unlink() {
+    let mut relations = Relations::default();
+    let link = |from| Signal {
+        kind: SignalKind::Link,
+        from,
+    };
+    relations.apply(link(3));
+    relations.apply(link(3));
+    assert!(relations.link(5));
+    assert!(!relations.link(5), "linking again changes nothing");
+    assert!(relations.is_linked(3));
+
+    relations.apply(Signal {
+        kind: SignalKind::Unlink,
+        from: 3,
+    });
+    assert!(!relations.unlink(3), "there is nothing left to forget");
+    assert!(relations.link(9));
+
+    assert_eq!(relations.drain_links().collect::<Vec<_>>(), [5, 9]);
+}

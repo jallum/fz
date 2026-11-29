@@ -1,0 +1,60 @@
+#---
+# purpose: "a linked process that does not trap exits ends with the reason of the process it is linked to, an error and a throw included, except :normal, which it ignores"
+# oracle: self
+# oracle.stamp: 7e2acce475096a2c
+#---
+defmodule Main do
+  # A middle process links to a child that ends with `fun`'s outcome and
+  # traps nothing; the parent sees how the middle process ends.
+  def middle(fun) do
+    me = self()
+    spawn_monitor(fn ->
+      send(me, {:child, spawn_link(fun)})
+      receive do
+        {:ping, from} -> send(from, :pong)
+      end
+      receive do
+        :never -> :ok
+      end
+    end)
+  end
+
+  def died_with(fun) do
+    {middle, ref} = middle(fun)
+    receive do
+      {:DOWN, ^ref, :process, ^middle, reason} -> reason
+    end
+  end
+
+  def survives?(fun) do
+    me = self()
+    {middle, ref} = middle(fun)
+    child = receive do
+      {:child, child} -> child
+    end
+    child_ref = Process.monitor(child)
+    receive do
+      {:DOWN, ^child_ref, :process, ^child, _} -> :ok
+    end
+    send(middle, {:ping, me})
+    receive do
+      :pong -> true
+      {:DOWN, ^ref, :process, ^middle, _} -> false
+    end
+  end
+
+  def main() do
+    IO.inspect(died_with(fn -> exit(:boom) end), label: "exit(:boom)")
+    IO.inspect(died_with(fn -> exit(:shutdown) end), label: "exit(:shutdown)")
+    IO.inspect(died_with(fn -> exit({:shutdown, 1}) end), label: "exit({:shutdown, 1})")
+    IO.inspect(died_with(fn -> exit(:kill) end), label: "exit(:kill)")
+    {%RuntimeError{message: message}, stacktrace} = died_with(fn -> raise "boom" end)
+    IO.inspect({message, is_list(stacktrace)}, label: "raise")
+    {{:nocatch, thrown}, _} = died_with(fn -> throw(:t) end)
+    IO.inspect(thrown, label: "throw")
+    IO.inspect(survives?(fn -> :ok end), label: "returning")
+    IO.inspect(survives?(fn -> exit(:normal) end), label: "exit(:normal)")
+  end
+end
+
+Main.main()

@@ -19,8 +19,8 @@
 
 use crate::process::Process;
 use crate::scheduler_hooks::{
-    AliveHook, DemonitorHook, ExitHook, ExpandHook, FaultHook, HaltHook, MonitorHook, OutputHook, RaiseHook, SendHook,
-    SpawnHook, TimerCancelHook, TimerScheduleHook, WarnHook,
+    AliveHook, DemonitorHook, ExitHook, ExpandHook, FaultHook, HaltHook, LinkHook, MonitorHook, OutputHook, RaiseHook,
+    SendHook, SpawnHook, TimerCancelHook, TimerScheduleHook, UnlinkHook, WarnHook,
 };
 use std::ptr::{null, null_mut};
 
@@ -62,6 +62,10 @@ pub struct ExecCtx {
     pub monitor: Option<MonitorHook>,
     /// Where `Process.demonitor/1,2` gives a monitor up.
     pub demonitor: Option<DemonitorHook>,
+    /// Where `Process.link/1` links to a process.
+    pub link: Option<LinkHook>,
+    /// Where `Process.unlink/1` gives a link up.
+    pub unlink: Option<UnlinkHook>,
     /// Where `Process.exit/2` signals a process to exit.
     pub exit: Option<ExitHook>,
     pub fault: Option<FaultHook>,
@@ -98,6 +102,8 @@ impl ExecCtx {
             send: None,
             monitor: None,
             demonitor: None,
+            link: None,
+            unlink: None,
             exit: None,
             alive: None,
             fault: None,

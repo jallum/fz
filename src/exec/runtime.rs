@@ -31,6 +31,7 @@ use crate::telemetry::{Telemetry, TelemetryExt as _};
 use fz_runtime::any_value::{AnyValueRef, Stored};
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV};
 use fz_runtime::exit_signal::exit_hook;
+use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
 use fz_runtime::pinned_abi::call2;
@@ -285,6 +286,8 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             send: Some(send_hook_thunk::<T>),
             monitor: Some(monitor_hook::<Self>()),
             demonitor: Some(demonitor_hook::<Self>()),
+            link: Some(link_hook::<Self>()),
+            unlink: Some(unlink_hook::<Self>()),
             exit: Some(exit_hook::<Self>()),
             alive: Some(alive_hook_thunk::<T>),
             fault: Some(fz_runtime::failure::STDERR_FAULT_HOOK),

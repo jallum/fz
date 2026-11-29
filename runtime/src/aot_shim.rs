@@ -29,6 +29,7 @@ use crate::exec_ctx::{Argv, ExecCtx};
 use crate::exit_signal::exit_hook;
 use crate::function_denotation::decode_closure_denotations;
 use crate::heap::{Schema, SchemaRegistry, pool_outstanding_blocks};
+use crate::link::{link_hook, unlink_hook};
 use crate::monitor::{demonitor_hook, monitor_hook};
 use crate::output::{OutputSink as _, STDOUT_OUTPUT};
 use crate::pinned_abi::{call1, call2};
@@ -356,6 +357,8 @@ pub extern "C" fn fz_aot_setup(
             send: Some(aot_send_hook),
             monitor: Some(monitor_hook::<AotScheduler>()),
             demonitor: Some(demonitor_hook::<AotScheduler>()),
+            link: Some(link_hook::<AotScheduler>()),
+            unlink: Some(unlink_hook::<AotScheduler>()),
             exit: Some(exit_hook::<AotScheduler>()),
             alive: Some(aot_alive_hook),
             timer_schedule: Some(timer_schedule_hook::<AotScheduler>()),

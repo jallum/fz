@@ -1,0 +1,5 @@
+original: :noproc
+Erlang error: :noproc
+trapping link: true
+EXIT: :noproc
+unlink: true

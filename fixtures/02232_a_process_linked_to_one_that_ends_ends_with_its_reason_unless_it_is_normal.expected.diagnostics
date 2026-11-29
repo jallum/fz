@@ -1,0 +1,6 @@
+
+HH:MM:SS.mmm [error] Process #PID<0.4.1> raised an exception
+** (RuntimeError) boom
+
+HH:MM:SS.mmm [error] Process #PID<0.6.1> raised an exception
+** (ErlangError) Erlang error: {:nocatch, :t}

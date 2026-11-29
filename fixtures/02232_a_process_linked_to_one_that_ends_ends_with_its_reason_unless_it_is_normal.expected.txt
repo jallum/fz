@@ -1,0 +1,8 @@
+exit(:boom): :boom
+exit(:shutdown): :shutdown
+exit({:shutdown, 1}): {:shutdown, 1}
+exit(:kill): :kill
+raise: {"boom", true}
+throw: :t
+returning: true
+exit(:normal): true

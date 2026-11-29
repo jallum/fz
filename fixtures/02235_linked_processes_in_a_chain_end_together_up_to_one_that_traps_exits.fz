@@ -1,0 +1,89 @@
+#---
+# purpose: "an ending passes along a chain of links, process to process, and stops at the first process that traps exits"
+# oracle: self
+# oracle.stamp: 18aa190caadbd4b5
+#---
+defmodule Main do
+  def main() do
+    me = self()
+
+    # first <- second <- third: the third ends, and the others end with it.
+    {first, first_ref} = spawn_monitor(fn ->
+      second = spawn_link(fn ->
+        third = spawn_link(fn ->
+          receive do
+            :go -> exit(:deep)
+          end
+        end)
+        send(me, {:third, third})
+        receive do
+          :never -> :ok
+        end
+      end)
+      send(me, {:second, second})
+      receive do
+        :never -> :ok
+      end
+    end)
+    second = receive do
+      {:second, second} -> second
+    end
+    third = receive do
+      {:third, third} -> third
+    end
+    second_ref = Process.monitor(second)
+    third_ref = Process.monitor(third)
+    send(third, :go)
+    receive do
+      {:DOWN, ^third_ref, :process, ^third, reason} -> IO.inspect(reason, label: "third")
+    end
+    receive do
+      {:DOWN, ^second_ref, :process, ^second, reason} -> IO.inspect(reason, label: "second")
+    end
+    receive do
+      {:DOWN, ^first_ref, :process, ^first, reason} -> IO.inspect(reason, label: "first")
+    end
+
+    # first <- second (traps) <- third: the second receives the ending and the first never hears it.
+    {first, _} = spawn_monitor(fn ->
+      second = spawn_link(fn ->
+        Process.flag(:trap_exit, true)
+        third = spawn_link(fn ->
+          receive do
+            :go -> exit(:deep)
+          end
+        end)
+        send(me, {:third, third})
+        receive do
+          {:EXIT, ^third, reason} -> send(me, {:trapped, reason})
+        end
+        receive do
+          :never -> :ok
+        end
+      end)
+      send(me, {:second, second})
+      receive do
+        {:ping, from} -> send(from, :pong)
+      end
+      receive do
+        :never -> :ok
+      end
+    end)
+    second = receive do
+      {:second, second} -> second
+    end
+    third = receive do
+      {:third, third} -> third
+    end
+    send(third, :go)
+    receive do
+      {:trapped, reason} -> IO.inspect(reason, label: "trapped")
+    end
+    send(first, {:ping, me})
+    receive do
+      :pong -> IO.inspect(Process.alive?(second), label: "second alive")
+    end
+  end
+end
+
+Main.main()
