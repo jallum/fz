@@ -211,8 +211,11 @@ last write:
   the loser finds no park, or a park whose timer id is not its own. The
   stale-timer check in each scheduler's `wake_expired` is the fallback for a
   timer that fires after the hit cancelled it.
-- `sched::drain_in_queue` takes entries under the borrow, and `deliver_in_queue`
-  keeps it through taking the park for a matched receive.
+- `sched::drain_in_queue` pops each entry under its own borrow, so the answer to
+  an exit signal, which ends the process and takes its park, runs without it;
+  `deliver_in_queue` takes the park for a matched receive under a fresh borrow.
+  The process is the only one that drains its queue, so nothing is queued
+  between the pops that the borrow would have kept out.
 
 The matcher a sender runs executes with the receiver's borrow held, so a nested borrow
 of the same receiver panics; matchers never send.

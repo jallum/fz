@@ -6,6 +6,7 @@
 //! process it names, and that process applies the signal to its own record
 //! when it drains its in-queue, so a record is only ever written by its owner.
 
+use crate::any_value::Stored;
 use crate::process::PidId;
 
 /// A monitor's reference: the word of the `ref` value `Process.monitor/1`
@@ -15,21 +16,55 @@ pub type MonitorRef = u64;
 /// What a signal asks of the process it reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignalKind {
-    /// `from` monitors the receiver: remember to tell it when the receiver ends.
-    Monitor,
-    /// `from` no longer monitors the receiver: forget it.
-    Demonitor,
-    /// The receiver's monitor of `from` is over, because `from` ended and said
-    /// so: forget that it holds it.
-    Down,
+    /// `from` monitors the receiver under this reference: remember to tell it
+    /// when the receiver ends.
+    Monitor(MonitorRef),
+    /// `from` no longer monitors the receiver under this reference: forget it.
+    Demonitor(MonitorRef),
+    /// The receiver's monitor of `from` under this reference is over, because
+    /// `from` ended and said so: forget that it holds it.
+    Down(MonitorRef),
+    /// `from` asks the receiver to exit with this reason, which is stored in
+    /// the gift segment the signal travels with.
+    Exit(Stored),
 }
 
 impl SignalKind {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Monitor => "monitor",
-            Self::Demonitor => "demonitor",
-            Self::Down => "down",
+            Self::Monitor(_) => "monitor",
+            Self::Demonitor(_) => "demonitor",
+            Self::Down(_) => "down",
+            Self::Exit(_) => "exit",
+        }
+    }
+
+    /// The monitor this signal is about; an exit signal is about none.
+    pub fn reference(self) -> Option<MonitorRef> {
+        match self {
+            Self::Monitor(reference) | Self::Demonitor(reference) | Self::Down(reference) => Some(reference),
+            Self::Exit(_) => None,
+        }
+    }
+}
+
+/// What a process did with an exit signal it received.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitOutcome {
+    /// The signal ended the process.
+    Ended,
+    /// The process traps exits, so the signal became a message.
+    Message,
+    /// The signal changed nothing: `:normal` from another process.
+    Ignored,
+}
+
+impl ExitOutcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ended => "ended",
+            Self::Message => "message",
+            Self::Ignored => "ignored",
         }
     }
 }
@@ -38,7 +73,6 @@ impl SignalKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Signal {
     pub kind: SignalKind,
-    pub reference: MonitorRef,
     /// The process that sent the signal.
     pub from: PidId,
 }
@@ -53,14 +87,16 @@ pub struct Relations {
 }
 
 impl Relations {
-    /// Apply a signal that reached the owner of this record.
+    /// Apply a relation signal that reached the owner of this record. An exit
+    /// signal is not about a relation: the owner's process answers it.
     pub fn apply(&mut self, signal: Signal) {
         match signal.kind {
-            SignalKind::Monitor => self.watchers.push((signal.reference, signal.from)),
-            SignalKind::Demonitor => self.watchers.retain(|(reference, _)| *reference != signal.reference),
-            SignalKind::Down => {
-                self.release(signal.reference);
+            SignalKind::Monitor(reference) => self.watchers.push((reference, signal.from)),
+            SignalKind::Demonitor(reference) => self.watchers.retain(|(held, _)| *held != reference),
+            SignalKind::Down(reference) => {
+                self.release(reference);
             }
+            SignalKind::Exit(_) => unreachable!("an exit signal is answered by the process, not its relations"),
         }
     }
 

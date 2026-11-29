@@ -10,7 +10,7 @@ event.
 
 `Process.exit_reason` (`runtime/src/process.rs`) is `None` while the process
 runs and the reason it ended with afterwards. `Process::end_with(class, reason)`
-sets it with an `ExitClass` (`Normal`, `Shutdown`, `Error`, `Throw`, `Exit`),
+sets it with an `ExitClass` (`Normal`, `Shutdown`, `Error`, `Throw`, `Exit`, `Killed`),
 the one place a process ends.
 
 | way the process ends | reason | class |
@@ -19,6 +19,7 @@ the one place a process ends.
 | an error nothing rescued | `{reason, []}` | `Error` |
 | a throw nothing caught | `{{:nocatch, value}, []}` | `Throw` |
 | `exit(reason)` | `reason` | `Shutdown` for `:shutdown` and `{:shutdown, _}`, `Normal` for `:normal`, else `Exit` |
+| an exit signal | the signal's reason, or `:killed` for `:kill` | `Killed` for `:kill`, else as `exit(reason)` |
 | `System.halt/1` | `:normal`, with the halt recorded by the scheduler | `Normal` |
 
 fz keeps no stacktrace, so the second element of an error or throw reason is
@@ -81,6 +82,48 @@ pending reason.
 `HH:MM:SS.mmm` is the local time; `tests/fixture_matrix.rs` normalizes it
 before comparing a fixture's diagnostics.
 
+## Exit signals
+
+`Process.exit(pid, reason)` (`lib/process.fz`) calls `fz_process_exit`, which
+reaches `exit_signal::exit` through the `ExecCtx::exit` hook (`exit_hook::<S>()`,
+installed by the JIT, AOT and interpreter schedulers). The reason is copied into
+a gift segment on the sender's heap and queued on the target as
+`SignalKind::Exit(reason)`, through the same `in_queue` as a message. The target
+answers it in `drain_in_queue`, in arrival order, with `Process::apply_exit`:
+
+| reason | target traps exits (`Process::trap_exit`) | target does not |
+|---|---|---|
+| `:kill` | ends with `:killed`, class `Killed` | same |
+| `:normal` | message `{:EXIT, from, :normal}` | ignored, unless `from` is the target itself, which ends it with `:normal` |
+| any other | message `{:EXIT, from, reason}` | ends with the reason, class by the reason as for `exit/1` |
+
+`Process.flag(:trap_exit, bool)` sets `Process::trap_exit` and returns the old
+value (`fz_process_flag_trap_exit`); the flag is a `bool` in the fixed part of
+`Process`, so a process that never traps pays nothing for it.
+
+The sender's only decision is whether to wake the target, which on one scheduler
+reads the target's flag exactly (it cannot run between the send and its drain):
+`:kill` and any reason that ends the target wake it; `:normal` to a process that
+does not trap wakes no one; a target that traps exits is not sent a signal but
+the message, through `Scheduler::send`, so it wakes exactly when that message
+completes its parked receive (fixture 02230).
+
+A process ended by `apply_exit` runs no fz code: no handler, no `after`, no
+fallback report. `drain_in_queue` stops at the signal that ended the process;
+the dispatcher (`Runtime`, `aot_shim::dispatch_quantum`, the interpreter loop)
+skips the quantum when `Process::has_ended()` and calls `end_quantum`, which
+(`quantum_end` reads `has_ended` first) takes the stage 3 path below. The receive
+the process was parked in is given up with the timer of its `after`
+(`end_by_signal`; the interpreter keeps its own park record and drops it in
+`abandon_receive`). Exit signals still queued behind the one that ended it are
+answered as `ignored` by `end_signals`.
+
+A process that exits itself (`pid == self()`) answers at once, with
+`apply_exit` on its own heap. When that ends it, `Process.exit/2` calls
+`fz_process_unwind`, a `none` extern, and the frames above unwind to the quantum
+entry as they do for `System.halt/1`, before the next expression. `tests/exit_signal_test.rs`
+and fixtures 02223-02231 pin the behavior.
+
 ## Where signals go
 
 `end_quantum` runs stage 3 for a process that ended: `settle_exit_reason`, then
@@ -101,9 +144,10 @@ for a process whose `relations` is `None`:
 3. For each monitor the process itself holds it queues a `demonitor` signal on
    the target, so a long-lived target keeps no record of a dead watcher.
 
-A signal (`relations::Signal`: kind `monitor`, `demonitor` or `down`, a
-reference and the sender) travels as `GiftPayload::Signal` through the same
-`in_queue` a message does, with an empty segment. The receiver applies it to its
+A signal (`relations::Signal`: a `SignalKind` and the sender) travels as
+`GiftPayload::Signal` through the same `in_queue` a message does. A relation
+signal (`Monitor`, `Demonitor` or `Down`, each with a reference) has an empty
+segment; an exit signal's segment holds its reason. The receiver applies it to its
 own `Process::relations` when it drains the queue (`sched::drain_in_queue`), so
 a record is written only by its owner. `Process::relations` is
 `Option<Box<Relations>>`: null until a process first monitors or is monitored.
@@ -120,7 +164,7 @@ A `:DOWN` is an ordinary message in the watcher's gift queue, copied before the
 sender's heap goes: it outlives the sender's heap and the reuse of its slot in
 the process table (fixture 02220).
 
-Fixtures name the pairs: 02210-02222. See
+Fixtures name the pairs: 02210-02222; exit signals: 02223-02231. See
 [runtime telemetry](runtime-telemetry.md#fzruntimesignal) for the `signal`
 event.
 

@@ -1,0 +1,38 @@
+#---
+# purpose: "exit signals and messages from one sender reach a process that traps exits in the order they were sent"
+# oracle: self
+# oracle.stamp: df3b01938eeb64a4
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    pid = spawn(fn ->
+      Process.flag(:trap_exit, true)
+      send(me, :trapping)
+      receive do
+        :go -> :ok
+      end
+      mail = for _ <- 1..5 do
+        receive do
+          {:EXIT, from, reason} -> {:exit, from == me, reason}
+          message -> message
+        end
+      end
+      send(me, {:mail, mail})
+    end)
+    receive do
+      :trapping -> :ok
+    end
+    send(pid, :a)
+    Process.exit(pid, :x1)
+    send(pid, :b)
+    Process.exit(pid, :x2)
+    send(pid, :c)
+    send(pid, :go)
+    receive do
+      {:mail, mail} -> IO.inspect(mail)
+    end
+  end
+end
+
+Main.main()

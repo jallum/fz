@@ -164,14 +164,7 @@ fn pending_match(task: &Process) -> Option<(usize, Roots)> {
 }
 
 fn drain(task: &mut Process) -> Option<(usize, Roots)> {
-    let mut delivery = task.delivery.borrow_mut();
-    drain_in_queue(
-        &mut delivery,
-        &mut task.heap,
-        &mut task.mailbox,
-        &mut task.relations,
-        |_| {},
-    )
+    drain_in_queue(task, |_| {})
 }
 
 #[test]

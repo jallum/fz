@@ -143,6 +143,7 @@ fn a_spawn_reuses_the_shell_of_an_exited_process() {
         process.halt_value = 9;
         process.counters.parks = 4;
         process.handlers.push_interpreter();
+        process.trap_exit = true;
     }
     table.retire(old);
     assert_eq!(table.free_shells(), 1);
@@ -156,6 +157,10 @@ fn a_spawn_reuses_the_shell_of_an_exited_process() {
     assert_eq!(process.state, ProcessState::New);
     assert_eq!((process.halt_value, process.counters.parks), (0, 0));
     assert_eq!(process.handlers.depth(), 0, "no handler of the last life survives");
+    assert!(
+        !process.trap_exit,
+        "the new life does not trap exits because the last one did"
+    );
     assert!(process.mailbox.is_empty());
     assert_eq!(process.delivery.borrow().queued_gifts().count(), 0);
 }

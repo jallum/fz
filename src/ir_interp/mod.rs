@@ -225,6 +225,7 @@ impl IrInterpRuntime {
         runtime.node = Rc::clone(&process.node);
         runtime.schemas = process.heap.schemas_registry();
         process.state = ProcessState::New;
+        process.forget_ending();
         process.detach_runtime_state();
         let lent = runtime
             .tasks

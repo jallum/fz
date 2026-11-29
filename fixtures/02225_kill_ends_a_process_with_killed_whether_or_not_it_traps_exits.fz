@@ -1,0 +1,31 @@
+#---
+# purpose: "Process.exit(pid, :kill) ends a process with :killed, and trapping exits does not stop it"
+# oracle: self
+# oracle.stamp: c6d4bb17bd99ba0b
+#---
+defmodule Main do
+  def main() do
+    plain = spawn_monitor(fn -> receive do :never -> :ok end end)
+    me = self()
+    trapping = spawn_monitor(fn ->
+      Process.flag(:trap_exit, true)
+      send(me, :trapping)
+      receive do :never -> :ok end
+    end)
+    {plain_pid, plain_ref} = plain
+    {trap_pid, trap_ref} = trapping
+    receive do
+      :trapping -> :ok
+    end
+    Process.exit(plain_pid, :kill)
+    Process.exit(trap_pid, :kill)
+    receive do
+      {:DOWN, ^plain_ref, :process, ^plain_pid, reason} -> IO.inspect({:plain, reason})
+    end
+    receive do
+      {:DOWN, ^trap_ref, :process, ^trap_pid, reason} -> IO.inspect({:trapping, reason})
+    end
+  end
+end
+
+Main.main()

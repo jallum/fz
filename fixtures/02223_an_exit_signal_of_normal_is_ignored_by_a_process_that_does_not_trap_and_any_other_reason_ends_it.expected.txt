@@ -1,0 +1,4 @@
+true
+:alive_after_normal
+true
+{:down, :boom}

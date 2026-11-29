@@ -19,11 +19,11 @@ use crate::any_value::{self, AnyValue, AnyValueRef, Stored, ValueKind};
 use crate::delivery::Delivery;
 use crate::exec_ctx::{timer_cancel, timer_schedule};
 use crate::heap::{GiftSegment, Heap, HeapView, deep_copy_any_value_ref, deep_copy_stored, measure_deep_copy};
-use crate::mailbox::Mailbox;
 use crate::park::{ParkRecord, Roots};
 use crate::proc_table::{ProcTable, TableFull};
 use crate::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, PidId, Process, ProcessState};
-use crate::relations::{Relations, Signal};
+use crate::relations::{Signal, SignalKind};
+use crate::telemetry::SignalEvent;
 use crate::timer::TimerId;
 use std::ptr::write;
 use std::rc::Rc;
@@ -137,9 +137,9 @@ pub enum GiftPayload {
     /// the winning clause and the roots its arguments are read from. The
     /// message itself is consumed by the match and never reaches the mailbox.
     Match { clause_idx: usize, roots: Roots },
-    /// A request or notice about a relation between the sender and the
-    /// receiver. It carries no storage and wakes no one: the receiver applies
-    /// it to its own relations when it drains the queue.
+    /// A request or notice from the sender: about a relation between the two
+    /// (no storage, wakes no one), or an exit signal, whose reason is in the
+    /// gift's segment. The receiver answers it when it drains the queue.
     Signal(Signal),
 }
 
@@ -317,32 +317,39 @@ fn queue_gift(
 
 /// Drain every queued gift, in arrival order. A message joins the mailbox
 /// with its gift segment and waits outside the heap until a receive takes it.
-/// A signal is applied to `relations` and reported to `handled`. The match for
-/// the parked receive, if a sender queued one, is grafted into
-/// the task's heap and returned for the caller to deliver. The caller holds
-/// the task's delivery borrow and passes the task's heap, mailbox and
-/// relations. Runs at the start of a dispatch, before any of the task's code
-/// or a collection touches the heap, so the task never sees a reference into
-/// storage it does not own.
-pub fn drain_in_queue(
-    delivery: &mut Delivery,
-    heap: &mut Heap,
-    mailbox: &mut Mailbox,
-    relations: &mut Option<Box<Relations>>,
-    mut handled: impl FnMut(Signal),
-) -> Option<(usize, Roots)> {
+/// A relation signal is applied to the process's relations and an exit signal
+/// is answered (`Process::apply_exit`); each is reported to `handled`. A signal
+/// that ends the process stops the drain: the gifts behind it are never
+/// applied, and the process's end answers them. The match for the parked
+/// receive, if a sender queued one, is grafted into the task's heap and
+/// returned for the caller to deliver. Runs at the start of a dispatch, before
+/// any of the task's code or a collection touches the heap, so the task never
+/// sees a reference into storage it does not own.
+pub fn drain_in_queue(task: &mut Process, mut handled: impl FnMut(SignalEvent)) -> Option<(usize, Roots)> {
     let mut matched = None;
-    while let Some(Gift { segment, payload }) = delivery.pop_gift() {
+    while !task.has_ended() {
+        let Some(Gift { segment, payload }) = task.delivery.borrow_mut().pop_gift() else {
+            break;
+        };
         match payload {
-            GiftPayload::Message(msg) => mailbox.push(msg, segment),
+            GiftPayload::Message(msg) => task.mailbox.push(msg, segment),
             GiftPayload::Match { clause_idx, roots } => {
-                heap.graft(segment);
+                task.heap.graft(segment);
                 assert!(matched.is_none(), "a receiver takes one match per parked receive");
                 matched = Some((clause_idx, roots));
             }
             GiftPayload::Signal(signal) => {
-                relations.get_or_insert_with(Box::default).apply(signal);
-                handled(signal);
+                let outcome = match signal.kind {
+                    SignalKind::Exit(reason) => {
+                        task.heap.graft(segment);
+                        Some(task.apply_exit(signal.from, reason))
+                    }
+                    _ => {
+                        task.relations_mut().apply(signal);
+                        None
+                    }
+                };
+                handled(SignalEvent::handled(signal, task.pid, outcome));
             }
         }
     }
@@ -353,23 +360,20 @@ pub fn drain_in_queue(
 /// the receive: the park record is taken and the winning clause's outcome
 /// closure, built over the arguments its projector reads out of the gifted
 /// roots, becomes the task's runnable. Each signal applied is reported to
-/// `handled`.
-/// The delivery borrow is held from the first entry taken to the park taken.
+/// `handled`. A process a signal ended is left for the scheduler to end.
 /// The compiled paths (JIT and AOT) call this as the first act of a dispatch.
-pub fn deliver_in_queue(task: &mut Process, handled: impl FnMut(Signal)) {
-    let mut delivery = task.delivery.borrow_mut();
-    let matched = drain_in_queue(
-        &mut delivery,
-        &mut task.heap,
-        &mut task.mailbox,
-        &mut task.relations,
-        handled,
-    );
-    let Some((clause_idx, roots)) = matched else {
+pub fn deliver_in_queue(task: &mut Process, handled: impl FnMut(SignalEvent)) {
+    let Some((clause_idx, roots)) = drain_in_queue(task, handled) else {
         return;
     };
-    let park = delivery.take_park().expect("a matched receive is still parked");
-    drop(delivery);
+    if task.has_ended() {
+        return;
+    }
+    let park = task
+        .delivery
+        .borrow_mut()
+        .take_park()
+        .expect("a matched receive is still parked");
     let cont = park.outcome_closure(task, clause_idx, &roots);
     task.set_runnable_closure(cont);
 }
@@ -388,8 +392,7 @@ pub fn self_send(task: &mut Process, msg: Stored) {
         task.delivery.borrow().park().is_none(),
         "a running process has no parked receive"
     );
-    let (segment, copy) = gift_copy_one(&mut task.heap, msg);
-    task.mailbox.push(copy, segment);
+    task.push_own_message(msg);
 }
 
 /// What reaching a `receive` does to the running process.

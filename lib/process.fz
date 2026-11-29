@@ -87,4 +87,66 @@ defmodule Process do
 
   extern "fz" defp fz_process_demonitor(ref) :: unit
   extern "fz" defp fz_process_flush_down(ref) :: unit
+
+  @doc """
+  Sends an exit signal with `reason` to the process `pid` and returns `true`;
+  a `pid` that has ended is not signalled. The process answers the signal when
+  it next runs, in the order it arrived among its messages:
+
+    * `:kill` ends it with the reason `:killed`, whether or not it traps exits.
+    * If it traps exits (`flag/2`), it is sent `{:EXIT, from, reason}`.
+    * Otherwise `:normal` from another process changes nothing.
+    * Otherwise it ends with `reason`.
+
+  A process ended by a signal runs no code: no `after` block and no `rescue`.
+  A process that signals itself ends before its next expression, as the last
+  two rules say, so `:normal` ends it too.
+
+  ## Examples
+
+      pid = spawn(fn -> receive do :never -> :ok end end)
+      ref = Process.monitor(pid)
+      Process.exit(pid, :kill)
+      #=> true
+      receive do
+        {:DOWN, ^ref, :process, ^pid, reason} -> reason
+      end
+      #=> :killed
+
+  """
+  @spec exit(pid, any) :: true
+  def exit(pid, reason) do
+    if fz_process_exit(pid, reason) do
+      fz_process_unwind()
+    else
+      true
+    end
+  end
+
+  @doc """
+  Sets the process flag `:trap_exit` to `value` and returns the value it
+  replaced, `false` for a process that never set it. While it is `true`, an
+  exit signal other than `:kill` arrives as the message `{:EXIT, from, reason}`
+  instead of ending the process. Any other flag raises `ArgumentError`.
+
+  ## Examples
+
+      Process.flag(:trap_exit, true)
+      #=> false
+      Process.flag(:trap_exit, false)
+      #=> true
+
+  """
+  @spec flag(:trap_exit, boolean) :: boolean
+  def flag(:trap_exit, value) when is_boolean(value), do: fz_process_flag_trap_exit(value)
+  def flag(:trap_exit, _value), do: bad_flag_argument("2nd argument: invalid value for this process flag")
+  def flag(_flag, _value), do: bad_flag_argument("1st argument: invalid process flag")
+
+  @spec bad_flag_argument(String.t()) :: none
+  defp bad_flag_argument(complaint),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * " <> complaint <> "\n"}, :badarg)
+
+  extern "fz" defp fz_process_exit(pid, stored_value) :: boolean
+  extern "fz" defp fz_process_unwind() :: none
+  extern "fz" defp fz_process_flag_trap_exit(boolean) :: boolean
 end

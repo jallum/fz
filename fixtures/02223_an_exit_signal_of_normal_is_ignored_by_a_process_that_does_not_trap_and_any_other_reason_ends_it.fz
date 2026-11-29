@@ -1,0 +1,29 @@
+#---
+# purpose: "Process.exit(pid, :normal) from another process leaves a process that does not trap exits alive; Process.exit(pid, :boom) ends it with :boom"
+# oracle: self
+# oracle.stamp: abb77efe1dc4b579
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    {pid, ref} = spawn_monitor(fn ->
+      receive do
+        {:ping, from} -> send(from, :pong)
+      end
+      receive do
+        :never -> :ok
+      end
+    end)
+    IO.inspect(Process.exit(pid, :normal))
+    send(pid, {:ping, me})
+    receive do
+      :pong -> IO.inspect(:alive_after_normal)
+    end
+    IO.inspect(Process.exit(pid, :boom))
+    receive do
+      {:DOWN, ^ref, :process, ^pid, reason} -> IO.inspect({:down, reason})
+    end
+  end
+end
+
+Main.main()

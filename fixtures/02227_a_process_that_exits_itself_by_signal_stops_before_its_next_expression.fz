@@ -1,0 +1,35 @@
+#---
+# purpose: "Process.exit(self(), reason) ends a process that does not trap exits before its next expression, and :normal ends it too"
+# oracle: self
+# oracle.stamp: c898c86e7ef42a2e
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    {boom, boom_ref} = spawn_monitor(fn ->
+      send(me, :before_boom)
+      Process.exit(self(), :boom)
+      send(me, :after_boom)
+    end)
+    receive do
+      {:DOWN, ^boom_ref, :process, ^boom, reason} -> IO.inspect({:boom, reason})
+    end
+    {normal, normal_ref} = spawn_monitor(fn ->
+      send(me, :before_normal)
+      Process.exit(self(), :normal)
+      send(me, :after_normal)
+    end)
+    receive do
+      {:DOWN, ^normal_ref, :process, ^normal, reason} -> IO.inspect({:normal, reason})
+    end
+    for _ <- 1..4 do
+      receive do
+        message -> IO.inspect(message)
+      after
+        0 -> IO.inspect(:no_more_mail)
+      end
+    end
+  end
+end
+
+Main.main()

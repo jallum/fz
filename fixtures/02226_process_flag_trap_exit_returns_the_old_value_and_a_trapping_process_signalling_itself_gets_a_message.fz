@@ -1,0 +1,24 @@
+#---
+# purpose: "Process.flag(:trap_exit, bool) returns the value it replaces, and a trapping process that exits itself is sent the message"
+# oracle: self
+# oracle.stamp: efecaa5c10a8203e
+#---
+defmodule Main do
+  def main() do
+    IO.inspect(Process.flag(:trap_exit, true))
+    IO.inspect(Process.flag(:trap_exit, true))
+    me = self()
+    IO.inspect(Process.exit(me, :boom))
+    receive do
+      {:EXIT, from, reason} -> IO.inspect({from == me, reason})
+    end
+    Process.exit(me, :normal)
+    receive do
+      {:EXIT, from, reason} -> IO.inspect({from == me, reason})
+    end
+    IO.inspect(Process.flag(:trap_exit, false))
+    IO.inspect(Process.flag(:trap_exit, false))
+  end
+end
+
+Main.main()

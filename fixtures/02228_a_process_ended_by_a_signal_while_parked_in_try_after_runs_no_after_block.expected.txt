@@ -1,0 +1,3 @@
+{:killed, :killed}
+{:stopped, :boom}
+:no_after_block_ran
