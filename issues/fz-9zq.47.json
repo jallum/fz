@@ -1,8 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.39",
-    "fz-sc8.333"
+    "fz-9zq.39"
   ],
   "blocks": [],
   "created": "2026-11-29T10:57:21Z",
@@ -14,5 +13,5 @@
   "status": "open",
   "title": "The JSON decoder's return type converges once its record reads are narrowed",
   "type": "bug",
-  "updated_at": "2026-11-29T10:57:22Z"
+  "updated_at": "2026-11-29T10:57:27Z"
 }

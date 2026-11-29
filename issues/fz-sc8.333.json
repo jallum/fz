@@ -2,7 +2,6 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
-    "fz-9zq.47",
     "fz-sc8.334"
   ],
   "created": "2026-11-29T04:00:27Z",
@@ -14,5 +13,5 @@
   "status": "in_progress",
   "title": ":erlang.element/2 at a constant index answers the field's own type, as Kernel.elem/2 does",
   "type": "bug",
-  "updated_at": "2026-11-29T10:57:22Z"
+  "updated_at": "2026-11-29T10:57:27Z"
 }
