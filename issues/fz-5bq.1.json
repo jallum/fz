@@ -4,14 +4,16 @@
   "blocks": [
     "fz-9zq.23"
   ],
+  "closed_at": "2026-11-29T21:45:19Z",
+  "close_reason": "Merged #1180 (0f0f8ba32)",
   "created": "2026-11-29T04:27:12Z",
   "description": "Files: lib/unicode_util.fz (15 any), lib/erlang_string.fz (25). This is 02060's chain. fz-engine measured on 53982a08d: giving OTP's chardata to cp and gc alone took 02060 from 28.6 s to 17.8 s, still over its job budget. Typing erlang_string's callers as well was not measured. The specs alone do not fix 02060, which is fz-9zq.35's ladder.\n\nThe rule and the done-when are in the parent epic.\n\n## Measured on stack #1177 (Binary Handling, 2026-11-29; fz-probes/5bq1/paper.md; diff uncommitted in /Users/j5n/Workspace/fz-5bq-1)\n- OTP's specs on both files (exports from string.erl/unicode_util.erl; helpers proposed from the code; btoken/rev/append/stack/cp_prefix*/bin_search* keep any, clause-varying) do NOT fix 02060: still the 50,000-job budget on three paths, 26.2 s -\u003e 24.8 s CPU; gc_1/2 copies 1,118 -\u003e 1,088, cp/1 856 -\u003e 835.\n- So 5bq.1 does not unblock fz-9zq.23; 02060's runaway is .23's fold (02060 passes on develop in 0.97 s with 37 gc_1/2 copies). Diagnosis is under way.\n- 141 string fixtures: identical stdout/exit; no pin moved; corpus CPU change is noise outside 02060.\n- Two review points: (1) types of an atom-named module cannot be named from another module (:unicode_util.chardata does not parse), so each file declares its own @typep copies; (2) OTP's take/3 Characters :: [grapheme_cluster()] is refused by 02060's own call :string.take(\"  ab\", [\"  \"], false) (a binary element, which OTP's code accepts through search_cp), so characters is [grapheme_cluster | chardata].",
   "id": "fz-5bq.1",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "unicode_util and erlang_string specs name OTP's chardata, as OTP does",
   "type": "bug",
-  "updated_at": "2026-11-29T20:07:32Z"
+  "updated_at": "2026-11-29T21:45:19Z"
 }
