@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T10:29:03Z",
+  "description": "Owner: Callables. A leftover from the fz-9x7.44.21/.22 page's map_size ledger (ESqW4wEfs1eLM5ntyvtniG), outside fz-9x7.44.22 and fz-sc8.192.27.\n\nThe emitted map_size sequence compares the struct's kind several times.\n\nDone when: the ledger shows one kind test, and the disassembly pin is lowered.",
+  "id": "fz-9x7.44.26",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 3,
+  "status": "open",
+  "title": "map_size tests a struct's kind once",
+  "type": "task",
+  "updated_at": "2026-11-29T10:29:03Z"
+}
