@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.154"
+  ],
   "blocks": [],
   "created": "2026-11-14T14:01:10Z",
   "description": "\n\n## Rule changed by the user (2026-11-27, relayed by Elixir Parity), verbatim: \"refuse on proof, warn when parts fall outside.\"\n- A call is refused at compile time only when no value the argument can hold fits the @spec.\n- When part of the argument's type falls outside the @spec, fz warns.\n- Otherwise the call runs and gives Elixir's run-time result.\nThis replaces the 11-14 strict rule and the dynamic(T) plan, and applies the general rule (prove at compile time, else Elixir's result). It should also cover fz-sc8.290 (likely folds in here) and fz-mue.9's :unicode_util.cp refusal. fz-qbh is the only remaining blocker on fz-mue.\nNext: a spike measures the rule against develop 6b26e46ed (admission-site census, which fixtures and refusals change, new-warning count with lib/ counted separately). A revised page goes to the user before any build.",
@@ -16,5 +18,5 @@
   "status": "in_progress",
   "title": "A call is admitted only when everything known about each argument lies inside its @spec domain",
   "type": "bug",
-  "updated_at": "2026-11-27T22:03:27Z"
+  "updated_at": "2026-11-29T19:49:24Z"
 }
