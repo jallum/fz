@@ -1,0 +1,17 @@
+#---
+# purpose: "an fn clause with nothing after -> evaluates to nil, whether the body is absent, a semicolon, a newline, with parameters or with a guard, and each warns once at the ->"
+# oracle: self
+# oracle.stamp: d6149bb87456df84
+#---
+defmodule Main do
+  def main() do
+    IO.inspect((fn -> end).(), label: "bare")
+    IO.inspect((fn -> ; end).(), label: "semicolon")
+    IO.inspect((fn ->
+    end).(), label: "newline")
+    IO.inspect((fn x -> end).(1), label: "param")
+    IO.inspect((fn x when x > 0 -> end).(1), label: "guard")
+  end
+end
+
+Main.main()

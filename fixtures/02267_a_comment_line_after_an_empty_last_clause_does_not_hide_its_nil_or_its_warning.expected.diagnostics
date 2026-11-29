@@ -1,0 +1,7 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02267_a_comment_line_after_an_empty_last_clause_does_not_hide_its_nil_or_its_warning.fz:3:12
+   |
+3 |     f = fn ->
+   |            ^^
+   |
+

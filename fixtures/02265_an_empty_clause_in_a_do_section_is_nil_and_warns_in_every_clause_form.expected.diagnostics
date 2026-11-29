@@ -1,0 +1,49 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:4:9
+   |
+4 |       1 ->
+   |         ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:9:12
+   |
+9 |       :msg ->
+   |            ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:15:9
+   |
+15 |       0 ->
+   |         ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:19:12
+   |
+19 |       true ->
+   |            ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:25:9
+   |
+25 |       _ ->
+   |         ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:31:15
+   |
+31 |       :thrown ->
+   |               ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02265_an_empty_clause_in_a_do_section_is_nil_and_warns_in_every_clause_form.fz:37:14
+   |
+37 |       :error ->
+   |              ^^
+   |
+

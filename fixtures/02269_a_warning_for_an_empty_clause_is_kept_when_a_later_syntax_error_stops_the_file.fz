@@ -1,0 +1,11 @@
+#---
+# purpose: "an empty clause warns at its -> even when a syntax error later in the same file refuses the program, so the warning is reported before the error"
+# expect: diagnostic
+#---
+defmodule Main do
+  def main() do
+    f = fn -> end
+    IO.inspect(f.())
+    g = (
+  end
+end

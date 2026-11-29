@@ -1,0 +1,12 @@
+#---
+# purpose: "a clause that binds a variable and has no body warns about the empty body first, then about the variable that nothing reads"
+# oracle: self
+# oracle.stamp: 9d1c9ffbf450adf8
+#---
+defmodule Main do
+  def main() do
+    IO.inspect((fn x -> end).(1), label: "unused")
+  end
+end
+
+Main.main()
