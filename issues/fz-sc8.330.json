@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T02:00:38Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Map.new/1 takes any enumerable of pairs, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T02:00:38Z"
+  "updated_at": "2026-11-29T02:00:39Z"
 }
