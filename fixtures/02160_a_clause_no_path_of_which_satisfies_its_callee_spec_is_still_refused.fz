@@ -1,0 +1,22 @@
+#---
+# purpose: "a call in a clause reached only by non-maps, because the earlier guard took every map, is refused when its callee's spec takes a map"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def v(x), do: Enum.at([x, 1, 1.5, "s", <<1::3>>, [1], {1}, %{}, self()], 0)
+
+  @spec size(map) :: integer
+  def size(m), do: map_size(m)
+
+  def classify(x) do
+    case v(x) do
+      m when is_map(m) -> :map
+      other -> size(other)
+    end
+  end
+
+  def main(), do: classify(:x)
+end
+
+Main.main()

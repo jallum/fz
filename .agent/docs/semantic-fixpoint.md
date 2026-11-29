@@ -110,7 +110,14 @@ Clause reachability is a pure compiler2 calculation over the entry
 `PatternDispatchPlan`, the shared `Types`, and one input row at a time —
 `AnalyzeActivation` dispatches and analyzes each row independently and merges
 only post-analysis results (reachable clauses by set union, failure by OR,
-return evidence by join, call emissions by coalescing). Within one row's walk,
+return evidence by join, call emissions by coalescing). A clause one row
+reaches by several paths -- `other` after `%{b: b}` is reached by non-maps and by
+maps without `:b`, one reachability input per path -- is analyzed once per path
+and judged over all of them: a call whose callee's `@spec` refuses it is a
+`spec/violation` only when every path refuses it, since the clause body serves
+every path at once. Any other error ends the walk at once. The walk carries a
+refusal as `WalkStop::Refused` and `analyze_activation` emits each diagnostic
+once, at the job boundary. Within one row's walk,
 every control-flow entry is visited once per distinct delivered scope: an
 `if`/`case`/`cond`/`with` construct's shared resume entry answers once for
 each scope an arm reaches it with, not once per arriving arm, because every

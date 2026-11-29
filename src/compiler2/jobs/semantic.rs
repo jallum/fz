@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
+use crate::dispatch_matrix::OutcomeId;
 use crate::dispatch_matrix::pattern::LastResort;
 use crate::function_surface::ExternReads;
 use crate::ground_value::GroundValue;
@@ -40,6 +41,43 @@ use super::super::{Namespace, SourceOwner};
 use super::keying;
 use fz_engine::FatalError;
 use fz_runtime::failure::RaiseKind;
+
+/// Why a walk stopped. A refusal is a value until the job boundary: the walk
+/// carries the diagnostic unemitted, so the one place that judges it can still
+/// hold it back.
+#[derive(Debug)]
+pub(super) enum WalkStop {
+    /// A call its callee's `@spec` refuses. An outcome reached by several
+    /// paths is refused only when every path refuses it.
+    Refused(Box<Diagnostic>),
+    /// Any other error, in the order it was found; it ends the walk at once.
+    Failed(Vec<Diagnostic>),
+    /// The job was already stopped and reported where it failed.
+    Stopped(FatalError),
+}
+
+impl WalkStop {
+    fn failed(diagnostic: Diagnostic) -> Self {
+        Self::Failed(vec![diagnostic])
+    }
+
+    /// Emits the diagnostic a stopped walk carries; the job fails with it.
+    fn into_fatal(self, tel: &impl crate::telemetry::Telemetry) -> FatalError {
+        match self {
+            Self::Refused(diagnostic) => emit_job_diagnostic(tel, *diagnostic),
+            Self::Failed(diagnostics) => diagnostics
+                .into_iter()
+                .fold(FatalError, |_, diagnostic| emit_job_diagnostic(tel, diagnostic)),
+            Self::Stopped(fatal) => fatal,
+        }
+    }
+}
+
+impl From<FatalError> for WalkStop {
+    fn from(fatal: FatalError) -> Self {
+        Self::Stopped(fatal)
+    }
+}
 
 /// A walk's incoming scope, keyed in canonical (sorted) form so two walks
 /// that saw the same values compare equal regardless of insertion order.
@@ -414,6 +452,14 @@ pub(super) fn analyze_activation(
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
 ) -> Result<JobEffects, FatalError> {
+    walk_activation(world, tel, activation).map_err(|stop| stop.into_fatal(tel))
+}
+
+fn walk_activation(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    activation: &ActivationKey,
+) -> Result<JobEffects, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
@@ -444,22 +490,23 @@ pub(super) fn analyze_activation(
     let mut changed = Vec::new();
 
     let entry_dispatch = world.entry_dispatch(function);
-    // Each correlated row is dispatched and analyzed on its own
-    // (fz-9i4.7.10.2): a row's columns arrived together and only ever bind a
-    // clause together. Only post-analysis results merge — reachable clauses
-    // by set union (`EntryReachability::new` performs the union and orders it
-    // by source), failure by OR, return evidence by join, call emissions by
-    // coalescing. No column of one row ever meets a column of another.
+    // Each correlated row is dispatched on its own: a row's columns arrived
+    // together and only ever bind a clause together. A clause a row reaches by
+    // several paths is analyzed once per path and refused by its callee's spec
+    // only when every path is (`analyze_paths`). Only post-analysis results
+    // merge across rows -- reachable clauses by set union
+    // (`EntryReachability::new` performs the union and orders it by source),
+    // failure by OR, return evidence by join, call emissions by coalescing. No
+    // column of one row ever meets a column of another.
     let mut reachable_clauses = Vec::new();
     let mut entry_edges = ReachedEdges::of(entry_dispatch.clone());
     let mut row_clause_inputs = Vec::new();
     for columns in &input_rows {
         let dispatch_reachability = calculate_dispatch_reachability(world.types_mut(), &entry_dispatch, columns, &[]);
         entry_edges.absorb(&dispatch_reachability);
-        let clause_inputs = dispatch_reachability
-            .outcome_inputs
+        let clause_inputs = outcome_paths(dispatch_reachability.outcome_inputs)
             .into_iter()
-            .filter_map(|(outcome, inputs)| entry_dispatch.outcome(outcome).map(|outcome| (outcome.body_id, inputs)))
+            .filter_map(|(outcome, paths)| entry_dispatch.outcome(outcome).map(|outcome| (outcome.body_id, paths)))
             .collect::<Vec<_>>();
         reachable_clauses.extend(clause_inputs.iter().map(|(clause, _)| *clause));
         row_clause_inputs.push(clause_inputs);
@@ -484,63 +531,65 @@ pub(super) fn analyze_activation(
         let lowered_body = world.lowered_body(function);
         let LoweredBody::Clauses { clauses, entries, .. } = &*lowered_body;
         for (row_entry, row_clauses) in row_entries.iter().zip(&row_clause_inputs) {
-            for (clause_id, clause_inputs) in row_clauses {
+            for (clause_id, paths) in row_clauses {
                 let clause = &clauses[*clause_id as usize];
-                // Input evidence that has not caught up to the clause's
-                // arity cannot bind its params. Like an absent capture,
-                // incomplete evidence yields no evidence — the analysis
-                // re-runs when the joined inputs grow. Never `any`.
-                if clause.params.len() > clause_inputs.len() {
-                    continue;
-                }
-                let mut values = SemanticValues {
-                    row: row_entry.clone(),
-                    ..SemanticValues::default()
-                };
-                for ((value, ty), entered) in clause
-                    .params
-                    .iter()
-                    .copied()
-                    .zip(clause_inputs.iter().cloned())
-                    .zip(row_entry.iter().copied())
-                {
-                    values.bind_input(world.types_mut(), value, ty, entered);
-                }
-                for argument in &clause.arguments {
-                    let ty = super::super::dispatch_reachability::project_subject(
-                        world.types_mut(),
-                        &entry_dispatch,
-                        clause_inputs,
-                        &[],
-                        argument.subject,
-                    );
-                    values.insert(argument.parameter, ty);
-                }
-                merge_value_types(world, &mut value_types, &values);
-                let clause_return = analyze_entry(
-                    world,
-                    tel,
-                    entries.as_slice(),
-                    clause.entry,
-                    values,
-                    &mut walks,
-                    &mut value_types,
-                    &mut analysis_calls,
-                    activation,
-                    &mut walk,
-                )?;
+                let clause_return = analyze_paths(world, &mut walk, paths.clone(), |world, walk, clause_inputs| {
+                    // Input evidence that has not caught up to the clause's
+                    // arity cannot bind its params. Like an absent capture,
+                    // incomplete evidence yields no evidence — the analysis
+                    // re-runs when the joined inputs grow. Never `any`.
+                    if clause.params.len() > clause_inputs.len() {
+                        return Ok(None);
+                    }
+                    let mut values = SemanticValues {
+                        row: row_entry.clone(),
+                        ..SemanticValues::default()
+                    };
+                    for ((value, ty), entered) in clause
+                        .params
+                        .iter()
+                        .copied()
+                        .zip(clause_inputs.iter().cloned())
+                        .zip(row_entry.iter().copied())
+                    {
+                        values.bind_input(world.types_mut(), value, ty, entered);
+                    }
+                    for argument in &clause.arguments {
+                        let ty = super::super::dispatch_reachability::project_subject(
+                            world.types_mut(),
+                            &entry_dispatch,
+                            &clause_inputs,
+                            &[],
+                            argument.subject,
+                        );
+                        values.insert(argument.parameter, ty);
+                    }
+                    merge_value_types(world, &mut value_types, &values);
+                    analyze_entry(
+                        world,
+                        tel,
+                        entries.as_slice(),
+                        clause.entry,
+                        values,
+                        &mut walks,
+                        &mut value_types,
+                        &mut analysis_calls,
+                        activation,
+                        walk,
+                    )
+                })?;
                 if clause_return.is_some_and(|ty| !world.types().is_empty(&ty)) {
                     answering_clauses.push(*clause_id);
                 }
                 return_evidence = join_evidence(world, return_evidence, clause_return);
             }
         }
-        judge_map_bases(world, tel, std::mem::take(&mut walks.map_bases))?;
+        judge_map_bases(world, std::mem::take(&mut walks.map_bases))?;
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
     for columns in &input_rows {
-        if let Some(contract_return_ty) = activation_contract_return(world, tel, function, columns, walk.uses)? {
+        if let Some(contract_return_ty) = activation_contract_return(world, function, columns, walk.uses)? {
             return_evidence = if is_extern {
                 // An extern's declaration is its only witness: the contract
                 // applied to this row IS the return, not a refinement of a
@@ -625,7 +674,7 @@ pub(super) fn analyze_activation(
     if !walk.withholds_return() {
         let return_changed = super::super::drive::ExecutionContext::new(world, tel)
             .define_activation_return(activation, return_evidence)
-            .map_err(|diverged| emit_return_did_not_converge(tel, world, function, diverged))?;
+            .map_err(|diverged| emit_return_did_not_converge(world, function, diverged))?;
         let return_fact = FactKey::ReturnType(activation.clone());
         outputs.push(return_fact.clone());
         if return_changed {
@@ -841,7 +890,7 @@ fn analyze_entry(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, FatalError> {
+) -> Result<Option<Ty>, WalkStop> {
     // What this walk finds depends only on the entry and the scope flowing
     // in. A join reached again with the same scope answers with the same
     // evidence it already recorded -- walking it again would record nothing
@@ -878,7 +927,7 @@ fn apply_steps(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<(), FatalError> {
+) -> Result<(), WalkStop> {
     for step in steps {
         apply_step(world, step, values, calls, activation, walk)?;
     }
@@ -893,7 +942,7 @@ fn apply_step(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<(), FatalError> {
+) -> Result<(), WalkStop> {
     let mut used = Vec::new();
     super::super::body::step_used_values(step, &mut used);
     let step_saw_unknown = values.any_unknown(used);
@@ -913,7 +962,7 @@ fn apply_step_evidence(
     values: &mut SemanticValues,
     _calls: &mut Vec<CallEmission>,
     _activation: &ActivationKey,
-) -> Result<(), FatalError> {
+) -> Result<(), WalkStop> {
     match step {
         LoweredStep::Const { value, literal } => {
             let literal_ty = literal_term_ty(world, literal);
@@ -1289,7 +1338,6 @@ fn callee_function(callee: &DirectCallee, emission: Option<&CallEmission>) -> Op
 #[allow(clippy::too_many_arguments)]
 fn narrow_forwarded_read(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
     callsite: CallSiteId,
     emission: Option<&CallEmission>,
@@ -1298,7 +1346,7 @@ fn narrow_forwarded_read(
     values: &SemanticValues,
     call_return: CallReturn,
     uses: &mut UseCollector,
-) -> Result<CallReturn, FatalError> {
+) -> Result<CallReturn, WalkStop> {
     let CallReturn::Known(ty) = call_return else {
         return Ok(call_return);
     };
@@ -1336,13 +1384,7 @@ fn narrow_forwarded_read(
             && !world.types().is_empty(&tuple)
             && !world.is_bootstrap(world.function_definition(activation.function).0.owner);
         if judged {
-            return Err(emit_field_past_every_arity(
-                tel,
-                world,
-                &tuple,
-                *written,
-                callsite.span(),
-            ));
+            return Err(emit_field_past_every_arity(world, &tuple, *written, callsite.span()));
         }
         return Ok(call_return);
     }
@@ -1350,16 +1392,9 @@ fn narrow_forwarded_read(
     Ok(CallReturn::Known(narrowed))
 }
 
-fn emit_field_past_every_arity(
-    tel: &impl crate::telemetry::Telemetry,
-    world: &World,
-    tuple: &Ty,
-    index: i64,
-    span: Span,
-) -> FatalError {
+fn emit_field_past_every_arity(world: &World, tuple: &Ty, index: i64, span: Span) -> WalkStop {
     let observed = world.types().display_for_diag(tuple);
-    emit_job_diagnostic(
-        tel,
+    WalkStop::failed(
         Diagnostic::error(
             codes::SPEC_VIOLATION,
             format!("field {index} lies outside every tuple the argument can be, {observed}"),
@@ -1382,6 +1417,54 @@ fn join_call_return(world: &mut World, a: CallReturn, b: CallReturn) -> CallRetu
     }
 }
 
+/// The paths that reach each outcome, in outcome order. Reachability yields one
+/// row per path -- a clause `%{b: b}` is missed by non-maps and by maps
+/// without `b` -- and every path of one outcome binds the same clause.
+fn outcome_paths(outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>) -> Vec<(OutcomeId, Vec<Vec<Ty>>)> {
+    let mut grouped: Vec<(OutcomeId, Vec<Vec<Ty>>)> = Vec::new();
+    for (outcome, roots) in outcome_inputs {
+        match grouped.last_mut() {
+            Some((last, paths)) if *last == outcome => paths.push(roots),
+            _ => grouped.push((outcome, vec![roots])),
+        }
+    }
+    grouped
+}
+
+/// Analyzes one outcome's clause once per path that reaches it, and judges a
+/// spec violation on the outcome as a whole: the call is refused only when
+/// every path refuses it, because the clause body sees all of its paths at
+/// once. A path that refuses stops there and contributes nothing further.
+fn analyze_paths(
+    world: &mut World,
+    walk: &mut SemanticWalk,
+    mut paths: Vec<Vec<Ty>>,
+    mut analyze: impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<Option<Ty>, WalkStop>,
+) -> Result<Option<Ty>, WalkStop> {
+    if paths.len() == 1 {
+        return analyze(world, walk, paths.remove(0));
+    }
+    let mut joined = None;
+    let mut survivors = 0;
+    let mut refusal = None;
+    for path in paths {
+        match analyze(world, walk, path) {
+            Ok(ty) => {
+                survivors += 1;
+                joined = join_evidence(world, joined, ty);
+            }
+            Err(WalkStop::Refused(diagnostic)) => {
+                refusal.get_or_insert(diagnostic);
+            }
+            Err(stop) => return Err(stop),
+        }
+    }
+    match refusal {
+        Some(diagnostic) if survivors == 0 => Err(WalkStop::Refused(diagnostic)),
+        _ => Ok(joined),
+    }
+}
+
 /// Analyze one entry reached as a plain branch (no delivered value).
 #[allow(clippy::too_many_arguments)]
 fn analyze_branch(
@@ -1396,7 +1479,7 @@ fn analyze_branch(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, FatalError> {
+) -> Result<Option<Ty>, WalkStop> {
     let scope = entry_scope(entries, entry_id, values, None, params);
     analyze_entry(
         world,
@@ -1432,7 +1515,7 @@ fn analyze_tail(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, FatalError> {
+) -> Result<Option<Ty>, WalkStop> {
     match tail {
         LoweredTail::Value { value, dest } => deliver_tail_value(
             world,
@@ -1483,7 +1566,6 @@ fn analyze_tail(
             };
             let call_return = narrow_forwarded_read(
                 world,
-                tel,
                 activation,
                 *callsite,
                 emission.as_ref(),
@@ -1639,42 +1721,44 @@ fn analyze_tail(
                 walks.raised.push(input_tys[0]);
             }
             let mut merged = None;
-            for (outcome, refined_inputs) in reachability.outcome_inputs {
+            for (outcome, paths) in outcome_paths(reachability.outcome_inputs) {
                 let edge = dispatch.outcome(outcome);
                 let arm_entry = edge.target;
-                let params = edge
-                    .arguments
-                    .iter()
-                    .map(|argument| {
-                        (
-                            argument.parameter,
-                            super::super::dispatch_reachability::project_subject(
-                                world.types_mut(),
-                                &dispatch.plan,
-                                &refined_inputs,
-                                &pins,
-                                argument.subject,
-                            ),
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let mut refined_values = values.clone();
-                for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
-                    refined_values.narrow(world.types_mut(), input, ty);
-                }
-                let arm_ty = analyze_branch(
-                    world,
-                    tel,
-                    entries,
-                    arm_entry,
-                    &refined_values,
-                    &params,
-                    walks,
-                    value_types,
-                    calls,
-                    activation,
-                    walk,
-                )?;
+                let arm_ty = analyze_paths(world, walk, paths, |world, walk, refined_inputs| {
+                    let params = edge
+                        .arguments
+                        .iter()
+                        .map(|argument| {
+                            (
+                                argument.parameter,
+                                super::super::dispatch_reachability::project_subject(
+                                    world.types_mut(),
+                                    &dispatch.plan,
+                                    &refined_inputs,
+                                    &pins,
+                                    argument.subject,
+                                ),
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    let mut refined_values = values.clone();
+                    for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
+                        refined_values.narrow(world.types_mut(), input, ty);
+                    }
+                    analyze_branch(
+                        world,
+                        tel,
+                        entries,
+                        arm_entry,
+                        &refined_values,
+                        &params,
+                        walks,
+                        value_types,
+                        calls,
+                        activation,
+                        walk,
+                    )
+                })?;
                 merged = join_evidence(world, merged, arm_ty);
             }
             let Some(miss_entry) = dispatch.miss_entry.filter(|_| fail_reachable) else {
@@ -1701,37 +1785,39 @@ fn analyze_tail(
             let mut merged = None;
             let pins = pinned_tys(values, &receive.bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &receive.dispatch, &[any], &pins);
-            for (outcome, refined_inputs) in reachability.outcome_inputs {
+            for (outcome, paths) in outcome_paths(reachability.outcome_inputs) {
                 let edge = receive.outcomes.get(outcome.0 as usize).expect("winning receive edge");
-                let clause_params = edge
-                    .arguments
-                    .iter()
-                    .map(|argument| {
-                        (
-                            argument.parameter,
-                            super::super::dispatch_reachability::project_subject(
-                                world.types_mut(),
-                                &receive.dispatch,
-                                &refined_inputs,
-                                &pins,
-                                argument.subject,
-                            ),
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let clause_ty = analyze_branch(
-                    world,
-                    tel,
-                    entries,
-                    edge.target,
-                    values,
-                    &clause_params,
-                    walks,
-                    value_types,
-                    calls,
-                    activation,
-                    walk,
-                )?;
+                let clause_ty = analyze_paths(world, walk, paths, |world, walk, refined_inputs| {
+                    let clause_params = edge
+                        .arguments
+                        .iter()
+                        .map(|argument| {
+                            (
+                                argument.parameter,
+                                super::super::dispatch_reachability::project_subject(
+                                    world.types_mut(),
+                                    &receive.dispatch,
+                                    &refined_inputs,
+                                    &pins,
+                                    argument.subject,
+                                ),
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    analyze_branch(
+                        world,
+                        tel,
+                        entries,
+                        edge.target,
+                        values,
+                        &clause_params,
+                        walks,
+                        value_types,
+                        calls,
+                        activation,
+                        walk,
+                    )
+                })?;
                 merged = join_evidence(world, merged, clause_ty);
             }
             if let Some(after) = &receive.after {
@@ -1832,7 +1918,7 @@ fn deliver_tail_value(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, FatalError> {
+) -> Result<Option<Ty>, WalkStop> {
     // The value may have picked up its unknown mark anywhere upstream in
     // this entry's steps, not only at a call tail, so a plain `Value` tail
     // delivering it flags the run too.
@@ -1883,7 +1969,7 @@ fn deliver_call_return(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, FatalError> {
+) -> Result<Option<Ty>, WalkStop> {
     let delivered_ty = match call_return {
         CallReturn::Known(ty) => ty,
         CallReturn::Awaited => {
@@ -1973,7 +2059,7 @@ fn resolve_direct_call(
     function: FunctionId,
     arg_types: Vec<Ty>,
     uses: &mut UseCollector,
-) -> Result<(Option<CallEmission>, CallReturn), FatalError> {
+) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
     // A proven-empty argument type is a real fact: no value can reach this
     // call, the path is dead. (Absence cannot arrive here — an unresolved
     // upstream call already short-circuited the path.) A call that never
@@ -2015,7 +2101,7 @@ fn resolve_module_value_call(
     function: &str,
     arg_types: Vec<Ty>,
     uses: &mut UseCollector,
-) -> Result<(Option<CallEmission>, CallReturn), FatalError> {
+) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
     if callee_has_no_inhabitants(world.types(), module_ty) || arg_types.iter().any(|arg| world.types().is_empty(arg)) {
         return Ok((None, CallReturn::Known(none_ty(world))));
     }
@@ -2036,7 +2122,6 @@ fn resolve_module_value_call(
     }
     let receiver = module_value_receiver(
         world,
-        tel,
         caller,
         module_ty,
         function,
@@ -2070,7 +2155,6 @@ fn resolve_module_value_call(
         } else {
             Some(plan_direct_call(
                 world,
-                tel,
                 caller,
                 callee,
                 arg_types.clone(),
@@ -2154,18 +2238,17 @@ struct ModuleValueReceiver {
 #[allow(clippy::too_many_arguments)]
 fn module_value_receiver(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     caller: &ActivationKey,
     module_ty: Ty,
     function: &str,
     arity: usize,
     call_span: Span,
     uses: &mut UseCollector,
-) -> Result<Option<ModuleValueReceiver>, FatalError> {
+) -> Result<Option<ModuleValueReceiver>, WalkStop> {
     let any_atom = world.types_mut().atom();
     let atoms = world.types_mut().intersect(module_ty, any_atom);
     if world.types().is_empty(&atoms) {
-        return Err(emit_never_a_module(tel, world, module_ty, function, arity, call_span));
+        return Err(emit_never_a_module(world, module_ty, function, arity, call_span));
     }
     let listed = world.types().atom_literals(&atoms);
     let ModuleCallees {
@@ -2183,7 +2266,7 @@ fn module_value_receiver(
         nameable
     } else {
         ModuleCallees {
-            callees: listed_module_callees(world, tel, caller, listed, function, arity, call_span)?,
+            callees: listed_module_callees(world, caller, listed, function, arity, call_span)?,
             modules_without: Vec::new(),
         }
     };
@@ -2206,13 +2289,12 @@ fn module_value_receiver(
 /// beside the atom type that selects it.
 fn listed_module_callees(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     caller: &ActivationKey,
     atoms: Vec<String>,
     function: &str,
     arity: usize,
     call_span: Span,
-) -> Result<Vec<(Ty, FunctionId)>, FatalError> {
+) -> Result<Vec<(Ty, FunctionId)>, WalkStop> {
     let requester = InterfaceRequester {
         owner: world.function_definition(caller.function).0.owner,
         module: world.function_module(caller.function),
@@ -2222,13 +2304,13 @@ fn listed_module_callees(
         .into_iter()
         .map(|atom| {
             let Some(name) = ModuleName::from_atom_name(&atom) else {
-                return Err(emit_atom_names_no_module(tel, &atom, function, arity, call_span));
+                return Err(emit_atom_names_no_module(&atom, function, arity, call_span));
             };
             let module = world.reference_module(name);
             world.note_module_reference_expectation(module, requester.clone());
             let callee = world
                 .module_public_function(module, function, arity, requester.clone())
-                .map_err(|diagnostic| emit_job_diagnostic(tel, *diagnostic))?;
+                .map_err(|diagnostic| WalkStop::failed(*diagnostic))?;
             Ok((world.types_mut().atom_lit(&atom), callee))
         })
         .collect()
@@ -2331,31 +2413,20 @@ fn every_module_callee_ready(
 }
 
 /// The receiver of `m.f(a)` holds no atom, so it is never a module.
-fn emit_never_a_module(
-    tel: &impl crate::telemetry::Telemetry,
-    world: &World,
-    module_ty: Ty,
-    function: &str,
-    arity: usize,
-    span: Span,
-) -> FatalError {
+fn emit_never_a_module(world: &World, module_ty: Ty, function: &str, arity: usize, span: Span) -> WalkStop {
     let shown = world.types().display_for_diag(&module_ty);
     let message = format!("call to `{function}/{arity}` on a value of type `{shown}`, which is never a module");
-    emit_job_diagnostic(
-        tel,
-        Diagnostic::error(codes::MODULE_VALUE_CALL, message, span).with_label("a module is an atom"),
-    )
+    WalkStop::failed(Diagnostic::error(codes::MODULE_VALUE_CALL, message, span).with_label("a module is an atom"))
 }
 
 /// A return that climbed `RETURN_ASCENT_BOUND` rounds without repeating
 /// itself. The compile stops here rather than settle on a type the program
 /// never earned.
 fn emit_return_did_not_converge(
-    tel: &impl crate::telemetry::Telemetry,
     world: &World,
     function: FunctionId,
     diverged: crate::compiler2::semantic::ReturnDiverged,
-) -> FatalError {
+) -> WalkStop {
     let denotation = world.function_ref(function);
     let name = match world.module_name(denotation.module) {
         Some(module) => format!("{module}.{}/{}", denotation.display_name(), denotation.arity),
@@ -2367,21 +2438,15 @@ fn emit_return_did_not_converge(
          and had reached `{reached}`",
         crate::compiler2::semantic::RETURN_ASCENT_BOUND,
     );
-    emit_job_diagnostic(
-        tel,
-        Diagnostic::error(codes::TYPE_RETURN_DID_NOT_CONVERGE, message, Span::DUMMY),
-    )
+    WalkStop::failed(Diagnostic::error(
+        codes::TYPE_RETURN_DID_NOT_CONVERGE,
+        message,
+        Span::DUMMY,
+    ))
 }
 
-fn emit_atom_names_no_module(
-    tel: &impl crate::telemetry::Telemetry,
-    atom: &str,
-    function: &str,
-    arity: usize,
-    span: Span,
-) -> FatalError {
-    emit_job_diagnostic(
-        tel,
+fn emit_atom_names_no_module(atom: &str, function: &str, arity: usize, span: Span) -> WalkStop {
+    WalkStop::failed(
         Diagnostic::error(
             codes::MODULE_VALUE_CALL,
             format!("call to `{function}/{arity}` on the atom `:{atom}`, which names no module"),
@@ -2418,7 +2483,7 @@ fn merge_value_types(world: &mut World, merged: &mut ValueTypes, observed: &Sema
     }
 }
 
-fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Result<Vec<CallEmission>, FatalError> {
+fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Result<Vec<CallEmission>, WalkStop> {
     let mut order = Vec::new();
     let mut grouped = HashMap::<CallSiteKey, CallEmission>::default();
     for call in calls {
@@ -2451,11 +2516,7 @@ fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Resul
 /// summary agrees with the value type the same rows produce.
 /// Activation contributions retain the original walked rows; the joined
 /// transport surface is not another call and supplies no new input evidence.
-fn merge_call_emission(
-    world: &mut World,
-    current: &mut CallEmission,
-    observed: CallEmission,
-) -> Result<(), FatalError> {
+fn merge_call_emission(world: &mut World, current: &mut CallEmission, observed: CallEmission) -> Result<(), WalkStop> {
     current.unnamed_return = join_evidence(world, current.unnamed_return, observed.unnamed_return);
     match (&mut current.resolution, observed.resolution) {
         (CallSiteResolution::Resolved(current_summary), CallSiteResolution::Resolved(observed_summary)) => {
@@ -2482,7 +2543,7 @@ fn resolve_function_call(
     input_types: Vec<Ty>,
     call_span: Span,
     uses: &mut UseCollector,
-) -> Result<ResolvedCall, FatalError> {
+) -> Result<ResolvedCall, WalkStop> {
     if let Some(callback) = world.protocol_callback(function) {
         return resolve_protocol_call(
             world,
@@ -2495,7 +2556,7 @@ fn resolve_function_call(
             uses,
         );
     }
-    match plan_direct_call(world, tel, caller, function, input_types, call_span, uses)? {
+    match plan_direct_call(world, caller, function, input_types, call_span, uses)? {
         DirectCallPlan::Done(resolved) => Ok(resolved),
         DirectCallPlan::Keyed(keyed) => Ok(prepare_keyed_call(world, uses, caller, keyed)),
     }
@@ -2520,13 +2581,12 @@ enum DirectCallPlan {
 /// plans every one before it prepares any.
 fn plan_direct_call(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     caller: &ActivationKey,
     function: FunctionId,
     input_types: Vec<Ty>,
     call_span: Span,
     uses: &mut UseCollector,
-) -> Result<DirectCallPlan, FatalError> {
+) -> Result<DirectCallPlan, WalkStop> {
     let origin = CallOrigin {
         caller: caller.function,
         span: call_span,
@@ -2557,7 +2617,7 @@ fn plan_direct_call(
     };
     let caller_owner = world.function_definition(caller.function).0.owner;
     let (input_types, applied_contract) =
-        refine_function_call_surface(world, tel, function, input_types, caller_owner, call_span)?;
+        refine_function_call_surface(world, function, input_types, caller_owner, call_span)?;
     let contract_return_ty = applied_contract_return(applied_contract);
     if shape == CalleeShape::Boundary {
         // The provider boundary is the public dynamic edge: `any` is earned
@@ -2686,7 +2746,7 @@ fn resolve_protocol_call(
     input_types: Vec<Ty>,
     call_span: Span,
     uses: &mut UseCollector,
-) -> Result<ResolvedCall, FatalError> {
+) -> Result<ResolvedCall, WalkStop> {
     // VERDICT (fz-rh2.17.5.9): body readiness, not interface visibility.
     // Defining the protocol module is what registers its callbacks and
     // publishes ProtocolDispatch — the precise fact read just below. This
@@ -2785,7 +2845,7 @@ fn resolve_protocol_call(
         let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, *overlap);
         let caller_owner = world.function_definition(caller.function).0.owner;
         let (refined_inputs, _) =
-            refine_function_call_surface(world, tel, selected.function, refined_inputs, caller_owner, call_span)?;
+            refine_function_call_surface(world, selected.function, refined_inputs, caller_owner, call_span)?;
         keyed &= world.require_call_key_facts(caller.root, selected.function, &refined_inputs, uses);
     }
     if !keyed {
@@ -2801,7 +2861,7 @@ fn resolve_protocol_call(
         let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, overlap);
         let caller_owner = world.function_definition(caller.function).0.owner;
         let (refined_inputs, applied_contract) =
-            refine_function_call_surface(world, tel, selected.function, refined_inputs, caller_owner, call_span)?;
+            refine_function_call_surface(world, selected.function, refined_inputs, caller_owner, call_span)?;
         let contract_return_ty = applied_contract_return(applied_contract);
         if !world.require_call_key_facts(caller.root, selected.function, &refined_inputs, uses) {
             return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
@@ -2947,7 +3007,7 @@ fn resolve_closure_call(
     callee_ty: Ty,
     arg_types: Vec<Ty>,
     uses: &mut UseCollector,
-) -> Result<(Option<CallEmission>, CallReturn), FatalError> {
+) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
     let key = CallSiteKey {
         activation: caller.clone(),
         callsite,
@@ -3166,12 +3226,11 @@ fn require_direct_call_prerequisites(
 /// `require_function_contract`, so nothing here waits or reads.
 fn refine_function_call_surface(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
     input_types: Vec<Ty>,
     caller_owner: SourceOwner,
     violation_span: Span,
-) -> Result<RefinedCallSurface, FatalError> {
+) -> Result<RefinedCallSurface, WalkStop> {
     if !world.function_declares_contract(function) {
         return Ok((input_types, None));
     }
@@ -3183,7 +3242,8 @@ fn refine_function_call_surface(
         && function_contract_is_enforced(world, function, caller_owner)
         && spec_violation_is_actionable(world, &input_types)
     {
-        return Err(emit_spec_violation(tel, world, function, &input_types, violation_span));
+        let violation = spec_violation(world, function, &input_types, violation_span);
+        return Err(WalkStop::Refused(Box::new(violation)));
     }
     let refined_inputs = instantiate_open_inputs(
         world,
@@ -3242,11 +3302,10 @@ fn column_is_judgeable(types: &Types, column: &Ty, any: &Ty) -> bool {
 
 fn activation_contract_return(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
     input_types: &[Ty],
     uses: &mut UseCollector,
-) -> Result<Option<Ty>, FatalError> {
+) -> Result<Option<Ty>, WalkStop> {
     let (source, surface) = world.function_definition(function);
     let violation_span = surface.span;
     let caller_owner = source.owner;
@@ -3254,7 +3313,7 @@ fn activation_contract_return(
         return Ok(None);
     }
     let (_, applied_contract) =
-        refine_function_call_surface(world, tel, function, input_types.to_vec(), caller_owner, violation_span)?;
+        refine_function_call_surface(world, function, input_types.to_vec(), caller_owner, violation_span)?;
     let declared = applied_contract_return(applied_contract);
     Ok(declared.map(|declared| match surface_reads(world, function) {
         Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
@@ -3286,11 +3345,7 @@ fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {
 /// The verdict on every map update the walk reached, once the walk has seen
 /// every scope that reaches it. An error is loud and stops the compile; a
 /// warning is noted once and the program runs as Elixir would run it.
-fn judge_map_bases(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    mut observed: Vec<BaseObservation>,
-) -> Result<(), FatalError> {
+fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>) -> Result<(), WalkStop> {
     observed.sort_by_key(|base| {
         (
             base.site.span.source_version.as_u32(),
@@ -3298,30 +3353,25 @@ fn judge_map_bases(
             base.site.span.end,
         )
     });
-    let mut refused = None;
+    let mut refused = Vec::new();
     for base in &observed {
         match base.verdict() {
             BaseVerdict::Silent => {}
             BaseVerdict::Warn => world.note_warning_once(maybe_not_a_map_warning(&base.site)),
             BaseVerdict::Error => {
                 let shown = base.shown.expect("an update judged on a base it saw");
-                refused = Some(emit_job_diagnostic(
-                    tel,
-                    not_a_map_error(world.types(), &base.site, &shown),
-                ));
+                refused.push(not_a_map_error(world.types(), &base.site, &shown));
             }
         }
     }
-    refused.map_or(Ok(()), Err)
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(WalkStop::Failed(refused))
+    }
 }
 
-fn emit_spec_violation(
-    tel: &impl crate::telemetry::Telemetry,
-    world: &mut World,
-    function: FunctionId,
-    input_types: &[Ty],
-    span: Span,
-) -> FatalError {
+fn spec_violation(world: &mut World, function: FunctionId, input_types: &[Ty], span: Span) -> Diagnostic {
     let (contract, types) = world
         .function_contract_and_types_mut(function)
         .expect("a violated contract is present");
@@ -3333,19 +3383,16 @@ fn emit_spec_violation(
         .collect::<Vec<_>>()
         .join(", ");
     let domain = domain_rows.join(" | ");
-    emit_job_diagnostic(
-        tel,
-        Diagnostic::error(
-            codes::SPEC_VIOLATION,
-            format!(
-                "call to `{}/{}` violates its @spec for arguments ({observed}); the declared domain is ({domain})",
-                function_ref.display_name(),
-                function_ref.arity,
-            ),
-            span,
-        )
-        .with_label("no declared @spec accepts these arguments"),
+    Diagnostic::error(
+        codes::SPEC_VIOLATION,
+        format!(
+            "call to `{}/{}` violates its @spec for arguments ({observed}); the declared domain is ({domain})",
+            function_ref.display_name(),
+            function_ref.arity,
+        ),
+        span,
     )
+    .with_label("no declared @spec accepts these arguments")
 }
 
 /// A column is open when its observed type still carries a type variable that
@@ -3592,7 +3639,7 @@ fn merge_call_targets(
     world: &mut World,
     current: &mut Vec<CallTargetSummary>,
     observed: Vec<CallTargetSummary>,
-) -> Result<(), FatalError> {
+) -> Result<(), WalkStop> {
     for observed_target in observed {
         if let Some(current_target) = current
             .iter_mut()
@@ -3614,7 +3661,7 @@ fn merge_call_targets(
         current.push(observed_target);
     }
     if current.is_empty() {
-        return Err(FatalError);
+        return Err(FatalError.into());
     }
     Ok(())
 }
