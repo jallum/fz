@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:06:34Z",
+  "description": "User-agreed design (2026-11-29, in Make Distiller Fast's session; handed to the Coordinator for construction). Full proposal, measured costs, file:line inventory and removal ledger: /Users/j5n/Workspace/fz-distill-hunt/epic7/counters.proposal.md (facts at develop becef3cad).\n\nDecision (user):\n- One flag, --count memory|all, given the same way on interp, run and build. A built binary keeps the choice it was built with.\n- Off: generated code emits no counter increments; the runtime's memory counting goes through a nil-checked hook on the node (load and branch per runtime allocation, nothing else).\n- A switched-off counter reads :disabled in System.alloc_stats() and \"disabled\" in telemetry, never 0; arithmetic on it raises.\n- Scheduling counters (reductions, yields, parks, destructors, raises) stay always on.\n- Cost when on is accepted.\n- Reuse is counted at the generated call site (a hit returns the same reference), so the runtime's RuntimeReuseCounts goes away. Verify the fz_list_reuse_or_* variants behave the same way before building.\n\nSpec change: System.alloc_stats/0 (lib/system.fz:90) becomes %{atom =\u003e integer | :disabled}. The builder sends \"intends to touch lib/system.fz: alloc_stats/0\" to Elixir Parity (spec steward) and the Coordinator before building.\n\nRemoval ledger: RuntimeReuseCounts and its hit/miss calls (ir_runtime.rs); every unconditional runtime memory-count write, which becomes a hook call; every generated counter increment when memory is off. Kept: the scheduling counters.\n\nSurvey to forward when it lands (MDF): which keys each of the 71 alloc_stats fixtures reads, the fixture-option mechanism, flag plumbing on three paths, interpreter counting, run-end readers. Every fixture that reads a memory counter switches memory on.\n\nDone when: a four-arm bench A/B on ssh bench, judged on cycles, parse-only and distiller, outputs equal to Elixir's, same -o path: (1) develop; (2) memory off; (3) memory on; (4) counting removed entirely, the floor. The page states the off cost against the floor (predicted about 2 instructions per runtime allocation, 0.15% of parse-only) and the on cost against develop. Fixtures pass on interp, run and build; a fixture reading a memory key with memory off gets :disabled, proven by a test. Docs: lib/system.fz's alloc_stats doc, .agent/docs (telemetry, allocation sites), and the guides that describe alloc_stats or the site counters.\n\nOwner: GC (owns the allocation-site counters, fz-9x7.37, and the runtime heap). Reviewer and bench-number source: Make Distiller Fast. Overlap: #1169 touches ir_runtime.rs and process.rs (B\u0026C); stack on it or rebase after it merges. Walk through intent with the user before building.",
+  "id": "fz-9x7.76",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "Memory counters are opt-in behind one flag, and a switched-off counter reads :disabled",
+  "type": "task",
+  "updated_at": "2026-11-29T20:06:34Z"
+}
