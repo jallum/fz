@@ -1,8 +1,7 @@
 {
   "assignee": "fz-engine",
   "blocked_by": [
-    "fz-9zq.35",
-    "fz-9zq.45"
+    "fz-9zq.35"
   ],
   "blocks": [],
   "created": "2026-11-29T01:35:11Z",
@@ -14,5 +13,5 @@
   "status": "in_progress",
   "title": "A recursive escape over tuples and lists of an opaque value does not finish compiling",
   "type": "bug",
-  "updated_at": "2026-11-29T02:23:52Z"
+  "updated_at": "2026-11-29T03:05:03Z"
 }
