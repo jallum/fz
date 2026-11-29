@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T23:42:16Z",
+  "description": "Owner: Elixir Parity. Handed off by the user (2026-11-29, relayed by EP): link these tickets into an epic.\nGoal: every lib spec is at least as precise as Elixir/OTP's and is checked against its body.\nSignal: fz-5bq.3, .4, .6 and .7 land with no pin rise that is not explained line by line.\nOverview page: https://claude.ai/artifact/Jf8DRy4ezq7L8wTwnmvbo1. Patches and repros for shelved proposals: /Users/j5n/Workspace/fz-parity-shelf/.\nMechanics: members keep their current parents (bw close cascades to children, so no reparenting); they are linked to this epic by dependency (each member blocks the epic).\nMembers: building: fz-5bq.13, fz-sc8.355; ready: fz-sc8.361, .358, .356, .357, .348; other owners: fz-sc8.359, .360 (Callables), fz-9x7.79 (GC), fz-9zq.39 (BH); shelved by the user 2026-11-29: fz-5bq.12, .14, .15, .16, .4, fz-mue.154, fz-ep5.7; later narrowing: fz-5bq.3, .6, .7, .11; housekeeping: fz-w0l (reproduce or close after fz-sc8.354).\nEdges: 359 -\u003e 354; 5bq.12 -\u003e 360 -\u003e 354; 354 -\u003e 5bq.4; 9x7.79 -\u003e 5bq.4 (soft: only fixture 01164's +1 alloc); 5bq.13 and sc8.355 -\u003e 5bq.15; 5bq.15 -\u003e 5bq.3, .6, .7, .4 (ordering choice: each narrowed spec is checked against its body); 9zq.39 -\u003e 5bq.16; 354 -\u003e w0l; 5bq.12 -\u003e fz-mue.155's re-bench (JSON).",
+  "id": "fz-fzm",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Lib says what it returns: any goes, and every bug it hid is fixed in order",
+  "type": "epic",
+  "updated_at": "2026-11-29T23:42:16Z"
+}
