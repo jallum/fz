@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T16:53:01Z",
+  "description": "Found by Readme Claims (fz-0d) on #1157 (fz-wgn.3), 2026-11-29.\n\nDefect: fz_process_exit, fz_process_flag_trap_exit and fz_process_alive returned Rust `bool` while declared `:: boolean`. A boolean extern lane reads the whole 64-bit word (.agent/docs/externs.md: uint64_t, never _Bool). On x86_64 the upper bits are undefined, so a self-exit that did not end the caller read as true: CI x86 panic \"fz_process_unwind: the process has not ended\". aarch64 happened to pass. fz_process_alive (from wgn.1) is on develop latent at runtime/src/ir_runtime.rs:554; #1157 fixes all three and #1161 fixes fz_process_link the same way.\n\nNothing today ties an extern's Rust signature to its fz declaration, so a wrong prototype is silent until a platform shows it.\n\nWhat: make the agreement correct by construction, e.g. a compile-time table generated from (or checked against) the lib extern declarations, or a test that refuses any runtime symbol whose Rust return type does not match its declared lane (`-\u003e bool` on a `:: boolean` symbol is the case seen).\n\nDone when: a deliberately wrong prototype (`-\u003e bool` on a `:: boolean` extern) fails the build or a test on every host, and every current extern passes.\n\nOwner: Bugs and Cleanup.",
+  "id": "fz-sc8.346",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "An extern's Rust return type agrees with its declared lane, by construction",
+  "type": "bug",
+  "updated_at": "2026-11-29T16:53:01Z"
+}
