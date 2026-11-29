@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.70"
+  ],
   "blocks": [],
   "created": "2026-11-29T17:03:27Z",
   "description": "Found by GC while building fz-9x7.70 (PR #1163, 2026-11-29).\n\nGap: the approved fz-9x7.70 fingerprint covers runtime struct offsets and sizes only. Codegen also bakes in source-defined constants (CLOSURE_CODE_OFFSET, CLOSURE_CAPTURES_OFFSET, BITSTRING_*, BINVIEW_BYTES_PTR_OFFSET, STRUCT_HEADER_*_SHIFT, MAP_*_SHIFT, TAG/kind values). They change only by source edit, but a bench arm that edits one (e.g. fz-9x7.71.2's frame kinds) links silently against a mismatched archive.\n\nCorrect by construction: one place codegen and runtime both read these from, covered by the fingerprint.\n\nDone when: editing any such constant on one side only is refused at link/start with both fingerprints named, as a struct-layout mismatch is.\n\nBoard search: no match. Owner: GC. Builds on fz-9x7.70.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The layout fingerprint covers the value-layout constants codegen bakes in",
   "type": "bug",
-  "updated_at": "2026-11-29T17:03:27Z"
+  "updated_at": "2026-11-29T17:03:29Z"
 }

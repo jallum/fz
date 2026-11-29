@@ -1,7 +1,9 @@
 {
   "assignee": "GC",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9x7.73"
+  ],
   "created": "2026-11-28T19:44:01Z",
   "description": "Found by GC (2026-11-28) while preparing the #1082 bench.\n\nAn AOT binary linked against a runtime archive built from a different struct layout prints nothing and exits 0.\n- GC paired #1069's runtime archive with a newer fz2 by mistake (FZ_AOT_RUNTIME_STATICLIB). GcStats had gained a field, so Process field offsets moved.\n- gc-cells \"ran\" in 22M instructions, with no output and rc=0.\n- FZ_AOT_RUNTIME_STATICLIB is a dev knob, but the failure is silent. A silent rc=0 run reads as a valid measurement, which is exactly the hazard per-arm archive benching runs into.\n\nWhat: a runtime layout fingerprint (for example a hash of the field offsets of the structs compiled code addresses: Process, GcStats, heap headers) that the compiler embeds in the binary and the runtime archive carries, checked at link time or at startup. A mismatch fails loudly, naming both fingerprints.\n\nDone when:\n- a deliberate mismatch fails loudly at link time or startup, with a non-zero exit;\n- matching pairs are unaffected;\n- a test covers the mismatch;\n- no pin rises.\n\nSecond witness (GC, 2026-11-28, fz-9x7.11.11 option R). The mismatch also fails as a SIGSEGV, not only as a silent rc=0.\n- The R archive (runtime with new Heap fields object_tail, cell_tail, resumed, cell_blocks_parked; md5 d13c46b7479d1c657f15d14dac971025) was linked with FZ_AOT_RUNTIME_STATICLIB by an fz2 built from the earlier worktree state (Heap without those fields).\n- Every gc probe and the distiller exited 139 right after the first collection; lldb: EXC_BAD_ACCESS (address=0x4) in fz_fn_72_pump__e4__receive_2.\n- Rebuilding fz2 from the R tree (buildarm.sh) fixed it: all programs exited as on develop, with identical outputs.\n- So a layout mismatch either corrupts silently or crashes in compiled code, depending on which offsets moved; neither names the cause.",
   "id": "fz-9x7.70",
@@ -17,5 +19,5 @@
   "status": "in_progress",
   "title": "An AOT binary linked against a runtime archive of a different layout fails loudly",
   "type": "bug",
-  "updated_at": "2026-11-29T04:29:25Z"
+  "updated_at": "2026-11-29T17:03:29Z"
 }
