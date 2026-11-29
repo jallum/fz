@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.334"
+  ],
   "created": "2026-11-29T04:00:27Z",
   "description": "Found by JSON on #791 (head ec36a6afc on develop 5e4ff518b), 2026-11-28. Now #791's first failure.\n\nSymptom: interp stops in type checking at #791's fixture line 1568, `{start, :undefined} -\u003e {:lists.reverse(start.(acc)), acc}`, with `spec/violation: call to binary_to_float/1 ... (:ok)`.\n\nMechanism:\n- `Record.defrecordp` reads expand to `:erlang.element(i, rec)`, as in Elixir.\n- lib/erlang.fz:153 defines element as `elem(tuple, index - 1)`.\n- fz-sc8.320 (#1119) types elem by forwarding the `reads: :field` extern's arguments. The `index - 1` stops that forwarding, so the read answers the union of all fields, which includes the record's `float: \u0026:erlang.binary_to_float/1` default.\n\nRepro (16 lines, JSON scratchpad q1568/min.fz): with `d = {:d, :undefined, \u0026:erlang.binary_to_float/1}`, `case :erlang.element(2, d) do :undefined -\u003e :none; f -\u003e f.(:ok) end` is refused; the same with `elem(d, 1)` prints `:none`. Elixir prints `:none` for both.\n\nRuled out: put_elem, :erlang.setelement, :maps.fold and tuple scrutinees keep field types. The only variable is :erlang.element versus elem.\n\nFix direction (builder decides): either the field read sees a constant offset of a parameter, or :erlang.element and elem share one definition with no offset between them. fz-sc8.320's title promises :erlang.element/2 too.\n\nDone when: a fixture compares against Elixir on interp/JIT/AOT; #791 passes line 1568; pins move only down; docs updated in the same commit.",
   "id": "fz-sc8.333",
@@ -11,5 +13,5 @@
   "status": "in_progress",
   "title": ":erlang.element/2 at a constant index answers the field's own type, as Kernel.elem/2 does",
   "type": "bug",
-  "updated_at": "2026-11-29T04:01:03Z"
+  "updated_at": "2026-11-29T04:04:32Z"
 }
