@@ -842,3 +842,59 @@ fn a_halt_reports_its_status_and_ends_the_process_past_every_handler_without_a_l
         assert!(process.raised.is_none() && !process.has_delivered_handler());
     });
 }
+
+/// Intent: the line Elixir's command line prints for a main process an exit
+/// signal ended names the main process and words the reason as
+/// `Exception.format_exit/1` does.
+#[test]
+fn a_main_process_ended_by_a_signal_is_worded_as_elixirs_command_line_words_it() {
+    with_process(|process| {
+        declare(process, "Elixir.RuntimeError", &["message"]);
+        let raised = exception(process, "Elixir.RuntimeError", "boom");
+        let error = process.heap.alloc_tuple(&[raised, AnyValue::EmptyList]);
+        let nocatch = process
+            .heap
+            .alloc_tuple(&[atom(process, "nocatch"), atom(process, "t")]);
+        let thrown = process.heap.alloc_tuple(&[nocatch, AnyValue::EmptyList]);
+        let shutdown = process.heap.alloc_tuple(&[atom(process, "shutdown"), AnyValue::Int(3)]);
+        let other = process.heap.alloc_tuple(&[atom(process, "badthing"), AnyValue::Int(1)]);
+        let words = [
+            (atom(process, "bye"), ":bye"),
+            (atom(process, "normal"), "normal"),
+            (atom(process, "shutdown"), "shutdown"),
+            (atom(process, "killed"), "killed"),
+            (shutdown, "shutdown: 3"),
+            (other, "{:badthing, 1}"),
+            (error, "an exception was raised:\n    ** (RuntimeError) boom"),
+            (
+                thrown,
+                "an exception was raised:\n    ** (ErlangError) Erlang error: {:nocatch, :t}",
+            ),
+        ];
+        for (reason, expected) in words {
+            assert_eq!(
+                signalled_main_line(process, reason),
+                format!("** (EXIT from #PID<0.1.0>) {expected}")
+            );
+        }
+    });
+}
+
+/// Intent: a main process an exit signal ends reports it once and fails the
+/// program, whatever the reason: `:normal` and a shutdown are not clean endings
+/// there, as they are when main exits itself.
+#[test]
+fn a_main_process_ended_by_a_signal_reports_it_and_fails_whatever_the_reason() {
+    for reason in ["normal", "shutdown", "bye"] {
+        let (lines, failed) = recording(|process| {
+            let reason = Stored::of(atom(process, reason));
+            process.apply_exit(process.pid, reason);
+        });
+        assert!(failed, "{reason}");
+        assert_eq!(lines.len(), 1, "{reason}");
+        assert!(
+            lines[0].starts_with("** (EXIT from #PID<0.1.0>) "),
+            "{reason}: {lines:?}"
+        );
+    }
+}

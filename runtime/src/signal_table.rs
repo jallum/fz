@@ -1,6 +1,8 @@
 //! A scheduler of plain processes for the tests that drive signals between
-//! them: it runs no code and remembers the signal events it was told about.
+//! them: it runs no code and remembers the signal events it was told about and
+//! the lines its processes reported.
 
+use crate::exec_ctx::ExecCtx;
 use crate::heap::SchemaRegistry;
 use crate::proc_table::ProcTable;
 use crate::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, PidId, Process};
@@ -18,6 +20,18 @@ pub(crate) struct Table {
     node: Rc<Node>,
     schemas: Rc<RefCell<SchemaRegistry>>,
     pub signals: Vec<SignalEvent>,
+    /// The lines the processes reported, as a fault sink receives them. Boxed so
+    /// that the sink's context keeps its address when the table moves.
+    #[allow(clippy::box_collection)]
+    pub reports: Box<Vec<String>>,
+    ctx: Box<ExecCtx>,
+}
+
+unsafe extern "C" fn record_report(context: *mut (), line: *const u8, len: usize) {
+    // SAFETY: the context is the table's `reports`, and the sink is handed `len` bytes at `line`.
+    let reports = unsafe { &mut *(context as *mut Vec<String>) };
+    let line = unsafe { std::slice::from_raw_parts(line, len) };
+    reports.push(String::from_utf8_lossy(line).into_owned());
 }
 
 impl Scheduler for Table {
@@ -46,12 +60,20 @@ impl Scheduler for Table {
 
 impl Table {
     pub fn new() -> Self {
+        let mut reports = Box::new(Vec::new());
+        let ctx = Box::new(ExecCtx {
+            scheduler: &mut *reports as *mut Vec<String> as *mut (),
+            fault: Some(record_report),
+            ..ExecCtx::empty()
+        });
         Self {
             core: SchedulingCore::new(),
             tasks: ProcTable::new(),
             node: Rc::new(Node::empty()),
             schemas: Rc::new(RefCell::new(SchemaRegistry::new())),
             signals: Vec::new(),
+            reports,
+            ctx,
         }
     }
 
@@ -66,7 +88,9 @@ impl Table {
             )
             .expect("a test table has room");
         // SAFETY: the table keeps the process at its address until it exits or the table drops.
-        unsafe { &mut *process }
+        let process = unsafe { &mut *process };
+        process.ctx = &mut *self.ctx;
+        process
     }
 
     /// The process `pid` names, or `None` once it has exited.

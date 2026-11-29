@@ -1,0 +1,26 @@
+#---
+# purpose: "a child that sends :m1, then :m2, then exits is seen by a linked process that traps exits as [:m1, :m2, {:EXIT, child, :bye}]"
+# oracle: self
+# oracle.stamp: d423934d7090ea01
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    Process.flag(:trap_exit, true)
+    child = spawn_link(fn ->
+      send(me, :m1)
+      send(me, :m2)
+      exit(:bye)
+    end)
+    heard =
+      for _ <- 1..3 do
+        receive do
+          {:EXIT, from, reason} -> {:EXIT, from == child, reason}
+          message -> message
+        end
+      end
+    IO.inspect(heard)
+  end
+end
+
+Main.main()

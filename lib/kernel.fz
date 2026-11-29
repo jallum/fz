@@ -813,6 +813,29 @@ defmodule Kernel do
   end
 
   @doc """
+  Starts a process that applies the zero-argument function `fun`, as
+  `spawn/1` does, and links the caller to it from the start; see
+  `Process.link/1`. When the process ends with a reason other than `:normal`,
+  the caller ends with it too, unless it traps exits.
+
+  ## Examples
+
+      Process.flag(:trap_exit, true)
+      pid = Kernel.spawn_link(fn -> exit(:bye) end)
+      receive do
+        {:EXIT, ^pid, reason} -> reason
+      end
+      #=> :bye
+
+  """
+  @spec spawn_link((-> any)) :: pid
+  def spawn_link(fun) do
+    pid = fz_spawn(fun)
+    Process.link(pid)
+    pid
+  end
+
+  @doc """
   Returns the pid of the calling process.
   """
   @spec self() :: pid

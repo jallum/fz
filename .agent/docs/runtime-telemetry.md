@@ -37,7 +37,7 @@ Eleven events matter:
   — the life of one receive-after timer; see [`fz.runtime.timer.*`](#fzruntimetimer).
 - `fz.runtime.send.probe` — one per cross-process send, carrying what the
   sender's probe decided and what it cost.
-- `fz.runtime.signal` — one per monitor, demonitor, down or exit signal, when
+- `fz.runtime.signal` — one per monitor, demonitor, down, link, unlink or exit signal, when
   it is queued on its target and again when the target applies it; see
   [`fz.runtime.signal`](#fzruntimesignal).
 - `fz.runtime.raise` — one per raise, caught or not, before the runtime decides
@@ -415,10 +415,13 @@ signature:    (&SignalEvent)
 ```
 
 `write_line` renders `{"kind", "phase", "from", "to", "ref"}` and, for a handled
-exit signal, `"outcome"`: `kind` is `monitor`, `demonitor`, `down` or `exit`,
+exit signal, `"outcome"`: `kind` is `monitor`, `demonitor`, `down`, `link`,
+`unlink`, `exit` (from `Process.exit/2`) or `link_exit` (the end of a linked
+process),
 `phase` is `sent` or `handled`, `from` and `to` are pids and `ref` is the
-monitor's reference (`null` for an exit signal). `outcome` is what the target
-did with an exit signal (`Process::apply_exit`): `ended` (the target ended),
+monitor's reference (`null` for a link, an unlink or an exit signal). `outcome`
+is what the target did with an exit signal (`Process::apply_exit` or
+`apply_link_exit`): `ended` (the target ended),
 `message` (it traps exits, and `{:EXIT, from, reason}` is its message) or
 `ignored` (`:normal` from another process, or a signal that reached a process
 already ended). A signal to a target that traps exits is never queued: the
@@ -426,7 +429,11 @@ sender sends the message as an ordinary send, so that event is a single
 `handled` with outcome `message` and no `sent`. A process that exits itself
 also logs one `handled` event, from and to the same pid. One `down` signal is sent per
 `:DOWN` message, so the count of `down` sent events is the count of `:DOWN`s. A
-monitor of a process that has ended, and a monitor of oneself, send no signal.
+monitor of a process that has ended, and a monitor of oneself, send no signal;
+nor does a link to a process that has ended, to oneself or to a process already
+linked. One `unlink` signal is sent for each linked process an ending process
+leaves, after the `link_exit` that tells it. `tests/link_test.rs` pins the
+sequence for a link and an unlink, and a trapped linked ending.
 `tests/monitor_test.rs` pins the sequence for a monitor that waits, a demonitor
 and a monitor of an ended process on `run` and `interp`, and
 `tests/exit_signal_test.rs` the outcomes of exit signals and the timer a

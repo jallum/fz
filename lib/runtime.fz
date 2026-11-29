@@ -87,6 +87,7 @@ import Kernel, only: [
   sigil_s: 2,
   sigil_w: 2,
   spawn: 1,
+  spawn_link: 1,
   spawn_monitor: 1,
   struct: 1,
   struct: 2,

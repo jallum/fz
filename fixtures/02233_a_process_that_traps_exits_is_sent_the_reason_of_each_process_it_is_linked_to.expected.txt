@@ -1,0 +1,7 @@
+returning: :normal
+exit(:normal): :normal
+exit(:boom): :boom
+exit(:shutdown): :shutdown
+exit({:shutdown, 1}): {:shutdown, 1}
+exit(:kill): :kill
+still trapping: true

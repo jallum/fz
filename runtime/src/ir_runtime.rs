@@ -548,6 +548,23 @@ pub extern "C" fn fz_process_flush_down(process: *mut Process, reference: u64) {
     crate::monitor::flush_down(unsafe { &mut *process }, reference);
 }
 
+/// `Process.link/1`: the caller is linked to `pid`. Answers `false` when `pid`
+/// has ended and the caller does not trap exits, which the library raises.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_link(process: *mut Process, pid: u64) -> u64 {
+    let ctx = unsafe { process_ctx(process) };
+    (ctx.link.expect("link callback installed"))(process, ctx.scheduler, pid as u32) as u64
+}
+
+/// `Process.unlink/1`: the caller is no longer linked to `pid`.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_process_unlink(process: *mut Process, pid: u64) {
+    let ctx = unsafe { process_ctx(process) };
+    (ctx.unlink.expect("unlink callback installed"))(process, ctx.scheduler, pid as u32);
+}
+
 /// `Process.exit/2`: signal `pid` to exit with the reason. Answers whether the
 /// signal ended the caller itself, which then unwinds.
 #[unsafe(no_mangle)]

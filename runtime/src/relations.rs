@@ -1,8 +1,8 @@
 //! What a process holds toward other processes, and the signals that change it.
 //!
-//! A process that never monitors and is never monitored has no `Relations`:
-//! the record is allocated on first use and a process pays one null check for
-//! it at exit. A request for a relation travels as a [`Signal`] queued on the
+//! A process that never links or monitors and is never linked or monitored has
+//! no `Relations`: the record is allocated on first use and a process pays one
+//! null check for it at exit. A request for a relation travels as a [`Signal`] queued on the
 //! process it names, and that process applies the signal to its own record
 //! when it drains its in-queue, so a record is only ever written by its owner.
 
@@ -27,6 +27,16 @@ pub enum SignalKind {
     /// `from` asks the receiver to exit with this reason, which is stored in
     /// the gift segment the signal travels with.
     Exit(Stored),
+    /// `from` links to the receiver: remember it, and tell it when the receiver
+    /// ends.
+    Link,
+    /// The link between `from` and the receiver is over, because `from`
+    /// unlinked or ended: forget it.
+    Unlink,
+    /// `from`, which the receiver is linked to, ended with this reason, which
+    /// is stored in the gift segment the signal travels with. The reason is an
+    /// ordinary one, `:kill` included: only `Process.exit/2` makes it final.
+    LinkExit(Stored),
 }
 
 impl SignalKind {
@@ -36,14 +46,17 @@ impl SignalKind {
             Self::Demonitor(_) => "demonitor",
             Self::Down(_) => "down",
             Self::Exit(_) => "exit",
+            Self::Link => "link",
+            Self::Unlink => "unlink",
+            Self::LinkExit(_) => "link_exit",
         }
     }
 
-    /// The monitor this signal is about; an exit signal is about none.
+    /// The monitor this signal is about; a link or an exit signal is about none.
     pub fn reference(self) -> Option<MonitorRef> {
         match self {
             Self::Monitor(reference) | Self::Demonitor(reference) | Self::Down(reference) => Some(reference),
-            Self::Exit(_) => None,
+            Self::Exit(_) | Self::Link | Self::Unlink | Self::LinkExit(_) => None,
         }
     }
 }
@@ -77,13 +90,17 @@ pub struct Signal {
     pub from: PidId,
 }
 
-/// The monitors a process holds and the monitors on it, each by reference.
+/// The monitors a process holds and the monitors on it, each by reference, and
+/// the processes it is linked to.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Relations {
     /// The monitors this process holds: reference and the process monitored.
     holds: Vec<(MonitorRef, PidId)>,
     /// The monitors on this process: reference and the process watching.
     watchers: Vec<(MonitorRef, PidId)>,
+    /// The processes this one is linked to, once each, in the order they were
+    /// linked. Both ends of a link record it.
+    links: Vec<PidId>,
 }
 
 impl Relations {
@@ -96,8 +113,46 @@ impl Relations {
             SignalKind::Down(reference) => {
                 self.release(reference);
             }
-            SignalKind::Exit(_) => unreachable!("an exit signal is answered by the process, not its relations"),
+            SignalKind::Link => {
+                self.link(signal.from);
+            }
+            SignalKind::Unlink => {
+                self.unlink(signal.from);
+            }
+            SignalKind::Exit(_) | SignalKind::LinkExit(_) => {
+                unreachable!("an exit signal is answered by the process, not its relations")
+            }
         }
+    }
+
+    /// Whether this process is linked to `pid`.
+    pub fn is_linked(&self, pid: PidId) -> bool {
+        self.links.contains(&pid)
+    }
+
+    /// Record a link to `pid`. Answers whether it is new: linking again changes
+    /// nothing.
+    pub fn link(&mut self, pid: PidId) -> bool {
+        let new = !self.links.contains(&pid);
+        if new {
+            self.links.push(pid);
+        }
+        new
+    }
+
+    /// Forget the link to `pid`. Answers whether there was one.
+    pub fn unlink(&mut self, pid: PidId) -> bool {
+        let Some(index) = self.links.iter().position(|linked| *linked == pid) else {
+            return false;
+        };
+        self.links.remove(index);
+        true
+    }
+
+    /// The processes this one is linked to, in the order they were linked. The
+    /// record forgets them.
+    pub fn drain_links(&mut self) -> impl Iterator<Item = PidId> + '_ {
+        self.links.drain(..)
     }
 
     /// Record that this process monitors `target` under `reference`.

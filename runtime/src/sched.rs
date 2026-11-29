@@ -344,6 +344,10 @@ pub fn drain_in_queue(task: &mut Process, mut handled: impl FnMut(SignalEvent)) 
                         task.heap.graft(segment);
                         Some(task.apply_exit(signal.from, reason))
                     }
+                    SignalKind::LinkExit(reason) => {
+                        task.heap.graft(segment);
+                        Some(task.apply_link_exit(signal.from, reason))
+                    }
                     _ => {
                         task.relations_mut().apply(signal);
                         None

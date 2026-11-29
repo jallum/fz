@@ -13,6 +13,7 @@
 
 use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
+use crate::link::end_link;
 use crate::process::{PidId, Process};
 use crate::relations::{ExitOutcome, MonitorRef, Signal, SignalKind};
 use crate::sched::{Gift, GiftPayload, self_send};
@@ -73,9 +74,10 @@ pub fn flush_down(process: &mut Process, reference: MonitorRef) {
 }
 
 /// What the end of `process` does to the others: the signals pending on it are
-/// answered, every process watching it hears `:DOWN`, and every process it
-/// watched is told it no longer does. A process that never made or received a
-/// monitor has nothing to do.
+/// answered, every process watching it hears `:DOWN`, every process linked to
+/// it hears its exit reason, and every process it watched is told it no longer
+/// does. A process that never made or received a monitor or a link has nothing
+/// to do.
 pub fn end_signals<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     apply_pending_signals(scheduler, process);
     let Some(mut relations) = process.relations.take() else {
@@ -84,6 +86,9 @@ pub fn end_signals<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
     let pid = process.pid;
     for (reference, watcher) in relations.drain_watchers() {
         announce_down(scheduler, process, reference, watcher);
+    }
+    for target in relations.drain_links() {
+        end_link(scheduler, process, target);
     }
     for (reference, target) in relations.drain_holds() {
         let signal = Signal {
@@ -104,7 +109,7 @@ fn apply_pending_signals<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut
     while let Some(Gift { payload, .. }) = delivery.pop_gift() {
         if let GiftPayload::Signal(signal) = payload {
             let outcome = match signal.kind {
-                SignalKind::Exit(_) => Some(ExitOutcome::Ignored),
+                SignalKind::Exit(_) | SignalKind::LinkExit(_) => Some(ExitOutcome::Ignored),
                 _ => {
                     process.relations.get_or_insert_with(Box::default).apply(signal);
                     None
@@ -136,7 +141,7 @@ fn announce_down<S: Scheduler + ?Sized>(
 
 /// Queue `signal` on `to` and report it; `false` when `to` has ended. The
 /// receiver is not woken.
-fn send_signal<S: Scheduler + ?Sized>(scheduler: &mut S, signal: Signal, to: PidId) -> bool {
+pub(crate) fn send_signal<S: Scheduler + ?Sized>(scheduler: &mut S, signal: Signal, to: PidId) -> bool {
     let Some(task) = scheduler.tasks().get_ptr(to) else {
         return false;
     };

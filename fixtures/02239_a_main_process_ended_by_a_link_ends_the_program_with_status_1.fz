@@ -1,0 +1,17 @@
+#---
+# purpose: "a main process linked to a process that exits :bye ends with that reason, and the program exits with status 1, naming the main process in the EXIT line"
+# expect: abort
+# oracle: self
+# oracle.stamp: d56b6322174ceaaf
+#---
+defmodule Main do
+  def main() do
+    IO.puts("before")
+    spawn_link(fn -> exit(:bye) end)
+    receive do
+      :never -> :ok
+    end
+  end
+end
+
+Main.main()

@@ -104,6 +104,7 @@ fn a_trapping_process_is_sent_a_message_and_no_signal() {
 #[test]
 fn a_process_that_exits_itself_ends_at_once_even_for_normal() {
     let mut table = Table::new();
+    let _main = table.spawn();
     let process = table.spawn();
     let reason = atom(process, "normal");
 
@@ -111,6 +112,23 @@ fn a_process_that_exits_itself_ends_at_once_even_for_normal() {
 
     assert!(process.has_ended());
     assert_eq!(process.exit_class, ExitClass::Normal);
+    assert!(table.reports.is_empty(), "a process that is not main reports nothing");
+}
+
+/// Intent: the main process that a signal ends, even with `:normal`, reports
+/// itself as Elixir's command line does and fails the program; the same signal
+/// ends another process without a word.
+#[test]
+fn a_main_process_ended_by_a_signal_reports_it_and_fails_even_for_normal() {
+    let mut table = Table::new();
+    let main = table.spawn();
+    let reason = atom(main, "normal");
+
+    assert!(exit(&mut table, main, main.pid, reason));
+
+    assert_eq!(table.reports.as_slice(), ["** (EXIT from #PID<0.1.0>) normal"]);
+    assert_eq!(main.exit_class, ExitClass::Exit);
+    assert_eq!(main.exit_status(), 1);
 }
 
 /// Intent: a signal for a process that has ended is dropped, and wakes no one.

@@ -31,6 +31,7 @@ use crate::heap::{Collected, Heap, RootForwarder, Roots, SchemaRegistry};
 use crate::mailbox::Mailbox;
 use crate::park::ParkRecord;
 use crate::relations::{ExitOutcome, Relations};
+use crate::sched_core::MAIN_PID;
 
 pub const DEFAULT_REDUCTIONS_PER_QUANTUM: i32 = 4000;
 pub const YIELD_REASON_REDUCTIONS: u8 = 1 << 0;
@@ -1118,15 +1119,27 @@ impl Process {
     /// ended this way runs no code of its own: no handler, no `after`, no
     /// fallback report.
     pub fn apply_exit(&mut self, from: PidId, reason: Stored) -> ExitOutcome {
-        let named = |process: &Self, name: &str| match reason.value("an exit signal's reason") {
-            AnyValue::Atom(id) => process.node.atom_name(id).as_deref() == Some(name),
-            _ => false,
-        };
-        if named(self, "kill") {
+        if self.is_atom(reason, "kill") {
             let killed = Stored::of(AnyValue::atom(self.node.intern_atom("killed")));
             self.end_by_signal(ExitClass::Killed, killed);
-            ExitOutcome::Ended
-        } else if self.trap_exit {
+            return ExitOutcome::Ended;
+        }
+        self.answer_trappable_exit(from, reason, from != self.pid)
+    }
+
+    /// Answer the end of a process `from` this one is linked to, with its
+    /// `reason`: as `apply_exit` does, except that `:kill` is an ordinary
+    /// reason here, which a process that traps exits receives, and that
+    /// `:normal` is always ignored by a process that does not trap exits.
+    pub fn apply_link_exit(&mut self, from: PidId, reason: Stored) -> ExitOutcome {
+        self.answer_trappable_exit(from, reason, true)
+    }
+
+    /// The answer to an exit signal that is not `:kill`: a message when the
+    /// process traps exits, else `:normal` is ignored when `ignores_normal`,
+    /// and any other reason ends the process.
+    fn answer_trappable_exit(&mut self, from: PidId, reason: Stored, ignores_normal: bool) -> ExitOutcome {
+        if self.trap_exit {
             let tag = AnyValue::atom(self.node.intern_atom("EXIT"));
             let message = self.heap.alloc_tuple(&[
                 tag,
@@ -1135,7 +1148,7 @@ impl Process {
             ]);
             self.push_own_message(Stored::of(message));
             ExitOutcome::Message
-        } else if named(self, "normal") && from != self.pid {
+        } else if ignores_normal && self.is_atom(reason, "normal") {
             ExitOutcome::Ignored
         } else {
             let class = crate::failure::exit_class(self, reason.value("an exit signal's reason"));
@@ -1144,9 +1157,28 @@ impl Process {
         }
     }
 
+    /// Whether `value` is the atom `name`.
+    pub(crate) fn is_atom(&self, value: Stored, name: &str) -> bool {
+        match value.value("an exit signal's reason") {
+            AnyValue::Atom(id) => self.node.atom_name(id).as_deref() == Some(name),
+            _ => false,
+        }
+    }
+
     /// End the process by a signal: it never runs again, so a receive it was
     /// parked in is given up, and the timer of that receive's `after` with it.
+    /// The main process is reported as Elixir's command line reports it
+    /// (`failure::signalled_main_line`) and fails the program whatever the
+    /// reason, so its class is never a clean ending.
     fn end_by_signal(&mut self, class: ExitClass, reason: Stored) {
+        let class = match class {
+            ExitClass::Normal | ExitClass::Shutdown if self.pid == MAIN_PID => ExitClass::Exit,
+            other => other,
+        };
+        if self.pid == MAIN_PID {
+            let line = crate::failure::signalled_main_line(self, reason.value("an exit signal's reason"));
+            crate::failure::report(self, &line);
+        }
         self.end_with(class, reason);
         let park = self.delivery.get_mut().take_park();
         if let Some(timer) = park.and_then(|park| park.after_timer_id) {
