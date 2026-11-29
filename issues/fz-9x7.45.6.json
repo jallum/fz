@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T02:43:43Z",
+  "description": "Proposed by Callables (2026-11-28) while building fz-9x7.45.2 (C1, #1122), filed by the Coordinator. Does not block C1.\n\nGap: `def start(l), do: [0 | inc(l)]` never reaches the hole-filling path. The call is not recognised as filling the cell's tail field when the cons head is a literal. With a variable head, `[h | inc(l)]`, it is recognised, saving a continuation and an executable: fixture 01757 pins 2 continuations, against 3 without the fill.\n\nWhat: a cons whose head is a literal is a field-filling call site, exactly as a cons with a variable head is. One recognition rule, not a second case.\n\nDone when: `[0 | inc(l)]` compiles to the same 2 continuations and 5 executables as the variable-head form, pinned by a fixture on interp, run and build.\n\nOrder: at the end of the fz-9x7.45 epic, after fz-9x7.45.2.",
+  "id": "fz-9x7.45.6",
+  "labels": [],
+  "parent": "fz-9x7.45",
+  "priority": 2,
+  "status": "open",
+  "title": "A cons with a literal head is a field-filling call site",
+  "type": "bug",
+  "updated_at": "2026-11-29T02:43:43Z"
+}
