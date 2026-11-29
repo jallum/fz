@@ -6,14 +6,15 @@
   "blocks": [
     "fz-sc8.319"
   ],
+  "closed_at": "2026-11-29T00:44:17Z",
   "created": "2026-11-28T22:19:03Z",
   "description": "Audit: /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md (JSON, 2026-11-28; read from source, costs inferred, not measured). User 2026-11-28: \"`any` has a _cost_\"; non-map findings go to Bugs and Cleanup.\nAudit rows 5, 6, 8, 15, 16, 22-26:\n- fz_file_read_line :: [binary]; delete the read_line wrapper that exists only to carry its spec.\n- fz_tuple_put :: tuple; fz_list_to_tuple (list, integer) :: tuple.\n- fz_system_argv :: [binary].\n- fz_brand_bitstring_as_utf8 :: utf8; fix its stale runtime comment, which names a type rule that does not exist.\n- fz_system_alloc_stats :: %{atom =\u003e integer}.\n- fz_tuple_size parameter tuple; fz_grapheme_size parameter binary (one symbol declared twice with two types, string.fz:922 vs unicode_util.fz:207).\n- fz_binary_part :: binary; fz_inspect_with keyword parameter.\nThe first tuple-typed extern return in lib takes the position_requires_value_ref arm: prove it on all three paths. Docs: .agent/docs/externs.md, guides/externs.html:340.\nDone when: each declaration names the type that is true; pins move only down (any rise explained per pin, never a quiet re-bless); interp/JIT/AOT agree; docs updated in the same commit.\n\nUser decisions on the plan page, 2026-11-28 (via Bugs and Cleanup): (1) accept the +12 largest-drive rise from `:: utf8`, recorded in a moves file; (2) a guard extern may return binary; (3) fz_grapheme_size keeps its two declarations, both typed binary (not folded to one).",
   "id": "fz-sc8.316",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A non-map library extern declares the type it returns, not any",
   "type": "task",
-  "updated_at": "2026-11-28T23:36:22Z"
+  "updated_at": "2026-11-29T00:44:17Z"
 }
