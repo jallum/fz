@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T21:06:44Z",
+  "description": "Residue noted by Binary Handling, 2026-11-29, after fz-9zq.23's 02060 fix (#1138 at d02ff57e0). On the minimal :string.take program, gc_1 is copied 29 times with the fold against develop's 19. Not a runaway: 02060 compiles in 1.8-2.8 s on three paths and every distiller line is equal.\nQuestion to answer: is the extra 10 inherent to the fold (a question of inherent cost) or a leftover that a keying change (fz-9zq.39) removes? Measure first; predict the trace before changing anything.\nDone when: the figure is explained, and either removed or the reason it stays is recorded on fz-9zq.23.\nSequence: after #1138 lands. Owner: Binary Handling. Placed at the end of fz-9zq so it is not lost.",
+  "id": "fz-9zq.58",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "The minimal :string.take program makes 19 gc_1 copies on develop and 29 under the fz-9zq.23 fold",
+  "type": "task",
+  "updated_at": "2026-11-29T21:06:44Z"
+}
