@@ -1,0 +1,46 @@
+#---
+# purpose: "Enum.into a map target and MapSet.new build their map from the whole enumerable at once as Elixir does: a list, a map, a range or a stream into %{}; a repeated key keeps its last value; into a non-empty map a repeat overrides the target; a non-pair element raises Elixir's ArgumentError; MapSet.new of a list with repeats and of a MapSet"
+# oracle: self
+# oracle.stamp: a97b79bfc59f6ea2
+#---
+defmodule Main do
+  def show(map), do: IO.inspect(Enum.sort(Map.to_list(map)))
+
+  def failure(fun) do
+    try do
+      fun.()
+    rescue
+      e -> IO.inspect({e.__struct__, Exception.message(e)})
+    end
+  end
+
+  def main do
+    show(Enum.into([{1, :a}, {2, :b}, {3, :c}], %{}))
+    show(Enum.into(%{x: 1, y: 2}, %{}))
+    show(Enum.into(1..3, %{}, fn n -> {n, n * n} end))
+    show(Enum.into(Stream.map([1, 2], fn n -> {n, -n} end), %{}))
+    show(Enum.into([a: 1, b: 2, a: 3, b: 4, a: 5], %{}))
+    wide = Enum.into(for(i <- 1..60, do: {rem(i, 40), i}), %{})
+    IO.inspect({map_size(wide), wide[0], wide[21], wide[39]})
+
+    show(Enum.into([a: 2, c: 3], %{a: 1, b: 1}))
+    show(Enum.into(%{a: 2}, %{a: 1, b: 1}))
+    show(Enum.into(Stream.map([1, 2], fn n -> {n, n} end), %{1 => :old, 9 => :kept}))
+    show(Enum.into([], %{a: 1}))
+
+    failure(fn -> Enum.into([1, 2], %{}) end)
+    failure(fn -> Enum.into([{1, 2}, :x], %{}) end)
+    failure(fn -> Enum.into(1..2, %{}) end)
+    failure(fn -> Enum.into([:x], %{a: 1}) end)
+
+    set = MapSet.new([3, 1, 3, 2, 1])
+    IO.inspect({MapSet.size(set), Enum.sort(MapSet.to_list(set))})
+    IO.inspect(MapSet.new(set) == set)
+    IO.inspect(Enum.sort(MapSet.to_list(MapSet.new(1..5))))
+    IO.inspect(MapSet.size(MapSet.new(for(i <- 1..100, do: rem(i, 37)))))
+    IO.inspect(MapSet.size(MapSet.new([])))
+    IO.inspect(Enum.sort(MapSet.to_list(Enum.into([1, 2, 2], MapSet.new([2, 3])))))
+  end
+end
+
+Main.main()
