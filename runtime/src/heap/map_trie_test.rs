@@ -153,7 +153,10 @@ fn assert_holds_model(heap: &mut Heap, map: AnyValueRef, model: &BTreeMap<i64, i
         assert_eq!(int_of(AnyValue::from_ref(found).unwrap()), value);
     }
     let missing = AnyValue::int(model.keys().next_back().copied().unwrap_or(0) + 1);
-    assert!(!heap.map_view_has_key(layout, missing), "an absent key is not found");
+    assert!(
+        !heap.map_view_read(layout, Stored::of(missing)).is_some(),
+        "an absent key is not found"
+    );
 }
 
 #[test]

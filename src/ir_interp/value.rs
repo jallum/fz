@@ -9,7 +9,7 @@ use fz_runtime::any_value::{
 };
 use fz_runtime::ir_runtime::{
     fz_box_float_for_any, fz_box_int_for_any, fz_bs_read_binary_ref, fz_bs_read_float_ref, fz_bs_read_int_ref,
-    fz_struct_get_named_field_ref,
+    fz_map_read, read_as,
 };
 use fz_runtime::process::Process;
 
@@ -415,10 +415,27 @@ pub(super) fn interp_named_field(
         .atoms
         .id_of(field)
         .ok_or_else(|| format!("field atom `{field}` not interned"))?;
-    with_value_ref(proc, value, "named field", |subject| {
-        fz_struct_get_named_field_ref(proc, subject, atom_id as u64)
-    })
-    .and_then(|ref_word| interp_value_from_ref_word(ref_word, "named field"))
+    interp_map_read(
+        proc,
+        value,
+        Stored::of_parts(atom_id as u64, ValueKind::ATOM),
+        read_as::FIELD,
+        "named field",
+    )
+}
+
+/// The runtime's single-key read of `subject`, as an interpreter value.
+pub(super) fn interp_map_read(
+    proc: *mut Process,
+    subject: AnyValue,
+    key: Stored,
+    read_as: u64,
+    context: &str,
+) -> Result<AnyValue, String> {
+    let found = with_value_ref(proc, subject, context, |subject_ref| {
+        fz_map_read(proc, subject_ref, key.word, key.kind, read_as)
+    })?;
+    interp_value_from_stored(found, context)
 }
 
 /// Whether `val` is a map, in either layout.

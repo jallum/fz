@@ -66,13 +66,13 @@ use cranelift_codegen::ir::{
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{FuncId, Linkage};
 use fz_runtime::any_value::{AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind};
+use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_binary_equals_literal, fz_bitstring_byte_size_of, fz_box_float_for_any, fz_box_int_for_any,
     fz_box_opaque_for_any, fz_bs_slice_ref, fz_function_arity, fz_map_is_map, fz_map_named_schema_ref, fz_map_size_of,
-    fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref,
-    fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref, fz_struct_schema_id_ref,
-    fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref,
-    fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_pinned_binary_segment_size, fz_receive_pinned_ref, fz_stored_ref, fz_struct_get_field_ref,
+    fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float,
+    fz_unbox_int, fz_unbox_opaque, fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use std::cell::RefCell;
 
@@ -84,7 +84,7 @@ use super::bit_match::{
 };
 use super::list_cell::{ListShape, emit_head_ref, emit_tail_ref};
 use super::list_question::{ListEvidence, ListQuestion, list_flag};
-use super::prim::{c_pair_return_types, emit_binary_base, emit_proven_binary_bit_len};
+use super::prim::{c_pair_return_types, call_map_read, emit_binary_base, emit_proven_binary_bit_len};
 use super::repr::ExternLane;
 use super::runtime_call::{RuntimeCaller, RuntimeFn, runtime_call, runtime_call_ref, runtime_call1, runtime_condition};
 use super::static_object::data_addr;
@@ -729,9 +729,12 @@ fn resolve_dispatch_subject<M: cranelift_module::Module>(
                     .id_of(field.as_str())
                     .ok_or_else(|| CodegenError::new(format!("field atom `{field}` not interned")))?;
                 let parent = emit_receive_value_ref(body, ctx, parent)?;
-                let atom = body.b.ins().iconst(types::I64, atom_id as i64);
-                let field_ref = runtime_call1!(body, fz_struct_get_named_field_ref, [ctx.process, parent, atom]);
-                receive_value_from_ref_word(body.b, field_ref)
+                let key = [
+                    body.b.ins().iconst(types::I64, atom_id as i64),
+                    body.b.ins().iconst(types::I64, i64::from(ValueKind::ATOM.tag())),
+                ];
+                let [word, kind] = call_map_read(body, ctx.process, parent, key, read_as::FIELD);
+                CodegenValue::Stored { word, kind }
             }
             ProjectionKind::ListHead => {
                 let parent = resolve_dispatch_subject(body, ctx, projection.source, state)?;
@@ -1332,14 +1335,12 @@ fn emit_dispatch_map_get_value<M: cranelift_module::Module>(
         WordKeyFind::emit(body.b, ctx.process, map_ref, lookup)
     });
     let [key_word, key_kind] = receive_value_stored_parts(body.b, key);
-    let answer = runtime_call1!(body, fz_matcher_map_get_ref, [ctx.process, map_ref, key_word, key_kind]);
-    Ok(match scan {
-        Some(scan) => {
-            let [word, kind] = scan.finish(body.b, answer);
-            CodegenValue::Stored { word, kind }
-        }
-        None => receive_value_from_ref_word(body.b, answer),
-    })
+    let answer = call_map_read(body, ctx.process, map_ref, [key_word, key_kind], read_as::MATCHER);
+    let [word, kind] = match scan {
+        Some(scan) => scan.finish(body.b, answer),
+        None => answer,
+    };
+    Ok(CodegenValue::Stored { word, kind })
 }
 
 /// A literal map key as a value the matcher can look up: the plan's prepared

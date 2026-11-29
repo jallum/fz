@@ -19,6 +19,7 @@ use crate::fast_hash::HashMap;
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, Signature, condcodes::IntCC};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{FuncId, Linkage, Module};
+use fz_runtime::any_value::Stored;
 use fz_runtime::construction::Appended;
 
 /// The register lane a C scalar travels in. Integers and floats ride
@@ -63,6 +64,10 @@ impl<T: CLane> CRet for T {
 }
 
 impl CRet for Appended {
+    const LANES: &'static [ir::Type] = &[ir::types::I64, ir::types::I64];
+}
+
+impl CRet for Stored {
     const LANES: &'static [ir::Type] = &[ir::types::I64, ir::types::I64];
 }
 

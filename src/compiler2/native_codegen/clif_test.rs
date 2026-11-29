@@ -65,7 +65,7 @@ fn key_search(absent: Absent, proven_map: bool) -> String {
         proven_map,
     };
     let search = WordKeyFind::emit(&mut b, process, map_ref, lookup);
-    let answer = b.ins().iconst(types::I64, 0);
+    let answer = [(); 2].map(|_| b.ins().iconst(types::I64, 0));
     let [word, kind] = search.finish(&mut b, answer);
     b.ins().return_(&[word, kind]);
     b.func.display().to_string()
@@ -76,9 +76,9 @@ fn ops(clif: &str, op: &str) -> usize {
     clif.lines().filter(|line| line.contains(&needle)).count()
 }
 
-/// A search ends in the value as the map stores it, a word and its kind: a
-/// ref is not built for the caller to take apart again, so nothing selects a
-/// payload and nothing tags one.
+/// A search ends in the value as the map stores it, a word and its kind, and
+/// so does the runtime's answer to the slow block: no ref is built for the
+/// caller to take apart, so nothing selects a payload and nothing tags one.
 #[test]
 fn a_key_search_ends_in_the_stored_word_and_kind_without_building_a_ref() {
     let clif = key_search(Absent::NOTHING, false);

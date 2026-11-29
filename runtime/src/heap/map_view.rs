@@ -21,10 +21,11 @@ use super::schema::SchemaIdentity;
 use super::struct_reading::{KeyHit, KeySlot, StructReading};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValue, AnyValueRef, ListCons, STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind, heap_object_word,
-    map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from, map_header_is_trie, map_key_kind,
-    map_keys_ptr, map_node_child, map_node_child_count, map_node_entry_count, map_slot, map_tag_ptr, map_value_kind,
-    map_values_ptr, struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_map_keys_of_header,
+    AnyValue, AnyValueRef, ListCons, MAP_HEADER_FIELD_SHIFT, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind,
+    heap_object_word, map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from,
+    map_header_is_trie, map_key_kind, map_key_tag, map_keys_ptr, map_node_child, map_node_child_count,
+    map_node_entry_count, map_slot, map_tag_ptr, map_value_kind, map_value_tag, map_values_ptr,
+    struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_map_keys_of_header,
     struct_schema_id, struct_size_for_payload,
 };
 use crate::heap::map_slot_refs;
@@ -298,7 +299,7 @@ impl Heap {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_entry(addr, index) },
             MapLayout::Struct { object, schema_id } => {
-                self.struct_entry(struct_addr(object), &self.struct_reading(schema_id), index)
+                self.struct_entry(struct_addr(object), self.struct_reading(schema_id), index)
             }
         }
     }
@@ -311,7 +312,7 @@ impl Heap {
                 let reading = self.struct_reading(schema_id);
                 let addr = struct_addr(object);
                 (0..reading.len())
-                    .map(|index| self.struct_entry(addr, &reading, index))
+                    .map(|index| self.struct_entry(addr, reading, index))
                     .collect()
             }
         }
@@ -329,10 +330,12 @@ impl Heap {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { self.list_node(addr, &mut listing) },
             MapLayout::Struct { object, schema_id } => {
-                let reading = self.struct_reading(schema_id);
+                // The walk writes through `self`, so the reading is held through the node's own handle.
+                let node = Rc::clone(&self.node);
+                let reading = node.struct_readings().of(schema_id);
                 let addr = struct_addr(object);
                 for index in (0..reading.len()).rev() {
-                    let (key, value) = self.struct_entry(addr, &reading, index);
+                    let (key, value) = self.struct_entry(addr, reading, index);
                     let entry = ((key.raw(), key.kind()), (value.raw(), value.kind()));
                     self.list_part(&mut listing, part, entry);
                 }
@@ -438,10 +441,12 @@ impl Heap {
                 })
             },
             MapLayout::Struct { object, schema_id } => {
-                let reading = self.struct_reading(schema_id);
+                // The walk writes through `self`, so the reading is held through the node's own handle.
+                let node = Rc::clone(&self.node);
+                let reading = node.struct_readings().of(schema_id);
                 let addr = struct_addr(object);
                 for slot in index..end {
-                    let (key, value) = self.struct_entry(addr, &reading, slot);
+                    let (key, value) = self.struct_entry(addr, reading, slot);
                     self.write_triple(&mut batch, (key.raw(), key.kind()), (value.raw(), value.kind()));
                 }
             }
@@ -553,10 +558,38 @@ impl Heap {
         }
     }
 
-    pub fn map_view_has_key(&self, layout: MapLayout, key: AnyValue) -> bool {
+    /// The value `map`, a map, binds to `key`, as a ref.
+    #[cfg(test)]
+    pub fn read_map_value(&mut self, map: AnyValueRef, key: AnyValue) -> Option<AnyValueRef> {
+        let layout = self.expect_map_layout(map, "map read");
+        self.map_view_get(layout, key)
+    }
+
+    /// The value under `key`, as the word and kind its container stores, or
+    /// `None` when the map lacks the key. No ref is built: a flat map, a trie
+    /// node and a struct each keep the value's word and kind where they are
+    /// read.
+    pub fn map_view_read(&self, layout: MapLayout, key: Stored) -> Option<Stored> {
         match layout {
-            MapLayout::Entries(addr) | MapLayout::Trie(addr) => self.find(addr, key).is_some(),
-            MapLayout::Struct { schema_id, .. } => self.locate_struct_key(schema_id, key).is_some(),
+            MapLayout::Entries(addr) if key.is_word_key() => unsafe { flat_read_word(addr, key) },
+            MapLayout::Entries(addr) | MapLayout::Trie(addr) => {
+                let (node, slot) = match key.kind {
+                    kind if kind == u64::from(ValueKind::ATOM.tag()) => {
+                        self.find_word_key(addr, key.word, ValueKind::ATOM)
+                    }
+                    kind if kind == u64::from(ValueKind::INT.tag()) => {
+                        self.find_word_key(addr, key.word, ValueKind::INT)
+                    }
+                    _ => self.find(addr, key.value("map read key")),
+                }?;
+                Some(unsafe { map_slot_stored(node, slot) })
+            }
+            MapLayout::Struct { object, schema_id } => unsafe {
+                self.node
+                    .struct_readings()
+                    .of(schema_id)
+                    .read_key(struct_addr(object), key.word, key.kind)
+            },
         }
     }
 
@@ -655,7 +688,7 @@ impl Heap {
     }
 
     /// The reading of schema `schema_id`, for a walk over its keys.
-    fn struct_reading(&self, schema_id: u32) -> Rc<StructReading> {
+    fn struct_reading(&self, schema_id: u32) -> &StructReading {
         self.node.struct_readings().of(schema_id)
     }
 
@@ -687,6 +720,46 @@ impl Heap {
         self.store_field(copy, offset, value);
         AnyValueRef::from_heap_object(ValueKind::STRUCT, copy).expect("struct copy ref")
     }
+}
+
+/// The value of entry `slot` of the map node at `node`, as it is stored.
+///
+/// # Safety
+/// `node` must be an initialized map node and `slot` one of its entries.
+unsafe fn map_slot_stored(node: *const u8, slot: usize) -> Stored {
+    let count = unsafe { map_node_entry_count(node) };
+    debug_assert!(slot < count, "map entry index out of bounds");
+    unsafe { value_at(node, count, slot) }
+}
+
+/// The value of entry `slot` of the map node at `node`, which holds `count`
+/// entries, as the word and kind it is stored with.
+///
+/// # Safety
+/// `node` must be an initialized map node of `count` entries and `slot` one of them.
+#[inline(always)]
+unsafe fn value_at(node: *const u8, count: usize, slot: usize) -> Stored {
+    unsafe {
+        Stored {
+            word: read(map_values_ptr(node, count).add(slot)),
+            kind: u64::from(map_value_tag(read(map_tag_ptr(node).add(slot)))),
+        }
+    }
+}
+
+/// The value under the one-word key `key` in the published flat map at
+/// `addr`: a scan of its keys for the word, then its kind.
+///
+/// # Safety
+/// `addr` must be a published flat map.
+#[inline]
+unsafe fn flat_read_word(addr: *const u8, key: Stored) -> Option<Stored> {
+    let count = (unsafe { read(addr as *const u64) } >> MAP_HEADER_FIELD_SHIFT) as usize;
+    let (keys, kinds) = unsafe { (map_keys_ptr(addr, count), map_tag_ptr(addr)) };
+    let slot = (0..count).find(|&slot| unsafe {
+        read(keys.add(slot)) == key.word && u64::from(map_key_tag(read(kinds.add(slot)))) == key.kind
+    })?;
+    Some(unsafe { value_at(addr, count, slot) })
 }
 
 fn struct_addr(object: AnyValueRef) -> *mut u8 {

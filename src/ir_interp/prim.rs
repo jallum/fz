@@ -1,6 +1,6 @@
 use super::value::{AnyValue, HeapRef, interp_is_list_cons, interp_value_from_ref_word, with_value_ref};
 use fz_runtime::any_value::Stored;
-use fz_runtime::ir_runtime::{fz_list_head_ref, fz_list_tail_ref, fz_map_get_ref};
+use fz_runtime::ir_runtime::{fz_list_head_ref, fz_list_tail_ref, read_as};
 use fz_runtime::process::Process;
 
 pub(super) fn interp_list_cons(
@@ -49,8 +49,5 @@ pub(super) fn interp_map_get(proc: *mut Process, map: AnyValue, key: AnyValue) -
         ));
     }
     let key = Stored::of(key.value(proc)?);
-    with_value_ref(proc, map, "MapGet map", |map_ref| {
-        fz_map_get_ref(proc, map_ref, key.word, key.kind)
-    })
-    .and_then(|ref_word| interp_value_from_ref_word(ref_word, "MapGet"))
+    super::value::interp_map_read(proc, map, key, read_as::GET, "MapGet")
 }

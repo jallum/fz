@@ -26,7 +26,7 @@ use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, V
 use fz_runtime::bits::{Bin, is_bitstring_like};
 use fz_runtime::ir_runtime::{
     bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head_ref, fz_list_tail_ref, fz_map_size_of,
-    fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_struct_get_field_ref,
+    fz_pinned_binary_segment_size, fz_struct_get_field_ref, read_as,
 };
 use fz_runtime::process::Process;
 
@@ -964,11 +964,7 @@ impl<'a> Dispatch<'a> {
         let Ok(key) = key.value(proc).map(Stored::of) else {
             return Ok(None);
         };
-        let found = with_value_ref(proc, map, "DispatchMapGet map", |map_ref| {
-            fz_matcher_map_get_ref(proc, map_ref, key.word, key.kind)
-        })
-        .ok()
-        .and_then(|ref_word| interp_value_from_ref_word(ref_word, "DispatchMapGet").ok());
+        let found = interp_map_read(proc, map, key, read_as::MATCHER, "DispatchMapGet").ok();
         Ok(match found {
             None | Some(AnyValue::Null) => None,
             Some(value) => Some(value),

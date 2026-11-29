@@ -89,10 +89,9 @@ Generated code handles values only through these entry points. A few examples:
 
 ```text
 fz_type_of(ref)                      -> tag byte
-fz_ref_load_int / _float / _atom(ref)
-fz_map_get_ref(process, map, key_word, key_kind)    -> ref
+fz_unbox_int / _float / _atom(ref)
+fz_map_read(process, subject, key_word, key_kind, read_as) -> value word, value kind
 fz_map_count(process, map) / fz_map_to_list(process, map) / fz_map_keys(process, map) / fz_map_values(process, map)
-fz_map_has_key(process, map, key_word, key_kind)    -> 0 or 1
 fz_map_delete(process, map, key_word, key_kind)     -> map ref
 fz_list_head_ref(list) / fz_list_tail_ref(list)   -- the interpreter's list reads and the compiled tail read of a terminated link; compiled patterns otherwise load the cell inline
 fz_struct_get_field_ref(process, struct, field_offset)
@@ -105,7 +104,7 @@ fz_binary_part(process, binary, from, size)
 ```
 
 **Dynamic reads return refs into existing storage, not copies.**
-`fz_map_get_ref`, `fz_list_head_ref` (the interpreter's head read, mirrored by the compiled cell read,
+`fz_list_head_ref` (the interpreter's head read, mirrored by the compiled cell read,
 below), and `fz_struct_get_field_ref` build a ref over the slot already living in the
 container. For an int or float slot the returned ref points straight at that
 payload word (`any_value_ref_from_storage`); for a heap slot it carries the
@@ -155,7 +154,7 @@ slices `size` bytes from byte `from` through `Process::slice`, so a part over
 `SHARED_BIN_THRESHOLD_BYTES` is a view on the source buffer.
 
 The map externs declare `map`, so the heap's map entry points trust that their
-argument is one: `Heap::expect_map_layout`, `Heap::read_map_value` and
+argument is one: `Heap::expect_map_layout`, `Heap::map_view_read` and
 `Heap::map_put_slot` read the flat, trie or struct layout without testing the
 tag, and a debug build asserts it. The test that a value is a map is the
 language's `is_map` guard in the `lib/map.fz` and `lib/maps.fz` wrappers, which
@@ -443,23 +442,31 @@ honest.
 
 ### Walkthrough: read a value out of a map
 
-A map holds `:answer => 42`. The 42 lives in the map's value storage. The read
-hands back a ref over that slot:
+A map holds `:answer => 42`. The read hands back the value as the word and kind
+the map stores it, so nothing is boxed and no ref is built:
 
 ```text
-value_ref = fz_map_get_ref(process, map_ref, answer_atom_id, ATOM)
-  value_ref.tag()      = Int
-  value_ref points at  the stored i64 slot
-fz_ref_load_int(value_ref) -> 42
+fz_map_read(process, map_ref, answer_atom_id, ATOM, GET) -> (42, INT)
 ```
 
-If the map holds another map at `:child`, the same call returns a `Map` ref
-directly — no two-part `{address, kind}` result is needed:
+If the map holds another map at `:child`, the same call answers that map's
+stored word and the kind `MAP`:
 
 ```text
-child_ref = fz_map_get_ref(process, parent_map_ref, child_atom_id, ATOM)
-  child_ref.tag() = Map  ->  child map object
+fz_map_read(process, parent_map_ref, child_atom_id, ATOM, GET) -> (child map word, MAP)
 ```
+
+`fz_map_read` is the one runtime function that reads a single key of a map, a
+struct or a resource. Its last argument, `read_as`
+(`fz_runtime::ir_runtime::read_as`), says what a key the subject lacks and a
+resource answer: `GET` (`Map.get/2`) answers `nil` for both, `FIELD`
+(`value.field`) answers `nil` for a lacking key and a resource's payload for a
+resource, and `MATCHER` (a map pattern, `Map.has_key?/2`, a struct-key test)
+answers kind `NULL`, no value. The subject is tested by its tag. A struct is
+read through its schema's `StructReading` and a flat map by a scan for the
+key's word and kind. A trie is walked by the key's hash. A key that is not an
+integer or an atom is found by the ordered search. Any other subject is a
+defect in the caller and panics: typed code tests for a map first.
 
 ## Generated-Code Value Lanes
 
@@ -745,8 +752,8 @@ registry keeps no second copy. Three reads of that identity exist:
   spells in value position, so `p.__struct__ == Pt` holds. Where the types
   name the one struct `p` is, the backend step is that constant and nothing
   is read. Otherwise it lowers to `Prim::StructModule`, which calls
-  `fz_struct_module`: the `__struct__` key read through the map view, so a
-  struct and a map carrying that key answer alike. It is a read of the
+  `fz_map_read` with the `__struct__` key, so a struct and a map carrying that
+  key answer alike. It is a read of the
   identity, not a stored field; `ProjectionKind::StructField` in patterns never
   names it.
 - `Heap::named_schema` answers the struct schema of the module a map names.
@@ -1156,9 +1163,14 @@ schema nobody read panics.
 
 A lookup answers values: `StructReadings::locate` gives a key's position, what
 answers it (`KeySlot::Module` or `KeySlot::Field`) and the struct's `SlotLayout`,
-so no borrow of the table is alive while the heap is written. A walk over every
-key (`map_list`, `map_view_entries`, `map_batch`, `entries_spelling_a_struct`)
-takes one `Rc<StructReading>` per walk. The kind offset is the schema's
+so no borrow of the table is alive while the heap is written. `StructReading::read_key`
+answers a key's stored word and kind straight from a struct's object for
+`fz_map_read`. A walk over every key (`map_list`, `map_view_entries`,
+`map_batch`, `entries_spelling_a_struct`) takes one `&StructReading` per walk.
+The table is a `GrowOnly` (`runtime/src/heap/grow_only.rs`): each reading is its
+own allocation that is never moved, changed or freed while the table lives, so a
+reading is read through `&` with no borrow flag. Its one `unsafe` pair carries
+the three facts that make it sound. The kind offset is the schema's
 `any_value_fields_with_kind_offsets`, and a test holds it equal to `SlotLayout`
 for every registered schema. A struct's module, `__struct__` and field names are
 atoms of the program's build-time table (`BackendSchema::atom_names`, owned by

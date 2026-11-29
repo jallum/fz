@@ -8,8 +8,9 @@ use super::dispatch_exec::{Dispatch, DispatchInputs, DispatchSource, dispatch_va
 use super::extern_call::{ExternCallValue, call_lowered_extern};
 use super::prim::{interp_list_cons, interp_map_get};
 use super::value::{
-    AnyValue, HeapRef, binary_literal_value, interp_bool_value, interp_empty_list_value, interp_named_field,
-    interp_nil_value, interp_read_bit_field, interp_value_from_ref_word, interp_value_from_stored, with_value_ref,
+    AnyValue, HeapRef, binary_literal_value, interp_bool_value, interp_empty_list_value, interp_map_read,
+    interp_named_field, interp_nil_value, interp_read_bit_field, interp_value_from_ref_word, interp_value_from_stored,
+    with_value_ref,
 };
 use super::*;
 use crate::compiler2::pull::TransportCarrier;
@@ -36,7 +37,7 @@ use fz_runtime::heap::{Collected, FieldDestination, Schema};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_begin_update,
     fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_get_field_ref,
-    fz_struct_module, fz_struct_reuse_or_copy, fz_struct_store_ref,
+    fz_struct_reuse_or_copy, fz_struct_store_ref, read_as,
 };
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use fz_runtime::output::{EXPAND_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, WARN_HOOK};
@@ -4114,10 +4115,15 @@ fn backend_bit_size_value(
 }
 
 fn interp_struct_module(runtime: &mut IrInterpRuntime, value: AnyValue) -> Result<AnyValue, String> {
-    with_value_ref(runtime.cur_proc(), value, "backend struct module", |subject| {
-        fz_struct_module(runtime.cur_proc(), subject)
-    })
-    .and_then(|ref_word| interp_value_from_ref_word(ref_word, "backend struct module"))
+    let proc = runtime.cur_proc();
+    let module_atom = unsafe { &*proc }.node.intern_atom(STRUCT_MODULE_FIELD);
+    interp_map_read(
+        proc,
+        value,
+        Stored::of_parts(module_atom as u64, ValueKind::ATOM),
+        read_as::GET,
+        "backend struct module",
+    )
 }
 
 /// The `slot`th field of the struct or tuple `object`.

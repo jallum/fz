@@ -34,7 +34,7 @@ use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar
 use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
 use crate::heap::{AllocStat, MapPart, StubSite, closure_capture_ref, list_head_ref, list_tail_ref};
-use crate::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
+use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
 use crate::process::Process;
 use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
@@ -200,24 +200,14 @@ pub extern "C" fn fz_type_of(ref_word: u64) -> u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_ref_load_int(ref_word: u64) -> i64 {
-    ref_load_int_impl(ref_word)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn fz_unbox_int(ref_word: u64) -> i64 {
     ref_load_int_impl(ref_word)
 }
 
 fn ref_load_int_impl(ref_word: u64) -> i64 {
-    any_value_ref_from_word(ref_word, "fz_ref_load_int")
+    any_value_ref_from_word(ref_word, "fz_unbox_int")
         .load_int()
-        .expect("fz_ref_load_int")
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_ref_load_float(ref_word: u64) -> f64 {
-    ref_load_float_impl(ref_word)
+        .expect("fz_unbox_int")
 }
 
 /// The IEEE 754 bits of the number a ref names as an f64: a float's own bits,
@@ -238,14 +228,9 @@ pub extern "C" fn fz_unbox_float(ref_word: u64) -> f64 {
 }
 
 fn ref_load_float_impl(ref_word: u64) -> f64 {
-    any_value_ref_from_word(ref_word, "fz_ref_load_float")
+    any_value_ref_from_word(ref_word, "fz_unbox_float")
         .load_float()
-        .expect("fz_ref_load_float")
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_ref_load_atom(ref_word: u64) -> u64 {
-    ref_load_atom_impl(ref_word)
+        .expect("fz_unbox_float")
 }
 
 #[unsafe(no_mangle)]
@@ -281,9 +266,9 @@ pub extern "C" fn fz_truthy_ref(ref_word: u64) -> u8 {
 }
 
 fn ref_load_atom_impl(ref_word: u64) -> u64 {
-    any_value_ref_from_word(ref_word, "fz_ref_load_atom")
+    any_value_ref_from_word(ref_word, "fz_unbox_atom")
         .load_atom()
-        .expect("fz_ref_load_atom")
+        .expect("fz_unbox_atom")
 }
 
 fn box_scalar_for_any(process: *mut Process, raw: u64, tag: ValueKind) -> u64 {
@@ -1802,37 +1787,95 @@ pub extern "C" fn fz_map_dest_publish(process: *mut Process, dest_ref_word: u64)
         .raw_word()
 }
 
-/// `Map.get/2`: the value `map` binds to the key, given as its stored word
-/// and kind, or `nil`. A resource answers `nil` for every key.
+/// What a one-key read answers for a key the subject lacks, and for a
+/// resource: the three ways compiled code and the runtime ask the question.
+pub mod read_as {
+    /// `Map.get/2`: a missing key and a resource answer `nil`.
+    pub const GET: u64 = 0;
+    /// `value.field`: a missing key answers `nil`; a resource answers its
+    /// payload, its one field.
+    pub const FIELD: u64 = 1;
+    /// A map pattern's test: a missing key answers no value, kind `NULL`.
+    pub const MATCHER: u64 = 2;
+}
+
+/// The value `subject`, a map, a struct or a resource, binds to the key given
+/// as its stored word and kind, answered as the word and kind the container
+/// stores it as. `read_as` says what a key the subject lacks answers and what
+/// a resource answers (see `read_as`). The one runtime read of a single key:
+/// compiled code reaches it from the slow block of its inline scan, and the
+/// interpreter reaches it directly.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_map_get_ref(process: *mut Process, map_ref_word: u64, key_word: u64, key_kind: u64) -> u64 {
-    let map = any_value_ref_from_word(map_ref_word, "fz_map_get_ref map");
-    map_get(
-        process,
-        map,
-        Stored {
-            word: key_word,
-            kind: key_kind,
-        }
-        .value("fz_map_get_ref key"),
-    )
+pub extern "C" fn fz_map_read(
+    process: *mut Process,
+    subject_ref_word: u64,
+    key_word: u64,
+    key_kind: u64,
+    read_as: u64,
+) -> Stored {
+    map_read_impl(unsafe { &*process }, subject_ref_word, key_word, key_kind, read_as)
 }
 
+/// `fz_map_read` without the C boundary, so a refusal can be tested as a panic.
 #[inline(always)]
-fn map_get(process: *mut Process, map: AnyValueRef, key: AnyValue) -> u64 {
-    if map.tag() == ValueKind::RESOURCE {
-        return nil_atom_ref().raw_word();
+fn map_read_impl(process: &Process, subject_ref_word: u64, key_word: u64, key_kind: u64, read_as: u64) -> Stored {
+    let subject = AnyValueRef::from_raw_word(subject_ref_word).unwrap_or_else(|_| invalid_subject(subject_ref_word));
+    if !matches!(subject.tag(), ValueKind::MAP | ValueKind::STRUCT) {
+        return read_other(process, subject, key_word, read_as);
     }
-    (unsafe { &mut *process })
+    let key = Stored {
+        word: key_word,
+        kind: key_kind,
+    };
+    let layout = process.heap.expect_map_layout(subject, "fz_map_read");
+    process
         .heap
-        .read_map_value(map, key)
-        .unwrap_or_else(nil_atom_ref)
-        .raw_word()
+        .map_view_read(layout, key)
+        .unwrap_or_else(|| missing_key_answer(read_as))
 }
 
-fn resource_payload_ref(resource: AnyValueRef) -> AnyValueRef {
-    let stub = unsafe { ResourceStub::from_raw(resource.resource_addr().expect("resource payload")) };
-    AnyValueRef::from_scalar_slot(ValueKind::INT, stub.payload_slot()).expect("resource integer payload ref")
+#[cold]
+#[inline(never)]
+fn invalid_subject(word: u64) -> ! {
+    panic!("fz_map_read: invalid any value ref {word:#x}")
+}
+
+/// A subject that is no map and no struct: a resource answers by `read_as`,
+/// anything else is a defect in the caller, since typed code tests for a map
+/// before it reads one.
+#[cold]
+#[inline(never)]
+fn read_other(process: &Process, subject: AnyValueRef, key_word: u64, read_as: u64) -> Stored {
+    match subject.tag() {
+        ValueKind::RESOURCE => read_resource(process, subject, key_word, read_as),
+        other => panic!("fz_map_read: expected a map, a struct or a resource, found {other:?}"),
+    }
+}
+
+fn missing_key_answer(read_as: u64) -> Stored {
+    match read_as {
+        read_as::MATCHER => Stored::of_parts(0, ValueKind::NULL),
+        _ => Stored::of(AnyValue::atom(NIL_ATOM_ID)),
+    }
+}
+
+/// A resource has one field, its payload. Only a field read names it, and
+/// asking for any other key is a defect in compiled code.
+fn read_resource(process: &Process, resource: AnyValueRef, key_word: u64, read_as: u64) -> Stored {
+    match read_as {
+        read_as::GET => Stored::of(AnyValue::atom(NIL_ATOM_ID)),
+        read_as::FIELD => {
+            let field_name = process.node.atom_name(key_word as u32);
+            assert_eq!(
+                field_name.as_deref(),
+                Some(RESOURCE_PAYLOAD_FIELD),
+                "a resource's one field is its payload"
+            );
+            let stub = unsafe { ResourceStub::from_raw(resource.resource_addr().expect("resource payload")) };
+            Stored::of(stub.payload_value())
+        }
+        _ => panic!("fz_map_read: a map pattern was matched against a resource"),
+    }
 }
 
 fn nil_atom_ref() -> AnyValueRef {
@@ -1866,19 +1909,6 @@ pub extern "C" fn fz_map_size_of(process: *mut Process, value_ref_word: u64) -> 
     let heap = &(unsafe { &*process }).heap;
     heap.map_layout(value)
         .map_or(-1, |layout| heap.map_view_count(layout) as i64)
-}
-
-/// Whether `map`, in either layout, holds `key`.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_map_has_key(process: *mut Process, map_ref_word: u64, key_word: u64, key_kind: u64) -> u64 {
-    let map = any_value_ref_from_word(map_ref_word, "fz_map_has_key map");
-    let key = Stored {
-        word: key_word,
-        kind: key_kind,
-    }
-    .value("fz_map_has_key key");
-    let heap = &(unsafe { &*process }).heap;
-    u64::from(heap.map_view_has_key(heap.expect_map_layout(map, "fz_map_has_key"), key))
 }
 
 /// The arity of a tuple, or `None` for any other value. Structs share the
@@ -2379,30 +2409,6 @@ pub extern "C" fn fz_struct_get_field_ref(process: *mut Process, struct_ref_word
         .raw_word()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_struct_get_named_field_ref(process: *mut Process, value_ref_word: u64, field_atom_id: u64) -> u64 {
-    let value_ref = any_value_ref_from_word(value_ref_word, "fz_struct_get_named_field_ref");
-    if value_ref.tag() == ValueKind::RESOURCE {
-        let field_name = (unsafe { &*process }).node.atom_name(field_atom_id as u32);
-        assert_eq!(
-            field_name.as_deref(),
-            Some(RESOURCE_PAYLOAD_FIELD),
-            "a resource's one field is its payload"
-        );
-        return resource_payload_ref(value_ref).raw_word();
-    }
-    map_get(process, value_ref, AnyValue::atom(field_atom_id as u32))
-}
-
-/// The module a struct value belongs to, as a value ref: its `__struct__`
-/// key, read the same way in either map layout.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_struct_module(process: *mut Process, value_ref_word: u64) -> u64 {
-    let key = unsafe { &*process }.node.intern_atom(STRUCT_MODULE_FIELD);
-    let value = any_value_ref_from_word(value_ref_word, "fz_struct_module");
-    map_get(process, value, AnyValue::atom(key))
-}
-
 /// The struct schema of the module a map names, as a `NamedSchema` word.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_map_named_schema_ref(process: *mut Process, map_ref_word: u64) -> u32 {
@@ -2853,26 +2859,6 @@ pub extern "C" fn fz_bitstring_utf8_prefix(bs_bits: u64) -> i64 {
         Ok(width) => width as i64,
         Err(offset) => -(offset as i64) - 1,
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_matcher_map_get_ref(
-    process: *mut Process,
-    map_ref_word: u64,
-    key_word: u64,
-    key_kind: u64,
-) -> u64 {
-    let map = any_value_ref_from_word(map_ref_word, "fz_matcher_map_get_ref map");
-    let key = Stored {
-        word: key_word,
-        kind: key_kind,
-    }
-    .value("fz_matcher_map_get_ref key");
-    (unsafe { &mut *process })
-        .heap
-        .read_map_value(map, key)
-        .unwrap_or_else(AnyValueRef::null)
-        .raw_word()
 }
 
 /// Whether `subject` is a binary equal to the literal of `bit_len` bits at

@@ -38,15 +38,16 @@ use fz_runtime::any_value::{
 use fz_runtime::bits::BINVIEW_BYTES_PTR_OFFSET;
 use fz_runtime::construction::FzBsField;
 use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
+use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
-    fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_get_ref, fz_map_has_key,
-    fz_map_named_schema_ref, fz_matcher_map_get_ref, fz_pinned_binary_segment_size, fz_ref_load_atom,
-    fz_ref_load_float, fz_ref_load_int, fz_struct_get_field_ref, fz_struct_get_named_field_ref, fz_struct_is_named_ref,
-    fz_struct_module, fz_struct_schema_id_ref, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const,
-    fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_named_schema_ref,
+    fz_map_read, fz_pinned_binary_segment_size, fz_stored_ref, fz_struct_get_field_ref, fz_struct_is_named_ref,
+    fz_struct_schema_id_ref, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const, fz_value_eq_ref,
+    fz_value_eq_widening_ref,
 };
 use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
+use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
@@ -59,27 +60,33 @@ fn map_read_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     t: &mut T,
     value_types: &HashMap<Var, Ty>,
     dest_var: Var,
-    read: MapRead,
-) -> Result<LowerOut, CodegenError> {
-    Ok(match read {
-        MapRead::Stored([word, _]) if ty_is_int(t, value_types, dest_var) => LowerOut::RawI64(word),
-        MapRead::Stored([word, _]) if ty_is_float(t, value_types, dest_var) => {
-            LowerOut::RawF64(body.b.ins().bitcast(types::F64, MemFlagsData::new(), word))
-        }
-        MapRead::Stored([word, _]) if ty_is_atom(t, value_types, dest_var) => {
-            LowerOut::Strict(CodegenValue::RawAtom(word))
-        }
-        MapRead::Stored([word, kind]) => LowerOut::Strict(CodegenValue::Stored { word, kind }),
-        MapRead::Ref(value_ref) if ty_is_int(t, value_types, dest_var) => {
-            LowerOut::RawI64(runtime_call1!(body, fz_ref_load_int, [value_ref]))
-        }
-        MapRead::Ref(value_ref) if ty_is_float(t, value_types, dest_var) => {
-            LowerOut::RawF64(runtime_call1!(body, fz_ref_load_float, [value_ref]))
-        }
-        MapRead::Ref(value_ref) if ty_is_atom(t, value_types, dest_var) => LowerOut::Strict(CodegenValue::RawAtom(
-            runtime_call1!(body, fz_ref_load_atom, [value_ref]),
-        )),
-        MapRead::Ref(value_ref) => LowerOut::ValueRefWord(value_ref),
+    [word, kind]: [ir::Value; 2],
+) -> LowerOut {
+    if ty_is_int(t, value_types, dest_var) {
+        LowerOut::RawI64(word)
+    } else if ty_is_float(t, value_types, dest_var) {
+        LowerOut::RawF64(body.b.ins().bitcast(types::F64, MemFlagsData::new(), word))
+    } else if ty_is_atom(t, value_types, dest_var) {
+        LowerOut::Strict(CodegenValue::RawAtom(word))
+    } else {
+        LowerOut::Strict(CodegenValue::Stored { word, kind })
+    }
+}
+
+/// The runtime's one single-key read, answered as the value's stored word and
+/// kind. `read_as` is one of `fz_runtime::ir_runtime::read_as`.
+pub(crate) fn call_map_read<C: RuntimeCaller>(
+    body: &mut C,
+    process: ir::Value,
+    subject: ir::Value,
+    [key_word, key_kind]: [ir::Value; 2],
+    read_as: u64,
+) -> [ir::Value; 2] {
+    let read_as = body.with_builder(|b| b.ins().iconst(types::I64, read_as as i64));
+    let call = runtime_call!(body, fz_map_read, [process, subject, key_word, key_kind, read_as]);
+    body.with_builder(|b| match *b.inst_results(call) {
+        [word, kind] => [word, kind],
+        _ => unreachable!("fz_map_read answers a word and a kind"),
     })
 }
 
@@ -90,7 +97,7 @@ fn emit_map_field<M: cranelift_module::Module>(
     var_env: &HashMap<u32, CodegenValue>,
     map: Var,
     field: &str,
-) -> Result<MapRead, CodegenError> {
+) -> Result<[ir::Value; 2], CodegenError> {
     let atom_id = env
         .module
         .atoms
@@ -99,6 +106,7 @@ fn emit_map_field<M: cranelift_module::Module>(
     let map_ref = body.tagged_var(var_env, map.0);
     let process = body.process_arg();
     let key_word = body.b.ins().iconst(types::I64, atom_id as i64);
+    let key_kind = body.b.ins().iconst(types::I64, i64::from(ValueKind::ATOM.tag()));
     let scan = WordKeyFind::emit(
         body.b,
         process,
@@ -110,8 +118,8 @@ fn emit_map_field<M: cranelift_module::Module>(
             proven_map: true,
         },
     );
-    let answer = runtime_call1!(body, fz_struct_get_named_field_ref, [process, map_ref, key_word]);
-    Ok(MapRead::Stored(scan.finish(body.b, answer)))
+    let answer = call_map_read(body, process, map_ref, [key_word, key_kind], read_as::FIELD);
+    Ok(scan.finish(body.b, answer))
 }
 
 /// What a read of a key that is not there answers.
@@ -119,13 +127,6 @@ const NIL: Absent = Absent {
     word: fz_runtime::any_value::NIL_ATOM_ID as u64,
     kind: ValueKind::ATOM,
 };
-
-/// What a map read answers: the value as the map stores it, or a ref the
-/// runtime built because the key is not one word.
-pub(crate) enum MapRead {
-    Stored([ir::Value; 2]),
-    Ref(ir::Value),
-}
 
 /// Read `key` of `map`, answering nil for a key that is not there. A key the
 /// type says is an atom or an integer is found where the read stands, and the
@@ -137,9 +138,9 @@ pub(crate) fn emit_map_get<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     var_env: &HashMap<u32, CodegenValue>,
     map: Var,
     key: Var,
-) -> MapRead {
+) -> [ir::Value; 2] {
     let map_ref = body.tagged_var(var_env, map.0);
-    let [key_word, key_kind] = map_key_parts(body, t, env, var_env, key);
+    let key_parts = map_key_parts(body, t, env, var_env, key);
     let process = body.process_arg();
     let one_word = expected_runtime_value_kind(t, env.active_value_types(), key)
         .filter(|kind| matches!(*kind, ValueKind::INT | ValueKind::ATOM));
@@ -149,17 +150,17 @@ pub(crate) fn emit_map_get<M: cranelift_module::Module, T: Types<Ty = Ty>>(
             process,
             map_ref,
             Lookup {
-                key_word,
+                key_word: key_parts[0],
                 key_kind: kind,
                 absent: NIL,
                 proven_map: ty_is_plain_map(t, env.active_value_types(), map),
             },
         )
     });
-    let answer = runtime_call1!(body, fz_map_get_ref, [process, map_ref, key_word, key_kind]);
+    let answer = call_map_read(body, process, map_ref, key_parts, read_as::GET);
     match scan {
-        Some(scan) => MapRead::Stored(scan.finish(body.b, answer)),
-        None => MapRead::Ref(answer),
+        Some(scan) => scan.finish(body.b, answer),
+        None => answer,
     }
 }
 
@@ -188,6 +189,14 @@ fn map_key_parts<M: cranelift_module::Module, T: Types<Ty = Ty>>(
         _ => return stored_parts(body, binding),
     };
     [word, body.b.ins().iconst(types::I64, i64::from(kind.tag()))]
+}
+
+/// An atom key as its word and kind.
+fn atom_key_parts<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, atom_id: u32) -> [ir::Value; 2] {
+    [
+        body.b.ins().iconst(types::I64, atom_id as i64),
+        body.b.ins().iconst(types::I64, i64::from(ValueKind::ATOM.tag())),
+    ]
 }
 
 /// Put one entry in a map destination; the answer is the reference to the
@@ -735,17 +744,21 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
                 .ok_or_else(|| CodegenError::new(format!("field atom `{}` not interned", field)))?;
             let struct_ref = body.tagged_var(var_env, c.0);
             let process = body.process_arg();
-            let atom = body.b.ins().iconst(types::I64, atom_id as i64);
-            LowerOut::ValueRefWord(runtime_call1!(
-                body,
-                fz_struct_get_named_field_ref,
-                [process, struct_ref, atom]
-            ))
+            let key = atom_key_parts(body, atom_id);
+            let read = call_map_read(body, process, struct_ref, key, read_as::FIELD);
+            map_read_out(body, t, value_types, dest_var, read)
         }
         Prim::StructModule(c) => {
             let struct_ref = body.tagged_var(var_env, c.0);
             let process = body.process_arg();
-            LowerOut::ValueRefWord(runtime_call1!(body, fz_struct_module, [process, struct_ref]))
+            let atom_id = env
+                .module
+                .atoms
+                .id_of(STRUCT_MODULE_FIELD)
+                .ok_or_else(|| CodegenError::new(format!("field atom `{STRUCT_MODULE_FIELD}` not interned")))?;
+            let key = atom_key_parts(body, atom_id);
+            let read = call_map_read(body, process, struct_ref, key, read_as::GET);
+            map_read_out(body, t, value_types, dest_var, read)
         }
         Prim::MakeBitstring(fields) => lower_make_bitstring(body, var_env, fields),
         Prim::ConstBitstring(bytes, bit_len) => {
@@ -844,11 +857,11 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         }
         Prim::MapGet(m, k) => {
             let read = emit_map_get(body, t, env, var_env, *m, *k);
-            map_read_out(body, t, env.active_value_types(), dest_var, read)?
+            map_read_out(body, t, value_types, dest_var, read)
         }
         Prim::MapField(m, field) => {
             let read = emit_map_field(body, env, var_env, *m, field)?;
-            map_read_out(body, t, env.active_value_types(), dest_var, read)?
+            map_read_out(body, t, value_types, dest_var, read)
         }
         Prim::MatcherMapGet(m, k) => {
             let map_ref = body.tagged_var(var_env, m.0);
@@ -862,15 +875,13 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
                 };
                 WordKeyFind::emit(body.b, process, map_ref, lookup)
             });
-            let [key_word, key_kind] = stored_parts(body, binding_for_var(var_env, k.0));
-            let answer = runtime_call1!(body, fz_matcher_map_get_ref, [process, map_ref, key_word, key_kind]);
-            match scan {
-                Some(scan) => {
-                    let [word, kind] = scan.finish(body.b, answer);
-                    LowerOut::Strict(CodegenValue::Stored { word, kind })
-                }
-                None => LowerOut::ValueRefWord(answer),
-            }
+            let key = stored_parts(body, binding_for_var(var_env, k.0));
+            let answer = call_map_read(body, process, map_ref, key, read_as::MATCHER);
+            let [word, kind] = match scan {
+                Some(scan) => scan.finish(body.b, answer),
+                None => answer,
+            };
+            LowerOut::Strict(CodegenValue::Stored { word, kind })
         }
         Prim::IsMapMiss(v) => {
             let is_miss = body.value_is_tag(binding_for_var(var_env, v.0), ValueKind::NULL);
@@ -2887,14 +2898,13 @@ fn lower_struct_slot<M: cranelift_module::Module>(
     body.b.switch_to_block(named_blk);
     body.b.seal_block(named_blk);
     body.b.set_cold_block(named_blk);
-    let atom = body.b.ins().iconst(types::I64, field_atom as i64);
     let process = body.process_arg();
-    let found = runtime_call1!(body, fz_struct_get_named_field_ref, [process, base_ref, atom]);
+    let key = atom_key_parts(body, field_atom);
+    let [word, kind] = call_map_read(body, process, base_ref, key, read_as::FIELD);
     let by_name = match read {
-        SlotRead::Float => runtime_call1!(body, fz_ref_load_float, [found]),
-        SlotRead::Int => runtime_call1!(body, fz_ref_load_int, [found]),
-        SlotRead::Atom => runtime_call1!(body, fz_ref_load_atom, [found]),
-        SlotRead::Reference => found,
+        SlotRead::Float => body.b.ins().bitcast(types::F64, MemFlagsData::new(), word),
+        SlotRead::Int | SlotRead::Atom => word,
+        SlotRead::Reference => runtime_call1!(body, fz_stored_ref, [process, word, kind]),
     };
     body.b.ins().jump(join_blk, &[BlockArg::Value(by_name)]);
 
@@ -2944,11 +2954,13 @@ fn lower_struct_key_held<M: cranelift_module::Module>(
     body.b.switch_to_block(named_blk);
     body.b.seal_block(named_blk);
     body.b.set_cold_block(named_blk);
-    let key_word = body.b.ins().iconst(types::I64, field_atom as i64);
-    let key_kind = body.b.ins().iconst(types::I64, i64::from(ValueKind::ATOM.tag()));
     let process = body.process_arg();
-    let found = runtime_call1!(body, fz_map_has_key, [process, base_ref, key_word, key_kind]);
-    let found = body.b.ins().ireduce(types::I8, found);
+    let key = atom_key_parts(body, field_atom);
+    let [_, kind] = call_map_read(body, process, base_ref, key, read_as::MATCHER);
+    let found = body
+        .b
+        .ins()
+        .icmp_imm_s(IntCC::NotEqual, kind, i64::from(ValueKind::NULL.tag()));
     body.b.ins().jump(join_blk, &[BlockArg::Value(found)]);
 
     body.b.switch_to_block(join_blk);

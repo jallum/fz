@@ -129,7 +129,7 @@ fn a_reading_stays_where_it_was_built_while_later_schemas_register() {
     heap.register_schema(Schema::tuple_of_arity(7));
     let late = heap.register_schema(Schema::named_struct(module("Late"), fields(4)));
 
-    assert!(Rc::ptr_eq(&before, &node.struct_readings().of(early)));
+    assert!(std::ptr::eq(before, node.struct_readings().of(early)));
     assert_eq!(node.struct_readings().of(late).len(), 5);
 }
 

@@ -31,7 +31,7 @@ use crate::any_value::{
     map_trie_bitmaps, map_trie_header_word,
 };
 use crate::term::TermComparator;
-use crate::term_hash::TermHasher;
+use crate::term_hash::{TermHasher, word_hash};
 use std::cmp::Ordering;
 use std::ptr::write;
 
@@ -196,6 +196,9 @@ pub(super) fn find(
 impl Heap {
     /// The hash of `key` that places it in a trie.
     pub(super) fn key_hash(&self, key: AnyValue) -> u64 {
+        if let Some(hash) = word_hash(&self.node, key) {
+            return hash;
+        }
         let schemas = self.schemas.borrow();
         TermHasher::new(&self.node, &schemas).hash(key)
     }

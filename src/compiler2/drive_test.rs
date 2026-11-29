@@ -9207,8 +9207,7 @@ fn compiler2_native_inline_cell_reads_answer_as_the_runtime_reads_did() {
 }
 
 /// A map pattern whose key is an atom or an integer finds it in a map past the
-/// flat limit where the test stands. A key the type proves held is read as
-/// `Map.get` reads it, and any other is asked as a matcher asks. The key is hashed in place, an atom by
+/// flat limit where the test stands. The key is hashed in place, an atom by
 /// reading the key hash its table keeps through the process, an integer by
 /// the runtime's finalizer, and the trie is walked with a popcount at each
 /// node. The runtime's lookup is left for a value that is not a published map
@@ -9233,12 +9232,7 @@ fn compiler2_native_map_pattern_walks_a_trie_where_the_test_stands() {
         );
         let lookup = clif
             .lines()
-            .find_map(|line| {
-                let import = line.strip_prefix("; ")?;
-                import
-                    .strip_suffix(" = fz_map_get_ref")
-                    .or_else(|| import.strip_suffix(" = fz_matcher_map_get_ref"))
-            })
+            .find_map(|line| line.strip_prefix("; ")?.strip_suffix(" = fz_map_read"))
             .unwrap_or_else(|| panic!("the runtime's lookup is imported:\n{clif}"));
         assert_eq!(
             clif.matches(&format!(" = call {lookup}(")).count(),

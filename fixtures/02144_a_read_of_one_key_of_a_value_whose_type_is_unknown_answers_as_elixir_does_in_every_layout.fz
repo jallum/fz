@@ -1,0 +1,57 @@
+#---
+# purpose: "a read of one atom key, as m.k, Map.get/2, Map.has_key? and a %{k: v} pattern, answers as Elixir does when the receiver's type is not known: for a struct's field and its __struct__, for a key a struct lacks, for a struct grown into a plain map, for a flat map, for a trie of more than 32 keys and for a value that is no map, which is refused by name before the runtime is asked"
+# oracle: self
+# oracle.stamp: f8b0597ec47b6231
+#---
+defmodule Pt do
+  defstruct a: 1, b: 2.5, c: :three
+end
+
+defmodule Main do
+  def field_b(m), do: m.b
+  def get_b(m), do: Map.get(m, :b)
+  def get_z(m), do: Map.get(m, :z, :absent)
+  def has_b(m), do: Map.has_key?(m, :b)
+  def has_z(m), do: Map.has_key?(m, :z)
+  def module_of(m), do: Map.get(m, :__struct__)
+
+  def pattern_b(m) do
+    case m do
+      %{b: b} -> {:b, b}
+      _ -> :no_b
+    end
+  end
+
+  def read_all(m) do
+    [field_b(m), get_b(m), get_z(m), has_b(m), has_z(m), pattern_b(m)]
+  end
+
+  # A value that is no map is refused by name before any read of a key reaches
+  # the runtime's lookup, which treats a non-map as a defect.
+  def not_a_map(value) do
+    [refused(fn -> Map.has_key?(value, :b) end), refused(fn -> Map.get(value, :b) end), pattern_b(value)]
+  end
+
+  def refused(read) do
+    try do
+      read.()
+    rescue
+      BadMapError -> :bad_map
+    end
+  end
+
+  def main() do
+    trie = Map.new(1..40, fn i -> {i, i} end) |> Map.put(:b, :trie_b) |> Map.put(:c, :trie_c)
+    flat = %{a: 1, b: :flat_b, c: 3}
+    unknown = [%Pt{}, flat, trie, Map.put(%Pt{}, :extra, 9)]
+
+    Enum.each(unknown, fn m -> IO.inspect(read_all(m)) end)
+    IO.inspect(module_of(hd(unknown)))
+    IO.inspect(module_of(flat))
+    IO.inspect(module_of(trie))
+    IO.inspect(Enum.map(unknown, fn m -> Map.get(m, :extra) end))
+    Enum.each([5, :atom, "text", [1], {1, 2}], fn value -> IO.inspect(not_a_map(value)) end)
+  end
+end
+
+Main.main()
