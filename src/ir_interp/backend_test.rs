@@ -454,11 +454,7 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
          cell stay behind and the receiver places nothing"
     );
     let mut roots = [copied];
-    drop(
-        unsafe { &mut *receiver }
-            .heap
-            .collect(&mut roots, &mut Default::default()),
-    );
+    drop(unsafe { &mut *receiver }.heap.collect(&mut roots));
     let source = roots[0].raw_word();
     let head = fz_runtime::any_value::AnyValueRef::from_raw_word(fz_list_head_ref(source)).unwrap();
     let tail = fz_runtime::any_value::AnyValueRef::from_raw_word(fz_list_tail_ref(source)).unwrap();
@@ -1703,7 +1699,7 @@ fn a_function_reference_materializes_to_one_literal_closure() {
     );
 
     let mut roots = [first];
-    drop(sender.heap.collect(&mut roots, &mut Default::default()));
+    drop(sender.heap.collect(&mut roots));
     assert_eq!(roots[0].raw_word(), first.raw_word(), "a collection leaves it in place");
 
     let mut receiver = Process::with_node(

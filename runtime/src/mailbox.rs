@@ -9,7 +9,7 @@
 
 use crate::any_value::Stored;
 use crate::heap::{GiftSegment, Heap};
-use std::collections::VecDeque;
+use crate::slot_queue::SlotQueue;
 
 /// A message and the gift segment that holds it. A message that is a number,
 /// an atom or a pid holds nothing in its segment, which is then empty.
@@ -20,7 +20,7 @@ struct Waiting {
 
 #[derive(Default)]
 pub struct Mailbox {
-    queue: VecDeque<Waiting>,
+    queue: SlotQueue<Waiting>,
 }
 
 impl Mailbox {

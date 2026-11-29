@@ -565,7 +565,7 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
             });
         }
     }
-    process.raises_delivered += 1;
+    process.counters.raises_delivered += 1;
 }
 
 /// What Elixir prints when asking `original`'s module for its message raised
@@ -650,7 +650,7 @@ fn uncaught(process_ptr: *mut Process, kind: RaiseKind, raised: Stored, reason: 
                 })
             }
         }
-        process.raises_delivered += 1;
+        process.counters.raises_delivered += 1;
         return;
     }
     let line = failure_line(process_ptr, kind, raised.value("raise"), process.pid == MAIN_PID);

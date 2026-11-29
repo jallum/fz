@@ -109,8 +109,7 @@ fn a_collection_writes_its_boundary_its_stats_and_the_bytes_in_use_and_idle_when
         ..GcStats::default()
     };
     let (mut heap, mut roots) = heap_with_one_live_cell();
-    let mut collected_stats = GcStats::default();
-    let collected = heap.collect(&mut roots, &mut collected_stats);
+    let collected = heap.collect(&mut roots);
     let collection = Collection {
         pid: 5,
         boundary: CollectionBoundary::Park,
@@ -138,8 +137,7 @@ fn a_collection_writes_its_boundary_its_stats_and_the_bytes_in_use_and_idle_when
 #[test]
 fn the_bytes_in_use_and_idle_are_those_of_the_pool_once_the_from_space_is_released() {
     let (mut heap, mut roots) = heap_with_one_live_cell();
-    let mut stats = GcStats::default();
-    let collected = heap.collect(&mut roots, &mut stats);
+    let collected = heap.collect(&mut roots);
     let held = pool_footprint();
 
     let reported = collected.heap().collected_blocks().footprint_once_released(held);
@@ -158,8 +156,7 @@ fn the_bytes_in_use_and_idle_are_those_of_the_pool_once_the_from_space_is_releas
 #[test]
 fn the_writer_computes_the_capacities_and_the_block_count_from_the_blocks() {
     let (mut heap, mut roots) = heap_with_one_live_cell();
-    let mut stats = GcStats::default();
-    let collected = heap.collect(&mut roots, &mut stats);
+    let collected = heap.collect(&mut roots);
 
     let blocks = collected.heap().collected_blocks();
 
@@ -230,8 +227,8 @@ fn an_exit_nests_the_process_as_an_opaque_value() {
     process.pid = 1;
     process.halt_value = -4;
     process.end_with(ExitClass::Throw, Stored::of(AnyValue::int(0)));
-    process.dtors_dispatched = 3;
-    process.parks = 5;
+    process.counters.dtors_dispatched = 3;
+    process.counters.parks = 5;
     let used = process.heap.bytes_used();
     assert_eq!(
         line(RuntimeEvent::ProcessExited(&process)),

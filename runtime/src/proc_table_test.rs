@@ -141,7 +141,7 @@ fn a_spawn_reuses_the_shell_of_an_exited_process() {
         let process = table.get_mut(old).unwrap();
         process.state = ProcessState::Exited;
         process.halt_value = 9;
-        process.parks = 4;
+        process.counters.parks = 4;
         process.handlers.push_interpreter();
     }
     table.retire(old);
@@ -154,7 +154,7 @@ fn a_spawn_reuses_the_shell_of_an_exited_process() {
     assert_eq!(table.free_shells(), 0);
     let process = table.get(new).unwrap();
     assert_eq!(process.state, ProcessState::New);
-    assert_eq!((process.halt_value, process.parks), (0, 0));
+    assert_eq!((process.halt_value, process.counters.parks), (0, 0));
     assert_eq!(process.handlers.depth(), 0, "no handler of the last life survives");
     assert!(process.mailbox.is_empty());
     assert_eq!(process.delivery.borrow().queued_gifts().count(), 0);

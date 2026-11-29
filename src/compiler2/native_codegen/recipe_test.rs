@@ -12,7 +12,7 @@ use fz_runtime::any_value::{
     closure_addr_from_tagged, struct_size_for_payload,
 };
 use fz_runtime::bits::Bin;
-use fz_runtime::heap::{GcStats, Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, Schema, SchemaRegistry};
+use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
 use fz_runtime::ir_runtime::*;
 use fz_runtime::pinned_abi;
 use fz_runtime::process::Process;
@@ -1361,6 +1361,9 @@ fn run_object(
     run: impl FnOnce(*mut Process) -> u64,
 ) -> ObjectLeft {
     let mut process = Box::new(Process::new(schemas.clone()));
+    // A new process's first block is smaller than the largest object a row
+    // places, so the rows run on a heap whose first block holds any of them.
+    process.heap = Heap::with_node(SIZE_TABLE[0], schemas.clone(), process.node.clone());
     if tip == Tip::Full {
         while tip_of(&process).1 - (heap_field(&process, INLINE_ALLOC_LAYOUT.bump_top) - tip_of(&process).0) >= 16 {
             process.heap.alloc(16);
@@ -2219,7 +2222,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     let kept_source = |process: &mut Process| {
         let (tail, _) = int_list(&mut process.heap, 2);
         let mut roots = [process.heap.alloc_list_cons_int(1, tail).expect("a source cell")];
-        drop(process.heap.collect(&mut roots, &mut GcStats::default()));
+        drop(process.heap.collect(&mut roots));
         roots[0]
     };
     let new_head = 9u64;

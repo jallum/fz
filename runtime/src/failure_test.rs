@@ -247,7 +247,7 @@ fn a_panic_under_a_compiled_handler_delivers_the_handler_with_kind_value_and_nam
             process.handlers.depth() == 0,
             "the handler is consumed by the raise it catches"
         );
-        assert_eq!(process.raises_delivered, 1);
+        assert_eq!(process.counters.raises_delivered, 1);
         assert!(observed.lines.is_empty(), "nothing is printed for a caught raise");
         let handler = process
             .delivered
@@ -303,7 +303,7 @@ fn a_panic_under_an_interpreter_handler_leaves_the_raise_for_the_interpreter_to_
             AnyValue::nil_atom(),
             "a value that is not an exception has no name"
         );
-        assert_eq!(process.raises_delivered, 1);
+        assert_eq!(process.counters.raises_delivered, 1);
         assert_eq!(observed.raises, [("error".to_string(), String::new(), 1)]);
     });
 }
@@ -312,14 +312,14 @@ fn a_panic_under_an_interpreter_handler_leaves_the_raise_for_the_interpreter_to_
 fn a_panic_reaches_the_innermost_handler_and_leaves_the_outer_one_in_place() {
     with_observed_process(|process, observed| {
         let outer = handler_template(process);
-        let outer = push_compiled(process, outer);
+        push_compiled(process, outer);
         process.push_interpreter_handler();
         let value = exception(process, "Elixir.KeyError", "key :a not found");
 
         panic_with(process, value);
 
         assert_eq!(process.handlers.depth(), 1);
-        assert_eq!(process.handlers.innermost(), Some(Innermost::Compiled(outer)));
+        assert!(matches!(process.handlers.innermost(), Some(Innermost::Compiled(_))));
         assert!(
             process.raised.is_some(),
             "the interpreter marker, innermost, took the raise"
@@ -339,7 +339,7 @@ fn a_panic_without_a_handler_is_reported_at_depth_zero_and_still_fails_the_proce
         panic_with(process, value);
 
         assert!(process.ended_in_failure());
-        assert_eq!(process.raises_delivered, 0);
+        assert_eq!(process.counters.raises_delivered, 0);
         assert_eq!(observed.lines, ["** (RuntimeError) boom"]);
         assert_eq!(
             observed.raises,

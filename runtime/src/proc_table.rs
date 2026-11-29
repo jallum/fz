@@ -2,9 +2,11 @@
 //! what a pid means.
 //!
 //! The table is an array of pointers to processes indexed by slot, as Erlang's
-//! `erl_ptab` is. Each process is allocated on its own, so a process never
-//! moves when the array doubles, and a raw `*mut Process` handed to compiled
-//! code stays valid for the process's whole life.
+//! `erl_ptab` is. Processes live in chunks of shells that are never moved, so a
+//! process never moves when the array doubles, and a raw `*mut Process` handed
+//! to compiled code stays valid for the process's whole life. A chunk is one
+//! allocation that holds many shells, each carved out the first time a spawn
+//! finds the free list empty.
 //!
 //! A pid packs a slot and a generation into one `u32`: the low
 //! [`SLOT_BITS`] name the slot, the high [`GENERATION_BITS`] count how many
@@ -29,6 +31,7 @@ use crate::process::{Node, PidId, Process};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
+use std::mem::MaybeUninit;
 use std::rc::Rc;
 
 /// Bits of a pid that name its slot.
@@ -42,6 +45,10 @@ pub const MAX_SLOTS: usize = 1 << SLOT_BITS;
 pub const FIRST_PID: PidId = 1;
 /// The slots of a table's first array.
 const FIRST_SLOTS: usize = 8;
+/// The shells of a table's first chunk; each chunk after it doubles the last.
+const FIRST_CHUNK_SHELLS: usize = 8;
+/// The most shells one chunk holds.
+const MAX_CHUNK_SHELLS: usize = 256;
 
 /// The slot a pid names.
 pub const fn pid_slot(pid: PidId) -> usize {
@@ -78,6 +85,11 @@ pub struct ProcTable {
     free_pids: VecDeque<PidId>,
     /// Shells of exited processes, vacated; the most recent last.
     free_shells: Vec<*mut Process>,
+    /// The memory every shell the table ever made lives in; a shell is
+    /// initialized once carved.
+    chunks: Vec<Box<[MaybeUninit<Process>]>>,
+    /// The shells of the newest chunk that are not carved yet.
+    uncarved: usize,
     /// The one process the table holds on loan, which exits do not clean.
     lent: Option<PidId>,
     live: usize,
@@ -95,6 +107,8 @@ impl ProcTable {
             slots: Vec::new(),
             free_pids: VecDeque::new(),
             free_shells: Vec::new(),
+            chunks: Vec::new(),
+            uncarved: 0,
             lent: None,
             live: 0,
         }
@@ -130,9 +144,25 @@ impl ProcTable {
                 unsafe { (*shell).reuse(node, schemas, pid, reductions_per_quantum) };
                 shell
             }
-            None => Box::into_raw(Box::new(Process::with_node(node, schemas, pid, reductions_per_quantum))),
+            None => self.carve(Process::with_node(node, schemas, pid, reductions_per_quantum)),
         };
         Ok(self.place(pid, process))
+    }
+
+    /// Put `process` in the next uncarved shell, opening a chunk when the
+    /// newest is used up.
+    fn carve(&mut self, process: Process) -> *mut Process {
+        if self.uncarved == 0 {
+            let shells = (FIRST_CHUNK_SHELLS << self.chunks.len().min(16)).min(MAX_CHUNK_SHELLS);
+            self.chunks.push(Box::new_uninit_slice(shells));
+            self.uncarved = shells;
+        }
+        let chunk = self.chunks.last_mut().expect("a chunk was just opened");
+        let shell = chunk[chunk.len() - self.uncarved].as_mut_ptr();
+        self.uncarved -= 1;
+        // SAFETY: the shell is uncarved memory of a chunk that never moves.
+        unsafe { shell.write(process) };
+        shell
     }
 
     /// Hold `process` on loan under a pid of its own. Its exit does not clean
@@ -145,14 +175,17 @@ impl ProcTable {
         Ok(pid)
     }
 
-    /// Give the process of `pid` back to its owner, whole. Its slot is freed.
+    /// Give the lent process back to its owner, whole. Its slot is freed. A
+    /// process the table spawned lives in a shell of a chunk and is never
+    /// handed out: `None` for any pid but the lent one.
     pub fn take(&mut self, pid: PidId) -> Option<Box<Process>> {
+        if self.lent != Some(pid) {
+            return None;
+        }
         let process = self.get_ptr(pid)?;
         self.free_slot(pid);
-        if self.lent == Some(pid) {
-            self.lent = None;
-        }
-        // SAFETY: every slot holds a pointer from `Box::into_raw`, and the slot no longer does.
+        self.lent = None;
+        // SAFETY: `lend` stored a pointer from `Box::into_raw`, and the slot no longer holds it.
         Some(unsafe { Box::from_raw(process) })
     }
 
@@ -223,12 +256,20 @@ impl ProcTable {
 }
 
 impl Drop for ProcTable {
-    /// Drop every process still alive and every shell that waits.
+    /// Drop every process still alive and every shell that waits, then free
+    /// the chunks.
     fn drop(&mut self) {
+        let lent = self.lent.and_then(|pid| self.get_ptr(pid));
         for process in self.slots.drain(..).chain(self.free_shells.drain(..)) {
-            if !process.is_null() {
-                // SAFETY: every pointer the table holds came from `Box::into_raw` and is held once.
+            if process.is_null() {
+                continue;
+            }
+            if Some(process) == lent {
+                // SAFETY: the lent process came from `Box::into_raw` in `lend` and is held once.
                 drop(unsafe { Box::from_raw(process) });
+            } else {
+                // SAFETY: every other pointer is a carved shell, held once.
+                unsafe { process.drop_in_place() };
             }
         }
     }

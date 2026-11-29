@@ -17,8 +17,8 @@
 
 use crate::park::ParkRecord;
 use crate::sched::{Gift, GiftPayload};
+use crate::slot_queue::SlotQueue;
 use std::cell::{Ref, RefCell, RefMut};
-use std::collections::VecDeque;
 
 /// The park record and the in-queue of one process.
 #[derive(Default)]
@@ -28,7 +28,7 @@ pub struct Delivery {
     /// fires; whoever takes it decides the receive.
     park: Option<ParkRecord>,
     /// Gifts in arrival order. At most one is a match for the parked receive.
-    in_queue: VecDeque<Gift>,
+    in_queue: SlotQueue<Gift>,
 }
 
 impl Delivery {

@@ -99,7 +99,7 @@ impl Scheduler for Recording {
                 boundary: collection.boundary,
                 stats: *stats,
             }),
-            RuntimeEvent::ProcessExited(process) => self.exits.push((process.pid, process.dtors_dispatched)),
+            RuntimeEvent::ProcessExited(process) => self.exits.push((process.pid, process.counters.dtors_dispatched)),
             RuntimeEvent::TimerArmed(armed) => self.timer_events.push(TimerEvent::Armed(armed)),
             RuntimeEvent::TimerFired(fired) => self.timer_events.push(TimerEvent::Fired(fired)),
             RuntimeEvent::TimerCancelled(cancelled) => self.timer_events.push(TimerEvent::Cancelled(cancelled)),
@@ -653,7 +653,7 @@ fn a_resource_freed_by_a_collection_has_its_destructor_dispatched_at_the_boundar
         "the dispatched closure is the resource's own destructor"
     );
     assert_eq!(payload_of(payload), 77);
-    assert_eq!(process.dtors_dispatched, 1);
+    assert_eq!(process.counters.dtors_dispatched, 1);
     assert!(process.heap.pending_dtors.is_empty());
     assert_eq!(
         (process.heap.off_heap_head, process.heap.off_heap_old_head),
@@ -692,12 +692,12 @@ fn a_quantum_that_ends_parked_counts_one_park() {
     let mut process = new_process();
     make_yielding(&mut process);
     end_quantum(&mut scheduler, &mut process);
-    assert_eq!(process.parks, 0, "a yield is not a park");
+    assert_eq!(process.counters.parks, 0, "a yield is not a park");
 
     process.state = ProcessState::Blocked;
     end_quantum(&mut scheduler, &mut process);
     end_quantum(&mut scheduler, &mut process);
-    assert_eq!(process.parks, 2);
+    assert_eq!(process.counters.parks, 2);
 }
 
 /// The queue holds the raw payload, no heap word; the payload becomes a boxed
@@ -745,7 +745,7 @@ fn a_resource_the_process_still_holds_survives_the_collection_undisturbed() {
         "the live stub stays on the old chain"
     );
     assert_eq!(process.heap.off_heap_head, 0);
-    assert_eq!(process.dtors_dispatched, 0);
+    assert_eq!(process.counters.dtors_dispatched, 0);
 }
 
 /// A halting process has every resource's destructor dispatched and is marked
@@ -777,7 +777,7 @@ fn a_halted_process_dispatches_the_destructor_of_every_resource_it_held() {
         vec![(2, 20), (1, 10)],
         "newest resource first, as the chain runs"
     );
-    assert_eq!(process.dtors_dispatched, 2);
+    assert_eq!(process.counters.dtors_dispatched, 2);
 }
 
 /// The exit is observed once the process's destructors have run, so the
@@ -836,7 +836,7 @@ fn a_halting_process_is_not_collected_yet_runs_each_destructor_once() {
         "an exit collects nothing, however due the heap is"
     );
     assert_eq!(scheduler.destructors.len(), 1);
-    assert_eq!(process.dtors_dispatched, 1);
+    assert_eq!(process.counters.dtors_dispatched, 1);
 }
 
 /// A process parked on a receive is trimmed and kept: the destructor of a
@@ -872,7 +872,7 @@ fn a_claimed_resource_dispatches_no_destructor() {
     end_quantum(&mut scheduler, &mut process);
 
     assert!(scheduler.destructors.is_empty());
-    assert_eq!(process.dtors_dispatched, 0);
+    assert_eq!(process.counters.dtors_dispatched, 0);
 }
 
 /// A destructor that yields would overwrite the process's own continuation, so

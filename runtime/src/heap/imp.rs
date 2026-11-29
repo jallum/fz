@@ -129,12 +129,15 @@ impl Heap {
         Self::with_node(capacity, schemas, Rc::new(Node::empty()))
     }
 
+    /// A heap whose first block holds `capacity` bytes, rounded by
+    /// [`pick_block_capacity`]: a request below the first table entry gets a
+    /// block of that many bytes, not the entry.
     pub fn with_node(capacity: usize, schemas: Rc<RefCell<SchemaRegistry>>, node: Rc<Node>) -> Self {
         assert!(
             capacity > 0 && capacity.is_multiple_of(16),
             "capacity must be 16-aligned"
         );
-        let block_size = pick_block_capacity(capacity.max(SIZE_TABLE[0]));
+        let block_size = pick_block_capacity(capacity);
         let block_start = pool_alloc(block_size, Age::Young);
         let block_end = unsafe { block_start.add(block_size) };
         let mut heap = Self {
@@ -1831,7 +1834,7 @@ impl Heap {
     /// one, and inlined into its caller it would make every quantum pay for
     /// the collector's frame and saved registers.
     #[inline(never)]
-    pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized), stats: &'h mut GcStats) -> Collected<'h> {
+    pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized)) -> Collected<'h> {
         assert!(
             self.gift.is_none(),
             "a gift window is open; the heap collects only between end_gift and the next begin_gift"
@@ -1852,7 +1855,7 @@ impl Heap {
             Generation::Minor => (self.last_minor_copied_bytes, self.last_minor_cell_bytes),
         };
         let (to_capacity_guess, cell_guess) = split_guess(guess, cell_share);
-        *stats = GcStats {
+        let mut stats = GcStats {
             generation,
             young_bytes: self.young_bytes() as u64,
             young_budget: self.collection_budget() as u64,

@@ -12,17 +12,17 @@ use super::{GcStats, Heap};
 #[must_use = "the from-space is released when the collection is dropped"]
 pub struct Collected<'h> {
     heap: &'h mut Heap,
-    stats: &'h GcStats,
+    stats: GcStats,
 }
 
 impl<'h> Collected<'h> {
-    pub(super) fn new(heap: &'h mut Heap, stats: &'h GcStats) -> Self {
+    pub(super) fn new(heap: &'h mut Heap, stats: GcStats) -> Self {
         Self { heap, stats }
     }
 
     /// What the collection measured and counted.
     pub fn stats(&self) -> &GcStats {
-        self.stats
+        &self.stats
     }
 
     /// The heap, whose [`Heap::collected_blocks`] answer for this collection.

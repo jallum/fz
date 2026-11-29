@@ -158,10 +158,7 @@ fn a_destination_captured_by_a_try_record_follows_its_cell_through_a_minor_and_a
     }
     let mut roots = [ballast];
 
-    let minor = {
-        drop(process.collect(&mut roots));
-        process.gc_stats
-    };
+    let minor = process.collect_stats(&mut roots);
     assert_eq!(minor.generation, Generation::Minor);
     assert_eq!(
         minor.open_holes, 1,
@@ -175,9 +172,9 @@ fn a_destination_captured_by_a_try_record_follows_its_cell_through_a_minor_and_a
     );
     assert!(process.heap.destination_is_open(moved));
 
-    drop(process.collect(&mut roots));
-    assert_eq!(process.gc_stats.generation, Generation::Major);
-    assert_eq!(process.gc_stats.open_holes, 1);
+    let major = process.collect_stats(&mut roots);
+    assert_eq!(major.generation, Generation::Major);
+    assert_eq!(major.open_holes, 1);
     let rebased = destination_held(&process.handlers);
     assert!(process.heap.destination_is_open(rebased));
 
@@ -186,8 +183,8 @@ fn a_destination_captured_by_a_try_record_follows_its_cell_through_a_minor_and_a
     process
         .heap
         .fill_destination(rebased, AnyValue::heap_ptr(list.list_addr().unwrap(), ValueKind::LIST));
-    drop(process.collect(&mut roots));
-    assert_eq!(process.gc_stats.generation, Generation::Minor);
-    assert_eq!(process.gc_stats.open_holes, 0);
+    let minor = process.collect_stats(&mut roots);
+    assert_eq!(minor.generation, Generation::Minor);
+    assert_eq!(minor.open_holes, 0);
     assert_eq!(heads_from(destination_held(&process.handlers).cell_addr()), [7, 40, 41]);
 }

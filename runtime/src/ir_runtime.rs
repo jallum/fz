@@ -98,16 +98,16 @@ fn alloc_stat_entries(process: *mut Process, entries: &mut Vec<(AnyValue, AnyVal
 pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
     let p = unsafe { &mut *process };
     let snapshot = p.node.alloc_stats();
-    let scheduler_yields = p.scheduler_yields;
-    let interpreter_yields = p.interpreter_yields;
+    let scheduler_yields = p.counters.scheduler_yields;
+    let interpreter_yields = p.counters.interpreter_yields;
     let reductions_remaining = p.reductions_remaining;
     let reductions_per_quantum = p.reductions_per_quantum;
-    let reductions_executed = p.reductions_executed;
-    let reduction_yields = p.reduction_yields;
+    let reductions_executed = p.counters.reductions_executed;
+    let reduction_yields = p.counters.reduction_yields;
     let yield_reasons = p.yield_reasons;
-    let max_yield_continuation_bytes = p.max_yield_continuation_bytes;
-    let min_yield_continuation_margin_before_bytes = p.min_yield_continuation_margin_before_bytes;
-    let min_yield_continuation_margin_after_bytes = p.min_yield_continuation_margin_after_bytes;
+    let max_yield_continuation_bytes = p.counters.max_yield_continuation_bytes;
+    let min_yield_continuation_margin_before_bytes = p.counters.min_yield_continuation_margin_before_bytes;
+    let min_yield_continuation_margin_after_bytes = p.counters.min_yield_continuation_margin_after_bytes;
     let mut entries = Vec::with_capacity(32);
     entries.push((
         AnyValue::atom(process_atom_id(process, "allocs")),
@@ -631,7 +631,7 @@ pub extern "C" fn fz_yield_mid_flight_report(
     reason: u32,
 ) -> *mut u8 {
     let p = unsafe { &mut *process };
-    p.scheduler_yields = p.scheduler_yields.saturating_add(1);
+    p.counters.scheduler_yields = p.counters.scheduler_yields.saturating_add(1);
     // Allocation-pressure reasons already stand on `p.yield_reasons`;
     // finish_yield_report folds them in when attributing the cause.
     p.finish_yield_report(remaining_reductions, reason as u8);
