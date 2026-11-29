@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.310"
+  ],
   "blocks": [],
   "created": "2026-11-29T00:47:34Z",
   "description": "From: Optimize (2026-11-28). Follow-up to fz-sc8.310; the user approved it (decision 3 of https://claude.ai/artifact/XD9qerFxPr6RcqPFGpb8qB).\n\nWhy: every spawn mints a 32 B continuation closure only to start the copied closure. That costs one allocation and one indirect hop per spawn. The closure is made by `mint_entry_thunk` at runtime/src/sched.rs:38 and emitted at native_codegen/driver.rs:469-521.\n\nRelated: fz-sc8.135 (\"The entry's halt kind is one value, and spawning any other function is refused loudly\"). Both touch the halt-continuation convention, so the page says how the two fit.\n\nDone when:\n- The closure is resumed directly, with the halt continuation as its return continuation, on interp, JIT and AOT.\n- The per-spawn heap census shows the 32 B gone.\n- Instructions per spawn are measured on the bench.\n- The halt-continuation convention is on a page first.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A spawned closure starts without an entry thunk",
   "type": "task",
-  "updated_at": "2026-11-29T00:47:34Z"
+  "updated_at": "2026-11-29T00:47:37Z"
 }
