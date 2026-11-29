@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-29T01:59:04Z",
-  "description": "From: GC (2026-11-28). Follow-up to fz-9x7.11.6 (C4). The user approved filing it instead of waiving the rise: \"Proceed.\" in reply to GC's recommendation to fold F into C4, bench it, and file the residual memory rise.\n\nWhy: C4 copies cells and objects into two to-space regions. Each region ends a collection in a partly filled block. This was measured with F's cap fix applied: the to-space guess is capped at the largest block before it is split between the regions. The figure is allocation-weighted mean in-use bytes from the gc events.\n\n| Program | Mean in-use against develop |\n|---|---|\n| dist-p2c | +1.4% (about 1 KB more unused to-space per collection) |\n| gc-maps | +2.8% |\n| gc-cells-short | +2.4% |\n| gc-structs-short | +2.4% |\n| gc-maps-short | +1.4% |\n\nAll of these are over the 1% rule.\n\nWhat: find a holistic way to stop the second region's tail block from costing in-use bytes. One candidate is handing the unused tail back to the pool. Paper first.\n\nRelated: fz-9x7.36 (\"A minor's to-space guess does not exceed what it can copy\"). The page should say whether F's cap meets that ticket.\n\nDone when:\n- Mean in-use is within 1% of develop on the programs above.\n- No instruction or cycle rise, measured on the bench.\n- interp, JIT and AOT agree.",
+  "description": "From: GC (2026-11-28). Follow-up to fz-9x7.11.6 (C4). The user approved filing it instead of waiving the rise: \"Proceed.\" in reply to GC's recommendation to fold F into C4, bench it, and file the residual memory rise.\n\nWhy: C4 copies cells and objects into two to-space regions. Each region ends a collection in a partly filled block. This was measured with F's cap fix applied: the to-space guess is capped at the largest block before it is split between the regions. The figure is allocation-weighted mean in-use bytes from the gc events.\n\n| Program | Mean in-use against develop |\n|---|---|\n| dist-p2c | +1.4% (about 1 KB more unused to-space per collection) |\n| gc-maps | +2.8% |\n| gc-cells-short | +2.4% |\n| gc-structs-short | +2.4% |\n| gc-maps-short | +1.4% |\n\nAll of these are over the 1% rule.\n\nWhat: find a holistic way to stop the second region's tail block from costing in-use bytes. One candidate is handing the unused tail back to the pool. Paper first.\n\nRelated, distinct: fz-9x7.36 (\"A minor's to-space guess does not exceed what it can copy\"). GC confirmed F does not meet it. F only restores develop's largest-block cap on the total that C4 broke; .36 is about the minor guess and block retirement, which F does not change.\n\nDone when:\n- Mean in-use is within 1% of develop on the programs above.\n- No instruction or cycle rise, measured on the bench.\n- interp, JIT and AOT agree.",
   "id": "fz-9x7.11.11",
   "labels": [],
   "parent": "fz-9x7.11",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A collection's second to-space region leaves no partly filled block unaccounted",
   "type": "task",
-  "updated_at": "2026-11-29T01:59:06Z"
+  "updated_at": "2026-11-29T01:59:34Z"
 }
