@@ -9,9 +9,15 @@
   "id": "fz-sc8.51",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Witness (Binary Handling, 2026-11-29, PR #1136 sc8.65): File.Stream.step/3's handle.value field read becomes a one-reachable-arm decision whose arm forms its own entry carrying the reducer closure; step/3 capture entries {1:4, 2:4} -\u003e {1:4, 2:4, 3:4}; +2 largest-drive and total requests on the distiller. Removing it is this ticket; user deciding whether sc8.65 holds for it.",
+      "timestamp": "2026-11-29T05:55:47Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A case that decides nothing costs no resume entry",
   "type": "task",
-  "updated_at": "2026-11-02T21:30:40Z"
+  "updated_at": "2026-11-29T05:55:47Z"
 }
