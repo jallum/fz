@@ -4,7 +4,9 @@
     "fz-5bq.13",
     "fz-sc8.355"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-29T22:58:19Z",
   "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nRefuse on proof, applied to results; Elixir is silent. Prototype check.patch is pin-neutral. Its only failures: 00144 (deliberately swapped; becomes this check's diagnostic fixture), 01812 (the reverse/2 ticket) and 02061 (the and-guard ticket). Blocked by those two.\n\nSHELVED (user, 2026-11-29, relayed by Elixir Parity; verbatim): \"I think it makes sense to shelve some or all of these proposals until these other issues have been sorted, and then reevaluate them with fresh eyes.\" Not dropped: re-measure and review fresh once the bugs they exposed are fixed (fz-sc8.354/.355/.359/.360/.361, fz-5bq.13, fz-sc8.356-.358, fz-w0l). Each still gets a page before it is built.",
   "id": "fz-5bq.15",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "A body proven disjoint from its @spec result is a compile error",
   "type": "task",
-  "updated_at": "2026-11-29T23:20:01Z"
+  "updated_at": "2026-11-29T23:42:28Z"
 }
