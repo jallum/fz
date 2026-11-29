@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T16:55:08Z",
-  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Parity gap hit by the mue.56 prototype (off #791's path): the process dictionary is missing.\nDone when: an oracle fixture using Process.put/2 and Process.get/1 (incl. previous-value return and nil default) matches Elixir on interp, run and build.",
+  "description": "From: Elixir Parity (found building fz-mue.56), 2026-11-28. Parity gap hit by the mue.56 prototype (off #791's path): the process dictionary is missing.\nDone when: an oracle fixture using Process.put/2 and Process.get/1 (incl. previous-value return and nil default) matches Elixir on interp, run and build.\n\nAlso from Callables (2026-11-29): `:erlang.get/1` does not resolve either; the fixture covers it as well.",
   "id": "fz-mue.135",
   "labels": [],
   "parent": "fz-mue",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Process.put/2 and Process.get/1 work as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T16:55:09Z"
+  "updated_at": "2026-11-29T19:04:14Z"
 }
