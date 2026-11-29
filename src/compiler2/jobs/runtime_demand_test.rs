@@ -8,7 +8,8 @@ use crate::compiler2::executable_facts::ExecutableFacts;
 use crate::compiler2::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, RootId};
 use crate::compiler2::jobs::runtime_demand::RuntimeDemandFormulaSnapshot;
 use crate::compiler2::semantic::{
-    ActivationAnalysis, EntryReachability, ExecutableRuntimeDemand, RuntimeDemand, RuntimeDemandTypeInputs, ShapeDemand,
+    ActivationAnalysis, EntryReachability, ExecutableRuntimeDemand, Lanes, RuntimeDemand, RuntimeDemandTypeInputs,
+    ShapeDemand,
 };
 use crate::compiler2::types::Types;
 use crate::compiler2::value_sources::ValueSources;
@@ -237,7 +238,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
                 dispatch,
                 callable_value_demand: None,
                 admits_non_callable: true,
-                lane_tys: Vec::new(),
+                lanes: Lanes::None,
             }),
         )
     };

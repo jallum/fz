@@ -9061,14 +9061,57 @@ fn compiler2_native_union_of_tagged_tuples_is_dispatched_on_its_tag_lane_and_nev
          \x20 def take(_other, acc), do: acc\n\
          end\n\
          def main(), do: IO.puts(P.take(P.step(<<1, 2, 3>>), 0))\n";
-    let clif = lowered_clif_of(source, "take");
-    let declared = declared_functions(&clif);
+    assert_union_is_dispatched_on_its_tag_lane_and_never_built(&lowered_clif_of(source, "take"));
+}
+
+/// A clause that hands its union back unchanged -- `item(other, _), do:
+/// other` -- still lets the loop around it hold the union in lanes: returning
+/// the value needs each of its fields, so beside the clause that reads the
+/// fields it asks for every lane, never for one built tuple. That holds
+/// whether the caller of the cycle takes its result apart or prints it whole;
+/// a result printed whole is built only where it leaves the loop.
+#[test]
+fn compiler2_native_union_returned_unchanged_inside_a_cycle_keeps_its_lanes() {
+    let module = "defmodule C do\n\
+         \x20 def val(<<0, _r::binary>>), do: nil\n\
+         \x20 def val(<<?[, r::binary>>), do: arr(r, 0)\n\
+         \x20 def val(<<c, r::binary>>), do: {:ok, c, r}\n\
+         \x20 def val(_), do: {:error, :eof}\n\
+         \x20 def arr(<<?], r::binary>>, acc), do: {:ok, acc, r}\n\
+         \x20 def arr(b, acc), do: item(val(b), acc)\n\
+         \x20 def item({:ok, v, r}, acc), do: arr(r, acc + v)\n\
+         \x20 def item(nil, acc), do: {:ok, acc + 1000, <<>>}\n\
+         \x20 def item(other, _acc), do: other\n\
+         end\n";
+    let taken_apart = format!(
+        "{module}def main() do\n\
+         \x20 {{:ok, v, _}} = C.val(<<?[, 1, 2, 3, ?]>>)\n\
+         \x20 IO.puts(v)\n\
+         end\n"
+    );
+    assert_union_is_dispatched_on_its_tag_lane_and_never_built(&lowered_clif_of(&taken_apart, "item"));
+
+    let printed_whole = format!("{module}def main(), do: IO.inspect(C.val(<<?[, 1, 2, 3, ?]>>))\n");
+    assert_dispatched_on_its_tag_lane(&lowered_clif_of(&printed_whole, "item"));
+}
+
+/// The loop holds its union in lanes: it asks lane 0 which member it holds
+/// before anything else, and never builds a tuple or slices a rest into a
+/// view.
+fn assert_union_is_dispatched_on_its_tag_lane_and_never_built(clif: &str) {
+    let declared = declared_functions(clif);
     for runtime in ["fz_heap_room", "fz_bs_slice_ref"] {
         assert!(
             !declared.contains(&runtime),
             "the union is neither built nor sliced into a view ({runtime}):\n{clif}"
         );
     }
+    assert_dispatched_on_its_tag_lane(clif);
+}
+
+/// The body's first question compares its first parameter, lane 0 of a union
+/// held in lanes, against an atom, before any load.
+fn assert_dispatched_on_its_tag_lane(clif: &str) {
     let mut body = clif.lines().skip_while(|line| !line.starts_with("block0("));
     let header = body.next().expect("the body's first block");
     let tag = header

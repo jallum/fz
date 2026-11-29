@@ -24,7 +24,7 @@ use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::into_body::{DerivedTys, derive_into_body};
 use super::pruned_body::{PrunedBodyMemo, PrunedLoweredBody};
 use super::semantic::{
-    ActivationAnalysis, CallSiteKey, CallSiteSummary, CallableActivationInput, CallableDemand, CallableSurface,
+    ActivationAnalysis, CallSiteKey, CallSiteSummary, CallableActivationInput, CallableDemand, CallableSurface, Lanes,
     RuntimeDemand, RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, ShapeDemand,
 };
 use super::types::{Ty, Types};
@@ -259,6 +259,17 @@ impl RuntimeDemandFacts<'_> {
     pub(crate) fn callable_value_demand(&self, ty: Ty) -> Option<RuntimeDemand> {
         self.projection(ty).callable_value_demand.clone()
     }
+
+    /// Joins one more use of a value of type `ty` into the demand on it so
+    /// far. A union of tagged tuples is joined lane by lane, so a clause that
+    /// hands the value back unchanged keeps it in lanes beside a clause that
+    /// reads its fields.
+    pub(crate) fn join_input_demand(&self, slot: &mut RuntimeDemand, other: &RuntimeDemand, ty: Ty) {
+        match &self.projection(ty).lanes {
+            Lanes::Union(lanes) => slot.join_assign_in_lanes(other, lanes.len()),
+            Lanes::None | Lanes::Tuple(_) => slot.join_assign(other),
+        }
+    }
 }
 
 fn projection_of(projections: &HashMap<Ty, Rc<RuntimeDemandTypeProjection>>, ty: Ty) -> &RuntimeDemandTypeProjection {
@@ -282,11 +293,12 @@ fn read_against_type(projections: &HashMap<Ty, Rc<RuntimeDemandTypeProjection>>,
         demand.callable.escape = true;
     }
     if let ShapeDemand::TupleFields(fields) = &mut demand.shape {
-        if projection.lane_tys.is_empty() {
+        let lane_tys = projection.lanes.tys();
+        if lane_tys.is_empty() {
             demand.shape = ShapeDemand::Whole;
             return;
         }
-        for (field, &lane_ty) in fields.iter_mut().zip(&projection.lane_tys) {
+        for (field, &lane_ty) in fields.iter_mut().zip(lane_tys) {
             read_against_type(projections, field, lane_ty);
         }
     }
@@ -723,19 +735,18 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
             dispatch: RuntimeDemand::whole(),
             callable_value_demand: None,
             admits_non_callable: true,
-            lane_tys: Vec::new(),
+            lanes: Lanes::None,
         }),
     );
-    let lane_tys = prepare_lane_types(world, builder, ty);
+    let lanes = prepare_lanes(world, builder, ty);
     // A union crosses a boundary as the one value it is; only a reader that
     // holds its lanes can tell which member to build.
-    let boundary_lanes: &[Ty] = if world.types().exact_tuple_arity(&ty).is_some() {
-        &lane_tys
-    } else {
-        &[]
+    let boundary_lanes: &[Ty] = match &lanes {
+        Lanes::Tuple(fields) => fields,
+        Lanes::None | Lanes::Union(_) => &[],
     };
     let boundary = prepare_runtime_demand_for_type(world, builder, ty, boundary_lanes, true);
-    let dispatch = prepare_runtime_demand_for_type(world, builder, ty, &lane_tys, false);
+    let dispatch = prepare_runtime_demand_for_type(world, builder, ty, lanes.tys(), false);
     let callable_value_demand = world.types_mut().callable_value_clauses(&ty).and_then(|clauses| {
         let unnamed = clauses
             .into_iter()
@@ -753,7 +764,7 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
         dispatch,
         callable_value_demand,
         admits_non_callable: world.types().admits_non_callable(&ty),
-        lane_tys,
+        lanes,
     };
     let projection = world.memoize_runtime_demand_type_projection(ty, projection);
     builder.projections.insert(ty, projection);
@@ -803,25 +814,25 @@ fn prepare_runtime_demand_for_type(
     })
 }
 
-/// The type of each lane a value of `ty` travels in, each with its projection
+/// The lanes a value of `ty` can travel in, each with its projection
 /// prepared: the fields of a type whose values are all tuples of one arity, or
 /// the lanes of a union of tagged tuples and bare atoms
-/// ([`Types::lane_union`]); empty for every other type, the empty tuple
+/// ([`Types::lane_union`]); none for every other type, the empty tuple
 /// included. These are the values transport can carry field by field.
-fn prepare_lane_types(world: &mut World, builder: &mut RuntimeDemandTypeBuilder, ty: Ty) -> Vec<Ty> {
+fn prepare_lanes(world: &mut World, builder: &mut RuntimeDemandTypeBuilder, ty: Ty) -> Lanes {
     let lanes = match world.types().exact_tuple_arity(&ty) {
+        Some(0) => Lanes::None,
         Some(arity) => {
             let mut fields = world.types_mut().tuple_projections(&ty, arity);
             fields.resize(arity, builder.inputs.any);
-            fields
+            Lanes::Tuple(fields)
         }
         None => world
             .types_mut()
             .lane_union(&ty)
-            .map(|union| union.fields.to_vec())
-            .unwrap_or_default(),
+            .map_or(Lanes::None, |union| Lanes::Union(union.fields.to_vec())),
     };
-    for &lane in &lanes {
+    for &lane in lanes.tys() {
         prepare_type_projection(world, builder, lane);
     }
     lanes
