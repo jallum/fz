@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-29T22:58:20Z",
-  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nPrototype q2.patch is pin-neutral. Blocked by fz-9zq.39: one put of a new key anywhere widens every caller.",
+  "description": "User directive via Elixir Parity (2026-11-29, relayed): 'we're finding bugs here that any has been hiding. any is not our friend. We need to narrow these, create tickets.' Found by Elixir Parity; owner Elixir Parity unless noted.\n\nPrototype q2.patch is pin-neutral. Blocked by fz-9zq.39: one put of a new key anywhere widens every caller.\n\nSHELVED (user, 2026-11-29, relayed by Elixir Parity; verbatim): \"I think it makes sense to shelve some or all of these proposals until these other issues have been sorted, and then reevaluate them with fresh eyes.\" Not dropped: re-measure and review fresh once the bugs they exposed are fixed (fz-sc8.354/.355/.359/.360/.361, fz-5bq.13, fz-sc8.356-.358, fz-w0l). Each still gets a page before it is built.",
   "id": "fz-5bq.16",
   "labels": [],
   "parent": "fz-5bq",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Map.put of a key the map already holds keeps the map's shape, as %{m | k: v} does",
   "type": "task",
-  "updated_at": "2026-11-29T22:58:26Z"
+  "updated_at": "2026-11-29T23:20:02Z"
 }
