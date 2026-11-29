@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T23:13:56Z",
+  "description": "Owner: Callables (tracing next; found while tracing fz-sc8.359). Related: fz-sc8.354 (EP; shape B) and fz-sc8.359 (the callable-transport fault).\nWith streamB.patch applied (Stream holds one composed fun), tools/distill-telemetry.exs:120 fails at compile time with type/not-a-map: s.label where s is typed binary. The fz-sc8.359 experiment does not change it. Its records come from File.stream! |\u003e Stream.map(\u0026JSON.decode!/1), so the element type seems to stay the line type: possibly the same defect as fz-sc8.354 (a stage sees the wrong element type). Untraced.\nDone when: the distiller compiles under shape B and reads s as the decoded value. Evidence first, then propose. Do not fold into fz-sc8.359 (different mechanism).",
+  "id": "fz-sc8.360",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Under the one-composed-fun Stream shape the distiller fails at compile time: s.label with s typed binary (type/not-a-map)",
+  "type": "bug",
+  "updated_at": "2026-11-29T23:13:56Z"
+}
