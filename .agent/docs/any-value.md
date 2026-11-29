@@ -826,17 +826,24 @@ found by name.
 `compiler2::key_read::key_read` is the one place a read of one literal atom
 key is decided from the base's type. It answers `KeyRead::Slot` for a known
 struct's declared field (`slot` is the field's position in its `defstruct`),
-`KeyRead::Module` for `__struct__`, and `KeyRead::Runtime` for every other
-base (a map, a resource, a union of two structs, `any`) and for a key the
-schema lacks: struct types are open, so a value of the type may have grown the
-key, and a `%Pt{}` pattern admits a map that lost a field. Every
-single-literal-key read site asks it:
+`KeyRead::Module` for `__struct__`, `KeyRead::Scan` for an atom key of a base
+whose type is a plain map (`Types::plain_map`: no `__struct__` atom key), and
+`KeyRead::Runtime` for every other base (a map that may be a struct, a
+resource, a union of two structs, `any`) and for a key the schema lacks: struct
+types are open, so a value of the type may have grown the key, and a `%Pt{}`
+pattern admits a map that lost a field. `Scan` does not say the key is held:
+`m.b` of a plain map that lacks `b` answers nil. Every single-literal-key read
+site asks it:
 
 - `BackendLowerer::field_read` (`base.field`) and `index_read` (`base[:key]`)
   lower a slot to `BackendStep::StructSlot { base, module, slot, field }`, the
   module to a constant, and the rest to `FieldAccess` / `MapIndex`, which find
   the key by name at run time. The step is part of the backend program, so the
-  interpreter, the JIT and the native build all read by slot.
+  interpreter, the JIT and the native build all read by slot. Native lowering
+  of `FieldAccess` asks it once more and lowers a `Scan` to `Prim::MapField`,
+  the inline key scan (`WordKeyFind`) that ends in the value's word and kind
+  with nil for an absent key; the interpreter reads by name and answers the
+  same.
 - Native dispatch lowering (`jobs/native.rs`) asks it for the `MapValue` and
   `StructField` projections of a map or struct pattern and for the
   `MapKeyPresent` question. `Map.get`, `Map.fetch!` and `Map.has_key?` reach

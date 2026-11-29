@@ -1093,3 +1093,43 @@ fn a_multi_component_miss_leaves_each_component_unrefined_unless_the_others_matc
         types.display(&covered)
     );
 }
+
+/// Whether a one-entry pattern that pins its key can fail to find it.
+fn pinned_key_can_miss(types: &mut Types, input: Ty, key: Ty) -> bool {
+    let plan = map_pattern(Pattern::Pinned(Var::user("k")));
+    calculate_dispatch_reachability(types, &plan, &[input], &[Some(key)]).fail_reachable
+}
+
+/// `Map.get(m, :b)` pins `:b`. A plain map whose type requires `b` holds it, so
+/// the read has no miss to answer nil for.
+#[test]
+fn a_pinned_atom_key_a_plain_map_requires_is_found() {
+    let mut types = Types::new();
+    let (int, plain, key) = (types.int(), types.plain_map(), types.atom_lit("b"));
+    let literal = types.map(&[(MapKey::Atom("b".to_string()), int)]);
+    let input = types.intersect(literal, plain);
+
+    assert!(!pinned_key_can_miss(&mut types, input, key));
+}
+
+#[test]
+fn a_pinned_atom_key_a_plain_map_does_not_require_can_miss() {
+    let mut types = Types::new();
+    let (int, plain, key) = (types.int(), types.plain_map(), types.atom_lit("b"));
+    let literal = types.map(&[(MapKey::Atom("a".to_string()), int)]);
+    let input = types.intersect(literal, plain);
+
+    assert!(pinned_key_can_miss(&mut types, input, key));
+}
+
+/// A struct type's required field says what the struct was built with, not what
+/// every value of the type holds: one that lost the field is still of the type.
+#[test]
+fn a_pinned_atom_key_a_struct_type_requires_can_still_miss() {
+    let mut types = Types::new();
+    let (int, key) = (types.int(), types.atom_lit("b"));
+    let name = fz_runtime::module_name::ModuleName::from_atom_name("Elixir.Pt").expect("a module atom");
+    let input = types.struct_map(&name, &[(MapKey::Atom("b".to_string()), int)]);
+
+    assert!(pinned_key_can_miss(&mut types, input, key));
+}

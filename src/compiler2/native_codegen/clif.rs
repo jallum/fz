@@ -1,5 +1,6 @@
 //! Low-level Cranelift helpers shared by codegen modules.
 
+use super::list_cell::stored_parts_of_ref;
 use super::*;
 use crate::source::Span;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, Signature, SourceLoc, condcodes::IntCC, types};
@@ -192,9 +193,38 @@ pub(crate) fn payload_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) ->
 /// not a published map and for a walk that reaches a collision node. It is the
 /// caller's to fill with the runtime's lookup, in as many blocks as the lookup
 /// needs, and to close with `finish`.
+///
+/// The search ends in the value as the container stores it, a word and its
+/// kind: no ref is built for the caller to take apart again.
 pub(crate) struct WordKeyFind {
     done: ir::Block,
-    found: ir::Value,
+    found: [ir::Value; 2],
+}
+
+/// What a search that finds no entry answers: a word and its kind.
+#[derive(Clone, Copy)]
+pub(crate) struct Absent {
+    pub(crate) word: u64,
+    pub(crate) kind: ValueKind,
+}
+
+/// One search: the key's word and kind, what an absent key answers, and
+/// whether the types already prove the value searched is a map. A value that
+/// is not proven one is asked its kind first.
+#[derive(Clone, Copy)]
+pub(crate) struct Lookup {
+    pub(crate) key_word: ir::Value,
+    pub(crate) key_kind: ValueKind,
+    pub(crate) absent: Absent,
+    pub(crate) proven_map: bool,
+}
+
+impl Absent {
+    /// The answer a matcher tests for: no value of any kind.
+    pub(crate) const NOTHING: Absent = Absent {
+        word: 0,
+        kind: ValueKind::NULL,
+    };
 }
 
 /// Where a key was found: the node's keys and its entry count, the entry's
@@ -204,18 +234,18 @@ const HIT_PARAMS: usize = 4;
 impl WordKeyFind {
     /// Find the key `key_word` of `key_kind` in the map `map_ref` names. The
     /// builder is left in the slow block.
-    pub(crate) fn emit(
-        b: &mut FunctionBuilder<'_>,
-        process: ir::Value,
-        map_ref: ir::Value,
-        key_word: ir::Value,
-        key_kind: ValueKind,
-    ) -> Self {
+    pub(crate) fn emit(b: &mut FunctionBuilder<'_>, process: ir::Value, map_ref: ir::Value, lookup: Lookup) -> Self {
+        let Lookup {
+            key_word,
+            key_kind,
+            absent,
+            proven_map,
+        } = lookup;
         let flags = MemFlagsData::trusted();
         let [header_blk, scan_blk, trie_blk, hit, miss] = std::array::from_fn(|_| b.create_block());
         let slow = b.create_block();
         let done = b.create_block();
-        let found = b.append_block_param(done, types::I64);
+        let found = [(); 2].map(|_| b.append_block_param(done, types::I64));
         for _ in 0..HIT_PARAMS {
             b.append_block_param(hit, types::I64);
         }
@@ -226,9 +256,13 @@ impl WordKeyFind {
             miss,
         };
 
-        let kind = kind_field(b, map_ref);
-        let is_map = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::MAP.tag() as i64);
-        b.ins().brif(is_map, header_blk, &[], slow, &[]);
+        if proven_map {
+            b.ins().jump(header_blk, &[]);
+        } else {
+            let kind = kind_field(b, map_ref);
+            let is_map = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::MAP.tag() as i64);
+            b.ins().brif(is_map, header_blk, &[], slow, &[]);
+        }
 
         b.switch_to_block(header_blk);
         b.seal_block(header_blk);
@@ -254,27 +288,25 @@ impl WordKeyFind {
         let found_at = word_at(b, values, index);
         let value_word = b.ins().load(types::I64, flags, found_at, 0);
         let value_kind = b.ins().band_imm_u(kind_byte, 0xF);
-        let value_ref = stored_ref_word(b, found_at, value_word, value_kind);
-        b.ins().jump(done, &[BlockArg::Value(value_ref)]);
+        b.ins().jump(done, &[value_word, value_kind].map(BlockArg::Value));
 
         b.switch_to_block(miss);
         b.seal_block(miss);
-        let packing = AnyValueRefPacking::current();
-        let null = b.ins().iconst(
-            types::I64,
-            (u64::from(ValueKind::NULL.tag()) << packing.tag_shift()) as i64,
-        );
-        b.ins().jump(done, &[BlockArg::Value(null)]);
+        let absent_word = b.ins().iconst(types::I64, absent.word as i64);
+        let absent_kind = b.ins().iconst(types::I64, i64::from(absent.kind.tag()));
+        b.ins().jump(done, &[absent_word, absent_kind].map(BlockArg::Value));
 
         b.switch_to_block(slow);
         b.seal_block(slow);
         Self { done, found }
     }
 
-    /// Close the slow block with the runtime's answer and continue after the
-    /// test with the value's ref word, or the null ref for an absent key.
-    pub(crate) fn finish(self, b: &mut FunctionBuilder<'_>, slow_answer: ir::Value) -> ir::Value {
-        b.ins().jump(self.done, &[BlockArg::Value(slow_answer)]);
+    /// Close the slow block with the runtime's answer, a ref word, and
+    /// continue after the search with the value's word and kind, or the
+    /// `Absent` answer for a key that is not there.
+    pub(crate) fn finish(self, b: &mut FunctionBuilder<'_>, slow_answer: ir::Value) -> [ir::Value; 2] {
+        let parts = stored_parts_of_ref(b, slow_answer);
+        b.ins().jump(self.done, &parts.map(BlockArg::Value));
         b.switch_to_block(self.done);
         b.seal_block(self.done);
         self.found
@@ -475,22 +507,6 @@ fn set_bits_below(b: &mut FunctionBuilder<'_>, header: ir::Value, at: ir::Value)
     let amount = b.ins().ineg(at);
     let below = b.ins().ishl(header, amount);
     b.ins().popcnt(below)
-}
-
-/// The ref word of the value stored at `slot` as `word` with kind `kind`: an
-/// integer, a float or a reference is named by its slot, everything else by
-/// its word. This is `any_value_ref_from_storage` for a kind read at run time.
-fn stored_ref_word(b: &mut FunctionBuilder<'_>, slot: ir::Value, word: ir::Value, kind: ir::Value) -> ir::Value {
-    let packing = AnyValueRefPacking::current();
-    let named_by_slot = [ValueKind::INT, ValueKind::FLOAT, ValueKind::REF]
-        .map(|boxed| b.ins().icmp_imm_s(IntCC::Equal, kind, boxed.tag() as i64))
-        .into_iter()
-        .reduce(|either, is_kind| b.ins().bor(either, is_kind))
-        .expect("three kinds");
-    let payload = b.ins().select(named_by_slot, slot, word);
-    let payload = b.ins().band_imm_u(payload, packing.payload_mask() as i64);
-    let tag = b.ins().ishl_imm_u(kind, packing.tag_shift() as i64);
-    b.ins().bor(payload, tag)
 }
 
 /// Convert an i8 Cranelift bool to the reserved true/false atom bit patterns.

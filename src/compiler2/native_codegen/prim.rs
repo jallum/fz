@@ -51,18 +51,116 @@ use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
-pub(crate) fn emit_map_get_value_ref_for_key<M: cranelift_module::Module, T: Types<Ty = Ty>>(
+/// A read answered in the representation its destination's type names: an
+/// integer, a float or an atom is the stored word itself, any other value is
+/// carried with its kind.
+fn map_read_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
+    body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
+    value_types: &HashMap<Var, Ty>,
+    dest_var: Var,
+    read: MapRead,
+) -> Result<LowerOut, CodegenError> {
+    Ok(match read {
+        MapRead::Stored([word, _]) if ty_is_int(t, value_types, dest_var) => LowerOut::RawI64(word),
+        MapRead::Stored([word, _]) if ty_is_float(t, value_types, dest_var) => {
+            LowerOut::RawF64(body.b.ins().bitcast(types::F64, MemFlagsData::new(), word))
+        }
+        MapRead::Stored([word, _]) if ty_is_atom(t, value_types, dest_var) => {
+            LowerOut::Strict(CodegenValue::RawAtom(word))
+        }
+        MapRead::Stored([word, kind]) => LowerOut::Strict(CodegenValue::Stored { word, kind }),
+        MapRead::Ref(value_ref) if ty_is_int(t, value_types, dest_var) => {
+            LowerOut::RawI64(runtime_call1!(body, fz_ref_load_int, [value_ref]))
+        }
+        MapRead::Ref(value_ref) if ty_is_float(t, value_types, dest_var) => {
+            LowerOut::RawF64(runtime_call1!(body, fz_ref_load_float, [value_ref]))
+        }
+        MapRead::Ref(value_ref) if ty_is_atom(t, value_types, dest_var) => LowerOut::Strict(CodegenValue::RawAtom(
+            runtime_call1!(body, fz_ref_load_atom, [value_ref]),
+        )),
+        MapRead::Ref(value_ref) => LowerOut::ValueRefWord(value_ref),
+    })
+}
+
+/// The value of the atom key `field` of a plain map, nil when it is absent.
+fn emit_map_field<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    env: &CodegenEnv<'_>,
+    var_env: &HashMap<u32, CodegenValue>,
+    map: Var,
+    field: &str,
+) -> Result<MapRead, CodegenError> {
+    let atom_id = env
+        .module
+        .atoms
+        .id_of(field)
+        .ok_or_else(|| CodegenError::new(format!("field atom `{field}` not interned")))?;
+    let map_ref = body.tagged_var(var_env, map.0);
+    let process = body.process_arg();
+    let key_word = body.b.ins().iconst(types::I64, atom_id as i64);
+    let scan = WordKeyFind::emit(
+        body.b,
+        process,
+        map_ref,
+        Lookup {
+            key_word,
+            key_kind: ValueKind::ATOM,
+            absent: NIL,
+            proven_map: true,
+        },
+    );
+    let answer = runtime_call1!(body, fz_struct_get_named_field_ref, [process, map_ref, key_word]);
+    Ok(MapRead::Stored(scan.finish(body.b, answer)))
+}
+
+/// What a read of a key that is not there answers.
+const NIL: Absent = Absent {
+    word: fz_runtime::any_value::NIL_ATOM_ID as u64,
+    kind: ValueKind::ATOM,
+};
+
+/// What a map read answers: the value as the map stores it, or a ref the
+/// runtime built because the key is not one word.
+pub(crate) enum MapRead {
+    Stored([ir::Value; 2]),
+    Ref(ir::Value),
+}
+
+/// Read `key` of `map`, answering nil for a key that is not there. A key the
+/// type says is an atom or an integer is found where the read stands, and the
+/// answer is the value's word and kind; any other key asks the runtime.
+pub(crate) fn emit_map_get<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
     env: &CodegenEnv<'_>,
     var_env: &HashMap<u32, CodegenValue>,
     map: Var,
     key: Var,
-) -> ir::Value {
+) -> MapRead {
     let map_ref = body.tagged_var(var_env, map.0);
     let [key_word, key_kind] = map_key_parts(body, t, env, var_env, key);
     let process = body.process_arg();
-    runtime_call1!(body, fz_map_get_ref, [process, map_ref, key_word, key_kind])
+    let one_word = expected_runtime_value_kind(t, env.active_value_types(), key)
+        .filter(|kind| matches!(*kind, ValueKind::INT | ValueKind::ATOM));
+    let scan = one_word.map(|kind| {
+        WordKeyFind::emit(
+            body.b,
+            process,
+            map_ref,
+            Lookup {
+                key_word,
+                key_kind: kind,
+                absent: NIL,
+                proven_map: ty_is_plain_map(t, env.active_value_types(), map),
+            },
+        )
+    });
+    let answer = runtime_call1!(body, fz_map_get_ref, [process, map_ref, key_word, key_kind]);
+    match scan {
+        Some(scan) => MapRead::Stored(scan.finish(body.b, answer)),
+        None => MapRead::Ref(answer),
+    }
 }
 
 /// A map key as the word a map stores for it and its kind. A key the type
@@ -612,20 +710,34 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             LowerOut::ValueRef(runtime_call1!(body, fz_map_dest_freeze, [process, map_bits]))
         }
         Prim::MapGet(m, k) => {
-            let value_ref = emit_map_get_value_ref_for_key(body, t, env, var_env, *m, *k);
-            LowerOut::ValueRefWord(value_ref)
+            let read = emit_map_get(body, t, env, var_env, *m, *k);
+            map_read_out(body, t, env.active_value_types(), dest_var, read)?
+        }
+        Prim::MapField(m, field) => {
+            let read = emit_map_field(body, env, var_env, *m, field)?;
+            map_read_out(body, t, env.active_value_types(), dest_var, read)?
         }
         Prim::MatcherMapGet(m, k) => {
             let map_ref = body.tagged_var(var_env, m.0);
             let process = body.process_arg();
-            let scan = one_word_key(body, binding_for_var(var_env, k.0))
-                .map(|(word, kind)| WordKeyFind::emit(body.b, process, map_ref, word, kind));
+            let scan = one_word_key(body, binding_for_var(var_env, k.0)).map(|(word, kind)| {
+                let lookup = Lookup {
+                    key_word: word,
+                    key_kind: kind,
+                    absent: Absent::NOTHING,
+                    proven_map: false,
+                };
+                WordKeyFind::emit(body.b, process, map_ref, lookup)
+            });
             let [key_word, key_kind] = stored_parts(body, binding_for_var(var_env, k.0));
             let answer = runtime_call1!(body, fz_matcher_map_get_ref, [process, map_ref, key_word, key_kind]);
-            LowerOut::ValueRefWord(match scan {
-                Some(scan) => scan.finish(body.b, answer),
-                None => answer,
-            })
+            match scan {
+                Some(scan) => {
+                    let [word, kind] = scan.finish(body.b, answer);
+                    LowerOut::Strict(CodegenValue::Stored { word, kind })
+                }
+                None => LowerOut::ValueRefWord(answer),
+            }
         }
         Prim::IsMapMiss(v) => {
             let is_miss = body.value_is_tag(binding_for_var(var_env, v.0), ValueKind::NULL);
@@ -1249,19 +1361,6 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             let atom = body.load_slot(object_ref, *slot, types::I64);
             Ok(LowerOut::Strict(CodegenValue::RawAtom(atom)))
         }
-        Prim::MapGet(m, k) if ty_is_float(t, value_types, dest_var) => {
-            let value_ref = emit_map_get_value_ref_for_key(body, t, env, var_env, *m, *k);
-            Ok(LowerOut::RawF64(runtime_call1!(body, fz_ref_load_float, [value_ref])))
-        }
-        Prim::MapGet(m, k) if ty_is_int(t, value_types, dest_var) => {
-            let value_ref = emit_map_get_value_ref_for_key(body, t, env, var_env, *m, *k);
-            Ok(LowerOut::RawI64(runtime_call1!(body, fz_ref_load_int, [value_ref])))
-        }
-        Prim::MapGet(m, k) if ty_is_atom(t, value_types, dest_var) => {
-            let value_ref = emit_map_get_value_ref_for_key(body, t, env, var_env, *m, *k);
-            let atom = runtime_call1!(body, fz_ref_load_atom, [value_ref]);
-            Ok(LowerOut::Strict(CodegenValue::RawAtom(atom)))
-        }
         Prim::ListHead(c) if ty_is_int(t, value_types, dest_var) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
             Ok(LowerOut::RawI64(body.list_head_int(list_ref)))
@@ -1286,6 +1385,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         | Prim::DestMapFreeze(..)
         | Prim::StructWith { .. }
         | Prim::MapGet(..)
+        | Prim::MapField(..)
         | Prim::MatcherMapGet(..)
         | Prim::IsMapMiss(..) => lower_collection_prim(body, t, env, var_env, prim, dest_var, block_id),
         Prim::BitstringBitLen(..)

@@ -5,8 +5,9 @@
 //! read `s.k`, an index read `s[:k]`, `Map.get` and `Map.fetch!` (whose key is
 //! pinned to a literal), a map pattern and a struct pattern. A base that is
 //! exactly one struct answers a field from the slot the schema gives it and its
-//! `__struct__` from the module; a layout the slot does not hold, and every
-//! other base, finds the key at run time.
+//! `__struct__` from the module; a layout the slot does not hold finds the key
+//! at run time. A base that is a map naming no module is scanned for the key
+//! where the read stands. Every other base finds the key at run time.
 //!
 //! A key the schema lacks is *not* answered as absent: struct types are open,
 //! so a value of the type may have grown the key.
@@ -28,6 +29,10 @@ pub(crate) enum KeyRead {
         slot: u32,
         field: String,
     },
+    /// The base is a map that names no module and the key is an atom other than
+    /// `__struct__`: the key is scanned for where the read stands. Whether the
+    /// map holds it is not known.
+    Scan,
     /// The key is found by name at run time.
     Runtime,
 }
@@ -43,7 +48,13 @@ pub(crate) fn known_struct(world: &World, base: &Ty) -> Option<ModuleId> {
 /// How a read of the atom key `key` of a `base` is answered.
 pub(crate) fn key_read(world: &World, base: &Ty, key: &str) -> KeyRead {
     let Some(module) = known_struct(world, base) else {
-        return KeyRead::Runtime;
+        let types = world.types();
+        let plain = types.plain_map();
+        return if key != STRUCT_MODULE_FIELD && types.is_subtype(base, &plain) {
+            KeyRead::Scan
+        } else {
+            KeyRead::Runtime
+        };
     };
     let name = world
         .module_name(module)

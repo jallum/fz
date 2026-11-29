@@ -319,6 +319,8 @@ struct CoreTypes {
     str_t: Ty,
     bitstring: Ty,
     map_top: Ty,
+    /// Every map that names no module; settled once the store can intern it.
+    plain_map: Ty,
     tuple_top: Ty,
     pid: Ty,
     reference: Ty,
@@ -791,12 +793,13 @@ impl Types {
             str_t: interner.intern(Descr::str_t()),
             bitstring: interner.intern(Descr::bitstring()),
             map_top: interner.intern(Descr::map_top()),
+            plain_map: interner.intern(Descr::none()),
             tuple_top: interner.intern(Descr::tuple_top()),
             pid: interner.intern(Descr::builtin_opaque(BuiltinOpaque::Pid)),
             reference: interner.intern(Descr::builtin_opaque(BuiltinOpaque::Ref)),
             c_pointer: interner.intern(Descr::builtin_opaque(BuiltinOpaque::CPointer)),
         };
-        Self {
+        let mut types = Self {
             interner,
             core,
             comparisons: RefCell::default(),
@@ -814,7 +817,10 @@ impl Types {
             callable_origins: order::CallableOrigins::default(),
             activation_input_collapses: 0,
             clash_folds: Vec::new(),
-        }
+        };
+        types.core.plain_map = types.plain_map_difference();
+        types.binary_type_operations = BinaryTypeOperationResults::default();
+        types
     }
 
     /// Record one correlated-input row set widened past
@@ -2181,7 +2187,11 @@ impl Types {
 
     /// Every map that names no module. A map whose `__struct__` is an atom
     /// belongs to that module, whatever else it holds.
-    pub(crate) fn plain_map(&mut self) -> Ty {
+    pub(crate) fn plain_map(&self) -> Ty {
+        self.core.plain_map
+    }
+
+    fn plain_map_difference(&mut self) -> Ty {
         let atom = self.atom();
         let named = self.map(&[(struct_module_key(), atom)]);
         let every = self.map_top();
@@ -4467,6 +4477,10 @@ impl SharedTypes for Types {
 
     fn bitstring(&mut self) -> Self::Ty {
         Types::bitstring(self)
+    }
+
+    fn plain_map(&mut self) -> Self::Ty {
+        Types::plain_map(self)
     }
 
     fn map_top(&mut self) -> Self::Ty {

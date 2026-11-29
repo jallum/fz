@@ -1750,9 +1750,21 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     let (var, _) = ctx.emit_let(Prim::MapGet(base, key));
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
-                BackendStep::FieldAccess { value, base, field } => {
-                    let base = self.env_runtime_var(ctx, executable, env, *base);
-                    let prim = if field == STRUCT_MODULE_FIELD {
+                BackendStep::FieldAccess {
+                    value,
+                    base: base_value,
+                    field,
+                } => {
+                    let scanned = executable
+                        .abi
+                        .materialized
+                        .value_types
+                        .get(base_value)
+                        .is_some_and(|ty| key_read(self.world, ty, field) == KeyRead::Scan);
+                    let base = self.env_runtime_var(ctx, executable, env, *base_value);
+                    let prim = if scanned {
+                        Prim::MapField(base, field.clone())
+                    } else if field == STRUCT_MODULE_FIELD {
                         Prim::StructModule(base)
                     } else {
                         Prim::StructField(base, field.clone())
@@ -4160,7 +4172,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         let (held, _) = ctx.emit_let(Prim::StructKeyHeld { base, module, field });
                         return Ok(RegionOutcome::Answer(DispatchAnswer::Runtime(held)));
                     }
-                    KeyRead::Runtime => {}
+                    KeyRead::Scan | KeyRead::Runtime => {}
                 }
                 let map_var = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let key_var = self.dispatch_key_var(ctx, plan, state, key)?;
@@ -5335,7 +5347,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 let var = lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), &module)?;
                 Some(NativeBoundValue::Runtime(var))
             }
-            KeyRead::Runtime => None,
+            KeyRead::Scan | KeyRead::Runtime => None,
         })
     }
 

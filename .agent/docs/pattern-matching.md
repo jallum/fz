@@ -83,8 +83,20 @@ stored key word, then the stored key's kind. For a trie it hashes the key as
 `TermHasher` does, an atom by reading the key hash its table keeps through
 `Process::atom_key_hashes`, an integer by the finalizer, and walks the nodes
 with a popcount at each (`docs/any-value.md`, the hash trie). Either way the
-value's ref word is formed from its slot. A struct, a walk that reaches a
-collision node and every other kind of key call `fz_matcher_map_get_ref`.
+search ends in the value as the map stores it, a word and its kind, with kind
+`NULL` for a key that is not there (the question a matcher asks is one compare
+of that kind) and `nil` for a read that answers nil. No ref is built for the
+caller to take apart again; a ref is made from the pair only where one is
+needed. A subject the types prove is a map that names no module is not asked
+its kind first. A struct, a value not proven a map whose kind is not `MAP`, a
+walk that reaches a collision node and every other kind of key call
+`fz_matcher_map_get_ref`.
+A pinned key whose type is exactly one atom (`Map.get(m, :b)`) and a subject
+that is a plain map holding that key as a required field answer the question
+`MapKeyPresent` as the atom written in the pattern would: the miss edge is dead,
+the value's type carries no `nil` and the code no test for it. A struct type's
+required field is not such a proof, since a struct that lost the field is still
+of the type.
 A question about a literal atom key of a subject typed as one known struct is
 not asked of the map at all: `key_read` (`docs/any-value.md`) answers it as
 `Prim::StructKeyHeld` and `Prim::StructSlot`.

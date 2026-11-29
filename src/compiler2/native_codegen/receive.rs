@@ -89,8 +89,8 @@ use super::repr::ExternLane;
 use super::runtime_call::{RuntimeCaller, RuntimeFn, runtime_call, runtime_call_ref, runtime_call1, runtime_condition};
 use super::static_object::data_addr;
 use super::{
-    CodegenError, SLOT_BYTES, WordKeyFind, address_field, emit_fn_body, emit_fn_body_listed, immediate_ref_word,
-    import_call_ref,
+    Absent, CodegenError, Lookup, SLOT_BYTES, WordKeyFind, address_field, emit_fn_body, emit_fn_body_listed,
+    immediate_ref_word, import_call_ref,
 };
 
 type ReceiveDispatchPlan = PatternDispatchPlan<RuntimeTypePredicate>;
@@ -1322,14 +1322,24 @@ fn emit_dispatch_map_get_value<M: cranelift_module::Module>(
         CodegenValue::AnyRef(_) | CodegenValue::RawF64(_) | CodegenValue::Stored { .. } => None,
         CodegenValue::Known { .. } | CodegenValue::Condition(_) => unreachable!("{NOT_RECEIVABLE}"),
     }
-    .map(|(word, kind)| WordKeyFind::emit(body.b, ctx.process, map_ref, word, kind));
+    .map(|(word, kind)| {
+        let lookup = Lookup {
+            key_word: word,
+            key_kind: kind,
+            absent: Absent::NOTHING,
+            proven_map: false,
+        };
+        WordKeyFind::emit(body.b, ctx.process, map_ref, lookup)
+    });
     let [key_word, key_kind] = receive_value_stored_parts(body.b, key);
     let answer = runtime_call1!(body, fz_matcher_map_get_ref, [ctx.process, map_ref, key_word, key_kind]);
-    let out_ref = match scan {
-        Some(scan) => scan.finish(body.b, answer),
-        None => answer,
-    };
-    Ok(receive_value_from_ref_word(body.b, out_ref))
+    Ok(match scan {
+        Some(scan) => {
+            let [word, kind] = scan.finish(body.b, answer);
+            CodegenValue::Stored { word, kind }
+        }
+        None => receive_value_from_ref_word(body.b, answer),
+    })
 }
 
 /// A literal map key as a value the matcher can look up: the plan's prepared

@@ -95,6 +95,13 @@ pub(crate) fn ty_is_map<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var,
     var_ty_satisfies(t, value_types, v, want)
 }
 
+/// Whether `v` is a map that names no module: one held in the layout a key is
+/// searched for. A struct is a map too, and may be held in its own layout.
+pub(crate) fn ty_is_plain_map<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> bool {
+    let want = t.plain_map();
+    var_ty_satisfies(t, value_types, v, want)
+}
+
 pub(crate) fn ty_is_tuple<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> bool {
     let got = value_types.get(&v).cloned().unwrap_or_else(|| t.any());
     t.is_tuple_type(&got)
