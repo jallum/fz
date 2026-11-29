@@ -33,7 +33,7 @@ use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV};
 use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
-use fz_runtime::output::{OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
+use fz_runtime::output::{FAULT_HOOK, OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::Disposition;
 use fz_runtime::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
@@ -288,7 +288,7 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
             unlink: Some(unlink_hook::<Self>()),
             exit: Some(exit_hook::<Self>()),
             alive: Some(alive_hook_thunk::<T>),
-            fault: Some(fz_runtime::failure::STDERR_FAULT_HOOK),
+            fault: Some(FAULT_HOOK),
             halt: Some(halt_hook::<Self>()),
             raise: Some(raise_hook_thunk::<T>),
             output: Some(OUTPUT_HOOK),
@@ -452,12 +452,13 @@ impl ReuseSiteCapture {
     }
 }
 
-/// Collects the bytes a program prints. The sink is a byte sink, so `lines()`
-/// is a view: the received bytes split on `\n`, a trailing partial line being
-/// an entry of its own.
+/// Collects what a program prints and the lines its uncaught raises end it
+/// with. The output sink is a byte sink, so `lines()` is a view: the received
+/// bytes split on `\n`, a trailing partial line being an entry of its own.
 #[cfg(test)]
 pub struct DbgCapture {
     bytes: Rc<RefCell<Vec<u8>>>,
+    faults: Rc<RefCell<Vec<String>>>,
 }
 
 #[cfg(test)]
@@ -465,12 +466,14 @@ impl DbgCapture {
     pub fn new() -> Self {
         Self {
             bytes: Rc::new(RefCell::new(Vec::new())),
+            faults: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
     pub fn sink(&self) -> Box<dyn OutputSink> {
         Box::new(DbgSink {
             bytes: self.bytes.clone(),
+            faults: self.faults.clone(),
         })
     }
 
@@ -481,6 +484,11 @@ impl DbgCapture {
             .map(str::to_string)
             .collect()
     }
+
+    /// The failure lines, one per process an uncaught raise ended.
+    pub fn faults(&self) -> Vec<String> {
+        self.faults.borrow().clone()
+    }
 }
 
 #[cfg(test)]
@@ -488,17 +496,30 @@ impl OutputSink for DbgCapture {
     fn emit(&self, bytes: &[u8]) {
         self.bytes.borrow_mut().extend_from_slice(bytes);
     }
+
+    fn fault(&self, line: &[u8]) {
+        self.faults
+            .borrow_mut()
+            .push(String::from_utf8_lossy(line).into_owned());
+    }
 }
 
 #[cfg(test)]
 struct DbgSink {
     bytes: Rc<RefCell<Vec<u8>>>,
+    faults: Rc<RefCell<Vec<String>>>,
 }
 
 #[cfg(test)]
 impl OutputSink for DbgSink {
     fn emit(&self, bytes: &[u8]) {
         self.bytes.borrow_mut().extend_from_slice(bytes);
+    }
+
+    fn fault(&self, line: &[u8]) {
+        self.faults
+            .borrow_mut()
+            .push(String::from_utf8_lossy(line).into_owned());
     }
 }
 

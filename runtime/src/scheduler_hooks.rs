@@ -67,10 +67,11 @@ pub type ExitHook =
 pub type AliveHook = extern "C" fn(scheduler: *mut (), pid: u32) -> bool;
 
 /// The fault sink: where a failing process's line goes. `fz_panic` renders
-/// the line and passes it here with the context's scheduler handle; the sink
-/// decides only the destination (stderr for a running program, a compile
-/// error for a macro). The bytes are borrowed for the call.
-pub type FaultHook = unsafe extern "C" fn(context: *mut (), line_ptr: *const u8, line_len: usize);
+/// the line and passes it here with the context's scheduler handle and its
+/// output context; the sink decides only the destination (the run's
+/// `OutputSink` for a running program, a compile error for a macro). The bytes
+/// are borrowed for the call.
+pub type FaultHook = unsafe extern "C" fn(scheduler: *mut (), output: *const (), line_ptr: *const u8, line_len: usize);
 
 /// The halt hook: `System.halt/1` reports the program's end here, with the
 /// status it ends with. The scheduler records it and runs nothing after.

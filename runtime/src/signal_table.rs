@@ -28,7 +28,7 @@ pub(crate) struct Table {
     ctx: Box<ExecCtx>,
 }
 
-unsafe extern "C" fn record_report(context: *mut (), line: *const u8, len: usize) {
+unsafe extern "C" fn record_report(context: *mut (), _output: *const (), line: *const u8, len: usize) {
     // SAFETY: the context is the table's `reports`, and the sink is handed `len` bytes at `line`.
     let reports = unsafe { &mut *(context as *mut Vec<String>) };
     let line = unsafe { std::slice::from_raw_parts(line, len) };

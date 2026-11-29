@@ -1,6 +1,5 @@
-
-extern "C" defp libc::printf(c_string, ...) :: c_int
+extern "C" defp libc::snprintf(integer, integer, c_string, ...) :: c_int
 
 def main() do
-  libc::printf("%d", 7)
+  libc::snprintf(0, 0, "%d", 1234567)
 end

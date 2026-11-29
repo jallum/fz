@@ -4,6 +4,7 @@ use crate::fast_hash::{HashMap, HashSet};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::exec::runtime::DbgCapture;
 use crate::telemetry::ConfiguredTelemetry;
 
 use super::incoming_inputs::{IncomingInputSource, InputSlot};
@@ -57,7 +58,9 @@ fn recursive_callable_input_sources_settle_in_either_root_order() {
 fn a_nested_source_union_retains_both_environments_of_the_same_function() {
     let telemetry = ConfiguredTelemetry::new();
     let relations = observe(&telemetry);
+    let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(telemetry);
+    compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("closure_capture_requirement_projection.fz".into()),
         text: include_str!("../../fixtures/01429_closure_capture_requirement_projection.fz").into(),
@@ -112,6 +115,7 @@ fn a_nested_source_union_retains_both_environments_of_the_same_function() {
         "one source union must name the same lambda with [mailbox] and [Any] environments"
     );
     assert_eq!(result, Ok(105));
+    assert_eq!(dbg.lines(), ["105"; 4], "the fixture prints 105 four times");
 }
 
 enum ProductEvent {
