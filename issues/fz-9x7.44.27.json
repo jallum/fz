@@ -7,9 +7,15 @@
   "id": "fz-9x7.44.27",
   "labels": [],
   "parent": "fz-9x7.44",
+  "comments": [
+    {
+      "text": "Approved by the user 2026-11-29 (page CxNLGZsvQDvY17SJzJMQch rev 3): build the rule (a path that never returns is not an escape; last_resort_reach/escape_leading deleted). Spec option (a): narrow map_size(map), tuple_size(tuple), length(list), elem(tuple, integer); fixtures that pass provably bad arguments are changed to expect the compile-time spec/violation, after checking whether a better test already serves each one's intent. User: 'stacked commits is fine, one PR' — the rule commit, then the spec ticket's commit, in one PR.",
+      "timestamp": "2026-11-29T18:29:16Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "A value that is only read takes no share-mark header test",
   "type": "task",
-  "updated_at": "2026-11-29T15:40:05Z"
+  "updated_at": "2026-11-29T18:29:16Z"
 }
