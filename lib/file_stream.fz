@@ -20,7 +20,7 @@ defmodule File.Stream do
   @type t :: %File.Stream{path: binary, modes: [atom], line_or_bytes: atom, raw: boolean, node: atom}
 
   @spec step(File.t, {:cont, b} | {:halt, b} | {:suspend, b}, (binary, b -> {:cont, b} | {:halt, b} | {:suspend, b})) :: {:done, b} | {:halted, b} | {:suspended, b, (-> any)} when b: var
-  def step(handle, {:cont, acc}, reducer), do: line_step(read_line(handle.value), handle, acc, reducer)
+  def step(handle, {:cont, acc}, reducer), do: line_step(fz_file_read_line(handle.value), handle, acc, reducer)
   def step(handle, {:halt, acc}, _reducer), do: closed(File.close(handle), {:halted, acc})
   def step(handle, {:suspend, acc}, reducer), do: {:suspended, acc, (fn () -> step(handle, {:cont, acc}, reducer) end)}
 
@@ -29,7 +29,7 @@ defmodule File.Stream do
   defp line_step([line], handle, acc, reducer), do: step(handle, reducer.(line, acc), reducer)
 
   @spec step_while(File.t, a, (binary, a -> {:cont, a} | {:halt, b})) :: a | b when a: var, b: var
-  def step_while(handle, acc, reducer), do: line_step_while(read_line(handle.value), handle, acc, reducer)
+  def step_while(handle, acc, reducer), do: line_step_while(fz_file_read_line(handle.value), handle, acc, reducer)
 
   @spec line_step_while([binary], File.t, a, (binary, a -> {:cont, a} | {:halt, b})) :: a | b when a: var, b: var
   defp line_step_while([], handle, acc, _reducer), do: closed(File.close(handle), acc)
@@ -42,10 +42,7 @@ defmodule File.Stream do
   @spec closed(:ok | {:error, :closed | :io}, a) :: a when a: var
   defp closed(_close_status, answer), do: answer
 
-  @spec read_line(c_pointer) :: [binary]
-  defp read_line(stream), do: fz_file_read_line(stream)
-
-  extern "fz" defp fz_file_read_line(c_pointer) :: any
+  extern "fz" defp fz_file_read_line(c_pointer) :: [binary]
 end
 
 defimpl Enumerable, for: File.Stream do

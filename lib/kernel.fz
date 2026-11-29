@@ -112,7 +112,7 @@ defmodule Kernel do
 
   defp checked_inspect_options(_, _), do: raise(%ArgumentError{message: "inspect/2 options must be a keyword list"})
 
-  extern "fz" defp fz_inspect_with(stored_value, any) :: binary
+  extern "fz" defp fz_inspect_with(stored_value, keyword) :: binary
 
   @doc """
   Raises `value` as a throw: the nearest `catch` clause that takes a throw
@@ -1736,7 +1736,7 @@ defmodule Kernel do
   @spec tuple_size(any) :: integer
   def tuple_size(tuple) when is_tuple(tuple), raises: ArgumentError, reason: :badarg, do: fz_tuple_size(tuple)
 
-  extern "fz" defp fz_tuple_size(any) :: integer, projects: :tuple_size
+  extern "fz" defp fz_tuple_size(tuple) :: integer, projects: :tuple_size
 
   @doc """
   Returns the element of `tuple` at the zero-based `index`.

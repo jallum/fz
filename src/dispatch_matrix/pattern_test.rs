@@ -1255,3 +1255,27 @@ fn sibling_literals_of_unequal_length_share_their_first_field_question() {
         "a subject that fails the shared field fails every clause"
     );
 }
+
+/// A binary is a reference word. An fz extern may return one into a guard, as
+/// it may already take one; a C extern has no `binary` class to declare.
+#[test]
+fn a_guard_extern_may_return_a_binary_only_on_the_fz_abi() {
+    use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
+    let part = |abi| {
+        GuardExtern::new(
+            abi,
+            "part",
+            &[ExternTy::I64],
+            ExternReturn::Scalar(ExternTy::Binary),
+            false,
+        )
+    };
+    assert!(
+        part(ExternAbi::Fz).is_ok(),
+        "an fz extern's binary return is one reference word"
+    );
+    assert!(
+        matches!(part(ExternAbi::C), Err(SourcePatternError::GuardExternClass { .. })),
+        "a C extern's binary return is not a class a guard carries"
+    );
+}

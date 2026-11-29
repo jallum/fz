@@ -35,7 +35,7 @@ defmodule Utf8 do
 
   extern "C" defp fz_bitstring_valid_utf8(bitstring) :: integer
 
-  extern "C" defp fz_brand_bitstring_as_utf8(bitstring) :: any
+  extern "C" defp fz_brand_bitstring_as_utf8(bitstring) :: utf8
 
   @doc """
   Validates and removes the first UTF-8 codepoint from `bytes`.

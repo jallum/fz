@@ -204,5 +204,5 @@ defmodule :unicode_util do
   defp gc_cluster([c], rest), do: [c | rest]
   defp gc_cluster(cps, rest), do: [:lists.reverse(cps) | rest]
 
-  extern "fz" defp fz_grapheme_size(any) :: integer
+  extern "fz" defp fz_grapheme_size(binary) :: integer
 end

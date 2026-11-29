@@ -341,8 +341,9 @@ value.</p>
 
 <p>For C functions that return a pointer or some opaque bit pattern, use
 <code>:: any</code> on the return only when the callee returns a shape the
-runtime knows how to interpret, such as tagged heap bits from a runtime
-helper.</p>
+runtime knows how to interpret and no type names it. A runtime helper declares
+the type it builds instead: <code>:: [binary]</code>, <code>:: tuple</code>,
+<code>:: utf8</code>.</p>
 
 <h3>C <code>int</code> is only half of that register</h3>
 
