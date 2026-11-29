@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T19:49:23Z",
+  "description": "Found by JSON (fz-qbh spike), 2026-11-29. Proposed by JSON for Elixir Parity.\n\nObserved: a binary that reaches Integer.to_string/1 at run time (typed int | binary, so it is admitted) raises FunctionClauseError from Integer.fz_integer_to_binary on interp, run and build. Elixir raises ArgumentError.\nRepro: /Users/j5n/Workspace/fz-otp-json/probes/qbh/raise_extern.fz.\nSeen with the qbh prototype rule (admit on overlap). On develop the same call is refused at compile time, so the gap shows only once externs admit on overlap.\nGeneral form: any extern whose plan's last-resort arm turns a value outside the domain into a FunctionClauseError instead of the BIF's own error. Related, closed: fz-mue.90 (BIF given a bad argument fails as OTP's does), fz-rs7 (externs declare the exception they raise).\n\nDone when: a value outside an extern's domain raises what Elixir/OTP raises for that BIF (ArgumentError here), on all three paths, proven by an oracle fixture; the fix is general across externs, not Integer.to_string alone.\nBlocks fz-qbh: under the user's rule (prove at compile time, else deliver Elixir's result in all cases), a call admitted on overlap must give Elixir's run-time result.\nOwner: Elixir Parity.",
+  "id": "fz-mue.154",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A value outside an extern's domain raises the error the BIF raises, not FunctionClauseError",
+  "type": "bug",
+  "updated_at": "2026-11-29T19:49:23Z"
+}
