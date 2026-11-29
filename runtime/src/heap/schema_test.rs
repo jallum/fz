@@ -57,12 +57,12 @@ fn internal_with_raw_fields() -> Schema {
 }
 
 /// A registry's header for each schema says what the schema says: the key count
-/// a map read of it answers and the words it is allocated, or "ask the schema"
+/// a map read of a struct answers (a tuple's arity in the same field) and the words it is allocated, or "ask the schema"
 /// where the value does not fit its field or the struct is not a map.
 #[test]
 fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() {
     let mut registry = SchemaRegistry::new();
-    for arity in [0, 1, 2, 3, 7, 8, 9, 200, 4000, 8190, 9000] {
+    for arity in [0, 1, 2, 3, 7, 8, 9, 200, 4000, 8190, 8191, 8192, 9000] {
         registry.tuple(arity);
     }
     registry.range();
@@ -80,11 +80,15 @@ fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() 
             (words < 8191).then_some(words),
             "{name}: words"
         );
-        let keys = registry.map_keys(id).map(<[_]>::len);
+        let entries = match schema.identity {
+            SchemaIdentity::Named(_) => registry.map_keys(id).map(<[_]>::len),
+            SchemaIdentity::Tuple(arity) => Some(arity),
+            SchemaIdentity::Internal(_) => Some(schema.fields.len()),
+        };
         assert_eq!(
             struct_map_keys_of_header(header),
-            keys.filter(|keys| *keys < 8191),
-            "{name}: map keys"
+            entries.filter(|entries| *entries < 8191),
+            "{name}: map keys of a struct, arity of a tuple"
         );
         assert_eq!(header >> 32, u64::from(id), "{name}: schema id");
         assert_eq!(header & 0xF, 0, "{name}: the forwarding nibble is clear");

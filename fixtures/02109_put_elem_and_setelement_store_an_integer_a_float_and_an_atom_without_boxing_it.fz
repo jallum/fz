@@ -1,0 +1,32 @@
+#---
+# purpose: put_elem and :erlang.setelement store an integer, a float and an atom into a tuple without boxing it
+# kind: run
+#---
+#
+# Each loop takes 1,000 steps and the program prints the heap scalars boxed per
+# step. The value crosses into the runtime as its stored word and kind, so a
+# number is written into the tuple's field as it is.
+defmodule P do
+  def int_loop(t, i, n), do: if(i == n, do: t, else: int_loop(put_elem(t, 0, i), i + 1, n))
+  def float_loop(t, i, n), do: if(i == n, do: t, else: float_loop(put_elem(t, 0, 1.5), i + 1, n))
+  def atom_loop(t, i, n), do: if(i == n, do: t, else: atom_loop(:erlang.setelement(1, t, :z), i + 1, n))
+  def boxed(a, b), do: div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000)
+end
+
+t = {0, 0}
+dbg({P.int_loop(t, 0, 3), P.float_loop(t, 0, 3), P.atom_loop(t, 0, 3)})
+
+a = System.alloc_stats()
+_ = P.int_loop(t, 0, 1000)
+b = System.alloc_stats()
+dbg({:integer, P.boxed(a, b)})
+
+a = System.alloc_stats()
+_ = P.float_loop(t, 0, 1000)
+b = System.alloc_stats()
+dbg({:float, P.boxed(a, b)})
+
+a = System.alloc_stats()
+_ = P.atom_loop(t, 0, 1000)
+b = System.alloc_stats()
+dbg({:atom, P.boxed(a, b)})

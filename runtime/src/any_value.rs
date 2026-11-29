@@ -1560,25 +1560,30 @@ pub enum StructName {
 }
 
 /// A struct's first word: the schema id in the high 32 bits, below it the
-/// object's size in words and the entry count of the struct read as a map, and
-/// below those the named bit, the shared bit and the forwarding nibble. A live
-/// struct's low nibble is clear; only a forwarding marker sets it.
+/// object's size in words and the entry count of the struct read as a map (for
+/// a tuple, its arity), and below those the named bit, the shared bit and the
+/// forwarding nibble. A live struct's low nibble is clear; only a forwarding
+/// marker sets it.
 ///
 /// The named bit repeats a fact of the schema, so that "is this struct a map"
 /// is one test of the word a type test already loads. The count and the size
 /// are facts of the schema too, written once here at birth and copied verbatim,
-/// so that `map_size` and a copy read them from the word they already hold. A
-/// count or size that does not fit its field, and the count of a struct that is
-/// not a map, holds `STRUCT_HEADER_ASK_SCHEMA`. The constructor takes all of
-/// them, so a writer cannot place a schema id without deciding each.
+/// so that `map_size`, a tuple's arity and a copy read them from the word they
+/// already hold. A count or size that does not fit its field holds
+/// `STRUCT_HEADER_ASK_SCHEMA`. The constructor takes all of them, so a writer
+/// cannot place a schema id without deciding each.
 ///
-/// `fields` is the number of fields of a named struct, and `size` the bytes the
-/// object is allocated, as `struct_size_for_payload` gives them.
+/// `fields` is the number of fields of the struct, and `size` the bytes the
+/// object is allocated, as `struct_size_for_payload` gives them. The count
+/// field holds a named struct's map keys and an anonymous struct's fields. A
+/// tuple and an `Internal` schema are both anonymous, so the header cannot tell
+/// them apart; an `Internal` schema must never be a runtime value that a tuple
+/// row can read.
 #[inline]
 pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
     let (named, key_count) = match name {
         StructName::Named => (STRUCT_HEADER_NAMED_MASK, struct_map_key_count(fields)),
-        StructName::Anonymous => (0, STRUCT_HEADER_ASK_SCHEMA as usize),
+        StructName::Anonymous => (0, fields),
     };
     ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT)
         | (struct_header_field(size / 8) << STRUCT_HEADER_SIZE_SHIFT)
@@ -1607,7 +1612,7 @@ pub const STRUCT_HEADER_KEY_COUNT_SHIFT: u32 = 6;
 pub const STRUCT_HEADER_SIZE_SHIFT: u32 = STRUCT_HEADER_KEY_COUNT_SHIFT + STRUCT_HEADER_FIELD_BITS;
 
 /// What either count holds when the header cannot say: the value does not fit
-/// the field, or the struct is not a map. The schema answers instead.
+/// the field. The schema answers instead.
 pub const STRUCT_HEADER_ASK_SCHEMA: u64 = (1 << STRUCT_HEADER_FIELD_BITS) - 1;
 
 const _: () = assert!(STRUCT_HEADER_SIZE_SHIFT + STRUCT_HEADER_FIELD_BITS == STRUCT_HEADER_SCHEMA_SHIFT as u32);
@@ -1632,8 +1637,8 @@ const fn struct_header_value(header: u64, shift: u32) -> Option<usize> {
     }
 }
 
-/// The entry count a struct's first word holds for the struct read as a map,
-/// or `None` when the schema answers.
+/// The count a struct's first word holds, the entries of a named struct read as
+/// a map or the arity of a tuple, or `None` when the schema answers.
 #[inline]
 pub const fn struct_map_keys_of_header(header: u64) -> Option<usize> {
     struct_header_value(header, STRUCT_HEADER_KEY_COUNT_SHIFT)

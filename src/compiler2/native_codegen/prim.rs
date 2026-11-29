@@ -2377,6 +2377,10 @@ fn inline_scalar_extern<M: cranelift_module::Module>(
         (Emitted::Value(value), ExternTy::F64) if body.b.func.dfg.value_type(value) == types::F64 => {
             LowerOut::RawF64(value)
         }
+        (Emitted::Value(reference), ExternTy::Any) if body.b.func.dfg.value_type(reference) == types::I64 => {
+            LowerOut::ValueRef(reference)
+        }
+        (Emitted::Stored { word, kind }, ExternTy::Any) => LowerOut::Strict(CodegenValue::Stored { word, kind }),
         (Emitted::Condition(condition), ExternTy::Bool) => LowerOut::Strict(condition_value(
             body.b,
             condition,
@@ -2385,6 +2389,7 @@ fn inline_scalar_extern<M: cranelift_module::Module>(
         (Emitted::Value(_), _) => return Err(disagreement("a value of another lane")),
         (Emitted::Condition(_), _) => return Err(disagreement("a condition")),
         (Emitted::Checked { .. }, _) => return Err(disagreement("a checked pair")),
+        (Emitted::Stored { .. }, _) => return Err(disagreement("a stored value")),
     }))
 }
 
