@@ -9,7 +9,8 @@
     "fz-9x7.45.5",
     "fz-9x7.45.6",
     "fz-9x7.45.7",
-    "fz-9x7.45.8"
+    "fz-9x7.45.8",
+    "fz-9x7.45.9"
   ],
   "created": "2026-11-25T20:20:29Z",
   "description": "Step C1 of fz-9x7.45; page /Users/j5n/Workspace/fz-9x7.45.html (artifact KbW7pSdbyg6xEHdS8qXHL4), revision 4 approved by the user 2026-11-25 ('accepted', relayed by Callables). Owner Callables; blocked by G (fz-9x7.45.1, PR #993; C1 stacks on #993). A census of constructor field layouts; the hand-written target loops and a predicted trace; ExecutableNeed::Into, with destination_need returning the need; the Return rewrite and the Value entry, on native and interp; oracle fixtures (list and tuple chain, two sizes each).\n\nScope from G's census: the interpreter's destination AnyValue variant and park-record forwarding (Roots for BackendParkRecord::forward_into, src/ir_interp/mod.rs, via AnyValue::heap_ref_mut), with their first producer; the extern \"C\" wrapper for fill_destination, with its first native caller.\n\nConstraints from #993's 'Design notes for C1':\n- Never choose Into for a layout where FieldDestination::fits is false. The limits are STRUCT_FIELD_LIMIT = 95 on x86_64 and 223 on arm64, and MAP_SLOT_LIMIT = 32. The page's figure of 125 was wrong.\n- A destination stays reachable (root, frame slot, closure capture or try record) for as long as its field is open. A minor collection keeps the listed open holes, but it can't discover a hole whose destination no kinded slot holds.\n- A map value is opened only after the map is published, because publish, sort and trie conversion move slots.\n- The handler walk is already fixed in G: every try-record capture goes through forward_slot with its kind.",
@@ -26,5 +27,5 @@
   "status": "in_progress",
   "title": "A body-recursive constructor call writes its result into the caller's hole",
   "type": "task",
-  "updated_at": "2026-11-29T02:44:36Z"
+  "updated_at": "2026-11-29T02:44:37Z"
 }
