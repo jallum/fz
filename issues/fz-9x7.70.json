@@ -7,9 +7,15 @@
   "id": "fz-9x7.70",
   "labels": [],
   "parent": "fz-9x7",
+  "comments": [
+    {
+      "text": "User approved option A 2026-11-28 (page UDecP8pLw32jvQq6AqMLqZ): layout fingerprint const, fz_aot_check_layout first call in main, exit 70 naming both; drop PROCESS_YIELD_REASONS_OFFSET.",
+      "timestamp": "2026-11-29T04:29:25Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "An AOT binary linked against a runtime archive of a different layout fails loudly",
   "type": "bug",
-  "updated_at": "2026-11-29T04:14:06Z"
+  "updated_at": "2026-11-29T04:29:25Z"
 }
