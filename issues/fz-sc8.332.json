@@ -3,7 +3,8 @@
   "blocked_by": [],
   "blocks": [
     "fz-sc8.336",
-    "fz-sc8.337"
+    "fz-sc8.337",
+    "fz-sc8.338"
   ],
   "created": "2026-11-29T03:20:32Z",
   "description": "Proposed by JSON (2026-11-28) from the #1104 (fz-sc8.192.21) distiller profile, filed by the Coordinator. Owner: Optimize.\n\nEvidence: fz_struct_get_field_ref is 7-8% of the distiller's samples (inclusive: 6.98% at #1101, 7.96% at #1104 before its inline fix). Its callers are the JSON parser's object_value, object_key and array_item. It reads a reference-kind field (list, map or binary) of a struct or tuple whose type is known, through a full runtime call that builds a ref. The Int and Atom arms of the slot read are already inline. Profiles: JSON's prof7 bench slot; tables in fz-otp-json/probes/map-arc2 and map-arc3.\n\nWhat: a reference field of a struct or tuple whose type is known is read where the read stands, as a load of the word plus a load of the kind byte, like the Int/Atom arms of SlotRead (prim.rs), with no runtime call.\n\nSteps: (1) census the distiller's call sites and why each takes the SlotRead::Reference arm; (2) write the target instruction sequence; (3) prototype it and measure cycles on the bench (the user weighs cycles over instructions).\n\nDone when: no distiller read of a known struct or tuple reference field calls fz_struct_get_field_ref; a codegen test pins the sequence; cycles measured on the bench.\n\nRelated: fz-9x7.44.18 (open, \"A list head, struct field or map value is read as two words\") covers number-admitting field types and builds the same (word, kind) shape. Check first whether one SlotRead rule serves both, so there is one implementation. fz-yh5.27 (closed) did the same for list head/tail.\nNot measured: the share of the 7-8% this recovers.",
@@ -14,5 +15,5 @@
   "status": "in_progress",
   "title": "A reference field of a known struct or tuple is read where the read stands, with no runtime call",
   "type": "task",
-  "updated_at": "2026-11-29T04:26:42Z"
+  "updated_at": "2026-11-29T04:26:44Z"
 }
