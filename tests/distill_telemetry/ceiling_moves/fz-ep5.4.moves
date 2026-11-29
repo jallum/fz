@@ -1,0 +1,3 @@
+# Kernel's type predicates are published as guard callees from their clause specs, so a guard on one defines no helper (falls)
+derivations -66
+reads handed -22

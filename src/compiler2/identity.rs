@@ -13,7 +13,7 @@ use super::module_interface::{InterfaceExpectation, ModuleInterface};
 use super::namespace::{Namespace, NamespaceSymbol};
 use super::quoted_surface::ScopeSurface;
 use super::source::{Horizon, QuotedSourceRoot};
-use super::type_expr::TypeDefBody;
+use super::type_expr::{TypeDefBody, TypeExpr};
 use super::types::{Ty, Types};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -301,6 +301,18 @@ pub enum FunctionState {
     },
 }
 
+/// What a one-parameter function's per-clause `@spec`s say when it is a type
+/// predicate: every clause has its own spec, each spec answers a literal
+/// `true` or `false`, the `true` clauses come first, and the last clause's
+/// spec takes `any` and answers `false`. The function tests for the union of
+/// the `true` clauses' domains.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TypePredicate {
+    /// Each clause's `@spec` parameter type and the literal it answers, in
+    /// clause order.
+    pub(crate) clauses: Vec<(TypeExpr, bool)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionSource {
     pub owner: SourceOwner,
@@ -308,6 +320,9 @@ pub struct FunctionSource {
     pub namespace: Namespace,
     pub capture_params: Vec<crate::ast::Var>,
     pub variadic: bool,
+    /// What the function's per-clause `@spec`s say when it is a type
+    /// predicate, read once when the source is noted.
+    pub(crate) type_predicate: Option<TypePredicate>,
     pub body: FunctionBody,
 }
 

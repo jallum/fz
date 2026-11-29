@@ -14,6 +14,7 @@ use super::super::identity::{FunctionId, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::World;
+use super::type_predicate::{is_type_predicate, require_guard_callee};
 use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
 use crate::diag::codes;
@@ -140,12 +141,10 @@ pub(super) fn plan_entry_dispatch(
         .map_err(|span| emit_entry_guard_error(tel, world, function, span, "are not dispatch-pure"))?
     {
         let callee = resolve_guard_callee(world, tel, source.namespace, &call)?;
-        let fact = FactKey::GuardDispatch(callee);
-        if world.has_fact(&fact) {
-            reads.push(fact);
-        } else {
-            waits.insert(fact);
-        }
+        require_guard_callee(world, tel, callee, &mut reads, &mut waits)?;
+    }
+    if is_type_predicate(world, function) {
+        require_guard_callee(world, tel, function, &mut reads, &mut waits)?;
     }
     if !waits.is_empty() {
         return Ok(JobEffects {
@@ -244,6 +243,9 @@ fn collect_requirements(
     if !seen.insert(function) {
         return Ok(());
     }
+    if is_type_predicate(world, function) || world.function_source(function).is_none() {
+        return require_guard_callee(world, tel, function, reads, waits);
+    }
     let Some(_) = world.function_defined_revision(function) else {
         waits.insert(FactKey::FunctionDefined(function));
         return Ok(());
@@ -313,6 +315,9 @@ fn collect_requirements(
 /// callee's definition or wire is unsettled the answer is also `Unread`: the
 /// collection has recorded a wait on it and runs again once it settles.
 fn guard_call_arguments(world: &mut World, function: FunctionId) -> GuardArguments {
+    if is_type_predicate(world, function) {
+        return GuardArguments::Evaluated;
+    }
     match only_aborts(world, function, &mut Vec::new()) {
         Some(false) => GuardArguments::Evaluated,
         Some(true) | None => GuardArguments::Unread,
@@ -382,6 +387,9 @@ fn build_guard_dispatch(
 ) -> Result<GuardCallee<Ty>, SourcePatternError> {
     if let Some(callee) = cache.get(&function) {
         return Ok(callee.clone());
+    }
+    if is_type_predicate(world, function) {
+        return Ok(world.guard_callee(function));
     }
     if stack.contains(&function) {
         let surface = world.function_surface(function);
@@ -498,7 +506,7 @@ fn extern_entry_preconditions(world: &mut World, function: FunctionId) -> Vec<(P
         .collect()
 }
 
-fn collect_guard_calls_in_guards(def: &FunctionSurface) -> Result<Vec<GuardCall>, Span> {
+pub(super) fn collect_guard_calls_in_guards(def: &FunctionSurface) -> Result<Vec<GuardCall>, Span> {
     let mut calls = Vec::new();
     for clause in &def.clauses {
         if let Some(guard) = &clause.guard {

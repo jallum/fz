@@ -60,7 +60,8 @@ pub enum TypeExpr {
     /// lists. Keys stay syntactic here; resolution reads each as a literal
     /// field or as the kinds of key a type covers.
     Map(Vec<MapTypePair>),
-    /// `:ok`.
+    /// `:ok`, and the literals `nil`, `true` and `false`, which are the atoms
+    /// of those names.
     AtomLit(String),
     /// `42`.
     IntLit(i64),
@@ -68,10 +69,6 @@ pub enum TypeExpr {
     FloatLit(u64),
     /// `_`.
     Wildcard,
-    /// `nil`.
-    Nil,
-    /// `true` / `false` in type position (both denote the bool type).
-    Bool,
 }
 
 /// One entry of a map type: `key => value`, `required(key) => value` or
@@ -147,9 +144,7 @@ impl TypeExpr {
             | TypeExpr::AtomLit(_)
             | TypeExpr::IntLit(_)
             | TypeExpr::FloatLit(_)
-            | TypeExpr::Wildcard
-            | TypeExpr::Nil
-            | TypeExpr::Bool => {}
+            | TypeExpr::Wildcard => {}
         }
     }
 }
@@ -286,13 +281,14 @@ impl<'a> TypeExprParser<'a> {
                 self.bump();
                 Ok(TypeExpr::FloatLit(f.to_bits()))
             }
-            Tok::Nil => {
+            Tok::Nil | Tok::True | Tok::False => {
+                let literal = match self.peek() {
+                    Tok::Nil => "nil",
+                    Tok::True => "true",
+                    _ => "false",
+                };
                 self.bump();
-                Ok(TypeExpr::Nil)
-            }
-            Tok::True | Tok::False => {
-                self.bump();
-                Ok(TypeExpr::Bool)
+                Ok(TypeExpr::AtomLit(literal.to_string()))
             }
             Tok::Ident(name) | Tok::Upper(name) => {
                 let start = self.peek_span();

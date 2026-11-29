@@ -1647,7 +1647,7 @@ const DERIVE_RECURSIVE_RATCHET: [(&str, u64, u64, u64, u64, u64); 7] = [
     // StaticCallees count covers only the numeric families' callee layers.
     ("fixtures/00567_fz_f98_range_map_converges.fz", 22, 0, 66, 0, 37),
     ("fixtures/00571_enum_predicate_search.fz", 34, 0, 49, 0, 64),
-    ("fixtures/00420_enum_take_drop_split.fz", 55, 0, 113, 0, 97),
+    ("fixtures/00420_enum_take_drop_split.fz", 55, 0, 113, 0, 96),
     // 00607-00610 pin the shared-reach shape directly. Four callers (p1-p4)
     // share one call chain of depth eight. Each caller's reach walks the chain's
     // edge facts itself and reads no other reach, so the work is the same
@@ -1832,16 +1832,16 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         analyze_evaluations: 159,
         analyze_zero_change: 6,
         // Macro readiness is a retained content dependency.
-        total_evaluations: 749,
+        total_evaluations: 723,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
         activations: lifecycle(195, 195, 0),
         callsites: lifecycle(248, 248, 0),
         shifts: shifts(25, 75),
-        analyze_evaluations: 593,
+        analyze_evaluations: 591,
         analyze_zero_change: 25,
-        total_evaluations: 1210,
+        total_evaluations: 1187,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
@@ -1850,7 +1850,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(44, 91),
         analyze_evaluations: 663,
         analyze_zero_change: 23,
-        total_evaluations: 1658,
+        total_evaluations: 1637,
     },
 ];
 

@@ -1,21 +1,22 @@
 #---
-# purpose: "A helper's typed head asks the same type question in a guard as in a direct call"
+# purpose: "A helper whose clause guard asks a type question answers it the same in a guard as in a direct call"
 # oracle: oracle.exs
 # oracle.stamp: 58e4e6f35f4c52a3
 #---
 #
-# `isint(_ :: integer)` answers false for a binary when called directly, and the
-# guard `when isint(v)` must agree. Helpers written with patterns agree already.
-def isint(_v :: integer), do: true
+# `isint(v) when is_integer(v)` answers false for a binary when called directly,
+# and the guard `when isint(v)` must agree. Helpers written with patterns agree
+# already.
+def isint(v) when is_integer(v), do: true
 def isint(_), do: false
 
-def isb(_v :: binary), do: true
+def isb(v) when is_binary(v), do: true
 def isb(_), do: false
 
-def isf(_v :: float), do: true
+def isf(v) when is_float(v), do: true
 def isf(_), do: false
 
-def pair_of_ints(_a :: integer, _b :: integer), do: true
+def pair_of_ints(a, b) when is_integer(a) and is_integer(b), do: true
 def pair_of_ints(_, _), do: false
 
 def islist([]), do: true

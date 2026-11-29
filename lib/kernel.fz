@@ -821,8 +821,10 @@ defmodule Kernel do
 
   # What `send/2` accepts as a destination; its own test, so the failure's
   # wording names `send/2`'s argument and no other test's.
-  @spec is_destination(any) :: boolean
-  defp is_destination(_ :: pid), do: true
+  @spec is_destination(pid) :: true
+  defp is_destination(x) when is_pid(x), do: true
+
+  @spec is_destination(any) :: false
   defp is_destination(_), do: false
 
   @doc """
@@ -1841,8 +1843,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_tuple(any) :: boolean
-  def is_tuple(_ :: tuple), do: true
+  @spec is_tuple(tuple) :: true
+  def is_tuple(x) when is_tuple(x), do: true
+
+  @spec is_tuple(any) :: false
   def is_tuple(_), do: false
 
   @doc """
@@ -1857,8 +1861,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_integer(any) :: boolean
-  def is_integer(_ :: integer), do: true
+  @spec is_integer(integer) :: true
+  def is_integer(x) when is_integer(x), do: true
+
+  @spec is_integer(any) :: false
   def is_integer(_), do: false
 
   @doc """
@@ -1873,8 +1879,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_float(any) :: boolean
-  def is_float(_ :: float), do: true
+  @spec is_float(float) :: true
+  def is_float(x) when is_float(x), do: true
+
+  @spec is_float(any) :: false
   def is_float(_), do: false
 
   @doc """
@@ -1889,8 +1897,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_number(any) :: boolean
-  def is_number(_ :: integer | float), do: true
+  @spec is_number(integer | float) :: true
+  def is_number(x) when is_number(x), do: true
+
+  @spec is_number(any) :: false
   def is_number(_), do: false
 
   @doc """
@@ -1909,8 +1919,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_binary(any) :: boolean
-  def is_binary(_ :: binary), do: true
+  @spec is_binary(binary) :: true
+  def is_binary(x) when is_binary(x), do: true
+
+  @spec is_binary(any) :: false
   def is_binary(_), do: false
 
   @doc """
@@ -1929,8 +1941,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_bitstring(any) :: boolean
-  def is_bitstring(_ :: bitstring), do: true
+  @spec is_bitstring(bitstring) :: true
+  def is_bitstring(x) when is_bitstring(x), do: true
+
+  @spec is_bitstring(any) :: false
   def is_bitstring(_), do: false
 
   @doc """
@@ -1945,8 +1959,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_list(any) :: boolean
-  def is_list(_ :: list), do: true
+  @spec is_list(list) :: true
+  def is_list(x) when is_list(x), do: true
+
+  @spec is_list(any) :: false
   def is_list(_), do: false
 
   @doc """
@@ -1961,8 +1977,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_map(any) :: boolean
-  def is_map(_ :: map), do: true
+  @spec is_map(map) :: true
+  def is_map(x) when is_map(x), do: true
+
+  @spec is_map(any) :: false
   def is_map(_), do: false
 
   @doc """
@@ -1977,8 +1995,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_atom(any) :: boolean
-  def is_atom(_ :: atom), do: true
+  @spec is_atom(atom) :: true
+  def is_atom(x) when is_atom(x), do: true
+
+  @spec is_atom(any) :: false
   def is_atom(_), do: false
 
   @doc """
@@ -1993,8 +2013,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_pid(any) :: boolean
-  def is_pid(_ :: pid), do: true
+  @spec is_pid(pid) :: true
+  def is_pid(x) when is_pid(x), do: true
+
+  @spec is_pid(any) :: false
   def is_pid(_), do: false
 
   @doc """
@@ -2009,8 +2031,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_reference(any) :: boolean
-  def is_reference(_ :: ref), do: true
+  @spec is_reference(ref) :: true
+  def is_reference(x) when is_reference(x), do: true
+
+  @spec is_reference(any) :: false
   def is_reference(_), do: false
 
   @doc """
@@ -2025,8 +2049,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_function(any) :: boolean
-  def is_function(_ :: fun), do: true
+  @spec is_function(fun) :: true
+  def is_function(x) when is_function(x), do: true
+
+  @spec is_function(any) :: false
   def is_function(_), do: false
 
   @doc """
@@ -2044,7 +2070,7 @@ defmodule Kernel do
 
   """
   @spec is_function(any, any) :: boolean
-  def is_function(term :: fun, arity) when is_integer(arity) and arity >= 0, do: fz_function_arity(term) == arity
+  def is_function(term, arity) when is_function(term) and is_integer(arity) and arity >= 0, do: fz_function_arity(term) == arity
   def is_function(_, arity) when is_integer(arity) and arity >= 0, do: false
   def is_function(_, arity) when is_integer(arity) and arity >= 0, raises: ArgumentError, reason: :badarg
 
@@ -2062,8 +2088,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_boolean(any) :: boolean
-  def is_boolean(_ :: boolean), do: true
+  @spec is_boolean(boolean) :: true
+  def is_boolean(x) when is_boolean(x), do: true
+
+  @spec is_boolean(any) :: false
   def is_boolean(_), do: false
 
   @doc """
@@ -2078,8 +2106,10 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_nil(any) :: boolean
-  def is_nil(_ :: nil), do: true
+  @spec is_nil(nil) :: true
+  def is_nil(x) when is_nil(x), do: true
+
+  @spec is_nil(any) :: false
   def is_nil(_), do: false
 
   # `</2` and its siblings carry this order through `compare/2`.

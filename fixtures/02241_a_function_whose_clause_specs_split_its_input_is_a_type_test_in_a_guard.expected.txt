@@ -1,0 +1,3 @@
+[:number, :number, :text, :other, :other, :other]
+[true, true, false, true, false]
+[:number_and_text, :other, :number_and_text]

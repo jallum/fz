@@ -1,0 +1,35 @@
+#---
+# purpose: "a user function written as per-clause specs that answer true and false is read by a guard as a type test, as Elixir's defguard over the same tests reads"
+# oracle: oracle.exs
+# oracle.stamp: f628962b301205ad
+#---
+#
+# `numeric(x)` is a type test for integers and floats. The guard calls it
+# without defining it; a direct call runs the same clauses.
+@spec numeric(integer) :: true
+def numeric(x) when is_integer(x), do: true
+
+@spec numeric(float) :: true
+def numeric(x) when is_float(x), do: true
+
+@spec numeric(any) :: false
+def numeric(_), do: false
+
+@spec text(binary) :: true
+def text(x) when is_binary(x), do: true
+
+@spec text(any) :: false
+def text(_), do: false
+
+defp kind(v) when numeric(v), do: :number
+defp kind(v) when text(v), do: :text
+defp kind(_), do: :other
+
+defp kind_of_pair(a, b) when numeric(a) and text(b), do: :number_and_text
+defp kind_of_pair(_, _), do: :other
+
+def main() do
+  dbg([kind(1), kind(2.5), kind("x"), kind(:a), kind(nil), kind([1])])
+  dbg([numeric(1), numeric(2.5), numeric("x"), text("x"), text(1)])
+  dbg([kind_of_pair(1, "x"), kind_of_pair("x", 1), kind_of_pair(1.5, "y")])
+end
