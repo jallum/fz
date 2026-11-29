@@ -110,13 +110,17 @@ impl SemanticValues {
         }
     }
 
-    /// Carries `value` from `scope` into this one with what it entered as.
+    /// Carries `value` from `scope` into this one with what it entered as and
+    /// whether its content is known.
     fn inherit(&mut self, from: &Self, value: ValueId) {
         if let Some(ty) = from.types.get(&value) {
             self.types.insert(value, *ty);
         }
         if let Some(entered) = from.entered.get(&value) {
             self.entered.insert(value, *entered);
+        }
+        if from.is_unknown(value) {
+            self.mark_unknown(value);
         }
     }
 
@@ -136,10 +140,14 @@ impl SemanticValues {
         values.into_iter().any(|value| self.is_unknown(value))
     }
 
+    /// A scope holding nothing yet but the row this walk follows. What it
+    /// holds of each value arrives with that value, so two walks that reach an
+    /// entry with the same values are the same walk, whatever else differed
+    /// on the paths that brought them.
     fn empty_scope(&self) -> Self {
         Self {
             types: BTreeMap::new(),
-            unknown: self.unknown.clone(),
+            unknown: BTreeSet::new(),
             int_constants: BTreeMap::new(),
             entered: BTreeMap::new(),
             row: self.row.clone(),

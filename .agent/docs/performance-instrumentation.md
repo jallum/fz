@@ -231,7 +231,12 @@ entry by the scope delivered to it, runtime demand by the outgoing demand,
 and executable facts by the outgoing need; a walk table local to the run
 answers each key once and returns the cached answer on a repeat, so
 `entries_walked` stays proportional to the entry graph and the distinct
-scopes reaching it, not to how many branches arrive at a shared join.
+scopes reaching it, not to how many branches arrive at a shared join. A
+delivered scope holds only the values that enter the entry (its input,
+parameters and captures), each with its type and whether its content is still
+unknown, so arms that differ only in a value already consumed deliver the same
+scope. Doubling a chain of branches whose arms raise or call an unanalyzed
+function at most doubles every walker's count, summed over all rounds.
 
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and
