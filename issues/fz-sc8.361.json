@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T23:19:40Z",
+  "description": "Owner: Elixir Parity (found by EP prototyping fz-5bq.13 / fz-sc8.355; user directive: any is not our friend, create tickets).\ndef k([x | _]) when is_tuple(x), do: x does not narrow x. Distinct from fz-sc8.353 (BH), which narrows the BOUND WHOLE (l in [c | _] = l) from a guard on its part; this ticket is the part variable itself. Check overlap with fz-sc8.353 and fz-yh5.6 before building; they may share the lift arm.\nDone when: x is a tuple in the body of k on all three paths, asserted through the type, and the same fixture shape for each guard test.",
+  "id": "fz-sc8.361",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A guard on a variable bound inside a pattern narrows that variable in the body",
+  "type": "bug",
+  "updated_at": "2026-11-29T23:19:40Z"
+}
