@@ -10,11 +10,13 @@
 //! the same however many calls the body holds, and each further call hands
 //! two more reads, one for each of the two entries it adds.
 
-use std::env::temp_dir;
-use std::fs::{File, remove_file, write};
+use std::fs::{File, write};
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
-use std::process::{Command, id};
+use std::path::Path;
+use std::process::Command;
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 
@@ -66,13 +68,10 @@ fn compile_spend(program: &Path, trace: &Path) -> (String, Spend) {
 }
 
 fn spend_for_sequential_calls(calls: usize) -> Spend {
-    let stem = format!("fz2_entry_capture_{}_{calls}", id());
-    let program: PathBuf = temp_dir().join(format!("{stem}.fz"));
-    let trace: PathBuf = temp_dir().join(format!("{stem}.jsonl"));
+    let program = ScratchPath::new(&format!("fz2_entry_capture_{calls}"), ".fz");
+    let trace = ScratchPath::new(&format!("fz2_entry_capture_{calls}"), ".jsonl");
     write(&program, sequential_calls_program(calls)).expect("write program");
     let (stdout, spend) = compile_spend(&program, &trace);
-    let _ = remove_file(&program);
-    let _ = remove_file(&trace);
     let sum: usize = (1..=calls).map(|i| i + 1).sum();
     assert_eq!(stdout.trim(), sum.to_string(), "the program computes the sum");
     spend

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fails when the directory a test run used as its TMPDIR holds anything. Every
+# test that makes a temp path owns it and removes it however the test ends, so
+# a passing run leaves the directory empty; whatever remains is a test that
+# did not clean up after itself.
+set -u
+
+dir="${1:?usage: no-temp-leftovers <tmpdir>}"
+left="$(ls -A "$dir")"
+if [ -n "$left" ]; then
+  echo "no-temp-leftovers: a test run left entries in $dir:" >&2
+  printf '%s\n' "$left" | sed 's/^/  | /' >&2
+  exit 1
+fi

@@ -10,7 +10,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, id};
+use std::process::{Command, Output};
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 
@@ -49,7 +52,7 @@ fn run(stem: &str) -> Output {
 }
 
 fn build_and_run(stem: &str) -> Output {
-    let binary = std::env::temp_dir().join(format!("fz_poison_{}_{}", id(), stem.rsplit('/').next().unwrap()));
+    let binary = ScratchPath::new(&format!("fz_poison_{}", stem.rsplit('/').next().unwrap()), "");
     let build = Command::new(FZ2_BIN)
         .arg("build")
         .arg(source(stem))
@@ -62,9 +65,7 @@ fn build_and_run(stem: &str) -> Output {
         "{stem}: build failed: {}",
         String::from_utf8_lossy(&build.stderr)
     );
-    let output = Command::new(&binary).output().expect("run built binary");
-    let _ = fs::remove_file(&binary);
-    output
+    Command::new(&binary).output().expect("run built binary")
 }
 
 fn assert_prints_expected(stem: &str, path: &str, output: &Output) {

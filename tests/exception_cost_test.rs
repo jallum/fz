@@ -9,10 +9,12 @@
 //!
 //! The count is the `compiler2.job` spans in `--log-telemetry`.
 
-use std::env::temp_dir;
-use std::fs::{File, remove_file, write};
+use std::fs::{File, write};
 use std::io::{BufRead, BufReader};
-use std::process::{Command, id};
+use std::process::Command;
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 
@@ -67,9 +69,8 @@ fn exception_types(count: usize) -> String {
 }
 
 fn jobs(label: &str, source: String) -> usize {
-    let stem = format!("fz2_exception_cost_{}_{label}", id());
-    let program = temp_dir().join(format!("{stem}.fz"));
-    let trace = temp_dir().join(format!("{stem}.jsonl"));
+    let program = ScratchPath::new(&format!("fz2_exception_cost_{label}"), ".fz");
+    let trace = ScratchPath::new(&format!("fz2_exception_cost_{label}"), ".jsonl");
     write(&program, source).expect("write program");
     let output = Command::new(FZ2_BIN)
         .arg("--log-telemetry")
@@ -84,14 +85,11 @@ fn jobs(label: &str, source: String) -> usize {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    let jobs = BufReader::new(File::open(&trace).expect("open telemetry trace"))
+    BufReader::new(File::open(&trace).expect("open telemetry trace"))
         .lines()
         .map(|line| line.expect("telemetry line is UTF-8"))
         .filter(|line| line.starts_with(JOB_LINE) && line.contains(SPAN_START))
-        .count();
-    let _ = remove_file(&program);
-    let _ = remove_file(&trace);
-    jobs
+        .count()
 }
 
 /// The jobs each further unit adds, measured over two stretches of the same
