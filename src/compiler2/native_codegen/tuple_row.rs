@@ -18,12 +18,12 @@
 
 use super::clif::{address_field, kind_field, word_at};
 use super::recipe::Emitted;
+use super::struct_field::{FieldAt, KindsAt, header_count, load_stored};
 use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    AnyValueRef, NIL_ATOM_ID, STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_KEY_COUNT_SHIFT,
-    STRUCT_HEADER_NAMED_MASK, SlotLayout, ValueKind,
+    AnyValueRef, NIL_ATOM_ID, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_NAMED_MASK, SlotLayout, ValueKind,
 };
 use fz_runtime::ir_runtime::{fz_tuple_copy, fz_tuple_size};
 
@@ -51,11 +51,7 @@ fn arity_of<M: cranelift_module::Module>(
     body.b.seal_block(read);
     let address = address_field(body.b, word);
     let header = body.b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-    let shifted = body
-        .b
-        .ins()
-        .ushr_imm_u(header, i64::from(STRUCT_HEADER_KEY_COUNT_SHIFT));
-    let arity = body.b.ins().band_imm_u(shifted, STRUCT_HEADER_ASK_SCHEMA as i64);
+    let arity = header_count(body.b, header);
     // All ones plus one is the first value to set the bit above the field.
     let next = body.b.ins().iadd_imm_u(arity, 1);
     let asks_schema = body.b.ins().band_imm_u(next, 1 << STRUCT_HEADER_FIELD_BITS);
@@ -118,14 +114,7 @@ pub(super) fn emit_tuple_elem<M: cranelift_module::Module>(
 
     b.switch_to_block(read);
     b.seal_block(read);
-    let flags = MemFlagsData::trusted();
-    let address = address_field(b, word);
-    let slots = b.ins().iadd_imm_u(address, SlotLayout::slot_offset(0) as i64);
-    let field = word_at(b, slots, index);
-    let raw = b.ins().load(types::I64, flags, field, 0);
-    let kinds = word_at(b, slots, arity);
-    let kind_at = b.ins().iadd(kinds, index);
-    let kind = b.ins().uload8(types::I64, flags, kind_at, 0);
+    let [raw, kind] = load_stored(b, word, KindsAt::After(arity), FieldAt::Run(index));
     b.ins().jump(done, &[BlockArg::Value(raw), BlockArg::Value(kind)]);
 
     b.switch_to_block(done);

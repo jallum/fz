@@ -43,6 +43,7 @@ mod runtime_test;
 mod scalar_box;
 mod site_table;
 mod static_object;
+mod struct_field;
 mod support;
 pub(crate) mod surface;
 mod terminator;

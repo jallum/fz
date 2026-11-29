@@ -16,6 +16,7 @@ use super::repr::ExternLane;
 use super::runtime_test::{
     ConstructionTest, KindEvidence, RuntimeTestEmitter, emit_runtime_type_branch, emit_runtime_type_flag,
 };
+use super::struct_field::{self, FieldAt, FieldCount, KindsAt};
 use super::*;
 use crate::ast::BitType;
 use crate::fast_hash::HashMap;
@@ -24,6 +25,7 @@ use crate::fz_ir::{
     ExternTy, FieldSizeIr, FnId, FrameLane, ModuleAtoms, OpenSlot, Prim, UnOp, Var,
 };
 use crate::runtime_type_predicate::{CallableShapes, Listing, RuntimeTypePredicate};
+use crate::types::ValueLane;
 use cranelift_codegen::ir::{
     self, BlockArg, InstBuilder, MemFlagsData, StackSlotData, StackSlotKind, TrapCode,
     condcodes::{FloatCC, IntCC},
@@ -42,9 +44,8 @@ use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
     fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_named_schema_ref,
-    fz_map_read, fz_pinned_binary_segment_size, fz_stored_ref, fz_struct_get_field_ref, fz_struct_is_named_ref,
-    fz_struct_schema_id_ref, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const, fz_value_eq_ref,
-    fz_value_eq_widening_ref,
+    fz_map_read, fz_pinned_binary_segment_size, fz_struct_is_named_ref, fz_struct_schema_id_ref,
+    fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const, fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
@@ -720,21 +721,6 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
                 StructName::Named,
                 &field_vars,
             )?
-        }
-        Prim::TupleField(c, idx) => {
-            // Every TupleField is gated by a preceding runtime type-test predicate
-            // that runtime-checks the subject is a matching-arity Struct
-            // heap value, so the load is provably safe. A SIGSEGV here
-            // would be an IR integrity bug worth surfacing loudly — do
-            // NOT add `notrap`, which would silently mask it.
-            let field_offset = body.b.ins().iconst(types::I32, (*idx as i64) * SLOT_BYTES as i64);
-            let struct_ref = body.tagged_var(var_env, c.0);
-            let process = body.process_arg();
-            LowerOut::ValueRefWord(runtime_call1!(
-                body,
-                fz_struct_get_field_ref,
-                [process, struct_ref, field_offset]
-            ))
         }
         Prim::StructField(c, field) => {
             let atom_id = env
@@ -1474,16 +1460,8 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             slot,
             field,
         } => {
-            let read = if ty_is_float(t, value_types, dest_var) {
-                SlotRead::Float
-            } else if ty_is_int(t, value_types, dest_var) {
-                SlotRead::Int
-            } else if ty_is_atom(t, value_types, dest_var) {
-                SlotRead::Atom
-            } else {
-                SlotRead::Reference
-            };
-            lower_struct_slot(body, env, var_env, *base, module, *slot, field, read)
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            lower_struct_slot(body, env, var_env, *base, module, *slot, field, lane)
         }
         Prim::StructKeyHeld { base, module, field } => {
             let held = lower_struct_key_held(body, env, var_env, *base, module, field)?;
@@ -1492,18 +1470,11 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             }
             Ok(LowerOut::Strict(strict_bool(body.b, held)))
         }
-        Prim::TupleField(object, slot) if ty_is_float(t, value_types, dest_var) => {
+        Prim::TupleField(object, index) => {
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            let count = tuple_field_count(t, value_types, *object);
             let object_ref = body.tagged_var(var_env, object.0);
-            Ok(LowerOut::RawF64(body.load_slot(object_ref, *slot, types::F64)))
-        }
-        Prim::TupleField(object, slot) if ty_is_int(t, value_types, dest_var) => {
-            let object_ref = body.tagged_var(var_env, object.0);
-            Ok(LowerOut::RawI64(body.load_slot(object_ref, *slot, types::I64)))
-        }
-        Prim::TupleField(object, slot) if ty_is_atom(t, value_types, dest_var) => {
-            let object_ref = body.tagged_var(var_env, object.0);
-            let atom = body.load_slot(object_ref, *slot, types::I64);
-            Ok(LowerOut::Strict(CodegenValue::RawAtom(atom)))
+            Ok(struct_field::read(body, object_ref, count, *index as usize, lane))
         }
         Prim::ListHead(c) if ty_is_int(t, value_types, dest_var) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
@@ -1522,7 +1493,6 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         | Prim::OpenStruct { .. }
         | Prim::OpenSlot { .. }
         | Prim::Fill { .. }
-        | Prim::TupleField(..)
         | Prim::StructField(..)
         | Prim::StructModule(..)
         | Prim::MakeBitstring(..)
@@ -1769,15 +1739,11 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
         Ok(self.body.b.ins().uextend(types::I64, raw))
     }
 
-    fn tuple_field(&mut self, value: CodegenValue, index: usize) -> Result<CodegenValue, CodegenError> {
+    fn tuple_field(&mut self, value: CodegenValue, arity: usize, index: usize) -> Result<CodegenValue, CodegenError> {
         let struct_ref = self.body.value_as_any_ref(value);
-        let offset = self.body.b.ins().iconst(types::I32, (index as i64) * SLOT_BYTES as i64);
-        let process = self.body.process_arg();
-        Ok(CodegenValue::AnyRef(runtime_call1!(
-            self.body,
-            fz_struct_get_field_ref,
-            [process, struct_ref, offset]
-        )))
+        let [word, kind] =
+            struct_field::load_stored(self.body.b, struct_ref, KindsAt::Fixed(arity), FieldAt::Const(index));
+        Ok(CodegenValue::Stored { word, kind })
     }
 
     fn list_head(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
@@ -2837,14 +2803,18 @@ fn struct_schema_id(env: &CodegenEnv<'_>, module: &fz_runtime::module_name::Modu
         .ok_or_else(|| CodegenError::new(format!("struct schema `{module}` is not registered for codegen")))
 }
 
-/// What a slot read answers: the raw word of a slot whose kind the types
-/// name, or a reference to whatever the slot holds.
-#[derive(Clone, Copy)]
-enum SlotRead {
-    Float,
-    Int,
-    Atom,
-    Reference,
+/// How many fields the tuple `object` has, when its type names one arity.
+fn tuple_field_count<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, object: Var) -> FieldCount {
+    let any = t.any();
+    let ty = value_types.get(&object).copied().unwrap_or(any);
+    let arity = t.max_tuple_arity(&ty);
+    let fields = vec![any; arity];
+    let exact = t.tuple(&fields);
+    if arity > 0 && t.is_subtype(&ty, &exact) {
+        FieldCount::Known(arity)
+    } else {
+        FieldCount::TupleHeader
+    }
 }
 
 /// Read field `field` of `base`, a map the types say is a `module` struct.
@@ -2860,40 +2830,46 @@ fn lower_struct_slot<M: cranelift_module::Module>(
     module: &fz_runtime::module_name::ModuleName,
     slot: u32,
     field: &str,
-    read: SlotRead,
+    lane: ValueLane,
 ) -> Result<LowerOut, CodegenError> {
     let schema_id = struct_schema_id(env, module)?;
+    let fields = env
+        .module
+        .struct_schemas
+        .get(module)
+        .map(Vec::len)
+        .ok_or_else(|| CodegenError::new(format!("struct `{module}` has no declared fields")))?;
     let field_atom = env
         .module
         .atoms
         .id_of(field)
         .ok_or_else(|| CodegenError::new(format!("field atom `{field}` not interned")))?;
     let base_ref = body.tagged_var(var_env, base.0);
-    let lane = match read {
-        SlotRead::Float => types::F64,
-        SlotRead::Int | SlotRead::Atom | SlotRead::Reference => types::I64,
-    };
     let slot_blk = body.b.create_block();
     let named_blk = body.b.create_block();
     let join_blk = body.b.create_block();
-    body.b.append_block_param(join_blk, lane);
-    let no_args: Vec<BlockArg> = Vec::new();
+    match lane {
+        ValueLane::Float => {
+            body.b.append_block_param(join_blk, types::F64);
+        }
+        ValueLane::Stored => {
+            body.b.append_block_param(join_blk, types::I64);
+            body.b.append_block_param(join_blk, types::I64);
+        }
+        _ => {
+            body.b.append_block_param(join_blk, types::I64);
+        }
+    }
     let in_struct_layout = body.has_struct_layout(base_ref, schema_id);
-    body.b
-        .ins()
-        .brif(in_struct_layout, slot_blk, &no_args, named_blk, &no_args);
+    body.b.ins().brif(in_struct_layout, slot_blk, &[], named_blk, &[]);
 
     body.b.switch_to_block(slot_blk);
     body.b.seal_block(slot_blk);
-    let from_slot = match read {
-        SlotRead::Float | SlotRead::Int | SlotRead::Atom => body.load_slot(base_ref, slot, lane),
-        SlotRead::Reference => {
-            let field_offset = body.b.ins().iconst(types::I32, slot as i64 * SLOT_BYTES as i64);
-            let process = body.process_arg();
-            runtime_call1!(body, fz_struct_get_field_ref, [process, base_ref, field_offset])
-        }
+    let from_slot = match struct_field::read(body, base_ref, FieldCount::Known(fields), slot as usize, lane) {
+        LowerOut::Strict(CodegenValue::Stored { word, kind }) => vec![BlockArg::Value(word), BlockArg::Value(kind)],
+        out => vec![BlockArg::Value(out.value())],
     };
-    body.b.ins().jump(join_blk, &[BlockArg::Value(from_slot)]);
+    body.b.ins().jump(join_blk, &from_slot);
 
     body.b.switch_to_block(named_blk);
     body.b.seal_block(named_blk);
@@ -2901,21 +2877,34 @@ fn lower_struct_slot<M: cranelift_module::Module>(
     let process = body.process_arg();
     let key = atom_key_parts(body, field_atom);
     let [word, kind] = call_map_read(body, process, base_ref, key, read_as::FIELD);
-    let by_name = match read {
-        SlotRead::Float => body.b.ins().bitcast(types::F64, MemFlagsData::new(), word),
-        SlotRead::Int | SlotRead::Atom => word,
-        SlotRead::Reference => runtime_call1!(body, fz_stored_ref, [process, word, kind]),
+    let by_name = match lane {
+        ValueLane::Float => vec![BlockArg::Value(body.b.ins().bitcast(
+            types::F64,
+            MemFlagsData::new(),
+            word,
+        ))],
+        ValueLane::Int | ValueLane::Atom => vec![BlockArg::Value(word)],
+        ValueLane::Stored => vec![BlockArg::Value(word), BlockArg::Value(kind)],
+        ValueLane::Word | ValueLane::Reference | ValueLane::List => {
+            vec![BlockArg::Value(super::fn_ctx::stored_ref_of(body, process, word, kind))]
+        }
+        ValueLane::Destination => unreachable!("no struct holds a destination"),
     };
-    body.b.ins().jump(join_blk, &[BlockArg::Value(by_name)]);
+    body.b.ins().jump(join_blk, &by_name);
 
     body.b.switch_to_block(join_blk);
     body.b.seal_block(join_blk);
-    let value = body.b.block_params(join_blk)[0];
-    Ok(match read {
-        SlotRead::Float => LowerOut::RawF64(value),
-        SlotRead::Int => LowerOut::RawI64(value),
-        SlotRead::Atom => LowerOut::Strict(CodegenValue::RawAtom(value)),
-        SlotRead::Reference => LowerOut::ValueRefWord(value),
+    let params = body.b.block_params(join_blk);
+    Ok(match lane {
+        ValueLane::Float => LowerOut::RawF64(params[0]),
+        ValueLane::Int => LowerOut::RawI64(params[0]),
+        ValueLane::Atom => LowerOut::Strict(CodegenValue::RawAtom(params[0])),
+        ValueLane::Stored => LowerOut::Strict(CodegenValue::Stored {
+            word: params[0],
+            kind: params[1],
+        }),
+        ValueLane::Word | ValueLane::Reference | ValueLane::List => LowerOut::ValueRefWord(params[0]),
+        ValueLane::Destination => unreachable!("no struct holds a destination"),
     })
 }
 

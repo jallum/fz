@@ -321,9 +321,16 @@ pub(super) fn head_ref(b: &mut FunctionBuilder<'_>, cell: ir::Value, link: ir::V
     let shifted = b.ins().ushr_imm_u(link, i64::from(packing.tag_shift()));
     let kind = b.ins().band_imm_u(shifted, ((1u64 << TAG_BITS) - 1) as i64);
     let word = load_head(b, cell, types::I64);
+    ref_at_slot(b, cell, word, kind)
+}
+
+/// The ref word of the value a container stores at `slot` as `word` of kind
+/// `kind`, as `any_value_ref_from_storage` answers it: an integer, a float or
+/// a reference names its slot, and any other kind is its word under its kind.
+pub(super) fn ref_at_slot(b: &mut FunctionBuilder<'_>, slot: ir::Value, word: ir::Value, kind: ir::Value) -> ir::Value {
     let payload = payload_field(b, word);
     let boxed = kind_is_one_of(b, kind, ValueKind::is_boxed_scalar);
-    let address = b.ins().select(boxed, cell, payload);
+    let address = b.ins().select(boxed, slot, payload);
     ref_under_kind(b, address, kind)
 }
 
