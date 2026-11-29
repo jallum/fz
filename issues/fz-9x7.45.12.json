@@ -7,9 +7,15 @@
   "id": "fz-9x7.45.12",
   "labels": [],
   "parent": "fz-9x7.45",
+  "comments": [
+    {
+      "text": "Related: fz-9x7.10 (open umbrella: interpreter and build fixtures fit the coverage job's 20 s CPU limit). This ticket is the #1122 regression of 01376 specifically; if the cause turns out to be general coverage overhead rather than #1122, fold it into 9x7.10.",
+      "timestamp": "2026-11-29T05:51:47Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "01376 interp stays under the 20 s guard under coverage",
   "type": "bug",
-  "updated_at": "2026-11-29T05:51:40Z"
+  "updated_at": "2026-11-29T05:51:47Z"
 }
