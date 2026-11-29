@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T22:37:21Z",
+  "description": "Owner: Elixir Parity (found measuring fz-5bq.4). Related: fz-w0l (open: a list guard on a Stream's funs field compiles the distiller): same funs field; check whether this fix subsumes it. Spec steward: lib/stream.fz edits send 'intends to touch' to EP/Coordinator (fz-5bq.7 per-file owner).\n\nRepro on develop (valid Elixir, prints [2, 3]): [\"1\",\"2\"] |\u003e Stream.map(\u0026String.to_integer/1) |\u003e Stream.map(\u0026(\u00261 + 1)) |\u003e Enum.to_list(). fz refuses at compile time: +/2 ... arguments (binary, int).\nCause: lib/stream.fz:36-41. compose/2 keeps a homogeneous funs :: [(any -\u003e any)]; apply_funs' single call site fun.(apply_funs(earlier, entry)) targets the union of every stage with one joined argument row, so each stage is analysed with every stage's element type. With \u0026Kernel.inspect/1 as stage 2 it compiles, but String.to_integer/1 gets an (int | binary) activation, its own result type.\nCost: also most of fz-5bq.4's pin rise: the distiller's Stream of \u0026JSON.decode!/1 activates decode! with its own decoded-value result type, fanning out into the whole parser. fz-5bq.4 lands after this.\nSketch: each stage becomes its own closure value capturing its predecessor; the funs list and apply_funs go away. Compare with Elixir's own Stream shape before building (paper first, per the proposal method).\nDone when: the repro prints [2, 3] on three paths; a stage is analysysed only with its predecessor's output (telemetry/activation-key assertion).",
+  "id": "fz-sc8.354",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "A Stream.map chain whose stages have different domains compiles: each stage sees only its predecessor's output",
+  "type": "bug",
+  "updated_at": "2026-11-29T22:37:21Z"
+}
