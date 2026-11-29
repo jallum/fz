@@ -938,8 +938,7 @@ precondition per declared fixed parameter, built by `extern_entry_preconditions`
 asked is `ContractArrow::entry_domain`: a variable with a bound reads as that
 bound, an unbounded variable and `any` read as `any`, and a parameter that
 admits every value adds no precondition. The row's precondition goes through
-`runtime_type_test_envelope`, the same wrapping an annotated parameter of an
-ordinary function gets, and its arm of last resort is the function-clause
+`runtime_type_test_envelope`, and its arm of last resort is the function-clause
 error: `** (FunctionClauseError) no function clause matching in
 fz_op_add_ii/2`. `rescue` catches it.
 
@@ -1005,9 +1004,7 @@ The library wrapper carries the proof forward:
 The entry test for `pid` and `ref` reads the value's kind: a pid passes
 `pid` and a reference passes `ref`, and no integer, float, atom, binary or list
 passes either. The test for `c_pointer` admits every value, because the
-run-time type predicate has no axis for that type; an ordinary function
-annotated `c_pointer` admits every value the same way. An ordinary function
-annotated `pid` or `ref` is as exact as the extern's entry test.
+run-time type predicate has no axis for that type.
 
 The interpreter's `marshal_arg` keeps its conversions as internal-error guards:
 after the entry dispatch an integer, float or boolean parameter always holds
@@ -1274,6 +1271,11 @@ disarms the FZ destructor at final release. The successful caller must perform
 cleanup itself. The claim and payload read are one non-yielding runtime-library
 operation today; resource users must not expose a raw payload to application
 code before they own it.
+
+`is_reference/1` is specced `ref | resource` to `true`, so a resource answers
+true in a guard, in a body and through `&is_reference/1`, as on the BEAM.
+`claim_resource/1` guards on a private spec-form predicate over
+`resource(integer | c_pointer)`, so a non-resource raises `FunctionClauseError`.
 
 ## Externs called from guards
 

@@ -1,0 +1,13 @@
+error[parse/misplaced-type-operator]: misplaced operator ::/2
+
+The :: operator is typically used in bitstrings to specify types and sizes of segments:
+
+    <<size::32-integer, letter::utf8, rest::binary>>
+
+It is also used in typespecs, such as @type and @spec, to describe inputs and outputs
+  --> fixtures/02250_a_type_on_the_left_of_a_match_is_refused_as_in_elixir.fz:2:3
+   |
+2 |   x :: integer = 1
+   |   ^^^^^^^^^^^^
+   |
+

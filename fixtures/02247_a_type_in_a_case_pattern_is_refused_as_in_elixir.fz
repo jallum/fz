@@ -1,0 +1,9 @@
+#---
+# purpose: "a type written in a case clause pattern is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+def main() do
+  case 1 do
+    x :: integer -> x
+  end
+end

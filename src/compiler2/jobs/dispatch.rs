@@ -114,7 +114,7 @@ pub(super) fn plan_entry_dispatch(
     let (source, surface) = (Rc::clone(source), Rc::clone(surface));
     let mut reads = vec![FactKey::FunctionDefined(function)];
     let mut waits = HashSet::default();
-    collect_annotation_requirements(world, function, &mut reads, &mut waits);
+    collect_declared_type_requirements(world, function, &mut reads, &mut waits);
     if surface.extern_abi.is_some() {
         let contract = FactKey::FunctionContract(function);
         if world.has_fact(&contract) {
@@ -157,7 +157,7 @@ pub(super) fn plan_entry_dispatch(
     let denotation = world.function_ref(function);
     let (module, name) = denotation.elixir_module_and_name();
     let no_clause = LastResort::function_clause(module, name, denotation.arity as u32);
-    let source_patterns = entry_source_patterns(world, tel, function, &source, &surface)?.raising(no_clause);
+    let source_patterns = entry_source_patterns(world, function, &source, &surface).raising(no_clause);
     let namespace = source.namespace;
     let fn_span = surface.span;
     let mut resolver = super::super::dispatch::SourcePatternResolver {
@@ -200,10 +200,11 @@ pub(super) fn plan_entry_dispatch(
     })
 }
 
-/// The facts a function's parameter annotations are resolved against: the type
-/// aliases they name and the structs behind any `%Mod{}` they spell. An entry
-/// and a reified helper resolve annotations the same way, so both wait here.
-fn collect_annotation_requirements(
+/// The facts a function's declared types are resolved against: the type
+/// aliases its `@spec`s and extern signature name and the structs behind any
+/// `%Mod{}` they spell. An entry and a reified helper read them the same way,
+/// so both wait here.
+fn collect_declared_type_requirements(
     world: &World,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
@@ -267,7 +268,7 @@ fn collect_requirements(
     let owner_module = source.owner_module;
     let owner = source.owner;
     let surface = surface.clone();
-    collect_annotation_requirements(world, function, reads, waits);
+    collect_declared_type_requirements(world, function, reads, waits);
     stack.push(function);
     for clause in &surface.clauses {
         for pattern in &clause.params {
@@ -422,7 +423,7 @@ fn build_guard_dispatch(
             Ok(Some(build_guard_dispatch(world, callee, cache, stack)?))
         },
     };
-    let rows = super::super::dispatch::surface_pattern_rows(resolver.world, namespace, &surface, &[])?;
+    let rows = super::super::dispatch::surface_pattern_rows(&surface, &[]);
     let callee = GuardCallee::Helper(Arc::new(guard_dispatch_from_rows(
         surface.as_ref(),
         rows,
@@ -435,11 +436,10 @@ fn build_guard_dispatch(
 
 fn entry_source_patterns(
     world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
     source: &FunctionSource,
     surface: &FunctionSurface,
-) -> Result<SourcePatternRows<Ty>, FatalError> {
+) -> SourcePatternRows<Ty> {
     let capture_patterns = source
         .capture_params
         .iter()
@@ -462,7 +462,7 @@ fn entry_source_patterns(
         .map(|(index, name)| (name.clone(), (macro_offset + index) as u32))
         .collect::<Vec<_>>();
     if surface.extern_abi.is_some() {
-        return Ok(SourcePatternRows::entry(
+        return SourcePatternRows::entry(
             input_count,
             vec![PatternRow {
                 patterns: (0..input_count)
@@ -473,14 +473,13 @@ fn entry_source_patterns(
                 body_id: 0,
             }],
             captures,
-        ));
+        );
     }
 
     let leading = [macro_caller_patterns, capture_patterns].concat();
-    let rows = super::super::dispatch::surface_pattern_rows(world, source.namespace, surface, &leading)
-        .map_err(|error| emit_guard_dispatch_error(tel, world, function, surface.span, error))?;
+    let rows = super::super::dispatch::surface_pattern_rows(surface, &leading);
 
-    Ok(SourcePatternRows::entry(input_count, rows, captures))
+    SourcePatternRows::entry(input_count, rows, captures)
 }
 
 /// An extern is a function with one typed clause: a call whose argument is
@@ -801,17 +800,6 @@ fn emit_guard_dispatch_error(
                 span,
             ),
         ),
-        SourcePatternError::ParamAnnotation { index, message, span } => emit_job_diagnostic(
-            tel,
-            Diagnostic::error(
-                codes::RESOLVE_TYPE_ALIAS,
-                format!(
-                    "compiler2 could not resolve parameter annotation {} for `{label}`: {message}",
-                    index + 1
-                ),
-                span,
-            ),
-        ),
         SourcePatternError::GuardExternClass { symbol, why } => emit_job_diagnostic(
             tel,
             Diagnostic::error(
@@ -898,7 +886,6 @@ fn emit_entry_dispatch_error(
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::GuardCallCycle(_, _)
             | SourcePatternError::GuardExternClass { .. }
-            | SourcePatternError::ParamAnnotation { .. }
             | SourcePatternError::DispatchMatrix(_),
         ) => panic!("compiler2 built an invalid entry-dispatch row set: {error:?}"),
         PatternDispatchError::MatrixBuild(error) => emit_job_diagnostic(

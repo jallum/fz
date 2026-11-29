@@ -6,12 +6,12 @@
 #
 # Every value reaches the clauses through the mailbox, so nothing is known
 # about it at compile time.
-def kind(_x :: integer), do: :integer
-def kind(_x :: pid), do: :pid
+def kind(x) when is_integer(x), do: :integer
+def kind(x) when is_pid(x), do: :pid
 def kind(_x), do: :other
-def isp(_p :: pid), do: :matched
+def isp(p) when is_pid(p), do: :matched
 def isp(_p), do: :refused
-def isr(_r :: ref), do: :matched
+def isr(r) when is_reference(r), do: :matched
 def isr(_r), do: :refused
 def main() do
   me = self()

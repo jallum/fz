@@ -1,0 +1,8 @@
+#---
+# purpose: "a type written in an fn clause pattern is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+def main() do
+  f = fn x :: integer -> x end
+  f.(1)
+end

@@ -105,7 +105,7 @@ that module, reported as `resolve/unknown-module` at the same name, and it is
 the only report. Fixtures `00090` (a bare name), `00148` (a dotted name in a
 module that is defined) and `01317` (a dotted name in one that is not) pin the
 three reports; `a_type_name_nothing_declares_stops_the_compile_under_the_name`
-and its extern/annotation sibling in `compiler2/drive_test.rs` cover each type
+and its extern sibling in `compiler2/drive_test.rs` cover each type
 position.
 
 A declaration is checked because its source wrote it, whether or not anything

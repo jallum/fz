@@ -1,0 +1,7 @@
+error[parse/call-in-pattern]: cannot find or invoke local foo/1 inside a match. Only macros can be invoked inside a match and they must be defined before their invocation. Called as: foo(b)
+  --> fixtures/02252_a_call_in_a_pattern_is_refused_as_in_elixir.fz:1:11
+   |
+1 | def f({a, foo(b)}), do: a
+   |           ^^^^^^
+   |
+

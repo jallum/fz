@@ -717,9 +717,6 @@ impl From<BitFieldSpec> for BitFieldSpec<PatternBitSize> {
 #[derive(Debug, Clone)]
 pub struct FnClause {
     pub params: Vec<Spanned<Pattern>>,
-    /// fz-ty1.8: per-parameter type annotation tokens (`x :: T`).
-    /// `param_annotations.len() == params.len()`. `None` means unannotated.
-    pub param_annotations: Vec<Option<TypeExprBody>>,
     pub guard: Option<Spanned<Expr>>,
     pub body: Spanned<Expr>,
     /// The `@spec`s written directly above this clause: the contract of this

@@ -1,4 +1,5 @@
-//! A type-test guard and a typed parameter are one dispatch row.
+//! A spec-form predicate in a guard and the is_* guard it stands for are one
+//! dispatch row.
 //!
 //! Fixture 00651 spells the same clause both ways. These tests read the
 //! entry plans and the settled return types the fixture produces.
@@ -65,39 +66,39 @@ fn type_question_count(plan: &PatternDispatchPlan<Ty>) -> usize {
         .count()
 }
 
-fn assert_same_row(planned: &Planned, typed: (&str, u64), spelled: &[(&str, u64)]) {
-    let expected = planned.plan(typed.0, typed.1);
-    assert!(expected.guards.is_empty(), "{} asks only type questions", typed.0);
+fn assert_same_row(planned: &Planned, reference: (&str, u64), spelled: &[(&str, u64)]) {
+    let expected = planned.plan(reference.0, reference.1);
+    assert!(expected.guards.is_empty(), "{} asks only type questions", reference.0);
     for (name, arity) in spelled {
         let plan = planned.plan(name, *arity);
         assert_eq!(
             plan.graph, expected.graph,
             "{name}/{arity} asks exactly what {}/{} asks",
-            typed.0, typed.1
+            reference.0, reference.1
         );
         assert!(plan.guards.is_empty(), "{name}/{arity} keeps no guard");
     }
 }
 
 #[test]
-fn every_spelling_of_an_integer_test_builds_the_row_the_typed_parameter_builds() {
+fn every_spelling_of_an_integer_test_builds_the_row_is_integer_builds() {
     assert_same_row(
         &planned(),
-        ("typed", 1),
-        &[("guarded", 1), ("user_guarded", 1), ("qualified", 1), ("doubled", 1)],
+        ("guarded", 1),
+        &[("user_guarded", 1), ("qualified", 1), ("doubled", 1)],
     );
 }
 
 #[test]
-fn a_helper_over_two_parameters_and_an_and_chain_build_the_row_two_typed_parameters_build() {
-    assert_same_row(&planned(), ("pair_typed", 2), &[("pair_guarded", 2), ("pair_anded", 2)]);
+fn a_helper_over_two_parameters_builds_the_row_an_and_chain_builds() {
+    assert_same_row(&planned(), ("pair_anded", 2), &[("pair_guarded", 2)]);
 }
 
 #[test]
-fn is_boolean_and_is_nil_build_the_row_their_typed_parameter_builds() {
+fn a_helper_over_boolean_and_one_over_nil_build_the_rows_is_boolean_and_is_nil_build() {
     let planned = planned();
-    assert_same_row(&planned, ("boolean_typed", 1), &[("boolean_guarded", 1)]);
-    assert_same_row(&planned, ("nil_typed", 1), &[("nil_guarded", 1)]);
+    assert_same_row(&planned, ("boolean_guarded", 1), &[("boolean_by_spec", 1)]);
+    assert_same_row(&planned, ("nil_guarded", 1), &[("nil_by_spec", 1)]);
 }
 
 #[test]
@@ -144,9 +145,9 @@ fn a_guard_sure_to_call_a_function_asks_the_type_the_function_answers_for() {
 }
 
 #[test]
-fn a_type_test_guard_narrows_the_body_as_a_typed_parameter_does() {
+fn a_spec_form_predicate_narrows_the_body_as_is_integer_does() {
     let planned = planned();
-    let typed = planned.function("narrow_typed", 1);
+    let by_spec = planned.function("narrow_by_spec", 1);
     let guarded = planned.function("narrow_guarded", 1);
     let settled = &planned.settled;
     let return_of = |function| {
@@ -155,12 +156,12 @@ fn a_type_test_guard_narrows_the_body_as_a_typed_parameter_does() {
             .last_for_function(settled.root(), function)
             .return_ty
     };
-    let (typed_ty, guarded_ty) = (return_of(typed), return_of(guarded));
+    let (by_spec_ty, guarded_ty) = (return_of(by_spec), return_of(guarded));
 
     assert!(
-        settled.compiler().types_equivalent_for_test(typed_ty, guarded_ty),
-        "narrow_typed returns {}, narrow_guarded returns {}",
-        settled.compiler().display_ty_for_test(typed_ty),
+        settled.compiler().types_equivalent_for_test(by_spec_ty, guarded_ty),
+        "narrow_by_spec returns {}, narrow_guarded returns {}",
+        settled.compiler().display_ty_for_test(by_spec_ty),
         settled.compiler().display_ty_for_test(guarded_ty),
     );
 }

@@ -264,10 +264,9 @@ fn compiler2_frontdoor_threads_spans_through_nested_modules() {
 }
 
 #[test]
-fn compiler2_frontdoor_encodes_type_ascriptions_as_token_payloads() {
+fn compiler2_frontdoor_encodes_a_type_ascription_as_a_token_payload() {
     let tel = ConfiguredTelemetry::new();
-    let root = parse_quoted_program("typed.fz", "def pack(x :: integer), do: x :: list(integer)\n", &tel)
-        .expect("quoted parse");
+    let root = parse_quoted_program("typed.fz", "def pack(x), do: x :: list(integer)\n", &tel).expect("quoted parse");
 
     let items = root.cursor().list_items().expect("top-level items");
     let function = items[0]
@@ -275,23 +274,6 @@ fn compiler2_frontdoor_encodes_type_ascriptions_as_token_payloads() {
         .expect("function cursor")
         .expect("function node");
     let function_args = function.tail.list_items().expect("function args");
-    let head = function_args[0]
-        .trusted_ast_node()
-        .expect("function head cursor")
-        .expect("function head node");
-    let head_args = head.tail.list_items().expect("head args");
-    let annotated_param = head_args[0]
-        .trusted_ast_node()
-        .expect("annotated param cursor")
-        .expect("annotated param node");
-    assert_eq!(head_name(&annotated_param), "::");
-    let param_parts = annotated_param.tail.list_items().expect("annotated param parts");
-    assert_eq!(
-        token_kinds(&param_parts[1], &root.sources),
-        vec![Tok::Ident("integer".to_string())],
-        "parameter annotation rhs should stay as a token payload",
-    );
-
     let body_kw = function_args[1].list_items().expect("function kw list");
     let body_expr = body_kw[0].tuple_items().expect("do keyword tuple")[1]
         .trusted_ast_node()
@@ -524,41 +506,6 @@ fn compiler2_frontdoor_quotes_def_and_defp_as_ordinary_calls() {
             "def(+($left, $right), [{:do, $left}])",
         ]
     );
-}
-
-#[test]
-fn compiler2_frontdoor_uses_general_ascription_shape_for_typed_def_operator_heads() {
-    let tel = ConfiguredTelemetry::new();
-    let root = parse_quoted_program(
-        "typed_definition_call.fz",
-        "def (left :: integer) + (right :: float), do: left + right\n",
-        &tel,
-    )
-    .expect("quoted parse");
-
-    let definition = root.cursor().list_items().expect("items")[0]
-        .ast_node(&root.sources)
-        .expect("definition cursor")
-        .expect("definition call");
-    assert_eq!(head_name(&definition), "def");
-    let operator = definition.tail.list_items().expect("definition args")[0]
-        .ast_node(&root.sources)
-        .expect("operator cursor")
-        .expect("operator call");
-    assert_eq!(head_name(&operator), "+");
-    let operands = operator.tail.list_items().expect("operator operands");
-    for (operand, expected_type) in operands.iter().zip(["integer", "float"]) {
-        let ascription = operand
-            .ast_node(&root.sources)
-            .expect("ascription cursor")
-            .expect("ascription call");
-        assert_eq!(head_name(&ascription), "::");
-        let parts = ascription.tail.list_items().expect("ascription args");
-        assert_eq!(
-            token_kinds(&parts[1], &root.sources),
-            [Tok::Ident(expected_type.to_string())]
-        );
-    }
 }
 
 #[test]
@@ -1805,12 +1752,12 @@ fn compiler2_frontdoor_parses_maps_structs_bitstrings_and_patterns() {
     let tel = ConfiguredTelemetry::new();
     let root = parse_quoted_program(
         "shapes.fz",
-        "def shapes(x :: integer, ref) do\n  literal = %{2 => x, a: 1}\n  updated = %{literal | a: 2, b: 3}\n  point = %Point{x: x, y: 1}\n  bytes = <<104, 105>>\n  case x do\n    %{name: n} -> n\n    {:ok, s} when s == \"hi\" -> s\n    [h | _] -> h\n    ^ref -> ref\n    <<len, payload::binary-size(len), rest::binary>> -> len\n  end\nend\n",
+        "def shapes(x, ref) do\n  literal = %{2 => x, a: 1}\n  updated = %{literal | a: 2, b: 3}\n  point = %Point{x: x, y: 1}\n  bytes = <<104, 105>>\n  case x do\n    %{name: n} -> n\n    {:ok, s} when s == \"hi\" -> s\n    [h | _] -> h\n    ^ref -> ref\n    <<len, payload::binary-size(len), rest::binary>> -> len\n  end\nend\n",
         &tel,
     )
     .expect("quoted parse");
 
-    // Front door should parse typed params, maps, structs, bitstrings, and
+    // Front door should parse maps, structs, bitstrings, and
     // pattern forms directly to quoted source.
     assert_quoted_mentions(&root, &["::", "%{}", "%", "<<>>", "|", "^", "when", "binary", "size"]);
 }

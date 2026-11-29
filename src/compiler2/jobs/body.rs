@@ -3758,7 +3758,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 .iter()
                 .map(|clause| FnClause {
                     params: clause.params.clone(),
-                    param_annotations: vec![None; clause.params.len()],
                     guard: clause.guard.clone(),
                     body: clause.body.clone(),
                     specs: Vec::new(),
@@ -5532,8 +5531,7 @@ fn emit_local_dispatch_error(
             | SourcePatternError::RowPatternArity { .. }
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::UndefinedPins(_)
-            | SourcePatternError::GuardExternClass { .. }
-            | SourcePatternError::ParamAnnotation { .. },
+            | SourcePatternError::GuardExternClass { .. },
         ) => {
             panic!("compiler2 built an invalid local dispatch row set: {error:?}")
         }

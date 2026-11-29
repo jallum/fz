@@ -53,7 +53,7 @@ end
 defimpl String.Chars, for: BitString do
   # The impl receives any bitstring. A binary converts to itself; a bitstring
   # whose bit length is not a whole number of bytes has no string form.
-  def to_string(s :: binary), do: s
+  def to_string(s) when is_binary(s), do: s
   def to_string(s), do: raise(%Protocol.UndefinedError{protocol: String.Chars, value: s, description: "cannot convert a bitstring to a string"})
 end
 

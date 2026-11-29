@@ -1,0 +1,11 @@
+#---
+# purpose: "a type written inside a struct pattern is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+defmodule P do
+  defstruct [:a]
+end
+
+def f(%P{a: x :: integer}), do: x
+
+def main(), do: f(%P{a: 1})

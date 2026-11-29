@@ -1,0 +1,7 @@
+#---
+# purpose: "a type written inside a tuple pattern is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+def f({x :: integer, _}), do: x
+
+def main(), do: f({1, 2})

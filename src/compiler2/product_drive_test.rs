@@ -1511,10 +1511,9 @@ fn a_struct_used_only_by_pruned_control_does_not_enter_the_root_artifact() {
         text: concat!(
             "defmodule Spare do\n",
             "  defstruct [:value]\n",
-            "  @type t :: %Spare{value: integer}\n",
             "end\n",
-            "def choose(x :: integer), do: x + 6\n",
-            "def choose(x :: Spare.t), do: x.value\n",
+            "def choose(x) when is_integer(x), do: x + 6\n",
+            "def choose(%Spare{} = x), do: x.value\n",
             "def main(), do: choose(1)\n",
         )
         .to_string(),

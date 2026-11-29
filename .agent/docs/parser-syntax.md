@@ -298,7 +298,7 @@ Whitespace also keeps Elixir's call/grouping distinction: `callee(arg)` is a
 parenthesized call, while `callee (arg)` is a no-parens call whose first
 argument is the grouped expression `(arg)`. This lets an ordinary identifier
 macro receive operator heads such as
-`def (left :: integer) + (right :: integer), do: left + right` without a
+`def (left) + (right), do: left + right` without a
 definition-only operand parser.
 
 A no-parens call argument may begin with any token an expression begins with:

@@ -600,11 +600,6 @@ pub(crate) fn record_function_type_refs(
     if let Some(extern_spec) = surface.extern_contract_decl() {
         collect_spec_references(world, tel, namespace, &extern_spec, owner, module, &mut refs)?;
     }
-    for clause in &surface.clauses {
-        for annotation in clause.param_annotations.iter().flatten() {
-            collect_body_references(world, tel, namespace, annotation, owner, module, &mut refs)?;
-        }
-    }
     super::drive::ExecutionContext::new(world, tel).record_function_type_refs(&function, refs.types);
     world.record_function_type_struct_refs(function, refs.structs);
     Ok(())

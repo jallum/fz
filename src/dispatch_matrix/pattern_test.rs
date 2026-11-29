@@ -62,7 +62,6 @@ fn params(arity: usize) -> Vec<Spanned<Pattern>> {
 fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
     FnClause {
         params: params(arity),
-        param_annotations: vec![None; arity],
         guard: guard.map(sp),
         body: sp(body),
         specs: Vec::new(),
@@ -86,7 +85,8 @@ fn no_calls() -> impl FnMut(&CallableName, usize) -> Result<Option<GuardCallee<T
     |_callee, _arity| Ok(None)
 }
 
-/// `def helper(_ :: T0, ..), do: true; def helper(_, ..), do: false`
+/// A helper whose first clause answers true under type preconditions `T0, ..` and
+/// whose second answers false for anything else.
 fn predicate_helper(arity: usize, annotated: &[(u32, Ty)]) -> PatternGuardDispatch<Ty> {
     let surface = Surface(vec![
         clause(arity, None, Expr::Bool(true)),
@@ -102,8 +102,8 @@ fn always_helper(arity: usize) -> PatternGuardDispatch<Ty> {
     guard_dispatch_from_rows(&surface, vec![row(arity, &[], 0)], &mut no_calls()).expect("always helper reifies")
 }
 
-/// `def ambiguous(_ :: T, ..), do: true; def ambiguous(_, ..), do: true`: two
-/// clauses that both answer true, which no one set of facts states.
+/// A first clause answering true under the type precondition `T` and a second
+/// answering true for anything: two clauses that both answer true, which no one set of facts states.
 fn ambiguous_helper(arity: usize, ty: Ty) -> PatternGuardDispatch<Ty> {
     let surface = Surface(vec![
         clause(arity, None, Expr::Bool(true)),
@@ -183,7 +183,7 @@ fn checked_helper() -> PatternGuardDispatch<Ty> {
     guard_dispatch_from_rows(&surface, rows, &mut resolver).expect("checked helper reifies")
 }
 
-/// `def only_int(_ :: int), do: true`: no clause for any other argument, so a
+/// A helper whose one clause answers true under an `int` precondition: no clause for any other argument, so a
 /// call with another argument raises.
 fn partial_helper(ty: Ty) -> PatternGuardDispatch<Ty> {
     let surface = Surface(vec![clause(1, None, Expr::Bool(true))]);
@@ -1057,7 +1057,8 @@ fn size_is_helper(property: ProjectedProperty) -> Arc<PatternGuardDispatch<Ty>> 
     Arc::new(guard_dispatch_from_rows(&surface, vec![two_names], &mut resolver).expect("size_is reifies"))
 }
 
-/// `def int?(_ :: int), do: true; def int?(_), do: abort(1)`: a helper that
+/// A helper whose clause under an `int` precondition answers true and whose
+/// other clause calls `abort(1)`: a helper that
 /// answers for integers and raises for everything else.
 fn answers_or_raises_helper(int: Ty) -> Arc<PatternGuardDispatch<Ty>> {
     let surface = Surface(vec![

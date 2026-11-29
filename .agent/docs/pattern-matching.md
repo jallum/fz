@@ -282,21 +282,22 @@ defined before the current pattern` for a pin, `undefined variable "NAME"` for
 a guard name or a bitstring size.
 
 A clause becomes a dispatch row in one place, `compiler2::dispatch::surface_pattern_rows`:
-its patterns after the leading inputs, one type precondition per annotated
-parameter (the annotation resolved by `resolve_type_expr_body` and wrapped in
-`runtime_type_test_envelope`), and its guard. `entry_source_patterns` and the
-reification of a guard helper both take their rows from it, so a helper's
-typed head asks in a guard the same type question a direct call asks. Both
-wait on the same facts through `collect_annotation_requirements`: the
-`TypeDefined` facts the annotations name and the `StructDefined` facts behind
-any `%Mod{}` they spell.
+its patterns after the leading inputs and its guard. A pattern carries no
+type: a clause is chosen by its patterns and guards, and types are declared
+with `@spec`. `::` in a pattern outside a bitstring segment is the error
+`parse/misplaced-type-operator`, spanned on the `x :: T` and worded as Elixir
+words it (`misplaced operator ::/2`); a call in a pattern is
+`parse/call-in-pattern`, worded as Elixir words it (`cannot find or invoke
+local foo/1 inside a match`, or `cannot invoke remote function :erlang.+/2
+inside a match` for an operator). `entry_source_patterns` and the reification
+of a guard helper both take their rows from `surface_pattern_rows`, so a call
+and a guard ask the same question.
 
 An extern's entry row takes the same shape: wildcard patterns and one
 precondition per fixed parameter, from the contract's entry domain
-(`extern_entry_preconditions`), with no annotation to resolve. An unproven
-argument that fails one raises the same `FunctionClauseError`. The test for a
-`pid`, `ref` or `c_pointer` parameter admits every value, as it does for an
-annotated parameter of an ordinary function.
+(`extern_entry_preconditions`). An unproven argument that fails one raises the
+same `FunctionClauseError`. The test for a `pid`, `ref` or `c_pointer`
+parameter admits every value.
 
 A guard helper's clauses are kept as facts over the helper's own parameters
 (`PatternGuardDispatch::facts`, built in `PatternDispatchProducer::finish` and
@@ -330,7 +331,7 @@ also stay guards. Names resolve through the same `bound` map the guard uses, so
 the unfolded questions cannot disagree with the guard about which value a name
 means. Every row source passes through `add_row`, so entry clauses, `case` arms,
 `receive` arms and lambda clauses unfold alike, and the analysis reads an
-unfolded question like a typed parameter's: the body narrows by it and an
+unfolded question like an `is_*` guard's: the body narrows by it and an
 activation whose type decides the clause skips the test.
 
 An `or` is facts that hold in more than one way (`Alternatives`, in
@@ -792,7 +793,7 @@ float-to-integer conversions are typed heads over `Checked` externs
 the guard's failure for a non-number. `hd/1` and `tl/1` test the cell with
 `fz_list_is_cons` in a clause guard and read it through the private helpers
 `head_of/1` and `tail_of/1`, whose `[head | _]` and `[_ | tail]` patterns load the
-cell inline. `fz_list_is_cons/1` is a typed-head helper over
+cell inline. `fz_list_is_cons/1` is a spec-form predicate over
 `nonempty_maybe_improper_list`, like `is_list/1` over `list`, so the guard narrows its
 argument to a non-empty list: the helpers are proven total behind it, and the
 `@spec`s of `hd/1` and `tl/1` (`nonempty_maybe_improper_list(a, any) :: a` and
@@ -860,7 +861,7 @@ that can *never* run because an earlier clause already matches everything it
 could see. `src/dispatch_matrix/pattern/source.rs` finds this from the
 compiled plan, not from a syntax walk. `find_redundant_rows_with_resolver`
 takes the caller's own already-compiled `PatternDispatchPlan` for the real
-rows — real guards, real annotation preconditions, nothing normalized away —
+rows — real guards, nothing normalized away —
 and asks the resolver which body ids some input can still reach.
 `PatternResolver::reachable_bodies` is answered by the typed reachability
 calculator (`calculate_dispatch_reachability`) given inputs of `any` type, so
@@ -877,10 +878,10 @@ Because the check runs on the real compiled plan, a guard that is more than a
 type test is never mistaken for covering: `x > 0` stays a `Region::Guard`,
 which the calculator never decides, so both of its outcomes stay reachable
 and the clause behind it is not redundant. A guard that is a type test
-(`is_integer(x)`, `is_atom(x)`, `x :: integer`) is a type fact, and a
-parameter annotation that actually partitions the input (`f(x :: integer)`
-beside `f(x :: atom)`) is never mistaken for overlap; each clause's own
-precondition row is what the plan branches on. Integer and float literals are
+(`is_integer(x)`, `is_atom(x)`) is a type fact, and a guard that
+actually partitions the input (`f(x) when is_integer(x)` beside
+`f(x) when is_atom(x)`) is never mistaken for overlap; each clause's own
+type question is what the plan branches on. Integer and float literals are
 type facts too (`int` and `float`).
 
 `plan_entry_dispatch` (function clauses) and `compile_match_dispatch` (`case`

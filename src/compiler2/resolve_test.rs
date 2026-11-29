@@ -3,7 +3,7 @@
 //! the corresponding `Types` method produces, and a nullary name applied
 //! with arguments must fail with the registry's uniform arity error.
 
-use super::type_expr::TypeExprError;
+use super::type_expr::{TypeExprError, parse_type_expr};
 use super::types::MapKey;
 use super::{Namespace, Ty, Types, World};
 use crate::ast::{SpecDecl, TypeExprBody};
@@ -16,7 +16,8 @@ fn resolve(tel: &ConfiguredTelemetry, world: &mut World, src: &str) -> Result<Ty
     let tokens = Lexer::with_source_version_and_name(src, version, "<test>")
         .tokenize(tel)
         .expect("fragment lexes");
-    world.resolve_type_expr_body(Namespace::default(), &TypeExprBody(tokens))
+    let expr = parse_type_expr(&tokens)?;
+    world.resolve_type_expr(Namespace::default(), &expr)
 }
 
 type ScalarBuilder = fn(&mut Types) -> Ty;

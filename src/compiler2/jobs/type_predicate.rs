@@ -303,16 +303,7 @@ fn check_clauses(
     callee: &GuardCallee<Ty>,
     label: &str,
 ) -> Result<(), FatalError> {
-    let rows = surface_pattern_rows(world, namespace, surface, &[]).map_err(|error| {
-        emit_job_diagnostic(
-            tel,
-            Diagnostic::error(
-                codes::SPEC_TYPE_PREDICATE_CLAUSE,
-                format!("`{label}` cannot be read as a type predicate: {error:?}"),
-                surface.span,
-            ),
-        )
-    })?;
+    let rows = surface_pattern_rows(surface, &[]);
     let mut resolver = SourcePatternResolver {
         world,
         namespace,

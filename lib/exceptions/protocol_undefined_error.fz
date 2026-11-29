@@ -14,10 +14,9 @@ defmodule Protocol.UndefinedError do
   defp kind(value) when is_integer(value), do: "Integer"
   defp kind(value) when is_list(value), do: "List"
   defp kind(value) when is_map(value), do: "Map"
-  defp kind(_value :: tuple), do: "Tuple"
-  defp kind(_value :: pid), do: "PID"
-  defp kind(_value :: ref), do: "Reference"
-  defp kind(_value :: resource), do: "Reference"
+  defp kind(value) when is_tuple(value), do: "Tuple"
+  defp kind(value) when is_pid(value), do: "PID"
+  defp kind(value) when is_reference(value), do: "Reference"
   # Every other kind of value is named above, so a function is what remains.
   defp kind(_value), do: "Function"
 
