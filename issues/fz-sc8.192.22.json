@@ -4,14 +4,15 @@
     "fz-sc8.192.28"
   ],
   "blocks": [],
+  "closed_at": "2026-11-29T03:28:27Z",
   "created": "2026-11-28T19:36:11Z",
   "description": "Step 2 of the fz-sc8.192.28 plan page (https://claude.ai/artifact/1k6t6tLL2CgDFjv7cTE9z5), which the user approved on 2026-11-28 (relayed by JSON). fz-sc8.192.23 is folded in here. Both are the same change: route m.b and the pattern through the scan.\n\nWhat: on a known plain map, m.b and map patterns take the inline WordKeyFind scan. The scan ends in the value word and its kind, not a ref. A key the type proves present carries no nil. This extends the lowering decision that fz-sc8.192.28 (step 1) creates.\n\n## The field read m.b (was .192.22)\nProposed by JSON (2026-11-28), from the fz-sc8.192.21 measurements: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/NOTES.md. Programs are in /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/progs. All figures are local net instructions per iteration, fz at ac847d705 vs Elixir 1.19.4/OTP 28.3.\n\n- A field read `m.b` on a plain map: fz 173 (3 keys) and 239 (last of 12), against BEAM 47-82.\n- Trace: map_view_get 114, fz_struct_get_named_field_ref 50. A plain map's field read goes through the struct-field path.\n- Related: fz-sc8.251 (a struct field read at a known slot is one load) is the struct case; this is the plain-map case.\n\nMap work: send \"intends to touch\" to the steward first, and base on the stack's top ready branch.\n\nDone when: the hand-written target sequence comes first; `m.b` on a plain map reaches it, bench-judged against BEAM; a fixture on three paths; no pin rises.\n\n## The map pattern %{b: b} = m (folded from .192.23)\nProposed by JSON (2026-11-28), from the fz-sc8.192.21 measurements: /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/NOTES.md, programs in /Users/j5n/Workspace/fz-otp-json/probes/sc8-192-21/progs. Figures are local net instructions per iteration, fz at ac847d705 vs Elixir 1.19.4/OTP 28.3.\n\n- A map pattern `%{b: b} = m` costs 211 on a plain map and 417 on a struct, against BEAM's 37.\n- fz's own Map.get on the same map costs 67, so the pattern pays over three times what a lookup does.\n- Related, closed: fz-sc8.192.14 and .15 made the key test the hand-written scan/trie walk. This is the remaining cost around it.\n\nMap work: send \"intends to touch\" to the steward first, and base on the stack's top ready branch.\n\nDone when: the hand-written target sequence comes first; the pattern costs no more than Map.get on the same map, bench-judged; the struct case follows fz-sc8.192.21's design; a fixture on three paths; no pin rises.",
   "id": "fz-sc8.192.22",
   "labels": [],
   "parent": "fz-sc8.192",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A plain map's m.b and %{b: b} take the inline key scan and end in the value word",
   "type": "task",
-  "updated_at": "2026-11-29T01:23:53Z"
+  "updated_at": "2026-11-29T03:28:27Z"
 }
