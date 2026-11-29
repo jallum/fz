@@ -15,5 +15,5 @@
   "status": "in_progress",
   "title": "A reference field of a known struct or tuple is read where the read stands, with no runtime call",
   "type": "task",
-  "updated_at": "2026-11-29T04:26:44Z"
+  "updated_at": "2026-11-29T04:27:36Z"
 }
