@@ -1,0 +1,4 @@
+[:reference, :reference, :other, :other]
+[true, true, false, false]
+[true, true, false, false]
+dtor:7

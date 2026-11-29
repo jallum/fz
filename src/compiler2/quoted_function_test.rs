@@ -115,7 +115,7 @@ fn source_lambda_occurrences_survive_cloning_and_decode_retries() {
 fn compiler2_quoted_function_surface_derives_specs_and_bit_specs_without_old_parser() {
     let source = r#"
 @spec pack(integer) :: binary
-def pack(x :: integer), do: <<x::integer-size(16), rest::binary-size(len)-unit(8)>>
+def pack(x) when is_integer(x), do: <<x::integer-size(16), rest::binary-size(len)-unit(8)>>
 "#;
     let (root, sources) = grouped_function_root("pack.fz", source);
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
@@ -130,13 +130,6 @@ def pack(x :: integer), do: <<x::integer-size(16), rest::binary-size(len)-unit(8
     );
     assert!(
         matches!(spec.result_body_tokens.0.as_slice(), [token] if matches!(token.tok, Tok::Ident(ref name) if name == "binary"))
-    );
-
-    let annotation = surface.clauses[0].param_annotations[0]
-        .as_ref()
-        .expect("parameter annotation should decode");
-    assert!(
-        matches!(annotation.0.as_slice(), [token] if matches!(token.tok, Tok::Ident(ref name) if name == "integer"))
     );
 
     let Expr::Bitstring(fields) = &surface.clauses[0].body.node else {
@@ -208,7 +201,7 @@ def left + right, do: left + right
 fn compiler2_quoted_function_surface_derives_a_unary_operator_spec_from_quoted_source() {
     let source = r#"
 @spec +(integer) :: integer
-def +(x :: integer), do: x
+def +(x) when is_integer(x), do: x
 "#;
     let (root, sources) = grouped_function_root("unary_plus.fz", source);
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
@@ -223,25 +216,6 @@ def +(x :: integer), do: x
         1,
         "a unary operator spec declares one parameter"
     );
-}
-
-#[test]
-fn compiler2_quoted_function_surface_derives_typed_operator_clause_annotations() {
-    let source = r#"
-def (left :: integer) + (right :: float), do: left + right
-"#;
-    let (root, sources) = grouped_function_root("typed_plus.fz", source);
-    let surface = derive_function_surface(&root, &sources).expect("derive function surface");
-
-    assert_eq!(surface.name, "+");
-    let left = surface.clauses[0].param_annotations[0]
-        .as_ref()
-        .expect("lhs annotation should decode");
-    let right = surface.clauses[0].param_annotations[1]
-        .as_ref()
-        .expect("rhs annotation should decode");
-    assert!(matches!(left.0.as_slice(), [token] if matches!(token.tok, Tok::Ident(ref name) if name == "integer")));
-    assert!(matches!(right.0.as_slice(), [token] if matches!(token.tok, Tok::Ident(ref name) if name == "float")));
 }
 
 #[test]

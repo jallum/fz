@@ -1,0 +1,7 @@
+#---
+# purpose: "a type written inside a map pattern is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+def f(%{k: x :: integer}), do: x
+
+def main(), do: f(%{k: 1})

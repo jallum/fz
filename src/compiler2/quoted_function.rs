@@ -16,13 +16,9 @@ use super::quoted_concat_pattern::{concat_operands, decode_concat_pattern, refus
 use super::source::{META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot};
 use super::token_payload;
 
-type DecodedFnHead = (
-    String,
-    Vec<Spanned<Pattern>>,
-    Vec<Option<TypeExprBody>>,
-    Span,
-    Option<Spanned<Expr>>,
-);
+type DecodedFnHead = (String, Vec<Spanned<Pattern>>, Span, Option<Spanned<Expr>>);
+
+const MISPLACED_TYPE_OPERATOR: &str = "misplaced operator ::/2\n\nThe :: operator is typically used in bitstrings to specify types and sizes of segments:\n\n    <<size::32-integer, letter::utf8, rest::binary>>\n\nIt is also used in typespecs, such as @type and @spec, to describe inputs and outputs";
 
 type ExprPair = (Spanned<Expr>, Spanned<Expr>);
 
@@ -400,8 +396,7 @@ fn decode_function_clause(
             "quoted function clause expects head and do-body",
         ));
     };
-    let (name, params, param_annotations, name_span, guard) =
-        decode_function_head(occurrences, &function_head, sources)?;
+    let (name, params, name_span, guard) = decode_function_head(occurrences, &function_head, sources)?;
     let form = TryForm::definition(node.head.atom_name()?.as_str())
         .ok_or_else(|| QuotedSourceError::new("quoted function clause expects a definition form"))?;
     let failure = decode_declared_failure(occurrences, &do_body, span, sources)?;
@@ -415,7 +410,6 @@ fn decode_function_clause(
         name,
         FnClause {
             params,
-            param_annotations,
             guard,
             body,
             specs: Vec::new(),
@@ -497,30 +491,17 @@ fn decode_function_head(
                 "quoted `when` function head expects head and guard",
             ));
         };
-        let (name, params, annotations, name_span, _) = decode_function_head(occurrences, &function_head, sources)?;
+        let (name, params, name_span, _) = decode_function_head(occurrences, &function_head, sources)?;
         let guard = decode_expr(occurrences, &guard, Some(span), sources)?;
-        return Ok((name, params, annotations, name_span, Some(guard)));
+        return Ok((name, params, name_span, Some(guard)));
     }
 
     let name = node.head.atom_name()?;
     let mut params = Vec::new();
-    let mut annotations = Vec::new();
     for arg in node.tail.call_args() {
-        let arg = arg?;
-        if let Some(ascribe) = arg.ast_node(sources)?
-            && node_head_is_atom_named(&ascribe, "::")?
-        {
-            let Some((lhs, rhs)) = ascribe.tail.list_pair()? else {
-                return Err(QuotedSourceError::new("quoted `::` parameter expects lhs and rhs"));
-            };
-            params.push(decode_pattern(&lhs, Some(span), sources)?);
-            annotations.push(Some(quoted_type_expr_body(&rhs, sources)?));
-            continue;
-        }
-        params.push(decode_pattern(&arg, Some(span), sources)?);
-        annotations.push(None);
+        params.push(decode_pattern(&arg?, Some(span), sources)?);
     }
-    Ok((name.to_string(), params, annotations, span, None))
+    Ok((name.to_string(), params, span, None))
 }
 
 /// A function clause's body. A body of `do` alone is that expression; a body
@@ -766,6 +747,22 @@ fn decode_named_expr(
     }
 }
 
+/// A call written where only a pattern may be: Elixir's text for a local
+/// call names it and shows it as written, and for an operator names the Erlang
+/// function it would invoke.
+fn call_in_pattern(name: &str, arity: usize, span: Span, sources: &SourceMap) -> QuotedSourceError {
+    let is_operator = !name.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    let message = if is_operator {
+        format!("cannot invoke remote function :erlang.{name}/{arity} inside a match")
+    } else {
+        format!(
+            "cannot find or invoke local {name}/{arity} inside a match. Only macros can be invoked inside a match and they must be defined before their invocation. Called as: {}",
+            source_text(sources, span)
+        )
+    };
+    QuotedSourceError::user(crate::diag::codes::PARSE_CALL_IN_PATTERN, Some(span), message)
+}
+
 pub(super) fn decode_pattern(
     cursor: &QuotedSourceCursor,
     fallback_span: Option<Span>,
@@ -827,9 +824,12 @@ pub(super) fn decode_pattern(
             "<<>>" => decode_bitstring_pattern(&args, span, sources),
             "-" if args.len() == 1 => decode_negative_pattern(&args[0], span, sources),
             "__aliases__" => Err(QuotedSourceError::new("module aliases are not valid patterns")),
-            other => Err(QuotedSourceError::new(format!(
-                "unsupported quoted pattern head `{other}`"
-            ))),
+            "::" => Err(QuotedSourceError::user(
+                crate::diag::codes::PARSE_MISPLACED_TYPE_OPERATOR,
+                Some(span),
+                MISPLACED_TYPE_OPERATOR,
+            )),
+            other => Err(call_in_pattern(other, args.len(), span, sources)),
         };
     }
 

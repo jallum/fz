@@ -1,0 +1,13 @@
+#---
+# purpose: "a type written in a defimpl function head is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+defprotocol Sz do
+  def size(t)
+end
+
+defimpl Sz, for: Integer do
+  def size(x :: integer), do: x
+end
+
+def main(), do: Sz.size(1)

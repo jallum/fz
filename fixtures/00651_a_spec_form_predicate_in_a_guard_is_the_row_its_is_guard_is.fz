@@ -1,0 +1,93 @@
+#---
+# purpose: "A spec-form predicate in a guard builds the same dispatch row as the is_* guard it stands for, so the body narrows by it"
+# root: main/0
+#---
+#
+# `isint(n)`, written as per-clause specs, is `is_integer(n)` for any caller
+# that reads it in a guard. A conjunct of an `and` chain that calls one on
+# names the row binds is a type question; `or`, `not` and expression arguments
+# stay guards.
+@spec isint(integer) :: true
+def isint(n) when is_integer(n), do: true
+@spec isint(any) :: false
+def isint(_), do: false
+
+@spec pair_of_ints(integer, integer) :: true
+def pair_of_ints(a, b) when is_integer(a) and is_integer(b), do: true
+@spec pair_of_ints(any, any) :: false
+def pair_of_ints(_, _), do: false
+
+@spec bool(boolean) :: true
+def bool(b) when is_boolean(b), do: true
+@spec bool(any) :: false
+def bool(_), do: false
+
+@spec nothing(nil) :: true
+def nothing(x) when is_nil(x), do: true
+@spec nothing(any) :: false
+def nothing(_), do: false
+
+def guarded(n) when is_integer(n), do: n
+def guarded(_), do: :other
+
+def user_guarded(n) when isint(n), do: n
+def user_guarded(_), do: :other
+
+def qualified(n) when Kernel.is_integer(n), do: n
+def qualified(_), do: :other
+
+def doubled(n) when isint(n) and is_integer(n), do: n
+def doubled(_), do: :other
+
+def pair_anded(a, b) when is_integer(a) and is_integer(b), do: a + b
+def pair_anded(_, _), do: :other
+
+def pair_guarded(a, b) when pair_of_ints(a, b), do: a + b
+def pair_guarded(_, _), do: :other
+
+def boolean_guarded(b) when is_boolean(b), do: b
+def boolean_guarded(_), do: :other
+
+def boolean_by_spec(b) when bool(b), do: b
+def boolean_by_spec(_), do: :other
+
+def nil_guarded(x) when is_nil(x), do: x
+def nil_guarded(_), do: :other
+
+def nil_by_spec(x) when nothing(x), do: x
+def nil_by_spec(_), do: :other
+
+def partial(m) when is_map(m) and map_size(m) == 0, do: :empty
+def partial(_), do: :other
+
+def either(x) when is_integer(x) or is_binary(x), do: :either
+def either(_), do: :neither
+
+def negated(x) when not is_integer(x), do: :not_int
+def negated(_), do: :int
+
+def projected(t) when is_integer(elem(t, 0)), do: :int_first
+def projected(_), do: :other
+
+def int_or_binary(0), do: 1
+def int_or_binary(_), do: "x"
+
+def narrow_by_spec(v) when isint(v), do: v
+def narrow_by_spec(_), do: :other
+
+def narrow_guarded(v) when is_integer(v), do: v
+def narrow_guarded(_), do: :other
+
+def main() do
+  dbg([guarded(1), user_guarded(1), qualified(1), doubled(1)])
+  dbg([guarded("x"), user_guarded("x"), qualified("x"), doubled("x")])
+  dbg([pair_anded(1, 2), pair_guarded(1, 2)])
+  dbg([pair_anded(1, "x"), pair_guarded(1, "x"), pair_anded("x", 2)])
+  dbg([boolean_by_spec(true), boolean_guarded(false), boolean_by_spec(nil), boolean_guarded(nil)])
+  dbg([nil_by_spec(nil), nil_guarded(nil), nil_by_spec(false), nil_guarded(false)])
+  dbg([partial(%{}), partial(%{a: 1}), partial(1)])
+  dbg([either(1), either("x"), either(:a)])
+  dbg([negated(1), negated("x")])
+  dbg([projected({1}), projected({:a}), projected(1)])
+  dbg([narrow_by_spec(int_or_binary(0)), narrow_guarded(int_or_binary(1))])
+end

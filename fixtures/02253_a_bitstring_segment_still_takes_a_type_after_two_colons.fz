@@ -1,0 +1,15 @@
+#---
+# purpose: "`::` still names a segment's size and type inside a bitstring pattern, where Elixir accepts it"
+# oracle: self
+# oracle.stamp: 59e6ca0bbd752afe
+#---
+defmodule Main do
+  def split(<<a :: 8, rest :: binary>>), do: {a, rest}
+
+  def main() do
+    IO.inspect(split(<<1, 2, 3>>))
+    IO.inspect(split(<<9>>))
+  end
+end
+
+Main.main()

@@ -12,7 +12,7 @@ defmodule Probe do
 
   def in_body(x), do: {is_bitstring(x), is_binary(x)}
 
-  def binary_clause(_ :: binary), do: :binary_clause
+  def binary_clause(b) when is_binary(b), do: :binary_clause
   def binary_clause(_), do: :other
 
   def build(n), do: <<n::size(n)>>

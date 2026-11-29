@@ -1,0 +1,7 @@
+#---
+# purpose: "a call written in a pattern is refused with Elixir's text, at the call itself"
+# expect: diagnostic
+#---
+def f({a, foo(b)}), do: a
+
+def main(), do: f({1, 2})

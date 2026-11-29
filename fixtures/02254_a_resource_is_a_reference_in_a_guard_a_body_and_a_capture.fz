@@ -1,0 +1,17 @@
+#---
+# purpose: "a resource answers true to is_reference/1 in a guard, in a body and through a capture, as a NIF resource does on the BEAM; a pid and an integer do not"
+#---
+extern "C" defp fz_resource_test_print_dtor(integer) :: nil
+def dtor(x), do: fz_resource_test_print_dtor(x)
+
+def in_guard(x) when is_reference(x), do: :reference
+def in_guard(_), do: :other
+
+def main() do
+  resource = make_resource(7, &dtor/1)
+  check = &is_reference/1
+
+  dbg([in_guard(resource), in_guard(make_ref()), in_guard(self()), in_guard(7)])
+  dbg([is_reference(resource), is_reference(make_ref()), is_reference(self()), is_reference(7)])
+  dbg([check.(resource), check.(make_ref()), check.(self()), check.(7)])
+end

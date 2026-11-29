@@ -733,8 +733,8 @@ def main(), do: first([Enum.at([1, 2], 0)])
 const SPEC_NARROWS_NOTHING: &str = r#"
 @spec f(integer) :: integer
 @spec f(float) :: integer
-def f(x :: integer), do: x + 1
-def f(x :: float), do: 0
+def f(x) when is_integer(x), do: x + 1
+def f(x) when is_float(x), do: 0
 "#;
 
 /// The one activation of `f/1` the program reached, as its input types.

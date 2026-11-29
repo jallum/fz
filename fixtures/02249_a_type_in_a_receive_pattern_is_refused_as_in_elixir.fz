@@ -1,0 +1,11 @@
+#---
+# purpose: "a type written in a receive clause pattern is refused as Elixir refuses it, at the `x :: integer` itself"
+# expect: diagnostic
+#---
+def main() do
+  send(self(), 1)
+
+  receive do
+    x :: integer -> x
+  end
+end

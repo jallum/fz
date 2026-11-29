@@ -121,7 +121,6 @@ pub(super) fn failure_clause(failure: &DeclaredFailure, clause: &FnClause) -> Re
                 Spanned::new(pattern, span)
             })
             .collect(),
-        param_annotations: vec![None; arguments.len()],
         guard: None,
         body,
         specs: Vec::new(),

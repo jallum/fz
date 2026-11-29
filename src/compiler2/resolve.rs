@@ -19,7 +19,7 @@
 
 use crate::fast_hash::HashMap;
 
-use crate::ast::{SpecDecl, TypeExprBody};
+use crate::ast::SpecDecl;
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::modules::identity::ModuleName;
@@ -451,19 +451,6 @@ impl World {
             result,
             constraints: addressed_constraints,
         })
-    }
-
-    /// Resolves a source `TypeExprBody` directly against a captured namespace.
-    /// Consumers that own one type-position (parameter annotations, extern wire
-    /// hints after semantic resolution) use this instead of rebuilding a
-    /// module-wide environment.
-    pub(crate) fn resolve_type_expr_body(
-        &mut self,
-        namespace: Namespace,
-        body: &TypeExprBody,
-    ) -> Result<Ty, TypeExprError> {
-        let expr = parse_type_expr(&body.0)?;
-        self.resolve_ty(namespace, &expr, &mut TypeScope::open())
     }
 
     /// A parsed type expression against the namespace that wrote it.

@@ -148,7 +148,7 @@ Compiler2 owns the active contract path:
     and `@spec tl(nonempty_maybe_improper_list(a, b)) :: [a] | b` are the
     declarations, and their bodies read the cell through the cons patterns of
     `head_of/1` and `tail_of/1`, behind the guard `fz_list_is_cons/1` (a
-    typed-head helper over `nonempty_maybe_improper_list`, which narrows the
+    spec-form predicate over `nonempty_maybe_improper_list`, which narrows the
     argument to a non-empty list). For `xs :: [integer]`, `hd(xs)` is keyed
     `Kernel.hd/1([int]) => int`, so `hd(xs) + 1` is keyed `(int, int) => int`, and
     `tl(xs)` is `Kernel.tl/1([int]) => [int]`. An argument typed `any` keeps the

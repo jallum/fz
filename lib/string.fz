@@ -617,7 +617,7 @@ defmodule String do
 
   """
   @spec upcase(binary) :: binary
-  def upcase(s :: binary), do: fz_binary_upcase(s)
+  def upcase(s) when is_binary(s), do: fz_binary_upcase(s)
 
   extern "fz" defp fz_binary_upcase(binary) :: binary
 
@@ -637,7 +637,7 @@ defmodule String do
 
   """
   @spec downcase(binary) :: binary
-  def downcase(s :: binary), do: fz_binary_downcase(s)
+  def downcase(s) when is_binary(s), do: fz_binary_downcase(s)
 
   extern "fz" defp fz_binary_downcase(binary) :: binary
 

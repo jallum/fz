@@ -1,0 +1,7 @@
+#---
+# purpose: "a type written after a function parameter is refused as Elixir refuses it: `::` is not a pattern operator"
+# expect: diagnostic
+#---
+def f(x :: integer), do: x
+
+def main(), do: f(1)

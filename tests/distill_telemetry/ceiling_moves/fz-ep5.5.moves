@@ -1,0 +1,3 @@
+# is_resource and claim_resource add one private spec-form predicate where the parameter annotation needed none (+1 derivation, +7 reads handed); is_reference admits a resource, so its domain is a union (+3 reads handed); the remaining library rewrites to guards (+1 reads handed). Measured on its merge parent d512adf88: 19741 -> 19742 derivations, 144362 -> 144373 reads handed; rise accepted by the user
+derivations +1
+reads handed +11

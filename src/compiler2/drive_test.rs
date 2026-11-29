@@ -1666,8 +1666,8 @@ fn sibling_literal_clauses_of_unequal_length_read_their_common_bytes_once() {
 /// `unwrap/1` receives the pair `pair/1` returns as one lane per field and both
 /// of its clause heads destructure it, so entry dispatch answers the arity
 /// question from the parameter's transport shape and reads field 1 as a view
-/// over a lane already in hand. `tag/1` annotates the same kind of parameter
-/// instead, so its question is a whole-value type test, which the predicate
+/// over a lane already in hand. `tag/1` guards the same kind of parameter
+/// with spec-form type predicates instead, so its question is a whole-value type test, which the predicate
 /// decomposes into one question per position over those same lanes. Neither
 /// entry function builds a tuple or reads a field out of one.
 #[test]
@@ -1683,8 +1683,16 @@ fn entry_dispatch_decides_a_lane_form_tuple_without_reboxing_it() {
             "defp unwrap({v, false}), do: v\n",
             "defp unwrap({_, true}), do: -1\n",
             "defp pick(n), do: if n > 0, do: {:cont, n}, else: {:halt, n}\n",
-            "defp tag(x :: {:cont, integer}), do: 1\n",
-            "defp tag(x :: {:halt, integer}), do: 2\n",
+            "@spec cont({:cont, integer}) :: true\n",
+            "defp cont(x) when cont(x), do: true\n",
+            "@spec cont(any) :: false\n",
+            "defp cont(_), do: false\n",
+            "@spec halt({:halt, integer}) :: true\n",
+            "defp halt(x) when halt(x), do: true\n",
+            "@spec halt(any) :: false\n",
+            "defp halt(_), do: false\n",
+            "defp tag(x) when cont(x), do: 1\n",
+            "defp tag(x) when halt(x), do: 2\n",
             "def main(), do: unwrap(pair(5)) + tag(pick(1))\n",
         )
         .into(),
@@ -2322,7 +2330,7 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
 // longer play the divergent member: `:timeout + 2` is a fatal compile-time
 // spec violation now.)
 const RECEIVE_AFTER_DIVERGENT_DISPATCH: &str = r#"
-def bump(x :: integer), do: x + 2
+def bump(x) when is_integer(x), do: x + 2
 def bump(:timeout), do: panic(:timeout)
 
 def main() do
@@ -4075,51 +4083,6 @@ fn compiler2_zero_field_struct_spec_type_diagnoses_non_struct_module_at_referenc
 }
 
 #[test]
-fn compiler2_struct_param_annotation_diagnoses_unknown_field_instead_of_dropping_it() {
-    // The guard/entry-dispatch consumer reaches the shared StructRecord arm
-    // through `plan_entry_dispatch` (`resolve_type_expr_body`) when a param
-    // carries a `%Mod{...}` annotation. Proves the param-annotation walk in
-    // record_function_type_refs records the obligation so an unknown field is
-    // diagnosed at the annotation's span, not silently dropped -- the guard
-    // sibling of the @spec test.
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("struct_param_annotation_unknown_field.fz".to_string()),
-        text: concat!(
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-            "\n",
-            "defmodule M do\n",
-            "  def run(p :: %Point{bogus: integer}), do: 0\n",
-            "end\n",
-        )
-        .to_string(),
-    });
-    compiler.submit_root(RootSubmission {
-        module_name: Some("M".to_string()),
-        name: "run".to_string(),
-        arity: 1,
-        need: ExecutableNeed::Value,
-    });
-    assert!(
-        matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
-        "an unknown struct field in a param annotation should diagnose rather than silently drop",
-    );
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic for the unknown param-annotation struct field");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
 fn compiler2_extern_struct_param_waits_on_struct_defined_not_literal_order() {
     // An extern's wire ABI is resolved entirely on its contract job, through
     // `resolve_extern_signature`/`resolve_spec_decl`; it never gets a
@@ -4861,8 +4824,7 @@ fn compiler2_backend_keeps_a_struct_named_only_by_a_retained_type_predicate() {
         text: concat!(
             "defmodule Packet do\n",
             "  defstruct [:value]\n",
-            "  @type t :: %Packet{value: integer}\n",
-            "  def pass(x :: t), do: x\n",
+            "  def pass(%Packet{} = x), do: x\n",
             "end\n",
         )
         .to_string(),
@@ -17010,9 +16972,9 @@ fn a_type_name_nothing_declares_stops_the_compile_under_the_name() {
     }
 }
 
-/// An extern's signature and a parameter annotation are type positions too.
+/// An extern's signature is a type position too.
 #[test]
-fn a_type_name_nothing_declares_in_an_extern_or_an_annotation_is_refused_under_the_name() {
+fn a_type_name_nothing_declares_in_an_extern_is_refused_under_the_name() {
     assert_eq!(
         diagnostics_of_a_failed_compile(
             "extern \"C\" defp libc::abs(nope) :: c_int\ndef main(), do: dbg(libc::abs(1))\n"
@@ -17020,14 +16982,6 @@ fn a_type_name_nothing_declares_in_an_extern_or_an_annotation_is_refused_under_t
         vec![(
             codes::RESOLVE_TYPE_ALIAS.0,
             "unknown type name `nope`".to_string(),
-            "nope".to_string()
-        )]
-    );
-    assert_eq!(
-        diagnostics_of_a_failed_compile("def f(x :: nope), do: x\ndef main(), do: dbg(f(1))\n"),
-        vec![(
-            codes::RESOLVE_TYPE_ALIAS.0,
-            "compiler2 could not resolve parameter annotation 1 for `f/1`: unknown type name `nope`".to_string(),
             "nope".to_string()
         )]
     );
@@ -21003,9 +20957,6 @@ fn entry_dispatch_blocks_on_the_exact_struct_or_type_fact_its_heads_name() {
         name: Some("entry_dispatch_exact_prerequisites.fz".into()),
         text: concat!(
             "defmodule User do\n",
-            "  @type count :: integer\n",
-            "\n",
-            "  def measure(n :: count), do: n\n",
             "  def unwrap(%Boxes{x: x}), do: x\n",
             "end\n",
             "\n",
@@ -21031,38 +20982,20 @@ fn entry_dispatch_blocks_on_the_exact_struct_or_type_fact_its_heads_name() {
     );
     assert_resolved(compiler.drive(), "User should define without Boxes being touched");
 
-    let count = TypeName {
-        module: user,
-        name: "count".to_string(),
-        arity: 0,
-    };
-    let measure = function_id(&functions, "measure", 1);
     let unwrap = function_id(&functions, "unwrap", 1);
-    assert!(
-        compiler.demand(Job::DefineFunction(measure)),
-        "measure/1's definition should be demandable",
-    );
     assert!(
         compiler.demand(Job::DefineFunction(unwrap)),
         "unwrap/1's definition should be demandable",
     );
     assert_resolved(
         compiler.drive(),
-        "both clause heads should define without deriving the facts they name",
+        "the clause head should define without deriving the fact it names",
     );
     assert!(
         !compiler.world().has_fact(&FactKey::StructDefined(boxes)),
         "Boxes' defstruct is still unpublished when entry planning is asked for",
     );
-    assert!(
-        !compiler.world().has_fact(&FactKey::TypeDefined(count.clone())),
-        "User's @type count is still underived when entry planning is asked for",
-    );
 
-    assert!(
-        compiler.demand(Job::PlanEntryDispatch(measure)),
-        "measure/1's entry plan should be demandable",
-    );
     assert!(
         compiler.demand(Job::PlanEntryDispatch(unwrap)),
         "unwrap/1's entry plan should be demandable",
@@ -21082,11 +21015,6 @@ fn entry_dispatch_blocks_on_the_exact_struct_or_type_fact_its_heads_name() {
             .into_iter()
             .collect::<HashSet<_>>()
     };
-    assert_eq!(
-        first_waits(measure),
-        HashSet::from_iter([FactUse::current(FactKey::TypeDefined(count))]),
-        "a parameter annotation blocks entry planning on that type fact and nothing else",
-    );
     assert_eq!(
         first_waits(unwrap),
         HashSet::from_iter([FactUse::current(FactKey::StructDefined(boxes))]),
@@ -23670,7 +23598,8 @@ fn compiler2_numeric_literal_in_type_position_widens_with_a_warning() {
         Some("digit.fz".to_string()),
         concat!(
             "@type digit :: 0\n",
-            "def pick(d :: digit), do: d\n",
+            "@spec pick(digit) :: digit\n",
+            "def pick(d), do: d\n",
             "def main(), do: pick(7)\n",
         )
         .to_string(),

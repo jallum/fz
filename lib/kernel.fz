@@ -919,10 +919,15 @@ defmodule Kernel do
   now owns cleanup of the returned raw payload.
   """
   @spec claim_resource(resource(t)) :: {:ok, t} | {:error, :closed} when t: integer | c_pointer
-  def claim_resource(resource :: resource(integer | c_pointer)) do
+  def claim_resource(resource) when is_resource(resource) do
     value = resource.value
     claim_resource_result(fz_resource_claim(resource), value)
   end
+
+  @spec is_resource(resource(integer | c_pointer)) :: true
+  defp is_resource(r) when is_resource(r), do: true
+  @spec is_resource(any) :: false
+  defp is_resource(_), do: false
 
   extern "fz" defp fz_resource_claim(resource(t)) :: boolean when t: integer | c_pointer
 
@@ -1258,8 +1263,9 @@ defmodule Kernel do
   @spec tl(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
   def tl(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: tail_of(list)
 
-  @spec fz_list_is_cons(any) :: boolean
-  defp fz_list_is_cons(_ :: nonempty_maybe_improper_list), do: true
+  @spec fz_list_is_cons(nonempty_maybe_improper_list) :: true
+  defp fz_list_is_cons(list) when fz_list_is_cons(list), do: true
+  @spec fz_list_is_cons(any) :: false
   defp fz_list_is_cons(_), do: false
 
   @spec head_of(nonempty_maybe_improper_list(a, any)) :: a when a: any
@@ -2086,7 +2092,7 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_reference(ref) :: true
+  @spec is_reference(ref | resource) :: true
   def is_reference(x) when is_reference(x), do: true
 
   @spec is_reference(any) :: false

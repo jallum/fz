@@ -7,8 +7,8 @@
 # `pick` returns a closure or an integer depending on a flag only known at run
 # time, so `kind` receives either and its own clause choice must look at the
 # value to tell them apart.
-def kind(n :: integer), do: {:int, n}
-def kind(f :: (integer -> integer)), do: {:fn, f.(10)}
+def kind(n) when is_integer(n), do: {:int, n}
+def kind(f) when is_function(f, 1), do: {:fn, f.(10)}
 
 def pick(flag, a, b) do
   case flag do
