@@ -256,23 +256,19 @@ caller immediately projects the fields:</p>
 directly to the continuation as independent values. No published tuple is
 mutated, and no tuple object has to exist just to be projected.</p>
 
-<p>For recursive list code, the compiler can pass the final tail as context and
-allocate immutable cons cells in front of it:</p>
+<p>For recursive list code, a call that builds the tail of a cons cell can
+write its result straight into that tail:</p>
 
 <pre>
-  append(qsort(lo), [p | qsort(hi)])
+  def append([h | t], ys), do: [h | append(t, ys)]
 </pre>
 
-<p>That shape can be executed as:</p>
-
-<pre>
-  hi_tail    = qsort_into(hi, outer_tail)
-  pivot_tail = [p | hi_tail]
-  qsort_into(lo, pivot_tail)
-</pre>
-
-<p>The cons cells are still ordinary immutable list cells on the process heap.
-The compiler only chooses their tail before building the prefix.</p>
+<p>The caller opens <code>[h | _]</code> with its tail empty, hands that empty
+tail to a variant of <code>append</code> that takes it as one more input, and
+returns the cell. In the variant, the recursive call opens the next cell, writes
+it into the tail it was given, and tail-calls itself with the new empty tail.
+The cells are ordinary list cells on the process heap, and the empty tail is
+filled once, before anything can read it.</p>
 
 <p>Source-level structural helpers do not need to become BIFs just to be
 predictable. A plain recursive append:</p>
@@ -285,8 +281,9 @@ predictable. A plain recursive append:</p>
 <p>still compiles as source code. In the <code>append</code> fixture,
 <code>append([1, 2, 3], [4, 5])</code> allocates the five list-literal cons cells
 and no prefix-copy cons cells, with no tuple/struct or map allocation in the
-value path. Each recursive append construction retains its exact source cell;
-there is no append BIF.</p>
+value path. Each recursive append construction changes its cell's tail, so a
+private source cell is relinked in place and a shared one is copied; there is no
+append BIF.</p>
 
 <p><strong>Map construction:</strong></p>
 
@@ -352,16 +349,16 @@ as independent continuation values; a tail-call edge can instead forward the
 caller's own demand. Recursive list code needs no list-tail delivery shape: a
 call that fills a constructor field runs the callee's <code>Into</code> body,
 which writes its result into the caller's open field, so the list is built
-forward with one continuation per outer call (tail recursion modulo cons) plus
-list-retention transport. Codegen implements the planner-selected
+forward with one continuation per outer call (tail recursion modulo cons). A
+cell opened this way cannot be identity-retained, because its tail is not known
+when it is built; it is a fresh cell, or a relinked private source cell when the
+construction has rewrite permission. Codegen implements the planner-selected
 capability; it does not guess from source names.</p>
 
-<p>For recursive list code this is tail recursion modulo cons: the compiler
-passes the tail context explicitly, then allocates immutable cons cells in front
-of that tail. In <code>fixtures/quicksort</code>, the native paths pin
+<p>In <code>fixtures/01577_quicksort.fz</code>, every path pins
 <code>list_cons_allocs = 11</code>, <code>list_cons_bytes = 176</code>,
-<code>struct_allocs = 0</code>, and headline heap bytes
-<code>176</code>.</p>
+<code>struct_allocs = 0</code> and headline heap bytes <code>176</code>; the
+native paths also pin 39 continuation frames, 2240 bytes.</p>
 
 <p><strong>Other heap layouts:</strong></p>
 

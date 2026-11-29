@@ -270,7 +270,8 @@ site's kind is `list`, `struct` or `tuple`.
 - A **runtime site** is a runtime function that reuses or replaces, a
   `RuntimeReuseSite`, counted on the node in `Node::runtime_reuses`:
   `fz_list_reuse_or_cons_parts` (`ListReuse`, a hit when the answer is the
-  source cell), `fz_struct_copy` (`StructCopy`, a miss), `fz_struct_reuse_or_copy`
+  source cell; a cell opened inside an `Into` body is relinked through this
+  runtime site, not through an inline compiled site), `fz_struct_copy` (`StructCopy`, a miss), `fz_struct_reuse_or_copy`
   (`StructReuse`, a hit when it answers the base and a miss when it copies) and
   `fz_tuple_put` and `fz_tuple_copy` (`TupleCopy`, a miss of kind `tuple`;
   compiled code calls `fz_tuple_copy` and stores the field itself). The

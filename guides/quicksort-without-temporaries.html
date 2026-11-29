@@ -108,8 +108,8 @@ run, on both the JIT and the AOT backend:</p>
 list_cons_bytes  = 176          <span class="note">11 cons cells × 16 bytes each</span>
 struct_bytes     = 0            <span class="note">no tuples allocated</span>
 closure_bytes    = 64           <span class="note">the two closures the scheduler builds to start the program; the program makes none (the interpreter reports 0)</span>
-continuation_allocs = 44        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
-continuation_bytes  = 2432      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
+continuation_allocs = 40        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
+continuation_bytes  = 2240      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
 map_bytes        = 0
 </pre>
 
@@ -128,7 +128,7 @@ been published, the helper allocates a fresh cons instead.</p>
 JIT and AOT allocate no tuple structs and, beyond the two closures the scheduler
 builds to start the program, no closures on the ordinary run. The
 pending work of the recursive calls lives in continuation frames on the heap,
-52 of them, 2720 bytes allocated over the run; the scheduler is not involved
+40 of them, 2240 bytes allocated over the run; the scheduler is not involved
 unless a yield edge is taken.</p>
 
 <p>The source did not change. We did not add uniqueness annotations,
@@ -155,9 +155,8 @@ the function's normal type signature. Possible answers include:</p>
 </ul>
 
 <p>The two mechanisms <em>cooperate</em>. A producer can be told to return two
-fields directly in registers, while its recursive list builders construct
-their cons cells forward (tail-recursion-modulo-cons) and recycle owned input
-cells in place. Codegen emits exactly that shape.</p>
+fields directly in registers, while its recursive list builders write each new
+cell into the caller's open tail and relink owned input cells in place. Codegen emits exactly that shape.</p>
 
 <p>Applied to quicksort:</p>
 
@@ -165,21 +164,20 @@ cells in place. Codegen emits exactly that shape.</p>
   <li><code>partition</code> is told its caller wants two fields, so it returns
       <code>lo</code> and <code>hi</code> directly as two Tail-CC values. No
       tuple is allocated.</li>
-  <li>The list-producing recursions build their cons cells <em>forward</em>
-      (tail-recursion-modulo-cons) with an O(1) continuation, and list-retention
-      transport recycles input cells in place. The work the outer
-      <code>append</code> would have done &mdash; walking the low list and
-      re-allocating a copy with a new tail &mdash; collapses to that
-      forward build.</li>
+  <li>The list-producing recursions fill the caller's open tail instead of
+      waiting for the callee: <code>append</code> makes one continuation per
+      call however long the list, and relinks each private input cell in place.
+      <code>append</code> still walks the low list &mdash; it does the
+      relinking &mdash; but allocates no copy of it.</li>
   <li>The pivot cons cell <code>[p | ...]</code> is built directly in front of
       the sorted-high list, in the right place, once.</li>
 </ul>
 
 <p>The result is still an immutable list with ordinary BEAM-style value
-semantics. We are not mutating cons cells in place. We are not changing what
-the program means. The compiler is just choosing the tail pointer
-<em>before</em> it allocates the cons cells, instead of building a list and
-then copying it through <code>append</code>.</p>
+semantics. We are not changing what the program means.
+<code>partition</code> builds <code>lo</code> from the input cells it owns, and
+<code>append</code> writes each of those cells' new tails in place when nobody
+else holds them; a cell somebody else holds is copied instead.</p>
 
 <h3>Continuations get the same treatment</h3>
 
@@ -244,8 +242,8 @@ newer objects stays until a collection.
       borrow marker, uniqueness annotation, or refcount syntax. The
       JIT/AOT output pins <code>list_cons_bytes = 176</code>,
       <code>struct_bytes = 0</code>, <code>closure_bytes = 64</code> (the two closures the scheduler builds to start the program), and
-      <code>map_bytes = 0</code>; the continuation row reports 44 frames and
-      2432 bytes on the native paths.</li>
+      <code>map_bytes = 0</code>; the continuation row reports 40 frames and
+      2240 bytes on the native paths.</li>
   <li><strong>One frame, two roles.</strong> The continuation frame is a
       compiler-known native continuation when it resumes at once, and a
       scheduler-rootable heap object when the process yields or parks. No
@@ -254,7 +252,7 @@ newer objects stays until a collection.
 </ol>
 
 <p>One-line summary: <em>join-point-style native continuations plus CPR-style
-field return plus TRMC-style list-tail context, lifted into a typed dispatch
+field return plus open-field result delivery for constructor tails, lifted into a typed dispatch
 plan and run on fz's preemptive actor runtime.</em></p>
 
 <h2>The full breakdown</h2>
@@ -347,7 +345,7 @@ yield edge is taken.</p>
   </thead>
   <tbody>
     <tr><td class="term">partition tail recursion</td><td>native Tail-CC <code>return_call</code></td><td class="note">constant stack</td></tr>
-    <tr><td class="term">append body recursion</td><td>child call plus pending cons continuation</td><td class="note">pending work remains</td></tr>
+    <tr><td class="term">append body recursion</td><td>tail call that fills the caller's open list tail</td><td class="note">constant stack</td></tr>
     <tr><td class="term">qsort recursive sort</td><td>native call chain plus continuation frames on the heap</td><td class="note">scheduler absent on fast path</td></tr>
     <tr><td class="term">back-edge yield</td><td>heap closure rooted by scheduler</td><td class="note">stack intentionally abandoned</td></tr>
     <tr><td class="term">receive park</td><td>heap continuation/outcome closure</td><td class="note">process blocks</td></tr>
