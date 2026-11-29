@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-5bq.4",
     "fz-fzm"
   ],
   "created": "2026-11-29T22:37:22Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A tail call whose callee's result fits the caller's return layout stays a tail call",
   "type": "task",
-  "updated_at": "2026-11-29T23:42:24Z"
+  "updated_at": "2026-11-29T23:42:48Z"
 }

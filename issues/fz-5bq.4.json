@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9x7.79",
     "fz-sc8.354"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "JSON's specs say any only where OTP does",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:47Z"
+  "updated_at": "2026-11-29T23:42:48Z"
 }
