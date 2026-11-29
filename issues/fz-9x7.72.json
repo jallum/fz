@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T17:03:26Z",
-  "description": "Found by GC while hand-testing fz-9x7.70 (PR #1163, 2026-11-29).\n\nObservation: a release fz2 from #1163 linked against the develop archive from 53982a08d (which lacks fz_aot_check_layout) exits 139 on macOS, not a link error. -Wl,-undefined,dynamic_lookup binds any missing runtime symbol to address 0, so the first call faults: an unexplained SIGSEGV. On Linux the same pairing fails at link.\n\nProposed shape (GC): pass -U _name for each user extern symbol only, and drop dynamic_lookup, so runtime symbols must resolve at link.\n\nDone when: linking a program against a runtime archive missing a symbol it calls fails at link on macOS with the symbol named, as on Linux; user externs resolved at load still work.\n\nBoard search (dynamic_lookup, fingerprint): no match. Owner: GC.",
+  "description": "Found by GC while hand-testing fz-9x7.70 (PR #1163, 2026-11-29).\n\nObservation: a release fz2 from #1163 linked against the develop archive from 53982a08d (which lacks fz_aot_check_layout) exits 139 on macOS, not a link error. -Wl,-undefined,dynamic_lookup binds any missing runtime symbol to address 0, so the first call faults: an unexplained SIGSEGV. On Linux the same pairing fails at link.\n\nProposed shape (GC): pass -U _name for each user extern symbol only, and drop dynamic_lookup, so runtime symbols must resolve at link.\n\nDone when: linking a program against a runtime archive missing a symbol it calls fails at link on macOS with the symbol named, as on Linux; user externs resolved at load still work.\n\nBoard search (dynamic_lookup, fingerprint): no match. Owner: GC.\n\nSecond witness (Bugs and Cleanup, fz-sc8.342 research, 2026-11-29): a snapshot fz2 linked the worktree's live runtime archive, rebuilt from a prototype that deletes fz_map_from_kv; `nm -u` shows _fz_map_from_kv undefined, the link succeeded, and the AOT binary SIGSEGVed jumping to 0x0 (a clean develop build runs the same programs rc 0). Write-up: /Users/j5n/Workspace/fz-probes/s342/segv/README.md.",
   "id": "fz-9x7.72",
   "labels": [],
   "parent": "fz-9x7",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An AOT link on macOS fails when the runtime archive lacks a function the program calls",
   "type": "bug",
-  "updated_at": "2026-11-29T17:03:26Z"
+  "updated_at": "2026-11-29T17:40:28Z"
 }
