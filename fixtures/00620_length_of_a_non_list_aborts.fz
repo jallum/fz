@@ -2,10 +2,14 @@
 # purpose: "length/1 of a non-list aborts with ArgumentError and Elixir's message"
 # expect: abort
 # oracle: self
-# oracle.stamp: 4786cbfb2a6b14fa
+# oracle.stamp: 5e487fb3ab0dd61c
 #---
 defmodule Main do
-  def main(), do: length(:x)
+  # `x`, typed as one of the kinds of value a call may be given, so the call
+  # is made and fails at run time rather than being refused when compiled.
+  def v(x), do: Enum.at([x, 1, 1.5, "s", <<1::3>>, [1], {1}, %{}, self()], 0)
+
+  def main(), do: length(v(:x))
 end
 
 Main.main()

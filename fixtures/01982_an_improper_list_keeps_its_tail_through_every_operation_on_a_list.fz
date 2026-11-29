@@ -1,9 +1,13 @@
 #---
 # purpose: "a list whose last tail is not a list prints, matches, compares, hashes, measures, travels and survives collections as Elixir's does"
 # oracle: self
-# oracle.stamp: 75c763e317bf4666
+# oracle.stamp: 4ae5b97e8d55d604
 #---
 defmodule Main do
+  # `x`, typed as one of the kinds of value a call may be given, so the call
+  # is made and fails at run time rather than being refused when compiled.
+  def v(x), do: Enum.at([x, 1, 1.5, "s", <<1::3>>, [1], {1}, %{}, self()], 0)
+
   def t(x), do: [1 | x]
 
   def tail_plus_one(x) do
@@ -44,7 +48,7 @@ defmodule Main do
     IO.inspect(spread([0 | t(7)]))
 
     IO.inspect(length([1, 2]))
-    IO.inspect(try do length(t(2)) rescue ArgumentError -> :length_raised end)
+    IO.inspect(try do length(v(t(2))) rescue ArgumentError -> :length_raised end)
     IO.inspect(sized([1]))
     IO.inspect(sized(t(2)))
     IO.inspect(sized([]))

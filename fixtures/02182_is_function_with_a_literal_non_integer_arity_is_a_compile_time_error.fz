@@ -1,0 +1,6 @@
+#---
+# purpose: "is_function/2 with a literal arity that is not an integer is rejected at compile time as a spec violation, not left to abort at run time"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+def main(), do: is_function(fn x -> x end, :x)
