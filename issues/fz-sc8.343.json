@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T17:35:35Z",
+  "close_reason": "Merged as 2be1a27fd (#1146).",
   "created": "2026-11-29T11:55:18Z",
   "description": "Owner: Optimize. Found by Callables while staging the function-alignment bench arms.\n\nEvidence:\n- Three fz2 builds of the same p2 source, with the same fz2 (63603af53), give three different executables, differing in about 47,000 bytes.\n- The order of the _fz_fn_* functions is stable.\n- The order of the _fz_mid_flight_cont_fn_*_tail and _fz_back_edge_yield_* shims changes from build to build (188 lines of nm diff).\n- emit_mid_flight_cont_bodies (src/compiler2/native_codegen/driver.rs:780) iterates MidFlightContFnIds, a HashMap\u003c(u32, Vec\u003cMidFlightArgShape\u003e), _\u003e.\n\nEffect:\n- Everything placed after those shims lands at a different address on each build.\n- A bench A/B can therefore carry per-build layout luck. This bears on the p2/p3 rises on #1143/#1144.\n- Builds are not reproducible.\n\nNot yet checked: whether the hasher is seeded or the insertion order varies, and whether other emit loops iterate hash maps.\n\nDone when:\n- The shims are emitted in an order derived from the program (for example, the order they are first requested), with no sort added as a barrier.\n- Every other emit-order HashMap iteration in native_codegen is found and fixed the same way.\n- A test builds the same program three times and asserts the executables are byte-identical.",
   "id": "fz-sc8.343",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A native build is byte-identical from run to run",
   "type": "bug",
-  "updated_at": "2026-11-29T11:56:15Z"
+  "updated_at": "2026-11-29T17:35:35Z"
 }
