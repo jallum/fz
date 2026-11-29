@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.220.2"
+  ],
   "blocks": [],
   "created": "2026-11-29T14:34:26Z",
   "description": "Owner: Optimize. Approved by the user on the fz-sc8.220 page. Union types only. Stacks on A (fz-sc8.220.2).",
