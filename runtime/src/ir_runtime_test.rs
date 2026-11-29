@@ -2577,3 +2577,18 @@ fn a_stored_pair_of_the_unassigned_kind_spells_no_value() {
     }
     .value("fz_stored_ref");
 }
+
+/// A boolean parameter is a whole word: any nonzero word, not only 1, sets the
+/// flag, and the answer is the word the flag held before.
+#[test]
+fn trap_exit_reads_its_boolean_word_whole() {
+    with_process(|process| {
+        let process_ptr = process as *mut Process;
+        assert_eq!(fz_process_flag_trap_exit(process_ptr, 0), 0);
+        assert_eq!(fz_process_flag_trap_exit(process_ptr, 0x100), 0);
+        assert!(unsafe { &*process_ptr }.trap_exit);
+        assert_eq!(fz_process_flag_trap_exit(process_ptr, 2), 1);
+        assert_eq!(fz_process_flag_trap_exit(process_ptr, 0), 1);
+        assert!(!unsafe { &*process_ptr }.trap_exit);
+    });
+}

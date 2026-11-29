@@ -562,10 +562,21 @@ Binary    under "C": *const u8 to the bytes, no NUL guarantee (caller passes
 CString   under "C": *const u8 to the bytes with a guaranteed trailing NUL.
           Under "fz": the tagged value ref.
 Never     no return lane; returning is a runtime contract violation
+BinaryCursor  a parameter only: two integer words, the binary's reference word
+          and the bit position its view starts at (position 0 for a whole binary).
+          Spelled `binary_cursor`; `ExternTy::wire` names its two classes, and
+          `ExternLane::param_lanes` gives a lane to each.
 StoredValue  a parameter only: two integer words, the word a container stores
           for a value of any kind (a scalar's bits, or an object's address
           with its literal bit) and the value's kind. Spelled `stored_value`.
 ```
+
+A lane is a whole register: the caller passes and reads the full 64-bit word,
+and on x86_64 the bits above a narrower value are undefined. A Rust `bool`,
+`u8` or `u32` is therefore never a legal parameter or return type for an
+extern, except that `c_int` names the low 32 bits by declaration (the caller
+narrows an argument and sign-extends a result). A boolean parameter is a
+`u64` read as `value != 0`, and a boolean answer is a `u64` of 0 or 1. An extern declared `unit` returns `()`.
 
 A `stored_value` parameter is how a runtime helper takes a value of any kind
 without a box: `:maps.put` guards `is_map` and calls `fz_map_put(map,
