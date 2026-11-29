@@ -24645,7 +24645,24 @@ const ONE_ACTIVATION_KEYING_LAWS: &[(&str, &str, &str, usize)] = &[
          def main() do\n  dbg(walk({:go, [1, 2]}, 2))\n  dbg(walk({:go, [\"a\"]}, 2))\nend\n",
         2,
     ),
+    (
+        "a raise that decides nothing tells no atom it shows from another",
+        "Map.key_error/2",
+        RAISE_WITH_THREE_ATOMS,
+        1,
+    ),
+    (
+        "nor does a body that only hands the atom on to such a raise",
+        "pick/2",
+        RAISE_WITH_THREE_ATOMS,
+        1,
+    ),
 ];
+
+const RAISE_WITH_THREE_ATOMS: &str = "def pick(n, key) do\n\
+     \x20 if n > 100, do: Map.key_error(%{}, key), else: n\n\
+     end\n\
+     def main() do\n  dbg(pick(1, :a))\n  dbg(pick(2, :b))\n  dbg(pick(3, :c))\nend\n";
 
 /// The number of executables of the function labelled `label` that the program
 /// settles to, one per activation key.

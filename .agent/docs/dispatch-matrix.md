@@ -1363,8 +1363,12 @@ receiver type reaches beyond every implementation carries a `LastResort`
 the plan tests the receiver even where one implementation is left, and a miss
 raises it on every path. A receiver that overlaps no implementation has no arm
 at all: its plan is the fail node alone, and the plan charges the inputs its
-last resort shows to the input demand as `Whole`, so the receiver reaches the
-raise. A callsite plan with no last resort belongs to a
+last resort shows to the input demand as `Class`, so the receiver reaches the
+raise. A plan with no outcome decides nothing, so the raise needs the value but
+no literal it shows tells one meaning of the body from another: callers that
+raise with different atoms (`Map.key_error/2` given `:a`, `:b`, `:c`) share one
+activation. A plan with outcomes charges what its last resort shows as `Whole`,
+because the outcomes bind parts of that subject and the key must keep them. A callsite plan with no last resort belongs to a
 closure callsite or to a protocol call whose implementations cover the receiver;
 its `Fail` node lowers to `Term::Unreachable` in native code and is an internal
 error in the interpreter. There is no residual protocol-stub outcome in the

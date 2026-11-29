@@ -1158,15 +1158,23 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             .map_err(PatternDispatchError::Compile)?
             .graph;
         // Raising the last resort reads the inputs it shows, whether or not
-        // any test did.
+        // any test did. A plan with no outcome decides nothing, so no atom it
+        // shows can change what the body does: it needs the value, not which
+        // literal it is. Where outcomes exist, the shown subject is one the
+        // outcomes also bind, and the key keeps it whole.
         let raised = self.last_resort.as_ref().map_or(0, LastResort::consumed_inputs);
         debug_assert!(
             raised <= self.input_count,
             "a last resort that consumes {raised} inputs was given a plan of {} inputs",
             self.input_count
         );
+        let shown = if self.outcomes.is_empty() {
+            DispatchDemand::Class
+        } else {
+            DispatchDemand::Whole
+        };
         for demand in graph.input_demand.iter_mut().take(raised) {
-            demand.join_assign(DispatchDemand::Whole);
+            demand.join_assign(shown.clone());
         }
         let proven_tuple_arities = (0..self.input_count)
             .map(|ordinal| graph.proven_input_arity(ordinal as u32))
