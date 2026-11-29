@@ -33,7 +33,7 @@ use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstri
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
 use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
-use crate::heap::{AllocStat, MapPart, StubSite, closure_capture_ref, list_head_ref, list_tail_ref};
+use crate::heap::{AllocStat, MapPart, PairListFault, StubSite, closure_capture_ref, list_head_ref, list_tail_ref};
 use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
 use crate::process::Process;
@@ -2233,19 +2233,26 @@ pub extern "C" fn fz_map_put(
     )
 }
 
+/// `:maps.from_list/1`: the map of a list of `{key, value}` pairs, or the atom
+/// naming why the value is not one (`not_a_list`, `not_a_proper_list`,
+/// `not_a_pair`), for the library to raise as OTP words it.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_map_from_kv(process: *mut Process, keys_ref_word: u64, values_ref_word: u64) -> u64 {
-    let mut keys = any_value_ref_from_word(keys_ref_word, "fz_map_from_kv keys");
-    let mut values = any_value_ref_from_word(values_ref_word, "fz_map_from_kv values");
-    let mut entries: Vec<(AnyValueRef, AnyValueRef)> = Vec::new();
-    while !keys.is_empty_list() {
-        let key = list_head_ref(keys).expect("fz_map_from_kv key");
-        let value = list_head_ref(values).expect("fz_map_from_kv value");
-        entries.push((key, value));
-        keys = list_tail_ref(keys).expect("fz_map_from_kv keys tail");
-        values = list_tail_ref(values).expect("fz_map_from_kv values tail");
+pub extern "C" fn fz_map_from_list(process: *mut Process, list_word: u64, list_kind: u64) -> u64 {
+    let list = Stored {
+        word: list_word,
+        kind: list_kind,
+    };
+    match (unsafe { &mut *process }).heap.alloc_map_from_pairs(list) {
+        Ok(bits) => map_ref_word_from_bits(bits),
+        Err(fault) => {
+            let name = match fault {
+                PairListFault::NotAList => "not_a_list",
+                PairListFault::NotAProperList => "not_a_proper_list",
+                PairListFault::NotAPair => "not_a_pair",
+            };
+            AnyValueRef::atom(process_atom_id(process, name)).raw_word()
+        }
     }
-    map_ref_word_from_bits((unsafe { &mut *process }).heap.alloc_map_refs_bits(&entries))
 }
 
 /// `Map.put` with an ATOM value, taking the atom as a tagged ref.

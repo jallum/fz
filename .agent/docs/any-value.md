@@ -1124,7 +1124,7 @@ that differ order as unsigned integers exactly as their names order.
 
 `Heap::map_layout` answers `MapLayout::Trie` for a root. A map of more than 32
 entries is always a trie and a map of 32 or fewer is always a flat array:
-`alloc_map_slots`, `alloc_map_refs_bits`, `fz_map_from_kv` and the destination
+`alloc_map_slots`, `alloc_map_refs_bits`, `alloc_map_from_pairs` and the destination
 freeze and publish make a trie when more than 32 entries result, a put of a new
 key on a flat map of 32 entries makes one (`map_put_entry`), and a delete on a
 trie of 33 entries makes the flat array (`trie_delete`). Debug builds assert

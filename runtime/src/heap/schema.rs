@@ -215,6 +215,7 @@ pub struct SchemaRegistry {
     map_keys: Vec<Option<Vec<StructKey>>>,
     headers: Vec<u64>,
     ids: HashMap<SchemaIdentity, u32>,
+    pair: Option<u32>,
 }
 
 impl SchemaRegistry {
@@ -224,6 +225,7 @@ impl SchemaRegistry {
             map_keys: Vec::new(),
             headers: Vec::new(),
             ids: HashMap::new(),
+            pair: None,
         }
     }
 
@@ -233,6 +235,9 @@ impl SchemaRegistry {
             return id;
         }
         let id = self.schemas.len() as u32;
+        if schema.identity == SchemaIdentity::Tuple(2) {
+            self.pair = Some(id);
+        }
         self.ids.insert(schema.identity.clone(), id);
         self.map_keys.push(schema.map_keys());
         self.headers.push(schema.struct_header(id));
@@ -245,6 +250,15 @@ impl SchemaRegistry {
         match self.ids.get(&SchemaIdentity::Tuple(arity)) {
             Some(&id) => id,
             None => self.register(Schema::tuple_of_arity(arity)),
+        }
+    }
+
+    /// The schema of 2-tuples, which `{key, value}` pair lists ask for on every
+    /// call: answered without a lookup once registered.
+    pub fn pair(&mut self) -> u32 {
+        match self.pair {
+            Some(id) => id,
+            None => self.tuple(2),
         }
     }
 

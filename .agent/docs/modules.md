@@ -273,11 +273,25 @@ raises. `List.to_string/1` is built on it (`01959`).
 `keys/1` and `values/1` are each a single runtime walk of the map's entries;
 `put/3` is the extern `fz_map_put`, in OTP's argument order
 (`put(key, value, map)`); `from_list/1` builds through the extern
-`fz_map_from_kv` (the last pair for a key wins); and `merge/2` is
+`fz_map_from_list` in one call (`Heap::alloc_map_from_pairs`,
+`runtime/src/heap/map_from_pairs.rs`); and `merge/2` is
 `from_list(to_list(a) ++ to_list(b))`. Each of `to_list/1`, `keys/1`,
 `values/1`, `put/3`, `merge/2` and `iterator/1` raises `BadMapError` for a
 non-map, behind an `is_map` guard (`merge/2` names the first argument that is
 none).
+
+`from_list/1` is OTP's `maps_from_list_1_helper` (`erl_map.c`): one pass checks
+and counts the list, then the map is allocated once at its final size. Up to 32
+pairs are sorted in a stack array and written as a flat map, with no malloc; more
+are placed by key hash into a trie. A key repeated takes the value of its last
+pair. The check happens before any element is judged, as in OTP, so a bad
+element of an improper list reports the list: a non-list raises `ArgumentError`
+"errors were found at the given arguments: 1st argument: not a list" (catch
+sees `:badarg`), a list that does not end in `[]` "not a proper list", and a
+proper list holding a non-pair a bare "argument error"
+(`02173_a_list_with_a_non_pair_element_is_a_bad_argument_to_from_list_and_map_new_for_catch_and_rescue.fz`).
+`Map.new/1` is `:maps.from_list/1`. A pair is any 2-tuple, however built
+(`02260_a_two_tuple_is_a_pair_to_from_list_however_it_was_built.fz`).
 
 `iterator/1`, `next/1` and `fold/3` are `maps.erl`'s clauses. An iterator is
 the improper list `[0 | map]`: the number of entries gone past and the map.

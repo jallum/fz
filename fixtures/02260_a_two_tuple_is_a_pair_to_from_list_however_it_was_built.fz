@@ -1,0 +1,50 @@
+#---
+# purpose: "a 2-tuple is a pair to `:maps.from_list/1` however it was built: a literal, put_elem, :erlang.setelement, list_to_tuple, a record, a zip, a received message, a map's own pairs, on all three paths"
+# oracle: self
+# oracle.stamp: 5cf8f63b0af578aa
+#---
+defmodule Main do
+  require Record
+  Record.defrecord(:rec, [:value])
+
+  def show(map), do: IO.inspect(Enum.sort(Map.to_list(map)))
+
+  def v(x), do: Enum.at([x, 1, :a], 0)
+
+  def main do
+    from_put = put_elem({:placeholder, :b}, 0, :a)
+    from_setelement = :erlang.setelement(2, {:c, :unset}, 3)
+    from_list = List.to_tuple([:d, 4])
+    from_erlang = :erlang.list_to_tuple([:e, 5])
+    from_record = rec(value: 9)
+    [from_zip] = Enum.zip([:i], [10])
+    [from_index] = Enum.with_index([:j], 11)
+    [from_map] = Map.to_list(%{k: 12})
+
+    pairs = [
+      from_put,
+      from_setelement,
+      from_list,
+      from_erlang,
+      from_record,
+      from_zip,
+      from_map
+    ]
+
+    show(:maps.from_list(pairs))
+    show(:maps.from_list([from_index]))
+    show(Map.new(pairs))
+
+    parent = self()
+    child = spawn(fn -> receive do {:pairs, got} -> send(parent, {:built, :maps.from_list(got)}) end end)
+    send(child, {:pairs, pairs})
+
+    receive do
+      {:built, map} -> show(map)
+    end
+
+    show(:maps.from_list(v(pairs)))
+  end
+end
+
+Main.main()

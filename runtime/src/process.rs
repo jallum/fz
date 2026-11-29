@@ -914,6 +914,17 @@ impl Node {
         self.cmp_atom_names(left_id, right_id)
     }
 
+    /// The first eight bytes of the atom's name as one big-endian word, which
+    /// orders two atoms whose prefixes differ as their names do.
+    pub fn atom_name_prefix(&self, id: u32) -> u64 {
+        *self
+            .atoms
+            .borrow()
+            .name_prefixes
+            .get(id as usize)
+            .expect("published atom must be registered")
+    }
+
     /// Order two atoms by their names. The stored name prefixes settle most
     /// pairs; the names are read only when the prefixes agree. Published
     /// values always name registered atoms.

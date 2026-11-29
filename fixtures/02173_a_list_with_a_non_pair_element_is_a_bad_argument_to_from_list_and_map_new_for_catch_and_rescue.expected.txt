@@ -1,0 +1,72 @@
+from_list of [1]
+{:error, :badarg}
+ArgumentError: argument error
+from_list of a pair then an integer
+{:error, :badarg}
+ArgumentError: argument error
+from_list of a 3-tuple
+{:error, :badarg}
+ArgumentError: argument error
+from_list of an improper list
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+from_list of a non-pair before an improper tail
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+from_list of a pair, a non-pair and an improper tail
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+from_list of pairs and an improper tail
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+from_list of an atom
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a list
+
+Map.new of [1]
+{:error, :badarg}
+ArgumentError: argument error
+Map.new of a pair then an integer
+{:error, :badarg}
+ArgumentError: argument error
+Map.new of a 3-tuple
+{:error, :badarg}
+ArgumentError: argument error
+Map.new of an improper list
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+Map.new of a non-pair before an improper tail
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+Map.new of a pair, a non-pair and an improper tail
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
+Map.new of pairs and an improper tail
+{:error, :badarg}
+ArgumentError: errors were found at the given arguments:
+
+  * 1st argument: not a proper list
+
