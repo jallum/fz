@@ -1412,8 +1412,24 @@ questions at that rung:
 built into the compiler binary configuration by `build.rs`. Ordinary builds use
 the exact archive recorded from the isolated Cargo `OUT_DIR`; they do not invoke
 Cargo or scan dependency archives. `FZ_AOT_RUNTIME_STATICLIB` may name an
-absolute, existing prebuilt archive for packaging outside that build tree. The
-caller owns target/profile ABI compatibility for an override.
+absolute, existing prebuilt archive for packaging outside that build tree.
+
+The compiler bakes `fz_runtime::layout_fingerprint::RUNTIME_LAYOUT_FINGERPRINT`
+into every AOT program, and the program's C `main` calls `fz_aot_check_layout`
+with it before any other runtime call. The fingerprint is a hash over every size
+and offset of the runtime that compiled code depends on: the `process_abi.rs`
+offsets, `heap::INLINE_ALLOC_LAYOUT` and `AGE_GRANULE_SHIFT`, the sizes of
+`Process` and `Heap`, and the sizes and field offsets of `ListCons`, `Stored`,
+`FzBsField`, `ReceiveSite` and `ReceiveClause`. A program linked with an archive
+whose fingerprint differs prints both fingerprints and the runtime's source
+directory, then exits 70. An archive that differs only in function bodies has
+the same fingerprint and links as before. A size or offset that codegen starts
+to read joins `BAKED_LAYOUT` in that module.
+
+The compiler records only the embedded archive's path, not its bytes. Rebuilding
+the tree rewrites the archive at that path, so a copy of `fz2` taken from a tree
+links the tree's current archive; the layout check refuses it when the layout
+has moved since the copy was built.
 
 `build.rs` runs that Cargo build from the workspace under the same profile as
 the compiler, so `[profile.release.package.fz-runtime] codegen-units = 1` in the

@@ -29,6 +29,7 @@ use crate::exec_ctx::{Argv, ExecCtx};
 use crate::exit_signal::exit_hook;
 use crate::function_denotation::decode_closure_denotations;
 use crate::heap::{Schema, SchemaRegistry, pool_outstanding_blocks};
+use crate::layout_fingerprint::layout_mismatch;
 use crate::link::{link_hook, unlink_hook};
 use crate::monitor::{demonitor_hook, monitor_hook};
 use crate::output::{OutputSink as _, STDOUT_OUTPUT};
@@ -296,6 +297,21 @@ fn parse_named_schema_blob(blob: *const u8, len: u32) -> Vec<(crate::module_name
     }
     reader.finish();
     out
+}
+
+/// Exit status of a program linked with a runtime whose layout is not the one
+/// it was compiled for: `EX_SOFTWARE`, an internal software error.
+const LAYOUT_MISMATCH_EXIT: i32 = 70;
+
+/// The C `main`'s first call: refuse to run when the runtime this program is
+/// linked with is laid out differently from the one it was compiled for.
+/// Compiled code would otherwise read and write the wrong fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_aot_check_layout(compiled: u64) {
+    if let Some(message) = layout_mismatch(compiled) {
+        eprintln!("{message}");
+        std::process::exit(LAYOUT_MISMATCH_EXIT);
+    }
 }
 
 /// AOT setup: create the main Process, register it in the AOT task table,
