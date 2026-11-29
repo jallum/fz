@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:54:28Z",
+  "description": "Regression on develop a96faaa33 (fz-5bq.2, #1170), found by JSON while re-benching fz-mue.155, 2026-11-29. Reported by JSON; not reproduced by me.\n\nRepro: Enum.reduce(JSON.decode!(\"[{\\\"a\\\":1}]\"), 0, fn m, a -\u003e a + map_size(m) end)\nElixir prints 1. Develop 725bbbf0f compiled it. a96faaa33 refuses it with spec/violation on map_size({any, any}).\nJSON's reading: #1170's @spec map_size(map) meets Enum.reduce's map-enumerable path, which instantiates the closure with {any, any}. That path cannot occur for this value (it is a list), but its refusal stands. Literal lists of maps and Enum.map are not affected.\n\nRule in play: the user's \"refuse on proof\" (fz-qbh): a call is refused when no value its argument can hold fits the @spec. The closure body is checked on a path no value reaches.\nFirst step: establish whether the instantiation is a real path (a dispatch arm of Enum.reduce the type does not rule out) or a dead one, and which rule should drop it: fz-sc8.341's verdict over every path into a clause, or qbh. Predict the trace first.\nDone when: the repro prints 1 on interp, run and build, proven by a fixture; and the cause is named. P1: a valid program is refused.\nBlocks: fz-mue.155's re-bench (JSON).\nOwner: Elixir Parity (5bq.2 and #1156 are its commits, and it is the spec steward).",
+  "id": "fz-5bq.12",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 1,
+  "status": "open",
+  "title": "A closure given to Enum.reduce over a decoded list of maps is not refused by map_size's spec",
+  "type": "bug",
+  "updated_at": "2026-11-29T20:54:28Z"
+}
