@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A callable wrapper whose return lane equals its member's delivers the member's return directly",
   "type": "task",
-  "updated_at": "2026-11-28T15:59:33Z"
+  "updated_at": "2026-11-29T03:51:12Z"
 }
