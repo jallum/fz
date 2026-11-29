@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.45.2"
+  ],
   "blocks": [],
   "created": "2026-11-29T02:44:34Z",
   "description": "Proposed by Callables (2026-11-28) from the fz-9x7.45.2 (C1, #1122) instruction ledger, filed by the Coordinator. Measured on aarch64 AOT steady-state loops: `inc` runs 59 instructions per element against a minimum of about 21, `chain` 48 against about 23. Full sequences: /Users/j5n/Workspace/fz-45.2/c1/gap.md.\n\nGap (gap.md section 1, inc): a nil test on a parameter typed list costs 11 instructions. A kind test (\"is it a list\") and a value test (\"is it the empty list\") are each materialised as a boolean with cset, then ANDed and tested.\nMinimum: the parameter's type proves the kind, so the kind test goes away. The test is `cmp x20, x_nil; b.eq`, with the nil constant hoisted to the loop preheader.\nRelated: fz-yh5.35 (closed, \"A clause's [] test is one bit test\") fixed this 11-instruction shape in clause dispatch. This site still emits it. The first step is to find why yh5.35's rule does not reach it, so that one rule decides every [] test.\nDone when: the inc loop's nil test is the minimum sequence, pinned by a codegen test over the objdump.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A nil test on a typed-list parameter is one compare",
   "type": "task",
-  "updated_at": "2026-11-29T02:44:34Z"
+  "updated_at": "2026-11-29T02:44:35Z"
 }
