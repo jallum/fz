@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-sc8.359"
+    "fz-sc8.359",
+    "fz-sc8.360"
   ],
   "blocks": [
     "fz-5bq.4"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A Stream.map chain whose stages have different domains compiles: each stage sees only its predecessor's output",
   "type": "bug",
-  "updated_at": "2026-11-29T23:13:54Z"
+  "updated_at": "2026-11-29T23:13:57Z"
 }
