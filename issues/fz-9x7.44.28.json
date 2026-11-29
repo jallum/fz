@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T15:37:45Z",
+  "close_reason": "Folded into fz-sc8.192.27: the same dead mov that .27 removes.",
   "created": "2026-11-29T10:29:04Z",
   "description": "Owner: Callables. A leftover from the fz-9x7.44.21/.22 page's map_size ledger (ESqW4wEfs1eLM5ntyvtniG).\n\nThe emitted map_size sequence contains a register copy whose result is never read.\n\nDone when: the copy is gone at its source (not peepholed), and the disassembly pin is lowered.",
   "id": "fz-9x7.44.28",
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "map_size's sequence has no dead register copy",
   "type": "task",
-  "updated_at": "2026-11-29T10:29:04Z"
+  "updated_at": "2026-11-29T15:37:45Z"
 }
