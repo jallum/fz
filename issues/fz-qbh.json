@@ -1,6 +1,8 @@
 {
   "assignee": "JSON",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.351"
+  ],
   "blocks": [],
   "created": "2026-11-14T14:01:10Z",
   "description": "Owner: JSON.\n\n## Rule (user, 2026-11-29): externs should not admit on overlap.\n- An extern call is admitted only when the whole argument type fits the parameter. This is develop's rule (admits_instantiated_clause / column_is_admitted, src/compiler2/contract.rs).\n- An ordinary function call is refused only when no value its argument can hold fits the @spec (disjoint or empty). Otherwise it runs to Elixir's run-time result. develop already does this.\n- So develop already implements the rule, and no admission code changes. #1178, which let externs admit on overlap, is closed unmerged.\n- This replaces the earlier 2026-11-29 page decision (externs share the overlap rule) and the 11-27 and 11-14 rules before it.\n\n## What remains: prove more, rather than admit more\nThe motivating witness, `[cp | _] = :unicode_util.cp(rest); Integer.to_string(cp)` (fz-otp-json/probes/mue9/cp_head_is_int.fz), is refused only because fz types cp's head as `int | binary`. The head is always an integer. Two type-precision defects lose that:\n- fz-sc8.351 (Binary Handling): a proper list keeps its cells' positions. lib/unicode_util.fz:59 `[c, t | r]`.\n- fz-sc8.353 (fz-engine): a guard on part of a pattern narrows the whole bound value. lib/unicode_util.fz:45 `cp([c | _] = l) when is_integer(c), do: l`.\n\nDone when both land, and cp_head_is_int.fz compiles under the strict extern rule and prints 123 on interp, run and build, as Elixir does.\n\n## Open: the partly-outside signal (user, 2026-11-29)\nSaying nothing when fz knows part of an argument falls outside a spec copies Elixir's limit: Elixir is silent because its inferred types are mostly dynamic(). Once fz-sc8.351 and .353 land, re-measure the warning variants (spike: fz-otp-json/probes/qbh/, wall.diff, actual.w*) and sort each remaining warning into fz imprecision or a real partial overlap. The signal's form goes back to the user.",
@@ -16,5 +18,5 @@
   "status": "in_progress",
   "title": "A call's admission keeps what fz can prove: externs fit whole, functions refuse on proof",
   "type": "bug",
-  "updated_at": "2026-11-29T22:18:49Z"
+  "updated_at": "2026-11-29T22:18:58Z"
 }
