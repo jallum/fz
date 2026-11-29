@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.45.2"
+  ],
   "blocks": [],
   "created": "2026-11-29T02:44:39Z",
   "description": "Proposed by Callables (2026-11-28) from the fz-9x7.45.2 (C1, #1122) instruction ledger, filed by the Coordinator. Measured on aarch64 AOT steady-state loops: `inc` runs 59 instructions per element against a minimum of about 21, `chain` 48 against about 23. Full sequences: /Users/j5n/Workspace/fz-45.2/c1/gap.md.\n\nGap (gap.md section 8, inc): reading the matched cell's head and tail costs 8 instructions, as two loads plus re-tagging through extra registers. The loop also carries 3 `mov`s (x20/x24/x25 rotation).\nMinimum: `and; ldp; tbnz; orr`, which is 4. The loop carries 0 moves when each new value is produced in the register the loop head reads.\nRelated: fz-yh5.27 (closed) made these reads inline; this ticket is their pairing and register shape. fz-yh5.16 (open, \"a call step moves no value twice\") and fz-9x7.44.18 (open, \"read as two words\") are neighbours. The first step is to check whether either one already removes the loop moves.\nDone when: the inc loop's cell read and loop copies are the minimum sequence, pinned by a codegen test over the objdump.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Reading a cell's head and tail is one ldp, and the loop carries no copies",
   "type": "task",
-  "updated_at": "2026-11-29T02:44:39Z"
+  "updated_at": "2026-11-29T02:44:40Z"
 }
