@@ -10,6 +10,7 @@
     "fz-sc8.305",
     "fz-sc8.315"
   ],
+  "closed_at": "2026-11-29T03:28:20Z",
   "created": "2026-11-25T19:22:13Z",
   "description": "Proposed by JSON from the fz-mue.93 investigation (Coordinator filed, 2026-11-25). Evidence (/Users/j5n/Workspace/fz-otp-json/probes/mue93/FINDINGS.md): on a %{binary =\u003e value}, Map.keys, Map.get, Enum.map / for over the map (elements {any, any}) and a %{\"a\" =\u003e a} pattern all give any. Second of the two widenings that keep the distiller's to_string sites at any. Neighbours: fz-mue.59 (closed; map externs declare and trust their types) — this is the key/value half it did not carry through; fz-qbh (admission rule; collection-merged element types are dynamic(T)) governs admission, not this propagation. Done when: those operations on a typed map give its key and value types, pinned by a fixture, on every path.",
   "id": "fz-sc8.271",
@@ -22,8 +23,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Map.keys, Map.values and iteration over a map carry the map's key and value types",
   "type": "feature",
-  "updated_at": "2026-11-29T01:28:09Z"
+  "updated_at": "2026-11-29T03:28:20Z"
 }
