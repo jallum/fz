@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-29T04:27:14Z",
   "description": "Files: lib/enum.fz (57), lib/enumerable.fz (4), lib/stream.fz (2).\n\nThe rule and the done-when are in the parent epic.",
   "id": "fz-5bq.3",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Enum and Enumerable specs say any only where Elixir does",
   "type": "bug",
-  "updated_at": "2026-11-29T04:27:14Z"
+  "updated_at": "2026-11-29T23:42:33Z"
 }
