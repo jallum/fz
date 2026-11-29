@@ -274,7 +274,9 @@ raises. `List.to_string/1` is built on it (`01959`).
 `put/3` is the extern `fz_map_put`, in OTP's argument order
 (`put(key, value, map)`); `from_list/1` builds through the extern
 `fz_map_from_kv` (the last pair for a key wins); and `merge/2` is
-`from_list(to_list(a) ++ to_list(b))`. Each of `to_list/1`, `keys/1`,
+`from_list(to_list(a) ++ to_list(b))`. `from_list/1` raises `ArgumentError` (reason
+`:badarg`) for a non-pair element ("argument error"), an improper tail ("not a proper
+list", checked before the elements) and a non-list ("not a list"). Each of `to_list/1`, `keys/1`,
 `values/1`, `put/3`, `merge/2` and `iterator/1` raises `BadMapError` for a
 non-map, behind an `is_map` guard (`merge/2` names the first argument that is
 none).

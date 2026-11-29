@@ -257,7 +257,9 @@ defmodule :maps do
 
   @doc """
   Builds a map from a list of `{key, value}` pairs. When a key repeats, the
-  last pair wins.
+  last pair wins. A non-pair element raises `ArgumentError` "argument error", an
+  improper tail "not a proper list" (checked before the elements, as OTP does),
+  and a non-list "not a list".
 
   ## Examples
 
@@ -266,13 +268,18 @@ defmodule :maps do
 
   """
   @spec from_list([{any, any}]) :: map
-  def from_list(pairs), do: build(pairs, [], [])
+  def from_list(pairs) when is_list(pairs), raises: ArgumentError, reason: :badarg, do: build(pairs, [], [])
 
   # Splits the pair list into parallel key and value lists, which is what the
-  # one-allocation builder takes.
-  @spec build([{a, b}], [a], [b]) :: map when a: var, b: var
+  # one-allocation builder takes. A non-pair element replaces the key list with
+  # `:bad`, so the walk still reaches the end: a proper end is "argument error",
+  # an improper tail is "not a proper list".
+  @spec build([{a, b}], [a] | :bad, [b]) :: map when a: var, b: var
+  defp build([], :bad, _vs), do: __raise__(%ArgumentError{message: "argument error"}, :badarg)
   defp build([], ks, vs), do: fz_map_from_kv(:lists.reverse(ks, []), :lists.reverse(vs, []))
-  defp build([{k, v} | t], ks, vs), do: build(t, [k | ks], [v | vs])
+  defp build([{k, v} | t], ks, vs) when is_list(ks), do: build(t, [k | ks], [v | vs])
+  defp build([_ | t], _ks, vs), do: build(t, :bad, vs)
+  defp build(_, _ks, _vs), do: Kernel.__badarg__("not a proper list")
 
   extern "fz" defp fz_map_from_kv(list, list) :: map
 end
