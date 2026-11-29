@@ -1,6 +1,12 @@
 //! A guard that does arithmetic over operands of mixed number lanes answers as
 //! Elixir does, on the interpreter, the JIT and the AOT build.
 //!
+//! The programs are independent, so the test compiles them as one: each becomes
+//! a module of a single source whose `main` calls every module's `main` in
+//! table order, and each program prints exactly one line. The source is built
+//! and run on each path once, not 296 times, and a line that differs from
+//! Elixir's names its program.
+//!
 //! `tests/guard_matrix/programs.json` holds every generated program and the
 //! list Elixir prints for it. Each program is an entry guard or a receive guard
 //! over one arithmetic operator and one pair of operand kinds (integer, float,
@@ -11,14 +17,12 @@
 //!     python3 tests/guard_matrix/generate.py tests/guard_matrix/programs.json
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Mutex;
 
-const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
+#[path = "support/every_door.rs"]
+mod every_door;
+use every_door::on_every_door;
+
 const TABLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/guard_matrix/programs.json");
-const SCRATCH: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/guard_matrix");
-const WORKERS: usize = 4;
 
 struct Program {
     name: String,
@@ -48,79 +52,71 @@ fn programs() -> Vec<Program> {
         .collect()
 }
 
-fn stdout_or_failure(command: &mut Command) -> String {
-    let output = command.output().expect("run fz2");
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if output.status.success() {
-        return stdout;
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let first = stderr.lines().find(|line| !line.trim().is_empty()).unwrap_or("");
-    format!("{} stdout={stdout:?} stderr={first:?}", output.status)
+/// `add_int_lit_int_entry` names the module `AddIntLitIntEntry` and
+/// `neg_int_-_entry` names `NegIntEntry` (any other character is a word break), so a compile
+/// diagnostic in the combined source names the program it is about.
+fn module_name(program: &Program) -> String {
+    program
+        .name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut letters = word.chars();
+            letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
-/// What each of the three paths printed for the program, in path order.
-fn answers(directory: &Path, program: &Program) -> [(&'static str, String); 3] {
-    fs::create_dir_all(directory).expect("create the program directory");
-    let source = directory.join("program.fz");
-    fs::write(&source, &program.source).expect("write the program");
-    let binary = directory.join("program.bin");
-    let built = Command::new(FZ2_BIN)
-        .args(["build", "-o"])
-        .arg(&binary)
-        .arg(&source)
-        .output()
-        .expect("run fz2 build");
-    let build = if built.status.success() {
-        stdout_or_failure(&mut Command::new(&binary))
-    } else {
-        let stderr = String::from_utf8_lossy(&built.stderr);
-        format!("build failed: {}", stderr.lines().next().unwrap_or(""))
-    };
-    [
-        (
-            "interp",
-            stdout_or_failure(Command::new(FZ2_BIN).arg("interp").arg(&source)),
-        ),
-        ("run", stdout_or_failure(Command::new(FZ2_BIN).arg("run").arg(&source))),
-        ("build", build),
-    ]
-}
-
-fn mismatches(program: &Program) -> Vec<String> {
-    let directory: PathBuf = Path::new(SCRATCH).join(&program.name);
-    let found = answers(&directory, program)
-        .into_iter()
-        .filter(|(_, got)| *got != program.expected)
-        .map(|(path, got)| format!("{} via {path}: Elixir {}, fz {got}", program.name, program.expected))
+/// Every program as a module, and a `main` that runs them in order.
+fn combined_source(programs: &[Program]) -> String {
+    let modules: String = programs
+        .iter()
+        .map(|program| {
+            let body: String = program.source.lines().map(|line| format!("  {line}\n")).collect();
+            format!("defmodule {} do\n{body}end\n", module_name(program))
+        })
         .collect();
-    let _ = fs::remove_dir_all(&directory);
-    found
+    let calls: String = programs
+        .iter()
+        .map(|program| format!("  {}.main()\n", module_name(program)))
+        .collect();
+    format!("{modules}def main() do\n{calls}end\n")
+}
+
+/// The programs whose line differs from Elixir's, for one path.
+fn mismatches(programs: &[Program], path: &str, output: &std::process::Output) -> Vec<String> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    if !output.status.success() || lines.len() != programs.len() {
+        return vec![format!(
+            "{path}: {} with {} lines for {} programs; stderr: {}",
+            output.status,
+            lines.len(),
+            programs.len(),
+            String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("")
+        )];
+    }
+    programs
+        .iter()
+        .zip(lines)
+        .filter(|(program, got)| program.expected != **got)
+        .map(|(program, got)| format!("{} via {path}: Elixir {}, fz {got}", program.name, program.expected))
+        .collect()
 }
 
 #[test]
 fn mixed_lane_guard_arithmetic_answers_as_elixir_does_on_every_path() {
     let programs = programs();
     assert_eq!(programs.len(), 296, "the table holds every generated program");
-    let next = Mutex::new(0usize);
-    let failures = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..WORKERS {
-            scope.spawn(|| {
-                loop {
-                    let index = {
-                        let mut next = next.lock().unwrap();
-                        *next += 1;
-                        *next - 1
-                    };
-                    let Some(program) = programs.get(index) else { return };
-                    let found = mismatches(program);
-                    failures.lock().unwrap().extend(found);
-                }
-            });
-        }
-    });
-    let mut failures = failures.into_inner().unwrap();
+    let modules: std::collections::BTreeSet<String> = programs.iter().map(module_name).collect();
+    assert_eq!(modules.len(), programs.len(), "every program names its own module");
+    let mut failures: Vec<String> = on_every_door(&combined_source(&programs), None)
+        .iter()
+        .flat_map(|(path, output)| mismatches(&programs, path, output))
+        .collect();
     failures.sort();
     assert!(
         failures.is_empty(),

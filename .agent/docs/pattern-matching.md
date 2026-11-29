@@ -765,7 +765,9 @@ are never emitted for a value that is not a list.
 `tests/guard_matrix_test.rs` runs 296 generated mixed-lane guard programs
 (`tests/guard_matrix/programs.json`, with Elixir's answers recorded in it) on the
 interpreter, the JIT and AOT; `tests/guard_matrix/generate.py` regenerates the
-table, and the test's doc gives the command.
+table, and the test's doc gives the command. The programs are compiled as one
+source (one module each, one `main` calling them in table order), so each path
+compiles once, not 296 times.
 
 An extern whose return is `none` fails the guard and is not called. That is
 decided by the declared return, not by a name: `Kernel.raise/2` reaches
