@@ -7,7 +7,7 @@
 //! runtime helper calls remain an implementation detail behind those methods.
 
 use super::list_cell::{self, ListShape};
-use super::recipe::{emit_box, emit_object};
+use super::recipe::{constant_of, emit_box, emit_object};
 use super::type_pred::{AdmittedKinds, ShareClass};
 use super::*;
 use crate::fast_hash::HashMap;
@@ -1197,10 +1197,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         stored_parts(self, value)
     }
 
-    /// The ref a stored pair spells; a number is boxed.
     fn stored_ref(&mut self, word: ir::Value, kind: ir::Value) -> ir::Value {
         let process = self.process_arg();
-        runtime_call1!(self, fz_stored_ref, [process, word, kind])
+        stored_ref_of(self, process, word, kind)
     }
 
     /// Materialize a value as an ABI `AnyValueRef` word. Cache-bearing:
@@ -1324,4 +1323,62 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             _ => out.push(self.coerce_binding_to(binding, to)),
         }
     }
+}
+
+/// The ref a stored pair spells. A kind whose ref is its word under its kind
+/// bits (`ValueKind::packs_into_ref`) is made by pure instructions that a
+/// repeated use of one pair shares. Every other kind goes to the runtime, which
+/// boxes a number and refuses a kind that spells no value. A kind known when
+/// compiling takes one arm outright.
+pub(crate) fn stored_ref_of<C: RuntimeCaller>(
+    caller: &mut C,
+    process: ir::Value,
+    word: ir::Value,
+    kind: ir::Value,
+) -> ir::Value {
+    let known = caller
+        .with_builder(|b| constant_of(b, kind))
+        .and_then(|tag| u8::try_from(tag).ok())
+        .and_then(ValueKind::new);
+    match known {
+        Some(known) if known.packs_into_ref() => caller.with_builder(|b| stored_word_as_ref(b, word, kind)),
+        Some(_) => runtime_call1!(caller, fz_stored_ref, [process, word, kind]),
+        None => stored_ref_by_kind(caller, process, word, kind),
+    }
+}
+
+fn stored_word_as_ref(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> ir::Value {
+    let payload = payload_field(b, word);
+    ref_under_kind(b, payload, kind)
+}
+
+fn stored_ref_by_kind<C: RuntimeCaller>(
+    caller: &mut C,
+    process: ir::Value,
+    word: ir::Value,
+    kind: ir::Value,
+) -> ir::Value {
+    let done = caller.with_builder(|b| {
+        let inline = stored_word_as_ref(b, word, kind);
+        let packs = kind_is_one_of(b, kind, ValueKind::packs_into_ref);
+        let box_blk = b.create_block();
+        let word_blk = b.create_block();
+        let done = b.create_block();
+        b.append_block_param(done, types::I64);
+        b.ins().brif(packs, word_blk, &[], box_blk, &[]);
+        b.switch_to_block(word_blk);
+        b.seal_block(word_blk);
+        b.ins().jump(done, &[BlockArg::Value(inline)]);
+        b.switch_to_block(box_blk);
+        b.seal_block(box_blk);
+        b.set_cold_block(box_blk);
+        done
+    });
+    let boxed_ref = runtime_call1!(caller, fz_stored_ref, [process, word, kind]);
+    caller.with_builder(|b| {
+        b.ins().jump(done, &[BlockArg::Value(boxed_ref)]);
+        b.switch_to_block(done);
+        b.seal_block(done);
+        b.block_params(done)[0]
+    })
 }

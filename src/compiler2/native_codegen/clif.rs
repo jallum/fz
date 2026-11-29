@@ -163,6 +163,15 @@ pub(crate) fn immediate_ref_word(b: &mut FunctionBuilder<'_>, raw: ir::Value, ki
     b.ins().bor_imm_u(raw, tag_word)
 }
 
+/// The ref word of an object address (with its literal bit) or an immediate's
+/// payload, under the kind `kind` names.
+pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, kind: ir::Value) -> ir::Value {
+    let kind_bits = b
+        .ins()
+        .ishl_imm_u(kind, i64::from(AnyValueRefPacking::current().tag_shift()));
+    b.ins().bor(address, kind_bits)
+}
+
 /// The kind of a ref word, in the low bits of an `I64`: the kind field with
 /// the literal bit dropped. The single reading of a word's kind.
 pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {

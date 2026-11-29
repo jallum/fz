@@ -150,6 +150,26 @@ impl ValueKind {
         matches!(self, Self::INT | Self::FLOAT | Self::REF)
     }
 
+    /// A kind whose ref is its payload word under its kind bits, made without
+    /// the heap: nil, the heap kinds a value takes, a pid and an atom. The
+    /// boxed scalars need a box; the destination, the unassigned kind and a
+    /// buffer holder name no value.
+    pub const fn packs_into_ref(self) -> bool {
+        matches!(
+            self,
+            Self::NULL
+                | Self::LIST
+                | Self::MAP
+                | Self::STRUCT
+                | Self::CLOSURE
+                | Self::BITSTRING
+                | Self::BINVIEW
+                | Self::RESOURCE
+                | Self::PID
+                | Self::ATOM
+        )
+    }
+
     /// A pid or a reference: one opaque word a value carries as a payload.
     pub const fn is_opaque_word(self) -> bool {
         matches!(self, Self::PID | Self::REF)

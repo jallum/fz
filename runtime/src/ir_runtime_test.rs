@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, EMPTY_LIST_BITS, SlotLayout, ValueKind, closure_size_for_count, heap_object_word,
-    list_addr_from_tagged, map_count, map_entry, struct_is_shared,
+    AnyValue, AnyValueRef, AnyValueRefPacking, EMPTY_LIST_BITS, SlotLayout, ValueKind, closure_size_for_count,
+    heap_object_word, list_addr_from_tagged, map_count, map_entry, struct_is_shared,
 };
 use crate::bits::{BINVIEW_BYTES, Bin};
 use crate::exec_ctx::Argv;
@@ -2514,4 +2514,63 @@ fn reading_a_key_of_a_value_that_is_not_a_map_panics() {
         let [key, kind] = stored(atom(process, "key"));
         map_read_impl(process, integer, key, kind, read_as::GET);
     });
+}
+
+/// Compiled code makes the ref of a kind that `packs_into_ref` itself, as its
+/// payload under its kind bits; the runtime must answer the same word, or the
+/// two spellings of one value would differ.
+#[test]
+fn fz_stored_ref_of_a_packing_kind_is_the_payload_under_its_kind_bits() {
+    let packing = AnyValueRefPacking::current();
+    let words = [
+        (ValueKind::NULL, 0),
+        (ValueKind::LIST, 0),
+        (ValueKind::LIST, 0x1000),
+        (ValueKind::MAP, 0x1000),
+        (ValueKind::STRUCT, 0x1000),
+        (ValueKind::CLOSURE, 0x1000),
+        (ValueKind::BITSTRING, 0x1000),
+        (ValueKind::BINVIEW, 0x1000),
+        (ValueKind::RESOURCE, 0x1000),
+        (ValueKind::PID, 7),
+        (ValueKind::ATOM, 5),
+    ];
+    let spelled: Vec<ValueKind> = words.iter().map(|(kind, _)| *kind).collect();
+    for tag in 0..=u8::MAX {
+        if let Some(kind) = ValueKind::new(tag) {
+            assert_eq!(kind.packs_into_ref(), spelled.contains(&kind), "{kind:?}");
+        }
+    }
+    with_process(|process| {
+        for (kind, word) in words {
+            let packed = (word & packing.payload_mask()) | u64::from(kind.tag()) << packing.tag_shift();
+            let made = fz_stored_ref(process, word, u64::from(kind.tag()));
+            assert_eq!(made, packed, "{kind:?}");
+        }
+    });
+}
+
+/// A kind that names no value is refused where `fz_stored_ref` reads the pair
+/// (the extern function itself aborts on the panic, which no test can catch).
+/// Compiled code sends every kind that does not pack there, so a corrupt kind
+/// is a loud failure, never a ref.
+#[test]
+#[should_panic(expected = "a destination is not a value")]
+fn a_stored_pair_of_a_destination_spells_no_value() {
+    Stored {
+        word: 0,
+        kind: u64::from(ValueKind::DESTINATION.tag()),
+    }
+    .value("fz_stored_ref");
+}
+
+/// The kind code no kind owns spells no value either.
+#[test]
+#[should_panic(expected = "names no kind")]
+fn a_stored_pair_of_the_unassigned_kind_spells_no_value() {
+    Stored {
+        word: 0,
+        kind: crate::any_value::TAG_UNASSIGNED,
+    }
+    .value("fz_stored_ref");
 }

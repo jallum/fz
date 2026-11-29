@@ -324,8 +324,7 @@ pub(super) fn head_ref(b: &mut FunctionBuilder<'_>, cell: ir::Value, link: ir::V
     let payload = payload_field(b, word);
     let boxed = kind_is_one_of(b, kind, ValueKind::is_boxed_scalar);
     let address = b.ins().select(boxed, cell, payload);
-    let kind_bits = b.ins().ishl_imm_u(kind, i64::from(packing.tag_shift()));
-    b.ins().bor(address, kind_bits)
+    ref_under_kind(b, address, kind)
 }
 
 impl Head {
