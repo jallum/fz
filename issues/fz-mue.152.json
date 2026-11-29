@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T00:30:16Z",
+  "description": "From: Coordinator (2026-11-28). fz-engine's census agent found these while probing small programs for fz-9zq.39; the Coordinator re-checked them against lib/.\n\nWhy: `:string.length/1` and `:string.next_grapheme/1` are unknown imports in fz, but OTP defines both. lib/erlang_string.fz defines only take/2,3,4 and next_codepoint/1. Elixir's String.length and String.next_grapheme exist in lib/string.fz, but the Erlang `:string` entry points do not.\n\nRelated: fz-mue.9 (closed: :string with take and next_codepoint), and fz-mue.113 (:string.trim).\n\nDone when: both are defined as faithful ports of OTP's string.erl, with results identical to OTP, including on an empty binary and on a multi-codepoint grapheme. A fixture runs on three paths with an Elixir oracle.",
+  "id": "fz-mue.152",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": ":string.length/1 and :string.next_grapheme/1 are defined, as in OTP",
+  "type": "feature",
+  "updated_at": "2026-11-29T00:30:16Z"
+}
