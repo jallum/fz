@@ -1,0 +1,47 @@
+#---
+# purpose: "an empty -> clause in case, receive, receive after, cond, try rescue, try catch and with else evaluates to nil and warns once at its ->"
+# oracle: self
+# oracle.stamp: b7fe943d08192539
+#---
+defmodule Main do
+  def main() do
+    IO.inspect(case 1 do
+      1 ->
+    end, label: "case")
+
+    send(self(), :msg)
+    IO.inspect(receive do
+      :msg ->
+    end, label: "receive")
+
+    IO.inspect(receive do
+      :never -> :unreachable
+    after
+      0 ->
+    end, label: "receive after")
+
+    IO.inspect(cond do
+      true ->
+    end, label: "cond")
+
+    IO.inspect(try do
+      raise "boom"
+    rescue
+      _ ->
+    end, label: "try rescue")
+
+    IO.inspect(try do
+      throw(:thrown)
+    catch
+      :thrown ->
+    end, label: "try catch")
+
+    IO.inspect(with {:ok, _} <- :error do
+      :unreachable
+    else
+      :error ->
+    end, label: "with else")
+  end
+end
+
+Main.main()

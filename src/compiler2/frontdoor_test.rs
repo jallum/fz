@@ -2373,3 +2373,39 @@ fn compiler2_frontdoor_reads_the_most_negative_integer_literal_only_when_negated
     assert!(error.msg.contains("too large"), "{}", error.msg);
     assert_eq!(error.span, crate::source::Span::new(version, 0, 19));
 }
+
+fn empty_clause_body_warning_starts(tel_source: &str) -> (Vec<String>, Vec<u32>) {
+    let tel = ConfiguredTelemetry::new();
+    let capture = crate::telemetry::Capture::new();
+    capture.install(&tel, &["fz", "diag"]);
+    let root = parse_quoted_program("empty_clause_body.fz", tel_source, &tel)
+        .expect("an empty clause body is not a syntax error");
+    let warnings = capture.find(&["fz", "diag", "warning"]);
+    let starts = warnings
+        .iter()
+        .map(|event| {
+            let diagnostic = event.diagnostic.as_ref().expect("a warning carries its diagnostic");
+            assert_eq!(diagnostic.code, crate::diag::codes::PARSE_EMPTY_CLAUSE_BODY);
+            assert_eq!(
+                diagnostic.message,
+                "an expression is always required on the right side of ->. Please provide a value after ->",
+            );
+            diagnostic.primary.span.start
+        })
+        .collect();
+    (quoted_shapes(&root), starts)
+}
+
+#[test]
+fn compiler2_frontdoor_reads_an_empty_clause_body_as_the_empty_block_and_warns_at_the_arrow() {
+    let (shapes, starts) = empty_clause_body_warning_starts("probe fn -> end\n");
+    assert_eq!(shapes, ["probe(fn(->([], __block__())))"]);
+    assert_eq!(starts, [9], "one warning, spanned on the `->`");
+}
+
+#[test]
+fn compiler2_frontdoor_warns_once_per_empty_clause_and_keeps_the_next_clause() {
+    let (shapes, starts) = empty_clause_body_warning_starts("probe fn 1 -> ; 2 -> :b end\n");
+    assert_eq!(shapes, ["probe(fn(->([1], __block__()), ->([2], :b)))"]);
+    assert_eq!(starts, [11], "only the empty first clause warns, at its `->`");
+}

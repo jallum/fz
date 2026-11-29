@@ -51,7 +51,14 @@ Compiler2 owns the active contract path:
   An extern that never returns writes `:: none` (the extern spelling table in
   `extern_contract.rs`).
 - `neg_integer`, `non_neg_integer` and `pos_integer` are `integer`, like
-  `byte`.
+  `byte`. A lib spec spells Elixir's or OTP's name even where fz builds the wider
+  `integer` (`map_size/1` and `length/1` answer `non_neg_integer`), so the spec
+  becomes exact when integer subranges exist (fz-mue.48).
+- A lib spec is at least as precise as Elixir's or OTP's, and tighter where fz
+  can prove more: the type predicates answer `true` or `false` by argument,
+  and `inspect/1` and `inspect/2` answer `utf8` where Elixir answers `String.t`,
+  because the runtime renders a Rust `String`. Where the reference has no
+  spec, the lib declares none, except that every lib `defp` declares its domain.
 - `number`, `char`, `charlist`, `timeout` and `struct` are `@type`s in the
   prelude (`lib/runtime.fz`), written as Elixir's typespec reference defines
   them; `char` is `integer` for the same reason `byte` is.

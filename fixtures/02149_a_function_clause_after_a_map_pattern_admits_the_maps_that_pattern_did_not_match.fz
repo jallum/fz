@@ -1,0 +1,22 @@
+#---
+# purpose: "a function clause that follows a map-pattern head is reached by non-maps and by maps without the key, and a call there whose spec takes a map is accepted because maps reach it"
+# oracle: self
+# oracle.stamp: 30795fadb559c8ad
+#---
+defmodule Main do
+  def v(x), do: Enum.at([x, 1, 1.5, "s", <<1::3>>, [1], {1}, %{}, self()], 0)
+
+  @spec size(map) :: integer
+  def size(m), do: map_size(m)
+
+  def classify(%{b: b}), do: {:b, b}
+  def classify(other), do: size(other)
+
+  def main() do
+    IO.inspect(classify(v(%{a: 1})))
+    IO.inspect(classify(v(%{b: 2})))
+    IO.inspect(classify(v(%{})))
+  end
+end
+
+Main.main()

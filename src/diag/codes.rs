@@ -9,6 +9,7 @@ pub use super::diagnostic::DiagCode;
 // ----- parser -----
 
 pub const PARSE_EXPECTED_TOKEN: DiagCode = DiagCode("parse/expected-token");
+pub const PARSE_EMPTY_CLAUSE_BODY: DiagCode = DiagCode("parse/empty-clause-body");
 pub const PARSE_DANGLING_FUNCTION_ATTR: DiagCode = DiagCode("parse/dangling-function-attr");
 pub const PARSE_INVALID_FUNCTION_DEFINITION: DiagCode = DiagCode("parse/invalid-function-definition");
 pub const PARSE_MIXED_FUNCTION_VISIBILITY: DiagCode = DiagCode("parse/mixed-function-visibility");

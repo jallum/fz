@@ -1,0 +1,42 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02263_an_empty_fn_clause_body_is_nil_and_each_spelling_of_it_warns_at_the_arrow.fz:3:20
+   |
+3 |     IO.inspect((fn -> end).(), label: "bare")
+   |                    ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02263_an_empty_fn_clause_body_is_nil_and_each_spelling_of_it_warns_at_the_arrow.fz:4:20
+   |
+4 |     IO.inspect((fn -> ; end).(), label: "semicolon")
+   |                    ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02263_an_empty_fn_clause_body_is_nil_and_each_spelling_of_it_warns_at_the_arrow.fz:5:20
+   |
+5 |     IO.inspect((fn ->
+   |                    ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02263_an_empty_fn_clause_body_is_nil_and_each_spelling_of_it_warns_at_the_arrow.fz:7:22
+   |
+7 |     IO.inspect((fn x -> end).(1), label: "param")
+   |                      ^^
+   |
+
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02263_an_empty_fn_clause_body_is_nil_and_each_spelling_of_it_warns_at_the_arrow.fz:8:33
+   |
+8 |     IO.inspect((fn x when x > 0 -> end).(1), label: "guard")
+   |                                 ^^
+   |
+
+warning[lower/unused-variable]: variable "x" is unused (if the variable is not meant to be used, prefix it with an underscore)
+  --> fixtures/02263_an_empty_fn_clause_body_is_nil_and_each_spelling_of_it_warns_at_the_arrow.fz:7:20
+   |
+7 |     IO.inspect((fn x -> end).(1), label: "param")
+   |                    ^
+   |
+

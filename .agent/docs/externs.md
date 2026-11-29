@@ -225,9 +225,9 @@ handler in the call's place or returns to the scheduler when the process
 failed (and traps when neither happened), and the interpreter runs its handler
 frame or ends the process. See [exceptions](exceptions.md).
 
-`Kernel.inspect/1` wraps a private `extern "fz" defp fz_inspect(stored_value) :: binary`,
+`Kernel.inspect/1` wraps a private `extern "fz" defp fz_inspect(stored_value) :: utf8`,
 which renders with Elixir's default options. `Kernel.inspect/2` wraps
-`fz_inspect_with(stored_value, keyword) :: binary`, whose second argument is the option
+`fz_inspect_with(stored_value, keyword) :: utf8`, whose second argument is the option
 keyword list; the physical export reads it for `limit:`, `printable_limit:` and `custom_options:` (`InspectOptions::from_options`)
 before it renders. The two are separate because `inspect/1` must stay a
 dispatch-pure helper (guard helpers such as `map_size/1` call it to word their

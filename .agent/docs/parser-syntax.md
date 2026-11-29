@@ -192,8 +192,7 @@ newline to guess intent.
   of `defmodule`, and a parenthesized group, which is `parse_do_section` ending
   at `)` so `(a; b)` is a `__block__` and `(a -> b)` is a clause list. A `;`
   is refused wherever an expression is still open: inside a list, tuple, map
-  or call arguments, after an operator, and an empty `fn` clause body
-  (`fn -> ; end`) is not accepted. The lexer is unchanged: `;` is `Tok::Semi`.
+  or call arguments and after an operator. The lexer is unchanged: `;` is `Tok::Semi`.
 
 - **Type attributes**: `@spec`, `@type`, `@typep` and `@opaque` carry their
   type expression as a token payload. Their names are ordinary identifiers;
@@ -394,6 +393,17 @@ expression, or when it opens with a parenthesis group followed by `when` or
 always a head, so a plain line before it keeps the head's own error. A line
 that is neither a body line nor a head is reported where it ends, and two
 clauses on one line are reported as a missing newline.
+
+An empty body is not an error. A `->` followed by a section terminator, by
+newlines then a terminator, or by a `;` then the next head or a terminator,
+has no expression after it. `parse_clause_body`, called from
+`parse_clause_list` and nowhere else, reads that as the empty `__block__` (the
+node an empty `do end` is, so it evaluates to `nil` on every path) and records
+the warning `parse/empty-clause-body` with Elixir's text, spanned on the
+`->`. The parser has no telemetry handle: it collects its warnings and
+`parse_quoted_program` emits them once parsing ends, so a warning is reported
+even when a later syntax error refuses the file. `1 ->` and a newline and then
+`2 -> :b` stays a syntax error, as in Elixir.
 
 ## A no-parens call's own comma is not always its own
 

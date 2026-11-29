@@ -53,13 +53,13 @@ defmodule Kernel do
 
   A container shows at most 100 elements and then `...`.
   """
-  @spec inspect(any) :: binary
+  @spec inspect(any) :: utf8
   # Calls the one-argument extern rather than `inspect/2`: guard helpers such
   # as `map_size/1` show a value in their failure message and must stay
   # dispatch-pure, which the option walk of `inspect/2` is not.
   def inspect(value), do: fz_inspect(value)
 
-  extern "fz" defp fz_inspect(stored_value) :: binary
+  extern "fz" defp fz_inspect(stored_value) :: utf8
 
   @doc """
   Returns `value` as the text Elixir's `inspect/2` gives it.
@@ -94,10 +94,10 @@ defmodule Kernel do
   `ArgumentError`, where Elixir ignores the key and fails only later on a bad
   limit.
   """
-  @spec inspect(any, keyword) :: binary
+  @spec inspect(any, keyword) :: utf8
   def inspect(value, opts), do: fz_inspect_with(value, checked_inspect_options(opts, opts))
 
-  @spec checked_inspect_options(any, any) :: any
+  @spec checked_inspect_options(keyword, keyword) :: keyword
   defp checked_inspect_options([], opts), do: opts
 
   defp checked_inspect_options([{:limit, :infinity} | rest], opts), do: checked_inspect_options(rest, opts)
@@ -126,7 +126,7 @@ defmodule Kernel do
 
   defp checked_inspect_options(_, _), do: raise(%ArgumentError{message: "inspect/2 options must be a keyword list"})
 
-  extern "fz" defp fz_inspect_with(stored_value, keyword) :: binary
+  extern "fz" defp fz_inspect_with(stored_value, keyword) :: utf8
 
   @doc """
   Raises `value` as a throw: the nearest `catch` clause that takes a throw
@@ -178,7 +178,6 @@ defmodule Kernel do
         e -> reraise e, []
       end
   """
-  @spec reraise(any, any) :: no_return()
   def reraise(exception, _stacktrace), do: panic(exception)
 
   @doc """
@@ -246,7 +245,6 @@ defmodule Kernel do
       #=> "raise/1 and reraise/2 expect a module name, string or exception as the first argument, got: 42"
 
   """
-  @spec to_exception(any) :: any
   def to_exception(message) when is_binary(message), do: %RuntimeError{message: message}
   def to_exception(%{__struct__: module, __exception__: true} = exception) when is_atom(module), do: exception
   def to_exception(module) when is_atom(module), do: module.exception([])
@@ -402,7 +400,7 @@ defmodule Kernel do
     end
   end
 
-  @spec declares_message?(any) :: boolean
+  @spec declares_message?(list) :: boolean
   defp declares_message?([]), do: false
   defp declares_message?([:message | _]), do: true
   defp declares_message?([{:message, _} | _]), do: true
@@ -422,7 +420,6 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_exception(any) :: boolean
   def is_exception(%{__struct__: module, __exception__: true}) when is_atom(module), do: true
   def is_exception(_), do: false
 
@@ -439,7 +436,6 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_struct(any) :: boolean
   def is_struct(%{__struct__: module}) when is_atom(module), do: true
   def is_struct(_), do: false
 
@@ -455,7 +451,6 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_struct(any, atom) :: boolean
   def is_struct(%{__struct__: module}, name) when is_atom(module) and is_atom(name), do: module == name
   def is_struct(_, name) when is_atom(name), do: false
 
@@ -492,7 +487,7 @@ defmodule Kernel do
       #=> %Point{x: 0, y: 0}
 
   """
-  @spec struct(any) :: any
+  @spec struct(atom | struct) :: struct
   def struct(base), do: struct(base, [])
 
   @doc """
@@ -510,11 +505,11 @@ defmodule Kernel do
       #=> %Point{x: 1, y: 2}
 
   """
-  @spec struct(any, any) :: any
+  @spec struct(atom | struct, Enumerable.t(e)) :: struct when e: term()
   def struct(module, fields) when is_atom(module), do: struct(module.__struct__(), fields)
   def struct(base, fields), do: Enum.reduce(fields, base, &replace_field/2)
 
-  @spec replace_field({any, any}, any) :: any
+  @spec replace_field({term, term}, struct) :: struct
   defp replace_field({:__struct__, _}, base), do: base
   defp replace_field({key, value}, base), do: Map.replace(base, key, value)
 
@@ -535,14 +530,14 @@ defmodule Kernel do
       # ** (ArgumentError) expected struct name returned by Point.__struct__/1 to be Point, got: Other
 
   """
-  @spec struct!(any, any) :: any
+  @spec struct!(atom | struct, Enumerable.t(e)) :: struct when e: term()
   def struct!(module, fields) when is_atom(module) and is_list(fields),
     do: put_declared_fields!(fields, module.__struct__(), module, module)
 
   def struct!(module, fields) when is_atom(module), do: struct!(module, Enum.to_list(fields))
   def struct!(base, fields), do: Enum.reduce(fields, base, &replace_field!/2)
 
-  @spec put_declared_fields!([{any, any}], any, atom, any) :: any
+  @spec put_declared_fields!([{term, term}], struct, atom, atom) :: struct
   defp put_declared_fields!([], base, module, name) when name == module, do: base
 
   defp put_declared_fields!([], _, module, name),
@@ -554,7 +549,7 @@ defmodule Kernel do
   defp put_declared_fields!([{:__struct__, name} | rest], base, module, _), do: put_declared_fields!(rest, base, module, name)
   defp put_declared_fields!([{key, value} | rest], base, module, name), do: put_declared_fields!(rest, %{base | key => value}, module, name)
 
-  @spec replace_field!({any, any}, any) :: any
+  @spec replace_field!({term, term}, struct) :: struct
   defp replace_field!({:__struct__, _}, base), do: base
   defp replace_field!({key, value}, base), do: Map.replace!(base, key, value)
 
@@ -770,7 +765,6 @@ defmodule Kernel do
       #=> 3
 
   """
-  @spec dbg(t) :: t when t: any
   def dbg(x), do: IO.inspect(x)
 
   @doc """
@@ -947,7 +941,7 @@ defmodule Kernel do
       #=> 1..10//2
 
   """
-  @spec range(integer, integer, integer) :: any
+  @spec range(integer, integer, integer) :: Range.t
   def range(first, last, step), do: Range.new(first, last, step)
 
   # An arithmetic extern declares with `raises:` that its operation can fail.
@@ -1114,7 +1108,7 @@ defmodule Kernel do
       #=> "b"
 
   """
-  @spec max(any, any) :: any
+  @spec max(a, b) :: a | b when a: term(), b: term()
   def max(first, second) when first < second, do: second
   def max(first, _second), do: first
 
@@ -1134,7 +1128,7 @@ defmodule Kernel do
       #=> "bar"
 
   """
-  @spec min(any, any) :: any
+  @spec min(a, b) :: a | b when a: term(), b: term()
   def min(first, second) when second < first, do: second
   def min(first, _second), do: first
 
@@ -1775,7 +1769,7 @@ defmodule Kernel do
       #=> 0
 
   """
-  @spec map_size(any) :: integer
+  @spec map_size(map) :: non_neg_integer
   def map_size(map) when is_map(map), do: fz_map_count(map)
   def map_size(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
@@ -1866,7 +1860,7 @@ defmodule Kernel do
       #=> 0
 
   """
-  @spec length(any) :: integer
+  @spec length([any]) :: non_neg_integer
   def length(list) when is_list(list), raises: ArgumentError, reason: :badarg, do: fz_list_length(list)
 
   @doc """
@@ -2136,7 +2130,7 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_function(any, any) :: boolean
+  @spec is_function(any, non_neg_integer) :: boolean
   def is_function(term, arity) when is_function(term) and is_integer(arity) and arity >= 0, do: fz_function_arity(term) == arity
   def is_function(_, arity) when is_integer(arity) and arity >= 0, do: false
   def is_function(_, arity) when is_integer(arity) and arity >= 0, raises: ArgumentError, reason: :badarg
