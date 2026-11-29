@@ -47,6 +47,10 @@ jobs:
           tool: cargo-llvm-cov
       - run: cargo audit
       - run: cargo test --workspace --doc
+      - name: Give the tests a temp dir of their own
+        run: |
+          mkdir "$RUNNER_TEMP/fz-test-tmp"
+          echo "TMPDIR=$RUNNER_TEMP/fz-test-tmp" >> "$GITHUB_ENV"
       - name: Test workspace
         if: github.event_name == 'pull_request'
         # No `--all-features`: the `poison_dead_frames` feature swaps the
@@ -54,6 +58,9 @@ jobs:
         # keeps a frame a ref capture names; each changes the heap pins of every
         # other test. Only its own test runs with it, in the steps that follow.
         run: cargo test --workspace
+      - name: Tests leave no temp files behind
+        if: github.event_name == 'pull_request'
+        run: .github/scripts/no-temp-leftovers "$TMPDIR"
       - name: Test dead continuation frames under poison
         if: github.event_name == 'pull_request'
         run: cargo test --features poison_dead_frames --test poison_dead_frames

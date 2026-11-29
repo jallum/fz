@@ -4,20 +4,18 @@
 use super::*;
 
 pub(super) fn two_agreeing_runs_yield_that_output() {
-    let (dir, fixture, _) = oracle_regen_fixture("agree", None);
+    let (_dir, fixture, _) = oracle_regen_fixture("agree", None);
     let answer = oracle_guard::require_one_answer(&fixture, "x\n".into(), "x\n".into());
     assert_eq!(answer, Ok("x\n".to_string()));
-    let _ = fs::remove_dir_all(dir);
 }
 
 pub(super) fn two_differing_runs_fail_naming_the_fixture_and_both_outputs() {
-    let (dir, fixture, _) = oracle_regen_fixture("differ", None);
+    let (_dir, fixture, _) = oracle_regen_fixture("differ", None);
     let failure = oracle_guard::require_one_answer(&fixture, "%{a: 1, b: 2}\n".into(), "%{b: 2, a: 1}\n".into())
         .expect_err("differing runs must fail");
     assert!(failure.contains("regen.fz"), "names the fixture: {failure}");
     assert!(failure.contains("%{a: 1, b: 2}"), "shows the first output: {failure}");
     assert!(failure.contains("%{b: 2, a: 1}"), "shows the second output: {failure}");
-    let _ = fs::remove_dir_all(dir);
 }
 
 pub(super) fn a_regen_that_differs_between_runs_leaves_the_golden_alone() {
@@ -43,7 +41,6 @@ pub(super) fn a_regen_that_differs_between_runs_leaves_the_golden_alone() {
         fs::read_to_string(fixture.sidecar_path("expected.txt")).expect("golden"),
         "old\n"
     );
-    let _ = fs::remove_dir_all(dir);
 }
 
 pub(super) fn a_regen_without_a_named_fixture_is_refused() {

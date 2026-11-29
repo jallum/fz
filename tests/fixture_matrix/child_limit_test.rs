@@ -28,8 +28,8 @@ fn run_command(command: &mut Command, label: &str, cpu: Duration, ceiling: Durat
 }
 
 pub(super) fn a_child_kept_off_the_cpu_is_not_charged_for_waiting() {
-    let dir = FixtureWorkingDir::new().expect("scratch dir for the pid pipe");
-    let fifo = dir.path.join("pid");
+    let dir = fixture_working_dir().expect("scratch dir for the pid pipe");
+    let fifo = dir.join("pid");
     let fifo_c = std::ffi::CString::new(fifo.to_str().expect("utf-8 path")).expect("no NUL in path");
     assert_eq!(unsafe { libc::mkfifo(fifo_c.as_ptr(), 0o600) }, 0, "mkfifo");
 

@@ -6,11 +6,13 @@
 //! the drive-stack depth of the drain that arbitrated, and `pull.drive.deferred`
 //! names each drive that unwound instead.
 
-use std::fs::{File, read_dir, remove_file};
+use std::fs::{File, read_dir};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, id};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures");
@@ -34,16 +36,10 @@ fn fixture_source(number: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("no fixture numbered {number}"))
 }
 
-static TRACES: AtomicU64 = AtomicU64::new(0);
-
 /// Every telemetry event of one interpreted compile of the fixture. A fixture
 /// may end in the compile error it exists to show; the trace is read either way.
 fn compile_events(number: &str) -> Vec<serde_json::Value> {
-    let trace = std::env::temp_dir().join(format!(
-        "fz2_whole_stack_{}_{}_{number}.jsonl",
-        id(),
-        TRACES.fetch_add(1, Ordering::Relaxed)
-    ));
+    let trace = ScratchPath::new(&format!("fz2_whole_stack_{number}"), ".jsonl");
     Command::new(FZ2_BIN)
         .arg("--log-telemetry")
         .arg(&trace)
@@ -51,9 +47,7 @@ fn compile_events(number: &str) -> Vec<serde_json::Value> {
         .arg(fixture_source(number))
         .output()
         .expect("invoke fz2 interp with telemetry");
-    let events = read_events(&trace);
-    let _ = remove_file(&trace);
-    events
+    read_events(&trace)
 }
 
 fn read_events(trace: &Path) -> Vec<serde_json::Value> {

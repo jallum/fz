@@ -326,14 +326,26 @@ needed, and does not return until the child is reaped. That teardown contract
 owns delegated roots that remain in the command's group; detached daemons are
 outside fixture-runner ownership.
 
-`FixtureTempFile` reserves each telemetry path with exclusive file creation
+`reserve_temp_file` reserves each telemetry path with exclusive file creation
 before spawning its writer. It shares that ownership mechanism with anonymous
 stdout/stderr captures; timestamps do not establish uniqueness. The logged
 invocation keeps the reservation through child completion and the final read,
-then unlinks it. Errors and unwinding release the reservation too. The CLI owns
+then drops it, which removes the file. Errors and unwinding release the
+reservation too. The CLI owns
 its telemetry bus inside dispatch, so diagnostic returns drop and flush the
 JSONL writer before process exit. A missing or unreadable completed log is a
 hard failure, not an empty observation.
+
+### Temp paths
+
+Every integration-test target takes its temp paths from `tests/support`:
+`ScratchPath::new(prefix, suffix)` is a path under the temp dir named by prefix,
+pid and a per-process counter, and dropping it removes the file, the directory
+tree and the `<path>.o` a link leaves beside its output. A test that panics or
+returns early therefore leaves nothing for a recycled pid to collide with. CI
+gives the test run a `TMPDIR` of its own and runs
+`.github/scripts/no-temp-leftovers` on it afterwards; `tests/no_temp_leftovers_test.rs`
+pins what the script refuses.
 
 ### BLESS
 

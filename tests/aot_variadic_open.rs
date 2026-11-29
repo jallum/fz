@@ -3,20 +3,14 @@
 //! These tests build and execute linked programs so declared externs are proven
 //! through the AOT linker, not merely present in an object file.
 
-use std::env::temp_dir;
 use std::ffi::OsStr;
-use std::fs::{metadata, remove_file, write};
-use std::path::PathBuf;
-use std::process::{Command, Output, id};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::fs::{metadata, write};
+use std::process::{Command, Output};
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn unique_temp_path(prefix: &str, suffix: &str) -> PathBuf {
-    let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    temp_dir().join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix))
-}
 
 fn run_with_args(args: &[&OsStr]) -> Output {
     Command::new(FZ2_BIN).args(args).output().expect("invoke fz2 binary")
@@ -38,9 +32,9 @@ fn aot_variadic_open_creates_file_with_mode_bits() {
         }
     }
 
-    let source_path = unique_temp_path("fz_variadic_open_aot", ".fz");
-    let out_bin = unique_temp_path("fz_variadic_open_aot", ".bin");
-    let created_path = unique_temp_path("fz_variadic_open_created", ".tmp");
+    let source_path = ScratchPath::new("fz_variadic_open_aot", ".fz");
+    let out_bin = ScratchPath::new("fz_variadic_open_aot", ".bin");
+    let created_path = ScratchPath::new("fz_variadic_open_created", ".tmp");
     let path_text = created_path.to_string_lossy();
     assert!(CString::new(path_text.as_bytes()).is_ok());
 
@@ -88,17 +82,13 @@ end
         .permissions()
         .mode()
         & 0o777;
-    let _ = remove_file(&created_path);
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("o"));
     assert_eq!(mode, (requested as u32) & !(umask as u32) & 0o777);
 }
 
 #[test]
 fn aot_kernel_float_remainder_calls_the_private_runtime_export() {
-    let source_path = unique_temp_path("fz_kernel_rem_ff_aot", ".fz");
-    let out_bin = unique_temp_path("fz_kernel_rem_ff_aot", ".bin");
+    let source_path = ScratchPath::new("fz_kernel_rem_ff_aot", ".fz");
+    let out_bin = ScratchPath::new("fz_kernel_rem_ff_aot", ".bin");
     write(&source_path, "def main() do\n  dbg(-7.5 % 2.0)\n  nil\nend\n").expect("write remainder fixture");
 
     let build = run_with_args(&[
@@ -115,9 +105,6 @@ fn aot_kernel_float_remainder_calls_the_private_runtime_export() {
     );
 
     let run = Command::new(&out_bin).output().expect("run remainder aot binary");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("o"));
     assert!(
         run.status.success(),
         "aot remainder binary failed; stdout={:?} stderr={:?}",
@@ -129,8 +116,8 @@ fn aot_kernel_float_remainder_calls_the_private_runtime_export() {
 
 #[test]
 fn aot_kernel_self_and_make_ref_call_their_typed_private_exports() {
-    let source_path = unique_temp_path("fz_kernel_self_ref_aot", ".fz");
-    let out_bin = unique_temp_path("fz_kernel_self_ref_aot", ".bin");
+    let source_path = ScratchPath::new("fz_kernel_self_ref_aot", ".fz");
+    let out_bin = ScratchPath::new("fz_kernel_self_ref_aot", ".bin");
     write(
         &source_path,
         "def main(), do: if self() == self() and make_ref() != make_ref(), do: dbg(42), else: dbg(0)\n",
@@ -151,9 +138,6 @@ fn aot_kernel_self_and_make_ref_call_their_typed_private_exports() {
     );
 
     let run = Command::new(&out_bin).output().expect("run self/ref aot binary");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("o"));
     assert!(
         run.status.success(),
         "aot self/ref binary failed; stdout={:?} stderr={:?}",
@@ -165,8 +149,8 @@ fn aot_kernel_self_and_make_ref_call_their_typed_private_exports() {
 
 #[test]
 fn aot_kernel_make_resource_calls_the_private_runtime_export_and_drains_its_dtor() {
-    let source_path = unique_temp_path("fz_kernel_make_resource_aot", ".fz");
-    let out_bin = unique_temp_path("fz_kernel_make_resource_aot", ".bin");
+    let source_path = ScratchPath::new("fz_kernel_make_resource_aot", ".fz");
+    let out_bin = ScratchPath::new("fz_kernel_make_resource_aot", ".bin");
     write(
         &source_path,
         "extern \"C\" defp fz_resource_test_print_dtor(integer) :: nil\n\
@@ -192,9 +176,6 @@ fn aot_kernel_make_resource_calls_the_private_runtime_export_and_drains_its_dtor
     );
 
     let run = Command::new(&out_bin).output().expect("run make_resource aot binary");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("o"));
     assert!(
         run.status.success(),
         "aot make_resource binary failed; stdout={:?} stderr={:?}",
@@ -207,8 +188,8 @@ fn aot_kernel_make_resource_calls_the_private_runtime_export_and_drains_its_dtor
 #[cfg(unix)]
 #[test]
 fn aot_c_extern_nonzero_boolean_is_true() {
-    let source_path = unique_temp_path("fz_nonzero_boolean_aot", ".fz");
-    let out_bin = unique_temp_path("fz_nonzero_boolean_aot", ".bin");
+    let source_path = ScratchPath::new("fz_nonzero_boolean_aot", ".fz");
+    let out_bin = ScratchPath::new("fz_nonzero_boolean_aot", ".bin");
     write(
         &source_path,
         "extern \"C\" defp abs(c_int) :: boolean\ndef main(), do: if abs(7), do: dbg(42), else: dbg(0)\n",
@@ -229,9 +210,6 @@ fn aot_c_extern_nonzero_boolean_is_true() {
     );
 
     let run = Command::new(&out_bin).output().expect("run nonzero Boolean aot binary");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("o"));
     assert!(
         run.status.success(),
         "AOT nonzero Boolean binary failed; stdout={:?} stderr={:?}",
@@ -243,8 +221,8 @@ fn aot_c_extern_nonzero_boolean_is_true() {
 
 #[test]
 fn aot_arithmetic_edges_raise_through_declared_externs() {
-    let source_path = unique_temp_path("fz_arithmetic_edges_raise_aot", ".fz");
-    let out_bin = unique_temp_path("fz_arithmetic_edges_raise_aot", ".bin");
+    let source_path = ScratchPath::new("fz_arithmetic_edges_raise_aot", ".fz");
+    let out_bin = ScratchPath::new("fz_arithmetic_edges_raise_aot", ".bin");
     write(
         &source_path,
         include_str!("../fixtures2/00556_arithmetic_edges_raise_through_declared_externs.fz"),
@@ -267,9 +245,6 @@ fn aot_arithmetic_edges_raise_through_declared_externs() {
     let run = Command::new(&out_bin)
         .output()
         .expect("run arithmetic edges aot binary");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("o"));
     assert!(
         run.status.success(),
         "AOT arithmetic edges fixture failed; stdout={:?} stderr={:?}",

@@ -39,12 +39,13 @@
 //! `pull.drive.finished`, `pull.product.requested` and `work_graph.applied`
 //! report.
 
-use std::env::temp_dir;
-use std::fs::{File, create_dir, read_dir, read_to_string, remove_dir_all, remove_file, write};
+use std::fs::{File, create_dir, read_dir, read_to_string, write};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, id};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Command, Output};
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/distill-telemetry.exs");
@@ -63,33 +64,6 @@ const TIED_EXPECTED: &str = concat!(
     "/tests/distill_telemetry/tied_rows.expected.txt"
 );
 const TIED_ARGS: [&str; 3] = ["--top", "32", TIED_TRACE];
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A path under the temp dir that is unique to this process and call, and that
-/// is removed (file or directory, and the object file a build leaves beside a
-/// binary) when it goes out of scope, so a test that panics leaves nothing for a
-/// recycled pid to collide with.
-struct ScratchPath(PathBuf);
-
-impl ScratchPath {
-    fn new(prefix: &str, suffix: &str) -> Self {
-        let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        Self(temp_dir().join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix)))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for ScratchPath {
-    fn drop(&mut self) {
-        let _ = remove_dir_all(&self.0);
-        let _ = remove_file(&self.0);
-        let _ = remove_file(self.0.with_extension("bin.o"));
-    }
-}
 
 fn expected_stdout() -> String {
     expectation(EXPECTED)
@@ -175,7 +149,7 @@ fn run_runs_the_distiller_as_elixir_does() {
 #[test]
 fn build_links_the_distiller_that_prints_as_elixir_does() {
     let scratch = ScratchPath::new("fz2_distiller", ".bin");
-    let binary = scratch.path();
+    let binary = &*scratch;
     let build = Command::new(FZ2_BIN)
         .arg("build")
         .arg("-o")
@@ -354,7 +328,7 @@ fn ceiling_of(part: &str, base: u64, moves: &[CeilingMove]) -> (u64, String) {
 #[test]
 fn the_distiller_compiles_inside_its_ceilings() {
     let scratch = ScratchPath::new("fz2_distiller_compile", ".jsonl");
-    let trace = scratch.path();
+    let trace = &*scratch;
     let output = Command::new(FZ2_BIN)
         .arg("--log-telemetry")
         .arg(trace)
@@ -394,9 +368,9 @@ fn the_distiller_compiles_inside_its_ceilings() {
 
 fn ceiling_moves_dir(files: &[(&str, &str)]) -> ScratchPath {
     let dir = ScratchPath::new("fz2_ceiling_moves", "");
-    create_dir(dir.path()).expect("create ceiling_moves dir");
+    create_dir(&*dir).expect("create ceiling_moves dir");
     for (name, text) in files {
-        write(dir.path().join(name), text).expect("write a moves file");
+        write(dir.join(name), text).expect("write a moves file");
     }
     dir
 }
@@ -410,7 +384,7 @@ fn moves_from_changes_in_flight_add_to_the_base() {
         ("fz-b.moves", "derivations -1\ndrives +1\n"),
         ("README.md", "derivations +1000\n"),
     ]);
-    let moves = read_ceiling_moves(dir.path());
+    let moves = read_ceiling_moves(&dir);
     assert_eq!(
         ceiling_of("derivations", 100, &moves),
         (101, "100 +2 fz-a -1 fz-b".to_string())
@@ -425,19 +399,5 @@ fn moves_from_changes_in_flight_add_to_the_base() {
 #[should_panic(expected = "which is not a ceiling")]
 fn a_move_of_a_part_that_is_not_a_ceiling_is_refused() {
     let dir = ceiling_moves_dir(&[("fz-c.moves", "derivation +5\n")]);
-    read_ceiling_moves(dir.path());
-}
-
-/// A test that panics while it holds a scratch directory leaves nothing behind,
-/// so a recycled pid's `create_dir` never meets a stale one.
-#[test]
-fn a_scratch_directory_is_removed_when_its_test_panics() {
-    let mut leaked = PathBuf::new();
-    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let dir = ceiling_moves_dir(&[("fz-c.moves", "derivation +5\n")]);
-        leaked = dir.path().to_path_buf();
-        std::panic::resume_unwind(Box::new("the test body fails"));
-    }));
-    assert!(unwound.is_err(), "the body unwinds");
-    assert!(!leaked.exists(), "unwinding removed {}", leaked.display());
+    read_ceiling_moves(&dir);
 }

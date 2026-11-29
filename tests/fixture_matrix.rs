@@ -86,16 +86,18 @@ use fz_fixture_metadata::{
 };
 use libtest_mimic::{Arguments, Failed, FormatSetting, Trial};
 use std::collections::BTreeSet;
-use std::env::{temp_dir, var};
-use std::fs::{self, File, remove_file};
+use std::env::var;
+use std::fs::{self, File};
 use std::io::{Error, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Output, Stdio, id};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+mod support;
+use support::ScratchPath;
 
 #[path = "fixture_matrix/child_limit.rs"]
 mod child_limit;
@@ -120,7 +122,6 @@ const SELF_ORACLE: &str = "self";
 const ELIXIR_LOGGER_SILENCED: [&str; 2] = ["--erl", "-logger level none"];
 const DEFAULT_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(20);
 const MIN_EXECUTION_READY_WRITE_FD: RawFd = 10;
-static AOT_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 // fz-fkv — custom main: each (fixture, path) pair becomes its own
 // `cargo test` trial, named `matrix::<fixture>::<path>`. `cargo test add1`
@@ -420,12 +421,8 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             kind_test_timeouts_kill_the_outer_command_and_its_hung_root,
         ),
         (
-            "build_output_owner_cleans_timeout_and_error_paths",
-            build_output_owner_cleans_timeout_and_error_paths,
-        ),
-        (
-            "diagnostic_build_path_cleans_every_output",
-            diagnostic_build_path_cleans_every_output,
+            "a_timed_out_build_probe_is_reaped_and_leaves_no_output",
+            a_timed_out_build_probe_is_reaped_and_leaves_no_output,
         ),
         ("oracle_goldens_match_elixir", oracle_goldens_match_elixir),
         (
@@ -500,8 +497,7 @@ fn static_tests() -> Vec<(&'static str, fn())> {
 }
 
 fn fixtures2_single_file_matrix_smoke() {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = temp_dir().join(format!("fz_fixtures2_matrix_smoke_{}_{}", id(), nonce));
+    let dir = ScratchPath::new("fz_fixtures2_matrix_smoke", "");
     fs::create_dir_all(&dir).expect("create smoke fixture dir");
     let path = dir.join("matrix_smoke.fz");
     fs::write(
@@ -517,7 +513,7 @@ end\n",
     .expect("write smoke fixture");
     fs::write(dir.join("matrix_smoke.expected.txt"), "2\n").expect("write smoke golden");
 
-    let fixture = FixtureCase::new(path.clone());
+    let fixture = FixtureCase::new(path);
     let header = parse_header(&fixture).expect("parse smoke fixture header");
     for path in [
         FixtureMatrixPath::Run,
@@ -530,8 +526,6 @@ end\n",
         }
     }
 
-    let _ = fs::remove_file(dir.join("matrix_smoke.expected.txt"));
-    let _ = fs::remove_file(&path);
     let _ = fs::remove_dir(&dir);
 }
 
@@ -699,15 +693,13 @@ fn fixtures_lie_in_claimed_blocks() {
 }
 
 fn fixture_block_check_names_unclaimed_fixtures() {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = temp_dir().join(format!("fz_fixture_blocks_{}_{}", id(), nonce));
+    let dir = ScratchPath::new("fz_fixture_blocks", "");
     fs::create_dir_all(&dir).expect("create block smoke dir");
     for name in ["00010_inside.fz", "00500_outside.fz"] {
         fs::write(dir.join(name), "").expect("write block smoke fixture");
     }
     let claims = claimed_fixture_blocks("| Block | Owner |\n| `00001-00099` | fz-x |\n| `00100-00199` | fz-y |\n");
     let violations = unclaimed_fixture_violations(&dir, &claims);
-    let _ = fs::remove_dir_all(&dir);
 
     assert_eq!(claims, vec![(1, 99), (100, 199)], "table rows parse into ranges");
     assert_eq!(
@@ -719,8 +711,7 @@ fn fixture_block_check_names_unclaimed_fixtures() {
 }
 
 fn fixture_self_description_check_fails_on_violations() {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = temp_dir().join(format!("fz_fixture_self_description_{}_{}", id(), nonce));
+    let dir = ScratchPath::new("fz_fixture_self_description", "");
     fs::create_dir_all(&dir).expect("create self-description smoke dir");
 
     // (a) missing purpose
@@ -748,8 +739,6 @@ fn fixture_self_description_check_fails_on_violations() {
     .expect("write dup_b fixture");
 
     let violations = fixture_self_description_violations(&[&dir], &[]);
-
-    let _ = fs::remove_dir_all(&dir);
 
     assert!(
         violations.iter().any(|v| v.contains("no `purpose:`")),
@@ -1266,73 +1255,31 @@ impl CommandCapture {
     }
 }
 
-struct FixtureTempFile {
-    path: Option<PathBuf>,
-    file: Option<File>,
-}
-
-impl FixtureTempFile {
-    fn new(label: &str) -> Result<Self, String> {
-        loop {
-            let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = temp_dir().join(format!("fz_fixture_{}_{}_{}", id(), nonce, label));
-            match File::options().read(true).write(true).create_new(true).open(&path) {
-                Ok(file) => {
-                    return Ok(Self {
-                        path: Some(path),
-                        file: Some(file),
-                    });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(format!("create fixture {label}: {error}")),
-            }
-        }
-    }
-
-    fn path(&self) -> &Path {
-        self.path.as_deref().expect("named temporary file has a path")
-    }
-
-    fn unlink(mut self) -> Result<File, String> {
-        let path = self.path();
-        remove_file(path).map_err(|error| format!("unlink {}: {error}", path.display()))?;
-        self.path = None;
-        Ok(self.file.take().expect("created capture has a file"))
-    }
-}
-
-impl Drop for FixtureTempFile {
-    fn drop(&mut self) {
-        if let Some(path) = &self.path {
-            let _ = remove_file(path);
-        }
-    }
+/// A new, empty temp file that no other run can hold: created exclusively
+/// before any writer is spawned, and removed when the returned path drops.
+fn reserve_temp_file(label: &str) -> Result<(ScratchPath, File), String> {
+    let path = ScratchPath::new("fz_fixture", &format!("_{label}"));
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| format!("create fixture {label}: {error}"))?;
+    Ok((path, file))
 }
 
 /// The working directory of one program invocation: empty when the program
 /// starts, removed when the invocation ends however it ends. A relative file
 /// name therefore means a file no other run can see.
-struct FixtureWorkingDir {
-    path: PathBuf,
-}
-
-impl FixtureWorkingDir {
-    fn new() -> Result<Self, String> {
-        let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = temp_dir().join(format!("fz_fixture_{}_{}_cwd", id(), nonce));
-        fs::create_dir(&path).map_err(|error| format!("create working directory {}: {error}", path.display()))?;
-        Ok(Self { path })
-    }
-}
-
-impl Drop for FixtureWorkingDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
+fn fixture_working_dir() -> Result<ScratchPath, String> {
+    let dir = ScratchPath::new("fz_fixture_cwd", "");
+    fs::create_dir(&dir).map_err(|error| format!("create working directory {}: {error}", dir.display()))?;
+    Ok(dir)
 }
 
 fn anonymous_capture(stream: &str) -> Result<File, String> {
-    FixtureTempFile::new(stream)?.unlink()
+    let (_path, file) = reserve_temp_file(stream)?;
+    Ok(file)
 }
 
 fn default_child_limit() -> ChildLimit {
@@ -1460,8 +1407,8 @@ fn guarded_fixture_command(
         cmd.env(FZ_EXEC_READY_FD_ENV, write_fd.as_raw_fd().to_string());
         configure_ready_writer(cmd, write_fd.as_raw_fd(), ready_writer_action);
     }
-    let working_dir = FixtureWorkingDir::new()?;
-    cmd.current_dir(&working_dir.path);
+    let working_dir = fixture_working_dir()?;
+    cmd.current_dir(&working_dir);
     let capture = CommandCapture::new()?;
     let (stdout, stderr) = capture.stdio()?;
     cmd.process_group(0);
@@ -1812,8 +1759,7 @@ fn fixture_command_rejects_missing_readiness() {
         "pre-ready leader never started a program (0 readiness bytes); stderr: "
     );
 
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid_path = temp_dir().join(format!("fz_setup_hang_{}_{}.pid", id(), nonce));
+    let pid_path = ScratchPath::new("fz_setup_hang", ".pid");
     let error = guarded_fixture_command(
         Command::new("sh")
             .env("FZ_SETUP_HANG_PID_PATH", &pid_path)
@@ -1830,7 +1776,6 @@ fn fixture_command_rejects_missing_readiness() {
         "{error}"
     );
     assert_reaped(read_pid(&pid_path));
-    let _ = fs::remove_file(pid_path);
 }
 
 /// The fixture's expectation, not the exit status, says whether a program had
@@ -2029,8 +1974,7 @@ fn assert_reaped(pid: libc::pid_t) {
 /// discovering parent contributes none. A `run-test-root` invoked directly is
 /// one program and produces one.
 fn kind_test_commands_signal_execution_ready_per_test() {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let fixture = temp_dir().join(format!("fz_kind_test_ready_{}_{}.fz", id(), nonce));
+    let fixture = ScratchPath::new("fz_kind_test_ready", ".fz");
     fs::write(
         &fixture,
         "#---\n# purpose: readiness probe\n# kind: test\n#---\ntest(:passes, do: true || raise(\"expected true\"))\ntest(:also_passes, do: true || raise(\"expected true\"))\n",
@@ -2055,8 +1999,6 @@ fn kind_test_commands_signal_execution_ready_per_test() {
         }
         assert_execution_ready_count(&mut command, "fz2 run-test-root", 1);
     }
-
-    let _ = fs::remove_file(fixture);
 }
 
 fn assert_execution_ready_count(command: &mut Command, label: &str, expected: usize) {
@@ -2100,8 +2042,7 @@ fn execution_guard_covers_the_program_not_the_compile() {
 }
 
 fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let fixture = temp_dir().join(format!("fz_kind_test_hang_{}_{}.fz", id(), nonce));
+    let fixture = ScratchPath::new("fz_kind_test_hang", ".fz");
     fs::write(
         &fixture,
         "#---\n# purpose: timeout probe\n# kind: test\n#---\ntest(:hangs, do: loop())\ndef loop(), do: loop()\n",
@@ -2122,81 +2063,36 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
             "a root that spins is charged its CPU: {error}"
         );
     }
-
-    let _ = fs::remove_file(fixture);
 }
 
-fn build_output_owner_cleans_timeout_and_error_paths() {
-    let path = temp_build_output_path("owner_timeout");
-    let pid_path = temp_build_output_path("owner_timeout_pid");
-    let timeout = with_fz2_build_outputs(path.clone(), |out_path| {
-        seed_fz2_build_outputs(out_path);
-        fixture_command_output_with_ready_writer_action(
-            Command::new("sh")
-                .env("FZ_OWNER_HANG_PID_PATH", &pid_path)
-                .args(["-c", "printf %s $$ > \"$FZ_OWNER_HANG_PID_PATH\"; sleep 600"]),
-            "timed-out build probe",
-            ExecutionBoundary::Spawn,
-            ChildLimit::new(DEFAULT_FIXTURE_CPU_LIMIT, Duration::from_millis(200)),
-            ReadyWriterAction::Inherit,
-        )
-    });
+fn a_timed_out_build_probe_is_reaped_and_leaves_no_output() {
+    let path = ScratchPath::new("fz2_matrix_owner_timeout", "");
+    let pid_path = ScratchPath::new("fz2_matrix_owner_timeout_pid", "");
+    seed_fz2_build_outputs(&path);
+    let timeout = fixture_command_output_with_ready_writer_action(
+        Command::new("sh")
+            .env("FZ_OWNER_HANG_PID_PATH", &pid_path)
+            .args(["-c", "printf %s $$ > \"$FZ_OWNER_HANG_PID_PATH\"; sleep 600"]),
+        "timed-out build probe",
+        ExecutionBoundary::Spawn,
+        ChildLimit::new(DEFAULT_FIXTURE_CPU_LIMIT, Duration::from_millis(200)),
+        ReadyWriterAction::Inherit,
+    );
     assert!(timeout.unwrap_err().contains("exceeded the 200ms wall ceiling (CPU "));
     assert_reaped(read_pid(&pid_path));
-    let _ = fs::remove_file(pid_path);
-    assert_fz2_build_outputs_absent(&path);
-
-    let path = temp_build_output_path("owner_error");
-    let error = with_fz2_build_outputs(path.clone(), |out_path| {
-        seed_fz2_build_outputs(out_path);
-        Err::<(), _>("build failed")
-    });
-    assert_eq!(error, Err("build failed"));
-    assert_fz2_build_outputs_absent(&path);
-}
-
-fn diagnostic_build_path_cleans_every_output() {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let fixture_path = temp_dir().join(format!("fz_diagnostic_cleanup_{}_{}.fz", id(), nonce));
-    fs::write(
-        &fixture_path,
-        "#---\n# purpose: diagnostic cleanup probe\n# expect: diagnostic\n# diagnostic.code: probe/unexpected\n#---\ndef main(), do: 0\n",
-    )
-    .expect("write diagnostic cleanup fixture");
-    let fixture = FixtureCase::new(fixture_path.clone());
-    let header = parse_header(&fixture).expect("parse diagnostic cleanup fixture");
-    let out_path = temp_build_output_path("diagnostic");
-    let outcome = run_fz2_build_path_to(&fixture, &header, out_path.clone());
-    assert!(
-        matches!(&outcome, RunOutcome::Ran(ran) if ran.status.success()),
-        "the deliberately valid diagnostic fixture must exercise unexpected build success"
-    );
-    assert_fz2_build_outputs_absent(&out_path);
-    let _ = fs::remove_file(fixture_path);
-}
-
-fn temp_build_output_path(label: &str) -> PathBuf {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    temp_dir().join(format!("fz2_matrix_{label}_{}_{}", id(), nonce))
+    let outputs = [path.to_path_buf(), PathBuf::from(format!("{}.o", path.display()))];
+    drop(path);
+    for output in outputs {
+        assert!(!output.exists(), "build output leaked: {}", output.display());
+    }
 }
 
 fn seed_fz2_build_outputs(out_path: &Path) {
     for path in [
         out_path.to_path_buf(),
-        out_path.with_extension("o"),
-        out_path.with_extension("bin.o"),
+        PathBuf::from(format!("{}.o", out_path.display())),
     ] {
         fs::write(path, b"partial build output").expect("seed partial build output");
-    }
-}
-
-fn assert_fz2_build_outputs_absent(out_path: &Path) {
-    for path in [
-        out_path.to_path_buf(),
-        out_path.with_extension("o"),
-        out_path.with_extension("bin.o"),
-    ] {
-        assert!(!path.exists(), "build output leaked: {}", path.display());
     }
 }
 
@@ -2241,14 +2137,8 @@ fn program_args(header: &Header) -> &[String] {
 }
 
 fn run_fz2_build_path(fixture: &FixtureCase, header: &Header) -> RunOutcome {
-    let stem = fixture.name();
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let out_path = temp_dir().join(format!("fz2_matrix_{}_{}_{}", stem, id(), nonce));
-    run_fz2_build_path_to(fixture, header, out_path)
-}
-
-fn run_fz2_build_path_to(fixture: &FixtureCase, header: &Header, out_path: PathBuf) -> RunOutcome {
-    with_fz2_build_outputs(out_path, |out_path| run_fz2_build_path_owned(fixture, header, out_path))
+    let out_path = ScratchPath::new(&format!("fz2_matrix_{}", fixture.name()), "");
+    run_fz2_build_path_owned(fixture, header, &out_path)
 }
 
 fn run_fz2_build_path_owned(fixture: &FixtureCase, header: &Header, out_path: &Path) -> RunOutcome {
@@ -2301,37 +2191,6 @@ fn run_fz2_build_path_owned(fixture: &FixtureCase, header: &Header, out_path: &P
         stdout,
         diagnostics,
     })
-}
-
-struct Fz2BuildOutputs {
-    out_path: PathBuf,
-}
-
-impl Fz2BuildOutputs {
-    fn new(out_path: PathBuf) -> Self {
-        Self { out_path }
-    }
-
-    fn path(&self) -> &Path {
-        &self.out_path
-    }
-}
-
-impl Drop for Fz2BuildOutputs {
-    fn drop(&mut self) {
-        remove_fz2_build_outputs(self.path());
-    }
-}
-
-fn with_fz2_build_outputs<T>(out_path: PathBuf, run: impl FnOnce(&Path) -> T) -> T {
-    let outputs = Fz2BuildOutputs::new(out_path);
-    run(outputs.path())
-}
-
-fn remove_fz2_build_outputs(out_path: &Path) {
-    let _ = remove_file(out_path);
-    let _ = remove_file(out_path.with_extension("o"));
-    let _ = remove_file(out_path.with_extension("bin.o"));
 }
 
 fn normalize(s: &str) -> String {
@@ -2672,11 +2531,9 @@ fn run_path_logged(
 }
 
 fn with_fixture_telemetry(run: impl FnOnce(&Path) -> Result<Output, String>) -> Result<(Output, String), String> {
-    let telemetry = FixtureTempFile::new("telemetry.jsonl")?;
-    let output = run(telemetry.path())?;
-    let log = fs::read_to_string(telemetry.path())
-        .map_err(|error| format!("read {}: {error}", telemetry.path().display()))?;
-    telemetry.unlink()?;
+    let (telemetry, _reserved) = reserve_temp_file("telemetry.jsonl")?;
+    let output = run(&telemetry)?;
+    let log = fs::read_to_string(&telemetry).map_err(|error| format!("read {}: {error}", telemetry.display()))?;
     Ok((output, log))
 }
 
@@ -2685,10 +2542,8 @@ fn with_fixture_telemetry(run: impl FnOnce(&Path) -> Result<Output, String>) -> 
 /// the compile events and then the run's. Returns the binary's output, or the
 /// build's when it failed or the fixture has no program to run.
 fn build_then_run_logged_to(fixture: &FixtureCase, header: &Header, telemetry_path: &Path) -> Result<Output, String> {
-    let stem = fixture.name();
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let out_path = temp_dir().join(format!("fz2_matrix_diag_{}_{}_{}", stem, id(), nonce));
-    let result = fixture_command_output(
+    let out_path = ScratchPath::new(&format!("fz2_matrix_diag_{}", fixture.name()), "");
+    fixture_command_output(
         Command::new(FZ2_BIN)
             .args(["--log-telemetry"])
             .arg(telemetry_path)
@@ -2712,9 +2567,7 @@ fn build_then_run_logged_to(fixture: &FixtureCase, header: &Header, telemetry_pa
             ExecutionBoundary::Spawn,
             header.timeout_for_path(FixtureMatrixPath::Build),
         )
-    });
-    remove_fz2_build_outputs(&out_path);
-    result
+    })
 }
 
 fn run_path_logged_to(
@@ -3016,9 +2869,8 @@ fn regenerate_oracle_pair(fixture: &FixtureCase, header: &Header, script: &[u8],
 
 const ORACLE_PROBE_SCRIPT: &str = "IO.write(\"x\")\n";
 
-fn oracle_regen_fixture(tag: &str, golden: Option<&str>) -> (PathBuf, FixtureCase, Header) {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = temp_dir().join(format!("fz_oracle_regen_{tag}_{}_{nonce}", id()));
+fn oracle_regen_fixture(tag: &str, golden: Option<&str>) -> (ScratchPath, FixtureCase, Header) {
+    let dir = ScratchPath::new(&format!("fz_oracle_regen_{tag}"), "");
     fs::create_dir_all(&dir).expect("create regen fixture dir");
     let path = dir.join("regen.fz");
     fs::write(
@@ -3048,7 +2900,6 @@ fn oracle_regen_leaves_a_golden_that_already_matches_untouched() {
         Some(expected.as_str()),
         "stamp covers on-disk bytes"
     );
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_regen_rewrites_a_golden_that_differs() {
@@ -3058,11 +2909,10 @@ fn oracle_regen_rewrites_a_golden_that_differs() {
     let stamped = parse_header(&fixture).expect("reparse").oracle_stamp;
     let expected = oracle_stamp(ORACLE_PROBE_SCRIPT.as_bytes(), b"x\n", &[]);
     assert_eq!(stamped.as_deref(), Some(expected.as_str()));
-    let _ = fs::remove_dir_all(dir);
 }
 
 /// A stamped pair whose script prints `x` and whose golden is `x\n`.
-fn stamped_oracle_fixture(tag: &str) -> (PathBuf, FixtureCase, PathBuf) {
+fn stamped_oracle_fixture(tag: &str) -> (ScratchPath, FixtureCase, PathBuf) {
     let (dir, fixture, header) = oracle_regen_fixture(tag, Some("x\n"));
     regenerate_oracle_pair(&fixture, &header, ORACLE_PROBE_SCRIPT.as_bytes(), "x\n").expect("stamp");
     let oracle_path = fixture.oracle_path("oracle.exs");
@@ -3075,18 +2925,17 @@ fn verdict(fixture: &FixtureCase, oracle_path: &Path, mode: OracleMode) -> Oracl
 }
 
 fn oracle_unchanged_pair_does_not_start_elixir() {
-    let (dir, fixture, oracle_path) = stamped_oracle_fixture("unchanged");
+    let (_dir, fixture, oracle_path) = stamped_oracle_fixture("unchanged");
     let verdict = verdict(&fixture, &oracle_path, OracleMode::Verify);
     assert!(
         !verdict.spawned_elixir,
         "a stamped, unchanged pair must not start Elixir"
     );
     assert_eq!(verdict.failure, None);
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_pair_with_a_changed_script_golden_or_args_runs_elixir() {
-    let (dir, fixture, oracle_path) = stamped_oracle_fixture("changed");
+    let (_dir, fixture, oracle_path) = stamped_oracle_fixture("changed");
     fs::write(&oracle_path, "IO.write(\"y\")\n").expect("change script");
     let verdict_after_script = verdict(&fixture, &oracle_path, OracleMode::Verify);
     assert!(verdict_after_script.spawned_elixir, "a changed script runs Elixir");
@@ -3115,11 +2964,10 @@ fn oracle_pair_with_a_changed_script_golden_or_args_runs_elixir() {
     .expect("change args");
     let verdict_after_args = verdict(&fixture, &oracle_path, OracleMode::Verify);
     assert!(verdict_after_args.spawned_elixir, "changed args run Elixir");
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_agreeing_pair_with_a_stale_or_missing_stamp_fails_naming_regen() {
-    let (dir, fixture, oracle_path) = stamped_oracle_fixture("stale");
+    let (_dir, fixture, oracle_path) = stamped_oracle_fixture("stale");
     let stamp_line = format!(
         "# oracle.stamp: {}\n",
         parse_header(&fixture).expect("header").oracle_stamp.expect("stamp")
@@ -3135,15 +2983,13 @@ fn oracle_agreeing_pair_with_a_stale_or_missing_stamp_fails_naming_regen() {
         assert!(failure.contains(state), "{failure}");
         assert!(failure.contains("ORACLE=regen ORACLE_FIXTURE=regen"), "{failure}");
     }
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_check_mode_runs_elixir_despite_a_current_stamp() {
-    let (dir, fixture, oracle_path) = stamped_oracle_fixture("check");
+    let (_dir, fixture, oracle_path) = stamped_oracle_fixture("check");
     let verdict = verdict(&fixture, &oracle_path, OracleMode::Check);
     assert!(verdict.spawned_elixir, "check mode ignores stamps");
     assert_eq!(verdict.failure, None);
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_stamps_in_the_tree_are_current_so_no_elixir_starts() {
@@ -3168,9 +3014,13 @@ const SELF_ORACLE_HEADER: &str = "#---\n# purpose: self oracle probe\n# oracle: 
 
 /// A fixture that is its own oracle: `header_extra` joins the frontmatter and
 /// `program` is the Elixir body.
-fn self_oracle_fixture(tag: &str, header_extra: &str, program: &str, golden: Option<&str>) -> (PathBuf, FixtureCase) {
-    let nonce = AOT_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = temp_dir().join(format!("fz_oracle_self_{tag}_{}_{nonce}", id()));
+fn self_oracle_fixture(
+    tag: &str,
+    header_extra: &str,
+    program: &str,
+    golden: Option<&str>,
+) -> (ScratchPath, FixtureCase) {
+    let dir = ScratchPath::new(&format!("fz_oracle_self_{tag}"), "");
     fs::create_dir_all(&dir).expect("create self oracle dir");
     let path = dir.join("probe.fz");
     fs::write(&path, format!("{SELF_ORACLE_HEADER}{header_extra}#---\n{program}")).expect("write fixture");
@@ -3191,7 +3041,7 @@ fn regen_self(fixture: &FixtureCase) -> OracleVerdict {
 }
 
 fn oracle_stamp_of_a_self_oracle_hashes_the_fixture_without_its_stamp_line() {
-    let (dir, fixture) = self_oracle_fixture("stamp", "", "IO.write(\"x\")\n", Some("x\n"));
+    let (_dir, fixture) = self_oracle_fixture("stamp", "", "IO.write(\"x\")\n", Some("x\n"));
     let regen = regen_self(&fixture);
     assert_eq!(regen.failure, None);
     let stamped = fs::read_to_string(&fixture.path).expect("stamped fixture");
@@ -3210,11 +3060,10 @@ fn oracle_stamp_of_a_self_oracle_hashes_the_fixture_without_its_stamp_line() {
         self_verdict(&fixture, OracleMode::Verify).spawned_elixir,
         "editing the fixture invalidates its stamp"
     );
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_self_runs_the_fixture_file_under_elixir() {
-    let (dir, fixture) = self_oracle_fixture(
+    let (_dir, fixture) = self_oracle_fixture(
         "runs",
         "# args: -- \"a b\"\n",
         "IO.write(Enum.join(System.argv(), \"|\") <> \"\\n\")\n",
@@ -3223,11 +3072,10 @@ fn oracle_self_runs_the_fixture_file_under_elixir() {
     let verdict = self_verdict(&fixture, OracleMode::Check);
     assert!(verdict.spawned_elixir);
     assert_eq!(verdict.failure, None, "Elixir ran the fixture file with its args");
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn an_oracle_ignores_the_report_of_a_spawned_process_that_crashed() {
-    let (dir, fixture) = self_oracle_fixture(
+    let (_dir, fixture) = self_oracle_fixture(
         "spawn_crash",
         "",
         "spawn(fn -> raise \"lost\" end)\nProcess.sleep(200)\nIO.puts(\"main carried on\")\n",
@@ -3239,14 +3087,13 @@ fn an_oracle_ignores_the_report_of_a_spawned_process_that_crashed() {
         verdict.failure, None,
         "the crash report is the logger's, not the program's output"
     );
-    let _ = fs::remove_dir_all(dir);
 }
 
 const ABORT_PROBE: &str = "IO.puts(\"before\")\nthrow(:ball)\n";
 
 fn oracle_abort_requires_exit_1_the_stderr_golden_and_the_stdout_golden() {
     let abort = "# expect: abort\n";
-    let (dir, fixture) = self_oracle_fixture("abort", abort, ABORT_PROBE, Some("before\n"));
+    let (_dir, fixture) = self_oracle_fixture("abort", abort, ABORT_PROBE, Some("before\n"));
     fs::write(fixture.sidecar_path("expected.stderr"), "** (throw) :ball\n").expect("stderr golden");
     let ok = self_verdict(&fixture, OracleMode::Check);
     assert_eq!(ok.failure, None, "exit 1, the banner on stderr and the stdout agree");
@@ -3274,11 +3121,10 @@ fn oracle_abort_requires_exit_1_the_stderr_golden_and_the_stdout_golden() {
         .failure
         .expect("exit 0 is no abort");
     assert!(failure.contains("expected an abort exiting 1"), "{failure}");
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn oracle_regen_of_an_abort_writes_stdout_only() {
-    let (dir, fixture) = self_oracle_fixture(
+    let (_dir, fixture) = self_oracle_fixture(
         "abort_regen",
         "# expect: abort\n",
         ABORT_PROBE,
@@ -3295,11 +3141,10 @@ fn oracle_regen_of_an_abort_writes_stdout_only() {
         b"** (throw) :ball\n",
         "regen leaves the stderr golden alone"
     );
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn an_fz_abort_of_an_oracle_fixture_must_print_the_stdout_golden() {
-    let (dir, fixture) = self_oracle_fixture("fz_abort", "# expect: abort\n", ABORT_PROBE, Some("before\n"));
+    let (_dir, fixture) = self_oracle_fixture("fz_abort", "# expect: abort\n", ABORT_PROBE, Some("before\n"));
     fs::write(fixture.sidecar_path("expected.stderr"), "** (throw) :ball\n").expect("stderr golden");
     let header = parse_header(&fixture).expect("header");
     let ran = |stdout: &str| Ran {
@@ -3316,7 +3161,6 @@ fn an_fz_abort_of_an_oracle_fixture_must_print_the_stdout_golden() {
         panic!("an abort whose stdout differs from the golden must fail");
     };
     assert!(message.contains("differs from the Elixir-owned golden"), "{message}");
-    let _ = fs::remove_dir_all(dir);
 }
 
 // fz-fkv: the bulk `fixture_matrix()` test was replaced by per-pair
@@ -3325,8 +3169,8 @@ fn an_fz_abort_of_an_oracle_fixture_must_print_the_stdout_golden() {
 // the trial wiring is at the top of this file.
 
 fn fixture_telemetry_reserves_its_path() {
-    let telemetry = FixtureTempFile::new("telemetry.jsonl").expect("reserve telemetry");
-    let path = telemetry.path().to_path_buf();
+    let (telemetry, _reserved) = reserve_temp_file("telemetry.jsonl").expect("reserve telemetry");
+    let path = telemetry.to_path_buf();
     assert!(
         path.is_file(),
         "telemetry invocation must reserve its path before spawning a writer"
@@ -3370,8 +3214,8 @@ fn fixture_invocations_own_their_working_directory() {
         assert!(!dir.exists(), "working directory leaked: {}", dir.display());
     }
 
-    let dir_file = temp_build_output_path("scratch_dir_name");
-    let pid_path = temp_build_output_path("scratch_dir_pid");
+    let dir_file = ScratchPath::new("fz2_matrix_scratch_dir_name", "");
+    let pid_path = ScratchPath::new("fz2_matrix_scratch_dir_pid", "");
     let error = fixture_command_output_with_ready_writer_action(
         Command::new("sh")
             .env("FZ_SCRATCH_DIR_PATH", &dir_file)
@@ -3388,10 +3232,8 @@ fn fixture_invocations_own_their_working_directory() {
     .expect_err("the probe outlives its window");
     assert!(error.contains("exceeded the 500ms wall ceiling (CPU "), "{error}");
     assert_reaped(read_pid(&pid_path));
-    let _ = fs::remove_file(pid_path);
     let recorded = fs::read_to_string(&dir_file).expect("probe recorded its directory");
     let timed_out_dir = PathBuf::from(recorded.trim_end());
-    let _ = fs::remove_file(dir_file);
     assert!(
         !timed_out_dir.exists(),
         "a timed-out invocation releases its directory: {}",

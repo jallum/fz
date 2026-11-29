@@ -9,10 +9,11 @@
 
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
-use std::env::temp_dir;
-use std::fs::{remove_file, write};
-use std::path::PathBuf;
-use std::process::{Command, id};
+use std::fs::write;
+use std::process::Command;
+
+mod support;
+use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 const BYTES: u64 = 1_000_000;
@@ -52,8 +53,8 @@ fn scanner(passes: u32) -> String {
     )
 }
 
-fn temp_path(name: &str, suffix: &str) -> PathBuf {
-    temp_dir().join(format!("fz2_binary_loop_price_{}_{name}{suffix}", id()))
+fn temp_path(name: &str, suffix: &str) -> ScratchPath {
+    ScratchPath::new(&format!("fz2_binary_loop_price_{name}"), suffix)
 }
 
 /// Instructions retired by the executable built from `source`.
@@ -76,8 +77,6 @@ fn instructions_retired(name: &str, source: &str) -> u64 {
         .env("MallocMaxMagazines", "1")
         .output()
         .expect("run the scanner under time");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&exe_path);
     assert!(run.status.success(), "the scanner ran: {run:?}");
     String::from_utf8_lossy(&run.stderr)
         .lines()

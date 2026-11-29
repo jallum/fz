@@ -1,15 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::temp_dir;
 use std::ffi::{OsStr, OsString};
-use std::fs::{metadata, read, read_to_string, remove_file, write};
+use std::fs::{metadata, read, read_to_string, write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, id};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Command, Output};
+mod support;
+use support::ScratchPath;
 
 use fz::causal::{CausalReport, FormulaWork, parse_public_trace};
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct TargetFixture {
@@ -211,11 +211,6 @@ impl ObservationProcess {
     }
 }
 
-fn unique_temp_path(prefix: &str, suffix: &str) -> PathBuf {
-    let nonce = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    temp_dir().join(format!("{}_{}_{}{}", prefix, id(), nonce, suffix))
-}
-
 fn sum_reporting_counts(counts: impl IntoIterator<Item = (String, u64)>) -> BTreeMap<String, u64> {
     counts.into_iter().fold(BTreeMap::new(), |mut sums, (identity, count)| {
         *sums.entry(identity).or_default() += count;
@@ -264,50 +259,17 @@ fn observation_failure(
     }
 }
 
-struct OwnedObservationFile {
-    path: Option<PathBuf>,
-}
-
-impl OwnedObservationFile {
-    fn new(prefix: &str, suffix: &str) -> Self {
-        Self {
-            path: Some(unique_temp_path(prefix, suffix)),
-        }
-    }
-
-    fn path(&self) -> &Path {
-        self.path
-            .as_deref()
-            .expect("owned observation file was already consumed")
-    }
-
-    fn read_and_remove(self, request: ProcessRequest, artifact: &str) -> Result<Vec<u8>, ObservationFailure> {
-        self.read_and_remove_with(|action, path, error| {
-            observation_failure(
-                request.spec,
-                request.fixture,
-                request.process.phase(),
-                "observation-production",
-                format!("{action} {artifact} {}: {error}", path.display()),
-            )
-        })
-    }
-
-    fn read_and_remove_with<E>(mut self, error: impl Fn(&str, &Path, std::io::Error) -> E) -> Result<Vec<u8>, E> {
-        let path = self.path();
-        let bytes = std::fs::read(path).map_err(|cause| error("read", path, cause))?;
-        remove_file(path).map_err(|cause| error("remove", path, cause))?;
-        self.path = None;
-        Ok(bytes)
-    }
-}
-
-impl Drop for OwnedObservationFile {
-    fn drop(&mut self) {
-        if let Some(path) = self.path.take() {
-            let _ = remove_file(path);
-        }
-    }
+/// What an observation file holds; the file goes when `file` is dropped.
+fn read_observation(file: ScratchPath, request: ProcessRequest, artifact: &str) -> Result<Vec<u8>, ObservationFailure> {
+    std::fs::read(&file).map_err(|cause| {
+        observation_failure(
+            request.spec,
+            request.fixture,
+            request.process.phase(),
+            "observation-production",
+            format!("read {artifact} {}: {cause}", file.display()),
+        )
+    })
 }
 
 #[derive(Clone)]
@@ -403,9 +365,9 @@ fn target_fixture_observations_call_the_process_producer_exactly_twice_per_fixtu
 
 fn compile_process_observation(request: ProcessRequest) -> Result<ProcessObservation, ObservationFailure> {
     let phase = request.process.phase();
-    let trace = OwnedObservationFile::new(&format!("fz2_target_{phase}"), ".jsonl");
-    let backend = OwnedObservationFile::new(&format!("fz2_target_{phase}"), ".backend");
-    let invocation = request.spec.invocation(request.fixture, trace.path(), backend.path());
+    let trace = ScratchPath::new(&format!("fz2_target_{phase}"), ".jsonl");
+    let backend = ScratchPath::new(&format!("fz2_target_{phase}"), ".backend");
+    let invocation = request.spec.invocation(request.fixture, &trace, &backend);
     let output = invocation.command().output().map_err(|error| {
         observation_failure(
             request.spec,
@@ -430,8 +392,8 @@ fn compile_process_observation(request: ProcessRequest) -> Result<ProcessObserva
         ));
     }
 
-    let trace = trace.read_and_remove(request, "public trace")?;
-    let backend = backend.read_and_remove(request, "backend dump")?;
+    let trace = read_observation(trace, request, "public trace")?;
+    let backend = read_observation(backend, request, "backend dump")?;
     let report = std::panic::catch_unwind(|| CausalReport::derive(&parse_public_trace(&trace))).map_err(|payload| {
         let detail = payload
             .downcast_ref::<String>()
@@ -948,11 +910,11 @@ fn observation_spec_moves_invocation_and_failure_context_together() {
 #[test]
 fn observation_outputs_are_removed_when_partial_production_returns_early() {
     fn abandon_partial_outputs() -> Result<(), Vec<PathBuf>> {
-        let trace = OwnedObservationFile::new("fz2_target_early_error", ".jsonl");
-        let backend = OwnedObservationFile::new("fz2_target_early_error", ".backend");
-        let paths = vec![trace.path().to_path_buf(), backend.path().to_path_buf()];
-        write(trace.path(), b"partial trace").expect("write partial trace");
-        write(backend.path(), b"partial backend").expect("write partial backend");
+        let trace = ScratchPath::new("fz2_target_early_error", ".jsonl");
+        let backend = ScratchPath::new("fz2_target_early_error", ".backend");
+        let paths = vec![trace.to_path_buf(), backend.to_path_buf()];
+        write(&trace, b"partial trace").expect("write partial trace");
+        write(&backend, b"partial backend").expect("write partial backend");
         Err(paths)
     }
 
@@ -965,25 +927,30 @@ fn observation_outputs_are_removed_when_partial_production_returns_early() {
 }
 
 #[test]
+fn a_scratch_path_is_removed_when_its_test_panics() {
+    let mut leaked = PathBuf::new();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let dir = ScratchPath::new("fz2_scratch_unwind", "");
+        std::fs::create_dir(&dir).expect("create the scratch directory");
+        leaked = dir.to_path_buf();
+        std::panic::resume_unwind(Box::new("the test body fails"));
+    }));
+    assert!(unwound.is_err(), "the body unwinds");
+    assert!(!leaked.exists(), "unwinding removed {}", leaked.display());
+}
+
+#[test]
 fn target_observation_temp_files_have_parallel_collision_free_ownership() {
     let paths = std::thread::scope(|scope| {
         (0..32)
             .map(|_| {
                 scope.spawn(|| {
-                    let file = OwnedObservationFile::new("fz2_target_parallel", ".tmp");
-                    let path = file.path().to_path_buf();
+                    let file = ScratchPath::new("fz2_target_parallel", ".tmp");
+                    let path = file.to_path_buf();
                     write(&path, path.as_os_str().as_encoded_bytes()).expect("write owned temp output");
-                    let bytes = file
-                        .read_and_remove(
-                            ProcessRequest {
-                                spec: TARGET_OBSERVATION_SPEC,
-                                fixture: TARGET_FIXTURES[0],
-                                process: ObservationProcess::First,
-                            },
-                            "parallel ownership probe",
-                        )
-                        .expect("read and remove owned temp output");
+                    let bytes = std::fs::read(&path).expect("read owned temp output");
                     assert_eq!(bytes, path.as_os_str().as_encoded_bytes());
+                    drop(file);
                     path
                 })
             })
@@ -1022,8 +989,8 @@ fn help_lists_compiler2_commands_on_stdout() {
 }
 
 /// A program that prints its own command line, written to a temp file.
-fn argv_program() -> PathBuf {
-    let path = unique_temp_path("fz2_cli_argv", ".fz");
+fn argv_program() -> ScratchPath {
+    let path = ScratchPath::new("fz2_cli_argv", ".fz");
     write(&path, "def main(), do: dbg(System.argv())\n").expect("write argv program");
     path
 }
@@ -1055,7 +1022,6 @@ fn run_and_interp_hand_every_token_after_the_path_to_the_program() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    let _ = remove_file(&program);
 }
 
 /// How a program whose main ends by an uncaught `exit` or `throw` ends the
@@ -1073,9 +1039,9 @@ fn a_main_that_exits_or_throws_ends_the_process_with_elixirs_status_and_line() {
         ("raise \"boom\"", 1, "** (RuntimeError) boom\n"),
     ];
     for (body, status, line) in cases {
-        let source = unique_temp_path("fz2_exit_status", ".fz");
+        let source = ScratchPath::new("fz2_exit_status", ".fz");
         write(&source, format!("def main() do\n  dbg(:before)\n  {body}\nend\n")).expect("write exit program");
-        let binary = unique_temp_path("fz2_exit_status", ".bin");
+        let binary = ScratchPath::new("fz2_exit_status", ".bin");
         let built = run_fz2(&[
             OsStr::new("build"),
             source.as_os_str(),
@@ -1093,8 +1059,6 @@ fn a_main_that_exits_or_throws_ends_the_process_with_elixirs_status_and_line() {
             assert_eq!(String::from_utf8_lossy(&out.stdout), ":before\n", "{door} {body}");
             assert_eq!(String::from_utf8_lossy(&out.stderr), line, "{door} {body}");
         }
-        let _ = remove_file(&source);
-        let _ = remove_file(&binary);
     }
 }
 
@@ -1132,9 +1096,9 @@ fn a_halt_ends_the_process_with_its_status_and_flushed_output() {
         ("halt(-1)", "System.halt(-1)", 1, "", argument_error),
     ];
     for (name, body, status, stdout, stderr) in cases {
-        let source = unique_temp_path("fz2_halt", ".fz");
+        let source = ScratchPath::new("fz2_halt", ".fz");
         write(&source, format!("def main() do\n  {body}\nend\n")).expect("write halt program");
-        let binary = unique_temp_path("fz2_halt", ".bin");
+        let binary = ScratchPath::new("fz2_halt", ".bin");
         let built = run_fz2(&[
             OsStr::new("build"),
             source.as_os_str(),
@@ -1152,8 +1116,6 @@ fn a_halt_ends_the_process_with_its_status_and_flushed_output() {
             assert_eq!(String::from_utf8_lossy(&out.stdout), stdout, "{door} {name}");
             assert_eq!(String::from_utf8_lossy(&out.stderr), stderr, "{door} {name}");
         }
-        let _ = remove_file(&source);
-        let _ = remove_file(&binary);
     }
 }
 
@@ -1178,7 +1140,6 @@ fn global_options_before_the_path_still_mean_what_they_say() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    let _ = remove_file(&program);
 }
 
 #[test]
@@ -1193,7 +1154,6 @@ fn an_unknown_option_before_the_path_is_still_refused() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    let _ = remove_file(&program);
 }
 
 /// Arguments are bytes, not Rust strings: one that is not UTF-8 reaches the
@@ -1201,7 +1161,7 @@ fn an_unknown_option_before_the_path_is_still_refused() {
 #[test]
 fn a_non_utf8_program_argument_reaches_the_program_as_bytes() {
     use std::os::unix::ffi::OsStrExt as _;
-    let path = unique_temp_path("fz2_cli_bytes", ".fz");
+    let path = ScratchPath::new("fz2_cli_bytes", ".fz");
     write(
         &path,
         "def main(), do: dbg(Enum.map(System.argv(), fn arg -> byte_size(arg) end))\n",
@@ -1216,7 +1176,6 @@ fn a_non_utf8_program_argument_reaches_the_program_as_bytes() {
         assert!(out.status.success(), "{command}: {}", output_text(&out));
         assert_eq!(String::from_utf8_lossy(&out.stdout), "[3]\n", "{command}");
     }
-    let _ = remove_file(&path);
 }
 
 /// `fz.runtime.execution_ready` is the boundary between compiling a program and
@@ -1225,7 +1184,7 @@ fn a_non_utf8_program_argument_reaches_the_program_as_bytes() {
 /// the compiler's own work, in emission order inside one process.
 #[test]
 fn execution_ready_separates_the_compile_from_the_program() {
-    let source_path = unique_temp_path("fz2_execution_ready", ".fz");
+    let source_path = ScratchPath::new("fz2_execution_ready", ".fz");
     write(&source_path, "def main(), do: dbg(1 + 1)\n").expect("write execution-ready fixture");
 
     for (command, product, program_events) in [
@@ -1249,7 +1208,7 @@ fn execution_ready_separates_the_compile_from_the_program() {
             ][..],
         ),
     ] {
-        let telemetry_path = unique_temp_path(&format!("fz2_execution_ready_{command}"), ".jsonl");
+        let telemetry_path = ScratchPath::new(&format!("fz2_execution_ready_{command}"), ".jsonl");
         let out = run_fz2(&[
             OsStr::new("--log-telemetry"),
             telemetry_path.as_os_str(),
@@ -1302,16 +1261,12 @@ fn execution_ready_separates_the_compile_from_the_program() {
             product_at < boundary,
             "fz2 {command} should finish {product} before the boundary; last at {product_at}, boundary at {boundary}"
         );
-
-        let _ = remove_file(&telemetry_path);
     }
-
-    let _ = remove_file(&source_path);
 }
 
 #[test]
 fn run_and_interp_stay_on_compiler2_telemetry() {
-    let source_path = unique_temp_path("fz2_enum_reduce", ".fz");
+    let source_path = ScratchPath::new("fz2_enum_reduce", ".fz");
     write(
         &source_path,
         r#"
@@ -1321,7 +1276,7 @@ def main(), do: Enum.reduce([1, 2, 3, 4, 5], 0, fn (x, acc) -> x + acc end)
     .expect("write Compiler2 run fixture");
 
     for command in ["run", "interp"] {
-        let telemetry_path = unique_temp_path(&format!("fz2_{command}"), ".jsonl");
+        let telemetry_path = ScratchPath::new(&format!("fz2_{command}"), ".jsonl");
         let expected_lexer_sources = vec![
             source_path.to_string_lossy().into_owned(),
             "runtime:runtime.fz".to_string(),
@@ -1352,10 +1307,7 @@ def main(), do: Enum.reduce([1, 2, 3, 4, 5], 0, fn (x, acc) -> x + acc end)
             &format!("fz2 {command}"),
             &expected_lexer_sources,
         );
-        let _ = remove_file(&telemetry_path);
     }
-
-    let _ = remove_file(&source_path);
 }
 
 #[test]
@@ -1373,7 +1325,7 @@ fn compiler2_pull_telemetry_is_bounded_and_keeps_public_trace_signals() {
         ("fixtures/00181_enum_reduce_operator_ref.fz", 9_364, 5_040 * 1024),
         ("fixtures/00009_no_runtime.fz", 548, 256 * 1024),
     ] {
-        let telemetry_path = unique_temp_path("fz2_bounded_pull", ".jsonl");
+        let telemetry_path = ScratchPath::new("fz2_bounded_pull", ".jsonl");
         let output = run_fz2(&[
             OsStr::new("--log-telemetry"),
             telemetry_path.as_os_str(),
@@ -1382,7 +1334,6 @@ fn compiler2_pull_telemetry_is_bounded_and_keeps_public_trace_signals() {
         ]);
         assert_successful_stdout(&output, &fixture_expected_stdout(fixture), fixture);
         assert_bounded_public_trace(&telemetry_path, fixture, max_events, max_bytes);
-        let _ = remove_file(telemetry_path);
     }
 }
 
@@ -1481,13 +1432,13 @@ fn target_fixture_public_causal_and_backend_observations_are_reproducible() {
 
 #[test]
 fn build_accepts_repeated_dump_specs_with_extension_or_kind_override() {
-    let source_path = unique_temp_path("fz2_dump_build", ".fz");
-    let output_path = unique_temp_path("fz2_dump_build", ".out");
-    let types_path = unique_temp_path("fz2_dump_types", ".types");
-    let activations_path = unique_temp_path("fz2_dump_activations", ".txt");
-    let native_path = unique_temp_path("fz2_dump_native", ".native");
-    let fnir_path = unique_temp_path("fz2_dump_fnir", ".txt");
-    let clif_path = unique_temp_path("fz2_dump_clif", ".clif");
+    let source_path = ScratchPath::new("fz2_dump_build", ".fz");
+    let output_path = ScratchPath::new("fz2_dump_build", ".out");
+    let types_path = ScratchPath::new("fz2_dump_types", ".types");
+    let activations_path = ScratchPath::new("fz2_dump_activations", ".txt");
+    let native_path = ScratchPath::new("fz2_dump_native", ".native");
+    let fnir_path = ScratchPath::new("fz2_dump_fnir", ".txt");
+    let clif_path = ScratchPath::new("fz2_dump_clif", ".clif");
     let activations_spec = format!("activations={}", activations_path.display());
     let fnir_spec = format!("fnir={}", fnir_path.display());
 
@@ -1522,19 +1473,11 @@ fn build_accepts_repeated_dump_specs_with_extension_or_kind_override() {
     assert_file_contains(&native_path, "NativeProgram", "native dump");
     assert_file_contains(&fnir_path, "FnIr", "fnir dump");
     assert_file_contains(&clif_path, "function", "clif dump");
-
-    let _ = remove_file(&clif_path);
-    let _ = remove_file(&fnir_path);
-    let _ = remove_file(&native_path);
-    let _ = remove_file(&activations_path);
-    let _ = remove_file(&types_path);
-    let _ = remove_file(&output_path);
-    let _ = remove_file(&source_path);
 }
 
 #[test]
 fn quicksort_run_lexes_each_source_once() {
-    let telemetry_path = unique_temp_path("fz2_quicksort", ".jsonl");
+    let telemetry_path = ScratchPath::new("fz2_quicksort", ".jsonl");
     let fixture = "fixtures/01577_quicksort.fz";
     let expected_lexer_sources = vec![
         fixture.to_string(),
@@ -1565,8 +1508,6 @@ fn quicksort_run_lexes_each_source_once() {
     assert_compiler2_telemetry(&telemetry_path, "fz2 run quicksort");
     assert_lexer_passes_match_submitted_sources(&telemetry_path, "fz2 run quicksort", &expected_lexer_sources);
     assert_native_backend_compile_telemetry(&telemetry_path, "fz2 run quicksort");
-
-    let _ = remove_file(&telemetry_path);
 }
 
 /// The same build command yields the same compile every time. Each `fz2` process
@@ -1578,8 +1519,8 @@ fn twenty_builds_of_quicksort_leave_small_logs_of_the_same_size() {
     let fixture = "fixtures/01577_quicksort.fz";
     let mut line_counts = Vec::new();
     for run in 0..20 {
-        let log = unique_temp_path("fz2_stable_build", ".jsonl");
-        let out_bin = unique_temp_path("fz2_stable_build", ".bin");
+        let log = ScratchPath::new("fz2_stable_build", ".jsonl");
+        let out_bin = ScratchPath::new("fz2_stable_build", ".bin");
         let build = run_fz2(&[
             OsStr::new("--log-telemetry"),
             log.as_os_str(),
@@ -1599,8 +1540,6 @@ fn twenty_builds_of_quicksort_leave_small_logs_of_the_same_size() {
             "build {run}: telemetry log must stay in the megabytes, was {bytes} bytes"
         );
         line_counts.push(read_to_string(&log).expect("read log").lines().count());
-        let _ = remove_file(&log);
-        let _ = remove_file(&out_bin);
     }
     let min = *line_counts.iter().min().expect("runs");
     let max = *line_counts.iter().max().expect("runs");
@@ -1616,8 +1555,8 @@ fn twenty_builds_of_quicksort_leave_small_logs_of_the_same_size() {
 fn a_built_binarys_symbols_name_the_source_functions() {
     use object::{Object, ObjectSymbol};
 
-    let source_path = unique_temp_path("fz2_symbols", ".fz");
-    let out_bin = unique_temp_path("fz2_symbols", ".bin");
+    let source_path = ScratchPath::new("fz2_symbols", ".fz");
+    let out_bin = ScratchPath::new("fz2_symbols", ".bin");
     write(
         &source_path,
         "def countdown(0), do: 0\ndef countdown(n), do: countdown(n - 1)\ndef main(), do: countdown(3)\n",
@@ -1642,8 +1581,6 @@ fn a_built_binarys_symbols_name_the_source_functions() {
         .filter_map(|symbol| symbol.name().ok().map(|name| name.trim_start_matches('_').to_string()))
         .filter(|name| name.starts_with("fz_fn_"))
         .collect();
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
 
     let names_function = |function: &str| {
         compiled.iter().any(|symbol| {
@@ -1659,9 +1596,9 @@ fn a_built_binarys_symbols_name_the_source_functions() {
 
 #[test]
 fn build_stays_on_compiler2_telemetry_and_links_a_native_binary() {
-    let source_path = unique_temp_path("fz2_build", ".fz");
-    let out_bin = unique_temp_path("fz2_build", ".bin");
-    let telemetry_path = unique_temp_path("fz2_build", ".jsonl");
+    let source_path = ScratchPath::new("fz2_build", ".fz");
+    let out_bin = ScratchPath::new("fz2_build", ".bin");
+    let telemetry_path = ScratchPath::new("fz2_build", ".jsonl");
     write(&source_path, "def main(), do: 0\n").expect("write Compiler2 build fixture");
 
     let build = Command::new(FZ2_BIN)
@@ -1698,11 +1635,6 @@ fn build_stays_on_compiler2_telemetry_and_links_a_native_binary() {
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
-
-    let _ = remove_file(&telemetry_path);
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("bin.o"));
 }
 
 #[test]
@@ -1732,7 +1664,7 @@ fn run_and_interp_execute_source_production_macro_and_sugar_fixtures() {
     ] {
         let expected = fixture_expected_stdout(fixture);
         for command in ["run", "interp"] {
-            let telemetry_path = unique_temp_path("fz2_source_production", ".jsonl");
+            let telemetry_path = ScratchPath::new("fz2_source_production", ".jsonl");
             let out = run_fz2(&[
                 OsStr::new("--log-telemetry"),
                 telemetry_path.as_os_str(),
@@ -1741,14 +1673,13 @@ fn run_and_interp_execute_source_production_macro_and_sugar_fixtures() {
             ]);
             assert_successful_stdout(&out, &expected, &format!("fz2 {command} {fixture}"));
             assert_source_production_telemetry(&telemetry_path, &format!("fz2 {command} {fixture}"));
-            let _ = remove_file(&telemetry_path);
         }
     }
 }
 
 #[test]
 fn run_reports_unrequired_remote_macro_during_source_production() {
-    let source_path = unique_temp_path("fz2_remote_macro_without_require", ".fz");
+    let source_path = ScratchPath::new("fz2_remote_macro_without_require", ".fz");
     write(
         &source_path,
         r#"
@@ -1792,8 +1723,6 @@ def main(), do: App.run()
         !text.contains("\x1b["),
         "NO_COLOR must disable ANSI escapes; output={text}"
     );
-
-    let _ = remove_file(&source_path);
 }
 
 #[test]
@@ -1803,23 +1732,17 @@ fn runtime_demand_order_fixtures_cross_every_cli_execution_boundary() {
         let expected = fixture_expected_stdout(target.golden);
         for mode in ["interp", "run"] {
             let telemetry = (mode == "run" && target.mainline_runtime_demand_door == ObservationDoor::Run)
-                .then(|| OwnedObservationFile::new("fz2_native_demand_work", ".jsonl"));
+                .then(|| ScratchPath::new("fz2_native_demand_work", ".jsonl"));
             let mut args = Vec::new();
             if let Some(telemetry) = &telemetry {
-                args.extend([OsStr::new("--log-telemetry"), telemetry.path().as_os_str()]);
+                args.extend([OsStr::new("--log-telemetry"), telemetry.as_os_str()]);
             }
             args.extend([OsStr::new(mode), OsStr::new(fixture)]);
             let out = run_fz2(&args);
             assert_successful_stdout(&out, &expected, &format!("fz2 {mode} {fixture}"));
             if let Some(telemetry) = telemetry {
-                let bytes = telemetry
-                    .read_and_remove_with(|action, path, error| {
-                        format!(
-                            "fz2 run {fixture}: {action} native demand trace {}: {error}",
-                            path.display()
-                        )
-                    })
-                    .expect("the native trace must be complete");
+                let bytes = std::fs::read(&telemetry)
+                    .unwrap_or_else(|error| panic!("fz2 run {fixture}: read native demand trace: {error}"));
                 let report = CausalReport::derive(&parse_public_trace(&bytes));
                 let walks = report.formula_totals().runtime_demand_evaluations;
                 assert_eq!(
@@ -1832,7 +1755,7 @@ fn runtime_demand_order_fixtures_cross_every_cli_execution_boundary() {
                 );
             }
         }
-        let out_bin = unique_temp_path("fz2_runtime_demand_order", ".bin");
+        let out_bin = ScratchPath::new("fz2_runtime_demand_order", ".bin");
         let build = run_fz2(&[
             OsStr::new("build"),
             OsStr::new(fixture),
@@ -1844,8 +1767,6 @@ fn runtime_demand_order_fixtures_cross_every_cli_execution_boundary() {
             .output()
             .unwrap_or_else(|error| panic!("run built binary for {fixture}: {error}"));
         assert_successful_stdout(&run, &expected, &format!("built {fixture}"));
-        let _ = remove_file(&out_bin);
-        let _ = remove_file(out_bin.with_extension("bin.o"));
     }
 }
 
@@ -1857,7 +1778,7 @@ fn build_executes_map_struct_bitstring_and_enum_halt_fixtures() {
         "fixtures/01643_utf8_smart_constructor.fz",
     ] {
         let expected = fixture_expected_stdout(fixture);
-        let out_bin = unique_temp_path("fz2_fixture_build", ".bin");
+        let out_bin = ScratchPath::new("fz2_fixture_build", ".bin");
         let build = run_fz2(&[
             OsStr::new("build"),
             OsStr::new(fixture),
@@ -1874,8 +1795,6 @@ fn build_executes_map_struct_bitstring_and_enum_halt_fixtures() {
             .output()
             .unwrap_or_else(|error| panic!("run built binary for {fixture}: {error}"));
         assert_successful_stdout(&run, &expected, &format!("fz2 build/run {fixture}"));
-        let _ = remove_file(&out_bin);
-        let _ = remove_file(out_bin.with_extension("bin.o"));
     }
 }
 
@@ -1892,7 +1811,7 @@ fn run_and_built_binary_report_runtime_dispatch_faults() {
                   def handle(:first), do: 1\n\
                   def handle(:second), do: 2\n\n\
                   def main() do\n  dbg(1)\n  dbg(handle(pick(5)))\n  dbg(2)\nend\n";
-    let src_path = unique_temp_path("fz2_runtime_fault", ".fz");
+    let src_path = ScratchPath::new("fz2_runtime_fault", ".fz");
     write(&src_path, source).expect("write runtime-fault source");
 
     let run = run_fz2_without_color(&[OsStr::new("run"), src_path.as_os_str()]);
@@ -1911,7 +1830,7 @@ fn run_and_built_binary_report_runtime_dispatch_faults() {
         "the fault reason must reach stderr: {run_stderr:?}"
     );
 
-    let out_bin = unique_temp_path("fz2_runtime_fault_build", ".bin");
+    let out_bin = ScratchPath::new("fz2_runtime_fault_build", ".bin");
     let build = run_fz2(&[
         OsStr::new("build"),
         src_path.as_os_str(),
@@ -1938,9 +1857,6 @@ fn run_and_built_binary_report_runtime_dispatch_faults() {
         built_stderr.contains("** (FunctionClauseError) no function clause matching in handle/1"),
         "the fault reason must reach the built binary's stderr: {built_stderr:?}"
     );
-    let _ = remove_file(&src_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("bin.o"));
 }
 
 /// Arithmetic is total at the foreign boundary; the single Kernel policy
@@ -1950,7 +1866,7 @@ fn run_and_built_binary_report_runtime_dispatch_faults() {
 #[test]
 fn interp_run_and_built_binary_report_unused_arithmetic_failure() {
     let source = "def main() do\n  dbg(:before)\n  div(1, 0)\n  dbg(:after)\nend\n";
-    let src_path = unique_temp_path("fz2_badarith", ".fz");
+    let src_path = ScratchPath::new("fz2_badarith", ".fz");
     write(&src_path, source).expect("write arithmetic-failure source");
 
     for command in ["interp", "run"] {
@@ -1971,7 +1887,7 @@ fn interp_run_and_built_binary_report_unused_arithmetic_failure() {
         );
     }
 
-    let out_bin = unique_temp_path("fz2_badarith_build", ".bin");
+    let out_bin = ScratchPath::new("fz2_badarith_build", ".bin");
     let build = run_fz2(&[
         OsStr::new("build"),
         src_path.as_os_str(),
@@ -2000,10 +1916,6 @@ fn interp_run_and_built_binary_report_unused_arithmetic_failure() {
         stderr.contains("** (ArithmeticError) bad argument in arithmetic expression"),
         "built binary must report the Kernel arithmetic reason: {stderr:?}"
     );
-
-    let _ = remove_file(&src_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("bin.o"));
 }
 
 #[test]
@@ -2013,7 +1925,7 @@ fn native_enum_take_drop_split_preserves_tuple_accumulator_lists() {
     let run = run_fz2(&[OsStr::new("run"), OsStr::new(fixture)]);
     assert_successful_stdout(&run, &expected, &format!("fz2 run {fixture}"));
 
-    let out_bin = unique_temp_path("fz2_enum_take_drop_split_build", ".bin");
+    let out_bin = ScratchPath::new("fz2_enum_take_drop_split_build", ".bin");
     let build = run_fz2(&[
         OsStr::new("build"),
         OsStr::new(fixture),
@@ -2030,13 +1942,11 @@ fn native_enum_take_drop_split_preserves_tuple_accumulator_lists() {
         .output()
         .unwrap_or_else(|error| panic!("run built binary for {fixture}: {error}"));
     assert_successful_stdout(&built, &expected, &format!("fz2 build/run {fixture}"));
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("bin.o"));
 }
 
 #[test]
 fn native_enum_take_positive_single_call_survives_reduction_yield() {
-    let source_path = unique_temp_path("fz2_enum_take_positive_single", ".fz");
+    let source_path = ScratchPath::new("fz2_enum_take_positive_single", ".fz");
     write(
         &source_path,
         "def main() do\n  xs = [1, 2, 3, 4, 5]\n  dbg(Enum.take(xs, 3))\nend\n",
@@ -2045,7 +1955,6 @@ fn native_enum_take_positive_single_call_survives_reduction_yield() {
 
     let out = run_fz2(&[OsStr::new("run"), source_path.as_os_str()]);
     assert_successful_stdout(&out, "[1, 2, 3]\n", "fz2 run minimal positive Enum.take fixture");
-    let _ = remove_file(&source_path);
 }
 
 #[test]
@@ -2055,7 +1964,7 @@ fn native_enum_every_functions_reject_negative_intervals_consistently() {
         ("take_every", 2, "Enum.take_every([1, 2, 3], -1)"),
         ("drop_every", 2, "Enum.drop_every([1, 2, 3], -1)"),
     ] {
-        let source_path = unique_temp_path(&format!("fz2_enum_{name}_negative"), ".fz");
+        let source_path = ScratchPath::new(&format!("fz2_enum_{name}_negative"), ".fz");
         write(&source_path, format!("def main(), do: {expression}\n"))
             .unwrap_or_else(|error| panic!("write {}: {error}", source_path.display()));
 
@@ -2071,8 +1980,6 @@ fn native_enum_every_functions_reject_negative_intervals_consistently() {
             format!("** (FunctionClauseError) no function clause matching in Enum.{name}/{arity}\n"),
             "Enum.{name} should fail as Elixir's guard on the interval does"
         );
-
-        let _ = remove_file(&source_path);
     }
 }
 
@@ -2090,7 +1997,7 @@ fn run_and_interp_execute_case_and_with_fixtures() {
 fn build_executes_case_and_with_fixtures() {
     let fixture = "fixtures/01427_case_with_total.fz";
     let expected = fixture_expected_stdout(fixture);
-    let out_bin = unique_temp_path("fz2_control_fixture_build", ".bin");
+    let out_bin = ScratchPath::new("fz2_control_fixture_build", ".bin");
     let build = run_fz2(&[
         OsStr::new("build"),
         OsStr::new(fixture),
@@ -2107,8 +2014,6 @@ fn build_executes_case_and_with_fixtures() {
         .output()
         .unwrap_or_else(|error| panic!("run built binary for {fixture}: {error}"));
     assert_successful_stdout(&run, &expected, &format!("fz2 build/run {fixture}"));
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("bin.o"));
 }
 
 #[test]
@@ -2134,7 +2039,7 @@ fn build_executes_receive_fixtures() {
         "fixtures/01585_receive_float_pattern.fz",
     ] {
         let expected = fixture_expected_stdout(fixture);
-        let out_bin = unique_temp_path("fz2_receive_fixture_build", ".bin");
+        let out_bin = ScratchPath::new("fz2_receive_fixture_build", ".bin");
         let build = run_fz2(&[
             OsStr::new("build"),
             OsStr::new(fixture),
@@ -2151,14 +2056,12 @@ fn build_executes_receive_fixtures() {
             .output()
             .unwrap_or_else(|error| panic!("run built binary for {fixture}: {error}"));
         assert_successful_stdout(&run, &expected, &format!("fz2 build/run {fixture}"));
-        let _ = remove_file(&out_bin);
-        let _ = remove_file(out_bin.with_extension("bin.o"));
     }
 }
 
 #[test]
 fn run_interp_and_build_execute_cond_source() {
-    let source_path = unique_temp_path("fz2_cond", ".fz");
+    let source_path = ScratchPath::new("fz2_cond", ".fz");
     write(
         &source_path,
         r#"
@@ -2177,7 +2080,7 @@ end
         assert_successful_stdout(&out, ":ok\n", &format!("fz2 {command} cond source"));
     }
 
-    let out_bin = unique_temp_path("fz2_cond_build", ".bin");
+    let out_bin = ScratchPath::new("fz2_cond_build", ".bin");
     let build = run_fz2(&[
         OsStr::new("build"),
         source_path.as_os_str(),
@@ -2192,10 +2095,6 @@ end
     );
     let run = Command::new(&out_bin).output().expect("run built cond binary");
     assert_successful_stdout(&run, ":ok\n", "fz2 build/run cond source");
-
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&out_bin);
-    let _ = remove_file(out_bin.with_extension("bin.o"));
 }
 
 /// fz-kdt.44: the drain arbiter's readiness step is on the public stream.
@@ -2223,7 +2122,7 @@ end
 #[test]
 fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_evaluation() {
     let fixture = "fixtures/01817_enum_reduce_over_a_range_takes_an_operator_function_reference_as_its_reducer.fz";
-    let telemetry_path = unique_temp_path("fz2_quiesced", ".jsonl");
+    let telemetry_path = ScratchPath::new("fz2_quiesced", ".jsonl");
     let out = run_fz2(&[
         OsStr::new("--log-telemetry"),
         telemetry_path.as_os_str(),
@@ -2557,7 +2456,6 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         report.readiness_without_settled_wake.is_empty(),
         "a readiness cause is only claimable where a Settled wake carried it"
     );
-    let _ = remove_file(&telemetry_path);
 }
 
 /// A stalled compile's error message is the same text on every run (fz-kdt.109).
@@ -2643,8 +2541,8 @@ fn tail_recursion_plans_one_entry_dispatch_per_compiled_function() {
 /// check is on the import (`fn0 = <symbol>`), which is how an import prints.
 #[test]
 fn byte_size_and_bit_size_of_a_proven_binary_import_no_runtime_function() {
-    let source_path = unique_temp_path("fz2_size_rows", ".fz");
-    let clif_path = unique_temp_path("fz2_size_rows", ".clif");
+    let source_path = ScratchPath::new("fz2_size_rows", ".fz");
+    let clif_path = ScratchPath::new("fz2_size_rows", ".clif");
     write(
         &source_path,
         "def size(b) when is_binary(b), do: byte_size(b) + bit_size(b)\n\
@@ -2664,8 +2562,6 @@ fn byte_size_and_bit_size_of_a_proven_binary_import_no_runtime_function() {
         String::from_utf8_lossy(&out.stderr)
     );
     let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&clif_path);
     assert!(
         clif.contains("; fn main__e"),
         "the dump must contain `main`'s code, where `size` and the externs under it are copied, or this test observes nothing"
@@ -2683,8 +2579,8 @@ fn byte_size_and_bit_size_of_a_proven_binary_import_no_runtime_function() {
 /// the placement's room function is the call for a heap that is out of room.
 #[test]
 fn a_proven_four_byte_aligned_field_calls_no_field_reader() {
-    let source_path = unique_temp_path("fz2_slice_row", ".fz");
-    let clif_path = unique_temp_path("fz2_slice_row", ".clif");
+    let source_path = ScratchPath::new("fz2_slice_row", ".fz");
+    let clif_path = ScratchPath::new("fz2_slice_row", ".clif");
     write(
         &source_path,
         "def part(b) when is_binary(b) do\n\
@@ -2706,8 +2602,6 @@ fn a_proven_four_byte_aligned_field_calls_no_field_reader() {
         String::from_utf8_lossy(&out.stderr)
     );
     let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&clif_path);
     for symbol in ["fz_bs_read_binary_ref", "fz_bs_field_end"] {
         let import = format!("= {symbol}\n");
         assert!(!clif.contains(&import), "compiled code imports `{symbol}`");
@@ -2729,8 +2623,8 @@ fn a_proven_four_byte_aligned_field_calls_no_field_reader() {
 /// place inline.
 #[test]
 fn a_byte_aligned_construction_calls_no_builder() {
-    let source_path = unique_temp_path("fz2_construction_row", ".fz");
-    let clif_path = unique_temp_path("fz2_construction_row", ".clif");
+    let source_path = ScratchPath::new("fz2_construction_row", ".fz");
+    let clif_path = ScratchPath::new("fz2_construction_row", ".clif");
     write(
         &source_path,
         "def build(a, b, c) when is_integer(a) and is_integer(b) and is_binary(c),\n\
@@ -2751,8 +2645,6 @@ fn a_byte_aligned_construction_calls_no_builder() {
         String::from_utf8_lossy(&out.stderr)
     );
     let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&clif_path);
     assert!(!clif.contains("= fz_bs_build\n"), "compiled code imports `fz_bs_build`");
     for symbol in ["fz_heap_room", "fz_bs_alloc_unfilled", "memcpy"] {
         let import = format!("= {symbol}\n");
@@ -2772,8 +2664,8 @@ fn a_byte_aligned_construction_calls_no_builder() {
 #[test]
 fn a_construction_that_starts_with_an_unsized_binary_asks_the_runtime_to_extend_a_view() {
     let imports = |body: &str| {
-        let source_path = unique_temp_path("fz2_append_row", ".fz");
-        let clif_path = unique_temp_path("fz2_append_row", ".clif");
+        let source_path = ScratchPath::new("fz2_append_row", ".fz");
+        let clif_path = ScratchPath::new("fz2_append_row", ".clif");
         write(
             &source_path,
             format!(
@@ -2791,8 +2683,6 @@ fn a_construction_that_starts_with_an_unsized_binary_asks_the_runtime_to_extend_
         ]);
         assert!(out.status.success(), "{body}: {}", output_text(&out));
         let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-        let _ = remove_file(&source_path);
-        let _ = remove_file(&clif_path);
         let build = clif_functions_of(&clif, "__entry__");
         let imports = |symbol: &str| build.contains(&format!("= {symbol}\n"));
         (imports("fz_bs_append_unfilled"), imports("fz_heap_room"))
@@ -2816,8 +2706,8 @@ fn a_construction_that_starts_with_an_unsized_binary_asks_the_runtime_to_extend_
 #[test]
 fn a_short_literal_in_an_append_is_stored_not_copied() {
     let memcpy_calls = |body: &str| {
-        let source_path = unique_temp_path("fz2_literal_row", ".fz");
-        let clif_path = unique_temp_path("fz2_literal_row", ".clif");
+        let source_path = ScratchPath::new("fz2_literal_row", ".fz");
+        let clif_path = ScratchPath::new("fz2_literal_row", ".clif");
         write(
             &source_path,
             format!(
@@ -2835,8 +2725,6 @@ fn a_short_literal_in_an_append_is_stored_not_copied() {
         ]);
         assert!(out.status.success(), "{body}: {}", output_text(&out));
         let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-        let _ = remove_file(&source_path);
-        let _ = remove_file(&clif_path);
         // Each function numbers its own imports: `; fn4 = memcpy`.
         clif.split("\nfunction ")
             .filter_map(|function| {
@@ -2869,8 +2757,8 @@ fn clif_functions_of(clif: &str, function: &str) -> String {
 
 /// The code of `function` in `program`'s clif dump.
 fn clif_body_of(program: &str, function: &str) -> String {
-    let source_path = unique_temp_path("fz2_constant_construction", ".fz");
-    let clif_path = unique_temp_path("fz2_constant_construction", ".clif");
+    let source_path = ScratchPath::new("fz2_constant_construction", ".fz");
+    let clif_path = ScratchPath::new("fz2_constant_construction", ".clif");
     write(&source_path, program).expect("write constant construction program");
     let spec = format!("clif={}", clif_path.display());
     let out = run_fz2(&[
@@ -2881,8 +2769,6 @@ fn clif_body_of(program: &str, function: &str) -> String {
     ]);
     assert!(out.status.success(), "{program}: {}", output_text(&out));
     let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&clif_path);
     clif_functions_of(&clif, function)
 }
 
@@ -2925,8 +2811,8 @@ fn a_construction_of_constants_compiles_to_the_code_of_its_literal() {
 /// body holds.
 #[test]
 fn comparison_of_two_proven_binaries_calls_only_to_read_bytes() {
-    let source_path = unique_temp_path("fz2_binary_eq_rows", ".fz");
-    let clif_path = unique_temp_path("fz2_binary_eq_rows", ".clif");
+    let source_path = ScratchPath::new("fz2_binary_eq_rows", ".fz");
+    let clif_path = ScratchPath::new("fz2_binary_eq_rows", ".clif");
     write(
         &source_path,
         "def same(a, b) when is_binary(a) and is_binary(b),\n\
@@ -2947,8 +2833,6 @@ fn comparison_of_two_proven_binaries_calls_only_to_read_bytes() {
         String::from_utf8_lossy(&out.stderr)
     );
     let clif = std::fs::read_to_string(&clif_path).expect("read the clif dump");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&clif_path);
     let rows = ["eq", "neq", "lt", "lte", "gt", "gte"].map(|op| format!("fz_op_{op}_bb"));
     for symbol in &rows {
         assert!(
@@ -2976,8 +2860,8 @@ fn comparison_of_two_proven_binaries_calls_only_to_read_bytes() {
 /// what a construction and `<>` are compared on, so its sites are summed; a
 /// shared buffer and the views and refs on it are only the runtime's.
 fn binary_allocations(source: &str, command: &str) -> BTreeMap<String, (u64, u64)> {
-    let source_path = unique_temp_path("fz2_append_sites", ".fz");
-    let telemetry_path = unique_temp_path("fz2_append_sites", ".jsonl");
+    let source_path = ScratchPath::new("fz2_append_sites", ".fz");
+    let telemetry_path = ScratchPath::new("fz2_append_sites", ".jsonl");
     write(&source_path, source).expect("write growing-loop program");
     let out = run_fz2(&[
         OsStr::new("--log-telemetry"),
@@ -2987,8 +2871,6 @@ fn binary_allocations(source: &str, command: &str) -> BTreeMap<String, (u64, u64
     ]);
     assert!(out.status.success(), "{command}: {}", output_text(&out));
     let log = read(&telemetry_path).expect("read telemetry log");
-    let _ = remove_file(&source_path);
-    let _ = remove_file(&telemetry_path);
     let mut placed = BTreeMap::new();
     for event in parse_public_trace(&log)
         .iter()
