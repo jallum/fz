@@ -1,0 +1,32 @@
+#---
+# purpose: "a receive that matches a tuple reads its fields of every kind, nested tuples and the fields a guard compares, as Elixir does"
+# oracle: self
+# oracle.stamp: 76f613ef9d2324d9
+#---
+defmodule Main do
+  def main() do
+    me = self()
+    send(me, {:skipped, 0})
+    send(me, {:wide, 1, 2.5, :three, "four", [5, 6], {7, 8.5}})
+    send(me, {:ok, {3, 9}})
+    send(me, {:ok, {9, 3}})
+
+    receive do
+      {:wide, a, b, c, d, e, {f, g}} -> IO.inspect({a, b, c, d, e, f, g})
+    end
+
+    receive do
+      {:ok, {x, y}} when x > y -> IO.inspect({:descending, x, y})
+    end
+
+    receive do
+      {:ok, {x, y}} when x < y -> IO.inspect({:ascending, x, y})
+    end
+
+    receive do
+      {:skipped, n} -> IO.inspect({:skipped, n})
+    end
+  end
+end
+
+Main.main()

@@ -1677,7 +1677,7 @@ impl Heap {
 
     /// The field of `obj` whose raw word and kind byte the caller has located.
     /// It is always inlined: as a call of its own, the field reads behind
-    /// `fz_struct_get_field_ref` cost the distiller 1.5% more instructions.
+    /// `read_struct_field_ref` cost the distiller 1.5% more instructions.
     #[inline(always)]
     pub(super) fn read_struct_field_ref_at(
         &self,

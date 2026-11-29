@@ -242,6 +242,43 @@ mod aarch64 {
         );
     }
 
+    /// Intent: a tuple too large for the header's count field is read in the
+    /// cold block as the hot path reads it: the schema answers only the arity
+    /// (`fz_tuple_size`), and the word and the kind byte are loaded in place
+    /// after it, so the runtime reads no field.
+    #[test]
+    fn an_oversized_tuple_is_read_in_place_after_the_schema_names_its_arity() {
+        let emitted = emit(&[by_header(1, ValueLane::Stored)]);
+        let cold: String = emitted
+            .clif
+            .split("\n\n")
+            .filter(|block| block.contains(" cold"))
+            .collect();
+        assert_eq!(
+            cold.matches(" = call ").count(),
+            1,
+            "the schema's arity is the one ask:\n{}",
+            emitted.clif
+        );
+        assert_eq!(
+            cold.matches("load.i64").count(),
+            1,
+            "the word is loaded in place:\n{}",
+            emitted.clif
+        );
+        assert_eq!(
+            cold.matches("uload8.i64").count(),
+            1,
+            "the kind byte is loaded in place:\n{}",
+            emitted.clif
+        );
+        assert!(
+            emitted.machine.contains("bl "),
+            "the cold block calls the runtime once:\n{}",
+            emitted.machine
+        );
+    }
+
     /// Intent: the header is loaded and its arity extracted once for an object:
     /// the second field of it asks only whether the arity is the sentinel.
     #[test]

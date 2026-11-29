@@ -26,7 +26,7 @@ use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, V
 use fz_runtime::bits::{Bin, is_bitstring_like};
 use fz_runtime::ir_runtime::{
     bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head_ref, fz_list_tail_ref, fz_map_size_of,
-    fz_pinned_binary_segment_size, fz_struct_get_field_ref, read_as,
+    fz_pinned_binary_segment_size, read_as,
 };
 use fz_runtime::process::Process;
 
@@ -617,13 +617,8 @@ impl<'a> Dispatch<'a> {
                             if parent_slot.kind() != ValueKind::STRUCT {
                                 return Err(DispatchStop::NoMatch);
                             }
-                            let field = required(
-                                with_value_ref(proc, parent, "dispatch tuple field", |struct_ref| {
-                                    fz_struct_get_field_ref(proc, struct_ref, index * 8)
-                                })
-                                .ok()
-                                .and_then(|ref_word| interp_value_from_ref_word(ref_word, "dispatch tuple field").ok()),
-                            )?;
+                            let field =
+                                required(interp_struct_field(proc, parent, index * 8, "dispatch tuple field").ok())?;
                             BackendBoundValue::Runtime(field)
                         }
                     }
@@ -1225,10 +1220,15 @@ impl TypeTest<'_> {
         let (types, transport, program) = (self.types, self.transport, self.program);
         let callables = |code: u64| backend_callable_identity(types, transport, program, code);
         let fields = |value: RuntimeAnyValue, index: usize| {
-            let field = fz_struct_get_field_ref(proc, value.ref_word().raw_word(), (index as u32) * 8);
-            interp_value_from_ref_word(field, "tuple shape field")
-                .ok()
-                .and_then(|value| value.value(proc).ok())
+            interp_struct_field_ref_word(
+                proc,
+                value.ref_word().raw_word(),
+                (index as u32) * 8,
+                "tuple shape field",
+            )
+            .and_then(|field| interp_value_from_ref_word(field, "tuple shape field"))
+            .ok()
+            .and_then(|value| value.value(proc).ok())
         };
         let captures = |value: RuntimeAnyValue, index: usize| {
             let addr = value.heap_addr()?;
@@ -1340,10 +1340,7 @@ pub(super) fn project_from_root(
                 if slot.kind() != ValueKind::STRUCT {
                     return Err("receive path: tuple field of a value that is not a tuple".to_string());
                 }
-                with_value_ref(proc, value, "receive tuple field", |struct_ref| {
-                    fz_struct_get_field_ref(proc, struct_ref, index * 8)
-                })
-                .and_then(|ref_word| interp_value_from_ref_word(ref_word, "receive tuple field"))?
+                interp_struct_field(proc, value, index * 8, "receive tuple field")?
             }
             ProjectionKind::StructField(field) => interp_named_field(proc, module, value, field)?,
             ProjectionKind::ListHead => interp_list_head(proc, value)?,

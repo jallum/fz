@@ -9,8 +9,8 @@ use super::extern_call::{ExternCallValue, call_lowered_extern};
 use super::prim::{interp_list_cons, interp_map_get};
 use super::value::{
     AnyValue, HeapRef, binary_literal_value, interp_bool_value, interp_empty_list_value, interp_map_read,
-    interp_named_field, interp_nil_value, interp_read_bit_field, interp_value_from_ref_word, interp_value_from_stored,
-    with_value_ref,
+    interp_named_field, interp_nil_value, interp_read_bit_field, interp_struct_field, interp_value_from_ref_word,
+    interp_value_from_stored, with_value_ref,
 };
 use super::*;
 use crate::compiler2::pull::TransportCarrier;
@@ -37,8 +37,8 @@ use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::heap::{Collected, FieldDestination, Schema};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_begin_update,
-    fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_get_field_ref,
-    fz_struct_reuse_or_copy, fz_struct_store_ref, read_as,
+    fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_reuse_or_copy,
+    fz_struct_store_ref, read_as,
 };
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
@@ -3757,11 +3757,8 @@ fn tuple_field_values_for_encoding(
         .iter()
         .enumerate()
         .map(|(index, _)| {
-            with_value_ref(proc, tuple, "backend tuple field lane", |struct_ref| {
-                fz_struct_get_field_ref(proc, struct_ref, (index as u32) * 8)
-            })
-            .and_then(|ref_word| interp_value_from_ref_word(ref_word, "backend tuple field lane"))
-            .map(BackendBoundValue::Runtime)
+            interp_struct_field(proc, tuple, (index as u32) * 8, "backend tuple field lane")
+                .map(BackendBoundValue::Runtime)
         })
         .collect()
 }
@@ -4226,10 +4223,7 @@ fn interp_struct_module(runtime: &mut IrInterpRuntime, value: AnyValue) -> Resul
 
 /// The `slot`th field of the struct or tuple `object`.
 fn interp_slot(runtime: &mut IrInterpRuntime, object: AnyValue, slot: u32) -> Result<AnyValue, String> {
-    with_value_ref(runtime.cur_proc(), object, "backend slot", |object_ref| {
-        fz_struct_get_field_ref(runtime.cur_proc(), object_ref, slot * 8)
-    })
-    .and_then(|ref_word| interp_value_from_ref_word(ref_word, "backend slot"))
+    interp_struct_field(runtime.cur_proc(), object, slot * 8, "backend slot")
 }
 
 /// Whether `value` is in the struct layout of the struct named `module`.

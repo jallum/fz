@@ -22,7 +22,8 @@ fn a_body_declares_each_runtime_helper_once() {
     b.switch_to_block(entry);
     b.seal_block(entry);
 
-    let mut body = DispatchBody::new(&mut b, &mut module);
+    let process = b.block_params(entry)[0];
+    let mut body = DispatchBody::new(&mut b, &mut module, process);
     let first = runtime_func_ref!(body, fz_type_of(_));
     let again = runtime_func_ref!(body, fz_type_of(_));
     let other = runtime_func_ref!(body, fz_truthy_ref(_));
@@ -91,7 +92,8 @@ fn a_receive_value_is_refused_by_a_reader_of_another_lane() {
     b.seal_block(entry);
     let int = b.ins().iconst(types::I64, 1);
     let float = b.ins().f64const(1.5);
-    let mut body = DispatchBody::new(&mut b, &mut module);
+    let process = b.block_params(entry)[0];
+    let mut body = DispatchBody::new(&mut b, &mut module, process);
 
     assert!(receive_value_int(&mut body, CodegenValue::RawInt(int)).is_ok());
     assert!(receive_value_float(&mut body, CodegenValue::RawF64(float)).is_ok());
@@ -99,4 +101,41 @@ fn a_receive_value_is_refused_by_a_reader_of_another_lane() {
     assert!(receive_value_int(&mut body, CodegenValue::RawAtom(int)).is_err());
     assert!(receive_value_float(&mut body, CodegenValue::RawInt(int)).is_err());
     assert!(receive_value_float(&mut body, CodegenValue::RawAtom(int)).is_err());
+}
+
+/// Intent: a dispatch body reads a tuple field by the one rule every other
+/// body does: a tuple of known arity is two loads with no runtime call, and
+/// one whose arity only its header holds asks the schema in a cold block
+/// alone.
+#[test]
+fn a_receive_dispatch_reads_a_tuple_field_in_place() {
+    let isa = host_isa_for(CodeHome::Executable);
+    let object =
+        ObjectBuilder::new(isa, "receive_field_test", default_libcall_names()).expect("an object builder for the host");
+    let mut module = ObjectModule::new(object);
+    let mut ctx = module.make_context();
+    ctx.func.signature = receive_dispatch_signature(&mut module);
+    let mut fbctx = FunctionBuilderContext::new();
+    let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
+    let entry = b.create_block();
+    b.append_block_params_for_function_params(entry);
+    b.switch_to_block(entry);
+    b.seal_block(entry);
+    let process = b.block_params(entry)[0];
+    let tuple = b.block_params(entry)[1];
+    let mut body = DispatchBody::new(&mut b, &mut module, process);
+
+    struct_field::read(&mut body, tuple, FieldCount::Known(3), 1, ValueLane::Stored);
+    let known_calls = body.b.func.dfg.ext_funcs.len();
+    struct_field::read(&mut body, tuple, FieldCount::TupleHeader, 2, ValueLane::Stored);
+    let header_calls = body.b.func.dfg.ext_funcs.len();
+
+    assert_eq!(
+        known_calls, 0,
+        "a field of a tuple of known arity asks the runtime for nothing"
+    );
+    assert_eq!(
+        header_calls, 1,
+        "a header read declares the one schema ask, `fz_tuple_size`"
+    );
 }
