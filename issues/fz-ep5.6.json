@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Elixir Parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T01:26:02Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-ep5",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "fz-ep5.4's distiller move is the −40 measured on its merge parent",
   "type": "bug",
-  "updated_at": "2026-11-29T01:26:02Z"
+  "updated_at": "2026-11-29T01:26:03Z"
 }
