@@ -132,12 +132,16 @@ fn a_map_that_may_be_a_struct_is_read_at_run_time() {
 }
 
 #[test]
-fn every_field_read_of_a_plain_map_is_the_inline_scan_with_no_runtime_lookup() {
+fn every_field_read_of_a_plain_map_is_a_key_match_found_by_the_inline_scan() {
     let settled = Drive::fixture(PLAIN_FIXTURE).dump_stage(DumpStage::Native);
     let program = settled.native_program();
     let prims = prims_of(&program, "loop");
     assert!(!prims.is_empty(), "the fixture's loops lower to IR");
     let count = |matches: fn(&Prim) -> bool| prims.iter().filter(|prim| matches(prim)).count();
     assert_eq!(count(|p| matches!(p, Prim::StructField(..))), 0, "no named field read");
-    assert!(count(|p| matches!(p, Prim::MapField(..))) >= 1, "m.b is a scan");
+    assert_eq!(count(|p| matches!(p, Prim::MapField(..))), 0, "no read by name");
+    assert!(
+        count(|p| matches!(p, Prim::MapGet(..))) >= 2,
+        "m.b and Map.get(m, :b) are each one keyed read"
+    );
 }

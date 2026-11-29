@@ -1,0 +1,18 @@
+#---
+# purpose: "m.zzz on a map literal without :zzz builds and runs, and raises KeyError when the read runs, as Elixir does"
+# oracle: self
+# oracle.stamp: f7e704cdb5482d31
+#---
+defmodule Main do
+  def main() do
+    m = %{a: 1}
+
+    try do
+      IO.inspect(m.zzz)
+    rescue
+      e in KeyError -> IO.puts(Exception.message(e))
+    end
+  end
+end
+
+Main.main()

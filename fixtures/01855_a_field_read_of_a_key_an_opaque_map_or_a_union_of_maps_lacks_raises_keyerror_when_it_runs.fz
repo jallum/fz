@@ -1,0 +1,25 @@
+#---
+# purpose: "m.b raises KeyError at run time when the map the compiler cannot see into, or the arm of a union of maps that is picked, lacks :b"
+# oracle: self
+# oracle.stamp: b09bef42451aa99e
+#---
+defmodule Main do
+  def opaque([head | _]), do: head
+
+  def pick(n), do: if(n > 5, do: %{a: 1}, else: %{b: 2})
+
+  def message(thunk) do
+    thunk.()
+  rescue
+    e in KeyError -> "#{inspect(e.key)} in #{inspect(e.term)}: #{Exception.message(e)}"
+  end
+
+  def main() do
+    IO.puts(message(fn -> opaque([%{a: 1}, %{}]).b end))
+    IO.inspect(opaque([%{b: 3}, %{}]).b)
+    IO.puts(message(fn -> pick(7).b end))
+    IO.inspect(pick(3).b)
+  end
+end
+
+Main.main()

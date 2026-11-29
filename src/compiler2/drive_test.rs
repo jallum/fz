@@ -25647,14 +25647,17 @@ fn a_map_update_of_a_proven_map_loads_no_module_for_its_dead_failure_arm() {
     );
 }
 
-/// What a read of an unproven base defines. A field read can raise
-/// `BadMapError` and nothing else; an index read can raise what `Access.get/3`
+/// What a read of an unproven base defines. A field read of `%{a: 1}` or `7`
+/// can raise `BadMapError` for the base that is no map, and nothing else: the
+/// one map holds the field, so its `KeyError` arm is never reached. An index
+/// read can raise what `Access.get/3`
 /// does: `ArgumentError` for a list, `ArithmeticError` from the checked `n - 1`
 /// of `:lists.keyfind/3`'s tuple index, and `FunctionClauseError` for any other
-/// value. A failed clause head is only a raise the walk records: the module is
-/// defined when the entry's handler words the raise, so `FunctionClauseError`
-/// shows beside the others only under `program_entry`, which also defines the
-/// handler's own exceptions for either read.
+/// value. A raise of a decision's own plan -- a failed clause head, a field
+/// read's `KeyError` and `BadMapError` -- is only a raise the walk records: the
+/// module is defined when the entry's handler words the raise, so those show
+/// only under `program_entry`, which also defines the handler's own exceptions
+/// for either read.
 #[test]
 fn a_field_read_and_an_index_read_define_the_exceptions_they_can_raise() {
     let program = |read: &str| {
@@ -25672,7 +25675,7 @@ fn a_field_read_and_an_index_read_define_the_exceptions_they_can_raise() {
         )
     };
     assert_eq!(defined("v"), Vec::<String>::new());
-    assert_eq!(defined("v.a"), ["BadMapError"]);
+    assert_eq!(defined("v.a"), Vec::<String>::new());
     assert_eq!(defined("v[:a]"), ["ArgumentError", "ArithmeticError"]);
     let handled = [
         "ArgumentError",
