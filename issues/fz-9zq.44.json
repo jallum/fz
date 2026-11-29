@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T01:35:11Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A recursive escape over tuples and lists of an opaque value does not finish compiling",
   "type": "bug",
-  "updated_at": "2026-11-29T01:35:11Z"
+  "updated_at": "2026-11-29T01:35:12Z"
 }
