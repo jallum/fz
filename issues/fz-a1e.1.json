@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-a1e.2"
+  ],
   "created": "2026-11-29T05:28:01Z",
   "description": "Found by Binary Handling during fz-9e2.34's workspace runs, 2026-11-29.\n\nCause: tests/distill_telemetry_test.rs `a_move_of_a_part_that_is_not_a_ceiling_is_refused` is a should_panic test. It panics inside `read_ceiling_moves` before reaching its `remove_dir_all`, so every run leaves `$TMPDIR/fz2_ceiling_moves_\u003cpid\u003e_\u003cnonce\u003e` behind. 325 of these directories are on the dev machine now. `ceiling_moves_dir` uses `create_dir`, so when a later test process gets a recycled pid with the same counter, it fails with \"File exists (os error 17)\".\n\nWitness: one workspace run reported distill_telemetry FAILED, 7 passed / 1 failed, \"panic did not contain expected string\".\n\nFix direction: the temp dir removes itself on drop (a guard owning the path), so a panic cleans up too, and the name stops being the only thing preventing collisions. Check the other tests for the same create-then-remove-at-the-end pattern.\n\nDone when:\n- a panicking test leaves no directory behind;\n- two processes with the same pid and counter cannot collide;\n- the leaked fz2_ceiling_moves_* directories are removed;\n- no assertion is weakened.",
   "id": "fz-a1e.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A should_panic distiller test removes its temp dir, so a recycled pid never collides with it",
   "type": "bug",
-  "updated_at": "2026-11-29T05:28:01Z"
+  "updated_at": "2026-11-29T05:31:44Z"
 }
