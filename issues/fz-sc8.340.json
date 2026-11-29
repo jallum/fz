@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T05:07:31Z",
+  "description": "Found by Binary Handling while building fz-sc8.65, 2026-11-28, measured on #1127 (f50fde63b).\n\nCause: `__raise__` lowers to a Dispatch with no outcomes whose last_resort is Raise. src/dispatch_matrix/pattern.rs charges Whole to every input a last resort shows (\"Raising the last resort reads the inputs it shows\", added by fz-mue.24 #832 so that the raised value is transported and not nil). Whole also tells literals apart, so every atom handed to a raise keeps its own activation key. With sc8.65's field reads, Map.field_failure/2 goes from 1 activation to 18 (8 executables), and Map.key_error/3 has 10.\n\nChange: a plan with no outcomes charges Class instead of Whole. Class keeps the value transported (as arithmetic operands do) and erases the literal. The rise of a decision that has outcomes keeps Whole.\n\nRuled out: charging Class for every last resort. That broke 01951 (artifact/incomplete-semantic-plan: a closure's settled return {:* | :+, ...} disagreed with its semantic {:+, ...}). A match-failure raise's literal feeds a return through a projection, which is one of the documented fz-kdt.214 holes, so those stay Whole.\n\nMeasured alone on #1127: the distiller only drops. AnalyzeActivation -1 and -6 reads, each derive stage -1, requests -1 to -3. It's a fold, so it lowers pins and needs no callout. With sc8.65 on top, field_failure/2 drops to 2 executables and key_error/3 to 3.\n\nBuilt in /Users/j5n/Workspace/fz-raise-key (off #1127).\n\nDone when:\n- a drive test (written first) shows a function raising with three different atoms keys one activation;\n- the full matrix matches its base;\n- pins move only down;\n- docs are updated in the same commit.\n\nStacked between #1127 (fz-sc8.335) and fz-sc8.65.",
+  "id": "fz-sc8.340",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "A raise that decides nothing asks Class of what it shows, so callers that raise with different atoms share one activation",
+  "type": "bug",
+  "updated_at": "2026-11-29T05:07:31Z"
+}
