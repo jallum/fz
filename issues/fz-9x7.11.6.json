@@ -9,14 +9,15 @@
     "fz-9x7.11.8",
     "fz-9x7.53"
   ],
+  "closed_at": "2026-11-29T02:28:03Z",
   "created": "2026-11-18T23:59:19Z",
   "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step C4 of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC.",
   "id": "fz-9x7.11.6",
   "labels": [],
   "parent": "fz-9x7.11",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Cells are scanned by address in their own to-space region",
   "type": "task",
-  "updated_at": "2026-11-29T01:59:06Z"
+  "updated_at": "2026-11-29T02:28:03Z"
 }
