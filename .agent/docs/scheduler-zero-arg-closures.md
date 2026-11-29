@@ -440,7 +440,7 @@ if heap.bump_top > end:                            tip block full (cold)
   top = fz_heap_room(process, size)                the runtime climbs or parks; writes nothing
 placed:                                            both paths join
   the allocation site's counter += 1
-[top+0] = header; [top+8] = code address
+[top+0..16] = head image                          header, code address: ldr q; str q
 [top+16+8*i]        = raw word of capture i        (capture 0 is the outer cont)
 [top+16+8*n+i]      = kind byte of capture i
 ```
@@ -448,7 +448,9 @@ placed:                                            both paths join
 The yield closure of an exhausted budget is placed the same way. The header
 and code address are written by `emit_closure` (`native_codegen/inline_object.rs`),
 which also writes them for a program's closures with captures, counted under
-`closure` instead of `continuation`.
+`closure` instead of `continuation`. Both words are constants of the site, so
+they are copied from a read-only 16-byte head image that the module holds once
+per distinct header and function (`native_codegen/closure_head.rs`).
 
 `heap::INLINE_ALLOC_LAYOUT` and `process_abi::PROCESS_HEAP_OFFSET` give the field
 offsets, and a heap test pins them against the real fields. Because the placement

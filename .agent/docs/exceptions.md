@@ -103,11 +103,14 @@ innermost record and pops it. Records live in a word stack the process owns,
 so entering a `try` builds nothing on the heap. The stack allocates nothing
 until the first record is pushed: a process that never enters a `try` holds
 null `top` and `end`, and the first push (`fz_handler_reserve`) allocates
-the words needed, and each later growth takes the larger of the words needed and twice its length. A growth
+the slots needed, and each later growth takes the larger of the slots needed and twice its length. A growth
 moves the records, so a record's address is valid only until the next push.
-Each record ends in a trailer
-word holding its size in bytes, trailer included, so the innermost record is
-found from the stack's `top` alone.
+The storage is 16-byte slots and every record is whole slots, so every record
+starts on a 16-byte boundary and the 16-byte store of a compiled record's head
+never crosses a cache line. Each record ends in a trailer slot whose last word
+holds the record's size in bytes, trailer included
+(`handler_stack::handler_record_bytes`), so the innermost record is found from
+the stack's `top` alone.
 
 The stack is a GC root beside `runnable` and the mailbox: a boundary
 collection forwards every heap value a compiled record captures and writes it
@@ -121,7 +124,9 @@ is by kind, whatever it holds).
 
 - A compiled record is the image of the handler's continuation, laid out as a
   heap closure is (`[outer_cont, captures...]` and their kind bytes), followed
-  by the trailer. `emit_try` (`native_codegen/terminator.rs`) writes it in
+  by the trailer. Its header and code address are copied from the same
+  read-only head image a heap frame copies (`native_codegen/closure_head.rs`).
+  `emit_try` (`native_codegen/terminator.rs`) writes it in
   place on the stack through `push_handler_record` (`native_codegen/closure.rs`):
   it reads the stack's `top` and `end` through `PROCESS_HANDLER_TOP_OFFSET` and
   `PROCESS_HANDLER_END_OFFSET` (`runtime/src/process_abi.rs`), bumps `top`
@@ -134,7 +139,7 @@ is by kind, whatever it holds).
   the record, and stores the result in `Process::delivered`. That slot is not
   `runnable`: `runnable` means queued for the scheduler, `delivered` means a
   handler the current quantum is about to run.
-- An interpreter record is the trailer alone. The interpreter keeps a
+- An interpreter record is the trailer slot alone. The interpreter keeps a
   `BackendContinuation` with `handler: true` on its continuation stack and
   pushes this record beside it (`Process::push_interpreter_handler`); delivery
   leaves the three values in `Process::raised`, each a `Stored` pair, for the

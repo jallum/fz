@@ -6,13 +6,19 @@
 //! through the `top` and `end` fields whose offsets `process_abi` publishes;
 //! only a full stack calls [`HandlerStack::reserve`] to grow it.
 //!
-//! Every record ends in a trailer word holding the record's size in bytes,
-//! trailer included, so the innermost record is found from `top` alone:
+//! Every record ends in a trailer slot whose last word holds the record's
+//! size in bytes, trailer included, so the innermost record is found from
+//! `top` alone:
 //!
 //! ```text
-//! compiled:    [closure image: header, code, captures, kinds] [size]
-//! interpreter:                                                [8]
+//! compiled:    [closure image: header, code, captures, kinds] [pad, size]
+//! interpreter:                                                [pad, 16]
 //! ```
+//!
+//! The storage is 16-byte slots and every record is whole slots, so every
+//! record starts on a 16-byte boundary. Compiled code writes an image's first
+//! two words with one 16-byte store, and an aligned 16-byte store never
+//! crosses a cache line.
 //!
 //! A compiled record's image is laid out exactly as a heap closure is, with
 //! the outer continuation as capture 0, so a raise materializes the delivered
@@ -21,8 +27,20 @@
 
 use crate::any_value::{ValueKind, closure_capture_raw_kind, closure_capture_raw_slot, closure_captured_count};
 
-const WORD: usize = size_of::<u64>();
-const INTERPRETER_RECORD_BYTES: u64 = WORD as u64;
+/// One unit of the handler stack: every record is a whole number of them.
+#[repr(C, align(16))]
+#[derive(Clone, Copy, Debug, Default)]
+struct Slot([u64; 2]);
+
+const SLOT: usize = size_of::<Slot>();
+const INTERPRETER_RECORD_BYTES: u64 = SLOT as u64;
+
+/// The bytes of a compiled record whose closure image spans `image_bytes`:
+/// the image, then the trailer slot. The record's size is its last word.
+pub const fn handler_record_bytes(image_bytes: usize) -> usize {
+    assert!(image_bytes.is_multiple_of(SLOT), "a closure image is whole slots");
+    image_bytes + SLOT
+}
 
 /// The innermost handler a raise reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +60,7 @@ pub struct HandlerStack {
     top: *mut u64,
     /// One past the last word the storage holds.
     end: *mut u64,
-    storage: Vec<u64>,
+    storage: Vec<Slot>,
 }
 
 impl Default for HandlerStack {
@@ -67,32 +85,32 @@ impl HandlerStack {
     /// the stack outlives a reservation.
     pub fn reserve(&mut self, bytes: usize) -> *mut u8 {
         assert!(
-            bytes >= WORD && bytes.is_multiple_of(WORD),
-            "a handler record is whole words with a trailer"
+            bytes >= SLOT && bytes.is_multiple_of(SLOT),
+            "a handler record is whole slots with a trailer"
         );
-        let words = bytes / WORD;
-        let used = self.used_words();
-        if used + words > self.storage.len() {
-            self.grow(used + words);
+        let slots = bytes / SLOT;
+        let used = self.used_slots();
+        if used + slots > self.storage.len() {
+            self.grow(used + slots);
         }
         let record = self.top;
-        // SAFETY: the storage holds `used + words` words, so the new top is in bounds or one past.
-        self.top = unsafe { record.add(words) };
+        // SAFETY: the storage holds `used + slots` slots, so the new top is in bounds or one past.
+        self.top = unsafe { (record as *mut u8).add(bytes) as *mut u64 };
         record as *mut u8
     }
 
     /// Leave every `try`, keeping the storage for the next records.
     pub fn clear(&mut self) {
         if !self.storage.is_empty() {
-            self.top = self.storage.as_mut_ptr();
+            self.top = self.storage.as_mut_ptr().cast();
         }
     }
 
     /// Enter an interpreted `try`.
     pub fn push_interpreter(&mut self) {
-        let record = self.reserve(WORD) as *mut u64;
-        // SAFETY: `reserve` handed back one word for the trailer.
-        unsafe { record.write(INTERPRETER_RECORD_BYTES) };
+        let record = self.reserve(SLOT) as *mut u64;
+        // SAFETY: `reserve` handed back one slot, whose last word is the trailer.
+        unsafe { record.add(1).write(INTERPRETER_RECORD_BYTES) };
     }
 
     /// The innermost handler, if the process is inside any `try`.
@@ -158,24 +176,24 @@ impl HandlerStack {
         })
     }
 
-    fn used_words(&self) -> usize {
+    fn used_slots(&self) -> usize {
         if self.top.is_null() {
             return 0;
         }
-        // SAFETY: `top` points into `storage` or one past its end.
-        (unsafe { self.top.offset_from(self.storage.as_ptr()) }) as usize
+        // SAFETY: `top` points into `storage` or one past its end, on a slot boundary.
+        (unsafe { self.top.cast::<Slot>().offset_from(self.storage.as_ptr()) }) as usize
     }
 
     fn grow(&mut self, needed: usize) {
-        let used = self.used_words();
-        let mut storage = vec![0u64; needed.max(2 * self.storage.len())];
+        let used = self.used_slots();
+        let mut storage = vec![Slot::default(); needed.max(2 * self.storage.len())];
         storage[..used].copy_from_slice(&self.storage[..used]);
         self.storage = storage;
         let base = self.storage.as_mut_ptr();
         // SAFETY: `used` and `len` are within the new storage.
         unsafe {
-            self.top = base.add(used);
-            self.end = base.add(self.storage.len());
+            self.top = base.add(used).cast();
+            self.end = base.add(self.storage.len()).cast();
         }
     }
 }

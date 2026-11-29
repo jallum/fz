@@ -910,8 +910,7 @@ pub(super) fn define_back_edge_yield_stub<M: cranelift_module::Module>(
         debug_assert_eq!(abi_cursor, native_args.len());
         let process = body.process_arg();
         runtime_call!(body, fz_yield_slow_path_begin, [process]);
-        let resume_addr = body.func_addr(resume_id);
-        let cont_closure = place_cont_closure(&mut body, roots.len(), resume_addr).reference;
+        let cont_closure = place_cont_closure(&mut body, roots.len(), resume_id).reference;
         for (i, (shape, root)) in arg_shapes.iter().zip(roots.iter().copied()).enumerate() {
             match root {
                 CodegenValue::RawInt(word) if matches!(shape, MidFlightArgShape::Value(ArgRepr::Destination)) => {

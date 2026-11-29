@@ -28,7 +28,9 @@
 //! fields or captures to the code that builds it. The runtime has no extern
 //! for them, so their rows are named by the heap method the interpreter calls,
 //! `Heap::alloc_struct_unwritten` and `Heap::alloc_closure`, and a call site
-//! asks for one through [`emit_object`].
+//! asks for one through [`emit_object`]. Like a closure's other arguments, its
+//! code address is a constant the row reads back: the function a `func_addr`
+//! names, whose header and address the closure copies from one read-only head.
 //!
 //! The two list-reuse rows, `fz_list_reuse_or_cons_parts` and the same function
 //! applied to a head given as a ref word ([`REUSE_REF_HEAD`]), answer a list cell that is either the source
@@ -86,6 +88,7 @@ use cranelift_codegen::ir::{
     types,
 };
 use cranelift_frontend::FunctionBuilder;
+use cranelift_module::FuncId;
 use fz_runtime::any_value::{
     ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, ValueKind,
     closure_captured_field, closure_header_word,
@@ -824,7 +827,9 @@ pub(crate) fn emit_object<M: cranelift_module::Module>(
                 u16::try_from(constant(4)).expect("a halt kind fits the closure header"),
                 u16::try_from(constant(2)).expect("an arity fits the closure header"),
             );
-            emit_closure(body, HeapAllocKind::Closure, header, count, args[5])
+            let code = function_of(body.b, args[5])
+                .unwrap_or_else(|| panic!("`{symbol}` needs argument 5 to be a function's address"));
+            emit_closure(body, HeapAllocKind::Closure, header, count, code)
         }
         Emit::InPlace(_)
         | Emit::BinaryCompare(_)
@@ -913,6 +918,20 @@ fn same_kind_then(
     b.switch_to_block(join);
     b.seal_block(join);
     b.block_params(join)[0]
+}
+
+/// The function whose address `value` is, when a `func_addr` made it.
+pub(super) fn function_of(b: &FunctionBuilder<'_>, value: ir::Value) -> Option<FuncId> {
+    let ValueDef::Result(inst, _) = b.func.dfg.value_def(value) else {
+        return None;
+    };
+    let InstructionData::FuncAddr { func_ref, .. } = b.func.dfg.insts[inst] else {
+        return None;
+    };
+    let ir::ExternalName::User(name) = &b.func.dfg.ext_funcs[func_ref].name else {
+        return None;
+    };
+    Some(FuncId::from_u32(b.func.params.user_named_funcs()[*name].index))
 }
 
 /// The integer `value` was made from, when an `iconst` made it.
