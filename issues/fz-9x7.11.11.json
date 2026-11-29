@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "GC",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T01:59:04Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A collection's second to-space region leaves no partly filled block unaccounted",
   "type": "task",
-  "updated_at": "2026-11-29T01:59:04Z"
+  "updated_at": "2026-11-29T01:59:05Z"
 }
