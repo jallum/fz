@@ -11,9 +11,15 @@
   "id": "fz-mue.48",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "fz-5bq.2 floor survey (Elixir Parity, 2026-11-29; scratchpad/5bq2/precise/table.md): under the user's new floor rule for fz-5bq, four Kernel rows are below Elixir's floor because of this ticket: map_size, length, is_function/2's arity, and compare (-1|0|1). Details:\n- non_neg_integer, pos_integer, neg_integer and byte build int() (resolve.rs:127-159), and integer literals widen too (types/mod.rs:1715; resolve.rs:557 warns).\n- Descr has only a presence bit for integers (types/descr.rs:52).\n- Proposed fix: an integer component in Descr, either ranges or a small literal set, which these names and literals resolve to.\n- Investigate first: .agent/docs/dispatch-matrix.md:627 warns that numeric singletons reopen a dispatch row.\n- Extra done-when: map_size and length return non_neg_integer, compare returns -1|0|1, and is_function/2 takes its arity as non_neg_integer, each seen by a caller probe.\n- Literal integer types (the -1|0|1 set) are in scope here.\nThe user placed this ticket at the end of fz-mue on 2026-11-20; whether the floor rule moves it earlier is the user's call.",
+      "timestamp": "2026-11-29T15:56:26Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Integer range types: byte, char, neg_integer, non_neg_integer and pos_integer are exact, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-11-26T01:01:59Z"
+  "updated_at": "2026-11-29T15:56:26Z"
 }
