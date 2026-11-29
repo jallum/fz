@@ -9,14 +9,15 @@
     "fz-mue.144",
     "fz-sc8.65"
   ],
+  "closed_at": "2026-11-29T03:28:21Z",
   "created": "2026-11-27T21:56:53Z",
   "description": "Proposed by Binary Handling (2026-11-27) from its re-plan under the user's rule (\"if we can prove something at compile time, we should raise the issue _then_. if we cannot, we should deliver the same result as elixr would\"). The user confirmed in BH's session that a proven fault is a compile ERROR, as type/module-value-call and type/not-a-map already are. Warnings are for code that runs correctly but is suspect.\nGap: fz-mue.95 (merged, c978a5aae) made a field or index read on a base typed as no map compile and raise BadMapError at run time.\nWhat: a field or index read on a base proven not a map reports type/not-a-map at compile time, through the same proof and emit site as the map update (fz-mue.105). One implementation. An unproven base keeps Elixir's run-time BadMapError.\nDone when: 01845 is again a compile-error fixture; 00869 (`area(1)` reads `s.s`) becomes a compile-error fixture (the fault is proven; Elixir only warns); a fixture with an unprovable base still raises BadMapError at run time on all three paths; and the update and the read share one emit site.\n\n## Three tiers (user qbh ruling 2026-11-27, \"refuse on proof, warn when parts fall outside\"; adopted by Binary Handling)\nOne proof site, three outcomes, shared by fz-mue.105, fz-mue.125 and fz-sc8.65:\n- no map in the base's type, or a key no map in the type can hold: compile error (type/not-a-map);\n- a base partly outside, e.g. `map | integer`: a warning (type/not-a-map at warning severity, or a sibling code, chosen per the diag-code conventions), then Elixir's result at run time;\n- otherwise: Elixir's result.\nDone when, additionally: a fixture covers the warning tier.\n\n## Rule (Binary Handling's finding, Coordinator-accepted 2026-11-28)\nA fault proven inside a row-split activation is judged by the caller's pre-split input type, never by the row. Example: a `%{context: _}` head splits any into [any, map] and [any, non-map]. `env.functions` is a proven fault in the non-map row, but the caller passed any, so it gets the warning tier at most. The fix is one provenance fact on the row-keyed activation, the pre-split input type, not a rescan. Approved by the user 2026-11-28 (page https://claude.ai/artifact/Edn4ypRnU8Cw9t5wXdzqyk, relayed by Binary Handling), including the recommended choice: an earned or declared any base is silent.\nBuild order, a stack on fz-mue.106's PR: fz-mue.105 adds the shared three-outcome check (semantic.rs ~1190) and the caller's pre-split type on the row activation, and its first step is to locate where rows are made. fz-mue.125 then moves reads onto that check, and fz-sc8.65 adds the key tier. fz-sc8.292 and fz-sc8.295 use the same check.\n\n## Scope narrowed to field reads (Binary Handling, 2026-11-28, PR #1070)\nThis ticket judges field reads (`m.k`) only. An index read `v[k]` goes to Access.get/3, which answers for nil and lists, so \"holds no map\" proves nothing there. On an integer, the real fault is Access.get's FunctionClauseError. Index reads move to their own ticket, which this one blocks: a base outside Access.get's domain.",
   "id": "fz-mue.125",
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A field read on a base proven not a map is a compile error",
   "type": "bug",
-  "updated_at": "2026-11-28T18:47:31Z"
+  "updated_at": "2026-11-29T03:28:21Z"
 }
