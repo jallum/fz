@@ -1,7 +1,8 @@
 {
   "assignee": "JSON",
   "blocked_by": [
-    "fz-sc8.192.28"
+    "fz-sc8.192.28",
+    "fz-sc8.315"
   ],
   "blocks": [],
   "created": "2026-11-29T00:28:23Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A single-key read of unknown type is one runtime function, with a per-site schema table and no RefCell on its path",
   "type": "task",
-  "updated_at": "2026-11-29T00:28:34Z"
+  "updated_at": "2026-11-29T01:22:01Z"
 }
