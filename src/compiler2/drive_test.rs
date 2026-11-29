@@ -24180,7 +24180,10 @@ fn shared_fact_readers_and_waiters_use_typed_activation_job_order() {
             CompletionEffects::single(
                 Derivation::of(job.clone(), DerivationKey::Job),
                 reads,
-                waits.into_iter().map(|usage| (usage, None)).collect(),
+                waits
+                    .into_iter()
+                    .map(|usage| (usage, fz_engine::Answerer::Nobody))
+                    .collect(),
                 outputs,
                 changed,
             ),

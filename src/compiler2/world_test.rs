@@ -1969,21 +1969,22 @@ fn quoted_source(source_name: &str, text: &str) -> super::source::QuotedSourceRo
     parse_quoted_program(&sources, version, &tel).expect("quoted parse should succeed")
 }
 
-/// fz-kdt.62: a producer that is BLOCKED is wake-reachable through its own
-/// standing waits, and the drain's fact->producer expansion must leave it
-/// alone -- even when it is also REBASED.
+/// A producer that is BLOCKED is wake-reachable through its own standing
+/// waits, and the drain's fact->producer expansion must leave it alone -- even
+/// when it is also REBASED.
 ///
 /// The rebase flag is cleared only by a CONCLUDING run
-/// (`Scheduler::complete`), so a job that pauses on the same unsatisfied wait
-/// every time it runs stays flagged for the rest of the drive. With the
-/// rebased test ordered ahead of the blocked test, every drain that reaches
-/// this producer re-enqueues it, and it re-runs straight back into the wait it
-/// could not satisfy a moment ago -- work with no moved input behind it.
+/// (`Scheduler::complete`), so a job that is rebased while it stands on a wait
+/// stays flagged until it concludes. With the rebased test ordered ahead of
+/// the blocked test, every drain that reaches this producer re-enqueues it,
+/// and it re-runs straight back into the wait it could not satisfy -- work
+/// with no moved input behind it.
 ///
-/// Re-demanding buys nothing that the graph does not already provide:
-/// `Scheduler::enqueue_dependents` never marks a job rebased without
-/// enqueueing it in the same step, so the shifted ground has already been
-/// offered to this job once, and what it did with the offer was block.
+/// Re-demanding buys nothing that the graph does not already provide: the
+/// shift marks the job rebased and dirties its claims, but a job whose unmet
+/// wait names a producer that has yet to answer is not on the ready frontier,
+/// so it is not queued. Its wait wakes it once that producer answers, and its
+/// conclusion then re-derives the claims from the shifted ground.
 ///
 /// The scenario is assembled from synthetic completions rather than a real
 /// compile because the defect is about the DEMAND POLICY, not about any
@@ -2033,9 +2034,9 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
     // the same `ExecutionContext::note_function_source` call the scope walk
     // itself uses, then defined by running `DefineFunction` again -- the same
     // job the first definition ran. `FunctionDefined` is a replacing fact, so
-    // this second, genuinely different, surface rebases the producer and
-    // enqueues it in the same step: popping once is this test's own proof
-    // that the shift alone was what made it ready.
+    // this second, genuinely different, surface rebases the producer. Its
+    // wait names a producer that has never run, so the producer is not on the
+    // ready frontier and the shift does not queue it.
     let raw_source = world
         .function_source(function)
         .expect("paused/1 should have a published raw source after its first definition")
@@ -2071,23 +2072,22 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
     );
     world.complete_job(Job::DefineFunction(function), effects);
     assert_eq!(
-        world.work_graph.pop(),
-        Some(producer.clone()),
-        "the shift must have offered the producer its own re-run",
+        world.work_graph.pending_jobs(),
+        0,
+        "the shift leaves the blocked producer deferred; nothing is ready",
     );
-    // It takes the offer and pauses on the same wait again. Recording the
-    // same standing wait a second time demands its producer again --
-    // `DeriveFunctionContract` has still never run (`pause` claims no
-    // output), so every recording of this wait keeps asking for it.
-    world.complete_job(producer.clone(), pause());
     assert!(
         world.work_graph.rebased(&producer) && world.work_graph.blocked(&producer),
         "the scenario needs a producer that is blocked AND still flagged rebased",
     );
+    // Recording the same standing wait again demands its producer again --
+    // `DeriveFunctionContract` has still never run (`pause` claims no
+    // output), so every recording of this wait keeps asking for it.
+    world.complete_job(producer.clone(), pause());
     assert_eq!(
         world.work_graph.pop(),
         Some(Job::DeriveFunctionContract(function)),
-        "the re-paused producer's standing wait must demand its producer again",
+        "the re-recorded standing wait must demand its never-run producer again",
     );
     assert_eq!(
         world.work_graph.pending_jobs(),

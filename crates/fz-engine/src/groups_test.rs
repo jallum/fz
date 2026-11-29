@@ -1,11 +1,11 @@
 use super::Groups;
 use crate::fast_hash::HashMap;
-use crate::waits::StandingWaits;
+use crate::waits::{Answerer, StandingWaits};
 
 fn waits(edges: &[u32]) -> StandingWaits<&'static str, u32> {
     edges
         .iter()
-        .map(|producer| (crate::facts::FactUse::current("f"), Some(*producer)))
+        .map(|producer| (crate::facts::FactUse::current("f"), Answerer::Job(*producer)))
         .collect()
 }
 

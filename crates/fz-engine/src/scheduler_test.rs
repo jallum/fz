@@ -5,7 +5,7 @@ use crate::facts::{ClaimShape, SemanticOrd};
 use crate::scheduler::FactChangeQueue;
 use crate::scheduler::{Admission, WorkStart};
 use crate::scheduler::{CompletionEffects, DerivationEffects};
-use crate::waits::StandingWaits;
+use crate::waits::{Answerer, StandingWaits};
 
 struct TestOrder;
 
@@ -428,7 +428,7 @@ fn compiler2_scheduler_keeps_claims_in_the_ledger_not_the_completion_report() {
 
 /// Waits whose answering job is not named: they block and carry no edge.
 fn unresolved_waits(uses: impl IntoIterator<Item = FactUse<&'static str>>) -> StandingWaits<&'static str, u32> {
-    uses.into_iter().map(|usage| (usage, None)).collect()
+    uses.into_iter().map(|usage| (usage, Answerer::Nobody)).collect()
 }
 
 fn current(fact: &'static str) -> FactUse<&'static str> {
@@ -2946,7 +2946,7 @@ fn compiler2_unresolved_renders_the_same_whatever_order_the_waits_arrived_in() {
 fn block_on(scheduler: &mut TestScheduler, job: u32, waits: &[(&'static str, Option<u32>)]) {
     let waits = waits
         .iter()
-        .map(|(fact, producer)| (current(fact), *producer))
+        .map(|(fact, producer)| (current(fact), producer.map_or(Answerer::Nobody, Answerer::Job)))
         .collect();
     scheduler.complete_ordered(
         &job,
@@ -3004,7 +3004,7 @@ fn compiler2_a_new_completion_replaces_the_jobs_wait_edges() {
 #[test]
 fn compiler2_waiting_without_running_records_the_same_edges() {
     let mut scheduler = TestScheduler::new();
-    scheduler.wait_without_running(1, [(current("b"), Some(2))].into_iter().collect());
+    scheduler.wait_without_running(1, [(current("b"), Answerer::Job(2))].into_iter().collect(), &TestOrder);
 
     assert_eq!(producers_of(&scheduler, 1), vec![2]);
     assert!(scheduler.blocked(&1));
@@ -3133,7 +3133,7 @@ fn a_read_that_joins_a_parked_job_to_the_group_of_its_concluded_wait_wakes_it() 
         CompletionEffects::single(
             9,
             HashSet::default(),
-            [(FactUse::concluded("x"), Some(2))].into_iter().collect(),
+            [(FactUse::concluded("x"), Answerer::Job(2))].into_iter().collect(),
             Vec::new(),
             Vec::new(),
         ),
@@ -3193,9 +3193,12 @@ fn a_join_wakes_no_moved_job_whose_other_wait_is_still_unanswered() {
         CompletionEffects::single(
             9,
             HashSet::default(),
-            [(FactUse::concluded("x"), Some(2)), (current("never"), None)]
-                .into_iter()
-                .collect(),
+            [
+                (FactUse::concluded("x"), Answerer::Job(2)),
+                (current("never"), Answerer::Nobody),
+            ]
+            .into_iter()
+            .collect(),
             Vec::new(),
             Vec::new(),
         ),
@@ -3281,7 +3284,7 @@ fn closing_a_group_wakes_a_waiting_outside_reader_once_with_the_conclusion() {
         CompletionEffects::single(
             9,
             HashSet::default(),
-            [(FactUse::concluded("x"), Some(2))].into_iter().collect(),
+            [(FactUse::concluded("x"), Answerer::Job(2))].into_iter().collect(),
             Vec::new(),
             Vec::new(),
         ),
@@ -3515,4 +3518,416 @@ fn a_ledger_delta_is_the_requests_made_between_two_snapshots() {
     let mut sum = before;
     sum.add(delta);
     assert_eq!(sum, scheduler.work_ledger());
+}
+
+/// Waits on `facts`, each answered by `producer`.
+fn waits_answered_by(
+    producer: u32,
+    facts: impl IntoIterator<Item = FactUse<&'static str>>,
+) -> StandingWaits<&'static str, u32> {
+    facts
+        .into_iter()
+        .map(|usage| (usage, Answerer::Job(producer)))
+        .collect()
+}
+
+/// Completes `job` as a run that read `read` and stopped on `waits`.
+fn complete_waiting(
+    scheduler: &mut TestScheduler,
+    job: u32,
+    read: &'static str,
+    waits: StandingWaits<&'static str, u32>,
+) {
+    scheduler.complete_ordered(
+        &job,
+        CompletionEffects::single(job, HashSet::from_iter([current(read)]), waits, Vec::new(), Vec::new()),
+        &TestOrder,
+    );
+}
+
+/// `writer` publishes a changed `fact`; the step reports who woke.
+fn publish_changed(scheduler: &mut TestScheduler, writer: u32, fact: &'static str) -> TestStep {
+    complete(
+        scheduler,
+        writer,
+        HashSet::default(),
+        HashSet::default(),
+        vec![fact],
+        vec![fact],
+    )
+}
+
+/// How many times `job` was started across `steps`.
+fn starts_of(steps: &[&TestStep], job: u32) -> usize {
+    steps
+        .iter()
+        .map(|step| {
+            wakes_with(step, Admission::Started)
+                .iter()
+                .filter(|j| **j == job)
+                .count()
+        })
+        .sum()
+}
+
+/// A job that reads a fact and waits on a producer that is queued: when the
+/// fact moves, the job is not started; it starts once, after the producer
+/// concludes.
+#[test]
+fn a_moved_read_defers_a_job_to_its_queued_producer() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "read",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+
+    let moved = publish_changed(&mut scheduler, writer, "read");
+    assert!(
+        wakes_for(&moved, job).is_empty(),
+        "the producer is queued, so the read wake leaves the job to the waiter path: {:?}",
+        moved.wakes
+    );
+
+    assert_eq!(scheduler.pop(), Some(producer));
+    let concluded = publish_changed(&mut scheduler, producer, "answer");
+    assert_eq!(starts_of(&[&moved, &concluded], job), 1);
+    assert_eq!(started_jobs(&concluded), vec![job]);
+    assert_eq!(scheduler.pop(), Some(job));
+    assert_eq!(scheduler.pop(), None);
+}
+
+/// The same job and producer with the producer queued only after the fact
+/// moved: the order of the two does not change the job's single start.
+#[test]
+fn a_moved_read_before_the_producer_is_queued_still_starts_the_job_once_after_it() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "read",
+        waits_answered_by(producer, [current("answer")]),
+    );
+
+    let moved = publish_changed(&mut scheduler, writer, "read");
+    assert!(
+        wakes_for(&moved, job).is_empty(),
+        "a producer that has never run keeps its edge live: {:?}",
+        moved.wakes
+    );
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(producer));
+
+    let concluded = publish_changed(&mut scheduler, producer, "answer");
+    assert_eq!(starts_of(&[&moved, &concluded], job), 1);
+    assert_eq!(scheduler.pop(), Some(job));
+    assert_eq!(scheduler.pop(), None);
+}
+
+/// A job waiting on a fact nothing produces is stuck on a dead edge, so a
+/// moved read starts it at once: its waits may be stale.
+#[test]
+fn a_moved_read_starts_a_job_whose_wait_has_no_producer() {
+    let (job, writer) = (2_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(&mut scheduler, job, "read", unresolved_waits([current("orphan")]));
+
+    let moved = publish_changed(&mut scheduler, writer, "read");
+    assert_eq!(started_jobs(&moved), vec![job]);
+    assert_eq!(scheduler.pop(), Some(job));
+}
+
+/// A job waiting on a producer that is itself blocked on a fact nothing
+/// produces is stuck on a dead chain, so a moved read starts it at once.
+#[test]
+fn a_moved_read_starts_a_job_whose_producer_is_blocked_on_a_dead_edge() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        producer,
+        "unrelated",
+        unresolved_waits([current("orphan")]),
+    );
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "read",
+        waits_answered_by(producer, [current("answer")]),
+    );
+
+    let moved = publish_changed(&mut scheduler, writer, "read");
+    assert_eq!(started_jobs(&moved), vec![job]);
+    assert_eq!(scheduler.pop(), Some(job));
+}
+
+/// Jobs that wait on each other in a ring can never be answered, so a moved
+/// read starts the job rather than leaving it in the cycle.
+#[test]
+fn a_moved_read_starts_a_job_whose_producer_waits_in_a_cycle_back_to_it() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        producer,
+        "unrelated",
+        waits_answered_by(job, [current("answer_of_job")]),
+    );
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "read",
+        waits_answered_by(producer, [current("answer")]),
+    );
+
+    let moved = publish_changed(&mut scheduler, writer, "read");
+    assert_eq!(started_jobs(&moved), vec![job]);
+}
+
+/// A job deferred to a producer that has never run is released when that
+/// producer runs and blocks on a dead edge: nothing will ever answer the
+/// producer, so the job's waits may be stale and only a run can recompute them.
+#[test]
+fn a_deferred_job_starts_when_its_producer_blocks_on_a_dead_edge() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "def",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    publish_changed(&mut scheduler, writer, "def");
+    let shifted = publish_changed(&mut scheduler, writer, "def");
+    assert!(
+        wakes_for(&shifted, job).is_empty(),
+        "the never-run producer keeps the edge live"
+    );
+    assert!(
+        scheduler.rebased(&job),
+        "the job's ground shifted while it was deferred"
+    );
+
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(producer));
+    let blocked = complete(
+        &mut scheduler,
+        producer,
+        HashSet::default(),
+        HashSet::from_iter([current("orphan")]),
+        Vec::new(),
+        Vec::new(),
+    );
+    assert_eq!(started_jobs(&blocked), vec![job]);
+    assert_eq!(scheduler.pop(), Some(job));
+    assert_eq!(scheduler.pop(), None);
+}
+
+/// The same release reaches through a chain: the job waits on a producer that
+/// has not shifted, which waits on a producer that blocks on a dead edge.
+#[test]
+fn a_deferred_job_starts_when_a_producer_deep_in_its_chain_blocks_on_a_dead_edge() {
+    let (job, middle, deep, writer) = (2_u32, 10_u32, 11_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "def",
+        waits_answered_by(middle, [current("answer")]),
+    );
+    complete_waiting(
+        &mut scheduler,
+        middle,
+        "other",
+        waits_answered_by(deep, [current("deep_answer")]),
+    );
+    publish_changed(&mut scheduler, writer, "def");
+    let shifted = publish_changed(&mut scheduler, writer, "def");
+    assert!(
+        wakes_for(&shifted, job).is_empty(),
+        "the chain ends at a never-run producer, so the edge is live"
+    );
+    assert!(scheduler.rebased(&job));
+    assert!(!scheduler.rebased(&middle));
+
+    scheduler.enqueue(deep, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(deep));
+    let blocked = complete(
+        &mut scheduler,
+        deep,
+        HashSet::default(),
+        HashSet::from_iter([current("orphan")]),
+        Vec::new(),
+        Vec::new(),
+    );
+    assert_eq!(started_jobs(&blocked), vec![job]);
+    assert_eq!(scheduler.pop(), Some(job));
+    assert_eq!(scheduler.pop(), None);
+}
+
+/// A producer that blocks on another producer that can still answer leaves
+/// the deferred job where it is.
+#[test]
+fn a_deferred_job_stays_deferred_when_its_producer_blocks_on_a_live_producer() {
+    let (job, producer, other, writer) = (2_u32, 10_u32, 11_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "def",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    publish_changed(&mut scheduler, writer, "def");
+    publish_changed(&mut scheduler, writer, "def");
+    assert!(scheduler.rebased(&job));
+
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(producer));
+    scheduler.enqueue(other, crate::scheduler::WorkStart::ChangedRevisionWake);
+    let blocked = complete(
+        &mut scheduler,
+        producer,
+        HashSet::default(),
+        HashSet::default(),
+        Vec::new(),
+        Vec::new(),
+    );
+    assert!(started_jobs(&blocked).is_empty());
+    scheduler.complete_ordered(
+        &producer,
+        CompletionEffects::single(
+            producer,
+            HashSet::default(),
+            waits_answered_by(other, [current("other_answer")]),
+            Vec::new(),
+            Vec::new(),
+        ),
+        &TestOrder,
+    );
+    assert_eq!(scheduler.pop(), Some(other));
+    assert_eq!(scheduler.pop(), None, "the job still waits for its live producer");
+}
+
+/// A job that is popped and parked without running, on a wait nothing
+/// answers, is as dead as one that ran and blocked: the deferred job standing
+/// on it is released.
+#[test]
+fn a_deferred_job_starts_when_its_producer_parks_without_running_on_a_dead_edge() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "def",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    publish_changed(&mut scheduler, writer, "def");
+    publish_changed(&mut scheduler, writer, "def");
+    assert!(scheduler.rebased(&job));
+
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(producer));
+    scheduler.wait_without_running(producer, unresolved_waits([current("orphan")]), &TestOrder);
+    assert_eq!(scheduler.pop(), Some(job), "the park released the deferred job");
+
+    let next = complete(
+        &mut scheduler,
+        job,
+        HashSet::default(),
+        HashSet::default(),
+        Vec::new(),
+        Vec::new(),
+    );
+    assert_eq!(
+        wakes_for(&next, job).len(),
+        1,
+        "the next completion reports the park's wake: {:?}",
+        next.wakes
+    );
+}
+
+/// Waits on facts an owner outside the jobs answers.
+fn external_waits(uses: impl IntoIterator<Item = FactUse<&'static str>>) -> StandingWaits<&'static str, u32> {
+    uses.into_iter().map(|usage| (usage, Answerer::External)).collect()
+}
+
+/// The pending state of an external dependency: owned outside the jobs,
+/// not yet published.
+struct PendingExternal;
+
+impl crate::scheduler::ExternalDependencyStates<&'static str> for PendingExternal {
+    fn external_state(&self, key: &&'static str) -> Option<crate::facts::FactState> {
+        (*key == "product").then_some(crate::facts::FactState {
+            revision: None,
+            settled: false,
+        })
+    }
+}
+
+/// A producer blocked on an external dependency that has not yet been
+/// published is not dead: its owner can still answer. The deferred job stays
+/// deferred, and the waiter path starts it once the producer concludes.
+#[test]
+fn a_deferred_job_stays_deferred_while_its_producer_waits_on_a_pending_external() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "def",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    publish_changed(&mut scheduler, writer, "def");
+    publish_changed(&mut scheduler, writer, "def");
+    assert!(scheduler.rebased(&job));
+
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(producer));
+    let blocked = scheduler.complete_ordered_with_external(
+        &producer,
+        CompletionEffects::single(
+            producer,
+            HashSet::default(),
+            external_waits([current("product")]),
+            Vec::new(),
+            Vec::new(),
+        ),
+        &PendingExternal,
+        &TestOrder,
+    );
+    assert!(
+        started_jobs(&blocked).is_empty(),
+        "an external wait may still be answered: {:?}",
+        blocked.wakes
+    );
+    assert_eq!(scheduler.pop(), None);
+
+    let concluded = publish_changed(&mut scheduler, producer, "answer");
+    assert_eq!(started_jobs(&concluded), vec![job]);
+}
+
+/// A producer that parks without running on a wait an external source
+/// answers is not dead: its rebased dependent stays deferred.
+#[test]
+fn a_deferred_job_stays_deferred_when_its_producer_parks_on_an_external_wait() {
+    let (job, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(
+        &mut scheduler,
+        job,
+        "def",
+        waits_answered_by(producer, [current("answer")]),
+    );
+    publish_changed(&mut scheduler, writer, "def");
+    publish_changed(&mut scheduler, writer, "def");
+    assert!(scheduler.rebased(&job));
+
+    scheduler.enqueue(producer, crate::scheduler::WorkStart::ChangedRevisionWake);
+    assert_eq!(scheduler.pop(), Some(producer));
+    scheduler.wait_without_running(producer, external_waits([current("product")]), &TestOrder);
+    assert_eq!(scheduler.pop(), None, "the external source may still answer the park");
 }

@@ -23,6 +23,10 @@ pub struct DependencyIndex<P: Publisher, F> {
     subscribers: HashMap<FactUse<F>, OrderedSet<P>>,
     waits: HashMap<P::Run, StandingWaits<F, P::Run>>,
     waiters: HashMap<FactUse<F>, OrderedSet<P::Run>>,
+    /// The wait graph read from the producer's side: each job with the jobs
+    /// whose standing waits name it as the answerer. Always the inverse of
+    /// `waits`' producers.
+    dependents: HashMap<P::Run, OrderedSet<P::Run>>,
     outputs: HashMap<P, OrderedSet<F>>,
     /// Every publisher each job currently owns, in emission order. A
     /// conclusion replaces this set, so the publishers a re-run no longer
@@ -42,6 +46,7 @@ impl<P: Publisher, F> Default for DependencyIndex<P, F> {
             subscribers: HashMap::default(),
             waits: HashMap::default(),
             waiters: HashMap::default(),
+            dependents: HashMap::default(),
             outputs: HashMap::default(),
             derivations: HashMap::default(),
             no_outputs: OrderedSet::default(),
@@ -96,7 +101,28 @@ where
     }
 
     pub fn replace_waits(&mut self, job: P::Run, next_waits: StandingWaits<F, P::Run>) {
-        replace_held(&mut self.waits, &mut self.waiters, job, next_waits);
+        self.forget_dependent(&job);
+        replace_held(&mut self.waits, &mut self.waiters, job.clone(), next_waits);
+        for producer in self.waits.get(&job).into_iter().flat_map(|waits| waits.producers()) {
+            self.dependents.entry(producer.clone()).or_default().insert(job.clone());
+        }
+    }
+
+    fn forget_dependent(&mut self, job: &P::Run) {
+        for producer in self.waits.get(job).into_iter().flat_map(|waits| waits.producers()) {
+            if let Some(dependents) = self.dependents.get_mut(producer) {
+                dependents.remove(job);
+                if dependents.is_empty() {
+                    self.dependents.remove(producer);
+                }
+            }
+        }
+    }
+
+    /// The jobs whose standing waits name `producer` as their answerer, in the
+    /// order they began to wait.
+    pub fn dependents_of(&self, producer: &P::Run) -> impl Iterator<Item = &P::Run> {
+        self.dependents.get(producer).into_iter().flat_map(|jobs| jobs.iter())
     }
 
     pub fn replace_outputs(&mut self, publisher: P, next_outputs: OrderedSet<F>) {
@@ -339,3 +365,7 @@ fn replace_held<K, F, H>(
         holders_of.entry(fact.clone()).or_default().insert(holder.clone());
     }
 }
+
+#[cfg(test)]
+#[path = "deps_test.rs"]
+mod deps_test;

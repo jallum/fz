@@ -1048,6 +1048,36 @@ to)`, whether `from` waits on `to` directly or through the jobs it waits on, and
 fact has no single producer blocks and carries no edge. `revive_blocked_chain`
 walks the same edges.
 
+A wait names who answers it (`Answerer`): a job (`Job`, an edge of the wait
+graph), an owner outside the jobs (`External`, a product the pull driver
+publishes), or nobody (`Nobody`, a fact with no single producing job).
+`World::standing_waits` resolves it when the wait is recorded, for every path
+that records one: completion, `park_on_gates` and `pop_runnable`.
+`DependencyIndex::dependents_of` is the same graph read from the producer's
+side, over `Job` answerers only.
+
+A moved fact wakes its subscribers through the ready frontier
+(`Scheduler::enqueue_dependents`, `is_ready`). A job is ready when every
+standing wait is met, or when one unmet wait is dead. A wait is dead when its
+answerer is `Nobody`, or is a job that is not queued and is itself blocked on
+a dead wait or on a cycle of waits (`is_dead_edge`); `External` is never dead,
+because its owner may still publish. A queued, never-run or concluded
+producer keeps its edge live. A subscriber that is not ready has its claims
+dirtied and its ground marked rebased, but is not queued: the waiter path
+starts it once its waits are met, or a demand does. The rebased mark stays
+until the job next concludes, so a blocked job can be rebased.
+
+A job that is left blocked on a dead wait releases the jobs above it
+(`release_dependents_of_dead_edge`), both when it concludes blocked and when
+it is parked without running (`wait_without_running`). The walk climbs
+`dependents_of` from it: a rebased dependent is queued, with the unmet wait on
+the dead job as its cause, and the walk stops there; a dependent that is not
+rebased is not run, but the jobs above it are now dead too, so the walk
+continues through it. The walk stops at queued jobs. A park is no completion,
+so the wakes it causes are held and reported by the next completion's step. A
+job's start count therefore does not depend on the order in which its inputs
+and its producers happened to run.
+
 A callee's `RuntimeDemandInputs` is its answer: how much of each argument it
 needs. `World::answer_use` says how a run may use it, as an `AnswerUse`. A
 partner's answer, one whose producer is already waiting on this run

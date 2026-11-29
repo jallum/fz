@@ -132,9 +132,12 @@ fn retiring_a_never_produced_observed_product_preserves_its_pending_demand() {
                 crate::compiler2::drive::DerivationKey::Job,
             ),
             HashSet::default(),
-            [(FactUse::current(DependencyKey::Product(address.clone())), None)]
-                .into_iter()
-                .collect(),
+            [(
+                FactUse::current(DependencyKey::Product(address.clone())),
+                fz_engine::Answerer::External,
+            )]
+            .into_iter()
+            .collect(),
             Vec::new(),
             Vec::new(),
         ),

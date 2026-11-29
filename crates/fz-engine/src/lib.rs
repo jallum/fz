@@ -29,4 +29,4 @@ pub use scheduler::{
     Admission, AppliedStep, ClientReason, CompletionEffects, DerivationEffects, DriveOutcome, ExternalDependencyStates,
     FatalError, NoExternalDependencyStates, Scheduler, Wake, WorkLedger, WorkStart, WorkStartTally,
 };
-pub use waits::StandingWaits;
+pub use waits::{Answerer, StandingWaits};
