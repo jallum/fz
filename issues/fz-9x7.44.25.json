@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T10:29:03Z",
+  "description": "Owner: Callables. Research first, then a paper for the user. Approved by the user on the fz-9x7.44.21/.22 page (ESqW4wEfs1eLM5ntyvtniG).\n\n2,067 callable_wrapper_return_* continuations convert typed lanes to the two-word seam form, and each one allocates a 32 B closure per call. The remaining work is pure, with no yield in between, so it could run inline after a native return. fz-9x7.44.21 already covers the 283 continuations whose member returns exactly its lanes.\n\nDone when: the paper is approved, and the build it describes leaves no per-call closure allocation on that path (bench A/B).",
+  "id": "fz-9x7.44.25",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 2,
+  "status": "open",
+  "title": "A callable wrapper converts its member's typed return without a heap continuation",
+  "type": "task",
+  "updated_at": "2026-11-29T10:29:03Z"
+}
