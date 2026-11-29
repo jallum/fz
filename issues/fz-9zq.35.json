@@ -4,6 +4,7 @@
     "fz-9zq.39"
   ],
   "blocks": [
+    "fz-9zq.44",
     "fz-sc8.288"
   ],
   "created": "2026-11-25T22:32:17Z",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A recursive function whose return wraps its previous round settles at a recursive type",
   "type": "bug",
-  "updated_at": "2026-11-29T02:23:45Z"
+  "updated_at": "2026-11-29T02:23:52Z"
 }
