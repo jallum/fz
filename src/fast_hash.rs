@@ -12,6 +12,7 @@ pub use foldhash::fast::RandomState;
 pub type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;
 pub type HashSet<T> = std::collections::HashSet<T, RandomState>;
 pub type IndexMap<K, V> = indexmap::IndexMap<K, V, RandomState>;
+pub type IndexSet<T> = indexmap::IndexSet<T, RandomState>;
 
 #[cfg(test)]
 #[path = "fast_hash_test.rs"]
