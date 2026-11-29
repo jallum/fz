@@ -589,7 +589,11 @@ prototype in the C header.
       declares <code>raises:</code> is callable too: where a body would raise,
       the guard fails and its clause does not match. Guard functions such as
       <code>map_size/1</code> and <code>elem/2</code> are Kernel functions that
-      check their domain before calling such an extern.</li>
+      check their domain before calling such an extern. A call to
+      <code>elem/2</code> on a typed tuple answers the type of the field its
+      index names when the index is a literal, and the union of the fields
+      otherwise; a literal index past the end of every tuple the argument can
+      be is a compile-time error.</li>
   <li><strong>Resource dtors should not raise.</strong> If a dtor closure
       panics or returns an error, the runtime currently aborts. Treat the
       dtor as a "cleanup, never fail" path.</li>

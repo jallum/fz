@@ -1,0 +1,3 @@
+pair: 2
+wide: 2
+dynamic: "a"

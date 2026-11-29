@@ -262,11 +262,13 @@ guard; it does not own `when` precedence. The `when` following an `extern`
 return type remains a different production: it introduces type-variable
 constraints, not a guard expression.
 A comma after that return type begins the other tail (`parse_extern_option`),
-one of three options: `raises: Alias, message: "text"` (`parse_extern_raises`),
+one of four options: `raises: Alias, message: "text"` (`parse_extern_raises`),
 which names the exception a failing extern raises, `delivers: :kind`
 (`parse_extern_delivers`), which names the kind of raise the extern hands its
-argument to a handler with, or `projects: :property` (`parse_extern_projects`),
-which names the one property of its argument the extern reads; see
+argument to a handler with, `projects: :property` (`parse_extern_projects`),
+which names the one property of its argument the extern reads, or
+`reads: :field` (`parse_extern_reads`), which says the extern's result is a
+field of its tuple argument; see
 [externs](externs.md).
 
 Anonymous-function clause heads own the boundary immediately before that

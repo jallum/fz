@@ -116,6 +116,7 @@ enum ExternOption {
     },
     Delivers(AnyValueRef),
     Projects(AnyValueRef),
+    Reads(AnyValueRef),
 }
 
 enum StructName {
@@ -741,6 +742,7 @@ impl<'t> FrontDoorParser<'t> {
             }
             Some(ExternOption::Delivers(kind)) => entries.push((self.builder.atom("delivers"), kind)),
             Some(ExternOption::Projects(property)) => entries.push((self.builder.atom("projects"), property)),
+            Some(ExternOption::Reads(what)) => entries.push((self.builder.atom("reads"), what)),
             None => {}
         }
         self.builder
@@ -762,6 +764,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::KwKey(key) if key == "raises" => self.parse_extern_raises(abi),
             Tok::KwKey(key) if key == "delivers" => self.parse_extern_delivers(),
             Tok::KwKey(key) if key == "projects" => self.parse_extern_projects(),
+            Tok::KwKey(key) if key == "reads" => self.parse_extern_reads(),
             other => Err(self.error(format!(
                 "expected `raises:`, `delivers:` or `projects:` after the extern return type, got {}; an extern takes one of them",
                 describe_token(other)
@@ -791,6 +794,19 @@ impl<'t> FrontDoorParser<'t> {
             }
             other => Err(self.error(format!(
                 "`projects:` names the property the extern reads, `:arity`, `:tuple_size`, `:map_size` or `:byte_size`, got {}",
+                describe_token(other)
+            ))),
+        }
+    }
+
+    /// What a `reads:` extern returns: `:field`, a field of its tuple argument.
+    fn parse_extern_reads(&mut self) -> Result<ExternOption, FrontDoorError> {
+        match self.bump() {
+            Tok::Atom(name) if crate::function_surface::ExternReads::from_name(name).is_some() => {
+                Ok(ExternOption::Reads(self.builder.atom(name)))
+            }
+            other => Err(self.error(format!(
+                "`reads:` names what the extern returns, `:field`, got {}",
                 describe_token(other)
             ))),
         }

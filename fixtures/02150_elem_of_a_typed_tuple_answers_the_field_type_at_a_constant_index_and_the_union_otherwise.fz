@@ -1,0 +1,24 @@
+#---
+# purpose: "elem/2 of a tuple typed {integer, binary} answers the field's type at a constant index, so elem(t, 0) + 1 is keyed (int, int) for a pair and for a twelve-field tuple, while a non-literal index answers the union of the fields"
+# oracle: self
+# oracle.stamp: a376afef94638d35
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  @spec pair() :: {integer, binary}
+  def pair(), do: {1, "a"}
+
+  @spec wide() :: {integer, binary, atom, atom, atom, atom, atom, atom, atom, atom, atom, atom}
+  def wide(), do: {1, "a", :c, :d, :e, :f, :g, :h, :i, :j, :k, :l}
+
+  def at(t, i), do: elem(t, i)
+
+  def main() do
+    IO.inspect(elem(pair(), 0) + 1, label: "pair")
+    IO.inspect(elem(wide(), 0) + 1, label: "wide")
+    IO.inspect(at(pair(), 1), label: "dynamic")
+  end
+end
+
+Main.main()

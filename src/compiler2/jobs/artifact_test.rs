@@ -214,6 +214,7 @@ fn try_materialize_closure_edge(
         trimmed: Default::default(),
         input_rows: Vec::new(),
         entry_reachability: EntryReachability::new(Vec::new()),
+        answering_clauses: Vec::new(),
         reachable_entries: Vec::new(),
         callsites: Vec::new(),
         value_types: call_returns.then_some((result_value, int)).into_iter().collect(),

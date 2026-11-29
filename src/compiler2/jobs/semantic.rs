@@ -8,7 +8,7 @@ use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet, hash_map::Entry};
 
-use crate::ast::{BinOp, UnOp};
+use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::pattern::LastResort;
 use crate::ground_value::GroundValue;
@@ -16,7 +16,6 @@ use crate::literal_term::LiteralTerm;
 use crate::modules::identity::ModuleName;
 use crate::source::Span;
 
-use super::super::SourceOwner;
 use super::super::body::{
     CallArg, CallSiteId, ControlDestination, DirectCallee, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
     LoweredTail, MapBaseSite, ValueId,
@@ -26,6 +25,7 @@ use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reach
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised, function_id_of_closure_target};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
+use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
     ActivationAnalysis, CallSiteKey, CallSiteResolution, CallSiteSummary, CallSiteTargets, CallTargetSummary,
@@ -33,6 +33,7 @@ use super::super::semantic::{
 };
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
+use super::super::{Namespace, SourceOwner};
 use super::keying;
 use fz_engine::FatalError;
 use fz_runtime::failure::RaiseKind;
@@ -50,6 +51,8 @@ struct SemanticValues {
     /// a placeholder type in `types` so ordinary steps have something to
     /// compute with, but no reader may treat that placeholder as evidence.
     unknown: BTreeSet<ValueId>,
+    /// Integer constants the source wrote, by value.
+    int_constants: BTreeMap<ValueId, i64>,
 }
 
 impl SemanticValues {
@@ -81,6 +84,7 @@ impl SemanticValues {
         Self {
             types: BTreeMap::new(),
             unknown: self.unknown.clone(),
+            int_constants: BTreeMap::new(),
         }
     }
 }
@@ -313,6 +317,7 @@ pub(super) fn analyze_activation(
     let entry_reachability = super::super::semantic::EntryReachability::new(reachable_clauses);
 
     let mut analysis_calls = Vec::new();
+    let mut answering_clauses = Vec::new();
     let mut walks = EntryWalkTable::new();
     let mut value_types = ValueMap::new();
     // The activation's return evidence. `None` is the ascent's bottom — "no
@@ -364,9 +369,14 @@ pub(super) fn analyze_activation(
                 activation,
                 &mut walk,
             )?;
+            if clause_return.is_some_and(|ty| !world.types().is_empty(&ty)) {
+                answering_clauses.push(*clause_id);
+            }
             return_evidence = join_evidence(world, return_evidence, clause_return);
         }
     }
+    answering_clauses.sort_unstable();
+    answering_clauses.dedup();
     for columns in &input_rows {
         if let Some(contract_return_ty) = activation_contract_return(world, tel, function, columns, walk.uses)? {
             return_evidence = if is_extern {
@@ -468,6 +478,7 @@ pub(super) fn analyze_activation(
         ActivationAnalysis {
             input_rows,
             entry_reachability,
+            answering_clauses,
             trimmed,
             reachable_entries: {
                 let mut entries = walks.answers.keys().copied().collect::<Vec<_>>();
@@ -731,6 +742,9 @@ fn apply_step_evidence(
     match step {
         LoweredStep::Const { value, literal } => {
             let literal_ty = literal_term_ty(world, literal);
+            if let LiteralTerm::Ground(crate::ground_value::GroundValue::Int(n)) = literal {
+                values.int_constants.insert(*value, *n);
+            }
             values.insert(*value, literal_ty);
         }
         LoweredStep::Tuple { value, items } => {
@@ -968,6 +982,170 @@ impl CallReturn {
     }
 }
 
+/// Which parameters of a function feed a `reads:` extern's tuple and index.
+#[derive(Clone, Copy)]
+struct ForwardedRead {
+    tuple: usize,
+    index: usize,
+}
+
+/// The `reads:` extern a function's first clause forwards two of its own
+/// parameters to, as `tuple_param` and `index_param`: `def f(t, i) ... do
+/// g(t, i)` where `g` is declared `reads: :field`. The extern's property is
+/// then the function's, on those parameters.
+fn forwarded_read(world: &mut World, function: FunctionId) -> Option<ForwardedRead> {
+    world.function_defined_revision(function)?;
+    let (namespace, name, arity, forwarded) = forwarding_head(world, function)?;
+    let callee = match world.lookup_callable_namespace(namespace, &name, arity)? {
+        NamespaceSymbol::Function(callee) | NamespaceSymbol::Callable(callee) => callee,
+        NamespaceSymbol::Macro(_)
+        | NamespaceSymbol::Module(_)
+        | NamespaceSymbol::Type(_)
+        | NamespaceSymbol::Splice(_) => return None,
+    };
+    world.function_defined_revision(callee)?;
+    surface_reads(world, callee).map(|_| forwarded)
+}
+
+/// What the first clause of `function` says before anything is looked up: the
+/// namespace it is written in, the name and arity of the unqualified call that
+/// is its whole body, and which parameters that call's two arguments are.
+fn forwarding_head(world: &World, function: FunctionId) -> Option<(Namespace, String, usize, ForwardedRead)> {
+    let (source, surface) = world.function_definition(function);
+    let clause = surface.clauses.first()?;
+    let body = match &clause.body.node {
+        Expr::Block(exprs) if exprs.len() == 1 => &exprs[0].node,
+        other => other,
+    };
+    let Expr::Call(target, call_args) = body else {
+        return None;
+    };
+    let callee = CallableName::for_call(&target.node, call_args.len())?;
+    if callee.module.is_some() {
+        return None;
+    }
+    let param_of = |arg: &Spanned<Expr>| match &arg.node {
+        Expr::Var(var) => clause
+            .params
+            .iter()
+            .position(|param| matches!(&param.node, Pattern::Var(bound) if bound == var)),
+        _ => None,
+    };
+    let [tuple, index] = call_args.as_slice() else {
+        return None;
+    };
+    let forwarded = ForwardedRead {
+        tuple: param_of(tuple)?,
+        index: param_of(index)?,
+    };
+    Some((source.namespace, callee.name, call_args.len(), forwarded))
+}
+
+/// The first clause is the one that reads; every other clause of such a
+/// function must be one that never answers a value.
+const READING_CLAUSE: u32 = 0;
+
+/// Whether every clause of `function` that `activation` reaches, other than
+/// the reading one, answers no value: only then is the call's value the
+/// reading clause's alone.
+fn only_reading_clause_answers(
+    world: &World,
+    activations: &[ActivationContribution],
+    function: FunctionId,
+    uses: &mut UseCollector,
+) -> bool {
+    let mut callee_activations = activations
+        .iter()
+        .filter(|callee| callee.key.function == function)
+        .peekable();
+    if callee_activations.peek().is_none() {
+        return false;
+    }
+    callee_activations.all(|callee| {
+        uses.read(FactKey::ActivationAnalyzed(callee.key.clone()));
+        world.activation_analysis(&callee.key).is_some_and(|analysis| {
+            analysis
+                .answering_clauses
+                .iter()
+                .all(|clause| *clause == READING_CLAUSE)
+        })
+    })
+}
+
+/// A call to a function that forwards its parameters to a `reads:` extern,
+/// with a constant index: the call holds field `index` of the tuple's type,
+/// provided no other clause of the function can answer a value.
+/// When the tuple is known to be a tuple and none the type admits has that
+/// field, no value can come back: the call is a proven fault, reported at the
+/// call as a spec violation, as a call outside a spec's domain is. A library
+/// body is not judged (`function_contract_is_enforced`).
+#[allow(clippy::too_many_arguments)]
+fn narrow_forwarded_read(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    activation: &ActivationKey,
+    callsite: CallSiteId,
+    emission: Option<&CallEmission>,
+    callee: &DirectCallee,
+    args: &[CallArg],
+    values: &SemanticValues,
+    call_return: CallReturn,
+    uses: &mut UseCollector,
+) -> Result<CallReturn, FatalError> {
+    let (DirectCallee::Function(function), CallReturn::Known(ty)) = (callee, call_return) else {
+        return Ok(call_return);
+    };
+    let Some(read) = forwarded_read(world, *function) else {
+        return Ok(call_return);
+    };
+    let Some(index) = args
+        .get(read.index)
+        .and_then(|arg| values.int_constants.get(&arg.value))
+        .and_then(|index| usize::try_from(*index).ok())
+    else {
+        return Ok(call_return);
+    };
+    let sound =
+        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, *function, uses));
+    if !sound {
+        return Ok(call_return);
+    }
+    let Some(tuple) = args.get(read.tuple).and_then(|arg| value_ty(values, arg.value)) else {
+        return Ok(call_return);
+    };
+    let field = world.types_mut().tuple_field_type(&tuple, index);
+    if world.types().is_empty(&field) {
+        let judged = world.types().is_tuple_type(&tuple)
+            && !world.types().is_empty(&tuple)
+            && !world.is_bootstrap(world.function_definition(activation.function).0.owner);
+        if judged {
+            return Err(emit_field_past_every_arity(tel, world, &tuple, index, callsite.span()));
+        }
+        return Ok(call_return);
+    }
+    let narrowed = world.types_mut().intersect(ty, field);
+    Ok(CallReturn::Known(narrowed))
+}
+
+fn emit_field_past_every_arity(
+    tel: &impl crate::telemetry::Telemetry,
+    world: &World,
+    tuple: &Ty,
+    index: usize,
+    span: Span,
+) -> FatalError {
+    let observed = world.types().display_for_diag(tuple);
+    emit_job_diagnostic(
+        tel,
+        Diagnostic::error(
+            codes::SPEC_VIOLATION,
+            format!("field {index} is past the end of every tuple the argument can be, {observed}"),
+            span,
+        )
+        .with_label("this read always fails"),
+    )
+}
+
 /// Join two targets of the same call (several protocol targets, or several
 /// closure clauses). `Bottom` is the identity, exactly like `join_evidence`;
 /// `Awaited` dominates, because the call's true return depends on every
@@ -1080,6 +1258,18 @@ fn analyze_tail(
                     }
                 }
             };
+            let call_return = narrow_forwarded_read(
+                world,
+                tel,
+                activation,
+                *callsite,
+                emission.as_ref(),
+                callee,
+                args,
+                values,
+                call_return,
+                walk.uses,
+            )?;
             if let Some(emission) = emission {
                 calls.push(emission);
             }
@@ -2831,7 +3021,18 @@ fn activation_contract_return(
     }
     let (_, applied_contract) =
         refine_function_call_surface(world, tel, function, input_types.to_vec(), caller_owner, violation_span)?;
-    Ok(applied_contract_return(applied_contract))
+    let declared = applied_contract_return(applied_contract);
+    Ok(match (surface_reads(world, function), declared) {
+        (Some(crate::function_surface::ExternReads::TupleField), Some(_)) => {
+            let tuple = input_types[0];
+            Some(world.types_mut().tuple_any_field_type(&tuple))
+        }
+        (_, declared) => declared,
+    })
+}
+
+fn surface_reads(world: &World, function: FunctionId) -> Option<crate::function_surface::ExternReads> {
+    world.function_definition(function).1.extern_reads
 }
 
 /// A map update whose base can be no map at all, by the type the base has.
