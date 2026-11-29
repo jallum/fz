@@ -679,6 +679,13 @@ impl World {
         module
     }
 
+    /// Leaves `job` waiting on `waits` without running it. Any deferred job
+    /// this leaves standing on a dead edge is queued, and is counted under the
+    /// changed-revision wake in the work-start ledger.
+    pub(crate) fn park_without_running(&mut self, job: Job, waits: fz_engine::StandingWaits<DependencyKey, Job>) {
+        self.work_graph.wait_without_running(job, waits, &self.types);
+    }
+
     pub(crate) fn complete_job(&mut self, job: Job, effects: JobEffects) -> JobCompletion {
         self.complete_job_with_external(job, effects, &fz_engine::NoExternalDependencyStates)
     }

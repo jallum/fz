@@ -3,51 +3,83 @@ use std::hash::Hash;
 use crate::facts::FactUse;
 use crate::fast_hash::HashMap;
 
-/// The waits that stopped one run, each with the job that will answer it.
+/// Who will answer a wait.
 ///
-/// The client names the answering job when it records the wait, so the wait
-/// graph (which job waits on which) is stored with the waits and never
-/// re-derived from a fact. A fact with no single answering job waits with no
-/// producer; it blocks the run like any other wait and has no edge.
+/// The client names the answerer when it records the wait, so whether a wait
+/// can ever be answered is stored with it and never re-derived from a fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answerer<J> {
+    /// One job produces the fact; the wait is an edge of the wait graph.
+    Job(J),
+    /// An owner outside the jobs publishes the fact, and may still do so.
+    External,
+    /// Nothing will publish the fact: it has no single answering job and no
+    /// external owner.
+    Nobody,
+}
+
+impl<J> Answerer<J> {
+    pub fn as_ref(&self) -> Answerer<&J> {
+        match self {
+            Self::Job(job) => Answerer::Job(job),
+            Self::External => Answerer::External,
+            Self::Nobody => Answerer::Nobody,
+        }
+    }
+
+    /// The answering job, when the wait is an edge of the wait graph.
+    pub fn job(&self) -> Option<&J> {
+        match self {
+            Self::Job(job) => Some(job),
+            Self::External | Self::Nobody => None,
+        }
+    }
+}
+
+/// The waits that stopped one run, each with who will answer it.
+///
+/// A wait names its answerer, so the wait graph (which job waits on which) is
+/// stored with the waits and never re-derived from a fact. A wait with no
+/// answering job blocks the run like any other and has no edge.
 #[derive(Debug, Clone)]
 pub struct StandingWaits<F, J> {
-    producers: HashMap<FactUse<F>, Option<J>>,
+    answerers: HashMap<FactUse<F>, Answerer<J>>,
 }
 
 impl<F, J> Default for StandingWaits<F, J> {
     fn default() -> Self {
         Self {
-            producers: HashMap::default(),
+            answerers: HashMap::default(),
         }
     }
 }
 
 impl<F: Eq + Hash, J> StandingWaits<F, J> {
     pub fn is_empty(&self) -> bool {
-        self.producers.is_empty()
+        self.answerers.is_empty()
     }
 
     pub fn uses(&self) -> impl Iterator<Item = &FactUse<F>> {
-        self.producers.keys()
+        self.answerers.keys()
     }
 
-    /// Each wait with the job that answers it, when one is named.
-    pub fn iter(&self) -> impl Iterator<Item = (&FactUse<F>, Option<&J>)> {
-        self.producers
+    /// Each wait with who answers it.
+    pub fn iter(&self) -> impl Iterator<Item = (&FactUse<F>, Answerer<&J>)> {
+        self.answerers
             .iter()
-            .map(|(usage, producer)| (usage, producer.as_ref()))
+            .map(|(usage, answerer)| (usage, answerer.as_ref()))
     }
 
     /// The jobs these waits stand on: the out-edges of the waiting job.
     pub fn producers(&self) -> impl Iterator<Item = &J> {
-        self.producers.values().flatten()
+        self.answerers.values().filter_map(Answerer::job)
     }
 }
 
-impl<F: Eq + Hash, J> FromIterator<(FactUse<F>, Option<J>)> for StandingWaits<F, J> {
-    fn from_iter<I: IntoIterator<Item = (FactUse<F>, Option<J>)>>(pairs: I) -> Self {
+impl<F: Eq + Hash, J> FromIterator<(FactUse<F>, Answerer<J>)> for StandingWaits<F, J> {
+    fn from_iter<I: IntoIterator<Item = (FactUse<F>, Answerer<J>)>>(pairs: I) -> Self {
         Self {
-            producers: pairs.into_iter().collect(),
+            answerers: pairs.into_iter().collect(),
         }
     }
 }

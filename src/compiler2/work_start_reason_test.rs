@@ -285,7 +285,10 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // demand input or the activation's joined inputs, the whole input
         // vector, and unclassified.
         // The last slot is zero because every wake names the fact that moved.
-        (419, 421, [24, 190, 11, 196, 0]),
+        // A job still standing on an unmet wait is started by the waiter path
+        // once its last wait is met, so that wake carries the cause that met
+        // it: the whole-input-vector wake after fn 206 concludes.
+        (419, 421, [23, 190, 11, 197, 0]),
         "every demand completion and ordinary helper wake retains its precise cause",
     );
     assert_eq!(

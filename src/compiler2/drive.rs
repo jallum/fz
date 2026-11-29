@@ -20,8 +20,8 @@ use super::types::Types;
 use super::work_start::WorkStartReason;
 use super::world::World;
 use fz_engine::SemanticOrd;
+use fz_engine::{Answerer, DriveOutcome, FatalError, Scheduler, StandingWaits};
 use fz_engine::{ClaimShape, FactUse, Publisher};
-use fz_engine::{DriveOutcome, FatalError, Scheduler, StandingWaits};
 
 pub(crate) struct ExecutionContext<'a, T: crate::telemetry::Telemetry> {
     pub(crate) world: &'a mut World,
@@ -931,7 +931,10 @@ impl World {
                 .work_graph
                 .waits_for(&current)
                 .iter()
-                .filter_map(|(wait, producer)| Some((wait.fact().fact()?.clone(), producer?.clone())))
+                .filter_map(|(wait, answerer)| match answerer {
+                    Answerer::Job(producer) => Some((wait.fact().fact()?.clone(), producer.clone())),
+                    Answerer::External | Answerer::Nobody => None,
+                })
                 .collect();
             waits.sort_by(|(left, _), (right, _)| left.semantic_cmp(right, self.types()));
             waits.dedup_by(|(left, _), (right, _)| left == right);
@@ -954,7 +957,7 @@ impl World {
     fn park_on_gates(&mut self, job: Job, gates: &[FactUse<FactKey>]) -> u64 {
         let uses = gates.iter().cloned().map(fact_dependency);
         let waits = self.standing_waits(uses);
-        self.work_graph.wait_without_running(job, waits);
+        self.park_without_running(job, waits);
         gates
             .iter()
             .map(|gate| self.demand_fact_producer(gate.fact(), WorkStartReason::GateExpansion))
@@ -1026,17 +1029,22 @@ impl World {
         }
     }
 
-    /// `uses` as standing waits: each names the job that answers it, resolved
-    /// now, so the engine can answer which job waits on which without asking
-    /// the world again.
+    /// `uses` as standing waits: each names who answers it, resolved now, so
+    /// the engine can answer which job waits on which, and which waits nothing
+    /// will answer, without asking the world again. A product is answered by
+    /// the pull driver, outside the jobs; a fact with no single producer has
+    /// no answerer.
     pub(crate) fn standing_waits(
         &self,
         uses: impl IntoIterator<Item = FactUse<DependencyKey>>,
     ) -> StandingWaits<DependencyKey, Job> {
         uses.into_iter()
             .map(|usage| {
-                let producer = usage.fact().fact().and_then(|fact| self.fact_producer(fact));
-                (usage, producer)
+                let answerer = match usage.fact() {
+                    DependencyKey::Product(_) => Answerer::External,
+                    DependencyKey::Fact(fact) => self.fact_producer(fact).map_or(Answerer::Nobody, Answerer::Job),
+                };
+                (usage, answerer)
             })
             .collect()
     }
@@ -1083,7 +1091,7 @@ impl World {
             }
             self.work_graph.record_reparked(&job);
             let waits = self.standing_waits(missing);
-            self.work_graph.wait_without_running(job, waits);
+            self.park_without_running(job, waits);
         }
         None
     }
@@ -1228,9 +1236,9 @@ impl World {
             // down to the first never-run producer along this job's own
             // wait chain is the only remaining chance for a link that
             // silently died to be tried again; it is checked ahead of the
-            // rebase case below because a job is never marked rebased
-            // without being enqueued in the same step, so a blocked job
-            // already saw its shifted ground and chose to wait.
+            // rebase case below because a blocked job may be rebased: its
+            // ground shifted while it stood on live waits, and it re-derives
+            // its claims when those waits are met and it runs.
             return self.revive_blocked_chain(&job) > 0;
         }
         if self.work_graph.rebased(&job) {
