@@ -1,0 +1,42 @@
+#---
+# purpose: "hd/1 and tl/1 of a list typed [integer] answer an integer and an [integer], so hd(xs) + 1 is keyed (int, int); hd/1 of a value the compiler cannot see through still raises only ArgumentError"
+# oracle: self
+# oracle.stamp: ba198dbdb1a3983e
+# root: main/0
+# assert.metric.semantic.activations: 8
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  @spec ints() :: [integer]
+  def ints(), do: [1, 2, 3]
+
+  def opaque(value) do
+    send(self(), value)
+
+    receive do
+      received -> received
+    end
+  end
+
+  def typed() do
+    xs = ints()
+    {hd(xs) + 1, tl(xs)}
+  end
+
+  def untyped(value) do
+    try do
+      hd(value)
+    rescue
+      e -> e.__struct__
+    end
+  end
+
+  def main() do
+    IO.inspect(typed(), label: "typed")
+    IO.inspect(untyped(opaque([7 | 8])), label: "improper")
+    IO.inspect(untyped(opaque([])), label: "empty")
+    IO.inspect(untyped(opaque(:x)), label: "atom")
+  end
+end
+
+Main.main()

@@ -1,7 +1,7 @@
 #---
 # purpose: "A defguard body that raises fails the guard that calls it, so the next clause runs, and raises the same error as in Elixir when called outside a guard"
 # oracle: self
-# oracle.stamp: 4be3fb67e0e2c79f
+# oracle.stamp: c1404ab0619e5fc3
 #---
 defmodule Guards do
   defguardp head_positive(l) when hd(l) > 0
@@ -17,12 +17,22 @@ defmodule Guards do
 end
 
 defmodule Main do
+  # A value the compiler cannot see through: `hd([])` written out is refused
+  # at compile time, and this fixture is about the raise at run time.
+  def opaque(value) do
+    send(self(), value)
+
+    receive do
+      received -> received
+    end
+  end
+
   def main() do
     IO.inspect(Enum.map([[1], [-1], [], 7, :x], &Guards.f/1), label: "raise fails the guard")
     IO.inspect(Enum.map([[1], [-1], [], 7], &Guards.g/1), label: "raise under or fails the whole guard")
 
     try do
-      Guards.outside([])
+      Guards.outside(opaque([]))
     rescue
       e ->
         IO.inspect(e.__struct__, label: "outside a guard")

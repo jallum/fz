@@ -1191,8 +1191,8 @@ defmodule Kernel do
       #=> 1
 
   """
-  @spec hd(any) :: any
-  def hd(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: fz_list_head_ref(list)
+  @spec hd(nonempty_maybe_improper_list(a, any)) :: a when a: any
+  def hd(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: head_of(list)
 
   @doc """
   Returns `list` without its first element.
@@ -1206,12 +1206,18 @@ defmodule Kernel do
       #=> [2]
 
   """
-  @spec tl(any) :: any
-  def tl(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: fz_list_tail_ref(list)
+  @spec tl(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
+  def tl(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: tail_of(list)
 
-  extern "C" defp fz_list_is_cons(any) :: boolean
-  extern "C" defp fz_list_head_ref(any) :: any
-  extern "C" defp fz_list_tail_ref(any) :: any
+  @spec fz_list_is_cons(any) :: boolean
+  defp fz_list_is_cons(_ :: nonempty_maybe_improper_list), do: true
+  defp fz_list_is_cons(_), do: false
+
+  @spec head_of(nonempty_maybe_improper_list(a, any)) :: a when a: any
+  defp head_of([head | _]), do: head
+
+  @spec tail_of(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
+  defp tail_of([_ | tail]), do: tail
 
   @doc """
   Returns `x` unchanged.
