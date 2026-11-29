@@ -2395,7 +2395,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     );
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 53)]),
+        BTreeMap::from([("changed_revision_wake", 52)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2405,14 +2405,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 50), ("standing_wait", 3)]),
+        BTreeMap::from([("gate", 50), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
         assert_eq!(
             ledger.started[reason],
-            ledger.ran[reason] + ledger.reparked[reason],
-            "{fixture}: every started job ran or was parked again ({})",
+            ledger.ran[reason] + ledger.reparked[reason] + ledger.retracted[reason],
+            "{fixture}: every started job ran, was parked again or was taken off the agenda ({})",
             reason.name()
         );
     }

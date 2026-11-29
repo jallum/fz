@@ -1687,6 +1687,7 @@ impl Replay {
             started: reason_counts(requests.and_then(|requests| requests.get("started"))),
             already_pending: reason_counts(requests.and_then(|requests| requests.get("already_pending"))),
             reparked: reason_counts(requests.and_then(|requests| requests.get("reparked"))),
+            retracted: reason_counts(requests.and_then(|requests| requests.get("retracted"))),
             parked: park_counts(session.get("park_causes")),
         });
     }

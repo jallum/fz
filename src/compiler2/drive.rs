@@ -1089,8 +1089,9 @@ impl World {
     /// The next queued job worth running, with the cause that queued it. This
     /// is the one door: a job missing a gate is parked on it instead of run
     /// (`Job::missing_gates`), and a job whose last run read a concluded
-    /// answer, or waits on one, that is now being derived again would find
-    /// that answer missing, so it waits without running too. Each park is
+    /// answer that is now being derived again would find it missing, as would
+    /// one whose standing wait no longer holds for it
+    /// (`Scheduler::unheld_waits`), so it waits without running too. Each park is
     /// reported as a `fz.compiler2.job.reparked` event naming its cause: a job
     /// missing both a read and a standing wait is parked as `Read`.
     pub(crate) fn pop_runnable(&mut self, tel: &impl crate::telemetry::Telemetry) -> Option<(Job, JobStartCause)> {
@@ -1101,8 +1102,8 @@ impl World {
                 self.park_on_gates(job, &gates);
                 continue;
             }
-            let missing_reads = self.concluded_answers_missing(&job, self.work_graph.reads(&job));
-            let mut missing = self.concluded_answers_missing(&job, self.work_graph.waits_for(&job).uses());
+            let missing_reads = self.concluded_reads_missing(&job);
+            let mut missing = self.unheld_waits_to_park_on(&job);
             if missing_reads.is_empty() && missing.is_empty() {
                 self.work_graph.record_run_start(&cause);
                 return Some((job, cause));
@@ -1131,25 +1132,35 @@ impl World {
         tel.raw_event3(&["fz", "compiler2", "job", "reparked"], job, cause, &park);
     }
 
-    /// The concluded answers among `uses` that are being derived again, which
-    /// the job would find missing: a job woken on one of several standing
-    /// waits must not run while another is still unanswered, or it would
-    /// immediately re-park on the one it was never actually given.
-    fn concluded_answers_missing<'a>(
-        &self,
-        job: &Job,
-        uses: impl Iterator<Item = &'a FactUse<DependencyKey>>,
-    ) -> HashSet<FactUse<DependencyKey>> {
-        uses.filter_map(|use_| match use_ {
-            FactUse::Concluded(DependencyKey::Fact(fact)) => Some(fact.clone()),
-            _ => None,
-        })
-        .filter(|fact| !self.is_read_of_retired_job(fact))
-        .filter_map(|fact| match self.answer_use(job, fact) {
-            AnswerUse::Wait(wait) => Some(fact_dependency(wait)),
-            AnswerUse::Partner(_) | AnswerUse::Concluded(_) => None,
-        })
-        .collect()
+    /// The concluded answers `job`'s last run read that are being derived
+    /// again, which it would find missing.
+    fn concluded_reads_missing(&self, job: &Job) -> HashSet<FactUse<DependencyKey>> {
+        self.work_graph
+            .reads(job)
+            .filter_map(|use_| match use_ {
+                FactUse::Concluded(DependencyKey::Fact(fact)) => Some(fact.clone()),
+                _ => None,
+            })
+            .filter(|fact| !self.is_read_of_retired_job(fact))
+            .filter_map(|fact| match self.answer_use(job, fact) {
+                AnswerUse::Wait(wait) => Some(fact_dependency(wait)),
+                AnswerUse::Partner(_) | AnswerUse::Concluded(_) => None,
+            })
+            .collect()
+    }
+
+    /// The standing waits of `job` that do not hold for it: a job woken on one
+    /// of several waits must not run while another is still unanswered, or it
+    /// would immediately re-park on the one it was never actually given.
+    fn unheld_waits_to_park_on(&self, job: &Job) -> HashSet<FactUse<DependencyKey>> {
+        self.work_graph
+            .unheld_waits(job)
+            .filter(|wait| match wait.fact() {
+                DependencyKey::Fact(fact) => !self.is_read_of_retired_job(fact),
+                DependencyKey::Product(_) => true,
+            })
+            .cloned()
+            .collect()
     }
 
     /// A retired job concludes empty and will publish nothing, so a reader
@@ -1332,6 +1343,28 @@ impl World {
         self.note_quiescence_step(step);
     }
 
+    /// Starts the jobs that stand on a dead wait now that the work is done
+    /// (`Scheduler::start_dead_waiters_ordered_with_external`), and stashes the
+    /// step, which carries the wakes, for the execution context to emit.
+    pub(crate) fn start_dead_waiters(&mut self, sessions: Option<&super::pull::ProductSessions>) {
+        let (work_graph, types) = self.work_graph_and_types();
+        let step = match sessions {
+            Some(sessions) => work_graph.start_dead_waiters_ordered_with_external(sessions, types),
+            None => work_graph.start_dead_waiters_ordered(types),
+        };
+        self.note_quiescence_step(step);
+    }
+
+    /// A silent drain leaves no blocked job with every wait met.
+    pub(crate) fn assert_drain_aftermath(&self, sessions: Option<&super::pull::ProductSessions>) {
+        match sessions {
+            Some(sessions) => self.work_graph.assert_no_ready_job_is_asleep(sessions),
+            None => self
+                .work_graph
+                .assert_no_ready_job_is_asleep(&fz_engine::NoExternalDependencyStates),
+        }
+    }
+
     /// The blocked waiters' own settled questions. The waiter index is a
     /// `HashMap`, so its iteration order is a per-process `RandomState`
     /// artifact; the drain is already a barrier holding the full candidate
@@ -1386,8 +1419,12 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
     /// what moved. There is no demand expansion left to do here: a need
     /// starts its producer when it is recorded (`demand_recorded_needs`,
     /// `park_on_gates`), never when the agenda happens to run dry, so a
-    /// drain starts nothing itself. Both job loops (the bare drive and the
-    /// product fact-wait pump) answer "what work is left?" through this.
+    /// drain starts no demand. It starts exactly one kind of job: when the
+    /// arbitration moves nothing, a job whose ground shifted and whose wait
+    /// nothing will ever answer, because deadness is final only once no
+    /// producer is queued (`Scheduler::start_dead_waiters_ordered`). Both job
+    /// loops (the bare drive and the product fact-wait pump) answer "what
+    /// work is left?" through this.
     ///
     /// Quiescence is a property of the whole drive stack: a drive with another
     /// drive beneath it can still be moved by that frame. So only the drain of
@@ -1405,15 +1442,19 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
         self.world.settle_quiescent_waits(self.product_sessions.as_deref());
         self.world
             .settle_quiescent_with_sessions(&questions, self.product_sessions.as_deref());
-        let steps = flush_quiescence(self.world, self.telemetry, depth);
+        let mut steps = flush_quiescence(self.world, self.telemetry, depth);
+        if steps.is_empty() {
+            self.world.start_dead_waiters(self.product_sessions.as_deref());
+            steps = flush_quiescence(self.world, self.telemetry, depth);
+        }
         for step in &steps {
             self.publish_dependency_movements(&step.movements);
         }
-        Ok(if steps.is_empty() {
-            Drained::Silent
-        } else {
-            Drained::Moved
-        })
+        if steps.is_empty() {
+            self.world.assert_drain_aftermath(self.product_sessions.as_deref());
+            return Ok(Drained::Silent);
+        }
+        Ok(Drained::Moved)
     }
 
     /// The settled questions the arbiter answers beyond the blocked waiters'
@@ -1533,6 +1574,7 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
                     }
                 }
             }
+            world.work_graph.assert_every_blocked_job_is_waited();
             if !world.work_graph.has_unresolved() {
                 world.clear_unresolved_diagnostics();
                 ExecutionContext::new(world, tel).flush_reported_warnings();

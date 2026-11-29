@@ -324,10 +324,12 @@ pub enum Admission {
 ///
 /// - `requested = started + already_pending`: each request either places a
 ///   new entry on the agenda or finds the job already there.
-/// - `started = ran + reparked`: each entry leaves the agenda by running
-///   (`Scheduler::record_run_start`) or by being parked again at the pop gate
-///   without running (`Scheduler::record_reparked`). Entries still queued are
-///   in neither, so the identity holds once the agenda is drained.
+/// - `started = ran + reparked + retracted`: each entry leaves the agenda by
+///   running (`Scheduler::record_run_start`), by being parked again at the pop
+///   gate without running (`Scheduler::record_reparked`), or by being taken
+///   off the agenda when a wait it was queued on stopped holding. Entries
+///   still queued are in none, so the identity holds once the agenda is
+///   drained.
 ///
 /// - `parked.total() = reparked.total()`: `reparked` counts each parked entry
 ///   under the reason that queued it; `parked` counts the same entries under why
@@ -339,6 +341,7 @@ pub struct WorkLedger<R: ClientReason> {
     pub started: WorkStartTally<R>,
     pub already_pending: WorkStartTally<R>,
     pub reparked: WorkStartTally<R>,
+    pub retracted: WorkStartTally<R>,
     pub parked: ParkTally,
 }
 
@@ -357,6 +360,7 @@ impl<R: ClientReason> Default for WorkLedger<R> {
             started: WorkStartTally::default(),
             already_pending: WorkStartTally::default(),
             reparked: WorkStartTally::default(),
+            retracted: WorkStartTally::default(),
             parked: ParkTally::default(),
         }
     }
@@ -377,6 +381,7 @@ impl<R: ClientReason> Debug for WorkLedger<R> {
             .field("started", &self.started)
             .field("already_pending", &self.already_pending)
             .field("reparked", &self.reparked)
+            .field("retracted", &self.retracted)
             .field("parked", &self.parked)
             .finish()
     }
@@ -394,6 +399,7 @@ impl<R: ClientReason> WorkLedger<R> {
             started: self.started.delta_since(earlier.started),
             already_pending: self.already_pending.delta_since(earlier.already_pending),
             reparked: self.reparked.delta_since(earlier.reparked),
+            retracted: self.retracted.delta_since(earlier.retracted),
             parked: self.parked.delta_since(earlier.parked),
         }
     }
@@ -403,11 +409,18 @@ impl<R: ClientReason> WorkLedger<R> {
         self.started.add(other.started);
         self.already_pending.add(other.already_pending);
         self.reparked.add(other.reparked);
+        self.retracted.add(other.retracted);
         self.parked.add(other.parked);
     }
 
-    fn tallies(&self) -> [WorkStartTally<R>; 4] {
-        [self.ran, self.started, self.already_pending, self.reparked]
+    fn tallies(&self) -> [WorkStartTally<R>; 5] {
+        [
+            self.ran,
+            self.started,
+            self.already_pending,
+            self.reparked,
+            self.retracted,
+        ]
     }
 }
 
@@ -615,9 +628,11 @@ pub struct Scheduler<P: Publisher, F> {
     /// cumulative store values instead of joining, and its content changes
     /// propagate as shifts in turn. Cleared on conclusion; kept while waiting.
     rebased: HashSet<P>,
-    /// Wakes a parked job caused, reported by the next completion's step: a
-    /// park is no completion, but the job it released will run and conclude.
-    parked_wakes: Vec<Wake<P::Run, F>>,
+    /// The jobs whose ground moved since they last ran: a read they hold
+    /// moved, or a wait they stand on became met. A moved job's waits may be
+    /// stale, so the drain may start one that stands on a dead wait. Entered
+    /// by the movement, left when the job is popped or completes.
+    moved: HashSet<P::Run>,
     /// How many of each JOB's recorded reads currently name a fact that
     /// is NOT quiet, with the drain's quiescence certificate where one exists.
     /// A new unquiet edge revokes that certificate; quiet edges decrement the
@@ -749,7 +764,7 @@ where
             facts: FactTable::new(),
             deps: DependencyIndex::new(),
             rebased: HashSet::default(),
-            parked_wakes: Vec::new(),
+            moved: HashSet::default(),
             read_finality: HashMap::default(),
             ledger: WorkLedger::default(),
             groups: RefCell::default(),
@@ -916,6 +931,33 @@ where
                 .all(|publisher| !groups.withholds_from(publisher.run(), Some(reader)))
     }
 
+    /// The standing waits of `reader` that do not hold for it. A wake is
+    /// deliberately weaker than this question (`dependency_is_concluded`), so
+    /// whoever pops a woken job asks this before running it.
+    pub fn unheld_waits<'a>(&'a self, reader: &'a P::Run) -> impl Iterator<Item = &'a FactUse<F>> {
+        self.deps
+            .waits_for(reader)
+            .iter()
+            .filter(move |(wait, answerer)| !self.wait_holds_for(reader, wait, *answerer))
+            .map(|(wait, _)| wait)
+    }
+
+    /// Whether `wait` holds for `reader`. A `Concluded` wait holds when the
+    /// answering job is the reader's partner, whose answer is one fixpoint
+    /// with the reader's own and is read however unfinished, or when the fact
+    /// has concluded for the reader (`is_concluded_for`). Any other wait is a
+    /// question the wake asked already.
+    fn wait_holds_for(&self, reader: &P::Run, wait: &FactUse<F>, answerer: Answerer<&P::Run>) -> bool {
+        let FactUse::Concluded(key) = wait else {
+            return true;
+        };
+        match answerer {
+            Answerer::External => true,
+            Answerer::Job(producer) if self.partners(producer, reader) => true,
+            Answerer::Job(_) | Answerer::Nobody => self.is_concluded_for(reader, key),
+        }
+    }
+
     /// Every standing wait in the semantic order owned by `ctx`.
     pub fn unresolved<Ctx>(&self, ctx: &Ctx) -> Vec<UnresolvedWait<P::Run, F>>
     where
@@ -957,7 +999,12 @@ where
     /// running the job hands the cause to `record_run_start`; whoever parks it
     /// instead hands it to `record_reparked`.
     pub fn pop(&mut self) -> Option<PoppedJob<P, F>> {
-        self.agenda.pop()
+        let popped = self.agenda.pop()?;
+        // The job has its turn, to run or to be parked again: either way the
+        // movement that queued it is handled, and the drain must not start it
+        // for that movement a second time.
+        self.moved.remove(&popped.0);
+        Some(popped)
     }
 
     /// Charges a popped job's cause as a run. Called exactly once a job is
@@ -975,22 +1022,12 @@ where
     }
 
     /// Leaves `job` waiting on `waits` without running it, as a run that
-    /// found those answers missing would have. The jobs that wait leaves
-    /// released are queued, and their wakes are reported by the next
-    /// completion. A parked wait on an external answerer counts as unmet and
-    /// live, which is what it is: the answerer recorded with the wait says
-    /// whether it can ever be answered.
-    pub fn wait_without_running<Ctx>(&mut self, job: P::Run, waits: StandingWaits<F, P::Run>, ctx: &Ctx)
-    where
-        P: SemanticOrd<Ctx>,
-        P::Run: SemanticOrd<Ctx>,
-        F: SemanticOrd<Ctx>,
-    {
+    /// found those answers missing would have. A parked wait on an external
+    /// answerer counts as unmet and live, which is what it is: the answerer
+    /// recorded with the wait says whether it can ever be answered.
+    pub fn wait_without_running(&mut self, job: P::Run, waits: StandingWaits<F, P::Run>) {
         self.assert_no_current_wait_already_met(&job, &waits, &NoExternalDependencyStates);
-        self.deps.replace_waits(job.clone(), waits);
-        let mut wakes = std::mem::take(&mut self.parked_wakes);
-        self.release_dependents_of_dead_edge(&job, &mut wakes, &NoExternalDependencyStates, ctx);
-        self.parked_wakes = wakes;
+        self.deps.replace_waits(job, waits);
     }
 
     /// A `Current` wait on a fact that is already present asks a question the
@@ -1150,8 +1187,7 @@ where
         let flips = self.quiet_flips(&touched, quiet_before);
         self.propagate_quiet_flips(flips, &mut pending_changes, ctx);
         let (dispatched, mut movements) = self.dispatch_changes(pending_changes, external, ctx);
-        let mut wakes = std::mem::take(&mut self.parked_wakes);
-        wakes.extend(moved_wakes);
+        let mut wakes = moved_wakes;
         wakes.extend(dispatched);
         let released = self.close_group_if_idle(job, ctx);
         if !released.is_empty() {
@@ -1159,7 +1195,8 @@ where
             wakes.extend(more_wakes);
             movements.extend(more_movements);
         }
-        self.release_dependents_of_dead_edge(job, &mut wakes, external, ctx);
+        // What its own completion moved is not new ground for it.
+        self.moved.remove(job);
         AppliedStep {
             changed,
             movements,
@@ -1686,79 +1723,108 @@ where
             if shift {
                 self.rebased.insert(publisher.clone());
             }
+            self.moved.insert(publisher.run().clone());
             self.dirty_claims(&publisher, pending_changes, ctx);
             woken.insert(publisher.run().clone());
         }
         woken
     }
 
-    /// A job that concluded blocked on a dead edge answers nothing, so the
-    /// jobs standing on it have lost their only reason to wait. Walks up the
-    /// wait graph from `blocked` through every job the dead edge now reaches:
-    /// one that is rebased starts, naming the wait on the dead job; one that is
-    /// not rebased is not run, but the jobs above it are now dead too. The
-    /// walk stops at a started or already queued job: its own run settles what
-    /// stands above it.
-    fn release_dependents_of_dead_edge<Ctx>(
-        &mut self,
-        blocked: &P::Run,
-        wakes: &mut Vec<Wake<P::Run, F>>,
-        external: &impl ExternalDependencyStates<F>,
-        ctx: &Ctx,
-    ) where
+    /// A job is on the ready frontier when every standing wait is met. A job
+    /// that is not waits for its producers; the drain decides, once the work
+    /// is done, whether one of them will never answer
+    /// (`start_dead_waiters_ordered_with_external`).
+    fn is_ready<'a>(&'a self, job: &'a P::Run, external: &'a impl ExternalDependencyStates<F>) -> bool {
+        self.unmet_waits(job, external).next().is_none()
+    }
+
+    /// The drain's one decision about deadness, made once the work is done:
+    /// while any producer is still queued an edge can come alive again, so only
+    /// here is a dead edge final. Starts every job that is blocked, not queued,
+    /// stands on a dead wait and whose ground moved since it last ran, in
+    /// semantic order, naming that wait as the cause. A read that moved or a
+    /// wait that became met means its other waits may be stale: on re-running
+    /// it may take a path that no longer needs the dead one, and only a run
+    /// can recompute them. Every candidate is judged
+    /// before any is started, so one's start never makes another's edge live.
+    pub fn start_dead_waiters_ordered<Ctx>(&mut self, ctx: &Ctx) -> AppliedStep<P::Run, F>
+    where
         P: SemanticOrd<Ctx>,
         P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
-        if !self.is_dead_edge(blocked, &mut Vec::new(), external) {
-            return;
-        }
-        let mut walked = OrderedSet::default();
-        walked.insert(blocked.clone());
-        let mut dead_jobs = vec![blocked.clone()];
-        while let Some(dead) = dead_jobs.pop() {
-            for waiter in self.deps.dependents_of(&dead).cloned().collect::<Vec<_>>() {
-                if walked.contains(&waiter) || self.agenda.contains(&waiter) {
-                    continue;
-                }
-                let Some(cause) = self.first_unmet_wait_on(&waiter, &dead, external, ctx) else {
-                    continue;
-                };
-                walked.insert(waiter.clone());
-                if self.rebased(&waiter) {
-                    self.enqueue_step(waiter, &cause, false, wakes);
-                } else {
-                    dead_jobs.push(waiter);
-                }
-            }
-        }
+        self.start_dead_waiters_ordered_with_external(&NoExternalDependencyStates, ctx)
     }
 
-    /// The first, in semantic order, of `job`'s unmet waits that `producer`
-    /// answers.
-    fn first_unmet_wait_on<Ctx>(
-        &self,
-        job: &P::Run,
-        producer: &P::Run,
+    pub fn start_dead_waiters_ordered_with_external<Ctx>(
+        &mut self,
         external: &impl ExternalDependencyStates<F>,
         ctx: &Ctx,
-    ) -> Option<FactUse<F>>
+    ) -> AppliedStep<P::Run, F>
     where
+        P: SemanticOrd<Ctx>,
+        P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
-        self.unmet_waits(job, external)
-            .filter(|(_, answerer)| *answerer == Answerer::Job(producer))
-            .map(|(wait, _)| wait)
-            .min_by(|left, right| left.semantic_cmp(right, ctx))
-            .cloned()
+        let mut dead = self
+            .moved
+            .iter()
+            .filter(|job| self.deps.blocked(job) && !self.agenda.contains(job))
+            .filter_map(|job| {
+                let mut path = vec![job];
+                let cause = self
+                    .unmet_waits(job, external)
+                    .filter(|(_, answerer)| self.is_dead_wait(*answerer, &mut path, external))
+                    .map(|(wait, _)| wait)
+                    .min_by(|left, right| left.semantic_cmp(right, ctx))?;
+                Some((job.clone(), cause.clone()))
+            })
+            .collect::<Vec<_>>();
+        dead.sort_by(|left, right| left.0.semantic_cmp(&right.0, ctx));
+        let mut wakes = Vec::new();
+        for (job, cause) in dead {
+            self.enqueue_step(job, &cause, false, &mut wakes);
+        }
+        AppliedStep {
+            changed: Vec::new(),
+            movements: Vec::new(),
+            wakes,
+            blocked: Vec::new(),
+            publishers_checked: 0,
+        }
     }
 
-    /// A job is on the ready frontier when every standing wait is met, or one
-    /// unmet wait is a dead edge. Any other job waits for its producers.
-    fn is_ready<'a>(&'a self, job: &'a P::Run, external: &'a impl ExternalDependencyStates<F>) -> bool {
-        let mut unmet = self.unmet_waits(job, external).peekable();
-        let mut path = vec![job];
-        unmet.peek().is_none() || unmet.any(|(_, answerer)| self.is_dead_wait(answerer, &mut path, external))
+    /// What a silent drain leaves must be at rest. A job that is blocked and
+    /// not queued must have a wait still unmet: one with every wait met was
+    /// never woken, and nothing will ever wake it. Examines the blocked jobs
+    /// only, and only in debug builds.
+    pub fn assert_no_ready_job_is_asleep(&self, external: &impl ExternalDependencyStates<F>) {
+        debug_assert!(
+            self.deps
+                .blocked_jobs()
+                .filter(|job| !self.agenda.contains(job))
+                .all(|job| !self.is_ready(job, external)),
+            "a blocked job is satisfied-and-asleep: {:?}",
+            self.deps
+                .blocked_jobs()
+                .filter(|job| !self.agenda.contains(job) && self.is_ready(job, external))
+                .map(|job| (job, self.deps.waits_for(job).iter().collect::<Vec<_>>()))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// Every blocked job is listed in the waiter index, so a drive that ends
+    /// with jobs blocked can name what each waits on (`unresolved`). Examines
+    /// the blocked jobs only, and only in debug builds.
+    pub fn assert_every_blocked_job_is_waited(&self) {
+        debug_assert!(
+            self.deps.blocked_jobs().all(|job| self.deps.is_waited(job)),
+            "a blocked job is missing from the waiter index: {:?}",
+            self.deps
+                .blocked_jobs()
+                .filter(|job| !self.deps.is_waited(job))
+                .collect::<Vec<_>>()
+        );
     }
 
     /// A wait is dead when nothing will ever answer it: nobody names an
@@ -1834,7 +1900,11 @@ where
         P: SemanticOrd<Ctx>,
         P::Run: SemanticOrd<Ctx>,
     {
+        let met = self.dependency_satisfies(&fact_use, external);
         for job in self.deps.waiters(&fact_use, ctx) {
+            if met {
+                self.moved.insert(job.clone());
+            }
             self.wake_if_satisfied(job, &fact_use, pending_changes, wakes, external, ctx);
         }
     }
@@ -1896,6 +1966,30 @@ where
         }
     }
 
+    /// A fact that stopped being concluded no longer satisfies the `Concluded`
+    /// waits on it, so a job queued on one would pop only to be parked again.
+    /// Each such job leaves the agenda by the waiter index and stays parked on
+    /// its wait; the fact's next conclusion wakes it.
+    fn retract_queued_readers_of(&mut self, changes: &[FactChange<F>]) {
+        for change in changes
+            .iter()
+            .filter(|change| change.old_concluded && !change.new_concluded)
+        {
+            let wait = FactUse::Concluded(change.key.clone());
+            let queued = self
+                .deps
+                .waiters_of(&wait)
+                .filter(|job| self.agenda.contains(job))
+                .cloned()
+                .collect::<Vec<_>>();
+            for job in queued {
+                if let Some(cause) = self.agenda.remove(&job) {
+                    self.ledger.retracted[cause.reason()] += 1;
+                }
+            }
+        }
+    }
+
     /// Marks every fact this answer claims dirty and carries the resulting
     /// unquiet flips down the cone. A reopened answer stops being final for
     /// everyone downstream of it, not just for its own readers.
@@ -1907,8 +2001,9 @@ where
         let keys = self.deps.output_keys(publisher);
         let quiet_before = self.quiet_snapshot(keys);
         let dirtied = self.facts.mark_dirty(publisher, keys);
-        pending_changes.extend(dirtied);
         let flips = self.quiet_flips(keys, quiet_before);
+        self.retract_queued_readers_of(&dirtied);
+        pending_changes.extend(dirtied);
         self.propagate_quiet_flips(flips, pending_changes, ctx);
     }
 }

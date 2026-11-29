@@ -1240,7 +1240,7 @@ fn session_finish_reports_request_counts_beside_its_runs() {
             .expect("the session carries its request counts as one object");
         let mut ledgers: Vec<&str> = requests.keys().map(String::as_str).collect();
         ledgers.sort_unstable();
-        assert_eq!(ledgers, ["already_pending", "reparked", "started"]);
+        assert_eq!(ledgers, ["already_pending", "reparked", "retracted", "started"]);
         for ledger in requests.values() {
             assert_eq!(
                 ledger.as_object().expect("a count per reason").len(),
@@ -1255,7 +1255,7 @@ fn session_finish_reports_request_counts_beside_its_runs() {
     assert!(ledger.ran.total() > 0, "the compile ran jobs");
     for reason in WorkStartReason::TELEMETRY_ORDER {
         assert!(
-            ledger.ran[reason] + ledger.reparked[reason] <= ledger.started[reason],
+            ledger.ran[reason] + ledger.reparked[reason] + ledger.retracted[reason] <= ledger.started[reason],
             "a started job leaves the agenda at most once: {}",
             reason.name()
         );

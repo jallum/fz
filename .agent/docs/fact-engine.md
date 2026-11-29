@@ -25,10 +25,13 @@ and artifact emission.
 
 ## The pieces
 
-- **`Agenda`** — a `VecDeque` plus a `HashSet`. `enqueue` is idempotent while a
-  job is pending (a job queued ten times runs once); `pop` clears the set so a
-  later fact change can queue it again. This is coalescing: duplicate *pending*
-  work is suppressed, changed work never is.
+- **`Agenda`** — a `VecDeque` of numbered entries plus a `HashMap` from each
+  pending job to its cause and the number of its live entry. `enqueue` is
+  idempotent while a job is pending (a job queued ten times runs once); `pop`
+  clears the entry so a later fact change can queue it again. This is
+  coalescing: duplicate *pending* work is suppressed, changed work never is.
+  `remove` is a hash delete that leaves the queue slot behind; `pop` skips a
+  slot whose number is no longer the live one.
 - **`FactTable`** — one `FactSlot` per `FactKey`. A slot holds the set of
   `publishers` claiming the fact, the `dirty_publishers` queued to re-run, the
   `unfinal_publishers` whose own reads can still move, and a `revision`
@@ -756,9 +759,12 @@ while let Some(job) = pop_runnable():
 
 `World::pop_runnable` is the one way a job leaves the agenda. A job whose last
 run read an answer at `Concluded` that is being derived again would find it
-missing and wait for it (`World::answer_use`), so it waits for that answer
-without running (`Scheduler::wait_without_running`) and is woken by it like any
-other waiter. After an edit this lets callees answer before their callers walk.
+missing and wait for it (`World::answer_use`), and so would a job whose
+standing `Concluded` wait no longer holds for it (`Scheduler::unheld_waits`:
+the answering job is the reader's partner, or the fact has concluded for the
+reader; a wake asks only the weaker group-blind question). Either waits for
+that answer without running (`Scheduler::wait_without_running`) and is woken by
+it like any other waiter. After an edit this lets callees answer before their callers walk.
 An answer whose producer is retired (a job on a lambda its owner no longer
 mints; `World::is_orphaned`, see macro-expansion.md) will never be published
 again, so it does not hold a reader back: the reader runs and finds it gone.
@@ -819,7 +825,9 @@ most one: the bare drain arbitrates at one, and a product drive with no
 standalone drive beneath it arbitrates at one. A drain returns `Drained::Served`, `Drained::Moved`,
 `Drained::Silent` or `Drained::Deferred`; `Served` and `Moved` send the loop
 back around, `Silent` ends it. With no sessions, or no drive running, the depth is zero.
-`drive_until` calls `drain(&[])`; `drain_pending_for` calls `serve_requests`,
+When arbitration moves nothing, the drain also starts the dead waiters above
+(`World::start_dead_waiters`) and returns `Moved` if it started any; it starts
+no demand. `drive_until` calls `drain(&[])`; `drain_pending_for` calls `serve_requests`,
 the request half alone, and leaves quiescent questions indexed. The product
 fact-wait pump pops with `pop_runnable`, calls `drain` with its prerequisite
 set, and only on `Silent` or `Deferred` demands the waited fact's producer and
@@ -1066,30 +1074,43 @@ graph), an owner outside the jobs (`External`, a product the pull driver
 publishes), or nobody (`Nobody`, a fact with no single producing job).
 `World::standing_waits` resolves it when the wait is recorded, for every path
 that records one: completion, `park_on_gates` and `pop_runnable`.
-`DependencyIndex::dependents_of` is the same graph read from the producer's
-side, over `Job` answerers only.
 
 A moved fact wakes its subscribers through the ready frontier
 (`Scheduler::enqueue_dependents`, `is_ready`). A job is ready when every
-standing wait is met, or when one unmet wait is dead. A wait is dead when its
-answerer is `Nobody`, or is a job that is not queued and is itself blocked on
-a dead wait or on a cycle of waits (`is_dead_edge`); `External` is never dead,
-because its owner may still publish. A queued, never-run or concluded
-producer keeps its edge live. A subscriber that is not ready has its claims
-dirtied and its ground marked rebased, but is not queued: the waiter path
-starts it once its waits are met, or a demand does. The rebased mark stays
-until the job next concludes, so a blocked job can be rebased.
+standing wait is met. A subscriber that is not ready has its claims dirtied
+and is not queued: the waiter path starts it once its waits are met, or a
+demand does. A shift also marks its ground rebased, and the mark stays until
+the job next concludes, so a blocked job can be rebased.
 
-A job that is left blocked on a dead wait releases the jobs above it
-(`release_dependents_of_dead_edge`), both when it concludes blocked and when
-it is parked without running (`wait_without_running`). The walk climbs
-`dependents_of` from it: a rebased dependent is queued, with the unmet wait on
-the dead job as its cause, and the walk stops there; a dependent that is not
-rebased is not run, but the jobs above it are now dead too, so the walk
-continues through it. The walk stops at queued jobs. A park is no completion,
-so the wakes it causes are held and reported by the next completion's step. A
-job's start count therefore does not depend on the order in which its inputs
-and its producers happened to run.
+**A queued job's waits still hold.** A job queued on a `Concluded` wait leaves
+the agenda when the fact stops being concluded: when `dirty_claims` flips a
+fact from concluded to not, every queued job in the waiter index under
+`Concluded(fact)` is removed (`Agenda::remove`; no scan). The job stays parked
+on its wait, and the fact's next conclusion wakes it, a member of the
+producer's group included. The work ledger counts the removal as `retracted`:
+`started = ran + reparked + retracted` once the agenda is drained.
+
+**Deadness is decided once, at the drain.** A wait is dead when its answerer is
+`Nobody`, or is a job that is not queued and is itself blocked on a dead wait
+or on a cycle of waits (`is_dead_edge`); `External` is never dead, because its
+owner may still publish. While any producer is queued an edge can come alive
+again, so deadness is final only when the agenda is empty and arbitration moved
+nothing. Then `Scheduler::start_dead_waiters_ordered_with_external` starts every
+job that is blocked, not queued, stands on a dead wait and whose ground moved
+since it last ran, in semantic order, naming the dead wait as the cause. Ground
+moves when a read the job holds moves (ascent or shift) or a wait it stands on
+becomes met; the `moved` index records both, and a pop or a completion clears it, so one movement starts a job at most once. A met
+wait matters because the job may take, on re-running, a path that no longer
+needs the dead wait. Every candidate is judged before any starts, so one start
+never makes another's edge live. Nothing is scanned: the candidates are the
+`moved` jobs, filtered by `blocked` and not queued.
+
+**Aftermath of a drain.** Two debug assertions check what a drain leaves, over
+the blocked jobs only. At each silent drain no blocked, unqueued job has every
+standing wait met (`assert_no_ready_job_is_asleep`): such a job was never woken
+and nothing will wake it. At the end of a drive every blocked job is listed in
+the waiter index (`assert_every_blocked_job_is_waited`), so `unresolved` can
+name what each waits on.
 
 A callee's `RuntimeDemandInputs` is its answer: how much of each argument it
 needs. `World::answer_use` says how a run may use it, as an `AnswerUse`. A
@@ -1688,6 +1709,8 @@ reason in a `WorkLedger`, read as `ledger.<count>[reason]`:
   again) parked it again without running it. `parked` counts the same parks by
   `ParkCause` (`Gate`, `Read`, `StandingWait`) instead of by the reason that
   queued the job; `parked.total() = reparked.total()`.
+- `retracted` (`Scheduler::dirty_claims`): a queued job was taken off the agenda
+  because a `Concluded` wait it was queued on stopped holding.
 
 Each agenda entry carries its `StartCause` (`Requested(reason)` or
 `Woken(fact_use)`) from the request that placed it until the job is popped;
@@ -1696,8 +1719,8 @@ Each agenda entry carries its `StartCause` (`Requested(reason)` or
 entry's cause in place.
 
 The identities are `requested = started + already_pending` and
-`started = ran + reparked` once the agenda is drained; jobs still queued are
-in neither `ran` nor `reparked`. `ran` is work; `already_pending` and
+`started = ran + reparked + retracted` once the agenda is drained; jobs still
+queued are in none of them. `ran` is work; `already_pending` and
 `reparked` are churn, and tests pin them apart. `started` can exceed what
 completions' `Wake` records show, because wakes caused by external fact
 changes between completions are requests too.

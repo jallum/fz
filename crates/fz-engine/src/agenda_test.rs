@@ -16,6 +16,38 @@ fn duplicate_demand_preserves_fifo_position() {
     assert!(agenda.is_empty());
 }
 
+/// Removing a queued job takes it off the agenda wherever it stands in line,
+/// and the others keep their order.
+#[test]
+fn a_removed_job_is_skipped_and_the_rest_keep_their_order() {
+    let mut agenda = Agenda::new();
+    for job in [1, 2, 3] {
+        agenda.enqueue(job, || ());
+    }
+    assert_eq!(agenda.remove(&2), Some(()));
+    assert_eq!(agenda.remove(&2), None, "a job that is not queued is not removed");
+    assert!(!agenda.contains(&2));
+    assert_eq!(agenda.len(), 2);
+    assert_eq!(agenda.pop(), Some((1, ())));
+    assert_eq!(agenda.pop(), Some((3, ())));
+    assert_eq!(agenda.pop(), None);
+    assert!(agenda.is_empty());
+}
+
+/// A job removed and queued again waits at the back of the line under its new
+/// cause: the slot it left behind is not its new entry.
+#[test]
+fn a_requeued_job_takes_its_new_place_and_cause_not_its_removed_slot() {
+    let mut agenda = Agenda::new();
+    agenda.enqueue(1, || "first");
+    agenda.enqueue(2, || "second");
+    assert_eq!(agenda.remove(&1), Some("first"));
+    assert!(agenda.enqueue(1, || "again"));
+    assert_eq!(agenda.pop(), Some((2, "second")));
+    assert_eq!(agenda.pop(), Some((1, "again")));
+    assert_eq!(agenda.pop(), None);
+}
+
 #[cfg(feature = "pop_order")]
 mod seeded_order {
     use super::Agenda;
