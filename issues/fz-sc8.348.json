@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T20:27:33Z",
+  "description": "Proposed by Elixir Parity from the fz-sc8.344 page (2026-11-29). True on develop today; fz-sc8.344 does not change it.\n\nProgram: case v do 1 -\u003e\\n _ -\u003e :b end. Both fz and Elixir refuse it at the second clause's -\u003e, at the same position. fz says \"unexpected clause without a newline: Arrow\"; Elixir says \"syntax error before: '-\u003e'\".\n\nDone when: fz prints Elixir's text there, proven by a diagnostic fixture.\nOwner: Elixir Parity.",
+  "id": "fz-sc8.348",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "An empty clause body followed by a newline and another clause is Elixir's syntax error text",
+  "type": "bug",
+  "updated_at": "2026-11-29T20:27:33Z"
+}
