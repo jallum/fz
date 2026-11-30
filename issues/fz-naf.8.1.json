@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T20:20:16Z",
+  "description": "Build an n-member ring Xi=stop | {tag_i,Xnext} with one distinguished tag. Solving 64 equations on develop 1941aa4af costs 55225 allocation/reallocation calls and 6084520 requested bytes; equivalent fresh equations still take 53606 calls despite finding the old handles. Profile solve_equations::refine and commit_cluster::refine; separate cost of discovering equivalence from persistent identity lookup. Test one SCC, several SCCs and permuted binders; pin counter growth and verify known recursive compiler fixtures.",
+  "id": "fz-naf.8.1",
+  "labels": [],
+  "parent": "fz-naf.8",
+  "priority": 2,
+  "status": "open",
+  "title": "Bound repeated partition refinement when resolving a recursive cluster or rediscovering its identity",
+  "type": "task",
+  "updated_at": "2026-11-30T20:20:16Z"
+}
