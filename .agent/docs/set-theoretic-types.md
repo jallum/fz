@@ -174,7 +174,13 @@ coordinate but one into the single rectangle over the union of that coordinate
 (`{A,C} ∨ {B,C} = {A∨B, C}`, exact, and what turns a tagged union's width
 growth into depth growth), and WIDENING grows a coordinate to the union of that
 coordinate over its same-arity siblings while the grown rectangle is still
-inside the axis union. A rectangle only grows and never past the union, so the
+inside the axis union. Growing one rectangle from `A × P` to `C × P` adds only
+`(C ∖ A) × P`. When the two coordinate descriptors have the same brand set,
+their difference is exact, so only the other rectangles need to cover that
+strip. With one other rectangle, coverage of an inhabited strip is a subtype
+check on each coordinate. When the brand sets differ, the normalizer checks
+the whole candidate rectangle against the original union.
+A rectangle only grows and never past the union, so the
 denoted set is invariant and the outcome does not depend on the order the steps
 are taken in. Fusion mints the union coordinate it merges on, so this is a fold
 that can spend an interned type to save an identity: the coordinate it builds
