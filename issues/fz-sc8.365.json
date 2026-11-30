@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-fzm",
     "fz-sc8.367"
   ],
   "created": "2026-11-30T02:12:05Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A comparison in a guard takes the fast paths the same comparison takes as an expression",
   "type": "bug",
-  "updated_at": "2026-11-30T02:12:08Z"
+  "updated_at": "2026-11-30T02:12:10Z"
 }
