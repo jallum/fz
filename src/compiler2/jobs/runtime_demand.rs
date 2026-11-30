@@ -1123,6 +1123,20 @@ fn local_call_targets(summary: &CallSiteSummary, need: ExecutableNeed) -> impl I
         .filter_map(move |target| target.runtime_executable(need))
 }
 
+/// Joins a clause's use of an input into the demand on it, by the input's
+/// settled type where the activation has one.
+fn join_input_demand(
+    facts: &RuntimeDemandFacts<'_>,
+    slot: &mut RuntimeDemand,
+    demand: &RuntimeDemand,
+    ty: Option<&Ty>,
+) {
+    match ty {
+        Some(&ty) => facts.join_input_demand(slot, demand, ty),
+        None => slot.join_assign(demand),
+    }
+}
+
 /// Reads every input's demand against the type that input position carries: a
 /// clause narrows its parameter, so the input position is the one place an
 /// input's whole type is seen. A body reads the activation's joined input
@@ -1221,7 +1235,12 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         }
         for (index, param) in clause.params.iter().enumerate() {
             if let Some(demand) = live.remove(param) {
-                out.input_demands[index].join_assign(&demand);
+                join_input_demand(
+                    facts,
+                    &mut out.input_demands[index],
+                    &demand,
+                    input.joined_inputs.get(index),
+                );
             }
         }
     }
@@ -1555,9 +1574,11 @@ fn collect_entry_live_demands(
                     walks,
                 );
             }
-            let input_demands = inline_dispatch_input_demands(dispatch, |parameter| {
-                handed_to_arm_demand(facts, callable_flows, parameter, walks.parameter(parameter))
-            });
+            let input_demands = inline_dispatch_input_demands(
+                dispatch,
+                |parameter| handed_to_arm_demand(facts, callable_flows, parameter, walks.parameter(parameter)),
+                |ordinal, slot, demand| facts.join_input_demand(slot, demand, facts.value_type(inputs[ordinal])),
+            );
             for (input, demand) in inputs.iter().zip(input_demands) {
                 note_live_demand(facts, out, &mut live, *input, demand);
             }
@@ -2058,6 +2079,7 @@ pub(super) fn propagate_steps_reverse(
 fn inline_dispatch_input_demands(
     dispatch: &ControlDispatch,
     mut parameter_demand: impl FnMut(ValueId) -> RuntimeDemand,
+    join_input_demand: impl Fn(usize, &mut RuntimeDemand, &RuntimeDemand),
 ) -> Vec<RuntimeDemand> {
     let plan = &dispatch.plan;
     let consumed = match &plan.last_resort {
@@ -2081,7 +2103,8 @@ fn inline_dispatch_input_demands(
     for argument in dispatch.outcomes.iter().flat_map(|edge| edge.arguments.iter()) {
         let (ordinal, demand) =
             input_demand_through_subject(plan, argument.subject, parameter_demand(argument.parameter));
-        input_demands[ordinal as usize].join_assign(&demand);
+        let ordinal = ordinal as usize;
+        join_input_demand(ordinal, &mut input_demands[ordinal], &demand);
     }
     input_demands
 }

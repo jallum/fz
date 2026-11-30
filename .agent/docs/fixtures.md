@@ -164,7 +164,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02180-02199` | fz-5bq |
 | `02200-02239` | fz-wgn |
 | `02240-02259` | fz-ep5 |
-| `02260-02279` | fz-sc8 |
+| `02260-02279` | fz-sc8 (the `02140-02159` and `02160-02179` blocks are full) |
 
 A fixture orders its processes with messages and never by a timing margin: an
 `after` timeout is `0` when mail is already in the mailbox or nothing is

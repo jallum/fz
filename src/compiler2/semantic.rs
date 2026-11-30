@@ -515,6 +515,16 @@ impl ShapeDemand {
         self
     }
 
+    fn join_assign_in_lanes(&mut self, other: &Self, lanes: usize) {
+        let every_lane_whole = || Self::TupleFields(vec![RuntimeDemand::whole(); lanes]);
+        match (&*self, other) {
+            (Self::Whole, Self::TupleFields(_)) => *self = every_lane_whole(),
+            (Self::TupleFields(_), Self::Whole) => return self.join_assign(&every_lane_whole()),
+            _ => {}
+        }
+        self.join_assign(other);
+    }
+
     fn join_assign(&mut self, other: &Self) {
         match (&mut *self, other) {
             (_, Self::Ignore) => self.normalize(),
@@ -624,6 +634,15 @@ impl RuntimeDemand {
         self.callable.join_assign(&other.callable);
     }
 
+    /// [`Self::join_assign`] on a value that travels in `lanes` lanes when
+    /// its fields are read. A whole use -- returning the value, say -- needs
+    /// every field, so beside a reading of some fields it asks for every lane
+    /// whole, and the value still travels in lanes.
+    pub(crate) fn join_assign_in_lanes(&mut self, other: &Self, lanes: usize) {
+        self.shape.join_assign_in_lanes(&other.shape, lanes);
+        self.callable.join_assign(&other.callable);
+    }
+
     /// [`Self::join_assign`], answering whether this demand became a different
     /// one.
     fn widen_by(&mut self, other: &Self) -> bool {
@@ -705,10 +724,31 @@ pub(crate) struct RuntimeDemandTypeProjection {
     /// A callable at such a position has to be told apart from the rest, so
     /// it travels boxed.
     pub(crate) admits_non_callable: bool,
-    /// The type of each lane a value of this type travels in, in order: the
-    /// fields of a type whose values are all tuples of one arity, or the lanes
-    /// of a union of tagged tuples and bare atoms; empty for every other type.
-    pub(crate) lane_tys: Vec<Ty>,
+    /// The lanes a value of this type can travel in.
+    pub(crate) lanes: Lanes,
+}
+
+/// The lanes a value of a type can travel in, each named by its type, in
+/// order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) enum Lanes {
+    /// No lanes: the value travels as one built value.
+    #[default]
+    None,
+    /// The fields of a type whose values are all tuples of one arity.
+    Tuple(Vec<Ty>),
+    /// A union of tagged tuples and bare atoms ([`Types::lane_union`]): the
+    /// tag, then each field position of its widest member.
+    Union(Vec<Ty>),
+}
+
+impl Lanes {
+    pub(crate) fn tys(&self) -> &[Ty] {
+        match self {
+            Self::None => &[],
+            Self::Tuple(tys) | Self::Union(tys) => tys,
+        }
+    }
 }
 
 impl RuntimeDemandTypeInputs {

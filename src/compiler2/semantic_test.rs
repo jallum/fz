@@ -84,6 +84,42 @@ fn field_demands_that_join_past_the_lane_budget_join_to_the_whole_value() {
     assert_eq!(back.join(&front).shape, ShapeDemand::Whole);
 }
 
+/// A clause that hands a value back unchanged uses it whole, and another
+/// reads some of its fields. Joined lane by lane, the whole use asks for every
+/// lane whole, so the value still travels in lanes, and the field the other
+/// clause takes apart as a binary stays a cursor -- whichever is seen first.
+#[test]
+fn a_whole_use_joined_in_lanes_asks_for_every_lane() {
+    let reads_fields = RuntimeDemand::tuple_fields(vec![
+        RuntimeDemand::whole(),
+        RuntimeDemand::ignore(),
+        RuntimeDemand::matched(),
+    ]);
+    let in_lanes = |mut slot: RuntimeDemand, other: &RuntimeDemand| {
+        slot.join_assign_in_lanes(other, 4);
+        slot
+    };
+    let every_lane = RuntimeDemand::tuple_fields(vec![
+        RuntimeDemand::whole(),
+        RuntimeDemand::whole(),
+        RuntimeDemand::matched(),
+        RuntimeDemand::whole(),
+    ]);
+
+    assert_eq!(in_lanes(reads_fields.clone(), &RuntimeDemand::whole()), every_lane);
+    assert_eq!(in_lanes(RuntimeDemand::whole(), &reads_fields), every_lane);
+    assert_eq!(
+        in_lanes(RuntimeDemand::whole(), &RuntimeDemand::whole()),
+        RuntimeDemand::whole(),
+        "with no field read, a whole use stays one value"
+    );
+    assert_eq!(
+        reads_fields.join(&RuntimeDemand::whole()),
+        RuntimeDemand::whole(),
+        "the plain join still reads a whole use as one built value"
+    );
+}
+
 fn unnormalized_fields(fields: Vec<RuntimeDemand>) -> RuntimeDemand {
     RuntimeDemand {
         shape: ShapeDemand::TupleFields(fields),

@@ -1,0 +1,26 @@
+#---
+# purpose: a reader of nested arrays returns {:ok, value, rest}, {:error, :eof} or nil, and the loop inside the cycle that hands any other result back unchanged gives the results Elixir gives
+# kind: run
+# oracle: self
+# oracle.stamp: 6eeb35309a06e40d
+#---
+defmodule C do
+  def val(<<0, _r::binary>>), do: nil
+  def val(<<?[, r::binary>>), do: arr(r, 0)
+  def val(<<c, r::binary>>), do: {:ok, c, r}
+  def val(_), do: {:error, :eof}
+
+  def arr(<<?], r::binary>>, acc), do: {:ok, acc, r}
+  def arr(b, acc), do: item(val(b), acc)
+
+  def item({:ok, v, r}, acc), do: arr(r, acc + v)
+  def item(nil, acc), do: {:ok, acc + 1000, <<>>}
+  def item(other, _acc), do: other
+end
+
+IO.inspect(C.val(<<?[>> <> :binary.copy(<<1>>, 20000) <> <<?]>>))
+IO.inspect(C.val(<<?[, 2, ?[, 3, 4, ?], 5, ?], 7>>))
+IO.inspect(C.val(<<?[, 1, 2>>))
+IO.inspect(C.val(<<?[, 1, 0, 9>>))
+IO.inspect(C.val(<<6, 8>>))
+IO.inspect(C.val(<<>>))

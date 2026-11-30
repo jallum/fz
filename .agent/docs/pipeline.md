@@ -1100,13 +1100,24 @@ is read against the settled input types (`RuntimeDemandFormulaInput::joined_inpu
 not the activation key, so a consumer fed by a cycle lays out what its callers
 deliver.
 
+A clause that hands a lane union back unchanged, such as `item(other, _), do:
+other`, uses it whole, and another clause reads its fields. The two uses of an
+input, in the clause join of `derive_executable_runtime_demand` and in an
+inline dispatch (`inline_dispatch_input_demands`), are joined by
+`RuntimeDemandFacts::join_input_demand`: for a lane union
+(`Lanes::Union` in the type projection) a whole use beside a field reading asks
+for every lane whole (`RuntimeDemand::join_assign_in_lanes`), so the union
+stays in lanes and a field read as a cursor stays a cursor. For every other
+type the join is the plain one, and a whole use beside a field reading is
+`Whole`.
+
 Any other value, such as `{integer, integer} | {integer, integer, integer}`
 (field 0 is no atom) or `{integer, integer} | nil`, travels as one reference to the
 built value, and a built value has every field. Reading a demand against its
 value's type (`read_against_type`) therefore turns a field reading of such a
 value into `Whole`, so the producers of the tuples that flow into it, whether
 returned by a call or met at a join, build every field. The runtime-demand type
-projection's `lane_tys` and transport's `decomposed_field_tys` both answer from
+projection's `lanes` and transport's `decomposed_field_tys` both answer from
 `exact_tuple_arity` and `lane_union`, so demand and layout agree on which values
 travel field by field.
 

@@ -243,8 +243,8 @@ fn a_recursive_tuple_type_is_projected_field_by_field() {
     prepare_type_projection(&mut world, &mut builder, rose);
     let int = world.types_mut().int();
     let children = world.types_mut().list(rose);
-    assert_eq!(builder.projections[&rose].lane_tys, vec![int, children]);
-    assert!(builder.projections[&children].lane_tys.is_empty());
+    assert_eq!(builder.projections[&rose].lanes, Lanes::Tuple(vec![int, children]));
+    assert_eq!(builder.projections[&children].lanes, Lanes::None);
 }
 
 /// A projection is made once per type: asking for a type that has none makes

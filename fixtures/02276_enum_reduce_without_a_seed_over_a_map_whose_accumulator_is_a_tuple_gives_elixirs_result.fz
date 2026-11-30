@@ -1,0 +1,9 @@
+#---
+# purpose: Enum.reduce/2 over a map keeps its state as :first or {:acc, pair}, and a pair accumulator gives the result Elixir gives on every path
+# kind: run
+# oracle: self
+# oracle.stamp: de5883b15d05d722
+#---
+IO.inspect(Enum.reduce(%{2 => :two, 1 => :one}, fn {k, _v}, {ak, av} -> {ak + k, av} end))
+IO.inspect(Enum.reduce(%{5 => :five}, fn {k, _v}, {ak, av} -> {ak + k, av} end))
+IO.inspect(Enum.reduce(%{1 => :a, 2 => :b, 3 => :c}, fn {k, v}, {ak, _av} -> {ak * 10 + k, v} end))
