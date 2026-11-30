@@ -10,9 +10,15 @@
   "id": "fz-sc8.368",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Review follow-up in 26e29696c, PR #1242. Verified both helper repros fail on develop 1941aa4af across all three paths. A reachability-only experiment still failed: a provisional refusal stopped propagation. Continuing the walk widened check(atom, atom) to check(atom | [int], atom | [int]); the root traversal then excludes the old holder. New fixtures 02302/02303 and public held/withdrawn lifecycle regression pass.",
+      "timestamp": "2026-11-30T20:57:30Z"
+    }
+  ],
   "priority": 1,
   "status": "closed",
   "title": "Two Enum.map calls over the same list with different captured functions do not share one result type",
   "type": "bug",
-  "updated_at": "2026-11-30T20:36:37Z"
+  "updated_at": "2026-11-30T20:57:30Z"
 }
