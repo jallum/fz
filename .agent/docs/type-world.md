@@ -16,7 +16,9 @@ publication. The kernel has no dependency on the compiler or fact engine.
 
 Kernel unit tests may inspect descriptors and count interner work. The public
 contract tests in `crates/fz-types/tests/contract.rs` exercise handle identity
-and canonical rendering through a downstream caller's imports. The compiler's
+and canonical rendering across universes, and the order independence of dispatch
+demand joins. The adjacent `projection.rs` checks public tuple, list, and map
+readers against independently enumerated survivors after subtraction. The compiler's
 dev-dependency enables `test-support` for its cross-layer assertions.
 
 The ground operation tests in `crates/fz-types/tests/primitive_laws.rs` use the

@@ -92,3 +92,61 @@ fn alternative_improper_lists_keep_their_own_terminators() {
     let expected = types.union(alternatives, ends);
     assert!(types.is_equivalent(&tail, &expected));
 }
+
+#[test]
+fn joining_dispatch_demands_is_independent_of_arrival_order_and_grouping() {
+    use fz_types::DispatchDemand::{self, *};
+
+    fn join(mut left: DispatchDemand, right: &DispatchDemand) -> DispatchDemand {
+        left.join_assign(right.clone());
+        left
+    }
+
+    let demands = [
+        Ignore,
+        Class,
+        Whole,
+        ListShape(Box::new(Class)),
+        MapValues(Box::new(Class)),
+        TupleFields([(0, Class)].into()),
+        TupleFields([(0, ListShape(Box::new(Whole))), (1, Class)].into()),
+        ListShape(Box::new(TupleFields([(1, Class)].into()))),
+    ];
+    for a in &demands {
+        assert_eq!(join(a.clone(), a), *a);
+        for b in &demands {
+            assert_eq!(join(a.clone(), b), join(b.clone(), a));
+            for c in &demands {
+                assert_eq!(join(join(a.clone(), b), c), join(a.clone(), &join(b.clone(), c)));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_canonical_arrow_preserves_which_map_field_shares_its_result_variable() {
+    use fz_types::MapKey;
+
+    fn canonical(id: u32, reverse: bool, result_is_variable: bool) -> String {
+        let mut types = Types::new();
+        if reverse {
+            types.atom_lit("interned before the variable");
+        }
+        let variable = types.type_var(TypeVarId(id));
+        let fixed = types.int();
+        let mut fields = [
+            (MapKey::Atom("left".into()), variable),
+            (MapKey::Atom("right".into()), fixed),
+        ];
+        if reverse {
+            fields.reverse();
+        }
+        let map = types.map(&fields);
+        let arrow = types.address_arrow(&[map], if result_is_variable { variable } else { fixed });
+        TyCanon::new(&|_| unreachable!()).render(&types, arrow).to_string()
+    }
+
+    let expected = canonical(41, false, true);
+    assert_eq!(expected, canonical(99, true, true));
+    assert_ne!(expected, canonical(99, true, false));
+}

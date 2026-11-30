@@ -8,6 +8,31 @@ mod tests {
         HashMap::default()
     }
 
+    #[test]
+    fn the_domain_envelope_covers_each_bounded_instantiation_in_both_arrow_positions() {
+        let mut t = Types::new();
+        let id = TypeVarId(41);
+        let var = t.type_var(id);
+        let a = t.atom_lit("a");
+        let b = t.atom_lit("b");
+        let bound = t.union(a, b);
+        let bounds = [(id, bound)].into_iter().collect();
+        let pattern = t.arrow(&[var], var);
+        let row = t.clause_domain_row(&[var, pattern], &bounds);
+        let bounded_arrow = t.arrow(&[bound], bound);
+        assert_eq!(row, [bound, bounded_arrow]);
+
+        let envelope = t.clause_domain_at_every_instantiation(&[var, pattern], &bounds);
+        assert_eq!(envelope[0], bound);
+        for atom in [a, b] {
+            let concrete = t.arrow(&[atom], atom);
+            assert!(t.is_subtype(&concrete, &envelope[1]));
+        }
+        let none = t.none();
+        let expected = t.arrow(&[none], bound);
+        assert!(t.is_equivalent(&envelope[1], &expected));
+    }
+
     // Behavior 1: the Known / Underconstrained / Invalid trichotomy.
     #[test]
     fn grounded_argument_yields_known() {
