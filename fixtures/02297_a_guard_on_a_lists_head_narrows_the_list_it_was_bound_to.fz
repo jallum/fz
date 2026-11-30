@@ -1,0 +1,12 @@
+#---
+# purpose: "A guard that proves the head of a bound list is an integer narrows the whole list, so hd of it passes where an integer is required on every path"
+# oracle: self
+# oracle.stamp: b8c43d5eaaee788b
+#---
+defmodule Main do
+  def arg(), do: Enum.at([[1, "x"], ["y", 2]], 0)
+  def f([c | _] = l) when is_integer(c), do: l
+  def main(), do: IO.puts(Integer.to_string(hd(f(arg()))))
+end
+
+Main.main()

@@ -1,0 +1,19 @@
+#---
+# purpose: "A case clause whose guard proves the head of a list nested in a tuple is an integer narrows that list, so hd of it passes where an integer is required"
+# oracle: self
+# oracle.stamp: 9b7a74bf3eeae185
+#---
+defmodule Main do
+  def arg(), do: {:ok, Enum.at([[1, :a], [:bc, 2]], 0)}
+
+  def pick(value) do
+    case value do
+      {:ok, [c | _] = l} when is_integer(c) -> l
+      {:ok, _} -> [0]
+    end
+  end
+
+  def main(), do: IO.puts(Integer.to_string(hd(pick(arg()))))
+end
+
+Main.main()

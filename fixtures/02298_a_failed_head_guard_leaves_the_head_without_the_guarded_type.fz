@@ -1,0 +1,17 @@
+#---
+# purpose: "When a head guard fails the list it was bound to has a head that is not an integer, so Atom.to_string of its head passes where an atom is required, and the guard's success side keeps an integer head"
+# oracle: self
+# oracle.stamp: d10fc8ec5dd0010b
+#---
+defmodule Main do
+  def arg(n), do: Enum.at([[1, :a], [:bc, 2]], n)
+  def f([c | _] = l) when is_integer(c), do: {:int, Integer.to_string(hd(l))}
+  def f(l), do: {:other, Atom.to_string(hd(l))}
+
+  def main() do
+    IO.inspect(f(arg(0)))
+    IO.inspect(f(arg(1)))
+  end
+end
+
+Main.main()
