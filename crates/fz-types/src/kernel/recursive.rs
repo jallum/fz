@@ -85,6 +85,8 @@ const NODE_BASE: u32 = 0xF000_0000;
 /// them.
 #[derive(Default)]
 pub(super) struct Recursion {
+    #[cfg(test)]
+    refinements: usize,
     /// Whether any recursive type exists or is being solved. Until one does,
     /// no question pays for the cycle check.
     active: bool,
@@ -528,8 +530,8 @@ impl Types {
         self.interner.recursion.active = true;
         let graph = self.equation_graph(binders, bodies);
         let graph = self.settle(graph);
-        let (classes, _) = self.refine(&graph);
-        let resolved = self.resolve_classes(&graph, &classes);
+        let (classes, shapes) = self.refine(&graph);
+        let resolved = self.resolve_classes(&graph, &classes, shapes);
         (0..binders.len()).map(|i| resolved[classes[i]]).collect()
     }
 
@@ -722,6 +724,10 @@ impl Types {
     /// not on the order they were given in. Returns each node's class and
     /// each node's descriptor in class terms.
     fn refine(&mut self, nodes: &[Descr]) -> (Vec<usize>, Vec<Descr>) {
+        #[cfg(test)]
+        {
+            self.interner.recursion.refinements += 1;
+        }
         let mut classes = vec![0; nodes.len()];
         let mut count = usize::from(!nodes.is_empty());
         loop {
@@ -775,7 +781,7 @@ impl Types {
     /// connected group at a time, sinks first: a group with no cycle is an
     /// ordinary type over types already resolved, and a group with one is a
     /// cluster.
-    fn resolve_classes(&mut self, graph: &[Descr], classes: &[usize]) -> Vec<Ty> {
+    fn resolve_classes(&mut self, graph: &[Descr], classes: &[usize], shapes: Vec<Descr>) -> Vec<Ty> {
         let count = classes.iter().copied().max().map_or(0, |c| c + 1);
         let mut representative = vec![usize::MAX; count];
         for (node, class) in classes.iter().enumerate().rev() {
@@ -791,8 +797,15 @@ impl Types {
                     .collect()
             })
             .collect();
+        let groups = strongly_connected(&edges);
+        if let [group] = groups.as_slice()
+            && (group.len() > 1 || edges[group[0]].contains(&group[0]))
+        {
+            return self.intern_partition(classes, shapes, count);
+        }
+        drop(shapes);
         let mut resolved: Vec<Option<Ty>> = vec![None; count];
-        for group in strongly_connected(&edges) {
+        for group in groups {
             let cyclic = group.len() > 1 || edges[group[0]].contains(&group[0]);
             let rewrite = |child: Ty, resolved: &[Option<Ty>], local: &dyn Fn(usize) -> Option<usize>| {
                 if child.0 < NODE_BASE {
@@ -837,17 +850,22 @@ impl Types {
     fn commit_cluster(&mut self, members: &[Descr]) -> Vec<Ty> {
         let (order, shapes) = self.refine(members);
         let count = order.iter().copied().max().map_or(0, |c| c + 1);
+        let ids = self.intern_partition(&order, shapes, count);
+        order.iter().map(|class| ids[*class]).collect()
+    }
+
+    /// Intern a complete cluster in its canonical class order.
+    fn intern_partition(&mut self, classes: &[usize], shapes: Vec<Descr>, count: usize) -> Vec<Ty> {
         let mut key: Vec<Option<Descr>> = vec![None; count];
-        for (at, class) in order.iter().enumerate() {
-            key[*class].get_or_insert_with(|| shapes[at].clone());
+        for (&class, shape) in classes.iter().zip(shapes) {
+            key[class].get_or_insert(shape);
         }
         let key: Vec<Descr> = key.into_iter().map(|d| d.expect("every class has a member")).collect();
         let found = self.interner.recursion.by_key.get(&key).copied();
-        let ids = match found {
+        match found {
             Some(cluster) => self.interner.recursion.clusters[cluster].members.clone(),
             None => self.add_cluster(key),
-        };
-        order.iter().map(|class| ids[*class]).collect()
+        }
     }
 
     fn add_cluster(&mut self, key: Vec<Descr>) -> Vec<Ty> {
