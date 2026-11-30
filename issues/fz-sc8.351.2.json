@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T16:56:18Z",
+  "description": "On stack 1210 tip 321329916, form the nonempty lists over a|b ending x|y. Subtract all a-headed lists ending x and then all a-headed lists ending y, keeping the same element universe. The residual is inhabited and only b can head it, yet list_head_type reports a|b. Cover rectangle unions in the head projection, preserving correlation, and test both cut orders.",
+  "id": "fz-sc8.351.2",
+  "labels": [],
+  "parent": "fz-sc8.351",
+  "priority": 2,
+  "status": "open",
+  "title": "Two cuts can rule out a head together across different terminators",
+  "type": "bug",
+  "updated_at": "2026-11-30T16:56:18Z"
+}
