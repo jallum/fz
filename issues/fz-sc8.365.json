@@ -14,5 +14,5 @@
   "status": "in_progress",
   "title": "A comparison in a guard takes the fast paths the same comparison takes as an expression",
   "type": "bug",
-  "updated_at": "2026-11-30T02:25:36Z"
+  "updated_at": "2026-11-30T02:44:10Z"
 }
