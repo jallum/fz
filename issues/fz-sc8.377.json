@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T18:16:03Z",
+  "description": "Merged develop 0a920525. Let R = (tuple_top minus {:a, any}) union {:a,:a}. R admits {:b,:c}, yet Types::tuple_projections(R,2) returns [:a,:a]. A clause with only a negative is skipped when a positive clause supplies coordinates. Test containment directly against concrete witnesses including mixed positive and negative-only alternatives. Audit executable_facts and transport consumers. No compiled misbehavior established.",
+  "id": "fz-sc8.377",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "Tuple projections must contain the fields of every admitted tuple across signed alternatives",
+  "type": "bug",
+  "updated_at": "2026-11-30T18:16:03Z"
+}
