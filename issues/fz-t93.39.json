@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-30T19:09:40Z",
@@ -14,8 +14,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A dead-wait check visits shared live producers once per judgment",
   "type": "bug",
-  "updated_at": "2026-11-30T19:12:23Z"
+  "updated_at": "2026-11-30T19:16:25Z"
 }
