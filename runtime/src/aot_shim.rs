@@ -32,6 +32,7 @@ use crate::function_denotation::decode_closure_denotations;
 use crate::heap::{Schema, SchemaRegistry, pool_outstanding_blocks};
 use crate::layout_fingerprint::layout_mismatch;
 use crate::link::{link_hook, unlink_hook};
+use crate::loop_boundary;
 use crate::monitor::{demonitor_hook, monitor_hook};
 use crate::output::{OutputSink as _, STDOUT_OUTPUT};
 use crate::pinned_abi::{call1, call2};
@@ -74,7 +75,7 @@ use std::time::Instant;
 /// process pointer the AOT C-main threads through the entry sequence.
 /// `fz_aot_run_main` reclaims and drops the box at teardown — one drop frees
 /// the tasks and the scheduling core.
-struct AotScheduler {
+pub(crate) struct AotScheduler {
     /// The block pool's outstanding count before main's process existed.
     pool_outstanding_before_run: usize,
     /// Where runtime events are written, when `FZ_LOG_TELEMETRY` names a file.
@@ -592,7 +593,7 @@ pub extern "C" fn fz_aot_run_main(
     }
 
     unsafe { (*sched).observe(RuntimeEvent::ExecutionReady) };
-    aot_run_queue_loop(sched);
+    loop_boundary::run_queue_loop(sched);
     STDOUT_OUTPUT.flush();
 
     // The program's end decides its status: a `System.halt/1`, or main ending,
@@ -735,7 +736,7 @@ impl Scheduler for AotScheduler {
 /// Dispatch inside `dispatch_quantum`:
 ///   resume `runnable` through `fz_resume` — the one re-entry verb,
 ///      whether it holds a fresh-task entry thunk or a continuation.
-fn aot_run_queue_loop(sched: *mut AotScheduler) {
+pub(crate) fn aot_run_queue_loop(sched: *mut AotScheduler) {
     let addrs = unsafe {
         ShimAddrs {
             resume: (*sched).resume_addr,

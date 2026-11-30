@@ -75,6 +75,11 @@ impl Delivery {
         self.in_queue.push_back(gift);
     }
 
+    /// Is anything waiting in the in-queue?
+    pub fn has_gifts(&self) -> bool {
+        !self.in_queue.is_empty()
+    }
+
     pub fn pop_gift(&mut self) -> Option<Gift> {
         self.in_queue.pop_front()
     }

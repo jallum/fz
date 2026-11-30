@@ -19,6 +19,7 @@ use crate::any_value::{self, AnyValueRef, ContinuationShape, Stored, ValueKind};
 use crate::delivery::Delivery;
 use crate::exec_ctx::{timer_cancel, timer_schedule};
 use crate::heap::{GiftSegment, Heap, HeapView, deep_copy_any_value_ref, deep_copy_stored, measure_deep_copy};
+use crate::loop_boundary;
 use crate::park::{ParkRecord, Roots};
 use crate::proc_table::{ProcTable, TableFull};
 use crate::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, PidId, Process, ProcessState};
@@ -367,7 +368,14 @@ pub fn drain_in_queue(task: &mut Process, mut handled: impl FnMut(SignalEvent)) 
 /// roots, becomes the task's runnable. Each signal applied is reported to
 /// `handled`. A process a signal ended is left for the scheduler to end.
 /// The compiled paths (JIT and AOT) call this as the first act of a dispatch.
+/// A dispatch with nothing queued only checks the in-queue.
 pub fn deliver_in_queue(task: &mut Process, handled: impl FnMut(SignalEvent)) {
+    if task.delivery.borrow().has_gifts() {
+        loop_boundary::deliver_queued(task, handled);
+    }
+}
+
+pub(crate) fn deliver_queued(task: &mut Process, handled: impl FnMut(SignalEvent)) {
     let Some((clause_idx, roots)) = drain_in_queue(task, handled) else {
         return;
     };

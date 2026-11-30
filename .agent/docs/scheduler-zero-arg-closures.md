@@ -297,6 +297,30 @@ loop:
 The clock is read only when a timer is pending, so a program that arms no
 timer never asks the time.
 
+### The loop's machine-code boundaries
+
+The release build inlines freely across the runtime, so a run-queue loop and
+everything it calls can compile into one machine function with one register
+allocation. A change to any helper inlined there, even on a path the loop never
+takes, then moves the loop's registers and its cost. `runtime/src/loop_boundary.rs`
+holds every function the loop calls that must stay out of line, and nothing
+outside it marks one:
+
+- `run_queue_loop` puts the AOT loop apart from the setup and teardown in
+  `fz_aot_run_main`.
+- `deliver_queued` is a non-empty in-queue's delivery. `deliver_in_queue`
+  checks `Delivery::has_gifts` first, so a dispatch with nothing queued only
+  reads the in-queue.
+- `wake_expired_timers` and `sleep_until_next_deadline` are `next_runnable`'s
+  timer and idle arms.
+
+What is left in the AOT loop's machine function is the loop itself: the
+process-table lookup, the budget reset, the in-queue check, the take of the
+runnable closure, the resume call, `next_runnable`'s run-queue pop and the
+requeue. A release build's inline remarks (`cargo rustc -p fz-runtime
+--crate-type staticlib --release -- -C remark=inline`) show what each machine
+function holds.
+
 A program is idle only when nothing is runnable and no timer is pending. The
 JIT's `run_until_idle`, `aot_run_queue_loop` and the interpreter's
 `drive_backend_until_idle` all loop on it. The core also records the program's

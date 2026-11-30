@@ -22,6 +22,7 @@
 use crate::any_value::{AnyValue, Stored};
 use crate::clock::Clock;
 use crate::heap::Collected;
+use crate::loop_boundary;
 use crate::monitor::end_signals;
 use crate::proc_table::ProcTable;
 use crate::process::{Collection, CollectionBoundary, Disposition, PidId, Process, ProcessState};
@@ -276,23 +277,18 @@ pub fn next_runnable<S: Scheduler + ?Sized>(scheduler: &mut S) -> Option<PidId> 
         if scheduler.core().halted.is_some() {
             return None;
         }
-        wake_expired_timers(scheduler);
+        if scheduler.core().timers.next_deadline().is_some() {
+            loop_boundary::wake_expired_timers(scheduler);
+        }
         if let Some(pid) = scheduler.core().run_queue.pop_front() {
             return Some(pid);
         }
-        let deadline = scheduler.core().timers.next_deadline()?;
-        let wait = deadline.saturating_duration_since(scheduler.core().clock.now());
-        scheduler.observe(RuntimeEvent::SchedulerSlept(wait));
-        scheduler.core().clock.wait(wait);
+        loop_boundary::sleep_until_next_deadline(scheduler)?;
     }
 }
 
-/// Wake every process whose timer has expired. The time is asked only when a
-/// timer is pending: with none there is no deadline to compare it against.
-fn wake_expired_timers<S: Scheduler + ?Sized>(scheduler: &mut S) {
-    if scheduler.core().timers.next_deadline().is_none() {
-        return;
-    }
+/// Wake every process whose timer has expired.
+pub(crate) fn wake_expired_timers<S: Scheduler + ?Sized>(scheduler: &mut S) {
     let now = scheduler.core().clock.now();
     let expired = scheduler.core().timers.drain_expired(now);
     for entry in expired {
@@ -302,6 +298,16 @@ fn wake_expired_timers<S: Scheduler + ?Sized>(scheduler: &mut S) {
         }));
         scheduler.wake_expired(entry.pid, entry.id);
     }
+}
+
+/// With nothing runnable, wait until the next timer is due. With no timer
+/// pending the scheduler is idle: `None`.
+pub(crate) fn sleep_until_next_deadline<S: Scheduler + ?Sized>(scheduler: &mut S) -> Option<()> {
+    let deadline = scheduler.core().timers.next_deadline()?;
+    let wait = deadline.saturating_duration_since(scheduler.core().clock.now());
+    scheduler.observe(RuntimeEvent::SchedulerSlept(wait));
+    scheduler.core().clock.wait(wait);
+    Some(())
 }
 
 /// The `ExecCtx::timer_schedule` hook of scheduler type `S`. The context's
