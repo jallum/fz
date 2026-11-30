@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T01:46:47Z",
+  "close_reason": "Merged (#1169, efc3b664d)",
   "created": "2026-11-29T10:28:00Z",
   "description": "Found by Bugs and Cleanup while benching fz-sc8.331 (bench, median of 3, instructions per :maps.from_list call):\n\n| N | BEAM erl | fz base | fz marker |\n|---|---|---|---|\n| 8 | 1353 | 7405 (5.5x) | 7405 |\n| 1000 | 789301 | 1256329 (1.6x) | 1256574 |\n\nRaw results: /Users/j5n/Workspace/fz-probes/s331/bench/raw/\n\nLocal lldb trace of one N=8 call, 8174 instructions:\n- generic TermComparator insertion sort, 26%. The input arrives descending, its worst case.\n- malloc/realloc/free of fz_map_from_kv's growing Vec, 22% (runtime/src/ir_runtime.rs:2127-2139)\n- lib reverses both the key and the value lists, plus the build/3 walk, 21%\n- per-entry AnyValue decode in fz_map_from_kv, 20%\n- the map write, 12% (heap/imp.rs:689-760)\n\nOTP (erl_map.c:321, ~390, 477) makes one validate-and-count pass. For 32 pairs or fewer it then does one HAlloc and sorts in place as it reads, with no intermediate list and no malloc. Above 32 it hashes and builds from an array.\n\nEvery map built from entries goes through this same runtime path, so this is the general case behind fz-sc8.331.\n\nOverlap:\n- fz-9x7.46 (entries read as words and kinds) covers only the decode share, about 20%.\n- fz-sc8.263's text names \"a one-allocation from_list may be the bigger prize for JSON\".\n- No ticket covers the Vec, the sort or the double reverse.\n\nMap work: this goes on the JSON-stewarded map stack. Send \"intends to touch\" to JSON and the Coordinator first.\n\nDone when: from_list instructions at N=8 and N=1000 are measured on bench against a hand-written floor, and fz is no worse than BEAM at either size.\n\n## Folded in: fz-sc8.331 (2026-11-29)\nThe user rejected fz-sc8.331's implementation (#1151, now draft, not to merge): \"this implementation is terrible... just to keep from raising a few pins? ... we should be able to beat the pants off of the BEAM here.\" The target is to beat BEAM, not match it.\n\nThis ticket now also carries .331's gap and done-when: :maps.from_list/1 (and Map.new/1) given a list holding a non-pair element, or a non-proper list, raises ArgumentError with OTP's badarg reason and OTP's messages (catch sees :badarg, rescue sees ArgumentError); a fault proven at compile time is a diagnostic then. A fixture on [1], [{:a, 1}, 2] and a non-proper list prints Elixir's struct, message and catch reason on interp, run and build.\n\nShape (Bugs and Cleanup): one runtime primitive builds the map from the list as OTP's erl_map.c:321 does: one validate-and-count pass, one allocation, sort in place; no lib accumulators or reverses; its bad-input result gives OTP's three badarg messages.\n\nPlacement: map work, on the map PR stack; send JSON \"intends to touch\" (lib/maps.fz, runtime map build) first. Owner: Bugs and Cleanup.",
   "id": "fz-sc8.342",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A map built from a list of pairs is one allocation, sorted in place, and a non-pair raises OTP's badarg, beating BEAM",
   "type": "task",
-  "updated_at": "2026-11-29T16:41:11Z"
+  "updated_at": "2026-11-30T01:46:47Z"
 }
