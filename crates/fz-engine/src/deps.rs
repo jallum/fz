@@ -100,7 +100,8 @@ where
         replace_held(&mut self.reads, &mut self.subscribers, publisher, next_reads);
     }
 
-    pub fn replace_waits(&mut self, job: P::Run, next_waits: StandingWaits<F, P::Run>) {
+    pub fn replace_waits(&mut self, job: P::Run, mut next_waits: StandingWaits<F, P::Run>) {
+        next_waits.last_unmet = Some(0);
         if next_waits.is_empty() {
             self.blocked.remove(&job);
         } else {
@@ -187,6 +188,10 @@ where
             .collect::<Vec<_>>();
         readers.sort_by(|left, right| left.semantic_cmp(right, ctx));
         readers
+    }
+
+    pub(crate) fn record_wait_check(&mut self, job: &P::Run, unmet: Option<usize>) {
+        self.waits.get_mut(job).expect("a waiter has standing waits").last_unmet = unmet;
     }
 
     pub fn waits_for(&self, job: &P::Run) -> &StandingWaits<F, P::Run> {

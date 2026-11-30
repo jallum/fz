@@ -1928,7 +1928,14 @@ where
         P::Run: SemanticOrd<Ctx>,
     {
         let waits = self.deps.waits_for(&job);
-        if !waits.uses().all(|wait| self.dependency_satisfies(wait, external)) {
+        if waits.last_unmet.is_none() && self.agenda.contains(&job) {
+            return;
+        }
+        let unmet = waits.find_unmet(|wait| self.dependency_satisfies(wait, external));
+        if waits.last_unmet != unmet {
+            self.deps.record_wait_check(&job, unmet);
+        }
+        if unmet.is_some() {
             return;
         }
         // A standing wait belongs to the job's own answer, so satisfying

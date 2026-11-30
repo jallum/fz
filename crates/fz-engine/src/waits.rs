@@ -44,11 +44,15 @@ impl<J> Answerer<J> {
 #[derive(Debug, Clone)]
 pub struct StandingWaits<F, J> {
     waits: Vec<(FactUse<F>, Answerer<J>)>,
+    pub(crate) last_unmet: Option<usize>,
 }
 
 impl<F, J> Default for StandingWaits<F, J> {
     fn default() -> Self {
-        Self { waits: Vec::new() }
+        Self {
+            waits: Vec::new(),
+            last_unmet: Some(0),
+        }
     }
 }
 
@@ -59,6 +63,18 @@ impl<F, J> StandingWaits<F, J> {
 
     pub fn uses(&self) -> impl Iterator<Item = &FactUse<F>> {
         self.waits.iter().map(|(usage, _)| usage)
+    }
+
+    /// Start with the last obstacle. Wrap around before declaring readiness:
+    /// previously satisfied waits can have been withdrawn in the meantime.
+    pub(crate) fn find_unmet(&self, satisfied: impl Fn(&FactUse<F>) -> bool) -> Option<usize> {
+        let start = self.last_unmet.unwrap_or(0);
+        let (prefix, suffix) = self.waits.split_at(start);
+        suffix
+            .iter()
+            .position(|(wait, _)| !satisfied(wait))
+            .map(|at| start + at)
+            .or_else(|| prefix.iter().position(|(wait, _)| !satisfied(wait)))
     }
 
     /// Each wait with who answers it.
@@ -84,7 +100,10 @@ impl<F: Eq, J> FromIterator<(FactUse<F>, Answerer<J>)> for StandingWaits<F, J> {
                 .all(|(at, (usage, _))| waits[..at].iter().all(|(earlier, _)| earlier != usage)),
             "a wait is recorded once"
         );
-        Self { waits }
+        Self {
+            waits,
+            last_unmet: Some(0),
+        }
     }
 }
 

@@ -1029,6 +1029,12 @@ callable edges. `CallableConstructionTarget(owner, value, surface)` supplies an
 exact first-class target. Newly exposed local callables extend that finite
 keyed read set until it stops growing; there is no function or executable scan.
 
+When testing a parked job for a wake, the scheduler starts at the last unmet
+wait and wraps around the list before admitting the job. A readiness check
+that already requested a pending run needs no second admission. Popping or
+retracting that entry allows another wake, and replacing the waits starts a
+fresh search. Subscriber movements still attribute each changed read.
+
 A job's standing waits are `StandingWaits`: each wait names the job that
 answers it, resolved by `World::standing_waits` (`fact_producer`) at the moment
 the wait is recorded (completion, `park_on_gates`, `pop_runnable`). The engine
