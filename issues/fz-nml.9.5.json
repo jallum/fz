@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-17T23:09:29Z",
   "description": "Approved by the user 2026-11-17 (relayed by the JSON session). Proposal page first, before any build.\n\nNative has two implementations of guard lowering:\n- src/compiler2/jobs/native.rs lowers function-clause guards to native IR: lower_guard_expr, lower_guard_boolean, lower_guard_short_circuit, lower_guard_extern, lower_guard_dispatch(_node), lower_guard_binop (~3690-4060, ~6126).\n- src/compiler2/native_codegen/receive.rs emits receive guards straight to Cranelift with a parallel set: emit_dispatch_guard_expr, emit_guard_boolean, emit_short_circuit_guard, emit_guard_extern, emit_guard_dispatch(_node), leave_guard, fail_guard (~1241-1865).\n\nEvidence: fz-nml.9.1 (#692) had to apply the same join-lane rule twice (a type union in native.rs, a hand-written lane check in receive.rs); its first attempt fixed one copy and the count did not move.\nCause: receive dispatch is emitted by its own Cranelift emitter (emit_receive_dispatch_body), not through native lowering.\n\nThe page answers whether receive guard expressions can go through the same lowering as function-clause guards, and what the receive emitter needs in exchange (subjects read from the message, out-slots, park).\nRemoval ledger: the receive.rs guard emitters.\nOverlap: Optimize's unfiled proposal A (one continuation closure per receive, terminator.rs build_park_record) touches the same receive lowering; sequence the two.\n\nFOLDED IN fz-sc8.369 (Optimize, 2026-11-29): done-when added: a receive guard over two atom-typed outer values ('receive do _ when a \u003c b') compiles to the atom prefix compare, as a clause-head guard does; repro /Users/j5n/Workspace/fz-probes/sc8365/ (c.fz, ce.fz). Today receive.rs's emit_dispatch_guard_expr loads pins and subjects through load_pinned_dispatch_value and receive_value_stored_parts as AnyRef/Stored with run-time kinds; this ticket's removal ledger is exactly those emitters, so the fix is to route receive guards through native.rs's lowering (dispatch_pinned_var / dispatch_subject_var plus record_value_type), not to add type tracking to code this ticket deletes. Still to supply on the proposal page: the types of the receive's pins (the outer values) when the receive dispatch is lowered. Builds on fz-sc8.365's one-door change (#1196). fz-fzm membership moves here.",
   "id": "fz-nml.9.5",
@@ -21,5 +23,5 @@
   "status": "open",
   "title": "A guard is lowered once: receive dispatch reuses native guard lowering",
   "type": "task",
-  "updated_at": "2026-11-30T02:47:35Z"
+  "updated_at": "2026-11-30T02:47:36Z"
 }
