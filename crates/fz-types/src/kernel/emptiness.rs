@@ -3,55 +3,19 @@
 use crate::types::ClosureTarget;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::{ArrowSig, ClosureLit, ListSig, MapDomain, MapField, MapSig, ResourceSig, TupleSig};
+use super::split::{Pieces, clause_pieces, inhabited_pieces};
 use super::{MapKey, Ty, TyCtx};
 
 pub(crate) fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>) -> bool {
-    if c.pos.is_empty() {
+    let Some(first) = c.pos.first() else {
         return false;
-    }
-    let arity = c.pos[0].elems.len();
-    if c.pos.iter().any(|p| p.elems.len() != arity) {
-        return true;
-    }
-    let met: Vec<Descr> = match &c.pos[1..] {
-        [] => Vec::new(),
-        rest => rest.iter().fold(
-            c.pos[0].elems.iter().map(|ty| cx.descr(ty).clone()).collect(),
-            |met: Vec<Descr>, p| {
-                met.iter()
-                    .zip(&p.elems)
-                    .map(|(m, e)| m.intersect(cx.descr(e)))
-                    .collect()
-            },
-        ),
     };
-    // One positive signature leaves its coordinates as the interned types they
-    // are, and an interned type other than none is inhabited: its clauses were
-    // all kept because none was empty. So a coordinate is empty exactly when it
-    // is none, with no walk below it — unless it is a node of a recursive
-    // equation still being solved (`TyCtx::coordinate_empty`). A meet of several positives is a fresh
-    // descriptor, which only a walk can judge.
-    let interned_coordinates = met.is_empty();
-    let t: Vec<&Descr> = if interned_coordinates {
-        c.pos[0].elems.iter().map(|ty| cx.descr(ty)).collect()
-    } else {
-        met.iter().collect()
-    };
-    let negs: Vec<Vec<&Descr>> = c
-        .neg
-        .iter()
-        .filter(|n| n.elems.len() == arity)
-        .map(|n| n.elems.iter().map(|ty| cx.descr(ty)).collect())
-        .collect();
-    if interned_coordinates {
-        c.pos[0].elems.iter().any(|ty| cx.coordinate_empty(ty)) || phi_inhabited_tuple(cx, &t, &negs)
-    } else {
-        phi_tuple(cx, &t, &negs)
-    }
+    clause_pieces(cx, c, first.elems.len(), &mut FirstPiece).is_continue()
 }
 
 /// Is the product `∏t` minus the union of the products `∏n` empty?
@@ -61,46 +25,23 @@ pub(crate) fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>) -> bool {
 /// Every entry of `n` must have the same arity as `t`; a mismatched arity
 /// subtracts nothing and belongs to the caller's filter.
 pub(super) fn phi_tuple<'d>(cx: TyCtx<'_>, t: &[&Descr], n: &[impl AsRef<[&'d Descr]>]) -> bool {
-    // One empty coordinate empties the whole product — no negation needed.
-    t.iter().any(|d| d.is_empty(cx)) || phi_inhabited_tuple(cx, t, n)
+    // One empty coordinate empties the whole product -- no negation needed.
+    t.iter().any(|d| d.is_empty(cx)) || inhabited_pieces(cx, t, n, &mut FirstPiece).is_continue()
 }
 
-/// [`phi_tuple`] for a product whose every coordinate is inhabited.
-///
-/// Each split below keeps that true by construction: a meet is inhabited
-/// because the negation is not disjoint from the product on any coordinate,
-/// the untouched coordinates are the product's own, and a cut that leaves
-/// nothing is answered where it is made. So no coordinate is tested for
-/// emptiness twice, and a branch whose cut is empty costs no step.
-fn phi_inhabited_tuple<'d>(cx: TyCtx<'_>, t: &[&Descr], n: &[impl AsRef<[&'d Descr]>]) -> bool {
-    #[cfg(any(test, feature = "test-support"))]
-    cx.count_tuple_emptiness_step();
-    let Some((head, rest)) = n.split_first() else {
-        return false;
-    };
-    let head = head.as_ref();
-    // A negation disjoint from the product on any coordinate subtracts
-    // nothing: drop it instead of splitting on it.
-    if head.iter().zip(t).any(|(h, ti)| ti.is_disjoint(cx, h)) {
-        return phi_inhabited_tuple(cx, t, rest);
+/// The visitor that asks only whether any piece exists.
+struct FirstPiece;
+
+impl Pieces for FirstPiece {
+    fn count_step(cx: TyCtx<'_>) {
+        #[cfg(any(test, feature = "test-support"))]
+        cx.count_tuple_emptiness_step();
+        let _ = cx;
     }
-    // Coordinates before `i` are met with the negation, `i` is cut by it, and
-    // the rest are the product's own. Each coordinate's meet is the same for
-    // every later `i`, so it is computed once and kept.
-    let mut met: Vec<Descr> = Vec::with_capacity(t.len());
-    for i in 0..t.len() {
-        let cut = t[i].diff(head[i]);
-        if !cut.is_empty(cx) {
-            let split: Vec<&Descr> = met.iter().chain([&cut]).chain(t[i + 1..].iter().copied()).collect();
-            if !phi_inhabited_tuple(cx, &split, rest) {
-                return false;
-            }
-        }
-        if i + 1 < t.len() {
-            met.push(t[i].intersect(head[i]));
-        }
+
+    fn piece(&mut self, _product: &[&Descr], _piece: &[&Descr]) -> ControlFlow<()> {
+        ControlFlow::Break(())
     }
-    true
 }
 
 /// The positive fold's evidence about one coordinate of the NONEMPTY fragment

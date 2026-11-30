@@ -1,0 +1,232 @@
+//! One split of a product minus a union of products, read two ways.
+//!
+//! `∏t \ ⋃∏n` is a disjoint union of inhabited rectangles. The walk below
+//! produces them and hands each to a [`Pieces`] visitor, so a question about
+//! the difference is a choice of visitor: emptiness stops at the first piece,
+//! a field projection joins one coordinate of every piece. A nonempty list is
+//! the pair (head, tail), so its tail is the same projection at arity two.
+
+use std::ops::{ControlFlow, Range};
+
+use super::TyCtx;
+use super::conj::Conj;
+use super::descr::Descr;
+use super::sigs::TupleSig;
+
+/// What a walk does with the pieces it finds.
+pub(super) trait Pieces {
+    /// Counted once per call of the walk, recursive calls included.
+    fn count_step(cx: TyCtx<'_>);
+
+    /// One piece of the difference: a rectangle whose every coordinate is
+    /// inhabited. `product` is the rectangle the walk started from, which no
+    /// piece exceeds on any coordinate. `Break` ends the walk.
+    fn piece(&mut self, product: &[&Descr], piece: &[&Descr]) -> ControlFlow<()>;
+}
+
+/// Visit the pieces of `∏t \ ⋃∏n`, which are disjoint and together are exactly
+/// that difference.
+///
+/// `t` must have every coordinate inhabited, and every entry of `n` the arity
+/// of `t`; a mismatched arity subtracts nothing and belongs to the caller's
+/// filter. Each split below keeps the first condition true by construction: a
+/// meet is inhabited because the negation is not disjoint from the product on
+/// any coordinate, the untouched coordinates are the product's own, and a cut
+/// that leaves nothing is skipped where it is made. So no coordinate is tested
+/// for emptiness twice, and a branch whose cut is empty costs no step.
+pub(super) fn inhabited_pieces<'d, V: Pieces>(
+    cx: TyCtx<'_>,
+    t: &[&Descr],
+    n: &[impl AsRef<[&'d Descr]>],
+    visitor: &mut V,
+) -> ControlFlow<()> {
+    split(cx, t, t, n, visitor)
+}
+
+fn split<'d, V: Pieces>(
+    cx: TyCtx<'_>,
+    product: &[&Descr],
+    t: &[&Descr],
+    n: &[impl AsRef<[&'d Descr]>],
+    visitor: &mut V,
+) -> ControlFlow<()> {
+    V::count_step(cx);
+    let Some((head, rest)) = n.split_first() else {
+        return visitor.piece(product, t);
+    };
+    let head = head.as_ref();
+    // A negation disjoint from the product on any coordinate subtracts
+    // nothing: drop it instead of splitting on it.
+    if head.iter().zip(t).any(|(h, ti)| ti.is_disjoint(cx, h)) {
+        return split(cx, product, t, rest, visitor);
+    }
+    // Coordinates before `i` are met with the negation, `i` is cut by it, and
+    // the rest are the product's own. Each coordinate's meet is the same for
+    // every later `i`, so it is computed once and kept.
+    let mut met: Vec<Descr> = Vec::with_capacity(t.len());
+    for i in 0..t.len() {
+        let cut = t[i].diff(head[i]);
+        if !cut.is_empty(cx) {
+            let piece: Vec<&Descr> = met.iter().chain([&cut]).chain(t[i + 1..].iter().copied()).collect();
+            split(cx, product, &piece, rest, visitor)?;
+        }
+        if i + 1 < t.len() {
+            met.push(t[i].intersect(head[i]));
+        }
+    }
+    ControlFlow::Continue(())
+}
+
+/// The pieces of one tuple clause of the given arity: the meet of its positive
+/// signatures minus its negative signatures of that arity. A clause with no
+/// positive is every tuple of `arity` minus its negatives. A clause whose
+/// positives disagree on arity, or whose coordinates are empty, has no pieces.
+pub(super) fn clause_pieces<V: Pieces>(
+    cx: TyCtx<'_>,
+    clause: &Conj<TupleSig>,
+    arity: usize,
+    visitor: &mut V,
+) -> ControlFlow<()> {
+    if clause.pos.iter().any(|p| p.elems.len() != arity) {
+        return ControlFlow::Continue(());
+    }
+    let negs: Vec<Vec<&Descr>> = clause
+        .neg
+        .iter()
+        .filter(|n| n.elems.len() == arity)
+        .map(|n| n.elems.iter().map(|ty| cx.descr(ty)).collect())
+        .collect();
+    let Some((first, rest)) = clause.pos.split_first() else {
+        let top = Descr::any();
+        return inhabited_pieces(cx, &vec![&top; arity], &negs, visitor);
+    };
+    // One positive signature leaves its coordinates as the interned types they
+    // are, and an interned type other than none is inhabited: its clauses were
+    // all kept because none was empty. So a coordinate is empty exactly when it
+    // is none, with no walk below it -- unless it is a node of a recursive
+    // equation still being solved (`TyCtx::coordinate_empty`). A meet of several
+    // positives is a fresh descriptor, which only a walk can judge.
+    if rest.is_empty() {
+        if first.elems.iter().any(|ty| cx.coordinate_empty(ty)) {
+            return ControlFlow::Continue(());
+        }
+        let t: Vec<&Descr> = first.elems.iter().map(|ty| cx.descr(ty)).collect();
+        return inhabited_pieces(cx, &t, &negs, visitor);
+    }
+    let met: Vec<Descr> = rest.iter().fold(
+        first.elems.iter().map(|ty| cx.descr(ty).clone()).collect(),
+        |met: Vec<Descr>, p| {
+            met.iter()
+                .zip(&p.elems)
+                .map(|(m, e)| m.intersect(cx.descr(e)))
+                .collect()
+        },
+    );
+    let t: Vec<&Descr> = met.iter().collect();
+    if t.iter().any(|d| d.is_empty(cx)) {
+        return ControlFlow::Continue(());
+    }
+    inhabited_pieces(cx, &t, &negs, visitor)
+}
+
+/// The visitor that joins chosen coordinates of every piece.
+///
+/// A coordinate can never exceed the product's own, so once the join reaches
+/// it the coordinate is saturated; the walk ends when every chosen coordinate
+/// is.
+pub(super) struct Projection<'a> {
+    cx: TyCtx<'a>,
+    wanted: Vec<usize>,
+    joined: Vec<Descr>,
+    saturated: Vec<bool>,
+}
+
+impl<'a> Projection<'a> {
+    pub(super) fn new(cx: TyCtx<'a>, wanted: Vec<usize>) -> Self {
+        let n = wanted.len();
+        Self {
+            cx,
+            wanted,
+            joined: vec![Descr::none(); n],
+            saturated: vec![false; n],
+        }
+    }
+
+    /// The join of each chosen coordinate over the pieces seen.
+    pub(super) fn into_joined(self) -> Vec<Descr> {
+        self.joined
+    }
+}
+
+impl Pieces for Projection<'_> {
+    fn count_step(cx: TyCtx<'_>) {
+        #[cfg(any(test, feature = "test-support"))]
+        cx.count_tuple_projection_step();
+        let _ = cx;
+    }
+
+    fn piece(&mut self, product: &[&Descr], piece: &[&Descr]) -> ControlFlow<()> {
+        for (slot, &i) in self.wanted.iter().enumerate() {
+            if self.saturated[slot] {
+                continue;
+            }
+            self.joined[slot] = self.joined[slot].union(self.cx, piece[i]);
+            self.saturated[slot] = product[i].diff(&self.joined[slot]).is_empty(self.cx);
+        }
+        if self.saturated.iter().all(|s| *s) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+/// The join of coordinates `wanted` over the pieces of `∏t \ ⋃∏n`. Each is
+/// none when the difference is empty.
+pub(super) fn project_product<'d>(
+    cx: TyCtx<'_>,
+    t: &[&Descr],
+    n: &[impl AsRef<[&'d Descr]>],
+    wanted: Vec<usize>,
+) -> Vec<Descr> {
+    let mut projection = Projection::new(cx, wanted);
+    if !t.iter().any(|d| d.is_empty(cx)) {
+        let _ = inhabited_pieces(cx, t, n, &mut projection);
+    }
+    projection.into_joined()
+}
+
+/// What each coordinate in `wanted` holds across `d`'s tuple clauses, or `None`
+/// when no clause is a tuple of a shape that has them.
+///
+/// With `arity` named, only tuples of that arity are read, and every
+/// coordinate of `wanted` is below it. Without one, a clause reads at its own
+/// arity, and contributes the coordinates of `wanted` that it has. A clause
+/// with no positive holds tuples of every arity, and arities beyond its
+/// negatives leave every coordinate unconstrained: that is `any`.
+pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wanted: Range<usize>) -> Option<Vec<Descr>> {
+    let mut fields = vec![Descr::none(); wanted.len()];
+    let mut found = false;
+    for clause in &d.tuples {
+        let Some(clause_arity) = arity.or_else(|| clause.pos.first().map(|p| p.elems.len())) else {
+            fields.fill(Descr::any());
+            return Some(fields);
+        };
+        let held = wanted.start..wanted.end.min(clause_arity);
+        if held.is_empty() || clause.pos.iter().any(|p| p.elems.len() != clause_arity) {
+            continue;
+        }
+        let mut projection = Projection::new(cx, held.clone().collect());
+        let _ = clause_pieces(cx, clause, clause_arity, &mut projection);
+        for (i, joined) in held.zip(projection.into_joined()) {
+            let slot = &mut fields[i - wanted.start];
+            *slot = slot.union(cx, &joined);
+        }
+        found = true;
+    }
+    found.then_some(fields)
+}
+
+#[cfg(test)]
+#[path = "split_test.rs"]
+mod split_test;

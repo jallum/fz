@@ -147,11 +147,22 @@ which holds no mutable calculator, can ask it. The activation key applies the
 widening where no use can tell one literal from another
 ([`type-specialization`](type-specialization.md)).
 
-Tuple field projections are upper bounds. A clause expressed entirely by exclusions
-has no positive field bounds to read, so the tuple readers conservatively return
-`any` for each requested field. For example, the union of `tuple() \ {:a, any}`
-and `{:a, :a}` still admits `{:b, :c}`. Reading only the restored pair would
-lose both of that tuple's fields.
+ONE SPLIT, TWO VISITORS (`crates/fz-types/src/kernel/split.rs`). A product minus a
+union of products, `∏t \ ⋃∏n`, is a disjoint union of rectangles whose
+coordinates are all inhabited. `inhabited_pieces` produces them: it drops a
+negation disjoint from the product on any coordinate, skips a cut that leaves
+nothing, and computes each meet once, then hands each piece to a `Pieces`
+visitor. Emptiness (`emptiness::phi_tuple`) is the walk with a visitor that
+breaks on the first piece. A field projection is the walk with a visitor that
+joins the requested coordinates of every piece and breaks once each equals the
+product's own coordinate, which no piece can exceed. So a tuple field is exact:
+after `{:a | :b, :a | :b} \ {:a, :a} \ {:a, :b}`, field 0 is `:b`.
+`tuple_projections`, `tuple_field_type` and `tuple_any_field_type` are views of
+the one reader `split::tuple_fields`. A clause with no positive is every tuple
+of the requested arity minus its negatives; with no arity named, arities past
+its negatives leave every field unconstrained, so the field is `any`. For
+example, the union of `tuple() \ {:a, any}` and `{:a, :a}` still admits
+`{:b, :c}`.
 
 First the TUPLE NORMALIZER (`crates/fz-types/src/kernel/axis.rs`), the tuple axis's own normal form
 and the one rule that reaches a different CARVING of one type. Per clause
@@ -181,10 +192,11 @@ list ends in `[]`, so `list(T)` is `[] ∨ non_empty_list(T, [])`, and `[1 | 2]`
 ends in `2`. `Types::cons(h, t)` is the type of `[h | t]`: always non-empty,
 improper when `t` may be a non-list. For one homogeneous signature over `E`
 ending in `L`, the first cell pairs a head in `E` with a tail in
-`cons(E, L) ∪ L`. Tail projection intersects those pairs within each clause.
-When subtracting a signature, heads outside its element set keep every tail.
-Heads inside can keep only tails outside the subtracted signature's tail set.
-The projection joins the surviving tails across clauses. For example, removing
+`cons(E, L) ∪ L`. A non-empty list is that pair, so its tail is coordinate 1
+of the tuple split above at arity two: each subtracted signature is a
+rectangle (its elements, its tail set), and the surviving tails are the
+second coordinate of the pieces. The projection joins the surviving tails
+across clauses. For example, removing
 both uniform families from proper lists over `:a | :b` leaves lists containing
 both atoms. Their tails are exactly the non-empty lists over `:a | :b`.
 `Types::list(any)` is the proper lists only; `Types::any_list()` is every list,
@@ -473,7 +485,7 @@ makes the key a join homomorphism (fz-kdt.80). A debug-build assert in
 empty-clause invariant on all five axes, that the four denotational axes have
 nothing left to absorb, and callable idempotence; it runs on an index miss, so
 it costs one sweep per distinct descriptor. The tuple-emptiness
-recursion (`emptiness::phi_tuple`) returns early on an empty coordinate and drops
+test (`emptiness::phi_tuple`) returns early on an empty coordinate, and the split it runs drops
 negations disjoint from the product (`Descr::is_disjoint` answers that
 without building the meet), so it explores only inhabited splits
 instead of fanning out `arity^|negs|` branches.
