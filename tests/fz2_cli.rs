@@ -2389,7 +2389,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("activation_published", 25),
             ("blocked_waiter_expansion", 14),
             ("changed_revision_wake", 7),
-            ("gate_expansion", 46),
+            ("gate_expansion", 8),
         ]),
         "{fixture}: requests that found their job already queued"
     );

@@ -847,18 +847,15 @@ again for a job it pops before that job's own gates have landed
 waits the same way. There is no drain-time sweep left that walks standing
 demand on a timer; when the agenda drains, `drain` serves queued requests and
 `settle_quiescent_waits` only arbitrates facts that are already quiescent over quiesced ground — it starts
-nothing. A chain whose producer failed silently (a failed run concludes
-nothing and leaves no record, so nothing else will ever ask for it again) is
-the one case demand-at-record cannot reach on its own; `demand_producer_if_needed`
-calls `revive_blocked_chain` to walk a blocked job's own wait chain for the
-first never-run producer and demand it, each time something re-demands that
-blocked job. The loop ends only when nothing more can be demanded: `Resolved`
+nothing. Demanding a blocked job starts nothing either: its own standing waits
+wake it, and every wait it stands on demanded its producer when it was
+recorded. The loop ends only when nothing more can be demanded: `Resolved`
 (no waiters), or `Unresolved { waits }` (blocked facts with no mapped
 producer). A job that returns an error ends the loop as `Fatal { job }`
 instead.
 
-Standing waits come from a `HashMap`, but the dependency index does not guess
-their identity. `DependencyIndex::unresolved` uses the same typed semantic
+Standing waits are kept in the order they were recorded, and the dependency
+index does not guess their identity. `DependencyIndex::unresolved` uses the same typed semantic
 context as the other fact boundaries. Producer pokes and
 the terminal `Unresolved` result therefore inherit one structural order across
 opposite type-mint histories. This inventory is only materialized at the
@@ -1066,8 +1063,11 @@ the wait is recorded (completion, `park_on_gates`, `pop_runnable`). The engine
 answers which job waits on which from those stored edges: `waits_reach(from,
 to)`, whether `from` waits on `to` directly or through the jobs it waits on, and
 `Groups::wait_path`, the jobs on such a path (see *Groups*). A wait whose
-fact has no single producer blocks and carries no edge. `revive_blocked_chain`
-walks the same edges.
+fact has no single producer blocks and carries no edge. The waits are only ever
+walked, never looked up by fact, so `StandingWaits` is a list in recorded order
+with no index; building one debug-asserts that no wait appears twice, and the
+pop's park builds its waits from `OrderedSet`s so the one fact it can name
+twice merges in order.
 
 A wait names who answers it (`Answerer`): a job (`Job`, an edge of the wait
 graph), an owner outside the jobs (`External`, a product the pull driver
@@ -1105,10 +1105,13 @@ needs the dead wait. Every candidate is judged before any starts, so one start
 never makes another's edge live. Nothing is scanned: the candidates are the
 `moved` jobs, filtered by `blocked` and not queued.
 
-**Aftermath of a drain.** Two debug assertions check what a drain leaves, over
+**Aftermath of a drain.** Three debug assertions check what a drain leaves, over
 the blocked jobs only. At each silent drain no blocked, unqueued job has every
 standing wait met (`assert_no_ready_job_is_asleep`): such a job was never woken
-and nothing will wake it. At the end of a drive every blocked job is listed in
+and nothing will wake it. No blocked job stands on a producer that never ran
+and is not queued (`assert_no_blocked_job_stands_on_an_unstarted_producer`):
+recording a wait demands its producer, and nothing takes a demanded producer
+off the agenda without running it. At the end of a drive every blocked job is listed in
 the waiter index (`assert_every_blocked_job_is_waited`), so `unresolved` can
 name what each waits on.
 

@@ -19,7 +19,8 @@ described in full in `.agent/docs/fact-engine.md`.
   still move them. `start_dead_waiters_ordered` is the drain's one decision
   about deadness: it starts each blocked, unqueued job whose ground moved and
   that stands on a dead wait. `unheld_waits` answers which of a popped job's
-  standing waits do not hold for it. `assert_no_ready_job_is_asleep` and
+  standing waits do not hold for it. `assert_no_ready_job_is_asleep`,
+  `assert_no_blocked_job_stands_on_an_unstarted_producer` and
   `assert_every_blocked_job_is_waited` are the debug checks of what a drain
   leaves.
   `DriveOutcome`, `FatalError`, `WorkStart` and `WorkStartTally` are the
@@ -36,7 +37,8 @@ described in full in `.agent/docs/fact-engine.md`.
   reverse indexes from a fact use to its readers and waiters. It answers `waits_reach` over the
   waits' answering jobs.
 - `waits`: `StandingWaits`, the waits that stopped one run, each with the job
-  the client names as its answerer (or none).
+  the client names as its answerer (or none), kept in the order they were
+  recorded and never indexed.
 - `groups`: `Groups<J>`, the jobs whose answers conclude together. A group forms
   when `Scheduler::partners` finds a producer waiting on its reader, from the
   reader, the producer and every job on the wait path (an existing group is one
