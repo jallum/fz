@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T16:46:10Z",
+  "close_reason": "merged in #1202",
   "created": "2026-11-30T03:45:25Z",
   "description": "Projecting the tail of list(a | b) minus list(a) and list(b) admits [] even though both atoms must occur. Keep head and tail correlated across intersections, subtraction and disjunction. Verify the kernel contract and its compiler callers.",
   "id": "fz-sc8.373",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Preserve list subtraction when projecting cell tails",
   "type": "bug",
-  "updated_at": "2026-11-30T04:09:24Z"
+  "updated_at": "2026-11-30T16:46:10Z"
 }
