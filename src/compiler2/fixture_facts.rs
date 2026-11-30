@@ -329,7 +329,7 @@ fn stable_var_label(world: &World, var_id: u32) -> String {
     let Some((fn_id, position)) = decode_closure_surface_var(TypeVarId(var_id)) else {
         return bare();
     };
-    let function = FunctionId::from_fn_id(fn_id);
+    let function = FunctionId::from_closure_target(fn_id);
     let Some(function_ref) = world.try_function_ref(function) else {
         return bare();
     };

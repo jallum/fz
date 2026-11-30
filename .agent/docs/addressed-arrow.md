@@ -10,7 +10,7 @@ identity *is* the canonical form, and there is no separate normalization pass.
 
 The pieces, and what each owns:
 
-- `types/addressed.rs` — the address vocabulary (`AddrStep`), the var-id
+- `crates/fz-types/src/kernel/addressed.rs` — the address vocabulary (`AddrStep`), the var-id
   partition (`ADDRESS_TAG`), and the addressing builders (`address_arrow`,
   `address_inputs`, `own_surface`). This is the construction machinery.
 - `identity.rs` — `ActivationKey { root, function, arrow: Ty, entry }`. Dispatch
@@ -21,7 +21,7 @@ The pieces, and what each owns:
   binder, emitting params/result/bounds all in the address frame.
 - `contract.rs` — `ContractArrow { arrow, bounds }`: one interned arrow plus an
   address-keyed bounds sidecar.
-- `types/arrow_match.rs` — `match_arrow`, the trichotomy calculator that decides
+- `crates/fz-types/src/kernel/arrow_match.rs` — `match_arrow`, the trichotomy calculator that decides
   contract application. This is the authority for every *compatibility* question.
 
 ## A variable is a structural address
@@ -210,7 +210,7 @@ apart.
 Every address in a signature is its own interned `Ty`; the arrow sits on top.
 Because each slot is a real interned type, matching a contract against a
 less-structured activation is a plain type question, answered by
-`Types::match_arrow` (`types/arrow_match.rs`). It returns `ArrowMatch`:
+`Types::match_arrow` (`crates/fz-types/src/kernel/arrow_match.rs`). It returns `ArrowMatch`:
 
 - `Known { params, result }` — every bound variable is grounded; the
   instantiated result is a runtime fact.

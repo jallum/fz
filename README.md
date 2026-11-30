@@ -489,10 +489,10 @@ source code
 One compiler2 source and semantic fact model, product-keyed artifacts for the
 runtime handoff. The ways to run it must agree at the observable boundary.
 
-The type stack is split by ownership. `src/compiler2/types/` owns compiler2's
-interned set-theoretic lattice, `src/compiler2/type_expr.rs` turns source type
-syntax into compiler2 facts, and compiler2 derives ABI, backend, and native
-artifacts from those facts by named demand.
+The `fz-types` workspace crate owns the interned set-theoretic type system.
+Each compiler `World` owns one `Types` instance. Source type resolution,
+dispatch demand discovery, and backend lowering live in the compiler. Run
+`cargo test -p fz-types` to exercise the type system on its own.
 
 ### Looking inside the compiler
 

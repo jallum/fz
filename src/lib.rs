@@ -7,10 +7,10 @@ mod exec;
 mod execution_ready;
 mod extern_contract;
 mod fast_hash;
-mod finite_set;
+use fz_types::finite_set;
 mod function_surface;
 mod fz_ir;
-pub mod ground_value;
+pub use fz_types::ground_value;
 mod ir_codegen;
 mod ir_dce;
 mod ir_interp;
@@ -21,7 +21,7 @@ mod runtime_type_predicate;
 mod source;
 mod telemetry;
 mod type_expr;
-pub mod types;
+pub use fz_types::types;
 
 pub use function_surface::FunctionSurface;
 /// Causal replay over a public telemetry log (fz-kdt.34.6). Re-exported at the

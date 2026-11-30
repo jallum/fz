@@ -122,7 +122,7 @@ fn canon_is_faithful_over_the_full_arena_of_both_target_fixtures() {
         let name = settled.fixture_path().to_string();
         let world = settled.world();
         let types = world.types();
-        let labels = |fn_id| function_label(world, FunctionId::from_fn_id(fn_id));
+        let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
         let mut canon = TyCanon::new(&labels);
 
         let arena = types.interned_tys();
@@ -232,7 +232,7 @@ fn canon_distinguishes_the_three_list_forms_display_conflates() {
     };
     let world = compiler.world();
     let types = world.types();
-    let labels = |fn_id| function_label(world, FunctionId::from_fn_id(fn_id));
+    let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     let mut canon = TyCanon::new(&labels);
 
     assert_eq!(
@@ -717,7 +717,7 @@ mod carrier_canon_tests {
             tys: Box::new([int]),
             reprs: Box::new([AbiValueRepr::ValueRef]),
         };
-        let labels = |fn_id| function_label(&world, FunctionId::from_fn_id(fn_id));
+        let labels = |fn_id| function_label(&world, FunctionId::from_closure_target(fn_id));
         ProgramCanon::new(&world, TyCanon::new(&labels)).layout(&layout)
     }
 

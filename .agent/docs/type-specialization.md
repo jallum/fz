@@ -513,7 +513,7 @@ flap a caller's return: re-derivations join upward and equal joins are quiet.
 
 A function that wraps its argument and calls itself (`f(x) = f({x})`) hands the
 analysis a type one level deeper on every pass. `Types::clash_fold(old, new)`
-(`types/clash.rs`) is the widening that ends it, the clash rule of Van Hentenryck,
+(`crates/fz-types/src/kernel/clash.rs`) is the widening that ends it, the clash rule of Van Hentenryck,
 Cortesi and Le Charlier (PLDI'94): compare the previous iterate with the new one
 slot by slot, and turn the slot that gained a constructor one of its own
 ancestors already has into a back edge to that ancestor. The answer is a
@@ -548,7 +548,7 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
 - A recursive type met on the walk is its own fixpoint: the walk enters only a
   node's other members and judges growth on them. A recursive member never
   absorbs a neighbour, because a tuple slot gathers members from every
-  rectangle (`types/clash.rs`).
+  rectangle (`crates/fz-types/src/kernel/clash.rs`).
 - A recursive member in a slot is still judged against the ancestors by the
   containment rule above: a return whose every round wraps the previous
   recursive return (`escape` of a nested tuple and list) ends at one recursive

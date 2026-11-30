@@ -3064,7 +3064,7 @@ mod wait_frame_tests {
         ProductKey::CallableConstruction(TransportPosition::ExecutableReturn {
             executable: ExecutableSymbol {
                 activation: ActivationSymbol {
-                    function: types.test_function(id),
+                    function: crate::compiler2::identity::test_function(types, id),
                     arrow,
                     entry: None,
                 },
@@ -3496,7 +3496,7 @@ mod wait_frame_tests {
         let key = ProductKey::CallableConstruction(TransportPosition::ExecutableReturn {
             executable: ExecutableSymbol {
                 activation: ActivationSymbol {
-                    function: types.test_function(91),
+                    function: crate::compiler2::identity::test_function(&mut types, 91),
                     arrow,
                     entry: None,
                 },

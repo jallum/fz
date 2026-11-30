@@ -74,7 +74,7 @@ use super::world::World;
 
 /// The canonical external form of one root's `BackendProgram`.
 pub(crate) fn canon_backend_program(world: &World, program: &BackendProgram) -> String {
-    let labels = |fn_id| function_label(world, FunctionId::from_fn_id(fn_id));
+    let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     ProgramCanon::new(world, TyCanon::new(&labels)).render(program)
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn canon_runtime_demand_fact(
     executable: &ExecutableKey,
     demand: &ExecutableRuntimeDemand,
 ) -> String {
-    let labels = |fn_id| function_label(world, FunctionId::from_fn_id(fn_id));
+    let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     let mut canon = ProgramCanon::new(world, TyCanon::new(&labels));
     let mut out = vec![canon.executable_key(executable)];
     out.extend(canon.runtime_demand(demand));
@@ -93,7 +93,7 @@ pub(crate) fn canon_runtime_demand_fact(
 
 #[cfg(test)]
 pub(crate) fn canon_executable_key(world: &World, executable: &ExecutableKey) -> String {
-    let labels = |fn_id| function_label(world, FunctionId::from_fn_id(fn_id));
+    let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     ProgramCanon::new(world, TyCanon::new(&labels)).executable_key(executable)
 }
 /// Canonical display numbers indexed by consumer-local wrapper ordinal.
@@ -102,7 +102,7 @@ pub(crate) fn canon_executable_key(world: &World, executable: &ExecutableKey) ->
 /// against canonical dump labels.
 #[cfg(test)]
 pub(crate) fn canonical_wrapper_numbers(world: &World, program: &BackendProgram) -> Vec<usize> {
-    let labels = |fn_id| function_label(world, FunctionId::from_fn_id(fn_id));
+    let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     let mut canon = ProgramCanon::new(world, TyCanon::new(&labels));
     inverse(&canon.wrapper_order(program))
 }
@@ -115,7 +115,7 @@ pub(crate) fn function_label(world: &World, function: FunctionId) -> String {
 #[cfg(test)]
 fn stable_closure_alpha_label(world: &World, id: TypeVarId) -> Option<String> {
     let (fn_id, position) = decode_closure_surface_var(id)?;
-    let function = FunctionId::from_fn_id(fn_id);
+    let function = FunctionId::from_closure_target(fn_id);
     let arity = world.try_function_ref(function)?.arity;
     let slot = match position {
         ClosureSurfacePos::Arg(position) if (position as usize) < arity => format!("arg{position}"),
@@ -227,7 +227,7 @@ impl<'a> ProgramCanon<'a> {
     }
 
     fn formula_sort_key(&self, render: impl FnOnce(&mut ProgramCanon<'_>) -> String) -> String {
-        let labels = |fn_id| function_label(self.world, FunctionId::from_fn_id(fn_id));
+        let labels = |fn_id| function_label(self.world, FunctionId::from_closure_target(fn_id));
         #[cfg(test)]
         let tyc = TyCanon::alpha_normalized(&labels);
         #[cfg(not(test))]

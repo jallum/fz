@@ -2089,9 +2089,10 @@ fn eval_steps<T: Telemetry + ?Sized>(
                 construction,
             } => {
                 if construction.is_none() {
-                    unsafe { &*runtime.cur_proc() }
-                        .node
-                        .register_closure_denotation(function.denotation(), types.callable_source_origin(*function));
+                    unsafe { &*runtime.cur_proc() }.node.register_closure_denotation(
+                        function.denotation(),
+                        types.callable_source_origin((*function).into()),
+                    );
                 }
                 let bound = if let Some(construction) = construction {
                     construction_callable_value(runtime.cur_proc(), program, construction, types, &[])?
@@ -2126,9 +2127,10 @@ fn eval_steps<T: Telemetry + ?Sized>(
                     }
                 }
                 if construction.is_none() {
-                    unsafe { &*runtime.cur_proc() }
-                        .node
-                        .register_closure_denotation(function.denotation(), types.callable_source_origin(*function));
+                    unsafe { &*runtime.cur_proc() }.node.register_closure_denotation(
+                        function.denotation(),
+                        types.callable_source_origin((*function).into()),
+                    );
                 }
                 let bound = if let Some(construction) = construction {
                     let wrapper = construction_wrapper_for_identity(program, construction, types).ok_or_else(|| {

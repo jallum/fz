@@ -1,9 +1,23 @@
 # Type World
 
-The compiler owns its own set-theoretic type kernel. A `Ty` is an interned integer
+The workspace crate `crates/fz-types` owns the set-theoretic type kernel. A `Ty` is an interned integer
 id, and one `Types` instance — held by `World` — is the single authority that mints
 and interprets those ids. This is what makes type comparison cheap enough that the
 fact engine can detect change by value equality instead of hashing.
+
+## Crate contract
+
+The compiler supplies resolved module names, immutable callable denotations,
+and structural dispatch demand. The crate owns the operations on those inputs,
+including activation-arrow construction and collapse. It returns handles,
+semantic comparisons, projection results, and runtime predicate descriptions.
+The compiler owns discovery of demand, reading live runtime values, and fact
+publication. The kernel has no dependency on the compiler or fact engine.
+
+Kernel unit tests may inspect descriptors and count interner work. The public
+contract tests in `crates/fz-types/tests/contract.rs` exercise handle identity
+and canonical rendering through a downstream caller's imports. The compiler's
+dev-dependency enables `test-support` for its cross-layer assertions.
 
 ## Representation, not naming
 
@@ -52,7 +66,7 @@ and confirmed by comparing against the arena. The structural kernel (`dnf`,
 
 A `Ty`'s descriptor never changes, so the facts that follow from the descriptor and
 its children's facts are computed once, in `Types::intern` (for the members of a
-recursive type, as a least fixpoint over the cluster), into one byte per type (`types/attrs.rs`, read through
+recursive type, as a least fixpoint over the cluster), into one byte per type (`crates/fz-types/src/kernel/attrs.rs`, read through
 `TyCtx::attrs`): `has_vars`, `has_open_vars`, `mentions_closure_literal`,
 `path_free` (no list, callable or variable at any depth, so no structural address
 is minted below it), `literal_blind` and `recursive` (a member of a recursive type
@@ -62,14 +76,14 @@ its children's attributes only; world state such as closure registration never
 feeds one, because it would go stale where the descriptor does not.
 
 A walker that maps a `Ty` to a value memoizes per handle in a `TyMemo`
-(`types/memo.rs`, used through `Types::memoized`): `value_lane_repr`,
-`structural_surface`, `runtime_reading`, `widen_literals` and the transport
-layer's `whole_value_lanes`. A walker that only reads children visits each
+(`crates/fz-types/src/kernel/memo.rs`, used through `Types::memoized`): `value_lane_repr`,
+`structural_surface`, `runtime_reading` and `widen_literals`. The transport
+layer memoizes its own whole-value lane counts in `World`. A walker that only reads children visits each
 handle once (`Types::reachable`). Every walk over a descriptor's child types asks
-`Descr::children` / `Descr::map_children` (`types/children.rs`), which name each
+`Descr::children` / `Descr::map_children` (`crates/fz-types/src/kernel/children.rs`), which name each
 child with its `ChildRole`, so no walker restates the five axes. The cost of
 a walk over a type that shares its parts, such as `{t, t}` nested k deep, is k
-handles, not 2^k leaves; `types/walker_cost_test.rs` pins it as descriptor reads.
+handles, not 2^k leaves; `crates/fz-types/src/kernel/walker_cost_test.rs` pins it as descriptor reads.
 A walker that depends on context asks the attribute first and returns its input
 when nothing below can matter (`convergence_class_at` on a `path_free` type).
 `collect_protocol_domain_obligations` still walks positive signatures only, by its

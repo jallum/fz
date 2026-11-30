@@ -1,0 +1,15 @@
+[package]
+name = "fz-types"
+version = "0.1.0"
+edition = "2024"
+
+[lints]
+workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+fz-runtime = { path = "../../runtime" }
+foldhash = "0.2"
+hashbrown = { version = "0.17.1", default-features = false }

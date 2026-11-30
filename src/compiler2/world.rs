@@ -76,7 +76,7 @@ use super::transport::{
     TransportStore,
 };
 use super::typedef::{TypeDef, TypeDefMap};
-use super::types::clash::ClashFold;
+use super::types::ClashFold;
 use super::types::{ClosureTarget, KeyDemand, MapKey, Ty, Types};
 use super::work_start::{WorkLedger, WorkStartReason, WorkStartTally};
 use crate::ir_interp::AnyValue as RuntimeValue;
@@ -227,6 +227,7 @@ pub struct World {
     macro_expansions: HashMap<MacroInvocationKey, MemoizedMacroExpansion>,
     namespaces: NamespaceStore,
     types: Types,
+    pub(super) whole_value_lane_counts: HashMap<Ty, usize>,
     transport: TransportStore,
     runtime_prelude: SourceOwner,
     /// Additional user-surface preludes scoped in over the runtime prelude, in
@@ -449,6 +450,7 @@ impl World {
             macro_expansions: HashMap::default(),
             namespaces: NamespaceStore::new(),
             types,
+            whole_value_lane_counts: HashMap::default(),
             transport,
             runtime_prelude,
             extra_preludes: Vec::new(),
@@ -1503,8 +1505,10 @@ impl World {
     /// literal can name it. The function interner owns uniqueness, not a scan of
     /// rendered callable labels.
     fn share_callable_origin(&mut self, id: FunctionId) {
-        self.types
-            .define_callable_origin(ClosureTarget(id.as_u32()), self.functions.shared_reference_for(id));
+        self.types.define_callable_origin(
+            ClosureTarget(id.as_u32()),
+            std::sync::Arc::clone(&self.functions.reference_for(id).denotation),
+        );
     }
 
     /// Holds a `@type` declaration's unresolved decl — parsed body plus the

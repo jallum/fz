@@ -63,7 +63,7 @@ pub mod transport;
 mod transport_relation_incremental_test;
 mod type_expr;
 mod typedef;
-mod types;
+use fz_types as types;
 mod value_map;
 mod value_set;
 mod value_sources;
@@ -134,6 +134,7 @@ pub use world::World;
 pub(crate) use world::{JobCompletion, JobRetirement, RetirementGround};
 
 #[cfg(test)]
+#[path = "../../crates/fz-types/tests/support/allocation_probe.rs"]
 pub(crate) mod allocation_probe;
 #[cfg(test)]
 mod artifact_test;
@@ -209,3 +210,6 @@ mod type_expr_test;
 mod work_start_reason_test;
 #[cfg(test)]
 mod world_test;
+
+#[cfg(test)]
+mod type_world_test;

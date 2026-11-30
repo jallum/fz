@@ -1034,7 +1034,7 @@ time.
 
 A map literal whose keys are all ground literals, or that has one entry, is
 sorted by the compiler, not the runtime. `entries_in_key_order`
-(`src/ground_value.rs`) is the one function that answers a literal's
+(`crates/fz-types/src/ground_value.rs`) is the one function that answers a literal's
 compile-time order, and it is the runtime's strict key order
 (`TermComparator::key_order`): every integer before every float, integers by
 value, floats by IEEE total order (`-0.0` before `0.0`, `1` and `1.0` two

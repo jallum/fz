@@ -24400,7 +24400,7 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
         // (`canon_test`'s display hole), and those two are DISJOINT rather than
         // a ladder. `TyCanon` is the comparand the `--dump backend=` keys and
         // the corpus census both read, so the gate reads what they read.
-        let labels = |fn_id| crate::compiler2::canon::function_label(world, FunctionId::from_fn_id(fn_id));
+        let labels = |fn_id| crate::compiler2::canon::function_label(world, FunctionId::from_closure_target(fn_id));
         let mut canon = crate::compiler2::TyCanon::new(&labels);
         let mut columns_by_function: HashMap<crate::compiler2::FunctionId, Vec<Vec<String>>> = HashMap::default();
         for executable in program.executables() {

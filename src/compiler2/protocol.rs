@@ -10,25 +10,8 @@
 use crate::fast_hash::HashMap;
 
 use super::identity::{FunctionId, ModuleId};
-use crate::modules::identity::ModuleName;
 
-/// Current resolved identity for a protocol-domain contract obligation.
-///
-/// Protocol domains are type markers, not source provenance or implementer
-/// sets. The marker is the opaque tag minted for `Protocol.t(...)` in resolved
-/// `Ty` values; contract enforcement uses this key only to tell whether an
-/// arrow still needs protocol-domain validation before it can participate in
-/// structural `spec/violation` checks.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ProtocolDomainObligation {
-    protocol: ModuleName,
-}
-
-impl ProtocolDomainObligation {
-    pub(crate) fn from_protocol(protocol: ModuleName) -> Self {
-        Self { protocol }
-    }
-}
+pub use fz_types::ProtocolDomainObligation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ProtocolCallback {

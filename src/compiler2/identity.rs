@@ -57,6 +57,11 @@ impl FunctionId {
         Self(raw)
     }
 
+    /// Recover the compiler identity for a closure target in this world.
+    pub(crate) fn from_closure_target(target: ClosureTarget) -> Self {
+        Self(target.0)
+    }
+
     /// Convert an IR-layer `FnId` to a `FunctionId`. These carry the same raw
     /// index: compiler2 assigns `FunctionId` values and the IR layer stores
     /// them verbatim as `FnId`. Only use this at the interpreter/backend
@@ -66,11 +71,16 @@ impl FunctionId {
     }
 }
 
-/// Recover a `FunctionId` from a `ClosureTarget` whose `u32` was produced by
-/// `function.as_u32()`. This is a typed round-trip for use within compiler2
-/// jobs — not a free constructor.
-pub(crate) fn function_id_of_closure_target(ct: ClosureTarget) -> FunctionId {
-    FunctionId(ct.0)
+impl From<FunctionId> for ClosureTarget {
+    fn from(id: FunctionId) -> Self {
+        Self(id.as_u32())
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_function(types: &mut super::Types, coordinate: u32) -> FunctionId {
+    types.define_test_callable(ClosureTarget(coordinate), &format!("fn{coordinate}"), 0);
+    FunctionId::from_coordinate(coordinate)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -131,17 +141,7 @@ impl ActivationKey {
     /// single mint shared by
     /// `World::canonical_activation_key` and every other key-construction site.
     pub fn from_inputs(root: RootId, function: FunctionId, inputs: &[Ty], types: &mut super::types::Types) -> Self {
-        debug_assert!(
-            !types.has_empty_argument(inputs),
-            "an activation cannot be keyed by an input no value inhabits"
-        );
-        let mut addressed = inputs.to_vec();
-        types.address_inputs(&mut addressed);
-        // The result slot is the addressed result var `r0` — "return not yet
-        // known", an unknown to resolve — NOT `none()` (⊥). `none`, like `any`,
-        // must be earned, never a fallback for an unknown (fz-f98.14.10.1).
-        let result = types.result_alpha();
-        let arrow = types.arrow_owned(addressed, result);
+        let arrow = types.activation_arrow(inputs);
         Self {
             root,
             function,

@@ -101,7 +101,7 @@ fn a_nested_source_union_retains_both_environments_of_the_same_function() {
                             .is_some_and(|capture| {
                                 compiler
                                     .world()
-                                    .function_ref(super::identity::function_id_of_closure_target(capture.target))
+                                    .function_ref(super::identity::FunctionId::from_closure_target(capture.target))
                                     .is_named("mailbox")
                             })
                 })

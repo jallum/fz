@@ -26,7 +26,7 @@ use super::super::body::{
 use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
-use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised, function_id_of_closure_target};
+use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
@@ -3070,7 +3070,7 @@ fn resolve_closure_call(
             continue;
         };
         named_concrete_target = true;
-        let function = function_id_of_closure_target(closure.target);
+        let function = FunctionId::from_closure_target(closure.target);
 
         // The ARGUMENT the callsite sends decides the target, and nothing
         // narrows it here (fz-kdt.132). A closure clause's arrow parameters are

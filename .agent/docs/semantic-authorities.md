@@ -177,7 +177,7 @@ the result takes the sign of the dividend, and its float lanes are a CALL rather
 than an instruction because Cranelift has no `frem`: the real
 `fz_op_rem_{if,fi,ff}` exports retain that one fmod-backed call on native paths.
 
-**Runtime type tests** — owner `RuntimeTestAxis` (`src/runtime_type_predicate.rs`),
+**Runtime type tests** — owner `RuntimeTestAxis` (`crates/fz-types/src/predicate.rs`),
 one axis table with three lowerings that must each be taught, and the design we
 want everywhere. The claim held under audit, with one hole: an axis is a
 question about a language VALUE, not a storage kind, and a binary has two
