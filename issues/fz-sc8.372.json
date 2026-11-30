@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T03:05:57Z",
+  "description": "Owner: BH. DEFERRED, not dropped: the user said 'well, in that case, let's not do C yet.' (relayed by BH, 2026-11-29) after seeing the pricing; option A (a head slot in ConsSig) is built first under fz-sc8.351. Blocked by fz-9zq.47 (the graph-walking fold paper), placed at the end of the epic.\nIdea: lists as mu X. [] | cons(x, X) (CDuce-style).\nGates (fz-probes/s351c/paper.md): fz-9zq.47's fold fixed, a linear union of a literal chain with its list type, and a measured prototype.\nDone when: on a prototype branch (never merged as-is), the probes, r1, 01860, the distiller and the corpus are measured for interning, convergence, keys and the literal-union case, with option A on the same axes; a decision page for the user follows.\nPricing record (BH, counters and tuple stand-ins; C not built): simple loops fold to mu; 75/148 distiller list ascents change a list's type and today's fold fires on 0/75; r1 gave no result in 120 s under tuple-cons vs 23 s today; interning estimated +8% (distiller) to +74% (02060); a literal unioned with a wider list type is 2^n; C removes ~775 lines and adds 450-770. Elixir's checker, Dialyzer and the BEAM compiler all merge list elements.",
+  "id": "fz-sc8.372",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "Prototype lists as a recursive cons type, measured against the head slot",
+  "type": "task",
+  "updated_at": "2026-11-30T03:05:57Z"
+}
