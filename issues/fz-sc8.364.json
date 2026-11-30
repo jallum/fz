@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T01:46:01Z",
+  "close_reason": "Superseded: the user cut the BEAM-gap page to the lead charts and sections 1-4; sections 5-8 (incl. section 7) are dropped, so there is nothing to re-annotate or bisect.",
   "created": "2026-11-30T00:48:22Z",
   "description": "Owner: Make Distiller Fast. The user chose to publish the refreshed BEAM-gap page now with section 7 to follow (authorized deferral, 2026-11-29, relayed by MDF). Section 7 currently shows d512adf88's code under a note saying so; section 8 already has 5618e5982's exact counts for the same units. Page: https://claude.ai/artifact/4JyVHKjbDBw1bzRDu17PZd. Done when section 7 is re-annotated at the current develop. Optional, same ticket: bisect what the page lists as not attributed in d512adf88..5618e5982 (the per-value return_lanes run and val's frame around number going away; the key's view becoming a share; string byte -3; digit +3, the only exact unit that rose), and which of #1149/#1152/#1126/#1181 removed which struct site (inferred from commit titles, not bisected).",
   "id": "fz-sc8.364",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "Re-annotate section 7 (machine code by area) of the BEAM-gap page at 5618e5982",
   "type": "task",
-  "updated_at": "2026-11-30T00:48:22Z"
+  "updated_at": "2026-11-30T01:46:01Z"
 }
