@@ -12,6 +12,11 @@
 //! an integer, float or reference names its slot, as the runtime's
 //! `read_struct_field_ref` answers it; every other kind is its word under its
 //! kind.
+//!
+//! `answer` is the one place a lane decides what a container's value answers:
+//! a struct field, a tuple field and a list cell's head (`list_cell::read_head`)
+//! all load their word and kind and answer through it, and each hands the
+//! reference lane the address of its own slot.
 
 use super::clif::{address_field, payload_field, word_at};
 use super::list_cell::ref_at_slot;
@@ -46,7 +51,7 @@ pub(super) enum FieldAt {
     Run(ir::Value),
 }
 
-fn needs_kind(lane: ValueLane) -> bool {
+pub(super) fn needs_kind(lane: ValueLane) -> bool {
     matches!(lane, ValueLane::Stored | ValueLane::Word | ValueLane::Reference)
 }
 
@@ -93,7 +98,7 @@ pub(super) fn read<C: FieldReader>(
     match count {
         FieldCount::Known(fields) => body.with_builder(|b| {
             let field = load(b, object_ref, KindsAt::Fixed(fields), FieldAt::Const(index), lane);
-            answer(b, object_ref, index, lane, field)
+            answer(b, lane, field, |b| slot_in_struct(b, object_ref, index))
         }),
         FieldCount::TupleHeader => read_by_header(body, object_ref, index, lane),
     }
@@ -107,9 +112,14 @@ pub(super) enum KindsAt {
 }
 
 /// The field's word, and its kind byte when the lane needs it.
-struct Loaded {
-    word: ir::Value,
-    kind: Option<ir::Value>,
+pub(super) struct Loaded {
+    pub(super) word: ir::Value,
+    pub(super) kind: Option<ir::Value>,
+}
+
+fn slot_in_struct(b: &mut FunctionBuilder<'_>, object_ref: ir::Value, index: usize) -> ir::Value {
+    let payload = payload_field(b, object_ref);
+    b.ins().iadd_imm_u(payload, SlotLayout::slot_offset(index) as i64)
 }
 
 fn load(b: &mut FunctionBuilder<'_>, object_ref: ir::Value, kinds: KindsAt, at: FieldAt, lane: ValueLane) -> Loaded {
@@ -139,12 +149,14 @@ fn load(b: &mut FunctionBuilder<'_>, object_ref: ir::Value, kinds: KindsAt, at: 
     Loaded { word, kind }
 }
 
-fn answer(
+/// What a container's value answers in `lane`, given what was loaded. Only
+/// the reference lane needs the address of the value's slot, so `slot` runs
+/// for that lane alone.
+pub(super) fn answer(
     b: &mut FunctionBuilder<'_>,
-    object_ref: ir::Value,
-    index: usize,
     lane: ValueLane,
     field: Loaded,
+    slot: impl FnOnce(&mut FunctionBuilder<'_>) -> ir::Value,
 ) -> LowerOut {
     let Loaded { word, kind } = field;
     match lane {
@@ -163,8 +175,7 @@ fn answer(
             LowerOut::ValueRefWord(heap_ref_of_stored(b, word, kind.expect("a word lane reads the kind")))
         }
         ValueLane::Reference => {
-            let payload = payload_field(b, object_ref);
-            let slot = b.ins().iadd_imm_u(payload, SlotLayout::slot_offset(index) as i64);
+            let slot = slot(b);
             LowerOut::ValueRefWord(ref_at_slot(
                 b,
                 slot,
@@ -284,7 +295,7 @@ fn read_after(
     lane: ValueLane,
 ) -> Vec<BlockArg> {
     let field = load(b, object_ref, KindsAt::After(arity), FieldAt::Const(index), lane);
-    match answer(b, object_ref, index, lane, field) {
+    match answer(b, lane, field, |b| slot_in_struct(b, object_ref, index)) {
         LowerOut::Strict(CodegenValue::Stored { word, kind }) => vec![BlockArg::Value(word), BlockArg::Value(kind)],
         LowerOut::ValueRefWord(word) => vec![BlockArg::Value(word)],
         _ => unreachable!("a header read answers a stored value or a ref word"),

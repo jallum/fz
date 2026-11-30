@@ -11,6 +11,7 @@ use super::construction::{
     AlignedSegment, aligned_segments, descriptor_spec, emit_aligned_construction, emit_append,
     starts_with_unsized_binary,
 };
+use super::list_cell;
 use super::map_literal::lower_make_map;
 use super::recipe::{Emitted, emit_box, emit_cell, emit_in_body, emit_slice};
 use super::repr::ExternLane;
@@ -598,7 +599,8 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
     let v: LowerOut = match prim {
         Prim::ListHead(c) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
-            LowerOut::ValueRefWord(body.list_head(list_ref))
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            list_cell::read_head(body, list_ref, lane)
         }
         Prim::ListTail(c) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
@@ -1473,14 +1475,6 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             };
             Ok(struct_field::read(body, object, count, *index as usize, lane))
         }
-        Prim::ListHead(c) if ty_is_int(t, value_types, dest_var) => {
-            let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
-            Ok(LowerOut::RawI64(body.list_head_int(list_ref)))
-        }
-        Prim::ListHead(c) if ty_is_float(t, value_types, dest_var) => {
-            let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
-            Ok(LowerOut::RawF64(body.list_head_float(list_ref)))
-        }
         Prim::ListHead(..)
         | Prim::ListTail(..)
         | Prim::MakeList(..)
@@ -1722,7 +1716,10 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
 
     fn list_head(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
         let list_ref = self.body.value_as_any_ref(value);
-        Ok(CodegenValue::AnyRef(self.body.list_head(list_ref)))
+        let LowerOut::ValueRefWord(head) = list_cell::read_head(self.body, list_ref, ValueLane::Reference) else {
+            unreachable!("the reference lane answers a ref word")
+        };
+        Ok(CodegenValue::AnyRef(head))
     }
 
     fn closure_code(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {

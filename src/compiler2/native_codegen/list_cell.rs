@@ -27,6 +27,9 @@
 //!
 //! A new cell carries no alias bit: only a second holder sets one.
 //!
+//! A head is read in the lane its type travels in (`read_head`), answered by
+//! the same rule as a struct or tuple field (`struct_field::answer`).
+//!
 //! This module is the one home of the cell's layout. Every read and write of
 //! a cell's two words, from here, from cons reuse and from the share barrier,
 //! goes through the functions below.
@@ -34,7 +37,9 @@
 use super::place::emit_place;
 use super::recipe::constant_of;
 use super::runtime_call::{RuntimeCaller, runtime_call1};
+use super::struct_field::{self, Loaded};
 use super::*;
+use crate::types::ValueLane;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
@@ -264,12 +269,27 @@ pub(super) fn tail_of_link(b: &mut FunctionBuilder<'_>, link: ir::Value) -> ir::
     b.ins().bor_imm_u(address, list_kind as i64)
 }
 
-/// The ref word of the head of the cell `list_ref` names.
-pub(super) fn emit_head_ref<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value) -> ir::Value {
+/// The head of the cell `list_ref` names, in `lane`: its word (an `F64` in
+/// the float lane), and its kind from the link's tag bits when the lane needs
+/// one. The lane decides the answer as it does for a struct field; the cell
+/// itself is the slot a reference to a boxed scalar names.
+pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, lane: ValueLane) -> LowerOut {
     caller.with_builder(|b| {
         let cell = cell_address(b, list_ref);
-        let link = load_link(b, cell);
-        head_ref(b, cell, link)
+        let word_ty = if lane == ValueLane::Float {
+            types::F64
+        } else {
+            types::I64
+        };
+        let word = load_head(b, cell, word_ty);
+        let kind = struct_field::needs_kind(lane).then(|| {
+            let link = load_link(b, cell);
+            let shifted = b
+                .ins()
+                .ushr_imm_u(link, i64::from(AnyValueRefPacking::current().tag_shift()));
+            b.ins().band_imm_u(shifted, ((1u64 << TAG_BITS) - 1) as i64)
+        });
+        struct_field::answer(b, lane, Loaded { word, kind }, |_| cell)
     })
 }
 
@@ -310,18 +330,6 @@ pub(super) fn emit_tail_ref<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Valu
         b.seal_block(done);
         b.block_params(done)[0]
     })
-}
-
-/// The ref word of the head of the cell at `cell` whose link is `link`, as
-/// the runtime's head read answers it: a boxed scalar is a reference to the
-/// head word in the cell, any other kind is the head word itself under the
-/// kind the link holds.
-pub(super) fn head_ref(b: &mut FunctionBuilder<'_>, cell: ir::Value, link: ir::Value) -> ir::Value {
-    let packing = AnyValueRefPacking::current();
-    let shifted = b.ins().ushr_imm_u(link, i64::from(packing.tag_shift()));
-    let kind = b.ins().band_imm_u(shifted, ((1u64 << TAG_BITS) - 1) as i64);
-    let word = load_head(b, cell, types::I64);
-    ref_at_slot(b, cell, word, kind)
 }
 
 /// The ref word of the value a container stores at `slot` as `word` of kind
@@ -385,3 +393,7 @@ fn payload_of(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> 
     b.seal_block(joined);
     b.block_params(joined)[0]
 }
+
+#[cfg(test)]
+#[path = "list_cell_test.rs"]
+mod list_cell_test;
