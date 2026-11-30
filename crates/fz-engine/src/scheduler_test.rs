@@ -1861,6 +1861,53 @@ fn compiler2_scheduler_a_concluded_derivation_is_final_while_its_job_waits() {
     );
 }
 
+#[test]
+fn an_omitted_answer_loses_readiness_when_waiting_and_ownership_on_conclusion() {
+    let mut scheduler: Scheduler<TestDerivation, &'static str> = Scheduler::new();
+    let run = |scheduler: &mut Scheduler<TestDerivation, &'static str>, derivations, waits| {
+        scheduler.complete_ordered(&1, CompletionEffects { derivations, waits }, &TestOrder)
+    };
+    let answer = |slot, key, reads| DerivationEffects {
+        publisher: (1, slot),
+        reads,
+        outputs: vec![key],
+        changed: vec![key],
+    };
+    run(
+        &mut scheduler,
+        vec![
+            answer(1, "first", HashSet::default()),
+            answer(2, "second", HashSet::from_iter([current("input")])),
+        ],
+        StandingWaits::default(),
+    );
+    let revision = scheduler.facts().revision(&"second").unwrap();
+    assert!(scheduler.facts().is_settled(&"second"));
+    run(
+        &mut scheduler,
+        vec![answer(1, "first", HashSet::default())],
+        dead_waits([current("gate")]),
+    );
+    assert_eq!(scheduler.facts().revision(&"second"), Some(revision));
+    assert!(
+        !scheduler.facts().is_settled(&"second"),
+        "unreached answer must lose readiness"
+    );
+    assert!(scheduler.facts().is_settled(&"first"));
+    assert!(scheduler.has_dependency_consumers(&"input"));
+    run(
+        &mut scheduler,
+        vec![answer(1, "first", HashSet::default())],
+        StandingWaits::default(),
+    );
+    assert_eq!(scheduler.facts().revision(&"second"), None);
+    assert!(
+        !scheduler.has_dependency_consumers(&"input"),
+        "withdrawal must unsubscribe the absent answer"
+    );
+    assert!(scheduler.facts().is_settled(&"first"));
+}
+
 const UPSTREAM: u32 = 1;
 const JOB_A: u32 = 2;
 const JOB_B: u32 = 3;

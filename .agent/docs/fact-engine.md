@@ -395,7 +395,9 @@ re-listing at derivation grain: `Scheduler::complete_ordered_with_external`
 compares what the job owned before this run (`DependencyIndex::derivations_of`)
 against what it lists this time, and any derivation it owned but did not
 re-emit is unreached — retracted outright if the job concluded, or left
-standing and dirty if the job is still waiting on something else. The scope
+standing and dirty if the job is still waiting on something else. While dirty,
+the omitted answer retains its revision and input subscriptions. Withdrawing it
+on conclusion releases those subscriptions. The scope
 walk's re-derivation of a shorter function list (a definition dropped by a
 rebase upstream) retracts exactly the `Function(f)` derivations it no longer
 reaches, the same way an ordinary job's shrinking output list retracts a fact.
