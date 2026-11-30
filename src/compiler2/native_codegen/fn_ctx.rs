@@ -1202,6 +1202,16 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.ins().bor_imm_u(ptr_payload, tag_word)
     }
 
+    /// The ref of a value the code reaching here has proven is a heap object.
+    /// Only a number is boxed to be given a ref, so a stored pair spells this
+    /// one with no call: its kind over its word.
+    pub(crate) fn proven_object_ref(&mut self, value: CodegenValue) -> ir::Value {
+        match value {
+            CodegenValue::Stored { word, kind } => heap_ref_of_stored(self.b, word, kind),
+            held => self.value_as_any_ref(held),
+        }
+    }
+
     /// Materialize the var's binding as an ABI `AnyValueRef`, reusing a
     /// cached `iconst` for known raw-int constants.
     pub(crate) fn tagged_var(&mut self, var_env: &HashMap<u32, CodegenValue>, var: u32) -> ir::Value {

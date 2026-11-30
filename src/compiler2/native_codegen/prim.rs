@@ -1476,7 +1476,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::TupleField(object, index) => {
             let lane = struct_field::lane_of(t, value_types, dest_var);
             let count = tuple_field_count(t, value_types, *object);
-            let object_ref = body.tagged_var(var_env, object.0);
+            let object_ref = body.proven_object_ref(binding_for_var(var_env, object.0));
             Ok(struct_field::read(body, object_ref, count, *index as usize, lane))
         }
         Prim::ListHead(c) if ty_is_int(t, value_types, dest_var) => {
@@ -1714,25 +1714,25 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
     }
 
     fn schema_id(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let struct_ref = self.body.value_as_any_ref(value);
+        let struct_ref = self.body.proven_object_ref(value);
         let raw = runtime_call1!(self.body, fz_struct_schema_id_ref, [struct_ref]);
         Ok(self.body.b.ins().uextend(types::I64, raw))
     }
 
     fn struct_is_named(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let struct_ref = self.body.value_as_any_ref(value);
+        let struct_ref = self.body.proven_object_ref(value);
         Ok(runtime_condition!(self.body, fz_struct_is_named_ref, [struct_ref]))
     }
 
     fn map_named_schema(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let map_ref = self.body.value_as_any_ref(value);
+        let map_ref = self.body.proven_object_ref(value);
         let process = self.body.process_arg();
         let raw = runtime_call1!(self.body, fz_map_named_schema_ref, [process, map_ref]);
         Ok(self.body.b.ins().uextend(types::I64, raw))
     }
 
     fn tuple_field(&mut self, value: CodegenValue, arity: usize, index: usize) -> Result<CodegenValue, CodegenError> {
-        let struct_ref = self.body.value_as_any_ref(value);
+        let struct_ref = self.body.proven_object_ref(value);
         let [word, kind] =
             struct_field::load_stored(self.body.b, struct_ref, KindsAt::Fixed(arity), FieldAt::Const(index));
         Ok(CodegenValue::Stored { word, kind })

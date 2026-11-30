@@ -524,6 +524,9 @@ Condition-> ValueRef : select true/false atom, then box
 Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word under its kind bits, inline;
                        an int, float or reference is boxed by fz_stored_ref; any other kind is refused by it;
                        a kind known only at run time is one mask test, the runtime call in a cold block
+Stored   -> ValueRef, the value proven a heap object : `proven_object_ref`: its kind over its word, no test
+                       and no call. A tuple field read and the reads a type test makes under its kind
+                       guard take this route
 RawInt/RawF64/RawAtom -> Stored : the word and a constant kind; no box
 ValueRef -> Stored : the ref's payload and kind, read from the ref
 ValueRef -> RawInt/RawF64/RawAtom : unbox via the ref API
