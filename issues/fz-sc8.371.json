@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-30T03:05:35Z",
   "description": "Owner: Elixir Parity. Found by GC during #1197 (fz-9x7.76), proposed by Elixir Parity; board duplicate search found none; the cause verified in the code by the Coordinator. Not blocking #1197 (it uses a named type). Member of fz-fzm (serves precise lib specs); last in it.\nRepro:\n  extern \"fz\" defp f() :: %{\n    allocs: non_neg_integer | :disabled\n  }\ngives error[parse/expected-token]: compiler2 quoted front door does not yet parse KwKey(\"allocs\") at item position. The same map on one line parses.\nCause: src/compiler2/frontdoor.rs collect_balanced_tokens_until (:2526, used by parse_extern_item at :668/:689/:710) opens a nesting level on LParen, LBrack, LBrace and LBitstr but not on Tok::PercentLBrace (%{), so a newline inside %{ ... } ends the type. %Name{ works because its brace is a separate LBrace. The same function serves when-constraint types. The sibling depth walk at :2761 does count PercentLBrace, while :2249 counts only LParen: check both (one question, one implementation).\nDone when: the repro parses, plus the same shape in a when constraint; a fixture or parser test pins both; no other balance-walk omits PercentLBrace (or they share one implementation).",
   "id": "fz-sc8.371",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An extern's map type spans lines, as a @spec's does",
   "type": "bug",
-  "updated_at": "2026-11-30T03:05:35Z"
+  "updated_at": "2026-11-30T03:05:37Z"
 }
