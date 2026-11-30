@@ -95,6 +95,20 @@ impl<'a> Tracer<'a> {
         *root = AnyValueRef::from_raw_word(word).expect("forwarded root ref");
     }
 
+    /// Forward the ref word in `slot` as a root: a continuation frame holds
+    /// each of its refs as the word the code held.
+    ///
+    /// # Safety
+    /// `slot` must be a readable, writable word in a to-space object that holds
+    /// a ref word.
+    #[inline(always)]
+    pub(super) unsafe fn forward_ref_word(&mut self, slot: *mut u64) {
+        let mut root =
+            AnyValueRef::from_raw_word(unsafe { slot.read() }).expect("a continuation ref slot holds a ref word");
+        self.forward_root(&mut root);
+        unsafe { write(slot, root.raw_word()) };
+    }
+
     /// Forward the value stored in `slot`, whose kind is `kind`, and store the
     /// word that results. A slot that holds no heap reference is not touched.
     ///

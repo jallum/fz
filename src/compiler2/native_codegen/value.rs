@@ -4,7 +4,7 @@ use super::*;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{BlockId, Var};
 use crate::types::Types;
-use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
+use cranelift_codegen::ir::{self, InstBuilder, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 use fz_runtime::any_value::{AnyValue, AnyValueRef, AnyValueRefPacking, FALSE_ATOM_ID, TRUE_ATOM_ID, ValueKind};
@@ -69,36 +69,6 @@ pub(crate) enum ClosureCapture {
         word: ir::Value,
         kind: ir::Value,
     },
-}
-
-pub(crate) fn closure_capture_for_var<M: Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    var_env: &HashMap<u32, CodegenValue>,
-    v: u32,
-) -> ClosureCapture {
-    match *var_env.get(&v).expect("unbound closure capture var") {
-        CodegenValue::RawInt(value) => {
-            let raw = if let Some(&n) = body.cache.raw_int_consts.get(&v) {
-                cached_iconst(body.b, body.cache, n)
-            } else {
-                value
-            };
-            ClosureCapture::RawInt(raw)
-        }
-        CodegenValue::RawF64(value) => ClosureCapture::RawF64(value),
-        CodegenValue::RawAtom(value) => ClosureCapture::RawAtom(value),
-        CodegenValue::Stored { word, kind } => ClosureCapture::Stored { word, kind },
-        CodegenValue::Known { payload, kind } if kind == ValueKind::INT => ClosureCapture::RawInt(payload),
-        CodegenValue::Known { payload, kind } if kind == ValueKind::FLOAT => {
-            let raw = body.b.ins().bitcast(types::F64, MemFlagsData::new(), payload);
-            ClosureCapture::RawF64(raw)
-        }
-        CodegenValue::Known { payload, kind } if kind == ValueKind::ATOM => ClosureCapture::RawAtom(payload),
-        _ => {
-            let value_ref = body.tagged_var(var_env, v);
-            ClosureCapture::RefWord(value_ref)
-        }
-    }
 }
 
 pub(crate) fn closure_capture_for_var_as<M: Module>(

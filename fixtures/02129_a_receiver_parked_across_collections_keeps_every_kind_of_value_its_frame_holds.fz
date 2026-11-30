@@ -1,0 +1,55 @@
+#---
+# purpose: a process parked in a receive while its heap is collected resumes with every value its frame held, of whatever kind, and the value the message delivered, whether a clause or the after body runs
+# kind: run
+# oracle: self
+# oracle.stamp: bdcf1299282b3620
+#---
+#
+# `wait` holds a value of unknown type, a float, an int read from a struct
+# field, a binary and a computed int across a receive. The parent builds
+# garbage before parking, so its heap is collected while it is parked. The
+# child's message resumes the clause body; with nothing to send, the after
+# body resumes instead. The pinned value is compared by the matcher after the
+# collection has moved it.
+defmodule Point do
+  defstruct count: 0
+end
+
+defmodule Main do
+  def churn(n), do: length(Enum.to_list(1..n))
+
+  def wait(any, x, p, name, n, pinned) do
+    f = x * 1.5
+    k = p.count + n
+    label = name <> "-" <> Integer.to_string(n)
+    churn(20000)
+
+    receive do
+      {:go, ^pinned, v} -> {:clause, any, f, k, label, n + 1, v}
+    after
+      50 -> {:after, any, f, k, label, n + 1, pinned}
+    end
+  end
+
+  def mixed(i), do: Enum.at([7, :seven, "seven", 7.5, {7}, [7, :x]], rem(i, 6))
+
+  def served(i, p) do
+    me = self()
+    key = [i, i + 1, i + 2]
+    spawn(fn -> send(me, {:go, [i, i + 1, i + 2], {i, "reply"}}) end)
+    wait(mixed(i), i + 2, %Point{count: p}, "r", i, key)
+  end
+
+  def unserved(i, p), do: wait(mixed(i), i + 2, %Point{count: p}, "u", i, [i])
+
+  def main() do
+    IO.inspect(served(0, 40))
+    IO.inspect(served(1, 1))
+    IO.inspect(served(2, 2))
+    IO.inspect(served(3, 3))
+    IO.inspect(unserved(4, 4))
+    IO.inspect(unserved(5, 5))
+  end
+end
+
+Main.main()

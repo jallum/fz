@@ -1,7 +1,8 @@
 //! A body frame's slots, read and written where they are.
 //!
 //! A body frame is a heap continuation closure that a chain of continuations
-//! runs in. Slot `i` is capture `i`; slot 0 is the outer continuation.
+//! runs in. Slot 0 is the outer continuation; every slot holds its value as
+//! the frame's `FrameShape` says.
 //!
 //! A frame a collection kept lives in an old block, and a write into it that
 //! names a younger object would be invisible to the next minor collection. So
@@ -10,24 +11,12 @@
 //! A frame that is literal or old is copied by the runtime to the tip, and the
 //! write goes to the copy. A write answers the frame to use from then on.
 
-use super::closure::{CaptureStores, StoredRefKind};
 use super::*;
 use crate::fz_ir::FrameLane;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_module::Module;
-use fz_runtime::any_value::{AnyValueRefPacking, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, NIL_ATOM_ID, ValueKind};
+use fz_runtime::any_value::{AnyValueRefPacking, CLOSURE_CODE_OFFSET};
 use fz_runtime::ir_runtime::fz_frame_for_write;
-
-fn lane_to_repr(lane: FrameLane) -> ArgRepr {
-    match lane {
-        FrameLane::Ref => ArgRepr::ValueRef,
-        FrameLane::Int => ArgRepr::RawInt,
-        FrameLane::Float => ArgRepr::RawF64,
-        FrameLane::Atom => ArgRepr::RawAtom,
-        FrameLane::Stored => ArgRepr::Stored,
-        FrameLane::Destination => ArgRepr::Destination,
-    }
-}
 
 impl<M: Module> CodegenFn<'_, '_, M> {
     /// Points the frame at `code`, the continuation that next runs in it. The
@@ -39,62 +28,39 @@ impl<M: Module> CodegenFn<'_, '_, M> {
             .store(MemFlagsData::trusted(), code, address, CLOSURE_CODE_OFFSET);
     }
 
-    /// The value in `slot` of the frame.
-    pub(super) fn frame_load(&mut self, frame: ir::Value, slot: u32, lane: FrameLane) -> CodegenValue {
-        self.closure_capture_as_binding(frame, slot as usize, lane_to_repr(lane), CaptureCount::InHeader)
+    /// The value in `slot` of the frame, held as `shape` holds it.
+    pub(super) fn frame_load(
+        &mut self,
+        frame: ir::Value,
+        shape: &FrameShape,
+        slot: u32,
+        lane: FrameLane,
+    ) -> CodegenValue {
+        let address = address_field(self.b, frame);
+        self.load_slot(shape, address, slot as usize, lane_repr(lane))
     }
 
-    /// Writes `capture` into the empty `slot` of a frame `width` slots wide and
-    /// answers the frame to use from here on.
+    /// Writes `capture` into the empty `slot` of the frame and answers the
+    /// frame to use from here on.
     pub(super) fn frame_store(
         &mut self,
         frame: ir::Value,
-        width: u32,
+        shape: &FrameShape,
         slot: u32,
         capture: ClosureCapture,
     ) -> ir::Value {
         let frame = self.frame_young_or_copy(frame);
         let address = address_field(self.b, frame);
-        let stores = CaptureStores::new(address, width as usize);
-        let idx = slot as usize;
-        match capture {
-            ClosureCapture::RefWord(word) => stores.store_ref_word(self, idx, word, StoredRefKind::Open),
-            ClosureCapture::RawInt(raw) => stores.store_raw(self, idx, raw, ValueKind::INT),
-            ClosureCapture::RawAtom(raw) => stores.store_raw(self, idx, raw, ValueKind::ATOM),
-            ClosureCapture::Destination(raw) => stores.store_raw(self, idx, raw, ValueKind::DESTINATION),
-            ClosureCapture::Stored { word, kind } => stores.store_stored(self, idx, word, kind),
-            ClosureCapture::RawF64(float) => {
-                let bits = self.b.ins().bitcast(types::I64, MemFlagsData::new(), float);
-                stores.store_raw(self, idx, bits, ValueKind::FLOAT);
-            }
-        }
+        self.store_slot(shape, address, slot as usize, capture);
         frame
     }
 
-    /// Overwrites a dead boxed slot with the nil atom, so the object it held is
-    /// no longer reachable through the frame, and answers the frame to use from
-    /// here on. A slot holding a scalar-kinded value is left whole: a live ref
-    /// to a scalar names its own slot and is read through it.
-    pub(super) fn frame_clear(&mut self, frame: ir::Value, width: u32, slot: u32) -> ir::Value {
+    /// Overwrites a dead slot with nil, so the object it held is no longer
+    /// reachable through the frame, and answers the frame to use from here on.
+    pub(super) fn frame_clear(&mut self, frame: ir::Value, shape: &FrameShape, slot: u32) -> ir::Value {
         let frame = self.frame_young_or_copy(frame);
         let address = address_field(self.b, frame);
-        let stores = CaptureStores::new(address, width as usize);
-        let kind_offset = CLOSURE_CAPTURES_OFFSET + (width as usize * 8 + slot as usize) as i32;
-        let kind = self
-            .b
-            .ins()
-            .uload8(types::I64, MemFlagsData::trusted(), address, kind_offset);
-        let named = self.kind_names_its_slot(kind);
-        let clear = self.b.create_block();
-        let done = self.b.create_block();
-        self.b.ins().brif(named, done, &[], clear, &[]);
-        self.b.switch_to_block(clear);
-        self.b.seal_block(clear);
-        let nil = self.b.ins().iconst(types::I64, i64::from(NIL_ATOM_ID));
-        stores.store_raw(self, slot as usize, nil, ValueKind::ATOM);
-        self.b.ins().jump(done, &[]);
-        self.b.switch_to_block(done);
-        self.b.seal_block(done);
+        self.store_nil_slot(shape, address, slot as usize);
         frame
     }
 

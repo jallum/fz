@@ -1,7 +1,7 @@
 use super::{Disposition, ExitClass, Node, Process, ProcessState, YIELD_REASON_EXPLICIT, YIELD_REASON_REDUCTIONS};
 use crate::any_value::{
-    AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, Stored, ValueKind, closure_addr_from_tagged,
-    closure_capture_set, closure_capture_value, list_addr_from_tagged,
+    AnyValue, AnyValueRef, ClosureDenotationId, ContinuationShape, EMPTY_LIST, Stored, ValueKind,
+    closure_addr_from_tagged, continuation_word_slot, list_addr_from_tagged,
 };
 use crate::handler_stack::Innermost;
 use crate::handler_stack::handler_stack_test::push_template;
@@ -112,11 +112,16 @@ fn int_list(heap: &mut Heap, head: i64) -> AnyValueRef {
     AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(bits).expect("list addr")).expect("list ref")
 }
 
-/// A closure capturing `list`, as a clause body or continuation does.
+/// A continuation holding `list` as its one ref word, as a clause body does.
 fn closure_capturing(process: &mut Process, list: AnyValueRef) -> AnyValueRef {
-    let bits = process.heap.alloc_closure_slots(ClosureDenotationId::user(0), 0, 1, 0);
+    let shape = ContinuationShape {
+        words: 1,
+        refs: 1,
+        pairs: 0,
+    };
+    let bits = process.heap.alloc_continuation(shape, 0);
     let closure = closure_addr_from_tagged(bits).expect("closure addr");
-    unsafe { closure_capture_set(closure, 0, AnyValue::HeapRef(list)) };
+    unsafe { continuation_word_slot(closure, 0).write(list.raw_word()) };
     AnyValueRef::from_heap_object(ValueKind::CLOSURE, closure).expect("closure ref")
 }
 
@@ -125,10 +130,8 @@ fn list_head(list: AnyValueRef) -> i64 {
 }
 
 fn captured_list(closure: AnyValueRef) -> AnyValueRef {
-    match unsafe { closure_capture_value(closure.closure_addr().expect("closure addr"), 0) } {
-        AnyValue::HeapRef(list) => list,
-        other => panic!("a captured list stays a heap ref: {other:?}"),
-    }
+    let word = unsafe { continuation_word_slot(closure.closure_addr().expect("closure addr"), 0).read() };
+    AnyValueRef::from_raw_word(word).expect("a captured list stays a ref")
 }
 
 /// Matches a message whose list head equals the pinned list's head.
@@ -145,9 +148,8 @@ fn park_on(process: &mut Process, capture: AnyValueRef, pinned: AnyValueRef) {
         projector: None,
         root_count: 0,
         argument_count: 0,
-        empty_slots: 0,
     };
-    let frame = frame_of(&mut process.heap, &[capture, pinned]);
+    let frame = frame_of(&mut process.heap, &[capture], &[Stored::of_ref(pinned)], &[]);
     process.delivery.borrow_mut().install_park(ParkRecord {
         site: leaked_site(pinned_head_matcher, None, 1, &[clause]),
         frame,
@@ -158,10 +160,8 @@ fn park_on(process: &mut Process, capture: AnyValueRef, pinned: AnyValueRef) {
 
 /// The list a receive frame captures behind its outer continuation.
 fn frame_capture(frame: AnyValueRef) -> AnyValueRef {
-    match unsafe { closure_capture_value(frame.closure_addr().expect("frame addr"), 1) } {
-        AnyValue::HeapRef(list) => list,
-        other => panic!("a captured list stays a heap ref: {other:?}"),
-    }
+    let word = unsafe { continuation_word_slot(frame.closure_addr().expect("frame addr"), 1).read() };
+    AnyValueRef::from_raw_word(word).expect("a captured list stays a ref")
 }
 
 /// A collection moves everything the process holds into its heap: the

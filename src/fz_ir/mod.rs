@@ -4,8 +4,7 @@
 //! (those are .11.4 and .11.5). Codegen consumes this in .11.7+.
 //!
 //! Shape:
-//!   Module { fns, schemas } — holds all fns and the schema table referenced
-//!     by their frame_schema_id (populated by liveness in .11.6).
+//!   Module { fns, schemas } — holds all fns and the schema table.
 //!   FnIr { blocks } — basic-block CFG. Each block has a list of let-bindings
 //!     plus a terminator. Terminators are the CPS-shaped control: Goto, If,
 //!     Call (with explicit continuation), TailCall (forwards our continuation),
@@ -1340,8 +1339,6 @@ pub enum FnCategory {
 pub struct FnIr {
     pub id: FnId,
     pub name: String,
-    /// Populated by liveness analysis in .11.6 (0 means "not yet computed").
-    pub frame_schema_id: u32,
     /// Blocks in creation order. A block's id is its position here:
     /// `FnBuilder::block` mints ids from `blocks.len()` and nothing removes or
     /// reorders blocks afterwards, so `FnIr::block` indexes.
@@ -1651,7 +1648,6 @@ impl FnBuilder {
         let mut f = FnIr {
             id: self.id,
             name: self.name,
-            frame_schema_id: 0,
             blocks: self.blocks,
             entry,
             category: self.category,
@@ -2051,11 +2047,7 @@ impl fmt::Display for Block {
 
 impl fmt::Display for FnIr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(
-            f,
-            "{} {} (entry={}, frame_schema={}) {{",
-            self.id, self.name, self.entry, self.frame_schema_id
-        )?;
+        writeln!(f, "{} {} (entry={}) {{", self.id, self.name, self.entry)?;
         if !self.physical_entry_params.is_empty() {
             let mut params = self.physical_entry_params.clone();
             params.sort_by_key(|param| param.0);

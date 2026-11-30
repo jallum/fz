@@ -91,7 +91,7 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::FuncId;
 use fz_runtime::any_value::{
     ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, ValueKind,
-    closure_captured_field, closure_header_word,
+    closure_captured_field, closure_header_word, lambda_size_for_count,
 };
 use fz_runtime::heap::{Heap, HeapAllocKind};
 use fz_runtime::ir_runtime::{
@@ -829,7 +829,7 @@ pub(crate) fn emit_object<M: cranelift_module::Module>(
             );
             let code = function_of(body.b, args[5])
                 .unwrap_or_else(|| panic!("`{symbol}` needs argument 5 to be a function's address"));
-            emit_closure(body, HeapAllocKind::Closure, header, count, code)
+            emit_closure(body, HeapAllocKind::Closure, header, lambda_size_for_count(count), code)
         }
         Emit::InPlace(_)
         | Emit::BinaryCompare(_)

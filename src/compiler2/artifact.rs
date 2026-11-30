@@ -1069,6 +1069,13 @@ pub(crate) enum NativeEntryAbi {
     Continuation {
         extra_params: usize,
     },
+    /// A continuation the runtime resumes, a receive's outcome or a `try`'s
+    /// handler. It takes no extra parameters: the runtime puts the `arguments`
+    /// lanes it delivers into the frame it resumes, as stored pairs, ahead of
+    /// the body's captures.
+    RuntimeResume {
+        arguments: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1111,12 +1118,12 @@ pub(crate) struct NativeBody {
 
 /// A continuation's place in its body's frame: the one record that holds every
 /// value of the body that lives across a call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BodyFrame {
     pub role: FrameRole,
-    /// Slot 0 holds the continuation the body returns to; the body's values
-    /// fill the rest.
-    pub slots: u32,
+    /// How each slot after slot 0 holds its value, in slot order. Slot 0 holds
+    /// the continuation the body returns to; the body's values fill the rest.
+    pub lanes: Vec<crate::fz_ir::FrameLane>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1804,7 +1811,6 @@ fn native_modules_equal(left: &IrModule, right: &IrModule) -> bool {
 fn native_fns_equal(left: &IrFn, right: &IrFn) -> bool {
     left.id == right.id
         && left.name == right.name
-        && left.frame_schema_id == right.frame_schema_id
         && left.entry == right.entry
         && left.category == right.category
         && left.owner_module == right.owner_module

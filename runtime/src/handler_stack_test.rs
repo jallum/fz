@@ -1,29 +1,31 @@
 use super::*;
 use crate::any_value::AnyValue;
-use crate::any_value::{
-    AnyValueRef, ClosureDenotationId, ValueKind, closure_capture_raw_kind, closure_capture_set_raw_kind,
-    closure_header_word, closure_header_write, closure_size_for_count,
-};
+use crate::any_value::{AnyValueRef, ContinuationShape, ValueKind, closure_header_write, continuation_word_slot};
 use crate::heap::{Generation, Heap, SIZE_TABLE};
 use crate::process::Process;
 
 const WORD: usize = size_of::<u64>();
 
-/// Push a compiled record the way compiled code does: a closure image of
-/// `captures`, then the trailer naming the record's size.
-fn push_compiled(stack: &mut HandlerStack, code: u64, captures: &[(u64, ValueKind)]) -> *mut u8 {
-    let image_bytes = closure_size_for_count(captures.len());
-    let record_bytes = handler_record_bytes(image_bytes);
+/// Push a compiled record the way compiled code does: a continuation image
+/// of ref words, then stored pairs, then the trailer naming the record's size.
+fn push_compiled(stack: &mut HandlerStack, code: u64, refs: &[u64], pairs: &[(u64, ValueKind)]) -> *mut u8 {
+    let shape = ContinuationShape {
+        words: refs.len() + 2 * pairs.len(),
+        refs: refs.len(),
+        pairs: pairs.len(),
+    };
+    let record_bytes = handler_record_bytes(shape.size());
     let image = stack.reserve(record_bytes);
     // SAFETY: `reserve` handed back `record_bytes` bytes for this record alone.
     unsafe {
-        closure_header_write(
-            image,
-            closure_header_word(ClosureDenotationId::INTERNAL, captures.len() as u16, 0, 3),
-        );
+        closure_header_write(image, shape.header_word(0));
         (image.add(8) as *mut u64).write(code);
-        for (idx, (raw, kind)) in captures.iter().enumerate() {
-            closure_capture_set_raw_kind(image, idx, *raw, *kind);
+        for (at, word) in refs.iter().enumerate() {
+            continuation_word_slot(image, at).write(*word);
+        }
+        for (pair, (word, kind)) in pairs.iter().enumerate() {
+            continuation_word_slot(image, refs.len() + 2 * pair).write(*word);
+            continuation_word_slot(image, refs.len() + 2 * pair + 1).write(kind.tag() as u64);
         }
         (image.add(record_bytes - WORD) as *mut u64).write(record_bytes as u64);
     }
@@ -43,9 +45,9 @@ fn a_raise_reaches_the_innermost_handler_whichever_kind_pushed_it() {
     let mut stack = HandlerStack::default();
     assert_eq!(stack.innermost(), None, "a process outside every try has no handler");
 
-    push_compiled(&mut stack, 0x100, &[(7, ValueKind::INT)]);
+    push_compiled(&mut stack, 0x100, &[], &[(7, ValueKind::INT)]);
     stack.push_interpreter();
-    push_compiled(&mut stack, 0x300, &[(1, ValueKind::INT), (2, ValueKind::INT)]);
+    push_compiled(&mut stack, 0x300, &[], &[(1, ValueKind::INT), (2, ValueKind::INT)]);
     assert_eq!(stack.depth(), 3);
 
     assert_eq!(code_of(stack.innermost().unwrap()), 0x300);
@@ -62,7 +64,7 @@ fn a_raise_reaches_the_innermost_handler_whichever_kind_pushed_it() {
 fn growing_the_stack_keeps_every_record_intact() {
     let mut stack = HandlerStack::default();
     for code in 0..500u64 {
-        push_compiled(&mut stack, code, &[(code * 10, ValueKind::INT)]);
+        push_compiled(&mut stack, code, &[], &[(code * 10, ValueKind::INT)]);
     }
     assert_eq!(stack.depth(), 500);
     for code in (0..500u64).rev() {
@@ -70,49 +72,70 @@ fn growing_the_stack_keeps_every_record_intact() {
             panic!("expected a compiled record");
         };
         assert_eq!(code_of(Innermost::Compiled(image)), code);
-        // SAFETY: the record is a closure image with one capture.
-        assert_eq!(
-            unsafe { closure_capture_raw_kind(image, 0) },
-            (code * 10, ValueKind::INT)
-        );
+        // SAFETY: the record is a continuation image with one pair.
+        assert_eq!(unsafe { pair_held(image, 0) }, (code * 10, ValueKind::INT));
         stack.pop();
     }
 }
 
+/// The pair at word `at` of the continuation image: its word and its kind.
+///
+/// # Safety
+///
+/// `image` must be a live continuation holding a pair at `at`.
+unsafe fn pair_held(image: *const u8, at: usize) -> (u64, ValueKind) {
+    unsafe {
+        let kind = continuation_word_slot(image, at + 1).read();
+        (
+            continuation_word_slot(image, at).read(),
+            ValueKind::new(kind as u8).unwrap(),
+        )
+    }
+}
+
 #[test]
-fn every_capture_is_handed_to_the_collector_with_its_kind_innermost_first() {
+fn every_edge_is_handed_to_the_collector_with_its_kind_innermost_first() {
     let mut heap = Heap::new(SIZE_TABLE[0], crate::bits::bits_test::fresh_registry());
     let list = |heap: &mut Heap, n| heap.alloc_list_cons_int(n, AnyValueRef::empty_list()).unwrap();
     let outer = list(&mut heap, 1);
     let inner = list(&mut heap, 2);
     let mut stack = HandlerStack::default();
-    push_compiled(&mut stack, 0x1, &[(outer.raw_word(), outer.tag()), (5, ValueKind::INT)]);
+    push_compiled(&mut stack, 0x1, &[outer.raw_word()], &[(5, ValueKind::INT)]);
     stack.push_interpreter();
-    push_compiled(&mut stack, 0x2, &[(inner.raw_word(), inner.tag())]);
+    push_compiled(&mut stack, 0x2, &[], &[(inner.raw_word(), inner.tag())]);
 
     let mut handed = Vec::new();
-    stack.for_each_capture(|slot, kind| handed.push((unsafe { *slot }, kind)));
+    stack.for_each_edge(|edge| {
+        handed.push(match edge {
+            ContinuationEdge::Ref(slot) => (unsafe { *slot }, None),
+            ContinuationEdge::Pair(slot, kind) => (unsafe { *slot }, Some(kind)),
+        })
+    });
     assert_eq!(
         handed,
         vec![
-            (inner.raw_word(), inner.tag()),
-            (outer.raw_word(), outer.tag()),
-            (5, ValueKind::INT)
+            (inner.raw_word(), Some(inner.tag())),
+            (outer.raw_word(), None),
+            (5, Some(ValueKind::INT))
         ],
-        "innermost first, each with its kind, and the interpreter's record holds none"
+        "innermost first, a ref as a ref and a pair with its kind, and the interpreter's record holds none"
     );
 
-    stack.for_each_capture(|slot, _| unsafe { *slot += 16 });
+    stack.for_each_edge(|edge| match edge {
+        ContinuationEdge::Ref(slot) | ContinuationEdge::Pair(slot, _) => unsafe { *slot += 16 },
+    });
     let mut held = Vec::new();
-    stack.for_each_capture(|slot, _| held.push(unsafe { *slot }));
+    stack.for_each_edge(|edge| match edge {
+        ContinuationEdge::Ref(slot) | ContinuationEdge::Pair(slot, _) => held.push(unsafe { *slot }),
+    });
     assert_eq!(held, vec![inner.raw_word() + 16, outer.raw_word() + 16, 21]);
 }
 
-/// Push a compiled record copied from the heap closure `template`: the record
-/// compiled code writes for a handler whose image is that closure.
+/// Push a compiled record copied from the heap continuation `template`: the
+/// record compiled code writes for a handler whose image is that continuation.
 pub(crate) fn push_template(stack: &mut HandlerStack, template: *const u8) -> *mut u8 {
-    // SAFETY: `template` is a live closure.
-    let image_bytes = closure_size_for_count(unsafe { closure_captured_count(template) });
+    // SAFETY: `template` is a live continuation.
+    let image_bytes = unsafe { crate::any_value::closure_size(template) };
     let record_bytes = handler_record_bytes(image_bytes);
     let image = stack.reserve(record_bytes);
     // SAFETY: `reserve` handed back `record_bytes` bytes, and `template` spans `image_bytes`.
@@ -128,7 +151,7 @@ fn destination_held(stack: &HandlerStack) -> crate::heap::FieldDestination {
     let Some(Innermost::Compiled(image)) = stack.innermost() else {
         panic!("a compiled record is innermost");
     };
-    let (word, kind) = unsafe { closure_capture_raw_kind(image, 0) };
+    let (word, kind) = unsafe { pair_held(image, 0) };
     assert_eq!(kind, ValueKind::DESTINATION);
     crate::heap::FieldDestination::from_word(word)
 }
@@ -155,7 +178,12 @@ fn heads_from(cell: *mut u8) -> Vec<i64> {
 fn a_destination_captured_by_a_try_record_follows_its_cell_through_a_minor_and_a_major() {
     let mut process = Process::new(crate::bits::bits_test::fresh_registry());
     let (_, dest) = process.heap.alloc_open_list_cell(AnyValue::int(7));
-    push_compiled(&mut process.handlers, 0x1, &[(dest.word(), ValueKind::DESTINATION)]);
+    push_compiled(
+        &mut process.handlers,
+        0x1,
+        &[],
+        &[(dest.word(), ValueKind::DESTINATION)],
+    );
     let mut ballast = AnyValueRef::empty_list();
     for n in 0..200 {
         ballast = process.heap.alloc_list_cons_int(n, ballast).unwrap();
@@ -202,8 +230,8 @@ fn every_record_starts_on_a_sixteen_byte_boundary() {
     let mut starts = Vec::new();
     for round in 0..40u64 {
         stack.push_interpreter();
-        let captures: Vec<_> = (0..round % 6).map(|value| (value, ValueKind::INT)).collect();
-        starts.push(push_compiled(&mut stack, round, &captures) as usize);
+        let pairs: Vec<_> = (0..round % 6).map(|value| (value, ValueKind::INT)).collect();
+        starts.push(push_compiled(&mut stack, round, &[], &pairs) as usize);
     }
     assert!(
         starts.iter().all(|start| start.is_multiple_of(16)),

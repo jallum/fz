@@ -204,7 +204,7 @@ fn emit_callable_boundary_bodies<M: cranelift_module::Module>(
             let mut direct_args: Vec<ir::Value> =
                 Vec::with_capacity(boundary.capture_reprs.len() + arg_reprs.len() + 1);
             for (index, repr) in boundary.capture_reprs.iter().copied().enumerate() {
-                let binding = cg.closure_capture_as_binding(self_value, index, repr, CaptureCount::InHeader);
+                let binding = cg.closure_capture_as_binding(self_value, index, repr);
                 cg.push_binding_as_abi_arg(&mut direct_args, binding, repr);
             }
             let mut next = 0;
@@ -336,14 +336,7 @@ fn define_halt_conts<M: cranelift_module::Module>(
     ];
     let mut data_ids = Vec::with_capacity(HALT_KINDS);
     for (kind, body_id) in halt_cont_body_ids.into_iter().enumerate() {
-        data_ids.push(define_static_closure(
-            m,
-            NAMES[kind],
-            fz_runtime::any_value::ClosureDenotationId::INTERNAL,
-            kind as u32,
-            1,
-            body_id,
-        )?);
+        data_ids.push(define_static_halt_continuation(m, NAMES[kind], kind as u32, body_id)?);
     }
     Ok(data_ids.try_into().expect("one halt continuation per halt kind"))
 }
@@ -499,8 +492,9 @@ fn emit_entry_thunk<M: cranelift_module::Module>(
         );
         // capture[0] is the inner closure to launch; the runtime mints a thunk
         // with that one capture.
-        let zero_idx = cg.b.ins().iconst(types::I64, 0);
-        let closure = cg.closure_capture_ref(self_cl, zero_idx, CaptureCount::Compiled(1));
+        let thunk_shape = FrameShape::new(vec![Held::Ref]);
+        let thunk_address = address_field(cg.b, self_cl);
+        let closure = cg.load_slot(&thunk_shape, thunk_address, 0, ArgRepr::ValueRef).value();
         let kind = cg.closure_halt_kind_ref(closure);
         // Select the halt continuation by kind. Branchless via one address
         // per kind and a select each — keeps the thunk a leaf.
@@ -804,28 +798,14 @@ fn emit_mid_flight_cont_bodies<M: cranelift_module::Module>(
                     function: &tail_name,
                 },
             );
-            let count = CaptureCount::Compiled(arg_shapes.len());
-            let mut ref_slots: Vec<usize> = Vec::new();
+            let shape = FrameShape::of_mid_flight(arg_shapes);
+            let address = address_field(cg.b, self_bits);
             for (i, arg_shape) in arg_shapes.iter().enumerate() {
-                match arg_shape {
-                    MidFlightArgShape::Value(
-                        repr @ (ArgRepr::RawInt
-                        | ArgRepr::RawF64
-                        | ArgRepr::RawAtom
-                        | ArgRepr::Destination
-                        | ArgRepr::Stored),
-                    ) => {
-                        let binding = cg.closure_capture_as_binding(self_bits, i, *repr, count);
-                        arg_shape.replay_from_capture(&mut cg, binding, &mut args);
-                    }
-                    MidFlightArgShape::Value(_) | MidFlightArgShape::HeapRef => {
-                        let value_ref = cg.closure_capture_ref_at(self_bits, i, count);
-                        ref_slots.push(i);
-                        arg_shape.replay_from_capture(&mut cg, CodegenValue::AnyRef(value_ref), &mut args);
-                    }
-                }
+                let repr = arg_shape.held_repr();
+                let binding = cg.load_slot(&shape, address, i, repr);
+                arg_shape.replay_from_capture(&mut cg, binding, &mut args);
             }
-            release_resumed_frame(&mut cg, self_bits, &ref_slots, arg_shapes.len());
+            release_resumed_frame(&mut cg, self_bits, &shape);
             let mut callee_sig = Signature::new(CallConv::Tail);
             for arg_shape in arg_shapes {
                 arg_shape.push_param(&mut callee_sig);
@@ -1017,7 +997,8 @@ fn prepare_native_codegen_surface_from_native_program<'a>(
         .bodies
         .iter()
         .filter_map(|body| match body.entry_abi {
-            crate::compiler2::NativeEntryAbi::Continuation { .. } => Some(body.fn_id),
+            crate::compiler2::NativeEntryAbi::Continuation { .. }
+            | crate::compiler2::NativeEntryAbi::RuntimeResume { .. } => Some(body.fn_id),
             crate::compiler2::NativeEntryAbi::Direct | crate::compiler2::NativeEntryAbi::Machine => None,
         })
         .collect::<HashSet<_>>();

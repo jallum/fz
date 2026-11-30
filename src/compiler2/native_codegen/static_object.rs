@@ -10,7 +10,9 @@ use super::*;
 use cranelift_codegen::ir::{self, InstBuilder, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
-use fz_runtime::any_value::{AnyValueRefPacking, ClosureDenotationId, closure_header_word, closure_size_for_count};
+use fz_runtime::any_value::{
+    AnyValueRefPacking, ClosureDenotationId, ContinuationShape, closure_header_word, lambda_size_for_count,
+};
 use fz_runtime::park::{ReceiveClause, ReceiveSite};
 use std::mem::{offset_of, size_of};
 
@@ -62,8 +64,35 @@ pub(crate) fn define_static_closure<M: Module>(
     arity: u32,
     code: FuncId,
 ) -> Result<DataId, CodegenError> {
-    let mut bytes = vec![0u8; closure_size_for_count(0)];
     let header = closure_header_word(denotation, 0, halt_kind as u16, arity as u16);
+    define_static_head(jmod, name, header, lambda_size_for_count(0), code)
+}
+
+/// Define a halt continuation: a continuation frame of no slots whose code
+/// pointer is `code`, and whose header names the `halt_kind` of the value it
+/// takes.
+pub(crate) fn define_static_halt_continuation<M: Module>(
+    jmod: &mut M,
+    name: &str,
+    halt_kind: u32,
+    code: FuncId,
+) -> Result<DataId, CodegenError> {
+    let empty = ContinuationShape {
+        words: 0,
+        refs: 0,
+        pairs: 0,
+    };
+    define_static_head(jmod, name, empty.header_word(halt_kind as u16), empty.size(), code)
+}
+
+fn define_static_head<M: Module>(
+    jmod: &mut M,
+    name: &str,
+    header: u64,
+    size: usize,
+    code: FuncId,
+) -> Result<DataId, CodegenError> {
+    let mut bytes = vec![0u8; size];
     bytes[0..8].copy_from_slice(&header.to_le_bytes());
     define_read_only_object(jmod, name, bytes, &[(8, StaticAddress::Function(code))])
 }
@@ -71,8 +100,8 @@ pub(crate) fn define_static_closure<M: Module>(
 /// What a `receive` fixes at compile time, as codegen holds it.
 pub(crate) struct ReceiveSiteLayout {
     pub(crate) matcher: FuncId,
-    /// The `after` body's code and empty slot count.
-    pub(crate) after: Option<(FuncId, u32)>,
+    /// The `after` body's code.
+    pub(crate) after: Option<FuncId>,
     pub(crate) pinned_count: u32,
     /// Each clause, in source order.
     pub(crate) clauses: Vec<ReceiveClauseLayout>,
@@ -85,7 +114,6 @@ pub(crate) struct ReceiveClauseLayout {
     pub(crate) projector: Option<FuncId>,
     pub(crate) root_count: u32,
     pub(crate) argument_count: u32,
-    pub(crate) empty_slots: u32,
 }
 
 /// Define a receive's `ReceiveSite` record with its clauses behind it.
@@ -103,9 +131,8 @@ pub(crate) fn define_receive_site<M: Module>(
     put(offset_of!(ReceiveSite, pinned_count), site.pinned_count);
     let root_arity = site.clauses.iter().map(|clause| clause.root_count).max().unwrap_or(0);
     put(offset_of!(ReceiveSite, root_arity), root_arity);
-    if let Some((code, empty_slots)) = site.after {
+    if let Some(code) = site.after {
         addresses.push((offset_of!(ReceiveSite, after_code), StaticAddress::Function(code)));
-        put(offset_of!(ReceiveSite, after_empty_slots), empty_slots);
     }
     for (i, layout) in site.clauses.iter().enumerate() {
         let at = header + i * clause;
@@ -121,7 +148,6 @@ pub(crate) fn define_receive_site<M: Module>(
         }
         put(at + offset_of!(ReceiveClause, root_count), layout.root_count);
         put(at + offset_of!(ReceiveClause, argument_count), layout.argument_count);
-        put(at + offset_of!(ReceiveClause, empty_slots), layout.empty_slots);
     }
     define_read_only_object(jmod, name, bytes, &addresses)
 }

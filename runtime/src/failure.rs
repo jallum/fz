@@ -40,9 +40,7 @@
 //! the exception Elixir raises for it, and raises it through `fz_panic`.
 
 use crate::any_value::debug::render_value;
-use crate::any_value::{
-    AnyValue, AnyValueRef, Stored, ValueKind, closure_capture_set, closure_captured_count, closure_size_for_count,
-};
+use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind, closure_size, continuation_word_slot};
 use crate::bits::{Bin, is_bitstring_like};
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::Innermost;
@@ -422,12 +420,15 @@ pub extern "C" fn fz_register_fallback_handler(process: *mut Process) {
     else {
         panic!("fz_register_fallback_handler: the handler is compiled");
     };
-    let bytes = closure_size_for_count(unsafe { closure_captured_count(image) });
+    let bytes = unsafe { closure_size(image) };
     let mut copy = vec![0u128; bytes.div_ceil(size_of::<u128>())].into_boxed_slice();
     // SAFETY: the record's image is `bytes` long, and the copy has room for them.
     unsafe {
         std::ptr::copy_nonoverlapping(image, copy.as_mut_ptr() as *mut u8, bytes);
-        closure_capture_set(copy.as_mut_ptr() as *const u8, 0, AnyValue::Null);
+        std::ptr::write(
+            continuation_word_slot(copy.as_mut_ptr() as *const u8, 0),
+            AnyValueRef::null().raw_word(),
+        );
     }
     process.node.register_fallback(Fallback::Compiled(copy));
 }
@@ -624,7 +625,7 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
         Innermost::Compiled(image) => {
             // SAFETY: a compiled record is a closure image the collector keeps current.
             let handler =
-                unsafe { materialize_outcome_closure(&mut process.heap, image, &[kind, raised, reason, name]) };
+                unsafe { materialize_outcome_closure(&mut process.heap, image, 0, &[kind, raised, reason, name]) };
             process.pop_handler();
             process.deliver_handler(
                 AnyValueRef::from_heap_object(ValueKind::CLOSURE, handler).expect("handler closure ref"),
@@ -726,7 +727,7 @@ fn uncaught(process_ptr: *mut Process, kind: RaiseKind, raised: Stored, reason: 
             Some(image) => {
                 // SAFETY: the node keeps the image whole for the program's life.
                 let handler =
-                    unsafe { materialize_outcome_closure(&mut process.heap, image, &[kind, raised, reason, name]) };
+                    unsafe { materialize_outcome_closure(&mut process.heap, image, 0, &[kind, raised, reason, name]) };
                 process.deliver_handler(
                     AnyValueRef::from_heap_object(ValueKind::CLOSURE, handler).expect("handler closure ref"),
                 );

@@ -3,31 +3,28 @@ use super::inline_object::{Placed, emit_closure};
 use super::*;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_module::FuncId;
-use fz_runtime::any_value::{
-    CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, ClosureDenotationId, NIL_ATOM_ID, ValueKind, closure_captured_field,
-    closure_header_word, closure_size_for_count,
-};
+use fz_runtime::any_value::{CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET};
 use fz_runtime::handler_stack::handler_record_bytes;
 use fz_runtime::heap::{HeapAllocKind, INLINE_ALLOC_LAYOUT};
 use fz_runtime::ir_runtime::fz_handler_reserve;
 use fz_runtime::process_abi::{PROCESS_HANDLER_END_OFFSET, PROCESS_HANDLER_TOP_OFFSET, PROCESS_HEAP_OFFSET};
 
 /// Build a cont closure and answer its ref word: placed by `emit_place`, with
-/// its header, code address, and every capture stored in place by inline code.
+/// its header, code address, and every slot stored in place by inline code.
 ///
-/// `cap_bindings` is a slice of user captures. Typed captures stay in raw
-/// payload slots; `ValueRef` captures are already one-word any value refs.
-/// Capture 0 is the synthetic outer cont; user captures follow.
+/// `shape` is how the continuation's frame holds its slots. Slot 0 is the
+/// outer continuation and the user captures follow it; each holds the value as
+/// the continuation's code reads it. The slots after the captures are the ones
+/// a body frame fills later, and start nil.
 pub(crate) fn build_cont_closure<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     outer_cont: ir::Value,
     cont_fid: FuncId,
+    shape: &FrameShape,
     cap_bindings: &[ClosureCapture],
-    empty_slots: usize,
 ) -> ir::Value {
-    let count = cap_bindings.len() + empty_slots + 1;
-    let placed = place_cont_closure(body, count, cont_fid);
-    fill_cont_captures(body, placed.address, outer_cont, cap_bindings, empty_slots);
+    let placed = place_cont_closure(body, shape, cont_fid);
+    fill_cont_slots(body, placed.address, shape, outer_cont, cap_bindings);
     placed.reference
 }
 
@@ -41,15 +38,14 @@ pub(crate) fn push_handler_record<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     outer_cont: ir::Value,
     cont_fid: FuncId,
+    shape: &FrameShape,
     cap_bindings: &[ClosureCapture],
-    empty_slots: usize,
 ) {
-    let count = cap_bindings.len() + empty_slots + 1;
-    let record_bytes = handler_record_bytes(closure_size_for_count(count)) as i64;
+    let record_bytes = handler_record_bytes(shape.size()) as i64;
     let address = reserve_handler_record(body, record_bytes);
     let flags = MemFlagsData::trusted();
-    write_closure_head(body, address, cont_header_word(count), cont_fid);
-    fill_cont_captures(body, address, outer_cont, cap_bindings, empty_slots);
+    write_closure_head(body, address, shape.header_word(), cont_fid);
+    fill_cont_slots(body, address, shape, outer_cont, cap_bindings);
     let trailer = body.b.ins().iconst(types::I64, record_bytes);
     body.b.ins().store(flags, trailer, address, (record_bytes - 8) as i32);
 }
@@ -109,234 +105,73 @@ fn reserve_handler_record<M: cranelift_module::Module>(
     body.b.block_params(reserved)[0]
 }
 
-/// Store a continuation's captures at `address`: the outer continuation as
-/// capture 0, the user captures after it, and `nil` in the empty slots a body
-/// frame fills later.
-fn fill_cont_captures<M: cranelift_module::Module>(
+/// Store a continuation's slots at `address`: the outer continuation as slot
+/// 0, the user captures after it, and nil in the slots a body frame fills
+/// later.
+fn fill_cont_slots<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     address: ir::Value,
+    shape: &FrameShape,
     outer_cont: ir::Value,
     cap_bindings: &[ClosureCapture],
-    empty_slots: usize,
 ) {
-    let count = cap_bindings.len() + empty_slots + 1;
-    let stores = CaptureStores::new(address, count);
-    stores.store_ref_word(body, 0, outer_cont, StoredRefKind::Heap(ValueKind::CLOSURE));
-    store_user_captures(cap_bindings, |idx, capture| match capture {
-        ClosureCapture::RefWord(word) => stores.store_ref_word(body, idx, word, StoredRefKind::Open),
-        ClosureCapture::RawInt(raw) => stores.store_raw(body, idx, raw, ValueKind::INT),
-        ClosureCapture::RawF64(raw) => {
-            let bits = body.b.ins().bitcast(types::I64, MemFlagsData::new(), raw);
-            stores.store_raw(body, idx, bits, ValueKind::FLOAT);
-        }
-        ClosureCapture::RawAtom(raw) => stores.store_raw(body, idx, raw, ValueKind::ATOM),
-        ClosureCapture::Destination(raw) => stores.store_raw(body, idx, raw, ValueKind::DESTINATION),
-        ClosureCapture::Stored { word, kind } => stores.store_stored(body, idx, word, kind),
-    });
-    let nil = body.b.ins().iconst(types::I64, i64::from(NIL_ATOM_ID));
-    for idx in count - empty_slots..count {
-        stores.store_raw(body, idx, nil, ValueKind::ATOM);
+    body.store_slot(shape, address, 0, ClosureCapture::RefWord(outer_cont));
+    for (i, &capture) in cap_bindings.iter().enumerate() {
+        body.store_slot(shape, address, i + 1, capture);
+    }
+    for slot in 1 + cap_bindings.len()..shape.slots() {
+        body.store_nil_slot(shape, address, slot);
     }
 }
 
-/// The header of a continuation closure of `count` captures. A count the header
-/// cannot hold is a compiler bug (frame placement refuses such a frame), so it
-/// stops the compile: codegen has no error channel at this depth.
-fn cont_header_word(count: usize) -> u64 {
-    let captured = closure_captured_field(count).unwrap_or_else(|overflow| panic!("{overflow}"));
-    closure_header_word(ClosureDenotationId::INTERNAL, captured, 0, CONT_ARITY as u16)
-}
-
-/// Place an unfilled continuation closure of `count` captures that resumes in
-/// `code`: the header and code address are written, the captures are not.
+/// Place an unfilled continuation closure of `shape` that resumes in `code`:
+/// the header and code address are written, the slots are not.
 pub(super) fn place_cont_closure<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
-    count: usize,
+    shape: &FrameShape,
     code: FuncId,
 ) -> Placed {
-    let header = cont_header_word(count);
-    emit_closure(body, HeapAllocKind::Continuation, header, count, code)
+    emit_closure(
+        body,
+        HeapAllocKind::Continuation,
+        shape.header_word(),
+        shape.size(),
+        code,
+    )
 }
 
-/// What codegen knows, where a ref word is stored, of the kind it names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum StoredRefKind {
-    /// Any kind: the store reads the kind off the word.
-    Open,
-    /// One heap kind: the slot holds the word's payload under a constant kind
-    /// byte, as the open store would write for a word of that kind.
-    Heap(ValueKind),
-}
-
-/// Stores into the capture slots and kind bytes of one closure being built.
-pub(super) struct CaptureStores {
-    address: ir::Value,
-    count: usize,
-}
-
-impl CaptureStores {
-    pub(super) fn new(address: ir::Value, count: usize) -> Self {
-        Self { address, count }
-    }
-
-    fn slot_offset(&self, idx: usize) -> i32 {
-        CLOSURE_CAPTURES_OFFSET + (idx * 8) as i32
-    }
-
-    fn kind_offset(&self, idx: usize) -> i32 {
-        CLOSURE_CAPTURES_OFFSET + (self.count * 8 + idx) as i32
-    }
-
-    pub(super) fn store_raw<M: cranelift_module::Module>(
-        &self,
-        body: &mut CodegenFn<'_, '_, M>,
-        idx: usize,
-        raw: ir::Value,
-        kind: ValueKind,
-    ) {
-        let flags = MemFlagsData::trusted();
-        body.b.ins().store(flags, raw, self.address, self.slot_offset(idx));
-        let kind = body.b.ins().iconst(types::I8, i64::from(kind.tag()));
-        body.b.ins().store(flags, kind, self.address, self.kind_offset(idx));
-    }
-
-    /// Store a word and the kind it is read as: the slot holds the word, and
-    /// the kind byte holds the kind.
-    pub(super) fn store_stored<M: cranelift_module::Module>(
-        &self,
-        body: &mut CodegenFn<'_, '_, M>,
-        idx: usize,
-        word: ir::Value,
-        kind: ir::Value,
-    ) {
-        let flags = MemFlagsData::trusted();
-        body.b.ins().store(flags, word, self.address, self.slot_offset(idx));
-        let kind = body.b.ins().ireduce(types::I8, kind);
-        body.b.ins().store(flags, kind, self.address, self.kind_offset(idx));
-    }
-
-    /// Store the value a ref word names: its kind byte, and the raw word the
-    /// slot holds. A heap kind's raw word is the word's payload.
-    pub(super) fn store_ref_word<M: cranelift_module::Module>(
-        &self,
-        body: &mut CodegenFn<'_, '_, M>,
-        idx: usize,
-        word: ir::Value,
-        kind: StoredRefKind,
-    ) {
-        match kind {
-            StoredRefKind::Open => self.store_open_ref_word(body, idx, word),
-            StoredRefKind::Heap(kind) => {
-                debug_assert!(kind.is_heap(), "a known stored kind is a heap kind");
-                let payload = payload_field(body.b, word);
-                self.store_raw(body, idx, payload, kind);
-            }
-        }
-    }
-
-    /// Store a ref word of any kind. An int, float, pid or reference ref names
-    /// a slot that holds the raw word, which is read through it; an atom's raw
-    /// word is its id, and every other kind's is its payload. The slot read is
-    /// branch-free: a ref that names no slot reads the closure's own header,
-    /// and that word goes unused.
-    fn store_open_ref_word<M: cranelift_module::Module>(
-        &self,
-        body: &mut CodegenFn<'_, '_, M>,
-        idx: usize,
-        word: ir::Value,
-    ) {
-        let flags = MemFlagsData::trusted();
-        let tag = kind_field(body.b, word);
-        let named_address = address_field(body.b, word);
-        let payload = payload_field(body.b, word);
-        let names_slot = body.kind_names_its_slot(tag);
-        let source = body.b.ins().select(names_slot, named_address, self.address);
-        let loaded = body.b.ins().load(types::I64, MemFlagsData::new(), source, 0);
-        let is_atom = body
-            .b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, tag, i64::from(ValueKind::ATOM.tag()));
-        let unboxed = body.b.ins().select(is_atom, named_address, payload);
-        let raw = body.b.ins().select(names_slot, loaded, unboxed);
-        body.b.ins().store(flags, raw, self.address, self.slot_offset(idx));
-        let kind = body.b.ins().ireduce(types::I8, tag);
-        body.b.ins().store(flags, kind, self.address, self.kind_offset(idx));
-    }
-}
-
-/// Iterate user captures (typed `cap_bindings` followed by `extra_ref_captures`)
-/// and invoke `store` for each one at its target slot index. Slot 0 is reserved
-/// for the synthetic outer cont and must be written by the caller before
-/// invoking this helper; user captures begin at index 1.
-fn store_user_captures<F>(cap_bindings: &[ClosureCapture], mut store: F)
-where
-    F: FnMut(usize, ClosureCapture),
-{
-    for (i, &capture) in cap_bindings.iter().enumerate() {
-        store(i + 1, capture);
-    }
-}
-
-/// A continuation is applied to exactly the one value it receives.
-pub(crate) const CONT_ARITY: i64 = 1;
-
-/// Which captures a resumed frame hands back and what happens to its bytes.
+/// Gives back the bytes of a frame that has been resumed.
 ///
 /// A continuation is resumed at most once, so a frame that has been read is
 /// dead. Collections run only at quantum end, so no collection sees the dead
 /// frame between its reads and the release; a runnable process and a park
 /// record take their continuation out of their own storage when they resume
 /// it; and a try handler captures the outer continuation and is popped before
-/// that continuation resumes.
+/// that continuation resumes. No ref names a slot of a frame: a frame holds
+/// each ref word whole, and a pair or raw word read as a ref is boxed.
 ///
-/// The dead frame is given back to the heap when it is the newest object,
-/// unless one of its `ValueRef` captures is scalar-kinded: such a ref names
-/// the frame's own capture slot, so the frame stays while that ref lives.
-/// The heap's object count falls with the frame; the allocation statistics
-/// count allocations and keep it. Every capture and the outer continuation are
-/// read into registers before this runs.
+/// The dead frame is given back to the heap when it is the newest object. The
+/// heap's object count falls with the frame; the allocation statistics count
+/// allocations and keep it. Every slot is read into registers before this runs.
 pub(crate) fn release_resumed_frame<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     frame: ir::Value,
-    ref_slots: &[usize],
-    slot_count: usize,
+    shape: &FrameShape,
 ) {
     let flags = MemFlagsData::trusted();
     let address = address_field(body.b, frame);
-    let kinds = body.closure_kind_bytes(address, CaptureCount::Compiled(slot_count));
-    let mut pinned = body.b.ins().iconst(types::I8, 0);
-    for &slot in ref_slots {
-        let kind = body
-            .b
-            .ins()
-            .uload8(types::I64, flags, kinds, CLOSURE_CAPTURES_OFFSET + slot as i32);
-        if !IGNORE_FRAME_PIN {
-            let names_slot = body.kind_names_its_slot(kind);
-            pinned = body.b.ins().bor(pinned, names_slot);
-        }
+    if POISON_DEAD_FRAMES {
+        poison_dead_frame(body, address, shape);
+        return;
     }
-    let end = body
-        .b
-        .ins()
-        .iadd_imm_s(address, closure_size_for_count(slot_count) as i64);
+    let end = body.b.ins().iadd_imm_s(address, shape.size() as i64);
     let heap = PROCESS_HEAP_OFFSET + INLINE_ALLOC_LAYOUT.bump_top as i32;
     let process = body.process_arg();
     let top = body.b.ins().load(types::I64, flags, process, heap);
     let at_tip = body.b.ins().icmp(IntCC::Equal, end, top);
-    let released = body.b.ins().icmp_imm_s(IntCC::Equal, pinned, 0);
-    if POISON_DEAD_FRAMES {
-        poison_dead_frame(body, address, kinds, released, slot_count);
-    } else {
-        let pop = body.b.ins().band(at_tip, released);
-        let new_top = body.b.ins().select(pop, address, top);
-        body.b.ins().store(flags, new_top, process, heap);
-    }
+    let new_top = body.b.ins().select(at_tip, address, top);
+    body.b.ins().store(flags, new_top, process, heap);
 }
-
-/// The `x1_ignore_pin` test feature builds a compiler whose frame release does
-/// not keep a frame that a ref capture names a slot of. A corpus that still
-/// runs the same shows no live ref names a dead frame's slot.
-pub(crate) const IGNORE_FRAME_PIN: bool = cfg!(feature = "x1_ignore_pin");
 
 /// The `poison_dead_frames` test feature builds a compiler whose released
 /// frames are poisoned instead of given back; production builds pop.
@@ -349,37 +184,22 @@ pub(crate) fn outer_cont_read_after_release() -> bool {
 }
 
 /// Marks a released frame dead instead of giving it back, so that a read after
-/// the resume fails loudly: a null code pointer, an unused kind byte, and a
-/// raw word no address can mean. A frame the release would keep is left whole.
+/// the resume fails loudly: a null code pointer and, in every slot word, a raw
+/// word no address can mean.
 fn poison_dead_frame<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     address: ir::Value,
-    kinds: ir::Value,
-    released: ir::Value,
-    slot_count: usize,
+    shape: &FrameShape,
 ) {
     let flags = MemFlagsData::trusted();
-    let poison = body.b.create_block();
-    let done = body.b.create_block();
-    body.b.ins().brif(released, poison, &[], done, &[]);
-    body.b.switch_to_block(poison);
-    body.b.seal_block(poison);
     let null = body.b.ins().iconst(types::I64, 0);
     body.b.ins().store(flags, null, address, CLOSURE_CODE_OFFSET);
     let dead_word = body.b.ins().iconst(types::I64, DEAD_FRAME_WORD as i64);
-    let dead_kind = body.b.ins().iconst(types::I8, i64::from(DEAD_FRAME_KIND));
-    for slot in 0..slot_count {
+    for word in 0..shape.counts().words {
         body.b
             .ins()
-            .store(flags, dead_word, address, CLOSURE_CAPTURES_OFFSET + (slot * 8) as i32);
-        body.b
-            .ins()
-            .store(flags, dead_kind, kinds, CLOSURE_CAPTURES_OFFSET + slot as i32);
+            .store(flags, dead_word, address, CLOSURE_CAPTURES_OFFSET + (word * 8) as i32);
     }
-    body.b.ins().jump(done, &[]);
-    body.b.switch_to_block(done);
-    body.b.seal_block(done);
 }
 
 const DEAD_FRAME_WORD: u64 = 0xDEAD_0000_0000_0008;
-const DEAD_FRAME_KIND: u8 = 0xB;

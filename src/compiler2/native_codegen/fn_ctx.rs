@@ -23,11 +23,10 @@ use fz_runtime::any_value::{
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
-    fz_closure_halt_kind_ref, fz_closure_set_capture_atom, fz_closure_set_capture_destination,
-    fz_closure_set_capture_f64, fz_closure_set_capture_i64, fz_closure_set_capture_ref, fz_halt_implicit_atom,
-    fz_halt_implicit_f64, fz_halt_implicit_i64, fz_halt_implicit_ref, fz_halt_implicit_stored,
-    fz_number_ref_float_bits, fz_share_list_spine, fz_stored_ref, fz_struct_copy, fz_struct_store_ref, fz_truthy_ref,
-    fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int,
+    fz_closure_halt_kind_ref, fz_closure_set_capture_atom, fz_closure_set_capture_f64, fz_closure_set_capture_i64,
+    fz_closure_set_capture_ref, fz_halt_implicit_atom, fz_halt_implicit_f64, fz_halt_implicit_i64,
+    fz_halt_implicit_ref, fz_halt_implicit_stored, fz_number_ref_float_bits, fz_share_list_spine, fz_stored_ref,
+    fz_struct_copy, fz_struct_store_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int,
 };
 use fz_runtime::process_abi::{PROCESS_BINARIES_SHARED_OFFSET, PROCESS_HEAP_OFFSET, PROCESS_OLD_TARGETS_COPIED_OFFSET};
 use fz_runtime::reuse_site::ReuseKind;
@@ -43,17 +42,6 @@ pub(crate) struct NewStruct {
 pub(crate) struct NewMap {
     pub(crate) reference: ir::Value,
     pub(crate) address: ir::Value,
-}
-
-/// How many captures the frame being read holds. A frame stores its raw slots
-/// first and one kind byte per capture after them, so the count places the
-/// kind bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CaptureCount {
-    /// The code is compiled for one frame shape, and this is its count.
-    Compiled(usize),
-    /// The code reads frames of any shape: the count is in each frame's header.
-    InHeader,
 }
 
 /// Per-function semantic codegen machine: the function-local import table
@@ -694,39 +682,29 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.closure_capture_i64(closure_ref, index)
     }
 
-    /// The address of the first kind byte, less `CLOSURE_CAPTURES_OFFSET`: the
-    /// kind bytes follow the raw slots, one per capture.
-    pub(crate) fn closure_kind_bytes(&mut self, address: ir::Value, count: CaptureCount) -> ir::Value {
-        let offset = match count {
-            CaptureCount::Compiled(count) => self.b.ins().iconst(types::I64, (count * 8) as i64),
-            CaptureCount::InHeader => {
-                let layout = self.b.ins().uload32(MemFlagsData::trusted(), address, 0);
-                let flags_field = self.b.ins().ushr_imm_u(layout, CLOSURE_LAYOUT_FLAGS_SHIFT as i64);
-                let count = self
-                    .b
-                    .ins()
-                    .band_imm_u(flags_field, i64::from(CLOSURE_FLAGS_CAPTURED_MASK));
-                self.b.ins().ishl_imm_u(count, 3)
-            }
-        };
+    /// The address of a lambda's first kind byte, less `CLOSURE_CAPTURES_OFFSET`:
+    /// the kind bytes follow the raw slots, one per capture.
+    pub(crate) fn closure_kind_bytes(&mut self, address: ir::Value) -> ir::Value {
+        let layout = self.b.ins().uload32(MemFlagsData::trusted(), address, 0);
+        let flags_field = self.b.ins().ushr_imm_u(layout, CLOSURE_LAYOUT_FLAGS_SHIFT as i64);
+        let count = self
+            .b
+            .ins()
+            .band_imm_u(flags_field, i64::from(CLOSURE_FLAGS_CAPTURED_MASK));
+        let offset = self.b.ins().ishl_imm_u(count, 3);
         self.b.ins().iadd(address, offset)
     }
 
     /// A capture as a ref word: its kind byte over its raw slot. An int,
     /// float, pid or reference names the slot that holds its raw word; every
     /// other kind carries its raw word as the payload.
-    pub(crate) fn closure_capture_ref(
-        &mut self,
-        closure_ref: ir::Value,
-        index: ir::Value,
-        count: CaptureCount,
-    ) -> ir::Value {
+    pub(crate) fn closure_capture_ref(&mut self, closure_ref: ir::Value, index: ir::Value) -> ir::Value {
         let packing = AnyValueRefPacking::current();
         let flags = MemFlagsData::trusted();
         let address = address_field(self.b, closure_ref);
         let raw_slot = self.closure_capture_slot(closure_ref, index);
         let raw = self.b.ins().load(types::I64, flags, raw_slot, 0);
-        let kinds = self.closure_kind_bytes(address, count);
+        let kinds = self.closure_kind_bytes(address);
         let kind_at = self.b.ins().iadd(kinds, index);
         let kind = self.b.ins().uload8(types::I64, flags, kind_at, CLOSURE_CAPTURES_OFFSET);
         let names_slot = self.kind_names_its_slot(kind);
@@ -788,16 +766,6 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     pub(crate) fn set_closure_capture_atom(&mut self, closure_ref: ir::Value, index: ir::Value, value: ir::Value) {
         let process = self.process_arg();
         runtime_call!(self, fz_closure_set_capture_atom, [process, closure_ref, index, value]);
-    }
-
-    pub(crate) fn store_closure_capture_destination(&mut self, closure_ref: ir::Value, idx: usize, value: ir::Value) {
-        let index = self.index_const(idx);
-        let process = self.process_arg();
-        runtime_call!(
-            self,
-            fz_closure_set_capture_destination,
-            [process, closure_ref, index, value]
-        );
     }
 
     // -- value classification reads (cache-free) --
@@ -1093,14 +1061,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.closure_capture_atom(closure_ref, index)
     }
 
-    pub(crate) fn closure_capture_ref_at(
-        &mut self,
-        closure_ref: ir::Value,
-        idx: usize,
-        count: CaptureCount,
-    ) -> ir::Value {
+    pub(crate) fn closure_capture_ref_at(&mut self, closure_ref: ir::Value, idx: usize) -> ir::Value {
         let index = self.index_const(idx);
-        self.closure_capture_ref(closure_ref, index, count)
+        self.closure_capture_ref(closure_ref, index)
     }
 
     pub(crate) fn closure_capture_as_binding(
@@ -1108,7 +1071,6 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         closure_ref: ir::Value,
         idx: usize,
         repr: ArgRepr,
-        count: CaptureCount,
     ) -> CodegenValue {
         match repr {
             ArgRepr::RawInt | ArgRepr::Destination => {
@@ -1116,38 +1078,24 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             }
             ArgRepr::RawF64 => CodegenValue::from_abi_values(&[self.closure_capture_f64_at(closure_ref, idx)], repr),
             ArgRepr::RawAtom => CodegenValue::from_abi_values(&[self.closure_capture_atom_at(closure_ref, idx)], repr),
-            ArgRepr::ValueRef => CodegenValue::any_ref(self.closure_capture_ref_at(closure_ref, idx, count)),
-            ArgRepr::Stored => self.closure_capture_stored_at(closure_ref, idx, count),
+            ArgRepr::ValueRef => CodegenValue::any_ref(self.closure_capture_ref_at(closure_ref, idx)),
+            ArgRepr::Stored => self.closure_capture_stored_at(closure_ref, idx),
             ArgRepr::Condition => unreachable!("closure captures are never condition-only"),
         }
     }
 
     /// Capture `idx` as the word its slot holds and the kind its kind byte
     /// names.
-    fn closure_capture_stored_at(&mut self, closure_ref: ir::Value, idx: usize, count: CaptureCount) -> CodegenValue {
+    fn closure_capture_stored_at(&mut self, closure_ref: ir::Value, idx: usize) -> CodegenValue {
         let flags = MemFlagsData::trusted();
         let address = address_field(self.b, closure_ref);
         let word = self.closure_capture_i64_at(closure_ref, idx);
-        let kinds = self.closure_kind_bytes(address, count);
+        let kinds = self.closure_kind_bytes(address);
         let kind = self
             .b
             .ins()
             .uload8(types::I64, flags, kinds, CLOSURE_CAPTURES_OFFSET + idx as i32);
         CodegenValue::Stored { word, kind }
-    }
-
-    /// The outer continuation a continuation holds as capture 0. It is always
-    /// a closure, and every writer of a heap capture stores the word's payload,
-    /// so its ref word is the slot under the closure tag, with no kind byte,
-    /// capture count or mask to apply.
-    pub(crate) fn outer_cont_ref(&mut self, closure_ref: ir::Value) -> ir::Value {
-        let address = address_field(self.b, closure_ref);
-        let payload = self
-            .b
-            .ins()
-            .load(types::I64, MemFlagsData::trusted(), address, CLOSURE_CAPTURES_OFFSET);
-        let tag_word = (u64::from(ValueKind::CLOSURE.tag()) << AnyValueRefPacking::current().tag_shift()) as i64;
-        self.b.ins().bor_imm_u(payload, tag_word)
     }
 
     /// Capture `value` as the word and kind it is held as, shared since the

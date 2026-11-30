@@ -5,8 +5,8 @@
 //! outer continuation, the captures and the pinned values, in one frame.
 
 use crate::any_value::{
-    AnyValue, AnyValueRef, Stored, ValueKind, closure_addr_from_tagged, closure_arity, closure_capture_copy,
-    closure_capture_set, closure_flags, closure_flags_captured, closure_flags_halt_kind,
+    AnyValue, AnyValueRef, ContinuationShape, Stored, ValueKind, closure_addr_from_tagged, closure_flags,
+    closure_flags_halt_kind, continuation_word_slot,
 };
 use crate::heap::Heap;
 use crate::process::Process;
@@ -53,9 +53,8 @@ pub type MatcherFn =
 /// allocates nothing.
 pub type ProjectorFn = extern "C" fn(process: *mut Process, roots: *const Stored, out: *mut Stored);
 
-/// One clause of a receive site: the code its outcome closure runs, how its
-/// outcome arguments are read from the roots the matcher binds, and the number
-/// of slots its body keeps empty behind the captures.
+/// One clause of a receive site: the code its outcome closure runs, and how its
+/// outcome arguments are read from the roots the matcher binds.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ReceiveClause {
@@ -67,7 +66,6 @@ pub struct ReceiveClause {
     pub root_count: u32,
     /// The number of outcome arguments the clause body takes.
     pub argument_count: u32,
-    pub empty_slots: u32,
 }
 
 /// Everything about a `receive` that is fixed when the program is compiled.
@@ -80,13 +78,13 @@ pub struct ReceiveSite {
     /// The `after` body's code, or zero when the receive has no `after`.
     pub after_code: usize,
     pub clause_count: u32,
-    /// The number of pinned values the matcher reads.
+    /// The number of pinned values the matcher reads. The frame holds each as
+    /// a stored pair, the last of its pairs, so an outcome closure leaves them
+    /// behind.
     pub pinned_count: u32,
     /// The largest root count of any clause: the size of the buffer the
     /// matcher writes into.
     pub root_arity: u32,
-    /// The slots the `after` body keeps empty behind the captures.
-    pub after_empty_slots: u32,
 }
 
 impl ReceiveSite {
@@ -103,12 +101,10 @@ impl ReceiveSite {
 /// the process is `Blocked`. It is cleared the moment the receive is decided:
 /// a matcher hit or the after-timer.
 ///
-/// The frame is a closure that is never called. Its captures are the values
-/// this arrival holds:
-///
-/// ```text
-/// frame env: [outer_cont, cap0, cap1, ..., pinned0, pinned1, ...]
-/// ```
+/// The frame is a closure that is never called. Its slots are the values this
+/// arrival holds: the outer continuation, the captures and the pinned values,
+/// laid out as a continuation lays out its slots, refs then stored pairs then
+/// raw words. The pinned values are stored pairs, the last of them.
 #[derive(Debug)]
 pub struct ParkRecord {
     pub site: &'static ReceiveSite,
@@ -124,14 +120,6 @@ pub struct ParkRecord {
 impl ParkRecord {
     fn frame_addr(&self) -> *const u8 {
         self.frame.closure_addr().expect("a receive frame is a closure ref")
-    }
-
-    /// The captures the frame holds between the outer continuation and the
-    /// pinned values.
-    fn capture_count(&self) -> usize {
-        // SAFETY: the frame is a live closure this record owns and the collector keeps current.
-        let slots = closure_flags_captured(unsafe { closure_flags(self.frame_addr()) }) as usize;
-        slots - 1 - self.site.pinned_count as usize
     }
 
     /// Try the site's matcher against `msg`. On a hit, returns the winning
@@ -156,23 +144,23 @@ impl ParkRecord {
     }
 
     /// The closure the receiver resumes through when clause `clause_idx`
-    /// wins: the clause's arguments, read out of `roots` in `task`'s heap, go
-    /// between the outer continuation and the frame's captures.
+    /// wins: the clause's arguments, read out of `roots` in `task`'s heap, join
+    /// the frame's stored pairs ahead of its own, and the pinned values stay
+    /// behind.
     ///
     /// ```text
-    /// frame   env: [outer_cont, cap0, cap1, ..., pinned...]
-    /// outcome env: [outer_cont, arg0, ..., cap0, cap1, ..., empty...]
+    /// frame   slots: [outer_cont, refs...] [pairs..., pinned...] [raws...]
+    /// outcome slots: [outer_cont, refs...] [arg0, ..., pairs...] [raws...]
     /// ```
     pub fn outcome_closure(&self, task: &mut Process, clause_idx: usize, roots: &[Stored]) -> AnyValueRef {
         // SAFETY: a site's clauses follow it in memory.
         let clause = unsafe { self.site.clauses() }[clause_idx];
-        let empty_slots = clause.empty_slots as usize;
         let Some(project) = clause.projector else {
-            return self.resume_closure(&mut task.heap, clause.code, roots, empty_slots);
+            return self.resume_closure(&mut task.heap, clause.code, roots);
         };
         let mut arguments = Roots::from_elem(Stored::of(AnyValue::null()), clause.argument_count as usize);
         project(task, roots.as_ptr(), arguments.as_mut_ptr());
-        self.resume_closure(&mut task.heap, clause.code, &arguments, empty_slots)
+        self.resume_closure(&mut task.heap, clause.code, &arguments)
     }
 
     /// Does this receive have an `after` body?
@@ -183,78 +171,70 @@ impl ParkRecord {
     /// The closure the receiver resumes through when the `after` fires.
     pub fn after_closure(&self, heap: &mut Heap) -> AnyValueRef {
         assert!(self.has_after(), "this receive has no after body");
-        self.resume_closure(heap, self.site.after_code, &[], self.site.after_empty_slots as usize)
+        self.resume_closure(heap, self.site.after_code, &[])
     }
 
-    fn resume_closure(&self, heap: &mut Heap, code: usize, arguments: &[Stored], empty_slots: usize) -> AnyValueRef {
-        let frame = self.frame_addr();
-        let captures = self.capture_count();
-        // SAFETY: the frame is a live closure this record owns and the collector keeps current.
-        let (flags, arity, denotation) = unsafe {
-            (
-                closure_flags(frame),
-                closure_arity(frame),
-                crate::any_value::closure_denotation(frame),
-            )
-        };
-        let slots = 1 + arguments.len() + captures + empty_slots;
-        let bits = heap.alloc_closure_slots(denotation, arity, slots, closure_flags_halt_kind(flags));
-        let resume = closure_addr_from_tagged(bits).expect("resume closure ptr");
-        // SAFETY: `resume` is a new closure of `slots` captures nothing else holds, and `frame` is live.
-        unsafe {
-            write(resume.add(8) as *mut u64, code as u64);
-            closure_capture_copy(frame, 0, resume, 0);
-            for (i, v) in arguments.iter().enumerate() {
-                closure_capture_set(resume, 1 + i, v.value("outcome closure argument"));
-            }
-            for i in 0..captures {
-                closure_capture_copy(frame, 1 + i, resume, 1 + arguments.len() + i);
-            }
-            for i in slots - empty_slots..slots {
-                closure_capture_set(resume, i, AnyValue::nil_atom());
-            }
-        }
+    fn resume_closure(&self, heap: &mut Heap, code: usize, arguments: &[Stored]) -> AnyValueRef {
+        let frame = self.frame_addr() as *mut u8;
+        // SAFETY: the frame is a live continuation this record owns and the collector keeps current.
+        let resume = unsafe { materialize_outcome_closure(heap, frame, self.site.pinned_count as usize, arguments) };
+        // SAFETY: `resume` is a new closure nothing else holds.
+        unsafe { write(resume.add(8) as *mut u64, code as u64) };
         AnyValueRef::from_heap_object(ValueKind::CLOSURE, resume).expect("resume closure ref")
     }
 }
 
+/// The closure a receive outcome or a raise resumes through, made from
+/// `template`, a continuation whose first ref is the outer continuation.
+/// `arguments` join its stored pairs ahead of the template's own, and its last
+/// `pinned` pairs are left behind. Everything else is copied word for word, so
+/// no kind is read.
+///
 /// # Safety
 ///
-/// `template` must point at a live closure whose first capture is the outer continuation.
-pub unsafe fn materialize_outcome_closure(heap: &mut Heap, template: *mut u8, arguments: &[Stored]) -> *mut u8 {
-    let flags = unsafe { closure_flags(template as *const u8) };
-    let template_slots = closure_flags_captured(flags) as usize;
+/// `template` must point at a live continuation whose first slot is the outer
+/// continuation and which holds at least `pinned` stored pairs.
+pub unsafe fn materialize_outcome_closure(
+    heap: &mut Heap,
+    template: *mut u8,
+    pinned: usize,
+    arguments: &[Stored],
+) -> *mut u8 {
+    let from = unsafe { ContinuationShape::of(template as *const u8) };
     assert!(
-        template_slots >= 1,
-        "receive outcome closure template must contain outer_cont"
+        from.refs >= 1 && from.pairs >= pinned,
+        "a receive outcome template holds the outer continuation and what it leaves behind"
     );
-    let outcome_slots = template_slots + arguments.len();
-    let outcome_bits = heap.alloc_closure_slots(
-        unsafe { crate::any_value::closure_denotation(template) },
-        unsafe { closure_arity(template as *const u8) },
-        outcome_slots,
-        closure_flags_halt_kind(flags),
-    );
-    let outcome = closure_addr_from_tagged(outcome_bits).expect("materialized closure ptr");
-
+    let raws = from.words - from.raw_start();
+    let kept_refs = from.refs;
+    let kept_pairs = from.pairs - pinned;
+    let pairs = kept_pairs + arguments.len();
+    let to = ContinuationShape {
+        words: kept_refs + 2 * pairs + raws,
+        refs: kept_refs,
+        pairs,
+    };
+    let halt_kind = closure_flags_halt_kind(unsafe { closure_flags(template as *const u8) });
+    let bits = heap.alloc_continuation(to, halt_kind);
+    let outcome = closure_addr_from_tagged(bits).expect("materialized closure ptr");
+    let copy = |from_word: usize, to_word: usize, words: usize| unsafe {
+        std::ptr::copy_nonoverlapping(
+            continuation_word_slot(template as *const u8, from_word),
+            continuation_word_slot(outcome as *const u8, to_word),
+            words,
+        )
+    };
     unsafe {
-        let template_u8 = template as *const u8;
-        let outcome_u8 = outcome;
-        let code_ptr = read(template_u8.add(8) as *const u64);
-        write(outcome_u8.add(8) as *mut u64, code_ptr);
-
-        closure_capture_copy(template_u8, 0, outcome_u8, 0);
-
-        for (i, v) in arguments.iter().enumerate() {
-            closure_capture_set(outcome_u8, i + 1, v.value("outcome closure argument"));
+        write(outcome.add(8) as *mut u64, read(template.add(8) as *const u64));
+        copy(0, 0, kept_refs);
+        for (i, argument) in arguments.iter().enumerate() {
+            let at = continuation_word_slot(outcome as *const u8, kept_refs + 2 * i);
+            write(at, argument.word);
+            write(at.add(1), argument.kind);
         }
-
-        let template_caps = template_slots - 1;
-        for i in 0..template_caps {
-            closure_capture_copy(template_u8, i + 1, outcome_u8, 1 + arguments.len() + i);
-        }
+        copy(from.refs, kept_refs + 2 * arguments.len(), 2 * kept_pairs);
+        copy(from.raw_start(), to.raw_start(), raws);
     }
-
     outcome
 }
 

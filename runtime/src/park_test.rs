@@ -1,5 +1,5 @@
 use super::*;
-use crate::any_value::{ClosureDenotationId, closure_capture_set_ref_word, closure_capture_value};
+use crate::any_value::{ContinuationShape, continuation_word_slot};
 use crate::heap::SchemaRegistry;
 use std::alloc::{Layout, alloc};
 use std::cell::RefCell;
@@ -9,14 +9,14 @@ use std::rc::Rc;
 
 /// A receive site that lives for the rest of the test process, laid out the
 /// way codegen emits one: the record, then its clauses. `after` is the after
-/// body's code and empty slot count.
+/// body's code.
 pub(crate) fn leaked_site(
     matcher: MatcherFn,
-    after: Option<(usize, u32)>,
+    after: Option<usize>,
     pinned_count: u32,
     clauses: &[ReceiveClause],
 ) -> &'static ReceiveSite {
-    let (after_code, after_empty_slots) = after.unwrap_or((0, 0));
+    let after_code = after.unwrap_or(0);
     let layout = Layout::from_size_align(
         size_of::<ReceiveSite>() + size_of_val(clauses),
         align_of::<ReceiveSite>(),
@@ -31,26 +31,60 @@ pub(crate) fn leaked_site(
             clause_count: clauses.len() as u32,
             pinned_count,
             root_arity: clauses.iter().map(|c| c.root_count).max().unwrap_or(0),
-            after_empty_slots,
         });
         copy_nonoverlapping(clauses.as_ptr(), site.add(1) as *mut ReceiveClause, clauses.len());
         &*site
     }
 }
 
-/// A receive frame on `heap`: a null outer continuation, then `captures`
-/// (the receive's captures followed by its pinned values).
-pub(crate) fn frame_of(heap: &mut Heap, captures: &[AnyValueRef]) -> AnyValueRef {
-    let bits = heap.alloc_closure_slots(ClosureDenotationId::user(0), 0, 1 + captures.len(), 0);
+/// A receive frame on `heap`, laid out the way codegen builds one: a null
+/// outer continuation and the receive's ref `captures`, then the stored pairs
+/// the receive's pinned values are, then the `raws` the outcome bodies read bare.
+pub(crate) fn frame_of(heap: &mut Heap, captures: &[AnyValueRef], pinned: &[Stored], raws: &[u64]) -> AnyValueRef {
+    let shape = ContinuationShape {
+        words: 1 + captures.len() + 2 * pinned.len() + raws.len(),
+        refs: 1 + captures.len(),
+        pairs: pinned.len(),
+    };
+    let bits = heap.alloc_continuation(shape, 0);
     let frame = closure_addr_from_tagged(bits).expect("frame ptr");
-    // SAFETY: `frame` is a new closure of `1 + captures.len()` captures.
+    // SAFETY: `frame` is a new continuation of `shape`.
     unsafe {
-        closure_capture_set(frame, 0, AnyValue::null());
+        let word = |at| continuation_word_slot(frame, at);
+        word(0).write(AnyValueRef::null().raw_word());
         for (i, capture) in captures.iter().enumerate() {
-            closure_capture_set_ref_word(frame, 1 + i, capture.raw_word());
+            word(1 + i).write(capture.raw_word());
+        }
+        for (i, stored) in pinned.iter().enumerate() {
+            word(shape.refs + 2 * i).write(stored.word);
+            word(shape.refs + 2 * i + 1).write(stored.kind);
+        }
+        for (i, raw) in raws.iter().enumerate() {
+            word(shape.raw_start() + i).write(*raw);
         }
     }
     AnyValueRef::from_heap_object(ValueKind::CLOSURE, frame).expect("frame ref")
+}
+
+/// The word at `at` of a continuation closure.
+fn word_at(closure: AnyValueRef, at: usize) -> u64 {
+    let addr = closure.closure_addr().expect("closure addr");
+    // SAFETY: `at` lies within the live continuation.
+    unsafe { continuation_word_slot(addr, at).read() }
+}
+
+/// The shape a continuation closure's header records.
+fn shape_of(closure: AnyValueRef) -> ContinuationShape {
+    // SAFETY: `closure` is a live continuation.
+    unsafe { ContinuationShape::of(closure.closure_addr().expect("closure addr")) }
+}
+
+/// The int the ref word at `at` names.
+fn int_at(closure: AnyValueRef, at: usize) -> i64 {
+    AnyValueRef::from_raw_word(word_at(closure, at))
+        .expect("a ref word")
+        .load_int()
+        .expect("an int ref")
 }
 
 /// The code word of a closure.
@@ -61,13 +95,12 @@ pub(crate) fn code_of(closure: AnyValueRef) -> usize {
 }
 
 /// A clause whose arguments are its roots, one for one.
-fn clause(code: usize, root_count: u32, empty_slots: u32) -> ReceiveClause {
+fn clause(code: usize, root_count: u32) -> ReceiveClause {
     ReceiveClause {
         code,
         projector: None,
         root_count,
         argument_count: root_count,
-        empty_slots,
     }
 }
 
@@ -119,13 +152,13 @@ extern "C" fn second_clause(_process: *mut Process, word: u64, kind: u64, _frame
     2
 }
 
-/// The matcher is handed the frame's pinned values, which sit behind the
-/// captures: a capture that equals the message is not mistaken for one.
+/// The matcher is handed the frame's pinned values, which are its last pairs:
+/// a capture that equals the message is not mistaken for one.
 #[test]
 fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, None, 1, &[clause(0x10, 1, 0)]);
-    let frame = frame_of(&mut process.heap, &[int_ref(7), int_ref(42)]);
+    let site = leaked_site(pinned_eq_matcher, None, 1, &[clause(0x10, 1)]);
+    let frame = frame_of(&mut process.heap, &[int_ref(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
 
     let mut roots = Roots::new();
@@ -144,8 +177,8 @@ fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
 #[test]
 fn a_hit_hands_back_only_the_winning_clauses_roots() {
     let mut process = fresh_process();
-    let site = leaked_site(second_clause, None, 0, &[clause(0x10, 1, 0), clause(0x20, 0, 0)]);
-    let park = record(site, frame_of(&mut process.heap, &[]));
+    let site = leaked_site(second_clause, None, 0, &[clause(0x10, 1), clause(0x20, 0)]);
+    let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
 
     let mut roots = Roots::new();
     let (clause_idx, bound) = park.try_match(null_mut(), int_stored(99), &mut roots).expect("match");
@@ -154,29 +187,40 @@ fn a_hit_hands_back_only_the_winning_clauses_roots() {
 }
 
 /// The outcome closure is the frame re-cut for the winning clause: that
-/// clause's code, the arguments right behind the outer continuation, the
-/// captures behind them, the clause's empty slots last. Pinned values are for
-/// the matcher only and do not travel.
+/// clause's code, the outer continuation and the captured refs first, the
+/// arguments as stored pairs ahead of the captured pairs, the raw words last
+/// and untouched. Pinned values are for the matcher only and do not travel.
 #[test]
-fn an_outcome_closure_is_the_winning_clauses_code_over_bound_values_then_captures() {
+fn an_outcome_closure_is_the_winning_clauses_code_over_the_frame_without_its_pinned_values() {
+    const RAW: u64 = 0x5eed_5eed_5eed_5eed;
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, None, 1, &[clause(0x10, 0, 0), clause(0xbeef, 1, 2)]);
-    let frame = frame_of(&mut process.heap, &[int_ref(7), int_ref(42)]);
+    let site = leaked_site(pinned_eq_matcher, None, 1, &[clause(0x10, 0), clause(0xbeef, 1)]);
+    let kept = int_stored(5);
+    let frame = frame_of(&mut process.heap, &[int_ref(7)], &[kept, int_stored(42)], &[RAW]);
     let park = record(site, frame);
 
     let outcome = park.outcome_closure(&mut process, 1, &[int_stored(99)]);
 
     assert_eq!(code_of(outcome), 0xbeef);
-    let addr = outcome.closure_addr().expect("outcome addr");
-    // SAFETY: `outcome` is a live closure.
-    unsafe {
-        assert_eq!(closure_flags_captured(closure_flags(addr)), 5);
-        assert_eq!(closure_capture_value(addr, 0), AnyValue::null(), "outer continuation");
-        assert_eq!(closure_capture_value(addr, 1), AnyValue::Int(99), "bound value");
-        assert_eq!(closure_capture_value(addr, 2), AnyValue::Int(7), "capture");
-        assert_eq!(closure_capture_value(addr, 3), AnyValue::nil_atom(), "empty slot");
-        assert_eq!(closure_capture_value(addr, 4), AnyValue::nil_atom(), "empty slot");
-    }
+    let shape = shape_of(outcome);
+    assert_eq!((shape.refs, shape.pairs, shape.words), (2, 2, 7));
+    assert_eq!(
+        word_at(outcome, 0),
+        AnyValueRef::null().raw_word(),
+        "outer continuation"
+    );
+    assert_eq!(int_at(outcome, 1), 7, "captured ref");
+    assert_eq!(
+        (word_at(outcome, 2), word_at(outcome, 3)),
+        (99, ValueKind::INT.tag() as u64),
+        "bound value"
+    );
+    assert_eq!(
+        (word_at(outcome, 4), word_at(outcome, 5)),
+        (kept.word, kept.kind),
+        "captured pair"
+    );
+    assert_eq!(word_at(outcome, 6), RAW, "raw word");
 }
 
 /// Writes the second root, then the first, as the clause's two arguments.
@@ -197,46 +241,37 @@ fn an_outcome_closure_holds_the_arguments_the_projector_reads_out_of_the_roots()
         projector: Some(swap_projector),
         root_count: 2,
         argument_count: 2,
-        empty_slots: 0,
     };
     let site = leaked_site(pinned_eq_matcher, None, 0, &[projecting]);
-    let park = record(site, frame_of(&mut process.heap, &[]));
+    let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
 
     let outcome = park.outcome_closure(&mut process, 0, &[int_stored(1), int_stored(2)]);
 
-    let addr = outcome.closure_addr().expect("outcome addr");
-    // SAFETY: `outcome` is a live closure.
-    unsafe {
-        assert_eq!(closure_capture_value(addr, 1), AnyValue::Int(2), "first argument");
-        assert_eq!(closure_capture_value(addr, 2), AnyValue::Int(1), "second argument");
-    }
+    assert_eq!(word_at(outcome, 1), 2, "first argument");
+    assert_eq!(word_at(outcome, 3), 1, "second argument");
 }
 
 #[test]
 fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, Some((0xaf7e, 1)), 1, &[clause(0x10, 1, 0)]);
-    let frame = frame_of(&mut process.heap, &[int_ref(7), int_ref(42)]);
+    let site = leaked_site(pinned_eq_matcher, Some(0xaf7e), 1, &[clause(0x10, 1)]);
+    let frame = frame_of(&mut process.heap, &[int_ref(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
     assert!(park.has_after());
 
     let after = park.after_closure(&mut process.heap);
 
     assert_eq!(code_of(after), 0xaf7e);
-    let addr = after.closure_addr().expect("after addr");
-    // SAFETY: `after` is a live closure.
-    unsafe {
-        assert_eq!(closure_flags_captured(closure_flags(addr)), 3);
-        assert_eq!(closure_capture_value(addr, 1), AnyValue::Int(7), "capture");
-        assert_eq!(closure_capture_value(addr, 2), AnyValue::nil_atom(), "empty slot");
-    }
+    let shape = shape_of(after);
+    assert_eq!((shape.refs, shape.pairs, shape.words), (2, 0, 2));
+    assert_eq!(int_at(after, 1), 7, "capture");
 }
 
 #[test]
 fn a_site_without_an_after_body_says_so() {
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, None, 0, &[clause(0x10, 1, 0)]);
-    assert!(!record(site, frame_of(&mut process.heap, &[])).has_after());
+    let site = leaked_site(pinned_eq_matcher, None, 0, &[clause(0x10, 1)]);
+    assert!(!record(site, frame_of(&mut process.heap, &[], &[], &[])).has_after());
 }
 
 /// A park record is the site, the frame and the after-timer's two fields, so

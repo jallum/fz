@@ -20,7 +20,7 @@ use crate::source::Span;
 
 use super::artifact::{AbiValueRepr, BodyFrame, FrameRole, NativeBodyOrigin, NativeEntryAbi, NativeProgram};
 use super::types::Ty;
-use fz_runtime::any_value::CLOSURE_FLAGS_CAPTURED_MASK;
+use fz_runtime::any_value::ContinuationShape;
 
 /// Where a continuation is built: the terminator of `block` in `builder`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +46,12 @@ const MIN_CHAIN: u32 = 16;
 pub(crate) struct RefusedFrame {
     pub root: FnId,
     pub slots: u32,
+}
+
+/// The counts a frame whose slot 0 is a ref and whose other slots take `lanes`
+/// would give its closure header.
+fn frame_counts(lanes: &[FrameLane]) -> ContinuationShape {
+    super::native_codegen::FrameShape::counts_of_lanes(lanes)
 }
 
 /// Lays out every body frame of `program` and rewrites its continuations to
@@ -108,6 +114,9 @@ impl ConstructionSites {
                 .filter_map(|body| match (&body.entry_abi, &body.origin) {
                     (NativeEntryAbi::Continuation { extra_params }, NativeBodyOrigin::Continuation { .. }) => {
                         Some((body.fn_id, *extra_params))
+                    }
+                    (NativeEntryAbi::RuntimeResume { .. }, NativeBodyOrigin::Continuation { .. }) => {
+                        Some((body.fn_id, 0))
                     }
                     _ => None,
                 })
@@ -227,7 +236,8 @@ impl ConstructionSites {
 #[derive(Default)]
 struct FrameLayout {
     frames: HashMap<FnId, PlacedFrame>,
-    root_slots: HashMap<FnId, u32>,
+    /// The lanes of each root's frame after slot 0: slot `n` holds `lanes[n - 1]`.
+    root_lanes: HashMap<FnId, Vec<FrameLane>>,
     joins: Vec<Join>,
     not_members: HashSet<FnId>,
     not_roots: HashSet<FnId>,
@@ -327,9 +337,12 @@ impl FrameLayout {
                 {
                     Some((_, slot)) => *slot,
                     None => {
-                        let next = self.root_slots.get_mut(&root).expect("a placed frame has a root");
-                        let slot = Slot { index: *next, lane };
-                        *next += 1;
+                        let lanes = self.root_lanes.get_mut(&root).expect("a placed frame has a root");
+                        lanes.push(lane);
+                        let slot = Slot {
+                            index: lanes.len() as u32,
+                            lane,
+                        };
                         join.stores.push((*var, slot));
                         slot
                     }
@@ -383,7 +396,8 @@ impl FrameLayout {
                 (*param, slot)
             })
             .collect();
-        self.root_slots.insert(root, (1 + params.len() - extra) as u32);
+        let lanes = (extra..params.len()).map(|position| lane_of(reprs[position])).collect();
+        self.root_lanes.insert(root, lanes);
         self.frames.insert(root, PlacedFrame { root, held });
         true
     }
@@ -392,12 +406,12 @@ impl FrameLayout {
     /// counts, with the members that run in it.
     fn refuse_oversize(&mut self) -> Vec<RefusedFrame> {
         let mut refused: Vec<RefusedFrame> = self
-            .root_slots
+            .root_lanes
             .iter()
-            .filter(|(_, slots)| **slots > u32::from(CLOSURE_FLAGS_CAPTURED_MASK))
-            .map(|(root, slots)| RefusedFrame {
+            .filter(|(_, lanes)| !frame_counts(lanes).fits())
+            .map(|(root, lanes)| RefusedFrame {
                 root: *root,
-                slots: *slots,
+                slots: 1 + lanes.len() as u32,
             })
             .collect();
         refused.sort_by_key(|frame| frame.root);
@@ -405,7 +419,7 @@ impl FrameLayout {
         let frames = &self.frames;
         self.joins.retain(|join| !roots.contains(&frames[&join.member].root));
         self.frames.retain(|_, placed| !roots.contains(&placed.root));
-        self.root_slots.retain(|root, _| !roots.contains(root));
+        self.root_lanes.retain(|root, _| !roots.contains(root));
         refused
     }
 
@@ -423,8 +437,8 @@ impl FrameLayout {
             } else {
                 FrameRole::Member
             };
-            let slots = self.root_slots[&placed.root];
-            program.bodies[bodies[fn_id]].frame = Some(BodyFrame { role, slots });
+            let lanes = self.root_lanes[&placed.root].clone();
+            program.bodies[bodies[fn_id]].frame = Some(BodyFrame { role, lanes });
         }
     }
 }
