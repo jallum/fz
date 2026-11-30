@@ -1,0 +1,63 @@
+diff --git a/crates/fz-engine/src/waits.rs b/crates/fz-engine/src/waits.rs
+index 300b7c3b9..1fd795a7a 100644
+--- a/crates/fz-engine/src/waits.rs
++++ b/crates/fz-engine/src/waits.rs
+@@ -1,7 +1,6 @@
+ use std::hash::Hash;
+ 
+ use crate::facts::FactUse;
+-use crate::fast_hash::HashMap;
+ 
+ /// Who will answer a wait.
+ ///
+@@ -43,13 +42,13 @@ impl<J> Answerer<J> {
+ /// answering job blocks the run like any other and has no edge.
+ #[derive(Debug, Clone)]
+ pub struct StandingWaits<F, J> {
+-    answerers: HashMap<FactUse<F>, Answerer<J>>,
++    answerers: Vec<(FactUse<F>, Answerer<J>)>,
+ }
+ 
+ impl<F, J> Default for StandingWaits<F, J> {
+     fn default() -> Self {
+         Self {
+-            answerers: HashMap::default(),
++            answerers: Vec::new(),
+         }
+     }
+ }
+@@ -60,7 +59,7 @@ impl<F: Eq + Hash, J> StandingWaits<F, J> {
+     }
+ 
+     pub fn uses(&self) -> impl Iterator<Item = &FactUse<F>> {
+-        self.answerers.keys()
++        self.answerers.iter().map(|(k, _)| k)
+     }
+ 
+     /// Each wait with who answers it.
+@@ -72,14 +71,23 @@ impl<F: Eq + Hash, J> StandingWaits<F, J> {
+ 
+     /// The jobs these waits stand on: the out-edges of the waiting job.
+     pub fn producers(&self) -> impl Iterator<Item = &J> {
+-        self.answerers.values().filter_map(Answerer::job)
++        self.answerers.iter().filter_map(|(_, a)| a.job())
+     }
+ }
+ 
+ impl<F: Eq + Hash, J> FromIterator<(FactUse<F>, Answerer<J>)> for StandingWaits<F, J> {
+     fn from_iter<I: IntoIterator<Item = (FactUse<F>, Answerer<J>)>>(pairs: I) -> Self {
+         Self {
+-            answerers: pairs.into_iter().collect(),
++            answerers: {
++                let mut out: Vec<(FactUse<F>, Answerer<J>)> = Vec::new();
++                for (k, v) in pairs {
++                    match out.iter_mut().find(|(ek, _)| *ek == k) {
++                        Some(slot) => slot.1 = v,
++                        None => out.push((k, v)),
++                    }
++                }
++                out
++            },
+         }
+     }
+ }
