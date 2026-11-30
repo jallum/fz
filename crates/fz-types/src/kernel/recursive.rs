@@ -635,7 +635,9 @@ impl Types {
     /// The nodes are placed in the arena unindexed for the walk, so emptiness
     /// and containment read the cycles, and are taken out again before
     /// anything else is interned.
-    fn settle(&mut self, graph: Vec<Descr>) -> Vec<Descr> {
+    /// Nodes move into the temporary arena and back into the graph buffer.
+    /// Clause normalization reads the still-visible node while preparing its replacement.
+    fn settle(&mut self, mut graph: Vec<Descr>) -> Vec<Descr> {
         let base = self.interner.arena.len() as u32;
         let to_arena = |child: Ty| {
             if child.0 >= NODE_BASE {
@@ -644,13 +646,13 @@ impl Types {
                 child
             }
         };
-        for node in &graph {
-            let mut d = node.clone();
+        let end = base + graph.len() as u32;
+        for mut d in graph.drain(..) {
             d.map_children(&mut |child, _| to_arena(child));
             let attrs = node_attrs(&self.interner.attrs, &d, base);
             self.interner.push_unindexed(d, attrs);
         }
-        let nodes = (base..base + graph.len() as u32).map(Ty);
+        let nodes = (base..end).map(Ty);
         let empty: Vec<bool> = nodes
             .clone()
             .map(|ty| {
@@ -659,12 +661,11 @@ impl Types {
             })
             .collect();
         let none = self.core.none;
-        for (ty, is_empty) in nodes.clone().zip(&empty) {
-            let mut d = if *is_empty {
-                Descr::none()
-            } else {
-                self.descr(&ty).clone()
-            };
+        for (d, is_empty) in self.interner.arena[base as usize..].iter_mut().zip(&empty) {
+            if *is_empty {
+                *d = Descr::none();
+                continue;
+            }
             d.map_children(&mut |child, _| {
                 let node = child.0.checked_sub(base).filter(|n| (*n as usize) < empty.len());
                 match node {
@@ -672,27 +673,23 @@ impl Types {
                     _ => child,
                 }
             });
-            self.interner.arena[ty.0 as usize] = d;
         }
-        for ty in nodes.clone() {
+        for ty in nodes {
             let d = self.settled_node(ty);
             self.interner.arena[ty.0 as usize] = d;
         }
-        let frozen: Vec<Descr> = nodes
-            .map(|ty| {
-                let mut d = self.descr(&ty).clone();
-                d.map_children(&mut |child, _| {
-                    if child.0 >= base {
-                        Ty(child.0 - base + NODE_BASE)
-                    } else {
-                        child
-                    }
-                });
-                d
-            })
-            .collect();
+        for mut d in self.interner.arena.drain(base as usize..) {
+            d.map_children(&mut |child, _| {
+                if child.0 >= base {
+                    Ty(child.0 - base + NODE_BASE)
+                } else {
+                    child
+                }
+            });
+            graph.push(d);
+        }
         self.interner.truncate(base as usize);
-        frozen
+        graph
     }
 
     /// One node with its empty clauses dropped and its covered clauses
