@@ -1013,9 +1013,8 @@ fn plan_callable_flows(
             continue;
         }
         let types = world.types();
-        let edges_of = |targets| {
-            callable_flow_edges_for_targets(types, executable, facts, producer.function, &producer.captures, targets)
-        };
+        let edges_of =
+            |targets| callable_flow_edges_for_targets(types, executable, facts, producer.function, value, targets);
         let direct_edges = edges_of(callable_flows.direct_targets(value));
         let mut direct_surfaces = callable_flows.direct_surfaces(value).clone();
         direct_surfaces.extend(direct_edges.iter().map(|edge| edge.surface.clone()));
@@ -1071,17 +1070,13 @@ fn callable_flow_edges_for_targets(
     executable: &ExecutableKey,
     facts: &RuntimeDemandFacts<'_>,
     function: FunctionId,
-    captures: &[ValueId],
+    value: ValueId,
     targets: &BTreeSet<CallableTarget>,
 ) -> Vec<CallableFlowEdge> {
     if targets.is_empty() {
         return Vec::new();
     }
-    let Some(capture_tys) = captures
-        .iter()
-        .map(|capture| facts.value_types.get(capture).copied())
-        .collect::<Option<Vec<_>>>()
-    else {
+    let Some(capture_tys) = facts.folded_capture_types.get(&value) else {
         return Vec::new();
     };
     let captures_len = capture_tys.len();
@@ -1093,7 +1088,7 @@ fn callable_flow_edges_for_targets(
                 && target
                     .activation_inputs
                     .iter()
-                    .zip(&capture_tys)
+                    .zip(capture_tys.iter())
                     .all(|(target, capture)| types.is_equivalent(target, capture))
         })
         .map(|target| CallableFlowEdge {
@@ -2195,7 +2190,7 @@ fn propagate_lambda_capture_demands(
     }
     let callable = demand.callable;
     let direct_edges =
-        callable_flow_edges_for_targets(types, &all_demands.member, facts, function, captures, &callable.targets);
+        callable_flow_edges_for_targets(types, &all_demands.member, facts, function, value, &callable.targets);
     let mut exact_edges = direct_edges
         .iter()
         .map(|edge| (&edge.surface, &edge.resolution))

@@ -27,7 +27,7 @@ use super::semantic::{
     ActivationAnalysis, CallSiteKey, CallSiteSummary, CallableActivationInput, CallableDemand, CallableSurface, Lanes,
     RuntimeDemand, RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, ShapeDemand,
 };
-use super::types::{Ty, Types};
+use super::types::{ClosureTarget, Ty, Types};
 use super::value_sources::ValueSources;
 use super::world::World;
 
@@ -50,6 +50,10 @@ pub(crate) struct ExecutableFacts {
     pub(super) value_sources: ValueSources,
     pub(super) value_origins: ValueMap<TransportOrigin>,
     pub(super) callable_origins: ValueMap<LocalCallableProducer>,
+    /// For each local callable producer, the types of its captures as the
+    /// producer's activation key reads them: folded under the producer's own
+    /// lambda. A producer with a capture of no settled type has no entry.
+    pub(super) folded_capture_types: ValueMap<Box<[Ty]>>,
     pub(super) return_origins: Box<[TransportOrigin]>,
     pub(crate) demand_types: RuntimeDemandTypeInputs,
     pub(crate) callable_activation_inputs: Vec<CallableActivationInput>,
@@ -81,6 +85,7 @@ pub(crate) struct RuntimeDemandFacts<'a> {
     pub(crate) delivered_value_joins: &'a ValueMap<DeliveredValueJoin>,
     pub(crate) value_sources: &'a ValueSources,
     pub(crate) callable_origins: &'a ValueMap<LocalCallableProducer>,
+    pub(crate) folded_capture_types: &'a ValueMap<Box<[Ty]>>,
     pub(crate) demand_types: &'a RuntimeDemandTypeInputs,
     type_projections: &'a HashMap<Ty, Rc<RuntimeDemandTypeProjection>>,
     pub(crate) callable_activation_inputs: &'a [CallableActivationInput],
@@ -188,6 +193,7 @@ impl ExecutableFacts {
             delivered_value_joins: &self.delivered_value_joins,
             value_sources: &self.value_sources,
             callable_origins: &self.callable_origins,
+            folded_capture_types: &self.folded_capture_types,
             demand_types: &self.demand_types,
             type_projections,
             callable_activation_inputs: &self.callable_activation_inputs,
@@ -489,6 +495,7 @@ pub(crate) fn project_executable_facts(
             )
         };
     let entry_dispatch = executable_dispatch(&analysis);
+    let folded_capture_types = folded_capture_types(world.types_mut(), &callable_origins, &analysis.value_types);
     let callsite_dispatch_demand = callsite_dispatch_demands(world.types_mut(), &callsites);
     let mut demand_builder = prepare_runtime_demand_type_inputs(
         world,
@@ -528,11 +535,31 @@ pub(crate) fn project_executable_facts(
         value_sources,
         value_origins,
         callable_origins,
+        folded_capture_types,
         return_origins,
         demand_types,
         callable_activation_inputs,
         pruned: PrunedBodyMemo::default(),
     })
+}
+
+fn folded_capture_types(
+    types: &mut Types,
+    callable_origins: &ValueMap<LocalCallableProducer>,
+    value_types: &ValueMap<Ty>,
+) -> ValueMap<Box<[Ty]>> {
+    callable_origins
+        .iter()
+        .filter_map(|(value, producer)| {
+            let mut captures = producer
+                .captures
+                .iter()
+                .map(|capture| value_types.get(capture).copied())
+                .collect::<Option<Vec<_>>>()?;
+            types.fold_closure_captures(ClosureTarget(producer.function.as_u32()), &mut captures);
+            Some((value, captures.into_boxed_slice()))
+        })
+        .collect()
 }
 
 /// Close the one semantic distinction that disappears at this boundary.

@@ -426,7 +426,10 @@ stays there. The input evidence rows contributed under a key fold the same way
 (`World::normalize_contributions`, through the same
 `Types::fold_self_nested_closures_in_inputs` the key's fold calls), so the rows
 of one key never grow the tower the key has cut. Values keep their exact types;
-only keys and the evidence rows stored under them fold. The fact is about
+only keys and the evidence rows stored under them fold. A closure construction
+is matched to the targets its key produced through the same fold: its captures
+are folded under its own lambda (`Types::fold_closure_captures`) before
+`callable_flow_edges_for_targets` compares them to a target's captures. The fact is about
 closures: a tuple names no builder, so a tuple ladder is not cut by it. The key ops
 live in [`type-world`](type-world.md).
 
