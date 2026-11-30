@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:05:37Z",
+  "description": "Start with crates/fz-types/src/types/mod.rs and kernel/{descr,clash,recursive}. Trace consumers in dispatch reachability, transport and specialization. Build a family-by-operation table in .agent/docs/type-world.md. For union/intersection/difference, emptiness/subtyping/disjointness, projections, substitution, canonicalization, fold and runtime reading, record exact, upper-bound or unsupported semantics and why. Establish concrete witnesses and reproducible small/large inputs. Capture InterningWorkStats and ComparisonCacheStats, stating what units and growth are acceptable; repeat cold and warm. Reuse #1228 and the ground-law and map-write tickets.",
+  "id": "fz-naf.1",
+  "labels": [],
+  "parent": "fz-naf",
+  "priority": 2,
+  "status": "open",
+  "title": "Inventory recursive consumers and establish primitive contracts and cost baselines",
+  "type": "task",
+  "updated_at": "2026-11-30T19:05:37Z"
+}
