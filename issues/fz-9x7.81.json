@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T16:36:58Z",
+  "description": "Approved by the user 2026-11-30 (relayed by GC, unverified by Coordinator): \"approved\". Page: https://claude.ai/artifact/7UWM97zt9E3HXib1EHPQUz\n\nOwner: GC.\n\n- Mark #[inline(never)]: deliver_in_queue; the ended-process path; the slow arm of next_runnable (timers, idle); the exit and relation arms of the drain; setup and teardown of fz_aot_run_main (minting main, run-end report, telemetry).\n- graft becomes one out-of-line function called from all three sites.\n- Delivery gets an inline is_empty: a dispatch with nothing queued never calls delivery.\n\nDone when a rotating round of pingpong and giftbin is run with four arms built with the same -o: dev, dev2, split, split plus ctl graft.\n- split plus ctl graft is within the noise floor (dev2) of split.\n- Inline remarks show no fz_runtime helper in fz_aot_run_main closure beyond the loop own lookups.\n- The page reports split own cost against dev, for the user to accept.\n- If split costs more than ctl (+1.43%), the design goes back to paper.\n\nRemoval ledger:\n- Removed: run_main-wide inlining of delivery, exit handling, setup and teardown.\n- Moot: the ra/rn ruling on #1218; #1218 rebases onto this ticket and is measured against split.\n- Measured afterwards: the fz-runtime codegen-units=1 pin, as a separate arm.\n- Docs: .agent/docs/reduction-yielding.md.\n- Cleanup: the fz-9x7-40p worktree.\n\nBlocks fz-9x7.40 (#1218).",
+  "id": "fz-9x7.81",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 1,
+  "status": "open",
+  "title": "The AOT dispatch's phases are separate machine functions, so the hot loop's registers don't depend on helpers it doesn't run",
+  "type": "task",
+  "updated_at": "2026-11-30T16:36:58Z"
+}
