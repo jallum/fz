@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-fzm",
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "fz-5bq",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A closure given to Enum.reduce over a decoded list of maps is not refused by map_size's spec",
   "type": "bug",
-  "updated_at": "2026-11-30T02:40:07Z"
+  "updated_at": "2026-11-30T20:22:08Z"
 }
