@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T20:58:19Z",
+  "description": "After #1246 the 64-member single-marker ring needs one partition but it still builds 64 shapes in each of 64 passes. Use a distinguishing path on paper, then compare full rescans with a predecessor-driven partition on rings, trees and multiple SCCs. Count nodes reclassified, allocations, and field comparisons. Preserve stable numbering, binder permutations, handle identity and compiler work pins. Establish which workloads justify an additional index before adding one.",
+  "id": "fz-naf.8.3",
+  "labels": [],
+  "parent": "fz-naf.8",
+  "priority": 2,
+  "status": "open",
+  "title": "Refine only equation classes affected by a changed successor partition",
+  "type": "task",
+  "updated_at": "2026-11-30T20:58:19Z"
+}
