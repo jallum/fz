@@ -7,7 +7,7 @@ use crate::telemetry::{Capture, ConfiguredTelemetry};
 use crate::type_expr::ResolvedSpecDecl;
 
 use super::contract::{ContractArrow, ResolvedContractArrow};
-use super::drive_harness::metadata_str;
+use super::drive_harness::{Drive, function_id_in_module, metadata_str};
 use super::protocol::ProtocolDomainObligation;
 use super::{
     CallableValueKind, ClosureTarget, CodeSubmission, Compiler2, ExecutableNeed, FunctionContract, MapKey, ModuleId,
@@ -1874,4 +1874,38 @@ mod an_empty_list_meets_a_structured_element {
 
         assert!(!applied.enforceable_satisfied, "an integer element is no pair");
     }
+}
+
+/// `:lists.reverse([], tail)` returns `tail` (fixture 01812), so the published
+/// contract of `:lists.reverse/2` must admit the tail as the result of an empty
+/// list, and must answer an improper list for a non-empty one.
+#[test]
+fn lists_reverse_publishes_the_tail_it_returns_for_an_empty_list() {
+    let mut settled = Drive::fixture(1812).settle();
+    let function = function_id_in_module(settled.functions(), settled.modules(), ":lists", "reverse", 2);
+    let (contract, types) = settled
+        .compiler_mut()
+        .world_mut()
+        .function_contract_and_types_mut(function)
+        .expect(":lists.reverse/2 should publish a function contract");
+
+    let empty = types.empty_list();
+    let tail = types.atom_lit("tail");
+    let applied = contract.apply(types, &[empty, tail]);
+    let result = applied.result.expect("reverse([], :tail) should publish a result");
+    assert!(
+        types.is_subtype(&tail, &result),
+        "reverse([], :tail) returns :tail, so the declared result must admit it: {}",
+        types.display(&result),
+    );
+
+    let int = types.int();
+    let ints = types.non_empty_list(int);
+    let applied = contract.apply(types, &[ints, tail]);
+    let result = applied.result.expect("reverse([1], :tail) should publish a result");
+    assert!(
+        !types.is_subtype(&tail, &result),
+        "a non-empty list reverses to a list that ends in the tail, never the bare tail: {}",
+        types.display(&result),
+    );
 }
