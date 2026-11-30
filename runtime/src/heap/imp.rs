@@ -152,7 +152,6 @@ impl Heap {
                 end: block_end,
             },
             age_bias: range().age_bias(),
-            placed: std::ptr::null_mut(),
             old_targets_copied: 0,
             block_size,
             live_baseline: 0,
@@ -360,16 +359,6 @@ impl Heap {
         }
         self.climb_tip();
         self.take_from_tip(size)
-    }
-
-    /// `room` for compiled code: the address is left in `placed`.
-    pub fn place_room(&mut self, size: usize) {
-        self.placed = self.room(size);
-    }
-
-    /// Where `place_room` last found room.
-    pub fn placed(&self) -> *mut u8 {
-        self.placed
     }
 
     /// Advance `bump_top` over `size` bytes the tip has room for.

@@ -1,13 +1,18 @@
 //! A cold entry returns with every register the code generator may hold a
-//! value in exactly as it was, whatever the function behind it does to them.
+//! value in exactly as it was, whatever the function behind it does to them,
+//! and leaves that function's answer in the process word the caller reads.
 
+use crate::process_abi::PROCESS_COLD_ANSWER_OFFSET;
 use std::arch::asm;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 
-/// A function that overwrites every register the C convention lets it.
-extern "C" fn overwrite_every_register() {
+const ANSWER: u64 = 0x0123_4567_89ab_cdef;
+
+/// A function that overwrites every register the C convention lets it, and
+/// then answers.
+extern "C" fn overwrite_every_register(_process: *mut u64) -> u64 {
     CALLS.fetch_add(1, Ordering::Relaxed);
     #[cfg(target_arch = "aarch64")]
     unsafe {
@@ -96,10 +101,11 @@ extern "C" fn overwrite_every_register() {
             clobber_abi("C"),
         )
     }
+    ANSWER
 }
 
 crate::cold_entry! {
-    fn entry_to_overwrite_every_register() => overwrite_every_register
+    fn entry_to_overwrite_every_register(process: *mut u64) -> u64 => overwrite_every_register
 }
 
 /// The registers of the saved set as one block of bytes: the general
@@ -243,14 +249,25 @@ fn registers_after_the_entry(before: &[u8; REGISTER_BYTES]) -> [u8; REGISTER_BYT
     after
 }
 
+/// The register the C convention passes the first argument in, as an offset
+/// into the block of register bytes.
+#[cfg(target_arch = "aarch64")]
+const FIRST_ARGUMENT: usize = 0;
+#[cfg(target_arch = "x86_64")]
+const FIRST_ARGUMENT: usize = 32;
+
 /// Every byte of every register differs from its neighbours, so a register
-/// restored from another's slot, or only in part, shows.
+/// restored from another's slot, or only in part, shows. The first argument
+/// is the one exception: it points at the words standing for a process.
 #[test]
-fn a_cold_entry_returns_every_register_as_it_found_it() {
+fn a_cold_entry_returns_every_register_as_it_found_it_and_leaves_the_answer() {
+    let answer_word = PROCESS_COLD_ANSWER_OFFSET as usize / 8;
+    let mut process = vec![0u64; answer_word + 1];
     let mut before = [0u8; REGISTER_BYTES];
     for (index, byte) in before.iter_mut().enumerate() {
         *byte = (index % 251) as u8 + 1;
     }
+    before[FIRST_ARGUMENT..FIRST_ARGUMENT + 8].copy_from_slice(&(process.as_mut_ptr() as u64).to_ne_bytes());
     let calls = CALLS.load(Ordering::Relaxed);
 
     let after = registers_after_the_entry(&before);
@@ -261,4 +278,9 @@ fn a_cold_entry_returns_every_register_as_it_found_it() {
         "the function behind the entry ran"
     );
     assert_eq!(after[..], before[..], "a register came back changed");
+    assert_eq!(process[answer_word], ANSWER, "the answer is in the process word");
+    assert!(
+        process[..answer_word].iter().all(|word| *word == 0),
+        "no other word of the process is written"
+    );
 }

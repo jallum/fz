@@ -2893,6 +2893,7 @@ fn comparison_of_two_proven_binaries_calls_only_to_read_bytes() {
         "fz_op_identical",
         "fz_op_not_identical",
         "fz_value_cmp_ref",
+        "fz_value_cmp_cold",
         "fz_value_eq_widening_ref",
         "fz_value_eq_ref",
     ] {

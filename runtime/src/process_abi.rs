@@ -11,6 +11,8 @@ pub const PROCESS_REDUCTIONS_REMAINING_OFFSET: i32 = offset_of!(Process, reducti
 /// `Process::unwinding`: nonzero when the process failed or a raise delivered a
 /// handler, so code that called something that may raise must return.
 pub const PROCESS_UNWINDING_OFFSET: i32 = offset_of!(Process, unwinding) as i32;
+/// `Process::cold_answer`: where a cold entry leaves its function's answer.
+pub const PROCESS_COLD_ANSWER_OFFSET: i32 = offset_of!(Process, cold_answer) as i32;
 
 /// `Process::heap`; add a `heap::INLINE_ALLOC_LAYOUT` field offset to reach a
 /// heap field that inline allocation updates.

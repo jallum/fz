@@ -102,6 +102,11 @@ pub struct Process {
     /// through it, so two schedulers can be live at once.
     pub ctx: *mut ExecCtx,
     pub halt_value: i64,
+    /// What the function behind the last cold entry answered
+    /// (`crate::cold_entry`). The entry writes it and the compiled code that
+    /// called the entry reads it straight after, so it holds nothing between
+    /// calls and a collection does not look at it.
+    pub cold_answer: u64,
     /// Whether the code running must unwind to the quantum entry: the process
     /// ended, or a raise delivered a handler. Compiled code reads only this
     /// word after a call that may raise; it is `has_ended() ||
@@ -1003,6 +1008,7 @@ impl Process {
             heap: slot_heap,
             ctx: slot_ctx,
             halt_value: slot_halt_value,
+            cold_answer: _,
             unwinding: slot_unwinding,
             exit_reason: slot_exit_reason,
             exit_class: slot_exit_class,
@@ -1071,6 +1077,7 @@ impl Process {
             heap: Heap::with_node(FIRST_BLOCK_BYTES, schemas, Rc::clone(&node)),
             ctx: null_mut(),
             halt_value: 0,
+            cold_answer: 0,
             unwinding: false,
             exit_reason: None,
             exit_class: ExitClass::Normal,

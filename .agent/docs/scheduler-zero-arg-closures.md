@@ -449,7 +449,7 @@ heap.bump_top = top + frame size                   the claim, before the compare
 if heap.bump_top > end:                            tip block full (cold)
   heap.bump_top = top                              the claim is put back
   fz_heap_room(process, size)                      the runtime climbs or parks; clobbers no register
-  top = heap.placed                                the address it found
+  top = process.cold_answer                        the address it found
 placed:                                            both paths join
   the allocation site's counter += 1
 [top+0..16] = head image                          header, code address: ldr q; str q

@@ -723,18 +723,17 @@ pub extern "C" fn fz_yield_slow_path_begin(process: *mut Process) {
 // Invocation is a call_indirect through that code pointer; captures are
 // ordinary env fields read and written through the runtime accessors.
 
-extern "C" fn heap_room(process: *mut Process, size: usize) {
-    (unsafe { &mut *process }).heap.place_room(size);
+extern "C" fn heap_room(process: *mut Process, size: usize) -> *mut u8 {
+    (unsafe { &mut *process }).heap.room(size)
 }
 
 crate::cold_entry! {
     /// Room for `size` bytes (a multiple of 16) beyond a full tip block, for the
     /// inline bump of compiled code: the address the object starts at, in a
-    /// fresh tip or, for a huge object, in a block of its own, is left in the
-    /// heap's `placed`. Nothing is written into the object; compiled code
+    /// fresh tip or, for a huge object, in a block of its own. Nothing is written into the object; compiled code
     /// writes it. The bump reaches this only when the tip is full, so it is a
     /// cold entry: every register comes back as it was.
-    pub fn fz_heap_room(process: *mut Process, size: usize) => heap_room
+    pub fn fz_heap_room(process: *mut Process, size: usize) -> *mut u8 => heap_room
 }
 
 /// The copy of a body frame a write goes to, at the heap tip. A collection
@@ -2627,6 +2626,12 @@ pub extern "C" fn fz_value_cmp_ref(process: *mut Process, a_word: u64, a_kind: u
         b.value("fz_value_cmp_ref rhs"),
         NumericMode::Widening,
     ) as i64
+}
+
+crate::cold_entry! {
+    /// `fz_value_cmp_ref` for compiled code that orders two values inline and
+    /// asks the runtime only for a pair its inline test does not cover.
+    pub fn fz_value_cmp_cold(process: *mut Process, a_word: u64, a_kind: u64, b_word: u64, b_kind: u64) -> i64 => fz_value_cmp_ref
 }
 
 /// Exact mixed-number comparison of two unboxed lanes; no process or allocation.

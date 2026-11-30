@@ -10,8 +10,10 @@
 //! restores them. The cost moves to the cold path, where it is paid only when
 //! the call is made.
 //!
-//! The convention has no return value: the function leaves its answer in
-//! memory the caller reads.
+//! The convention has no return value, so the entry writes its function's
+//! one-word answer to the process's `cold_answer`, which the caller reads
+//! straight after the call. The function behind an entry is therefore an
+//! ordinary one: it takes the process first and returns its answer.
 //!
 //! The saved set is what the code generator may hold a value in and the C
 //! convention does not preserve. On aarch64 that is `x0` to `x17` and all of
@@ -19,12 +21,16 @@
 //! `x18` belongs to the platform and holds no compiled value. On x86-64 it is
 //! the nine caller-saved general registers and `xmm0` to `xmm15`.
 
-/// Define `$entry`, an exported function that calls `$inner` and returns with
-/// every register as it found it. `$inner` is an `extern "C"` function of the
-/// same parameters that returns nothing.
+/// Define `$entry`, an exported function that calls `$inner`, writes its
+/// answer to the process's `cold_answer`, and returns with every register as
+/// it found it. `$inner` is an `extern "C"` function of the same parameters,
+/// the process first, that answers one word.
 #[macro_export]
 macro_rules! cold_entry {
-    ($(#[$attribute:meta])* $visibility:vis fn $entry:ident($($parameter:ident: $lane:ty),*) => $inner:path) => {
+    ($(#[$attribute:meta])* $visibility:vis fn $entry:ident($($parameter:ident: $lane:ty),*) -> $answer:ty => $inner:path) => {
+        const _: extern "C" fn($($lane),*) -> $answer = $inner;
+        const _: () = assert!(size_of::<$answer>() == 8, "a cold entry's answer is one word");
+
         $(#[$attribute])*
         ///
         /// # Safety
@@ -64,6 +70,8 @@ macro_rules! cold_entry {
                 "stp q28, q29, [sp, #592]",
                 "stp q30, q31, [sp, #624]",
                 "bl {inner}",
+                "ldr x16, [sp, #0]",
+                "str x0, [x16, #{answer}]",
                 "ldp x0, x1, [sp, #0]",
                 "ldp x2, x3, [sp, #16]",
                 "ldp x4, x5, [sp, #32]",
@@ -93,6 +101,7 @@ macro_rules! cold_entry {
                 "ldp x29, x30, [sp], #16",
                 "ret",
                 inner = sym $inner,
+                answer = const $crate::process_abi::PROCESS_COLD_ANSWER_OFFSET,
             )
         }
 
@@ -135,6 +144,8 @@ macro_rules! cold_entry {
                 "movups [rsp + 304], xmm14",
                 "movups [rsp + 320], xmm15",
                 "call {inner}",
+                "mov rcx, [rsp + 32]",
+                "mov [rcx + {answer}], rax",
                 "mov rax, [rsp + 0]",
                 "mov rcx, [rsp + 8]",
                 "mov rdx, [rsp + 16]",
@@ -164,6 +175,7 @@ macro_rules! cold_entry {
                 "pop rbp",
                 "ret",
                 inner = sym $inner,
+                answer = const $crate::process_abi::PROCESS_COLD_ANSWER_OFFSET,
             )
         }
     };
