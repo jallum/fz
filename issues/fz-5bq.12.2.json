@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T20:14:07Z",
+  "description": "Exercise the remaining four type-dependent diagnostic sites from Proven Compile Errors: narrow_forwarded_read, both module-value-call checks and unknown-import. Add valid changing-evidence and true-fault controls and reuse the claim owner and quiet-point proof machinery. Keep artifact/incomplete-semantic-plan as an invariant.",
+  "id": "fz-5bq.12.2",
+  "labels": [],
+  "parent": "fz-5bq.12",
+  "priority": 2,
+  "status": "open",
+  "title": "Judge forwarded reads, module-value calls and unknown imports on settled evidence",
+  "type": "bug",
+  "updated_at": "2026-11-30T20:14:07Z"
+}
