@@ -9,9 +9,15 @@
   "id": "fz-sc8.172",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Measured develop ef2c55a70 and the single-drive worktree. Distiller AOT 26 to 1 drives, 12473 to 12459 product requests, 15816 jobs both ways. Three-line AOT macro 7 to 1 drives, 91 to 82 requests, 93 jobs. A comparison of 18 fixtures preserved job counts, stdout, stderr and exit status. Design, scope parking decision and per-fixture figures are in .agent/measurements/fz-sc8.172-single-drive.md. Static reach has since moved to facts (32a14dda4); reach_test.rs covers the current implementation.",
+      "timestamp": "2026-11-30T04:23:43Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A drain starts no drive beneath an active one",
   "type": "task",
-  "updated_at": "2026-11-30T03:58:35Z"
+  "updated_at": "2026-11-30T04:23:43Z"
 }
