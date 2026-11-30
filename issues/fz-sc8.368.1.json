@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-fzm"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-sc8.368",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Withdraw a type warning when the job reruns with wider evidence",
   "type": "bug",
-  "updated_at": "2026-11-30T20:56:20Z"
+  "updated_at": "2026-11-30T23:36:38Z"
 }
