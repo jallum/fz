@@ -4,14 +4,16 @@
   "blocks": [
     "fz-nml.9.5.7"
   ],
+  "closed_at": "2026-11-30T19:04:00Z",
+  "close_reason": "merged in #1216",
   "created": "2026-11-30T14:14:10Z",
   "description": "From: Optimize (relayed by the Coordinator 2026-11-30). User direction, relayed verbatim: \"We missed the targets of the hand-made machine code by a pretty good margin.\" and \"False choice. We can keep stacking PRs and merge anytime\".\n\nAfter a dispatch kind test proves a stored value is a tuple, struct or list, every later read uses one address (word \u0026 mask), not a fresh stored-\u003eref conversion with a cold fz_stored_ref call. Target (taken path, aarch64 probe): matcher surplus -22, projector -13, plus the callee saves and frame that exist only for those cold calls. Applies to case as well as receive (shared lowering).\n\nDone when: the PR carries the hand-written target sequence first and the measured diff against it, stacked on #1207; a test fails before and passes after; workspace gate green. Owner: Optimize.",
   "id": "fz-nml.9.5.6",
   "labels": [],
   "parent": "fz-nml.9.5",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A value proven to be a heap object is addressed once",
   "type": "task",
-  "updated_at": "2026-11-30T14:14:16Z"
+  "updated_at": "2026-11-30T19:04:00Z"
 }
