@@ -37,7 +37,6 @@ mod map_literal;
 mod place;
 mod prim;
 mod raises;
-mod receive;
 pub(crate) mod recipe;
 pub(crate) mod repr;
 pub(crate) mod runtime_call;

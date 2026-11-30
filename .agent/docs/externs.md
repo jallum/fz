@@ -269,12 +269,9 @@ of its name. All of this lives in `native_codegen/runtime_call.rs`.
 
 A body that can call helpers is a `RuntimeCaller`: it holds the module that
 declares the symbol, the builder that emits the call (`with_builder`), and the
-memo. `CodegenFn` is one, for an fz function; `DispatchBody`
-(`native_codegen/receive.rs`) is another, for a receive clause's projector,
-which is emitted straight onto a `FunctionBuilder` and takes its `Process*` as a
-parameter rather than reading the pinned register; the AOT `main`
+memo. `CodegenFn` is one, for an fz function; the AOT `main`
 (`ir_codegen/aot_main.rs`), which reaches `fz_aot_setup` and its neighbours, is
-the third. All reach a helper by the same `runtime_call!`.
+the other. Both reach a helper by the same `runtime_call!`.
 
 ### How a call reaches an import
 
@@ -305,7 +302,7 @@ function by its Rust item and emits Cranelift instructions that compute what
 that function computes. Both ways compiled code reaches a runtime function ask
 the table first, keyed by the function's symbol: `call_runtime1` /
 `call_runtime_condition` (`runtime_call1!`, `runtime_condition!`, for the
-helpers codegen calls itself, on `CodegenFn` and `DispatchBody` alike) and the
+helpers codegen calls itself) and the
 lowering of an `extern "C" defp` declaration (`lower_extern_generic`,
 `lower_extern_pair`, keyed by `decl.symbol`). A row emits its instructions and
 declares no import; a symbol with no row, or a row that declines the instance,
@@ -514,10 +511,7 @@ the box's address under the value's kind; the slot's second word is padding the
 runtime leaves unwritten too. A float whose exponent bits are all ones (a NaN
 or an infinity, which a foreign function can return) is not a language value:
 the row sends it to `fz_box_float_for_any`, which raises, so the refusal is the
-runtime's on every path. A receive projector is entered from Rust with
-the process as a parameter rather than in the pinned register, so
-`emit_receive_value_ref` calls `fz_box_int_for_any` and `fz_box_float_for_any`
-(`runtime_call!`, not an inline row).
+runtime's on every path.
 
 A binary field is a row too. `fz_bs_slice_ref(process, source, pos, bit_len)` takes a window the
 caller has proved lies inside the source and answers what `Heap::slice` makes of it; a call site asks
@@ -566,7 +560,7 @@ The bodies codegen emits itself — the five halt-cont bodies, `fz_entry_thunk`,
 signatures are written out where they are declared, `Local`, as `LocalBodies` in
 `native_codegen/driver.rs`. A body fz code enters is `Tail`; a body the host
 enters through an `extern "C"` fn pointer — `fz_drain_dtor_entry`, `fz_resume`,
-and each receive matcher (`receive_dispatch_signature`) — is built with `Module::make_signature`, so the
+each receive matcher (`receive_matcher_signature`) and each receive projector (`receive_projector_signature`) — is built with `Module::make_signature`, so the
 target names its convention just as it does for an imported helper.
 
 ## The wire alphabet

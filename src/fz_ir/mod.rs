@@ -17,7 +17,6 @@
 //! If-else continuations in this IR.
 
 use crate::ast::{BitType, Endian};
-use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::{HashMap, HashSet};
 use crate::modules::identity::{Mfa, ModuleName};
 use crate::runtime_type_predicate::RuntimeTypePredicate;
@@ -28,7 +27,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::OnceLock;
 
 /// fz-kgk — intrinsic identity for a callsite (call-shape terminator,
@@ -1256,11 +1254,9 @@ pub enum Term {
         ident: CallsiteIdent,
         /// The function that decides which clause a message takes. The
         /// runtime enters it for each message it tries; it ends in
-        /// `ReceiveDecided` on every path and never parks.
+        /// `ReceiveAnswer` on every path and never parks.
         matcher: FnId,
         clauses: Vec<ReceiveClause>,
-        /// Cached AST-free dispatch plan for interpreter and native receive probes.
-        dispatch: Arc<PatternDispatchPlan<RuntimeTypePredicate>>,
         after: Option<ReceiveAfter>,
         /// The values the patterns pin, indexed by the owning plan's
         /// PinnedValueId. The matcher takes them as its parameters after the
@@ -1268,13 +1264,16 @@ pub enum Term {
         pinned: Vec<Var>,
         captures: Vec<Var>,
     },
-    /// A receive matcher's answer for the message it was shown: `clause` is
-    /// zero when no clause takes the message, and otherwise one more than the
-    /// index of the clause that does, with the roots that clause's arguments
-    /// are read from.
-    ReceiveDecided {
+    /// What a receive's matcher or projector answers the runtime with.
+    ///
+    /// A matcher answers for the message it was shown: `clause` is zero when
+    /// no clause takes the message, and otherwise one more than the index of
+    /// the clause that does, with the roots that clause's arguments are read
+    /// from as `values`. A projector answers its own clause, with that
+    /// clause's arguments as `values`.
+    ReceiveAnswer {
         clause: u32,
-        roots: Vec<Var>,
+        values: Vec<Var>,
     },
 }
 
@@ -1285,9 +1284,14 @@ pub struct ReceiveClause {
     /// reachability, and codegen use this instead of reconstructing a fresh
     /// ident from `span`.
     pub ident: CallsiteIdent,
-    /// Exact subject-to-body-parameter edge for this table slot. Its index is
-    /// the winning plan outcome.
-    pub arguments: Vec<(crate::dispatch_matrix::SubjectId, Var)>,
+    /// The number of arguments the body takes ahead of the captures.
+    pub arguments: u32,
+    /// The number of roots the matcher answers this clause with.
+    pub roots: u32,
+    /// The function that reads the arguments out of the roots, once the
+    /// message is the receiver's. `None` when the arguments are the roots,
+    /// one for one.
+    pub projector: Option<FnId>,
     /// Clause body fn. Params = outcome arguments ++ captures. The body reaches the
     /// enclosing receive join via explicit continuation handoff.
     pub body: FnId,
@@ -2027,8 +2031,8 @@ impl fmt::Display for Term {
                 fmt_var_list(captures),
                 body
             ),
-            Term::ReceiveDecided { clause, roots } => {
-                write!(f, "receive_decided {} roots=[{}]", clause, fmt_var_list(roots))
+            Term::ReceiveAnswer { clause, values } => {
+                write!(f, "receive_answer {} values=[{}]", clause, fmt_var_list(values))
             }
             Term::ReceiveMatched {
                 matcher,

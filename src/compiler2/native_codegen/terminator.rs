@@ -1,11 +1,9 @@
 //! Terminator emission for fz IR blocks.
 
-use super::receive::{ReceiveFns, clause_roots};
 use super::static_object::ReceiveClauseLayout;
 use super::*;
 use crate::compiler2::artifact::{BodyFrame, FrameRole};
 use crate::compiler2::{NativeBody, NativeEntryAbi};
-use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{
     self as fz_ir, Block, BlockId, Cont, DirectCallTarget, EmitSlot, FnId, FnIr, Prim, ReceiveAfter, ReceiveClause,
@@ -298,14 +296,13 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
             args,
             ident: _,
         } => emit_tail_call_closure(body, var_env, cont(), closure, args),
-        Term::ReceiveDecided { clause, roots } => emit_receive_decided(body, var_env, *clause, roots),
+        Term::ReceiveAnswer { clause, values } => emit_receive_answer(body, var_env, *clause, values),
         Term::ReceiveMatched {
             matcher,
             clauses,
             after,
             pinned,
             captures,
-            dispatch,
             ident: _,
         } => emit_receive_matched(
             body,
@@ -316,7 +313,6 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
             cont(),
             *matcher,
             clauses,
-            dispatch,
             after.as_ref(),
             pinned,
             captures,
@@ -1012,18 +1008,13 @@ fn emit_receive_matched<M: cranelift_module::Module>(
     cont_param: ir::Value,
     matcher: FnId,
     clauses: &[ReceiveClause],
-    dispatch: &PatternDispatchPlan<RuntimeTypePredicate>,
     after: Option<&ReceiveAfter>,
     pinned: &[Var],
     captures: &[Var],
 ) -> Result<(), CodegenError> {
-    let fns = env
-        .receive_dispatch_fn_ids
-        .get(&(caller_fn_id.0, blk.id.0))
-        .expect("a receive site's projectors are declared before its body is lowered");
     let site_name = format!("__fz_receive_site_{}_{}", caller_fn_id.0, blk.id.0);
     let park_result = build_park_record(
-        body, env, var_env, cont_param, &site_name, matcher, clauses, dispatch, after, pinned, captures, fns,
+        body, env, var_env, cont_param, &site_name, matcher, clauses, after, pinned, captures,
     )?;
     let yield_sentinel = body.b.ins().iconst(types::I64, YIELD_PTR as i64);
     let parked = body.b.ins().icmp(IntCC::Equal, park_result, yield_sentinel);
@@ -1042,21 +1033,36 @@ fn emit_receive_matched<M: cranelift_module::Module>(
     Ok(())
 }
 
-// A receive matcher's answer: the roots of the clause it chose go into the
-// buffer its caller handed it, each as the word and kind a container stores,
-// and the clause is what it returns.
-fn emit_receive_decided<M: cranelift_module::Module>(
+// The code of a clause's projector, which reads the roots the matcher answers
+// that clause with.
+fn projector_code(env: &CodegenEnv<'_>, projector: FnId, clause: &ReceiveClause) -> FuncId {
+    let sid = env
+        .body_id_for_fn(projector)
+        .unwrap_or_else(|| panic!("receive projector fn {} has no registered codegen body id", projector.0));
+    assert!(
+        env.body_native(sid).entry_abi == NativeEntryAbi::Projector
+            && env.param_reprs[sid as usize].len() == clause.roots as usize,
+        "the projector reads the {} roots its clause is answered with",
+        clause.roots,
+    );
+    *env.fn_ids.get(&sid).expect("projector fn_id missing")
+}
+
+// A receive answer: the values go into the buffer the runtime handed the
+// function, each as the word and kind a container stores, and the clause is
+// what it returns.
+fn emit_receive_answer<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     var_env: &HashMap<u32, CodegenValue>,
     clause: u32,
-    roots: &[Var],
+    values: &[Var],
 ) -> Result<(), CodegenError> {
     let out = body
         .cache
-        .receive_roots
-        .ok_or_else(|| CodegenError::new("only a receive matcher decides a receive"))?;
-    for (index, root) in roots.iter().enumerate() {
-        let binding = *var_env.get(&root.0).expect("unbound receive root");
+        .receive_answer
+        .ok_or_else(|| CodegenError::new("only a receive's matcher or projector answers the runtime"))?;
+    for (index, value) in values.iter().enumerate() {
+        let binding = *var_env.get(&value.0).expect("unbound receive answer value");
         let [word, kind] = stored_parts(body, binding);
         let offset = (index * size_of::<fz_runtime::any_value::Stored>()) as i32;
         body.b.ins().store(MemFlagsData::trusted(), word, out, offset);
@@ -1090,11 +1096,9 @@ fn build_park_record<M: cranelift_module::Module>(
     site_name: &str,
     matcher: FnId,
     clauses: &[ReceiveClause],
-    dispatch: &PatternDispatchPlan<RuntimeTypePredicate>,
     after: Option<&ReceiveAfter>,
     pinned: &[Var],
     captures: &[Var],
-    fns: &ReceiveFns,
 ) -> Result<ir::Value, CodegenError> {
     let matcher_sid = env
         .body_id_for_fn(matcher)
@@ -1137,20 +1141,18 @@ fn build_park_record<M: cranelift_module::Module>(
         pinned_offset,
         clauses: clauses
             .iter()
-            .zip(&fns.projectors)
             .zip(&clause_sids)
-            .map(|((c, projector), sid)| {
-                let roots = clause_roots(env.module, dispatch, c);
+            .map(|(clause, sid)| {
                 assert_eq!(
                     env.runtime_resume_arguments(*sid),
-                    c.arguments.len(),
+                    clause.arguments as usize,
                     "a receive clause's body takes the arguments the clause binds"
                 );
                 ReceiveClauseLayout {
                     code: resume_code(*sid),
-                    projector: *projector,
-                    root_count: roots.roots.len() as u32,
-                    argument_count: c.arguments.len() as u32,
+                    projector: clause.projector.map(|projector| projector_code(env, projector, clause)),
+                    root_count: clause.roots,
+                    argument_count: clause.arguments,
                 }
             })
             .collect(),

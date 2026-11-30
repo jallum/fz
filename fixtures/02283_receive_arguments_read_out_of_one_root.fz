@@ -1,0 +1,38 @@
+#---
+# purpose: "a receive clause that binds a value and parts of it hands its body every one of them"
+# oracle: self
+# oracle.stamp: 7a09097efb2dfe71
+#---
+defmodule Point do
+  defstruct x: 0, y: 0
+end
+
+defmodule Main do
+  def whole_and_fields() do
+    receive do
+      {:pair, {a, b} = pair} -> {pair, a, b}
+      {:nested, {{a, _} = inner, c} = outer} -> {outer, inner, a, c}
+      {:point, %Point{x: x, y: y} = point} -> {point, x, y}
+      {:list, [head | tail] = list} -> {list, head, tail}
+      {:mixed, {[first | _] = items, %Point{x: x}} = both} -> {both, items, first, x}
+    after
+      0 -> :timeout
+    end
+  end
+
+  def main() do
+    send(self(), {:pair, {1, 2.5}})
+    IO.inspect(whole_and_fields())
+    send(self(), {:nested, {{:a, "b"}, 3}})
+    IO.inspect(whole_and_fields())
+    send(self(), {:point, %Point{x: 4, y: 5}})
+    IO.inspect(whole_and_fields())
+    send(self(), {:list, [6, 7, 8]})
+    IO.inspect(whole_and_fields())
+    send(self(), {:mixed, {[9.5, 10], %Point{x: 11, y: 12}}})
+    IO.inspect(whole_and_fields())
+    IO.inspect(whole_and_fields())
+  end
+end
+
+Main.main()

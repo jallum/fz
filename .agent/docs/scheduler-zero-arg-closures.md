@@ -86,7 +86,7 @@ matrix and mints one continuation fn per clause body. The matcher is an IR
 function (`lower_receive_matcher`, `jobs/native.rs`) whose parameters are the
 message and the pinned values: the runtime hands it a pointer to where the
 frame holds them (`ReceiveSite::pinned_offset`), its entry (`harness_matcher`)
-loads each one's word and kind from there, and every path ends in `Term::ReceiveDecided`,
+loads each one's word and kind from there, and every path ends in `Term::ReceiveAnswer`,
 which writes the roots and returns the clause. A bare
 `receive do msg -> msg end` is just the degenerate case: its matcher always
 matches and binds `msg`.
@@ -114,9 +114,12 @@ writes the clause's *roots*, the outermost argument subjects reached through
 tuple fields, struct fields, list heads and list tails (a bitstring field or a
 map value ends a path and is its own root), so roots never lie inside one
 another. A clause whose roots are its arguments in order resumes over the roots
-directly. Any other clause has a projector beside its matcher, which reads each
-argument out of the roots by the same projections the plan names;
-`ParkRecord::outcome_closure` runs it before building the closure. A scan hit
+directly. Any other clause has a projector beside its matcher: an IR function
+(`lower_receive_projector`) whose parameters are the roots, read from the
+buffer by its entry (`harness_projector`), and which reads each argument out of
+them by the same projections the plan names and answers with
+`Term::ReceiveAnswer`. `ParkRecord::outcome_closure` runs it, under the
+receiver, before building the closure. A scan hit
 returns that closure to the receive that is running. A sender-side hit is
 delivered in two halves: the sender runs the matcher (`ParkRecord::try_match`
 with the sender as the allocating process, which the matcher uses for allocation

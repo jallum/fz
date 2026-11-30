@@ -145,8 +145,8 @@ fn positive_helper() -> PatternGuardDispatch<Ty> {
 
 /// `def number(n), do: is_int(n) or is_float(n)`
 fn number_helper(int: Ty, float: Ty) -> PatternGuardDispatch<Ty> {
-    let is_int = Arc::new(predicate_helper(1, &[(0, int)]));
-    let is_float = Arc::new(predicate_helper(1, &[(0, float)]));
+    let is_int = Rc::new(predicate_helper(1, &[(0, int)]));
+    let is_float = Rc::new(predicate_helper(1, &[(0, float)]));
     let body = or(call("is_int", vec![var("n")]), call("is_float", vec![var("n")]));
     let surface = Surface(vec![clause(1, None, body)]);
     let row = PatternRow {
@@ -158,8 +158,8 @@ fn number_helper(int: Ty, float: Ty) -> PatternGuardDispatch<Ty> {
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         let name = callee;
         Ok(match name.name.as_str() {
-            "is_int" => Some(GuardCallee::Helper(Arc::clone(&is_int))),
-            "is_float" => Some(GuardCallee::Helper(Arc::clone(&is_float))),
+            "is_int" => Some(GuardCallee::Helper(Rc::clone(&is_int))),
+            "is_float" => Some(GuardCallee::Helper(Rc::clone(&is_float))),
             _ => None,
         })
     };
@@ -192,17 +192,17 @@ fn partial_helper(ty: Ty) -> PatternGuardDispatch<Ty> {
 
 struct Helpers {
     int: Ty,
-    is_int: Arc<PatternGuardDispatch<Ty>>,
-    is_float: Arc<PatternGuardDispatch<Ty>>,
-    only_int: Arc<PatternGuardDispatch<Ty>>,
-    number: Arc<PatternGuardDispatch<Ty>>,
-    pair: Arc<PatternGuardDispatch<Ty>>,
-    always: Arc<PatternGuardDispatch<Ty>>,
-    ambiguous: Arc<PatternGuardDispatch<Ty>>,
-    positive: Arc<PatternGuardDispatch<Ty>>,
-    checked: Arc<PatternGuardDispatch<Ty>>,
+    is_int: Rc<PatternGuardDispatch<Ty>>,
+    is_float: Rc<PatternGuardDispatch<Ty>>,
+    only_int: Rc<PatternGuardDispatch<Ty>>,
+    number: Rc<PatternGuardDispatch<Ty>>,
+    pair: Rc<PatternGuardDispatch<Ty>>,
+    always: Rc<PatternGuardDispatch<Ty>>,
+    ambiguous: Rc<PatternGuardDispatch<Ty>>,
+    positive: Rc<PatternGuardDispatch<Ty>>,
+    checked: Rc<PatternGuardDispatch<Ty>>,
     /// What the operator `+` resolves to in a guard: a call like any other.
-    plus: Arc<PatternGuardDispatch<Ty>>,
+    plus: Rc<PatternGuardDispatch<Ty>>,
 }
 
 impl Helpers {
@@ -212,23 +212,23 @@ impl Helpers {
         let float = types.float();
         Self {
             int,
-            is_int: Arc::new(predicate_helper(1, &[(0, int)])),
-            is_float: Arc::new(predicate_helper(1, &[(0, float)])),
-            only_int: Arc::new(partial_helper(int)),
-            number: Arc::new(number_helper(int, float)),
-            pair: Arc::new(predicate_helper(2, &[(0, int), (1, float)])),
-            always: Arc::new(always_helper(1)),
-            ambiguous: Arc::new(ambiguous_helper(1, int)),
-            positive: Arc::new(positive_helper()),
-            checked: Arc::new(checked_helper()),
-            plus: Arc::new(ambiguous_helper(2, int)),
+            is_int: Rc::new(predicate_helper(1, &[(0, int)])),
+            is_float: Rc::new(predicate_helper(1, &[(0, float)])),
+            only_int: Rc::new(partial_helper(int)),
+            number: Rc::new(number_helper(int, float)),
+            pair: Rc::new(predicate_helper(2, &[(0, int), (1, float)])),
+            always: Rc::new(always_helper(1)),
+            ambiguous: Rc::new(ambiguous_helper(1, int)),
+            positive: Rc::new(positive_helper()),
+            checked: Rc::new(checked_helper()),
+            plus: Rc::new(ambiguous_helper(2, int)),
         }
     }
 
     fn resolver(&self) -> impl FnMut(&CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> + '_ {
         |callee, _arity| {
             let name = callee;
-            let helper = |helper: &Arc<PatternGuardDispatch<Ty>>| Some(GuardCallee::Helper(Arc::clone(helper)));
+            let helper = |helper: &Rc<PatternGuardDispatch<Ty>>| Some(GuardCallee::Helper(Rc::clone(helper)));
             Ok(match name.name.as_str() {
                 "is_int" => helper(&self.is_int),
                 "is_float" => helper(&self.is_float),
@@ -698,11 +698,6 @@ fn a_plan_carries_the_exception_its_rows_raise_through_every_rebuild() {
         trimmed.last_resort, plan.last_resort,
         "trimming keeps what the construct raises"
     );
-    let mapped = plan.map_type_handle(&mut |ty| *ty);
-    assert_eq!(
-        mapped.last_resort, plan.last_resort,
-        "a plan read through another type handle raises the same exception"
-    );
 
     let unraised = pattern_dispatch_from_source::<Ty>(SourcePatternRows::lexical(1, rows)).expect("the row compiles");
     assert_eq!(
@@ -711,9 +706,9 @@ fn a_plan_carries_the_exception_its_rows_raise_through_every_rebuild() {
     );
 }
 
-fn aborting_extern() -> Arc<GuardExtern> {
+fn aborting_extern() -> Rc<GuardExtern> {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
-    Arc::new(
+    Rc::new(
         GuardExtern::new(
             ExternAbi::C,
             "abort",
@@ -726,21 +721,21 @@ fn aborting_extern() -> Arc<GuardExtern> {
 }
 
 /// `def fails(_), do: abort(1)` over an aborting extern.
-fn failing_helper() -> Arc<PatternGuardDispatch<Ty>> {
+fn failing_helper() -> Rc<PatternGuardDispatch<Ty>> {
     let surface = Surface(vec![clause(1, None, call("abort", vec![Expr::Int(1)]))]);
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         let name = callee;
         Ok((name.name == "abort").then(|| GuardCallee::Extern(aborting_extern())))
     };
-    Arc::new(guard_dispatch_from_rows(&surface, vec![row(1, &[], 0)], &mut resolver).expect("a failing helper reifies"))
+    Rc::new(guard_dispatch_from_rows(&surface, vec![row(1, &[], 0)], &mut resolver).expect("a failing helper reifies"))
 }
 
-fn guard_of(expr: &Expr, helper: Arc<PatternGuardDispatch<Ty>>) -> Result<PatternGuardExpr<Ty>, SourcePatternError> {
+fn guard_of(expr: &Expr, helper: Rc<PatternGuardDispatch<Ty>>) -> Result<PatternGuardExpr<Ty>, SourcePatternError> {
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         let name = callee;
         Ok(match name.name.as_str() {
             "abort" => Some(GuardCallee::Extern(aborting_extern())),
-            "fails" => Some(GuardCallee::Helper(Arc::clone(&helper))),
+            "fails" => Some(GuardCallee::Helper(Rc::clone(&helper))),
             _ => None,
         })
     };
@@ -1028,9 +1023,9 @@ fn a_variable_repeated_across_parameters_asks_equality_with_the_earlier_paramete
     assert_eq!(equal_to_earlier_subject(&plan).len(), 1);
 }
 
-fn projecting_extern(property: ProjectedProperty) -> Arc<GuardExtern> {
+fn projecting_extern(property: ProjectedProperty) -> Rc<GuardExtern> {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
-    Arc::new(
+    Rc::new(
         GuardExtern::new(
             ExternAbi::Fz,
             "count",
@@ -1044,7 +1039,7 @@ fn projecting_extern(property: ProjectedProperty) -> Arc<GuardExtern> {
 }
 
 /// `def size_is(x, n), do: count(x) == n` over an extern that projects `property`.
-fn size_is_helper(property: ProjectedProperty) -> Arc<PatternGuardDispatch<Ty>> {
+fn size_is_helper(property: ProjectedProperty) -> Rc<PatternGuardDispatch<Ty>> {
     let body = compare(BinOp::Eq, call("count", vec![var("x")]), var("n"));
     let surface = Surface(vec![clause(2, None, body)]);
     let two_names = PatternRow {
@@ -1054,13 +1049,13 @@ fn size_is_helper(property: ProjectedProperty) -> Arc<PatternGuardDispatch<Ty>> 
         body_id: 0,
     };
     let mut resolver = projection_resolver(property, None);
-    Arc::new(guard_dispatch_from_rows(&surface, vec![two_names], &mut resolver).expect("size_is reifies"))
+    Rc::new(guard_dispatch_from_rows(&surface, vec![two_names], &mut resolver).expect("size_is reifies"))
 }
 
 /// A helper whose clause under an `int` precondition answers true and whose
 /// other clause calls `abort(1)`: a helper that
 /// answers for integers and raises for everything else.
-fn answers_or_raises_helper(int: Ty) -> Arc<PatternGuardDispatch<Ty>> {
+fn answers_or_raises_helper(int: Ty) -> Rc<PatternGuardDispatch<Ty>> {
     let surface = Surface(vec![
         clause(1, None, Expr::Bool(true)),
         clause(1, None, call("abort", vec![Expr::Int(1)])),
@@ -1070,18 +1065,18 @@ fn answers_or_raises_helper(int: Ty) -> Arc<PatternGuardDispatch<Ty>> {
         let name = callee;
         Ok((name.name == "abort").then(|| GuardCallee::Extern(aborting_extern())))
     };
-    Arc::new(guard_dispatch_from_rows(&surface, rows, &mut resolver).expect("int? reifies"))
+    Rc::new(guard_dispatch_from_rows(&surface, rows, &mut resolver).expect("int? reifies"))
 }
 
 fn projection_resolver(
     property: ProjectedProperty,
-    size_is: Option<Arc<PatternGuardDispatch<Ty>>>,
+    size_is: Option<Rc<PatternGuardDispatch<Ty>>>,
 ) -> impl FnMut(&CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
     move |callee, _arity| {
         let name = callee;
         Ok(match name.name.as_str() {
             "count" => Some(GuardCallee::Extern(projecting_extern(property))),
-            "size_is" => size_is.as_ref().map(|helper| GuardCallee::Helper(Arc::clone(helper))),
+            "size_is" => size_is.as_ref().map(|helper| GuardCallee::Helper(Rc::clone(helper))),
             _ => None,
         })
     }
@@ -1186,7 +1181,7 @@ fn a_negated_helper_that_raises_where_it_does_not_answer_stays_the_guard_that_fa
     let rows = SourcePatternRows::lexical(1, vec![row]);
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         let name = callee;
-        Ok((name.name == "int?").then(|| GuardCallee::Helper(Arc::clone(&int_or_raises))))
+        Ok((name.name == "int?").then(|| GuardCallee::Helper(Rc::clone(&int_or_raises))))
     };
     let plan = pattern_dispatch_from_source_with_resolver(&rows, &mut resolver).expect("the row compiles");
 

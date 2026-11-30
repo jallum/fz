@@ -7,7 +7,6 @@
 
 use crate::fast_hash::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
 use super::super::identity::{FunctionId, FunctionSource};
@@ -405,7 +404,7 @@ fn build_guard_dispatch(
         let wire = world
             .extern_wire(function)
             .expect("an extern's wire is settled before its guard callee is built");
-        let callee = GuardCallee::Extern(Arc::new(
+        let callee = GuardCallee::Extern(Rc::new(
             GuardExtern::new(wire.abi, &wire.symbol, &wire.params, wire.ret, wire.variadic)?
                 .projecting(surface.extern_projects),
         ));
@@ -424,7 +423,7 @@ fn build_guard_dispatch(
         },
     };
     let rows = super::super::dispatch::surface_pattern_rows(&surface, &[]);
-    let callee = GuardCallee::Helper(Arc::new(guard_dispatch_from_rows(
+    let callee = GuardCallee::Helper(Rc::new(guard_dispatch_from_rows(
         surface.as_ref(),
         rows,
         &mut resolver,

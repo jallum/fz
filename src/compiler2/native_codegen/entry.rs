@@ -4,7 +4,7 @@ use super::*;
 use crate::compiler2::NativeEntryAbi;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::FnIr;
-use cranelift_codegen::ir;
+use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, Signature, types};
 use cranelift_module::Module as ClModule;
 use fz_runtime::any_value::Stored;
 use std::rc::Rc;
@@ -19,8 +19,8 @@ pub(crate) struct EntryHarnessOut {
     pub(super) self_ref: Option<ir::Value>,
     /// The shape of the body frame a continuation runs in, when it runs in one.
     pub(super) frame_shape: Option<Rc<FrameShape>>,
-    /// A receive matcher's roots buffer.
-    pub(super) receive_roots: Option<ir::Value>,
+    /// The buffer a receive's matcher or projector answers into.
+    pub(super) receive_answer: Option<ir::Value>,
 }
 
 pub(crate) fn build_entry_harness<M: ClModule>(
@@ -36,14 +36,21 @@ pub(crate) fn build_entry_harness<M: ClModule>(
     let mut var_env: HashMap<u32, CodegenValue> = HashMap::default();
     let params: Vec<ir::Value> = body.b.block_params(entry_cl).to_vec();
     let my_param_reprs = &param_reprs[this_spec_id as usize];
-    if env.body_native(this_spec_id).entry_abi == NativeEntryAbi::Matcher {
-        let receive_roots = harness_matcher(body, entry_blk, &params, my_param_reprs, &mut var_env);
+    let receive_answer = match env.body_native(this_spec_id).entry_abi {
+        NativeEntryAbi::Matcher => Some(harness_matcher(body, entry_blk, &params, my_param_reprs, &mut var_env)),
+        NativeEntryAbi::Projector => Some(harness_projector(body, entry_blk, &params, &mut var_env)),
+        NativeEntryAbi::Direct
+        | NativeEntryAbi::Machine
+        | NativeEntryAbi::Continuation { .. }
+        | NativeEntryAbi::RuntimeResume { .. } => None,
+    };
+    if receive_answer.is_some() {
         return EntryHarnessOut {
             var_env,
             cont_param: None,
             self_ref: None,
             frame_shape: None,
-            receive_roots: Some(receive_roots),
+            receive_answer,
         };
     }
     let mut self_ref = None;
@@ -73,8 +80,30 @@ pub(crate) fn build_entry_harness<M: ClModule>(
         cont_param,
         self_ref,
         frame_shape,
-        receive_roots: None,
+        receive_answer: None,
     }
+}
+
+/// A receive matcher's signature. The runtime keeps a matcher's address in a
+/// `fz_runtime::park::MatcherFn` pointer and calls it as a C function, so the
+/// target names the convention.
+pub(crate) fn receive_matcher_signature<M: ClModule>(module: &mut M) -> Signature {
+    let mut sig = module.make_signature();
+    sig.params.push(AbiParam::new(types::I64)); // msg_word
+    sig.params.push(AbiParam::new(types::I64)); // msg_kind
+    sig.params.push(AbiParam::new(types::I64)); // frame (closure ref word)
+    sig.params.push(AbiParam::new(types::I64)); // out
+    sig.returns.push(AbiParam::new(types::I32));
+    sig
+}
+
+/// A receive projector's signature; see `fz_runtime::park::ProjectorFn`.
+pub(crate) fn receive_projector_signature<M: ClModule>(module: &mut M) -> Signature {
+    let mut sig = module.make_signature();
+    sig.params.push(AbiParam::new(types::I64)); // roots
+    sig.params.push(AbiParam::new(types::I64)); // out
+    sig.returns.push(AbiParam::new(types::I32));
+    sig
 }
 
 /// Receive matcher entry harness, for `fz_runtime::park::MatcherFn`:
@@ -104,6 +133,29 @@ fn harness_matcher<M: ClModule>(
         var_env.insert(pin.0, value);
     }
     params[3]
+}
+
+/// Receive projector entry harness, for `fz_runtime::park::ProjectorFn`:
+///   params[0] = the clause's roots, as the matcher wrote them
+///   params[1] = the arguments buffer, which is returned
+/// Root `i` becomes fz_param[i], as the word and kind its slot holds.
+fn harness_projector<M: ClModule>(
+    body: &mut CodegenFn<'_, '_, M>,
+    entry_blk: &crate::fz_ir::Block,
+    params: &[ir::Value],
+    var_env: &mut HashMap<u32, CodegenValue>,
+) -> ir::Value {
+    let roots = params[0];
+    for (index, root) in entry_blk.params.iter().enumerate() {
+        let offset = (index * size_of::<Stored>()) as i32;
+        let word = body.b.ins().load(types::I64, MemFlagsData::trusted(), roots, offset);
+        let kind = body
+            .b
+            .ins()
+            .load(types::I64, MemFlagsData::trusted(), roots, offset + 8);
+        var_env.insert(root.0, CodegenValue::Stored { word, kind });
+    }
+    params[1]
 }
 
 /// Cont fn entry harness:

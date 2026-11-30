@@ -28,7 +28,10 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     let native_body = env.body_native(this_spec_id);
     let is_cont_fn = cont_fns.contains(&f.id);
     let is_machine_fn = matches!(native_body.entry_abi, NativeEntryAbi::Machine);
-    let is_matcher = native_body.entry_abi == NativeEntryAbi::Matcher;
+    let entered_by_the_runtime = matches!(
+        native_body.entry_abi,
+        NativeEntryAbi::Matcher | NativeEntryAbi::Projector
+    );
     let mut b = FunctionBuilder::new(&mut ctx.func, fbctx);
 
     let mut block_map: HashMap<u32, ir::Block> = HashMap::default();
@@ -41,7 +44,7 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     // raw float, I64 for raw int or tagged), then the trailing cont (or, for a
     // continuation fn, `self`).
     let my_param_reprs = &param_reprs[this_spec_id as usize];
-    if is_matcher {
+    if entered_by_the_runtime {
         b.append_block_params_for_function_params(entry_cl);
     } else if is_cont_fn {
         // Cont fn entry: result's Cranelift type matches
@@ -106,12 +109,12 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         cont_param,
         self_ref,
         frame_shape,
-        receive_roots,
+        receive_answer,
     } = build_entry_harness(&mut body, env, f, this_spec_id, is_cont_fn, entry_cl);
 
     body.cache.own_continuation = self_ref;
     body.cache.frame_shape = frame_shape;
-    body.cache.receive_roots = receive_roots;
+    body.cache.receive_answer = receive_answer;
     body.cache.loop_head = loops.then_some(entry_cl);
     body.cache.uses = uses;
     // Walk blocks in declared order with entry first.

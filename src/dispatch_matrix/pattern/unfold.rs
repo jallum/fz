@@ -309,16 +309,7 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
     }
 }
 
-impl<TypeHandle> Alternatives<TypeHandle> {
-    fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> Alternatives<MappedHandle> {
-        Alternatives {
-            ways: self.ways.iter().map(|way| way.map_type_handle(map)).collect(),
-        }
-    }
-}
+impl<TypeHandle> Alternatives<TypeHandle> {}
 
 /// What a clause answers once its patterns and guard matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,26 +345,6 @@ impl<TypeHandle> GuardFacts<TypeHandle> {
             )
         })
     }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> GuardFacts<MappedHandle> {
-        GuardFacts {
-            subjects: self.subjects.clone(),
-            clauses: self
-                .clauses
-                .iter()
-                .map(|clause| ClauseFacts {
-                    matches: clause.matches.map_type_handle(map),
-                    answer: match &clause.answer {
-                        Answer::Holds(conjunction) => Answer::Holds(conjunction.map_type_handle(map)),
-                        Answer::Refused(why) => Answer::Refused(*why),
-                    },
-                })
-                .collect(),
-        }
-    }
 }
 
 impl<TypeHandle: Clone + PartialEq> GuardFacts<TypeHandle> {
@@ -403,19 +374,7 @@ impl<TypeHandle: Clone + PartialEq> GuardFacts<TypeHandle> {
     }
 }
 
-impl<TypeHandle> Conjunction<TypeHandle> {
-    fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> Conjunction<MappedHandle> {
-        Conjunction {
-            questions: self.questions.iter().map(|q| q.map_type_handle(map)).collect(),
-            residual: self.residual.iter().map(|e| e.map_type_handle(map)).collect(),
-            refused: self.refused,
-            partial: self.partial,
-        }
-    }
-}
+impl<TypeHandle> Conjunction<TypeHandle> {}
 
 /// One argument of a call: a subject of the caller, a literal, or something
 /// the facts cannot be carried over.
@@ -1149,7 +1108,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 PatternGuardExpr::Dispatch {
                     inputs: rebased,
                     prepared,
-                    dispatch: std::sync::Arc::clone(dispatch),
+                    dispatch: std::rc::Rc::clone(dispatch),
                 }
             }
             PatternGuardExpr::Extern {
@@ -1164,7 +1123,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                     rebased.push(operand);
                 }
                 PatternGuardExpr::Extern {
-                    extern_fn: std::sync::Arc::clone(extern_fn),
+                    extern_fn: std::rc::Rc::clone(extern_fn),
                     args: rebased,
                 }
             }

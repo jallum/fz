@@ -14,7 +14,7 @@ use crate::function_surface::CallableSurface;
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::source::Span;
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::rc::Rc;
 
 pub(crate) mod last_resort;
 mod literal_cuts;
@@ -33,9 +33,9 @@ pub(crate) struct PatternDispatchPlan<TypeHandle> {
     pub(crate) source_matrix: DispatchMatrix<TypeHandle>,
     pub(crate) input_count: usize,
     /// Shared by every plan narrowed from this one: narrowing keeps outcome ids.
-    pub(crate) outcomes: Arc<[PatternDispatchOutcome]>,
+    pub(crate) outcomes: Rc<[PatternDispatchOutcome]>,
     pub(crate) guards: Vec<PatternGuardExpr<TypeHandle>>,
-    pub(crate) pinned: Arc<[PatternPinnedInput]>,
+    pub(crate) pinned: Rc<[PatternPinnedInput]>,
     pub(crate) prepared_keys: Vec<GroundValue>,
     /// The exception a decision that ends with no outcome raises, or `None`
     /// when the construct that owns the plan takes such a decision elsewhere:
@@ -167,31 +167,13 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
             #[cfg(test)]
             source_matrix: self.source_matrix.clone(),
             input_count: self.input_count,
-            outcomes: Arc::clone(&self.outcomes),
+            outcomes: Rc::clone(&self.outcomes),
             guards: self.guards.clone(),
-            pinned: Arc::clone(&self.pinned),
+            pinned: Rc::clone(&self.pinned),
             prepared_keys: self.prepared_keys.clone(),
             last_resort: self.last_resort.clone(),
             proven_tuple_arities: self.proven_tuple_arities.clone(),
         })
-    }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> PatternDispatchPlan<MappedHandle> {
-        PatternDispatchPlan {
-            graph: self.graph.map_type_handle(map),
-            #[cfg(test)]
-            source_matrix: self.source_matrix.map_type_handle(map),
-            input_count: self.input_count,
-            outcomes: Arc::clone(&self.outcomes),
-            guards: self.guards.iter().map(|guard| guard.map_type_handle(map)).collect(),
-            pinned: Arc::clone(&self.pinned),
-            prepared_keys: self.prepared_keys.clone(),
-            last_resort: self.last_resort.clone(),
-            proven_tuple_arities: self.proven_tuple_arities.clone(),
-        }
     }
 }
 
@@ -304,8 +286,8 @@ pub(crate) trait PatternResolver<TypeHandle> {
 /// a raise, which names no function and only aborts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum GuardCallee<TypeHandle> {
-    Helper(Arc<PatternGuardDispatch<TypeHandle>>),
-    Extern(Arc<GuardExtern>),
+    Helper(Rc<PatternGuardDispatch<TypeHandle>>),
+    Extern(Rc<GuardExtern>),
     Raise,
 }
 
@@ -498,15 +480,13 @@ pub(crate) enum PatternGuardExpr<TypeHandle> {
         /// caller is the prepared constants its plan compares against.
         prepared: Vec<PreparedKeyId>,
         /// The helper this call decides. Every reference to a helper names the
-        /// same plan, so the node shares it rather than carrying a copy. The
-        /// share is atomic because a plan travels between scheduler threads
-        /// inside `fz_ir::Term::ReceiveMatched`.
-        dispatch: Arc<PatternGuardDispatch<TypeHandle>>,
+        /// same plan, so the node shares it rather than carrying a copy.
+        dispatch: Rc<PatternGuardDispatch<TypeHandle>>,
     },
     /// A call to an extern. Externs are assumed pure for now, so a guard may
     /// make the call; one that returns `none` fails the guard instead.
     Extern {
-        extern_fn: Arc<GuardExtern>,
+        extern_fn: Rc<GuardExtern>,
         args: Vec<PatternGuardExpr<TypeHandle>>,
     },
     /// A call that can only abort the process: an extern returning `none`,
@@ -548,41 +528,6 @@ impl<TypeHandle> PatternGuardExpr<TypeHandle> {
             }
         }
     }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> PatternGuardExpr<MappedHandle> {
-        match self {
-            PatternGuardExpr::Const(value) => PatternGuardExpr::Const(value.clone()),
-            PatternGuardExpr::EmptyList => PatternGuardExpr::EmptyList,
-            PatternGuardExpr::Fails => PatternGuardExpr::Fails,
-            PatternGuardExpr::Subject(subject) => PatternGuardExpr::Subject(*subject),
-            PatternGuardExpr::Pinned(pinned) => PatternGuardExpr::Pinned(*pinned),
-            PatternGuardExpr::Unary { op, expr } => PatternGuardExpr::Unary {
-                op: *op,
-                expr: Box::new(expr.map_type_handle(map)),
-            },
-            PatternGuardExpr::Binary { op, lhs, rhs } => PatternGuardExpr::Binary {
-                op: *op,
-                lhs: Box::new(lhs.map_type_handle(map)),
-                rhs: Box::new(rhs.map_type_handle(map)),
-            },
-            PatternGuardExpr::Dispatch {
-                inputs,
-                prepared,
-                dispatch,
-            } => PatternGuardExpr::Dispatch {
-                inputs: inputs.iter().map(|input| input.map_type_handle(map)).collect(),
-                prepared: prepared.clone(),
-                dispatch: Arc::new(dispatch.map_type_handle(map)),
-            },
-            PatternGuardExpr::Extern { extern_fn, args } => PatternGuardExpr::Extern {
-                extern_fn: Arc::clone(extern_fn),
-                args: args.iter().map(|arg| arg.map_type_handle(map)).collect(),
-            },
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -607,18 +552,7 @@ pub(crate) fn guard_body_subjects<TypeHandle>(bodies: &[PatternGuardExpr<TypeHan
         .collect()
 }
 
-impl<TypeHandle> PatternGuardDispatch<TypeHandle> {
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> PatternGuardDispatch<MappedHandle> {
-        PatternGuardDispatch {
-            plan: Box::new(self.plan.map_type_handle(map)),
-            bodies: self.bodies.iter().map(|body| body.map_type_handle(map)).collect(),
-            facts: self.facts.as_ref().map(|facts| facts.map_type_handle(map)),
-        }
-    }
-}
+impl<TypeHandle> PatternGuardDispatch<TypeHandle> {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PatternGuardUnaryOp {

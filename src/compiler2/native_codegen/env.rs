@@ -41,11 +41,6 @@ pub(crate) struct CodegenEnv<'a> {
     /// The machine functions that may raise: a call to one is followed by a
     /// check of the process for an unwind.
     pub(super) raising_machines: &'a HashSet<FnId>,
-    /// Receive functions per ReceiveMatched site, keyed by `(parent_fn_id.0,
-    /// block_id.0)`. Populated by the planned codegen declaration pass
-    /// and consumed by the Term::ReceiveMatched arm in
-    /// `compile_block_terminator` (`fn_addr` -> call site arg).
-    pub(super) receive_dispatch_fn_ids: &'a HashMap<(u32, u32), super::receive::ReceiveFns>,
 }
 
 impl CodegenEnv<'_> {
@@ -78,7 +73,7 @@ impl CodegenEnv<'_> {
         let (extras, arguments) = match body.entry_abi {
             NativeEntryAbi::Continuation { extra_params } => (extra_params, 0),
             NativeEntryAbi::RuntimeResume { arguments } => (0, arguments),
-            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher => {
+            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher | NativeEntryAbi::Projector => {
                 panic!("body {codegen_id} is not a continuation and has no frame")
             }
         };
@@ -95,7 +90,9 @@ impl CodegenEnv<'_> {
         let lead = match self.body_native(codegen_id).entry_abi {
             NativeEntryAbi::Continuation { extra_params } => extra_params,
             NativeEntryAbi::RuntimeResume { arguments } => arguments,
-            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher => return &[],
+            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher | NativeEntryAbi::Projector => {
+                return &[];
+            }
         };
         &self.param_reprs[codegen_id as usize][lead..]
     }
@@ -169,9 +166,9 @@ pub(crate) struct CodegenCache {
     pub(super) own_continuation: Option<ir::Value>,
     /// How that body frame holds its slots.
     pub(super) frame_shape: Option<std::rc::Rc<FrameShape>>,
-    /// Where a receive matcher writes the roots of the clause it answers: the
-    /// buffer its caller hands it.
-    pub(super) receive_roots: Option<ir::Value>,
+    /// Where a receive's matcher or projector writes the values it answers
+    /// with: the buffer its caller hands it.
+    pub(super) receive_answer: Option<ir::Value>,
     /// The block a tail call to the function itself jumps to, when the
     /// function has one.
     pub(super) loop_head: Option<ir::Block>,

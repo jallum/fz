@@ -1,4 +1,4 @@
-use super::super::receive::receive_dispatch_signature;
+use super::super::entry::{receive_matcher_signature, receive_projector_signature};
 use super::*;
 use crate::ir_codegen::backend::{AotBackend, JitBackend};
 
@@ -9,7 +9,8 @@ use crate::ir_codegen::backend::{AotBackend, JitBackend};
 fn assert_host_called_signatures<M: cranelift_module::Module>(m: &mut M) {
     let target_c_conv = m.make_signature().call_conv;
     let sigs = [
-        ("a receive dispatch fn", receive_dispatch_signature(m)),
+        ("a receive matcher", receive_matcher_signature(m)),
+        ("a receive projector", receive_projector_signature(m)),
         ("fz_drain_dtor_entry", drain_dtor_entry_signature(m)),
         ("fz_resume", resume_signature(m)),
     ];

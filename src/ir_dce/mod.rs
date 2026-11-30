@@ -338,8 +338,8 @@ fn collect_term_vars(t: &Term, used: &mut VarMarks) {
                 used.insert(*v);
             }
         }
-        Term::ReceiveDecided { roots, .. } => {
-            for v in roots {
+        Term::ReceiveAnswer { values, .. } => {
+            for v in values {
                 used.insert(*v);
             }
         }

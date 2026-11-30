@@ -279,7 +279,6 @@ fn native_inventory_roots_every_construction_word_even_in_unreachable_bodies() {
 
 #[test]
 fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively() {
-    use crate::dispatch_matrix::pattern::{SourcePatternRows, pattern_dispatch_from_source};
     use crate::fz_ir::{CallsiteIdent, Cont, DirectCallTarget, ReceiveAfter, ReceiveClause, Term, Var};
     use crate::source::Span;
     let mut program = inventory_fixture(8);
@@ -311,12 +310,13 @@ fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively
         ident: CallsiteIdent::synthetic(),
         clauses: vec![ReceiveClause {
             ident: CallsiteIdent::synthetic(),
-            arguments: Vec::new(),
+            arguments: 0,
+            roots: 0,
+            projector: None,
             body: FnId(5),
             span: Span::DUMMY,
         }],
         matcher: FnId(7),
-        dispatch: std::sync::Arc::new(pattern_dispatch_from_source(SourcePatternRows::lexical(1, Vec::new())).unwrap()),
         after: Some(ReceiveAfter {
             ident: CallsiteIdent::synthetic(),
             timeout: Var(0),

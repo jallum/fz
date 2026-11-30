@@ -17,15 +17,14 @@ use crate::fast_hash::{HashMap, HashSet};
 
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use crate::ast::BitType;
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins, DispatchLeaf};
 use crate::dispatch_matrix::pattern::{
-    FieldTerm, GuardExtern, LastResort, PatternDispatchPlan, PatternGuardBinOp, PatternGuardExpr, PatternGuardUnaryOp,
-    RaisedField, ReasonTerm, guard_body_subjects,
+    FieldTerm, GuardExtern, LastResort, OutcomeRoots, PatternDispatchPlan, PatternGuardBinOp, PatternGuardExpr,
+    PatternGuardUnaryOp, RaisedField, ReasonTerm, guard_body_subjects,
 };
 use crate::dispatch_matrix::{ComparisonValue, DispatchNode, GraphNodeId, ListRegion, Region, SubjectId};
 use crate::fz_ir::{
@@ -508,8 +507,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                                 format!("receive outcome {outcome:?} names no clause"),
                             )
                         })?;
-                        let roots = plan
-                            .outcome_roots(edge.arguments.iter().map(|argument| argument.subject))
+                        let roots = outcome_roots(plan, edge)
                             .roots
                             .into_iter()
                             .map(|root| lowerer.dispatch_subject_var(ctx, plan, state, root))
@@ -517,12 +515,64 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         (index as u32 + 1, roots)
                     }
                 };
-                ctx.set_term(Term::ReceiveDecided { clause, roots });
+                ctx.set_term(Term::ReceiveAnswer { clause, values: roots });
                 Ok(())
             },
         )?;
         self.finish_native_fn(ctx);
         Ok(fn_id)
+    }
+
+    /// Lowers the projector of clause `index` of a receive in `owner`: the
+    /// function the receiver runs, once the winning message is its own, to
+    /// read the clause's arguments out of the roots the matcher answered with.
+    ///
+    /// Answers the number of roots, and no function when the arguments are
+    /// the roots one for one. An argument below its root is a tuple field, a
+    /// struct field, a list head or a list tail of it, so the function reads
+    /// and builds nothing.
+    fn lower_receive_projector(
+        &mut self,
+        owner: FnId,
+        plan: &PatternDispatchPlan<Ty>,
+        index: usize,
+        edge: &super::super::body::OutcomeEdge,
+    ) -> Result<(u32, Option<FnId>), FatalError> {
+        let outcome_roots = outcome_roots(plan, edge);
+        let root_count = outcome_roots.roots.len() as u32;
+        if outcome_roots.is_identity() {
+            return Ok((root_count, None));
+        }
+        let fn_id = self.module.fresh_fn_id();
+        let any = self.world.types_mut().any();
+        let root_tys = vec![any; outcome_roots.roots.len()];
+        let mut ctx = NativeFnCtx::new(
+            fn_id,
+            &format!("receive_projector_{}", fn_id.0),
+            FnCategory::User,
+            NativeBodyOrigin::Continuation { owner },
+            NativeEntryAbi::Projector,
+            vec![AbiValueRepr::Stored; outcome_roots.roots.len()],
+            any,
+            Vec::new(),
+            EffectSummary::default(),
+        );
+        let roots = ctx.entry_params(&root_tys);
+        let mut state = DispatchState::resolved(Vec::new(), Vec::new(), DispatchBindings::default());
+        for (subject, root) in outcome_roots.roots.iter().zip(roots) {
+            state.values.insert(*subject, NativeBoundValue::Runtime(root));
+        }
+        let values = edge
+            .arguments
+            .iter()
+            .map(|argument| self.dispatch_subject_var(&mut ctx, plan, &mut state, argument.subject))
+            .collect::<Result<Vec<_>, _>>()?;
+        ctx.set_term(Term::ReceiveAnswer {
+            clause: index as u32 + 1,
+            values,
+        });
+        self.finish_native_fn(ctx);
+        Ok((root_count, Some(fn_id)))
     }
 
     fn lower_callable_construction_wrapper(&mut self, boundary: &NativeCallableBoundary) -> Result<(), FatalError> {
@@ -1360,7 +1410,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entry_id: ControlEntryId,
         fn_id: FnId,
         outcome: Option<&super::super::body::OutcomeEdge>,
-    ) -> Result<Vec<(SubjectId, Var)>, FatalError> {
+    ) -> Result<(), FatalError> {
         let entry = &entries[entry_id.as_u32() as usize];
         let base_name = format!(
             "{}__e{}",
@@ -1404,7 +1454,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             executable.abi.effects,
         );
         let entry_vars = ctx.entry_params(entry_tys.as_slice());
-        let arguments = self.receive_clause_arguments(executable, entry, outcome, &entry_vars)?;
+        if let Some(edge) = outcome {
+            self.check_receive_arguments_fill_one_lane_each(executable, entry, edge)?;
+        }
         let input_lanes = self.lower_entry_here(
             &mut ctx,
             executable,
@@ -1415,26 +1467,19 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ValueEnv::default(),
         )?;
         self.mark_entry_function_params(&mut ctx, executable, entry, &entry_vars, input_lanes)?;
-        self.finish_entry_lowering_fn(ctx, executable, entries, entry_fns)?;
-        Ok(arguments)
+        self.finish_entry_lowering_fn(ctx, executable, entries, entry_fns)
     }
 
-    /// The subject each receive outcome argument binds, with the lane that
-    /// carries it. The matcher fills one lane per subject, so each argument's
-    /// parameter must have a one-lane layout.
-    fn receive_clause_arguments(
+    /// A receive outcome's arguments are its body's leading parameters, in
+    /// order, and the receiver fills one slot for each, so each parameter must
+    /// have a one-lane layout.
+    fn check_receive_arguments_fill_one_lane_each(
         &mut self,
         executable: &BackendExecutable,
         entry: &BackendEntry,
-        outcome: Option<&super::super::body::OutcomeEdge>,
-        entry_vars: &[Var],
-    ) -> Result<Vec<(SubjectId, Var)>, FatalError> {
-        let Some(edge) = outcome else {
-            return Ok(Vec::new());
-        };
+        edge: &super::super::body::OutcomeEdge,
+    ) -> Result<(), FatalError> {
         self.check_outcome_arguments_follow_parameters(entry, &edge.arguments)?;
-        let mut lane_index = 0;
-        let mut arguments = Vec::with_capacity(edge.arguments.len());
         for argument in &edge.arguments {
             let lanes = entry_param_layout(executable, argument.parameter).reprs.len();
             if lanes != 1 {
@@ -1442,15 +1487,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     self.telemetry,
                     self.root_id,
                     format!(
-                        "receive outcome parameter {:?} travels in {lanes} lanes; the matcher fills one",
+                        "receive outcome parameter {:?} travels in {lanes} lanes; the receiver fills one",
                         argument.parameter
                     ),
                 ));
             }
-            arguments.push((argument.subject, entry_vars[lane_index]));
-            lane_index += lanes;
         }
-        Ok(arguments)
+        Ok(())
     }
 
     /// An outcome hands its arguments in the order the target entry's
@@ -2404,13 +2447,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     .expect("owning executable");
                 let clauses = outcomes
                     .iter()
-                    .map(|edge| {
+                    .enumerate()
+                    .map(|(index, edge)| {
                         let body = self.module.fresh_fn_id();
                         assert!(
                             entry_fns.ids.insert(edge.target, body).is_none(),
                             "one receive outcome owns its target"
                         );
-                        let arguments = self.lower_entry_fn(
+                        self.lower_entry_fn(
                             executable_index,
                             executable,
                             entries,
@@ -2419,10 +2463,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             body,
                             Some(edge),
                         )?;
+                        let (roots, projector) = self.lower_receive_projector(ctx.fn_id, dispatch, index, edge)?;
                         let span = entries[edge.target.as_u32() as usize].span;
                         Ok(ReceiveClause {
                             ident: CallsiteIdent::from_source(span),
-                            arguments,
+                            arguments: edge.arguments.len() as u32,
+                            roots,
+                            projector,
                             body,
                             span,
                         })
@@ -2452,15 +2499,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     })
                     .collect();
                 let matcher = self.lower_receive_matcher(ctx.fn_id, dispatch, outcomes, pinned_tys)?;
-                let dispatch = {
-                    let types = self.world.types();
-                    dispatch.map_type_handle(&mut |ty| types.runtime_type_predicate(ty))
-                };
                 ctx.set_term(Term::ReceiveMatched {
                     ident: CallsiteIdent::from_source(Span::DUMMY),
                     matcher,
                     clauses,
-                    dispatch: Arc::new(dispatch),
                     after,
                     pinned,
                     captures,
@@ -6574,7 +6616,7 @@ fn annotate_back_edges(module: &mut crate::fz_ir::Module) {
                 | Term::If { .. }
                 | Term::Return(_)
                 | Term::ReturnLanes(_)
-                | Term::ReceiveDecided { .. }
+                | Term::ReceiveAnswer { .. }
                 | Term::Raise { .. }
                 | Term::Reraise { .. }
                 | Term::RaiseUndefined { .. }
@@ -7774,6 +7816,12 @@ fn incomplete_native_program(
         Span::DUMMY,
     );
     emit_job_diagnostic(tel, diagnostic)
+}
+
+/// The roots of the clause `edge` leads to: what its matcher answers with and
+/// its projector reads.
+fn outcome_roots(plan: &PatternDispatchPlan<Ty>, edge: &super::super::body::OutcomeEdge) -> OutcomeRoots {
+    plan.outcome_roots(edge.arguments.iter().map(|argument| argument.subject))
 }
 
 #[cfg(test)]
