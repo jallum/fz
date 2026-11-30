@@ -50,14 +50,9 @@ annotations can therefore share one physical descriptor without sharing a
 construction's semantic type; invocation target prefixes supply neither.
 
 **Truthiness** — owner `fz_truthy_ref` (`runtime/src/ir_runtime.rs`). The rule is
-"every value is true except `false` and `nil`". `fn_ctx::truthy_ref` and
-`receive::emit_truthy_cmp` call it; the interpreter's `AnyValue::is_truthy`
-(`ir_interp/value.rs`) is the interp-side statement of the same rule, and is
-now the only one there — `ir_interp/mod.rs` carried a second copy until
-fz-5xp.21. `emit_truthy_cmp` keeps typed fast paths that restate the rule inline
-for a known-Atom operand and answer a constant `1` for a known Int or Float;
-those are sound because a number is never false, but the Atom arm is a
-restatement and would have to move with the rule.
+"every value is true except `false` and `nil`". `fn_ctx::truthy_ref` calls
+it; the interpreter's `AnyValue::is_truthy` (`ir_interp/value.rs`) is the
+interp-side statement of the same rule.
 
 **Equality — two questions, and the IR names both.** `TermComparator::compare`
 (`runtime/src/term.rs`) owns comparison over borrowed immutable values, Node,
@@ -212,7 +207,7 @@ bounds check is emitted arithmetic (`BitFieldFits`, `BitFieldNext`), and
 field is the window `fz_bs_slice_ref` slices; `fz_bs_read_binary_ref` computes
 the field's width and makes the same call for the interpreter. Neither
 re-checks the field: every reader proves it first (the emitted bounds
-arithmetic in native regions and in the receive matcher, `bs_field_end` in the
+arithmetic in native regions, a receive's matcher included, `bs_field_end` in the
 interpreter's dispatch, and a cursor's own construction for a rest made
 whole), and `fz_bs_read_binary_ref` and `Heap::slice` check the claim with a
 `debug_assert!`. Native code reads a whole-byte field
@@ -258,19 +253,16 @@ whole low bytes first, then the remaining `width % 8` high bits as the final par
 (fixture 01831). Construction and every match read it through the runtime; no inline load swaps a
 little-endian field. The field emitters live in
 `native_codegen/bit_match.rs` (extent, fit, next position, the runtime reads and
-the byte loads), and the native lowering of the `BitField*` prims and the
-receive matcher's `emit_bitstring_test` both call them, so a receive tests and
-reads a field with the instructions a function clause does: a literal
-`"true"` or `"false"` costs inline compares and loads and no runtime call. The
-receive matcher tracks where each field starts with `FieldStart`, as the native
-region does, and resolves the binary's base once per field-run question. It
-slices a `binary` or `bits` field through `fz_bs_slice_ref`. The interpreter runs the
+the byte loads), and the native lowering of the `BitField*` prims calls them.
+A receive's matcher is lowered by the same `lower_bitstring_region`, so a
+receive tests and reads a field with the instructions a function clause does.
+The interpreter runs the
 runtime's `bs_field_end`, which is the definition; `bit_match_test.rs` proves the
 emitters equal it over kinds, sizes, units, signedness, byte orders, positions and
 lengths. The CLAUSE HEAD is lowered once,
 into the entry dispatch region that selects the clause and hands it the values
-it binds. A dispatch region (`lower_bitstring_region`, `Dispatch::read_bitstring`,
-`emit_bitstring_test`) emits `BitReadField` for a field only when
+it binds. A dispatch region (`lower_bitstring_region`, `Dispatch::read_bitstring`)
+emits `BitReadField` for a field only when
 `DispatchGraph::asks` says a question reads its value (a comparison, a guard
 leaf, a later field's `size(len)`, and the subjects those were projected from)
 or the executor's outcome reads it (`DispatchState::outcome_reads`: the
@@ -566,8 +558,8 @@ the definition-level uses, are not trimmed.
 ## Reading this list
 
 Two properties make an entry safe. The rule is stated once, and the places that
-do not state it can only ASK. Where a door restates the rule — the Atom arm of
-`emit_truthy_cmp`, `guard_cmp`'s numeric arms — the restatement is narrower than
+do not state it can only ASK. Where a door restates the rule —
+`guard_cmp`'s numeric arms — the restatement is narrower than
 the rule and cannot answer a case the owner would answer differently.
 
 Where an entry names a ticket, that question currently has more than one answer

@@ -31,8 +31,8 @@ pub type Roots = SmallVec<[Stored; 8]>;
 ///
 /// - `msg_word`, `msg_kind`: the candidate message as the pair a container
 ///   stores (`Stored`), so a number arrives without a box.
-/// - `frame`: the arrival's frame closure, as a ref word. The matcher reads
-///   its pinned values out of the frame's last captures.
+/// - `pinned`: the receive's pinned values, where the arrival's frame holds
+///   them as stored pairs, in order.
 /// - `out`: pointer to a caller-supplied `[Stored; root_arity]`
 ///   scratch buffer the matcher fills with the winning clause's roots.
 ///   Untouched on a miss. Only the winning clause's own root count is
@@ -44,7 +44,7 @@ pub type Roots = SmallVec<[Stored; 8]>;
 ///
 /// Return: `k = 0` on miss; `k > 0` is the 1-based clause index the
 /// site's clauses index into via `clause = clauses[k-1]`.
-pub type MatcherFn = extern "C" fn(msg_word: u64, msg_kind: u64, frame: u64, out: *mut Stored) -> u32;
+pub type MatcherFn = extern "C" fn(msg_word: u64, msg_kind: u64, pinned: *const Stored, out: *mut Stored) -> u32;
 
 /// Reads a clause's outcome arguments out of its roots.
 ///
@@ -86,6 +86,8 @@ pub struct ReceiveSite {
     /// a stored pair, the last of its pairs, so an outcome closure leaves them
     /// behind.
     pub pinned_count: u32,
+    /// Where the frame holds the first pinned value, in bytes from its start.
+    pub pinned_offset: u32,
     /// The largest root count of any clause: the size of the buffer the
     /// matcher writes into.
     pub root_arity: u32,
@@ -126,6 +128,12 @@ impl ParkRecord {
         self.frame.closure_addr().expect("a receive frame is a closure ref")
     }
 
+    /// The pinned values, where the frame holds them.
+    fn pinned(&self) -> *const Stored {
+        // SAFETY: the site's offset lies within the frame codegen built for it.
+        unsafe { self.frame_addr().add(self.site.pinned_offset as usize) as *const Stored }
+    }
+
     /// Try the site's matcher against `msg`. On a hit, returns the winning
     /// clause's index and its roots, which the matcher wrote into `roots`. On a
     /// miss, returns `None`.
@@ -150,7 +158,7 @@ impl ParkRecord {
                 process,
                 msg.word,
                 msg.kind,
-                self.frame.raw_word(),
+                self.pinned() as u64,
                 roots.as_mut_ptr() as u64,
             )
         } as u32;

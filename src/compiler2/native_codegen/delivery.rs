@@ -13,6 +13,7 @@ pub(crate) fn continuation_entry_extra_count(body: &NativeBody) -> usize {
         NativeEntryAbi::Continuation { extra_params } => extra_params,
         NativeEntryAbi::RuntimeResume { .. } => 0,
         NativeEntryAbi::Machine => unreachable!("a machine function takes no continuation"),
+        NativeEntryAbi::Matcher => unreachable!("a receive matcher takes no continuation"),
     }
 }
 

@@ -33,14 +33,14 @@ subsystem-specific cascades:
   a join records the arrival's state and jumps to the join's block, made on
   the first arrival; after the root, joins are emitted from the largest id
   down, each in its block with the meet of its arrivals' states. The meet
-  keeps a cached value (`DispatchState::values` and `binary_facts` in native,
-  `DispatchEmitState::values` in receive) only when every arrival holds the
+  keeps a cached value (`DispatchState::values` and `binary_facts`) only when
+  every arrival holds the
   same one, which makes it dominate the join. Native's walkers
   (`lower_dispatch_graph`: entry dispatch, control dispatch, call dispatch,
-  callable-construction wrapper, guard dispatch) supply only how a `Fail` or
-  an `Outcome` is lowered; `lower_dispatch_test` is the one test lowering. The
-  receive matcher and its guard dispatch go through `emit_dispatch_graph` the
-  same way. The code of a dispatch is therefore linear in its node count:
+  callable-construction wrapper, guard dispatch, receive matcher) supply only
+  how a `Fail` or
+  an `Outcome` is lowered; `lower_dispatch_test` is the one test lowering.
+  The code of a dispatch is therefore linear in its node count:
   `compiler2_native_a_guarded_clause_chain_is_lowered_linearly` holds it. The
   atom collector of the backend iterates `DispatchGraph::reachable`;
   redundant-row analysis asks the typed reachability calculator instead.
@@ -330,7 +330,7 @@ as the arrow `(none, …) -> any` of that arity, and
 `Types::runtime_type_predicate_callables` projects it to
 `CallableShapes::of_arities`. The interpreter's matcher and the native
 `emit_callable_axis` both read the header's arity before any construction
-test, and the receive matcher reads it the same way.
+test.
 
 A callable position is therefore a real question, and it is what separates
 `Range.reduce_step/6`'s `({:cont, int} | {:halt, int}, #66closure[])` from its

@@ -1254,14 +1254,27 @@ pub enum Term {
     },
     ReceiveMatched {
         ident: CallsiteIdent,
+        /// The function that decides which clause a message takes. The
+        /// runtime enters it for each message it tries; it ends in
+        /// `ReceiveDecided` on every path and never parks.
+        matcher: FnId,
         clauses: Vec<ReceiveClause>,
         /// Cached AST-free dispatch plan for interpreter and native receive probes.
         dispatch: Arc<PatternDispatchPlan<RuntimeTypePredicate>>,
         after: Option<ReceiveAfter>,
-        /// Pinned inputs followed by prepared keys, indexed by the owning
-        /// plan's PinnedValueId and prepared-key ordinal respectively.
+        /// The values the patterns pin, indexed by the owning plan's
+        /// PinnedValueId. The matcher takes them as its parameters after the
+        /// message.
         pinned: Vec<Var>,
         captures: Vec<Var>,
+    },
+    /// A receive matcher's answer for the message it was shown: `clause` is
+    /// zero when no clause takes the message, and otherwise one more than the
+    /// index of the clause that does, with the roots that clause's arguments
+    /// are read from.
+    ReceiveDecided {
+        clause: u32,
+        roots: Vec<Var>,
     },
 }
 
@@ -2014,7 +2027,11 @@ impl fmt::Display for Term {
                 fmt_var_list(captures),
                 body
             ),
+            Term::ReceiveDecided { clause, roots } => {
+                write!(f, "receive_decided {} roots=[{}]", clause, fmt_var_list(roots))
+            }
             Term::ReceiveMatched {
+                matcher,
                 clauses,
                 after,
                 pinned,
@@ -2028,7 +2045,8 @@ impl fmt::Display for Term {
                     .collect();
                 write!(
                     f,
-                    "receive_matched [{} clauses] pinned=[{}] caps=[{}]",
+                    "receive_matched matcher=fn{} [{} clauses] pinned=[{}] caps=[{}]",
+                    matcher.0,
                     clauses.len(),
                     pin_strs.join(", "),
                     fmt_var_list(captures),

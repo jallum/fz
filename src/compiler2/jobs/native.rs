@@ -445,6 +445,86 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(program)
     }
 
+    /// Lowers the matcher of a receive in `owner`: the function the runtime
+    /// shows each message, which answers the clause that takes it.
+    ///
+    /// Its parameters are the message and then the values the patterns pin,
+    /// each in the form its type travels in. A key a pattern compares with is a
+    /// constant of the matcher itself. An outcome answers its clause with the
+    /// roots its arguments are read from.
+    fn lower_receive_matcher(
+        &mut self,
+        owner: FnId,
+        plan: &PatternDispatchPlan<Ty>,
+        outcomes: &[super::super::body::OutcomeEdge],
+        pinned_tys: Vec<Ty>,
+    ) -> Result<FnId, FatalError> {
+        let fn_id = self.module.fresh_fn_id();
+        let any = self.world.types_mut().any();
+        let param_tys: Vec<Ty> = std::iter::once(any).chain(pinned_tys).collect();
+        let param_reprs = std::iter::once(AbiValueRepr::Stored)
+            .chain(param_tys[1..].iter().map(|ty| AbiValueRepr::for_ty(self.world, *ty)))
+            .collect();
+        let mut ctx = NativeFnCtx::new(
+            fn_id,
+            &format!("receive_matcher_{}", fn_id.0),
+            FnCategory::User,
+            NativeBodyOrigin::Continuation { owner },
+            NativeEntryAbi::Matcher,
+            param_reprs,
+            any,
+            Vec::new(),
+            EffectSummary::default(),
+        );
+        let params = ctx.entry_params(&param_tys);
+        let prepared = plan
+            .prepared_keys
+            .iter()
+            .map(|key| lower_dispatch_const(&mut ctx, &self.atoms, self.world.types_mut(), key))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut state = DispatchState::resolved(
+            vec![params[0]],
+            Vec::new(),
+            DispatchBindings {
+                pinned: params[1..].to_vec(),
+                prepared,
+            },
+        )
+        .reading(super::super::body::outcome_argument_subjects(outcomes));
+        self.lower_dispatch_graph(
+            &mut ctx,
+            plan,
+            BranchOrigin::User,
+            &mut state,
+            &mut |lowerer, ctx, leaf, state| {
+                let (clause, roots) = match leaf {
+                    DispatchLeaf::Fail => (0, Vec::new()),
+                    DispatchLeaf::Outcome(outcome) => {
+                        let index = outcome.0 as usize;
+                        let edge = outcomes.get(index).ok_or_else(|| {
+                            incomplete_native_program(
+                                lowerer.telemetry,
+                                lowerer.root_id,
+                                format!("receive outcome {outcome:?} names no clause"),
+                            )
+                        })?;
+                        let roots = plan
+                            .outcome_roots(edge.arguments.iter().map(|argument| argument.subject))
+                            .roots
+                            .into_iter()
+                            .map(|root| lowerer.dispatch_subject_var(ctx, plan, state, root))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        (index as u32 + 1, roots)
+                    }
+                };
+                ctx.set_term(Term::ReceiveDecided { clause, roots });
+                Ok(())
+            },
+        )?;
+        self.finish_native_fn(ctx);
+        Ok(fn_id)
+    }
+
     fn lower_callable_construction_wrapper(&mut self, boundary: &NativeCallableBoundary) -> Result<(), FatalError> {
         let mut ctx = NativeFnCtx::new(
             boundary.wrapper_fn,
@@ -2358,18 +2438,27 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         })
                     })
                     .transpose()?;
-                let pinned = bindings
+                let pinned: Vec<Var> = bindings
                     .pinned
                     .iter()
-                    .chain(&bindings.prepared)
                     .map(|value| self.env_runtime_var(ctx, executable, env, *value))
                     .collect();
+                let pinned_tys = bindings
+                    .pinned
+                    .iter()
+                    .map(|value| {
+                        let proven = executable.abi.materialized.value_types.get(value).copied();
+                        proven.unwrap_or_else(|| self.world.types_mut().any())
+                    })
+                    .collect();
+                let matcher = self.lower_receive_matcher(ctx.fn_id, dispatch, outcomes, pinned_tys)?;
                 let dispatch = {
                     let types = self.world.types();
                     dispatch.map_type_handle(&mut |ty| types.runtime_type_predicate(ty))
                 };
                 ctx.set_term(Term::ReceiveMatched {
                     ident: CallsiteIdent::from_source(Span::DUMMY),
+                    matcher,
                     clauses,
                     dispatch: Arc::new(dispatch),
                     after,
@@ -4067,7 +4156,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ///
     /// A question settled statically produces no branch at all -- the surviving
     /// edge is followed straight from the block the test would have branched
-    /// from -- so the five dispatch graphs share this one shape.
+    /// from -- so every dispatch graph shares this one shape.
     fn lower_dispatch_test<L>(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -4827,10 +4916,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
 
     /// Clause selection on a bitstring pattern.
     ///
-    /// The interpreter answers this in `Dispatch::read_bitstring` and the
-    /// receive matcher answers it in `emit_bitstring_test`; this is the entry
-    /// dispatch's answer, and it is why `case <<len, rest :: binary>> -> ...`
-    /// used to run on the interpreter and refuse to lower natively.
+    /// The interpreter answers this in `Dispatch::read_bitstring`; this is
+    /// native code's answer, for a function's clauses, a `case` and a receive.
     ///
     /// Unlike the binding path — which reads fields the dispatch has already
     /// proven present — a failed read has to fall through rather than abort. A
@@ -6487,6 +6574,7 @@ fn annotate_back_edges(module: &mut crate::fz_ir::Module) {
                 | Term::If { .. }
                 | Term::Return(_)
                 | Term::ReturnLanes(_)
+                | Term::ReceiveDecided { .. }
                 | Term::Raise { .. }
                 | Term::Reraise { .. }
                 | Term::RaiseUndefined { .. }

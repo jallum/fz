@@ -51,6 +51,7 @@ const BAKED_LAYOUT: &[usize] = &[
     offset_of!(ReceiveSite, after_code),
     offset_of!(ReceiveSite, clause_count),
     offset_of!(ReceiveSite, pinned_count),
+    offset_of!(ReceiveSite, pinned_offset),
     offset_of!(ReceiveSite, root_arity),
     size_of::<ReceiveClause>(),
     offset_of!(ReceiveClause, code),

@@ -1,5 +1,5 @@
 use super::*;
-use crate::any_value::{ContinuationShape, continuation_word_slot};
+use crate::any_value::{CLOSURE_CAPTURES_OFFSET, ContinuationShape, continuation_word_slot};
 use crate::heap::SchemaRegistry;
 use std::alloc::{Layout, alloc};
 use std::cell::RefCell;
@@ -14,6 +14,7 @@ pub(crate) fn leaked_site(
     matcher: MatcherFn,
     after: Option<usize>,
     pinned_count: u32,
+    pinned_offset: u32,
     clauses: &[ReceiveClause],
 ) -> &'static ReceiveSite {
     let after_code = after.unwrap_or(0);
@@ -30,6 +31,7 @@ pub(crate) fn leaked_site(
             after_code,
             clause_count: clauses.len() as u32,
             pinned_count,
+            pinned_offset,
             root_arity: clauses.iter().map(|c| c.root_count).max().unwrap_or(0),
         });
         copy_nonoverlapping(clauses.as_ptr(), site.add(1) as *mut ReceiveClause, clauses.len());
@@ -87,6 +89,12 @@ fn int_at(closure: AnyValueRef, at: usize) -> i64 {
         .expect("an int ref")
 }
 
+/// Where a frame made by [`frame_of`] holds its pinned values: behind the
+/// outer continuation, its `captures` and the `kept` pairs that are not pinned.
+pub(crate) fn pinned_offset(captures: usize, kept: usize) -> u32 {
+    (CLOSURE_CAPTURES_OFFSET as usize + 8 * (1 + captures) + 16 * kept) as u32
+}
+
 /// The code word of a closure.
 pub(crate) fn code_of(closure: AnyValueRef) -> usize {
     let addr = closure.closure_addr().expect("closure addr");
@@ -126,14 +134,15 @@ fn record(site: &'static ReceiveSite, frame: AnyValueRef) -> ParkRecord {
     }
 }
 
-/// Matches a message equal to the last pinned value of the frame and binds it.
-extern "C" fn pinned_eq_matcher(msg_word: u64, msg_kind: u64, frame: u64, out: *mut Stored) -> u32 {
+/// Matches a message equal to the pinned value and binds it.
+extern "C" fn pinned_eq_matcher(msg_word: u64, msg_kind: u64, pinned: *const Stored, out: *mut Stored) -> u32 {
     let msg = Stored {
         word: msg_word,
         kind: msg_kind,
     };
-    let want = AnyValueRef::from_raw_word(crate::ir_runtime::fz_receive_pinned_ref(frame, 1)).expect("pinned ref");
-    if msg.value("int msg") != AnyValue::Int(want.load_int().expect("int pinned")) {
+    // SAFETY: the sites this matcher serves pin one value.
+    let want = unsafe { *pinned };
+    if msg.value("int msg") != want.value("int pinned") {
         return 0;
     }
     unsafe { *out = msg };
@@ -141,7 +150,7 @@ extern "C" fn pinned_eq_matcher(msg_word: u64, msg_kind: u64, frame: u64, out: *
 }
 
 /// Always picks the second clause, after writing one value into the buffer.
-extern "C" fn second_clause(word: u64, kind: u64, _frame: u64, out: *mut Stored) -> u32 {
+extern "C" fn second_clause(word: u64, kind: u64, _pinned: *const Stored, out: *mut Stored) -> u32 {
     unsafe { *out = Stored { word, kind } };
     2
 }
@@ -151,7 +160,7 @@ extern "C" fn second_clause(word: u64, kind: u64, _frame: u64, out: *mut Stored)
 #[test]
 fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, None, 1, &[clause(0x10, 1)]);
+    let site = leaked_site(pinned_eq_matcher, None, 1, pinned_offset(1, 0), &[clause(0x10, 1)]);
     let frame = frame_of(&mut process.heap, &[int_ref(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
 
@@ -170,7 +179,7 @@ fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
 #[test]
 fn a_hit_hands_back_only_the_winning_clauses_roots() {
     let mut process = fresh_process();
-    let site = leaked_site(second_clause, None, 0, &[clause(0x10, 1), clause(0x20, 0)]);
+    let site = leaked_site(second_clause, None, 0, 0, &[clause(0x10, 1), clause(0x20, 0)]);
     let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
 
     let mut roots = Roots::new();
@@ -187,7 +196,13 @@ fn a_hit_hands_back_only_the_winning_clauses_roots() {
 fn an_outcome_closure_is_the_winning_clauses_code_over_the_frame_without_its_pinned_values() {
     const RAW: u64 = 0x5eed_5eed_5eed_5eed;
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, None, 1, &[clause(0x10, 0), clause(0xbeef, 1)]);
+    let site = leaked_site(
+        pinned_eq_matcher,
+        None,
+        1,
+        pinned_offset(1, 1),
+        &[clause(0x10, 0), clause(0xbeef, 1)],
+    );
     let kept = int_stored(5);
     let frame = frame_of(&mut process.heap, &[int_ref(7)], &[kept, int_stored(42)], &[RAW]);
     let park = record(site, frame);
@@ -235,7 +250,7 @@ fn an_outcome_closure_holds_the_arguments_the_projector_reads_out_of_the_roots()
         root_count: 2,
         argument_count: 2,
     };
-    let site = leaked_site(pinned_eq_matcher, None, 0, &[projecting]);
+    let site = leaked_site(pinned_eq_matcher, None, 0, 0, &[projecting]);
     let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
 
     let outcome = park.outcome_closure(&mut process, 0, &[int_stored(1), int_stored(2)]);
@@ -247,7 +262,13 @@ fn an_outcome_closure_holds_the_arguments_the_projector_reads_out_of_the_roots()
 #[test]
 fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, Some(0xaf7e), 1, &[clause(0x10, 1)]);
+    let site = leaked_site(
+        pinned_eq_matcher,
+        Some(0xaf7e),
+        1,
+        pinned_offset(1, 0),
+        &[clause(0x10, 1)],
+    );
     let frame = frame_of(&mut process.heap, &[int_ref(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
     assert!(park.has_after());
@@ -263,7 +284,7 @@ fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
 #[test]
 fn a_site_without_an_after_body_says_so() {
     let mut process = fresh_process();
-    let site = leaked_site(pinned_eq_matcher, None, 0, &[clause(0x10, 1)]);
+    let site = leaked_site(pinned_eq_matcher, None, 0, 0, &[clause(0x10, 1)]);
     assert!(!record(site, frame_of(&mut process.heap, &[], &[], &[])).has_after());
 }
 

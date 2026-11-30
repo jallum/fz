@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::ptr::read;
 use std::rc::Rc;
 
-extern "C" fn match_42(word: u64, kind: u64, _frame: u64, out: *mut Stored) -> u32 {
+extern "C" fn match_42(word: u64, kind: u64, _pinned: *const Stored, out: *mut Stored) -> u32 {
     let msg = Stored { word, kind };
     if msg.value("msg") == AnyValue::Int(42) {
         unsafe {
@@ -60,7 +60,7 @@ fn record_of(task: &mut Process, matcher: MatcherFn, root_count: u32, timer: Opt
         argument_count: root_count,
     };
     ParkRecord {
-        site: leaked_site(matcher, Some(AFTER_CODE), 0, &[clause]),
+        site: leaked_site(matcher, Some(AFTER_CODE), 0, 0, &[clause]),
         frame: frame_of(&mut task.heap, &[], &[], &[]),
         after_deadline_ms: timer.map(|_| 0),
         after_timer_id: timer,
@@ -107,7 +107,7 @@ fn sender_list(sender: &mut Process, n: i64) -> Stored {
 /// Matches any list and writes its whole cell twice as two roots, so both
 /// roots alias one cell: a clause that crosses a non-structural boundary
 /// can overlap itself this way.
-extern "C" fn bind_list_twice(word: u64, kind: u64, _frame: u64, out: *mut Stored) -> u32 {
+extern "C" fn bind_list_twice(word: u64, kind: u64, _pinned: *const Stored, out: *mut Stored) -> u32 {
     let msg = Stored { word, kind };
     if msg.kind != u64::from(ValueKind::LIST.tag()) || msg.word == 0 {
         return 0;
@@ -121,7 +121,7 @@ extern "C" fn bind_list_twice(word: u64, kind: u64, _frame: u64, out: *mut Store
 
 /// Matches a list of two lists and writes the first element of each as a root:
 /// two disjoint positions of the message, with the outer cells left behind.
-extern "C" fn bind_both_elements(word: u64, kind: u64, _frame: u64, out: *mut Stored) -> u32 {
+extern "C" fn bind_both_elements(word: u64, kind: u64, _pinned: *const Stored, out: *mut Stored) -> u32 {
     use crate::ir_runtime::{fz_list_head_ref, fz_list_tail_ref};
     let element = |w: u64| Stored::of_ref(AnyValueRef::from_raw_word(w).expect("ref word"));
     let msg = Stored { word, kind }.heap_ref().raw_word();
@@ -134,7 +134,7 @@ extern "C" fn bind_both_elements(word: u64, kind: u64, _frame: u64, out: *mut St
 }
 
 /// Matches the integer 7 and binds nothing.
-extern "C" fn match_7_binding_nothing(word: u64, kind: u64, _frame: u64, _out: *mut Stored) -> u32 {
+extern "C" fn match_7_binding_nothing(word: u64, kind: u64, _pinned: *const Stored, _out: *mut Stored) -> u32 {
     u32::from(Stored { word, kind }.value("msg") == AnyValue::Int(7))
 }
 
@@ -555,11 +555,11 @@ thread_local! {
 
 /// `match_42`, noting whether the watched process's delivery borrow was held
 /// while the matcher ran.
-extern "C" fn match_42_noting_the_borrow(word: u64, kind: u64, frame: u64, out: *mut Stored) -> u32 {
+extern "C" fn match_42_noting_the_borrow(word: u64, kind: u64, pinned: *const Stored, out: *mut Stored) -> u32 {
     let watched = WATCHED.with(std::cell::Cell::get);
     let held = unsafe { &*watched }.delivery.try_borrow_mut().is_none();
     BORROW_HELD_AT_MATCH.with(|notes| notes.borrow_mut().push(held));
-    match_42(word, kind, frame, out)
+    match_42(word, kind, pinned, out)
 }
 
 fn watch_matches_on(task: &mut Process) -> ParkRecord {

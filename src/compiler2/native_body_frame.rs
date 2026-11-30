@@ -174,7 +174,13 @@ impl ConstructionSites {
             Term::Try { handler, .. } => {
                 self.entered_elsewhere.insert(*handler);
             }
-            Term::ReceiveMatched { clauses, after, .. } => {
+            Term::ReceiveMatched {
+                matcher,
+                clauses,
+                after,
+                ..
+            } => {
+                self.entered_elsewhere.insert(*matcher);
                 for clause in clauses {
                     self.entered_elsewhere.insert(clause.body);
                 }

@@ -1183,38 +1183,6 @@ pub unsafe fn closure_capture_set(addr: *const u8, idx: usize, value: AnyValue) 
     unsafe { closure_capture_set_raw_kind(addr, idx, value.raw(), value.kind()) };
 }
 
-/// The ref word that names the stored pair `from_end` pairs from the end of
-/// the pairs of the continuation at `addr`. An int, float or reference names
-/// the pair's word slot, so the frame must outlive the ref; an atom, pid or
-/// heap value carries its word.
-///
-/// # Safety
-///
-/// `addr` must point to a live continuation holding at least `from_end` pairs.
-pub unsafe fn continuation_pair_ref_word(addr: *const u8, from_end: usize) -> u64 {
-    let shape = unsafe { ContinuationShape::of(addr) };
-    assert!(
-        from_end >= 1 && from_end <= shape.pairs,
-        "a pinned pair lies within the frame's pairs"
-    );
-    let word = shape.raw_start() - 2 * from_end;
-    let slot = unsafe { continuation_word_slot(addr, word) };
-    let raw = unsafe { ptr::read(slot) };
-    let kind = unsafe { ptr::read(slot.add(1)) };
-    let kind = ValueKind::new(kind as u8).expect("continuation pair kind");
-    match kind {
-        ValueKind::NULL => AnyValueRef::null().raw_word(),
-        ValueKind::LIST if raw == 0 => AnyValueRef::empty_list().raw_word(),
-        ValueKind::ATOM => AnyValueRef::atom(raw as u32).raw_word(),
-        ValueKind::PID => AnyValueRef::pid(raw).expect("continuation pid ref").raw_word(),
-        ValueKind::INT | ValueKind::FLOAT | ValueKind::REF => AnyValueRef::from_scalar_slot(kind, slot as *const u64)
-            .expect("continuation scalar ref")
-            .raw_word(),
-        kind if kind.is_heap() => heap_object_word(raw as *const u8, kind),
-        _ => unreachable!("unknown continuation pair kind"),
-    }
-}
-
 /// The kind a heap object word carries, or `None` for any other word.
 ///
 /// A heap object word is an `AnyValueRef` word: the kind rides in the tag

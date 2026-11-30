@@ -26,8 +26,7 @@ use crate::any_value::debug::{InspectOptions, render_value, render_with_options}
 use crate::any_value::{
     AnyValue, AnyValueRef, FALSE_ATOM_ID, ListCons, NIL_ATOM_ID, SlotLayout, Stored, ValueKind,
     closure_addr_from_tagged, closure_arity, closure_captured_count, closure_denotation, closure_fn_ptr,
-    closure_halt_kind, continuation_pair_ref_word, map_addr_from_tagged, object_size, struct_is_named,
-    struct_is_shared, struct_schema_id,
+    closure_halt_kind, map_addr_from_tagged, object_size, struct_is_named, struct_is_shared, struct_schema_id,
 };
 use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstring_like, referenced_byte_len};
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
@@ -644,17 +643,6 @@ pub extern "C" fn fz_receive_park_matched(
         ReceiveStep::Continue(closure) => closure.raw_word() as *mut u8,
         ReceiveStep::Parked => YIELD_PTR as *mut u8,
     }
-}
-
-/// A pinned value of a receive's frame, as a value ref word: the `from_end`th
-/// stored pair from the end of the frame's pairs. A receive matcher calls it
-/// for each value its patterns pin.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_receive_pinned_ref(frame_bits: u64, from_end: u64) -> u64 {
-    let frame = closure_ref_from_word(frame_bits, "fz_receive_pinned_ref frame");
-    let addr = frame.closure_addr().expect("a receive frame is a closure ref");
-    // SAFETY: the frame is a live continuation its arrival holds, and `from_end` names one of its pinned pairs.
-    unsafe { continuation_pair_ref_word(addr, from_end as usize) }
 }
 
 /// Boundary-reporting mid-flight yield entry.
@@ -2251,16 +2239,6 @@ pub extern "C" fn fz_map_from_list(process: *mut Process, list_word: u64, list_k
     }
 }
 
-/// `Map.put` with an ATOM value, taking the atom as a tagged ref.
-///
-/// An `atom` parameter of an fz extern marshals as a tagged ref, so the id is
-/// loaded from the ref here.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_map_is_map(process: *mut Process, map_ref_word: u64) -> u8 {
-    let value = any_value_ref_from_word(map_ref_word, "fz_map_is_map");
-    unsafe { &*process }.heap.map_layout(value).is_some() as u8
-}
-
 // ===== Alloc cluster =====
 
 /// `System.argv/0`: the program's command line, as a list of binaries holding
@@ -2916,19 +2894,6 @@ pub extern "C" fn fz_bitstring_utf8_prefix(bs_bits: u64) -> i64 {
         Ok(width) => width as i64,
         Err(offset) => -(offset as i64) - 1,
     }
-}
-
-/// Whether `subject` is a binary equal to the literal of `bit_len` bits at
-/// `bytes`: the receive matcher's test for a binary literal pattern. Any
-/// bitstring-like subject is compared by `Bin` equality; a non-binary is not
-/// equal.
-///
-/// # Safety
-/// `bytes` must be readable for `bit_len` bits. `subject` is treated as an
-/// opaque AnyValue.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_binary_equals_literal(subject: u64, bytes: *const u8, bit_len: u64) -> u32 {
-    (is_bitstring_like(subject) && unsafe { Bin::of_binary(subject) } == Bin::new(bytes, bit_len)) as u32
 }
 
 /// Identity at the bits level: the brand is a type-system label, not a

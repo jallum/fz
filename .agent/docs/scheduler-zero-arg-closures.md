@@ -75,14 +75,19 @@ in `Process.delivery` once a miss must wait. It holds the receive's `site`, the
 arrival's `frame`, and (if there is an `after`) the timeout state.
 
 The site (`ReceiveSite`) is what the compiler knows about the receive: the
-matcher, the `after` body's code, the pinned-value count, the widest clause's
+matcher, the `after` body's code, the pinned-value count and offset, the widest clause's
 root count, and each clause's code, projector, root count and argument count. Codegen emits it once per receive as read-only
 data. The frame is one closure built each time the receive is reached,
 `[outer_cont, captures..., pinned...]`, and is never called. A receive of any
 number of clauses builds one frame.
 
 Receive lowering compiles the clause patterns into one matcher via the pattern
-matrix and mints one continuation fn per clause body. A bare
+matrix and mints one continuation fn per clause body. The matcher is an IR
+function (`lower_receive_matcher`, `jobs/native.rs`) whose parameters are the
+message and the pinned values: the runtime hands it a pointer to where the
+frame holds them (`ReceiveSite::pinned_offset`), its entry (`harness_matcher`)
+loads each one's word and kind from there, and every path ends in `Term::ReceiveDecided`,
+which writes the roots and returns the clause. A bare
 `receive do msg -> msg end` is just the degenerate case: its matcher always
 matches and binds `msg`.
 

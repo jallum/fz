@@ -6973,7 +6973,10 @@ fn compiler2_native_program_resume_payload_shape_is_schedule_independent() {
             .filter_map(|body| match body.origin {
                 NativeBodyOrigin::Continuation { owner, .. } if qsort_owners.contains(&owner) => match body.entry_abi {
                     NativeEntryAbi::Continuation { extra_params } => Some(extra_params),
-                    NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::RuntimeResume { .. } => None,
+                    NativeEntryAbi::Direct
+                    | NativeEntryAbi::Machine
+                    | NativeEntryAbi::RuntimeResume { .. }
+                    | NativeEntryAbi::Matcher => None,
                 },
                 _ => None,
             })
@@ -7046,7 +7049,10 @@ fn compiler2_native_program_resume_shape_distinguishes_destination_passing_from_
             .filter_map(|body| match body.origin {
                 NativeBodyOrigin::Continuation { owner, .. } if qsort_owners.contains(&owner) => match body.entry_abi {
                     NativeEntryAbi::Continuation { extra_params } => Some(extra_params),
-                    NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::RuntimeResume { .. } => None,
+                    NativeEntryAbi::Direct
+                    | NativeEntryAbi::Machine
+                    | NativeEntryAbi::RuntimeResume { .. }
+                    | NativeEntryAbi::Matcher => None,
                 },
                 _ => None,
             })
@@ -10649,6 +10655,37 @@ fn a_receive_matcher_reads_its_process_from_the_pinned_register() {
         matcher.contains("get_pinned_reg"),
         "a matcher reads its process from the pinned register:\n{matcher}"
     );
+}
+
+/// A receive's matcher is lowered like any other dispatch, so a pinned atom
+/// is one load from the frame and its comparison with a message's field is
+/// two compares: the matcher asks the runtime for neither.
+#[test]
+fn a_receive_matcher_compares_a_pinned_atom_in_place() {
+    let clif = lowered_clif_text(concat!(
+        "defmodule P do\n",
+        "  def wait(tag) do\n",
+        "    receive do\n",
+        "      {^tag, m} when m > 0 -> m\n",
+        "      :other -> 0\n",
+        "    end\n",
+        "  end\n",
+        "end\n",
+        "def main() do\n",
+        "  send(self(), {String.to_atom(\"go\"), String.length(\"abc\")})\n",
+        "  P.wait(String.to_atom(\"go\"))\n",
+        "end\n",
+    ));
+    let matcher = clif
+        .split("\nfunction ")
+        .find(|function| function.lines().next().is_some_and(|header| header.contains("-> i32")))
+        .expect("the program's receive has a matcher");
+    for import in ["fz_value_eq_ref", "fz_value_eq_raw_const", "fz_value_eq_widening_ref"] {
+        assert!(
+            !matcher.contains(import),
+            "a matcher compares an atom with a field without `{import}`:\n{matcher}"
+        );
+    }
 }
 
 /// A tuple field read out of a value of unknown type is held as the word and
@@ -20577,7 +20614,7 @@ fn compiler2_receive_guard_zero_argument_calls_lower_to_pinned_values() {
 }
 
 #[test]
-fn compiler2_nested_guard_bindings_preserve_owner_ids_and_reject_missing_operands() {
+fn compiler2_nested_guard_bindings_preserve_owner_ids() {
     use crate::dispatch_matrix::PreparedKeyId;
     let tel = ConfiguredTelemetry::new();
     let native = NativeProgramCapture::new();
@@ -20611,10 +20648,9 @@ fn compiler2_nested_guard_bindings_preserve_owner_ids_and_reject_missing_operand
     let IrTerm::ReceiveMatched { dispatch, pinned, .. } = &program.module.fns[function].blocks[block].terminator else {
         unreachable!()
     };
-    assert_eq!(
-        pinned.len(),
-        2,
-        "outer key and transitively lifted helper key are prepared before receive"
+    assert!(
+        pinned.is_empty(),
+        "a constant key is the matcher's own constant, so the receive pins nothing"
     );
     assert_eq!(**dispatch, dispatch.map_type_handle(&mut |ty| ty.clone()));
     let PatternGuardExpr::Dispatch {
@@ -20650,20 +20686,6 @@ fn compiler2_nested_guard_bindings_preserve_owner_ids_and_reject_missing_operand
     assert_ne!(
         *program, invalid,
         "operand edges participate in native artifact equality"
-    );
-    assert_eq!(
-        compiler.compile_native_program_jit_for_test(&invalid).err().unwrap(),
-        "compiler2 native program JIT compile failed: codegen: guard prepared operand PreparedKeyId(99) is missing from its caller"
-    );
-
-    let mut invalid = (*program).clone();
-    let IrTerm::ReceiveMatched { pinned, .. } = &mut invalid.module.fns[function].blocks[block].terminator else {
-        unreachable!()
-    };
-    pinned.pop();
-    assert_eq!(
-        compiler.compile_native_program_jit_for_test(&invalid).err().unwrap(),
-        "compiler2 native program JIT compile failed: codegen: receive dispatch expects 2 plan operands, got 1"
     );
 }
 

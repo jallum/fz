@@ -103,6 +103,8 @@ pub(crate) struct ReceiveSiteLayout {
     /// The `after` body's code.
     pub(crate) after: Option<FuncId>,
     pub(crate) pinned_count: u32,
+    /// Where the frame holds the first pinned value, in bytes from its start.
+    pub(crate) pinned_offset: u32,
     /// Each clause, in source order.
     pub(crate) clauses: Vec<ReceiveClauseLayout>,
 }
@@ -129,6 +131,7 @@ pub(crate) fn define_receive_site<M: Module>(
     let mut put = |offset: usize, value: u32| bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     put(offset_of!(ReceiveSite, clause_count), site.clauses.len() as u32);
     put(offset_of!(ReceiveSite, pinned_count), site.pinned_count);
+    put(offset_of!(ReceiveSite, pinned_offset), site.pinned_offset);
     let root_arity = site.clauses.iter().map(|clause| clause.root_count).max().unwrap_or(0);
     put(offset_of!(ReceiveSite, root_arity), root_arity);
     if let Some(code) = site.after {

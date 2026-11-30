@@ -78,7 +78,7 @@ impl CodegenEnv<'_> {
         let (extras, arguments) = match body.entry_abi {
             NativeEntryAbi::Continuation { extra_params } => (extra_params, 0),
             NativeEntryAbi::RuntimeResume { arguments } => (0, arguments),
-            NativeEntryAbi::Direct | NativeEntryAbi::Machine => {
+            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher => {
                 panic!("body {codegen_id} is not a continuation and has no frame")
             }
         };
@@ -95,7 +95,7 @@ impl CodegenEnv<'_> {
         let lead = match self.body_native(codegen_id).entry_abi {
             NativeEntryAbi::Continuation { extra_params } => extra_params,
             NativeEntryAbi::RuntimeResume { arguments } => arguments,
-            NativeEntryAbi::Direct | NativeEntryAbi::Machine => return &[],
+            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher => return &[],
         };
         &self.param_reprs[codegen_id as usize][lead..]
     }
@@ -169,6 +169,9 @@ pub(crate) struct CodegenCache {
     pub(super) own_continuation: Option<ir::Value>,
     /// How that body frame holds its slots.
     pub(super) frame_shape: Option<std::rc::Rc<FrameShape>>,
+    /// Where a receive matcher writes the roots of the clause it answers: the
+    /// buffer its caller hands it.
+    pub(super) receive_roots: Option<ir::Value>,
     /// The block a tail call to the function itself jumps to, when the
     /// function has one.
     pub(super) loop_head: Option<ir::Block>,

@@ -1,8 +1,12 @@
 use super::super::{CodeHome, host_isa_for};
 use super::*;
 use crate::compiler2::native_codegen::runtime_call::runtime_func_ref;
+use crate::fz_ir::ModuleAtoms;
+use cranelift_codegen::ir::types;
+use cranelift_frontend::FunctionBuilderContext;
 use cranelift_module::{Module as ClModule, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
+use fz_runtime::ir_runtime::{fz_truthy_ref, fz_type_of};
 
 /// A dispatch body asks for a helper by its Rust item, and the first ask
 /// declares the symbol. Asking again reuses that declaration, so a body
@@ -63,44 +67,7 @@ fn dispatch_const_value_materializes_only_receive_scalar_consts() {
             actual, expected,
             "unexpected native receive dispatch const for {value:?}"
         );
-        if let Some(actual) = actual {
-            assert_ne!(
-                actual.kind(),
-                ValueKind::NULL,
-                "native receive dispatch const materialized null"
-            );
-        }
     }
-}
-
-/// A receive value held in one scalar lane is read only as that scalar. A
-/// reader asked for another lane refuses rather than reinterpreting the bits,
-/// so a successor that no value can reach is never lowered by accident.
-#[test]
-fn a_receive_value_is_refused_by_a_reader_of_another_lane() {
-    let isa = host_isa_for(CodeHome::Executable);
-    let object =
-        ObjectBuilder::new(isa, "receive_lane_test", default_libcall_names()).expect("an object builder for the host");
-    let mut module = ObjectModule::new(object);
-    let mut ctx = module.make_context();
-    ctx.func.signature = receive_dispatch_signature(&mut module);
-    let mut fbctx = FunctionBuilderContext::new();
-    let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
-    let entry = b.create_block();
-    b.append_block_params_for_function_params(entry);
-    b.switch_to_block(entry);
-    b.seal_block(entry);
-    let int = b.ins().iconst(types::I64, 1);
-    let float = b.ins().f64const(1.5);
-    let process = b.ins().get_pinned_reg(types::I64);
-    let mut body = DispatchBody::new(&mut b, &mut module, process);
-
-    assert!(receive_value_int(&mut body, CodegenValue::RawInt(int)).is_ok());
-    assert!(receive_value_float(&mut body, CodegenValue::RawF64(float)).is_ok());
-    assert!(receive_value_int(&mut body, CodegenValue::RawF64(float)).is_err());
-    assert!(receive_value_int(&mut body, CodegenValue::RawAtom(int)).is_err());
-    assert!(receive_value_float(&mut body, CodegenValue::RawInt(int)).is_err());
-    assert!(receive_value_float(&mut body, CodegenValue::RawAtom(int)).is_err());
 }
 
 /// Intent: a dispatch body reads a tuple field by the one rule every other

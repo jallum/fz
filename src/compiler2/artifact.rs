@@ -779,7 +779,13 @@ pub(super) fn ir_control_fn_ids(function: &IrFn) -> Vec<FnId> {
                 }
             }
             IrTerm::CallClosure { continuation, .. } => fn_ids.push(continuation.fn_id),
-            IrTerm::ReceiveMatched { clauses, after, .. } => {
+            IrTerm::ReceiveMatched {
+                matcher,
+                clauses,
+                after,
+                ..
+            } => {
+                fn_ids.push(*matcher);
                 for clause in clauses {
                     fn_ids.push(clause.body);
                 }
@@ -793,6 +799,7 @@ pub(super) fn ir_control_fn_ids(function: &IrFn) -> Vec<FnId> {
             | IrTerm::TailCallClosure { .. }
             | IrTerm::Return(_)
             | IrTerm::ReturnLanes(_)
+            | IrTerm::ReceiveDecided { .. }
             | IrTerm::Raise { .. }
             | IrTerm::Reraise { .. }
             | IrTerm::RaiseUndefined { .. }
@@ -894,6 +901,7 @@ pub(crate) fn indirect_callee_only_vars(function: &IrFn) -> HashSet<Var> {
             } => other_uses.extend([*receiver, *function, *modules_without]),
             IrTerm::Unreachable => {}
             IrTerm::ReturnLanes(vars) => other_uses.extend(vars.iter().copied()),
+            IrTerm::ReceiveDecided { roots, .. } => other_uses.extend(roots.iter().copied()),
             IrTerm::ReceiveMatched {
                 pinned,
                 captures,
@@ -973,7 +981,13 @@ fn visit_ir_control_fn_ids(function: &mut IrFn, mut visit: impl FnMut(&mut FnId)
                 }
             }
             IrTerm::CallClosure { continuation, .. } => visit(&mut continuation.fn_id),
-            IrTerm::ReceiveMatched { clauses, after, .. } => {
+            IrTerm::ReceiveMatched {
+                matcher,
+                clauses,
+                after,
+                ..
+            } => {
+                visit(matcher);
                 for clause in clauses {
                     visit(&mut clause.body);
                 }
@@ -987,6 +1001,7 @@ fn visit_ir_control_fn_ids(function: &mut IrFn, mut visit: impl FnMut(&mut FnId)
             | IrTerm::TailCallClosure { .. }
             | IrTerm::Return(_)
             | IrTerm::ReturnLanes(_)
+            | IrTerm::ReceiveDecided { .. }
             | IrTerm::Raise { .. }
             | IrTerm::Reraise { .. }
             | IrTerm::RaiseUndefined { .. }
@@ -1070,6 +1085,11 @@ pub(crate) enum NativeEntryAbi {
     RuntimeResume {
         arguments: usize,
     },
+    /// A receive matcher, which the runtime enters as a C function for each
+    /// message it tries (`fz_runtime::park::MatcherFn`). Its first parameter
+    /// is the message; the rest are the values the receive pins, which it
+    /// loads from the stored pairs the runtime points it at. It ends in `ReceiveDecided` on every path.
+    Matcher,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1965,6 +1985,16 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
         (IrTerm::Unreachable, IrTerm::Unreachable) => true,
         (IrTerm::ReturnLanes(left_lanes), IrTerm::ReturnLanes(right_lanes)) => left_lanes == right_lanes,
         (
+            IrTerm::ReceiveDecided {
+                clause: left_clause,
+                roots: left_roots,
+            },
+            IrTerm::ReceiveDecided {
+                clause: right_clause,
+                roots: right_roots,
+            },
+        ) => left_clause == right_clause && left_roots == right_roots,
+        (
             IrTerm::Try {
                 handler: left_handler,
                 captures: left_captures,
@@ -1986,6 +2016,7 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
         (
             IrTerm::ReceiveMatched {
                 ident: left_ident,
+                matcher: left_matcher,
                 clauses: left_clauses,
                 dispatch: left_dispatch,
                 after: left_after,
@@ -1994,6 +2025,7 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
             },
             IrTerm::ReceiveMatched {
                 ident: right_ident,
+                matcher: right_matcher,
                 clauses: right_clauses,
                 dispatch: right_dispatch,
                 after: right_after,
@@ -2002,6 +2034,7 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
             },
         ) => {
             native_callsite_idents_equal(left_ident, right_ident)
+                && left_matcher == right_matcher
                 && left_clauses.len() == right_clauses.len()
                 && left_clauses
                     .iter()
