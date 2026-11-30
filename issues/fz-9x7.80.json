@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T16:46:09Z",
+  "close_reason": "merged in #1214",
   "created": "2026-11-30T02:36:40Z",
   "description": "Owner: GC (found in the fz-9x7.76 review; do after .76 lands). Board duplicate search found none.\nFacts: runtime/src/heap/imp.rs:124 Heap::new and runtime/src/process.rs:1070 Process::new (GC cited :131 and :1088 at an earlier head; line numbers moved). A grep of runtime, src and crates found no non-_test.rs caller (matches such as QuotedSourceHeap::new and BinaryHeap::new are different types). GC counted 34 _test.rs files using them across runtime/ and src/. Under .76 they build a node that counts memory, which is a test convenience.\nDone when: no production code defines a constructor that only tests call. The src/ tests use them across the crate boundary, so that means a test-support feature on fz-runtime or a shared test helper module (choose by the existing pattern; check how other test-only helpers leave production, see the test-only-helpers rule).",
   "id": "fz-9x7.80",
   "labels": [],
   "parent": "fz-9x7",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Heap::new and Process::new are test-only constructors that live in production code",
   "type": "task",
-  "updated_at": "2026-11-30T14:19:12Z"
+  "updated_at": "2026-11-30T16:46:09Z"
 }
