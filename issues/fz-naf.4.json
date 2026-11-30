@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-naf.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.8"
+  ],
   "created": "2026-11-30T19:05:44Z",
   "description": "Cover empty, nonempty, terminators, mixed cells and first-cell refinements where landed. Use independently enumerated sequences including tails requiring two different cells. Test projection, subtraction, fold extensiveness and bounded convergence. Reuse fz-sc8.351.1/.2, #1202, #1224 and fz-9zq.42. For each applicable primitive, run public semantic witnesses, measure work on increasing size and sharing, and land a RED/GREEN correction or document the supported bound. Link tests and measurements in the inventory.",
   "id": "fz-naf.4",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Proper and improper lists under recursive composition",
   "type": "task",
-  "updated_at": "2026-11-30T19:05:45Z"
+  "updated_at": "2026-11-30T19:05:55Z"
 }
