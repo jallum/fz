@@ -1,9 +1,7 @@
 {
-  "assignee": "Jason Allum",
+  "assignee": "",
   "blocked_by": [],
   "blocks": [],
-  "closed_at": "2026-11-30T23:52:45Z",
-  "close_reason": "Reduced tuple widening work in PR #1250; whole-run release CPU and regression witnesses verified.",
   "created": "2026-11-30T23:41:26Z",
   "description": "Successful .61 merge on #1211 fixture 01972 spends 481 of 908 sampled main-thread CPU ms in fuse_tuple_rects. Isolate redundant product coverage during widening, pin work and compare matched outputs and CPU on the successful arm.",
   "id": "fz-naf.9",
@@ -20,8 +18,8 @@
     }
   ],
   "priority": 2,
-  "status": "closed",
+  "status": "open",
   "title": "Tuple widening tests only the values added to a rectangle",
   "type": "task",
-  "updated_at": "2026-11-30T23:54:22Z"
+  "updated_at": "2026-11-30T23:59:13Z"
 }
