@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-sc8.351.2",
     "fz-sc8.378"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A list's element projection is exact through its tail",
   "type": "task",
-  "updated_at": "2026-11-30T19:12:02Z"
+  "updated_at": "2026-11-30T19:12:04Z"
 }
