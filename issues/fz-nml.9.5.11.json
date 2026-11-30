@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T16:18:36Z",
+  "description": "From: Optimize (relayed by the Coordinator 2026-11-30). Approval relayed by Optimize, not verified by the Coordinator: the user answered \"approved\" to the four decisions on the proposal page https://claude.ai/artifact/Ln4bwMEyRMNXUXuP3mQWLb (assembly in the runtime; both architectures in one PR; fz_heap_room only first; bench slot before it leaves draft).\n\nScope as approved: fz_heap_room only, both architectures in one PR, hand-written assembly in the runtime (runtime/src/cold_entry.rs, cold_entry! per architecture; the compiler declares the call preserve_all and loads the answer from Heap::placed).\n\nDone when: a function that keeps a value over an inline placement saves no callee-saved register on aarch64 and x86-64 (test red before, green after); each architecture's entry is held to every register coming back as it was by a test; workspace gate green; bench cycles reported before it leaves draft; stacked on #1221 as a draft.\n\nMeasured (before = #1221, all compiled fz functions): selfping 13,954 -\u003e 13,016 (-6.7%), pairping 14,642 -\u003e 13,635 (-6.9%), distiller 229,018 -\u003e 214,699 (-6.3%); 24 distiller functions grow by 36 in total (at most +3 each). Executed per message: selfping about -16, pairping about -44.\n\nDoes not close fz-nml.9.5.9 item (1): the matcher's cold call is fz_value_cmp_ref, which is not a cold entry in this PR. Owner: Optimize.",
+  "id": "fz-nml.9.5.11",
+  "labels": [],
+  "parent": "fz-nml.9.5",
+  "priority": 2,
+  "status": "open",
+  "title": "A cold runtime call costs the common path nothing",
+  "type": "task",
+  "updated_at": "2026-11-30T16:18:36Z"
+}
