@@ -176,7 +176,6 @@ impl ConstructionSites {
             }
             Term::ReceiveMatched { clauses, after, .. } => {
                 for clause in clauses {
-                    self.entered_elsewhere.extend(clause.guard);
                     self.entered_elsewhere.insert(clause.body);
                 }
                 if let Some(after) = after {

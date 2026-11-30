@@ -2343,7 +2343,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         Ok(ReceiveClause {
                             ident: CallsiteIdent::from_source(span),
                             arguments,
-                            guard: None,
                             body,
                             span,
                         })
@@ -6475,9 +6474,6 @@ fn annotate_back_edges(module: &mut crate::fz_ir::Module) {
                 Term::ReceiveMatched { clauses, after, .. } => {
                     for clause in clauses {
                         entry.insert(clause.body);
-                        if let Some(guard) = clause.guard {
-                            entry.insert(guard);
-                        }
                     }
                     if let Some(after) = after {
                         entry.insert(after.body);

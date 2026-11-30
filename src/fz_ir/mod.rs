@@ -1275,9 +1275,6 @@ pub struct ReceiveClause {
     /// Exact subject-to-body-parameter edge for this table slot. Its index is
     /// the winning plan outcome.
     pub arguments: Vec<(crate::dispatch_matrix::SubjectId, Var)>,
-    /// Optional guard fn. Params = outcome arguments ++ captures. Returns
-    /// bool. Pure-codegen restricted (verified by ir_planner via F3).
-    pub guard: Option<FnId>,
     /// Clause body fn. Params = outcome arguments ++ captures. The body reaches the
     /// enclosing receive join via explicit continuation handoff.
     pub body: FnId,
