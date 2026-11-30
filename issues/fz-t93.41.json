@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T20:26:41Z",
   "created": "2026-11-30T19:25:23Z",
   "description": "One parked job, N Current waits on externally owned facts, each changes once from absent to present. apply_external_changes_ordered, authoritative state consultations measured after parking, public AppliedStep admissions. At N=8/32/128/512 a single batch takes 112/1216/17152/265216 queries, N²+6N, with one Started and N-1 AlreadyPending. Deliver individually in wait order: 91/751/9151/134911 queries. Reverse delivery: 63/255/1023/4095. Exactly one Started across each experiment. wake_if_satisfied rechecks standing waits even when the first change in the batch already queued the job. Test both batch and serial scaling, preserve causal ordering, dirty claims, retractions and readiness flips; measure compiler traffic before choosing a fix. Reproduce with study_fan_in_wake in /Users/j5n/Workspace/fz-engine-storm-evidence.zip at 677e8ccce.",
   "id": "fz-t93.41",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A job whose many waits become ready costs bounded work per movement",
   "type": "bug",
-  "updated_at": "2026-11-30T20:10:10Z"
+  "updated_at": "2026-11-30T20:26:41Z"
 }
