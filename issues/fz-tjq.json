@@ -8,9 +8,15 @@
   "description": "RED on 3c08b5db8: writing k to map_top leaves can_miss true. Writing k=:new on map_top minus maps with all atom keys holding :new excludes %{k: :new} even when %{k: :old} is a legal input. Exercise the public write and preserve independent exclusions.\n\nOwner: GC (assigned by Coordinator 2026-11-30 on the user's word \"distribute it\"). Coordinate with Binary Handling before touching kernel files (clash.rs, descr): BH's projection paper (page W18gHB9ENZ2v69qiEGrUz3) changes the same walk. First step: a failing test per witness above, written before the fix. Report start, completion and any proposed ticket to Coordinator.",
   "id": "fz-tjq",
   "labels": [],
+  "comments": [
+    {
+      "text": "The separate map-overlay commit c5b25c8da passed the fz-types suite. The workspace run on that commit hit the distiller request ceiling at 12,478 versus 12,457. Investigate the delta against its parent before landing. The primitive type operations branch excludes this change.",
+      "timestamp": "2026-11-30T19:10:10Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Map field overlay guarantees the written key and admits values after a write through a domain exclusion",
   "type": "bug",
-  "updated_at": "2026-11-30T19:10:09Z"
+  "updated_at": "2026-11-30T19:10:10Z"
 }
