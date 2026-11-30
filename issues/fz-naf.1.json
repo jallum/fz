@@ -3,8 +3,7 @@
   "blocked_by": [
     "fz-rap",
     "fz-sc8.377",
-    "fz-sc8.379",
-    "fz-tjq"
+    "fz-sc8.379"
   ],
   "blocks": [
     "fz-naf.2",
@@ -23,5 +22,5 @@
   "status": "open",
   "title": "Inventory recursive consumers and establish primitive contracts and cost baselines",
   "type": "task",
-  "updated_at": "2026-11-30T19:05:51Z"
+  "updated_at": "2026-11-30T19:10:09Z"
 }
