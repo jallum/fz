@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T14:26:29Z",
+  "description": "Remove the parallel stack of work owners and boxed ledgers. Existing session.finished telemetry must partition the full scheduler ledger across root and macro sessions, exclude standalone work, and charge zero for a warm hit.",
+  "id": "fz-sc8.374",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "The single drive attributes work directly to the selected session",
+  "type": "task",
+  "updated_at": "2026-11-30T14:26:29Z"
+}
