@@ -7,9 +7,15 @@
   "id": "fz-9e2.34",
   "labels": [],
   "parent": "fz-9e2",
+  "comments": [
+    {
+      "text": "Observed during fz-sc8.172 workspace validation on arm64 macOS: the initial full run read 40.669 instructions/byte against the 40.5 ceiling, and subsequent full-workspace runs passed the existing ceiling. No scanner code or threshold changed.",
+      "timestamp": "2026-11-30T04:27:41Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The byte-scanner price test reads the same under a full workspace run as alone",
   "type": "bug",
-  "updated_at": "2026-11-29T05:18:17Z"
+  "updated_at": "2026-11-30T04:27:41Z"
 }
