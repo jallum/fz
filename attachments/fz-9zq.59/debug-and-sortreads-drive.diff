@@ -1,0 +1,54 @@
+diff --git a/src/compiler2/drive.rs b/src/compiler2/drive.rs
+index d412850f6..829c5ec76 100644
+--- a/src/compiler2/drive.rs
++++ b/src/compiler2/drive.rs
+@@ -1080,6 +1080,24 @@ impl World {
+     /// missing both a read and a standing wait is parked as `Read`.
+     pub(crate) fn pop_runnable(&mut self, tel: &impl crate::telemetry::Telemetry) -> Option<(Job, JobStartCause)> {
+         while let Some((job, cause)) = self.work_graph.pop() {
++            if std::env::var_os("FZ_POPDBG").is_some() {
++                if let Job::AnalyzeActivation(a) = &job {
++                    if format!("{a:?}").contains("FunctionId(915)") {
++                        let mut rs: Vec<String> = self
++                            .work_graph
++                            .reads(&job)
++                            .map(|u| match u {
++                                FactUse::Concluded(DependencyKey::Fact(f)) => {
++                                    format!("{u:?} => {:?}", self.answer_use(&job, f.clone()))
++                                }
++                                _ => format!("{u:?}"),
++                            })
++                            .collect();
++                        rs.sort();
++                        eprintln!("POP915 {:?}\n  {}", job, rs.join("\n  "));
++                    }
++                }
++            }
+             let gates = job.missing_gates(self);
+             if !gates.is_empty() {
+                 self.record_reparked(tel, &job, &cause, ParkCause::Gate);
+@@ -1097,6 +1115,13 @@ impl World {
+             } else {
+                 ParkCause::Read
+             };
++            if std::env::var_os("FZ_PARKDBG").is_some() {
++                let mut mr: Vec<String> = missing_reads.iter().map(|x| format!("{x:?}")).collect();
++                mr.sort();
++                let mut mw: Vec<String> = missing.iter().map(|x| format!("{x:?}")).collect();
++                mw.sort();
++                eprintln!("PARK {:?} job={:?} missing_reads={:?} missing_waits={:?}", park, job, mr, mw);
++            }
+             self.record_reparked(tel, &job, &cause, park);
+             missing.extend(missing_reads);
+             let waits = self.standing_waits(missing);
+@@ -1125,7 +1150,9 @@ impl World {
+         job: &Job,
+         uses: impl Iterator<Item = &'a FactUse<DependencyKey>>,
+     ) -> HashSet<FactUse<DependencyKey>> {
+-        uses.filter_map(|use_| match use_ {
++        let mut uses: Vec<&FactUse<DependencyKey>> = uses.collect();
++        uses.sort_by_key(|u| format!("{u:?}")); // SCRATCH (nd60): canonical order
++        uses.into_iter().filter_map(|use_| match use_ {
+             FactUse::Concluded(DependencyKey::Fact(fact)) => Some(fact.clone()),
+             _ => None,
+         })
