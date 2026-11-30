@@ -3996,3 +3996,56 @@ fn replacing_a_root_call_withdraws_its_fault_proof_and_restoring_it_proves_it_ag
         }
     }
 }
+
+#[test]
+fn a_map_warning_follows_the_settled_argument_on_fresh_and_retained_builds() {
+    const HELPERS: &str = r#"
+defmodule W do
+  def pick(x), do: if(x == "ab", do: %{a: 1}, else: 7)
+  def opaque(_x) do
+    send(self(), %{a: 1})
+    receive do value -> value end
+  end
+  def read(x), do: x.a
+end
+"#;
+    fn setup() -> (Compiler2<ConfiguredTelemetry>, Capture, RootId) {
+        let tel = ConfiguredTelemetry::new();
+        let capture = Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let mut compiler = Compiler2::new(tel);
+        compiler.set_program_args(fz_runtime::exec_ctx::Argv::new(vec![b"ab".to_vec(), b"cd".to_vec()]));
+        compiler.submit_code(CodeSubmission {
+            name: Some("helpers.fz".into()),
+            text: HELPERS.into(),
+        });
+        let root = compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        (compiler, capture, root)
+    }
+    let mut retained = setup();
+    for (function, warns) in [("opaque", false), ("pick", true), ("pick", true), ("opaque", false)] {
+        let mut fresh = setup();
+        for (label, (compiler, capture, root)) in [("fresh", &mut fresh), ("retained", &mut retained)] {
+            capture.clear();
+            compiler.submit_code(CodeSubmission {
+                name: Some("caller.fz".into()),
+                text: format!("def main(), do: W.read(W.{function}(hd(System.argv())))\n"),
+            });
+            assert_eq!(compiler.run_root_interp(*root), Ok(1));
+            let warnings = capture.find(&["fz", "diag", "warning"]);
+            assert_eq!(
+                warnings
+                    .iter()
+                    .filter(|event| diagnostic_code(event) == "type/maybe-not-a-map")
+                    .count(),
+                usize::from(warns),
+                "{label}: read receives the settled result of {function}"
+            );
+        }
+    }
+}

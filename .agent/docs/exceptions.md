@@ -742,10 +742,13 @@ or a field read) once per scope, and a base that is a map on one scope and an
 integer on another is neither, so each visit joins into one observation per site
 and input row
 (`EntryWalkTable::observe_map_base`), and `judge_map_bases` decides them when the
-activation's walk ends. An error is a `FatalError` through `emit_job_diagnostic`;
-a warning is `World::note_warning_once`, deduplicated by code, message and span,
-whose message names the base and not its type, and it reaches the user on `run`,
-`interp` and `build` when the drive flushes.
+activation's walk ends. A definitely invalid base becomes a refusal claim. A
+possibly invalid base becomes a warning owned by that activation. Its next
+analysis replaces the warnings, and retirement withdraws them. Interpreter,
+JIT and native builds select warnings from the same settled backend program,
+including callables reached through runtime demand. The drive emits each
+distinct code, message and source span once per request. Fixture 02304 covers
+a transient map-or-integer input that widens to `any`.
 
 A field read `v.a` and an index read `v[k]` are two expressions from the front
 door on (`Expr::Field` and `Expr::Index`), and each lowers to the same dispatch

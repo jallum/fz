@@ -486,6 +486,7 @@ fn walk_activation(
 ) -> Result<JobEffects, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
+        world.replace_map_warnings(activation, Vec::new());
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
@@ -511,6 +512,7 @@ fn walk_activation(
         uses.read(lowered_fact);
     }
     let mut walk = SemanticWalk::new(&mut uses);
+    let mut warnings = Vec::new();
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
 
@@ -609,7 +611,12 @@ fn walk_activation(
                 return_evidence = join_evidence(world, return_evidence, clause_return);
             }
         }
-        judge_map_bases(world, std::mem::take(&mut walks.map_bases), &mut walk.claims);
+        judge_map_bases(
+            world,
+            std::mem::take(&mut walks.map_bases),
+            &mut walk.claims,
+            &mut warnings,
+        );
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
@@ -697,6 +704,7 @@ fn walk_activation(
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
     let held = std::mem::take(&mut walk.claims).into_diagnostics();
+    world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
         let return_changed = super::super::drive::ExecutionContext::new(world, tel)
@@ -3471,8 +3479,13 @@ fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {
 /// A map update whose base can be no map at all, by the type the base has.
 /// The verdict on every map update the walk reached, once the walk has seen
 /// every scope that reaches it. Errors belong to this activation until the
-/// drive judges its claims. A warning is recorded once.
-fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>, claims: &mut WalkClaims) {
+/// drive judges its claims. Each analysis replaces its map warnings.
+fn judge_map_bases(
+    world: &mut World,
+    mut observed: Vec<BaseObservation>,
+    claims: &mut WalkClaims,
+    warnings: &mut Vec<Diagnostic>,
+) {
     observed.sort_by_key(|base| {
         (
             base.site.span.source_version.as_u32(),
@@ -3483,7 +3496,7 @@ fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>, claims
     for base in &observed {
         match base.verdict() {
             BaseVerdict::Silent => {}
-            BaseVerdict::Warn => world.note_warning_once(maybe_not_a_map_warning(&base.site)),
+            BaseVerdict::Warn => warnings.push(maybe_not_a_map_warning(&base.site)),
             BaseVerdict::Error => {
                 let shown = base.shown.expect("an update judged on a base it saw");
                 claims.push(Refusal {

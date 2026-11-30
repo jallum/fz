@@ -6,6 +6,7 @@
 //! legitimate state absence like "this known function is still a placeholder"
 //! or "this known code has not been indexed yet".
 
+mod map_warnings;
 mod refusal_proof;
 
 use crate::fast_hash::{HashMap, HashSet};
@@ -242,6 +243,7 @@ pub struct World {
     extra_preludes: Vec<SourceOwner>,
     runtime_modules: HashMap<ModuleId, RuntimeModuleCode>,
     reported_unresolved: HashSet<UnresolvedIssueKey>,
+    map_warnings: HashMap<ActivationKey, Vec<Diagnostic>>,
     reported_warnings: HashSet<WarningDiagnosticKey>,
     warning_diagnostics: Vec<Diagnostic>,
     /// The refusals each job stands behind right now. A refusal is a verdict
@@ -463,6 +465,7 @@ impl World {
             extra_preludes: Vec::new(),
             runtime_modules,
             reported_unresolved: HashSet::default(),
+            map_warnings: HashMap::default(),
             reported_warnings: HashSet::default(),
             warning_diagnostics: Vec::new(),
             held_refusals: HashMap::default(),
@@ -4182,8 +4185,16 @@ impl World {
         self.types.take_activation_input_collapses()
     }
 
-    fn take_reported_warnings(&mut self) -> Vec<Diagnostic> {
-        self.warning_diagnostics.sort_by(|left, right| {
+    fn take_reported_warnings(
+        &mut self,
+        scope: Option<ProductScope>,
+        program: Option<&super::backend_program::BackendProgram>,
+    ) -> Vec<Diagnostic> {
+        let mut warnings = std::mem::take(&mut self.warning_diagnostics);
+        if !self.map_warnings.is_empty() {
+            self.collect_map_warnings(scope, program, &mut warnings);
+        }
+        warnings.sort_by(|left, right| {
             let left_span = left.primary.span;
             let right_span = right.primary.span;
             left_span
@@ -4195,7 +4206,8 @@ impl World {
                 .then(left.code.0.cmp(right.code.0))
                 .then(left.message.cmp(&right.message))
         });
-        std::mem::take(&mut self.warning_diagnostics)
+        warnings.dedup_by(|a, b| a.primary.span == b.primary.span && a.code == b.code && a.message == b.message);
+        warnings
     }
 
     pub fn define_activation_analysis(&mut self, key: &ActivationKey, analysis: ActivationAnalysis) -> bool {
@@ -4779,8 +4791,12 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         Some(job)
     }
 
-    pub(crate) fn flush_reported_warnings(&mut self) {
-        let diagnostics = self.world.take_reported_warnings();
+    pub(crate) fn flush_reported_warnings(
+        &mut self,
+        scope: Option<ProductScope>,
+        program: Option<&super::backend_program::BackendProgram>,
+    ) {
+        let diagnostics = self.world.take_reported_warnings(scope, program);
         if !diagnostics.is_empty() {
             emit_through(self.telemetry, &diagnostics);
         }
