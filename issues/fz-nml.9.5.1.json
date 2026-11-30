@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T16:46:11Z",
+  "close_reason": "merged in #1200",
   "created": "2026-11-30T03:05:01Z",
   "description": "Owner: Optimize. Step of fz-nml.9.5 (proposal page https://claude.ai/artifact/SwG5kVVxUsKc1hq9Mw1Y2B, approved by the user 'approved; proceed' with option A (pinned_abi matcher entry) and P1 (projector as an IR function), relayed by Optimize 2026-11-29). The user also directed: predict the machine code before generating it; each step's PR carries the predicted assembler and the diff against it. Fixtures from the fz-sc8 block 02280-02299 (first use adds its row to fixtures.md). Pins only down. Step 0, independent. Delete fz_ir::ReceiveClause::guard (always None; sole constructor jobs/native.rs:2343) and its three readers (jobs/native.rs:6477, artifact.rs:784, artifact.rs:981). Done when: the field and readers are gone, gates green, no pin moves.",
   "id": "fz-nml.9.5.1",
   "labels": [],
   "parent": "fz-nml.9.5",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A receive clause carries no guard field",
   "type": "task",
-  "updated_at": "2026-11-30T03:05:42Z"
+  "updated_at": "2026-11-30T16:46:11Z"
 }
