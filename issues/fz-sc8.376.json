@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T17:12:31Z",
+  "description": "Found by GC 2026-11-30. On develop 04a8a3f93 plus the one-line test fix (#1225), cargo test --test fixture_matrix -- 02060 (string_take_splits_chardata_by_a_set_of_grapheme_clusters...) fails on all 3 paths: \"compiler2 root 0 exceeded 15000 ms drive limit after 16208 jobs with 10 pending\" (15.28 s). On the fz-9x7.81 branch the same test alone passed in 12.55 s, and failed in a full matrix run overlapping another build: it sits at the limit and flakes with load. Earlier #1202 (fz-sc8.373, now merged) was red on this fixture at \u003e20 s CPU. Slowness on a tiny fixture is a correctness bug: start with a minimal job trace (--log-telemetry) of 02060 and find what the 16208 jobs are. Predict the trace first. Owner: BH (proposed, to be confirmed).",
+  "id": "fz-sc8.376",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] Fixture 02060 compiles within the drive limit",
+  "type": "bug",
+  "updated_at": "2026-11-30T17:12:31Z"
+}
