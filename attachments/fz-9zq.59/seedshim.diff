@@ -1,0 +1,80 @@
+diff --git a/crates/fz-engine/src/fast_hash.rs b/crates/fz-engine/src/fast_hash.rs
+index c7d111a70..8e5c49c38 100644
+--- a/crates/fz-engine/src/fast_hash.rs
++++ b/crates/fz-engine/src/fast_hash.rs
+@@ -3,7 +3,34 @@
+ 
+ #![allow(clippy::disallowed_types)]
+ 
+-pub(crate) use foldhash::fast::RandomState;
++
++/// SCRATCH (nd60): FZ_HASH_SEED=<u64> makes every table use one fixed seed.
++#[derive(Clone)]
++pub enum RandomState {
++    Random(foldhash::fast::RandomState),
++    Fixed(foldhash::fast::FixedState),
++}
++fn scratch_seed() -> Option<u64> {
++    static S: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
++    *S.get_or_init(|| std::env::var("FZ_HASH_SEED").ok().and_then(|s| s.parse().ok()))
++}
++impl Default for RandomState {
++    fn default() -> Self {
++        match scratch_seed() {
++            Some(s) => RandomState::Fixed(foldhash::fast::FixedState::with_seed(s)),
++            None => RandomState::Random(Default::default()),
++        }
++    }
++}
++impl std::hash::BuildHasher for RandomState {
++    type Hasher = foldhash::fast::FoldHasher<'static>;
++    fn build_hasher(&self) -> Self::Hasher {
++        match self {
++            RandomState::Random(r) => r.build_hasher(),
++            RandomState::Fixed(f) => f.build_hasher(),
++        }
++    }
++}
+ 
+ pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;
+ pub(crate) type HashSet<T> = std::collections::HashSet<T, RandomState>;
+diff --git a/src/fast_hash.rs b/src/fast_hash.rs
+index 319aa2d8d..d1b46fadb 100644
+--- a/src/fast_hash.rs
++++ b/src/fast_hash.rs
+@@ -7,7 +7,34 @@
+ 
+ #![allow(clippy::disallowed_types)]
+ 
+-pub use foldhash::fast::RandomState;
++
++/// SCRATCH (nd60): FZ_HASH_SEED=<u64> makes every table use one fixed seed.
++#[derive(Clone)]
++pub enum RandomState {
++    Random(foldhash::fast::RandomState),
++    Fixed(foldhash::fast::FixedState),
++}
++fn scratch_seed() -> Option<u64> {
++    static S: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
++    *S.get_or_init(|| std::env::var("FZ_HASH_SEED").ok().and_then(|s| s.parse().ok()))
++}
++impl Default for RandomState {
++    fn default() -> Self {
++        match scratch_seed() {
++            Some(s) => RandomState::Fixed(foldhash::fast::FixedState::with_seed(s)),
++            None => RandomState::Random(Default::default()),
++        }
++    }
++}
++impl std::hash::BuildHasher for RandomState {
++    type Hasher = foldhash::fast::FoldHasher<'static>;
++    fn build_hasher(&self) -> Self::Hasher {
++        match self {
++            RandomState::Random(r) => r.build_hasher(),
++            RandomState::Fixed(f) => f.build_hasher(),
++        }
++    }
++}
+ 
+ pub type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;
+ pub type HashSet<T> = std::collections::HashSet<T, RandomState>;
