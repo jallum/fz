@@ -2,6 +2,24 @@ use super::*;
 use crate::kernel::addressed::AddrStep;
 use crate::kernel::{ClassReach, KeyCollapse, Sigma, Types};
 
+#[test]
+fn settling_a_node_only_copies_its_payload_for_the_semantic_snapshot() {
+    use crate::allocation_probe::allocations_during;
+    let mut t = Types::new();
+    let mut node = Descr::unbranded();
+    let literals = 128;
+    node.atoms.values.extend((0..literals).map(|i| format!("atom_{i}")));
+    let graph = vec![node];
+    let (settled, allocations) = allocations_during(|| t.settle(graph));
+    assert_eq!(settled[0].atoms.values.len(), literals);
+    // One snapshot copies each string and the tree holding them. A second
+    // full payload copy would already cost two allocations per literal.
+    assert!(
+        allocations < 2 * literals,
+        "{allocations} allocations to settle {literals} literals"
+    );
+}
+
 /// `T = nil | {int, T, T}`: a binary tree of ints.
 fn tree(t: &mut Types) -> Ty {
     t.recursive(1, |t, me| {
