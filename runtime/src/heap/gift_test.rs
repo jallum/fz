@@ -1,6 +1,7 @@
 //! A heap opens a gift window, cuts the segment, and another heap grafts it.
 //! Each test states the property it holds the gift window to.
 
+use super::binary_budget::MIN_BINARY_BUDGET;
 use super::imp::BUDGET_FLOOR;
 use super::*;
 use crate::any_value::{
@@ -835,4 +836,71 @@ fn the_park_check_is_one_compare_that_agrees_with_the_budget_across_a_park_a_gra
     check(&heap, "after the collection the binary budget asked for");
     assert!(!heap.should_gc());
     assert!(checked > 300);
+}
+
+/// A segment carrying a copy of a fresh shared binary of `bytes` bytes, made
+/// on `sender` and copied through a gift window as a send copies it.
+fn gift_of_a_shared_binary(sender: &mut Heap, bytes: usize) -> GiftSegment {
+    let binary = sender.alloc_bitstring_with(bytes, bytes as u64 * 8, |dest| dest.fill(std::mem::MaybeUninit::new(1)));
+    crate::sched::gift_copy_one(sender, crate::any_value::Stored::of(binary)).0
+}
+
+#[test]
+fn a_segment_reads_the_capacity_of_the_buffers_its_binrefs_hold_off_its_own_chain() {
+    let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let segment = gift_of_a_shared_binary(&mut sender, 100_000);
+    assert!(segment.binary_bytes() >= 100_000, "the capacity covers the bytes");
+    assert_eq!(GiftSegment::empty().binary_bytes(), 0);
+    assert_eq!(
+        sender.binary_budget.young_binary_bytes(),
+        100_000,
+        "the copy is counted by the receiver that grafts it, not by the sender's budget"
+    );
+}
+
+#[test]
+fn grafting_received_binaries_makes_the_receivers_binary_budget_due_at_the_budget() {
+    let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut receiver = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut received = 0;
+    while received + 100_000 < MIN_BINARY_BUDGET {
+        let segment = gift_of_a_shared_binary(&mut sender, 100_000);
+        received += segment.binary_bytes();
+        receiver.graft(segment);
+        assert!(
+            !receiver.binary_budget.is_due(),
+            "{received} received bytes are under the budget"
+        );
+        assert_eq!(receiver.binary_budget.young_binary_bytes(), received);
+        assert_eq!(receiver.should_gc(), due_by_the_budget_formula(&receiver));
+    }
+    receiver.graft(gift_of_a_shared_binary(&mut sender, 100_000));
+    assert!(
+        receiver.binary_budget.is_due(),
+        "the received capacity reached the budget"
+    );
+    assert_eq!(receiver.collect_room, 0, "a due budget leaves the tip no room");
+    assert!(receiver.should_gc());
+    assert_eq!(receiver.should_gc(), due_by_the_budget_formula(&receiver));
+}
+
+#[test]
+fn grafting_a_segment_without_binaries_records_no_binary_bytes() {
+    let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut receiver = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let segment = gift_of_cons_cells(&mut sender, 4);
+    assert_eq!(segment.binary_bytes(), 0);
+    receiver.graft(segment);
+    receiver.graft(GiftSegment::empty());
+    assert_eq!(receiver.binary_budget.young_binary_bytes(), 0);
+}
+
+#[test]
+fn a_copy_straight_into_the_receivers_heap_counts_its_binaries_at_once() {
+    let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let mut receiver = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let binary = sender.alloc_bitstring_with(100_000, 800_000, |dest| dest.fill(std::mem::MaybeUninit::new(1)));
+    let source = sender.view();
+    let _ = crate::heap::deep_copy_any_value(binary, &source, &mut receiver);
+    assert!(receiver.binary_budget.young_binary_bytes() >= 100_000);
 }

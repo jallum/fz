@@ -180,6 +180,21 @@ pub(crate) fn release_chain(head_bits: u64) {
     }
 }
 
+/// The capacity of the SharedBins the BinRefs on the chain that starts at
+/// `head_bits` hold. Resource stubs hold no binary bytes.
+pub(crate) fn binary_capacity(head_bits: u64) -> usize {
+    let mut bytes = 0;
+    let mut cur_bits = head_bits;
+    while cur_bits != 0 {
+        let object = OffHeap::named_by(cur_bits);
+        if let OffHeap::BinRef(binref) = object {
+            bytes += unsafe { (*binref.shared_raw()).capacity() };
+        }
+        cur_bits = object.link();
+    }
+    bytes
+}
+
 #[cfg(test)]
 #[path = "off_heap_test.rs"]
 mod off_heap_test;

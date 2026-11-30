@@ -244,7 +244,7 @@ impl Heap {
 
     /// Count `capacity` bytes of shared binary buffer made. The collection that
     /// answers the binary budget is due as soon as it is reached.
-    fn record_binary_made(&mut self, capacity: usize) {
+    pub(super) fn record_binary_made(&mut self, capacity: usize) {
         self.binary_budget.record_made(capacity);
         if self.binary_budget.is_due() {
             self.set_collect_room(0);

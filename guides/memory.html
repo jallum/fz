@@ -776,8 +776,8 @@ a quantum, so a busy process can allocate far past its budget first.</p>
 <p>A shared binary's bytes live off-heap and the heap holds only a small BinRef, so
 the heap's own byte count cannot see them. A second budget counts them:
 <code>young_binary_bytes</code> is the capacity of the shared buffers the process made since
-the previous pass (a filled buffer, or the new buffer of a concatenation; an in-place append
-adds nothing), and <code>binary_budget</code> is the binary bytes the heap still held after
+the previous pass (a filled buffer, the new buffer of a concatenation, or a buffer a received message
+brings, counted when the process takes the message; an in-place append adds nothing), and <code>binary_budget</code> is the binary bytes the heap still held after
 that pass, never less than 256&nbsp;KiB. The survivors are measured in the off-heap sweep: a
 major pass counts every BinRef it kept, a minor pass adds the young ones it kept to what was
 held. Either budget makes a pass due. When an allocation brings the young binary bytes to the

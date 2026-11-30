@@ -313,6 +313,7 @@ pub fn deep_copy_any_value(src: AnyValue, src_heap: &HeapView, dst_heap: &mut He
             // BinRef for each view copied, and the copy views the same window
             // of the same bytes.
             let handle = unsafe { SharedBinHandle::retain_from_raw(src_view.shared_raw()) };
+            dst_heap.record_binary_received(unsafe { (*src_view.shared_raw()).capacity() });
             let binref = alloc_binref(dst_heap, handle, StubSite::MessageCopy);
             let new_p = alloc_view(
                 dst_heap,

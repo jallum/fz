@@ -522,9 +522,10 @@ major collection's from-space is every block (`Heap::next_generation`):
   bytes, at most the largest pooled block and at least `BUDGET_FLOOR` (4096);
 - `received_bytes`: the bytes of `young_bytes` that receives brought in, the fill of
   the gift blocks `Heap::graft` parked since the previous collection;
-- `young_binary_bytes`: capacity of the shared binary buffers the heap made since
+- `young_binary_bytes`: capacity of the shared binary buffers the heap made or received since
   its previous collection (`BinaryBudget::young_binary_bytes`): the filled-buffer
-  and concatenation-buffer sites, never an in-place append. `Heap::should_gc`
+  and concatenation-buffer sites, plus the buffers a received message's BinRefs
+  hold (counted when `Heap::graft` adopts the segment), never an in-place append. `Heap::should_gc`
   compares it with `binary_budget`;
 - `binary_budget`: the young binary bytes at which the collection was due: the
   binary bytes the heap held after its previous collection, at least

@@ -1,0 +1,41 @@
+#---
+# purpose: "a process that receives large binaries and drops each one is collected when the binary bytes its messages brought reach its binary budget, though its own heap holds almost nothing"
+# oracle: self
+# oracle.stamp: 08f74c3b0b30e5c6
+#---
+defmodule Main do
+  def serve(0, total) do
+    total
+  end
+
+  def serve(n, total) do
+    {from, bin} = receive do
+      msg -> msg
+    end
+    send(from, :ack)
+    serve(n - 1, total + byte_size(bin))
+  end
+
+  def feed(_consumer, 0) do
+    :ok
+  end
+
+  def feed(consumer, n) do
+    send(consumer, {self(), :binary.copy("x", 65536)})
+    receive do
+      :ack -> :ok
+    end
+    feed(consumer, n - 1)
+  end
+
+  def main() do
+    me = self()
+    consumer = spawn(fn () -> send(me, {:total, serve(100, 0)}) end)
+    feed(consumer, 100)
+    receive do
+      {:total, total} -> IO.inspect(total)
+    end
+  end
+end
+
+Main.main()
