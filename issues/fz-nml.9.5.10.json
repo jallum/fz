@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-nml.9.5.9"
+  ],
   "blocks": [],
   "created": "2026-11-30T14:49:33Z",
   "description": "From: Optimize (regrouped idea B, relayed by the Coordinator 2026-11-30; notes with counts are in #1219). Selfping matcher taken path: 3 surplus instructions: the kind is or-ed into a reference that is only masked back to the address, and the address mask repeats in each block that reads.\n\nDone when: the PR carries the hand-written target first and the measured diff; a test fails before and passes after; workspace gate green; draft stacked on #1219 (or on the frame ticket if that lands first). Owner: Optimize.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A proven object's address is computed once per function",
   "type": "task",
-  "updated_at": "2026-11-30T14:49:33Z"
+  "updated_at": "2026-11-30T14:49:34Z"
 }
