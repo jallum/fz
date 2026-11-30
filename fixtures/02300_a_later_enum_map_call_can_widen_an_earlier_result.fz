@@ -1,0 +1,21 @@
+#---
+# purpose: "two calls to Enum.map with different captures can widen the shared result before the caller judges its spec"
+# args: ab cd
+# oracle: self
+# oracle.stamp: 428f6590de88501d
+#---
+defmodule Q do
+  @spec want_lists([integer], [integer]) :: [integer]
+  def want_lists(a, b), do: a ++ b
+end
+
+defmodule Main do
+  def main() do
+    [x, _] = Enum.map(System.argv(), &String.to_atom/1)
+    IO.inspect(x)
+    [l, m] = Enum.map(System.argv(), &String.to_charlist/1)
+    IO.inspect(Q.want_lists(l, m))
+  end
+end
+
+Main.main()

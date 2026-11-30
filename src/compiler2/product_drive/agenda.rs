@@ -325,6 +325,10 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
             continue;
         }
         let task = target.as_ref().filter(|_| primary).map(|(task, _)| task);
+        let reconciling_before_request = before && !standalone;
+        if !reconciling_before_request && let Some(job) = context.report_standing_refusals(scope) {
+            return Err(Stop::Agenda(Outcome::Fatal { job }));
+        }
         if let Some(stuck) = pending.suspended.first().or(task) {
             context.report_unresolved_waits_with(|scope| {
                 pending

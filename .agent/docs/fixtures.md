@@ -170,6 +170,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02240-02259` | fz-ep5 |
 | `02260-02279` | fz-sc8 (the `02140-02159` and `02160-02179` blocks are full) |
 | `02280-02299` | fz-sc8 (`02280-02289` receive dispatch, `02290-02299` binaries) |
+| `02300-02319` | fz-sc8 |
 
 
 ### Routing and ordering

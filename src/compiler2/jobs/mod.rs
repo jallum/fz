@@ -48,6 +48,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
     job: &Job,
 ) -> Result<JobEffects, FatalError> {
     if let Some(retired) = retire_ungrounded(context, job) {
+        context.world.release_refusals(context.telemetry, job);
         return Ok(retired);
     }
     let ExecutionContext {

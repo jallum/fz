@@ -323,6 +323,7 @@ impl JsonlBackend {
             &["fz", "compiler2"],
             "completion",
         );
+        Self::install_world_key::<crate::compiler2::Job>(telemetry, &backend, &["fz", "compiler2", "refusal"], "job");
         let retirement_backend = Rc::clone(&backend);
         telemetry.attach_raw_event2::<crate::compiler2::World, crate::compiler2::JobRetirement, _>(
             &["fz", "compiler2", "job", "retired"],
@@ -1354,6 +1355,7 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
             | ["fz", "compiler2", "job"]
+            | ["fz", "compiler2", "refusal", "held" | "withdrawn"]
             | ["fz", "compiler2", "job", "retired"]
             | ["fz", "compiler2", "job", "reparked"]
             | ["fz", "compiler2", "work_graph", "applied"]

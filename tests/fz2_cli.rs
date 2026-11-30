@@ -1307,6 +1307,35 @@ def main(), do: Enum.reduce([1, 2, 3, 4, 5], 0, fn (x, acc) -> x + acc end)
 }
 
 #[test]
+fn widening_withdraws_the_refusal_from_the_job_that_held_it() {
+    let log = ScratchPath::new("fz2_refusal_lifecycle", ".jsonl");
+    let output = run_fz2(&[
+        "--log-telemetry".as_ref(),
+        log.as_os_str(),
+        "interp".as_ref(),
+        "fixtures/02301_a_forwarded_recursive_map_can_widen_an_earlier_result.fz".as_ref(),
+        "ab".as_ref(),
+        "cd".as_ref(),
+    ]);
+    assert_successful_stdout(&output, ":ab\n~c\"abcd\"\n", "widening the recursive map");
+    let events = parse_public_trace(&read(&log).expect("read refusal trace"));
+    let changes: Vec<_> = events
+        .iter()
+        .filter(|event| event.name.get(2).is_some_and(|part| part == "refusal"))
+        .collect();
+    assert_eq!(changes.len(), 2, "one provisional claim enters and leaves the ledger");
+    assert_eq!(changes[0].name.last().unwrap(), "held");
+    assert_eq!(changes[1].name.last().unwrap(), "withdrawn");
+    let owner = changes[0].metadata.get("job").expect("the claim identifies its owner");
+    assert_eq!(owner["kind"], "AnalyzeActivation");
+    assert_eq!(
+        changes[1].metadata.get("job"),
+        Some(owner),
+        "the same activation withdrew its claim"
+    );
+}
+
+#[test]
 fn compiler2_pull_telemetry_is_bounded_and_keeps_public_trace_signals() {
     // The public trace carries one `work_graph.applied` per applied job plus product
     // settlement/cache/displacement events, the drain arbiter's `work_graph.quiesced` steps,

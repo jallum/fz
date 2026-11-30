@@ -6,6 +6,8 @@
 //! legitimate state absence like "this known function is still a placeholder"
 //! or "this known code has not been indexed yet".
 
+mod refusal_proof;
+
 use crate::fast_hash::{HashMap, HashSet};
 use std::any::Any;
 #[cfg(test)]
@@ -242,6 +244,11 @@ pub struct World {
     reported_unresolved: HashSet<UnresolvedIssueKey>,
     reported_warnings: HashSet<WarningDiagnosticKey>,
     warning_diagnostics: Vec<Diagnostic>,
+    /// The refusals each job stands behind right now. A refusal is a verdict
+    /// on evidence that may still climb, so it is a claim of the job that
+    /// judged it: every completion of that job replaces its claim, and the
+    /// drive reports only the claims still standing when it settles.
+    held_refusals: HashMap<Job, Vec<super::semantic::Refusal>>,
     /// Every slot an activation key widened a literal in, reported once, and
     /// the ones not yet drained. A key is minted from a `World` method that
     /// holds no telemetry handle, so the mint records and the execution context
@@ -458,6 +465,7 @@ impl World {
             reported_unresolved: HashSet::default(),
             reported_warnings: HashSet::default(),
             warning_diagnostics: Vec::new(),
+            held_refusals: HashMap::default(),
             widened_literal_slots: HashSet::default(),
             unreported_literal_slots: Vec::new(),
             unreported_clash_folds: Vec::new(),
@@ -986,6 +994,47 @@ impl World {
     pub(crate) fn clear_reported_warnings(&mut self) {
         self.reported_warnings.clear();
         self.warning_diagnostics.clear();
+    }
+
+    /// Replaces what `job` stands behind: its latest completion's refusals,
+    /// none when that run found no fault.
+    pub(crate) fn hold_refusals(&mut self, tel: &impl Telemetry, job: Job, refusals: Vec<super::semantic::Refusal>) {
+        if refusals.is_empty() {
+            self.release_refusals(tel, &job);
+        } else {
+            if !self.held_refusals.contains_key(&job) {
+                tel.raw_event2(&["fz", "compiler2", "refusal", "held"], &*self, &job);
+            }
+            self.held_refusals.insert(job, refusals);
+        }
+    }
+
+    pub(crate) fn release_refusals(&mut self, tel: &impl Telemetry, job: &Job) {
+        if self.held_refusals.remove(job).is_some() {
+            tel.raw_event2(&["fz", "compiler2", "refusal", "withdrawn"], &*self, job);
+        }
+    }
+
+    /// The refusals still standing, one per distinct fault in source order,
+    /// with the job that first holds them.
+    fn standing_refusals(&self, root: Option<RootId>) -> Option<(Job, Vec<Diagnostic>)> {
+        let mut standing = self.proven_refusals(root);
+        standing.sort_by(|(left_job, left), (right_job, right)| {
+            let (left_span, right_span) = (left.primary.span, right.primary.span);
+            left_span
+                .source_version
+                .as_u32()
+                .cmp(&right_span.source_version.as_u32())
+                .then(left_span.start.cmp(&right_span.start))
+                .then(left_span.end.cmp(&right_span.end))
+                .then(left.code.0.cmp(right.code.0))
+                .then(left.message.cmp(&right.message))
+                .then_with(|| fz_engine::SemanticOrd::semantic_cmp(*left_job, *right_job, self.types()))
+        });
+        standing
+            .dedup_by(|(_, a), (_, b)| a.primary.span == b.primary.span && a.code == b.code && a.message == b.message);
+        let job = standing.first()?.0.clone();
+        Some((job, standing.into_iter().map(|(_, refusal)| refusal.clone()).collect()))
     }
 
     pub(crate) fn note_warning_once(&mut self, diagnostic: Diagnostic) {
@@ -4717,6 +4766,17 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
             return;
         }
         self.world.note_warning_once(diagnostic);
+    }
+
+    /// Reports the refusals standing now that the agenda has drained, and
+    /// names the job that holds the first: the compile fails on it.
+    pub(crate) fn report_standing_refusals(&mut self, scope: Option<ProductScope>) -> Option<Job> {
+        let (job, refusals) = self.world.standing_refusals(scope.and_then(|scope| match scope {
+            ProductScope::Root(root) => Some(root),
+            ProductScope::Program => None,
+        }))?;
+        emit_through(self.telemetry, &refusals);
+        Some(job)
     }
 
     pub(crate) fn flush_reported_warnings(&mut self) {
