@@ -25,8 +25,8 @@ use crate::types::{Types, ValueLane};
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    AnyValueRefPacking, STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_KEY_COUNT_SHIFT, SlotLayout,
-    ValueKind,
+    AnyValueRefPacking, STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_KEY_COUNT_SHIFT,
+    STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, SlotLayout, ValueKind,
 };
 use fz_runtime::ir_runtime::fz_tuple_size;
 
@@ -74,7 +74,10 @@ impl<M: cranelift_module::Module> FieldReader for CodegenFn<'_, '_, M> {
     }
 }
 
-/// Read field `index` of the struct `object_ref` names, in `lane`.
+/// Read field `index` of the struct `object_ref` names, in `lane`. When the
+/// field count is known the read takes only the address and literal bit of
+/// `object_ref`, so the word a container stores for the struct serves as well
+/// as its ref.
 pub(super) fn read<C: FieldReader>(
     body: &mut C,
     object_ref: ir::Value,
@@ -171,6 +174,24 @@ fn answer(
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     }
+}
+
+/// The schema id in the header of the struct at the address `object` holds:
+/// a ref, or the word a container stores for the struct.
+pub(super) fn schema_id(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
+    let address = address_field(b, object);
+    let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
+    let schema = b.ins().ushr_imm_u(header, STRUCT_HEADER_SCHEMA_SHIFT);
+    b.ins().ireduce(types::I32, schema)
+}
+
+/// Whether the header of the struct at the address `object` holds says the
+/// struct is named.
+pub(super) fn is_named(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
+    let address = address_field(b, object);
+    let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
+    let named = b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
+    b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)
 }
 
 /// The count field of a struct header, which is the arity of a tuple: the

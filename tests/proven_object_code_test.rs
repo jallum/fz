@@ -160,3 +160,30 @@ fn a_projector_reads_the_fields_of_a_tuple_its_matcher_tested_at_fixed_offsets()
     let dump = dump_of("tested_arity_projector", RECEIVE, "6");
     asks_for_no_arity(functions(&dump, |name| name.starts_with("receive_projector_")));
 }
+
+/// A ref is the kind shifted over the word. A function that only reads the
+/// fields of a tuple it holds as a stored word and kind never shifts a kind:
+/// the word already holds the address the reads need.
+fn builds_no_reference(functions: Vec<(&str, &str)>) {
+    for (name, clif) in functions {
+        assert!(
+            !clif.contains(" = ishl"),
+            "{name} builds the reference of a tuple it only reads the fields of:\n{clif}"
+        );
+    }
+}
+
+/// The matcher tests the message's layout and reads its two fields, all at
+/// the address in the message's stored word.
+#[test]
+fn a_matcher_reads_a_proven_tuple_at_the_address_in_its_stored_word() {
+    let dump = dump_of("stored_word_receive", RECEIVE, "6");
+    builds_no_reference(functions(&dump, |name| name.starts_with("receive_matcher_")));
+}
+
+/// The projector reads `a` and `b` the same way.
+#[test]
+fn a_projector_reads_a_proven_tuple_at_the_address_in_its_stored_word() {
+    let dump = dump_of("stored_word_projector", RECEIVE, "6");
+    builds_no_reference(functions(&dump, |name| name.starts_with("receive_projector_")));
+}
