@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:04:43Z",
+  "description": "Check exact basic types and cofinite atoms against a finite partition through public constructors, union, intersection, subtraction, emptiness, subtyping and disjointness. Check split and fallback paths in projection_alternatives preserve all input alternatives and correlations.",
+  "id": "fz-rap",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Check ground set operations and projection alternatives against independent finite witnesses",
+  "type": "task",
+  "updated_at": "2026-11-30T19:04:43Z"
+}
