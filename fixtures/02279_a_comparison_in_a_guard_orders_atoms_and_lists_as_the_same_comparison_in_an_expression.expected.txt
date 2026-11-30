@@ -1,0 +1,52 @@
+{:apple, :apple, :eq, :eq, :eq, :eq}
+{:apple, :banana, :lt, :lt, :lt, :lt}
+{:apple, :category_one, :lt, :lt, :lt, :lt}
+{:apple, :category_two, :lt, :lt, :lt, :lt}
+{:apple, :category, :lt, :lt, :lt, :lt}
+{:apple, :apple, :eq, :eq, :eq, :eq}
+{:banana, :apple, :gt, :gt, :gt, :gt}
+{:banana, :banana, :eq, :eq, :eq, :eq}
+{:banana, :category_one, :lt, :lt, :lt, :lt}
+{:banana, :category_two, :lt, :lt, :lt, :lt}
+{:banana, :category, :lt, :lt, :lt, :lt}
+{:banana, :apple, :gt, :gt, :gt, :gt}
+{:category_one, :apple, :gt, :gt, :gt, :gt}
+{:category_one, :banana, :gt, :gt, :gt, :gt}
+{:category_one, :category_one, :eq, :eq, :eq, :eq}
+{:category_one, :category_two, :lt, :lt, :lt, :lt}
+{:category_one, :category, :gt, :gt, :gt, :gt}
+{:category_one, :apple, :gt, :gt, :gt, :gt}
+{:category_two, :apple, :gt, :gt, :gt, :gt}
+{:category_two, :banana, :gt, :gt, :gt, :gt}
+{:category_two, :category_one, :gt, :gt, :gt, :gt}
+{:category_two, :category_two, :eq, :eq, :eq, :eq}
+{:category_two, :category, :gt, :gt, :gt, :gt}
+{:category_two, :apple, :gt, :gt, :gt, :gt}
+{:category, :apple, :gt, :gt, :gt, :gt}
+{:category, :banana, :gt, :gt, :gt, :gt}
+{:category, :category_one, :lt, :lt, :lt, :lt}
+{:category, :category_two, :lt, :lt, :lt, :lt}
+{:category, :category, :eq, :eq, :eq, :eq}
+{:category, :apple, :gt, :gt, :gt, :gt}
+{:apple, :apple, :eq, :eq, :eq, :eq}
+{:apple, :banana, :lt, :lt, :lt, :lt}
+{:apple, :category_one, :lt, :lt, :lt, :lt}
+{:apple, :category_two, :lt, :lt, :lt, :lt}
+{:apple, :category, :lt, :lt, :lt, :lt}
+{:apple, :apple, :eq, :eq, :eq, :eq}
+{[1], [1], :eq, :eq, :eq, :eq}
+{[1], [1, 2], :lt, :lt, :lt, :lt}
+{[1], [2], :lt, :lt, :lt, :lt}
+{[1], [], :gt, :gt, :gt, :gt}
+{[1, 2], [1], :gt, :gt, :gt, :gt}
+{[1, 2], [1, 2], :eq, :eq, :eq, :eq}
+{[1, 2], [2], :lt, :lt, :lt, :lt}
+{[1, 2], [], :gt, :gt, :gt, :gt}
+{[2], [1], :gt, :gt, :gt, :gt}
+{[2], [1, 2], :gt, :gt, :gt, :gt}
+{[2], [2], :eq, :eq, :eq, :eq}
+{[2], [], :gt, :gt, :gt, :gt}
+{[], [1], :lt, :lt, :lt, :lt}
+{[], [1, 2], :lt, :lt, :lt, :lt}
+{[], [2], :lt, :lt, :lt, :lt}
+{[], [], :eq, :eq, :eq, :eq}

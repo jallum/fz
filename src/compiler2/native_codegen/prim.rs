@@ -11,7 +11,7 @@ use super::construction::{
     starts_with_unsized_binary,
 };
 use super::map_literal::lower_make_map;
-use super::recipe::{Emitted, emit_box, emit_cell, emit_in_body, emit_inline, emit_slice};
+use super::recipe::{Emitted, emit_box, emit_cell, emit_in_body, emit_slice};
 use super::repr::ExternLane;
 use super::runtime_test::{
     ConstructionTest, KindEvidence, RuntimeTestEmitter, emit_runtime_type_branch, emit_runtime_type_flag,
@@ -2676,7 +2676,7 @@ fn inline_checked_extern<M: cranelift_module::Module>(
     args: &[ir::Value],
     branch_only: [bool; 2],
 ) -> Result<Option<Vec<CodegenValue>>, CodegenError> {
-    let Some(emitted) = emit_inline(body.b, &decl.symbol, args) else {
+    let Some(emitted) = emit_in_body(body, &decl.symbol, args) else {
         return Ok(None);
     };
     let Emitted::Checked { value, failed } = emitted else {

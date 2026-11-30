@@ -1,0 +1,57 @@
+#---
+# purpose: a comparison in a guard orders atoms and lists as the same comparison does in an expression, in a clause head, a case and a receive, whether the atoms' first eight name bytes differ or tie
+# kind: run
+# oracle: self
+# oracle.stamp: 96f24da33cd5cdc2
+#---
+defmodule Order do
+  def head(a, b) when a < b, do: :lt
+  def head(a, b) when a > b, do: :gt
+  def head(a, b) when a <= b, do: :eq
+  def head(_a, _b), do: :none
+
+  def branch(a, b) do
+    case a do
+      x when x >= b -> if(x == b, do: :eq, else: :gt)
+      _ -> :lt
+    end
+  end
+
+  def mailbox(a, b) do
+    send(self(), a)
+    receive do
+      x when x < b -> :lt
+      x when x > b -> :gt
+      _ -> :eq
+    after
+      0 -> :none
+    end
+  end
+
+  def expression(a, b) do
+    cond do
+      a < b -> :lt
+      a > b -> :gt
+      true -> :eq
+    end
+  end
+end
+
+defmodule Main do
+  def main() do
+    words = ["apple", "banana", "category_one", "category_two", "category", "apple"]
+    atoms = Enum.map(words, &String.to_atom/1)
+    pairs = for a <- atoms, b <- atoms, do: {a, b}
+    Enum.each(pairs, fn {a, b} ->
+      IO.inspect({a, b, Order.head(a, b), Order.branch(a, b), Order.mailbox(a, b), Order.expression(a, b)})
+    end)
+    lists = [[1], [1, 2], [2], []]
+    Enum.each(lists, fn l ->
+      Enum.each(lists, fn m ->
+        IO.inspect({l, m, Order.head(l, m), Order.branch(l, m), Order.mailbox(l, m), Order.expression(l, m)})
+      end)
+    end)
+  end
+end
+
+Main.main()
