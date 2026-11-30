@@ -7,9 +7,15 @@
   "id": "fz-t93.40",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "Three fresh distiller processes crossed foreign groups 74–76 times, including 52 repeated entries per process, each into a two-member group. All three outputs matched the golden. Fixture 01868 had zero such crossings. The consecutive-entry control reduced 65,537 to 257 wait lookups on the N=256 synthetic family and preserved the exact witness on 25,088 differential queries; production instruction impact remains unmeasured.",
+      "timestamp": "2026-11-30T19:12:24Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A wait-path search avoids redundant foreign-group expansion and preserves its witness",
   "type": "bug",
-  "updated_at": "2026-11-30T19:09:41Z"
+  "updated_at": "2026-11-30T19:12:24Z"
 }
