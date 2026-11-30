@@ -580,11 +580,29 @@ impl<TypeHandle> DispatchGraph<TypeHandle> {
         self.joins.contains(&id)
     }
 
-    /// The tuple arity every winning decision proves input `ordinal` to have:
-    /// each path to an outcome passed a `TupleArity` question on that input.
-    /// `None` when some outcome is reached without that proof, or two outcomes
-    /// prove different arities.
+    /// The tuple arity every winning decision proves input `ordinal` to have.
     pub(crate) fn proven_input_arity(&self, ordinal: u32) -> Option<u32> {
+        self.proven_tuple_arity(
+            |subject| {
+                matches!(
+                    self.subject(subject).map(|s| &s.source),
+                    Some(SubjectSource::Input { ordinal: input }) if *input == ordinal
+                )
+            },
+            |_| true,
+        )
+    }
+
+    /// The tuple arity a subject `is_subject` admits is proven to have by
+    /// every decision that wins an outcome `wins` admits: each path to such an
+    /// outcome passed a `TupleArity` question on the subject. `None` when one
+    /// is reached without that proof, when two prove different arities, or
+    /// when none is reached.
+    pub(crate) fn proven_tuple_arity(
+        &self,
+        is_subject: impl Fn(SubjectId) -> bool,
+        wins: impl Fn(OutcomeId) -> bool,
+    ) -> Option<u32> {
         let mut proofs = std::collections::BTreeSet::new();
         let mut seen = crate::fast_hash::HashSet::default();
         let mut pending = vec![(self.root, None)];
@@ -593,20 +611,18 @@ impl<TypeHandle> DispatchGraph<TypeHandle> {
                 continue;
             }
             match self.node(id) {
-                Some(DispatchNode::Outcome { .. }) => {
-                    proofs.insert(proven);
+                Some(DispatchNode::Outcome { outcome, .. }) => {
+                    if wins(*outcome) {
+                        proofs.insert(proven);
+                    }
                 }
                 Some(DispatchNode::Test {
                     predicate,
                     on_match,
                     on_miss,
                 }) => {
-                    let asks_arity = match (&predicate.region, self.subject(predicate.subject).map(|s| &s.source)) {
-                        (Region::TupleArity(arity), Some(SubjectSource::Input { ordinal: input }))
-                            if *input == ordinal =>
-                        {
-                            Some(*arity)
-                        }
+                    let asks_arity = match &predicate.region {
+                        Region::TupleArity(arity) if is_subject(predicate.subject) => Some(*arity),
                         _ => None,
                     };
                     pending.push((on_match.target, asks_arity.or(proven)));

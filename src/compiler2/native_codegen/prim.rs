@@ -1367,6 +1367,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     // through the match and is wrapped in `LowerOut::ValueRef(_)` at the
     // bottom of the function.
     match prim {
+        Prim::Proven(value) => Ok(LowerOut::Strict(binding_for_var(var_env, value.0))),
         Prim::Share(value) => {
             let binding = binding_for_var(var_env, value.0);
             body.share_as(binding, share_class(t, value_types, *value));

@@ -3,6 +3,10 @@
 //! it and its kind. Only a number has to be boxed to be given a reference, so
 //! once a test has passed that only a tuple passes, the tuple's reference is
 //! its kind over its word and no call is made to ask the runtime for one.
+//! A test that only a tuple of one arity passes also proves where its fields
+//! are, so each field is read at a fixed offset: the header is not read again
+//! for the arity, and the runtime is not asked for the size of a tuple too
+//! large for its header to hold.
 //! Both programs take a tuple apart that arrived as a message, which is a
 //! value the compiler knows nothing of.
 
@@ -18,7 +22,7 @@ const RECEIVE: &str = r#"defmodule Main do
   def loop(n, tag, acc) do
     send(self(), {tag, {n, acc}})
     receive do
-      {^tag, {a, b}} when a > 0 -> loop(n - 1, tag, a + b)
+      {^tag, {a, b} = pair} when a > 0 -> loop(n - 1, tag, a + b + tuple_size(pair) - 2)
       {:other, _} -> :other
     end
   end
@@ -97,6 +101,22 @@ fn assert_asks_for_no_reference(functions: Vec<(&str, &str)>) {
     }
 }
 
+/// A field read that does not know the arity takes it from the header, where
+/// the count `8191` says the tuple is too large for the header to hold it and
+/// the runtime has to be asked.
+fn asks_for_no_arity(functions: Vec<(&str, &str)>) {
+    for (name, clif) in functions {
+        assert!(
+            !clif.contains("= fz_tuple_size"),
+            "{name} asks the runtime for the arity of a tuple whose arity it has tested:\n{clif}"
+        );
+        assert!(
+            !clif.contains("iconst.i64 8191"),
+            "{name} reads the arity out of the header of a tuple whose arity it has tested:\n{clif}"
+        );
+    }
+}
+
 /// A receive's matcher tests the message for a two-element tuple, then reads
 /// both fields, and the second field the same way.
 #[test]
@@ -113,4 +133,30 @@ fn a_case_reads_the_tuple_it_proved_without_asking_for_its_reference() {
     assert_asks_for_no_reference(functions(&dump, |name| {
         name.starts_with("drain__e") && name.contains("__resume_")
     }));
+}
+
+/// The matcher's test for a two-element tuple is the only time it needs the
+/// tuple's header.
+#[test]
+fn a_matcher_reads_the_fields_of_a_tuple_whose_arity_it_tested_at_fixed_offsets() {
+    let dump = dump_of("tested_arity_receive", RECEIVE, "6");
+    asks_for_no_arity(functions(&dump, |name| name.starts_with("receive_matcher_")));
+}
+
+/// A `case` over a message reads the fields the same way.
+#[test]
+fn a_case_reads_the_fields_of_a_tuple_whose_arity_it_tested_at_fixed_offsets() {
+    let dump = dump_of("tested_arity_case", CASE, "6");
+    asks_for_no_arity(functions(&dump, |name| {
+        name.starts_with("drain__e") && name.contains("__resume_")
+    }));
+}
+
+/// The receive's projector reads `a` and `b` out of `pair` once the message
+/// is the receiver's own. It runs only for the clause the matcher chose, and
+/// every way to that clause tested `pair` for a two-element tuple.
+#[test]
+fn a_projector_reads_the_fields_of_a_tuple_its_matcher_tested_at_fixed_offsets() {
+    let dump = dump_of("tested_arity_projector", RECEIVE, "6");
+    asks_for_no_arity(functions(&dump, |name| name.starts_with("receive_projector_")));
 }
