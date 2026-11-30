@@ -301,3 +301,91 @@ fn removing_two_pairs_leaves_the_second_atom_in_the_first_field() {
     let field = types.tuple_field_type(&rest, 0);
     assert!(types.is_equivalent(&field, &b), "field 0 is {}", types.display(&field));
 }
+
+// A list's head and ending are two coordinates of the same split. The universe
+// is every non-empty list whose first cell is `:a | :b`, whose cells lie in a
+// chosen set, and that ends in `:x | :y`. Each cut removes the lists with one
+// head and one ending, over the same cells, so the four cuts are the four
+// (head, ending) combinations and a survivor's coordinates are known without
+// reading a type.
+
+const HEADS: [&str; 2] = ["a", "b"];
+const ENDINGS: [&str; 2] = ["x", "y"];
+
+fn names(types: &mut Types, names: &[&str]) -> Ty {
+    names.iter().fold(types.none(), |set, name| {
+        let atom = types.atom_lit(name);
+        types.union(set, atom)
+    })
+}
+
+/// The lists whose first cell lies in `heads`, whose cells lie in `cells` as
+/// well, and that end in `ends`.
+fn lists(types: &mut Types, heads: &[&str], cells: &[&str], ends: &[&str]) -> Ty {
+    let heads = names(types, heads);
+    let cells = names(types, cells);
+    let ends = names(types, ends);
+    let rest = types.cons(cells, ends);
+    let tail = types.union(rest, ends);
+    types.cons(heads, tail)
+}
+
+fn check_list_precision(cells: &[&str], chosen: &[usize], what: &str) {
+    let mut types = Types::new();
+    let universe = lists(&mut types, &HEADS, cells, &ENDINGS);
+    let combos: Vec<(&str, &str)> = HEADS
+        .iter()
+        .flat_map(|head| ENDINGS.iter().map(move |end| (*head, *end)))
+        .collect();
+    let mut residual = universe;
+    for &cut in chosen {
+        let (head, end) = combos[cut];
+        let removed = lists(&mut types, &[head], cells, &[end]);
+        residual = types.difference(residual, removed);
+    }
+    let survivors: Vec<(&str, &str)> = (0..combos.len())
+        .filter(|combo| !chosen.contains(combo))
+        .map(|combo| combos[combo])
+        .collect();
+    let context = format!("{what}, cuts {chosen:?}");
+    if survivors.is_empty() {
+        assert!(types.is_empty(&residual), "{context}: every combination was cut");
+        return;
+    }
+    let heads: Vec<&str> = survivors.iter().map(|(head, _)| *head).collect();
+    let ends: Vec<&str> = survivors.iter().map(|(_, end)| *end).collect();
+    for (reading, projected, expected) in [
+        ("head", types.list_head_type(&residual), names(&mut types, &heads)),
+        (
+            "ending",
+            types.list_terminator_type(&residual),
+            names(&mut types, &ends),
+        ),
+    ] {
+        assert!(
+            types.is_equivalent(&projected, &expected),
+            "{context}, {reading}: projected {} but the survivors hold exactly {}",
+            types.display(&projected),
+            types.display(&expected)
+        );
+    }
+}
+
+fn check_every_subset_in_every_order(cells: &[&str], what: &str) {
+    for mask in 0..16usize {
+        for order in permutations(&[0, 1, 2, 3]) {
+            let chosen: Vec<usize> = order.into_iter().filter(|cut| mask & (1 << cut) != 0).collect();
+            check_list_precision(cells, &chosen, what);
+        }
+    }
+}
+
+#[test]
+fn a_list_minus_any_of_its_head_and_ending_combinations_in_any_order_projects_exactly_the_survivors() {
+    check_every_subset_in_every_order(&["a", "b"], "cells equal the heads");
+}
+
+#[test]
+fn a_list_whose_cells_reach_beyond_its_heads_projects_exactly_the_survivors_of_any_cuts() {
+    check_every_subset_in_every_order(&["a", "b", "c"], "cells wider than the heads");
+}
