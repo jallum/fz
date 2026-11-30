@@ -198,3 +198,47 @@ fn a_list_with_a_narrower_head_is_inside_the_homogeneous_list_and_not_the_revers
     assert!(t.is_subtype(&headed, &homogeneous));
     assert!(!t.is_subtype(&homogeneous, &headed));
 }
+
+/// What a head test builds: every list whose first cell is `head`, whatever
+/// its other cells and its terminator.
+fn headed_by(t: &mut Types, head: Ty) -> Ty {
+    let any_list = t.any_list();
+    t.cons(head, any_list)
+}
+
+#[test]
+fn the_lists_whose_head_is_outside_a_head_test_are_exactly_the_difference() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let cells = int_or_binary(&mut t);
+    let tail = t.list(cells);
+    let lists = t.cons(cells, tail);
+    let int_first = headed_by(&mut t, int);
+
+    let rest = t.difference(lists, int_first);
+
+    assert_eq!(rest, t.cons(binary, tail), "only the binary-headed lists are left");
+    assert_eq!(t.list_head_type(&rest), binary);
+    assert_eq!(t.list_element_type(&rest), cells, "the cells are untouched");
+    let hit = t.intersect(lists, int_first);
+    assert_eq!(t.union(rest, hit), lists, "the cut loses nothing");
+}
+
+#[test]
+fn a_head_test_cuts_the_improper_lists_too_and_keeps_their_terminator() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let end = t.atom_lit("end");
+    let cells = int_or_binary(&mut t);
+    let ends = t.cons(cells, end);
+    let int_first = headed_by(&mut t, int);
+
+    let rest = t.difference(ends, int_first);
+
+    let expected = t.cons(binary, ends);
+    assert_eq!(
+        rest, expected,
+        "binary-headed, every cell as before, still ending in :end"
+    );
+    assert_eq!(t.list_terminator_type(&rest), end);
+}

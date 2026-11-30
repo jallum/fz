@@ -176,6 +176,55 @@ fn list_pattern(length: usize, open_tail: bool) -> Pattern {
     )
 }
 
+/// The root a reachable outcome sees.
+fn outcome_root(reachability: &DispatchReachability, outcome: u32) -> Ty {
+    reachability
+        .outcome_inputs
+        .iter()
+        .find(|(id, _)| *id == OutcomeId(outcome))
+        .expect("the outcome is reachable")
+        .1[0]
+}
+
+/// A pattern on a list's first cell narrows the whole list it was read from:
+/// the row that matches sees a list whose head is the tested atom, and the row
+/// after it sees exactly the lists whose head is anything else, with the cells
+/// and the terminator untouched.
+#[test]
+fn a_test_on_a_lists_head_narrows_the_list_on_the_hit_edge_and_on_the_miss_edge() {
+    let head_a = Pattern::List(
+        vec![Spanned::dummy(Pattern::Atom("a".into()))],
+        Some(Box::new(Spanned::dummy(Pattern::Wildcard))),
+    );
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
+        1,
+        vec![row(head_a, 0), row(Pattern::Wildcard, 1)],
+    ))
+    .expect("a head test compiles");
+    let mut types = Types::new();
+    let (a, b, int) = (types.atom_lit("a"), types.atom_lit("b"), types.int());
+    let heads = types.union(a, b);
+    let cells = types.union(heads, int);
+    let rest = types.list(cells);
+    let input = types.cons(heads, rest);
+
+    let reach = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert_eq!(reachable_body_ids(&plan, &reach), vec![0, 1]);
+    let hit = types.cons(a, rest);
+    let miss = types.cons(b, rest);
+    assert_eq!(
+        outcome_root(&reach, 0),
+        hit,
+        "the hit edge holds the lists headed by :a"
+    );
+    assert_eq!(
+        outcome_root(&reach, 1),
+        miss,
+        "the miss edge holds exactly the lists headed by :b"
+    );
+}
+
 #[test]
 fn proper_list_domain_is_exhausted_by_zero_one_and_two_plus_rows() {
     let total = pattern_dispatch_from_source(SourcePatternRows::lexical(

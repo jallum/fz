@@ -21,10 +21,17 @@ return             = union over reachable clauses of each clause's body type
 state contains the input-root `Ty` row and subject-indexed empty/cons list-shape
 evidence; the graph node and this full state form the visited key.
 Every tested plan-owned `SubjectId`'s type is projected fresh from those roots
-through its `SubjectSource` recipe; exact tuple-field and named-struct-field
+through its `SubjectSource` recipe; exact tuple-field, named-struct-field and list-head
 constraints lift back through the full projection path before intersecting the
 match root or subtracting the miss root. This keeps sibling fields correlated
-instead of caching independently widened projected types. Predicates and
+instead of caching independently widened projected types. A list-head
+constraint lifts to the non-empty lists whose first cell is the constraint and
+whose other cells and terminator are unconstrained (`cons(constraint, any_list)`).
+So a guard on a head narrows the whole list it was bound to -- in
+`def f([c | _] = l) when is_integer(c)`, `l` holds an integer head in the clause
+body -- and the lists that fail the guard are the difference by that list, which
+is exact: the next clause sees the head without the guarded type, cells and
+terminator as they were. Predicates and
 projections not settled by root types or list-shape evidence retain both branches.
 
 A `StructField` projects the field's atom key from its tagged-record type.
