@@ -282,7 +282,7 @@ fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively
     use crate::dispatch_matrix::pattern::{SourcePatternRows, pattern_dispatch_from_source};
     use crate::fz_ir::{CallsiteIdent, Cont, DirectCallTarget, ReceiveAfter, ReceiveClause, Term, Var};
     use crate::source::Span;
-    let mut program = inventory_fixture(8);
+    let mut program = inventory_fixture(7);
     program.module.fns[0].blocks[0].terminator = Term::Call {
         ident: CallsiteIdent::synthetic(),
         callee: DirectCallTarget::Local(FnId(1)),
@@ -312,15 +312,14 @@ fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively
         clauses: vec![ReceiveClause {
             ident: CallsiteIdent::synthetic(),
             arguments: Vec::new(),
-            guard: Some(FnId(5)),
-            body: FnId(6),
+            body: FnId(5),
             span: Span::DUMMY,
         }],
         dispatch: std::sync::Arc::new(pattern_dispatch_from_source(SourcePatternRows::lexical(1, Vec::new())).unwrap()),
         after: Some(ReceiveAfter {
             ident: CallsiteIdent::synthetic(),
             timeout: Var(0),
-            body: FnId(7),
+            body: FnId(6),
             span: Span::DUMMY,
         }),
         pinned: Vec::new(),
@@ -328,7 +327,7 @@ fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively
     };
     assert!(unreachable_native_functions(&program).is_empty());
     // A control reference is invalid even when its containing function is dead.
-    program.entry = FnId(7);
+    program.entry = FnId(6);
     program.module.fns[1].blocks[0].terminator = Term::TailCall {
         ident: CallsiteIdent::synthetic(),
         callee: DirectCallTarget::Local(FnId(99)),

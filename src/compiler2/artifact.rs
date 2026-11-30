@@ -781,9 +781,6 @@ pub(super) fn ir_control_fn_ids(function: &IrFn) -> Vec<FnId> {
             IrTerm::CallClosure { continuation, .. } => fn_ids.push(continuation.fn_id),
             IrTerm::ReceiveMatched { clauses, after, .. } => {
                 for clause in clauses {
-                    if let Some(guard) = clause.guard {
-                        fn_ids.push(guard);
-                    }
                     fn_ids.push(clause.body);
                 }
                 if let Some(after) = after {
@@ -978,9 +975,6 @@ fn visit_ir_control_fn_ids(function: &mut IrFn, mut visit: impl FnMut(&mut FnId)
             IrTerm::CallClosure { continuation, .. } => visit(&mut continuation.fn_id),
             IrTerm::ReceiveMatched { clauses, after, .. } => {
                 for clause in clauses {
-                    if let Some(guard) = &mut clause.guard {
-                        visit(guard);
-                    }
                     visit(&mut clause.body);
                 }
                 if let Some(after) = after {
@@ -2029,7 +2023,6 @@ fn native_conts_equal(left: &IrCont, right: &IrCont) -> bool {
 fn native_receive_clauses_equal(left: &IrReceiveClause, right: &IrReceiveClause) -> bool {
     native_callsite_idents_equal(&left.ident, &right.ident)
         && left.arguments == right.arguments
-        && left.guard == right.guard
         && left.body == right.body
         && left.span == right.span
 }
