@@ -90,8 +90,8 @@ use cranelift_codegen::ir::{
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::FuncId;
 use fz_runtime::any_value::{
-    ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, ValueKind,
-    closure_captured_field, closure_header_word, lambda_size_for_count,
+    ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, ValueKind, closure_captured_field, closure_header_word,
+    lambda_size_for_count,
 };
 use fz_runtime::heap::{Heap, HeapAllocKind};
 use fz_runtime::ir_runtime::{
@@ -414,18 +414,12 @@ pub(crate) const RECIPES: &[Recipe] = &[
         )))
     }),
     recipe!(fz_unbox_atom(word), |b| Some(Emitted::Value(address_field(b, word)))),
-    recipe!(fz_struct_schema_id_ref(word), |b| {
-        let address = address_field(b, word);
-        let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-        let schema = b.ins().ushr_imm_u(header, STRUCT_HEADER_SCHEMA_SHIFT);
-        Some(Emitted::Value(b.ins().ireduce(types::I32, schema)))
-    }),
-    recipe!(fz_struct_is_named_ref(word), |b| {
-        let address = address_field(b, word);
-        let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-        let named = b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
-        Some(Emitted::Condition(b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)))
-    }),
+    recipe!(fz_struct_schema_id_ref(word), |b| Some(Emitted::Value(
+        struct_field::schema_id(b, word)
+    ))),
+    recipe!(fz_struct_is_named_ref(word), |b| Some(Emitted::Condition(
+        struct_field::is_named(b, word)
+    ))),
     recipe!(fz_value_eq_raw_const(word, expected_kind, raw), |b| {
         let expected = ValueKind::new(u8::try_from(constant_of(b, expected_kind)?).ok()?)?;
         Some(Emitted::Condition(word_is_scalar(b, word, expected, raw)?))

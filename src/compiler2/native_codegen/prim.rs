@@ -44,8 +44,8 @@ use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
     fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_named_schema_ref,
-    fz_map_read, fz_pinned_binary_segment_size, fz_struct_is_named_ref, fz_struct_schema_id_ref,
-    fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const, fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_map_read, fz_pinned_binary_segment_size, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const,
+    fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
@@ -1459,8 +1459,12 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::TupleField(object, index) => {
             let lane = struct_field::lane_of(t, value_types, dest_var);
             let count = tuple_field_count(t, value_types, *object);
-            let object_ref = body.proven_object_ref(binding_for_var(var_env, object.0));
-            Ok(struct_field::read(body, object_ref, count, *index as usize, lane))
+            let object = binding_for_var(var_env, object.0);
+            let object = match count {
+                FieldCount::Known(_) => body.proven_object_word(object),
+                FieldCount::TupleHeader => body.proven_object_ref(object),
+            };
+            Ok(struct_field::read(body, object, count, *index as usize, lane))
         }
         Prim::ListHead(c) if ty_is_int(t, value_types, dest_var) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
@@ -1686,14 +1690,14 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
     }
 
     fn schema_id(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let struct_ref = self.body.proven_object_ref(value);
-        let raw = runtime_call1!(self.body, fz_struct_schema_id_ref, [struct_ref]);
+        let object = self.body.proven_object_word(value);
+        let raw = struct_field::schema_id(self.body.b, object);
         Ok(self.body.b.ins().uextend(types::I64, raw))
     }
 
     fn struct_is_named(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let struct_ref = self.body.proven_object_ref(value);
-        Ok(runtime_condition!(self.body, fz_struct_is_named_ref, [struct_ref]))
+        let object = self.body.proven_object_word(value);
+        Ok(struct_field::is_named(self.body.b, object))
     }
 
     fn map_named_schema(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
@@ -1704,9 +1708,8 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
     }
 
     fn tuple_field(&mut self, value: CodegenValue, arity: usize, index: usize) -> Result<CodegenValue, CodegenError> {
-        let struct_ref = self.body.proven_object_ref(value);
-        let [word, kind] =
-            struct_field::load_stored(self.body.b, struct_ref, KindsAt::Fixed(arity), FieldAt::Const(index));
+        let object = self.body.proven_object_word(value);
+        let [word, kind] = struct_field::load_stored(self.body.b, object, KindsAt::Fixed(arity), FieldAt::Const(index));
         Ok(CodegenValue::Stored { word, kind })
     }
 

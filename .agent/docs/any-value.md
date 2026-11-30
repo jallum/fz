@@ -525,8 +525,13 @@ Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word
                        an int, float or reference is boxed by fz_stored_ref; any other kind is refused by it;
                        a kind known only at run time is one mask test, the runtime call in a cold block
 Stored   -> ValueRef, the value proven a heap object : `proven_object_ref`: its kind over its word, no test
-                       and no call. A tuple field read and the reads a type test makes under its kind
-                       guard take this route
+                       and no call. A reader that needs the ref itself takes this route: a tuple field
+                       read that asks the header for the arity (it may hand the ref to `fz_tuple_size`),
+                       and a map's named-schema test
+Stored   -> address, the value proven a heap object : `proven_object_word`: the stored word as it stands,
+                       which holds the address and the literal bit. No ref is built. A tuple field read
+                       at a known arity and the header reads a type test makes under its kind guard
+                       (`struct_field::schema_id`, `struct_field::is_named`) mask it to the address
 RawInt/RawF64/RawAtom -> Stored : the word and a constant kind; no box
 ValueRef -> Stored : the ref's payload and kind, read from the ref
 ValueRef -> RawInt/RawF64/RawAtom : unbox via the ref API

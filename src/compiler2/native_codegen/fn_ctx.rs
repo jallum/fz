@@ -1212,6 +1212,16 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         }
     }
 
+    /// A word that holds the address of a value the code reaching here has
+    /// proven is a heap object: the word a stored pair holds as it stands, or
+    /// the ref. A reader that takes only the address builds no ref.
+    pub(crate) fn proven_object_word(&mut self, value: CodegenValue) -> ir::Value {
+        match value {
+            CodegenValue::Stored { word, .. } => word,
+            held => self.value_as_any_ref(held),
+        }
+    }
+
     /// Materialize the var's binding as an ABI `AnyValueRef`, reusing a
     /// cached `iconst` for known raw-int constants.
     pub(crate) fn tagged_var(&mut self, var_env: &HashMap<u32, CodegenValue>, var: u32) -> ir::Value {
