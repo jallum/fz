@@ -7,9 +7,15 @@
   "id": "fz-5bq.12.1",
   "labels": [],
   "parent": "fz-5bq.12",
+  "comments": [
+    {
+      "text": "Control-flow experiment on db0736289: requiring a callsite on every reachable path within a matching clause makes all three argv controls match Elixir and keeps 01567. The same rule moves fixture 01980 to a runtime ArithmeticError: Enum.filter returns a list without a nonempty bound, and :lists.foldl can return directly on its empty arm. Fixture 00188 with a literal list keeps its compile error under the clause-level rule. Resolve this existing diagnostic contract before adopting the control-flow rule.",
+      "timestamp": "2026-11-30T20:46:13Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A single-target or all-faulting call can still be skipped by its caller",
   "type": "bug",
-  "updated_at": "2026-11-30T04:03:01Z"
+  "updated_at": "2026-11-30T20:46:13Z"
 }
