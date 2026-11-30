@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T14:10:44Z",
+  "close_reason": "Resolved by #1198 (3e18618be): DEAD_FRAME_KIND is gone, a continuation frame has no kind bytes, poison writes only DEAD_FRAME_WORD; CI runs tests/poison_dead_frames.rs with the feature",
   "created": "2026-11-29T20:02:00Z",
   "description": "Found by GC while inventorying fz-9x7.73 (withdrawn), 2026-11-29. Verified on develop 9fa5afbbe.\n\nsrc/compiler2/native_codegen/closure.rs:385 sets DEAD_FRAME_KIND: u8 = 0xB, and its doc (closure.rs:352) says \"an unused kind byte\". But 0xB is TAG_KIND_DESTINATION (runtime/src/any_value.rs:41); TAG_UNASSIGNED is 0xC (any_value.rs:46). So the poison is a live kind.\n\nDone when: the poison byte is TAG_UNASSIGNED, read from the runtime constant (no second copy of the number), and tests/poison_dead_frames.rs passes under cargo test --features poison_dead_frames.\nOwner: GC.",
   "id": "fz-9x7.74",
   "labels": [],
   "parent": "fz-9x7",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "The poison_dead_frames feature writes an unassigned kind byte, not the destination kind",
   "type": "bug",
-  "updated_at": "2026-11-29T20:02:00Z"
+  "updated_at": "2026-11-30T14:10:44Z"
 }
