@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T23:51:09Z",
+  "description": "The successful 01972 family-merge replay after fz-naf.9 still spends ~87% of sampled main-thread CPU in the type kernel. Inclusive frames: 583 ms fuse_tuple_rects, 517 ms Descr::is_empty, 506 ms list_clause_empty of 1134 ms sampled CPU. These overlap. next_widening converts Coord::Interned to descriptors; phi_tuple asks if every unchanged coordinate is empty, even though TyCtx::coordinate_empty already answers a settled handle without walking it. Shrink to a shared recursive payload under two different tags; measure the recursive questions actually avoidable before implementation. Cover Built and unsettled equation nodes separately, compare both membership and work, rerun the 01972 release replay on fz-naf.9, then profile the residual. Evidence on fz-naf.9.",
+  "id": "fz-naf.3.2",
+  "labels": [],
+  "parent": "fz-naf.3",
+  "priority": 2,
+  "status": "open",
+  "title": "Carry settled coordinate inhabitation through tuple widening",
+  "type": "task",
+  "updated_at": "2026-11-30T23:51:09Z"
+}
