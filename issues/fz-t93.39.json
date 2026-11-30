@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T19:19:01Z",
   "created": "2026-11-30T19:09:40Z",
   "description": "On 3c08b5db8, a moved reader waits on a width-two layered DAG where each node waits on both nodes in the next layer, ending at an external wait. The public start_dead_waiters_ordered_with_external returned no wakes as required but made 46, 766, 12286, 196606 dependency-state queries at 4, 8, 12, 16 layers. Width-one control: 5, 9, 13, 17. Path-only cycle tracking revisits each shared suffix for every route. Bound work per judgment while preserving cycle, queued, external, and nobody cases and the precise minimum wake cause. Measure workload exposure separately before claiming a compiler speedup. Reproduction in /Users/j5n/Workspace/fz-engine-coverage-study.html.",
   "id": "fz-t93.39",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A dead-wait check visits shared live producers once per judgment",
   "type": "bug",
-  "updated_at": "2026-11-30T19:16:25Z"
+  "updated_at": "2026-11-30T19:19:01Z"
 }
