@@ -116,6 +116,13 @@ pins the request count of a 33-function cycle entered from 33 call sites with
 (function, entry) pair fails there before any program reaches the budget. The pin is exact:
 a change that lowers the count lowers the pin with it.
 
+Fixture `02060_string_take_splits_chardata_by_a_set_of_grapheme_clusters_and_next_codepoint_reads_one_as_in_otp`
+pins `compile.jobs`, the count of `fz.compiler2.job` spans one
+`product_executable_inventory` drive of its root starts. It guards proportional
+work on `:unicode_util`'s `cpl` continuations: a rise means the compiler does
+more work on the same program. A job count is the same on every machine, where
+a wall-clock limit moves with load. The pin is exact.
+
 **Retained product validation** — `pull.product.validation` reports the
 product and `work`. `vertex_visits` counts dirty nodes entered into complete
 proofs (distinct within each proof, summed when proofs are nested);

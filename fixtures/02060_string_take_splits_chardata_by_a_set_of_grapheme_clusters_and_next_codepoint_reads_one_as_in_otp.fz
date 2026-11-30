@@ -1,7 +1,9 @@
 #---
 # purpose: ":string.take/2,3,4 split chardata at the run of grapheme clusters that are, or are not, members of a set, from either end, over lists, binaries, nested chardata and multi-codepoint clusters, and :string.next_codepoint/1 reads one codepoint of ASCII, multibyte, invalid and empty input, with the same results as OTP on all three paths"
+# root: main/0
+# assert.metric.compile.jobs: 10578
 # oracle: self
-# oracle.stamp: 2f3eb0acf07a3c33
+# oracle.stamp: c4f14c1235831a37
 #---
 defmodule Main do
   def main() do

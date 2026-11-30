@@ -1,6 +1,7 @@
 use super::fixture_facts::{canonical_call_edge_facts, render_canonical_call_edge_snapshot};
 use super::pull::{ProductKey, ProductRequestId};
 use super::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
+use crate::compiler2::{Job, JobStartCause};
 use crate::telemetry::ConfiguredTelemetry;
 use crate::telemetry::handler::{Event, Handler};
 use fz_fixture_metadata::{
@@ -58,6 +59,7 @@ impl EventCounter {
 }
 
 const CLASH_FOLDED: &[&str] = &["fz", "compiler2", "type", "clash_folded"];
+const JOB: &[&str] = &["fz", "compiler2", "job"];
 const PRODUCT_REQUESTED: &[&str] = &["fz", "compiler2", "pull", "product", "requested"];
 
 fn discover_contract_fixtures() -> Vec<ContractFixture> {
@@ -115,6 +117,15 @@ fn evaluate_fixture(fixture: &ContractFixture) -> EvaluatedFixture {
         counted_requests.set(counted_requests.get() + 1);
     });
 
+    let jobs_started = Rc::new(Cell::new(0u64));
+    let counted_jobs = Rc::clone(&jobs_started);
+    tel.attach_raw_span2_0::<Job, JobStartCause, _, _, _>(
+        JOB,
+        move |_, _, _, _, _| counted_jobs.set(counted_jobs.get() + 1),
+        |_, _, _, _| {},
+        |_, _, _, _| {},
+    );
+
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
         name: Some(fixture.path.display().to_string()),
@@ -162,6 +173,7 @@ fn evaluate_fixture(fixture: &ContractFixture) -> EvaluatedFixture {
     metrics.insert("call_edges.count".to_string(), facts.len() as u64);
     metrics.insert("type.clash_folded".to_string(), clash_folded.get());
     metrics.insert("pull.product.requested".to_string(), product_requested.get());
+    metrics.insert("compile.jobs".to_string(), jobs_started.get());
     metrics.insert(
         "backend.construction_wrappers".to_string(),
         compiler.retained_backend_program(root_id).construction_wrappers().len() as u64,

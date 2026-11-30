@@ -541,6 +541,7 @@ can reach it.
   | `call_edges.count` | canonical call-edge facts |
   | `type.clash_folded` | `fz.compiler2.type.clash_folded` events the compile dispatched |
   | `pull.product.requested` | `fz.compiler2.pull.product.requested` events the compile emitted, the count a drive's request budget is charged against; the harness counts one `product_executable_inventory` drive of the fixture's root |
+  | `compile.jobs` | `fz.compiler2.job` spans the compile started, one per job run; the harness counts one `product_executable_inventory` drive of the fixture's root |
   | `backend.construction_wrappers` | first-class callable constructions the root's backend program holds; a callable that is only applied builds none |
 
 - `assert.edge:` — one semantic edge claim, written
