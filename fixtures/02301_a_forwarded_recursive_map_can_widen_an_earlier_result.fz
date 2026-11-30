@@ -1,0 +1,27 @@
+#---
+# purpose: "a forwarded recursive map accepts a second capture before the spec on its result is judged"
+# args: ab cd
+# oracle: self
+# oracle.stamp: 73108f68f4425af1
+#---
+defmodule M do
+  def my_map(l, f), do: ml(l, f)
+  defp ml([], _f), do: []
+  defp ml([h | t], f), do: [f.(h) | ml(t, f)]
+end
+
+defmodule Q do
+  @spec want_lists([integer], [integer]) :: [integer]
+  def want_lists(a, b), do: a ++ b
+end
+
+defmodule Main do
+  def main() do
+    [x, _] = M.my_map(System.argv(), &String.to_atom/1)
+    IO.inspect(x)
+    [l, m] = M.my_map(System.argv(), &String.to_charlist/1)
+    IO.inspect(Q.want_lists(l, m))
+  end
+end
+
+Main.main()

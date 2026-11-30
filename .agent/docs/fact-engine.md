@@ -874,7 +874,14 @@ With no recorded call, the report says ``module `M` is not available: it is
 still being defined``.
 
 **Errors are not facts.** A job returning `FatalError` aborts the whole drive;
-the diagnostic goes out through telemetry. Closure never masks an error, and
+the diagnostic goes out through telemetry. A disjoint call spec found during
+activation analysis is held by that job until the agenda settles. A rerun
+replaces its diagnostics and retiring the job withdraws them. The public
+`fz.compiler2.refusal.held` and `withdrawn` events identify
+the activation entering and leaving the set of claim holders. An old activation
+may still hold a claim after its caller selects a wider activation. Only
+claims supported by the requested root through calls whose targets all fault
+are eligible (see semantic-fixpoint.md). Closure never masks an error, and
 there is no diagnostics fact family to reconcile.
 
 ## Gates: starting only once a job's inputs exist

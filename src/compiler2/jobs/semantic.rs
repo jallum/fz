@@ -25,12 +25,13 @@ use super::super::body::{
 };
 use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
-use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
+use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses};
 use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
+use super::super::semantic::Refusal;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, CallSiteKey, CallSiteResolution, CallSiteSummary, CallSiteTargets,
     CallTargetSummary, SelectedCallee, TrimmedPlans, UndefinedFunction,
@@ -42,14 +43,9 @@ use super::keying;
 use fz_engine::FatalError;
 use fz_runtime::failure::RaiseKind;
 
-/// Why a walk stopped. A refusal is a value until the job boundary: the walk
-/// carries the diagnostic unemitted, so the one place that judges it can still
-/// hold it back.
+/// A failure that ends the current semantic walk.
 #[derive(Debug)]
 pub(super) enum WalkStop {
-    /// A call its callee's `@spec` refuses. An outcome reached by several
-    /// paths is refused only when every path refuses it.
-    Refused(Box<Diagnostic>),
     /// Any other error, in the order it was found; it ends the walk at once.
     Failed(Vec<Diagnostic>),
     /// The job was already stopped and reported where it failed.
@@ -64,10 +60,10 @@ impl WalkStop {
     /// Emits the diagnostic a stopped walk carries; the job fails with it.
     fn into_fatal(self, tel: &impl crate::telemetry::Telemetry) -> FatalError {
         match self {
-            Self::Refused(diagnostic) => emit_job_diagnostic(tel, *diagnostic),
-            Self::Failed(diagnostics) => diagnostics
-                .into_iter()
-                .fold(FatalError, |_, diagnostic| emit_job_diagnostic(tel, diagnostic)),
+            Self::Failed(diagnostics) => {
+                crate::diag::driver::emit_through(tel, &diagnostics);
+                FatalError
+            }
             Self::Stopped(fatal) => fatal,
         }
     }
@@ -201,7 +197,7 @@ impl SemanticValues {
 /// its entries become `ActivationAnalysis.reachable_entries`.
 #[derive(Default)]
 struct EntryWalkTable {
-    answers: HashMap<super::super::body::ControlEntryId, HashMap<SemanticValues, Option<Ty>>>,
+    answers: HashMap<super::super::body::ControlEntryId, HashMap<SemanticValues, EntryAnswer>>,
     /// How many entries this walk actually visited, as opposed to answered
     /// from the memo. [`emit_semantic_walk`] reports it.
     entries_walked: u64,
@@ -239,13 +235,44 @@ impl EntryWalkTable {
         };
     }
 
-    fn get(&self, entry: super::super::body::ControlEntryId, values: &SemanticValues) -> Option<Option<Ty>> {
-        self.answers.get(&entry)?.get(values).copied()
+    fn get(&self, entry: super::super::body::ControlEntryId, values: &SemanticValues) -> Option<&EntryAnswer> {
+        self.answers.get(&entry)?.get(values)
     }
 
-    fn record(&mut self, entry: super::super::body::ControlEntryId, values: SemanticValues, answer: Option<Ty>) {
+    fn record(&mut self, entry: super::super::body::ControlEntryId, values: SemanticValues, answer: EntryAnswer) {
         self.answers.entry(entry).or_default().insert(values, answer);
         self.entries_walked += 1;
+    }
+}
+
+struct EntryAnswer {
+    ty: Option<Ty>,
+    claims: Box<[usize]>,
+}
+
+/// A cached entry can be reached on several paths into a clause. Each path
+/// inherits the entry's verdict, while the diagnostic itself has one owner.
+#[derive(Default)]
+struct WalkClaims {
+    diagnostics: Vec<Refusal>,
+    selected: Vec<usize>,
+}
+
+impl WalkClaims {
+    fn push(&mut self, diagnostic: Refusal) {
+        self.selected.push(self.diagnostics.len());
+        self.diagnostics.push(diagnostic);
+    }
+
+    fn into_diagnostics(mut self) -> Vec<Refusal> {
+        self.selected.sort_unstable();
+        self.selected.dedup();
+        let mut selected = self.selected.into_iter().peekable();
+        self.diagnostics
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, diagnostic)| selected.next_if_eq(&index).map(|_| diagnostic))
+            .collect()
     }
 }
 
@@ -462,6 +489,7 @@ fn walk_activation(
 ) -> Result<JobEffects, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
+        world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
     let input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
@@ -589,7 +617,7 @@ fn walk_activation(
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
     for columns in &input_rows {
-        if let Some(contract_return_ty) = activation_contract_return(world, function, columns, walk.uses)? {
+        if let Some(contract_return_ty) = activation_contract_return(world, function, columns, walk.uses) {
             return_evidence = if is_extern {
                 // An extern's declaration is its only witness: the contract
                 // applied to this row IS the return, not a refinement of a
@@ -671,6 +699,8 @@ fn walk_activation(
             || world.activation_return_evidence(activation).is_none(),
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
+    let held = std::mem::take(&mut walk.claims).into_diagnostics();
+    world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
         let return_changed = super::super::drive::ExecutionContext::new(world, tel)
             .define_activation_return(activation, return_evidence)
@@ -860,6 +890,13 @@ fn emit_semantic_walk(tel: &impl crate::telemetry::Telemetry, function: Function
 struct SemanticWalk<'a> {
     uses: &'a mut UseCollector,
     reached_unknown: bool,
+    claims: WalkClaims,
+}
+
+struct CallResolution<'a> {
+    site: CallSiteId,
+    uses: &'a mut UseCollector,
+    claims: &'a mut WalkClaims,
 }
 
 impl<'a> SemanticWalk<'a> {
@@ -867,6 +904,15 @@ impl<'a> SemanticWalk<'a> {
         Self {
             uses,
             reached_unknown: false,
+            claims: WalkClaims::default(),
+        }
+    }
+
+    fn call(&mut self, site: CallSiteId) -> CallResolution<'_> {
+        CallResolution {
+            site,
+            uses: self.uses,
+            claims: &mut self.claims,
         }
     }
 
@@ -897,8 +943,10 @@ fn analyze_entry(
     // new (`merge_value_types` and every call-emission join are idempotent on
     // equal input), so the second arrival just returns the stored answer.
     if let Some(answer) = walks.get(entry_id, &values) {
-        return Ok(answer);
+        walk.claims.selected.extend_from_slice(&answer.claims);
+        return Ok(answer.ty);
     }
+    let mark = walk.claims.selected.len();
     let entry = &entries[entry_id.as_u32() as usize];
     let mut local = values.clone();
     apply_steps(world, &entry.steps, &mut local, calls, activation, walk)?;
@@ -916,7 +964,17 @@ fn analyze_entry(
         activation,
         walk,
     )?;
-    walks.record(entry_id, values, answer);
+    let mut claims = walk.claims.selected[mark..].to_vec();
+    claims.sort_unstable();
+    claims.dedup();
+    walks.record(
+        entry_id,
+        values,
+        EntryAnswer {
+            ty: answer,
+            claims: claims.into_boxed_slice(),
+        },
+    );
     Ok(answer)
 }
 
@@ -1434,7 +1492,7 @@ fn outcome_paths(outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>) -> Vec<(OutcomeId, V
 /// Analyzes one outcome's clause once per path that reaches it, and judges a
 /// spec violation on the outcome as a whole: the call is refused only when
 /// every path refuses it, because the clause body sees all of its paths at
-/// once. A path that refuses stops there and contributes nothing further.
+/// once. A surviving path supplies the return evidence; an all-faulting call keeps its real targets.
 fn analyze_paths(
     world: &mut World,
     walk: &mut SemanticWalk,
@@ -1444,25 +1502,36 @@ fn analyze_paths(
     if paths.len() == 1 {
         return analyze(world, walk, paths.remove(0));
     }
+    analyze_each_path(world, walk, paths, &mut analyze)
+}
+
+fn analyze_each_path(
+    world: &mut World,
+    walk: &mut SemanticWalk,
+    paths: Vec<Vec<Ty>>,
+    analyze: &mut impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<Option<Ty>, WalkStop>,
+) -> Result<Option<Ty>, WalkStop> {
     let mut joined = None;
+    let mut refused_joined = None;
     let mut survivors = 0;
-    let mut refusal = None;
+    let mut refusals = Vec::new();
     for path in paths {
-        match analyze(world, walk, path) {
-            Ok(ty) => {
-                survivors += 1;
-                joined = join_evidence(world, joined, ty);
-            }
-            Err(WalkStop::Refused(diagnostic)) => {
-                refusal.get_or_insert(diagnostic);
-            }
-            Err(stop) => return Err(stop),
+        let mark = walk.claims.selected.len();
+        let ty = analyze(world, walk, path)?;
+        let claims = walk.claims.selected.split_off(mark);
+        if claims.is_empty() {
+            survivors += 1;
+            joined = join_evidence(world, joined, ty);
+        } else {
+            refusals.extend(claims);
+            refused_joined = join_evidence(world, refused_joined, ty);
         }
     }
-    match refusal {
-        Some(diagnostic) if survivors == 0 => Err(WalkStop::Refused(diagnostic)),
-        _ => Ok(joined),
+    if survivors == 0 {
+        walk.claims.selected.extend(refusals);
+        return Ok(refused_joined);
     }
+    Ok(joined)
 }
 
 /// Analyze one entry reached as a plain branch (no delivered value).
@@ -1550,16 +1619,29 @@ fn analyze_tail(
                 (None, CallReturn::awaited(walk.uses))
             } else {
                 match callee {
-                    DirectCallee::Function(callee) => {
-                        resolve_direct_call(world, tel, activation, *callsite, *callee, arg_types, walk.uses)?
-                    }
+                    DirectCallee::Function(callee) => resolve_direct_call(
+                        world,
+                        tel,
+                        activation,
+                        *callsite,
+                        *callee,
+                        arg_types,
+                        &mut walk.call(*callsite),
+                    )?,
                     DirectCallee::ModuleValue { module, function } => {
                         let Some(module_ty) = value_ty(values, *module) else {
                             calls.push(reached_but_unresolved(activation, *callsite));
                             return Ok(None);
                         };
                         resolve_module_value_call(
-                            world, tel, activation, *callsite, module_ty, function, arg_types, walk.uses,
+                            world,
+                            tel,
+                            activation,
+                            *callsite,
+                            module_ty,
+                            function,
+                            arg_types,
+                            &mut walk.call(*callsite),
                         )?
                     }
                 }
@@ -1618,7 +1700,15 @@ fn analyze_tail(
                 calls.push(reached_but_unresolved(activation, *callsite));
                 (None, CallReturn::awaited(walk.uses))
             } else {
-                resolve_closure_call(world, tel, activation, *callsite, callee_ty, arg_types, walk.uses)?
+                resolve_closure_call(
+                    world,
+                    tel,
+                    activation,
+                    *callsite,
+                    callee_ty,
+                    arg_types,
+                    &mut walk.call(*callsite),
+                )?
             };
             if let Some(mut emission) = emission {
                 let passed = args
@@ -2058,7 +2148,7 @@ fn resolve_direct_call(
     callsite: CallSiteId,
     function: FunctionId,
     arg_types: Vec<Ty>,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
 ) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
     // A proven-empty argument type is a real fact: no value can reach this
     // call, the path is dead. (Absence cannot arrive here — an unresolved
@@ -2070,7 +2160,7 @@ fn resolve_direct_call(
     }
 
     let (resolution, activations, call_return) =
-        resolve_function_call(world, tel, caller, function, arg_types, callsite.span(), uses)?;
+        resolve_function_call(world, tel, caller, function, arg_types, callsite.span(), call)?;
     Ok((
         Some(CallEmission {
             key: CallSiteKey {
@@ -2100,7 +2190,7 @@ fn resolve_module_value_call(
     module_ty: Ty,
     function: &str,
     arg_types: Vec<Ty>,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
 ) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
     if callee_has_no_inhabitants(world.types(), module_ty) || arg_types.iter().any(|arg| world.types().is_empty(arg)) {
         return Ok((None, CallReturn::Known(none_ty(world))));
@@ -2127,22 +2217,22 @@ fn resolve_module_value_call(
         function,
         arg_types.len(),
         callsite.span(),
-        uses,
+        call.uses,
     )?;
     let Some(receiver) = receiver else {
         return Ok((
             Some(emission(CallSiteResolution::Unresolved, Vec::new())),
-            CallReturn::awaited(uses),
+            CallReturn::awaited(call.uses),
         ));
     };
     let origin = CallOrigin {
         caller: caller.function,
         span: callsite.span(),
     };
-    if !every_module_callee_ready(world, &receiver.callees, origin, uses) {
+    if !every_module_callee_ready(world, &receiver.callees, origin, call.uses) {
         return Ok((
             Some(emission(CallSiteResolution::Unresolved, Vec::new())),
-            CallReturn::awaited(uses),
+            CallReturn::awaited(call.uses),
         ));
     }
     // Every callee is keyed before any is prepared: preparing one waits on
@@ -2159,7 +2249,7 @@ fn resolve_module_value_call(
                 callee,
                 arg_types.clone(),
                 callsite.span(),
-                uses,
+                call,
             )?)
         };
         planned.push((selector, callee, plan));
@@ -2175,9 +2265,9 @@ fn resolve_module_value_call(
     let mut call_return = CallReturn::Bottom;
     for (selector, callee, plan) in planned {
         let (resolution, callee_activations, callee_return) = match plan {
-            None => resolve_function_call(world, tel, caller, callee, arg_types.clone(), callsite.span(), uses)?,
+            None => resolve_function_call(world, tel, caller, callee, arg_types.clone(), callsite.span(), call)?,
             Some(DirectCallPlan::Done(resolved)) => resolved,
-            Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, uses, caller, keyed),
+            Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call.uses, caller, keyed),
         };
         let CallSiteResolution::Resolved(summary) = resolution else {
             return Ok((
@@ -2542,7 +2632,7 @@ fn resolve_function_call(
     function: FunctionId,
     input_types: Vec<Ty>,
     call_span: Span,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
 ) -> Result<ResolvedCall, WalkStop> {
     if let Some(callback) = world.protocol_callback(function) {
         return resolve_protocol_call(
@@ -2553,12 +2643,12 @@ fn resolve_function_call(
             callback.protocol,
             input_types,
             call_span,
-            uses,
+            call,
         );
     }
-    match plan_direct_call(world, caller, function, input_types, call_span, uses)? {
+    match plan_direct_call(world, caller, function, input_types, call_span, call)? {
         DirectCallPlan::Done(resolved) => Ok(resolved),
-        DirectCallPlan::Keyed(keyed) => Ok(prepare_keyed_call(world, uses, caller, keyed)),
+        DirectCallPlan::Keyed(keyed) => Ok(prepare_keyed_call(world, call.uses, caller, keyed)),
     }
 }
 
@@ -2585,20 +2675,20 @@ fn plan_direct_call(
     function: FunctionId,
     input_types: Vec<Ty>,
     call_span: Span,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
 ) -> Result<DirectCallPlan, WalkStop> {
     let origin = CallOrigin {
         caller: caller.function,
         span: call_span,
     };
-    if wait_for_unresolved_function_module(world, function, origin, uses) {
+    if wait_for_unresolved_function_module(world, function, origin, call.uses) {
         return Ok(DirectCallPlan::Done((
             CallSiteResolution::Unresolved,
             Vec::new(),
-            CallReturn::awaited(uses),
+            CallReturn::awaited(call.uses),
         )));
     }
-    let Some(shape) = require_direct_call_prerequisites(world, function, uses) else {
+    let Some(shape) = require_direct_call_prerequisites(world, function, call.uses) else {
         // The callee's contract or body is not ready yet, but its keying
         // facts (Recursive, InputDemand) may already be settled for the row
         // this call holds -- asked here, in the same pass, rather than
@@ -2607,17 +2697,17 @@ fn plan_direct_call(
         // refinement below is the correctness gate; this one only shortens
         // the wait when the refined row turns out to need nothing more.
         if !world.function_is_provider_boundary(function) {
-            let _ = world.require_call_key_facts(caller.root, function, &input_types, uses);
+            let _ = world.require_call_key_facts(caller.root, function, &input_types, call.uses);
         }
         return Ok(DirectCallPlan::Done((
             CallSiteResolution::Unresolved,
             Vec::new(),
-            CallReturn::awaited(uses),
+            CallReturn::awaited(call.uses),
         )));
     };
     let caller_owner = world.function_definition(caller.function).0.owner;
     let (input_types, applied_contract) =
-        refine_function_call_surface(world, function, input_types, caller_owner, call_span)?;
+        refine_function_call_surface(world, function, input_types, caller_owner, call_span, Some(call));
     let contract_return_ty = applied_contract_return(applied_contract);
     if shape == CalleeShape::Boundary {
         // The provider boundary is the public dynamic edge: `any` is earned
@@ -2640,11 +2730,11 @@ fn plan_direct_call(
             CallReturn::Known(return_ty),
         )));
     }
-    if !world.require_call_key_facts(caller.root, function, &input_types, uses) {
+    if !world.require_call_key_facts(caller.root, function, &input_types, call.uses) {
         return Ok(DirectCallPlan::Done((
             CallSiteResolution::Unresolved,
             Vec::new(),
-            CallReturn::awaited(uses),
+            CallReturn::awaited(call.uses),
         )));
     }
     Ok(DirectCallPlan::Keyed(KeyedCall {
@@ -2745,7 +2835,7 @@ fn resolve_protocol_call(
     protocol: ModuleId,
     input_types: Vec<Ty>,
     call_span: Span,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
 ) -> Result<ResolvedCall, WalkStop> {
     // VERDICT (fz-rh2.17.5.9): body readiness, not interface visibility.
     // Defining the protocol module is what registers its callbacks and
@@ -2754,10 +2844,14 @@ fn resolve_protocol_call(
     // it is not a stand-in for ModuleInterface.
     let protocol_fact = FactKey::ModuleDefined(protocol);
     if world.module_defined_revision(protocol).is_none() {
-        wait_for_protocol_module(world, tel, protocol, uses);
-        return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
+        wait_for_protocol_module(world, tel, protocol, call.uses);
+        return Ok((
+            CallSiteResolution::Unresolved,
+            Vec::new(),
+            CallReturn::awaited(call.uses),
+        ));
     }
-    uses.read(protocol_fact);
+    call.uses.read(protocol_fact);
     let dispatch_fact = FactKey::ProtocolDispatch(protocol);
     if !world.has_fact(&dispatch_fact) {
         // `ProtocolDispatch` is a co-output of the same `Job::DefineModule`
@@ -2770,15 +2864,23 @@ fn resolve_protocol_call(
         // this fact for a true protocol module; this branch is defensive
         // (unreachable in practice) rather than provably dead by construction,
         // so it stays a bare wait instead of an assert/panic.
-        uses.wait(dispatch_fact);
-        return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
+        call.uses.wait(dispatch_fact);
+        return Ok((
+            CallSiteResolution::Unresolved,
+            Vec::new(),
+            CallReturn::awaited(call.uses),
+        ));
     }
-    uses.read(dispatch_fact);
+    call.uses.read(dispatch_fact);
 
     let receiver_ty = input_types.first().cloned().unwrap_or_else(|| any_ty(world));
 
-    if demand_overlapping_impl_providers(world, protocol, receiver_ty, uses) {
-        return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
+    if demand_overlapping_impl_providers(world, protocol, receiver_ty, call.uses) {
+        return Ok((
+            CallSiteResolution::Unresolved,
+            Vec::new(),
+            CallReturn::awaited(call.uses),
+        ));
     }
 
     let mut matches = Vec::new();
@@ -2794,7 +2896,7 @@ fn resolve_protocol_call(
         let mut target_reads = Vec::new();
         let target_ty = world.module_impl_target_ty(target, &mut target_reads);
         for read in target_reads {
-            uses.read(read);
+            call.uses.read(read);
         }
         if !protocol_receiver_target_overlaps(world, receiver_ty, target_ty) {
             continue;
@@ -2826,15 +2928,19 @@ fn resolve_protocol_call(
         caller: caller.function,
         span: call_span,
     };
-    if !every_target_ready(world, &matches, origin, uses) {
+    if !every_target_ready(world, &matches, origin, call.uses) {
         // Mirrors the same-pass ask in `resolve_function_call`: a target not
         // yet ready may still have its keying facts settled for the row this
         // call holds, asked here rather than waited for a second run.
         for (selected, overlap) in &matches {
             let held = refine_protocol_target_inputs(world, &input_types, receiver_ty, *overlap);
-            let _ = world.require_call_key_facts(caller.root, selected.function, &held, uses);
+            let _ = world.require_call_key_facts(caller.root, selected.function, &held, call.uses);
         }
-        return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
+        return Ok((
+            CallSiteResolution::Unresolved,
+            Vec::new(),
+            CallReturn::awaited(call.uses),
+        ));
     }
 
     // Every target's keying facts are checked BEFORE any target is resolved:
@@ -2845,11 +2951,15 @@ fn resolve_protocol_call(
         let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, *overlap);
         let caller_owner = world.function_definition(caller.function).0.owner;
         let (refined_inputs, _) =
-            refine_function_call_surface(world, selected.function, refined_inputs, caller_owner, call_span)?;
-        keyed &= world.require_call_key_facts(caller.root, selected.function, &refined_inputs, uses);
+            refine_function_call_surface(world, selected.function, refined_inputs, caller_owner, call_span, None);
+        keyed &= world.require_call_key_facts(caller.root, selected.function, &refined_inputs, call.uses);
     }
     if !keyed {
-        return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
+        return Ok((
+            CallSiteResolution::Unresolved,
+            Vec::new(),
+            CallReturn::awaited(call.uses),
+        ));
     }
 
     // Every target is ready, so resolving one here cannot strand another's
@@ -2860,14 +2970,24 @@ fn resolve_protocol_call(
     for (selected, overlap) in matches {
         let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, overlap);
         let caller_owner = world.function_definition(caller.function).0.owner;
-        let (refined_inputs, applied_contract) =
-            refine_function_call_surface(world, selected.function, refined_inputs, caller_owner, call_span)?;
+        let (refined_inputs, applied_contract) = refine_function_call_surface(
+            world,
+            selected.function,
+            refined_inputs,
+            caller_owner,
+            call_span,
+            Some(call),
+        );
         let contract_return_ty = applied_contract_return(applied_contract);
-        if !world.require_call_key_facts(caller.root, selected.function, &refined_inputs, uses) {
-            return Ok((CallSiteResolution::Unresolved, Vec::new(), CallReturn::awaited(uses)));
+        if !world.require_call_key_facts(caller.root, selected.function, &refined_inputs, call.uses) {
+            return Ok((
+                CallSiteResolution::Unresolved,
+                Vec::new(),
+                CallReturn::awaited(call.uses),
+            ));
         }
         let (activation, observed_return) =
-            prepare_function_call(world, uses, caller, selected.function, &refined_inputs);
+            prepare_function_call(world, call.uses, caller, selected.function, &refined_inputs);
         let target_return = refine_call_return(world, observed_return, contract_return_ty);
         call_return = join_call_return(world, call_return, target_return);
         targets.push(call_target_summary(
@@ -3006,7 +3126,7 @@ fn resolve_closure_call(
     callsite: CallSiteId,
     callee_ty: Ty,
     arg_types: Vec<Ty>,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
 ) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
     let key = CallSiteKey {
         activation: caller.clone(),
@@ -3090,7 +3210,7 @@ fn resolve_closure_call(
         let mut inputs = closure.captures;
         inputs.extend(arg_types.iter().copied());
         let (resolution, clause_activations, observed_return) =
-            resolve_function_call(world, tel, caller, function, inputs, callsite.span(), uses)?;
+            resolve_function_call(world, tel, caller, function, inputs, callsite.span(), call)?;
         let clause_return = refine_call_return(world, observed_return, Some(clause.ret));
         call_return = join_call_return(world, call_return, clause_return);
 
@@ -3230,27 +3350,31 @@ fn refine_function_call_surface(
     input_types: Vec<Ty>,
     caller_owner: SourceOwner,
     violation_span: Span,
-) -> Result<RefinedCallSurface, WalkStop> {
+    call: Option<&mut CallResolution>,
+) -> RefinedCallSurface {
     if !world.function_declares_contract(function) {
-        return Ok((input_types, None));
+        return (input_types, None);
     }
     let (contract, types) = world
         .function_contract_and_types_mut(function)
         .expect("a declared contract must be proven present before the call surface is refined");
     let application = contract.apply(types, &input_types);
-    if !application.enforceable_satisfied
+    if let Some(call) = call
+        && !application.enforceable_satisfied
         && function_contract_is_enforced(world, function, caller_owner)
         && spec_violation_is_actionable(world, &input_types)
     {
-        let violation = spec_violation(world, function, &input_types, violation_span);
-        return Err(WalkStop::Refused(Box::new(violation)));
+        call.claims.push(Refusal {
+            target: (call.site, function),
+            diagnostic: spec_violation(world, function, &input_types, violation_span),
+        });
     }
     let refined_inputs = instantiate_open_inputs(
         world,
         input_types,
         application.matched_arrows.iter().map(|params| params.as_slice()),
     );
-    Ok((refined_inputs, Some(application)))
+    (refined_inputs, Some(application))
 }
 
 /// The type a contract answered for this call, once its verdict is known. A
@@ -3305,20 +3429,26 @@ fn activation_contract_return(
     function: FunctionId,
     input_types: &[Ty],
     uses: &mut UseCollector,
-) -> Result<Option<Ty>, WalkStop> {
+) -> Option<Ty> {
     let (source, surface) = world.function_definition(function);
     let violation_span = surface.span;
     let caller_owner = source.owner;
     if !require_function_contract(world, function, uses) {
-        return Ok(None);
+        return None;
     }
-    let (_, applied_contract) =
-        refine_function_call_surface(world, function, input_types.to_vec(), caller_owner, violation_span)?;
+    let (_, applied_contract) = refine_function_call_surface(
+        world,
+        function,
+        input_types.to_vec(),
+        caller_owner,
+        violation_span,
+        None,
+    );
     let declared = applied_contract_return(applied_contract);
-    Ok(declared.map(|declared| match surface_reads(world, function) {
+    declared.map(|declared| match surface_reads(world, function) {
         Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
         None => declared,
-    }))
+    })
 }
 
 /// What a `reads:` extern returns for one row of input types: the part of
@@ -3343,8 +3473,8 @@ fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {
 
 /// A map update whose base can be no map at all, by the type the base has.
 /// The verdict on every map update the walk reached, once the walk has seen
-/// every scope that reaches it. An error is loud and stops the compile; a
-/// warning is noted once and the program runs as Elixir would run it.
+/// every scope that reaches it. Errors belong to this activation until the
+/// drive judges its claims. A warning is recorded once.
 fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>) -> Result<(), WalkStop> {
     observed.sort_by_key(|base| {
         (

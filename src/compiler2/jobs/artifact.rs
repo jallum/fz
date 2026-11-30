@@ -22,7 +22,7 @@ use super::super::artifact::{
 };
 use super::super::body::{
     CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
-    LoweredBody, LoweredStep, LoweredTail, ValueId, ValueRole,
+    LoweredBody, LoweredExtern, LoweredStep, LoweredTail, ValueId, ValueRole,
 };
 use super::super::callsite_dispatch::{CallDestinations, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
@@ -1203,8 +1203,8 @@ fn lower_materialized_call_target(
                     root_id,
                     args,
                     &analysis.value_types,
-                    &signature.params,
-                    signature.variadic,
+                    &signature,
+                    callsite.span(),
                 )?)
             } else {
                 None
@@ -1351,12 +1351,12 @@ fn resolve_extern_marshals(
     root_id: RootId,
     args: &[CallArg],
     value_types: &ValueMap<Ty>,
-    fixed_params: &[crate::fz_ir::ExternTy],
-    variadic: bool,
+    signature: &LoweredExtern,
+    span: Span,
 ) -> Result<Vec<crate::fz_ir::ExternTy>, FatalError> {
-    let fixed = fixed_params.len();
+    let fixed = signature.params.len();
     let actual = args.len();
-    if (!variadic && actual != fixed) || (variadic && actual < fixed) {
+    if (!signature.variadic && actual != fixed) || (signature.variadic && actual < fixed) {
         return Err(incomplete_semantic_plan(
             tel,
             root_id,
@@ -1367,7 +1367,7 @@ fn resolve_extern_marshals(
     let mut marshals = Vec::with_capacity(actual);
     for (index, arg) in args.iter().enumerate() {
         if index < fixed {
-            let expected = fixed_params[index];
+            let expected = signature.params[index];
             if let Some(ascription) = &arg.ascription {
                 let ascribed = parse_extern_ascription(world, tel, root_id, ascription)?;
                 if ascribed != expected {
@@ -1390,7 +1390,7 @@ fn resolve_extern_marshals(
         if let Some(ascription) = &arg.ascription {
             let ascribed = parse_extern_ascription(world, tel, root_id, ascription)?;
             if ascribed == crate::fz_ir::ExternTy::F64 {
-                return Err(refuse_float_variadic_marshal(tel, root_id));
+                return Err(refuse_float_variadic_marshal(tel, span));
             }
             marshals.push(ascribed);
             continue;
@@ -1403,7 +1403,7 @@ fn resolve_extern_marshals(
                 format!("missing settled type for extern argument value {}", arg.value.as_u32()),
             ));
         };
-        marshals.push(resolve_auto_variadic_marshal(world, tel, root_id, arg_ty)?);
+        marshals.push(resolve_auto_variadic_marshal(world, tel, root_id, arg_ty, span)?);
     }
 
     Ok(marshals)
@@ -1442,12 +1442,13 @@ fn resolve_auto_variadic_marshal(
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     arg_ty: Ty,
+    span: Span,
 ) -> Result<crate::fz_ir::ExternTy, FatalError> {
     if world.types().is_integer(&arg_ty) {
         return Ok(crate::fz_ir::ExternTy::I64);
     }
     if world.types().is_floating(&arg_ty) {
-        return Err(refuse_float_variadic_marshal(tel, root_id));
+        return Err(refuse_float_variadic_marshal(tel, span));
     }
     let str_ty = world.types_mut().bitstring();
     if world.types().is_subtype(&arg_ty, &str_ty) {
@@ -1776,11 +1777,14 @@ fn call_reaches_no_target(
 /// The call a backend generates for a variadic function lists its variadic
 /// values as ordinary integer parameters; a float would additionally need the
 /// x86-64 vector-register count that such a call has no way to set.
-fn refuse_float_variadic_marshal(tel: &impl crate::telemetry::Telemetry, root_id: RootId) -> FatalError {
-    incomplete_semantic_plan(
+fn refuse_float_variadic_marshal(tel: &impl crate::telemetry::Telemetry, span: Span) -> FatalError {
+    emit_job_diagnostic(
         tel,
-        root_id,
-        "a variadic extern argument must be an integer or pointer value, not a float",
+        Diagnostic::error(
+            codes::SPEC_VIOLATION,
+            "a variadic extern argument must be an integer or pointer value, not a float",
+            span,
+        ),
     )
 }
 

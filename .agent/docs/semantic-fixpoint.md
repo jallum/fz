@@ -115,9 +115,13 @@ reaches by several paths -- `other` after `%{b: b}` is reached by non-maps and b
 maps without `:b`, one reachability input per path -- is analyzed once per path
 and judged over all of them: a call whose callee's `@spec` refuses it is a
 `spec/violation` only when every path refuses it, since the clause body serves
-every path at once. Any other error ends the walk at once. The walk carries a
-refusal as `WalkStop::Refused` and `analyze_activation` emits each diagnostic
-once, at the job boundary. Within one row's walk,
+every path at once. A rejected call still contributes its real target and return dependencies.
+This lets later evidence widen the caller even if the provisional rejection
+occurred inside a helper. The analysis records claims alongside cached entry
+answers and replaces them on each run. After the drive settles, it reports
+a contract fault only when the root still reaches the call and every target
+of the dispatch rejects the arguments or leads to a proven fault. A helper
+with both admitting and rejecting specializations can therefore still run. Within one row's walk,
 every control-flow entry is visited once per distinct delivered scope: an
 `if`/`case`/`cond`/`with` construct's shared resume entry answers once for
 each scope an arm reaches it with, not once per arriving arm, because every

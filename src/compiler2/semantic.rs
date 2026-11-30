@@ -25,6 +25,14 @@ pub struct CallSiteKey {
     pub callsite: CallSiteId,
 }
 
+/// The call target whose contract rejected the observed arguments and the
+/// resulting diagnostic. The observing activation owns the claim.
+#[derive(Debug, Clone)]
+pub(crate) struct Refusal {
+    pub(crate) target: (CallSiteId, FunctionId),
+    pub(crate) diagnostic: crate::diag::Diagnostic,
+}
+
 /// What one callsite the semantic walk REACHED knows about its targets.
 ///
 /// Three answers, three representations. The fact's ABSENCE says the call
@@ -1770,6 +1778,12 @@ impl ActivationSlot {
 }
 
 impl CallSiteMap {
+    pub(crate) fn resolved_sites(&self) -> impl Iterator<Item = (&CallSiteKey, &CallSiteSummary)> {
+        self.slots
+            .iter()
+            .filter_map(|(key, resolution)| Some((key, resolution.resolved()?)))
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

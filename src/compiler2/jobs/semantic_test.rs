@@ -996,48 +996,51 @@ fn a_closure_column_does_not_stop_a_spec_violation_from_being_diagnosed() {
     );
 }
 
-fn refusal() -> WalkStop {
-    WalkStop::Refused(Box::new(Diagnostic::error(
-        codes::SPEC_VIOLATION,
-        "spec".to_string(),
-        crate::source::Span::DUMMY,
-    )))
+fn violation() -> Diagnostic {
+    Diagnostic::error(codes::SPEC_VIOLATION, "spec".to_string(), crate::source::Span::DUMMY)
 }
 
 /// Runs `analyze_paths` over one path per entry of `verdicts`: `true` is a path
-/// the callee's spec refuses, `false` one it admits.
-fn judge_paths(verdicts: &[bool]) -> Result<Option<Ty>, WalkStop> {
+/// the callee's spec refuses and so claims a fault, `false` one it admits.
+/// Answers how many claims the clause stands behind.
+fn claims_over_paths(verdicts: &[bool]) -> usize {
     let mut world = World::new();
     let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
     let mut walk = SemanticWalk::new(&mut uses);
     let paths = vec![Vec::new(); verdicts.len()];
     let mut verdicts = verdicts.iter().copied();
-    analyze_paths(&mut world, &mut walk, paths, |_, _, _| match verdicts.next() {
-        Some(true) => Err(refusal()),
-        _ => Ok(None),
+    analyze_paths(&mut world, &mut walk, paths, |_, walk, _| {
+        if verdicts.next() == Some(true) {
+            walk.claims.push(Refusal {
+                target: (CallSiteId::new(0, crate::source::Span::DUMMY), function),
+                diagnostic: violation(),
+            });
+        }
+        Ok(None)
     })
+    .expect("a claim does not stop the walk");
+    walk.claims.selected.len()
 }
 
 #[test]
-fn a_call_refused_on_only_one_path_into_a_clause_is_not_refused() {
-    assert!(
-        judge_paths(&[true, false]).is_ok(),
+fn a_call_refused_on_only_one_path_into_a_clause_claims_nothing() {
+    assert_eq!(
+        claims_over_paths(&[true, false]),
+        0,
         "a path that admits the call keeps the clause"
     );
-    assert!(
-        judge_paths(&[false, true]).is_ok(),
+    assert_eq!(
+        claims_over_paths(&[false, true]),
+        0,
         "the order of the paths does not matter"
     );
 }
 
 #[test]
-fn a_call_refused_on_every_path_into_a_clause_is_refused() {
-    assert!(matches!(judge_paths(&[true, true]), Err(WalkStop::Refused(_))));
-    assert!(
-        matches!(judge_paths(&[true]), Err(WalkStop::Refused(_))),
-        "a lone path is judged alone"
-    );
+fn a_call_refused_on_every_path_into_a_clause_is_claimed() {
+    assert_eq!(claims_over_paths(&[true, true]), 2);
+    assert_eq!(claims_over_paths(&[true]), 1, "a lone path is judged alone");
 }
 
 #[test]
@@ -1053,7 +1056,7 @@ fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_
         if seen == 1 {
             Ok(None)
         } else {
-            Err(WalkStop::Failed(Vec::new()))
+            Err(WalkStop::failed(violation()))
         }
     });
     assert!(matches!(verdict, Err(WalkStop::Failed(_))));
