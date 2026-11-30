@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T03:05:05Z",
+  "description": "Owner: Optimize. Step of fz-nml.9.5 (proposal page https://claude.ai/artifact/SwG5kVVxUsKc1hq9Mw1Y2B, approved by the user 'approved; proceed' with option A (pinned_abi matcher entry) and P1 (projector as an IR function), relayed by Optimize 2026-11-29). The user also directed: predict the machine code before generating it; each step's PR carries the predicted assembler and the diff against it. Fixtures from the fz-sc8 block 02280-02299 (first use adds its row to fixtures.md). Pins only down. Step 3, blocked by step 2. The projector becomes an IR function (P1). The rest of receive.rs goes. P2 (folding the projector into the clause body) would be its own probed ticket, not this one. Done when: receive.rs is deleted, gates green, no pin rises, 9.5's removal ledger is met.",
+  "id": "fz-nml.9.5.4",
+  "labels": [],
+  "parent": "fz-nml.9.5",
+  "priority": 2,
+  "status": "open",
+  "title": "A receive projector is an IR function; receive.rs goes",
+  "type": "task",
+  "updated_at": "2026-11-30T03:05:05Z"
+}
