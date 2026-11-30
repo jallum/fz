@@ -1,0 +1,66 @@
+diff --git a/crates/fz-engine/src/groups.rs b/crates/fz-engine/src/groups.rs
+index ba009af8c..e61450822 100644
+--- a/crates/fz-engine/src/groups.rs
++++ b/crates/fz-engine/src/groups.rs
+@@ -167,17 +167,21 @@ impl<J: Clone + Eq + Hash> Groups<J> {
+         starts: &'a [J],
+         to: &J,
+         waits_for: impl Fn(&J) -> &'a StandingWaits<F, J>,
+-    ) -> Option<Vec<J>> {
+-        let mut pending: Vec<(&'a J, Option<usize>)> = starts.iter().map(|start| (start, None)).collect();
+-        let mut expanded: Vec<(&'a J, Option<usize>)> = Vec::new();
++    ) -> Option<Vec<J>>
++    where
++        J: std::fmt::Debug,
++    {
++        // SCRATCH (nd60): every job on ANY wait path from starts to `to`, in a canonical order.
++        let mut pending: Vec<&'a J> = starts.iter().collect();
+         let mut seen: HashSet<&'a J> = HashSet::default();
+-        while let Some((job, via)) = pending.pop() {
++        let mut edges: Vec<(&'a J, &'a J)> = Vec::new();
++        let mut expanded: Vec<&'a J> = Vec::new();
++        while let Some(job) = pending.pop() {
+             let waits = waits_for(job);
+             if waits.is_empty() || !seen.insert(job) {
+                 continue;
+             }
+-            let at = expanded.len();
+-            expanded.push((job, via));
++            expanded.push(job);
+             let job_group = self.of.get(job);
+             for producer in waits.producers() {
+                 let producer_group = self.of.get(producer);
+@@ -186,14 +190,29 @@ impl<J: Clone + Eq + Hash> Groups<J> {
+                     _ => std::slice::from_ref(producer),
+                 };
+                 for next in entered {
+-                    if next == to {
+-                        return Some(path_to_start(&expanded, at));
++                    edges.push((job, next));
++                    if next != to {
++                        pending.push(next);
+                     }
+-                    pending.push((next, Some(at)));
+                 }
+             }
+         }
+-        None
++        let mut reaches: HashSet<&'a J> = HashSet::default();
++        let mut grew = true;
++        while grew {
++            grew = false;
++            for (u, v) in &edges {
++                if (*v == to || reaches.contains(v)) && reaches.insert(*u) {
++                    grew = true;
++                }
++            }
++        }
++        if reaches.is_empty() {
++            return None;
++        }
++        let mut path: Vec<J> = expanded.into_iter().filter(|j| reaches.contains(j)).cloned().collect();
++        path.sort_by_key(|j| format!("{j:?}"));
++        Some(path)
+     }
+ 
+     fn members(&self, group: &GroupId) -> &[J] {
