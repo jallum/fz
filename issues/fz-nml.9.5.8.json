@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-nml.9.5.7"
+  ],
   "blocks": [],
   "created": "2026-11-30T14:14:13Z",
   "description": "From: Optimize (relayed by the Coordinator 2026-11-30). A guard comparison and joined type conditions lower to cmp/ccmp/branch, not cset/and/tst plus a three-way verdict re-compared (also marks the non-integer ordering block cold). Target: matcher -16. Blocked by fz-nml.9.5.7 (same code region; order chosen to keep diffs separable).\n\nDone when: the PR carries the hand-written target sequence first and the measured diff against it; a test fails before and passes after; workspace gate green. Owner: Optimize.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A test's answer is a branch, not a value",
   "type": "task",
-  "updated_at": "2026-11-30T14:14:13Z"
+  "updated_at": "2026-11-30T14:14:15Z"
 }
