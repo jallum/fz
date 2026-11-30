@@ -4,14 +4,16 @@
   "blocks": [
     "fz-9zq.50"
   ],
+  "closed_at": "2026-11-30T01:55:27Z",
+  "close_reason": "Merged (#1185)",
   "created": "2026-11-29T18:43:40Z",
   "description": "Found by fz-engine in an aftermath check during the fz-9zq.50 probe.\n\nObserved: a DeriveTypeDef job waits on Current(ModuleDefined(M)). That wait is already met at a silent drain, yet the job is never queued. This happens 5 times, in expected-error fixtures 00148, 01383 and 01720. Their outputs are right only because the drive already fails on an unknown type, which hides the missed wake.\n\nData: fz-probes/zq50/drain/.\n\nDone when: the job is woken, or the reason it may stay asleep is named in code. Either way, the check \"no satisfied, asleep job at drain\" holds across the whole corpus. That check is the debug assertion fz-9zq.50 wants.\n\nOwner: fz-engine.",
   "id": "fz-9zq.57",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A job whose standing wait is already met is woken",
   "type": "bug",
-  "updated_at": "2026-11-29T18:43:41Z"
+  "updated_at": "2026-11-30T01:55:27Z"
 }
