@@ -223,8 +223,14 @@ impl TaggedRefArch {
 }
 
 /// A ref word is `address | kind << tag_shift | literal bit`. The kind field is
-/// `TAG_BITS` wide; the literal bit sits `LITERAL_BIT_OFFSET` above its base,
-/// clear of the list link's alias bit one position below it.
+/// `TAG_BITS` wide.
+///
+/// The literal bit sits where the hardware does not ignore it, so a word that
+/// still carries it faults when it is dereferenced. arm64's Top Byte Ignore
+/// hides bits 63..56, the kind, so the bit is just below the kind (bit 55) and
+/// the address mask is the 55 bits under it. x86_64 faults on non-canonical
+/// addresses, so the bit is above the kind (bit 62). A step that skips the
+/// address mask therefore fails on a developer's machine as it does on CI.
 ///
 /// The literal bit lives in the ADDRESS: a payload word that stores an object's
 /// address (a struct field, closure capture, map key or value, list head) has
@@ -235,19 +241,18 @@ impl TaggedRefArch {
 /// so is the payload of a literal struct's integer, float or reference field.
 /// Nothing else sets it: `[]` is the list kind with a null address and never
 /// carries the bit.
-const LITERAL_BIT_OFFSET: u8 = TAG_BITS as u8 + 1;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnyValueRefPacking {
     tag_shift: u8,
+    literal_shift: u8,
     address_mask: u64,
 }
 
 impl AnyValueRefPacking {
     pub const fn for_arch(arch: TaggedRefArch) -> Self {
         match arch {
-            TaggedRefArch::Arm64Tbi => Self::new(56),
-            TaggedRefArch::X86_64Canonical57 => Self::new(57),
+            TaggedRefArch::Arm64Tbi => Self::new(56, 55),
+            TaggedRefArch::X86_64Canonical57 => Self::new(57, 62),
         }
     }
 
@@ -255,10 +260,16 @@ impl AnyValueRefPacking {
         Self::for_arch(TaggedRefArch::current())
     }
 
-    const fn new(tag_shift: u8) -> Self {
+    const fn new(tag_shift: u8, literal_shift: u8) -> Self {
+        let address_bits = if tag_shift < literal_shift {
+            tag_shift
+        } else {
+            literal_shift
+        };
         Self {
             tag_shift,
-            address_mask: (1u64 << tag_shift) - 1,
+            literal_shift,
+            address_mask: (1u64 << address_bits) - 1,
         }
     }
 
@@ -273,7 +284,7 @@ impl AnyValueRefPacking {
 
     /// The one bit that says the address names read-only program data.
     pub const fn literal_bit(self) -> u64 {
-        1 << (self.tag_shift + LITERAL_BIT_OFFSET)
+        1 << self.literal_shift
     }
 
     /// The bits an address word keeps: the raw address and the literal bit.
@@ -298,8 +309,25 @@ impl AnyValueRefPacking {
         }
     }
 
+    /// Whether the literal bit sits above the kind field, so reading the kind
+    /// must drop it. Below the kind, the shift that brings the kind down
+    /// already discards it.
+    pub const fn literal_bit_above_kind(self) -> bool {
+        self.literal_shift > self.tag_shift
+    }
+
+    /// The kind field of `word`, in the low bits.
+    pub const fn kind_field(self, word: u64) -> u64 {
+        let word = if self.literal_bit_above_kind() {
+            word & !self.literal_bit()
+        } else {
+            word
+        };
+        word >> self.tag_shift
+    }
+
     pub fn tag(self, value: AnyValueRef) -> Result<ValueKind, AnyValueRefError> {
-        let field = ((value.word & !self.literal_bit()) >> self.tag_shift) as u8;
+        let field = self.kind_field(value.word) as u8;
         ValueKind::new(field).ok_or(AnyValueRefError::UnknownTag(field))
     }
 
@@ -376,7 +404,8 @@ impl AnyValueRef {
             .expect("AnyValueRef contains a valid tag")
     }
 
-    pub(crate) fn cleared_addr(self) -> *mut u8 {
+    /// The address this ref names, with kind and literal bit dropped.
+    pub fn addr(self) -> *mut u8 {
         AnyValueRefPacking::current().address(self) as *mut u8
     }
 
@@ -391,10 +420,6 @@ impl AnyValueRef {
         Self {
             word: self.word | AnyValueRefPacking::current().literal_bit(),
         }
-    }
-
-    pub fn storage_addr(self) -> *mut u8 {
-        self.cleared_addr()
     }
 
     pub fn storage_raw(self) -> Result<u64, AnyValueRefError> {
@@ -425,30 +450,30 @@ impl AnyValueRef {
     }
 
     pub fn is_empty_list(self) -> bool {
-        self.tag() == ValueKind::LIST && self.cleared_addr().is_null()
+        self.tag() == ValueKind::LIST && self.addr().is_null()
     }
 
     pub fn load_int(self) -> Result<i64, AnyValueRefError> {
         self.expect_tag(ValueKind::INT)?;
-        Ok(unsafe { ptr::read(self.cleared_addr() as *const i64) })
+        Ok(unsafe { ptr::read(self.addr() as *const i64) })
     }
 
     pub fn load_opaque_word(self, kind: ValueKind) -> Result<u64, AnyValueRefError> {
         self.expect_tag(kind)?;
         if kind == ValueKind::PID {
-            return Ok(self.cleared_addr() as u64);
+            return Ok(self.addr() as u64);
         }
-        Ok(unsafe { ptr::read(self.cleared_addr() as *const u64) })
+        Ok(unsafe { ptr::read(self.addr() as *const u64) })
     }
 
     pub fn load_float(self) -> Result<f64, AnyValueRefError> {
         self.expect_tag(ValueKind::FLOAT)?;
-        Ok(f64::from_bits(unsafe { ptr::read(self.cleared_addr() as *const u64) }))
+        Ok(f64::from_bits(unsafe { ptr::read(self.addr() as *const u64) }))
     }
 
     pub fn load_atom(self) -> Result<u64, AnyValueRefError> {
         self.expect_tag(ValueKind::ATOM)?;
-        Ok(self.cleared_addr() as u64)
+        Ok(self.addr() as u64)
     }
 
     pub fn heap_addr(self, expected: ValueKind) -> Result<*mut u8, AnyValueRefError> {
@@ -456,7 +481,7 @@ impl AnyValueRef {
             return Err(AnyValueRefError::ExpectedHeapObjectTag(expected));
         }
         self.expect_tag(expected)?;
-        Ok(self.cleared_addr())
+        Ok(self.addr())
     }
 
     pub fn list_addr(self) -> Result<*mut u8, AnyValueRefError> {
@@ -632,7 +657,7 @@ impl AnyValue {
 
     pub fn heap_addr(self) -> Option<*mut u8> {
         match self {
-            Self::HeapRef(value) => Some(value.storage_addr()),
+            Self::HeapRef(value) => Some(value.addr()),
             _ => None,
         }
     }
@@ -1196,7 +1221,7 @@ pub fn heap_kind_from_tagged(bits: u64) -> Option<ValueKind> {
 /// The address a heap object word carries.
 #[inline]
 pub fn heap_word_addr(bits: u64) -> *mut u8 {
-    (bits & AnyValueRefPacking::current().address_mask()) as *mut u8
+    AnyValueRefPacking::current().raw_address(bits) as *mut u8
 }
 
 #[inline]

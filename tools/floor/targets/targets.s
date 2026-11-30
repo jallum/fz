@@ -14,7 +14,7 @@
 // except heap exhaustion, where it resets hp to stand in for a collection.
 
 .set VIEW_BIT, 57
-.set ADDR, 0x00ffffffffffffff
+.set ADDR, 0x007fffffffffffff
 
 .macro HEAD
     mov x4, #0
@@ -580,7 +580,7 @@ _t_match_sum:
     TAIL
 
 // ---- 12: map_size(m), m known to be a map or a struct ----------------------------------------
-// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3, so bit 56 alone
+// A map reference is [kind 2][literal bit 55][address]; a struct's kind is 3, so bit 56 alone
 // tells them apart. A flat map's first word is `count << 4` with bits 62 and 63 clear; a trie
 // node sets bit 62 and an unpublished map destination sets bit 63. A struct's first word holds
 // the entry count of the struct read as a map in bits 6-18, the allocated words in bits 19-31

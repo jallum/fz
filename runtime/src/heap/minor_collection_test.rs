@@ -1378,7 +1378,7 @@ fn a_young_unshared_cell_is_rewritten_in_place_after_a_collection() {
 
 /// The bytes of `root`'s object up to its last payload byte.
 fn object_bytes(root: AnyValueRef, len: usize) -> Vec<u8> {
-    unsafe { std::slice::from_raw_parts(root.storage_addr() as *const u8, len) }.to_vec()
+    unsafe { std::slice::from_raw_parts(root.addr() as *const u8, len) }.to_vec()
 }
 
 #[test]
@@ -1404,11 +1404,11 @@ fn a_copy_holds_every_byte_of_its_object_at_each_size() {
     let before: Vec<(usize, Vec<u8>)> = roots
         .iter()
         .zip(&lens)
-        .map(|(root, &len)| (root.storage_addr() as usize, object_bytes(*root, 8 + len)))
+        .map(|(root, &len)| (root.addr() as usize, object_bytes(*root, 8 + len)))
         .collect();
     heap.collect_stats(&mut roots[..]);
     for ((root, &len), (from, bytes)) in roots.iter().zip(&lens).zip(&before) {
-        assert_ne!(root.storage_addr() as usize, *from, "a {len}-byte bitstring moved");
+        assert_ne!(root.addr() as usize, *from, "a {len}-byte bitstring moved");
         assert_eq!(
             &object_bytes(*root, 8 + len),
             bytes,
@@ -1485,7 +1485,7 @@ fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
         stats.scanned_objects, 2,
         "only the tuple holding a list, and the list's cell, are scanned"
     );
-    let flat_tuple = roots[0].storage_addr();
+    let flat_tuple = roots[0].addr();
     assert_eq!(heap.read_field_slot(flat_tuple, 0), AnyValue::int(1));
     assert_eq!(heap.read_field_slot(flat_tuple, 8), AnyValue::int(2));
     assert_eq!(

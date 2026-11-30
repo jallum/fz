@@ -279,7 +279,7 @@ impl ClosureRef {
     pub fn new(closure: AnyValueRef) -> Self {
         closure.closure_addr().expect("a runnable closure is a closure ref");
         assert!(
-            !closure.is_empty_list() && !closure.storage_addr().is_null(),
+            !closure.is_empty_list() && !closure.addr().is_null(),
             "a runnable closure is not null"
         );
         Self(NonZeroU64::new(closure.raw_word()).expect("a closure ref word is not zero"))

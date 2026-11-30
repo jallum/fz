@@ -51,7 +51,7 @@ impl HeapView {
             return false;
         };
         let literal = value_ref.is_literal();
-        self.assert_classified(value_ref.storage_addr(), literal);
+        self.assert_classified(value_ref.addr(), literal);
         literal
     }
 
@@ -229,7 +229,7 @@ pub fn deep_copy_any_value_ref(value: AnyValueRef, src_heap: &HeapView, dst_heap
         ValueKind::NULL => value,
         tag if tag.is_immediate() => value,
         tag if tag.is_boxed_scalar() => {
-            let src = value.storage_addr();
+            let src = value.addr();
             let dst = dst_heap.alloc_at(RuntimeAllocSite::ScalarBoxCopy, 8);
             unsafe {
                 write(dst as *mut u64, read(src as *const u64));

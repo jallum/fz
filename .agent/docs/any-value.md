@@ -577,14 +577,21 @@ compiler2 CLIF dumps aligned with the runtime packing model.
 
 A *literal* is an object the program carries in read-only data rather than on a
 heap: a static struct (`.fz_static_struct_*`), a static map (`.fz_static_map_*`), a static closure, a halt
-continuation, a short binary literal. Every reference to a literal has one bit set
-above the kind field of its address word: `1 << (tag_shift + 5)`, bit 61 on
-arm64 and bit 62 on x86_64, owned by `AnyValueRefPacking`
-(`literal_bit`, `is_literal`, `raw_address`, `payload_mask`). The bit sits in the
+continuation, a short binary literal. Every reference to a literal has one bit
+set in its address word, owned by `AnyValueRefPacking` (`literal_bit`,
+`is_literal`, `raw_address`, `payload_mask`): bit 55 on arm64, just below the
+kind field, and bit 62 on x86_64, above it. The position is chosen so the
+hardware does not ignore it. arm64's Top Byte Ignore hides bits 63..56, which
+hold the kind, so bit 55 stays part of the address and a word that still carries
+it faults when dereferenced; on x86_64 bit 62 is non-canonical and faults the
+same way. A dereference that skips the address mask therefore fails on both
+architectures, not only on x86_64. The bit sits in the
 *address* word, so the same position holds in the ref word, a struct field or
 closure capture payload, a map key or value payload, a list head payload and a
 list link's tail. `ValueKind`, kind bytes and the map key/value kind byte are
-unchanged, and `AnyValueRef::tag()` ignores the bit.
+unchanged, and `AnyValueRef::tag()` ignores the bit: on arm64 the shift that
+brings the kind down discards it, and on x86_64 `AnyValueRefPacking::kind_field`
+clears it first (`literal_bit_above_kind`).
 
 The empty list never carries the bit: a literal is marked only on a non-null
 address, and `[]` is the null address. So `AnyValueRef::empty_list().raw_word()`
@@ -613,8 +620,8 @@ addend is the bit), and an int or float field read from a literal struct
 carries, and an atom field is its id, which names no object and carries no
 bit). Fresh heap allocations never set it. Anything that dereferences,
 compares identity, hashes or keys on an address reads it through
-`AnyValueRefPacking::raw_address` (`AnyValue::heap_addr`, `storage_addr`,
-`AnyValueRef::*_addr`), so a literal and its raw address agree; code that
+`AnyValueRefPacking::raw_address` (`AnyValue::heap_addr`,
+`AnyValueRef::addr`, `heap_word_addr`, `AnyValueRef::*_addr`), so a literal and its raw address agree; code that
 re-packs an address must carry the bit (`AnyValueRef::literal`) or it names a
 heap object that is not there.
 

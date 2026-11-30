@@ -84,7 +84,7 @@ impl<'a> Tracer<'a> {
             "a root is a value; a destination names only a slot"
         );
         if kind.is_boxed_scalar() {
-            let p = root.storage_addr();
+            let p = root.addr();
             if self.from_space.moves(self.heap, p, root.is_literal()) {
                 let copy = self.copy_scalar_box(p);
                 *root = AnyValueRef::from_scalar_slot(kind, copy as *const u64).expect("forwarded scalar root ref");
