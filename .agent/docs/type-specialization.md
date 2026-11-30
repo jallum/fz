@@ -540,6 +540,13 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
   joins the ancestor's body, a part of the child that is not inside stays
   beside the back edge, and `Types::solve_equations` commits the result. A fold
   that changes nothing answers `None`.
+- When a list element folds, the walk has compared one element slot across all
+  positive list alternatives. The rebuilt equation shares that slot across
+  their terminators. For instance, if the alternatives ended in `:x` and
+  `:y`, the folded family admits the joined element at either ending. This
+  widening applies during recursive growth. Ordinary tail projection keeps
+  those alternatives correlated, and a clause with an exclusion keeps its
+  separate constraints during the fold.
 - A slot that holds a flat recursive member its own equation has outgrown
   REOPENS: the live value mentions the member, adds no head the member lacks,
   and no recursive type is nested inside the member. The slot becomes an

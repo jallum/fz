@@ -256,7 +256,7 @@ fn plain_sig<T>(clause: &Conj<T>) -> Option<&T> {
 
 /// Every clause's one positive sig, or `None` as soon as a clause carries
 /// anything else.
-fn plain_sigs<'a, T>(clauses: impl IntoIterator<Item = &'a Conj<T>>) -> Option<Vec<&'a T>> {
+pub(super) fn plain_sigs<'a, T>(clauses: impl IntoIterator<Item = &'a Conj<T>>) -> Option<Vec<&'a T>> {
     clauses.into_iter().map(plain_sig).collect()
 }
 

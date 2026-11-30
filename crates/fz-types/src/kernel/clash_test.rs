@@ -467,3 +467,33 @@ fn a_leaf_only_widening_inside_a_list_that_an_ancestor_holds_folds() {
         t.display(&new)
     );
 }
+
+#[test]
+fn a_recursive_list_element_has_one_equation_across_its_alternative_ends() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let (x, y) = (t.atom_lit("x"), t.atom_lit("y"));
+    let left = t.cons(int, x);
+    let right = t.cons(int, y);
+    let lists = t.union(left, right);
+    let scalars = t.union(int, binary);
+    let old = t.union(scalars, lists);
+
+    let left = t.cons(old, x);
+    let right = t.cons(scalars, y);
+    let lists = t.union(left, right);
+    let grown = t.union(scalars, lists);
+    let folded = t.clash_fold(old, grown).expect("the element recurs at the list slot");
+    assert!(
+        t.is_subtype(&grown, &folded),
+        "folding must cover all the observed lists"
+    );
+    assert_eq!(
+        t.descr(&folded).lists.len(),
+        1,
+        "the recursive slot is shared across both terminators"
+    );
+    let expected_ends = t.union(x, y);
+    let ends = t.list_terminator_type(&folded);
+    assert!(t.is_equivalent(&ends, &expected_ends));
+}
