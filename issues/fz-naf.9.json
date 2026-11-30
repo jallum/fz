@@ -13,11 +13,15 @@
     {
       "text": "Release replay, five alternating runs per build: 0.774 -\u003e 0.661 s median user CPU, golden matched every run. Reproduce at 71de72135 with fz61-success-baseline.patch, cargo build --release --bin fz2, FZ_P61=merge target/release/fz2 interp fixtures/01972*.fz; then add fz61-success-optimized.patch and repeat. Original whole-run CPU profile in archive is from the initial merge-only probe before replaying #1245-47. fz-naf.3.2 tracks the post-fix profile and next hypothesis.",
       "timestamp": "2026-11-30T23:51:40Z"
+    },
+    {
+      "text": "Repeat on a quieter host, nine alternating release runs per arm, all outputs exact: median wall 626 -\u003e 566 ms, median user CPU 617 -\u003e 558 ms, per-arm user CPU ranges 606-625 and 553-567 ms. Matches the direction of the first five-run comparison; use this tighter series for the effect size.",
+      "timestamp": "2026-11-30T23:54:22Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "Tuple widening tests only the values added to a rectangle",
   "type": "task",
-  "updated_at": "2026-11-30T23:52:45Z"
+  "updated_at": "2026-11-30T23:54:22Z"
 }
