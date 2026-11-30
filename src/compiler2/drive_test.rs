@@ -9050,7 +9050,7 @@ fn condition_guarding_call(clif: &str, function: &str) -> String {
         .rev()
         .find_map(|line| {
             let name = line.trim_start();
-            name.starts_with("block").then(|| name.split(['(', ':']).next())?
+            name.starts_with("block").then(|| name.split(['(', ':', ' ']).next())?
         })
         .expect("the call is in a block");
     let is_target = |token: &str| token.trim_matches(|c| c == ',' || c == ' ') == block;

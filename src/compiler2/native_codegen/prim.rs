@@ -1065,20 +1065,14 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
         Prim::FloatIsFinite(value) => {
             let value = body.as_raw_f64(var_env, value.0);
             let finite = float_is_finite(body.b, value);
-            if body.cache.uses.branch_only.contains(dest_var) {
-                return Ok(LowerOut::Condition(finite));
-            }
-            LowerOut::Strict(strict_bool(body.b, finite))
+            body.answer(dest_var, finite)
         }
         Prim::BitFieldFits { pos, bit_len, field } => {
             let pos = body.as_raw_i64(var_env, pos.0);
             let bit_len = body.as_raw_i64(var_env, bit_len.0);
             let field = operand_field(body, var_env, field);
             let fits = field_fits(body.b, pos, bit_len, &field);
-            if body.cache.uses.branch_only.contains(dest_var) {
-                return Ok(LowerOut::Condition(fits));
-            }
-            LowerOut::Strict(strict_bool(body.b, fits))
+            body.answer(dest_var, fits)
         }
         Prim::BitFieldNext { pos, field } => {
             let pos = body.as_raw_i64(var_env, pos.0);
@@ -1422,10 +1416,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
                 let truthy = body.value_truthy(xv);
                 let zero = body.b.ins().iconst(types::I8, 0);
                 let inv = body.b.ins().icmp(IntCC::Equal, truthy, zero);
-                if body.cache.uses.branch_only.contains(dest_var) {
-                    return Ok(LowerOut::Condition(inv));
-                }
-                Ok(LowerOut::Strict(strict_bool(body.b, inv)))
+                Ok(body.answer(dest_var, inv))
             }
         },
         Prim::MachineCall(..) => Err(CodegenError::new(
@@ -1441,18 +1432,12 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::IsEmptyList(c) => {
             let evidence = list_evidence(t, value_types, *c);
             let cmp = list_flag(body.b, binding_for_var(var_env, c.0), ListQuestion::Empty, evidence);
-            if body.cache.uses.branch_only.contains(dest_var) {
-                return Ok(LowerOut::Condition(cmp));
-            }
-            Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
+            Ok(body.answer(dest_var, cmp))
         }
         Prim::IsListCons(c) => {
             let evidence = list_evidence(t, value_types, *c);
             let cmp = list_flag(body.b, binding_for_var(var_env, c.0), ListQuestion::Cons, evidence);
-            if body.cache.uses.branch_only.contains(dest_var) {
-                return Ok(LowerOut::Condition(cmp));
-            }
-            Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
+            Ok(body.answer(dest_var, cmp))
         }
         Prim::PopHandler => {
             closure::pop_handler_record(body);
@@ -1469,10 +1454,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         }
         Prim::StructKeyHeld { base, module, field } => {
             let held = lower_struct_key_held(body, env, var_env, *base, module, field)?;
-            if body.cache.uses.branch_only.contains(dest_var) {
-                return Ok(LowerOut::Condition(held));
-            }
-            Ok(LowerOut::Strict(strict_bool(body.b, held)))
+            Ok(body.answer(dest_var, held))
         }
         Prim::TupleField(object, index) => {
             let lane = struct_field::lane_of(t, value_types, dest_var);
@@ -1598,25 +1580,14 @@ fn lower_runtime_type_predicate<M: cranelift_module::Module>(
     dest_var: Var,
 ) -> Result<LowerOut, CodegenError> {
     let value = *var_env.get(&v.0).expect("type-test subject");
+    if let Some(branches) = body.branches_of(dest_var) {
+        let mut emitter = PrimTestEmitter { body, env };
+        emit_runtime_type_branch(&mut emitter, value, predicate, branches.admit, branches.reject)?;
+        return Ok(LowerOut::Branched);
+    }
     let mut emitter = PrimTestEmitter { body, env };
     let flag = emit_runtime_type_flag(&mut emitter, value, predicate)?;
-    if body.cache.uses.branch_only.contains(dest_var) {
-        return Ok(LowerOut::Condition(flag));
-    }
-    Ok(LowerOut::Strict(strict_bool(body.b, flag)))
-}
-
-/// Lower a type test that only feeds its block's `if`: the shared emitter
-/// branches straight to the `if`'s successors.
-pub(super) fn lower_runtime_type_branch<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    env: &CodegenEnv<'_>,
-    var_env: &HashMap<u32, CodegenValue>,
-    test: BranchingTypeTest<'_>,
-) -> Result<(), CodegenError> {
-    let value = *var_env.get(&test.subject.0).expect("type-test subject");
-    let mut emitter = PrimTestEmitter { body, env };
-    emit_runtime_type_branch(&mut emitter, value, test.predicate, test.admit, test.reject)
+    Ok(body.answer(dest_var, flag))
 }
 
 /// The compiled-body door onto the shared runtime-test emitter.
@@ -1997,10 +1968,7 @@ where
     if mixed_numeric {
         let ordering = emit_mixed_numeric_cmp(body, var_env, a, bv, a_is_int);
         let cmp = body.b.ins().icmp_imm_s(int_cc, ordering, 0);
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        return Ok(body.answer(dest_var, cmp));
     }
 
     // Value-disjointness is a MATCHING question: `1.0` never matches `1`, and
@@ -2036,10 +2004,7 @@ where
             let bi = body.b.ins().bitcast(types::I64, MemFlagsData::new(), bf);
             body.b.ins().icmp(int_cc, ai, bi)
         };
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        return Ok(body.answer(dest_var, cmp));
     }
     // Same-kind int: native icmp on raw i64. Must not
     // mix raw and tagged operands — bit-eq is only
@@ -2050,10 +2015,7 @@ where
         let ai = body.as_raw_i64(var_env, a.0);
         let bi = body.as_raw_i64(var_env, bv.0);
         let cmp = body.b.ins().icmp(int_cc, ai, bi);
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        return Ok(body.answer(dest_var, cmp));
     }
     // Two bitstrings are equal when `Bin` says so, under `==` and `===` alike:
     // the comparison is inline unless the bytes must be read.
@@ -2063,10 +2025,7 @@ where
         let which = if is_eq { BinaryCompare::Eq } else { BinaryCompare::Neq };
         let process = body.process_arg();
         let cmp = emit_binary_compare(body, which, &[process, left, right]);
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        return Ok(body.answer(dest_var, cmp));
     }
     if (ty_is_atom(t, value_types, a) && ty_is_atom(t, value_types, bv))
         || (descr_is_nil_or_bool(t, value_types, a) && descr_is_nil_or_bool(t, value_types, bv))
@@ -2075,10 +2034,7 @@ where
         let avp = body.value_raw_atom(binding_for_var(var_env, a.0));
         let bvp = body.value_raw_atom(binding_for_var(var_env, bv.0));
         let same_raw = body.b.ins().icmp(int_cc, avp, bvp);
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(same_raw));
-        }
-        Ok(LowerOut::Strict(strict_bool(body.b, same_raw)))
+        Ok(body.answer(dest_var, same_raw))
     } else if let Some((kind, raw, word, stored_kind)) = raw_scalar_vs_stored(var_env, a, bv)
         .or_else(|| raw_scalar_vs_stored(var_env, bv, a))
         // Under `==` an unboxed int may equal a stored float, which the
@@ -2090,12 +2046,7 @@ where
             .ins()
             .icmp_imm_s(IntCC::Equal, stored_kind, i64::from(kind.tag()));
         let same_word = body.b.ins().icmp(IntCC::Equal, word, raw);
-        let same = body.b.ins().band(same_kind, same_word);
-        let cmp = if is_eq { same } else { body.b.ins().bxor_imm_u(same, 1) };
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
+        Ok(body.answer_both(dest_var, same_kind, same_word, is_eq))
     } else if let Some((kind, raw, dyn_var)) = raw_scalar_vs_dynamic(var_env, a, bv)
         .or_else(|| raw_scalar_vs_dynamic(var_env, bv, a))
         // `fz_value_eq_raw_const` is a kind+payload compare, so it answers
@@ -2117,10 +2068,7 @@ where
         } else {
             body.b.ins().bxor_imm_u(eq_bool, 1)
         };
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
+        Ok(body.answer(dest_var, cmp))
     } else {
         let [a_word, a_kind] = stored_parts(body, binding_for_var(var_env, a.0));
         let [b_word, b_kind] = stored_parts(body, binding_for_var(var_env, bv.0));
@@ -2144,10 +2092,7 @@ where
         } else {
             body.b.ins().bxor_imm_u(eq_bool, 1)
         };
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
+        Ok(body.answer(dest_var, cmp))
     }
 }
 
@@ -2193,10 +2138,7 @@ where
         let right = body.tagged_var(var_env, bv.0);
         let process = body.process_arg();
         let cmp = emit_binary_compare(body, which, &[process, left, right]);
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        return Ok(body.answer(dest_var, cmp));
     }
     let a_is_int = ty_is_int(t, value_types, a);
     if (a_is_int && ty_is_float(t, value_types, bv))
@@ -2204,10 +2146,7 @@ where
     {
         let ordering = emit_mixed_numeric_cmp(body, var_env, a, bv, a_is_int);
         let cmp = body.b.ins().icmp_imm_s(icc, ordering, 0);
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
-        }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        return Ok(body.answer(dest_var, cmp));
     }
     // Typed fast paths: float and int.
     // Safety: the two closures are mutually exclusive — only the
@@ -2264,61 +2203,55 @@ where
             let zero = body.b.ins().iconst(types::I64, 0);
             body.b.ins().icmp(icc, ordering, zero)
         };
-        let cmp = if kind == ValueKind::INT {
-            let is_int = body.value_is_tag(dyn_value, ValueKind::INT);
-            let fast_blk = body.b.create_block();
-            let slow_blk = body.b.create_block();
-            let join_blk = body.b.create_block();
-            body.b.append_block_param(join_blk, types::I8);
-            let no_args: Vec<BlockArg> = Vec::new();
-            body.b.ins().brif(is_int, fast_blk, &no_args, slow_blk, &no_args);
-
-            body.b.switch_to_block(fast_blk);
-            body.b.seal_block(fast_blk);
-            let dyn_int = body.value_raw_int_for_checked_branch(dyn_value);
-            let (left, right) = if swap == 1 { (raw, dyn_int) } else { (dyn_int, raw) };
-            let fast = body.b.ins().icmp(icc, left, right);
-            body.b.ins().jump(join_blk, &[BlockArg::Value(fast)]);
-
-            body.b.switch_to_block(slow_blk);
-            body.b.seal_block(slow_blk);
-            let slow = ordered_slow(body);
-            body.b.ins().jump(join_blk, &[BlockArg::Value(slow)]);
-
-            body.b.switch_to_block(join_blk);
-            body.b.seal_block(join_blk);
-            body.b.block_params(join_blk)[0]
-        } else {
-            ordered_slow(body)
-        };
-        if body.cache.uses.branch_only.contains(dest_var) {
-            return Ok(LowerOut::Condition(cmp));
+        if kind != ValueKind::INT {
+            let cmp = ordered_slow(body);
+            return Ok(body.answer(dest_var, cmp));
         }
-        return Ok(LowerOut::Strict(strict_bool(body.b, cmp)));
+        let is_int = body.value_is_tag(dyn_value, ValueKind::INT);
+        let fast_blk = body.b.create_block();
+        let slow_blk = body.b.create_block();
+        body.b.set_cold_block(slow_blk);
+        let meeting = body.meeting(dest_var);
+        body.b.ins().brif(is_int, fast_blk, &[], slow_blk, &[]);
+
+        body.b.switch_to_block(fast_blk);
+        body.b.seal_block(fast_blk);
+        let dyn_int = body.value_raw_int_for_checked_branch(dyn_value);
+        let (left, right) = if swap == 1 { (raw, dyn_int) } else { (dyn_int, raw) };
+        let fast = body.b.ins().icmp(icc, left, right);
+        body.way_answers(&meeting, fast);
+
+        body.b.switch_to_block(slow_blk);
+        body.b.seal_block(slow_blk);
+        let slow = ordered_slow(body);
+        body.way_answers(&meeting, slow);
+        return Ok(body.met(meeting));
     }
 
-    // Neither side is unboxed, so each carries its own kind. Two integers are
-    // the common case, and comparing them must not box either operand, which
-    // keeps a guard like `h < p` at zero scalar boxes: both kinds are tested
-    // inline and the integers compared with one `icmp`.
+    // Each side that is not held as an unboxed integer carries its own kind.
+    // Two integers are the common case, and comparing them must not box
+    // either operand, which keeps a guard like `h < p` at zero scalar boxes:
+    // each kind is asked inline, one branch apiece, and the integers are
+    // compared with one `icmp`.
     let av = *var_env.get(&a.0).expect("cmp lhs");
     let bv_value = *var_env.get(&bv.0).expect("cmp rhs");
-    let a_is_int = body.value_is_tag(av, ValueKind::INT);
-    let b_is_int = body.value_is_tag(bv_value, ValueKind::INT);
-    let both_int = body.b.ins().band(a_is_int, b_is_int);
-    let fast_blk = body.b.create_block();
     let slow_blk = body.b.create_block();
-    let join_blk = body.b.create_block();
-    body.b.append_block_param(join_blk, types::I8);
-    let no_args: Vec<BlockArg> = Vec::new();
-    body.b.ins().brif(both_int, fast_blk, &no_args, slow_blk, &no_args);
-
-    body.b.switch_to_block(fast_blk);
-    body.b.seal_block(fast_blk);
+    body.b.set_cold_block(slow_blk);
+    let meeting = body.meeting(dest_var);
+    for (var, value) in [(a, av), (bv, bv_value)] {
+        if matches!(raw_scalar(var_env, var), Some((ValueKind::INT, _))) {
+            continue;
+        }
+        let is_int = body.value_is_tag(value, ValueKind::INT);
+        let still_fast = body.b.create_block();
+        body.b.ins().brif(is_int, still_fast, &[], slow_blk, &[]);
+        body.b.switch_to_block(still_fast);
+        body.b.seal_block(still_fast);
+    }
     let ai = body.value_raw_int_for_checked_branch(av);
     let bi = body.value_raw_int_for_checked_branch(bv_value);
     let cmp = body.b.ins().icmp(icc, ai, bi);
-    body.b.ins().jump(join_blk, &[BlockArg::Value(cmp)]);
+    body.way_answers(&meeting, cmp);
 
     // Anything else asks `fz_value_cmp_ref`, the one dynamic ordering, shared
     // with the interpreter and with the `bb` intrinsic. Ordering is answered
@@ -2336,12 +2269,8 @@ where
     );
     let zero = body.b.ins().iconst(types::I64, 0);
     let slow_cmp = body.b.ins().icmp(icc, ordering, zero);
-    body.b.ins().jump(join_blk, &[BlockArg::Value(slow_cmp)]);
-
-    body.b.switch_to_block(join_blk);
-    body.b.seal_block(join_blk);
-    let result = body.b.block_params(join_blk)[0];
-    Ok(LowerOut::Strict(strict_bool(body.b, result)))
+    body.way_answers(&meeting, slow_cmp);
+    Ok(body.met(meeting))
 }
 
 /// Lower a `Prim::BinOp` short-circuit-free boolean op (And/Or).
@@ -2364,10 +2293,7 @@ fn lower_bool_binop<M: cranelift_module::Module>(
         BinOp::Or => body.b.ins().bor(at, bt),
         _ => unreachable!(),
     };
-    if body.cache.uses.branch_only.contains(dest_var) {
-        return Ok(LowerOut::Condition(combined));
-    }
-    Ok(LowerOut::Strict(strict_bool(body.b, combined)))
+    Ok(body.answer(dest_var, combined))
 }
 
 fn emit_mixed_numeric_cmp<M: cranelift_module::Module>(

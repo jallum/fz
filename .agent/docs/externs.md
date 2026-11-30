@@ -330,6 +330,21 @@ A row answers in one of four shapes (`Emitted`) and no others:
 - `Condition`: an `I8` the next branch uses directly. It is a
   `CodegenValue::Condition` when every use of the variable is a branch
   (`VarUses::branch_only`), the atom boolean otherwise (`condition_value`).
+  A test hands its answer over in one place, `CodegenFn::answer`
+  (`native_codegen/answer.rs`), which picks among three forms. A test that is
+  its block's last statement and is read only by the block's `if`
+  (`branching_tests`) branches to the `if`'s two successors itself and
+  answers `LowerOut::Branched`: no value is made and the block gets no other
+  terminator. A test only branches read from further away answers the
+  `Condition`. Any other test answers the atom boolean. A test of two
+  conditions that must both hold (`answer_both`, an identity test of a stored
+  value against an unboxed one: same kind, same word) is two branches when it
+  branches. A test with a common way and a rare way (`meeting`, `way_answers`,
+  `met`: an ordering comparison of values whose kinds are asked at run time)
+  branches from each way when it branches, and otherwise the ways meet at a
+  block that takes the answer. The rare way's block is cold. For example, the
+  guard `m > 0` on a message field of unknown type is `cmp kind, #INT; b.ne
+  cold; cmp m, #0; b.le reject`.
   `branch_only` (`ir_dce::VarUses::of`) also holds a variable that
   only a `Goto` hands on to a block parameter that is itself branch-only, when
   that block has exactly one predecessor and is not the function's entry. Such
