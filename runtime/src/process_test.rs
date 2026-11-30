@@ -480,7 +480,7 @@ fn a_static_closure_reads_as_a_literal_closure_with_no_captures() {
 
     assert!(word.is_literal());
     assert_eq!(word.tag(), ValueKind::CLOSURE);
-    let addr = word.storage_addr();
+    let addr = word.addr();
     assert_eq!(addr as usize % 16, 0);
     unsafe {
         assert_eq!(crate::any_value::closure_arity(addr), 3);
@@ -500,8 +500,8 @@ fn a_node_keeps_one_static_bitstring_per_value_and_it_reads_as_a_literal_bitstri
 
     assert!(word.is_literal());
     assert_eq!(word.tag(), ValueKind::BITSTRING);
-    assert_eq!(word.storage_addr() as usize % 16, 0);
-    let addr = word.storage_addr();
+    assert_eq!(word.addr() as usize % 16, 0);
+    let addr = word.addr();
     unsafe {
         assert_eq!(crate::any_value::bitstring_bit_len(addr), 40);
         let bytes = std::slice::from_raw_parts(crate::any_value::bitstring_bytes_ptr(addr), 6);

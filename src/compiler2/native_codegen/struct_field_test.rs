@@ -215,7 +215,7 @@ mod aarch64 {
         assert_eq!(
             instructions(&emitted.machine),
             [
-                "and", "ldr", "ldrb", "movz", "lsr", "and", "movn", "and", "add", "and", "subs", "csel", "orr"
+                "and", "ldr", "ldrb", "movz", "lsr", "and", "and", "add", "and", "subs", "csel", "orr"
             ]
         );
         assert_eq!(count(&emitted.clif, "call"), 0, "no runtime call:\n{}", emitted.clif);

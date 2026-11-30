@@ -178,11 +178,17 @@ pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, ki
 }
 
 /// The kind of a ref word, in the low bits of an `I64`: the kind field with
-/// the literal bit dropped. The single reading of a word's kind.
+/// the literal bit dropped. The single reading of a word's kind; the literal
+/// bit is cleared only where it sits above the kind, since below it the shift
+/// discards it.
 pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
     let packing = AnyValueRefPacking::current();
-    let without_literal = b.ins().band_imm_u(ref_word, !packing.literal_bit() as i64);
-    b.ins().ushr_imm_u(without_literal, packing.tag_shift() as i64)
+    let word = if packing.literal_bit_above_kind() {
+        b.ins().band_imm_u(ref_word, !packing.literal_bit() as i64)
+    } else {
+        ref_word
+    };
+    b.ins().ushr_imm_u(word, packing.tag_shift() as i64)
 }
 
 /// The address field of a ref word: the object it names, or the payload of an

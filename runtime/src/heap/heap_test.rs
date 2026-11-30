@@ -1081,7 +1081,7 @@ fn any_value_ref_root_gc_copies_scalar_box_without_tracing_payload() {
 
     let stats = h.collect_stats(&mut roots);
 
-    assert_ne!(roots[0].storage_addr(), scalar);
+    assert_ne!(roots[0].addr(), scalar);
     assert_eq!(roots[0].load_int().unwrap(), decoy_addr as i64);
     assert_eq!(stats.copied_objects, 1);
     assert_eq!(stats.copied_bytes, 16);
@@ -1822,10 +1822,7 @@ fn a_copy_larger_than_the_guessed_tip_parks_to_space_blocks() {
     let mut cursor = roots[0];
     let mut seen = 0;
     while !cursor.is_empty_list() {
-        assert!(
-            h.contains_heap_addr(cursor.storage_addr()),
-            "every cell is in a heap block"
-        );
+        assert!(h.contains_heap_addr(cursor.addr()), "every cell is in a heap block");
         cursor = h.read_list_tail_ref(cursor).expect("tail");
         seen += 1;
     }

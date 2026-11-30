@@ -52,18 +52,10 @@ impl PairShape {
     /// The pair the list head `(word, kind)` names, if it is one.
     #[inline(always)]
     unsafe fn pair_at(self, word: u64, kind: ValueKind) -> Option<*const u8> {
-        let pair = object_at(word);
+        let pair = heap_word_addr(word);
         (kind == ValueKind::STRUCT && !pair.is_null() && unsafe { struct_schema_id(pair) } == self.schema_id)
             .then_some(pair)
     }
-}
-
-/// The object a payload word names. A word that names read-only program data
-/// carries the literal bit above the address, which only some hosts ignore
-/// when the word is dereferenced, so the address is taken out first.
-#[inline(always)]
-fn object_at(word: u64) -> *const u8 {
-    heap_word_addr(word)
 }
 
 #[inline(always)]
@@ -81,7 +73,7 @@ impl Heap {
         }
         let shape = self.pair_shape();
         let mut scratch = [MaybeUninit::<Slot>::uninit(); MAP_FLAT_MAX];
-        let first = object_at(list.word);
+        let first = heap_word_addr(list.word);
         let count = unsafe { Self::count_pairs(shape, first, &mut scratch)? };
         Ok(if count <= MAP_FLAT_MAX {
             let slots = unsafe { written(&mut scratch[..count]) };
@@ -138,7 +130,7 @@ impl Heap {
         let mut cell = first as u64;
         while cell != 0 {
             let cons = unsafe { &*(cell as *const ListCons) };
-            let entry = unsafe { shape.slot(object_at(cons.head)) }.entry();
+            let entry = unsafe { shape.slot(heap_word_addr(cons.head)) }.entry();
             hashed.push((self.key_hash(entry.0), entry));
             cell = cons.tail_cell_addr();
         }

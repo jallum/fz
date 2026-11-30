@@ -101,7 +101,7 @@ mod value_membership_tests {
             if value_ref.tag() != ValueKind::LIST || value_ref.is_empty_list() {
                 return None;
             }
-            let index = (value_ref.storage_addr() as usize) / 8;
+            let index = (value_ref.addr() as usize) / 8;
             self.cells.get(index - 1)
         }
 

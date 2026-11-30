@@ -1425,12 +1425,51 @@ fn packing_strategy_uses_platform_specific_tag_shift() {
     );
     assert_eq!(
         AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi).address_mask(),
-        (1u64 << 56) - 1
+        (1u64 << 55) - 1
     );
     assert_eq!(
         AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57).address_mask(),
         (1u64 << 57) - 1
     );
+}
+
+/// A user pointer uses the bits below this one on both architectures.
+const USER_ADDRESS_BITS: u32 = 48;
+
+#[test]
+fn the_literal_bit_lies_outside_the_bits_the_hardware_ignores() {
+    let arm64 = AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi);
+    let x86 = AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57);
+
+    // Top Byte Ignore hides bits 63..56, which is everything at and above the
+    // kind field, so the literal bit has to sit below it to fault.
+    assert!(arm64.literal_bit().trailing_zeros() < u32::from(arm64.tag_shift()));
+    assert_eq!(arm64.tag_shift(), 56);
+
+    // x86_64 faults on a non-canonical address: any bit at or above bit 48.
+    assert!(x86.literal_bit().trailing_zeros() >= USER_ADDRESS_BITS);
+
+    for packing in [arm64, x86] {
+        assert!(packing.literal_bit().trailing_zeros() >= USER_ADDRESS_BITS);
+        assert!(packing.literal_bit().is_power_of_two());
+        assert_eq!(packing.literal_bit() & packing.address_mask(), 0);
+    }
+}
+
+#[test]
+fn a_literal_word_reads_as_the_kind_it_names() {
+    let address = 0x1234_5678usize;
+    for packing in [
+        AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi),
+        AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57),
+    ] {
+        let value = packing.pack(ValueKind::MAP, address);
+        let literal = AnyValueRef {
+            word: value.word | packing.literal_bit(),
+        };
+        assert_eq!(packing.kind_field(literal.word), u64::from(ValueKind::MAP.tag()));
+        assert_eq!(packing.tag(literal), Ok(ValueKind::MAP));
+    }
 }
 
 #[test]

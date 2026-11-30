@@ -254,7 +254,7 @@ impl Heap {
             "{context}: expected a map, found {:?}",
             value.tag()
         );
-        let addr = value.cleared_addr();
+        let addr = value.addr();
         match value.tag() {
             ValueKind::MAP if unsafe { map_header_is_trie(addr as *const u8) } => MapLayout::Trie(addr),
             ValueKind::MAP => MapLayout::Entries(addr),

@@ -121,7 +121,7 @@ fn a_list_a_message_holds_twice_arrives_as_two_copies() {
     let measured = measured_equals_copied(&mut sender, &[message]);
     assert_eq!(measured, struct_bytes_of(&sender, pair) + 2 * 5 * CELL);
     let (_segment, copied) = gift_copy(&mut sender, &[Stored::of_ref(message)]);
-    let copied_pair = copied[0].heap_ref().storage_addr();
+    let copied_pair = copied[0].heap_ref().addr();
     let left = sender.read_field_slot(copied_pair, 0);
     let right = sender.read_field_slot(copied_pair, 8);
     assert_ne!(
@@ -398,13 +398,13 @@ fn cell_at(addr: u64) -> &'static ListCons {
 fn an_improper_list_arrives_with_its_terminator() {
     let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
     let inner = sender.alloc_list_cons_any(AnyValue::int(2), AnyValue::int(3));
-    let inner = heap_value(ValueKind::LIST, inner.storage_addr());
+    let inner = heap_value(ValueKind::LIST, inner.addr());
     let message = sender.alloc_list_cons_any(AnyValue::int(1), inner);
     let measured = measured_equals_copied(&mut sender, &[message]);
     assert_eq!(measured, 3 * CELL, "two cells and the terminator cell");
 
     let (_segment, copied) = gift_copy(&mut sender, &[Stored::of_ref(message)]);
-    let first = cell_at(copied[0].heap_ref().storage_addr() as u64);
+    let first = cell_at(copied[0].heap_ref().addr() as u64);
     assert_eq!(first.head_value(), AnyValue::int(1));
     let ListTail::Proper(second) = first.tail() else {
         panic!("the first cell is followed by a cell, found {:?}", first.tail());
