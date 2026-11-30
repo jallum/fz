@@ -2,13 +2,14 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T03:13:05Z",
   "created": "2026-11-30T02:49:05Z",
   "description": "Preserve compiler behavior and public paths. Move the kernel, its tests, and semantic inputs to an independent workspace crate. Verify public handle laws, package tests, and workspace consumers.",
   "id": "fz-360",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Extract the interned type universe and its contract into fz-types",
   "type": "task",
-  "updated_at": "2026-11-30T02:49:13Z"
+  "updated_at": "2026-11-30T03:13:05Z"
 }
