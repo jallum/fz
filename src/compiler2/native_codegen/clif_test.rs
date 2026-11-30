@@ -244,6 +244,56 @@ fn a_ref_of_a_stored_pair_of_an_unknown_kind_branches_once_to_a_cold_runtime_cal
     );
 }
 
+/// The machine code of a function that adds one to its argument and calls
+/// nothing, compiled for `triple`.
+fn code_of_a_function_that_calls_nothing(triple: &str) -> Vec<u8> {
+    let triple: target_lexicon::Triple = triple.parse().expect("a target triple");
+    let isa = cranelift_codegen::isa::lookup(triple.clone())
+        .expect("the target is compiled into the test build")
+        .finish(isa_flags(CodeHome::Executable, triple.architecture))
+        .expect("the target's ISA");
+    let mut func = ir::Function::with_name_signature(
+        ir::UserFuncName::default(),
+        Signature {
+            params: vec![ir::AbiParam::new(types::I64)],
+            returns: vec![ir::AbiParam::new(types::I64)],
+            call_conv: isa.default_call_conv(),
+        },
+    );
+    let mut fbctx = FunctionBuilderContext::new();
+    let mut b = FunctionBuilder::new(&mut func, &mut fbctx);
+    let entry = b.create_block();
+    b.append_block_params_for_function_params(entry);
+    b.switch_to_block(entry);
+    b.seal_block(entry);
+    let argument = b.block_params(entry)[0];
+    let answer = b.ins().iadd_imm_s(argument, 1);
+    b.ins().return_(&[answer]);
+    b.finalize(isa.frontend_config());
+    let mut ctx = cranelift_codegen::Context::for_function(func);
+    ctx.compile(&*isa, &mut Default::default())
+        .expect("the function compiles")
+        .code_buffer()
+        .to_vec()
+}
+
+/// On aarch64 a function that calls nothing is its own instructions: here the
+/// add and the return, eight bytes, with no frame record saved and restored
+/// around them.
+#[test]
+fn an_aarch64_function_that_calls_nothing_has_no_frame_record() {
+    let code = code_of_a_function_that_calls_nothing("aarch64-apple-darwin");
+    assert_eq!(code.len(), 8, "the function is an add and a return: {code:02x?}");
+}
+
+/// On x86-64 every function saves the frame pointer first (`push rbp`), which
+/// that backend's tail call relies on.
+#[test]
+fn an_x86_64_function_saves_its_frame_pointer() {
+    let code = code_of_a_function_that_calls_nothing("x86_64-unknown-linux-gnu");
+    assert_eq!(code[0], 0x55, "the function begins with `push rbp`: {code:02x?}");
+}
+
 /// The CLIF of reading capture `index` of a lambda as a ref word.
 fn lambda_capture_ref_clif() -> String {
     use cranelift_codegen::ir::{Function, Signature, UserFuncName};
