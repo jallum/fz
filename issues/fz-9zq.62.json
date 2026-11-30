@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T05:08:27Z",
+  "description": "From: Binary Handling (bound probe d47g/bound.md, seeds 1 and 2; relayed by the Coordinator 2026-11-30). Split from fz-9zq.47 after V7 banks.\n\nFault: under V7, continue/7 converges but takes 27 rounds (seed 1) and 20 rounds (seed 2), above the 16-round bound. Without V7 it climbs past 41 rounds and is killed. Its last rungs grow one leaf at a time (e.g. :null joins a tuple slot).\n\nDone when: continue/7 settles within the bound with no bound change. Either explain why the ascent is long and fold it sooner, or show it is inherent and bring the bound question to the user (the bound is not raised without the user).\n\nOwner: Binary Handling. Measure under a fixed seed until fz-9zq.59 lands.",
+  "id": "fz-9zq.62",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "continue/7 settles within the round bound under V7",
+  "type": "bug",
+  "updated_at": "2026-11-30T05:08:27Z"
+}
