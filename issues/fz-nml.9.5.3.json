@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-nml.9.5.2"
+    "fz-nml.9.5.2",
+    "fz-nml.9.5.5"
   ],
   "blocks": [
     "fz-nml.9.5.4"
@@ -15,5 +16,5 @@
   "status": "in_progress",
   "title": "A receive matcher is an IR function lowered by lower_dispatch_graph",
   "type": "task",
-  "updated_at": "2026-11-30T03:47:49Z"
+  "updated_at": "2026-11-30T04:40:26Z"
 }

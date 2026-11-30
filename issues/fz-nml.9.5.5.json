@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-nml.9.5.3"
+  ],
   "created": "2026-11-30T04:40:26Z",
   "description": "From: Optimize (proposed to the Coordinator 2026-11-29; relayed, no user approval recorded).\n\nWhy: lower_eq_binop (native_codegen/prim.rs) calls fz_value_eq_ref when one side is held as a stored word+kind (a tuple field of an untyped value) and the other is an unboxed atom or int. The old receive matcher made that test inline, so moving the matcher onto the shared lowering (fz-nml.9.5.3) would add a runtime call per atom-literal or pinned-atom test. The same change speeds case over untyped tuples.\n\nWhat: a raw_scalar_vs_stored path: compare the kind, then the word, with no call. Atoms under every equality; integers under === and !== only (== keeps the widening comparator, since a float may equal an int).\n\nDone when: drive test a_stored_field_is_compared_with_an_atom_in_place is red before and green after (written and proven both ways); the workspace gate is green. The PR carries the predicted assembler per sequence and the diff (user direction: predict the machine code before generating it).\n\nOwner: Optimize (code written in ../fz-sc8-365). Depends on nothing. Blocks fz-nml.9.5.3.",
   "id": "fz-nml.9.5.5",
