@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T02:17:13Z",
+  "description": "Owner: Callables (callable/closure specialization), Coordinator may reassign after a first probe. Found by Optimize while probing fz-sc8.365 (does not block it). Board duplicate search found none.\nWhat happens (develop e644bcb25): a valid program is rejected at compile time.\n  defmodule Q do\n    @spec want_lists([integer], [integer]) :: [integer]\n    def want_lists(a, b), do: a ++ b\n  end\n  def main() do\n    [x, _] = Enum.map(System.argv(), \u0026String.to_atom/1)\n    IO.inspect(x)\n    [l, m] = Enum.map(System.argv(), \u0026String.to_charlist/1)\n    IO.inspect(Q.want_lists(l, m))\n  end\nfz2 build: error[spec/violation]: call to want_lists/2 violates its @spec for arguments (atom, atom). Delete the first Enum.map and it compiles and prints ~c\"abcd\", as Elixir does.\nRun time is right: without the spec, {is_list(l), is_atom(l)} prints {true, false} on build, run and interp, so no fold goes wrong; only the compile-time types are wrong. A false compile error where Elixir runs the program breaks the rule that only a proven fault is a compile error.\nHypothesis (not probed): Enum.map's specialization, or its result join, is keyed without the captured function.\nDone when: the repro compiles and prints as Elixir does on all three paths; a fixture pins it; the cause is named with a probe.",
+  "id": "fz-sc8.368",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "Two Enum.map calls over the same list with different captured functions do not share one result type",
+  "type": "bug",
+  "updated_at": "2026-11-30T02:17:13Z"
+}
