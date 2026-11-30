@@ -10,9 +10,10 @@
 
 use crate::alloc_site::{AllocSiteCount, RuntimeAllocCounts};
 use crate::any_value::{ClosureDenotationId, Stored, ValueKind, bitstring_object_image, closure_header_word};
+use crate::counting::Counting;
 use crate::function_denotation::FunctionDenotation;
 use crate::heap::{AllocStat, HeapAllocStats};
-use crate::reuse_site::{Retention, ReuseKind, ReuseSiteCount, ReuseStat, RuntimeReuseCounts};
+use crate::reuse_site::{Retention, ReuseKind, ReuseSiteCount, ReuseStat};
 use crate::site_table::SiteTable;
 use crate::term_hash::atom_key_hash;
 use std::cell::RefCell;
@@ -566,10 +567,11 @@ pub struct Node {
     /// Each named struct schema read as a map in this node's atoms, indexed
     /// by schema id.
     struct_readings: crate::heap::StructReadings,
-    /// What the runtime's own allocation sites have placed for the program.
+    /// The counters the program counts. Fixed when the node is built.
+    counting: Counting,
+    /// What the runtime's own allocation sites have placed for the program,
+    /// counted only while `counting` has memory on.
     pub runtime_allocs: RuntimeAllocCounts,
-    /// What the runtime's own reuse sites have done for the program.
-    pub runtime_reuses: RuntimeReuseCounts,
     /// The id of `:normal`, the reason a process that returns ends with;
     /// interned when the node is built so that no ending interns it.
     normal_atom: u32,
@@ -616,10 +618,22 @@ impl Node {
             static_bitstrings: RefCell::new(HashMap::new()),
             sites: RefCell::new(None),
             struct_readings: Default::default(),
+            counting: Counting::NONE,
             runtime_allocs: RuntimeAllocCounts::default(),
-            runtime_reuses: RuntimeReuseCounts::default(),
             fallback: RefCell::new(None),
         }
+    }
+
+    /// This node counting what `counting` names.
+    pub fn with_counting(mut self, counting: Counting) -> Self {
+        self.counting = counting;
+        self
+    }
+
+    /// The counters the node's program counts.
+    #[inline]
+    pub fn counted(&self) -> Counting {
+        self.counting
     }
 
     pub fn normal_atom(&self) -> u32 {
@@ -664,9 +678,24 @@ impl Node {
         assert!(previous.is_none(), "a node's sites are registered once");
     }
 
+    /// Count one outcome at reuse site number `site` of the sites the node
+    /// owns the counters of, when the program counts memory.
+    pub fn count_reuse(&self, site: usize, hit: bool) {
+        if self.counting.memory() {
+            self.sites
+                .borrow()
+                .as_ref()
+                .expect("a counting node has its sites")
+                .count_reuse(site, hit);
+        }
+    }
+
     /// Every site that has placed an object, compiled and runtime, with what
-    /// it placed.
+    /// it placed. A program that does not count memory has none.
     pub fn alloc_site_counts(&self) -> Vec<AllocSiteCount> {
+        if !self.counting.memory() {
+            return Vec::new();
+        }
         let sites = self.sites.borrow();
         let compiled = sites
             .iter()
@@ -691,7 +720,9 @@ impl Node {
     }
 
     /// What every process of the program has allocated: the sum over each
-    /// site's count and bytes, by kind.
+    /// site's count and bytes, by kind. A program that does not count memory
+    /// has no sites to sum, and a reader that shows the figure checks
+    /// [`Node::counted`] first.
     pub fn alloc_stats(&self) -> HeapAllocStats {
         let mut stats = HeapAllocStats::default();
         for site in self.alloc_site_counts() {
@@ -700,25 +731,21 @@ impl Node {
         stats
     }
 
-    /// Every site that has reused or replaced an object, compiled and
-    /// runtime, with what it did.
+    /// Every site that has reused or replaced an object with what it did. A
+    /// program that does not count memory has none.
     pub fn reuse_site_counts(&self) -> Vec<ReuseSiteCount> {
-        let sites = self.sites.borrow();
-        let compiled = sites
+        if !self.counting.memory() {
+            return Vec::new();
+        }
+        self.sites
+            .borrow()
             .iter()
             .flat_map(SiteTable::reuses)
             .map(|(site, reused)| ReuseSiteCount {
                 function: site.function.clone(),
                 kind: site.kind,
                 reused,
-            });
-        let runtime = self.runtime_reuses.counted().map(|(site, reused)| ReuseSiteCount {
-            function: site.function().to_owned(),
-            kind: site.kind(),
-            reused,
-        });
-        compiled
-            .chain(runtime)
+            })
             .filter(|count| count.reused.attempts() > 0)
             .collect()
     }
@@ -1069,8 +1096,15 @@ impl Process {
         }
     }
 
+    /// A process on a node of its own that counts memory, so what it places is
+    /// observable.
     pub fn new(schemas: Rc<RefCell<SchemaRegistry>>) -> Self {
-        Self::with_node(Rc::new(Node::empty()), schemas, 0, DEFAULT_REDUCTIONS_PER_QUANTUM)
+        Self::with_node(
+            Rc::new(Node::empty().with_counting(Counting::MEMORY)),
+            schemas,
+            0,
+            DEFAULT_REDUCTIONS_PER_QUANTUM,
+        )
     }
 
     /// Clear scheduler-owned pointers before handing this process back to a
@@ -1421,10 +1455,16 @@ impl Process {
     }
 
     pub fn begin_yield_continuation_allocation(&mut self, margin_before: usize) {
+        if !self.heap.counts_memory {
+            return;
+        }
         self.counters.pending_yield_continuation_margin_before_bytes = margin_before as u64;
     }
 
     pub fn note_yield_continuation_allocation(&mut self, bytes: usize, margin_after: usize) {
+        if !self.heap.counts_memory {
+            return;
+        }
         let observed_bytes = bytes as u64;
         let margin_after = margin_after as u64;
         let sampled_margin_before = self.counters.pending_yield_continuation_margin_before_bytes;

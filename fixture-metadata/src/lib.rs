@@ -49,6 +49,10 @@ pub struct FixtureMatrixMetadata {
     pub oracle_stamp: Option<String>,
     /// The program's command line: the tokens after the source path.
     pub args: Vec<String>,
+    /// The counters the program is run counting, by the names `--count` takes,
+    /// each given by its own `count` line. A fixture that reads a counter
+    /// names it; the harness refuses a name `--count` does not know.
+    pub count: Vec<String>,
     pub path_timeouts: Vec<PathTimeout>,
 }
 
@@ -252,6 +256,16 @@ pub fn parse_fixture_metadata(source: &str) -> Result<Option<FixtureMetadata>, F
                     return Err(FixtureMetadataError::new(line_no, "`args` may only appear once"));
                 }
                 metadata.matrix.args = parse_args(value, line_no)?;
+            }
+            "count" => {
+                let name = unquote(value).to_string();
+                if metadata.matrix.count.contains(&name) {
+                    return Err(FixtureMetadataError::new(
+                        line_no,
+                        format!("`count: {name}` may only appear once"),
+                    ));
+                }
+                metadata.matrix.count.push(name);
             }
             "root" => set_singleton(&mut metadata.compiler.root, parse_root(value, line_no)?, line_no, key)?,
             "assert.edge" => metadata

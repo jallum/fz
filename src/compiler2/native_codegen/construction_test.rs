@@ -14,6 +14,7 @@ use cranelift_module::Module;
 use fz_runtime::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, bitstring_size_for_bit_len};
 use fz_runtime::bits::Bin;
 use fz_runtime::construction::{self, FzBsField};
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SchemaRegistry};
 use fz_runtime::pinned_abi;
 use fz_runtime::process::Process;
@@ -311,7 +312,7 @@ fn compile(case: &Case) -> Compiled {
     sig.params = vec![ir::AbiParam::new(types::I64)];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -357,7 +358,7 @@ fn compile(case: &Case) -> Compiled {
         .finalize_definitions()
         .expect("finalize the construction function");
     let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
     assert!(
         registered
             .iter()

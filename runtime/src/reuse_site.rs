@@ -6,11 +6,9 @@
 //! its site's two counters, and every other figure is a sum over the sites.
 //!
 //! A compiled module's reuse sites share its table of sites with its
-//! allocation sites; see [`crate::site_table`]. The runtime reuses on behalf
-//! of compiled code and the interpreter too. Each runtime function that does
-//! is a site of its own, a [`RuntimeReuseSite`], counted on the node.
-
-use std::cell::Cell;
+//! allocation sites; see [`crate::site_table`]. The interpreter's reuse sites
+//! are in a table of its own, counted at the interpreter's calls into the
+//! runtime.
 
 /// What a reuse site rebuilds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,68 +62,6 @@ impl ReuseStat {
     pub fn add(&mut self, other: ReuseStat) {
         self.hits += other.hits;
         self.misses += other.misses;
-    }
-}
-
-/// A runtime function that reuses an object or replaces it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum RuntimeReuseSite {
-    ListReuse,
-    StructCopy,
-    StructReuse,
-    TupleCopy,
-}
-
-impl RuntimeReuseSite {
-    pub const ALL: [Self; 4] = [Self::ListReuse, Self::StructCopy, Self::StructReuse, Self::TupleCopy];
-
-    pub fn kind(self) -> ReuseKind {
-        match self {
-            Self::ListReuse => ReuseKind::List,
-            Self::StructCopy | Self::StructReuse => ReuseKind::Struct,
-            Self::TupleCopy => ReuseKind::Tuple,
-        }
-    }
-
-    /// The runtime function the site is, as the run's report names it.
-    pub fn function(self) -> &'static str {
-        match self {
-            Self::ListReuse => "runtime::fz_list_reuse_or_cons_parts",
-            Self::StructCopy => "runtime::fz_struct_copy",
-            Self::StructReuse => "runtime::fz_struct_reuse_or_copy",
-            Self::TupleCopy => "runtime::fz_tuple_put",
-        }
-    }
-}
-
-/// What each runtime reuse site has done for one program.
-#[derive(Default)]
-pub struct RuntimeReuseCounts([Cell<ReuseStat>; RuntimeReuseSite::ALL.len()]);
-
-impl RuntimeReuseCounts {
-    #[inline]
-    pub fn hit(&self, site: RuntimeReuseSite) {
-        self.update(site, |stat| stat.hits += 1);
-    }
-
-    #[inline]
-    pub fn miss(&self, site: RuntimeReuseSite) {
-        self.update(site, |stat| stat.misses += 1);
-    }
-
-    #[inline]
-    fn update(&self, site: RuntimeReuseSite, change: impl FnOnce(&mut ReuseStat)) {
-        let cell = &self.0[site as usize];
-        let mut stat = cell.get();
-        change(&mut stat);
-        cell.set(stat);
-    }
-
-    pub fn counted(&self) -> impl Iterator<Item = (RuntimeReuseSite, ReuseStat)> {
-        RuntimeReuseSite::ALL
-            .into_iter()
-            .map(|site| (site, self.0[site as usize].get()))
     }
 }
 

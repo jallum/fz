@@ -1,5 +1,6 @@
 #---
 # purpose: a map lookup whose integer or float key has a kind known only at run time allocates no box for it, on every path
+# count: memory
 #---
 #
 # The keys come out of a list, so the compiler knows none of their kinds. Each

@@ -35,6 +35,7 @@ use crate::telemetry::sink::NullTelemetry;
 use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
 use fz_engine::DriveOutcome;
 use fz_engine::FactUse;
+use fz_runtime::counting::Counting;
 use fz_runtime::failure::RaiseKind;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1201,6 +1202,7 @@ fn compiler2_receive_outcomes_own_typed_semantic_and_physical_arguments() {
     let native = NativeProgramCapture::new();
     native.install(&tel);
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     compiler.submit_code(CodeSubmission {
         name: Some("receive_outcome_identity.fz".into()),
         text: include_str!("../../fixtures/01592_receive_outcome_identity.fz").into(),
@@ -7727,6 +7729,7 @@ fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     let native = NativeProgramCapture::new();
     native.install(&tel);
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("fixtures/01569_opaque_fn_mixed_return.fz".to_string()),
@@ -10459,7 +10462,7 @@ fn typed_integer_arithmetic_and_comparison_declare_no_runtime_import() {
 /// `elem`, `tuple_size` and `put_elem` on a tuple the program cannot see are
 /// instructions in the function body: the runtime functions that define them
 /// are not declared, except `fz_tuple_size`, called only in a cold block for a
-/// tuple whose arity the header cannot hold, and `fz_tuple_copy`, the one
+/// tuple whose arity the header cannot hold, and `fz_struct_copy`, the one
 /// allocation a put makes.
 #[test]
 fn elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_in_cold_blocks_and_to_copy() {
@@ -16171,6 +16174,7 @@ fn interpreted_answer(fixture: &str) -> Vec<String> {
     let tel = ConfiguredTelemetry::new();
     let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
         name: Some(fixture.to_string()),
@@ -16333,8 +16337,16 @@ fn compiler2_interp_reports_a_fail_with_no_last_resort_as_an_internal_error() {
     let dbg = DbgCapture::new();
     let tel = ConfiguredTelemetry::new();
     let (types, transport) = compiler.world_mut().types_mut_and_transport();
-    let error = crate::ir_interp::run_backend_main(types, transport, &tel, &dbg, &Default::default(), &forged)
-        .expect_err("a fail with neither a miss entry nor a last resort is an internal error");
+    let error = crate::ir_interp::run_backend_main(
+        types,
+        transport,
+        &tel,
+        &dbg,
+        &Default::default(),
+        &forged,
+        Counting::NONE,
+    )
+    .expect_err("a fail with neither a miss entry nor a last resort is an internal error");
     let error = error.to_string();
     assert!(
         error.contains("internal error: the decision at entry") && error.contains("has no last resort"),
@@ -18237,6 +18249,7 @@ fn compiler2_list_retention_crosses_continuations_as_a_traced_construction_opera
     let list_retention = ListRetentionTelemetryCapture::new();
     list_retention.install(&tel);
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".to_string(),
@@ -18349,6 +18362,7 @@ fn compiler2_list_retention_runtime_telemetry_reports_source_identity_hits() {
     let list_retention = ListRetentionTelemetryCapture::new();
     list_retention.install(&tel);
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".to_string(),
@@ -18647,6 +18661,7 @@ fn exit_after_running(source: &str) -> crate::exec::runtime::ExitRecord {
     let exits = ProcessExitCapture::new();
     exits.install(&tel);
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".to_string(),
@@ -18687,6 +18702,7 @@ fn list_retention_run(name: &str, source: &str) -> ListRetentionRun {
     native.install(&tel);
     let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     compiler.set_output(dbg.sink());
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,

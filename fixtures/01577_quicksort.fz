@@ -1,5 +1,6 @@
 #---
 # purpose: "closing fixture of the destructure-up-through-quicksort arc — `{lo, hi} = partition(...)` on the hot path of a recursive sort"
+# count: memory
 #---
 #
 # # quicksort

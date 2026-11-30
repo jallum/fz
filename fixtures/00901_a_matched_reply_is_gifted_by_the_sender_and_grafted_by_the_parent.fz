@@ -1,5 +1,6 @@
 #---
 # purpose: "a child's reply that matches the parent's parked receive is copied by the child into a gift the parent grafts at its next dispatch, so each list cell that crosses is copied once, by its sender; the earlier unmatched 50000-element log is gifted whole and waits in the mailbox"
+# count: memory
 #---
 #
 # The parent parks on `{:ok, xs}` before the child runs. The child's first

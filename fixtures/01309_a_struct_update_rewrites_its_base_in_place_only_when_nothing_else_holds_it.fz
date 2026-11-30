@@ -1,7 +1,8 @@
 #---
 # purpose: "a struct update stores into its base when nothing else can hold it, and copies a base a caller, a tuple, a closure, another process or a collection could still reach"
 # oracle: self
-# oracle.stamp: 5f7c064ece53eed5
+# oracle.stamp: 171fb1a113d139e8
+# count: memory
 #---
 #
 # `count/2` threads one struct through its own updates, so each update after

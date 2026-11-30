@@ -2,7 +2,8 @@
 # purpose: a non-tail recursion thousands of frames deep returns its sum, and its resumed frames pop the young heap without moving the bump pointer below a block's start, so the run is clean under telemetry
 # kind: run
 # oracle: self
-# oracle.stamp: f1428d9c39d80681
+# oracle.stamp: b4ba0237d480758c
+# count: memory
 #---
 #
 # Each call's frame is allocated on the young heap and popped when it resumes.

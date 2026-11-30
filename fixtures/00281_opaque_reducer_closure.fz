@@ -1,5 +1,6 @@
 #---
 # purpose: a reducer function value selected at runtime through a case branch chains through Enum.reduce correctly
+# count: memory
 #---
 def add_a(x, acc), do: acc + x
 def add_b(x, acc), do: acc + x

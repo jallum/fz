@@ -38,7 +38,6 @@ use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
 use crate::process::Process;
 use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
-use crate::reuse_site::RuntimeReuseSite;
 use crate::sched::{ReceiveStep, reach_receive};
 use crate::scheduler_hooks::YIELD_PTR;
 use crate::term::{NumericMode, TermComparator, stored_scalar_equal, stored_scalar_order};
@@ -87,88 +86,129 @@ fn process_atom_id(process: *mut Process, name: &str) -> u32 {
     unsafe { (*process).node.intern_atom(name) }
 }
 
-fn alloc_stat_entries(process: *mut Process, entries: &mut Vec<(AnyValue, AnyValue)>, prefix: &str, stat: AllocStat) {
-    let allocs_key = process_atom_id(process, &format!("{prefix}_allocs"));
-    let bytes_key = process_atom_id(process, &format!("{prefix}_bytes"));
-    entries.push((AnyValue::atom(allocs_key), AnyValue::int(stat.allocs as i64)));
-    entries.push((AnyValue::atom(bytes_key), AnyValue::int(stat.bytes as i64)));
+/// An integer figure, or `:disabled` when its counter is off.
+fn counted_figure(process: *mut Process, figure: Option<i64>) -> AnyValue {
+    match figure {
+        Some(figure) => AnyValue::int(figure),
+        None => AnyValue::atom(process_atom_id(process, "disabled")),
+    }
 }
 
+fn push_figure(process: *mut Process, entries: &mut Vec<(AnyValue, AnyValue)>, key: &str, figure: Option<i64>) {
+    entries.push((
+        AnyValue::atom(process_atom_id(process, key)),
+        counted_figure(process, figure),
+    ));
+}
+
+fn alloc_stat_entries(
+    process: *mut Process,
+    entries: &mut Vec<(AnyValue, AnyValue)>,
+    prefix: &str,
+    stat: Option<AllocStat>,
+) {
+    push_figure(
+        process,
+        entries,
+        &format!("{prefix}_allocs"),
+        stat.map(|stat| stat.allocs as i64),
+    );
+    push_figure(
+        process,
+        entries,
+        &format!("{prefix}_bytes"),
+        stat.map(|stat| stat.bytes as i64),
+    );
+}
+
+/// The calling process's figures and the program's allocation figures as a
+/// map. A figure whose counter is off is `:disabled`: the memory figures
+/// unless the program counts memory, and nothing else.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
     let p = unsafe { &mut *process };
-    let snapshot = p.node.alloc_stats();
-    let scheduler_yields = p.counters.scheduler_yields;
-    let interpreter_yields = p.counters.interpreter_yields;
-    let reductions_remaining = p.reductions_remaining;
-    let reductions_per_quantum = p.reductions_per_quantum;
-    let reductions_executed = p.counters.reductions_executed;
-    let reduction_yields = p.counters.reduction_yields;
-    let yield_reasons = p.yield_reasons;
-    let max_yield_continuation_bytes = p.counters.max_yield_continuation_bytes;
-    let min_yield_continuation_margin_before_bytes = p.counters.min_yield_continuation_margin_before_bytes;
-    let min_yield_continuation_margin_after_bytes = p.counters.min_yield_continuation_margin_after_bytes;
+    let memory = p.node.counted().memory();
+    let snapshot = memory.then(|| p.node.alloc_stats());
+    let counters = &p.counters;
+    let scheduling = [
+        ("scheduler_yields", counters.scheduler_yields as i64),
+        ("interpreter_yields", counters.interpreter_yields as i64),
+        ("reductions_remaining", i64::from(p.reductions_remaining)),
+        ("reductions_per_quantum", i64::from(p.reductions_per_quantum)),
+        ("reductions_executed", counters.reductions_executed as i64),
+        ("reduction_yields", counters.reduction_yields as i64),
+        ("yield_reasons", i64::from(p.yield_reasons)),
+    ];
+    let samples = [
+        (
+            "max_yield_continuation_bytes",
+            counters.max_yield_continuation_bytes as i64,
+        ),
+        (
+            "min_yield_continuation_margin_before_bytes",
+            counters.min_yield_continuation_margin_before_bytes as i64,
+        ),
+        (
+            "min_yield_continuation_margin_after_bytes",
+            counters.min_yield_continuation_margin_after_bytes as i64,
+        ),
+    ];
     let mut entries = Vec::with_capacity(32);
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "allocs")),
-        AnyValue::int(snapshot.total.allocs as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "bytes")),
-        AnyValue::int(snapshot.total.bytes as i64),
-    ));
-    alloc_stat_entries(process, &mut entries, "list_cons", snapshot.list_cons);
-    alloc_stat_entries(process, &mut entries, "struct", snapshot.struct_);
-    alloc_stat_entries(process, &mut entries, "closure", snapshot.closure);
-    alloc_stat_entries(process, &mut entries, "continuation", snapshot.continuation);
-    alloc_stat_entries(process, &mut entries, "map", snapshot.map);
-    alloc_stat_entries(process, &mut entries, "bitstring", snapshot.bitstring);
-    alloc_stat_entries(process, &mut entries, "binview", snapshot.binview);
-    alloc_stat_entries(process, &mut entries, "binref", snapshot.binref);
-    alloc_stat_entries(process, &mut entries, "shared_bin", snapshot.shared_bin);
-    alloc_stat_entries(process, &mut entries, "scalar_box", snapshot.scalar_box);
-    alloc_stat_entries(process, &mut entries, "resource", snapshot.resource);
-    alloc_stat_entries(process, &mut entries, "other", snapshot.other);
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "scheduler_yields")),
-        AnyValue::int(scheduler_yields as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "interpreter_yields")),
-        AnyValue::int(interpreter_yields as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "reductions_remaining")),
-        AnyValue::int(reductions_remaining as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "reductions_per_quantum")),
-        AnyValue::int(reductions_per_quantum as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "reductions_executed")),
-        AnyValue::int(reductions_executed as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "reduction_yields")),
-        AnyValue::int(reduction_yields as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "yield_reasons")),
-        AnyValue::int(yield_reasons as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "max_yield_continuation_bytes")),
-        AnyValue::int(max_yield_continuation_bytes as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "min_yield_continuation_margin_before_bytes")),
-        AnyValue::int(min_yield_continuation_margin_before_bytes as i64),
-    ));
-    entries.push((
-        AnyValue::atom(process_atom_id(process, "min_yield_continuation_margin_after_bytes")),
-        AnyValue::int(min_yield_continuation_margin_after_bytes as i64),
-    ));
+    push_figure(
+        process,
+        &mut entries,
+        "allocs",
+        snapshot.map(|stats| stats.total.allocs as i64),
+    );
+    push_figure(
+        process,
+        &mut entries,
+        "bytes",
+        snapshot.map(|stats| stats.total.bytes as i64),
+    );
+    alloc_stat_entries(
+        process,
+        &mut entries,
+        "list_cons",
+        snapshot.map(|stats| stats.list_cons),
+    );
+    alloc_stat_entries(process, &mut entries, "struct", snapshot.map(|stats| stats.struct_));
+    alloc_stat_entries(process, &mut entries, "closure", snapshot.map(|stats| stats.closure));
+    alloc_stat_entries(
+        process,
+        &mut entries,
+        "continuation",
+        snapshot.map(|stats| stats.continuation),
+    );
+    alloc_stat_entries(process, &mut entries, "map", snapshot.map(|stats| stats.map));
+    alloc_stat_entries(
+        process,
+        &mut entries,
+        "bitstring",
+        snapshot.map(|stats| stats.bitstring),
+    );
+    alloc_stat_entries(process, &mut entries, "binview", snapshot.map(|stats| stats.binview));
+    alloc_stat_entries(process, &mut entries, "binref", snapshot.map(|stats| stats.binref));
+    alloc_stat_entries(
+        process,
+        &mut entries,
+        "shared_bin",
+        snapshot.map(|stats| stats.shared_bin),
+    );
+    alloc_stat_entries(
+        process,
+        &mut entries,
+        "scalar_box",
+        snapshot.map(|stats| stats.scalar_box),
+    );
+    alloc_stat_entries(process, &mut entries, "resource", snapshot.map(|stats| stats.resource));
+    alloc_stat_entries(process, &mut entries, "other", snapshot.map(|stats| stats.other));
+    for (key, figure) in scheduling {
+        push_figure(process, &mut entries, key, Some(figure));
+    }
+    for (key, figure) in samples {
+        push_figure(process, &mut entries, key, memory.then_some(figure));
+    }
     map_ref_word_from_bits((unsafe { &mut *process }).heap.alloc_map_slots(&entries))
 }
 
@@ -2077,7 +2117,7 @@ pub extern "C" fn fz_tuple_put(
         return nil_atom_ref().raw_word();
     };
     let layout = SlotLayout::of(arity);
-    let copy_word = fz_tuple_copy(process, tuple_ref_word, arity as u32);
+    let copy_word = fz_struct_copy(process, tuple_ref_word, arity as u32);
     fz_struct_store_ref(
         process,
         copy_word,
@@ -2087,14 +2127,6 @@ pub extern "C" fn fz_tuple_put(
         value_kind,
     );
     copy_word
-}
-
-/// An unpublished copy of a tuple of `fields` fields, counted at the tuple
-/// site. `fz_tuple_put` stores into it, and compiled code stores into it in
-/// place.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_tuple_copy(process: *mut Process, tuple_ref_word: u64, fields: u32) -> u64 {
-    copy_struct_counted(process, tuple_ref_word, fields, RuntimeReuseSite::TupleCopy)
 }
 
 /// A tuple whose fields are the `arity` elements of a proper list, in order.
@@ -2373,11 +2405,6 @@ pub extern "C" fn fz_list_reuse_or_cons_parts(
         .heap
         .reuse_or_alloc_list_cons_raw_kind(list, head_raw, head_kind, tail, may_rewrite != 0)
         .expect("fz_list_reuse_or_cons_parts");
-    if result == list {
-        process.node.runtime_reuses.hit(RuntimeReuseSite::ListReuse);
-    } else {
-        process.node.runtime_reuses.miss(RuntimeReuseSite::ListReuse);
-    }
     result.raw_word()
 }
 
@@ -2397,11 +2424,6 @@ pub extern "C" fn fz_list_reuse_or_open_parts(
     let (cell, _) = process
         .heap
         .reuse_or_alloc_open_list_cell(list, head_raw, head_kind, may_rewrite != 0);
-    if cell == list {
-        process.node.runtime_reuses.hit(RuntimeReuseSite::ListReuse);
-    } else {
-        process.node.runtime_reuses.miss(RuntimeReuseSite::ListReuse);
-    }
     cell.raw_word()
 }
 
@@ -2410,16 +2432,10 @@ pub extern "C" fn fz_list_reuse_or_open_parts(
 /// replaces next, in place, before anything can read it.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_struct_copy(process: *mut Process, struct_ref_word: u64, fields: u32) -> u64 {
-    copy_struct_counted(process, struct_ref_word, fields, RuntimeReuseSite::StructCopy)
-}
-
-/// The copy `site` is the miss of.
-fn copy_struct_counted(process: *mut Process, struct_ref_word: u64, fields: u32, site: RuntimeReuseSite) -> u64 {
     let object = any_value_ref_from_word(struct_ref_word, "fz_struct_copy")
         .struct_addr()
         .expect("fz_struct_copy");
     let process = unsafe { &mut *process };
-    process.node.runtime_reuses.miss(site);
     let copy = unsafe {
         process
             .heap
@@ -2445,12 +2461,11 @@ pub extern "C" fn fz_struct_reuse_or_copy(
     if may_rewrite != 0 && !unsafe { struct_is_shared(object) } {
         let process = unsafe { &mut *process };
         if process.heap.is_young(object) {
-            process.node.runtime_reuses.hit(RuntimeReuseSite::StructReuse);
             return struct_ref_word;
         }
         process.heap.count_old_target_copied();
     }
-    copy_struct_counted(process, struct_ref_word, fields, RuntimeReuseSite::StructReuse)
+    fz_struct_copy(process, struct_ref_word, fields)
 }
 
 /// Store a value held as a reference into a struct under construction, at

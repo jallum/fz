@@ -5,10 +5,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::compiler2::transport::BoundValue;
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::{RootForwarder, Roots, Schema, SchemaRegistry};
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process, ProcessState};
+use fz_runtime::reuse_site::{ReuseKind, ReuseSite};
 use fz_runtime::sched_core::{MAIN_PID, SchedulingCore};
+use fz_runtime::site_table::{Site, SiteTable};
 use fz_runtime::timer::TimerId;
 
 mod backend;
@@ -153,6 +156,16 @@ pub(crate) struct InterpRan {
     pub(crate) frames: u64,
 }
 
+/// The reuse sites the interpreter counts at, in the order of the site
+/// numbers `LIST_REUSE_SITE` and `STRUCT_REUSE_SITE`: the runtime functions it
+/// calls to rebuild a list cell and a struct.
+const REUSE_SITES: [(ReuseKind, &str); 2] = [
+    (ReuseKind::List, "runtime::fz_list_reuse_or_cons_parts"),
+    (ReuseKind::Struct, "runtime::fz_struct_reuse_or_copy"),
+];
+pub(crate) const LIST_REUSE_SITE: usize = 0;
+pub(crate) const STRUCT_REUSE_SITE: usize = 1;
+
 pub(crate) struct IrInterpRuntime {
     /// Every live process by pid, and the shells of the exited ones.
     tasks: ProcTable,
@@ -199,9 +212,21 @@ impl IrInterpRuntime {
         }
     }
 
-    pub(crate) fn fresh_with_atoms(atom_names: Vec<AtomName>) -> Self {
+    pub(crate) fn fresh_with_atoms(atom_names: Vec<AtomName>, counting: Counting) -> Self {
         let mut runtime = Self::fresh();
-        runtime.node = Rc::new(Node::new(atom_names));
+        runtime.node = Rc::new(Node::new(atom_names).with_counting(counting));
+        if counting.memory() {
+            runtime.node.register_sites(SiteTable::owning(
+                REUSE_SITES
+                    .map(|(kind, function)| {
+                        Site::Reuse(ReuseSite {
+                            kind,
+                            function: function.to_owned(),
+                        })
+                    })
+                    .to_vec(),
+            ));
+        }
         let user_schemas = runtime.schemas();
         let main = Process::with_node(
             Rc::clone(&runtime.node),

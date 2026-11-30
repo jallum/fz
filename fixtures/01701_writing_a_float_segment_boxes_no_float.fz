@@ -1,6 +1,7 @@
 #---
 # purpose: writing a float segment into a bitstring boxes no float: the segment is written from the float's own bits, for 32-bit, 64-bit and little-endian fields alike
 # kind: run
+# count: memory
 #---
 #
 # The program builds a list of 1,000 floats, then walks it once per field type,

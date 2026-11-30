@@ -1,6 +1,7 @@
 #---
 # purpose: "entering a try whose body completes builds no continuation: its handler is recorded where the process keeps its handlers, not built on the heap, whether the handler returns a value or re-raises with a captured value"
 # kind: run
+# count: memory
 #---
 #
 # Each loop calls one helper per iteration. `plain/2` has no try; the two

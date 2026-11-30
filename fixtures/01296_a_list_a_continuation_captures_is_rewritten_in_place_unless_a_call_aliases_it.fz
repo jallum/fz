@@ -1,5 +1,6 @@
 #---
 # purpose: "a list that a continuation captures is not made shared by the capture: the continuation's one-cons rewrite of it runs in place, and only a call that receives an alias of the same cell refuses the rewrite"
+# count: memory
 #---
 #
 # `Enum.count` is a call with a continuation, and the continuation holds the

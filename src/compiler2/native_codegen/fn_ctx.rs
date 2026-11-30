@@ -139,7 +139,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.ins().band(is_struct, is_schema)
     }
 
-    fn copy_struct(&mut self, base_ref: ir::Value, fields: usize) -> ir::Value {
+    /// `fz_struct_copy`'s copy, counted as a miss at `counters`.
+    pub(crate) fn copy_struct(&mut self, base_ref: ir::Value, fields: usize, counters: ReuseCounters) -> ir::Value {
+        self.count_reuse(counters.misses);
         let count = self.b.ins().iconst(types::I32, fields as i64);
         let process = self.process_arg();
         runtime_call1!(self, fz_struct_copy, [process, base_ref, count])
@@ -147,9 +149,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
     /// `base_ref` when its header's shared bit is clear and the struct is
     /// young, counted as a hit at a reuse site; otherwise `fz_struct_copy`'s
-    /// copy, which the runtime counts as a miss. An old struct is copied and
+    /// copy, counted as a miss at the same site. An old struct is copied and
     /// counted as an old target.
-    fn rewrite_unshared_struct(&mut self, base_ref: ir::Value, fields: usize) -> ir::Value {
+    fn rewrite_unshared_struct(&mut self, base_ref: ir::Value, fields: usize, counters: ReuseCounters) -> ir::Value {
         let age_blk = self.b.create_block();
         let reuse_blk = self.b.create_block();
         let old_blk = self.b.create_block();
@@ -168,7 +170,6 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
         self.b.switch_to_block(reuse_blk);
         self.b.seal_block(reuse_blk);
-        let counters = self.reuse_site(ReuseKind::Struct);
         self.count_reuse(counters.hits);
         self.b.ins().jump(done_blk, &[BlockArg::Value(base_ref)]);
 
@@ -180,7 +181,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
         self.b.switch_to_block(copy_blk);
         self.b.seal_block(copy_blk);
-        let copy = self.copy_struct(base_ref, fields);
+        let copy = self.copy_struct(base_ref, fields, counters);
         self.b.ins().jump(done_blk, &[BlockArg::Value(copy)]);
 
         self.b.switch_to_block(done_blk);
@@ -210,7 +211,14 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// Count a write in place that found its target old and went to a copy.
     /// Emitted only in the cold block that takes the copy.
     pub(super) fn count_old_target_copied(&mut self) {
-        self.bump_process_counter(PROCESS_OLD_TARGETS_COPIED_OFFSET);
+        if self.counts_memory() {
+            self.bump_process_counter(PROCESS_OLD_TARGETS_COPIED_OFFSET);
+        }
+    }
+
+    /// Whether the module being lowered counts memory.
+    pub(super) fn counts_memory(&self) -> bool {
+        self.scope.sites.borrow().counts_memory()
     }
 
     /// Register a reuse site of `kind` in the function being lowered.
@@ -219,10 +227,31 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         scope.sites.borrow_mut().register_reuse(kind, scope.function)
     }
 
-    /// Count one reuse outcome at the counter at `offset` of its site.
-    pub(super) fn count_reuse(&mut self, offset: i32) {
+    /// Count one reuse outcome at the counter at `offset` of its site, when
+    /// the module counts memory.
+    pub(super) fn count_reuse(&mut self, offset: Option<i32>) {
+        if let Some(offset) = offset {
+            let scope = self.scope;
+            scope.sites.borrow().bump(self, offset);
+        }
+    }
+
+    /// Count the outcome of a runtime call that rebuilds an object from
+    /// `source`: a hit when `answer` is `source` itself, a miss when it is
+    /// another object. Nothing is emitted by a module that does not count
+    /// memory.
+    pub(super) fn count_reuse_by_identity(&mut self, kind: ReuseKind, source: ir::Value, answer: ir::Value) {
+        if !self.counts_memory() {
+            return;
+        }
+        let ReuseCounters { hits, misses } = self.reuse_site(kind);
+        let same = self.b.ins().icmp(IntCC::Equal, answer, source);
+        let hit = self.b.ins().uextend(types::I64, same);
+        let miss = self.b.ins().bxor_imm_u(hit, 1);
         let scope = self.scope;
-        scope.sites.borrow().bump(self, offset);
+        let sites = scope.sites.borrow();
+        sites.bump_by(self, hits.expect("a counting module registers hits"), hit);
+        sites.bump_by(self, misses.expect("a counting module registers misses"), miss);
     }
 
     pub(super) fn bump_process_counter(&mut self, offset: i32) {
@@ -342,7 +371,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.seal_block(mark);
         let marked = self.b.ins().bor_imm_u(word, mask as i64);
         self.b.ins().store(MemFlagsData::trusted(), marked, object, 0);
-        if let Some(offset) = counted {
+        if let Some(offset) = counted
+            && self.counts_memory()
+        {
             self.bump_process_counter(offset);
         }
         self.b.ins().jump(done, &[]);
@@ -469,9 +500,10 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         fields: usize,
         rewrite: crate::fz_ir::RewritePermission,
     ) -> NewStruct {
+        let counters = self.reuse_site(ReuseKind::Struct);
         let reference = match rewrite {
-            crate::fz_ir::RewritePermission::RetainOnly => self.copy_struct(base_ref, fields),
-            crate::fz_ir::RewritePermission::Rewrite => self.rewrite_unshared_struct(base_ref, fields),
+            crate::fz_ir::RewritePermission::RetainOnly => self.copy_struct(base_ref, fields, counters),
+            crate::fz_ir::RewritePermission::Rewrite => self.rewrite_unshared_struct(base_ref, fields, counters),
         };
         NewStruct {
             reference,

@@ -1,6 +1,7 @@
 #---
 # purpose: comparing two atoms with `<`, whether they are literals, arguments or list elements, answers as Elixir orders atoms and boxes no integer
 # kind: run
+# count: memory
 #---
 #
 # Atoms order by their text. Each loop takes 1,000 steps and the program prints

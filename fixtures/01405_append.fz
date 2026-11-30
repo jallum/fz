@@ -1,5 +1,6 @@
 #---
 # purpose: "source-level append allocation baseline proves ordinary list append needs no append BIF"
+# count: memory
 #---
 #
 # # append

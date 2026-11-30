@@ -24,7 +24,7 @@ fn test_scheduler() -> AotScheduler {
 
 /// A process in the scheduler's table, as a spawn leaves one.
 fn spawn_task(sched: &mut AotScheduler) -> &'static mut Process {
-    let node = Rc::new(Node::empty());
+    let node = Rc::new(Node::empty().with_counting(Counting::MEMORY));
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let process = sched
         .tasks
@@ -264,7 +264,14 @@ fn aot_setup_gives_the_program_every_argument_after_the_program_name() {
     use std::ffi::CString;
     let words = ["./prog", "--", "", "-x"].map(|w| CString::new(w).unwrap());
     let pointers: Vec<*const std::ffi::c_char> = words.iter().map(|w| w.as_ptr()).collect();
-    let process = fz_aot_setup(null(), 0, null(), pointers.len() as i32, pointers.as_ptr());
+    let process = fz_aot_setup(
+        null(),
+        0,
+        null(),
+        pointers.len() as i32,
+        pointers.as_ptr(),
+        Counting::NONE.bits(),
+    );
     let ctx = unsafe { &*(*process).ctx };
     assert_eq!(ctx.argv(), [b"--".to_vec(), Vec::new(), b"-x".to_vec()]);
 }
@@ -274,9 +281,22 @@ fn aot_setup_with_only_the_program_name_gives_the_empty_command_line() {
     use std::ffi::CString;
     let name = CString::new("./prog").unwrap();
     let pointers = [name.as_ptr()];
-    let process = fz_aot_setup(null(), 0, null(), 1, pointers.as_ptr());
+    let process = fz_aot_setup(null(), 0, null(), 1, pointers.as_ptr(), Counting::NONE.bits());
     let ctx = unsafe { &*(*process).ctx };
     assert!(ctx.argv().is_empty());
+}
+
+/// A built program counts what it was built with: the word the C `main`
+/// passes names the counters its node counts.
+#[test]
+fn aot_setup_counts_what_the_program_was_built_with() {
+    use std::ffi::CString;
+    let name = CString::new("./prog").unwrap();
+    let pointers = [name.as_ptr()];
+    for counting in [Counting::NONE, Counting::MEMORY] {
+        let process = fz_aot_setup(null(), 0, null(), 1, pointers.as_ptr(), counting.bits());
+        assert_eq!(unsafe { &*process }.node.counted(), counting);
+    }
 }
 
 fn log_into(path: &std::path::Path) -> TelemetryLog {

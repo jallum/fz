@@ -1,6 +1,7 @@
 use super::*;
+use crate::counting::Counting;
 use crate::process::Node;
-use crate::reuse_site::{Retention, ReuseSiteCount, RuntimeReuseSite};
+use crate::reuse_site::{Retention, ReuseSiteCount};
 
 fn frame(bytes: u32, function: &str) -> Site {
     Site::Alloc(AllocSite {
@@ -64,26 +65,31 @@ fn each_site_reads_its_own_counter_words() {
     assert_eq!(reuses, [("b", ReuseStat { hits: 5, misses: 7 })]);
 }
 
-/// A program's retention figure sums its compiled and runtime reuse sites by
-/// kind, and a tuple copy counts with the structs.
+/// A program's retention figure sums the reuse sites by kind, and a tuple
+/// copy counts with the structs.
 #[test]
 fn the_struct_figure_includes_tuple_copies() {
-    let node = Node::empty();
-    let mut counts = [4u64, 1];
+    let node = Node::empty().with_counting(Counting::MEMORY);
+    let mut counts = [4u64, 1, 0, 2, 3, 0];
     node.register_sites(unsafe {
-        SiteTable::new(vec![reuse(ReuseKind::Struct, "Main.update/1")], counts.as_mut_ptr())
+        SiteTable::new(
+            vec![
+                reuse(ReuseKind::Struct, "Main.update/1"),
+                reuse(ReuseKind::Tuple, "Main.put/2"),
+                reuse(ReuseKind::List, "Main.map/2"),
+            ],
+            counts.as_mut_ptr(),
+        )
     });
-    node.runtime_reuses.miss(RuntimeReuseSite::TupleCopy);
-    node.runtime_reuses.hit(RuntimeReuseSite::ListReuse);
 
     assert_eq!(
         node.retention_stats(),
         Retention {
-            list: ReuseStat { hits: 1, misses: 0 },
-            struct_: ReuseStat { hits: 4, misses: 2 },
+            list: ReuseStat { hits: 3, misses: 0 },
+            struct_: ReuseStat { hits: 4, misses: 3 },
         }
     );
-    assert_eq!(node.reuse_stats(ReuseKind::Tuple), ReuseStat { hits: 0, misses: 1 });
+    assert_eq!(node.reuse_stats(ReuseKind::Tuple), ReuseStat { hits: 0, misses: 2 });
     assert_eq!(
         node.reuse_site_counts().first(),
         Some(&ReuseSiteCount {
@@ -92,4 +98,49 @@ fn the_struct_figure_includes_tuple_copies() {
             reused: ReuseStat { hits: 4, misses: 1 },
         })
     );
+}
+
+/// Intent: a program that does not count memory has counted nothing, so its
+/// sites report nothing, however the words they sit on read.
+#[test]
+fn a_program_that_does_not_count_memory_reports_no_sites() {
+    let node = Node::empty();
+    let mut counts = [4u64, 1, 9];
+    node.register_sites(unsafe {
+        SiteTable::new(
+            vec![reuse(ReuseKind::Struct, "Main.update/1"), frame(32, "Main.loop/2")],
+            counts.as_mut_ptr(),
+        )
+    });
+
+    assert!(node.alloc_site_counts().is_empty());
+    assert!(node.reuse_site_counts().is_empty());
+}
+
+/// Intent: a table that owns its counters is counted into one outcome at a
+/// time, each at its own site's own word.
+#[test]
+fn an_owning_table_counts_hits_and_misses_at_the_site_asked() {
+    let node = Node::empty().with_counting(Counting::MEMORY);
+    node.register_sites(SiteTable::owning(vec![
+        reuse(ReuseKind::List, "a"),
+        reuse(ReuseKind::Struct, "b"),
+    ]));
+
+    node.count_reuse(1, true);
+    node.count_reuse(1, false);
+    node.count_reuse(1, false);
+    node.count_reuse(0, true);
+
+    assert_eq!(node.reuse_stats(ReuseKind::List), ReuseStat { hits: 1, misses: 0 });
+    assert_eq!(node.reuse_stats(ReuseKind::Struct), ReuseStat { hits: 1, misses: 2 });
+}
+
+/// Intent: counting at a node that does not count memory is a no-op, so the
+/// interpreter's calls cost nothing there.
+#[test]
+fn counting_a_reuse_at_a_node_that_does_not_count_memory_does_nothing() {
+    let node = Node::empty();
+    node.count_reuse(0, true);
+    assert!(node.reuse_site_counts().is_empty());
 }

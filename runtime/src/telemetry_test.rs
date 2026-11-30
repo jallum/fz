@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{AnyValue, AnyValueRef, Stored};
 use crate::heap::{Footprint, GcStats, Heap, SchemaRegistry, StubCounts, StubSite, pool_footprint};
-use crate::process::{CollectionBoundary, ExitClass};
+use crate::process::{CollectionBoundary, DEFAULT_REDUCTIONS_PER_QUANTUM, ExitClass, Node};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -234,6 +234,30 @@ fn an_exit_nests_the_process_as_an_opaque_value() {
         line(RuntimeEvent::ProcessExited(&process)),
         format!(
             r#"{{"name":["fz","runtime","process_exited"],"time_ns":12,"kind":"event","span_id":3,"parent_span_id":4,"measurements":{{}},"metadata":{{"pid":1,"process":{{"opaque_type":"fz_runtime::process::Process","bytes_used":{used},"binaries_shared":0,"raises_delivered":0,"reduction_yields":0,"parks":5,"dtors_dispatched":3,"old_targets_copied":0,"halt_value":-4,"exit":"throw"}}}}}}"#
+        )
+    );
+}
+
+/// Intent: a figure the program did not count is written as `disabled`, not as a zero
+/// that reads as a measurement.
+#[test]
+fn an_exit_of_a_process_that_does_not_count_memory_reads_disabled() {
+    let mut process = Process::with_node(
+        Rc::new(Node::empty()),
+        Rc::new(RefCell::new(SchemaRegistry::new())),
+        0,
+        DEFAULT_REDUCTIONS_PER_QUANTUM,
+    );
+    process.pid = 1;
+    process.halt_value = -4;
+    process.end_with(ExitClass::Throw, Stored::of(AnyValue::int(0)));
+    process.counters.dtors_dispatched = 3;
+    process.counters.parks = 5;
+    let used = process.heap.bytes_used();
+    assert_eq!(
+        line(RuntimeEvent::ProcessExited(&process)),
+        format!(
+            r#"{{"name":["fz","runtime","process_exited"],"time_ns":12,"kind":"event","span_id":3,"parent_span_id":4,"measurements":{{}},"metadata":{{"pid":1,"process":{{"opaque_type":"fz_runtime::process::Process","bytes_used":{used},"binaries_shared":"disabled","raises_delivered":0,"reduction_yields":0,"parks":5,"dtors_dispatched":3,"old_targets_copied":"disabled","halt_value":-4,"exit":"throw"}}}}}}"#
         )
     );
 }

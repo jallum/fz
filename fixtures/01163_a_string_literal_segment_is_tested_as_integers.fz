@@ -1,6 +1,7 @@
 #---
 # purpose: a string literal in a binary pattern is tested as the integers of its bytes, so a walk over literal clauses allocates exactly what a walk over integer clauses does
 # kind: run
+# count: memory
 #---
 #
 # The walk takes 10,000 steps over a 10,000-byte binary. Its clauses name the

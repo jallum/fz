@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01752_a_list_built_by_a_body_recursive_call_in_its_tail_is_written_into_the_open_cell_without_a_continuation_per_element.oracle.exs
 # oracle.stamp: 67c1e40ee2b95ba6
+# count: memory
 #---
 #
 # `inc` and `app` each build one cell per element and leave its tail open for

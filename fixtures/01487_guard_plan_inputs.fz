@@ -1,5 +1,6 @@
 #---
 # purpose: "Nested guard plans own their prepared keys independently of caller key layouts"
+# count: memory
 #---
 #
 # A helper called from a guard is an ordinary function, and a function head

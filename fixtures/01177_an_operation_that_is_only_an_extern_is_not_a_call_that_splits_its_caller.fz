@@ -1,6 +1,7 @@
 #---
 # purpose: "a delivered call to Kernel.+, Kernel.-, Kernel.* is the extern inline in the caller, and so is a call to a function that only calls them, so a loop whose body adds, subtracts, multiplies and calls such a function builds no continuation, and the loop spends one reduction per iteration"
 # kind: run
+# count: memory
 #---
 #
 # `run/2` makes four non-tail calls per iteration: `n - 1`, `P.f(n, 0)`, the

@@ -1,0 +1,17 @@
+#---
+# purpose: "With `count: memory`, System.alloc_stats/0 reads the allocation figures the program made"
+# count: memory
+#---
+#
+# The counterpart of the switched-off program: the same stats map, with memory
+# counting on, holds integers. Two list cells were allocated before the map was
+# snapshotted, and the map itself is allocated after.
+def main() do
+  xs = [1, 2]
+  dbg(xs)
+  stats = System.alloc_stats()
+  dbg(stats[:list_cons_allocs])
+  dbg(stats[:map_allocs])
+  dbg(is_integer(stats[:allocs]))
+  dbg(is_integer(stats[:reductions_executed]))
+end

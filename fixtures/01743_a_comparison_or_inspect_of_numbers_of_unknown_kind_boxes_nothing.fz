@@ -1,5 +1,6 @@
 #---
 # purpose: ==, !=, ===, !==, compare/2, inspect/1, inspect/2 and a receive guard's == and compare/2 take numbers of a kind known only at run time without boxing them, on every path
+# count: memory
 #---
 #
 # The values come out of a list, so the compiler knows none of their kinds.

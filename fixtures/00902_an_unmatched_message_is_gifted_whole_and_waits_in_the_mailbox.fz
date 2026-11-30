@@ -1,5 +1,6 @@
 #---
 # purpose: "a message no parked receive matches is gifted whole and waits in the receiver's mailbox until a later receive asks for it; each list cell that crosses is copied once, by its sender"
+# count: memory
 #---
 #
 # The parent parks on `:go`. The child's first send, `{:other, [7, 8]}`, is

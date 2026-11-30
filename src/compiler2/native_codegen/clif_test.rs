@@ -3,6 +3,7 @@ use crate::compiler2::native_codegen::runtime_call::runtime_func_ref;
 use cranelift_jit::JITModule;
 use cranelift_module::default_libcall_names;
 use cranelift_object::{ObjectBuilder, ObjectModule};
+use fz_runtime::counting::Counting;
 use fz_runtime::ir_runtime::fz_type_of;
 
 fn executable_module() -> ObjectModule {
@@ -19,7 +20,8 @@ fn runtime_call_is_near<M: Module>(mut module: M) -> bool {
     let entry = b.create_block();
     b.switch_to_block(entry);
     let mut cache = CodegenCache::default();
-    let sites = std::cell::RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let sites =
+        std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
     let scope = SiteScope {
         sites: &sites,
         function: "test",
@@ -141,7 +143,8 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
         None => arriving_kind,
     };
     let mut cache = CodegenCache::default();
-    let sites = std::cell::RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let sites =
+        std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
     let scope = SiteScope {
         sites: &sites,
         function: "test",

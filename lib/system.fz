@@ -50,6 +50,46 @@ defmodule System do
   def halt(status) when is_integer(status),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: invalid status\n"}, :badarg)
 
+  @type alloc_stats() ::
+        %{
+          allocs: non_neg_integer | :disabled,
+          bytes: non_neg_integer | :disabled,
+          list_cons_allocs: non_neg_integer | :disabled,
+          list_cons_bytes: non_neg_integer | :disabled,
+          struct_allocs: non_neg_integer | :disabled,
+          struct_bytes: non_neg_integer | :disabled,
+          closure_allocs: non_neg_integer | :disabled,
+          closure_bytes: non_neg_integer | :disabled,
+          continuation_allocs: non_neg_integer | :disabled,
+          continuation_bytes: non_neg_integer | :disabled,
+          map_allocs: non_neg_integer | :disabled,
+          map_bytes: non_neg_integer | :disabled,
+          bitstring_allocs: non_neg_integer | :disabled,
+          bitstring_bytes: non_neg_integer | :disabled,
+          binview_allocs: non_neg_integer | :disabled,
+          binview_bytes: non_neg_integer | :disabled,
+          binref_allocs: non_neg_integer | :disabled,
+          binref_bytes: non_neg_integer | :disabled,
+          shared_bin_allocs: non_neg_integer | :disabled,
+          shared_bin_bytes: non_neg_integer | :disabled,
+          scalar_box_allocs: non_neg_integer | :disabled,
+          scalar_box_bytes: non_neg_integer | :disabled,
+          resource_allocs: non_neg_integer | :disabled,
+          resource_bytes: non_neg_integer | :disabled,
+          other_allocs: non_neg_integer | :disabled,
+          other_bytes: non_neg_integer | :disabled,
+          max_yield_continuation_bytes: non_neg_integer | :disabled,
+          min_yield_continuation_margin_before_bytes: non_neg_integer | :disabled,
+          min_yield_continuation_margin_after_bytes: non_neg_integer | :disabled,
+          scheduler_yields: non_neg_integer,
+          interpreter_yields: non_neg_integer,
+          reductions_remaining: integer,
+          reductions_per_quantum: integer,
+          reductions_executed: non_neg_integer,
+          reduction_yields: non_neg_integer,
+          yield_reasons: non_neg_integer
+        }
+
   @doc """
   Returns the program's allocation counters, as a map.
 
@@ -68,8 +108,19 @@ defmodule System do
   heap. The map also carries the calling process's reduction and
   scheduler-yield counters.
 
+  The allocation, reuse and yield-sample figures are counted only when the
+  program was started or built with `--count memory` (or `--count all`).
+  Without it every one of them reads `:disabled`, so a program that does
+  arithmetic on one raises instead of reading a zero it never measured. The
+  reduction and scheduler-yield counters are always integers, and
+  `reductions_remaining` can be negative.
+
   The counts are allocations, not live bytes: a continuation frame that
   resumes as the newest heap object is given back and stays counted.
+
+  The `alloc_stats` type names every key and its type: each memory key is
+  `non_neg_integer | :disabled`, and each scheduling key is its plain integer
+  type.
 
   The map has more entries than a small map holds inline, so it has no fixed
   print order: read the keys you mean.
@@ -84,13 +135,15 @@ defmodule System do
       after[:reductions_per_quantum]
       #=> 4000
 
+  With counting off, `System.alloc_stats()[:allocs]` is `:disabled`.
+
   The interpreter builds no continuation frames, so its `continuation_allocs`
   is 0.
   """
-  @spec alloc_stats() :: %{atom => integer}
+  @spec alloc_stats() :: alloc_stats()
   def alloc_stats(), do: fz_system_alloc_stats()
 
-  extern "fz" defp fz_system_alloc_stats() :: %{atom => integer}
+  extern "fz" defp fz_system_alloc_stats() :: alloc_stats()
   extern "fz" defp fz_system_argv() :: [binary]
   extern "fz" defp fz_system_halt(integer) :: none
 end

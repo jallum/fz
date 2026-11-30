@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01748_a_value_that_is_an_integer_or_an_atom_is_returned_joined_captured_and_resumed_without_a_box.oracle.exs
 # oracle.stamp: 3d99e2682531e347
+# count: memory
 #---
 #
 # A value whose type admits an integer beside an atom travels as two words, its

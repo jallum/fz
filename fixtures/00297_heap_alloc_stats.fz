@@ -1,5 +1,6 @@
 #---
 # purpose: System.alloc_stats intrinsic returns a map with allocation counts
+# count: memory
 #---
 def main() do
   xs = [1, 2]

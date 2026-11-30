@@ -84,6 +84,7 @@ use fz_fixture_metadata::{
     FixtureExpect as Fixture2Expect, FixtureKind as Fixture2Kind, FixtureMatrixPath, FixtureMetadata,
     fixture_matrix_paths_from_filename, oracle_stamp, parse_fixture_metadata, with_oracle_stamp, without_oracle_stamp,
 };
+use fz_runtime::counting::Counting;
 use libtest_mimic::{Arguments, Failed, FormatSetting, Trial};
 use std::collections::BTreeSet;
 use std::env::var;
@@ -851,6 +852,9 @@ struct Header {
     /// The program's command line, passed after the source path to run and
     /// interp, to the built binary, and to the Elixir oracle.
     args: Vec<String>,
+    /// The counters the fixture runs counting, given to every path as
+    /// `--count <name>`.
+    counting: Counting,
     path_timeouts: Vec<(FixtureMatrixPath, Duration)>,
 }
 
@@ -1111,6 +1115,14 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
             "kind: test fixtures don't yet run via build".into(),
         ));
     }
+    let counting = metadata
+        .matrix
+        .count
+        .iter()
+        .try_fold(Counting::NONE, |counting, name| {
+            Counting::named(name).map(|named| counting.with(named))
+        })
+        .map_err(|e| format!("{}: `count:` {e}", path.display()))?;
     let path_timeouts = metadata
         .matrix
         .path_timeouts
@@ -1127,6 +1139,7 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         oracle: metadata.matrix.oracle.clone(),
         oracle_stamp: metadata.matrix.oracle_stamp.clone(),
         args: metadata.matrix.args.clone(),
+        counting,
         path_timeouts,
     })
 }
@@ -2138,7 +2151,11 @@ fn run_path(fixture: &FixtureCase, header: &Header, path: FixtureMatrixPath) -> 
     };
     let input = fixture.source_path();
     let out = match fixture_command_output(
-        Command::new(FZ2_BIN).args(args).arg(&input).args(program_args(header)),
+        Command::new(FZ2_BIN)
+            .args(args)
+            .args(count_args(header))
+            .arg(&input)
+            .args(program_args(header)),
         "fz2",
         header.execution_boundary(),
         header.timeout_for_path(path),
@@ -2152,6 +2169,12 @@ fn run_path(fixture: &FixtureCase, header: &Header, path: FixtureMatrixPath) -> 
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         diagnostics: stderr,
     })
+}
+
+/// The options that switch on the counters the fixture reads, for every
+/// command that compiles or runs it.
+fn count_args(header: &Header) -> Vec<&'static str> {
+    header.counting.names().flat_map(|name| ["--count", name]).collect()
 }
 
 /// What follows the source path of `fz2 run|interp`: the fixture's `args:`.
@@ -2173,6 +2196,7 @@ fn run_fz2_build_path_owned(fixture: &FixtureCase, header: &Header, out_path: &P
     let build = match fixture_command_output(
         Command::new(FZ2_BIN)
             .args(["build"])
+            .args(count_args(header))
             .arg(&input)
             .args(["-o"])
             .arg(out_path),
@@ -2575,6 +2599,7 @@ fn build_then_run_logged_to(fixture: &FixtureCase, header: &Header, telemetry_pa
             .args(["--log-telemetry"])
             .arg(telemetry_path)
             .args(["build"])
+            .args(count_args(header))
             .arg(fixture.source_path())
             .args(["-o"])
             .arg(&out_path),
@@ -2611,16 +2636,22 @@ fn run_path_logged_to(
     cmd.args(["--log-telemetry"]).arg(telemetry_path);
     match (path, header.kind) {
         (FixtureMatrixPath::Run, Kind::Run) => {
-            cmd.arg("run").arg(input).args(program_args(header));
+            cmd.arg("run")
+                .args(count_args(header))
+                .arg(input)
+                .args(program_args(header));
         }
         (FixtureMatrixPath::Run, Kind::Test) => {
-            cmd.arg("test").arg(input);
+            cmd.arg("test").args(count_args(header)).arg(input);
         }
         (FixtureMatrixPath::Interp, Kind::Test) => {
-            cmd.args(["test", "--interp"]).arg(input);
+            cmd.args(["test", "--interp"]).args(count_args(header)).arg(input);
         }
         (FixtureMatrixPath::Interp, Kind::Run) => {
-            cmd.arg("interp").arg(input).args(program_args(header));
+            cmd.arg("interp")
+                .args(count_args(header))
+                .arg(input)
+                .args(program_args(header));
         }
         (FixtureMatrixPath::Build, _) => unreachable!("build returns above"),
     }

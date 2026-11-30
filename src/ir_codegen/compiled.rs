@@ -119,9 +119,12 @@ impl CompiledModule {
 /// Everything compiler2 native codegen collects during the shared pipeline,
 /// handed to the backend's `emit_metadata_carriers` and `finalize`.
 pub struct CompiledMetadata {
-    /// The module's sites and the object holding their counters.
+    /// The counters the program counts.
+    pub counting: fz_runtime::counting::Counting,
+    /// The module's sites and the object holding their counters. A program
+    /// that does not count memory has neither.
     pub sites: Vec<fz_runtime::site_table::Site>,
-    pub site_counts: cranelift_module::DataId,
+    pub site_counts: Option<cranelift_module::DataId>,
     pub closure_denotations: Vec<(
         fz_runtime::any_value::ClosureDenotationId,
         std::sync::Arc<fz_runtime::function_denotation::FunctionDenotation>,

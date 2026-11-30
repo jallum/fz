@@ -1,6 +1,7 @@
 #---
 # purpose: a pid is carried in its ref word, so `self()`, `send`, `==` and a pid held in a tuple box nothing
 # kind: run
+# count: memory
 #---
 #
 # Each loop takes 1,000 steps, and the program prints the heap scalars boxed per

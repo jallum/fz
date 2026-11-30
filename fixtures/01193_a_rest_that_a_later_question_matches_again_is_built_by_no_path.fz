@@ -1,6 +1,7 @@
 #---
 # purpose: a rest that a later question of the same decision matches again is never built, on the interpreter, the JIT or a built program
 # kind: run
+# count: memory
 #---
 #
 # `<<"a", <<"b", _ :: binary>> :: binary>>` matches the rest of the first
