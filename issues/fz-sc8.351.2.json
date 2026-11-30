@@ -9,7 +9,7 @@
   "parent": "fz-sc8.351",
   "priority": 2,
   "status": "open",
-  "title": "Two cuts can rule out a head together across different terminators",
+  "title": "Two cuts with different terminators can rule out the same list head",
   "type": "bug",
-  "updated_at": "2026-11-30T16:56:18Z"
+  "updated_at": "2026-11-30T16:56:27Z"
 }
