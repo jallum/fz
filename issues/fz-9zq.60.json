@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T01:56:18Z",
+  "description": "Owner: fz-engine (queued behind fz-9zq.59). Found by fz-engine during fz-9zq.59 research.\nWhat happens: about 25 closure fixtures (00411, 01008, 02163 and others) change job start order between runs on develop. Fix .59's arms A (pop snapshot plus union join) and B (every job on any wait path) and every read-sort leave them unstable, so the cause is not .59's group-order bug.\nFirst divergence, in 00411: two gate_expansion DeriveExecutableReach jobs of fn 11, arrows 44 and 45, swap.\nEvidence: list in fz-probes/zq59/unstable_base_from_zq51.json (copy durable before use). fz-t93.37 (02068) is stable on 6 of 6 runs on this base, so its ladder is not an ordering problem; fz-engine re-checks it separately.\nDone when: the first-divergence mechanism is named with a probe, and the fixtures give one start order across 20 unseeded runs, or each remaining instability has a stated cause.",
+  "id": "fz-9zq.60",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "About 25 closure fixtures start their gate_expansion jobs in a different order from run to run",
+  "type": "bug",
+  "updated_at": "2026-11-30T01:56:18Z"
+}
