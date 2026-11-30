@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T16:46:08Z",
+  "close_reason": "merged in #1201",
   "created": "2026-11-29T18:24:40Z",
   "description": "Found by Bugs and Cleanup on #1169 (fz-sc8.342), 2026-11-29.\n\nDefect class: a literal list and its literal pairs carry the literal bit in their words: bit 61 on arm64, ignored by Top Byte Ignore, and bit 62 on x86_64, a non-canonical address that faults. #1169's new map builder read the list word and each pair word as raw pointers; on CI x86_64 fixtures 01926, 02145 and 02173 exited nonzero with empty stderr on run and build (interp passed). Fixed in 6e8b099e7 by routing each dereference through heap_word_addr.\n\nNothing stops other runtime code making the same mistake, and arm64 hosts (every dev machine, the bench) cannot show it: qemu on arm64 hides top-byte faults too, so only CI's x86 run catches it.\n\nWhat: make the word-to-address step impossible to skip, e.g. a term-word newtype whose only path to a pointer is heap_word_addr (no raw casts of term words in runtime/src), plus an audit of existing raw dereferences of term words.\n\nDone when: no runtime code turns a term word into a pointer except through the one function (enforced by type or a test that scans for raw casts), every existing site is converted or justified, and a test with literal-bit words passes on x86 CI.\n\nOwner: Bugs and Cleanup (with fz-sc8.346, the same \"silent on arm64, wrong on x86\" family).",
   "id": "fz-sc8.347",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A runtime term word becomes an address only through heap_word_addr, by construction",
   "type": "bug",
-  "updated_at": "2026-11-30T02:50:03Z"
+  "updated_at": "2026-11-30T16:46:08Z"
 }
