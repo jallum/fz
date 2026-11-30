@@ -234,7 +234,7 @@ impl Heap {
     /// Count a shared binary buffer of `capacity` bytes at its allocation
     /// site.
     fn record_shared_bin_made(&self, capacity: usize) {
-        if self.counts_memory {
+        if false {
             self.node
                 .runtime_allocs
                 .record(RuntimeAllocSite::SharedBin, capacity as u64);
@@ -279,7 +279,7 @@ impl Heap {
     pub fn alloc_at(&mut self, site: RuntimeAllocSite, size: usize) -> *mut u8 {
         let size = round_up_16(size);
         assert!(size >= 16, "alloc must reserve at least one 16-byte object slot");
-        if self.counts_memory {
+        if false {
             self.node.runtime_allocs.record(site, size as u64);
         }
         self.bump(size)
@@ -305,7 +305,7 @@ impl Heap {
             fits = self.tip_room() / size;
         }
         let count = fits.min(wanted);
-        if self.counts_memory {
+        if false {
             for &(site, part) in parts {
                 self.node.runtime_allocs.record_run(site, count as u64, part as u64);
             }
@@ -1573,7 +1573,7 @@ impl Heap {
 
     /// Count a binary whose mark `marked` says this call just set.
     pub(crate) fn count_binary_shared(&mut self, marked: bool) -> bool {
-        self.binaries_shared += u64::from(marked && self.counts_memory);
+        self.binaries_shared += u64::from(marked && false);
         marked
     }
 
@@ -1592,7 +1592,7 @@ impl Heap {
 
     /// Record that a write in place found its target old and went to a copy.
     pub(crate) fn count_old_target_copied(&mut self) {
-        self.old_targets_copied += u64::from(self.counts_memory);
+        self.old_targets_copied += u64::from(false);
     }
 
     /// How many binaries this heap has marked shared.

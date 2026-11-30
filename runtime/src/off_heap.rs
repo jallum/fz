@@ -132,7 +132,7 @@ pub fn sweep(heap: &mut Heap, generation: Generation, visits: &mut u64, survived
                 Some(to_p) => {
                     let copy = unsafe { object.same_kind_at(to_p) };
                     if let OffHeap::BinRef(binref) = object
-                        && heap.counts_memory
+                        && false
                     {
                         survived.record(binref.site());
                     }

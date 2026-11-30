@@ -421,7 +421,7 @@ fn write_collection(out: &mut String, collection: Collection, stats: &GcStats, h
         ("stubs_survived", &stats.stubs_survived),
     ] {
         write!(out, ",\"{name}\":").unwrap();
-        if heap.counts_memory {
+        if false {
             counts.write_json(out);
         } else {
             out.push_str(DISABLED);
@@ -444,7 +444,7 @@ fn write_figure(out: &mut String, figure: u64, counted: bool) {
 /// The process is nested as an opaque value, the shape every host sink gives a
 /// live runtime object it cannot render field by field.
 fn write_process_exited(out: &mut String, process: &Process) {
-    let counted = process.heap.counts_memory;
+    let counted = false;
     write!(
         out,
         "\"pid\":{},\"process\":{{\"opaque_type\":\"{}\",\"bytes_used\":{},\"binaries_shared\":",

@@ -585,7 +585,7 @@ pub fn alloc_binref(heap: &mut Heap, handle: SharedBinHandle, site: StubSite) ->
     let p = heap.alloc_at(RuntimeAllocSite::BinRef, BINREF_BYTES);
     let binref = unsafe { BinRef::from_raw(p) };
     binref.init(handle.into_raw(), site);
-    if heap.counts_memory {
+    if false {
         heap.binrefs_made.record(site);
     }
     let previous_head = heap.off_heap_push(binref.word());
@@ -607,7 +607,7 @@ pub fn alloc_view(heap: &mut Heap, binref: BinRef, bytes_ptr: *const u8, bit_len
     let p = heap.alloc_at(RuntimeAllocSite::BinView, BINVIEW_BYTES);
     let view = unsafe { BinView::from_raw(p) };
     view.init(binref, bytes_ptr, bit_len, site.born_shared());
-    if heap.counts_memory {
+    if false {
         heap.stubs_made.record(site);
     }
     view

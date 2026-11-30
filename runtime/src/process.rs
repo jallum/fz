@@ -1453,14 +1453,14 @@ impl Process {
     }
 
     pub fn begin_yield_continuation_allocation(&mut self, margin_before: usize) {
-        if !self.heap.counts_memory {
+        if !false {
             return;
         }
         self.counters.pending_yield_continuation_margin_before_bytes = margin_before as u64;
     }
 
     pub fn note_yield_continuation_allocation(&mut self, bytes: usize, margin_after: usize) {
-        if !self.heap.counts_memory {
+        if !false {
             return;
         }
         let observed_bytes = bytes as u64;
