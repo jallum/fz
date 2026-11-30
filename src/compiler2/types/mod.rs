@@ -2869,6 +2869,16 @@ impl Types {
         changed
     }
 
+    /// The captures of a closure of `target`, each read as its key reads it:
+    /// folded under the closure's own lambda, so a closure of `target` inside
+    /// a capture is the callable top, exactly as the same closure's type folds.
+    pub(crate) fn fold_closure_captures(&mut self, target: ClosureTarget, captures: &mut [Ty]) {
+        let enclosing = [FnId::from(target)];
+        for capture in captures {
+            *capture = self.fold_self_nested_closures_under(capture, &enclosing);
+        }
+    }
+
     fn convergence_collapse_ty(
         &mut self,
         ty: Ty,

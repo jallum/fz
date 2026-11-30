@@ -1,0 +1,91 @@
+#---
+# purpose: A protocol impl that wraps its step in a closure of the same lambda constructs each nested step at wrapper depths 1, 2 and 3 over a halting step, and gives the result Elixir gives on every path
+# kind: run
+# oracle: self
+# oracle.stamp: 227c30a628b2fabb
+#---
+defprotocol Walk1 do
+  def walk(source, acc, step)
+end
+
+defmodule Wrap1 do
+  defstruct [:source, :fun]
+end
+
+defimpl Walk1, for: List do
+  def walk([], acc, _step), do: {:done, acc}
+
+  def walk([head | tail], acc, step) do
+    case step.(head, acc) do
+      {:cont, acc} -> walk(tail, acc, step)
+      {:halt, acc} -> {:halted, acc}
+    end
+  end
+end
+
+defimpl Walk1, for: Wrap1 do
+  def walk(%Wrap1{source: source, fun: fun}, acc, step) do
+    Walk1.walk(source, acc, fn entry, acc -> step.(fun.(entry), acc) end)
+  end
+end
+
+defprotocol Walk2 do
+  def walk(source, acc, step)
+end
+
+defmodule Wrap2 do
+  defstruct [:source, :fun]
+end
+
+defimpl Walk2, for: List do
+  def walk([], acc, _step), do: {:done, acc}
+
+  def walk([head | tail], acc, step) do
+    case step.(head, acc) do
+      {:cont, acc} -> walk(tail, acc, step)
+      {:halt, acc} -> {:halted, acc}
+    end
+  end
+end
+
+defimpl Walk2, for: Wrap2 do
+  def walk(%Wrap2{source: source, fun: fun}, acc, step) do
+    Walk2.walk(source, acc, fn entry, acc -> step.(fun.(entry), acc) end)
+  end
+end
+
+defprotocol Walk3 do
+  def walk(source, acc, step)
+end
+
+defmodule Wrap3 do
+  defstruct [:source, :fun]
+end
+
+defimpl Walk3, for: List do
+  def walk([], acc, _step), do: {:done, acc}
+
+  def walk([head | tail], acc, step) do
+    case step.(head, acc) do
+      {:cont, acc} -> walk(tail, acc, step)
+      {:halt, acc} -> {:halted, acc}
+    end
+  end
+end
+
+defimpl Walk3, for: Wrap3 do
+  def walk(%Wrap3{source: source, fun: fun}, acc, step) do
+    Walk3.walk(source, acc, fn entry, acc -> step.(fun.(entry), acc) end)
+  end
+end
+
+defmodule Main do
+  def main() do
+    take = fn entry, acc -> if length(acc) < 1, do: {:cont, [entry | acc]}, else: {:halt, [entry | acc]} end
+    IO.inspect(Walk1.walk(%Wrap1{source: [1, 2, 3], fun: &(&1 + 1)}, [], take))
+    IO.inspect(Walk2.walk(%Wrap2{source: %Wrap2{source: [1, 2, 3], fun: &(&1 + 1)}, fun: &(&1 * 10)}, [], take))
+    IO.inspect(Walk3.walk(%Wrap3{source: %Wrap3{source: %Wrap3{source: [1, 2, 3], fun: &(&1 + 1)}, fun: &(&1 * 10)}, fun: &(&1 - 1)}, [], take))
+  end
+end
+
+Main.main()

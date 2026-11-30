@@ -1177,7 +1177,11 @@ A construction's first-class surfaces are the `unnamed` surfaces recorded for it
 plus the surfaces of the first-class targets that name it (the targets whose
 function and capture types are the construction's, from
 `callable_flow_edges_for_targets`). They join before `ground_dispatch_surfaces`
-grounds templates. A construction's direct surfaces likewise include the
+grounds templates. A construction's capture types are read through the fold its
+target's key went through: `ExecutableFacts::folded_capture_types` holds each
+local producer's captures folded under the producer's own lambda
+(`Types::fold_closure_captures`), so a capture that nests a closure of the same
+lambda matches the `fun` the key holds in its place. A construction's direct surfaces likewise include the
 surfaces of its direct edges. A closure is therefore compiled only for the
 argument types its call sites name: two `Enum.reduce` calls that share a seed
 type give the wrapper closure two activations, one per site, and no
