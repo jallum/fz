@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.81"
+  ],
   "blocks": [],
   "created": "2026-11-30T16:45:30Z",
   "description": "Proposed by GC; the rule is the user words as relayed by GC (unverified by Coordinator): \"machine-specific stuff should be neatly packaged, if we do it. it shouldn't be in little bits, sprinkled over the codebase.\"\n\nfz-9x7.81 packages its loop boundaries in runtime/src/loop_boundary.rs (run_queue_loop, deliver_queued, wake_expired_timers, sleep_until_next_deadline) with no attribute outside that module. Develop has about 90 #[inline(never)]/#[cold]/#[inline(always)] attributes over 21 runtime files (any_value.rs 26, heap/imp.rs 14, gc/forward.rs 12, ...). #1218 adopt_off_heap is one more and moves into the package when #1218 rebases.\n\nPlan: census first (each attribute, what it shapes, which function and measured effect), then each moves into a named boundary module, or is deleted if it shapes nothing measurable. Each move is checked against the generated machine code for the programs it touches (cycles lead the verdict).\n\nOwner: B\u0026C (Bugs and Cleanup session), to be confirmed. Starts after fz-9x7.81 lands so the module shape is settled.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Machine-code shaping attributes in the runtime live in named boundary modules, not on scattered functions",
   "type": "task",
-  "updated_at": "2026-11-30T16:45:30Z"
+  "updated_at": "2026-11-30T16:45:31Z"
 }
