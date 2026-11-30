@@ -1,0 +1,58 @@
+#---
+# purpose: "A mini JSON decoder whose value, array, object, key and continue functions pass a growing accumulator and stack through each other compiles, and matches Elixir"
+# oracle: self
+# oracle.stamp: 6da203cae29fc9d5
+#---
+defmodule J do
+  def value(<<byte, rest::bits>>, acc, stack) when byte == 32, do: value(rest, acc, stack)
+  def value(<<?1, rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+  def value(<<?[, rest::bits>>, acc, stack), do: array_start(rest, acc, stack)
+  def value(<<?{, rest::bits>>, acc, stack), do: object_start(rest, acc, stack)
+  def value(_, acc, stack), do: {:continue, {<<>>, acc, stack}}
+
+  def array_start(<<?], rest::bits>>, acc, stack), do: continue(rest, acc, stack, [])
+  def array_start(rest, acc, stack), do: value(rest, [], [:array, acc | stack])
+
+  def array_push(<<?], rest::bits>>, acc0, stack0, value) do
+    acc = [value | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, :lists.reverse(acc))
+  end
+  def array_push(<<?,, rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+  def array_push(_, acc, stack, value), do: {:continue, {<<>>, acc, stack, value}}
+
+  def object_start(<<?}, rest::bits>>, acc, stack), do: continue(rest, acc, stack, %{})
+  def object_start(<<?", rest::bits>>, old_acc, stack0), do: key(rest, [], [:object, old_acc | stack0])
+  def object_start(_, acc, stack), do: {:continue, {<<>>, acc, stack}}
+
+  def key(<<?", rest::bits>>, acc, stack), do: object_value(rest, acc, stack, "k")
+  def key(_, acc, stack), do: {:continue, {<<>>, acc, stack}}
+
+  def object_value(<<?:, rest::bits>>, acc, stack, key), do: value(rest, acc, [key | stack])
+  def object_value(_, acc, stack, _), do: {:continue, {<<>>, acc, stack}}
+
+  def object_push(<<?}, rest::bits>>, acc0, stack0, value, key) do
+    acc = [{key, value} | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, :maps.from_list(acc))
+  end
+  def object_push(<<?,, rest::bits>>, acc0, stack, value, key), do: key(rest, [{key, value} | acc0], stack)
+  def object_push(_, acc, stack, _, _), do: {:continue, {<<>>, acc, stack}}
+
+  def continue(rest, acc, stack0, value) do
+    case stack0 do
+      [] -> {value, acc, rest}
+      [:array | _] -> array_push(rest, acc, stack0, value)
+      [:object | _] -> object_value(rest, acc, stack0, value)
+      [key | stack] -> object_push(rest, acc, stack, value, key)
+    end
+  end
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(J.value("[1,{\"k\":[1]}]", [], []))
+  end
+end
+
+Main.main()

@@ -497,3 +497,155 @@ fn a_recursive_list_element_has_one_equation_across_its_alternative_ends() {
     let ends = t.list_terminator_type(&folded);
     assert!(t.is_equivalent(&ends, &expected_ends));
 }
+
+/// A recursive member that a fresh recursive member outgrows, where the fresh
+/// one nests a recursive list inside the closure the old member already is
+/// (the shape of a JSON decoder's accumulator slot). The nested list belongs to
+/// the cluster the reopened binder takes in, so the fold cuts it back to the
+/// binder instead of wrapping the previous member in a new one every round.
+#[test]
+fn a_recursive_member_outgrown_by_a_fresh_recursive_member_with_a_nested_one_folds() {
+    let mut t = Types::new();
+    let (int, binary, k) = (t.int(), t.bitstring(), t.atom_lit("k"));
+    let leaf = t.union(int, binary);
+    let old_member = t.recursive(1, |t, me| {
+        let tail = t.list(binary);
+        let second = t.union(leaf, tail);
+        let pair = t.tuple(&[k, second]);
+        let deeper = t.list(me[0]);
+        let some = t.union(leaf, pair);
+        vec![t.union(some, deeper)]
+    })[0];
+    let new_member = t.recursive(1, |t, me| {
+        let nested = t.recursive(1, |t, _| {
+            let deeper = t.list(me[0]);
+            vec![t.union(leaf, deeper)]
+        })[0];
+        let pair = t.tuple(&[k, nested]);
+        let deeper = t.list(me[0]);
+        let some = t.union(leaf, pair);
+        vec![t.union(some, deeper)]
+    })[0];
+    assert!(
+        t.is_subtype(&old_member, &new_member),
+        "the fresh member holds the old one"
+    );
+    let old = tuple_of(&mut t, old_member);
+    let new = tuple_of(&mut t, new_member);
+    let folded = t.clash_fold(old, new).expect("the outgrown member's nested rung folds");
+    assert!(t.is_subtype(&new, &folded), "{} covers the iterate", t.display(&folded));
+    let slot = t.descr(&folded).tuples[0].pos[0].elems[0];
+    assert!(
+        t.nested_members(&slot).is_empty(),
+        "{} nests no recursive type in a recursive one",
+        t.display(&slot)
+    );
+}
+
+/// The recursive list `R = μt. int | [t]` outgrown by the mutually recursive
+/// pair `N = μt. int | {u, t} | [t]`, `u = μu. int | binary | [t]`. `u` mentions
+/// `N` but is not inside it (it also carries `binary`), yet it is part of `N`'s
+/// equation, so the reopened binder takes it in. The old slot also holds a
+/// finite pair, so the pair head is not new.
+#[test]
+fn a_recursive_member_outgrown_by_a_mutually_recursive_one_that_carries_new_leaves_folds() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.bitstring());
+    let old_member = t.recursive(1, |t, me| {
+        let deeper = t.list(me[0]);
+        vec![t.union(int, deeper)]
+    })[0];
+    let new_member = t.recursive(2, |t, me| {
+        let pair = t.tuple(&[me[1], me[0]]);
+        let deeper = t.list(me[0]);
+        let some = t.union(int, pair);
+        let n = t.union(some, deeper);
+        let leaf = t.union(int, binary);
+        let u = t.list(me[0]);
+        vec![n, t.union(leaf, u)]
+    })[0];
+    assert!(t.is_subtype(&old_member, &new_member), "N holds R");
+    let pair = t.tuple(&[int, int]);
+    let (recursive_row, finite_row) = (t.tuple(&[old_member, int]), t.tuple(&[pair, binary]));
+    let old = t.union(recursive_row, finite_row);
+    let new = t.tuple(&[new_member, int]);
+    let folded = t
+        .clash_fold(old, new)
+        .expect("the outgrown member's equation partner folds");
+    assert!(t.is_subtype(&new, &folded), "{} covers the iterate", t.display(&folded));
+    let slot = t.descr(&folded).tuples[0].pos[0].elems[0];
+    assert!(
+        t.nested_members(&slot).is_empty(),
+        "{} nests no recursive type in a recursive one",
+        t.display(&slot)
+    );
+}
+
+/// One round of `M.term/1`'s return: `:leaf | [r] | [{:k, r}] | {:w, [], [r]}`.
+fn term_step(t: &mut Types, r: Ty) -> Ty {
+    let (leaf, w, k, empty) = (t.atom_lit("leaf"), t.atom_lit("w"), t.atom_lit("k"), t.empty_list());
+    let list_of_r = t.list(r);
+    let wrapped = t.tuple(&[w, empty, list_of_r]);
+    let keyed = t.tuple(&[k, r]);
+    let list_of_keyed = t.list(keyed);
+    let with_wrapped = t.union(leaf, wrapped);
+    let with_keyed = t.union(with_wrapped, list_of_keyed);
+    t.union(with_keyed, list_of_r)
+}
+
+fn term_join(t: &mut Types, r: Ty) -> Ty {
+    let step = term_step(t, r);
+    t.union(r, step)
+}
+
+/// The return of `M.term/1` after two ascents: a cluster of two recursive
+/// members, the term `O` and its list partner `μu. [O]` under `{:w, [], ·}`.
+fn term_after_two_ascents(t: &mut Types) -> Ty {
+    let leaf = t.atom_lit("leaf");
+    let first_join = term_join(t, leaf);
+    let first = t.clash_fold(leaf, first_join).unwrap_or(first_join);
+    let second_join = term_join(t, first);
+    t.clash_fold(first_join, second_join).expect("the second ascent folds")
+}
+
+/// `M.term/1` wraps its whole return in three different constructors. Reopening
+/// the term member must take its list partner with it: a partner left behind
+/// carries a closed copy of the whole previous iterate into the result, and
+/// every ascent adds another layer around it. Taken together, the fold covers
+/// the next iterate, no round grows past a small bound, and the ladder settles
+/// on a type that holds no copy of an early iterate.
+#[test]
+fn a_reopened_term_takes_its_list_partner_so_the_return_ladder_settles() {
+    let mut t = Types::new();
+    let stale_copy = {
+        let (leaf, k) = (t.atom_lit("leaf"), t.atom_lit("k"));
+        let keyed = t.tuple(&[k, leaf]);
+        let list = t.list(keyed);
+        t.display(&list)
+    };
+    let two = term_after_two_ascents(&mut t);
+    let next = term_join(&mut t, two);
+    let mut folded = t.clash_fold(two, next).expect("the cluster reopens as a whole");
+    assert!(
+        t.is_subtype(&next, &folded),
+        "{} covers the next iterate",
+        t.display(&folded)
+    );
+    let mut settled_after = None;
+    for round in 0..6 {
+        let shown = t.display(&folded);
+        assert!(shown.len() < 200, "round {round}: {} bytes: {shown}", shown.len());
+        let joined = term_join(&mut t, folded);
+        if joined == folded {
+            assert_eq!(
+                shown.matches(&stale_copy).count(),
+                0,
+                "the settled type holds a stale copy: {shown}"
+            );
+            settled_after = Some(round);
+            break;
+        }
+        folded = t.clash_fold(folded, joined).unwrap_or(joined);
+    }
+    assert!(settled_after.is_some(), "the ladder settles within six rounds");
+}

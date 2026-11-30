@@ -547,11 +547,19 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
   widening applies during recursive growth. Ordinary tail projection keeps
   those alternatives correlated, and a clause with an exclusion keeps its
   separate constraints during the fold.
-- A slot that holds a flat recursive member its own equation has outgrown
-  REOPENS: the live value mentions the member, adds no head the member lacks,
-  and no recursive type is nested inside the member. The slot becomes an
-  equation of its own that takes the member's body in, so a return whose rungs
-  wrap the previous closed type settles instead of copying it each round.
+- A slot that holds a recursive member a live member mentions or strictly
+  contains REOPENS, provided the live members add no head the slot's olds lack.
+  The take-in set is the reopened olds, the members nested in them that mention
+  their container, and the outgrowing live members with their nested members.
+  The set is then closed over its cluster: every recursive member of the slot
+  (olds, live and their nested members) that mentions a member of the set joins
+  it, until nothing changes. When every added member is nested inside a taken
+  member, the whole closed set is replaced by one new binder that takes the
+  members' bodies in, so a return whose rungs wrap the previous closed type
+  settles instead of copying it each round. A partner left behind would keep
+  the old binder and carry a closed copy of the previous iterate into the
+  result, one more layer every round. When an added member is not nested inside
+  a taken one, the reopen is refused and the walk descends into the slot.
 - A recursive type met on the walk is its own fixpoint: the walk enters only a
   node's other members and judges growth on them. A recursive member never
   absorbs a neighbour, because a tuple slot gathers members from every
