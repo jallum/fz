@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T18:31:06Z",
+  "description": "Bundle the tested LLVM coverage reader with a discoverable repository skill. Preserve the existing CLI entry point and exercise both report views from the skill package.",
+  "id": "fz-df6",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Package Fz coverage triage as a repository skill",
+  "type": "task",
+  "updated_at": "2026-11-30T18:31:06Z"
+}
