@@ -3275,7 +3275,18 @@ impl Types {
         }
         self.cached_comparison(ComparisonKey::Subtype(*a, *b), |types| {
             let cx = types.ctx();
-            types.descr(a).is_subtype(cx, types.descr(b))
+            let left = types.descr(a);
+            let right = types.descr(b);
+            if let (Some(x), Some(y)) = (left.pure_tuple(), right.pure_tuple())
+                && !cx.attrs(a).recursive()
+                && !cx.attrs(b).recursive()
+                && !cx.attrs(a).has_vars()
+                && !cx.attrs(b).has_vars()
+            {
+                return x.elems.len() == y.elems.len()
+                    && x.elems.iter().zip(&y.elems).all(|(l, r)| types.is_subtype(l, r));
+            }
+            left.is_subtype(cx, right)
         })
     }
 
