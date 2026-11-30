@@ -14,11 +14,15 @@
     {
       "text": "Review follow-up in 26e29696c, PR #1242. Verified both helper repros fail on develop 1941aa4af across all three paths. A reachability-only experiment still failed: a provisional refusal stopped propagation. Continuing the walk widened check(atom, atom) to check(atom | [int], atom | [int]); the root traversal then excludes the old holder. New fixtures 02302/02303 and public held/withdrawn lifecycle regression pass.",
       "timestamp": "2026-11-30T20:57:30Z"
+    },
+    {
+      "text": "Final stack split: aec6a8901 also checks all current call targets. Reachability alone did not preserve the admitting map/list alternatives in 02146–02149 and 02159. The revised #1242 passes all five on interp, run and build, along with the helper probes. #1244 extends this proof to field-read claims.",
+      "timestamp": "2026-11-30T21:13:57Z"
     }
   ],
   "priority": 1,
   "status": "closed",
   "title": "Two Enum.map calls over the same list with different captured functions do not share one result type",
   "type": "bug",
-  "updated_at": "2026-11-30T20:57:30Z"
+  "updated_at": "2026-11-30T21:13:57Z"
 }
