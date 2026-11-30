@@ -5,7 +5,7 @@
     "fz-nml.9.5.10"
   ],
   "created": "2026-11-30T14:49:32Z",
-  "description": "From: Optimize (regrouped idea A, relayed by the Coordinator 2026-11-30; notes with counts are in #1219). User direction relayed earlier: \"We missed the targets of the hand-made machine code by a pretty good margin.\"\n\nSelfping matcher taken path: 37 instructions against 30 by hand. 9 of the 7 surplus-class instructions here belong to the frame: (1) callee-saved registers and their moves are paid on every path for a call only the rare path makes (6; cause UNPROVEN: the backend saves them on entry for every path, and the three saved registers are exactly the three values live across the call); (2) a frame record in a function that makes no call (3, seen in the projector).\n\nDone when: a probe shows the matcher and projector taken paths against the hand-written sequence, the cause of (1) is either proven or the item is dropped with the experiment named, a test fails before and passes after, workspace gate green; the PR is a draft stacked on #1219 and carries the hand-written target first. Owner: Optimize.",
+  "description": "From: Optimize (regrouped idea A, relayed by the Coordinator 2026-11-30; notes with counts are in #1219). User direction relayed earlier: \"We missed the targets of the hand-made machine code by a pretty good margin.\"\n\nSelfping matcher taken path: 37 instructions against 30 by hand. The frame accounts for 9 instructions on the selfping matcher's taken path: (1) callee-saved registers and their moves are paid on every path for a call only the rare path makes (6; cause UNPROVEN: the backend saves them on entry for every path, and the three saved registers are exactly the three values live across the call); (2) a frame record in a function that makes no call (3, seen in the projector).\n\nDone when: a probe shows the matcher and projector taken paths against the hand-written sequence, the cause of (1) is either proven or the item is dropped with the experiment named, a test fails before and passes after, workspace gate green; the PR is a draft stacked on #1219 and carries the hand-written target first. Owner: Optimize.",
   "id": "fz-nml.9.5.9",
   "labels": [],
   "parent": "fz-nml.9.5",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A hot function's frame costs only what its common path uses",
   "type": "task",
-  "updated_at": "2026-11-30T14:49:34Z"
+  "updated_at": "2026-11-30T14:49:39Z"
 }
