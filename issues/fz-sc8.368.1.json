@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T20:14:08Z",
+  "description": "Start with a reproducer for type/maybe-not-a-map. Compare the final evidence and emitted diagnostics on a fresh build and an incremental build, with a control whose warning persists. Evaluate replacing append-only warning storage with job-owned diagnostics.",
+  "id": "fz-sc8.368.1",
+  "labels": [],
+  "parent": "fz-sc8.368",
+  "priority": 2,
+  "status": "open",
+  "title": "Withdraw a type warning when the job reruns with wider evidence",
+  "type": "bug",
+  "updated_at": "2026-11-30T20:14:08Z"
+}
