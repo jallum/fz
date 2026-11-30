@@ -7,9 +7,15 @@
   "id": "fz-t93.41",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "Smallest measured case: one job, two waits satisfied in the same batch. Sixteen owner queries, one Started and one AlreadyPending. With only one wait all three treatments require seven queries and record no AlreadyPending. The bundle now includes N=1/2/4.",
+      "timestamp": "2026-11-30T19:27:28Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A job whose many waits become ready costs bounded work per movement",
   "type": "bug",
-  "updated_at": "2026-11-30T19:25:23Z"
+  "updated_at": "2026-11-30T19:27:28Z"
 }
