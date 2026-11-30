@@ -5,7 +5,6 @@
 //!
 //! ```text
 //! extern "C" fn(
-//!     process: *mut Process,
 //!     msg_word: u64,
 //!     msg_kind: u64,
 //!     frame: u64,
@@ -13,7 +12,9 @@
 //! ) -> u32
 //! ```
 //!
-//! - `process`: the receiving process the dispatch runs under.
+//! The process the match runs under arrives in the pinned register, as it
+//! does for all compiled code.
+//!
 //! - `msg_word`, `msg_kind`: the candidate message as the word and kind a
 //!   container stores for it (`Stored`), so a number needs no box.
 //! - `frame`: the arrival's frame closure. The dispatch reads the values in
@@ -107,7 +108,6 @@ type ReceiveGuardDispatch = PatternGuardDispatch<RuntimeTypePredicate>;
 /// it as a C function, so the target names the convention.
 pub(crate) fn receive_dispatch_signature<M: cranelift_module::Module>(module: &mut M) -> Signature {
     let mut sig = module.make_signature();
-    sig.params.push(AbiParam::new(types::I64)); // process (*mut Process)
     sig.params.push(AbiParam::new(types::I64)); // msg_word
     sig.params.push(AbiParam::new(types::I64)); // msg_kind
     sig.params.push(AbiParam::new(types::I64)); // frame (closure ref word)
@@ -206,9 +206,9 @@ pub(crate) fn declare_receive_dispatch<M: cranelift_module::Module>(
 /// body has already declared. A helper is declared on first use and reused
 /// afterwards, so a body names each symbol once however often it calls it.
 ///
-/// The dispatch body is not a `CodegenFn`: it is entered from Rust rather
-/// than through the pinned-register ABI, so it carries its `Process*` as an
-/// ordinary parameter (see [`DispatchCtx::process`]).
+/// The dispatch body is not a `CodegenFn`. It holds its `Process*` as a value
+/// read once at entry: a matcher reads the pinned register, and a projector
+/// takes the process as a parameter (see [`DispatchCtx::process`]).
 struct DispatchBody<'a, 'fb, M: cranelift_module::Module> {
     b: &'a mut FunctionBuilder<'fb>,
     module: &'a mut M,
@@ -285,13 +285,13 @@ pub(crate) fn emit_receive_dispatch_body<M: cranelift_module::Module>(
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
         b.seal_block(entry);
-        let process = b.block_params(entry)[0];
+        let process = b.ins().get_pinned_reg(types::I64);
         let msg = CodegenValue::Stored {
-            word: b.block_params(entry)[1],
-            kind: b.block_params(entry)[2],
+            word: b.block_params(entry)[0],
+            kind: b.block_params(entry)[1],
         };
-        let frame = b.block_params(entry)[3];
-        let out_ptr = b.block_params(entry)[4];
+        let frame = b.block_params(entry)[2];
+        let out_ptr = b.block_params(entry)[3];
 
         let miss_block = b.create_block();
         let mut body = DispatchBody::new(b, m, process);
@@ -428,10 +428,9 @@ pub(crate) fn emit_receive_projector_body<M: cranelift_module::Module>(
 const NOT_RECEIVABLE: &str = "a matcher never reads a known or condition value";
 
 struct DispatchCtx<'a> {
-    /// The running receiver's `Process*` (dispatch fn's first param). Field
-    /// projections that need heap state (struct fields via the schema registry,
-    /// map values) pass it to their BIFs. The dispatch fn is invoked from Rust,
-    /// not through the pinned-register ABI, so it carries the process explicitly.
+    /// The `Process*` the body runs under. Field projections that need heap
+    /// state (struct fields via the schema registry, map values) pass it to
+    /// their BIFs.
     process: ir::Value,
     fz_module: &'a Module,
     tuple_schema_ids: &'a HashMap<usize, u32>,

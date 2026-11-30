@@ -127,13 +127,7 @@ fn record(site: &'static ReceiveSite, frame: AnyValueRef) -> ParkRecord {
 }
 
 /// Matches a message equal to the last pinned value of the frame and binds it.
-extern "C" fn pinned_eq_matcher(
-    _process: *mut Process,
-    msg_word: u64,
-    msg_kind: u64,
-    frame: u64,
-    out: *mut Stored,
-) -> u32 {
+extern "C" fn pinned_eq_matcher(msg_word: u64, msg_kind: u64, frame: u64, out: *mut Stored) -> u32 {
     let msg = Stored {
         word: msg_word,
         kind: msg_kind,
@@ -147,7 +141,7 @@ extern "C" fn pinned_eq_matcher(
 }
 
 /// Always picks the second clause, after writing one value into the buffer.
-extern "C" fn second_clause(_process: *mut Process, word: u64, kind: u64, _frame: u64, out: *mut Stored) -> u32 {
+extern "C" fn second_clause(word: u64, kind: u64, _frame: u64, out: *mut Stored) -> u32 {
     unsafe { *out = Stored { word, kind } };
     2
 }
@@ -162,14 +156,13 @@ fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
     let park = record(site, frame);
 
     let mut roots = Roots::new();
-    let (clause_idx, bound) = park
-        .try_match(null_mut(), int_stored(42), &mut roots)
-        .expect("42 is the pinned value");
+    let (clause_idx, bound) =
+        unsafe { park.try_match(null_mut(), int_stored(42), &mut roots) }.expect("42 is the pinned value");
     assert_eq!(clause_idx, 0);
     assert_eq!(bound.len(), 1);
     assert_eq!(bound[0].value("root"), AnyValue::Int(42));
     assert!(
-        park.try_match(null_mut(), int_stored(7), &mut roots).is_none(),
+        unsafe { park.try_match(null_mut(), int_stored(7), &mut roots) }.is_none(),
         "7 is a capture, not the pinned value"
     );
 }
@@ -181,7 +174,7 @@ fn a_hit_hands_back_only_the_winning_clauses_roots() {
     let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
 
     let mut roots = Roots::new();
-    let (clause_idx, bound) = park.try_match(null_mut(), int_stored(99), &mut roots).expect("match");
+    let (clause_idx, bound) = unsafe { park.try_match(null_mut(), int_stored(99), &mut roots) }.expect("match");
     assert_eq!(clause_idx, 1);
     assert!(bound.is_empty(), "the second clause has no roots");
 }

@@ -135,7 +135,7 @@ fn captured_list(closure: AnyValueRef) -> AnyValueRef {
 }
 
 /// Matches a message whose list head equals the pinned list's head.
-extern "C" fn pinned_head_matcher(_process: *mut Process, word: u64, kind: u64, frame: u64, _out: *mut Stored) -> u32 {
+extern "C" fn pinned_head_matcher(word: u64, kind: u64, frame: u64, _out: *mut Stored) -> u32 {
     let pinned = AnyValueRef::from_raw_word(crate::ir_runtime::fz_receive_pinned_ref(frame, 1)).expect("pinned ref");
     let msg = Stored { word, kind }.heap_ref();
     u32::from(list_head(msg) == list_head(pinned))
@@ -216,8 +216,10 @@ fn collect_forwards_every_root_a_parked_process_holds() {
     assert_eq!(list_head(transient[0]), 6);
     let probe = int_list(&mut process.heap, 1);
     assert!(
-        park.try_match(null_mut(), Stored::of_ref(probe), &mut crate::park::Roots::new())
-            .is_some(),
+        unsafe {
+            park.try_match(null_mut(), Stored::of_ref(probe), &mut crate::park::Roots::new())
+                .is_some()
+        },
         "the moved pinned value still matches"
     );
     assert_eq!(

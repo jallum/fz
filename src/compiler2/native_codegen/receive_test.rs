@@ -22,7 +22,7 @@ fn a_body_declares_each_runtime_helper_once() {
     b.switch_to_block(entry);
     b.seal_block(entry);
 
-    let process = b.block_params(entry)[0];
+    let process = b.ins().get_pinned_reg(types::I64);
     let mut body = DispatchBody::new(&mut b, &mut module, process);
     let first = runtime_func_ref!(body, fz_type_of(_));
     let again = runtime_func_ref!(body, fz_type_of(_));
@@ -92,7 +92,7 @@ fn a_receive_value_is_refused_by_a_reader_of_another_lane() {
     b.seal_block(entry);
     let int = b.ins().iconst(types::I64, 1);
     let float = b.ins().f64const(1.5);
-    let process = b.block_params(entry)[0];
+    let process = b.ins().get_pinned_reg(types::I64);
     let mut body = DispatchBody::new(&mut b, &mut module, process);
 
     assert!(receive_value_int(&mut body, CodegenValue::RawInt(int)).is_ok());
@@ -121,8 +121,8 @@ fn a_receive_dispatch_reads_a_tuple_field_in_place() {
     b.append_block_params_for_function_params(entry);
     b.switch_to_block(entry);
     b.seal_block(entry);
-    let process = b.block_params(entry)[0];
-    let tuple = b.block_params(entry)[1];
+    let process = b.ins().get_pinned_reg(types::I64);
+    let tuple = b.block_params(entry)[0];
     let mut body = DispatchBody::new(&mut b, &mut module, process);
 
     struct_field::read(&mut body, tuple, FieldCount::Known(3), 1, ValueLane::Stored);

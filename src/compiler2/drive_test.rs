@@ -10611,6 +10611,46 @@ fn atom_ordering_in_a_guard_asks_the_runtime_only_on_the_cold_tie_path() {
     }
 }
 
+/// A receive's matcher runs under whichever process is matching: the sender
+/// inside `send`, the receiver scanning its mailbox. It learns which from the
+/// pinned register, as all compiled code does, so its four parameters are the
+/// message's word and kind, the frame and the roots buffer.
+#[test]
+fn a_receive_matcher_reads_its_process_from_the_pinned_register() {
+    let clif = lowered_clif_text(concat!(
+        "defmodule P do\n",
+        "  def wait(tag) do\n",
+        "    receive do\n",
+        "      {^tag, m} when m > 0 -> m\n",
+        "    end\n",
+        "  end\n",
+        "end\n",
+        "def main() do\n",
+        "  send(self(), {String.to_atom(\"go\"), String.length(\"abc\")})\n",
+        "  P.wait(String.to_atom(\"go\"))\n",
+        "end\n",
+    ));
+    let matchers: Vec<&str> = clif
+        .split("\nfunction ")
+        .filter(|function| function.lines().next().is_some_and(|header| header.contains("-> i32")))
+        .collect();
+    assert_eq!(
+        matchers.len(),
+        1,
+        "the program has one receive, so one matcher:\n{clif}"
+    );
+    let matcher = matchers[0];
+    let header = matcher.lines().next().unwrap();
+    assert!(
+        header.contains("(i64, i64, i64, i64) -> i32"),
+        "a matcher takes the message's word and kind, the frame and the roots buffer: {header}"
+    );
+    assert!(
+        matcher.contains("get_pinned_reg"),
+        "a matcher reads its process from the pinned register:\n{matcher}"
+    );
+}
+
 /// Only two known atoms are compared in place: two lists the program makes
 /// from text still ask the runtime, for equality and for order.
 #[test]
