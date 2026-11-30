@@ -55,10 +55,11 @@ use fz_runtime::reuse_site::ReuseKind;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
-/// A read answered in the representation its destination's type names: an
-/// integer, a float or an atom is the stored word itself, any other value is
-/// carried with its kind.
-fn map_read_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
+/// A value arriving as a stored word and its kind, answered in the
+/// representation its destination's type names: an integer, a float or an atom
+/// is the stored word itself, any other value is carried with its kind. A map
+/// read and a declared extern returning `stored_value` both answer this way.
+fn stored_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
     value_types: &HashMap<Var, Ty>,
@@ -736,7 +737,7 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             let process = body.process_arg();
             let key = atom_key_parts(body, atom_id);
             let read = call_map_read(body, process, struct_ref, key, read_as::FIELD);
-            map_read_out(body, t, value_types, dest_var, read)
+            stored_out(body, t, value_types, dest_var, read)
         }
         Prim::StructModule(c) => {
             let struct_ref = body.tagged_var(var_env, c.0);
@@ -748,7 +749,7 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
                 .ok_or_else(|| CodegenError::new(format!("field atom `{STRUCT_MODULE_FIELD}` not interned")))?;
             let key = atom_key_parts(body, atom_id);
             let read = call_map_read(body, process, struct_ref, key, read_as::GET);
-            map_read_out(body, t, value_types, dest_var, read)
+            stored_out(body, t, value_types, dest_var, read)
         }
         Prim::MakeBitstring(fields) => lower_make_bitstring(body, var_env, fields),
         Prim::ConstBitstring(bytes, bit_len) => {
@@ -847,11 +848,11 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         }
         Prim::MapGet(m, k) => {
             let read = emit_map_get(body, t, env, var_env, *m, *k);
-            map_read_out(body, t, value_types, dest_var, read)
+            stored_out(body, t, value_types, dest_var, read)
         }
         Prim::MapField(m, field) => {
             let read = emit_map_field(body, env, var_env, *m, field)?;
-            map_read_out(body, t, value_types, dest_var, read)
+            stored_out(body, t, value_types, dest_var, read)
         }
         Prim::MatcherMapGet(m, k) => {
             let map_ref = body.tagged_var(var_env, m.0);
@@ -1240,6 +1241,12 @@ fn emit_variadic_extern_call<M: cranelift_module::Module>(
             decl.symbol
         )));
     }
+    if ret == ExternTy::StoredValue {
+        return Err(CodegenError::new(format!(
+            "variadic extern `{}` returns `stored_value`, two words, which the generated variadic call does not carry",
+            decl.symbol
+        )));
+    }
 
     let mut marshalled = Vec::with_capacity(args.len());
     for (arg, ty) in args.iter().zip(arg_tys.iter().copied()) {
@@ -1286,9 +1293,8 @@ fn emit_variadic_extern_call<M: cranelift_module::Module>(
         ExternTy::Any | ExternTy::Binary | ExternTy::CString => Ok(LowerOut::ValueRef(raw)),
         ExternTy::F64 => unreachable!("a float-returning variadic extern is refused above"),
         ExternTy::Unit | ExternTy::Never => unreachable!("a lane-less return produced no result"),
-        ExternTy::BinaryCursor | ExternTy::StoredValue => {
-            unreachable!("`binary_cursor` and `stored_value` stand only as parameters")
-        }
+        ExternTy::StoredValue => unreachable!("a `stored_value`-returning variadic extern is refused above"),
+        ExternTy::BinaryCursor => unreachable!("`binary_cursor` stands only as a parameter"),
     }
 }
 
@@ -1428,7 +1434,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             if decl.variadic {
                 return emit_variadic_extern_call(body, env, var_env, *eid, args, dest_var, block_id, stmt_idx);
             }
-            lower_extern_generic(body, var_env, decl, eid, args, dest_var)
+            lower_extern_generic(body, t, var_env, value_types, decl, eid, args, dest_var)
         }
         Prim::IsEmptyList(c) => {
             let evidence = list_evidence(t, value_types, *c);
@@ -2329,9 +2335,11 @@ fn emit_mixed_numeric_cmp<M: cranelift_module::Module>(
 /// Generic extern fallback: marshals each arg per its declared `ExternTy`,
 /// looks up (or caches) the FuncRef, and packages the return as
 /// RawI64 / RawF64 / ValueRef / nil / DeadUnit per the decl shape.
-fn lower_extern_generic<M: cranelift_module::Module>(
+fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
     var_env: &HashMap<u32, CodegenValue>,
+    value_types: &HashMap<Var, Ty>,
     decl: &ExternDecl,
     eid: &ExternId,
     args: &[ExternArg],
@@ -2355,8 +2363,7 @@ fn lower_extern_generic<M: cranelift_module::Module>(
             decl.symbol
         ))
     })?;
-    let ret_lane = ret.lane();
-    let returns_value = ret_lane.is_some();
+    let returns_value = ret.lane().is_some();
     let param_kinds = &decl.params;
     // Arity is enforced in ir_lower; this assert is
     // defense-in-depth so a future caller that bypasses lowering
@@ -2384,7 +2391,7 @@ fn lower_extern_generic<M: cranelift_module::Module>(
     }
     let mut sig = body.jmod.make_signature();
     sig.params.extend(param_tys.iter().copied().map(ir::AbiParam::new));
-    sig.returns.extend(ret_lane.map(ir::AbiParam::new));
+    sig.returns.extend(ret.return_lanes().map(ir::AbiParam::new));
     let fref = extern_call_ref(body, *eid, &decl.symbol, &sig)?;
     let call_args: Vec<ir::Value> = match process_arg {
         Some(process) => std::iter::once(process).chain(arg_vals).collect(),
@@ -2421,9 +2428,11 @@ fn lower_extern_generic<M: cranelift_module::Module>(
             // it. A wildcard here would silently do it again to the next
             // variant added; `returns_value` already excluded these two.
             ExternTy::Unit | ExternTy::Never => unreachable!("a non-returning extern took the returns_value path"),
-            ExternTy::BinaryCursor | ExternTy::StoredValue => {
-                unreachable!("`binary_cursor` and `stored_value` stand only as parameters")
+            ExternTy::StoredValue => {
+                let kind = body.b.inst_results(inst)[1];
+                stored_out(body, t, value_types, dest_var, [raw, kind])
             }
+            ExternTy::BinaryCursor => unreachable!("`binary_cursor` stands only as a parameter"),
         });
     }
     if body.cache.uses.used.contains(dest_var) {

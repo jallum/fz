@@ -98,6 +98,9 @@ impl JitBackend {
 #[cfg(test)]
 fn register_test_symbols(builder: &mut cranelift_jit::JITBuilder) {
     builder.symbol("_resource_test_dtor", crate::ir_interp::tests_support_test_dtor_addr());
+    for (name, address) in crate::ir_interp::tests_support_stored_symbols() {
+        builder.symbol(name, address);
+    }
 }
 
 impl Backend for JitBackend {
