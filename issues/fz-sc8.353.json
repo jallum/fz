@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.61",
     "fz-sc8.351"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "in_progress",
   "title": "A guard on a pattern's part narrows the bound whole",
   "type": "bug",
-  "updated_at": "2026-11-30T06:58:34Z"
+  "updated_at": "2026-11-30T20:17:53Z"
 }

@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.47"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.353"
+  ],
   "created": "2026-11-30T05:08:26Z",
   "description": "From: Binary Handling (bound probe d47g/bound.md, seeds 1 and 2; relayed by the Coordinator 2026-11-30). Split from fz-9zq.47 after V7 banks.\n\nFault: with V7 and a raised bound, fixture 01860 reaches OtpJSON.escape_all/5, whose return grows one list level per round with no fold. By round 64 the type is 47 KB and the display depth has gone from 6 to 91. No bound change fixes it. Cause: the ancestor holds the leaf and the list as separate types, so the returned-ancestor fold never matches.\n\nDone when: escape_all/5's return folds to a recursive type; a unit witness pins it; 01860 gets past escape_all/5 at any bound.\n\nOwner: Binary Handling. Fixed seed until fz-9zq.59 lands (fold counts depend on run order).",
   "id": "fz-9zq.61",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "escape_all/5's nested-list return folds to a recursive type instead of growing a level every round",
   "type": "bug",
-  "updated_at": "2026-11-30T05:08:28Z"
+  "updated_at": "2026-11-30T20:17:53Z"
 }
