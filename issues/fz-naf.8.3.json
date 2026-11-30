@@ -9,9 +9,15 @@
   "id": "fz-naf.8.3",
   "labels": [],
   "parent": "fz-naf.8",
+  "comments": [
+    {
+      "text": "Paper case: a 64-node single-successor ring with one exceptional tag has 63 strict binary splits. Keeping the large block’s identity moves one member per split; each moved member has exactly one predecessor. Merely retaining previous shapes and invalidating on dense class-number changes still needs 2080 rebuilds (including 64 initial builds) in a simulation of sorted refinement. Separate stable working-block identity from final canonical numbering. Compare sparse work against predecessor-index setup cost for one-pass trees and small SCCs; verify final canonical order under binder permutations. These are paper counts, not measured Rust speedups.",
+      "timestamp": "2026-11-30T21:19:56Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Refine only equation classes affected by a changed successor partition",
   "type": "task",
-  "updated_at": "2026-11-30T20:58:25Z"
+  "updated_at": "2026-11-30T21:19:56Z"
 }
