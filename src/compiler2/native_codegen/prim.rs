@@ -1910,19 +1910,41 @@ fn raw_scalar_vs_dynamic(
     raw_side: Var,
     dyn_side: Var,
 ) -> Option<(ValueKind, ir::Value, Var)> {
-    let (kind, raw) = match binding_for_var(var_env, raw_side.0) {
-        CodegenValue::RawAtom(payload) => (ValueKind::ATOM, payload),
-        CodegenValue::RawInt(payload) => (ValueKind::INT, payload),
-        CodegenValue::Known {
-            payload,
-            kind: kind @ (ValueKind::ATOM | ValueKind::INT),
-        } => (kind, payload),
-        _ => return None,
-    };
+    let (kind, raw) = raw_scalar(var_env, raw_side)?;
     if binding_for_var(var_env, dyn_side.0).repr() != ArgRepr::ValueRef {
         return None;
     }
     Some((kind, raw, dyn_side))
+}
+
+/// The kind and raw word of a value held as an unboxed int or atom.
+fn raw_scalar(var_env: &HashMap<u32, CodegenValue>, var: Var) -> Option<(ValueKind, ir::Value)> {
+    match binding_for_var(var_env, var.0) {
+        CodegenValue::RawAtom(payload) => Some((ValueKind::ATOM, payload)),
+        CodegenValue::RawInt(payload) => Some((ValueKind::INT, payload)),
+        CodegenValue::Known {
+            payload,
+            kind: kind @ (ValueKind::ATOM | ValueKind::INT),
+        } => Some((kind, payload)),
+        _ => None,
+    }
+}
+
+/// If `raw_side` is an unboxed int or atom and `stored_side` is held as the
+/// word and kind a container stores, the kind and raw word of `raw_side`
+/// alongside the word and kind of `stored_side`. An int or an atom is its
+/// stored word, so the two are the same value exactly when the kinds are the
+/// same and the words are.
+fn raw_scalar_vs_stored(
+    var_env: &HashMap<u32, CodegenValue>,
+    raw_side: Var,
+    stored_side: Var,
+) -> Option<(ValueKind, ir::Value, ir::Value, ir::Value)> {
+    let CodegenValue::Stored { word, kind } = binding_for_var(var_env, stored_side.0) else {
+        return None;
+    };
+    let (raw_kind, raw) = raw_scalar(var_env, raw_side)?;
+    Some((raw_kind, raw, word, kind))
 }
 
 /// Lower a `Prim::BinOp` Eq/Neq. Folds kind-disjoint operands to a
@@ -2053,6 +2075,23 @@ where
             return Ok(LowerOut::Condition(same_raw));
         }
         Ok(LowerOut::Strict(strict_bool(body.b, same_raw)))
+    } else if let Some((kind, raw, word, stored_kind)) = raw_scalar_vs_stored(var_env, a, bv)
+        .or_else(|| raw_scalar_vs_stored(var_env, bv, a))
+        // Under `==` an unboxed int may equal a stored float, which the
+        // widening comparator below decides. An atom has no such partner.
+        .filter(|(kind, _, _, _)| !(widen_numerics && *kind == ValueKind::INT))
+    {
+        let same_kind = body
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::Equal, stored_kind, i64::from(kind.tag()));
+        let same_word = body.b.ins().icmp(IntCC::Equal, word, raw);
+        let same = body.b.ins().band(same_kind, same_word);
+        let cmp = if is_eq { same } else { body.b.ins().bxor_imm_u(same, 1) };
+        if body.cache.uses.branch_only.contains(dest_var) {
+            return Ok(LowerOut::Condition(cmp));
+        }
+        Ok(LowerOut::Strict(strict_bool(body.b, cmp)))
     } else if let Some((kind, raw, dyn_var)) = raw_scalar_vs_dynamic(var_env, a, bv)
         .or_else(|| raw_scalar_vs_dynamic(var_env, bv, a))
         // `fz_value_eq_raw_const` is a kind+payload compare, so it answers

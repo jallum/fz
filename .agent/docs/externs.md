@@ -375,7 +375,9 @@ calls the row's own function and takes its word as the condition. The ordering
 rows have only the same-word test, since bit lengths do not settle an order.
 `lower_eq_binop` takes the same instructions for two operands typed as
 bitstrings under `==`, `!=`, `===` and `!==`, and `lower_cmp_binop` for
-`<`, `<=`, `>` and `>=`. A receive guard's comparison of two values it cannot
+`<`, `<=`, `>` and `>=`. `lower_eq_binop` compares a value held as a stored word and kind
+with an unboxed atom, or under `Identical` an unboxed integer, by two inline
+compares, of the kind and of the word (`raw_scalar_vs_stored`), with no call. A receive guard's comparison of two values it cannot
 type tests both kinds and takes them for two binaries
 (`emit_comparison_of_refs`), `fz_value_eq_widening_ref`, `fz_value_eq_ref` or
 `fz_value_cmp_ref` otherwise. A guard may call these functions: an `fz`
