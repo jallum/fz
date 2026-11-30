@@ -45,6 +45,7 @@ jobs:
         if: github.event_name == 'push'
         with:
           tool: cargo-llvm-cov
+      - run: python3 -m unittest discover -s tools/tests
       - run: cargo audit
       - run: cargo test --workspace --doc
       - name: Give the tests a temp dir of their own
@@ -80,11 +81,14 @@ jobs:
             --fail-under-lines "$(cat .coverage-threshold)" \
             --json --summary-only \
             --output-path coverage.json
+          cargo llvm-cov report --package '*' --lcov --skip-functions --output-path coverage.lcov
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
           name: coverage-json
-          path: coverage.json
+          path: |
+            coverage.json
+            coverage.lcov
 
   badge:
     runs-on: ubuntu-latest

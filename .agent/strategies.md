@@ -36,3 +36,17 @@ subsystem model.
   compiler lists the dependents, sort them into pure appeasement and real
   read/write interleaving, and resolve each knot by reordering, splitting the
   borrow or, last, sharing by handle.
+
+- **Inspect test coverage** when choosing a source range for a semantic test.
+  Download the push workflow's `coverage-json` artifact for the revision you
+  are reading. Rank files by missed lines with
+  `python3 tools/coverage.py coverage.json --under crates/fz-types/src`.
+  Read exact ranges with
+  `python3 tools/coverage.py coverage.lcov --file crates/fz-types/src/kernel/clash.rs`.
+  Paths can be unique suffixes, so a CI checkout path works locally.
+  The JSON view uses LLVM's file summary. The LCOV view counts distinct source
+  lines with execution records and groups adjacent zero-hit lines. Use the same
+  report and suite for comparisons. To isolate the crate's own tests, run
+  `cargo llvm-cov -p fz-types --tests --lcov --skip-functions --output-path /tmp/fz-types.lcov`.
+  Check a proposed behavioral law with an independently derived answer even
+  when the implementation lines already have hits.
