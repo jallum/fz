@@ -5,6 +5,7 @@
   ],
   "blocks": [
     "fz-9zq.61",
+    "fz-9zq.62",
     "fz-sc8.372"
   ],
   "created": "2026-11-29T10:57:21Z",
@@ -22,5 +23,5 @@
   "status": "open",
   "title": "The JSON decoder's return type converges once its record reads are narrowed",
   "type": "bug",
-  "updated_at": "2026-11-30T05:08:28Z"
+  "updated_at": "2026-11-30T05:08:30Z"
 }
