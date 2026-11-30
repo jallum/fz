@@ -545,7 +545,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         }
         let fn_id = self.module.fresh_fn_id();
         let any = self.world.types_mut().any();
-        let root_tys = vec![any; outcome_roots.roots.len()];
+        let root_tys: Vec<Ty> = outcome_roots
+            .roots
+            .iter()
+            .map(|root| self.root_type_its_matcher_proved(plan, *root, index))
+            .collect();
         let mut ctx = NativeFnCtx::new(
             fn_id,
             &format!("receive_projector_{}", fn_id.0),
@@ -573,6 +577,21 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         });
         self.finish_native_fn(ctx);
         Ok((root_count, Some(fn_id)))
+    }
+
+    /// What a projector knows of a root: its matcher answered with clause
+    /// `index` only by ways that tested the root for a tuple of one arity, so
+    /// the root is that tuple. A root not tested so is `any`.
+    fn root_type_its_matcher_proved(&mut self, plan: &PatternDispatchPlan<Ty>, root: SubjectId, index: usize) -> Ty {
+        let proven = plan
+            .graph
+            .proven_tuple_arity(|subject| subject == root, |outcome| outcome.0 as usize == index);
+        let types = self.world.types_mut();
+        let any = types.any();
+        match proven {
+            Some(arity) => types.tuple(&vec![any; arity as usize]),
+            None => any,
+        }
     }
 
     fn lower_callable_construction_wrapper(&mut self, boundary: &NativeCallableBoundary) -> Result<(), FatalError> {
@@ -4242,6 +4261,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     origin: walk.origin,
                 });
                 ctx.current_block = then_b;
+                self.hold_as_proven(ctx, predicate, &mut match_state);
                 self.lower_dispatch_edge(ctx, walk, on_match.target, &mut match_state)?;
                 ctx.current_block = else_b;
                 self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
@@ -4257,6 +4277,37 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
             }
         }
+    }
+
+    /// On the edge a passed test selects, the subject is held as what the test
+    /// proved of it, so the reads that follow know it: a tuple of a tested
+    /// arity has its fields at fixed offsets. A test that proves nothing the
+    /// subject's type does not already say leaves the subject as it is held.
+    fn hold_as_proven(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        predicate: &crate::dispatch_matrix::RegionPredicate<Ty>,
+        state: &mut DispatchState,
+    ) {
+        let Region::TupleArity(arity) = &predicate.region else {
+            return;
+        };
+        let Some(NativeBoundValue::Runtime(var)) = state.values.get(&predicate.subject) else {
+            return;
+        };
+        let types = self.world.types_mut();
+        let any = types.any();
+        let held = ctx.value_types.get(var).copied().unwrap_or(any);
+        let tuple = types.tuple(&vec![any; *arity as usize]);
+        let proven = types.intersect(held, tuple);
+        if proven == held {
+            return;
+        }
+        let (proven_var, _) = ctx.emit_let(Prim::Proven(*var));
+        ctx.record_value_type(proven_var, proven);
+        state
+            .values
+            .insert(predicate.subject, NativeBoundValue::Runtime(proven_var));
     }
 
     /// The answer a variable's scalar type gives a predicate, when the

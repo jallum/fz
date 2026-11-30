@@ -41,7 +41,13 @@ should consume `PatternDispatchPlan` or the underlying `DispatchGraph` directly.
   `lower_dispatch_graph`. `lower_receive_projector` beside it lowers the
   projector of a clause whose arguments are not its roots: an IR function that
   takes the roots and reads each argument through the same subject reads
-  (`dispatch_subject_var`).
+  (`dispatch_subject_var`). A root every way to the clause tested for a tuple
+  of one arity (`DispatchGraph::proven_tuple_arity`) is a parameter of that
+  tuple type, so its fields are read at fixed offsets.
+- `hold_as_proven` in `jobs/native.rs` runs on the edge a passed test selects:
+  after a tuple-arity test the subject is rebound to a `Prim::Proven` variable
+  of the tuple type, and every read below that edge takes its type from it. A
+  join keeps the rebinding only when every arrival made the same one.
 
 Once a typed plan leaves its producer, `Rc<PatternDispatchPlan<Ty>>` is its
 only retained representation. Inline control, receive control, call-edge

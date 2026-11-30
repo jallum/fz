@@ -924,7 +924,10 @@ A tuple whose arity the type does not name reads it from the header's count
 field with one bit-field extract, decoded once per object per block; the
 all-ones sentinel (a tuple of 8191 or more fields) asks the schema for the arity
 (`fz_tuple_size`) in a cold block, and the field is then read in place after it. A named struct in the entries layout
-keeps the read by name. `elem/2` computes its read through the same
+keeps the read by name. A dispatch that passes a tuple-arity test holds the subject, on that
+edge, as a new variable of the tuple type the test proved (`Prim::Proven`, which is the same
+value in the same form and emits nothing), so the field reads that follow name the arity and
+load at fixed offsets. `elem/2` computes its read through the same
 `struct_field::load_stored` with a run-time index. For example, `p.y` on a
 `%Point{x: integer, y: integer}` in the struct layout is the layout test, a
 mask and a load.

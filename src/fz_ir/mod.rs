@@ -668,6 +668,10 @@ pub enum Prim {
     UnOp(UnOp, Var),
     /// Publish an ownership-splitting edge; scalar lanes are unchanged.
     Share(Var),
+    /// The value of a variable, as a variable of the type a passed test proved
+    /// it has. It is the same value in the same form and costs nothing; what
+    /// reads it knows what the test learned.
+    Proven(Var),
     Extern(CallsiteIdent, ExternId, Vec<ExternArg>),
     /// Call the machine function `FnId` on the argument lanes and answer the
     /// lanes it returns, one variable each. The callee returns to this block
@@ -923,6 +927,7 @@ impl Prim {
                 used(*b);
             }
             Prim::Share(a)
+            | Prim::Proven(a)
             | Prim::UnOp(_, a)
             | Prim::ListHead(a)
             | Prim::ListTail(a)
@@ -1829,6 +1834,7 @@ impl fmt::Display for Prim {
             Prim::BinOp(op, a, b) => write!(f, "{} {} {}", a, op, b),
             Prim::UnOp(op, a) => write!(f, "{} {}", op, a),
             Prim::Share(value) => write!(f, "share({value})"),
+            Prim::Proven(value) => write!(f, "proven({value})"),
             Prim::Extern(_, e, args) => {
                 write!(f, "extern#{}([{}])", e.0, fmt_extern_arg_list(args))
             }
