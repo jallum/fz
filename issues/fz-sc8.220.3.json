@@ -6,14 +6,16 @@
   "blocks": [
     "fz-sc8.220.4"
   ],
+  "closed_at": "2026-11-30T00:19:07Z",
+  "close_reason": "Merged #1152 (5618e5982)",
   "created": "2026-11-29T14:34:26Z",
   "description": "Owner: Optimize. Approved by the user on the fz-sc8.220 page. Union types only. Stacks on A (fz-sc8.220.2).\n\nPin approval (user, 2026-11-29, relayed by Optimize from its session; the user answered 'Fix.'): tests/fz2_cli.rs TARGET_FIXTURES runtime_demand_walks 00420 641 -\u003e 647 and 00571 599 -\u003e 625, the same +6/+26 as the public_trace rise (earlier approved: 00571 442-\u003e468, 00420 477-\u003e483). #1149 b2a14499b and #1152 b36398fd3 carry it; recorded in the commit message and #1149 body.",
   "id": "fz-sc8.220.3",
   "labels": [],
   "parent": "fz-sc8.220",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A value returned unchanged keeps its union's fields",
   "type": "task",
-  "updated_at": "2026-11-30T00:10:57Z"
+  "updated_at": "2026-11-30T00:19:07Z"
 }
