@@ -33,7 +33,7 @@ call nor a continuation, and a frame-free function is in no call cycle, so it
 has no back edge; it spends no reduction and builds no continuation closure.
 The closures a loop builds are those of its calls to functions that need a
 frame and one per yield. Fixture 01177 pins both through
-`System.alloc_stats()`: its loop's calls are all frame-free, so
+`System.alloc_stats()` (`count: memory`): its loop's calls are all frame-free, so
 `continuation_allocs` minus `reduction_yields` is 1, for `main`'s call into the
 loop, and `reductions_executed` is the reductions the loop's back edges spent,
 one per iteration. Fixture 01880 counts the continuations of calls to callees

@@ -415,29 +415,58 @@ fn write_collection(out: &mut String, collection: Collection, stats: &GcStats, h
         footprint.idle_bytes
     )
     .unwrap();
-    out.push_str(",\"stubs_made\":");
-    stats.stubs_made.write_json(out);
-    out.push_str(",\"binrefs_made\":");
-    stats.binrefs_made.write_json(out);
-    out.push_str(",\"stubs_survived\":");
-    stats.stubs_survived.write_json(out);
+    for (name, counts) in [
+        ("stubs_made", &stats.stubs_made),
+        ("binrefs_made", &stats.binrefs_made),
+        ("stubs_survived", &stats.stubs_survived),
+    ] {
+        write!(out, ",\"{name}\":").unwrap();
+        if heap.counts_memory {
+            counts.write_json(out);
+        } else {
+            out.push_str(DISABLED);
+        }
+    }
+}
+
+/// What a counter that is off reads as, in place of a number.
+const DISABLED: &str = "\"disabled\"";
+
+/// `figure` as a JSON number, or as disabled when its counter is off.
+fn write_figure(out: &mut String, figure: u64, counted: bool) {
+    if counted {
+        write!(out, "{figure}").unwrap();
+    } else {
+        out.push_str(DISABLED);
+    }
 }
 
 /// The process is nested as an opaque value, the shape every host sink gives a
 /// live runtime object it cannot render field by field.
 fn write_process_exited(out: &mut String, process: &Process) {
+    let counted = process.heap.counts_memory;
     write!(
         out,
-        "\"pid\":{},\"process\":{{\"opaque_type\":\"{}\",\"bytes_used\":{},\"binaries_shared\":{},\"raises_delivered\":{},\"reduction_yields\":{},\"parks\":{},\"dtors_dispatched\":{},\"old_targets_copied\":{},\"halt_value\":{},\"exit\":\"{}\"}}",
+        "\"pid\":{},\"process\":{{\"opaque_type\":\"{}\",\"bytes_used\":{},\"binaries_shared\":",
         process.pid,
         std::any::type_name::<Process>(),
         process.heap.bytes_used(),
-        process.heap.binaries_shared(),
+    )
+    .unwrap();
+    write_figure(out, process.heap.binaries_shared(), counted);
+    write!(
+        out,
+        ",\"raises_delivered\":{},\"reduction_yields\":{},\"parks\":{},\"dtors_dispatched\":{},\"old_targets_copied\":",
         process.counters.raises_delivered,
         process.counters.reduction_yields,
         process.counters.parks,
         process.counters.dtors_dispatched,
-        process.heap.old_targets_copied(),
+    )
+    .unwrap();
+    write_figure(out, process.heap.old_targets_copied(), counted);
+    write!(
+        out,
+        ",\"halt_value\":{},\"exit\":\"{}\"}}",
         process.halt_value,
         process.exit_class.name()
     )

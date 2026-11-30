@@ -1,6 +1,7 @@
 #---
 # purpose: "binary:copy/2 and String.duplicate/2 write n repetitions of a large binary into one buffer of exactly n * byte_size shared bytes, and copying a view of a large buffer allocates a buffer of the view's own size"
 # kind: run
+# count: memory
 #---
 #
 # `shared_bin_bytes` counts the off-heap buffers a process allocates. A copy

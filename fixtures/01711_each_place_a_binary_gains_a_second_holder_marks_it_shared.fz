@@ -1,7 +1,8 @@
 #---
 # purpose: "each place a binary gains a second holder marks it shared, for a small binary and for a view of a buffer"
 # oracle: self
-# oracle.stamp: 9f8d0afd84075dc7
+# oracle.stamp: c158f405a4f28990
+# count: memory
 #---
 #
 # Each publication runs in a process of its own, spawned in turn, once with a

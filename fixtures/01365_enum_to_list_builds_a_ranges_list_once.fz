@@ -1,5 +1,6 @@
 #---
 # purpose: "Enum.to_list/1 of a range allocates one list cell per element, whatever the step, and nothing for an empty range"
+# count: memory
 #---
 #
 # # enum_to_list_builds_a_ranges_list_once

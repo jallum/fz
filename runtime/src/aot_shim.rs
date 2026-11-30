@@ -25,6 +25,7 @@
 //! semantics.
 
 use crate::any_value::{AnyValueRef, Stored};
+use crate::counting::Counting;
 use crate::exec_ctx::{Argv, ExecCtx};
 use crate::exit_signal::exit_hook;
 use crate::function_denotation::decode_closure_denotations;
@@ -321,6 +322,7 @@ pub extern "C" fn fz_aot_check_layout(compiled: u64) {
 /// atom literals); `atom_blob_len` bounds the scan — parsing used to terminate
 /// on the double-NUL sentinel. `argc`/`argv` are the C `main`'s own; the
 /// program sees everything after `argv[0]` through `System.argv/0`.
+/// `counting` is the word of [`Counting`] names the program was built with.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn fz_aot_setup(
@@ -329,6 +331,7 @@ pub extern "C" fn fz_aot_setup(
     entry_thunk_addr: *const u8,
     argc: i32,
     argv: *const *const c_char,
+    counting: u32,
 ) -> *mut Process {
     let epoch = Instant::now();
     let pool_outstanding_before_run = pool_outstanding_blocks();
@@ -343,7 +346,9 @@ pub extern "C" fn fz_aot_setup(
 
     // The AOT run's node-global atom table, seeded from the program's atom
     // blob and shared (Rc) by every spawned process.
-    let node = Rc::new(Node::new(parse_atom_blob(atom_blob, atom_blob_len)));
+    // The counters it counts are the ones the program was built with.
+    let counting = Counting::from_bits(counting).unwrap_or_else(|message| fatal(&message));
+    let node = Rc::new(Node::new(parse_atom_blob(atom_blob, atom_blob_len)).with_counting(counting));
     let mut tasks = ProcTable::new();
     let main = tasks
         .spawn(node, schemas, DEFAULT_REDUCTIONS_PER_QUANTUM)

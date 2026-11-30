@@ -31,6 +31,7 @@ use fz_runtime::any_value::{
     AnyValue as RuntimeAnyValue, AnyValueRef, SlotLayout, Stored, ValueKind, closure_addr_from_tagged,
 };
 use fz_runtime::construction::FzBsField;
+use fz_runtime::counting::Counting;
 use fz_runtime::delivery::Delivery;
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV, timer_cancel, timer_schedule};
 use fz_runtime::exit_signal::exit_hook;
@@ -104,10 +105,11 @@ pub(crate) fn run_backend_main<T: Telemetry + ?Sized>(
     output: &dyn OutputSink,
     argv: &Argv,
     program: &BackendProgram,
+    counting: Counting,
 ) -> Result<i64, RunFailure> {
     let pool_outstanding_before_run = fz_runtime::heap::pool_outstanding_blocks();
     let atoms = ModuleAtoms::from_names(program.atom_names.iter().cloned());
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(atoms.names().to_vec());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(atoms.names().to_vec(), counting);
     runtime.register_struct_schemas(
         program
             .struct_schemas
@@ -2209,7 +2211,9 @@ fn eval_steps<T: Telemetry + ?Sized>(
                     let layout = SlotLayout::of(*arity as usize);
                     let may_rewrite = u64::from(*rewrite == crate::fz_ir::RewritePermission::Rewrite);
                     let copy = with_value_ref(proc, base, "backend struct update base", |base_ref| {
-                        fz_struct_reuse_or_copy(proc, base_ref, *arity, may_rewrite)
+                        let copy = fz_struct_reuse_or_copy(proc, base_ref, *arity, may_rewrite);
+                        count_reuse_by_identity(proc, STRUCT_REUSE_SITE, base_ref, copy);
+                        copy
                     })?;
                     for store in stores {
                         let slot = store.slot as usize;
@@ -2274,18 +2278,23 @@ fn rebuild_backend_list_from_source(
         tail.value(proc)
             .map_err(|err| format!("backend list: cannot materialize list tail: {err}"))?,
     );
-    interp_value_from_ref_word(
-        fz_list_reuse_or_cons_parts(
-            proc,
-            source_ref.raw_word(),
-            head.raw(),
-            u64::from(head.kind().tag()),
-            tail.word,
-            tail.kind,
-            u64::from(permission == crate::fz_ir::RewritePermission::Rewrite),
-        ),
-        "backend list",
-    )
+    let rebuilt = fz_list_reuse_or_cons_parts(
+        proc,
+        source_ref.raw_word(),
+        head.raw(),
+        u64::from(head.kind().tag()),
+        tail.word,
+        tail.kind,
+        u64::from(permission == crate::fz_ir::RewritePermission::Rewrite),
+    );
+    count_reuse_by_identity(proc, LIST_REUSE_SITE, source_ref.raw_word(), rebuilt);
+    interp_value_from_ref_word(rebuilt, "backend list")
+}
+
+/// Count the outcome of a call that rebuilds the object `source` names: a hit
+/// when it answered `source` itself, a miss when it answered another object.
+fn count_reuse_by_identity(proc: *mut Process, site: usize, source: u64, answer: u64) {
+    unsafe { &*proc }.node.count_reuse(site, answer == source);
 }
 
 /// Parameters a runtime matcher hands over as whole values.

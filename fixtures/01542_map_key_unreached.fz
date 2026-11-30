@@ -1,5 +1,6 @@
 #---
 # purpose: "A map pattern's short binary key is read-only data, so deciding a head against it copies nothing onto the process heap"
+# count: memory
 #---
 #
 # A map pattern keyed by a binary -- `%{"key" => value}` -- is decided against

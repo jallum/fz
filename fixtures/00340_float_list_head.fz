@@ -1,5 +1,6 @@
 #---
 # purpose: a float as a list head allocates exactly one cons cell
+# count: memory
 #---
 def main() do
   xs = [3.14]

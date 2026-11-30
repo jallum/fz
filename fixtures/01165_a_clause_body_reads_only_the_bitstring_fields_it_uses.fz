@@ -1,6 +1,7 @@
 #---
 # purpose: a clause body reads a bitstring field only when it uses the field's binding, so a loop over fields that are ignored, guard-only or unused allocates nothing per step
 # kind: run
+# count: memory
 #---
 #
 # Each loop takes 10,000 steps over a 10,000-byte binary and prints its result

@@ -1,6 +1,7 @@
 #---
 # purpose: repeating a 10-byte string 2,000,001 times writes the 20 MB result into one shared buffer of exactly its size
 # kind: run
+# count: memory
 #---
 #
 # The program prints the size of the result, then the shared buffers

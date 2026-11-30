@@ -1,5 +1,6 @@
 #---
 # purpose: "list-building Enum functions cost one cons per produced element, not three"
+# count: memory
 #---
 #
 # # enum_builder_allocations

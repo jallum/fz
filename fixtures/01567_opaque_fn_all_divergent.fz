@@ -2,6 +2,7 @@
 # purpose: "an opaque join of function values whose every branch is ill-typed arithmetic is rejected at compile time"
 # expect: diagnostic
 # diagnostic.code: spec/violation
+# count: memory
 #---
 #
 # # opaque_fn_all_divergent

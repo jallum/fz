@@ -1,5 +1,6 @@
 #---
 # purpose: "a 20000-element list passed between two processes for four rounds crosses as one gift per message, and the list the receiver keeps is intact after every round"
+# count: memory
 #---
 #
 # The child announces that it is about to park and then parks on its receive;

@@ -1,6 +1,7 @@
 #---
 # purpose: a binary that is measured and also used whole on every step of a loop is the binary it was, so the loop allocates no binary on the interpreter, the JIT or a built program
 # kind: run
+# count: memory
 #---
 #
 # `byte_size` reads a binary from a position, so a binary it measures travels

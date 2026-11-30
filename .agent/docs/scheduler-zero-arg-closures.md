@@ -454,7 +454,7 @@ per distinct header and function (`native_codegen/closure_head.rs`).
 
 `heap::INLINE_ALLOC_LAYOUT` and `process_abi::PROCESS_HEAP_OFFSET` give the field
 offsets, and a heap test pins them against the real fields. Because the placement
-counts its own allocation after the join, `System.alloc_stats()` reports every
+counts its own allocation after the join, `System.alloc_stats()` (with memory counting on) reports every
 continuation in its own `continuation_allocs` / `continuation_bytes` row (the
 total includes it); the `closure` rows count only closures a program makes. The
 stats map holds 34 entries, past `MAP_FLAT_MAX` (32). A ref capture's raw word is the payload of

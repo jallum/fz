@@ -9,6 +9,7 @@ use cranelift_codegen::ir::{self, InstBuilder, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{Linkage, Module};
 use fz_runtime::any_value::{AnyValue, AnyValueRef, NIL_ATOM_ID, Stored, ValueKind};
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Schema, SchemaRegistry};
 use fz_runtime::ir_runtime::{fz_tuple_elem, fz_tuple_put, fz_tuple_size};
 use fz_runtime::process::Process;
@@ -33,7 +34,7 @@ fn compile(symbol: &str, params: usize) -> Compiled {
     let mut sig = module.make_signature();
     sig.params = vec![ir::AbiParam::new(types::I64); 6];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::NONE).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -206,7 +207,7 @@ fn the_put_row_makes_what_the_runtime_function_makes() {
     let compiled = compile("fz_tuple_put", 5);
     assert_eq!(
         compiled.imports,
-        ["fz_tuple_size", "fz_tuple_copy", "fz_share_list_spine"],
+        ["fz_tuple_size", "fz_struct_copy", "fz_share_list_spine"],
         "a copy, and the walk that shares a list value"
     );
     for (name, word) in words {

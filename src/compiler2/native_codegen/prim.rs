@@ -50,6 +50,7 @@ use fz_runtime::ir_runtime::{
 use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
+use fz_runtime::reuse_site::ReuseKind;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
@@ -282,7 +283,9 @@ fn emit_open_list_reuse<M: cranelift_module::Module>(
         reuse,
         &[process, source, head_raw, head_kind, rewrite],
     );
-    body.sole_result(call)
+    let answer = body.sole_result(call);
+    body.count_reuse_by_identity(ReuseKind::List, source, answer);
+    answer
 }
 
 fn emit_open_list_cell<M: cranelift_module::Module>(

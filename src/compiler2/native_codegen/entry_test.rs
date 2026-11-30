@@ -6,6 +6,7 @@ use crate::fz_ir::{Block, BlockId, Term, Var};
 use cranelift_codegen::ir::{InstBuilder, InstructionData, Opcode, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use fz_runtime::any_value::closure_size_for_count;
+use fz_runtime::counting::Counting;
 
 /// User captures of the frame under test, behind the outer continuation.
 const USER_CAPTURES: usize = 2;
@@ -32,7 +33,8 @@ fn resume_entry(in_frame: bool) -> ir::Function {
     b.seal_block(entry);
     let params = b.block_params(entry).to_vec();
     let mut cache = CodegenCache::default();
-    let sites = std::cell::RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let sites =
+        std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
     let scope = SiteScope {
         sites: &sites,
         function: "entry_test",

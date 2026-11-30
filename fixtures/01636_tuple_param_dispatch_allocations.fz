@@ -1,5 +1,6 @@
 #---
 # purpose: "clause heads decide a lane-form tuple parameter without boxing it"
+# count: memory
 #---
 #
 # # tuple_param_dispatch_allocations

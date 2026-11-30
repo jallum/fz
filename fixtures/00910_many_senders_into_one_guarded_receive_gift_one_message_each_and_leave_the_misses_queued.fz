@@ -1,5 +1,6 @@
 #---
 # purpose: "one hundred senders deliver to a receiver parked on a guarded receive: the messages the guard rejects are gifted whole and wait in the mailbox, the first one it accepts wakes the receiver, and every message after that finds the receive already decided"
+# count: memory
 #---
 #
 # The parent parks on a receive whose guard accepts only job numbers above 50.

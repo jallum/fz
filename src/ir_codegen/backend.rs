@@ -7,6 +7,7 @@ use cranelift_frontend::FunctionBuilderContext;
 use cranelift_jit::JITModule;
 use cranelift_module::{DataDescription, DataId, Linkage, Module as ClModule};
 use cranelift_object::{ObjectBuilder, ObjectModule};
+use fz_runtime::counting::Counting;
 use fz_runtime::process::Node;
 #[cfg(target_os = "macos")]
 use object::macho::PLATFORM_MACOS;
@@ -26,6 +27,10 @@ pub trait Backend {
     type Output;
 
     fn module_mut(&mut self) -> &mut Self::Module;
+
+    /// The counters the program is built to count: its code increments no
+    /// other, and the node it runs on counts the same.
+    fn counted(&self) -> Counting;
 
     /// Linkage applied to user `fz_fn_<id>_<name>` declarations. JIT keeps them
     /// `Local` (only resolved in-process). AOT exports them so the linker
@@ -53,6 +58,7 @@ pub trait Backend {
 /// JIT-specific finalize_definitions / get_finalized_function pair.
 pub struct JitBackend {
     jmod: JITModule,
+    counting: Counting,
 }
 
 impl JitBackend {
@@ -75,7 +81,14 @@ impl JitBackend {
         }));
         Self {
             jmod: JITModule::new(builder),
+            counting: Counting::NONE,
         }
+    }
+
+    /// This backend building a program that counts what `counting` names.
+    pub(crate) fn with_counting(mut self, counting: Counting) -> Self {
+        self.counting = counting;
+        self
     }
 }
 
@@ -95,6 +108,10 @@ impl Backend for JitBackend {
         &mut self.jmod
     }
 
+    fn counted(&self) -> Counting {
+        self.counting
+    }
+
     fn fn_linkage(&self) -> Linkage {
         Linkage::Local
     }
@@ -111,7 +128,7 @@ impl Backend for JitBackend {
     }
 
     fn finalize(self, meta: CompiledMetadata) -> Result<CompiledModule, CodegenError> {
-        let JitBackend { mut jmod } = self;
+        let JitBackend { mut jmod, .. } = self;
         jmod.finalize_definitions()
             .map_err(|e| CodegenError::new(format!("finalize: {}", e)))?;
         let mut fn_ptrs: HashMap<u32, *const u8> = HashMap::default();
@@ -123,15 +140,19 @@ impl Backend for JitBackend {
         let drain_dtor_entry_addr = jmod.get_finalized_function(meta.drain_dtor_entry_id);
         let resume_addr = jmod.get_finalized_function(meta.resume_id);
         // Build the module's shared node once; every Process clones the Rc.
-        let node = Rc::new(Node::new(meta.atom_names.clone()));
+        let node = Rc::new(Node::new(meta.atom_names.clone()).with_counting(meta.counting));
         node.read_struct_schemas(&meta.user_schemas.borrow());
         for (id, denotation) in &meta.closure_denotations {
             node.register_closure_denotation(*id, Arc::clone(denotation));
         }
-        let (counts, _) = jmod.get_finalized_data(meta.site_counts);
-        // The counters live in the module's data, which the CompiledModule
-        // keeps for as long as it keeps the node.
-        node.register_sites(unsafe { fz_runtime::site_table::SiteTable::new(meta.sites, counts.cast_mut().cast()) });
+        if let Some(site_counts) = meta.site_counts {
+            let (counts, _) = jmod.get_finalized_data(site_counts);
+            // The counters live in the module's data, which the CompiledModule
+            // keeps for as long as it keeps the node.
+            node.register_sites(unsafe {
+                fz_runtime::site_table::SiteTable::new(meta.sites, counts.cast_mut().cast())
+            });
+        }
         Ok(CompiledModule {
             _module: jmod,
             fn_ptrs,
@@ -153,6 +174,7 @@ impl Backend for JitBackend {
 /// memory.
 pub struct AotBackend {
     omod: ObjectModule,
+    counting: Counting,
 }
 
 impl AotBackend {
@@ -162,7 +184,14 @@ impl AotBackend {
             .expect("ObjectBuilder::new");
         Self {
             omod: ObjectModule::new(builder),
+            counting: Counting::NONE,
         }
+    }
+
+    /// This backend building a program that counts what `counting` names.
+    pub fn with_counting(mut self, counting: Counting) -> Self {
+        self.counting = counting;
+        self
     }
 }
 
@@ -172,6 +201,10 @@ impl Backend for AotBackend {
 
     fn module_mut(&mut self) -> &mut ObjectModule {
         &mut self.omod
+    }
+
+    fn counted(&self) -> Counting {
+        self.counting
     }
 
     fn fn_linkage(&self) -> Linkage {
@@ -278,17 +311,28 @@ impl Backend for AotBackend {
             (Some(id), len)
         };
 
-        let sites_bytes = fz_runtime::site_table::encode_sites(&meta.sites);
-        let sites_len = u32::try_from(sites_bytes.len()).map_err(|_| CodegenError::new("site table exceeds u32"))?;
-        let sites_data = self
-            .omod
-            .declare_data("fz_aot_sites", Linkage::Local, false, false)
-            .map_err(|e| CodegenError::new(format!("declare sites: {e}")))?;
-        let mut desc = DataDescription::new();
-        desc.define(sites_bytes.into_boxed_slice());
-        self.omod
-            .define_data(sites_data, &desc)
-            .map_err(|e| CodegenError::new(format!("define sites: {e}")))?;
+        let sites = match meta.site_counts {
+            Some(site_counts) => {
+                let sites_bytes = fz_runtime::site_table::encode_sites(&meta.sites);
+                let sites_len =
+                    u32::try_from(sites_bytes.len()).map_err(|_| CodegenError::new("site table exceeds u32"))?;
+                let sites_data = self
+                    .omod
+                    .declare_data("fz_aot_sites", Linkage::Local, false, false)
+                    .map_err(|e| CodegenError::new(format!("declare sites: {e}")))?;
+                let mut desc = DataDescription::new();
+                desc.define(sites_bytes.into_boxed_slice());
+                self.omod
+                    .define_data(sites_data, &desc)
+                    .map_err(|e| CodegenError::new(format!("define sites: {e}")))?;
+                Some(AotSites {
+                    counts: site_counts,
+                    names: sites_data,
+                    names_len: sites_len,
+                })
+            }
+            None => None,
+        };
 
         // C `main(argc, argv) -> int`: not a runtime item, so its signature
         // is written out here.
@@ -313,9 +357,8 @@ impl Backend for AotBackend {
             atom_blob_len,
             closure_denotations_data,
             closure_denotations_len,
-            meta.site_counts,
-            sites_data,
-            sites_len,
+            meta.counting,
+            sites,
             tuple_arities_data,
             tuple_arities_len,
             named_schemas_data,
@@ -327,7 +370,7 @@ impl Backend for AotBackend {
     }
 
     fn finalize(self, meta: CompiledMetadata) -> Result<AotArtifact, CodegenError> {
-        let AotBackend { omod } = self;
+        let AotBackend { omod, .. } = self;
         // Emit the macOS platform load command (LC_BUILD_VERSION) so ld
         // doesn't warn "no platform load command found". Cranelift's
         // ObjectBuilder doesn't inject this automatically.

@@ -1,5 +1,6 @@
 #---
 # purpose: "A list the body no longer uses is not kept alive by the body's frame"
+# count: memory
 #---
 #
 # Twenty sequential calls share one body frame. The body then builds a

@@ -15,6 +15,7 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{Linkage, Module};
 use fz_runtime::any_value::{AnyValueRefPacking, MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SHARED_MASK};
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::SchemaRegistry;
 use fz_runtime::pinned_abi;
 use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
@@ -32,7 +33,7 @@ fn run(word: u64, build: impl FnOnce(&mut CodegenFn<'_, '_, JitModuleOf>, ir::Va
     sig.params = vec![ir::AbiParam::new(types::I64)];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();

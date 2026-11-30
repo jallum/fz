@@ -1,5 +1,6 @@
 #---
 # purpose: "opaque join of zero-capture function values remains callable through Enum.each/2, which discards the mapper's return"
+# count: memory
 #---
 #
 # The mapper is a join of two zero-capture function values, so the each-step

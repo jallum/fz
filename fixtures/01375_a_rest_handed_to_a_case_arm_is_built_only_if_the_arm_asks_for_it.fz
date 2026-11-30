@@ -1,6 +1,7 @@
 #---
 # purpose: a rest a case arm only walks, or never reads, is never built, and one it returns is built once, on the interpreter, the JIT and a built program
 # kind: run
+# count: memory
 #---
 #
 # Each decision matches `<<c, rest :: binary>>` and hands the arm its rest.

@@ -1,5 +1,6 @@
 #---
 # purpose: "matching a binary tail views the original's bytes, so the cost of a scan does not grow with the length of what is scanned"
+# count: memory
 #---
 #
 # # binary_tail_sharing

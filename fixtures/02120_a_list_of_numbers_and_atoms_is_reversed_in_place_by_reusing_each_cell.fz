@@ -1,6 +1,7 @@
 #---
 # purpose: reversing a list whose elements are an int or an atom rewrites each cell in place on every path, so the double reverse allocates no cell of its own
 # kind: run
+# count: memory
 #---
 #
 # `rev` takes a cell apart and builds the reversed cell from its head, so the

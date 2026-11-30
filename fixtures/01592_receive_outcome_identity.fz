@@ -1,5 +1,6 @@
 #---
 # purpose: "Receive winning subjects retain the receiver-owned list cell without allocation"
+# count: memory
 #---
 def rebuild() do
   receive do

@@ -1,5 +1,6 @@
 #---
 # purpose: a byte-aligned field taken from anywhere in a large binary is a view of its bytes, so slicing and JSON-decoding copy no shared bytes, and a view handed to C as a c_string still ends at its own last byte
+# count: memory
 #---
 extern "C" defp libc::strlen(c_string) :: integer
 

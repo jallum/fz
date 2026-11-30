@@ -1,3 +1,4 @@
+use fz_runtime::counting::Counting;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -191,7 +192,9 @@ fn separate_backend_programs_keep_distinct_closures_on_one_process() {
     let first_root = submit_root(&mut compiler, "zeta");
     compiler.drive_root_backend_work_starts(first_root).unwrap();
     let first_program = compiler.retained_backend_program(first_root);
-    let mut process = IrInterpRuntime::fresh_with_atoms(Vec::new()).take_process(1).unwrap();
+    let mut process = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY)
+        .take_process(1)
+        .unwrap();
     let (types, transport) = compiler.world_mut().types_mut_and_transport();
     let (returned_process, first) = run_backend_entry_on_process(
         types,

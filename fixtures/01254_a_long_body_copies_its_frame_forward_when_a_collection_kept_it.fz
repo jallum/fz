@@ -1,5 +1,6 @@
 #---
 # purpose: "A body that calls twenty times while collections run keeps its one frame by copying it forward"
+# count: memory
 #---
 #
 # Twenty sequential calls hold every result in one body frame. Each call builds

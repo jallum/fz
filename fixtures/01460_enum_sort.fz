@@ -1,5 +1,6 @@
 #---
 # purpose: "runtime-library Enum.sort (merge sort) allocation contract across four paths; pins JIT/AOT parity and default-sorter closure erasure"
+# count: memory
 #---
 #
 # # enum_sort

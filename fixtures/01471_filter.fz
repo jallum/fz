@@ -1,5 +1,6 @@
 #---
 # purpose: "source-level filter allocation baseline for guarded recursive list traversal"
+# count: memory
 #---
 #
 # # filter

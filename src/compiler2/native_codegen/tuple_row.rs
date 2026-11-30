@@ -10,7 +10,7 @@
 //! - `fz_tuple_size` is the arity itself (-1 for any other value);
 //! - `fz_tuple_elem` loads the field's word and its kind byte and answers
 //!   them as the stored value they are, `nil` outside the tuple;
-//! - `fz_tuple_put` copies the tuple with `fz_tuple_copy` and stores the
+//! - `fz_tuple_put` copies the tuple with `fz_struct_copy` and stores the
 //!   value's word and kind byte in place, `nil` outside the tuple.
 //!
 //! All three are total over what they are handed, as the runtime functions
@@ -25,7 +25,8 @@ use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
     AnyValueRef, NIL_ATOM_ID, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_NAMED_MASK, SlotLayout, ValueKind,
 };
-use fz_runtime::ir_runtime::{fz_tuple_copy, fz_tuple_size};
+use fz_runtime::ir_runtime::{fz_struct_copy, fz_tuple_size};
+use fz_runtime::reuse_site::ReuseKind;
 
 /// The arity of the tuple `word` names, or -1 when it names anything else.
 /// The header answers when its field holds an arity; a named struct and a
@@ -126,7 +127,7 @@ pub(super) fn emit_tuple_elem<M: cranelift_module::Module>(
 }
 
 /// `fz_tuple_put(process, word, index, value_word, value_kind)`: the tuple's
-/// copy with the field replaced, placed by `fz_tuple_copy`, and the stored
+/// copy with the field replaced, placed by `fz_struct_copy`, and the stored
 /// value written into it in place. The value is shared as any stored value
 /// is, since the copy and its holder now both hold it.
 pub(super) fn emit_tuple_put<M: cranelift_module::Module>(
@@ -150,7 +151,9 @@ pub(super) fn emit_tuple_put<M: cranelift_module::Module>(
     body.b.switch_to_block(copy);
     body.b.seal_block(copy);
     let fields = body.b.ins().ireduce(types::I32, arity);
-    let copied = runtime_call1!(body, fz_tuple_copy, [process, word, fields]);
+    let counters = body.reuse_site(ReuseKind::Tuple);
+    body.count_reuse(counters.misses);
+    let copied = runtime_call1!(body, fz_struct_copy, [process, word, fields]);
     body.share(CodegenValue::Stored {
         word: value_word,
         kind: value_kind,

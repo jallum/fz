@@ -8,6 +8,7 @@ use crate::ir_codegen::backend::{Backend, JitBackend};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{DataId, FuncId, Linkage, Module, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::{AllocStat, HeapAllocStats, INLINE_ALLOC_LAYOUT, SchemaRegistry};
 use fz_runtime::pinned_abi;
 use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
@@ -48,12 +49,12 @@ struct OnePlacement {
 /// its site counters and the sites they count, and Cranelift's disassembly.
 struct Defined {
     function: FuncId,
-    counts: DataId,
+    counts: Option<DataId>,
     sites: Vec<Site>,
     disassembly: String,
 }
 
-fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: usize) -> Defined {
+fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: usize, counting: Counting) -> Defined {
     let mut ctx = module.make_context();
     ctx.set_disasm(true);
     let mut fbctx = FunctionBuilderContext::new();
@@ -61,7 +62,7 @@ fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: us
     sig.params = vec![ir::AbiParam::new(types::I64)];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, counting).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -87,7 +88,11 @@ fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: us
         .and_then(|compiled| compiled.vcode.clone())
         .expect("the function's disassembly");
     let (counts, sites) = sites.into_inner().define(module).expect("define the site counters");
-    assert_eq!(sites.len(), 1, "one placement is one site");
+    assert_eq!(
+        sites.len(),
+        usize::from(counting.memory()),
+        "one placement is one site when counting, and none when not"
+    );
     Defined {
         function,
         counts,
@@ -100,11 +105,11 @@ fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: us
 fn one_placement(kind: HeapAllocKind, size: usize) -> OnePlacement {
     let mut backend = JitBackend::new();
     let module = backend.module_mut();
-    let defined = define_one_placement(module, kind, size);
+    let defined = define_one_placement(module, kind, size, Counting::MEMORY);
     module.finalize_definitions().expect("finalize the function");
     let code = module.get_finalized_function(defined.function);
-    let (counts, _) = module.get_finalized_data(defined.counts);
-    let node = Rc::new(Node::empty());
+    let (counts, _) = module.get_finalized_data(defined.counts.expect("a counting program defines its counters"));
+    let node = Rc::new(Node::empty().with_counting(Counting::MEMORY));
     node.register_sites(unsafe { RuntimeSiteTable::new(defined.sites, counts.cast_mut().cast()) });
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let process = Process::with_node(node, schemas, 0, DEFAULT_REDUCTIONS_PER_QUANTUM);
@@ -118,13 +123,18 @@ fn one_placement(kind: HeapAllocKind, size: usize) -> OnePlacement {
 /// The machine code of one placement compiled for `triple`, one instruction
 /// per line, as Cranelift prints it after register allocation.
 fn placement_for(triple: &str) -> String {
+    placement_counting_for(triple, Counting::MEMORY).disassembly
+}
+
+/// One placement compiled for `triple` by a program that counts `counting`.
+fn placement_counting_for(triple: &str, counting: Counting) -> Defined {
     let isa = cranelift_codegen::isa::lookup(triple.parse().expect("a target triple"))
         .expect("the target is compiled into the test build")
         .finish(isa_flags(CodeHome::Executable))
         .expect("the target's ISA");
     let object = ObjectBuilder::new(isa, "place_test", default_libcall_names()).expect("an object builder");
     let mut module = ObjectModule::new(object);
-    define_one_placement(&mut module, HeapAllocKind::ListCons, 16).disassembly
+    define_one_placement(&mut module, HeapAllocKind::ListCons, 16, counting)
 }
 
 /// The instructions of the first block, the hot path, by mnemonic and
@@ -272,4 +282,57 @@ fn a_refused_claim_leaves_the_tip_where_it_was() {
         (room, top),
         "the object parked alone and the tip did not move"
     );
+}
+
+fn instructions(disassembly: &str) -> Vec<&str> {
+    disassembly
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.ends_with(':'))
+        .collect()
+}
+
+/// Intent: a program that does not count memory has no counting code at all.
+/// It declares no `.fz_site_counts`, registers no site, and its placement is
+/// the bump alone; the same placement in a program that counts declares the
+/// counters, registers its site and carries the counter's load, add and store
+/// in addition.
+#[test]
+fn a_placement_with_counting_off_has_no_counting_code() {
+    for triple in ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"] {
+        let off = placement_counting_for(triple, Counting::NONE);
+        let on = placement_counting_for(triple, Counting::MEMORY);
+
+        assert!(off.counts.is_none(), "{triple}: counting off declares no counters");
+        assert!(off.sites.is_empty(), "{triple}: counting off registers no site");
+        assert!(on.counts.is_some(), "{triple}: counting on declares the counters");
+        assert_eq!(on.sites.len(), 1, "{triple}: counting on registers the site");
+
+        let (off_code, on_code) = (instructions(&off.disassembly), instructions(&on.disassembly));
+        let memory_operations = |code: &[&str], mnemonics: &[&str]| {
+            code.iter()
+                .filter(|line| mnemonics.contains(&line.split(' ').next().unwrap()))
+                .count()
+        };
+        let (loads_and_stores, adds): (&[&str], &[&str]) = if triple.starts_with("aarch64") {
+            (&["ldr", "str"], &["add"])
+        } else {
+            (&["movq", "incq", "addq"], &["addq", "incq"])
+        };
+        assert!(
+            off_code.len() < on_code.len(),
+            "{triple}: the counter is extra instructions\noff:\n{}\non:\n{}",
+            off_code.join("\n"),
+            on_code.join("\n")
+        );
+        assert!(
+            memory_operations(&off_code, loads_and_stores) < memory_operations(&on_code, loads_and_stores)
+                || memory_operations(&off_code, adds) < memory_operations(&on_code, adds),
+            "{triple}: counting on adds the counter's load/add/store to the placement"
+        );
+        assert!(
+            !off.disassembly.contains("fz_site_counts") && !off.disassembly.contains("site_counts"),
+            "{triple}: no counter symbol is referenced when counting is off"
+        );
+    }
 }

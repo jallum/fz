@@ -28,6 +28,7 @@ fn fixture_metadata_parser_reads_matrix_and_compiler_keys_together() {
 # oracle: closure.oracle.exs
 # oracle.stamp: 0123456789abcdef
 # args: -- "" "é ü" --flag=1
+# count: memory
 # timeout.interp_secs: 15
 # root: main/0
 # assert.metric.semantic.callsites: 2
@@ -60,6 +61,7 @@ def main(), do: 42
                     "é ü".to_string(),
                     "--flag=1".to_string()
                 ],
+                count: vec!["memory".to_string()],
                 path_timeouts: vec![PathTimeout {
                     path: FixtureMatrixPath::Interp,
                     seconds: 15,
@@ -262,6 +264,22 @@ fn fixture_metadata_args_reject_an_unterminated_quote_and_a_repeated_key() {
 
     let err = parse_fixture_metadata("#---\n# args: a\n# args: b\n#---\n").expect_err("repeated args");
     assert!(err.to_string().contains("may only appear once"), "{err}");
+}
+
+/// A fixture names each counter it reads once; the names are the ones
+/// `--count` takes.
+#[test]
+fn fixture_metadata_count_names_a_counter_once_and_rejects_a_repeat() {
+    let parsed = parse_fixture_metadata("#---\n# count: memory\n#---\n")
+        .expect("a count line parses")
+        .expect("frontmatter is present");
+    assert_eq!(parsed.matrix.count, ["memory".to_string()]);
+
+    let err = parse_fixture_metadata("#---\n# count: memory\n# count: memory\n#---\n").expect_err("repeated count");
+    assert!(
+        err.to_string().contains("`count: memory` may only appear once"),
+        "{err}"
+    );
 }
 
 #[test]

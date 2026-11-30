@@ -1,6 +1,7 @@
 #---
 # purpose: decoding a JSON integer boxes no scalar per digit, and an integer out of range is still reported whole
 # kind: run
+# count: memory
 #---
 #
 # Each document is a list of 1,000 integers of one width, 1, 5, 10 and 19

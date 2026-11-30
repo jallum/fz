@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01758_a_list_whose_open_tail_is_held_across_collections_keeps_every_element.oracle.exs
 # oracle.stamp: 99f76e110df6f016
+# count: memory
 #---
 #
 # `inc` over ten thousand elements runs for several reduction quanta,

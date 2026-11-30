@@ -1,6 +1,7 @@
 #---
 # purpose: a receive field binding stays an unboxed integer unless the clause body reads it; the dispatch still reads it for a guard
 # kind: run
+# count: memory
 #---
 #
 # Each probe pre-sends 1000 four-byte messages, then receives them all inside

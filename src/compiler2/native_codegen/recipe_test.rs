@@ -12,6 +12,7 @@ use fz_runtime::any_value::{
     closure_addr_from_tagged, struct_size_for_payload,
 };
 use fz_runtime::bits::Bin;
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
 use fz_runtime::ir_runtime::*;
 use fz_runtime::pinned_abi;
@@ -897,7 +898,7 @@ fn compile_cell(proof: &CellProof) -> CompiledCell {
     sig.params = vec![ir::AbiParam::new(types::I64); words];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -942,7 +943,7 @@ fn compile_cell(proof: &CellProof) -> CompiledCell {
     assert_eq!(allocation_site(&registered[0]).bytes, 16);
     module.finalize_definitions().expect("finalize the cell function");
     let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
     CompiledCell {
         code,
         counts: counts.cast(),
@@ -1272,7 +1273,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
     let id = module
         .declare_function("recipe_parity_object", Linkage::Export, &sig)
         .expect("declare the object function");
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -1325,7 +1326,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
     );
     module.finalize_definitions().expect("finalize the object function");
     let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
     CompiledObject {
         code,
         counts: counts.cast(),
@@ -1584,7 +1585,7 @@ fn compile_box(proof: &BoxProof) -> CompiledBox {
     sig.params = vec![ir::AbiParam::new(types::I64)];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -1629,7 +1630,7 @@ fn compile_box(proof: &BoxProof) -> CompiledBox {
         .collect();
     module.finalize_definitions().expect("finalize the box function");
     let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
     CompiledBox {
         object: CompiledObject {
             code,
@@ -1861,12 +1862,6 @@ struct ReuseLeft {
     binaries_shared: u64,
 }
 
-/// The program's list reuses as `(attempts, hits)`.
-fn list_reuses(process: &Process) -> (u64, u64) {
-    let list = process.node.retention_stats().list;
-    (list.attempts(), list.hits)
-}
-
 /// The compiled row's reuse site, which owns the table's first two words:
 /// `(hits, misses)`.
 fn site_reuses(compiled: &CompiledCell) -> (u64, u64) {
@@ -1928,7 +1923,7 @@ fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool, kind_at_run_ti
     sig.params = vec![ir::AbiParam::new(types::I64); 3];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -1987,7 +1982,7 @@ fn compile_reuse(lane: ReuseLane, kind: ValueKind, rewrite: bool, kind_at_run_ti
     );
     module.finalize_definitions().expect("finalize the reuse function");
     let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
     CompiledCell {
         code,
         counts: counts.cast(),
@@ -2057,7 +2052,7 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
                                     rewrite as u64,
                                 ),
                             };
-                            let expected = run_reuse(tip, &schemas, build, reference, list_reuses);
+                            let expected = run_reuse(tip, &schemas, build, reference, |_| (0, 0));
                             let before = site_reuses(&compiled);
                             let inline = run_reuse(
                                 tip,
@@ -2073,7 +2068,15 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
                                 "{lane:?} on {} over {tail:?}, shared {shared}, rewrite {rewrite}, {tip:?} tip",
                                 head.name
                             );
-                            assert_eq!(inline, expected, "{name}: inline against the runtime function");
+                            let (attempts, hits) = inline.retention;
+                            let inline = ReuseLeft {
+                                retention: (0, 0),
+                                ..inline
+                            };
+                            assert_eq!(
+                                inline, expected,
+                                "{name}: inline against the runtime function, which counts no reuse"
+                            );
                             assert_eq!(
                                 inline.tip_changed,
                                 inline.fresh && tip == Tip::Full,
@@ -2081,7 +2084,6 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
                             );
                             fresh_runs += u64::from(inline.fresh);
                             runs += 1;
-                            let (attempts, hits) = inline.retention;
                             assert_eq!(attempts, 1, "{name}: one attempt");
                             assert_eq!(hits, u64::from(!inline.fresh), "{name}: a hit is a reused cell");
                             coverage.note(&inline, &expected, rewrite, shared, head.name, tail);
@@ -2318,7 +2320,7 @@ fn compile_row(symbol: &str, operands: Operands) -> CompiledComparison {
     sig.params = vec![ir::AbiParam::new(types::I64); params];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     let mut declined = false;
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
@@ -3065,7 +3067,7 @@ fn compile_slice(constant_len: Option<u64>) -> CompiledSlice {
     sig.params = vec![ir::AbiParam::new(types::I64); params];
     sig.returns = vec![ir::AbiParam::new(types::I64)];
     ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();
@@ -3101,7 +3103,7 @@ fn compile_slice(constant_len: Option<u64>) -> CompiledSlice {
         .collect();
     module.finalize_definitions().expect("finalize the slice function");
     let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id);
+    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
     assert!(
         registered
             .iter()

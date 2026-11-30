@@ -1,6 +1,7 @@
 #---
 # purpose: a walk whose steps hand a {byte, rest} tuple to a helper that calls the walk back allocates no binary view per step
 # kind: run
+# count: memory
 #---
 #
 # `v` returns a tuple of a byte and the rest of the binary; `item` takes it

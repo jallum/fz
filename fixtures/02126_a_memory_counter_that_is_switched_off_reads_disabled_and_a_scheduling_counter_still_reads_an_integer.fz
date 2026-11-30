@@ -1,0 +1,18 @@
+#---
+# purpose: "Without a counting option, System.alloc_stats/0 reads :disabled for every memory figure and an integer for each scheduling figure"
+#---
+#
+# Nothing here switches memory counting on, so the allocation, reuse and
+# yield-sample figures were never measured and read `:disabled`, not zero. The
+# reduction and scheduler-yield figures are always counted.
+def main() do
+  xs = [1, 2]
+  dbg(xs)
+  stats = System.alloc_stats()
+  dbg(stats[:allocs])
+  dbg(stats[:list_cons_allocs])
+  dbg(stats[:continuation_bytes])
+  dbg(stats[:max_yield_continuation_bytes])
+  dbg(is_integer(stats[:reductions_per_quantum]))
+  dbg(is_integer(stats[:reductions_executed]))
+end

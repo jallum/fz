@@ -953,7 +953,10 @@ ReturnType(root, main/0#lambda@0/2, [int, int]) = int</code></pre>
           <h3>Trace and distill</h3>
           <p>
             <code>fz2 --log-telemetry &lt;path&gt;</code> appends the JSONL stream for one run;
-            <code>--emit=stats</code> prints the settle counts on exit. The distiller sums inclusive
+            <code>--emit=stats</code> prints the settle counts on exit.
+            Allocation and reuse counts are opt-in: <code>--count memory</code> switches
+            them on, and without it the run reports no <code>alloc_site</code> or
+            <code>reuse_site</code> events. The distiller sums inclusive
             and self time by span, by job kind, and by the function served, and counts return
             definitions and widenings per activation.
           </p>

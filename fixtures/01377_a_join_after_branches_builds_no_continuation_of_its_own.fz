@@ -1,6 +1,7 @@
 #---
 # purpose: "the join two branch arms deliver to is a block of the function that branches, so a function that adds one to an `if` or a `case` builds no more continuations than one that adds one to a plain expression"
 # kind: run
+# count: memory
 #---
 #
 # Each loop calls its helper once per iteration, and that call is the only

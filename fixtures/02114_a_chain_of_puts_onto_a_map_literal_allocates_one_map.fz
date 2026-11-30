@@ -1,6 +1,7 @@
 #---
 # purpose: "Compiled code makes one map for a chain of six puts onto a map literal; the interpreter, which puts one at a time, makes a map for each"
 # kind: run
+# count: memory
 #---
 # Each figure is net of what two stats snapshots allocate themselves, which a
 # call that does nothing measures.

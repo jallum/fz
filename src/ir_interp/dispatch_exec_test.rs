@@ -4,6 +4,7 @@ use crate::compiler2::ValueId;
 use crate::compiler2::World;
 use crate::compiler2::transport::{LaneDescr, ShapeDescr, ShapeId, TransportClass, TransportLayout};
 use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+use fz_runtime::counting::Counting;
 
 /// A head over `input_count` inputs, one row per clause and one pattern per
 /// input in each row.
@@ -58,7 +59,7 @@ struct Door {
 
 impl Door {
     fn new() -> Self {
-        let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+        let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
         runtime.current_proc = runtime.process_ptr(1).unwrap();
         Self {
             runtime,

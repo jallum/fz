@@ -1,5 +1,6 @@
 #---
 # purpose: a binary grown by <> in a loop allocates a few buffers with room to grow instead of one per step, and a binary that was sent to another process is never written into afterwards
+# count: memory
 #---
 defmodule Grow do
   def append(acc, 0), do: acc

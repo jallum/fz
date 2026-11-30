@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01755_a_closure_call_in_a_list_head_keeps_its_continuation_while_the_tail_call_writes_into_the_open_cell.oracle.exs
 # oracle.stamp: 9afd405246ff0c5f
+# count: memory
 #---
 #
 # `map` calls its closure on each head before the cell exists, so each element

@@ -92,6 +92,11 @@ Behavioural keys, read by the matrix:
   `fz2 run|interp`, to the built binary, and to the `elixir` oracle, so
   `System.argv()` is checked against Elixir on every path. A `kind: test`
   fixture takes none.
+- `count:` — a counter the fixture reads, today `memory` or `all`. The matrix
+  passes `--count <name>` to `fz2 run`, `interp`, `test` and `build` for the
+  fixture. Without it every memory figure of `System.alloc_stats()` reads
+  `:disabled`, so a fixture that reads or prints one names `count: memory`. An
+  unknown name fails the matrix header. The key may appear once.
 - `timeout.<path>_secs:` — per-path CPU-limit override.
 
 Compiler-contract keys, read by the compiler2 contract harness (see
@@ -456,7 +461,7 @@ A fixture pins its claim in the most direct medium for what it tests.
    closure's process-local numeric denotation to `id` (`#fn<id/arity>`), so a
    golden can pin its stable form and declared arity without depending on
    unrelated function allocation order.
-3. **Memory-floor stats** — `System.alloc_stats()` + a per-path golden.
+3. **Memory-floor stats** — `System.alloc_stats()` (with `count: memory`) + a per-path golden.
    Allocation counts are cross-run and path-variant: native reuses cons cells,
    `interp` is the direct-IR baseline, and `run` equals `build`. No single in-program
    assertion expresses a cross-run relationship, so these stay golden. The
