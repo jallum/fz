@@ -147,6 +147,12 @@ which holds no mutable calculator, can ask it. The activation key applies the
 widening where no use can tell one literal from another
 ([`type-specialization`](type-specialization.md)).
 
+Tuple field projections are upper bounds. A clause expressed entirely by exclusions
+has no positive field bounds to read, so the tuple readers conservatively return
+`any` for each requested field. For example, the union of `tuple() \ {:a, any}`
+and `{:a, :a}` still admits `{:b, :c}`. Reading only the restored pair would
+lose both of that tuple's fields.
+
 First the TUPLE NORMALIZER (`crates/fz-types/src/kernel/axis.rs`), the tuple axis's own normal form
 and the one rule that reaches a different CARVING of one type. Per clause
 first: a ground difference whose cover differs in exactly one coordinate is

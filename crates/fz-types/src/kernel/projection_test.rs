@@ -1,4 +1,4 @@
-use super::{Descr, Ty, TyCtx, Types, list_element_type, resource_payload_type, tuple_field_type, tuple_projections};
+use super::{Descr, Ty, TyCtx, Types, list_element_type, resource_payload_type, tuple_field_type};
 
 /// The projections as they were written when every coordinate was cloned out of
 /// its interned descriptor before it was folded.
@@ -47,34 +47,6 @@ mod by_copying {
             acc = acc.union(cx, &payload.unwrap_or_else(Descr::any));
         }
         Some(acc)
-    }
-
-    pub fn tuple_projections(cx: TyCtx<'_>, d: &Descr, arity: usize) -> Vec<Descr> {
-        let mut comps = vec![Descr::none(); arity];
-        let mut found = false;
-        for conj in &d.tuples {
-            let mut clause_comps: Option<Vec<Descr>> = None;
-            for sig in &conj.pos {
-                if sig.elems.len() != arity {
-                    continue;
-                }
-                clause_comps = Some(match clause_comps {
-                    None => sig.elems.iter().map(|t| cx.descr(t).clone()).collect(),
-                    Some(prev) => prev
-                        .iter()
-                        .zip(sig.elems.iter())
-                        .map(|(p, s)| p.intersect(cx.descr(s)))
-                        .collect(),
-                });
-            }
-            if let Some(cs) = clause_comps {
-                for i in 0..arity {
-                    comps[i] = comps[i].union(cx, &cs[i]);
-                }
-                found = true;
-            }
-        }
-        if found { comps } else { vec![Descr::any(); arity] }
     }
 
     pub fn tuple_field_type(cx: TyCtx<'_>, d: &Descr, index: usize) -> Descr {
@@ -193,13 +165,6 @@ fn a_projection_reads_the_descriptors_it_unions_in_place_and_answers_as_before()
         );
         let resource = by_copying::resource_payload_type(cx, d);
         assert_eq!(resource_payload_type(cx, d), resource, "resource payload of {d:?}");
-        for arity in 0..4 {
-            assert_eq!(
-                tuple_projections(cx, d, arity),
-                by_copying::tuple_projections(cx, d, arity),
-                "tuple projections of {d:?} at arity {arity}"
-            );
-        }
         for index in 0..4 {
             assert_eq!(
                 tuple_field_type(cx, d, index),
