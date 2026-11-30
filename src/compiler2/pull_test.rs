@@ -2181,7 +2181,7 @@ fn fake_executable_with_function(root: RootId, function: u32) -> ExecutableKey {
 }
 
 fn fake_executable_in(types: &mut super::super::Types, root: RootId, function: u32) -> ExecutableKey {
-    let function = types.test_function(function);
+    let function = crate::compiler2::identity::test_function(types, function);
     let activation = super::super::ActivationKey::from_inputs(root, function, &[], types);
     ExecutableKey {
         activation,
@@ -2195,7 +2195,7 @@ fn fake_executable_with_inputs(
     function: u32,
     arity: usize,
 ) -> ExecutableKey {
-    let function = types.test_function(function);
+    let function = crate::compiler2::identity::test_function(types, function);
     let any = types.any();
     let activation = super::super::ActivationKey::from_inputs(root, function, &vec![any; arity], types);
     ExecutableKey {
@@ -2217,7 +2217,7 @@ fn fake_world() -> World {
 /// coordinate they draw on names a function with a typed origin in the judge.
 fn register_fake_functions(types: &mut super::super::Types) {
     for coordinate in 0..FAKE_FUNCTION_COORDINATES {
-        types.test_function(coordinate);
+        crate::compiler2::identity::test_function(types, coordinate);
     }
 }
 

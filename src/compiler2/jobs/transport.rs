@@ -2010,7 +2010,7 @@ fn layout_carries(world: &mut World, layout: TransportLayout, ty: Ty) -> bool {
 /// the edge whose callee does not rise in the typed-origin order. Two copies
 /// of one function compare equal, so both directions between them are cut.
 pub(super) fn return_edge_is_cut(types: &Types, callee: FunctionId, owner: FunctionId) -> bool {
-    types.cmp_function(callee, owner).is_le()
+    types.cmp_function(callee.into(), owner.into()).is_le()
 }
 
 pub(super) fn bottom_transport_layout(world: &mut World) -> TransportLayout {
@@ -2543,11 +2543,11 @@ fn fits_lane_budget(world: &mut World, fields: &[Ty]) -> bool {
 /// Memoized per type: a tuple type that shares its fields is counted once per
 /// distinct field type, not once per path to it.
 fn whole_value_lanes(world: &mut World, ty: Ty) -> usize {
-    if let Some(lanes) = world.types_mut().whole_value_lane_counts().get(&ty) {
+    if let Some(lanes) = world.whole_value_lane_counts.get(&ty).copied() {
         return lanes;
     }
     let lanes = count_whole_value_lanes(world, ty);
-    world.types_mut().whole_value_lane_counts().remember(ty, lanes);
+    world.whole_value_lane_counts.insert(ty, lanes);
     lanes
 }
 

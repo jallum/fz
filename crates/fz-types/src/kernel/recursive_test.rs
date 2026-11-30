@@ -1,0 +1,878 @@
+use super::*;
+use crate::kernel::addressed::AddrStep;
+use crate::kernel::{ClassReach, KeyCollapse, Sigma, Types};
+
+/// `T = nil | {int, T, T}`: a binary tree of ints.
+fn tree(t: &mut Types) -> Ty {
+    t.recursive(1, |t, me| {
+        let (nil, int) = (t.nil(), t.int());
+        let node = t.tuple(&[int, me[0], me[0]]);
+        vec![t.union(nil, node)]
+    })[0]
+}
+
+/// `R = :start | {int, R}`: what `build(n) = {n, build(n - 1)}` returns.
+fn chain(t: &mut Types) -> Ty {
+    t.recursive(1, |t, me| {
+        let (start, int) = (t.atom_lit("start"), t.int());
+        let link = t.tuple(&[int, me[0]]);
+        vec![t.union(start, link)]
+    })[0]
+}
+
+#[test]
+fn a_recursive_type_names_itself_where_it_repeats() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let (int, any) = (t.int(), t.any());
+    let node_shape = t.tuple(&[any, any, any]);
+    let node = t.tuple(&[int, tree, tree]);
+    assert_eq!(
+        t.intersect(tree, node_shape),
+        node,
+        "a tree that is a tuple is a node whose children are trees"
+    );
+    assert!(!t.is_empty(&tree));
+}
+
+#[test]
+fn an_equation_with_no_way_out_denotes_nothing() {
+    let mut t = Types::new();
+    let endless = t.recursive(1, |t, me| {
+        let int = t.int();
+        vec![t.tuple(&[int, me[0]])]
+    })[0];
+    assert_eq!(
+        endless,
+        t.none(),
+        "a value is finite, so {{int, X}} with nothing else in X has no value"
+    );
+}
+
+#[test]
+fn one_meaning_has_one_id_however_it_is_written() {
+    let mut t = Types::new();
+    let first = tree(&mut t);
+    let second = tree(&mut t);
+    assert_eq!(first, second, "the same equation built twice");
+    let spelled_out = t.recursive(1, |t, me| {
+        let (nil, int) = (t.nil(), t.int());
+        let node = t.tuple(&[int, me[0], me[0]]);
+        let leaf = t.tuple(&[int, nil, nil]);
+        let some = t.union(nil, leaf);
+        vec![t.union(some, node)]
+    })[0];
+    assert_eq!(
+        first, spelled_out,
+        "a leaf node is already a node whose children are trees"
+    );
+    let twins = t.recursive(2, |t, me| {
+        let (nil, int) = (t.nil(), t.int());
+        let a = t.tuple(&[int, me[1], me[1]]);
+        let b = t.tuple(&[int, me[0], me[0]]);
+        vec![t.union(nil, a), t.union(nil, b)]
+    });
+    assert_eq!(twins, vec![first, first], "two names for one tree are one tree");
+}
+
+#[test]
+fn a_union_that_adds_nothing_returns_the_recursive_type() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let (nil, int) = (t.nil(), t.int());
+    assert_eq!(t.union(tree, nil), tree);
+    let node = t.tuple(&[int, tree, tree]);
+    assert_eq!(t.union(tree, node), tree, "one unfolding is already inside");
+    let leaf = t.tuple(&[int, nil, nil]);
+    assert_eq!(t.union(tree, leaf), tree);
+    let unfolded = t.union(nil, node);
+    assert_eq!(unfolded, tree, "nil | {{int, T, T}} is T");
+}
+
+#[test]
+fn subtyping_follows_the_equation() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let (nil, int, any) = (t.nil(), t.int(), t.any());
+    let node = t.tuple(&[int, tree, tree]);
+    assert!(t.is_subtype(&node, &tree));
+    let shallow = t.tuple(&[int, any, any]);
+    let shallow = t.union(nil, shallow);
+    assert!(
+        t.is_subtype(&tree, &shallow),
+        "every tree is nil or a 3-tuple led by an int"
+    );
+    assert!(!t.is_subtype(&shallow, &tree), "{{1, :x, :x}} is not a tree");
+    let tuples = t.tuple_top();
+    assert!(!t.is_subtype(&tree, &tuples), "nil is a tree");
+}
+
+#[test]
+fn subtyping_between_two_recursive_types_terminates() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    // Trees whose leaves all sit at an even depth.
+    let even = t.recursive(2, |t, me| {
+        let (nil, int) = (t.nil(), t.int());
+        let even = t.tuple(&[int, me[1], me[1]]);
+        let odd = t.tuple(&[int, me[0], me[0]]);
+        vec![t.union(nil, even), odd]
+    })[0];
+    assert!(t.is_subtype(&even, &tree));
+    assert!(
+        !t.is_subtype(&tree, &even),
+        "{{1, nil, nil}} has its leaves at depth one"
+    );
+    assert_eq!(t.intersect(tree, even), even);
+    assert_eq!(t.union(tree, even), tree);
+}
+
+#[test]
+fn a_list_can_hold_itself() {
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let int = t.int();
+        let list = t.list(me[0]);
+        vec![t.union(int, list)]
+    })[0];
+    let int = t.int();
+    let one = t.list(int);
+    let deeper = t.list(one);
+    assert!(t.is_subtype(&deeper, &nested), "[[1]] is an int or a list of them");
+    let atom = t.atom_lit("x");
+    let wrong = t.list(atom);
+    assert!(!t.is_subtype(&wrong, &nested));
+}
+
+#[test]
+fn a_cycle_through_two_shapes_is_one_cluster() {
+    let mut t = Types::new();
+    let chain = chain(&mut t);
+    let pair = t.recursive(2, |t, me| {
+        let (start, int) = (t.atom_lit("start"), t.int());
+        let a = t.tuple(&[int, me[1]]);
+        let b = t.tuple(&[int, me[0]]);
+        vec![t.union(start, a), t.union(start, b)]
+    });
+    assert_eq!(pair, vec![chain, chain]);
+    let alternating = t.recursive(2, |t, me| {
+        let (start, int, x) = (t.atom_lit("start"), t.int(), t.atom_lit("x"));
+        let a = t.tuple(&[int, me[1]]);
+        let b = t.tuple(&[x, me[0]]);
+        vec![t.union(start, a), b]
+    });
+    assert_ne!(alternating[0], alternating[1]);
+    assert!(
+        !t.is_subtype(&alternating[0], &chain),
+        "{{:x, ...}} is not a chain link"
+    );
+}
+
+#[test]
+fn a_recursive_type_is_displayed_with_its_binder() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    assert_eq!(t.display(&tree), "μt. :nil | {int, t, t}");
+    let int = t.int();
+    let held = t.tuple(&[int, tree]);
+    assert_eq!(t.display(&held), "{int, μt. :nil | {int, t, t}}");
+}
+
+#[test]
+fn recursive_types_have_a_total_storage_order() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let chain = chain(&mut t);
+    let forward = t.cmp_ty(tree, chain);
+    assert_ne!(forward, std::cmp::Ordering::Equal);
+    assert_eq!(t.cmp_ty(chain, tree), forward.reverse());
+    assert_eq!(t.cmp_ty(tree, tree), std::cmp::Ordering::Equal);
+}
+
+#[test]
+fn an_operation_that_meets_itself_builds_a_recursive_type() {
+    let mut t = Types::new();
+    let labelled = |t: &mut Types, label: &str| {
+        let label = t.atom_lit(label);
+        t.recursive(1, |t, me| {
+            let (nil, int) = (t.nil(), t.int());
+            let key = t.union(int, label);
+            let node = t.tuple(&[key, me[0], me[0]]);
+            vec![t.union(nil, node)]
+        })[0]
+    };
+    let a = labelled(&mut t, "a");
+    let b = labelled(&mut t, "b");
+    assert!(!t.is_subtype(&a, &b) && !t.is_subtype(&b, &a));
+    let both = t.intersect(a, b);
+    let tree = tree(&mut t);
+    assert_eq!(
+        both, tree,
+        "a tree keyed by ints or :a, that is also keyed by ints or :b, is keyed by ints"
+    );
+}
+
+/// `T = nil | {label, T, T}`.
+fn labelled_tree(t: &mut Types, label: Ty) -> Ty {
+    t.recursive(1, |t, me| {
+        let nil = t.nil();
+        let node = t.tuple(&[label, me[0], me[0]]);
+        vec![t.union(nil, node)]
+    })[0]
+}
+
+#[test]
+fn widening_literals_maps_every_unfolding() {
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let tree = labelled_tree(&mut t, a);
+    let atom = t.atom();
+    let widened = t.recursive(1, |t, me| {
+        let node = t.tuple(&[atom, me[0], me[0]]);
+        vec![t.union(atom, node)]
+    })[0];
+    assert_eq!(t.widen_literals(&tree), widened, "every :a and every nil reads as atom");
+}
+
+#[test]
+fn readings_that_change_nothing_return_the_recursive_type() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    assert_eq!(t.runtime_reading(&tree), tree);
+    assert_eq!(t.value_lane_repr(tree), tree);
+    assert_eq!(t.structural_surface(tree), tree);
+    assert_eq!(t.erase_closure_identity(&tree), tree);
+    assert_eq!(t.fold_self_nested_closures(&tree), tree);
+}
+
+#[test]
+fn instantiating_a_recursive_type_substitutes_every_unfolding() {
+    let mut t = Types::new();
+    let alpha = t.type_var(TypeVarId(7));
+    let generic = labelled_tree(&mut t, alpha);
+    let int = t.int();
+    let mut sigma = Sigma::default();
+    sigma.insert(TypeVarId(7), int);
+    let tree = tree(&mut t);
+    assert_eq!(t.instantiate(&generic, &sigma), tree);
+}
+
+#[test]
+fn the_runtime_envelope_of_a_recursive_type_is_recursive() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    assert_eq!(
+        t.runtime_type_test_envelope(tree),
+        tree,
+        "a tree of ints is testable as it stands"
+    );
+    let alpha = t.type_var(TypeVarId(7));
+    let generic = labelled_tree(&mut t, alpha);
+    let envelope = t.runtime_envelope(generic);
+    assert!(!t.has_vars(&envelope), "the envelope reads every variable away");
+    assert!(
+        t.is_subtype(&tree, &envelope),
+        "and still holds every tree a variable could stand for"
+    );
+}
+
+#[test]
+fn refining_a_recursive_type_by_itself_is_itself() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let int = t.int();
+    let node = t.tuple(&[int, tree, tree]);
+    assert_eq!(t.refine_widen(&tree, &tree), tree);
+    let refined = t.refine_widen(&node, &tree);
+    assert!(t.is_subtype(&node, &refined) && t.is_subtype(&tree, &refined));
+}
+
+#[test]
+fn a_variable_inside_a_recursive_type_is_addressed_at_its_first_occurrence() {
+    let mut t = Types::new();
+    let alpha = t.type_var(TypeVarId(7));
+    let generic = labelled_tree(&mut t, alpha);
+    let mut inputs = [generic, alpha];
+    t.address_inputs(&mut inputs);
+    let [tree, repeat] = inputs;
+    let named = t.free_var_ids(&tree);
+    assert_eq!(named.len(), 1, "one variable, however many unfoldings hold it");
+    assert_eq!(t.free_var_ids(&repeat), named, "a repeat reuses the first address");
+    assert!(t.ctx().attrs(&tree).recursive());
+}
+
+/// `V = {int, [V]}`: a node with a list of children, every one a node.
+fn rose(t: &mut Types) -> Ty {
+    t.recursive(1, |t, me| {
+        let int = t.int();
+        let children = t.list(me[0]);
+        vec![t.tuple(&[int, children])]
+    })[0]
+}
+
+#[test]
+fn a_path_stops_at_a_recursive_type() {
+    let mut t = Types::new();
+    let rose = rose(&mut t);
+    let int = t.int();
+    let held = t.tuple(&[int, rose]);
+    let path = [AddrStep::Param(0)];
+    for reach in [ClassReach::Freight, ClassReach::Demanded, ClassReach::Returned] {
+        let class = t.convergence_class_at(&held, &path, reach, KeyCollapse::Recursive);
+        assert_eq!(class, held, "the recursive type stands whole where the path entered it");
+    }
+    assert_eq!(t.convergence_class(&held), held);
+}
+
+#[test]
+fn a_runtime_test_reads_a_recursive_type_to_its_first_back_edge() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let is_tree = t.runtime_type_predicate(&tree);
+    let (nil, int, atom, any) = (t.nil(), t.int(), t.atom(), t.any());
+    let cut = t.tuple(&[int, any, any]);
+    let cut = t.union(nil, cut);
+    assert!(
+        is_tree.contained_in(&t.runtime_type_predicate(&cut)),
+        "never coarser than the type a depth cut leaves behind"
+    );
+    let wrong_label = t.tuple(&[atom, tree, tree]);
+    let is_wrong = t.runtime_type_predicate(&wrong_label);
+    assert!(
+        !is_wrong.overlaps(&is_tree),
+        "the root is read in full: {{:x, _, _}} is no tree"
+    );
+    let node = t.tuple(&[int, tree, tree]);
+    assert!(t.runtime_type_predicate(&node).contained_in(&is_tree));
+}
+
+#[test]
+fn the_canonical_form_of_a_recursive_type_is_the_same_in_every_world() {
+    let labels = |_| String::new();
+    let render = |build: fn(&mut Types) -> Ty| {
+        let mut t = Types::new();
+        let _unrelated = chain(&mut t);
+        let ty = build(&mut t);
+        crate::kernel::canon::TyCanon::new(&labels).render(&t, ty)
+    };
+    let tree_text = render(tree);
+    assert_eq!(
+        tree_text,
+        render(|t| {
+            let tree = tree(t);
+            let (nil, int) = (t.nil(), t.int());
+            let leaf = t.tuple(&[int, nil, nil]);
+            t.union(leaf, tree)
+        })
+    );
+    assert_ne!(tree_text, render(chain));
+    assert!(tree_text.contains('μ'), "{tree_text}");
+}
+
+#[test]
+fn the_canonical_form_names_a_list_that_holds_itself() {
+    let labels = |_| String::new();
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let int = t.int();
+        let list = t.list(me[0]);
+        vec![t.union(int, list)]
+    })[0];
+    let text = crate::kernel::canon::TyCanon::new(&labels).render(&t, nested);
+    assert!(text.ends_with("μt. int | list(t)"), "{text}");
+}
+
+/// Every type reachable from `member` without passing through it, in the
+/// order found: the types a walk that stops at members would still visit.
+fn reachable_outside(t: &Types, member: Ty) -> Vec<Ty> {
+    let mut seen: Vec<Ty> = Vec::new();
+    let mut stack: Vec<Ty> = t.descr(&member).children().map(|(child, _)| child).collect();
+    while let Some(ty) = stack.pop() {
+        if ty == member || seen.contains(&ty) {
+            continue;
+        }
+        seen.push(ty);
+        stack.extend(t.descr(&ty).children().map(|(child, _)| child));
+    }
+    seen
+}
+
+/// A type that is `member` or names it, counting the member itself.
+fn names(t: &Types, ty: Ty, member: Ty) -> bool {
+    ty == member || t.descr(&ty).children().any(|(child, _)| child == member)
+}
+
+/// `M = :x | {M, :g} | {:x | {:x, :f}, :f}`: the `{M, :g}` rectangle and the
+/// `{_, :f}` rectangle share a shape, and `:x | {:x, :f}` lies inside `M`, so
+/// carving them builds a coordinate that names `M` while `M` is committing.
+fn a_member_beside_a_rectangle_it_contains(t: &mut Types) -> Ty {
+    t.recursive(1, |t, me| {
+        let (x, f, g) = (t.atom_lit("x"), t.atom_lit("f"), t.atom_lit("g"));
+        let inner = t.tuple(&[x, f]);
+        let held = t.union(x, inner);
+        let beside = t.tuple(&[held, f]);
+        let wrapped = t.tuple(&[me[0], g]);
+        let leaf = t.union(x, beside);
+        vec![t.union(leaf, wrapped)]
+    })[0]
+}
+
+#[test]
+fn a_member_carved_against_a_rectangle_it_contains_is_one_type() {
+    let mut t = Types::new();
+    let member = a_member_beside_a_rectangle_it_contains(&mut t);
+    let (x, f, g) = (t.atom_lit("x"), t.atom_lit("f"), t.atom_lit("g"));
+    let xf = t.tuple(&[x, f]);
+    let unfolded = {
+        let held = t.union(x, xf);
+        let beside = t.tuple(&[held, f]);
+        let wrapped = t.tuple(&[member, g]);
+        let leaf = t.union(x, beside);
+        t.union(leaf, wrapped)
+    };
+    assert!(
+        t.is_subtype(&unfolded, &member) && t.is_subtype(&member, &unfolded),
+        "a recursive type is its own one-step unfolding"
+    );
+    let deep = {
+        let once = t.tuple(&[xf, f]);
+        let twice = t.tuple(&[once, g]);
+        t.tuple(&[twice, g])
+    };
+    assert!(
+        t.is_subtype(&deep, &member),
+        "{{{{{{{{:x, :f}}, :f}}, :g}}, :g}} is built by the equation"
+    );
+    let stranger = t.atom_lit("y");
+    let wrong = t.tuple(&[stranger, g]);
+    assert!(
+        !t.is_subtype(&wrong, &member),
+        "{{:y, :g}} is not built by the equation"
+    );
+}
+
+#[test]
+fn no_type_built_beside_a_committed_member_reaches_back_to_it() {
+    let mut t = Types::new();
+    let member = a_member_beside_a_rectangle_it_contains(&mut t);
+    let outside = reachable_outside(&t, member);
+    let offenders: Vec<Ty> = outside
+        .into_iter()
+        .filter(|ty| !t.interner.recursion.is_member(*ty) && names(&t, *ty, member))
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "a cycle through the member runs through members only: {:?}",
+        offenders.iter().map(|ty| t.display(ty)).collect::<Vec<_>>()
+    );
+}
+
+/// `F = (label, F) -> result`: a callable that is handed itself.
+fn self_applying(t: &mut Types, label: Ty, result: Ty) -> Ty {
+    t.recursive(1, |t, me| vec![t.arrow(&[label, me[0]], result)])[0]
+}
+
+#[test]
+fn a_substitution_walk_over_a_type_that_names_itself_ends_and_binds_what_one_unfolding_binds() {
+    let mut t = Types::new();
+    let (alpha, beta) = (t.type_var(TypeVarId(1)), t.type_var(TypeVarId(2)));
+    let pattern = self_applying(&mut t, alpha, beta);
+    let (int, bool_t) = (t.int(), t.bool());
+    let witness = self_applying(&mut t, int, bool_t);
+    let mut sigma = Sigma::default();
+    t.collect_instantiation_subst(&pattern, &witness, &mut sigma);
+    assert_eq!(sigma.len(), 2);
+    assert_eq!(sigma[&TypeVarId(1)], int);
+    assert_eq!(sigma[&TypeVarId(2)], bool_t);
+}
+
+#[test]
+fn the_runtime_envelope_of_a_callable_that_is_handed_itself_ends() {
+    let mut t = Types::new();
+    let (alpha, beta) = (t.type_var(TypeVarId(1)), t.type_var(TypeVarId(2)));
+    let generic = self_applying(&mut t, alpha, beta);
+    let envelope = t.runtime_envelope(generic);
+    assert!(
+        t.is_subtype(&generic, &envelope),
+        "the envelope holds what it was read from"
+    );
+    let (int, bool_t) = (t.int(), t.bool());
+    let ground = self_applying(&mut t, int, bool_t);
+    let test = t.runtime_type_test_envelope(ground);
+    assert!(t.is_subtype(&ground, &test), "and so does the type test's reading");
+}
+
+#[test]
+fn erasing_closure_identity_of_a_closure_that_captures_its_own_type_ends() {
+    let mut t = Types::new();
+    let chain = t.recursive(1, |t, me| {
+        let nil = t.nil();
+        let link = t.closure_lit(crate::kernel::ClosureTarget(1), vec![me[0]], 1);
+        vec![t.union(nil, link)]
+    })[0];
+    let erased = t.erase_closure_identity(&chain);
+    assert_eq!(
+        t.erase_closure_identity(&erased),
+        erased,
+        "erasing is idempotent on the recursive result"
+    );
+}
+
+/// `[] | cons(int, X)` spelled every way production code reaches it.
+fn proper_int_list_spellings(t: &mut Types) -> Vec<(&'static str, Ty)> {
+    let (int, empty) = (t.int(), t.empty_list());
+    vec![
+        (
+            "[] | cons(int, X)",
+            t.recursive(1, |t, me| {
+                let cell = t.cons(int, me[0]);
+                vec![t.union(empty, cell)]
+            })[0],
+        ),
+        (
+            "possibly_empty_cons(int, X)",
+            t.recursive(1, |t, me| vec![t.possibly_empty_cons(int, me[0])])[0],
+        ),
+        (
+            "possibly_empty_cons(int, X | [])",
+            t.recursive(1, |t, me| {
+                let tail = t.union(me[0], empty);
+                vec![t.possibly_empty_cons(int, tail)]
+            })[0],
+        ),
+        (
+            "[int] | cons(int, X)",
+            t.recursive(1, |t, me| {
+                let proper = t.list(int);
+                let cell = t.cons(int, me[0]);
+                vec![t.union(proper, cell)]
+            })[0],
+        ),
+        (
+            "[] | cons(int, X | [])",
+            t.recursive(1, |t, me| {
+                let tail = t.union(me[0], empty);
+                let cell = t.cons(int, tail);
+                vec![t.union(empty, cell)]
+            })[0],
+        ),
+    ]
+}
+
+#[test]
+fn a_list_whose_only_recursion_is_its_own_tail_is_the_plain_list_type() {
+    let mut t = Types::new();
+    let int = t.int();
+    let plain = t.list(int);
+    for (spelling, ty) in proper_int_list_spellings(&mut t) {
+        assert_eq!(ty, plain, "{spelling} is the proper lists of int");
+        assert!(t.is_subtype(&ty, &plain), "{spelling} <: [int]");
+        assert!(t.is_subtype(&plain, &ty), "[int] <: {spelling}");
+    }
+}
+
+#[test]
+fn clauses_that_all_return_to_the_binder_are_the_plain_list_type_they_spell() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let ends = t.union(binary, empty);
+    let ints = t.list(int);
+    let element = {
+        let nested = t.union(binary, ints);
+        t.union(nested, int)
+    };
+    let plain = {
+        let cell = t.possibly_empty_cons(element, ends);
+        t.union(binary, cell)
+    };
+    let mixed = t.recursive(1, |t, me| {
+        let bins_and_ints = t.union(binary, ints);
+        let first = t.possibly_empty_cons(bins_and_ints, me[0]);
+        let second = t.possibly_empty_cons(int, me[0]);
+        let cells = t.union(first, second);
+        vec![t.union(binary, cells)]
+    })[0];
+    assert_eq!(
+        mixed, plain,
+        "every clause returns to X, so any cell may follow any cell"
+    );
+    assert!(t.is_subtype(&mixed, &plain) && t.is_subtype(&plain, &mixed));
+
+    let one_clause = t.recursive(1, |t, me| {
+        let cell = t.possibly_empty_cons(int, me[0]);
+        vec![t.union(binary, cell)]
+    })[0];
+    let one_clause_plain = {
+        let cell = t.possibly_empty_cons(int, ends);
+        t.union(binary, cell)
+    };
+    assert_eq!(one_clause, one_clause_plain);
+
+    let non_empty = {
+        let proper = t.non_empty_list(binary);
+        let element = t.union(binary, proper);
+        t.recursive(1, |t, me| {
+            let cell = t.cons(element, me[0]);
+            vec![t.union(binary, cell)]
+        })[0]
+    };
+    let non_empty_plain = {
+        let proper = t.non_empty_list(binary);
+        let element = t.union(binary, proper);
+        let cell = t.cons(element, binary);
+        t.union(binary, cell)
+    };
+    assert_eq!(non_empty, non_empty_plain, "a non-empty chain ending in a binary");
+}
+
+#[test]
+fn chardata_whose_terminator_is_itself_reads_as_chardata_ending_in_an_int_binary_or_nothing() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let atoms = t.union(int, binary);
+    let self_ended = t.recursive(1, |t, me| {
+        let cell = t.possibly_empty_cons(me[0], me[0]);
+        vec![t.union(atoms, cell)]
+    })[0];
+    let folded_end = t.recursive(1, |t, me| {
+        let ends = t.union(atoms, empty);
+        let cell = t.possibly_empty_cons(me[0], ends);
+        vec![t.union(atoms, cell)]
+    })[0];
+    assert_eq!(self_ended, folded_end);
+}
+
+#[test]
+fn a_list_whose_elements_recurse_stays_apart_from_the_plain_list() {
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let int = t.int();
+        let held = t.list(me[0]);
+        vec![t.union(int, held)]
+    })[0];
+    let int = t.int();
+    let plain = t.list(int);
+    assert_ne!(nested, plain);
+    assert!(!t.is_subtype(&nested, &plain), "[[1]] is not a list of ints");
+    assert!(t.is_subtype(&plain, &nested), "[1] is a list of ints or lists");
+}
+
+#[test]
+fn a_list_with_no_base_denotes_nothing_whatever_its_tail() {
+    let mut t = Types::new();
+    let int = t.int();
+    let endless = t.recursive(1, |t, me| vec![t.cons(int, me[0])])[0];
+    assert_eq!(endless, t.none());
+}
+
+#[test]
+fn a_solved_list_type_is_what_the_constructors_build_from_it() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let ints = t.list(int);
+    let nested = t.recursive(1, |t, me| {
+        let cell = t.possibly_empty_cons(me[0], me[0]);
+        let leaf = t.union(binary, ints);
+        vec![t.union(leaf, cell)]
+    })[0];
+    let rebuilt = {
+        let cell = t.possibly_empty_cons(nested, nested);
+        let leaf = t.union(binary, ints);
+        t.union(leaf, cell)
+    };
+    assert_eq!(
+        rebuilt, nested,
+        "a tail with two clauses is folded the way a ground tail is"
+    );
+    let int_then_list = {
+        let inner = t.cons(nested, empty);
+        t.cons(int, inner)
+    };
+    assert!(
+        t.is_subtype(&int_then_list, &nested),
+        "[1, x] is in it, as cons(int, cons(x, [])) reaches it from the tail"
+    );
+    let non_empty_ints = t.non_empty_list(int);
+    let leaf = t.union(binary, non_empty_ints);
+    let non_empty = t.recursive(1, |t, me| {
+        let cell = t.cons(me[0], me[0]);
+        vec![t.union(leaf, cell)]
+    })[0];
+    let non_empty_rebuilt = {
+        let cell = t.cons(non_empty, non_empty);
+        t.union(leaf, cell)
+    };
+    assert_eq!(non_empty_rebuilt, non_empty);
+}
+
+fn question(t: &mut Types, ty: Ty) -> Question {
+    Question::Empty(t.descr(&ty).clone())
+}
+
+/// Ask a deciding closure's question and count how often it was really decided.
+fn decided<'a>(
+    recursion: &'a Recursion,
+    question: &'a Question,
+    decisions: &'a std::cell::Cell<u32>,
+    walk: impl FnOnce() -> bool + 'a,
+) -> bool {
+    recursion.assume(question.clone(), || {
+        decisions.set(decisions.get() + 1);
+        walk()
+    })
+}
+
+#[test]
+fn a_question_that_leaned_on_no_open_question_is_decided_once_per_root() {
+    let mut t = Types::new();
+    let (int, str_t) = (t.int(), t.str_t());
+    let (outer, inner) = (question(&mut t, int), question(&mut t, str_t));
+    let recursion = Recursion::default();
+    let decisions = std::cell::Cell::new(0);
+    recursion.assume(outer, || {
+        let first = decided(&recursion, &inner, &decisions, || false);
+        let again = decided(&recursion, &inner, &decisions, || unreachable!("answered already"));
+        assert_eq!((first, again), (false, false), "the kept answer is the decided one");
+        true
+    });
+    assert_eq!(decisions.get(), 1);
+    decided(&recursion, &inner, &decisions, || true);
+    assert_eq!(decisions.get(), 2, "nothing outlives the root question");
+}
+
+#[test]
+fn a_question_that_leaned_on_an_open_question_is_decided_again_when_asked_again() {
+    let mut t = Types::new();
+    let (int, str_t) = (t.int(), t.str_t());
+    let (outer, inner) = (question(&mut t, int), question(&mut t, str_t));
+    let recursion = Recursion::default();
+    let decisions = std::cell::Cell::new(0);
+    recursion.assume(outer.clone(), || {
+        let leaning = decided(&recursion, &inner, &decisions, || {
+            recursion.assume(outer.clone(), || unreachable!())
+        });
+        assert!(leaning, "arriving back at an open question assumes it holds");
+        let standing = decided(&recursion, &inner, &decisions, || false);
+        assert!(
+            !standing,
+            "the assumption the first answer leaned on did not outlive it"
+        );
+        false
+    });
+    assert_eq!(decisions.get(), 2);
+}
+
+#[test]
+fn a_question_two_levels_inside_the_one_it_leaned_on_is_not_kept_either() {
+    let mut t = Types::new();
+    let (int, str_t, nil) = (t.int(), t.str_t(), t.nil());
+    let (root, middle, deep) = (question(&mut t, int), question(&mut t, str_t), question(&mut t, nil));
+    let recursion = Recursion::default();
+    let decisions = std::cell::Cell::new(0);
+    recursion.assume(root.clone(), || {
+        decided(&recursion, &middle, &decisions, || {
+            decided(&recursion, &deep, &decisions, || {
+                recursion.assume(root.clone(), || unreachable!())
+            })
+        });
+        let again = decided(&recursion, &middle, &decisions, || false);
+        assert!(!again, "the middle question leaned on the root through the deep one");
+        true
+    });
+    assert_eq!(decisions.get(), 3);
+}
+
+/// Every pair drawn from `tys`, asked as emptiness of the difference, of the
+/// meet, and as containment, with every kept answer decided again from nothing.
+/// Returns how many answers were checked and how many differed.
+fn kept_answers_checked_over(t: &mut Types, tys: &[Ty]) -> (u64, u64) {
+    t.interner.recursion.check_kept_answers();
+    for &a in tys {
+        for &b in tys {
+            let (minus, meet) = (t.difference(a, b), t.intersect(a, b));
+            let _ = (t.is_empty(&minus), t.is_empty(&meet), t.is_subtype(&a, &b));
+        }
+    }
+    t.interner.recursion.kept_answers_checked()
+}
+
+#[test]
+fn a_kept_answer_about_a_recursive_pair_is_the_answer_decided_from_nothing() {
+    let mut t = Types::new();
+    let pair = t.recursive(2, |t, me| {
+        let (int, str_t, nil) = (t.int(), t.str_t(), t.nil());
+        let (over_b, over_a, over_b_again) = (
+            t.non_empty_list(me[1]),
+            t.non_empty_list(me[0]),
+            t.non_empty_list(me[1]),
+        );
+        let a = [int, nil, over_b].into_iter().fold(t.none(), |acc, x| t.union(acc, x));
+        let b = [str_t, nil, over_a, over_b_again]
+            .into_iter()
+            .fold(t.none(), |acc, x| t.union(acc, x));
+        vec![a, b]
+    });
+    let ints_and_strs = t.recursive(1, |t, me| {
+        let (int, str_t, nil) = (t.int(), t.str_t(), t.nil());
+        let nested = t.non_empty_list(me[0]);
+        vec![
+            [int, str_t, nil, nested]
+                .into_iter()
+                .fold(t.none(), |acc, x| t.union(acc, x)),
+        ]
+    })[0];
+    let (checked, differing) = kept_answers_checked_over(&mut t, &[pair[0], pair[1], ints_and_strs]);
+    assert!(checked > 0, "no answer was kept to check");
+    assert_eq!(differing, 0);
+}
+
+#[test]
+fn a_kept_answer_about_two_spellings_of_one_tree_is_the_answer_decided_from_nothing() {
+    let mut t = Types::new();
+    let tree = t.recursive(1, |t, me| {
+        let (nil, int) = (t.nil(), t.int());
+        let node = t.tuple(&[int, me[0], me[0]]);
+        let nodes = t.non_empty_list(node);
+        vec![[nil, nodes].into_iter().fold(t.none(), |acc, x| t.union(acc, x))]
+    })[0];
+    let unfolded = t.recursive(1, |t, me| {
+        let (nil, int) = (t.nil(), t.int());
+        let leaf = t.tuple(&[int, me[0], me[0]]);
+        let child = t.union(nil, leaf);
+        let node = t.tuple(&[int, child, me[0]]);
+        let nodes = t.non_empty_list(node);
+        let inner = t.non_empty_list(nodes);
+        vec![[nil, nodes, inner].into_iter().fold(t.none(), |acc, x| t.union(acc, x))]
+    })[0];
+    let chain = chain(&mut t);
+    let (checked, differing) = kept_answers_checked_over(&mut t, &[tree, unfolded, chain]);
+    assert!(checked > 0, "no answer was kept to check");
+    assert_eq!(differing, 0);
+}
+
+#[test]
+fn a_kept_answer_that_could_lean_on_an_outer_assumption_is_the_answer_decided_from_nothing() {
+    let mut t = Types::new();
+    let int = t.int();
+    let ints = t.recursive(1, |t, me| {
+        let nil = t.nil();
+        let link = t.tuple(&[int, me[0]]);
+        vec![t.union(nil, link)]
+    })[0];
+    let pairs = t.recursive(1, |t, me| {
+        let nil = t.nil();
+        let two = t.tuple(&[int, me[0]]);
+        let two = t.tuple(&[int, two]);
+        vec![t.union(nil, two)]
+    })[0];
+    let triples = t.recursive(1, |t, me| {
+        let nil = t.nil();
+        let three = t.tuple(&[int, me[0]]);
+        let three = t.tuple(&[int, three]);
+        let three = t.tuple(&[int, three]);
+        vec![t.union(nil, three)]
+    })[0];
+    let (checked, differing) = kept_answers_checked_over(&mut t, &[ints, pairs, triples]);
+    assert!(checked > 0, "no answer was kept to check");
+    assert_eq!(differing, 0);
+}

@@ -116,9 +116,9 @@ fn production_activation_order_has_one_typed_nontextual_authority() {
         include_str!("jobs/backend.rs"),
         include_str!("jobs/runtime_demand.rs"),
         include_str!("jobs/transport.rs"),
-        include_str!("types/addressed.rs"),
-        include_str!("types/mod.rs"),
-        include_str!("types/order.rs"),
+        include_str!("../../crates/fz-types/src/kernel/addressed.rs"),
+        include_str!("../../crates/fz-types/src/kernel/mod.rs"),
+        include_str!("../../crates/fz-types/src/kernel/order.rs"),
         include_str!("../telemetry/jsonl.rs"),
     ];
     for authority in [
@@ -177,7 +177,7 @@ fn production_activation_order_has_one_typed_nontextual_authority() {
         "the static proof must accept the typed semantic relation",
     );
     assert!(
-        !include_str!("types/mod.rs").contains("fn cmp_tys"),
+        !include_str!("../../crates/fz-types/src/kernel/mod.rs").contains("fn cmp_tys"),
         "storage-canonical type order must not be exposed as an activation-order API",
     );
 }

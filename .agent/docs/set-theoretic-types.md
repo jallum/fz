@@ -147,7 +147,7 @@ which holds no mutable calculator, can ask it. The activation key applies the
 widening where no use can tell one literal from another
 ([`type-specialization`](type-specialization.md)).
 
-First the TUPLE NORMALIZER (`types/axis.rs`), the tuple axis's own normal form
+First the TUPLE NORMALIZER (`crates/fz-types/src/kernel/axis.rs`), the tuple axis's own normal form
 and the one rule that reaches a different CARVING of one type. Per clause
 first: a ground difference whose cover differs in exactly one coordinate is
 still one rectangle, and is rewritten to one — which also turns a clause
@@ -167,7 +167,7 @@ descriptor being interned, and the in-flight protocol of "Recursive types"
 answers the re-entry.
 
 Then, still before the sort, the LIST NORMAL FORM (`emptiness::list_denotation`,
-`types/axis.rs`). A `ListSig` denotes `[]` (when `empty`) together with every
+`crates/fz-types/src/kernel/axis.rs`). A `ListSig` denotes `[]` (when `empty`) together with every
 non-empty list over `elem` that ends in `last` (a `ConsSig`), so a list clause
 says exactly two things: does it hold `[]`, and which non-empty lists does it
 keep. A list type carries its terminator, as in Elixir's `descr.ex`: a proper
@@ -251,14 +251,14 @@ the axis rather than selecting a clause by position.
 Then the EMPTY-CLAUSE DROP, on all five axes: a DNF axis denotes the union of
 its clauses, so a clause that denotes nothing is that union's identity
 (`A ∨ ∅ = A`) and is filtered out. Each axis asks its own
-`emptiness::*_clause_empty` (`types/axis.rs`); the tuple axis takes a memoized
+`emptiness::*_clause_empty` (`crates/fz-types/src/kernel/axis.rs`); the tuple axis takes a memoized
 `Types::is_empty` shortcut for the common plain-positive product, injected by
 the caller so the rule itself holds no cache. Sweeping all five is also what
 makes the bottom collapse below exact AND cheap: an axis with no empty clause
 left is empty exactly when it holds no clause at all, so the collapse reads the
 descriptor structurally instead of re-running the recursion.
 
-Then ABSORPTION (`types/axis.rs`), one rule for the tuple, list, resource and
+Then ABSORPTION (`crates/fz-types/src/kernel/axis.rs`), one rule for the tuple, list, resource and
 map axes. An axis denotes the UNION of its clauses, so a clause the union of
 its surviving siblings already covers adds nothing and is dropped
 (`A ⊆ B₁ ∨ … ∨ Bₙ ⇒ A ∨ B₁ ∨ … ∨ Bₙ = B₁ ∨ … ∨ Bₙ`), and an axis whose clauses
@@ -355,7 +355,7 @@ function, so the boundary and the oracle cannot disagree about what `any` is.
 The CALLABLE axis gets IDEMPOTENCE alone: exact-duplicate clauses are dropped
 (`A ∨ A = A`, `dedupe_exact_clauses`, first occurrence kept), which is the rule
 the ACTIVATION KEY depends on. It is the one axis absorption does not reach;
-`types/axis.rs` carries the one statement of why, and all three of its facts
+`crates/fz-types/src/kernel/axis.rs` carries the one statement of why, and all three of its facts
 are measured. A LIT-FREE arrow is the type language's record: `ActivationKey`
 keeps a specialization's canonical inputs and result as one arrow's params and
 result and reads them back with `Types::arrow_params`, and a resolved `@spec`
@@ -467,11 +467,9 @@ instead of fanning out `arity^|negs|` branches.
 
 ## One implementation, shared trait
 
-Consumers ask type questions through the `Types` trait (`src/types/mod.rs`), not by
-inspecting a representation. The active implementation is compiler2's
-`Types` (`src/compiler2/types/`): `Ty(u32)`, an interned id into one owning
-interner. Its structural `Descr` stays private and the id space is
-compiler2-owned. See [`type-world`](type-world.md) for the ownership and why
+Compiler phases use `fz_types::Types` directly or through the traits in
+`fz_types::types`. Each instance owns the id space for its `Ty` handles.
+The structural `Descr` stays private inside `crates/fz-types/src/kernel/`. See [`type-world`](type-world.md) for the ownership and why
 id-equality is what lets facts detect change without hashing.
 
 A `Ty` handle is meaningful only with the implementation value that produced it,
@@ -913,7 +911,7 @@ is a `spec/violation` for the bare inner at a brand-typed one.
 
 ## Recursive types
 
-`types/recursive.rs`. A recursive type is an ordinary `Ty` whose descriptor
+`crates/fz-types/src/kernel/recursive.rs`. A recursive type is an ordinary `Ty` whose descriptor
 names a member of its own cluster: `μt. :nil | {int, t, t}` is the type whose
 descriptor is `:nil | {int, T, T}` with `T` its own id. Walkers that read one
 descriptor read it unchanged; a walker that follows children to the bottom
@@ -982,7 +980,7 @@ has to stop where it started.
   finite value, so it never meets its own projection.
 - **Display and canon.** A member is written `μt. body` where it is first
   reached and `t` where its body reaches it again, in `format` and in the
-  canonical form (`types/canon.rs`) alike.
+  canonical form (`crates/fz-types/src/kernel/canon.rs`) alike.
 - **Residual.** Tuple fusion and list arithmetic treat a member as an opaque
   coordinate, so a spelling only those steps would recognise can get a second
   id for one meaning. The commit window avoids the second id by not applying

@@ -6,7 +6,7 @@ use crate::fast_hash::HashMap;
 use fz_engine::FactUse;
 
 fn executable(world: &mut World, id: u32) -> ExecutableKey {
-    let function = world.types_mut().test_function(id);
+    let function = crate::compiler2::identity::test_function(world.types_mut(), id);
     ExecutableKey {
         activation: ActivationKey::from_inputs(RootId::for_test(1), function, &[], world.types_mut()),
         need: ExecutableNeed::Value,

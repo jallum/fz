@@ -479,7 +479,7 @@ dependencies = [
  "fz-engine",
  "fz-fixture-metadata",
  "fz-runtime",
- "hashbrown 0.17.1",
+ "fz-types",
  "indexmap",
  "libc",
  "libtest-mimic",
@@ -514,6 +514,15 @@ dependencies = [
  "ryu",
  "smallvec",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "fz-types"
+version = "0.1.0"
+dependencies = [
+ "foldhash",
+ "fz-runtime",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]

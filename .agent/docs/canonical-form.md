@@ -3,7 +3,7 @@
 Two builds mean the same thing when their **canonical external form** is
 byte-equal. That form is text: ordered, structural, and free of every interned
 id. It lives in `compiler2/canon.rs` (the artifact) on top of
-`compiler2/types/canon.rs` (the types), and it exists only to be compared.
+`crates/fz-types/src/kernel/canon.rs` (the types), and it exists only to be compared.
 
 ## Why an id is not a comparand
 
@@ -103,7 +103,7 @@ intersected element fragment — which never reaches the interner and would
 otherwise be rendered unswept. A descriptor that DID come from the interner is
 already in the boundary's normal form, so this module does not repeat those
 rules on one. Only the CALLABLE axis is absorbed here after the fact and nowhere
-else, for the reason `types/axis.rs` states: the boundary must leave that axis
+else, for the reason `crates/fz-types/src/kernel/axis.rs` states: the boundary must leave that axis
 alone, while a rendering reads nothing back out of it.
 
 A synthesized descriptor's clause list carries the order its `Descr::union`

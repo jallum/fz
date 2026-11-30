@@ -586,7 +586,7 @@ where two of them still meet at the head the covering one is seated first.
 
 ### What a test can see
 
-`RuntimeTestAxis` (`src/runtime_type_predicate.rs`) is the table of every axis a
+`RuntimeTestAxis` (`crates/fz-types/src/predicate.rs`) is the table of every axis a
 runtime test can decide, and it is the ONE table this layer is written against.
 A predicate is a union over those axes and nothing else: a value reaches exactly
 the axes its kind names, so a test is the OR of its axes' answers, containment

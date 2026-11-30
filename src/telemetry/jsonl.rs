@@ -227,8 +227,9 @@ impl CanonStream {
         // label resolver that borrows the `World`, which lives only for this
         // event. It is constructed only when a type is actually undefined.
         if !types.is_empty() {
-            let labels =
-                |fn_id| crate::compiler2::function_label(world, crate::compiler2::FunctionId::from_fn_id(fn_id));
+            let labels = |fn_id| {
+                crate::compiler2::function_label(world, crate::compiler2::FunctionId::from_closure_target(fn_id))
+            };
             let mut canon = crate::compiler2::TyCanon::new(&labels);
             for ty in types {
                 if self.defined_types.insert(ty) {

@@ -827,7 +827,7 @@ extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 
 `parse_extern_reads` accepts `:field`, `:keys`, `:values` and `:entries`, the
 closed set `ExternReads` names (`src/function_surface.rs`); the three map parts
-are `MapReading` (`src/types/map.rs`). The tail rides the quoted extern map as
+are `MapReading` (`crates/fz-types/src/types/map.rs`). The tail rides the quoted extern map as
 `reads`, and `decode_extern_fn` carries it on `FunctionSurface::extern_reads`.
 Argument 0 is the tuple or the map. `activation_contract_return` in
 `jobs/semantic.rs` reads argument 0's type with `reads_return` and meets it

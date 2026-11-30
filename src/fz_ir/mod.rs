@@ -255,6 +255,19 @@ impl FieldStart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FnId(pub u32);
 
+use crate::types::ClosureTarget;
+impl From<FnId> for ClosureTarget {
+    fn from(value: FnId) -> Self {
+        Self(value.0)
+    }
+}
+
+impl From<ClosureTarget> for FnId {
+    fn from(value: ClosureTarget) -> Self {
+        Self(value.0)
+    }
+}
+
 /// Per-callsite specialization identifier. fz-ul4.29.2.
 ///
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
