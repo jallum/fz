@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T16:56:16Z",
+  "description": "On stack 1210 tip 321329916, a public-kernel regression: start with nonempty lists over a|b ending x|y. Subtract the lists headed a with the same cells and ending x. [b | x] lies inside the result. forget_list_heads removes it by also widening the negatively occurring signature. The returned type allows only y ends. Assert input is a subtype of its widening, including this witness, nested negative positions and folded/keyed callers.",
+  "id": "fz-sc8.351.1",
+  "labels": [],
+  "parent": "fz-sc8.351",
+  "priority": 2,
+  "status": "open",
+  "title": "Forgetting a list head must contain every value of the input, including a negative clause",
+  "type": "bug",
+  "updated_at": "2026-11-30T16:56:16Z"
+}
