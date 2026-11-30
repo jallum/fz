@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T18:16:04Z",
+  "description": "On 0a920525 enumerate all inhabited residuals of {:a|:b,:a|:b} after subtracting any subset of its four concrete pairs. Membership agrees, but 12 of 60 projected atom membership checks admit an extra atom. Removing {:a,:a} and {:a,:b} leaves only :b in the first coordinate. Decide the precision contract and test against explicit survivors. Separate from unsafe narrowing of negative-only alternatives.",
+  "id": "fz-sc8.378",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Specify and test tuple projection precision after jointly exhaustive subtractions",
+  "type": "task",
+  "updated_at": "2026-11-30T18:16:04Z"
+}
