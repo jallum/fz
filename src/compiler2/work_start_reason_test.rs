@@ -1,38 +1,27 @@
-//! The running pull-only guard: every job entering the agenda on a
-//! production-driven path must be attributable to a sanctioned
-//! `WorkStartReason` (see `crates/fz-engine/src/scheduler.rs`), and no producer may discover work
-//! by scanning the whole fact table (`Scheduler::fact_keys`).
+//! The running pull-only guard: no producer may discover work by scanning the
+//! whole fact table (a whole-fact-table scan is no longer a thing a producer
+//! can even reach for: `Scheduler::fact_keys` does not exist), and `Ignition`
+//! tags only the true external front-door work-starts.
 //!
 //! Each case drives one fixture through the real front door (`submit_code` +
 //! `submit_root`, exactly the CLI/product path) to its backend product and
-//! reads the World's cumulative `WorkStartTally`. The guard asserts two
-//! things (a whole-fact-table scan is no longer a thing a producer can even
-//! reach for: `Scheduler::fact_keys` does not exist):
+//! reads the World's cumulative `WorkStartTally`. The guard asserts:
 //!
-//! - `unsanctioned_work_starts() == 0` — no job entered the agenda under
-//!   `WorkStart::Unclassified`. A future enqueue call site that forgets
-//!   to pass a sanctioned reason — the shape a reintroduced `follow_up`-style
-//!   push would take — lands here by construction and trips this red.
 //! - `ignition == 1` — `Ignition` tags ONLY the true external front-door
 //!   work-starts that actually place a job on the agenda. For a single-file,
 //!   single-root fixture that is `submit_code`'s `IndexCode` alone:
 //!   `submit_root`'s own first demand always finds `SeedRoot`'s
 //!   `FunctionDefined` gate missing (the root function is never defined yet
 //!   at that instant), so it is a gate detour -- `GateExpansion` -- not a
-//!   bare `SeedRoot` start. This is the soundness assertion: it fails if any
-//!   internal (mid-job) caller ever drives a job as `Ignition` again — the
-//!   exact hole this guard originally exposed in `ensure_runtime_module` (a
-//!   runtime module minted mid-job via `submit_code`, mislabeled the
-//!   external front door). With that push eliminated, `unsanctioned == 0`
-//!   holds because there is no misclassified push left, not because one is
-//!   hidden under `Ignition`.
+//!   bare `SeedRoot` start. This fails if any internal (mid-job) caller ever
+//!   drives a job as `Ignition`: the exact hole this guard originally exposed
+//!   in `ensure_runtime_module` (a runtime module minted mid-job via
+//!   `submit_code`, mislabeled the external front door).
 //!
-//! NOTE ON THE GUARD'S BOUNDARY: this catches an *untagged* enqueue (a new
-//! call site that omits a reason → `Unclassified`). It does not by itself
-//! catch a deliberately *mislabeled* push (a new internal caller that passes,
-//! say, `Ignition` by hand). The `ignition == N` assertion is the backstop
-//! for exactly that class: if the external ignition count ever exceeds the
-//! true front-door count, an internal caller mislabeled its work-start.
+//! Every agenda entry names a reason by construction (`Agenda::enqueue`
+//! takes one), so an untagged start cannot be written; the `ignition == N`
+//! assertion catches a deliberately *mislabeled* push, a new internal caller
+//! that passes `Ignition` by hand.
 
 use crate::fast_hash::HashSet;
 
@@ -70,13 +59,6 @@ fn assert_pull_only(name: &str, source: &str) {
         .drive_root_backend_work_starts(root_id)
         .unwrap_or_else(|error| panic!("{name} should drive to its backend product: {error}"));
 
-    assert_eq!(
-        tally.unsanctioned_work_starts(),
-        0,
-        "{name}: {} job(s) entered the agenda without an attributable sanctioned WorkStartReason \
-         -- this is exactly the shape a reintroduced push would take",
-        tally.unsanctioned_work_starts(),
-    );
     assert_eq!(
         tally[WorkStartReason::Ignition.into()],
         EXTERNAL_IGNITIONS,
@@ -300,9 +282,8 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         (
             starts[WorkStartReason::Ignition.into()],
             starts[WorkStartReason::ActivationPublished.into()],
-            starts[WorkStart::Unclassified],
         ),
-        (1, 0, 0),
+        (1, 0),
         "ordinary generic helper activations preserve the pull-only frontier",
     );
 

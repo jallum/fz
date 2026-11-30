@@ -3,8 +3,8 @@ use fz_engine::{ClientReason, WorkStart};
 /// The compiler's reasons for starting a job, observation-only: a reason never
 /// changes which job runs or in what order, it only tags each work-start so a
 /// running test can distinguish the compiler's sanctioned entry points from
-/// anything else. The engine adds its own `ChangedRevisionWake` and
-/// `Unclassified` (see `fz_engine::WorkStart`).
+/// anything else. The engine adds its own `ChangedRevisionWake` (see
+/// `fz_engine::WorkStart`).
 ///
 /// The pull-based northstar (`../pull-based.html`, `.agent/docs/telemetry.md`)
 /// allows exactly these ways, with `ChangedRevisionWake`, for a job to start:
@@ -38,11 +38,6 @@ use fz_engine::{ClientReason, WorkStart};
 ///   (`product_drive::drive_product_fact_wait`) uses this reason too, when
 ///   the demanded producer is itself runnable; a further gate detour from
 ///   there is `GateExpansion` instead.
-///
-/// A start that names none of these is counted under
-/// `WorkStart::Unclassified`, which is exactly what trips the running
-/// pull-only guard (`work_start_reason_test`'s `pull_only_guard_holds_for_*`
-/// cases).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WorkStartReason {
     Ignition,
@@ -72,13 +67,12 @@ impl WorkStartReason {
     /// Every reason a job can start under, in the order telemetry spells
     /// them: the compiler's reasons and the engine's own, interleaved. The
     /// telemetry writer and its readers all iterate this list.
-    pub const TELEMETRY_ORDER: [WorkStart<WorkStartReason>; 6] = [
+    pub const TELEMETRY_ORDER: [WorkStart<WorkStartReason>; 5] = [
         WorkStart::Client(WorkStartReason::Ignition),
         WorkStart::ChangedRevisionWake,
         WorkStart::Client(WorkStartReason::ActivationPublished),
         WorkStart::Client(WorkStartReason::GateExpansion),
         WorkStart::Client(WorkStartReason::BlockedWaiterExpansion),
-        WorkStart::Unclassified,
     ];
 }
 

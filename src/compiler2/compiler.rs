@@ -177,6 +177,8 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
         self.world.root_function(root)
     }
 
+    /// Seeds `job` as an outside caller would; see `World::demand`.
+    #[cfg(test)]
     pub fn demand(&mut self, job: Job) -> bool {
         self.world.demand(job)
     }
@@ -311,8 +313,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
 
     /// Drives one root to its backend product and returns the World's
     /// cumulative work-start attribution. The running pull-only guard
-    /// (`work_start_reason_test`) asserts on this: `unsanctioned_work_starts()`
-    /// must be zero, and `ignition` must equal the true external front-door
+    /// (`work_start_reason_test`) asserts that `ignition` equals the true external front-door
     /// count (one `submit_code` + one `submit_root`).
     #[cfg(test)]
     pub(crate) fn drive_root_backend_work_starts(&mut self, root: RootId) -> Result<super::WorkStartTally, String> {

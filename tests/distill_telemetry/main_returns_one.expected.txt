@@ -93,7 +93,6 @@ cause of every wake
   blocked_waiter_expansion      1
   ignition                      1
   activation_published          0
-  unclassified                  0
 
   sum of work_starts (22) == job runs (22)
 
