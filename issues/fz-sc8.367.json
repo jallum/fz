@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fz-sc8.366"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-fzm"
   ],
@@ -15,5 +13,5 @@
   "status": "open",
   "title": "An if lowers through the decision matrix; LoweredTail::If and the if's analysis-only branch test are deleted",
   "type": "task",
-  "updated_at": "2026-11-30T02:25:36Z"
+  "updated_at": "2026-11-30T02:25:37Z"
 }
