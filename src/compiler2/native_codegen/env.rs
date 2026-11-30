@@ -197,6 +197,8 @@ pub(crate) struct CodegenCache {
     /// How the function reads each var: which are used at all, which are
     /// live, and which only branches read.
     pub(super) uses: crate::ir_dce::VarUses,
+    /// The tests that end their block by branching, and where each branches.
+    pub(super) branches: HashMap<Var, super::answer::Branches>,
     /// Proven list refs already packed in the current block, keyed by fz block
     /// and source Var. CLIF values are only reused inside their defining block.
     pub(super) known_list_refs: HashMap<(BlockId, u32), ir::Value>,

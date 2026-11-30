@@ -25,6 +25,9 @@ pub(crate) enum LowerOut {
     /// never materialised unless tagged_get is called, which emits bool_to_fz lazily
     /// at the use site.
     Condition(ir::Value),
+    /// A test that ended its block by branching to the block's successors.
+    /// It leaves no value and the block needs no terminator.
+    Branched,
 }
 
 impl LowerOut {
@@ -36,7 +39,7 @@ impl LowerOut {
             | LowerOut::RawI64(v)
             | LowerOut::Condition(v) => *v,
             LowerOut::Strict(v) => v.value(),
-            LowerOut::StrictConst(_) | LowerOut::DeadUnit => {
+            LowerOut::StrictConst(_) | LowerOut::DeadUnit | LowerOut::Branched => {
                 panic!("literal-only LowerOut has no ir::Value")
             }
         }

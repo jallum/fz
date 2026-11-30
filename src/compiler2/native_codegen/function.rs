@@ -1,5 +1,6 @@
 //! Per-function Cranelift body emission.
 
+use super::answer::branching_tests;
 use super::*;
 use crate::compiler2::NativeEntryAbi;
 use crate::fast_hash::HashMap;
@@ -117,6 +118,7 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     body.cache.receive_answer = receive_answer;
     body.cache.loop_head = loops.then_some(entry_cl);
     body.cache.uses = uses;
+    body.cache.branches = branching_tests(&f.blocks, &body.cache.uses.branch_only, &block_map);
     // Walk blocks in declared order with entry first.
     let mut order: Vec<&Block> = Vec::with_capacity(f.blocks.len());
     order.push(f.block(f.entry));
@@ -142,15 +144,15 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         // SourceInfo.stmt_spans; encode each as a Cranelift SourceLoc so
         // Compiler2 CLIF dumps can render `; @file:line:col` comments.
         let stmt_spans = source.stmt_spans.get(&(f.id, blk.id));
-        let branching_test = type_test_that_only_branches(blk, &body.cache.uses.branch_only, &block_map);
-        let lowered = blk.stmts.len() - usize::from(branching_test.is_some());
-        for (idx, stmt) in blk.stmts[..lowered].iter().enumerate() {
+        let mut branched = false;
+        for (idx, stmt) in blk.stmts.iter().enumerate() {
             let span = stmt_spans.and_then(|v| v.get(idx)).copied().unwrap_or(Span::DUMMY);
             body.b.set_srcloc(span_to_srcloc(span));
             match stmt {
                 Stmt::Let(v, prim) => {
                     let out = lower_prim(&mut body, t, env, &var_env, prim, *v, blk.id, idx)?;
-                    if !matches!(out, LowerOut::DeadUnit) {
+                    branched = matches!(out, LowerOut::Branched);
+                    if !matches!(out, LowerOut::DeadUnit | LowerOut::Branched) {
                         let binding = match out {
                             LowerOut::StrictConst(value) => {
                                 body.cache.static_scalar_consts.insert(v.0, value);
@@ -197,9 +199,8 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         let term_span = source.term_span.get(&(f.id, blk.id)).copied().unwrap_or(Span::DUMMY);
         body.b.set_srcloc(span_to_srcloc(term_span));
 
-        match branching_test {
-            Some(test) => lower_runtime_type_branch(&mut body, env, &var_env, test)?,
-            None => emit_terminator(&mut body, env, &var_env, blk, &block_map, this_spec_id, f, cont_param)?,
+        if !branched {
+            emit_terminator(&mut body, env, &var_env, blk, &block_map, this_spec_id, f, cont_param)?;
         }
     }
 
