@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T14:30:33Z",
+  "close_reason": "Deleted the two redundant ceiling dimensions and adjustment rows. All eight distiller tests pass, including the telemetry equality and rejection of an adjustable drive count.",
   "created": "2026-11-30T14:29:25Z",
   "description": "The single drive reports exactly the total observed product requests. Delete the redundant largest-drive and drive-count ceilings and their adjustments. Keep the independent completion-vs-request telemetry assertion and the effective costs for requests, derivations and reads.",
   "id": "fz-sc8.375",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "One distiller request ceiling covers the entire build",
   "type": "task",
-  "updated_at": "2026-11-30T14:29:41Z"
+  "updated_at": "2026-11-30T14:30:33Z"
 }
