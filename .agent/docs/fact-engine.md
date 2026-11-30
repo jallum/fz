@@ -488,7 +488,10 @@ jobs of one climb so that readers outside it hear one answer.
   question `World::answer_use` asks. A job is its own partner. Otherwise the
   two are partners when the producer waits on the reader through standing
   waits, and the question then forms a group of the reader, the producer and
-  every job on the wait path between them (`Groups::wait_path`). A group that
+  every job on the wait path between them (`Groups::wait_path`). Within one
+  search, entries into the same foreign group share a reverse member iterator.
+  The most recent entry reaches the remaining members first, preserving which
+  path forms the group even when the search reenters it. A group that
   already holds a job of the path counts as one node, however far along the
   path it sits: a wait on any member reaches every member. Joining merges every
   group a joiner already belongs to. Membership is by run identity, so every
