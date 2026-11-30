@@ -11,6 +11,16 @@
 //! cycle; otherwise it is a replacement, and the ancestor grows by the node.
 //! The result is a recursive type.
 //!
+//! A slot that holds a recursive member a live member mentions or strictly
+//! contains reopens: the slot becomes an equation of its own that takes the
+//! members' bodies in. The members taken are a cluster. The take-in set (the
+//! reopened olds, the members nested in them that mention their container, and
+//! the outgrowing live members with their nested members) is closed over every
+//! recursive member of the slot that mentions a member of the set, so no
+//! partner stays behind holding the replaced binder. If a member the closure
+//! adds is not nested inside a taken one, the reopen is refused and the walk
+//! descends instead.
+//!
 //! Detection is a read-only walk over interned descriptors. It builds a `Plan`
 //! (paths to fold) and interns nothing; only a non-empty plan interns, and then
 //! only the nodes on the folded paths. The common case, no clash, leaves the
@@ -167,8 +177,8 @@ fn atom_only(types: &Types, ty: &Ty) -> Option<Ty> {
 #[derive(Clone)]
 enum Cut {
     Fold(ClashKind, usize, Rc<[Ty]>),
-    /// The slot holds a flat closed member that its own equation has outgrown:
-    /// the slot becomes an equation of its own, taking the member's body in.
+    /// The slot holds a recursive cluster that a live member has outgrown: the
+    /// slot becomes an equation of its own, taking every member's body in.
     Reopen(Rc<[Ty]>),
     Below(Rc<Plan>),
 }
@@ -282,19 +292,13 @@ impl Walk<'_> {
             });
             return Some(Cut::Fold(kind, depth, self.frames[depth].olds.as_slice().into()));
         }
-        let reopened: Vec<Ty> = olds
-            .iter()
-            .copied()
-            .filter(|o| types.is_recursive_member(o) && live.iter().any(|n| n != o && types.mentions(n, o)))
-            .filter(|o| !types.has_nested_member(o) && self.no_new_head(o, live))
-            .collect();
-        if !reopened.is_empty() {
+        if let Some(members) = self.reopened_cluster(olds, live) {
             self.folds.push(ClashFold {
                 path: self.path.clone(),
                 kind: ClashKind::Replace,
                 ancestor_depth: self.frames.len(),
             });
-            return Some(Cut::Reopen(reopened.as_slice().into()));
+            return Some(Cut::Reopen(members.as_slice().into()));
         }
         let walked = |set: &[Ty]| -> Vec<Ty> {
             set.iter()
@@ -307,13 +311,92 @@ impl Walk<'_> {
         (!sub.cuts.is_empty()).then_some(Cut::Below(sub))
     }
 
-    /// Every principal functor `live` holds besides `member` is one `member`'s own equation has.
-    fn no_new_head(&self, member: &Ty, live: &[Ty]) -> bool {
+    /// The members a reopen replaces when the whole cluster they belong to is replaced.
+    /// `None` when no member reopens, or when the cluster reaches beyond the take-in.
+    fn reopened_cluster(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
+        let taken = self.take_in(olds, live)?;
+        self.close_under_partners(olds, live, taken)
+    }
+
+    /// The recursive olds that live mentions or outgrows, with the nested members that mention
+    /// their container, and the live members that outgrow them, with theirs.
+    fn take_in(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
         let types = self.types;
-        let own = Pf::of(types, &[*member]);
-        let others: Vec<Ty> = live.iter().copied().filter(|n| n != member).collect();
-        let theirs = Pf::of(types, &others);
-        theirs.heads.iter().all(|(h, _)| own.slots(h).is_some())
+        if !self.no_new_head_among(olds, live) {
+            return None;
+        }
+        let reopened: Vec<Ty> = olds
+            .iter()
+            .copied()
+            .filter(|o| {
+                types.is_recursive_member(o)
+                    && live
+                        .iter()
+                        .any(|n| n != o && (types.mentions(n, o) || self.outgrows(n, o)))
+            })
+            .collect();
+        let mut taken = Vec::new();
+        for o in &reopened {
+            insert_all(&mut taken, [*o]);
+            insert_all(&mut taken, self.nested_cuts(o));
+            for n in live.iter().filter(|n| *n != o && self.outgrows(n, o)) {
+                insert_all(&mut taken, [*n]);
+                insert_all(&mut taken, self.nested_cuts(n));
+            }
+        }
+        (!taken.is_empty()).then_some(taken)
+    }
+
+    /// `taken` plus every recursive member of the slot that mentions a member of the set, to a
+    /// fixed point. `None` when an added member is not nested inside a taken one: replacing the
+    /// set would leave a partner behind, holding the old binder.
+    fn close_under_partners(&self, olds: &[Ty], live: &[Ty], taken: Vec<Ty>) -> Option<Vec<Ty>> {
+        let types = self.types;
+        let mut pool = Vec::new();
+        for t in olds.iter().chain(live) {
+            if types.is_recursive_member(t) {
+                insert_all(&mut pool, [*t]);
+            }
+            insert_all(&mut pool, types.nested_members(t));
+        }
+        let mut inside = taken.clone();
+        for t in &taken {
+            insert_all(&mut inside, types.nested_members(t));
+        }
+        let mut closed = taken;
+        while let Some(partner) = pool
+            .iter()
+            .find(|p| !closed.contains(p) && closed.iter().any(|s| types.mentions(p, s)))
+            .copied()
+        {
+            if !inside.contains(&partner) {
+                return None;
+            }
+            closed.push(partner);
+        }
+        Some(closed)
+    }
+
+    /// `n` is a recursive member that strictly contains `o`.
+    fn outgrows(&self, n: &Ty, o: &Ty) -> bool {
+        let types = self.types;
+        types.is_recursive_member(n) && types.is_subtype(o, n) && !types.is_subtype(n, o)
+    }
+
+    /// The recursive members nested inside `x` that mention `x`.
+    fn nested_cuts(&self, x: &Ty) -> Vec<Ty> {
+        let types = self.types;
+        let mut nested = types.nested_members(x);
+        nested.retain(|m| types.mentions(m, x));
+        nested
+    }
+
+    /// Every principal functor the fresh `live` members hold is one the slot's olds hold together.
+    fn no_new_head_among(&self, olds: &[Ty], live: &[Ty]) -> bool {
+        let types = self.types;
+        let own = Pf::of(types, olds);
+        let fresh: Vec<Ty> = live.iter().copied().filter(|n| !olds.contains(n)).collect();
+        Pf::of(types, &fresh).heads.iter().all(|(h, _)| own.slots(h).is_some())
     }
 
     fn kind(&self, node: &[Ty], ancestor: &[Ty]) -> ClashKind {
@@ -330,11 +413,31 @@ impl Walk<'_> {
     }
 }
 
+/// Push each of `tys` not already in `set`.
+fn insert_all(set: &mut Vec<Ty>, tys: impl IntoIterator<Item = Ty>) {
+    for ty in tys {
+        if !set.contains(&ty) {
+            set.push(ty);
+        }
+    }
+}
+
 impl Types {
-    /// Some recursive member lies inside `ty` other than `ty` itself.
-    pub(super) fn has_nested_member(&self, ty: &Ty) -> bool {
-        let children = self.descr(ty).children().map(|(c, _)| c).collect();
-        self.reaches(children, |t| t != *ty && self.is_recursive_member(&t), |t| t != *ty)
+    /// Every recursive member lying inside `ty` other than `ty`.
+    pub(super) fn nested_members(&self, ty: &Ty) -> Vec<Ty> {
+        let mut seen = HashSet::default();
+        let mut stack: Vec<Ty> = self.descr(ty).children().map(|(c, _)| c).collect();
+        let mut found = Vec::new();
+        while let Some(t) = stack.pop() {
+            if t == *ty || !seen.insert(t) {
+                continue;
+            }
+            if self.is_recursive_member(&t) {
+                found.push(t);
+            }
+            stack.extend(self.descr(&t).children().map(|(c, _)| c));
+        }
+        found
     }
 
     /// `ty` reaches `member` without passing through another recursive member.

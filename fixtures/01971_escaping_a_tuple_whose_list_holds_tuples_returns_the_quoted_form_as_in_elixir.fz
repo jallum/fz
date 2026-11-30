@@ -2,9 +2,9 @@
 # purpose: escaping a tuple whose list holds tuples, through a list the compiler only knows as a list, returns Elixir's quoted form; the return's type settles instead of climbing.
 # root: main/0
 # oracle: self
-# oracle.stamp: c6677d004173c45f
+# oracle.stamp: 38aa9494ea1d3ed1
 # assert.metric.semantic.activations: 6
-# assert.metric.type.clash_folded: 17
+# assert.metric.type.clash_folded: 11
 #---
 defmodule Main do
   def esc(v) when is_atom(v), do: v
