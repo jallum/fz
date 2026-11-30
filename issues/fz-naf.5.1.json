@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-tjq"
+  ],
   "blocks": [],
   "created": "2026-11-30T19:12:06Z",
   "description": "Proposed by Binary Handling on the projection decision page https://claude.ai/artifact/W18gHB9ENZ2v69qiEGrUz3 (Q3); the user's \"proceed\" is relayed by BH, unverified by Coordinator. value_at, held_by_maps, map_entries and read_map read through a disjoint per-key split, and map_line_empty gets non-overlapping pieces, so a map read ignores no subtraction. Sits after fz-tjq (the write overlay, owner GC): same area, the write fix lands first. Searched bw list --all for value_at, map_line_empty, held_by_maps: no duplicate. Owner: Binary Handling, after fz-sc8.378.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A map's field reads respect subtracted map shapes",
   "type": "task",
-  "updated_at": "2026-11-30T19:12:06Z"
+  "updated_at": "2026-11-30T19:12:07Z"
 }
