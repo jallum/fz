@@ -173,7 +173,14 @@ says exactly two things: does it hold `[]`, and which non-empty lists does it
 keep. A list type carries its terminator, as in Elixir's `descr.ex`: a proper
 list ends in `[]`, so `list(T)` is `[] ∨ non_empty_list(T, [])`, and `[1 | 2]`
 ends in `2`. `Types::cons(h, t)` is the type of `[h | t]`: always non-empty,
-improper when `t` may be a non-list, and the tail of a cell is `cons(E, L) ∪ L`.
+improper when `t` may be a non-list. For one homogeneous signature over `E`
+ending in `L`, the first cell pairs a head in `E` with a tail in
+`cons(E, L) ∪ L`. Tail projection intersects those pairs within each clause.
+When subtracting a signature, heads outside its element set keep every tail.
+Heads inside can keep only tails outside the subtracted signature's tail set.
+The projection joins the surviving tails across clauses. For example, removing
+both uniform families from proper lists over `:a | :b` leaves lists containing
+both atoms. Their tails are exactly the non-empty lists over `:a | :b`.
 `Types::list(any)` is the proper lists only; `Types::any_list()` is every list,
 improper ones included. One function reads those two
 facts off a clause's factors, and the boundary writes them back as the clause —
