@@ -15,11 +15,15 @@
     {
       "text": "Fixed-hash 01972 replay comparing partition strategies is attached to fz-naf.8.3. All arms reached the same 6-member-occurrence/6-binder reopen after 69 completed folds. Live sample in solve_equations -\u003e tuple absorb_axis -\u003e recursive subtype and clause splitting. This supports isolating a containment question during settlement (see fz-9zq.38); it does not establish a family merge precision or escape_all/5 result.",
       "timestamp": "2026-11-30T21:41:19Z"
+    },
+    {
+      "text": "The successful family-merge replay on 01972 is CPU-bound in the type kernel. In a whole-main-thread samply profile, 796 of 908 CPU ms were attributed to fz-types (innermost Fz subsystem), 17 ms to fz-engine, and 95 ms to compiler2. Inclusive: 481 ms in fuse_tuple_rects, 121 ms in solve_equations, with overlap possible. The earlier capped non-merge replay is a different workload. Work-count witness and kernel correction tracked in fz-naf.9.",
+      "timestamp": "2026-11-30T23:47:38Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "escape_all/5's nested-list return folds to a recursive type instead of growing a level every round",
   "type": "bug",
-  "updated_at": "2026-11-30T23:29:25Z"
+  "updated_at": "2026-11-30T23:47:38Z"
 }
