@@ -2300,6 +2300,9 @@ impl Types {
     }
 
     pub fn tuple_projections(&mut self, a: &Ty, arity: usize) -> Vec<Ty> {
+        if has_tuple_clause_without_positive(self.descr(a)) {
+            return vec![self.any(); arity];
+        }
         if let Some(elems) = sole_tuple_elems(self.descr(a), arity) {
             return elems;
         }
@@ -2311,7 +2314,7 @@ impl Types {
     }
 
     pub fn tuple_field_type(&mut self, a: &Ty, index: usize) -> Ty {
-        if tuple_axis_unconstrained(self.descr(a)) {
+        if has_tuple_clause_without_positive(self.descr(a)) {
             return self.any();
         }
         let d = {
@@ -2324,7 +2327,7 @@ impl Types {
     /// The type of some field of `a`: the union of `tuple_field_type` over
     /// every index a tuple of `a` has, `any` when `a` constrains no tuple.
     pub fn tuple_any_field_type(&mut self, a: &Ty) -> Ty {
-        if tuple_axis_unconstrained(self.descr(a)) {
+        if has_tuple_clause_without_positive(self.descr(a)) {
             return self.any();
         }
         let arity = self.max_tuple_arity(a);
@@ -5131,14 +5134,12 @@ fn tuple_projections(cx: TyCtx<'_>, d: &Descr, arity: usize) -> Vec<Descr> {
     if found { comps } else { vec![Descr::any(); arity] }
 }
 
-/// Whether some tuple clause has no positive signature, so every tuple lies
-/// in it and any field of a tuple is unconstrained.
-fn tuple_axis_unconstrained(d: &Descr) -> bool {
+fn has_tuple_clause_without_positive(d: &Descr) -> bool {
     d.tuples.iter().any(|conj| conj.pos.is_empty())
 }
 
 fn tuple_field_type(cx: TyCtx<'_>, d: &Descr, index: usize) -> Descr {
-    if tuple_axis_unconstrained(d) {
+    if has_tuple_clause_without_positive(d) {
         return Descr::any();
     }
     let mut out = Descr::none();
