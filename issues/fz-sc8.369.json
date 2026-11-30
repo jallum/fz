@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-30T02:44:03Z",
   "description": "Owner: Optimize. Found by Optimize while building fz-sc8.365 (does not block it). Probe files: /Users/j5n/Workspace/fz-probes/sc8365/c.fz (guard) and ce.fz (expression). Board duplicate search found none; nearest: fz-nml.9.5 (a guard is lowered once; receive dispatch reuses native guard lowering).\nWhat happens: receive.rs loads subjects and pins as AnyRef/Stored with run-time kinds. So 'receive do _ when a \u003c b' over two atom-typed outer values still calls fz_value_cmp_ref: the recipe door (fz-sc8.365) is reached, but the kinds are not constants.\nRepro: a loop with if((send(self(), a); receive do _ when a \u003c b -\u003e true after 0 -\u003e false end), ...) with a, b from String.to_atom.\nDone when: the repro's guard compiles to the atom prefix compare, as a clause-head guard does; a CLIF/test check pins it; check overlap with fz-nml.9.5 first.",
   "id": "fz-sc8.369",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A receive guard's operands are typed as the outer values are, not loaded as untyped",
   "type": "bug",
-  "updated_at": "2026-11-30T02:44:03Z"
+  "updated_at": "2026-11-30T02:44:07Z"
 }
