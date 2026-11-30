@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-30T20:20:19Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-naf.8",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Transfer owned descriptors through recursive settlement without deep copying each node",
   "type": "task",
-  "updated_at": "2026-11-30T20:20:19Z"
+  "updated_at": "2026-11-30T20:56:12Z"
 }
