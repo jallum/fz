@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:05:11Z",
+  "description": "Goal: give the compiler a tested kernel contract for each operation it uses on recursive values. Signal: every applicable family/operation has a public witness or explicit conservative contract, a termination/cost check on increasing depth or sharing, and a link to a landed correction for any failed law. Strategy: establish nonrecursive baselines first, audit each descriptor axis, then compose mixed mutually recursive equations and confirm compiler parity. Use the crate coverage skill to find unexecuted code and finite witnesses to find executed mistakes. Keep the matrix in the existing type-world guide, linked to tests and stable counters. Reuse fz-9zq and stack #1210 for implementation work already tracked.",
+  "id": "fz-naf",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Recursive type readiness by type family and primitive operation",
+  "type": "epic",
+  "updated_at": "2026-11-30T19:05:11Z"
+}
