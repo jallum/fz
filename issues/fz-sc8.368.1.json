@@ -4,14 +4,16 @@
   "blocks": [
     "fz-fzm"
   ],
+  "closed_at": "2026-11-30T23:56:13Z",
+  "close_reason": "aae0cc39d, PR #1249. The stale warning fixture passes all three doors, fresh and retained controls agree, and the full workspace suite passed.",
   "created": "2026-11-30T20:14:08Z",
   "description": "Start with a reproducer for type/maybe-not-a-map. Compare the final evidence and emitted diagnostics on a fresh build and an incremental build, with a control whose warning persists. Evaluate replacing append-only warning storage with job-owned diagnostics.\n\nOwner: Elixir Parity; member of epic fz-fzm (Coordinator, 2026-11-30, on Elixir Parity's report that the user approved the joint .368/.12 page and both follow-ups; the approval is relayed, unverified). Filed by the Codex session working #1242/#1244; no duplicate filed.",
   "id": "fz-sc8.368.1",
   "labels": [],
   "parent": "fz-sc8.368",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Withdraw a type warning when the job reruns with wider evidence",
   "type": "bug",
-  "updated_at": "2026-11-30T23:36:38Z"
+  "updated_at": "2026-11-30T23:56:13Z"
 }
