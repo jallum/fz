@@ -1,7 +1,9 @@
 {
   "assignee": "Jason Allum",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.1"
+  ],
   "created": "2026-11-30T18:21:16Z",
   "description": "Coverage audit on 0a920525: check demand join laws on nested samples, distinct and equivalent canonical identities across universes, and bounded clause envelopes including negative positions.",
   "id": "fz-sc8.379",
@@ -11,5 +13,5 @@
   "status": "in_progress",
   "title": "Exercise dispatch joins, canonical arrows and polymorphic clause domains at the type-system boundary",
   "type": "task",
-  "updated_at": "2026-11-30T18:21:48Z"
+  "updated_at": "2026-11-30T19:05:40Z"
 }
