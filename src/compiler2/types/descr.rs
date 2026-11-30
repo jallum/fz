@@ -884,13 +884,31 @@ impl Descr {
         d.brands = FiniteSet::any();
         let opaques = std::mem::replace(&mut d.opaques, FiniteSet::none());
         let vars = std::mem::replace(&mut d.vars, FiniteSet::none());
-        // A nominal carries no embedded inner, and a type variable stands for
-        // whatever value arrives in its place. Either can hold any value.
-        if !opaques.is_none() || !vars.is_none() {
-            d = d.union(cx, &Descr::any());
+        // A pid, a reference and a destination are runtime kinds of their
+        // own, so each erases to itself. A C pointer travels as an integer, a
+        // protocol tag carries no embedded inner, and a type variable stands
+        // for whatever value arrives in its place: any of them can hold any
+        // value.
+        match only_runtime_kinds(opaques) {
+            Some(kinds) if vars.is_none() => {
+                d.opaques = kinds;
+                d
+            }
+            _ => d.union(cx, &Descr::any()),
         }
-        d
     }
+}
+
+/// The opaque axis when every tag on it names a runtime kind of its own.
+fn only_runtime_kinds(opaques: FiniteSet<OpaqueTag>) -> Option<FiniteSet<OpaqueTag>> {
+    let own_kinds = !opaques.cofinite
+        && opaques.values.iter().all(|tag| {
+            matches!(
+                tag,
+                OpaqueTag::Builtin(BuiltinOpaque::Pid | BuiltinOpaque::Ref | BuiltinOpaque::Destination)
+            )
+        });
+    own_kinds.then_some(opaques)
 }
 
 /// Whether `ours ∧ ¬theirs` is empty on one structural axis. A product is

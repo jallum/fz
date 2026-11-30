@@ -99,8 +99,9 @@ pub enum ValueLane {
     Atom,
     /// The one word that names a field an executable fills.
     Destination,
-    /// Some value is a number and some is not: the stored word beside its
-    /// kind, so no number is boxed to cross a call.
+    /// Some value may be a boxed scalar -- a number or a reference -- and
+    /// some may not: the stored word beside its kind, so no boxed scalar is
+    /// boxed to cross a call.
     Stored,
     /// Every value is a list: a ref is the word under the list kind.
     List,
@@ -349,9 +350,10 @@ pub trait Types {
     // ---- lanes ----------------------------------------------------------
 
     /// The lane a value of `ty` travels in. A type that is one scalar kind has
-    /// a raw lane; a type that admits a number beside another kind is stored
-    /// as its word and kind; every other type is a ref, in a finer lane when
-    /// the type says what the ref need not decide at run time.
+    /// a raw lane; a type that admits a boxed scalar (a number or a reference)
+    /// beside another kind is stored as its word and kind; every other type is
+    /// a ref, in a finer lane when the type says what the ref need not decide
+    /// at run time.
     ///
     /// The empty type is a subtype of every scalar, so subtyping alone would
     /// hand it a raw lane. No value of it ever exists, so it names no scalar
@@ -374,19 +376,15 @@ pub trait Types {
         if self.is_subtype(ty, &atom) {
             return ValueLane::Atom;
         }
-        let (int, float) = (self.int(), self.float());
-        if !self.is_value_disjoint(ty, &int) || !self.is_value_disjoint(ty, &float) {
+        let boxed_scalars = [self.int(), self.float(), self.reference()];
+        if boxed_scalars.iter().any(|scalar| !self.is_value_disjoint(ty, scalar)) {
             return ValueLane::Stored;
         }
         let list = self.any_list();
         if self.is_subtype(ty, &list) {
-            return ValueLane::List;
-        }
-        let reference = self.reference();
-        if self.is_value_disjoint(ty, &reference) {
-            ValueLane::Word
+            ValueLane::List
         } else {
-            ValueLane::Reference
+            ValueLane::Word
         }
     }
 }
