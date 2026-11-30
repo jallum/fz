@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-fzm",
     "fz-sc8.355"
   ],
   "created": "2026-11-30T02:44:04Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A guard narrows a variable inside its own conjunction",
   "type": "bug",
-  "updated_at": "2026-11-30T02:44:05Z"
+  "updated_at": "2026-11-30T02:44:08Z"
 }
