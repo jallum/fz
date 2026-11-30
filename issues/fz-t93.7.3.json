@@ -22,11 +22,15 @@
     {
       "text": "Measured implementation in fz-materialization-proposal against 0a920525d. Distiller interp 12,457 → 10,150 pulls, 15,815 → 17,038 jobs, 2,150 → 0 materialization pulls; 1,222 body jobs for 1,222 distinct bodies. One additional transport-interface run (:lists.foldl/3). Release alternating seven-pair median instructions -0.19% interp and -0.12% native build; all goldens exact. 01868 inventory 10,989 → 8,754 requests. All 14 generated cycle programs match Elixir. Results and raw paired observations in .agent/measurements/fz-t93.7.3-materialization.md and /Users/j5n/Workspace/fz-t93.7.3-results.html. Submitted the measured rising pins for approval, including exception-site/handler +1 and exception-type +3 jobs per unit.",
       "timestamp": "2026-11-30T18:40:51Z"
+    },
+    {
+      "text": "Applied explicitly approved unit, distiller and exception-cost pin changes. Library 2,596 pass, 1 ignored. Fixture matrix at bounded concurrency 5,226 pass, 7 ignored. Distiller and exception integration tests pass, fmt/clippy/rustdoc pass. The remaining release decision is the separate fixture 01817 CLI causal ledger, whose exact increases are listed in the measurement note and in the pending approval request.",
+      "timestamp": "2026-11-30T18:51:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A materialized executable is a derived fact",
   "type": "task",
-  "updated_at": "2026-11-30T18:40:51Z"
+  "updated_at": "2026-11-30T18:51:33Z"
 }
