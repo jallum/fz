@@ -5,7 +5,7 @@
     "fz-sc8.220.3"
   ],
   "created": "2026-11-29T14:34:25Z",
-  "description": "Owner: Optimize. Approved by the user on the fz-sc8.220 page (\"Proceed.\"), which covers:\n- build A, then B, stacked on #1126;\n- the accepted rises: lib work-start 2792 → 2800, distiller reads 144,471 → 144,510;\n- the ShapeDescr::Union variant.\n\nScope: the union layout with the typeless filler; the rest of the value becomes a cursor.\n\nDone when:\n- The page's codegen pins and three-path fixtures land: escape, 7-field stress, one-size forwarding, and the cur1/cur2/cur3 cursor cases.\n- The four JSON fixture pins fall.\n\nUser approval, 2026-11-29 (in Optimize's session, relayed to the Coordinator): \"i approve the pin rise.\" The public_trace rise: 00571 442 -\u003e 468 and 00420 477 -\u003e 483. Cause: settled-input dispatch demand (reduce_while callbacks +26 in 00571, page lambdas +6 in 00420), the same mechanism as the approved +8 in work_start_reason. Rebased onto develop a96faaa33: #1149 = cd2d04f73, #1152 = b7b408aa2; census re-measured on the new base ((2791 -\u003e 2799) and (419/421 -\u003e 427/429)).",
+  "description": "Owner: Optimize. Approved by the user on the fz-sc8.220 page (\"Proceed.\"), which covers:\n- build A, then B, stacked on #1126;\n- the accepted rises: lib work-start 2792 → 2800, distiller reads 144,471 → 144,510;\n- the ShapeDescr::Union variant.\n\nScope: the union layout with the typeless filler; the rest of the value becomes a cursor.\n\nDone when:\n- The page's codegen pins and three-path fixtures land: escape, 7-field stress, one-size forwarding, and the cur1/cur2/cur3 cursor cases.\n- The four JSON fixture pins fall.\n\nUser approval, 2026-11-29 (in Optimize's session, relayed to the Coordinator): \"i approve the pin rise.\" The public_trace rise: 00571 442 -\u003e 468 and 00420 477 -\u003e 483. Cause: settled-input dispatch demand (reduce_while callbacks +26 in 00571, page lambdas +6 in 00420), the same mechanism as the approved +8 in work_start_reason. Rebased onto develop a96faaa33: #1149 = cd2d04f73, #1152 = b7b408aa2; census re-measured on the new base ((2791 -\u003e 2799) and (419/421 -\u003e 427/429)).\n\nPin approval (user, 2026-11-29, relayed by Optimize from its session; the user answered 'Fix.'): tests/fz2_cli.rs TARGET_FIXTURES runtime_demand_walks 00420 641 -\u003e 647 and 00571 599 -\u003e 625, the same +6/+26 as the public_trace rise (earlier approved: 00571 442-\u003e468, 00420 477-\u003e483). #1149 b2a14499b and #1152 b36398fd3 carry it; recorded in the commit message and #1149 body.",
   "id": "fz-sc8.220.2",
   "labels": [],
   "parent": "fz-sc8.220",
@@ -13,5 +13,5 @@
   "status": "in_progress",
   "title": "A union of tagged tuples travels in lanes, read against the settled inputs",
   "type": "task",
-  "updated_at": "2026-11-29T20:35:32Z"
+  "updated_at": "2026-11-30T00:10:55Z"
 }
