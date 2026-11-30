@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-30T23:41:26Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-naf",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Tuple widening tests only the values added to a rectangle",
   "type": "task",
-  "updated_at": "2026-11-30T23:41:26Z"
+  "updated_at": "2026-11-30T23:41:39Z"
 }
