@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T00:32:42Z",
+  "description": "Owner: Binary Handling (found measuring fz-9zq.47 and .39; blocks trusting any of their measurements).\nObservation: the same fz2 binary, no switches, compiles fixture 01860 with two outcomes: fast (~2 s, ~13 folds) or slow (8-23 s, ~27 folds). Seen in d47 and z39-r3d across arms. A nondeterministic compile confounds every .47 and .39 measurement and may be part of .47 itself (an order-dependent fold).\nRule out first (per project memory): fixture truncation masquerading as nondeterminism (wc -c + git log on the fixture), and the first-launch macOS scan artifact on a fresh binary (warm each binary before timing).\nMethod: 20-run mode census; the first divergence in the job trace named; hypotheses tested one at a time (hash iteration order, threads, address order, time budget). A faithful canonical comparand beats forcing determinism if the divergence is benign.\nDone when: 20 runs give one outcome, with the first divergence named and fixed (or proven benign and compared canonically). Evidence in this description, not comments.",
+  "id": "fz-9zq.59",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "One fz2 binary compiles 01860 two ways: fold count and time depend on run order",
+  "type": "bug",
+  "updated_at": "2026-11-30T00:32:42Z"
+}
