@@ -7778,10 +7778,19 @@ fn compiler2_all_divergent_public_callable_is_rejected_at_compile_time() {
         matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
         "an all-divergent callable built from ill-typed arithmetic must reject at compile time"
     );
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("the ill-typed join members should surface as a diagnostic");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::SPEC_VIOLATION.0);
+    let errors = capture.find(&["fz", "diag", "error"]);
+    assert_eq!(errors.len(), 2, "each faulting alternative supplies one proof");
+    for error in &errors {
+        assert_eq!(metadata_str(error, "code"), codes::SPEC_VIOLATION.0);
+    }
+    let spans = errors
+        .iter()
+        .map(|event| event.diagnostic.as_ref().unwrap().primary.span)
+        .collect::<Vec<_>>();
+    assert!(
+        spans[0].start < spans[1].start,
+        "the two sites are reported in source order"
+    );
     assert!(dbg.lines().is_empty(), "no output may escape a rejected program");
 }
 

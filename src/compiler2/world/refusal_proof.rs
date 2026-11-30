@@ -10,6 +10,7 @@ type Evidence<'a> = (&'a Job, &'a Diagnostic);
 
 #[derive(Default)]
 struct HeldClaims<'a> {
+    direct: HashMap<&'a ActivationKey, Vec<Evidence<'a>>>,
     rejected: HashMap<(&'a ActivationKey, CallSiteId, FunctionId), Vec<Evidence<'a>>>,
     roots: HashSet<RootId>,
 }
@@ -27,8 +28,11 @@ impl World {
             held.roots.insert(key.root);
             for claim in claims {
                 let evidence = (job, &claim.diagnostic);
-                let (site, function) = claim.target;
-                held.rejected.entry((key, site, function)).or_default().push(evidence);
+                if let Some((site, function)) = claim.target {
+                    held.rejected.entry((key, site, function)).or_default().push(evidence);
+                } else {
+                    held.direct.entry(key).or_default().push(evidence);
+                }
             }
         }
 
@@ -39,10 +43,13 @@ impl World {
         if self.held_refusals.is_empty() {
             return Vec::new();
         }
-        let HeldClaims { rejected, roots } = self.held_claims(root);
-        let mut direct: HashMap<&ActivationKey, Vec<Evidence<'_>>> = HashMap::default();
-        let mut doomed = HashSet::default();
-        let mut pending = Vec::new();
+        let HeldClaims {
+            mut direct,
+            rejected,
+            roots,
+        } = self.held_claims(root);
+        let mut doomed: HashSet<_> = direct.keys().copied().collect();
+        let mut pending: Vec<_> = doomed.iter().copied().collect();
         let mut sites = Vec::new();
         let mut callers: HashMap<&ActivationKey, Vec<usize>> = HashMap::default();
         let mut reasons: HashMap<&ActivationKey, Vec<usize>> = HashMap::default();

@@ -1,0 +1,19 @@
+#---
+# purpose: "a closure call with two possible targets accepts the input if one target contract admits it"
+# oracle: self
+# oracle.stamp: 9bbd060525879db6
+#---
+defmodule Q do
+  @spec take_integer(integer()) :: integer()
+  def take_integer(x), do: x+1
+  @spec take_atom(atom()) :: atom()
+  def take_atom(x), do: x
+end
+defmodule Main do
+  def main() do
+    f = if System.argv() == [], do: &Q.take_atom/1, else: &Q.take_integer/1
+    IO.inspect(f.(:ok))
+  end
+end
+
+Main.main()

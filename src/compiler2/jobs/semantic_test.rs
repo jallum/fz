@@ -1013,7 +1013,7 @@ fn claims_over_paths(verdicts: &[bool]) -> usize {
     analyze_paths(&mut world, &mut walk, paths, |_, walk, _| {
         if verdicts.next() == Some(true) {
             walk.claims.push(Refusal {
-                target: (CallSiteId::new(0, crate::source::Span::DUMMY), function),
+                target: None,
                 diagnostic: violation(),
             });
         }

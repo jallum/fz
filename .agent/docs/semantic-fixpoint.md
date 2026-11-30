@@ -115,13 +115,20 @@ reaches by several paths -- `other` after `%{b: b}` is reached by non-maps and b
 maps without `:b`, one reachability input per path -- is analyzed once per path
 and judged over all of them: a call whose callee's `@spec` refuses it is a
 `spec/violation` only when every path refuses it, since the clause body serves
-every path at once. A rejected call still contributes its real target and return dependencies.
-This lets later evidence widen the caller even if the provisional rejection
-occurred inside a helper. The analysis records claims alongside cached entry
-answers and replaces them on each run. After the drive settles, it reports
-a contract fault only when the root still reaches the call and every target
-of the dispatch rejects the arguments or leads to a proven fault. A helper
-with both admitting and rejecting specializations can therefore still run. Within one row's walk,
+every path at once. The walk keeps the original call target and records its
+diagnostic. A surviving path drops the refused alternatives' claims. A
+definitely non-map base also records a claim after joining the scopes
+that reached the read. Each activation replaces its claims when it reruns.
+
+At quiescence the compiler starts with claim holders and traces faults
+back through resolved calls whose targets all fault. It follows the surviving
+root proofs forward to report the distinct fault sites in source order.
+The proof uses the current root publications and
+resolved call summaries. A contract claim names the target that rejected the observed arguments. A dispatch can be proven faulty by a
+mixture of disjoint target contracts and faults inside target bodies.
+A missing or withdrawn edge supplies no proof. Call target selection alone
+cannot distinguish an unconditional invocation from one in an optional branch
+(fz-5bq.12.1). Within one row's walk,
 every control-flow entry is visited once per distinct delivered scope: an
 `if`/`case`/`cond`/`with` construct's shared resume entry answers once for
 each scope an arm reaches it with, not once per arriving arm, because every

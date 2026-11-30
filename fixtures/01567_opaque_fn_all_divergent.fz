@@ -1,5 +1,5 @@
 #---
-# purpose: "an opaque join of function values whose every branch is ill-typed arithmetic is rejected at compile time"
+# purpose: "an opaque join of function values whose every branch is ill-typed arithmetic reports one compile error per faulting alternative"
 # expect: diagnostic
 # diagnostic.code: spec/violation
 # count: memory

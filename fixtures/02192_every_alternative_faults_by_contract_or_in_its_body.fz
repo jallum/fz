@@ -1,0 +1,18 @@
+#---
+# purpose: "a required call faults when one target refuses its argument and the other target provably faults in its body"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule MixedProof do
+  @spec integer_only(integer()) :: integer()
+  def integer_only(_), do: 7
+  def broken(x), do: x + 1
+end
+defmodule Main do
+  def main() do
+    f = if System.argv() == [], do: &MixedProof.integer_only/1, else: &MixedProof.broken/1
+    IO.inspect(f.(:bad))
+  end
+end
+
+Main.main()

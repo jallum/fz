@@ -25,11 +25,11 @@ pub struct CallSiteKey {
     pub callsite: CallSiteId,
 }
 
-/// The call target whose contract rejected the observed arguments and the
-/// resulting diagnostic. The observing activation owns the claim.
+/// A diagnostic belongs to the activation that observed it. A call-spec
+/// diagnostic additionally names the target whose contract rejected the call.
 #[derive(Debug, Clone)]
 pub(crate) struct Refusal {
-    pub(crate) target: (CallSiteId, FunctionId),
+    pub(crate) target: Option<(CallSiteId, FunctionId)>,
     pub(crate) diagnostic: crate::diag::Diagnostic,
 }
 
