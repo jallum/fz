@@ -146,7 +146,6 @@ pub struct InlineAllocLayout {
     pub bump_top: usize,
     pub block_end: usize,
     pub age_bias: usize,
-    pub placed: usize,
 }
 
 /// How far an address is shifted right to name its granule in the age table:
@@ -158,7 +157,6 @@ pub const INLINE_ALLOC_LAYOUT: InlineAllocLayout = InlineAllocLayout {
     bump_top: std::mem::offset_of!(Heap, tip) + std::mem::offset_of!(Tip, top),
     block_end: std::mem::offset_of!(Heap, tip) + std::mem::offset_of!(Tip, end),
     age_bias: std::mem::offset_of!(Heap, age_bias),
-    placed: std::mem::offset_of!(Heap, placed),
 };
 
 /// Which regions of a collection's to-space ended in a block with room left.
@@ -185,9 +183,6 @@ pub struct Heap {
     /// young block. It is the process's `Reservation::age_bias`, copied here
     /// so compiled code reaches it with one load from the heap.
     age_bias: usize,
-    /// Where `place_room` last found room. Compiled code asks for room through
-    /// an entry that returns nothing, and reads the answer here.
-    placed: *mut u8,
     /// How many writes into an object a collection had kept were made to a
     /// copy instead: a list cell, struct or body frame found old when a write
     /// in place was asked for. A kept object may hold no pointer to a younger

@@ -276,8 +276,7 @@ the other. Both reach a helper by the same `runtime_call!`.
 ### Cold entries
 
 A helper that compiled code reaches only from a cold block can be a cold
-entry. `fz_heap_room` is the one there is: an inline placement calls it when
-the tip is full.
+entry.
 
 - In the runtime, `cold_entry!` (`runtime/src/cold_entry.rs`) defines the
   exported symbol as a short assembly function, one per architecture. It saves
@@ -288,9 +287,15 @@ the tip is full.
 - In the code generator, `cold_entry_call!` declares the symbol under
   Cranelift's `preserve_all` convention, so the calling function keeps its
   values in the registers they are in and saves none on entry for this call.
-- The convention has no return value. The helper leaves its answer in memory:
-  `fz_heap_room` writes the address to `Heap::placed`
-  (`INLINE_ALLOC_LAYOUT.placed`), and the cold block loads it.
+- The convention has no return value. The entry writes its function's
+  one-word answer to `Process::cold_answer`
+  (`PROCESS_COLD_ANSWER_OFFSET`), and `cold_entry_call!` loads it straight
+  after the call. The function behind an entry is an ordinary `extern "C"`
+  function that takes the process first and returns its answer, so a helper
+  gets a cold twin in one `cold_entry!` line.
+- The cold entries are `fz_heap_room` (room beyond a full tip) and
+  `fz_value_cmp_cold` (`fz_value_cmp_ref` for the ordering of a pair that is
+  not two integers).
 - The function that calls a cold entry still keeps a frame record, as any
   function that makes a call that returns to it does.
 

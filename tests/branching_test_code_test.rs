@@ -99,3 +99,42 @@ fn two_conditions_that_must_both_hold_are_two_branches() {
         "the matcher joins comparisons {joined:?}:\n{matcher}"
     );
 }
+
+/// What `clif` declares under `name`, such as `fn0` or `sig2`.
+fn declaration<'a>(clif: &'a str, name: &str) -> &'a str {
+    clif.lines()
+        .filter_map(|line| line.trim().split_once(" = "))
+        .find_map(|(declared, declaration)| (declared == name).then_some(declaration))
+        .unwrap_or_else(|| panic!("`{name}` is declared"))
+}
+
+/// The signature of each call in `clif` that returns to it.
+fn called_signatures(clif: &str) -> Vec<&str> {
+    clif.lines()
+        .filter(|line| !line.contains("return_call"))
+        .filter_map(|line| line.split_once("call ")?.1.split('(').next())
+        .map(|callee| {
+            let signature = declaration(clif, callee)
+                .split_whitespace()
+                .last()
+                .expect("a function's declaration names its signature");
+            declaration(clif, signature)
+        })
+        .collect()
+}
+
+/// The matcher's one call is the ordering of a second field that is not an
+/// integer, which the common message never reaches. It is made under the
+/// convention that clobbers no register, so the common way through the
+/// matcher saves and restores nothing for it.
+#[test]
+fn the_rare_ordering_call_clobbers_no_register() {
+    let matcher = matcher();
+    let signatures = called_signatures(&matcher);
+    assert_eq!(signatures.len(), 1, "the matcher makes one call:\n{matcher}");
+    assert!(
+        signatures[0].ends_with("preserve_all"),
+        "the call is made under `{}`:\n{matcher}",
+        signatures[0]
+    );
+}

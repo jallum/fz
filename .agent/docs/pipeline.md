@@ -571,7 +571,8 @@ per executable, where each entry lives (`EntryFns::for_executable` in
   takes a callee-saved register, which the function then saves in its prologue
   on every call, because Cranelift does not shrink-wrap. A cold entry is the
   exception: a helper reached only from cold blocks (`fz_heap_room`, which an
-  inline placement calls when the tip is full) is declared `preserve_all`, so
+  inline placement calls when the tip is full, and `fz_value_cmp_cold`, which
+  an ordering asks for a pair that is not two integers) is declared `preserve_all`, so
   nothing is held in a callee-saved register on its account
   (`runtime_call.rs`, `cold_entry_call!`). A function that makes
   no call that returns to it (it only computes, or it ends in a tail call) has

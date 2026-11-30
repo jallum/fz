@@ -9261,7 +9261,12 @@ fn compiler2_native_partition_step_over_proven_integers_calls_no_runtime_functio
          def main(), do: IO.inspect(P.partition(5, [3, 8, 1, 9, 4], [], []))\n";
     let clif = lowered_clif_of(source, "partition");
     let declared = declared_functions(&clif);
-    for runtime in ["fz_list_head_ref", "fz_value_cmp_raw_const", "fz_value_cmp_ref"] {
+    for runtime in [
+        "fz_list_head_ref",
+        "fz_value_cmp_raw_const",
+        "fz_value_cmp_ref",
+        "fz_value_cmp_cold",
+    ] {
         assert!(!declared.contains(&runtime), "{runtime} is not called:\n{clif}");
     }
     assert!(clif.contains(" = icmp slt "), "the head is compared in place:\n{clif}");
@@ -10670,7 +10675,7 @@ fn atom_ordering_in_a_guard_asks_the_runtime_only_on_the_cold_tie_path() {
                 "a {form} guard `a {op} b` calls fz_atom_names_cmp from the cold tie path only:\n{clif}"
             );
             assert!(
-                !declares_import(&clif, "fz_value_cmp_ref"),
+                !declares_import(&clif, "fz_value_cmp_ref") && !declares_import(&clif, "fz_value_cmp_cold"),
                 "a {form} guard `a {op} b` on two atoms never asks the general ordering:\n{clif}"
             );
         }

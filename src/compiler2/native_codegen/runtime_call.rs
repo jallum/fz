@@ -251,8 +251,10 @@ macro_rules! runtime_call {
 }
 
 /// Call a cold entry named by its Rust function item, from a cold block:
-/// `cold_entry_call!(body, fz_heap_room, [process, bytes])`. No register is
-/// clobbered and nothing is returned; the entry leaves its answer in memory.
+/// `cold_entry_call!(body, fz_heap_room, [process, bytes])`, yielding the
+/// function's one-word answer. No register is clobbered and nothing is
+/// returned: the entry leaves the answer in the process's `cold_answer`,
+/// read here straight after the call. The process is the first argument.
 macro_rules! cold_entry_call {
     ($body:expr, $item:ident, [$($arg:expr),* $(,)?]) => {{
         let args: &[cranelift_codegen::ir::Value] = &[$($arg),*];
@@ -264,7 +266,13 @@ macro_rules! cold_entry_call {
             stringify!($item),
             item,
         );
-        $body.b.ins().call(callee, args)
+        $body.b.ins().call(callee, args);
+        $body.b.ins().load(
+            cranelift_codegen::ir::types::I64,
+            cranelift_codegen::ir::MemFlagsData::trusted(),
+            args[0],
+            fz_runtime::process_abi::PROCESS_COLD_ANSWER_OFFSET,
+        )
     }};
 }
 

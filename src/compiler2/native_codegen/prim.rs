@@ -1,5 +1,6 @@
 //! Primitive lowering helpers for codegen.
 
+use super::atom_compare::emit_atom_compare;
 use super::binary_compare::{BinaryCompare, emit_binary_compare};
 use super::bit_match::{
     OperandField, SizeOperand, big_endian_load, field_end, field_fits, field_next, float_is_finite, float_read_at_byte,
@@ -44,7 +45,7 @@ use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
     fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_named_schema_ref,
-    fz_map_read, fz_pinned_binary_segment_size, fz_value_cmp_raw_const, fz_value_cmp_ref, fz_value_eq_raw_const,
+    fz_map_read, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const, fz_value_eq_raw_const,
     fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
@@ -2259,17 +2260,23 @@ where
     // Anything else asks `fz_value_cmp_ref`, the one dynamic ordering, shared
     // with the interpreter and with the `bb` intrinsic. Ordering is answered
     // in one place so that a mixed pair like `2 >= 1.0` cannot get one answer
-    // here and another under the interpreter.
+    // here and another under the interpreter. Two known atoms are ordered in
+    // place. Two integers never come here, so the call goes through the cold
+    // entry and the integer way saves no register for it.
     body.b.switch_to_block(slow_blk);
     body.b.seal_block(slow_blk);
     let [left_word, left_kind] = stored_parts(body, binding_for_var(var_env, a.0));
     let [right_word, right_kind] = stored_parts(body, binding_for_var(var_env, bv.0));
     let process = body.process_arg();
-    let ordering = runtime_call1!(
-        body,
-        fz_value_cmp_ref,
-        [process, left_word, left_kind, right_word, right_kind]
-    );
+    let ordering = match emit_atom_compare(body, &[process, left_word, left_kind, right_word, right_kind]) {
+        Some(Emitted::Value(ordering)) => ordering,
+        Some(other) => panic!("an atom ordering answers {other:?}, not a value"),
+        None => cold_entry_call!(
+            body,
+            fz_value_cmp_cold,
+            [process, left_word, left_kind, right_word, right_kind]
+        ),
+    };
     let zero = body.b.ins().iconst(types::I64, 0);
     let slow_cmp = body.b.ins().icmp(icc, ordering, zero);
     body.way_answers(&meeting, slow_cmp);

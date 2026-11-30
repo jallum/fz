@@ -1976,7 +1976,7 @@ fn a_pid_and_a_reference_render_in_elixir_shapes() {
 }
 
 /// Compiled code asks `fz_heap_room` only when its inline bump found the tip
-/// full: the answer, left in the heap's `placed`, is room in a fresh tip,
+/// full: the answer is room in a fresh tip,
 /// which the heap then bumps from.
 #[test]
 fn fz_heap_room_places_beyond_a_full_tip() {
@@ -1988,7 +1988,7 @@ fn fz_heap_room_places_beyond_a_full_tip() {
         unsafe { fz_heap_room(process_ptr, 48) };
 
         let process = unsafe { &mut *process_ptr };
-        let placed = process.heap.placed();
+        let placed = process.cold_answer as *mut u8;
         assert!(
             crate::heap::arena::range().is_young(placed),
             "the object is in the young generation"
@@ -2014,7 +2014,7 @@ fn fz_heap_room_parks_a_huge_object_alone() {
         unsafe { fz_heap_room(process_ptr, huge) };
 
         let process = unsafe { &mut *process_ptr };
-        let placed = process.heap.placed();
+        let placed = process.cold_answer as *mut u8;
         assert!(crate::heap::arena::range().is_young(placed));
         assert!(
             process.heap.bytes_used() >= huge,
