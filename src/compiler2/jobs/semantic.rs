@@ -25,7 +25,7 @@ use super::super::body::{
 };
 use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
-use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses};
+use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
@@ -47,23 +47,20 @@ use fz_runtime::failure::RaiseKind;
 #[derive(Debug)]
 pub(super) enum WalkStop {
     /// Any other error, in the order it was found; it ends the walk at once.
-    Failed(Vec<Diagnostic>),
+    Failed(Box<Diagnostic>),
     /// The job was already stopped and reported where it failed.
     Stopped(FatalError),
 }
 
 impl WalkStop {
     fn failed(diagnostic: Diagnostic) -> Self {
-        Self::Failed(vec![diagnostic])
+        Self::Failed(Box::new(diagnostic))
     }
 
     /// Emits the diagnostic a stopped walk carries; the job fails with it.
     fn into_fatal(self, tel: &impl crate::telemetry::Telemetry) -> FatalError {
         match self {
-            Self::Failed(diagnostics) => {
-                crate::diag::driver::emit_through(tel, &diagnostics);
-                FatalError
-            }
+            Self::Failed(diagnostic) => emit_job_diagnostic(tel, *diagnostic),
             Self::Stopped(fatal) => fatal,
         }
     }
@@ -612,7 +609,7 @@ fn walk_activation(
                 return_evidence = join_evidence(world, return_evidence, clause_return);
             }
         }
-        judge_map_bases(world, std::mem::take(&mut walks.map_bases))?;
+        judge_map_bases(world, std::mem::take(&mut walks.map_bases), &mut walk.claims);
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
@@ -3365,7 +3362,7 @@ fn refine_function_call_surface(
         && spec_violation_is_actionable(world, &input_types)
     {
         call.claims.push(Refusal {
-            target: (call.site, function),
+            target: Some((call.site, function)),
             diagnostic: spec_violation(world, function, &input_types, violation_span),
         });
     }
@@ -3475,7 +3472,7 @@ fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {
 /// The verdict on every map update the walk reached, once the walk has seen
 /// every scope that reaches it. Errors belong to this activation until the
 /// drive judges its claims. A warning is recorded once.
-fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>) -> Result<(), WalkStop> {
+fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>, claims: &mut WalkClaims) {
     observed.sort_by_key(|base| {
         (
             base.site.span.source_version.as_u32(),
@@ -3483,21 +3480,18 @@ fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>) -> Res
             base.site.span.end,
         )
     });
-    let mut refused = Vec::new();
     for base in &observed {
         match base.verdict() {
             BaseVerdict::Silent => {}
             BaseVerdict::Warn => world.note_warning_once(maybe_not_a_map_warning(&base.site)),
             BaseVerdict::Error => {
                 let shown = base.shown.expect("an update judged on a base it saw");
-                refused.push(not_a_map_error(world.types(), &base.site, &shown));
+                claims.push(Refusal {
+                    target: None,
+                    diagnostic: not_a_map_error(world.types(), &base.site, &shown),
+                });
             }
         }
-    }
-    if refused.is_empty() {
-        Ok(())
-    } else {
-        Err(WalkStop::Failed(refused))
     }
 }
 

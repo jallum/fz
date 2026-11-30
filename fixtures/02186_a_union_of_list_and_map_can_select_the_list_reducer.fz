@@ -1,0 +1,26 @@
+#---
+# purpose: "a reducer over a list or a map runs the list copy when its input is a list"
+# oracle: self
+# oracle.stamp: bce1bee7d84e40b8
+#---
+defmodule Subject do
+  def run(collection) do
+    try do
+      IO.inspect(Enum.reduce(collection, 0, fn m, a -> a + map_size(m) end))
+    rescue
+      BadMapError -> IO.puts("bad map")
+    end
+  end
+end
+
+defmodule Main do
+  def main() do
+    collection = case System.argv() do
+      [] -> [%{"a" => 1}]
+      _ -> %{"a" => 1}
+    end
+    Subject.run(collection)
+  end
+end
+
+Main.main()

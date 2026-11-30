@@ -3956,3 +3956,43 @@ fn a_field_read_out_of_a_map_the_type_fixes_entirely_runs_in_the_interpreter() {
     });
     assert_eq!(compiler.run_root_interp(main), Ok(7));
 }
+
+#[test]
+fn replacing_a_root_call_withdraws_its_fault_proof_and_restoring_it_proves_it_again() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag"]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("field.fz".into()),
+        text: "defmodule FieldProof do\n  def field(x), do: x.label\nend\n".into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    for (body, fault) in [
+        ("FieldProof.field(:bad)", true),
+        ("7", false),
+        ("FieldProof.field(:bad)", true),
+    ] {
+        capture.clear();
+        compiler.submit_code(CodeSubmission {
+            name: Some("caller.fz".into()),
+            text: format!("def main(), do: {body}\n"),
+        });
+        let result = compiler.run_root_interp(root);
+        if fault {
+            assert!(result.is_err());
+            let error = capture
+                .last(&["fz", "diag", "error"])
+                .expect("the current call proves a fault");
+            assert_eq!(diagnostic_code(&error), "type/not-a-map");
+        } else {
+            assert_eq!(result, Ok(7));
+            assert!(capture.last(&["fz", "diag", "error"]).is_none());
+        }
+    }
+}

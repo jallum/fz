@@ -1,0 +1,27 @@
+#---
+# purpose: "a map enumerates pairs and the original map_size call on a pair raises BadMapError at run time"
+# oracle: self
+# oracle.stamp: 69d0b2bcdc5fe9ce
+# args: map
+#---
+defmodule Subject do
+  def run(collection) do
+    try do
+      IO.inspect(Enum.reduce(collection, 0, fn m, a -> a + map_size(m) end))
+    rescue
+      BadMapError -> IO.puts("bad map")
+    end
+  end
+end
+
+defmodule Main do
+  def main() do
+    collection = case System.argv() do
+      [] -> [%{"a" => 1}]
+      _ -> %{"a" => 1}
+    end
+    Subject.run(collection)
+  end
+end
+
+Main.main()

@@ -1,0 +1,19 @@
+#---
+# purpose: "only a reached instantiation can prove the base of a field read is invalid"
+# oracle: self
+# oracle.stamp: 91d6f29c0c55c370
+#---
+defmodule Main do
+  def main() do
+    census([%{label: {"a", 1}}])
+  end
+
+  defp census(jobs) do
+    jobs
+    |> Enum.group_by(fn s -> elem(s.label, 0) end)
+    |> Enum.map(fn {kind, ss} -> {kind, Enum.reduce(ss, %{}, fn s, acc -> Map.put(acc, s.label, 1) end)} end)
+    |> IO.inspect()
+  end
+end
+
+Main.main()

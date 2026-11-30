@@ -1,0 +1,12 @@
+#---
+# purpose: "an unreachable map-enumerable instantiation cannot refuse a list of maps"
+# oracle: self
+# oracle.stamp: 96fe1df823c12636
+#---
+defmodule Main do
+  def main() do
+    list = JSON.decode!("[{\"a\":1}]"); IO.inspect(Enum.reduce(list, 0, fn m, a -> a + map_size(m) end))
+  end
+end
+
+Main.main()
