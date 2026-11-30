@@ -55,6 +55,7 @@ poison_dead_frames = []
 
 [dev-dependencies]
 fz-types = { path = "crates/fz-types", features = ["test-support"] }
+fz-runtime = { path = "runtime", features = ["test-support"] }
 # Codegen tests compile for both targets fz ships, whatever the host.
 cranelift-codegen = { version = "0.137", features = ["arm64", "x86"] }
 fz-engine = { path = "crates/fz-engine", features = ["pop_order"] }

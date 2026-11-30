@@ -29,7 +29,6 @@ use crate::any_value::{
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
-use crate::counting::Counting;
 use crate::off_heap;
 use crate::process::Node;
 use crate::term::TermComparator;
@@ -123,12 +122,14 @@ pub fn closure_capture_ref(closure: AnyValueRef, idx: usize) -> Result<AnyValueR
 
 impl Heap {
     /// A heap on a node of its own that counts memory, so what it places is
-    /// observable.
+    /// observable. Tests build one; a program's heaps and processes are made on
+    /// its node.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(capacity: usize, schemas: Rc<RefCell<SchemaRegistry>>) -> Self {
         Self::with_node(
             capacity,
             schemas,
-            Rc::new(Node::empty().with_counting(Counting::MEMORY)),
+            Rc::new(Node::empty().with_counting(crate::counting::Counting::MEMORY)),
         )
     }
 
