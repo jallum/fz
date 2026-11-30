@@ -1,0 +1,90 @@
+Counter({'fz_types::kernel': 984465, 'fz::compiler2::': 133437, 'fz_engine::': 14890, 'fz_engine::facts': 843})
+1133635 fz::compiler2::cli::run
+1110262 <fz::compiler2::compiler::Compiler2<fz::telemetry::bus::ConfiguredTelemetry>>::product_backend_program_for_root
+1110262 <fz::compiler2::compiler::Compiler2<fz::telemetry::bus::ConfiguredTelemetry>>::run_root_interp
+1110262 fz::compiler2::product_drive::retained_root_product::<fz::telemetry::bus::ConfiguredTelemetry>
+1110262 fz::compiler2::product_drive::agenda::run::<fz::telemetry::bus::ConfiguredTelemetry, alloc::string::String, fz::compiler2::product_drive::retained_root_product<fz::teleme
+892366 fz::compiler2::jobs::semantic::analyze_activation::<fz::telemetry::bus::ConfiguredTelemetry>
+892366 fz::compiler2::jobs::semantic::walk_activation::<fz::telemetry::bus::ConfiguredTelemetry>
+692255 <fz_types::kernel::Types>::intern
+673513 <fz_types::kernel::Types>::union
+673352 <fz_types::kernel::Types>::union::{closure#0}
+669578 <fz_types::kernel::Types>::normal_form
+583408 fz_types::kernel::axis::fuse_tuple_rects
+519710 <fz_types::kernel::recursive::Recursion>::assume::<<fz_types::kernel::descr::Descr>::is_empty::{closure#0}>
+516968 <fz_types::kernel::descr::Descr>::is_empty
+506166 fz_types::kernel::emptiness::list_clause_empty
+495581 <alloc::vec::Vec<fz_types::kernel::Ty> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<fz_types::kernel::Ty, core::iter::adapters::map::Map<alloc::vec::into_iter
+495581 <alloc::vec::into_iter::IntoIter<fz_types::kernel::axis::Coord> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<fz_types::kerne
+440173 fz_types::kernel::split::split::<fz_types::kernel::emptiness::FirstPiece, &[&fz_types::kernel::descr::Descr]>
+439679 <fz_types::kernel::descr::Descr>::is_empty_walked
+398528 <alloc::vec::Vec<(fz_types::kernel::sigs::ConsSig, fz_types::kernel::emptiness::CutReach)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(fz_types::kernel::sig
+397983 fz_types::kernel::emptiness::cut_reach
+323837 fz::compiler2::jobs::semantic::walk_activation::<fz::telemetry::bus::ConfiguredTelemetry>::{closure#4}
+312550 fz::compiler2::jobs::semantic::analyze_entry::<fz::telemetry::bus::ConfiguredTelemetry>
+302161 <fz_types::kernel::descr::Descr>::is_subtype
+296958 <fz_types::kernel::descr::Descr>::is_disjoint
+285953 fz_types::kernel::split::clause_pieces::<fz_types::kernel::emptiness::FirstPiece>
+283363 <fz_types::kernel::recursive::Recursion>::assume::<<fz_types::kernel::descr::Descr>::is_subtype::{closure#0}>
+279299 fz_types::kernel::split::split::<fz_types::kernel::emptiness::FirstPiece, alloc::vec::Vec<&fz_types::kernel::descr::Descr>>
+267551 <fz_types::kernel::recursive::Recursion>::assume::<<fz_types::kernel::descr::Descr>::is_disjoint::{closure#0}>
+261636 <fz_types::kernel::descr::Descr>::is_subtype_walked
+246032 <fz::compiler2::world::World>::define_activation_return_outcome
+246032 <fz::compiler2::semantic::ActivationMap>::define_return
+227297 <fz_types::kernel::descr::Descr>::diff
+210092 <fz_types::kernel::Types>::clash_fold
+194773 fz::compiler2::jobs::semantic::merge_value_types
+188971 core::ptr::drop_glue::<fz_types::kernel::descr::Descr>
+184870 <fz_types::kernel::descr::Descr>::is_disjoint_walked
+180426 fz_types::kernel::descr::clauses_disjoint::<fz_types::kernel::sigs::ListSig, fz_types::kernel::emptiness::list_clause_empty>
+174735 <fz_types::kernel::Types>::solve_equations
+165723 <fz_types::kernel::descr::Descr as core::clone::Clone>::clone
+160339 fz_types::kernel::axis::absorb_axis::<fz_types::kernel::sigs::TupleSig>
+144583 fz_types::kernel::descr::clauses_within::<fz_types::kernel::sigs::TupleSig, fz_types::kernel::emptiness::tuple_clause_empty>
+141608 <fz::compiler2::drive::ExecutionContext<fz::telemetry::bus::ConfiguredTelemetry>>::complete_job
+139552 <fz_types::kernel::Types>::settled_node::{closure#1}
+139218 <fz::compiler2::world::World>::complete_job_with_external::<fz::compiler2::pull::ProductSessions>
+135626 fz_types::kernel::dnf::dnf_diff::<fz_types::kernel::sigs::ListSig>
+134855 <fz_types::kernel::recursive::Questions>::close
+121520 fz_types::kernel::dnf::dnf_intersect_with::<fz_types::kernel::sigs::ListSig, fz_types::kernel::dnf::dnf_intersect<fz_types::kernel::sigs::ListSig>::{closure#0}>
+115878 fz_types::kernel::descr::clauses_within::<fz_types::kernel::sigs::ListSig, fz_types::kernel::emptiness::list_clause_empty>
+113312 <fz_types::kernel::recursive::Questions>::open
+110615 <fz_types::kernel::axis::TUPLES::{closure#1} as core::ops::function::FnOnce<(&fz_types::kernel::conj::Conj<fz_types::kernel::sigs::TupleSig>, &fz_types::kernel::conj::Con
+104186 fz_types::kernel::emptiness::positive_fragment
+94970 <fz_types::kernel::emptiness::Evidence>::meet
+92719 <fz::compiler2::world::World>::normalize_contributions
+85540 <hashbrown::map::HashMap<fz_types::kernel::recursive::Question, fz_types::kernel::recursive::Standing, foldhash::fast::RandomState>>::insert
+80416 <fz_types::kernel::descr::Descr as core::hash::Hash>::hash::<foldhash::fast::FoldHasher>
+74553 <fz::compiler2::drive::ExecutionContext<fz::telemetry::bus::ConfiguredTelemetry>>::define_callsite_summary
+74553 <fz::compiler2::semantic::CallSiteMap>::define
+73290 <alloc::vec::Vec<fz_types::kernel::conj::Conj<fz_types::kernel::sigs::ListSig>> as core::clone::Clone>::clone
+69086 <fz::compiler2::world::World>::conclude_activation_input_contributions
+67272 <fz_types::kernel::Types>::is_subtype
+63734 fz_types::kernel::axis::absorb_axis::<fz_types::kernel::sigs::ListSig>
+59328 fz_types::kernel::dnf::dnf_diff::<fz_types::kernel::sigs::TupleSig>
+56574 <hashbrown::raw::RawTableInner>::drop_elements::<(fz_types::kernel::recursive::Question, fz_types::kernel::recursive::Standing)>
+39414 <alloc::vec::Vec<fz_types::kernel::conj::Conj<fz_types::kernel::sigs::TupleSig>> as core::clone::Clone>::clone
+38170 <alloc::raw_vec::RawVec<fz_types::kernel::sigs::ListSig>>::grow_one
+38064 fz_types::kernel::dnf::dnf_intersect_with::<fz_types::kernel::sigs::TupleSig, fz_types::kernel::dnf::dnf_intersect<fz_types::kernel::sigs::TupleSig>::{closure#0}>
+37873 <fz_types::kernel::axis::LISTS::{closure#1} as core::ops::function::FnOnce<(&fz_types::kernel::conj::Conj<fz_types::kernel::sigs::ListSig>, &fz_types::kernel::conj::Conj<
+37744 fz_types::kernel::emptiness::surviving_terminators
+36599 core::ptr::drop_glue::<fz_types::kernel::conj::Conj<fz_types::kernel::sigs::TupleSig>>
+36213 <fz_types::kernel::Types>::absorb_one_axis::<fz_types::kernel::sigs::ResourceSig>::{closure#1}
+35943 <core::iter::adapters::chain::Chain<core::iter::adapters::chain::Chain<core::iter::adapters::chain::Chain<core::iter::adapters::chain::Chain<core::iter::adapters::flatten
+34609 <fz_types::kernel::descr::Descr>::intersect
+29185 fz::compiler2::dispatch_reachability::calculate_dispatch_reachability
+27905 fz_types::kernel::axis::positionwise_gate
+27905 <fz_types::kernel::axis::TUPLES::{closure#2} as core::ops::function::FnOnce<(fz_types::kernel::TyCtx, &fz_types::kernel::conj::Conj<fz_types::kernel::sigs::TupleSig>, &[&
+27716 <alloc::vec::Vec<fz_types::kernel::sigs::TupleSig> as core::clone::Clone>::clone
+25562 <fz_engine::scheduler::Scheduler<fz::compiler2::drive::Derivation, fz::compiler2::drive::DependencyKey>>::complete_ordered_with_external::<fz_types::kernel::Types, fz::co
+25137 fz::compiler2::jobs::semantic::analyze_tail::<fz::telemetry::bus::ConfiguredTelemetry>::{closure#6}
+24654 <fz_types::kernel::recursive::Questions>::answer
+24088 <fz::compiler2::source_publish::ScopeSession<fz::telemetry::bus::ConfiguredTelemetry>>::apply_surface_fragment
+24088 fz::compiler2::source_publish::publish_scope::<fz::telemetry::bus::ConfiguredTelemetry>
+21961 <fz_types::kernel::Types>::rebuild
+20907 <fz::compiler2::source::QuotedSourceCursor>::ast_node
+20017 <fz_types::kernel::descr::Descr as core::cmp::PartialEq>::eq
+19496 fz::compiler2::jobs::source::define_module::<fz::telemetry::bus::ConfiguredTelemetry>
+19254 <fz_types::kernel::conj::Conj<fz_types::kernel::sigs::ListSig> as core::hash::Hash>::hash_slice::<foldhash::fast::FoldHasher>
+18896 <fz::compiler2::map_base::MapReach>::of
+18780 <fz::compiler2::dispatch_reachability::ReachabilityCalculator>::visit
