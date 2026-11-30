@@ -6,14 +6,16 @@
   "blocks": [
     "fz-nml.9.5.8"
   ],
+  "closed_at": "2026-11-30T19:04:00Z",
+  "close_reason": "merged in #1217",
   "created": "2026-11-30T14:14:12Z",
   "description": "From: Optimize (relayed by the Coordinator 2026-11-30). After arity == n, field i is two loads at constant offsets: no header reload, no oversized-tuple check, no computed kind-byte address. Target: matcher -12, projector -10. Blocked by fz-nml.9.5.6.\n\nDone when: the PR carries the hand-written target sequence first and the measured diff against it; a test fails before and passes after; workspace gate green. Owner: Optimize.",
   "id": "fz-nml.9.5.7",
   "labels": [],
   "parent": "fz-nml.9.5",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A tuple whose arity was tested is read at fixed offsets",
   "type": "task",
-  "updated_at": "2026-11-30T14:23:06Z"
+  "updated_at": "2026-11-30T19:04:00Z"
 }
