@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-naf.1"
+    "fz-naf.1",
+    "fz-tjq"
   ],
   "blocks": [
     "fz-naf.8"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "Maps and structs under recursive composition",
   "type": "task",
-  "updated_at": "2026-11-30T19:05:56Z"
+  "updated_at": "2026-11-30T19:10:08Z"
 }
