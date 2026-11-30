@@ -2351,7 +2351,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             uncaused: 0,
             changed_outputs: 589,
             unchanged_outputs: 54,
-            already_pending: 7,
+            already_pending: 4,
             blocked_completions: 129,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
@@ -2385,7 +2385,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         BTreeMap::from([
             ("activation_published", 25),
             ("blocked_waiter_expansion", 14),
-            ("changed_revision_wake", 7),
+            ("changed_revision_wake", 4),
             ("gate_expansion", 8),
         ]),
         "{fixture}: requests that found their job already queued"
@@ -2426,12 +2426,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (425, 4),
+        (422, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        430,
+        427,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

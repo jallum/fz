@@ -4245,7 +4245,7 @@ fn a_queued_reader_is_taken_off_the_agenda_when_its_concluded_wait_stops_holding
         &mut scheduler,
         reader,
         &[],
-        waits_answered_by(producer, [FactUse::concluded("answer")]),
+        waits_answered_by(producer, [FactUse::concluded("answer"), FactUse::current("other")]),
         &[],
     );
     let concluded = complete_with(
@@ -4253,7 +4253,7 @@ fn a_queued_reader_is_taken_off_the_agenda_when_its_concluded_wait_stops_holding
         producer,
         &["input"],
         StandingWaits::default(),
-        &["answer"],
+        &["answer", "other"],
     );
     assert_eq!(
         started_jobs(&concluded),
@@ -4287,7 +4287,7 @@ fn a_queued_reader_is_taken_off_the_agenda_when_its_concluded_wait_stops_holding
         producer,
         &["input"],
         StandingWaits::default(),
-        &["answer"],
+        &["answer", "other"],
     );
     assert_eq!(
         started_jobs(&again),
@@ -4515,4 +4515,71 @@ fn a_drain_checks_shared_waits_once_across_moved_readers() {
         step.wakes.iter().all(|wake| wake.cause == current("a")),
         "both dead branches lead back to the same least cause"
     );
+}
+
+impl ClaimShape for u32 {
+    fn is_cumulative(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn one_wait_set_becoming_ready_requests_one_run_in_linear_work() {
+    use std::cell::Cell;
+    struct Owner {
+        present: Vec<bool>,
+        queries: Cell<u64>,
+    }
+    impl crate::ExternalDependencyStates<u32> for Owner {
+        fn external_state(&self, key: &u32) -> Option<crate::FactState> {
+            self.queries.set(self.queries.get() + 1);
+            Some(crate::FactState {
+                revision: self.present[*key as usize].then_some(1),
+                settled: false,
+            })
+        }
+    }
+    for n in [2, 32, 128] {
+        for (order, batch) in [("forward", false), ("reverse", false), ("together", true)] {
+            let mut scheduler = Scheduler::<u32, u32>::new();
+            let mut owner = Owner {
+                present: vec![false; n],
+                queries: Cell::new(0),
+            };
+            let waits = (0..n as u32)
+                .map(|i| (FactUse::current(i), Answerer::External))
+                .collect();
+            scheduler.complete_ordered_with_external(
+                &7,
+                CompletionEffects::single(7, HashSet::default(), waits, vec![], vec![]),
+                &owner,
+                &TestOrder,
+            );
+            owner.queries.set(0);
+            let mut changes = Vec::new();
+            let mut redundant = 0;
+            for i in 0..n {
+                let key = if order == "reverse" { n - 1 - i } else { i };
+                owner.present[key] = true;
+                changes.push(crate::FactChange::replacing(key as u32, None, Some(1), false, false));
+                if !batch || i + 1 == n {
+                    let step =
+                        scheduler.apply_external_changes_ordered(std::mem::take(&mut changes), &owner, &TestOrder);
+                    let admissions = step
+                        .wakes
+                        .iter()
+                        .filter(|wake| wake.admission == Admission::Started)
+                        .count();
+                    redundant += step.wakes.len() - admissions;
+                    assert_eq!(admissions, usize::from(i + 1 == n));
+                }
+            }
+            assert_eq!(redundant, 0, "{order} arrivals should request one wake");
+            assert!(
+                owner.queries.get() <= 10 * n as u64,
+                "{order}: {} owner queries for {n} movements",
+                owner.queries.get()
+            );
+        }
+    }
 }
