@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:09:39Z",
+  "description": "Add an engine regression at the completion boundary. Run a job publishing two distinct derivations; one reads input. Repeat with only the first derivation reached and a standing wait. Assert the omitted fact keeps its revision, loses settlement, and retains its input subscription. A completed run omitting it must retract the claim and remove the subscription; the sibling remains settled. On 3c08b5db8, deleting the mark_dirty call in scheduler.rs:1145 passed all 128 unmodified crate tests, while this probe failed exactly at the readiness assertion. This is missing regression protection; the original engine passed. Reproduction and patch in /Users/j5n/Workspace/fz-engine-coverage-study.html.",
+  "id": "fz-t93.38",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "A partial job keeps omitted answers present but unsettled until it concludes",
+  "type": "task",
+  "updated_at": "2026-11-30T19:09:39Z"
+}
