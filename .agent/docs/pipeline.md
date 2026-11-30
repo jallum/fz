@@ -569,7 +569,12 @@ per executable, where each entry lives (`EntryFns::for_executable` in
   integer add's overflow path, reads the process register again after a
   runtime call rather than carrying a copy over it: a value held over a call
   takes a callee-saved register, which the function then saves in its prologue
-  on every call, because Cranelift does not shrink-wrap. The call builds no continuation
+  on every call, because Cranelift does not shrink-wrap. A function that makes
+  no call that returns to it (it only computes, or it ends in a tail call) has
+  no frame record on aarch64: `isa_flags` sets `preserve_frame_pointers` only
+  for x86-64 (`frame_record_in_every_function`), whose tail call is written
+  against a saved frame pointer and whose backend saves one in every function
+  either way. The call builds no continuation
   and names no continuation function, and the resume entry is reached by a
   direct transfer, so `EntryFns::for_executable` counts the call's transfer as
   `EntryTransfer::Direct`. A tail call inside a machine function to another

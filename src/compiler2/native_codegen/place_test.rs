@@ -128,9 +128,10 @@ fn placement_for(triple: &str) -> String {
 
 /// One placement compiled for `triple` by a program that counts `counting`.
 fn placement_counting_for(triple: &str, counting: Counting) -> Defined {
-    let isa = cranelift_codegen::isa::lookup(triple.parse().expect("a target triple"))
+    let triple: target_lexicon::Triple = triple.parse().expect("a target triple");
+    let isa = cranelift_codegen::isa::lookup(triple.clone())
         .expect("the target is compiled into the test build")
-        .finish(isa_flags(CodeHome::Executable))
+        .finish(isa_flags(CodeHome::Executable, triple.architecture))
         .expect("the target's ISA");
     let object = ObjectBuilder::new(isa, "place_test", default_libcall_names()).expect("an object builder");
     let mut module = ObjectModule::new(object);

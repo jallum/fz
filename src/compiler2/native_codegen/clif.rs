@@ -16,6 +16,7 @@ use fz_runtime::any_value::{
 use fz_runtime::process_abi::PROCESS_ATOM_KEY_HASHES_OFFSET;
 use fz_runtime::term_hash::{FINALIZE_MULTIPLIERS, FINALIZE_SHIFT, SALT_INT};
 use std::sync::Arc;
+use target_lexicon::Architecture;
 
 /// Where compiled code runs, which decides how it reaches the functions it
 /// imports: the runtime's helpers, externs, and Cranelift's own library calls.
@@ -35,11 +36,24 @@ pub(crate) enum CodeHome {
 /// Build the host ISA for code that runs in `home`.
 pub(crate) fn host_isa_for(home: CodeHome) -> Arc<dyn TargetIsa> {
     let isa_builder = builder().expect("host ISA");
-    isa_builder.finish(isa_flags(home)).expect("isa finish")
+    let flags = isa_flags(home, isa_builder.triple().architecture);
+    isa_builder.finish(flags).expect("isa finish")
+}
+
+/// Whether every function saves the frame pointer, even one that makes no
+/// call that returns to it. Cranelift's x86-64 tail call is written against a
+/// saved frame pointer and asserts the setting, and that backend saves one in
+/// every function either way. Elsewhere a function that only computes, or
+/// that ends in a tail call, is its own instructions.
+fn frame_record_in_every_function(architecture: Architecture) -> &'static str {
+    match architecture {
+        Architecture::X86_64 => "true",
+        _ => "false",
+    }
 }
 
 /// The shared settings every ISA fz compiles for is built with.
-pub(crate) fn isa_flags(home: CodeHome) -> Flags {
+pub(crate) fn isa_flags(home: CodeHome, architecture: Architecture) -> Flags {
     let linked_with_imports = match home {
         CodeHome::ThisProcess => "false",
         CodeHome::Executable => "true",
@@ -48,9 +62,9 @@ pub(crate) fn isa_flags(home: CodeHome) -> Flags {
     flag_builder.set("opt_level", "speed").unwrap();
     flag_builder.set("is_pic", linked_with_imports).unwrap();
     flag_builder.set("use_colocated_libcalls", linked_with_imports).unwrap();
-    // Cranelift's Tail CC implementation asserts frame pointers are present.
-    // macOS preserves them by default; Linux does not.
-    flag_builder.set("preserve_frame_pointers", "true").unwrap();
+    flag_builder
+        .set("preserve_frame_pointers", frame_record_in_every_function(architecture))
+        .unwrap();
     flag_builder.set("enable_pinned_reg", "true").unwrap();
     // A machine function returns every lane of its result in the return
     // values; past the registers the ABI spills them to the caller's stack.
