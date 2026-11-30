@@ -83,3 +83,22 @@ fn a_doubling_tower_is_compared_to_an_atom_without_walking_its_tree() {
         "{reads} descriptor reads for a tower of {DEPTH}"
     );
 }
+
+#[test]
+fn shared_tuple_products_compare_each_distinct_child_pair_once() {
+    let mut t = Types::new();
+    let leaf = t.atom_lit("leaf");
+    let atom = t.atom();
+    let depth = 8;
+    let narrow = doubling_tower(&mut t, leaf, depth);
+    let wide = doubling_tower(&mut t, atom, depth);
+    for (left, right, expected) in [(narrow, wide, true), (wide, narrow, false)] {
+        let before = t.comparison_cache_stats().entries;
+        let (answer, reads) = reads_during(&mut t, |t| t.is_subtype(&left, &right));
+        assert_eq!(answer, expected);
+        assert!(t.comparison_cache_stats().entries - before <= depth + 1);
+        assert!(reads <= 2 * depth + 4, "{reads} reads for {depth} distinct tuple pairs");
+        let (_, warm) = reads_during(&mut t, |t| t.is_subtype(&left, &right));
+        assert_eq!(warm, 0);
+    }
+}

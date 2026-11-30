@@ -24,6 +24,11 @@ membership tables for disjoint scalar kinds, tagged tuples and maps, list
 endings, resource payloads, arrow arities, opaque leaves and type variables. They also check that
 splitting tuple or list alternatives for dispatch preserves their correlations.
 
+For two plain ground tuple products without recursive descendants, subtyping
+checks equal arity and compares corresponding interned children. Shared child
+pairs reuse the comparison cache. Signed clauses and recursive types retain
+the descriptor-level decision procedure.
+
 ## Representation, not naming
 
 `Types` deals in **symbols**: it constructs them (`int`, `list`, `tuple`, `union`,
