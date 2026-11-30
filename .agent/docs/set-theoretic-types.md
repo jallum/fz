@@ -224,7 +224,10 @@ improper when `t` may be a non-list. A list whose first cell is the whole of `el
 (`head == elem`, the same `Ty`) is the homogeneous list and has the id and
 canonical form it has without a head; `[1, :a]` is the only shape that keeps its
 head apart, and `Types::list_head_type` reads it. Clauses that differ only in
-`head` merge into one clause over the union of the heads. For one signature over
+`head` merge into one clause over the union of the heads. `Types::forget_list_heads`
+widens every positive signature's `head` to its `elem`, at any depth through positive
+children, and leaves each subtracted signature as written: a widened subtrahend would
+remove first cells the type holds. For one signature over
 `E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so its tail is coordinate 1
 of the tuple split above at arity two: each subtracted signature is a
