@@ -31,6 +31,7 @@ pub mod heap;
 pub mod ir_runtime;
 pub mod layout_fingerprint;
 pub mod link;
+mod loop_boundary;
 pub mod mailbox;
 pub mod module_name;
 pub mod monitor;
