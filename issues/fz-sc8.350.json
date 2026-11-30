@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T01:55:31Z",
+  "close_reason": "Merged (#1193)",
   "created": "2026-11-29T21:43:06Z",
   "description": "User request (2026-11-29): clean up .agent/docs/fixtures.md, it has gotten hairy. Scope: that one file. Owner: Docs sub-agent. Every claim stays provable from the code; present-tense facts only; remove stale/duplicated/superseded text (e.g. the fixtures2 sections if fixtures2 is gone or shrunk, rows that name sessions/stacks rather than owners). Keep the reserved-ranges table machine-readable: fixtures_lie_in_claimed_blocks in tests/fixture_matrix.rs parses its rows, so rows keep their shape and open PRs (#1178, #1152, #962) that touch the file must still rebase cleanly. Gate: cargo test fixture_matrix static trials (fixtures_lie_in_claimed_blocks, fixtures_describe_themselves) green.",
   "id": "fz-sc8.350",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "fixtures.md reads cleanly: one fact once, current-state only",
   "type": "task",
-  "updated_at": "2026-11-29T21:43:06Z"
+  "updated_at": "2026-11-30T01:55:31Z"
 }
