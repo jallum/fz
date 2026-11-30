@@ -63,11 +63,13 @@ type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, stor
 tuple` and `fz_binary_part(binary, integer, integer) :: binary` all answer one word
 that the caller reads at the declared type; `any` is for a word whose type the
 declaration cannot name. A tuple return is refused only for the `C` ABI, whose
-function cannot return an aggregate. A helper that can fail
-returns a tagged list. `fz_unescape_string(binary)`, behind
-`Macro.unescape_string/1`, answers `[1, text]` on success and `[0, message]` on
-a malformed escape, and the library function raises `ArgumentError` for the
-second. An extern that fails in one of a few known ways answers an atom
+function cannot return an aggregate. A runtime helper builds a tuple with
+`Heap::alloc_tuple` and answers its one ref word. A helper that can fail
+answers the failure as a value of its declared union.
+`fz_unescape_string(binary) :: binary | {:error, binary}`, behind
+`Macro.unescape_string/1`, answers the unescaped binary on success and
+`{:error, message}` on a malformed escape, and the library function raises
+`ArgumentError` for the second. An extern that fails in one of a few known ways answers an atom
 beside its result type, as `fz_make_resource` answers `nil`:
 `fz_map_from_list(stored_value) :: map | atom`, behind `:maps.from_list/1`,
 answers `:not_a_list`, `:not_a_proper_list` or `:not_a_pair`
@@ -75,9 +77,11 @@ answers `:not_a_list`, `:not_a_proper_list` or `:not_a_pair`
 the `badarg` OTP words for each.
 
 `fz_macro_expand(any, integer)`, behind `Macro.expand/2`, asks the compiler a
-running macro belongs to to expand a macro call one step. It answers `[code]` or
-`[code, expanded]` and `[3]` when the process has no `ExecCtx.expand` hook, which
-only the interpreter's macro runs install. See "A macro body asks the compiler"
+running macro belongs to to expand a macro call one step. Its declared answer is
+`{any, boolean} | :awaiting_compiler | :no_compiler`: `{call, false}` for a call
+that is no macro, `{expanded, true}` for one that expanded, `:awaiting_compiler`
+while the compiler has not answered, and `:no_compiler` when the process has no
+`ExecCtx.expand` hook, which only the interpreter's macro runs install. See "A macro body asks the compiler"
 in [`macro-expansion`](macro-expansion.md).
 
 `fz_shallow_valid_ast(any)` answers whether a value may be spliced into quoted
@@ -1212,19 +1216,23 @@ reduced to those three in `lib/io.fz`. `fz_io_warn` hands them to
 
 ## A helper that may have no answer
 
-A helper cannot build a tuple or pick between a tuple and an atom, so one that
-may have no answer returns a list the wrapper takes apart. `Float.parse/1`
+A helper builds a tuple (`Heap::alloc_tuple`, `fz_list_to_tuple`, `map_batch`)
+or an atom, and answers it as one ref word whose declared type is the union of
+what it may answer: `fz_map_from_list` answers `map | atom`, and
+`fz_function_name(fun) :: {atom, atom, non_neg_integer} | nil` answers the
+tuple for a named function and `nil` for any other. `Float.parse/1` still
 wraps a private `extern "fz" defp fz_float_parse(binary) :: any`, which returns
-`[]` when the binary does not start with a float and `[float, rest]` when it
-does; the wrapper's clauses turn those into `:error` and `{float, rest}`. The
+a tagged list: `[]` when the binary does not start with a float and `[float,
+rest]` when it does; the wrapper's clauses turn those into `:error` and
+`{float, rest}`. The
 prefix rules and the rounding live in the one Rust function behind it
 (`float_prefix` in `runtime/src/ir_runtime.rs`), so all three paths share
 them.
 
 `Macro.escape/1` asks what a function is called through the same shape: a
-private `extern "fz" defp fz_function_name(fun) :: any` answers
-`[module, name, arity]` for a function a module defines by name and `[]` for
-an anonymous function or one outside every module.
+private `extern "fz" defp fz_function_name(fun) :: {atom, atom, non_neg_integer} | nil`
+answers `{module, name, arity}` for a function a module defines by name and
+`nil` for an anonymous function or one outside every module.
 
 `File.Stream` reads each line through the same shape: a private
 `extern "fz" defp fz_file_read_line(c_pointer) :: [binary]` answers `[]` at end of

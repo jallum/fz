@@ -460,24 +460,23 @@ defmodule Macro do
   end
 
   @spec expand_call_once(tuple, map) :: {any, boolean}
-  defp expand_call_once(call, env), do: answered(call, fz_macro_expand(call, context_code(env.context)))
+  defp expand_call_once(call, env), do: answered(fz_macro_expand(call, context_code(env.context)))
 
   @spec context_code(nil | :match | :guard) :: integer
   defp context_code(nil), do: 0
   defp context_code(:match), do: 1
   defp context_code(:guard), do: 2
 
-  @spec answered(tuple, [integer | any]) :: {any, boolean}
-  defp answered(call, [0]), do: {call, false}
-  defp answered(_call, [1, expanded]), do: {expanded, true}
+  @spec answered({any, boolean} | :awaiting_compiler | :no_compiler) :: {any, boolean}
+  defp answered({_ast, _expanded} = answer), do: answer
 
-  defp answered(_call, [2]),
+  defp answered(:awaiting_compiler),
     do: raise(RuntimeError, "Macro.expand is waiting for the compiler to answer; this run of the macro is discarded")
 
-  defp answered(_call, [3]),
+  defp answered(:no_compiler),
     do: raise(RuntimeError, "Macro.expand of a macro call needs the compiler, which only a running macro can ask")
 
-  extern "fz" defp fz_macro_expand(any, integer) :: any
+  extern "fz" defp fz_macro_expand(any, integer) :: {any, boolean} | :awaiting_compiler | :no_compiler
 
   @spec alias_receiver([any], map) :: atom | [any]
   defp alias_receiver([:Elixir | rest], _env), do: concat(rest)
@@ -585,25 +584,25 @@ defmodule Macro do
   @spec unescape_string(binary) :: binary
   def unescape_string(string) when is_binary(string), do: unescaped(fz_unescape_string(string))
 
-  @spec unescaped([integer | binary]) :: binary
-  defp unescaped([1, text]), do: text
-  defp unescaped([0, message]), do: raise(ArgumentError, message)
+  @spec unescaped(binary | {:error, binary}) :: binary
+  defp unescaped({:error, message}), do: raise(ArgumentError, message)
+  defp unescaped(text), do: text
 
-  extern "fz" defp fz_unescape_string(binary) :: any
+  extern "fz" defp fz_unescape_string(binary) :: binary | {:error, binary}
 
-  @spec escape_function(fun, list) :: tuple
-  defp escape_function(_function, [module, name, arity]) do
+  @spec escape_function(fun, {atom, atom, non_neg_integer} | nil) :: tuple
+  defp escape_function(_function, {module, name, arity}) do
     {:&, [], [{:/, [], [{{:., [], [module, name]}, [no_parens: true], []}, arity]}]}
   end
 
-  defp escape_function(function, _unnamed), do: refuse(function)
+  defp escape_function(function, nil), do: refuse(function)
 
   @spec refuse(any) :: no_return()
   defp refuse(value) do
     raise(ArgumentError, "cannot escape #{inspect(value)}. The supported values are: lists, tuples, maps, atoms, numbers, bitstrings and remote functions in the format &Mod.fun/arity")
   end
 
-  extern "fz" defp fz_function_name(fun) :: any
+  extern "fz" defp fz_function_name(fun) :: {atom, atom, non_neg_integer} | nil
 
   @spec escape_list(maybe_improper_list(any, any)) :: [any]
   defp escape_list([]), do: []

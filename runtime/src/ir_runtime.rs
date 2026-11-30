@@ -377,26 +377,29 @@ pub extern "C" fn fz_io_warn(process: *mut Process, message_ref: u64, file_ref: 
 }
 
 /// `Macro.expand_once/2` of a macro call, asked of the compiler a macro body
-/// runs inside: `[code]` or `[code, expanded]` with the code of
-/// `output::Expansion` (`NO_COMPILER_CODE` when no compiler runs). The compiler answers
-/// from its own scope, so the call is an AST node and the context says
-/// whether it stands in an expression (0), a pattern (1) or a guard (2).
+/// runs inside. The compiler answers from its own scope, so the call is an AST
+/// node and the context says whether it stands in an expression (0), a pattern
+/// (1) or a guard (2). The answer is `{call, false}` when the call is no macro
+/// (the call as received), `{expanded, true}` when it expanded,
+/// `:awaiting_compiler` when the compiler has not answered yet, and
+/// `:no_compiler` when no compiler runs.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_macro_expand(process: *mut Process, ast_ref: u64, context: i64) -> u64 {
+    use crate::output::Expansion;
     let (code, expanded) = crate::request_expansion(process, ast_ref, context);
-    let process = unsafe { &mut *process };
-    let tail = if code == crate::output::Expansion::EXPANDED_CODE {
-        let expanded = any_value_from_ref_word(expanded, "fz_macro_expand");
-        process.heap.alloc_list_cons_any(expanded, AnyValue::EmptyList)
-    } else {
-        AnyValueRef::empty_list()
+    let (call, expanded) = match code {
+        Expansion::NOT_A_MACRO_CODE => (any_value_from_ref_word(ast_ref, "fz_macro_expand call"), false),
+        Expansion::EXPANDED_CODE => (any_value_from_ref_word(expanded, "fz_macro_expand"), true),
+        Expansion::ASKED_CODE => return AnyValueRef::atom(process_atom_id(process, "awaiting_compiler")).raw_word(),
+        Expansion::NO_COMPILER_CODE => return AnyValueRef::atom(process_atom_id(process, "no_compiler")).raw_word(),
+        other => panic!("fz_macro_expand: the expansion code {other} is not one of the four"),
     };
-    let code = i64::try_from(code).expect("an expansion code is small");
-    process
-        .heap
-        .alloc_list_cons_int(code, tail)
-        .expect("fz_macro_expand list")
-        .raw_word()
+    tuple_ref_word(unsafe { &mut *process }, &[call, AnyValue::bool_atom(expanded)])
+}
+
+/// The ref word of a tuple of `elements` allocated on the process's heap.
+fn tuple_ref_word(process: &mut Process, elements: &[AnyValue]) -> u64 {
+    process.heap.alloc_tuple(elements).ref_word().raw_word()
 }
 
 /// Whether `value` may be spliced into quoted code by `unquote`: 1 or 0.
@@ -1285,35 +1288,33 @@ pub extern "C" fn fz_float_parse(process: *mut Process, binary_ref: u64) -> u64 
         .raw_word()
 }
 
-/// `Macro.unescape_string/1`: `[1, text]` with the escapes of the binary read
-/// as Elixir's `unescape_string` reads them, or `[0, message]` when an escape
-/// is malformed. Each deprecated escape read is warned about, as `IO.warn`
-/// warns. The reading lives in `escape::unescape`, which the lexer's escape
-/// reader serves too.
+/// `Macro.unescape_string/1`: the binary with the escapes of the binary read
+/// as Elixir's `unescape_string` reads them, or `{:error, message}` when an
+/// escape is malformed. Each deprecated escape read is warned about, as
+/// `IO.warn` warns. The reading lives in `escape::unescape`, which the lexer's
+/// escape reader serves too.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_unescape_string(process: *mut Process, binary_ref: u64) -> u64 {
     let bytes = unsafe { Bin::of_binary(binary_ref) }.bytes();
-    let (status, answer) = match crate::escape::unescape(bytes) {
-        Ok((text, deprecated)) => {
-            for escape in deprecated {
-                let message = escape.warning();
-                write_warning(process, message.as_ptr(), message.len(), b"".as_ptr(), 0, 0);
-            }
-            (1, text)
+    let reading = crate::escape::unescape(bytes);
+    if let Ok((_, deprecated)) = &reading {
+        for escape in deprecated {
+            let message = escape.warning();
+            write_warning(process, message.as_ptr(), message.len(), b"".as_ptr(), 0, 0);
         }
-        Err(message) => (0, message.into_bytes()),
-    };
+    }
     let process = unsafe { &mut *process };
-    let answer_ref = process.alloc_bitstring(&answer, (answer.len() * 8) as u64).ref_word();
-    let tail = process
-        .heap
-        .alloc_list_cons_ref(answer_ref, AnyValueRef::empty_list())
-        .expect("fz_unescape_string tail");
-    process
-        .heap
-        .alloc_list_cons_int(status, tail)
-        .expect("fz_unescape_string list")
-        .raw_word()
+    match reading {
+        Ok((text, _)) => process
+            .alloc_bitstring(&text, (text.len() * 8) as u64)
+            .ref_word()
+            .raw_word(),
+        Err(message) => {
+            let message = process.alloc_bitstring(message.as_bytes(), (message.len() * 8) as u64);
+            let error = AnyValue::atom(process.node.intern_atom("error"));
+            tuple_ref_word(process, &[error, message])
+        }
+    }
 }
 
 unsafe extern "C" {
@@ -2038,9 +2039,9 @@ pub extern "C" fn fz_function_arity(_process: *mut Process, function_ref_word: u
     i64::from(unsafe { closure_arity(addr) })
 }
 
-/// What `&Mod.fun/arity` spells for a function: the list `[module, name,
-/// arity]`, the first two as atoms, when the function is a named one in a
-/// module, and `[]` for a lambda or a function outside every module.
+/// What `&Mod.fun/arity` spells for a function: the tuple `{module, name,
+/// arity}`, the first two as atoms, when the function is a named one in a
+/// module, and `nil` for a lambda or a function outside every module.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_function_name(process: *mut Process, function_ref_word: u64) -> u64 {
     let addr = closure_addr_from_tagged(function_ref_word).expect("fz_function_name: a function");
@@ -2049,18 +2050,14 @@ pub extern "C" fn fz_function_name(process: *mut Process, function_ref_word: u64
         .node
         .closure_module_and_name(unsafe { closure_denotation(addr) })
     else {
-        return AnyValueRef::empty_list().raw_word();
+        return nil_atom_ref().raw_word();
     };
     let arity = i64::from(unsafe { closure_arity(addr) });
     let (module, name) = (process.node.intern_atom(&module), process.node.intern_atom(&name));
-    let heap = &mut process.heap;
-    let list = heap
-        .alloc_list_cons_int(arity, AnyValueRef::empty_list())
-        .expect("fz_function_name arity");
-    let list = heap.alloc_list_cons_atom(name, list).expect("fz_function_name name");
-    heap.alloc_list_cons_atom(module, list)
-        .expect("fz_function_name module")
-        .raw_word()
+    tuple_ref_word(
+        process,
+        &[AnyValue::atom(module), AnyValue::atom(name), AnyValue::int(arity)],
+    )
 }
 
 /// The number of fields of a tuple; -1 for any other value, so a caller checks
