@@ -19,11 +19,15 @@
     {
       "text": "Controlled follow-up at 677e8ccce: N readers each replace one identical read in reverse registration order. A test-only publisher counted equality comparisons during replacement alone, then checked each retained read. N=8,32,128,512: disjoint facts 16,64,256,1026; one shared fact 100,592,8512,132369. Hash collisions may vary slightly. Reverse OrderedSet::remove scans its insertion-ordered Vec even when the holder is simply being reinserted. This isolates a quadratic cost with zero read-set changes. Preserve observable wake ordering when testing a fix.",
       "timestamp": "2026-11-30T19:20:42Z"
+    },
+    {
+      "text": "The reproducible probe study_unchanged_readers is in the shared evidence bundle attached to sibling ticket fz-t93.41.",
+      "timestamp": "2026-11-30T19:25:51Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "replace_reads keeps the reads a job still holds",
   "type": "task",
-  "updated_at": "2026-11-30T19:20:42Z"
+  "updated_at": "2026-11-30T19:25:51Z"
 }
