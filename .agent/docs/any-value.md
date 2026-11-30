@@ -886,11 +886,12 @@ byte at `SlotLayout::of(n).kind_offset(i)`:
 
 - float, integer, atom: the word, one load;
 - list: the word under the list kind;
-- a type that admits a number beside another kind (`Stored`): the word and the
-  kind byte, with no ref built;
-- no number and no boxed scalar (`Word`): the word under its kind byte;
-- a type that may be a boxed scalar (`Reference`): the word and kind, then the
-  kind chooses between the ref to the slot and the word under its kind.
+- a type that admits a boxed scalar (a number or a reference) beside another
+  kind (`Stored`): the word and the kind byte, with no ref built;
+- no boxed scalar (`Word`): the word under its kind byte, as for a binary, a
+  tuple, a map, a function or a pid;
+- the empty type (`Reference`): the word and kind, then the kind chooses
+  between the ref to the slot and the word under its kind.
 
 A tuple whose arity the type does not name reads it from the header's count
 field with one bit-field extract, decoded once per object per block; the

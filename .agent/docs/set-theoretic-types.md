@@ -684,15 +684,22 @@ RUNTIME question   "can these two values be equal? can this pattern match?"
 `is_value_disjoint(a, b)` erases nominal tags from both operands and asks whether the
 results intersect emptily — set-equal to `is_disjoint(erase_nominal(a),
 erase_nominal(b))`. It is the only disjointness that may authorize folding `==`/`!=`
-or pruning a pattern arm. A type variable erases to `any`, as an opaque does: code
-compiled for `a` runs with whatever value arrives in its place, so a literal clause
-in a function specialized on a variable is tested when it runs.
+or pruning a pattern arm. A type variable erases to `any`, as a protocol tag does:
+code compiled for `a` runs with whatever value arrives in its place, so a literal
+clause in a function specialized on a variable is tested when it runs. A `pid`, a
+`reference` and a destination are runtime kinds of their own and erase to
+themselves, so a binary, a tuple or a map is value-disjoint from a reference and
+`Types::value_lane` reads such a field as its word under its kind (`Word`). A
+`c_pointer` travels as an integer and erases to `any`.
 
 ```text
 is_value_disjoint(utf8, binary)        = false    (overlap -> == runs)
 is_value_disjoint(utf8, int)           = true     (a binary is never an int)
 is_value_disjoint(:ok, :error)         = true     (distinct atom singletons)
 is_value_disjoint(a, int)             = false    (a type variable can hold an int)
+is_value_disjoint(binary, reference)   = true     (a reference is its own kind)
+is_value_disjoint(pid, int)            = true     (a pid is never a number)
+is_value_disjoint(c_pointer, int)      = false    (a C pointer travels as an integer)
 ```
 
 ## Which predicate, where

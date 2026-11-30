@@ -1645,6 +1645,38 @@ fn a_type_variable_shares_values_with_every_inhabited_type() {
     );
 }
 
+/// A pid and a reference are runtime kinds of their own: no binary, number or
+/// tuple is ever one of them. A C pointer travels as an integer, and a
+/// protocol's domain stands for whatever value implements it, so each still
+/// shares values with every inhabited type.
+#[test]
+fn a_pid_and_a_reference_share_values_only_with_their_own_kind() {
+    let mut t = Types::new();
+    let (pid, reference, c_pointer) = (t.pid(), t.reference(), t.c_pointer());
+    let (binary, int, float) = (t.str_t(), t.int(), t.float());
+    let pair = t.tuple(&[int, binary]);
+
+    for other in [binary, int, float, pair, reference] {
+        assert!(
+            t.is_value_disjoint(&pid, &other),
+            "a pid is never {}",
+            t.display(&other)
+        );
+    }
+    assert!(t.is_value_disjoint(&reference, &binary));
+    assert!(!t.is_value_disjoint(&pid, &pid));
+    let pid_or_binary = t.union(pid, binary);
+    assert!(!t.is_value_disjoint(&pid_or_binary, &binary));
+
+    assert!(
+        !t.is_value_disjoint(&c_pointer, &int),
+        "a C pointer travels as an integer"
+    );
+    let domain = t.protocol_domain_of(ModuleName::from_segments(vec!["Size".into()]));
+    assert!(!t.is_value_disjoint(&domain, &binary));
+    assert!(!t.is_value_disjoint(&domain, &pid));
+}
+
 #[test]
 fn comparison_cache_keys_predicates_and_order_by_operation() {
     let mut t = Types::new();
@@ -1833,6 +1865,22 @@ macro_rules! seam_helper_conformance_tests {
                 let comps = t.tuple_projections(&int, 2);
                 assert_eq!(comps.len(), 2);
                 assert!(comps.iter().all(|ty| t.is_top(ty)));
+            }
+
+            #[test]
+            fn a_binary_or_a_pid_travels_as_a_word_and_a_reference_as_a_boxed_scalar() {
+                use crate::types::ValueLane;
+                let mut t = $ctor;
+                let binary = t.str_t();
+                let bitstring = t.bitstring();
+                let pid = t.pid();
+                let reference = t.reference();
+                let lanes = [&binary, &bitstring, &pid, &reference].map(|ty| t.value_lane(ty));
+                assert_eq!(
+                    lanes,
+                    [ValueLane::Word, ValueLane::Word, ValueLane::Word, ValueLane::Stored],
+                    "binary, bitstring, pid, reference"
+                );
             }
 
             #[test]
