@@ -1,7 +1,6 @@
 # Measured on base 2e0f2973d: largest drive requests 12361 -> 12382, total requests 12495 -> 12516, derivations 19692 -> 19722, reads handed 143742 -> 143941; rise accepted by the user
 # struct/1 now answers a struct, so inspect is specialised on that known result (+2 derivations, +6 reads), and the private helpers declare their domains (+3 reads)
 # inspect/1 and inspect/2 answer utf8, which gives their callers new specialisations (+28 derivations, +190 reads, +21 requests)
-largest drive requests +21
 total requests +21
 derivations +30
 reads handed +199
