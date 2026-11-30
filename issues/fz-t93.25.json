@@ -15,11 +15,15 @@
     {
       "text": "Distiller profile (fz-engine hunt, develop 7c94f8df2, release): replace_reads 3.1% inclusive (reader-set insert 1.7%). Evidence: /private/tmp/claude-501/-Users-j5n-Workspace-fz/b3126377-4731-4b0b-825a-a57f770f6d53/scratchpad/hunt//agg.txt",
       "timestamp": "2026-11-17T22:52:04Z"
+    },
+    {
+      "text": "Controlled follow-up at 677e8ccce: N readers each replace one identical read in reverse registration order. A test-only publisher counted equality comparisons during replacement alone, then checked each retained read. N=8,32,128,512: disjoint facts 16,64,256,1026; one shared fact 100,592,8512,132369. Hash collisions may vary slightly. Reverse OrderedSet::remove scans its insertion-ordered Vec even when the holder is simply being reinserted. This isolates a quadratic cost with zero read-set changes. Preserve observable wake ordering when testing a fix.",
+      "timestamp": "2026-11-30T19:20:42Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "replace_reads keeps the reads a job still holds",
   "type": "task",
-  "updated_at": "2026-11-17T22:52:04Z"
+  "updated_at": "2026-11-30T19:20:42Z"
 }
