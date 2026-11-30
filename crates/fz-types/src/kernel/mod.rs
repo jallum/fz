@@ -272,6 +272,7 @@ pub struct Types {
     structural_surfaces: TyMemo<Ty>,
     /// Memoized `runtime_reading`: each type with its brands erased.
     runtime_readings: TyMemo<Ty>,
+    list_head_forgettings: TyMemo<Ty>,
     /// Memoized `widen_literals`: each type with its finite atom sets widened.
     literal_widenings: TyMemo<Ty>,
     /// Memoized `lane_union`: the lane form of each type, where it has one.
@@ -868,6 +869,7 @@ impl Types {
             value_lane_reprs: TyMemo::default(),
             structural_surfaces: TyMemo::default(),
             runtime_readings: TyMemo::default(),
+            list_head_forgettings: TyMemo::default(),
             literal_widenings: TyMemo::default(),
             lane_unions: HashMap::default(),
             self_nested_closure_folds: HashMap::default(),
@@ -1107,6 +1109,50 @@ impl Types {
         let clauses = std::mem::take(&mut d.lists);
         d.lists = clauses.into_iter().map(|c| self.list_normal_form(c)).collect();
         axis::merge_empty_list_clause(&mut d.lists);
+        self.merge_clauses_that_differ_only_in_head(&mut d.lists);
+    }
+
+    /// `{h₁, e, l} ∨ {h₂, e, l}` is `{h₁ ∪ h₂, e, l}`: two plain clauses whose
+    /// cells and terminators agree and whose first cells differ are one list
+    /// type, so the one set takes one spelling. The merged head can be all of
+    /// `e`, which is the homogeneous list. A head that names a member of the
+    /// cluster being committed is left alone: its union is not interned while
+    /// the member is.
+    fn merge_clauses_that_differ_only_in_head(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
+        let mut at = 0;
+        while at < clauses.len() {
+            let Some(mut sig) = axis::plain_cons(&clauses[at]) else {
+                at += 1;
+                continue;
+            };
+            let mut next = at + 1;
+            while next < clauses.len() {
+                let Some(other) = axis::plain_cons(&clauses[next]).filter(|other| {
+                    other.empty == sig.empty
+                        && other.cons.zip(sig.cons).is_some_and(|(o, s)| {
+                            o.elem == s.elem && o.last == s.last && !self.head_names_committing(o.head, s.head)
+                        })
+                }) else {
+                    next += 1;
+                    continue;
+                };
+                let (own, theirs) = (
+                    sig.cons.expect("a merged clause has cells"),
+                    other.cons.expect("so has its twin"),
+                );
+                let head = self.union(own.head, theirs.head);
+                sig.cons = Some(ConsSig { head, ..own });
+                clauses.remove(next);
+                clauses[at] = Conj::pos_of(sig.clone());
+            }
+            at += 1;
+        }
+    }
+
+    fn head_names_committing(&self, a: Ty, b: Ty) -> bool {
+        [a, b]
+            .into_iter()
+            .any(|head| self.is_committing(head) || self.names_committing(self.descr(&head)))
     }
 
     /// One list clause rewritten to what it denotes.
@@ -1128,6 +1174,7 @@ impl Types {
             && sig
                 .cons
                 .is_none_or(|cons| !self.descr(&cons.elem).looks_empty() && !self.descr(&cons.last).looks_empty())
+            && sig.cons.is_none_or(|cons| !self.descr(&cons.head).looks_empty())
             && !self.terminator_carries_lists(sig)
         {
             return c;
@@ -1168,9 +1215,14 @@ impl Types {
         let Some(lists) = &denotation.non_empty else {
             return false;
         };
-        let cuts = lists.minus.iter().flat_map(|cut| [&cut.elem, &cut.last]);
-        [&lists.elem, &lists.last]
-            .into_iter()
+        let cuts = lists
+            .minus
+            .iter()
+            .flat_map(|cut| cut.head.iter().chain([&cut.elem, &cut.last]));
+        lists
+            .head
+            .iter()
+            .chain([&lists.elem, &lists.last])
             .chain(cuts)
             .any(|built| self.names_committing(built))
     }
@@ -1204,7 +1256,7 @@ impl Types {
             .iter()
             .chain(&c.neg)
             .filter_map(|sig| sig.cons)
-            .any(|cons| self.has_vars(&cons.elem) || self.has_vars(&cons.last))
+            .any(|cons| self.has_vars(&cons.head) || self.has_vars(&cons.elem) || self.has_vars(&cons.last))
     }
 
     /// Whether a sig's terminator still holds lists of its own, as one does
@@ -1227,7 +1279,11 @@ impl Types {
             }
             let cons = sig.cons.expect("a terminator carrying lists belongs to a cons");
             let (elem, last) = self.fold_tail(cons.elem, cons.last);
-            sig.cons = Some(ConsSig { elem, last });
+            sig.cons = Some(ConsSig {
+                head: cons.head,
+                elem,
+                last,
+            });
         }
         c
     }
@@ -1870,28 +1926,30 @@ impl Types {
         self.intern(Descr::non_empty_list_of(elem, self.core.empty_list))
     }
 
-    /// The type of `[head | tail]`: a non-empty list whose elements are
-    /// `head` and the elements of `tail`'s lists, ending in what `tail`'s
-    /// lists end in or in `tail` itself where it is not a list. This is
-    /// Elixir's `non_empty_list(head, tail)`, and every list type with a
-    /// terminator is built through it.
+    /// The type of `[head | tail]`: a non-empty list whose first cell is
+    /// `head`, whose cells are `head` and the elements of `tail`'s lists, and
+    /// which ends in what `tail`'s lists end in or in `tail` itself where it
+    /// is not a list. This is Elixir's `non_empty_list(head, tail)` with the
+    /// first cell kept apart from the rest, and every list type with a
+    /// terminator is built through it. A tail with no elements of its own
+    /// leaves `head` the whole of `elem`, which is the homogeneous list.
     pub fn cons(&mut self, head: Ty, tail: Ty) -> Ty {
         let (elem, last) = self.fold_tail(head, tail);
-        if self.is_empty(&elem) || self.is_empty(&last) {
+        if (head != elem && self.is_empty(&head)) || self.is_empty(&elem) || self.is_empty(&last) {
             return self.core.none;
         }
-        self.intern(Descr::non_empty_list_of(elem, last))
+        self.intern(Descr::non_empty_list_headed(head, elem, last))
     }
 
     /// `[] | cons(elem, tail)`: every list over `elem` ending in `tail`, and
     /// `[]`. Elixir's `maybe_improper_list(elem, tail)` is this with `[]`
-    /// added to `tail`.
+    /// added to `tail`. Its first cell lies in `elem`.
     pub fn possibly_empty_cons(&mut self, elem: Ty, tail: Ty) -> Ty {
-        let (elem, last) = self.fold_tail(elem, tail);
-        if self.is_empty(&elem) || self.is_empty(&last) {
+        let (cells, last) = self.fold_tail(elem, tail);
+        if (elem != cells && self.is_empty(&elem)) || self.is_empty(&cells) || self.is_empty(&last) {
             return self.core.empty_list;
         }
-        self.intern(Descr::list_of(elem, last))
+        self.intern(Descr::list_headed(elem, cells, last))
     }
 
     /// Every list that can be a cons's tail or `[]`, proper or not: the list
@@ -2276,6 +2334,20 @@ impl Types {
             }
         }
         (empty_required_fields == 0).then_some(final_fields)
+    }
+
+    /// The type of the first cell of `a`'s non-empty lists: `list_element_type`
+    /// narrowed by what the lists know of their head. Every value when `a`
+    /// has no list axis.
+    pub fn list_head_type(&mut self, a: &Ty) -> Ty {
+        let projected = {
+            let cx = self.ctx();
+            list_head_type(cx, cx.descr(a))
+        };
+        match projected {
+            Some(d) => self.intern(d),
+            None => self.any(),
+        }
     }
 
     pub fn list_element_type(&mut self, a: &Ty) -> Ty {
@@ -2686,13 +2758,15 @@ impl Types {
         if descr.is_pure_list_family() {
             let mut child = path.to_vec();
             child.push(AddrStep::Elem);
+            // A class reads the list as a whole: every cell, the first
+            // included, so the first cell's type is not kept apart.
             let elem = if reach > ClassReach::Freight {
                 let elem = self.list_element_type(a);
                 self.convergence_class_at(&elem, &child, reach, collapse)
             } else {
                 self.address_var(&child)
             };
-            self.list_class(elem, a)
+            self.list_class(elem, elem, a)
         } else if descr.is_pure_callable() && (reach == ClassReach::Returned || collapse == KeyCollapse::NonRecursive) {
             self.widen_literals(a)
         } else if descr.is_pure_callable() {
@@ -2968,14 +3042,23 @@ impl Types {
             }
             // Read, but by nothing that tells one literal from another: the
             // slot keeps its structure and loses which atoms it held.
-            DispatchDemand::Class => self.widen_literals(&ty),
-            DispatchDemand::Whole => ty,
+            DispatchDemand::Class => {
+                let widened = self.widen_literals(&ty);
+                self.forget_list_heads(&widened)
+            }
+            DispatchDemand::Whole => self.forget_list_heads(&ty),
             DispatchDemand::TupleFields(fields) => {
                 self.convergence_collapse_tuple_fields(ty, fields, returned_fields(returned), path, collapse)
             }
-            DispatchDemand::ListShape(elem_demand) => {
-                self.convergence_collapse_list_shape(ty, elem_demand, returned_element(returned), path, collapse)
-            }
+            DispatchDemand::ListShape(inner) | DispatchDemand::ListCells(inner) => self
+                .convergence_collapse_list_shape(
+                    ty,
+                    inner,
+                    list_reads(demand, returned),
+                    returned_element(returned),
+                    path,
+                    collapse,
+                ),
             DispatchDemand::MapValues(values) => {
                 self.convergence_collapse_map_values(ty, values, returned_values(returned), path, collapse)
             }
@@ -3011,7 +3094,7 @@ impl Types {
         collapse: KeyCollapse,
     ) -> Option<Ty> {
         let keep_returned = |types: &mut Self| match collapse {
-            KeyCollapse::NonRecursive => ty,
+            KeyCollapse::NonRecursive => types.forget_list_heads(&ty),
             KeyCollapse::Recursive => types.convergence_class_at(&ty, path, ClassReach::Returned, collapse),
         };
         match (demand, returned) {
@@ -3019,20 +3102,31 @@ impl Types {
             // A literal-blind read does not outrank a position the return is
             // built from: the atom is the return's own content.
             (_, DispatchDemand::Whole)
-            | (DispatchDemand::TupleFields(_), DispatchDemand::ListShape(_))
-            | (DispatchDemand::ListShape(_), DispatchDemand::TupleFields(_)) => Some(keep_returned(self)),
+            | (DispatchDemand::TupleFields(_), DispatchDemand::ListShape(_) | DispatchDemand::ListCells(_))
+            | (DispatchDemand::ListShape(_) | DispatchDemand::ListCells(_), DispatchDemand::TupleFields(_)) => {
+                Some(keep_returned(self))
+            }
             (DispatchDemand::Ignore | DispatchDemand::Class, DispatchDemand::TupleFields(fields)) => {
                 Some(self.convergence_collapse_tuple_fields(ty, &BTreeMap::new(), Some(fields), path, collapse))
             }
-            (DispatchDemand::Ignore | DispatchDemand::Class, DispatchDemand::ListShape(elem)) => {
-                Some(self.convergence_collapse_list_shape(ty, &DispatchDemand::Ignore, Some(elem), path, collapse))
-            }
+            (
+                DispatchDemand::Ignore | DispatchDemand::Class,
+                DispatchDemand::ListShape(elem) | DispatchDemand::ListCells(elem),
+            ) => Some(self.convergence_collapse_list_shape(
+                ty,
+                &DispatchDemand::Ignore,
+                list_reads(demand, returned),
+                Some(elem),
+                path,
+                collapse,
+            )),
             (DispatchDemand::Ignore | DispatchDemand::Class, DispatchDemand::MapValues(values)) => {
                 Some(self.convergence_collapse_map_values(ty, &DispatchDemand::Ignore, Some(values), path, collapse))
             }
             (
                 DispatchDemand::TupleFields(_)
                 | DispatchDemand::ListShape(_)
+                | DispatchDemand::ListCells(_)
                 | DispatchDemand::MapValues(_)
                 | DispatchDemand::Whole,
                 _,
@@ -3128,6 +3222,7 @@ impl Types {
         &mut self,
         ty: Ty,
         elem_demand: &DispatchDemand,
+        reads: ListReads,
         returned_elem: Option<&DispatchDemand>,
         path: &[AddrStep],
         collapse: KeyCollapse,
@@ -3145,14 +3240,32 @@ impl Types {
         // though not its literals when no use of the element can tell them
         // apart.
         let elem = self.list_element_type(&ty);
+        let head = self.list_head_type(&ty);
         let returned_elem = returned_elem.unwrap_or(&DispatchDemand::Ignore);
-        let elem = if matches!(elem_demand, DispatchDemand::Ignore) && matches!(returned_elem, DispatchDemand::Ignore) {
+        let nothing_read =
+            matches!(elem_demand, DispatchDemand::Ignore) && matches!(returned_elem, DispatchDemand::Ignore);
+        // The head is kept apart in the key only where the callee reads the
+        // first cell apart from the cells: a callee that walks the cells meets
+        // the first cell's type once and the cells' type from then on, so
+        // telling the two apart buys one specialised iteration and an
+        // activation per list. `head ⊆ elem`, so widening it is sound.
+        let head_kept_apart = head != elem && reads == ListReads::FirstCell && !nothing_read;
+        let (head, elem) = if nothing_read {
             let kept = self.convergence_class_at(&elem, &child, ClassReach::Demanded, collapse);
-            self.widen_literals(&kept)
+            let kept = self.widen_literals(&kept);
+            (kept, kept)
+        } else if head_kept_apart {
+            let mut at_head = path.to_vec();
+            at_head.push(AddrStep::Head);
+            let first = self.convergence_collapse_ty(head, elem_demand, returned_elem, &at_head, collapse);
+            let rest = self.convergence_class_at(&elem, &child, ClassReach::Demanded, collapse);
+            let rest = self.widen_literals(&rest);
+            (first, self.union(rest, first))
         } else {
-            self.convergence_collapse_ty(elem, elem_demand, returned_elem, &child, collapse)
+            let kept = self.convergence_collapse_ty(elem, elem_demand, returned_elem, &child, collapse);
+            (kept, kept)
         };
-        self.list_class(elem, &ty)
+        self.list_class(head, elem, &ty)
     }
 
     /// The possibly-empty list over a class's `elem` that ends where `lists`
@@ -3162,14 +3275,32 @@ impl Types {
     /// class erases elements and so collapses every improper list to the
     /// any-list: an addressed class keeps a real element, and a terminator
     /// travels with it.
-    fn list_class(&mut self, elem: Ty, lists: &Ty) -> Ty {
+    ///
+    /// The class keeps the first cell apart only where it has a type of its
+    /// own and neither it nor the cells carry an address variable, which
+    /// stands for a different type at each address and so would not meet the
+    /// cells' own.
+    fn list_class(&mut self, head: Ty, elem: Ty, lists: &Ty) -> Ty {
+        let head = if head != elem && (self.has_vars(&head) || self.has_vars(&elem)) {
+            elem
+        } else {
+            head
+        };
         let ends = self.list_terminator_type(lists);
         let empty_list = self.core.empty_list;
-        if self.is_subtype(&ends, &empty_list) {
-            return self.list(elem);
+        let ends = if self.is_subtype(&ends, &empty_list) {
+            empty_list
+        } else {
+            self.widen_literals(&ends)
+        };
+        if head == elem {
+            return if ends == empty_list {
+                self.list(elem)
+            } else {
+                self.possibly_empty_cons(elem, ends)
+            };
         }
-        let ends = self.widen_literals(&ends);
-        self.possibly_empty_cons(elem, ends)
+        self.intern(Descr::list_headed(head, elem, ends))
     }
 
     /// The collapse for an ignored slot that did not match the demanded shape:
@@ -4593,6 +4724,25 @@ impl Types {
         )
     }
 
+    /// The type with every list's first cell ranging over all its cells, at
+    /// any depth. `head ⊆ elem`, so this only widens. A key that reads a value
+    /// whole reads every cell, so it has no use for the first cell's type
+    /// apart from the others. Memoized.
+    pub fn forget_list_heads(&mut self, a: &Ty) -> Ty {
+        if self.ctx().attrs(a).path_free() {
+            return *a;
+        }
+        self.memoized(
+            recursive::Mapper::ForgetListHeads,
+            |t| &mut t.list_head_forgettings,
+            *a,
+            |t| {
+                let descr = forget_list_heads(t, *a);
+                t.intern(descr)
+            },
+        )
+    }
+
     /// Whether no literal can tell this type from its widening: it names no
     /// specific atom at any depth. This is `widen_literals(a) == a`, answered
     /// without interning.
@@ -5021,9 +5171,26 @@ fn returned_fields(returned: &DispatchDemand) -> Option<&BTreeMap<u32, DispatchD
 
 /// The `returned` axis's element demand where it descends into a list, and
 /// nothing where it does not (fz-kdt.199).
+/// What a list key's demand reads of the cells: only the first, or all.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListReads {
+    FirstCell,
+    Cells,
+}
+
+/// The cells are read as soon as either axis walks them.
+fn list_reads(demand: &DispatchDemand, returned: &DispatchDemand) -> ListReads {
+    let walks = |d: &DispatchDemand| matches!(d, DispatchDemand::ListCells(_));
+    if walks(demand) || walks(returned) {
+        ListReads::Cells
+    } else {
+        ListReads::FirstCell
+    }
+}
+
 fn returned_element(returned: &DispatchDemand) -> Option<&DispatchDemand> {
     match returned {
-        DispatchDemand::ListShape(elem) => Some(elem),
+        DispatchDemand::ListShape(elem) | DispatchDemand::ListCells(elem) => Some(elem),
         _ => None,
     }
 }
@@ -5037,7 +5204,7 @@ fn returned_values(returned: &DispatchDemand) -> Option<&DispatchDemand> {
     }
 }
 
-/// Removing one cell leaves either the terminator or more cells of the same signature.
+/// Removing the first cell leaves either the terminator or more cells, all in `elem`.
 fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
     Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
 }
@@ -5049,14 +5216,14 @@ fn list_clause_tails(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
         let Some(cons) = positive.cons else {
             return Descr::none();
         };
-        heads = heads.intersect(cx.descr(&cons.elem));
+        heads = heads.intersect(cx.descr(&cons.head));
         tails = tails.intersect(&cell_tails(cx, cons));
     }
     let cuts: Vec<_> = clause
         .neg
         .iter()
         .filter_map(|sig| sig.cons)
-        .map(|cons| (cx.descr(&cons.elem), cell_tails(cx, cons)))
+        .map(|cons| (cx.descr(&cons.head), cell_tails(cx, cons)))
         .collect();
     let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
     split::project_product(cx, &[&heads, &tails], &cuts, vec![1]).remove(0)
@@ -5103,6 +5270,12 @@ fn meet_of<'a>(mut descrs: impl Iterator<Item = &'a Descr>) -> Option<Cow<'a, De
 /// axis and the projection is every value.
 fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
     list_cons_coordinate(cx, d, |cons| cons.elem, Descr::any)
+}
+
+/// The first cell of a descriptor's non-empty lists, or `None` when it has no
+/// list axis and the projection is every value.
+fn list_head_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+    list_cons_coordinate(cx, d, |cons| cons.head, Descr::any)
 }
 
 /// What a descriptor's non-empty lists end in, or `None` when it has no list
@@ -5885,6 +6058,11 @@ fn runtime_list_sig(
         return Some(sig);
     };
     let elem = runtime_envelope(types, cons.elem, polarity, purpose, bounds);
+    let head = if cons.head == cons.elem {
+        elem
+    } else {
+        runtime_envelope(types, cons.head, polarity, purpose, bounds)
+    };
     // A run-time test never reaches a list's terminator: it reads cells, and
     // a cell holds its tail, not what the tail ends in. So a value that
     // passes is known to end anywhere.
@@ -5893,12 +6071,12 @@ fn runtime_list_sig(
     } else {
         runtime_envelope(types, cons.last, polarity, purpose, bounds)
     };
-    if types.is_empty(&elem) || types.is_empty(&last) {
+    if types.is_empty(&head) || types.is_empty(&elem) || types.is_empty(&last) {
         return sig.empty.then(ListSig::empty);
     }
     Some(ListSig {
         empty: sig.empty,
-        cons: Some(ConsSig { elem, last }),
+        cons: Some(ConsSig { head, elem, last }),
     })
 }
 
@@ -6145,6 +6323,25 @@ fn widen_literals(t: &mut Types, a: Ty) -> Descr {
     widened
 }
 
+fn forget_list_heads(t: &mut Types, a: Ty) -> Descr {
+    let base = t.descr(&a).clone();
+    if base.looks_empty() {
+        return Descr::none();
+    }
+    let mut forgotten = map_recursive_inputs_with(t, base, &mut |t, nested| t.forget_list_heads(&nested));
+    for conj in &mut forgotten.lists {
+        for cons in conj
+            .pos
+            .iter_mut()
+            .chain(conj.neg.iter_mut())
+            .filter_map(|sig| sig.cons.as_mut())
+        {
+            cons.head = cons.elem;
+        }
+    }
+    forgotten
+}
+
 /// Brands erased at every depth. A brand refines the structure held in the
 /// same descriptor, so releasing its slot is the whole erasure.
 fn runtime_reading(t: &mut Types, a: Ty) -> Descr {
@@ -6179,10 +6376,10 @@ fn refine_widen_uncached(t: &mut Types, a: Ty, b: Ty) -> Ty {
         t.descr(&b).as_pure_list(any, terminator),
     ) {
         let cons = match (l.cons, r.cons) {
-            (Some(l), Some(r)) => Some(ConsSig {
-                elem: t.refine_widen(&l.elem, &r.elem),
-                last: t.union(l.last, r.last),
-            }),
+            (Some(l), Some(r)) => Some(ConsSig::homogeneous(
+                t.refine_widen(&l.elem, &r.elem),
+                t.union(l.last, r.last),
+            )),
             (cons, None) | (None, cons) => cons,
         };
         let d = match cons {
@@ -6434,6 +6631,9 @@ mod walker_cost_test;
 
 #[cfg(test)]
 mod map_domains_test;
+
+#[cfg(test)]
+mod list_head_test;
 
 /// One member of a union that travels in lanes: the atom that names it and
 /// its arity, where a bare atom has arity 0.

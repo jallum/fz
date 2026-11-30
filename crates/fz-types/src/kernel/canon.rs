@@ -270,31 +270,52 @@ impl<'a> TyCanon<'a> {
         let Some(denotation) = emptiness::list_denotation(cx, c) else {
             return "none".to_string();
         };
-        let Some(NonEmptyLists { elem, last, minus }) = denotation.non_empty else {
+        let Some(NonEmptyLists {
+            head,
+            elem,
+            last,
+            minus,
+        }) = denotation.non_empty
+        else {
             return "empty_list()".to_string();
         };
-        let head = if denotation.holds_empty {
+        let kind = if denotation.holds_empty {
             "list"
         } else {
             "non_empty_list"
         };
-        let (elem, last) = match c.pos.as_slice() {
+        let (elem, last, first) = match c.pos.as_slice() {
             [ListSig { cons: Some(only), .. }] if c.neg.is_empty() => (
                 self.body(cx, only.elem).to_string(),
                 self.terminator_suffix(cx, cx.descr(&only.last), Some(only.last)),
+                match only.head == only.elem {
+                    true => String::new(),
+                    false => format!("; head {}", self.body(cx, only.head)),
+                },
             ),
             _ => (
                 self.descr_body(cx, &elem, Provenance::Synthesized),
                 self.terminator_suffix(cx, &last, None),
+                self.first_cell_suffix(cx, head.as_ref()),
             ),
         };
-        let mut factors = vec![format!("{head}({elem}{last})")];
+        let mut factors = vec![format!("{kind}({elem}{last}{first})")];
         for cut in &minus {
             let rendered = self.descr_body(cx, &cut.elem, Provenance::Synthesized);
             let last = self.terminator_suffix(cx, &cut.last, None);
-            factors.push(format!("not(non_empty_list({rendered}{last}))"));
+            let first = self.first_cell_suffix(cx, cut.head.as_ref());
+            factors.push(format!("not(non_empty_list({rendered}{last}{first}))"));
         }
         factors.join(" & ")
+    }
+
+    /// A list's first cell as a trailing `; head T`, or nothing for the list
+    /// whose first cell ranges over all of its cells.
+    fn first_cell_suffix(&mut self, cx: TyCtx<'_>, head: Option<&Descr>) -> String {
+        match head {
+            Some(head) => format!("; head {}", self.descr_body(cx, head, Provenance::Synthesized)),
+            None => String::new(),
+        }
     }
 
     /// A list's terminator as the second argument Elixir writes it with, or

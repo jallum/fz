@@ -254,6 +254,19 @@ fn plain_sig<T>(clause: &Conj<T>) -> Option<&T> {
     }
 }
 
+/// Whether `a`'s first cell lies in `b`'s. Two lists whose first cells range
+/// over all their cells are ordered by their cells alone, so no question is
+/// put for them.
+fn heads_within(a: ConsSig, b: ConsSig, subtype: &dyn Fn(&Ty, &Ty) -> bool) -> bool {
+    (a.head == a.elem && b.head == b.elem) || subtype(&a.head, &b.head)
+}
+
+/// The one positive list sig of a clause that carries nothing else and keeps
+/// non-empty lists.
+pub(super) fn plain_cons(clause: &Conj<ListSig>) -> Option<ListSig> {
+    plain_sig(clause).filter(|sig| sig.cons.is_some()).cloned()
+}
+
 /// Every clause's one positive sig, or `None` as soon as a clause carries
 /// anything else.
 pub(super) fn plain_sigs<'a, T>(clauses: impl IntoIterator<Item = &'a Conj<T>>) -> Option<Vec<&'a T>> {
@@ -292,8 +305,8 @@ pub(super) const TUPLES: AxisView<TupleSig> = AxisView {
 };
 pub(super) const LISTS: AxisView<ListSig> = AxisView {
     install: |d, clauses| d.lists = clauses,
-    // A plain list clause has three exact dimensions: whether it admits `[]`,
-    // and its non-empty fragment's element and terminator types.
+    // A plain list clause has four exact dimensions: whether it admits `[]`,
+    // and its non-empty fragment's first-cell, element and terminator types.
     clause_covers: |wider, narrower, sub| {
         factors_are_superset(wider, narrower)
             || match (plain_sig(narrower), plain_sig(wider)) {
@@ -302,7 +315,9 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
                         && match (a.cons, b.cons) {
                             (None, _) => true,
                             (Some(_), None) => false,
-                            (Some(a), Some(b)) => sub(&a.elem, &b.elem) && sub(&a.last, &b.last),
+                            (Some(a), Some(b)) => {
+                                sub(&a.elem, &b.elem) && heads_within(a, b, sub) && sub(&a.last, &b.last)
+                            }
                         }
                 }
                 _ => false,
@@ -315,10 +330,12 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
     // The non-empty shape has no union-of-elements case -- a list whose
     // elements come from `A ∪ B` is in neither `[A]` nor `[B]` -- so only a
     // sibling whose element already contains ours covers any of it, and with
-    // none the shape is not covered. Its terminators, though, may be split
-    // across such siblings (`non_empty_list(int, :a) ∨ non_empty_list(int,
-    // :b)` covers `non_empty_list(int, :a | :b)`); one sibling taking all of
-    // them is proven here, and a split is left to the exact question.
+    // none the shape is not covered. Its first cells and terminators, though,
+    // may be split across such siblings (`non_empty_list(int, :a) ∨
+    // non_empty_list(int, :b)` covers `non_empty_list(int, :a | :b)`, and two
+    // siblings that differ in their first cell cover a list whose first cell
+    // is both); one sibling taking all of them is proven here, and a split is
+    // left to the exact question.
     coverage: |_, clause, siblings, subtype| {
         let Some(ours) = plain_sig(clause) else {
             return Coverage::Unproven;
@@ -337,7 +354,10 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
             .filter_map(|theirs| theirs.cons)
             .filter(|theirs| (subtype)(&ours.elem, &theirs.elem))
             .collect();
-        if wider.iter().any(|theirs| (subtype)(&ours.last, &theirs.last)) {
+        if wider
+            .iter()
+            .any(|theirs| heads_within(ours, *theirs, subtype) && (subtype)(&ours.last, &theirs.last))
+        {
             Coverage::Covered
         } else if wider.is_empty() {
             Coverage::NotCovered
@@ -383,8 +403,8 @@ fn ends_anywhere(cx: TyCtx<'_>, last: Ty) -> bool {
 /// One list clause written from what it DENOTES.
 ///
 /// A clause that keeps non-empty lists becomes ONE positive sig carrying the
-/// fragment's element and terminator types and the `[]` flag, plus one
-/// negative sig per surviving subtraction, each a bare non-empty fragment.
+/// fragment's first-cell, element and terminator types and the `[]` flag, plus
+/// one negative sig per surviving subtraction, each a bare non-empty fragment.
 /// The negatives' own `[]` flags were read into the positive's, so repeating
 /// them would be a second spelling of one fact; a clause that keeps no
 /// non-empty list is `[]` itself.
@@ -394,13 +414,21 @@ fn ends_anywhere(cx: TyCtx<'_>, last: Ty) -> bool {
 /// interner's job, and only the boundary is holding it.
 pub(super) fn list_clause_of(denotation: ListDenotation, intern: &mut dyn FnMut(Descr) -> Ty) -> Conj<ListSig> {
     let ListDenotation { holds_empty, non_empty } = denotation;
-    let Some(NonEmptyLists { elem, last, minus }) = non_empty else {
+    let Some(NonEmptyLists {
+        head,
+        elem,
+        last,
+        minus,
+    }) = non_empty
+    else {
         return Conj::pos_of(ListSig::empty());
     };
+    let elem = intern(elem);
     let positive = ListSig {
         empty: holds_empty,
         cons: Some(ConsSig {
-            elem: intern(elem),
+            head: head.map_or(elem, &mut *intern),
+            elem,
             last: intern(last),
         }),
     };
@@ -408,7 +436,11 @@ pub(super) fn list_clause_of(denotation: ListDenotation, intern: &mut dyn FnMut(
         pos: vec![positive],
         neg: minus
             .into_iter()
-            .map(|cut| ListSig::non_empty(intern(cut.elem), intern(cut.last)))
+            .map(|cut| {
+                let elem = intern(cut.elem);
+                let head = cut.head.map_or(elem, &mut *intern);
+                ListSig::non_empty_headed(head, elem, intern(cut.last))
+            })
             .collect(),
     }
 }

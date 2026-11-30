@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::{ArrowSig, ClosureLit, ListSig, MapDomain, MapField, MapSig, ResourceSig, TupleSig};
+use super::sigs::{ArrowSig, ClosureLit, ConsSig, ListSig, MapDomain, MapField, MapSig, ResourceSig, TupleSig};
 use super::split::{Pieces, clause_pieces, inhabited_pieces};
 use super::{Coord, MapKey, Ty, TyCtx};
 use std::rc::Rc;
@@ -92,36 +92,43 @@ impl Evidence {
 /// What a list clause DENOTES, read off its factors once.
 ///
 /// A `ListSig` denotes `[]` (when `empty`) together with every non-empty list
-/// whose elements all lie in `elem` and whose terminator lies in `last`, so a
-/// whole clause says only two things: does it hold `[]`, and which non-empty
-/// lists does it keep. Everything that reads a list clause -- emptiness here,
-/// the normal form the persistence boundary writes, the canonical rendering --
-/// reads it through this one answer, so none of them can disagree about what a
-/// clause means.
+/// whose first cell lies in `head`, whose cells all lie in `elem` and whose
+/// terminator lies in `last`, so a whole clause says only two things: does it
+/// hold `[]`, and which non-empty lists does it keep. Everything that reads a
+/// list clause -- emptiness here, the normal form the persistence boundary
+/// writes, the canonical rendering -- reads it through this one answer, so
+/// none of them can disagree about what a clause means.
 pub(crate) struct ListDenotation {
     pub(crate) holds_empty: bool,
     /// The non-empty lists the clause keeps, absent when it keeps none.
     pub(crate) non_empty: Option<NonEmptyLists>,
 }
 
-/// Every non-empty list over `elem` ending in `last`, except those that lie
-/// in one of `minus`.
+/// Every non-empty list whose first cell lies in `head`, whose cells lie in
+/// `elem` and which ends in `last`, except those that lie in one of `minus`.
 ///
-/// A subtraction whose elements cover `elem` has already been taken out of
-/// `last`: removing every list over `elem` that ends in `N` is ending
-/// somewhere outside `N`. What is left in `minus` are the subtractions over a
-/// smaller element, each met with `elem` and `last`, which is exact and is
-/// what makes a subtraction that removes nothing recognizable.
+/// `head` is `None` when the first cell ranges over all of `elem`, which is
+/// the homogeneous list and the one spelling of it.
+///
+/// A subtraction whose cells cover `elem` and whose first cell covers `head`
+/// has already been taken out of `last`: removing every such list that ends in
+/// `N` is ending somewhere outside `N`. What is left in `minus` are the
+/// subtractions over a smaller element or a smaller head, each met with the
+/// fragment, which is exact and is what makes a subtraction that removes
+/// nothing recognizable.
 pub(crate) struct NonEmptyLists {
+    pub(crate) head: Option<Descr>,
     pub(crate) elem: Descr,
     pub(crate) last: Descr,
     pub(crate) minus: Vec<ConsCut>,
 }
 
 /// One subtraction from a list clause's non-empty fragment: every non-empty
-/// list over `elem` ending in `last`.
+/// list whose first cell lies in `head` (`None`: anywhere in `elem`), whose
+/// cells lie in `elem` and which ends in `last`.
 #[derive(PartialEq)]
 pub(crate) struct ConsCut {
+    pub(crate) head: Option<Descr>,
     pub(crate) elem: Descr,
     pub(crate) last: Descr,
 }
@@ -137,17 +144,58 @@ pub(super) fn clause_holds_empty(c: &Conj<ListSig>) -> bool {
 }
 
 /// The non-empty fragment the positives keep before any subtraction: the
-/// meet of their elements and the meet of their terminators. `None` when it
-/// is empty, which a positive that holds only `[]` forces.
-fn positive_fragment(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<(Coord, Coord)> {
+/// meet of their heads, of their elements and of their terminators.
+struct Fragment<'a> {
+    /// `None` when the first cell ranges over all of `elem`.
+    head: Option<Cow<'a, Descr>>,
+    elem: Coord,
+    last: Cow<'a, Descr>,
+}
+
+impl Fragment<'_> {
+    /// The set the first cell ranges over.
+    fn head_or_elem<'s>(&'s self, cx: TyCtx<'s>) -> &'s Descr {
+        self.head.as_deref().unwrap_or_else(|| self.elem.descr(cx))
+    }
+}
+
+/// The fragment of a clause's positives, `None` when it is empty, which a
+/// positive that holds only `[]` forces.
+fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<Fragment<'a>> {
+    let mut head = Evidence::Unconstrained;
     let mut elem = Evidence::Unconstrained;
     let mut last = Evidence::Unconstrained;
     for p in &c.pos {
         let cons = p.cons?;
+        if cons.head != cons.elem {
+            head = head.meet(cx, cons.head);
+        }
         elem = elem.meet(cx, cons.elem);
         last = last.meet(cx, cons.last);
     }
-    Some((elem.fragment(Descr::any)?, last.fragment(Descr::any_terminator)?))
+    let elem = elem.fragment(Descr::any)?;
+    let last = last.fragment(Descr::any_terminator)?.into_cow(cx);
+    let head = match head {
+        Evidence::Unconstrained => None,
+        // One positive already keeps its first cell inside its cells, so the
+        // meet with them would only restate it -- and would read a type
+        // variable in both as two atoms with nothing in common.
+        narrowed if c.pos.len() == 1 => {
+            let head = narrowed.fragment(Descr::any)?.into_cow(cx);
+            if head.is_empty(cx) {
+                return None;
+            }
+            Some(head)
+        }
+        narrowed => {
+            let met: Cow<'a, Descr> = Cow::Owned(narrowed.fragment(Descr::any)?.descr(cx).intersect(elem.descr(cx)));
+            if met.is_empty(cx) {
+                return None;
+            }
+            (!elem.descr(cx).diff(&met).is_empty(cx)).then_some(met)
+        }
+    };
+    Some(Fragment { head, elem, last })
 }
 
 /// Raw differences are pure in their operands once both ids are permanent.
@@ -182,21 +230,69 @@ impl ElementDifferences {
     }
 }
 
-/// The terminators left once every subtraction whose elements cover `elem`
-/// has taken its own out, or `None` when none is left.
+/// How much of a fragment a subtraction takes out.
+enum CutReach {
+    /// Every list of the fragment whose terminator lies in the cut's `last`.
+    Covers,
+    /// The cut covers every cell but only some first cells, so it removes a
+    /// rectangle of (first cell, terminator) pairs.
+    Rectangle,
+    /// The cut leaves some cell of `elem` outside it, which a list can hold, so
+    /// it removes only lists that keep to the cut's cells.
+    Smaller,
+}
+
+fn cut_reach(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig) -> CutReach {
+    if !cx.element_differences.is_empty(cx, &fragment.elem, cut.elem) {
+        return CutReach::Smaller;
+    }
+    let covers_head = (fragment.head.is_none() && cut.head == cut.elem)
+        || fragment.head_or_elem(cx).diff(cx.descr(&cut.head)).is_empty(cx);
+    if covers_head {
+        CutReach::Covers
+    } else {
+        CutReach::Rectangle
+    }
+}
+
+/// The terminators left once every subtraction that covers the fragment has
+/// taken its own out, or `None` when no list is left.
 ///
-/// That is the whole emptiness rule. A list escapes a subtraction over a
-/// smaller element by holding one element outside it, and one list can hold
-/// such an element for every such subtraction at once; a subtraction that
-/// covers `elem` it escapes only by ending outside it.
-fn surviving_terminators<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>, elem: &Coord, last: Coord) -> Option<Cow<'a, Descr>> {
-    let mut last = last.into_cow(cx);
-    for cut in c.neg.iter().filter_map(|n| n.cons) {
-        if cx.element_differences.is_empty(cx, elem, cut.elem) {
-            last = Cow::Owned(last.diff(cx.descr(&cut.last)));
+/// A list escapes a subtraction over a smaller element by holding one cell
+/// outside it, and one list can hold such a cell for every such subtraction at
+/// once, so those never empty the fragment. A subtraction that covers every
+/// cell but only some first cells removes a rectangle of (first cell,
+/// terminator) pairs; those rectangles, with the terminators the covering
+/// subtractions left, are the whole of the emptiness question, and it is the
+/// rectangle-union question [`phi_tuple`] answers for tuples.
+fn surviving_terminators<'f>(
+    cx: TyCtx<'_>,
+    cuts: &[(ConsSig, CutReach)],
+    fragment: &'f Fragment<'_>,
+) -> Option<Cow<'f, Descr>> {
+    let mut last = Cow::Borrowed(&*fragment.last);
+    let mut rectangles: Vec<[&Descr; 2]> = Vec::new();
+    for (cut, reach) in cuts {
+        match reach {
+            CutReach::Covers => last = Cow::Owned(last.diff(cx.descr(&cut.last))),
+            CutReach::Rectangle => rectangles.push([cx.descr(&cut.head), cx.descr(&cut.last)]),
+            CutReach::Smaller => {}
         }
     }
-    (!last.is_empty(cx)).then_some(last)
+    if last.is_empty(cx) {
+        return None;
+    }
+    let survives = rectangles.is_empty() || !phi_tuple(cx, &[fragment.head_or_elem(cx), &*last], &rectangles);
+    survives.then_some(last)
+}
+
+/// Each subtraction of a clause with how much of the fragment it takes.
+fn reaches(cx: TyCtx<'_>, c: &Conj<ListSig>, fragment: &Fragment<'_>) -> Vec<(ConsSig, CutReach)> {
+    c.neg
+        .iter()
+        .filter_map(|n| n.cons)
+        .map(|cut| (cut, cut_reach(cx, fragment, cut)))
+        .collect()
 }
 
 /// `None` when the clause denotes nothing.
@@ -208,24 +304,36 @@ pub(crate) fn list_denotation(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<ListDe
             non_empty: None,
         })
     };
-    let Some((elem, last)) = positive_fragment(cx, c) else {
+    let Some(mut fragment) = positive_fragment(cx, c) else {
         return just_empty();
     };
-    let Some(last) = surviving_terminators(cx, c, &elem, last) else {
+    let mut cuts = reaches(cx, c, &fragment);
+    let Some(last) = surviving_terminators(cx, &cuts, &fragment).map(Cow::into_owned) else {
         return just_empty();
     };
-    let elem = elem.into_cow(cx);
+    fragment.last = Cow::Owned(last);
+    if cuts.iter().any(|(_, reach)| matches!(reach, CutReach::Rectangle)) {
+        absorb_whole_cuts(cx, &mut fragment, &cuts);
+        cuts = reaches(cx, c, &fragment);
+    }
     let mut minus: Vec<ConsCut> = Vec::new();
-    for n in c.neg.iter().filter_map(|n| n.cons) {
-        let cut_elem = elem.intersect(cx.descr(&n.elem));
-        if cut_elem.is_empty(cx) || elem.diff(&cut_elem).is_empty(cx) {
+    for (n, reach) in cuts {
+        if matches!(reach, CutReach::Covers) {
             continue;
         }
-        let cut_last = last.intersect(cx.descr(&n.last));
+        let cut_elem = fragment.elem.descr(cx).intersect(cx.descr(&n.elem));
+        if cut_elem.is_empty(cx) {
+            continue;
+        }
+        let cut_last = fragment.last.intersect(cx.descr(&n.last));
         if cut_last.is_empty(cx) {
             continue;
         }
+        let Some(cut_head) = cut_head(cx, &fragment, n, &cut_elem) else {
+            continue;
+        };
         let cut = ConsCut {
+            head: cut_head,
             elem: cut_elem,
             last: cut_last,
         };
@@ -233,14 +341,66 @@ pub(crate) fn list_denotation(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<ListDe
             minus.push(cut);
         }
     }
+    let Fragment { head, elem, last } = fragment;
     Some(ListDenotation {
         holds_empty,
         non_empty: Some(NonEmptyLists {
-            elem: elem.into_owned(),
+            head: head.map(Cow::into_owned),
+            elem: elem.into_cow(cx).into_owned(),
             last: last.into_owned(),
             minus,
         }),
     })
+}
+
+/// Fold into the fragment every subtraction that takes a whole side of it.
+///
+/// A subtraction that covers every cell and every first cell takes its
+/// terminators out of `last`. One that covers every cell and every
+/// terminator takes its first cells out of `head`. Either leaves a fragment
+/// that is again one rectangle, so it is written as one rather than as a
+/// subtraction, and one set has one spelling. Taking one side can make
+/// another subtraction cover a whole side, so this runs until none does.
+fn absorb_whole_cuts(cx: TyCtx<'_>, fragment: &mut Fragment<'_>, cuts: &[(ConsSig, CutReach)]) {
+    loop {
+        let mut moved = false;
+        for (cut, _) in cuts {
+            match cut_reach(cx, fragment, *cut) {
+                CutReach::Covers => {
+                    let rest = fragment.last.diff(cx.descr(&cut.last));
+                    if !fragment.last.is_subtype(cx, &rest) {
+                        fragment.last = Cow::Owned(rest);
+                        moved = true;
+                    }
+                }
+                CutReach::Rectangle
+                    if fragment.last.diff(cx.descr(&cut.last)).is_empty(cx)
+                        && !fragment.head_or_elem(cx).is_disjoint(cx, cx.descr(&cut.head)) =>
+                {
+                    let rest = fragment.head_or_elem(cx).diff(cx.descr(&cut.head));
+                    fragment.head = Some(Cow::Owned(rest));
+                    moved = true;
+                }
+                CutReach::Rectangle | CutReach::Smaller => {}
+            }
+        }
+        if !moved {
+            return;
+        }
+    }
+}
+
+/// The first cells a subtraction takes out of the fragment: `Some(None)` when
+/// it takes them from all of `cut_elem`, and `None` when it takes none.
+fn cut_head(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig, cut_elem: &Descr) -> Option<Option<Descr>> {
+    if fragment.head.is_none() && cut.head == cut.elem {
+        return Some(None);
+    }
+    let met = fragment.head_or_elem(cx).intersect(cx.descr(&cut.head));
+    if met.is_empty(cx) {
+        return None;
+    }
+    Some((!cut_elem.diff(&met).is_empty(cx)).then_some(met))
 }
 
 /// Whether a list clause denotes nothing: it holds no `[]` and no non-empty
@@ -250,10 +410,10 @@ pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
     if clause_holds_empty(c) {
         return false;
     }
-    let Some((elem, last)) = positive_fragment(cx, c) else {
+    let Some(fragment) = positive_fragment(cx, c) else {
         return true;
     };
-    surviving_terminators(cx, c, &elem, last).is_none()
+    surviving_terminators(cx, &reaches(cx, c, &fragment), &fragment).is_none()
 }
 
 pub(crate) fn resource_clause_empty(cx: TyCtx<'_>, c: &Conj<ResourceSig>) -> bool {

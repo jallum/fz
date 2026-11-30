@@ -1,0 +1,18 @@
+#---
+# purpose: "The first cell of :unicode_util.cp is an integer codepoint, so Integer.to_string accepts it on every path"
+# oracle: self
+# oracle.stamp: 73745e0d56ace3f4
+#---
+defmodule Main do
+  def f(rest) do
+    [cp | _] = :unicode_util.cp(rest)
+    cp
+  end
+
+  def main() do
+    IO.puts(Integer.to_string(f([123, 120])))
+    IO.puts(Integer.to_string(f("{x")))
+  end
+end
+
+Main.main()

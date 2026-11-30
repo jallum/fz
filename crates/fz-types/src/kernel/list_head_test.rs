@@ -1,0 +1,200 @@
+//! A proper list keeps its first cell's type apart from the cells after it.
+
+use super::*;
+
+/// `[int, binary...]`: a non-empty list of integers-or-binaries whose first
+/// cell is an integer.
+fn int_headed(t: &mut Types) -> Ty {
+    let int = t.int();
+    let binary = t.str_t();
+    let cells = t.union(int, binary);
+    let rest = t.list(cells);
+    t.cons(int, rest)
+}
+
+fn int_or_binary(t: &mut Types) -> Ty {
+    let int = t.int();
+    let binary = t.str_t();
+    t.union(int, binary)
+}
+
+fn canon_text(t: &Types, ty: Ty) -> String {
+    let labels = |_: ClosureTarget| String::new();
+    TyCanon::new(&labels).render(t, ty).to_string()
+}
+
+#[test]
+fn cons_keeps_the_head_apart_from_the_cells_of_its_tail() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let tail = t.list(binary);
+    let list = t.cons(int, tail);
+
+    assert_eq!(t.list_head_type(&list), int, "the first cell is the head's type");
+    let cells = t.union(int, binary);
+    assert_eq!(
+        t.list_element_type(&list),
+        cells,
+        "every cell lies in head or tail cells"
+    );
+}
+
+#[test]
+fn a_cons_whose_tail_adds_no_cells_is_the_homogeneous_list_under_one_id() {
+    let mut t = Types::new();
+    let int = t.int();
+    let nil = t.empty_list();
+    let list_of_int = t.list(int);
+    let homogeneous = t.non_empty_list(int);
+
+    assert_eq!(t.cons(int, nil), homogeneous);
+    assert_eq!(t.cons(int, list_of_int), homogeneous);
+    assert_eq!(t.list_head_type(&homogeneous), t.list_element_type(&homogeneous));
+}
+
+#[test]
+fn a_homogeneous_list_renders_as_it_always_has_and_a_headed_one_says_its_head() {
+    let mut t = Types::new();
+    let int = t.int();
+    let homogeneous = t.list(int);
+    let headed = int_headed(&mut t);
+
+    assert!(
+        !canon_text(&t, homogeneous).contains("head"),
+        "got {}",
+        canon_text(&t, homogeneous)
+    );
+    assert!(
+        canon_text(&t, headed).contains("; head "),
+        "got {}",
+        canon_text(&t, headed)
+    );
+    assert!(t.display(&headed).contains("head:"), "got {}", t.display(&headed));
+    assert!(
+        !t.display(&homogeneous).contains("head"),
+        "got {}",
+        t.display(&homogeneous)
+    );
+}
+
+#[test]
+fn an_improper_list_keeps_its_head_beside_its_terminator() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let list = t.cons(int, binary);
+
+    assert_eq!(t.list_head_type(&list), int);
+    assert_eq!(t.list_element_type(&list), int);
+    assert_eq!(t.list_terminator_type(&list), binary);
+}
+
+#[test]
+fn meeting_lists_meets_their_heads() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let cells = int_or_binary(&mut t);
+    let headed = int_headed(&mut t);
+    let any_cells = t.non_empty_list(cells);
+    let binary_list = t.non_empty_list(binary);
+
+    assert_eq!(t.intersect(headed, any_cells), headed, "the wider list adds nothing");
+    let tail = t.list(cells);
+    let binary_headed = t.cons(binary, tail);
+    assert!(t.is_disjoint(&headed, &binary_headed), "no list has two first cells");
+    let met = t.intersect(headed, binary_list);
+    assert!(t.is_empty(&met), "a list of binaries has no integer first cell");
+    assert_eq!(t.list_head_type(&headed), int);
+}
+
+#[test]
+fn subtracting_the_integer_headed_lists_leaves_the_binary_headed_ones() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let cells = int_or_binary(&mut t);
+    let tail = t.list(cells);
+    let int_first = t.cons(int, tail);
+    let binary_first = t.cons(binary, tail);
+    let all = t.non_empty_list(cells);
+
+    let rest = t.difference(all, int_first);
+    assert_eq!(
+        rest, binary_first,
+        "what is left is exactly the lists that start with a binary"
+    );
+    assert!(!t.is_subtype(&all, &int_first));
+    assert!(t.is_subtype(&int_first, &all));
+    assert!(t.is_subtype(&rest, &all));
+}
+
+#[test]
+fn a_list_is_empty_when_its_head_leaves_nothing_after_every_cut() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let cells = int_or_binary(&mut t);
+    let tail = t.list(cells);
+    let int_first = t.cons(int, tail);
+    let binary_first = t.cons(binary, tail);
+    let all = t.non_empty_list(cells);
+
+    let one_cut = t.difference(all, int_first);
+    assert!(!t.is_empty(&one_cut));
+    let both_cuts = t.difference(one_cut, binary_first);
+    assert!(
+        t.is_empty(&both_cuts),
+        "the two first-cell cuts cover every non-empty list"
+    );
+}
+
+#[test]
+fn a_cut_that_covers_every_head_but_not_every_terminator_leaves_the_other_terminators() {
+    let mut t = Types::new();
+    let int = t.int();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let ends_a = t.cons(int, a);
+    let ends_either = {
+        let either = t.union(a, b);
+        t.cons(int, either)
+    };
+
+    let rest = t.difference(ends_either, ends_a);
+    assert_eq!(rest, t.cons(int, b));
+}
+
+#[test]
+fn two_lists_that_differ_only_in_their_first_cell_are_one_list_type() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let cells = int_or_binary(&mut t);
+    let tail = t.list(cells);
+    let int_first = t.cons(int, tail);
+    let binary_first = t.cons(binary, tail);
+
+    let joined = t.union(int_first, binary_first);
+    assert_eq!(
+        joined,
+        t.non_empty_list(cells),
+        "the union is the homogeneous list, in its one spelling"
+    );
+
+    let atom = t.atom();
+    let wider = t.union(cells, atom);
+    let wider_tail = t.list(wider);
+    let int_then = t.cons(int, wider_tail);
+    let atom_then = t.cons(atom, wider_tail);
+    let two_heads = t.union(int_then, atom_then);
+    assert_eq!(t.descr(&two_heads).lists.len(), 1, "one clause, not one per first cell");
+    let head = t.list_head_type(&two_heads);
+    assert_eq!(head, t.union(int, atom));
+}
+
+#[test]
+fn a_list_with_a_narrower_head_is_inside_the_homogeneous_list_and_not_the_reverse() {
+    let mut t = Types::new();
+    let cells = int_or_binary(&mut t);
+    let headed = int_headed(&mut t);
+    let homogeneous = t.non_empty_list(cells);
+
+    assert!(t.is_subtype(&headed, &homogeneous));
+    assert!(!t.is_subtype(&homogeneous, &headed));
+}

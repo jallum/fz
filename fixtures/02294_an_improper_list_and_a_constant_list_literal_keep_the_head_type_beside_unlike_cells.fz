@@ -1,0 +1,17 @@
+#---
+# purpose: "An improper list [1 | t] and the constant list literals [1, nil] and [1, \"x\"] give hd the type of their first cell"
+# oracle: self
+# oracle.stamp: 2601be5183f0fabf
+#---
+defmodule Main do
+  def arg(), do: Enum.at(["x", "y"], 0)
+  def f(t), do: [1 | t]
+
+  def main() do
+    IO.puts(Integer.to_string(hd(f(arg()))))
+    IO.puts(Integer.to_string(hd([1, nil])))
+    IO.puts(Integer.to_string(hd([1, "x"])))
+  end
+end
+
+Main.main()

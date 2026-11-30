@@ -43,7 +43,13 @@ impl Descr {
             .iter()
             .flat_map(|c| c.sigs())
             .filter_map(|sig| sig.cons)
-            .flat_map(|cons| [(cons.elem, ChildRole::Value), (cons.last, ChildRole::Value)]);
+            .flat_map(|cons| {
+                // A first cell that ranges over every cell is the cells' own
+                // child, not a second one.
+                let head = (cons.head != cons.elem).then_some((cons.head, ChildRole::Value));
+                head.into_iter()
+                    .chain([(cons.elem, ChildRole::Value), (cons.last, ChildRole::Value)])
+            });
         let resources = self
             .resources
             .iter()
@@ -83,7 +89,14 @@ impl Descr {
         }
         for sig in self.lists.iter_mut().flat_map(|c| c.sigs_mut()) {
             if let Some(cons) = &mut sig.cons {
+                let ranges_over_cells = cons.head == cons.elem;
+                if !ranges_over_cells {
+                    cons.head = f(cons.head, ChildRole::Value);
+                }
                 cons.elem = f(cons.elem, ChildRole::Value);
+                if ranges_over_cells {
+                    cons.head = cons.elem;
+                }
                 cons.last = f(cons.last, ChildRole::Value);
             }
         }

@@ -2166,6 +2166,7 @@ fn runtime_demand_of_dispatch(demand: &DispatchDemand, proven_arity: Option<usiz
         | DispatchDemand::Class
         | DispatchDemand::Whole
         | DispatchDemand::ListShape(_)
+        | DispatchDemand::ListCells(_)
         | DispatchDemand::MapValues(_) => RuntimeDemand::whole(),
     }
 }

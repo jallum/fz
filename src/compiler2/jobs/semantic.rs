@@ -3913,16 +3913,9 @@ fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
             world.types_mut().tuple(&items)
         }
         LiteralTerm::List(items) => {
-            let mut items = items.iter();
-            let Some(first) = items.next() else {
-                return world.types_mut().empty_list();
-            };
-            let mut elem_ty = literal_term_ty(world, first);
-            for item in items {
-                let item_ty = literal_term_ty(world, item);
-                elem_ty = world.types_mut().union(elem_ty, item_ty);
-            }
-            world.types_mut().non_empty_list(elem_ty)
+            let items: Vec<Ty> = items.iter().map(|item| literal_term_ty(world, item)).collect();
+            let end = world.types_mut().empty_list();
+            cells_ty(world, &items, end)
         }
         LiteralTerm::Map(entries) => {
             let mut written = Vec::with_capacity(entries.len());
@@ -3967,21 +3960,35 @@ fn literal_ty(world: &mut World, literal: &GroundValue) -> Ty {
     }
 }
 
-/// `[a, b | t]` is `cons(a ∪ b, t)`, and with no `| t` the tail is `[]`.
+/// `[a, b | t]` is `cons(a, cons(b, t))`, and with no `| t` the tail is `[]`.
 fn list_ty(world: &mut World, values: &SemanticValues, items: &[ValueId], tail: Option<ValueId>) -> Option<Ty> {
     let tail_ty = match tail {
         Some(tail) => value_ty(values, tail)?,
         None => world.types_mut().empty_list(),
     };
+    let items = items
+        .iter()
+        .map(|item| value_ty(values, *item))
+        .collect::<Option<Vec<_>>>()?;
+    Some(cells_ty(world, &items, tail_ty))
+}
+
+/// The list of cells typed `items` ending in `tail`: the first cell keeps its
+/// own type and the cells after it are the union of theirs. The cells after
+/// the first are all one `cons`, so a literal of n items interns two list
+/// types, not n.
+fn cells_ty(world: &mut World, items: &[Ty], tail: Ty) -> Ty {
     let Some((first, rest)) = items.split_first() else {
-        return Some(tail_ty);
+        return tail;
     };
-    let mut elem_ty = value_ty(values, *first)?;
-    for item in rest {
-        let item_ty = value_ty(values, *item)?;
-        elem_ty = world.types_mut().union(elem_ty, item_ty);
-    }
-    Some(world.types_mut().cons(elem_ty, tail_ty))
+    let Some((second, others)) = rest.split_first() else {
+        return world.types_mut().cons(*first, tail);
+    };
+    let after = others
+        .iter()
+        .fold(*second, |acc, item| world.types_mut().union(acc, *item));
+    let after = world.types_mut().cons(after, tail);
+    world.types_mut().cons(*first, after)
 }
 
 /// What a map literal's entry says when its key is not an atom or integer

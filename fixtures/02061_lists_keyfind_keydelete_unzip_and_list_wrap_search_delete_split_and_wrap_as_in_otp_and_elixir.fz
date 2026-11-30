@@ -1,7 +1,7 @@
 #---
 # purpose: ":lists.keyfind/3 returns the first tuple whose Nth element equals the key and false otherwise, skipping elements that are not wide enough tuples, :lists.keydelete/3 drops only the first such tuple, and :lists.unzip/1 splits a list of pairs, with the same bad-argument failures as OTP, and List.wrap/1 leaves a list alone, turns nil into [] and wraps anything else, on all three paths"
 # oracle: self
-# oracle.stamp: 5df72da241c3f4db
+# oracle.stamp: a97790f9b0c9222b
 #---
 defmodule Main do
   # `x`, typed as one of the kinds of value a call may be given, so the call
@@ -53,7 +53,7 @@ defmodule Main do
     IO.inspect(:lists.keydelete(:z, 1, pairs), label: "no match")
     IO.inspect(:lists.keydelete(:a, 1, []), label: "empty list")
     IO.inspect(:lists.keydelete(:a, 3, pairs), label: "position beyond the tuple size")
-    IO.inspect(:lists.keydelete(:a, 1, [1, {:a}, {:a, 1}, {:a, 2}]), label: "non-tuples skipped")
+    IO.inspect(:lists.keydelete(:a, 1, pairs([1, {:a}, {:a, 1}, {:a, 2}])), label: "non-tuples skipped")
     rescued("delete zero position", fn -> :lists.keydelete(:a, v(0), pairs) end)
     rescued("delete non-list", fn -> :lists.keydelete(:a, 1, pairs(:x)) end)
 

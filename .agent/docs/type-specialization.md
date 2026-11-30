@@ -40,9 +40,11 @@ hands the clause its values, and native and the interpreter enter the clause
 without a runtime test (`ExecutableDispatch::asks_anything`). Any other trimmed
 plan is the executable's dispatch graph.
 
-List head/tail observations are positional, while `ListSig` element types are
-homogeneous. The calculator may select an already-correlated list alternative
-whose projected element is proved inside or outside a region, but an ambiguous
+List head/tail observations are positional. A `ListSig` keeps the type of the
+first cell (`head`) apart from the type of every cell (`elem`), so the head
+projection reads `Types::list_head_type`; the second cell and beyond share
+`elem`. The calculator may select an already-correlated list alternative
+whose projected head is proved inside or outside a region, but an ambiguous
 head never narrows the whole list element type. Thus observing one head cannot
 silently constrain a later element.
 
@@ -520,6 +522,11 @@ ancestors already has into a back edge to that ancestor. The answer is a
 recursive type: `build(n) = {n, build(n - 1)}` returns `μR. :start | {int, R}`,
 and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
 
+- The iterates are compared with every list's first cell ranged over its cells
+  (`Types::forget_list_heads`): a head kept apart is a second channel a climb
+  never closes. A fold is made over the cells alone. An iterate that is
+  recursive, or that grew only in its heads, is kept without heads whether or
+  not a fold fires; any other type keeps its heads.
 - A node's HEAD is its constructor kind. A tuple's head is its arity plus at
   most one atom tag: a clause whose first slot is a finite set of atoms yields one
   head per atom, any other first slot yields the untagged head of that arity. A

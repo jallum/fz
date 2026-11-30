@@ -108,17 +108,18 @@ fn a_projection_around_a_cycle_asks_about_the_whole_slot() {
     assert_eq!(solve(&graph, pong), DispatchDemand::Whole);
 }
 
-/// A recursion over a list's tail keeps the list's shape: the lift does not
-/// deepen, so the demand stays as precise as the callee's.
+/// A recursion over a list's tail reads every cell: the lift does not
+/// deepen, so the demand stays as precise as the callee's, and it covers the cells.
 #[test]
 fn a_recursion_down_a_list_keeps_its_demand() {
     let walk = function(1);
     let shape = DispatchDemand::ListShape(Box::new(DispatchDemand::Class));
+    let cells = DispatchDemand::ListCells(Box::new(DispatchDemand::Class));
     let graph = BTreeMap::from([(
         walk,
-        node(shape.clone(), vec![edge(walk, vec![DemandPathStep::ListTail], vec![])]),
+        node(shape, vec![edge(walk, vec![DemandPathStep::ListTail], vec![])]),
     )]);
-    assert_eq!(solve(&graph, walk), shape);
+    assert_eq!(solve(&graph, walk), cells);
 }
 
 /// A projection forwarded to a callee that is not part of a cycle is lifted

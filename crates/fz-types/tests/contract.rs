@@ -150,3 +150,24 @@ fn a_canonical_arrow_preserves_which_map_field_shares_its_result_variable() {
     assert_eq!(expected, canonical(99, true, true));
     assert_ne!(expected, canonical(99, true, false));
 }
+
+#[test]
+fn a_subtracted_first_cell_removes_only_its_own_head_not_the_cells_after_it() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let z = types.atom_lit("z");
+    let either = types.union(a, b);
+    let proper = types.list(either);
+    let ends = types.union(proper, z);
+    let any_first = types.cons(either, ends);
+    let starts_with_a = types.cons(a, proper);
+    let rest = types.difference(any_first, starts_with_a);
+    let tail = types.list_tail_type(&rest);
+    let expected = types.list_tail_type(&any_first);
+    assert!(
+        types.is_equivalent(&tail, &expected),
+        "`[b]` ends in `[]` and `[b | :z]` ends in `:z`: only the first cell decides membership, so \
+         every tail of a list that starts with `:b` survives"
+    );
+}

@@ -62,7 +62,7 @@ fn list_sigs(t: &mut Types) -> Vec<ListSig> {
         .flat_map(|cons| {
             [true, false].map(|empty| ListSig {
                 empty,
-                cons: cons.map(|(elem, last)| ConsSig { elem, last }),
+                cons: cons.map(|(elem, last)| ConsSig::homogeneous(elem, last)),
             })
         })
         .collect()

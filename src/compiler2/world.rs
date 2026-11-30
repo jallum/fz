@@ -1280,6 +1280,7 @@ impl World {
             // A closure nested inside itself folds as it does in the key, so
             // the rows under one key cannot grow a tower the key has cut.
             self.types.address_inputs(&mut normalized);
+            self.forget_list_heads_the_key_forgot(&activation, &mut normalized);
             self.types.fold_self_nested_closures_in_inputs(&mut normalized);
             self.fold_clashes_against_standing_row(&activation, &mut normalized);
             // Each contribution stays one correlated row (fz-9i4.7.10.2):
@@ -1296,6 +1297,20 @@ impl World {
             }
         }
         next
+    }
+
+    /// A column whose key keeps no list's first cell apart from its cells
+    /// carries no first cell apart either: the activation's body reads only
+    /// what its key tells apart, and a first cell the key cannot tell from
+    /// the cells would otherwise specialise the body's first iteration into
+    /// activations of its own before the evidence merges.
+    fn forget_list_heads_the_key_forgot(&mut self, activation: &ActivationKey, columns: &mut [Ty]) {
+        let keyed = self.types.arrow_params(&activation.arrow).to_vec();
+        for (column, key) in columns.iter_mut().zip(keyed) {
+            if self.types.forget_list_heads(&key) == key {
+                *column = self.types.forget_list_heads(column);
+            }
+        }
     }
 
     /// What each column admitted where the caller passed it: the columns as

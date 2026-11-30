@@ -1,0 +1,24 @@
+#---
+# purpose: "hd of a value that is either a list whose head type is narrower than its cells or [] answers the head of the list and raises ArgumentError on []"
+# oracle: self
+# oracle.stamp: 454267f44899f7f8
+#---
+defmodule Main do
+  def pick(n) do
+    if n == 0, do: [1, "x"], else: []
+  end
+
+  def refused(f) do
+    f.()
+  rescue
+    e in ArgumentError -> e.message
+  end
+
+  def main() do
+    IO.puts(Integer.to_string(hd(pick(0))))
+    IO.inspect(refused(fn -> hd(pick(1)) end))
+    IO.inspect(refused(fn -> Integer.to_string(hd(pick(1))) end))
+  end
+end
+
+Main.main()

@@ -214,16 +214,21 @@ tests the difference for emptiness under its own recursive assumptions.
 
 Then, still before the sort, the LIST NORMAL FORM (`emptiness::list_denotation`,
 `crates/fz-types/src/kernel/axis.rs`). A `ListSig` denotes `[]` (when `empty`) together with every
-non-empty list over `elem` that ends in `last` (a `ConsSig`), so a list clause
+non-empty list whose first cell lies in `head`, whose cells all lie in `elem` and
+that ends in `last` (a `ConsSig { head, elem, last }`, `head ⊆ elem`), so a list clause
 says exactly two things: does it hold `[]`, and which non-empty lists does it
 keep. A list type carries its terminator, as in Elixir's `descr.ex`: a proper
 list ends in `[]`, so `list(T)` is `[] ∨ non_empty_list(T, [])`, and `[1 | 2]`
 ends in `2`. `Types::cons(h, t)` is the type of `[h | t]`: always non-empty,
-improper when `t` may be a non-list. For one homogeneous signature over `E`
-ending in `L`, the first cell pairs a head in `E` with a tail in
+improper when `t` may be a non-list. A list whose first cell is the whole of `elem`
+(`head == elem`, the same `Ty`) is the homogeneous list and has the id and
+canonical form it has without a head; `[1, :a]` is the only shape that keeps its
+head apart, and `Types::list_head_type` reads it. Clauses that differ only in
+`head` merge into one clause over the union of the heads. For one signature over
+`E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so its tail is coordinate 1
 of the tuple split above at arity two: each subtracted signature is a
-rectangle (its elements, its tail set), and the surviving tails are the
+rectangle (its head set, its tail set), and the surviving tails are the
 second coordinate of the pieces. The projection joins the surviving tails
 across clauses. For example, removing
 both uniform families from proper lists over `:a | :b` leaves lists containing
