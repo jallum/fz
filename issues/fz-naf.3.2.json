@@ -7,9 +7,15 @@
   "id": "fz-naf.3.2",
   "labels": [],
   "parent": "fz-naf.3",
+  "comments": [
+    {
+      "text": "One recursive question is avoidable on a two-tag witness. Growing int × int × Tree next to atom × (int|float) × Tree re-walks the identical settled Tree payload solely to prove it inhabited. Carrying its handle to TyCtx::coordinate_empty changes recursive questions from one to zero while accepting the same growth. Scratch patch is against the 71de72135 replay; apply on top of the baseline attachment to fz-naf.9, in place of the optimized patch.",
+      "timestamp": "2026-11-30T23:53:30Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Carry settled coordinate inhabitation through tuple widening",
   "type": "task",
-  "updated_at": "2026-11-30T23:51:09Z"
+  "updated_at": "2026-11-30T23:53:30Z"
 }
