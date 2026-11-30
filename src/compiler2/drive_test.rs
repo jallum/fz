@@ -10651,6 +10651,34 @@ fn a_receive_matcher_reads_its_process_from_the_pinned_register() {
     );
 }
 
+/// A tuple field read out of a value of unknown type is held as the word and
+/// kind the tuple stores. An atom is its stored word, so the field is that
+/// atom exactly when the kind is an atom's and the words are the same: two
+/// compares, with no call.
+#[test]
+fn a_stored_field_is_compared_with_an_atom_in_place() {
+    let clif = lowered_clif_text(concat!(
+        "defmodule P do\n",
+        "  def pick(msg) do\n",
+        "    case msg do\n",
+        "      {:other, n} -> n\n",
+        "      _ -> 0\n",
+        "    end\n",
+        "  end\n",
+        "end\n",
+        "def main() do\n",
+        "  send(self(), {String.to_atom(\"other\"), String.length(\"abc\")})\n",
+        "  P.pick(receive do x -> x end)\n",
+        "end\n",
+    ));
+    for import in ["fz_value_eq_ref", "fz_value_eq_raw_const", "fz_value_eq_widening_ref"] {
+        assert!(
+            !clif.contains(import),
+            "a stored field is compared with an atom without `{import}`:\n{clif}"
+        );
+    }
+}
+
 /// Only two known atoms are compared in place: two lists the program makes
 /// from text still ask the runtime, for equality and for order.
 #[test]
