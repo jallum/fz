@@ -568,26 +568,6 @@ impl JsonlBackend {
                     );
                 },
             );
-        let deferral_backend = Rc::clone(&backend);
-        telemetry.attach_raw_event2::<crate::compiler2::pull::ProductKey, crate::compiler2::pull::ProductDeferral, _>(
-            &["fz", "compiler2", "pull", "drive", "deferred"],
-            move |name, span_id, parent_span_id, product, deferral| {
-                let scope = match deferral.scope {
-                    crate::compiler2::ProductScope::Root(root) => format!("root {}", root.as_u32()),
-                    crate::compiler2::ProductScope::Program => "program".to_string(),
-                };
-                deferral_backend.handle_raw_event(
-                    name,
-                    span_id,
-                    parent_span_id,
-                    crate::metadata! {
-                        product: crate::telemetry::opaque(product),
-                        scope: scope,
-                        depth: deferral.depth,
-                    },
-                );
-            },
-        );
         telemetry.attach_raw_event3::<
             crate::compiler2::pull::ProductKey,
             crate::compiler2::pull::ProductKey,
@@ -770,21 +750,11 @@ impl JsonlBackend {
             &["fz", "compiler2", "work_graph", "dependencies_moved"],
             "step",
         );
-        let quiesced_backend = Rc::clone(backend);
-        telemetry.attach_raw_event2::<
-            fz_engine::AppliedStep<crate::compiler2::Job, crate::compiler2::DependencyKey>,
-            usize,
-            _,
-        >(
+        Self::install_raw_value::<fz_engine::AppliedStep<crate::compiler2::Job, crate::compiler2::DependencyKey>>(
+            telemetry,
+            backend,
             &["fz", "compiler2", "work_graph", "quiesced"],
-            move |name, span_id, parent_span_id, step, depth| {
-                quiesced_backend.handle_raw_event(
-                    name,
-                    span_id,
-                    parent_span_id,
-                    crate::metadata! { step: crate::telemetry::opaque(step), depth: *depth },
-                );
-            },
+            "step",
         );
         Self::install_raw_value::<std::time::Duration>(
             telemetry,
@@ -1364,7 +1334,6 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "pull", "product", "evaluated"]
             | ["fz", "compiler2", "pull", "product", "validation"]
             | ["fz", "compiler2", "pull", "drive", "finished"]
-            | ["fz", "compiler2", "pull", "drive", "deferred"]
             | ["fz", "compiler2", "pull", "product", "copublished"]
             | ["fz", "compiler2", "pull", "recursive_group", "published"]
             | ["fz", "compiler2", "backend_request", ..]
@@ -1381,6 +1350,7 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "return_type", "defined"]
             | ["fz", "compiler2", "activation_analysis", "defined"]
             | ["fz", "compiler2", "callsite", "defined"]
+            | ["fz", "compiler2", "drive"]
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
             | ["fz", "compiler2", "job"]

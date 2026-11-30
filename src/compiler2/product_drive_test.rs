@@ -896,7 +896,7 @@ fn compiler_retains_exact_root_products_across_requests_and_releases_them_on_ret
 }
 
 #[test]
-fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hit() {
+fn one_drive_partitions_every_work_ledger_counter_across_sessions() {
     let tel = ConfiguredTelemetry::new();
     let evaluated = std::rc::Rc::new(std::cell::RefCell::new(Vec::<ProductKey>::new()));
     let observed_evaluated = std::rc::Rc::clone(&evaluated);
@@ -911,7 +911,7 @@ fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hi
         move |_, _, _, session| {
             observed
                 .borrow_mut()
-                .push((session.root(), session.producer_pokes(), session.work_ledger().ran));
+                .push((session.root(), session.producer_pokes(), session.work_ledger()));
         },
     );
     let mut compiler = Compiler2::new(tel);
@@ -954,11 +954,11 @@ fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hi
             .all(|key| !matches!(key, ProductKey::NativeProgram(native_root) if macro_roots.contains(native_root))),
         "typed product telemetry must show that macro roots never evaluate NativeProgram",
     );
-    let mut cold_work = WorkStartTally::default();
+    let mut cold_work = crate::compiler2::work_start::WorkLedger::default();
     for (_, _, work) in finished.borrow().iter().copied() {
         cold_work.add(work);
     }
-    assert_eq!(cold_work, compiler.world().work_start_tally());
+    assert_eq!(cold_work, compiler.world().work_ledger());
 
     compiler.run_root_interp(root).expect("unchanged nested-macro request");
     let finished = finished.borrow();
@@ -967,7 +967,7 @@ fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hi
     assert!(
         unchanged
             .iter()
-            .all(|(_, pokes, work)| { *pokes == 0 && *work == WorkStartTally::default() })
+            .all(|(_, pokes, work)| { *pokes == 0 && *work == crate::compiler2::work_start::WorkLedger::default() })
     );
 }
 
@@ -2088,6 +2088,7 @@ fn string_error_end_to_end_fact_wait_budget_exceeded_on_a_real_drive() {
     let result = super::super::product_drive::drive_root_backend_product_with_budgets::<_, String>(
         &mut world,
         &tel,
+        &mut Default::default(),
         root,
         super::super::product_drive::PRODUCT_DRIVE_BUDGET,
         0,
@@ -2110,9 +2111,9 @@ fn one_product_prerequisite_set_emits_one_quiescence_step_with_both_readiness_ch
     let tel = ConfiguredTelemetry::new();
     let steps = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let observed = std::rc::Rc::clone(&steps);
-    tel.attach_raw_event2::<fz_engine::AppliedStep<Job, DependencyKey>, usize, _>(
+    tel.attach_raw_event1::<fz_engine::AppliedStep<Job, DependencyKey>, _>(
         &["fz", "compiler2", "work_graph", "quiesced"],
-        move |_, _, _, step, _| observed.borrow_mut().push(step.clone()),
+        move |_, _, _, step| observed.borrow_mut().push(step.clone()),
     );
     let mut world = World::new();
     let root = RootId::for_test(88);
@@ -2160,13 +2161,27 @@ fn one_product_prerequisite_set_emits_one_quiescence_step_with_both_readiness_ch
     assert!(!world.fact_is_settled(&right));
 
     let mut driver = super::super::pull::ProductDriver::new(&tel, root);
-    super::super::product_drive::drive_product_fact_waits::<_, String>(
+    super::super::product_drive::drive_root_product_with::<_, String>(
         &mut world,
         &tel,
-        root,
+        ProductScope::Root(root),
+        ProductKey::RootBackendProduct(root),
         &mut driver,
-        &[FactUse::settled(left.clone()), FactUse::settled(right.clone())],
-        super::super::product_drive::PRODUCT_DRIVE_BUDGET,
+        None,
+        10,
+        10,
+        |world, _, _| {
+            let waits = [&left, &right]
+                .into_iter()
+                .filter(|fact| !world.fact_is_settled(fact))
+                .map(|fact| PullWait::Fact(FactUse::settled(fact.clone())))
+                .collect::<Vec<_>>();
+            if waits.is_empty() {
+                PullOutcome::Produced(ProductValue::Unit)
+            } else {
+                PullOutcome::Waiting(waits)
+            }
+        },
     )
     .expect("the locally clean prerequisite cycle should settle at the drain");
 
@@ -2193,6 +2208,7 @@ fn fatal_error_end_to_end_fact_wait_budget_exceeded_on_a_real_drive() {
     let result = super::super::product_drive::drive_root_backend_product_with_budgets::<_, FatalError>(
         &mut world,
         &tel,
+        &mut Default::default(),
         root,
         super::super::product_drive::PRODUCT_DRIVE_BUDGET,
         0,
@@ -2227,6 +2243,7 @@ fn string_error_end_to_end_request_budget_exhausted_on_a_real_drive() {
     let result = super::super::product_drive::drive_root_backend_product_with_budgets::<_, String>(
         &mut world,
         &tel,
+        &mut Default::default(),
         root,
         3,
         super::super::product_drive::PRODUCT_DRIVE_BUDGET,
@@ -2266,16 +2283,25 @@ fn every_drive_reports_the_requests_it_spent() {
     let (mut world, root) = add1_world(&tel);
     root_of_drive.set(root);
 
+    let mut sessions = Default::default();
     let exhausted = super::super::product_drive::drive_root_backend_product_with_budgets::<_, String>(
         &mut world,
         &tel,
+        &mut sessions,
         root,
         3,
         super::super::product_drive::PRODUCT_DRIVE_BUDGET,
     );
     assert!(exhausted.is_err());
-    let settled = super::super::product_drive::drive_root_backend_product::<_, String>(&mut world, &tel, root);
-    assert!(settled.is_ok());
+    let settled = super::super::product_drive::drive_root_backend_product_with_budgets::<_, String>(
+        &mut world,
+        &tel,
+        &mut sessions,
+        root,
+        super::PRODUCT_DRIVE_BUDGET,
+        super::PRODUCT_DRIVE_BUDGET,
+    );
+    assert!(settled.is_ok(), "{:?}", settled.err());
 
     let drives = drives.borrow();
     let budget = super::super::product_drive::PRODUCT_DRIVE_BUDGET;
@@ -2404,6 +2430,7 @@ fn fatal_error_end_to_end_request_budget_exhausted_on_a_real_drive() {
     let result = super::super::product_drive::drive_root_backend_product_with_budgets::<_, FatalError>(
         &mut world,
         &tel,
+        &mut Default::default(),
         root,
         3,
         super::super::product_drive::PRODUCT_DRIVE_BUDGET,
@@ -3003,13 +3030,7 @@ mod wait_frame_tests {
         ) -> Self {
             panic!("unexpected job failure")
         }
-        fn no_ready_producer<T: crate::telemetry::Telemetry>(
-            _: &mut World,
-            _: &T,
-            _: Option<&mut crate::compiler2::pull::ProductSessions>,
-            _: ProductScope,
-            _: &FactUse<FactKey>,
-        ) -> Self {
+        fn no_ready_producer(_: ProductScope, _: &FactUse<FactKey>) -> Self {
             panic!("unexpected missing producer")
         }
         fn fact_wait_budget_exceeded<T: crate::telemetry::Telemetry>(
@@ -3544,13 +3565,7 @@ mod wait_frame_tests {
             PRODUCT_DRIVE_BUDGET,
             |_, _, _| PullOutcome::Waiting(waits.clone()),
         );
-        let expected = <String as ProductDriveError>::no_ready_producer(
-            &mut world,
-            &tel,
-            None,
-            ProductScope::Root(root),
-            &expected_fact,
-        );
+        let expected = <String as ProductDriveError>::no_ready_producer(ProductScope::Root(root), &expected_fact);
         assert_eq!(
             result,
             Err(expected),
@@ -3832,6 +3847,12 @@ fn an_update_of_a_known_struct_replaces_slots_and_any_other_update_finds_its_key
 fn a_producer_demanded_again_that_changes_nothing_moves_no_fact() {
     use crate::compiler2::WorkStartReason;
     let tel = ConfiguredTelemetry::new();
+    let movements = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let observed = std::rc::Rc::clone(&movements);
+    tel.attach_raw_event2::<World, super::super::JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| observed.set(observed.get() + completion.step.movements.len()),
+    );
     let mut world = World::new();
     let code = super::super::SourceOwner::for_test(0);
     let left = FactKey::CodeIndexed(code);
@@ -3869,13 +3890,13 @@ fn a_producer_demanded_again_that_changes_nothing_moves_no_fact() {
     publish_left(&mut world, vec![left.clone()]);
     publish_right(&mut world);
     while world.work_graph.pop().map(|(job, _)| job).is_some() {}
-    let concluded = world.fact_movements();
+    let concluded = movements.get();
 
     let pokes = world.demand_fact_producer(&right, WorkStartReason::BlockedWaiterExpansion);
     assert_eq!(pokes, 0, "a settled producer is not started again");
     assert!(world.pop_runnable(&tel).is_none());
     assert_eq!(
-        world.fact_movements(),
+        movements.get(),
         concluded,
         "re-demanding a settled producer moves nothing"
     );
@@ -3883,7 +3904,7 @@ fn a_producer_demanded_again_that_changes_nothing_moves_no_fact() {
     publish_left(&mut world, vec![]);
     publish_right(&mut world);
     assert_eq!(
-        world.fact_movements(),
+        movements.get(),
         concluded,
         "producers that republish the same answers move nothing"
     );
@@ -3899,17 +3920,17 @@ fn a_producer_demanded_again_that_changes_nothing_moves_no_fact() {
         )
     };
     blocked(&mut world);
-    let first_block = world.fact_movements();
+    let first_block = movements.get();
     assert_eq!(first_block, concluded + 1, "concluding blocked reopens the claim once");
     blocked(&mut world);
     assert_eq!(
-        world.fact_movements(),
+        movements.get(),
         first_block,
         "concluding blocked on the same missing fact again moves nothing"
     );
 
     publish_left(&mut world, vec![left.clone()]);
-    assert!(world.fact_movements() > first_block, "a content movement is counted");
+    assert!(movements.get() > first_block, "a content movement is counted");
 }
 
 /// A map whose type fixes every key and value holds no lanes at run time. A

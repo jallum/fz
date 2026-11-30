@@ -1,10 +1,4 @@
-//! Quiescence is a property of the whole drive stack. A drive nested beneath
-//! another can still be moved by the frame beneath it, so only the outermost
-//! drain may settle a waiting fact as unknown; a nested drive that runs dry
-//! unwinds, leaves its request standing, and is served again. These tests read
-//! the `--log-telemetry` stream of real compiles: `work_graph.quiesced` carries
-//! the drive-stack depth of the drain that arbitrated, and `pull.drive.deferred`
-//! names each drive that unwound instead.
+//! Observe whole-build scheduling through the public compiler trace.
 
 use std::fs::{File, read_dir};
 use std::io::{BufRead, BufReader};
@@ -15,15 +9,16 @@ mod support;
 use support::ScratchPath;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures");
+const FIXTURE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures");
 
-/// Fixtures whose compile defers at least one nested drive.
-const FIXTURES_THAT_DEFER: [&str; 7] = ["00592", "00593", "00708", "00870", "00871", "00877", "00882"];
-const DEFEXCEPTION: &str = "00882";
+/// Includes both directions of the macro and schema dependency.
+const FIXTURES: [&str; 9] = [
+    "00592", "00593", "00708", "00870", "00871", "00877", "00882", "01148", "01312",
+];
 
 fn fixture_source(number: &str) -> PathBuf {
     let prefix = format!("{number}_");
-    read_dir(FIXTURES)
+    read_dir(FIXTURE_DIR)
         .expect("list fixtures")
         .map(|entry| entry.expect("fixture entry").path())
         .find(|path| {
@@ -68,51 +63,76 @@ fn named<'a>(events: &'a [serde_json::Value], suffix: &[&str]) -> Vec<&'a serde_
         .collect()
 }
 
-fn depth_of(event: &serde_json::Value) -> u64 {
-    event["metadata"]["depth"]
-        .as_u64()
-        .expect("event carries a stack depth")
-}
-
-/// A drain with another drive beneath it never arbitrates: every
-/// `work_graph.quiesced` of these compiles comes from the outermost drive, and
-/// the compiles do arbitrate there, so the rule is not vacuously met.
 #[test]
-fn no_fact_is_settled_by_a_drain_beneath_another_drive() {
-    for number in FIXTURES_THAT_DEFER {
+fn every_quiescence_step_belongs_to_the_one_drive_that_services_the_build() {
+    for number in FIXTURES {
         let events = compile_events(number);
-        let depths = named(&events, &["work_graph", "quiesced"])
+        let starts = named(&events, &["drive"])
             .into_iter()
-            .map(depth_of)
+            .filter(|e| e["kind"] == "span_start")
             .collect::<Vec<_>>();
-        assert!(depths.contains(&1), "fixture {number} never arbitrated");
+        assert_eq!(starts.len(), 1, "drive starts in fixture {number}");
+        let steps = named(&events, &["work_graph", "quiesced"]);
+        assert!(!steps.is_empty(), "fixture {number} must need settlement");
         assert!(
-            depths.iter().all(|depth| *depth <= 1),
-            "fixture {number}: a drain settled facts with drives nested beneath one another, at depths {depths:?}"
+            steps.iter().all(|e| e["span_id"] == starts[0]["span_id"]),
+            "an arbiter ran outside the drive in fixture {number}"
         );
+        assert_eq!(named(&events, &["pull", "drive", "finished"]).len(), 1);
     }
 }
 
-/// Compiling `defexception` unwinds a nested drive exactly this many times. A
-/// deferral is a request served again, so the count is the price of the rule on
-/// this program: a rise means more nested drives ran dry, a fall means fewer.
 #[test]
-fn defexception_defers_exactly_these_drives() {
-    let events = compile_events(DEFEXCEPTION);
-    let deferred = named(&events, &["pull", "drive", "deferred"]);
-    assert_eq!(deferred.len(), 3);
-}
-
-/// Only a drive with another drive beneath it defers, and each deferral names
-/// the drive's scope and product.
-#[test]
-fn a_deferral_names_its_scope_and_product_and_is_nested() {
-    let events = compile_events(DEFEXCEPTION);
-    let deferred = named(&events, &["pull", "drive", "deferred"]);
-    assert!(!deferred.is_empty(), "the compile deferred nothing");
-    for event in deferred {
-        assert!(event["metadata"]["product"]["kind"].is_string(), "no product: {event}");
-        assert!(event["metadata"]["scope"].is_string(), "no scope: {event}");
-        assert!(depth_of(event) > 1, "a drive with nothing beneath it deferred: {event}");
-    }
+fn building_a_macro_that_calls_a_helper_runs_one_product_drive() {
+    let source = ScratchPath::new("one_drive", ".fz");
+    let trace = ScratchPath::new("one_drive", ".jsonl");
+    let executable = ScratchPath::new("one_drive", ".exe");
+    std::fs::write(&*source, "defp value(), do: 1\ndefmacro m(), do: value()\nm()\n").unwrap();
+    let build = Command::new(FZ2_BIN)
+        .arg("--log-telemetry")
+        .arg(&*trace)
+        .arg("build")
+        .arg(&*source)
+        .arg("-o")
+        .arg(&*executable)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    let events = read_events(&trace);
+    assert_eq!(named(&events, &["pull", "drive", "finished"]).len(), 1);
+    let macro_id = &named(&events, &["canon", "function"])
+        .into_iter()
+        .find(|e| e["metadata"]["canon"] == "m/0")
+        .expect("the program compiles m/0")["metadata"]["function_id"];
+    let evaluations = named(&events, &["pull", "product", "evaluated"])
+        .into_iter()
+        .filter(|e| {
+            let p = &e["metadata"]["product"];
+            p["kind"] == "materialized_executable" && &p["function_id"] == macro_id
+        })
+        .collect::<Vec<_>>();
+    let first = evaluations.first().expect("the macro needs a materialized body");
+    let next = evaluations.get(1).expect("the waiting macro body resumes");
+    let position = |event: &serde_json::Value| events.iter().position(|e| std::ptr::eq(e, event)).unwrap();
+    let entry = &first["metadata"]["product"];
+    assert!(
+        first["metadata"]["outcome"]["wait_kinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k == "ReturnType")
+    );
+    assert!(
+        events[position(first) + 1..position(next)]
+            .iter()
+            .any(|e| e["metadata"]["step"]["movements"]
+                .as_array()
+                .is_some_and(|moves| moves.iter().any(|m| m["kind"] == "ReturnType"
+                    && m["root_id"] == entry["root_id"]
+                    && &m["function_id"] == macro_id
+                    && m["arrow"] == entry["arrow"]
+                    && m["settled"] == true))),
+        "the macro body was requested again before its return settled"
+    );
+    assert!(Command::new(&*executable).status().unwrap().success());
 }

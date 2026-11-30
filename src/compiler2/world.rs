@@ -979,12 +979,6 @@ impl World {
         self.work_graph.work_ledger()
     }
 
-    /// How many fact changes have been reported so far. Two readings that
-    /// differ say that some fact moved between them.
-    pub(crate) fn fact_movements(&self) -> u64 {
-        self.work_graph.fact_movements()
-    }
-
     pub(crate) fn clear_unresolved_diagnostics(&mut self) {
         self.reported_unresolved.clear();
     }
@@ -4695,6 +4689,13 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
     /// outcome (the push drive's `DriveOutcome::Unresolved`) does not need
     /// to call `unresolved_waits` a second time.
     pub(crate) fn report_unresolved_waits(&mut self) -> Vec<UnresolvedWait<Job, DependencyKey>> {
+        self.report_unresolved_waits_with(|_| Vec::new())
+    }
+
+    pub(crate) fn report_unresolved_waits_with(
+        &mut self,
+        product_waits: impl Fn(&ProductScope) -> Vec<FactKey>,
+    ) -> Vec<UnresolvedWait<Job, DependencyKey>> {
         let waits = self.world.unresolved_waits();
         let fact_waits = waits
             .iter()
@@ -4705,23 +4706,9 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
                 })
             })
             .collect::<Vec<_>>();
-        let cycle = self.definition_cycle(&waits);
+        let cycle = WaitForGraph::new(&waits, |fact| self.world.fact_producer(fact), product_waits).definition_cycle();
         self.emit_unresolved_diagnostics(&fact_waits, cycle.as_ref());
         waits
-    }
-
-    fn definition_cycle(&self, waits: &[UnresolvedWait<Job, DependencyKey>]) -> Option<DefinitionCycle> {
-        let sessions = self.product_sessions.as_deref();
-        WaitForGraph::new(
-            waits,
-            |fact| self.world.fact_producer(fact),
-            |scope| {
-                sessions
-                    .map(|sessions| sessions.deferred_waits_of(scope))
-                    .unwrap_or_default()
-            },
-        )
-        .definition_cycle()
     }
 
     pub(crate) fn emit_warning_once(&mut self, diagnostic: Diagnostic) {

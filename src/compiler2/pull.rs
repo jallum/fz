@@ -635,10 +635,7 @@ pub struct ProductValidation {
     pub ordering_comparisons: u64,
 }
 
-/// What one `drive_root_product_with` call spent. `requests` counts the loop
-/// turns charged against `budget`; a turn that hands a program-scoped key to
-/// its own session is charged here but emits no `pull.product.requested` of its
-/// own, so a drive's request events can be fewer than its `requests`.
+/// Every product pull performed for the target, across all retained scopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProductDriveReport {
     pub requests: u64,
@@ -648,21 +645,6 @@ pub struct ProductDriveReport {
 impl ProductDriveReport {
     pub(super) fn report(&self, tel: &impl Telemetry, key: &ProductKey) {
         tel.raw_event2(&["fz", "compiler2", "pull", "drive", "finished"], key, self);
-    }
-}
-
-/// A drive that ran dry beneath another drive and unwound with its request
-/// standing. `scope` is the scope the drive was in and `depth` how many drives
-/// were on the stack, itself included; the standalone drive counts as one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProductDeferral {
-    pub scope: ProductScope,
-    pub depth: usize,
-}
-
-impl ProductDeferral {
-    pub(super) fn report(&self, tel: &impl Telemetry, key: &ProductKey) {
-        tel.raw_event2(&["fz", "compiler2", "pull", "drive", "deferred"], key, self);
     }
 }
 
@@ -1647,10 +1629,6 @@ impl PullSession {
         self.ledger = WorkLedger::default();
     }
 
-    fn finish_activation(&mut self, ledger: WorkLedger) {
-        self.ledger = ledger;
-    }
-
     pub fn record_producer_pokes(&mut self, count: u64) {
         self.producer_pokes += count;
     }
@@ -1691,25 +1669,14 @@ pub(crate) struct ProductSessions {
     scopes_by_fact: HashMap<FactKey, HashSet<ProductScope>>,
     active_scopes: HashMap<ProductScope, ActiveRootProduct>,
     work_start_cursor: WorkLedger,
-    active_work_starts: Vec<WorkStartOwner>,
     pending_requests: fz_engine::Agenda<ProductAddress, ()>,
     requested: HashSet<ProductAddress>,
-    /// What each drive that deferred was waiting on, and how deep the stack
-    /// was when it did, in the order they deferred. Dropped when the drive
-    /// starts again.
-    deferred_waits: IndexMap<ProductScope, (usize, Vec<FactUse<FactKey>>)>,
 }
 
 #[derive(Debug, Default)]
 struct ActiveRootProduct {
     movements: HashMap<FactKey, FactState>,
     parked_requests: Vec<ProductAddress>,
-}
-
-#[derive(Debug)]
-enum WorkStartOwner {
-    StandaloneDrive,
-    Scope(ProductScope, Box<WorkLedger>),
 }
 
 impl ProductSessions {
@@ -1760,35 +1727,15 @@ impl ProductSessions {
         None
     }
 
-    /// How many drives are on the stack right now, the one asking included:
-    /// the standalone drive, when one runs, and every product drive.
-    pub(crate) fn drive_depth(&self) -> usize {
-        self.active_work_starts.len()
-    }
-
-    /// A drive that ended deferred leaves the facts it was waiting on for the
-    /// outermost drain to arbitrate on its behalf, until it is driven again.
-    pub(crate) fn defer_waits<'a>(&mut self, scope: ProductScope, facts: impl Iterator<Item = &'a FactUse<FactKey>>) {
-        let depth = self.drive_depth();
-        self.deferred_waits.insert(scope, (depth, facts.cloned().collect()));
-    }
-
-    /// The facts the drive of `scope` was waiting on when it deferred.
-    pub(crate) fn deferred_waits_of(&self, scope: &ProductScope) -> Vec<FactKey> {
-        self.deferred_waits
-            .get(scope)
-            .into_iter()
-            .flat_map(|(_, facts)| facts.iter().map(|fact| fact.fact().clone()))
-            .collect()
-    }
-
-    /// The waits of the deepest deferred drives, in the order they deferred.
-    pub(crate) fn innermost_deferred_waits(&self) -> impl Iterator<Item = &FactUse<FactKey>> {
-        let deepest = self.deferred_waits.values().map(|(depth, _)| *depth).max();
-        self.deferred_waits
-            .values()
-            .filter(move |(depth, _)| Some(*depth) == deepest)
-            .flat_map(|(_, facts)| facts)
+    pub(crate) fn traversal_invalidated(
+        &self,
+        scope: ProductScope,
+        tel: &impl Telemetry,
+        types: &super::types::Types,
+    ) -> bool {
+        let mut session = self.sessions[&scope].borrow_mut();
+        session.reconcile_fact_movements(tel, types);
+        session.memo.canceled_wait_frame.is_some()
     }
 
     pub(crate) fn retry_request(&mut self, address: ProductAddress) {
@@ -1894,50 +1841,11 @@ impl ProductSessions {
         }
     }
 
-    pub(crate) fn begin_standalone_drive(&mut self, work_starts: WorkLedger) {
-        assert!(
-            self.active_work_starts.is_empty() && self.active_scopes.is_empty(),
-            "a standalone drive cannot begin inside a product session activation"
-        );
-        let _ = self.take_work_start_delta(work_starts);
-        self.active_work_starts.push(WorkStartOwner::StandaloneDrive);
-    }
-
-    pub(crate) fn finish_standalone_drive(&mut self, work_starts: WorkLedger) {
-        let _ = self.take_work_start_delta(work_starts);
-        match self.active_work_starts.pop() {
-            Some(WorkStartOwner::StandaloneDrive) => {}
-            Some(WorkStartOwner::Scope(..)) => panic!("a product session activation outlived its standalone drive"),
-            None => panic!("finishing a standalone drive that never began"),
-        }
-        assert!(
-            self.active_scopes.is_empty(),
-            "a product session activation outlived its standalone drive"
-        );
-    }
-
-    /// Whether `scope`'s session is on the stack of drives right now.
-    pub(crate) fn is_driving(&self, scope: ProductScope) -> bool {
-        self.active_scopes.contains_key(&scope)
-    }
-
-    pub(crate) fn take(&mut self, scope: ProductScope, work_starts: WorkLedger) -> (Rc<RefCell<PullSession>>, bool) {
+    pub(crate) fn take(&mut self, scope: ProductScope) -> (Rc<RefCell<PullSession>>, bool) {
         assert!(
             self.active_scopes.insert(scope, ActiveRootProduct::default()).is_none(),
             "one product session cannot be driven recursively"
         );
-        self.deferred_waits.shift_remove(&scope);
-        let delta = self.take_work_start_delta(work_starts);
-        let initial = match self.active_work_starts.last_mut() {
-            Some(WorkStartOwner::StandaloneDrive) => WorkLedger::default(),
-            Some(WorkStartOwner::Scope(_, outer)) => {
-                outer.add(delta);
-                WorkLedger::default()
-            }
-            None => delta,
-        };
-        self.active_work_starts
-            .push(WorkStartOwner::Scope(scope, Box::new(initial)));
         let retained = self.sessions.contains_key(&scope);
         let session = Rc::clone(
             self.sessions
@@ -1948,32 +1856,15 @@ impl ProductSessions {
         (session, retained)
     }
 
-    pub(crate) fn finish_activation(
-        &mut self,
-        scope: ProductScope,
-        session: &mut PullSession,
-        work_starts: WorkLedger,
-    ) {
-        let delta = self.take_work_start_delta(work_starts);
-        let (active_scope, mut tally) = match self.active_work_starts.pop() {
-            Some(WorkStartOwner::Scope(active_scope, tally)) => (active_scope, *tally),
-            Some(WorkStartOwner::StandaloneDrive) => {
-                panic!("finishing a product session without an active work tally")
-            }
-            None => panic!("finishing a product session without an active work tally"),
-        };
-        assert_eq!(
-            active_scope, scope,
-            "product session activations must finish in stack order"
-        );
-        tally.add(delta);
-        session.finish_activation(tally);
-    }
-
-    fn take_work_start_delta(&mut self, current: WorkLedger) -> WorkLedger {
-        let delta = current.delta_since(self.work_start_cursor);
+    /// Account for work since the last selection. Standalone work has no session.
+    pub(crate) fn account_work<T: Telemetry>(&mut self, owner: Option<&mut ProductDriver<'_, T>>, current: WorkLedger) {
+        if let Some(owner) = owner {
+            owner
+                .session_mut()
+                .ledger
+                .add(current.delta_since(self.work_start_cursor));
+        }
         self.work_start_cursor = current;
-        delta
     }
 
     pub(crate) fn sync_subscriptions(&mut self, scope: ProductScope, session: &mut PullSession) {

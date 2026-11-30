@@ -33,11 +33,9 @@
 //! (`enqueued` -> `started`): a fresh capture has different timings and may
 //! not tie.
 //!
-//! Compiling the script is itself a measurement. One drive of the product
-//! stack spends at most `PRODUCT_DRIVE_BUDGET` requests, and a compile runs
-//! several drives; the ceilings below bound the script's compile by the numbers
-//! `pull.drive.finished`, `pull.product.requested` and `work_graph.applied`
-//! report.
+//! Compiling the script is itself a measurement. All of its roots and
+//! schemas share a single drive. The ceilings below bound its request
+//! count, derivations and reads.
 
 use std::fs::{File, create_dir, read_dir, read_to_string, write};
 use std::io::{BufRead, BufReader};
@@ -175,7 +173,7 @@ fn build_links_the_distiller_that_prints_as_elixir_does() {
 /// What a compile's telemetry says it spent on the product stack.
 #[derive(Debug, PartialEq, Eq)]
 struct CompileSpend {
-    /// Every `pull.product.requested`, over all drives.
+    /// Every `pull.product.requested` in the build.
     requests: u64,
     /// `requests` of each `pull.drive.finished`, in drive order.
     drives: Vec<u64>,
@@ -183,12 +181,6 @@ struct CompileSpend {
     derivations: u64,
     /// Every read those derivations handed the World, counted per derivation.
     reads_handed: u64,
-}
-
-impl CompileSpend {
-    fn largest_drive(&self) -> u64 {
-        self.drives.iter().copied().max().unwrap_or(0)
-    }
 }
 
 const REQUESTED_LINE: &str = r#"{"name":["fz","compiler2","pull","product","requested"]"#;
@@ -227,12 +219,10 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
 /// in flight moves it. Each is develop's measured value when the moves were last
 /// folded in. A change that moves the spend records the move in a file of its
 /// own under `CEILING_MOVES`, so changes in flight never edit the same lines.
-const CEILINGS: [(&str, u64); 5] = [
+const CEILINGS: [(&str, u64); 3] = [
     // The drive `PRODUCT_DRIVE_BUDGET` (50,000) bounds: its headroom is the margin
     // before the compile stops with a budget error.
-    ("largest drive requests", 11_438),
     ("total requests", 11_559),
-    ("drives", 25),
     ("derivations", 18_943),
     // A reach job reads the edge fact of every node in its cone, so each of its
     // runs hands one read per node.
@@ -339,13 +329,12 @@ fn the_distiller_compiles_inside_its_ceilings() {
     let spend = read_compile_spend(trace);
     assert_prints_expected(&stdout, "fz2 interp --log-telemetry");
 
-    let measured = [
-        spend.largest_drive(),
-        spend.requests,
-        spend.drives.len() as u64,
-        spend.derivations,
-        spend.reads_handed,
-    ];
+    assert_eq!(
+        spend.drives,
+        [spend.requests],
+        "one drive accounts for every product request"
+    );
+    let measured = [spend.requests, spend.derivations, spend.reads_handed];
     let moves = read_ceiling_moves(Path::new(CEILING_MOVES));
     let mut overshoots = Vec::new();
     for ((part, base), value) in CEILINGS.into_iter().zip(measured) {
@@ -381,7 +370,7 @@ fn ceiling_moves_dir(files: &[(&str, &str)]) -> ScratchPath {
 fn moves_from_changes_in_flight_add_to_the_base() {
     let dir = ceiling_moves_dir(&[
         ("fz-a.moves", "# a rise the user accepted\nderivations +2\n"),
-        ("fz-b.moves", "derivations -1\ndrives +1\n"),
+        ("fz-b.moves", "derivations -1\ntotal requests +1\n"),
         ("README.md", "derivations +1000\n"),
     ]);
     let moves = read_ceiling_moves(&dir);
@@ -389,15 +378,14 @@ fn moves_from_changes_in_flight_add_to_the_base() {
         ceiling_of("derivations", 100, &moves),
         (101, "100 +2 fz-a -1 fz-b".to_string())
     );
-    assert_eq!(ceiling_of("drives", 25, &moves), (26, "25 +1 fz-b".to_string()));
+    assert_eq!(ceiling_of("total requests", 25, &moves), (26, "25 +1 fz-b".to_string()));
     assert_eq!(ceiling_of("reads handed", 7, &moves), (7, "7".to_string()));
 }
 
-/// A move must name a ceiling that exists, so a misspelt part fails loudly
-/// instead of moving nothing.
+/// Each build has one drive. A ceiling adjustment cannot allow a second.
 #[test]
 #[should_panic(expected = "which is not a ceiling")]
-fn a_move_of_a_part_that_is_not_a_ceiling_is_refused() {
-    let dir = ceiling_moves_dir(&[("fz-c.moves", "derivation +5\n")]);
+fn a_move_cannot_raise_the_number_of_drives_allowed() {
+    let dir = ceiling_moves_dir(&[("fz-c.moves", "drives +1\n")]);
     read_ceiling_moves(&dir);
 }

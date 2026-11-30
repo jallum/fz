@@ -101,43 +101,20 @@ payload construction, and no session id is minted.
 The public reader still decodes historical ordinary `product.copublished`
 records; current producers do not emit them.
 
-**Drive spend** — `pull.drive.finished` fires once when a `drive_root_product_with`
-call ends, whether the product settled or the drive failed. It carries the root
-`product` the drive was asked for, `requests` (the loop turns charged against the
-budget) and `budget` (`PRODUCT_DRIVE_BUDGET` outside tests). The budget bounds one
-drive, not a compile: a compile runs several drives, each with its own budget, so
-`pull.product.requested` summed over a trace says how much the compile asked for
-and the largest `requests` says how close any drive came to stopping. A turn that
-hands a program-scoped key to the program session is charged to the drive that
-made it but emits no `pull.product.requested`, so `requests` can exceed that
-drive's request events. `tests/distill_telemetry_test.rs` holds compiling
-`tools/distill-telemetry.exs` under ceilings: the largest drive, the total, the
-drive count, and the `derivations` and `reads_handed` its `work_graph.applied`
-events sum to. A part's ceiling is its `CEILINGS` base plus the
-delta every `tests/distill_telemetry/ceiling_moves/<ticket>.moves` file records
-for it, one file per change, so changes in flight never edit the same line. A
-measured value at or under its ceiling passes, and the test prints every
-measured value beside its ceiling's breakdown. A rise past a ceiling fails,
-naming the part, the overshoot and the breakdown, and is investigated before a
-`.moves` file records it; a fall may record a negative delta. Folding sums the
-files into `CEILINGS` and deletes them.
+**Drive spend.** The public `fz.compiler2.drive` span covers the fact jobs,
+macro requests, shared schema requests and root product for one compilation
+request. `pull.drive.finished` reports its requested product, the number of
+producer pulls (including memo hits), and its product budget. Each
+`pull.product.requested` accounts for one such pull. The distiller compile
+test measures these events and the derivations and reads that job completions
+report. Its ceilings combine the checked-in bases with each ticket's measured
+delta in `tests/distill_telemetry/ceiling_moves`.
 
 Fixture `01868_a_cycle_of_functions_entered_with_many_argument_shapes_compiles_in_budget`
 pins the request count of a 33-function cycle entered from 33 call sites with
 `# assert.metric.pull.product.requested`, so a rise in the cost per
 (function, entry) pair fails there before any program reaches the budget. The pin is exact:
 a change that lowers the count lowers the pin with it.
-
-**Deferred drives** — `pull.drive.deferred` fires when a drive that has another
-drive beneath it runs dry with its product still waiting and unwinds, its
-request standing, instead of settling facts as unknown (only the outermost
-drive arbitrates; see `.agent/docs/fact-engine.md`). It carries the `product`
-the drive was asked for, its `scope` (`program` or `root N`) and the stack
-`depth`, the deferred drive included and the standalone drive counted as one,
-always above one. The drive's own
-`pull.drive.finished` still fires. Each deferral is a request served again, so
-the count is the price of the rule on a program; `tests/whole_stack_quiescence_test.rs`
-pins it for fixture 00882.
 
 **Retained product validation** — `pull.product.validation` reports the
 product and `work`. `vertex_visits` counts dirty nodes entered into complete

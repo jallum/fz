@@ -57,14 +57,10 @@ and artifact emission.
   `LoweredBody(add)` costs one hash lookup, never a walk over every job in
   flight.
 - **`Scheduler`** — owns the agenda, facts, and deps, and applies job completions.
-- **`ExecutionContext::drive_until`** — split-borrows semantic state and
-  telemetry, then pops a job, runs it, applies its effects, and repeats.
-  `drive_standalone(world, telemetry, sessions, timeout)` and
-  `drain_pending_for(timeout)` are its entry points. The first runs the bare
-  drive and registers it as the bottom frame of the drive stack, so no bare
-  drive starts uncounted; `Compiler::drive()` and the test-only `drive()` both
-  go through it. The second runs only already-queued work, without expanding
-  standing demand (see *The drive loop*).
+- **`product_drive::agenda::run`** — runs queued jobs, advances product
+  traversals and settles exact fact waits. `Compiler::drive()` enters with
+  queued work. A backend or native build enters with its requested root
+  product and uses the same loop for all work the build discovers.
 
 ## Jobs are rules; effects are their contract
 
@@ -782,57 +778,28 @@ served to a body: `JobCompletion::derivations` and `reads_handed` are 0 and
 carrying the job and its `reason` (`orphaned_lambda` or
 `unclaimed_activation`).
 
-This is the shape of `ExecutionContext::drive_until`, simplified; the real loop
-can exit early on a caller-supplied deadline (`DriveOutcome::TimedOut`) or an
-unproducible product (`DriveOutcome::DependencyFailed`).
+### One drive per build
 
-When `pop_runnable` returns nothing the loop is at a drain, and
-`ExecutionContext::drain(also_settled)` is the one answer to "what work is
-left?". It first serves the product requests completions queued
-(`serve_requests`; see *Product pulls for artifacts*) -- a request queued
-behind a job that parked on its gates is only observable here, once the agenda
-is empty. A request for a scope that is already active is parked, not served:
-one session is driven at most once at a time, and the parked request is
-released when that scope's drive ends. The serve loop sets aside every drive
-that defers (below) and queues it again once the loop has served everything
-else, so a drive nested in one request is never handed another's. A serve pass
-is `Served` when a product finished or a fact moved
-(`FactTable::movements`) during it, and `Silent` otherwise.
+`product_drive::agenda::run` owns job execution, product selection and
+quiescence for a standalone drive or a backend/native root request. A retained
+root first applies queued source edits. A newly submitted root starts with its
+entry product. Each product pull uses the memo for its scope. Macro roots use
+their own backend sessions and schemas use the shared program session.
 
-Quiescence is a property of the whole drive stack, which is the standalone
-drive (`Compiler2::drive`), when one runs, and every product drive above it
-(`ProductSessions::drive_depth`). A drive with another drive beneath it can
-still be moved by that frame -- the bare drive's serve loop can serve queued
-requests too -- so a drain at a stack depth above one arbitrates nothing and returns `Drained::Deferred`. The product fact-wait
-pump that gets `Deferred` still demands its own waited fact's producer and
-runs a job if it yields one; with none, it records the facts it waits on
-(`ProductSessions::defer_waits`) and its drive ends as `Driven::Deferred`, the
-request still standing. A rooted drive that was waiting on a program-scoped
-product drives it again after draining itself, so it defers in turn unless it
-is the outermost. A rooted drive that needs a program-scoped product while
-the program session is itself mid-drive (it is being served from a drain
-beneath that drive) defers too, since the program session answers one
-question at a time (`ProductSessions::is_driving`; fixture `01312`). A deferred request set aside by the bare drive's serve loop
-is queued again when that pass ends, and the bare drain arbitrates once the
-pass moved nothing. Each deferral emits `pull.drive.deferred`.
+`Traversal` holds the current product, its wait frames and the index of the
+next fact prerequisite. When a macro needs a helper's settled return, its
+traversal can run a ready job or demand the fact's producer. If it is still
+blocked, the session is released and the drive keeps the traversal. It can now
+serve another root or schema. The cursor becomes runnable when the fact reaches
+the requested readiness, the external product settles, or an observation in
+the memo invalidates its wait frames. Resuming continues at that cursor.
 
-Only the drain of the outermost drive arbitrates: the blocked waiters' own
-settled questions plus `also_settled`, with the facts recorded by the deepest
-deferred drives asked first and in place of `also_settled`, flushed as one set
-of readiness steps whose movements are published to the product sessions. The
-arbitration's `work_graph.quiesced` event carries the stack depth, always at
-most one: the bare drain arbitrates at one, and a product drive with no
-standalone drive beneath it arbitrates at one. A drain returns `Drained::Served`, `Drained::Moved`,
-`Drained::Silent` or `Drained::Deferred`; `Served` and `Moved` send the loop
-back around, `Silent` ends it. With no sessions, or no drive running, the depth is zero.
-When arbitration moves nothing, the drain also starts the dead waiters above
-(`World::start_dead_waiters`) and returns `Moved` if it started any; it starts
-no demand. `drive_until` calls `drain(&[])`; `drain_pending_for` calls `serve_requests`,
-the request half alone, and leaves quiescent questions indexed. The product
-fact-wait pump pops with `pop_runnable`, calls `drain` with its prerequisite
-set, and only on `Silent` or `Deferred` demands the waited fact's producer and
-pops once more; on `Silent` with no job to pop the wait has no producer and
-the compile fails, on `Deferred` the drive unwinds.
+When jobs and product requests run dry, the drive asks the work graph about
+the jobs' standing waits and the settled facts awaited by its traversals.
+Readiness movement is published on `work_graph.quiesced`. A terminal stall
+uses the traversals' fact waits to connect a waiting module definition through
+its macro product to the blocked producer. A completed or failed request
+unregisters the frames it owns and restores its retained sessions.
 
 A need starts its producer the moment it is recorded, not when the agenda
 happens to run dry. `World::demand_recorded_needs` is the one call site,
@@ -845,7 +812,7 @@ subscriptions carry every later revision from there). `pop_runnable` demands
 again for a job it pops before that job's own gates have landed
 (`park_on_gates`), and the product pull's fact-wait loop demands its own
 waits the same way. There is no drain-time sweep left that walks standing
-demand on a timer; when the agenda drains, `drain` serves queued requests and
+demand on a timer; when the agenda drains, the drive serves queued requests and
 `settle_quiescent_waits` only arbitrates facts that are already quiescent over quiesced ground — it starts
 nothing. Demanding a blocked job starts nothing either: its own standing waits
 wake it, and every wait it stands on demanded its producer when it was
@@ -887,8 +854,8 @@ Before that, the report looks for a module definition that waits on itself
 a macro its body invokes and everything that macro's compiled program needs,
 can call into that module. `WaitForGraph` joins three records: the stalled
 waits, the job that produces each fact (`World::fact_producer`), and the facts
-each deferred product drive is waiting on
-(`ProductSessions::deferred_waits_of`). A path from `DefineModule(M)` back to
+each suspended product traversal is waiting on
+(the traversal’s current wait frame). A path from `DefineModule(M)` back to
 itself is a definition cycle. The report names it once, in Elixir's words:
 ``function `M.f/a` is undefined (function not available)``, at the call into `M`,
 with a note naming the macro being expanded. Every other wait whose producer
@@ -1567,8 +1534,9 @@ Retained sessions remain reachable while active. Short checked borrows end
 before scheduler execution, so a nested macro root can read the same product
 state authority without copying it or recursively borrowing an active drive.
 Session activation identities persist across requests, while product request
-ids advance. Each activation owns its work-start delta; nested roots and
-standalone drives have separate balanced accounting boundaries.
+ids advance. Before switching to a queued product and when finishing a selection, the drive
+charges the change in the scheduler’s work ledger to the session it was serving.
+Standalone intervals advance the cursor without charging a product session.
 
 RootBackendProduct owns an Rc<BackendProgram>. ProductMemo retains the existing
 allocation and generation when its answer reproduces equal. NativeProgram and
