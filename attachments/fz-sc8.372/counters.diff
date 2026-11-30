@@ -1,0 +1,144 @@
+diff --git a/src/compiler2/jobs/semantic.rs b/src/compiler2/jobs/semantic.rs
+index eb794f098..c48dc926e 100644
+--- a/src/compiler2/jobs/semantic.rs
++++ b/src/compiler2/jobs/semantic.rs
+@@ -3812,6 +3812,14 @@ fn list_ty(world: &mut World, values: &SemanticValues, items: &[ValueId], tail:
+         Some(tail) => value_ty(values, tail)?,
+         None => world.types_mut().empty_list(),
+     };
++    {
++        use crate::compiler2::types::s351c as c;
++        let n = items.len() as u64;
++        c::bump(7); c::add(8, n); c::max(9, n);
++        if n >= 2 { c::bump(10); }
++        if tail.is_some() { c::bump(11); }
++        match n { 0 => {}, 1 => c::bump(15), 2 => c::bump(16), 3..=9 => c::bump(17), 10..=99 => c::bump(18), _ => c::bump(19) }
++    }
+     let Some((first, rest)) = items.split_first() else {
+         return Some(tail_ty);
+     };
+diff --git a/src/compiler2/types/clash.rs b/src/compiler2/types/clash.rs
+index 0f9b6a5e6..1540b523f 100644
+--- a/src/compiler2/types/clash.rs
++++ b/src/compiler2/types/clash.rs
+@@ -405,12 +405,19 @@ impl Types {
+     /// slot clashes. Each fold that fires is noted for
+     /// [`Types::take_clash_folds`].
+     pub(crate) fn clash_fold(&mut self, old: Ty, new: Ty) -> Option<Ty> {
++        super::s351c::bump(12);
+         if old == new || !self.descr(&old).has_constructors() || !self.descr(&new).has_constructors() {
+             return None;
+         }
+         if self.is_empty(&old) || self.is_empty(&new) || self.is_subtype(&new, &old) {
+             return None;
+         }
++        {
++            super::s351c::bump(21);
++            let has = |t: &Self, ty: &Ty| t.descr(ty).lists.iter().any(|c| c.pos.iter().any(|sg| sg.cons.is_some()));
++            if has(self, &old) || has(self, &new) { super::s351c::bump(22); }
++            if self.descr(&old).lists != self.descr(&new).lists { super::s351c::bump(24); }
++        }
+         let empty = self.empty_list();
+         let mut walk = Walk {
+             types: self,
+@@ -430,6 +437,8 @@ impl Types {
+         if folded == new {
+             return None;
+         }
++        super::s351c::bump(13);
++        { let has = |t: &Self, ty: &Ty| t.descr(ty).lists.iter().any(|c| c.pos.iter().any(|sg| sg.cons.is_some())); if has(self, &old) || has(self, &new) { super::s351c::bump(23); } }
+         self.clash_folds.extend(folds);
+         Some(folded)
+     }
+diff --git a/src/compiler2/types/mod.rs b/src/compiler2/types/mod.rs
+index 251bc33bb..af2eee73d 100644
+--- a/src/compiler2/types/mod.rs
++++ b/src/compiler2/types/mod.rs
+@@ -553,6 +553,18 @@ impl TypeInterner {
+         {
+             self.work.inserted += 1;
+         }
++        {
++            s351c::register();
++            s351c::bump(0);
++            let d = &self.arena[raw];
++            if !d.lists.is_empty() { s351c::bump(1); }
++            if d.lists.iter().any(|c| c.pos.iter().any(|sg| sg.cons.is_some())) { s351c::bump(2); }
++            for c in &d.lists { for sg in &c.pos { if let Some(cn) = sg.cons {
++                let mut set = s351c::SIGS.lock().unwrap();
++                if set.insert((cn.elem.0, cn.last.0)) { s351c::bump(20); }
++                if set.len() > 0 {} 
++            } } }
++        }
+         ty
+     }
+ 
+@@ -1800,8 +1812,19 @@ impl Types {
+         self.core.empty_list
+     }
+ 
++    fn s351c_note_cons(&mut self, result_elem: Ty, tail: Ty) {
++        s351c::bump(3);
++        let has = self.descr(&tail).lists.iter().any(|c| c.pos.iter().any(|sg| sg.cons.is_some()));
++        if has {
++            s351c::bump(4);
++            let te = self.list_element_type(&tail);
++            if te == result_elem { s351c::bump(6) } else { s351c::bump(5) }
++        }
++    }
++
+     /// Every proper list over `elem`, `[]` included.
+     pub fn list(&mut self, elem: Ty) -> Ty {
++        s351c::bump(14);
+         if elem == self.core.none {
+             return self.core.empty_list;
+         }
+@@ -1823,6 +1846,7 @@ impl Types {
+     /// terminator is built through it.
+     pub fn cons(&mut self, head: Ty, tail: Ty) -> Ty {
+         let (elem, last) = self.fold_tail(head, tail);
++        self.s351c_note_cons(elem, tail);
+         if self.is_empty(&elem) || self.is_empty(&last) {
+             return self.core.none;
+         }
+@@ -1834,6 +1858,7 @@ impl Types {
+     /// added to `tail`.
+     pub fn possibly_empty_cons(&mut self, elem: Ty, tail: Ty) -> Ty {
+         let (elem, last) = self.fold_tail(elem, tail);
++        self.s351c_note_cons(elem, tail);
+         if self.is_empty(&elem) || self.is_empty(&last) {
+             return self.core.empty_list;
+         }
+@@ -6254,3 +6279,32 @@ mod walker_cost_test;
+ 
+ #[cfg(test)]
+ mod map_domains_test;
++
++
++// ---- SCRATCH s351c counters ----
++pub mod s351c {
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    pub const N: usize = 26;
++    pub static C: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
++    pub const NAMES: [&str; N] = [
++        "interned_total","interned_list_axis","interned_cons","cons_calls","cons_tail_list","cons_tail_list_grow",
++        "cons_tail_list_same","list_ty_calls","list_ty_items_sum","list_ty_max_items","list_ty_ge2","list_ty_with_tail",
++        "clash_calls","clash_fired","spec_list_calls","lit_1","lit_2","lit_3_9","lit_10_99","lit_100p","distinct_cons_sigs","ascents","ascents_with_list","fired_with_list","ascents_list_axis_changed","y1"];
++    pub static SIGS: std::sync::Mutex<std::collections::BTreeSet<(u32,u32)>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
++    pub fn bump(i: usize) { C[i].fetch_add(1, Relaxed); }
++    pub fn add(i: usize, n: u64) { C[i].fetch_add(n, Relaxed); }
++    pub fn max(i: usize, n: u64) { C[i].fetch_max(n, Relaxed); }
++    static REG: std::sync::Once = std::sync::Once::new();
++    extern "C" fn dump() {
++        if let Ok(path) = std::env::var("FZ_S351C_OUT") {
++            use std::io::Write;
++            let mut line = String::from("{");
++            for i in 0..N { line.push_str(&format!("\"{}\":{},", NAMES[i], C[i].load(Relaxed))); }
++            line.push_str("\"pid\":");
++            line.push_str(&std::process::id().to_string());
++            line.push('}');
++            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) { let _ = writeln!(f, "{line}"); }
++        }
++    }
++    pub fn register() { REG.call_once(|| unsafe { libc::atexit(dump); }); }
++}
