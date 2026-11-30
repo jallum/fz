@@ -55,6 +55,27 @@ struct Defined {
 }
 
 fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: usize, counting: Counting) -> Defined {
+    define_placement(module, kind, size, counting, |_, _, address| address)
+}
+
+/// What a one-placement function answers, from its argument and the address
+/// it placed.
+type Answer = fn(&mut FunctionBuilder<'_>, ir::Value, ir::Value) -> ir::Value;
+
+/// The argument written into the object and the object's address answered: a
+/// value that is needed after the placement, on both of its paths.
+fn the_argument_kept_in_the_object(b: &mut FunctionBuilder<'_>, argument: ir::Value, address: ir::Value) -> ir::Value {
+    b.ins().store(ir::MemFlagsData::trusted(), argument, address, 0);
+    address
+}
+
+fn define_placement<M: Module>(
+    module: &mut M,
+    kind: HeapAllocKind,
+    size: usize,
+    counting: Counting,
+    answer: Answer,
+) -> Defined {
     let mut ctx = module.make_context();
     ctx.set_disasm(true);
     let mut fbctx = FunctionBuilderContext::new();
@@ -76,7 +97,9 @@ fn define_one_placement<M: Module>(module: &mut M, kind: HeapAllocKind, size: us
         };
         let mut body = CodegenFn::new(&mut b, module, &mut cache, scope);
         let address = emit_place(&mut body, kind, size);
-        body.b.ins().return_(&[address]);
+        let argument = body.b.block_params(entry)[0];
+        let answered = answer(body.b, argument, address);
+        body.b.ins().return_(&[answered]);
         b.finalize(module.target_config());
     }
     let function = module
@@ -128,6 +151,12 @@ fn placement_for(triple: &str) -> String {
 
 /// One placement compiled for `triple` by a program that counts `counting`.
 fn placement_counting_for(triple: &str, counting: Counting) -> Defined {
+    compiled_for(triple, counting, |_, _, address| address)
+}
+
+/// One placement that answers `answer`, compiled for `triple` by a program
+/// that counts `counting`.
+fn compiled_for(triple: &str, counting: Counting, answer: Answer) -> Defined {
     let triple: target_lexicon::Triple = triple.parse().expect("a target triple");
     let isa = cranelift_codegen::isa::lookup(triple.clone())
         .expect("the target is compiled into the test build")
@@ -135,7 +164,7 @@ fn placement_counting_for(triple: &str, counting: Counting) -> Defined {
         .expect("the target's ISA");
     let object = ObjectBuilder::new(isa, "place_test", default_libcall_names()).expect("an object builder");
     let mut module = ObjectModule::new(object);
-    define_one_placement(&mut module, HeapAllocKind::ListCons, 16, counting)
+    define_placement(&mut module, HeapAllocKind::ListCons, 16, counting, answer)
 }
 
 /// The instructions of the first block, the hot path, by mnemonic and
@@ -335,5 +364,33 @@ fn a_placement_with_counting_off_has_no_counting_code() {
             !off.disassembly.contains("fz_site_counts") && !off.disassembly.contains("site_counts"),
             "{triple}: no counter symbol is referenced when counting is off"
         );
+    }
+}
+
+/// The registers each target's convention has a function save before it may
+/// use them, less the one pinned to the process.
+fn callee_saved(triple: &str) -> &'static [&'static str] {
+    if triple.starts_with("aarch64") {
+        &["x19", "x20", "x22", "x23", "x24", "x25", "x26", "x27", "x28"]
+    } else {
+        &["%rbx", "%r12", "%r13", "%r14"]
+    }
+}
+
+/// A placement asks the runtime for room only when the tip is full. That call
+/// clobbers no register, so a value needed after the placement stays in the
+/// register it arrived in and the function saves none: the common path pays
+/// nothing for the call it does not make.
+#[test]
+fn a_placement_saves_no_register_for_its_cold_call() {
+    for triple in ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"] {
+        let code = compiled_for(triple, Counting::NONE, the_argument_kept_in_the_object).disassembly;
+        for register in callee_saved(triple) {
+            let named = code.lines().find(|line| {
+                line.split(|c: char| !(c.is_alphanumeric() || c == '%'))
+                    .any(|word| word == *register)
+            });
+            assert_eq!(named, None, "{triple} holds a value in {register}:\n{code}");
+        }
     }
 }

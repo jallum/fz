@@ -273,6 +273,30 @@ memo. `CodegenFn` is one, for an fz function; the AOT `main`
 (`ir_codegen/aot_main.rs`), which reaches `fz_aot_setup` and its neighbours, is
 the other. Both reach a helper by the same `runtime_call!`.
 
+### Cold entries
+
+A helper that compiled code reaches only from a cold block can be a cold
+entry. `fz_heap_room` is the one there is: an inline placement calls it when
+the tip is full.
+
+- In the runtime, `cold_entry!` (`runtime/src/cold_entry.rs`) defines the
+  exported symbol as a short assembly function, one per architecture. It saves
+  every register the C convention lets a function overwrite (aarch64: `x0` to
+  `x17` and `v0` to `v31`; x86-64: the nine caller-saved general registers and
+  `xmm0` to `xmm15`), calls the Rust function, and restores them. A target
+  with no entry written is a compile error.
+- In the code generator, `cold_entry_call!` declares the symbol under
+  Cranelift's `preserve_all` convention, so the calling function keeps its
+  values in the registers they are in and saves none on entry for this call.
+- The convention has no return value. The helper leaves its answer in memory:
+  `fz_heap_room` writes the address to `Heap::placed`
+  (`INLINE_ALLOC_LAYOUT.placed`), and the cold block loads it.
+- The function that calls a cold entry still keeps a frame record, as any
+  function that makes a call that returns to it does.
+
+`cold_entry_test.rs` fills every saved register, calls an entry whose function
+overwrites them all, and compares.
+
 ### How a call reaches an import
 
 Every call to an import (a helper, a source-visible extern, an extern a guard
@@ -479,7 +503,7 @@ constant. A ref head is decoded as `AnyValue::from_ref` decodes it (a boxed
 int, float or reference is read from its box, any other word is its payload),
 and a list or struct head is shared first by a call to
 `fz_mark_published_ref_aliased`, the one call a cell makes. The runtime
-(`fz_heap_room`) is asked only for room when the tip is full.
+(`fz_heap_room`, a cold entry) is asked only for room when the tip is full.
 
 A list cell rebuilt from the cell it replaces is decided in place too.
 `fz_list_reuse_or_cons_parts` (the head's payload word and its kind, then

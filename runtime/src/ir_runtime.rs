@@ -723,13 +723,18 @@ pub extern "C" fn fz_yield_slow_path_begin(process: *mut Process) {
 // Invocation is a call_indirect through that code pointer; captures are
 // ordinary env fields read and written through the runtime accessors.
 
-/// Room for `size` bytes (a multiple of 16) beyond a full tip block, for the
-/// inline bump of compiled code: the address the object starts at, in a fresh
-/// tip or, for a huge object, in a block of its own. Nothing is written into
-/// the object; compiled code writes it.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_heap_room(process: *mut Process, size: usize) -> *mut u8 {
-    (unsafe { &mut *process }).heap.room(size)
+extern "C" fn heap_room(process: *mut Process, size: usize) {
+    (unsafe { &mut *process }).heap.place_room(size);
+}
+
+crate::cold_entry! {
+    /// Room for `size` bytes (a multiple of 16) beyond a full tip block, for the
+    /// inline bump of compiled code: the address the object starts at, in a
+    /// fresh tip or, for a huge object, in a block of its own, is left in the
+    /// heap's `placed`. Nothing is written into the object; compiled code
+    /// writes it. The bump reaches this only when the tip is full, so it is a
+    /// cold entry: every register comes back as it was.
+    pub fn fz_heap_room(process: *mut Process, size: usize) => heap_room
 }
 
 /// The copy of a body frame a write goes to, at the heap tip. A collection

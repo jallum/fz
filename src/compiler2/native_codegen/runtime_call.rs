@@ -10,6 +10,10 @@
 //! A helper is declared on first use in the body that calls it, memoized per
 //! body, the way a source-visible extern declares itself.
 //!
+//! A helper reached only from a cold block may be a cold entry
+//! (`fz_runtime::cold_entry`): `cold_entry_call!` declares it as clobbering
+//! no register, so the body saves nothing on its common path for it.
+//!
 //! A helper that has a row in the inline recipe table (`recipe.rs`) is not
 //! called: the row's instructions are emitted and no symbol is declared.
 
@@ -17,6 +21,7 @@ use super::recipe::{Emitted, emit_with_runtime};
 use super::*;
 use crate::fast_hash::HashMap;
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, Signature, condcodes::IntCC};
+use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{FuncId, Linkage, Module};
 use fz_runtime::any_value::Stored;
@@ -130,6 +135,30 @@ pub(crate) fn runtime_call_ref<M: Module, F: RuntimeFn>(
     callee
 }
 
+/// The reference `func` calls the cold entry `name` through. A cold entry
+/// (`fz_runtime::cold_entry`) clobbers no register and returns nothing, so
+/// its signature is the item's under the convention that says so.
+pub(crate) fn cold_entry_ref<M: Module, F: RuntimeFn>(
+    module: &mut M,
+    func: &mut ir::Function,
+    refs: &mut HashMap<&'static str, ir::FuncRef>,
+    name: &'static str,
+    _item: F,
+) -> ir::FuncRef {
+    if let Some(&callee) = refs.get(name) {
+        return callee;
+    }
+    let mut sig = F::signature(module);
+    assert!(sig.returns.is_empty(), "cold entry `{name}` returns nothing");
+    sig.call_conv = CallConv::PreserveAll;
+    let id = module
+        .declare_function(name, Linkage::Import, &sig)
+        .unwrap_or_else(|error| panic!("declare cold entry `{name}`: {error}"));
+    let callee = import_call_ref(module, id, func);
+    refs.insert(name, callee);
+    callee
+}
+
 /// A body under construction that can call runtime helpers: it holds the
 /// module that declares the symbol and the builder that emits the call.
 pub(crate) trait RuntimeCaller {
@@ -221,6 +250,24 @@ macro_rules! runtime_call {
     };
 }
 
+/// Call a cold entry named by its Rust function item, from a cold block:
+/// `cold_entry_call!(body, fz_heap_room, [process, bytes])`. No register is
+/// clobbered and nothing is returned; the entry leaves its answer in memory.
+macro_rules! cold_entry_call {
+    ($body:expr, $item:ident, [$($arg:expr),* $(,)?]) => {{
+        let args: &[cranelift_codegen::ir::Value] = &[$($arg),*];
+        let item: unsafe extern "C" fn($(runtime_call!(@lane $arg)),*) = $item;
+        let callee = $crate::compiler2::native_codegen::runtime_call::cold_entry_ref(
+            $body.jmod,
+            $body.b.func,
+            &mut $body.cache.runtime_funcs,
+            stringify!($item),
+            item,
+        );
+        $body.b.ins().call(callee, args)
+    }};
+}
+
 /// `runtime_call!` for a helper whose answer is a truth: an `I8` condition.
 macro_rules! runtime_condition {
     ($body:expr, $item:ident, [$($arg:expr),* $(,)?]) => {{
@@ -263,4 +310,4 @@ macro_rules! runtime_fn_id {
 
 #[cfg(test)]
 pub(crate) use runtime_func_ref;
-pub(crate) use {runtime_call, runtime_call1, runtime_condition, runtime_fn_id};
+pub(crate) use {cold_entry_call, runtime_call, runtime_call1, runtime_condition, runtime_fn_id};

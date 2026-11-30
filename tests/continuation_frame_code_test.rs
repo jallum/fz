@@ -120,12 +120,13 @@ fn the_resume_of_walk_loads_each_value_once_and_no_kind_byte() {
             "one load for the slot at +{slot}:\n{resume}"
         );
     }
+    let unwinding_flag = format!("+{}", fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET);
     let byte_loads = resume
         .lines()
-        .filter(|line| line.contains("uload8") && !line.contains("+1396"));
+        .filter(|line| line.contains("uload8") && !line.contains(&unwinding_flag));
     assert_eq!(
         byte_loads.count(),
         0,
-        "no kind byte is loaded; the one byte read is the process's flag at +1396:\n{resume}"
+        "no kind byte is loaded; the one byte read is the process's unwinding flag at {unwinding_flag}:\n{resume}"
     );
 }
