@@ -33,6 +33,7 @@ const BAKED_LAYOUT: &[usize] = &[
     INLINE_ALLOC_LAYOUT.bump_top,
     INLINE_ALLOC_LAYOUT.block_end,
     INLINE_ALLOC_LAYOUT.age_bias,
+    INLINE_ALLOC_LAYOUT.placed,
     AGE_GRANULE_SHIFT as usize,
     CLOSURE_CAPTURES_OFFSET as usize,
     CONTINUATION_COUNT_BITS as usize,

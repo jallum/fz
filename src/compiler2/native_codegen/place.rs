@@ -6,15 +6,15 @@
 //! path computes the new tip once and is one straight run with no block of
 //! its own. A claim the end refuses sends the code to one cold block, which
 //! puts the old tip back and calls the runtime's `fz_heap_room`; the runtime
-//! sees the tip exactly as it was before the placement. Both paths join at
+//! sees the tip exactly as it was before the placement. `fz_heap_room` is a
+//! cold entry: it clobbers no register and leaves the address in the heap's
+//! `placed`, which the cold block loads. So the function saves no register
+//! on its common path for a call only this block makes. Both paths join at
 //! one `placed` block, so each kind writes its object once, after the join.
 //! The runtime only finds room and writes nothing into the object.
 //!
 //! The process register is read afresh in each block that uses it, as the
-//! pinned register is a copy that costs one move. A value held across the
-//! cold call would have to live in a register the call's argument and result
-//! also claim; read per block, the address is in the call's result register
-//! on both paths and the join needs no move.
+//! pinned register is a copy that costs one move.
 //!
 //! `emit_place` is the one emitter of that bump. Every inline allocation site
 //! places through it, and it counts the site after the join, so a placement
@@ -66,7 +66,8 @@ pub(super) fn emit_place<M: cranelift_module::Module>(
     let process = body.process_arg();
     body.b.ins().store(flags, top, process, field(layout.bump_top));
     let bytes = body.b.ins().iconst(types::I64, size as i64);
-    let from_runtime = runtime_call1!(body, fz_heap_room, [process, bytes]);
+    cold_entry_call!(body, fz_heap_room, [process, bytes]);
+    let from_runtime = body.b.ins().load(types::I64, flags, process, field(layout.placed));
     body.b.ins().jump(placed, &[from_runtime.into()]);
 
     body.b.switch_to_block(placed);
