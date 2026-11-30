@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-30T00:01:24Z",
   "description": "Owner: Elixir Parity. Member of fz-fzm, last. Borrow-checker appeasement per CLAUDE.md (ownership-shape strategy): contract_test.rs:1126 and :1281 .clone() a contract only to free a borrow. World::function_contract_and_types_mut already exists for this; #1187's new test uses it.\nDone when: both clones are gone, the tests use function_contract_and_types_mut, tests unchanged in meaning.",
   "id": "fz-sc8.363",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "contract_test.rs applies a contract without copying it",
   "type": "task",
-  "updated_at": "2026-11-30T00:01:24Z"
+  "updated_at": "2026-11-30T00:01:25Z"
 }
