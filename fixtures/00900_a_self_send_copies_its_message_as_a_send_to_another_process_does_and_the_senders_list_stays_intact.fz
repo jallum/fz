@@ -1,5 +1,6 @@
 #---
 # purpose: "a self-send copies its message into a gift, as a send to another process does, so the sender's list stays intact and each cell is copied once, at the send"
+# count: memory
 #---
 #
 # The program runs the same alias-and-rewrite shape twice. `retail` takes a

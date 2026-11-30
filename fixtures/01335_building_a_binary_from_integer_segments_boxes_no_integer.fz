@@ -1,5 +1,6 @@
 #---
 # purpose: a binary built from raw integer segments (a byte, several bytes, a sized integer, a utf8 scalar) allocates no scalar box on any path, and its bytes are unchanged
+# count: memory
 #---
 defmodule Build do
   def copy_one(<<c, rest :: binary>>, n), do: copy_one(rest, n + byte_size(<<c>>))

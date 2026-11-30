@@ -29,6 +29,7 @@ use crate::any_value::{
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
+use crate::counting::Counting;
 use crate::off_heap;
 use crate::process::Node;
 use crate::term::TermComparator;
@@ -121,8 +122,14 @@ pub fn closure_capture_ref(closure: AnyValueRef, idx: usize) -> Result<AnyValueR
 }
 
 impl Heap {
+    /// A heap on a node of its own that counts memory, so what it places is
+    /// observable.
     pub fn new(capacity: usize, schemas: Rc<RefCell<SchemaRegistry>>) -> Self {
-        Self::with_node(capacity, schemas, Rc::new(Node::empty()))
+        Self::with_node(
+            capacity,
+            schemas,
+            Rc::new(Node::empty().with_counting(Counting::MEMORY)),
+        )
     }
 
     /// A heap whose first block holds `capacity` bytes, rounded by
@@ -133,6 +140,7 @@ impl Heap {
             capacity > 0 && capacity.is_multiple_of(16),
             "capacity must be 16-aligned"
         );
+        let counts_memory = node.counted().memory();
         let block_size = pick_block_capacity(capacity);
         let block_start = pool_alloc(block_size, Age::Young);
         let block_end = unsafe { block_start.add(block_size) };
@@ -179,6 +187,7 @@ impl Heap {
             stubs_made: StubCounts::default(),
             binrefs_made: StubCounts::default(),
             pending_dtors: VecDeque::new(),
+            counts_memory,
         };
         heap.reset_collect_room();
         heap
@@ -222,6 +231,16 @@ impl Heap {
         self.collect_at = self.block_start.wrapping_add(room);
     }
 
+    /// Count a shared binary buffer of `capacity` bytes at its allocation
+    /// site.
+    fn record_shared_bin_made(&self, capacity: usize) {
+        if self.counts_memory {
+            self.node
+                .runtime_allocs
+                .record(RuntimeAllocSite::SharedBin, capacity as u64);
+        }
+    }
+
     /// Count `capacity` bytes of shared binary buffer made. The collection that
     /// answers the binary budget is due as soon as it is reached.
     fn record_binary_made(&mut self, capacity: usize) {
@@ -260,7 +279,9 @@ impl Heap {
     pub fn alloc_at(&mut self, site: RuntimeAllocSite, size: usize) -> *mut u8 {
         let size = round_up_16(size);
         assert!(size >= 16, "alloc must reserve at least one 16-byte object slot");
-        self.node.runtime_allocs.record(site, size as u64);
+        if self.counts_memory {
+            self.node.runtime_allocs.record(site, size as u64);
+        }
         self.bump(size)
     }
 
@@ -284,8 +305,10 @@ impl Heap {
             fits = self.tip_room() / size;
         }
         let count = fits.min(wanted);
-        for &(site, part) in parts {
-            self.node.runtime_allocs.record_run(site, count as u64, part as u64);
+        if self.counts_memory {
+            for &(site, part) in parts {
+                self.node.runtime_allocs.record_run(site, count as u64, part as u64);
+            }
         }
         (self.take_from_tip(count * size), count)
     }
@@ -1197,9 +1220,7 @@ impl Heap {
     ) -> AnyValue {
         if byte_len > SHARED_BIN_THRESHOLD_BYTES {
             let handle = SharedBinHandle::from_filled(byte_len, fill);
-            self.node
-                .runtime_allocs
-                .record(RuntimeAllocSite::SharedBin, byte_len as u64);
+            self.record_shared_bin_made(byte_len);
             self.record_binary_made(byte_len);
             return AnyValue::heap_ptr(
                 alloc_buffer_view(self, handle, bit_len, StubSite::FilledBuffer).as_raw(),
@@ -1291,9 +1312,7 @@ impl Heap {
             });
             shared_bin_append(shared, right_len, fill);
         }
-        self.node
-            .runtime_allocs
-            .record(RuntimeAllocSite::SharedBin, (total * 2) as u64);
+        self.record_shared_bin_made(total * 2);
         self.record_binary_made(total * 2);
         AnyValue::heap_ptr(
             alloc_buffer_view(self, handle, total as u64 * 8, StubSite::GrownBuffer).as_raw(),
@@ -1564,7 +1583,7 @@ impl Heap {
 
     /// Count a binary whose mark `marked` says this call just set.
     pub(crate) fn count_binary_shared(&mut self, marked: bool) -> bool {
-        self.binaries_shared += u64::from(marked);
+        self.binaries_shared += u64::from(marked && self.counts_memory);
         marked
     }
 
@@ -1583,7 +1602,7 @@ impl Heap {
 
     /// Record that a write in place found its target old and went to a copy.
     pub(crate) fn count_old_target_copied(&mut self) {
-        self.old_targets_copied += 1;
+        self.old_targets_copied += u64::from(self.counts_memory);
     }
 
     /// How many binaries this heap has marked shared.

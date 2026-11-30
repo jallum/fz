@@ -1,6 +1,7 @@
 #---
 # purpose: appending to a list whose heads are numbers or atoms of a kind known only at run time stores each head as the word and kind it carries, without boxing a scalar
 # kind: run
+# count: memory
 #---
 #
 # The list and what it is appended to come back from a receive, so the compiler

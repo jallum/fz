@@ -9,6 +9,7 @@ use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_module::Module;
 use fz_runtime::any_value::{FALSE_BITS as FALSE_BITS_RAW, TRUE_BITS as TRUE_BITS_RAW, ValueKind};
 use fz_runtime::ir_runtime::fz_list_reuse_or_cons_parts;
+use fz_runtime::reuse_site::ReuseKind;
 
 pub(crate) const SLOT_BYTES: i32 = 8;
 
@@ -90,7 +91,9 @@ pub(crate) fn emit_list_retention_or_alloc<M: Module>(
     }
     let reuse: unsafe extern "C" fn(_, _, _, _, _, _, _) -> _ = fz_list_reuse_or_cons_parts;
     let call = body.call_runtime("fz_list_reuse_or_cons_parts", reuse, &args);
-    Some(body.sole_result(call))
+    let answer = body.sole_result(call);
+    body.count_reuse_by_identity(ReuseKind::List, source_ref, answer);
+    Some(answer)
 }
 
 /// The word a container stores for `value` and its kind, when both follow from

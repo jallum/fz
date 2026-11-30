@@ -1,0 +1,11 @@
+#---
+# purpose: "`count: all` counts every counter there is, so the memory figures read what the program allocated"
+# count: all
+#---
+def main() do
+  xs = [1, 2]
+  dbg(xs)
+  stats = System.alloc_stats()
+  dbg(stats[:list_cons_allocs])
+  dbg(is_integer(stats[:bytes]))
+end

@@ -7,6 +7,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{Linkage, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use fz_runtime::any_value::ClosureDenotationId;
+use fz_runtime::counting::Counting;
 use std::cell::RefCell;
 
 /// The machine code of a function whose body `build` emits, compiled for the
@@ -30,7 +31,7 @@ fn machine_code(build: impl FnOnce(&mut CodegenFn<'_, '_, ObjectModule>, FuncId)
     ctx.set_disasm(true);
     let mut fbctx = FunctionBuilderContext::new();
     let config = module.target_config();
-    let sites = RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let sites = RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
         let entry = b.create_block();

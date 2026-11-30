@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01753_a_tuple_built_around_a_body_recursive_call_writes_the_call_s_result_into_its_open_field_without_a_continuation_per_level.oracle.exs
 # oracle.stamp: ede3009fa1a5893e
+# count: memory
 #---
 #
 # `chain` builds one tuple per level and leaves its second field open for the

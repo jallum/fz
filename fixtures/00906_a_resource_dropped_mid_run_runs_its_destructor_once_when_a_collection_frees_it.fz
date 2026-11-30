@@ -1,5 +1,6 @@
 #---
 # purpose: "a resource a function made and dropped runs its destructor exactly once, whether a collection frees it mid-run or the exit sweep releases it: the interpreter, JIT and AOT print the same single line"
+# count: memory
 #---
 #
 # `drop_one` makes a resource and returns without keeping it. `main` then builds

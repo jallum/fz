@@ -1,5 +1,6 @@
 #---
 # purpose: "three resources still held when main finishes run their destructors, newest first, after main's own output, on the interpreter, the JIT and the AOT, even when allocation has made its heap due for a collection"
+# count: memory
 #---
 #
 # `main` makes three resources and keeps them in scope while it concatenates

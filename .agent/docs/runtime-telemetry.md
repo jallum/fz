@@ -92,7 +92,9 @@ process parked on a receive (`sched_core::end_quantum` counts them), so
 `reduction_yields + parks` is the boundaries at which a collection could run.
 It renders `binaries_shared` after `bytes_used`: the binaries the
 process marked shared (see [any-value](any-value.md), "Shared Lists, Structs
-And Binaries").
+And Binaries"). `binaries_shared` and `old_targets_copied` are memory counters:
+a program that does not count memory (see [Counting](#counting)) writes the
+string `"disabled"` for both, not a zero.
 `old_targets_copied` counts the
 writes in place that found their target in an old block and went to a copy: a
 list cell, a struct or a body frame a collection had kept
@@ -190,6 +192,34 @@ timers of 00693 and 00691 fire in the order of the deadlines their `armed` event
 reported. That order is read from the run's own deadlines, so it holds however
 long the machine stalled between the two arms.
 
+## Counting
+
+The memory counters are opt-in. `--count memory` (or `--count all`, the same set
+today) on `fz2 run`, `interp`, `build` and `test` switches them on; `fz2 test`
+passes the option to each test it spawns, and a built binary keeps the choice
+it was built with (the generated C `main` hands it to `fz_aot_setup` as a
+word). A fixture asks for it with the frontmatter key `count: memory`, which
+the matrix gives to every path it runs (`--count <name>` on `run`, `interp`,
+`test` and `build`). The set is `runtime::counting::Counting`; the node holds
+it (`Node::counted`) and each heap keeps a copy (`Heap::counts_memory`), so a
+runtime count costs one load and one branch when it is off.
+
+With memory off:
+
+- compiled code has no counter increments and the module declares no site
+  table, so a built binary registers no sites;
+- `Node::alloc_site_counts` and `Node::reuse_site_counts` are empty, so no
+  `alloc_site` or `reuse_site` event is raised;
+- `System.alloc_stats()` reads `:disabled` for every allocation, reuse and
+  yield-sample key; the scheduling keys stay integers;
+- the `stubs_made`, `binrefs_made` and `stubs_survived` objects of the
+  `gc` event read `"disabled"` at each site, and `process_exited` writes
+  `"disabled"` for `binaries_shared` and `old_targets_copied`.
+
+The scheduling counters (reductions, yields, parks, destructors dispatched,
+raises delivered) are written once per quantum, yield, park or raise and are
+always on.
+
 ## `fz.runtime.alloc_site`
 
 An allocation site is one place that puts an object on a heap
@@ -270,15 +300,16 @@ site's kind is `list`, `struct` or `tuple`.
   unshared, young struct an update stores into (`CodegenFn::rewrite_unshared_struct`)
   counts a hit at its own site; the copy it makes instead is `fz_struct_copy`,
   which counts at its runtime site.
-- A **runtime site** is a runtime function that reuses or replaces, a
-  `RuntimeReuseSite`, counted on the node in `Node::runtime_reuses`:
-  `fz_list_reuse_or_cons_parts` (`ListReuse`, a hit when the answer is the
-  source cell; a cell opened inside an `Into` body is relinked through this
-  runtime site, not through an inline compiled site), `fz_struct_copy` (`StructCopy`, a miss), `fz_struct_reuse_or_copy`
-  (`StructReuse`, a hit when it answers the base and a miss when it copies) and
-  `fz_tuple_put` and `fz_tuple_copy` (`TupleCopy`, a miss of kind `tuple`;
-  compiled code calls `fz_tuple_copy` and stores the field itself). The
-  interpreter has only these.
+- The runtime functions that rebuild a list cell or a struct
+  (`fz_list_reuse_or_cons_parts`, `fz_list_reuse_or_open_parts`,
+  `fz_struct_copy`, `fz_struct_reuse_or_copy`, `fz_tuple_put`) count nothing.
+  Compiled code that calls one counts the outcome itself at a compiled site, by
+  comparing the answer with the source it passed: a hit is the same ref
+  (`CodegenFn::count_reuse_by_identity`). A tuple row that copies counts a miss
+  at its own `tuple` site and calls `fz_struct_copy`.
+- The interpreter owns two reuse sites, one `list` and one `struct`
+  (`src/ir_interp/mod.rs`), in a table the node owns (`SiteTable::owning`);
+  it counts through `Node::count_reuse` by the same identity test.
 
 ```text
 raw event:    fz.runtime.reuse_site
@@ -550,7 +581,8 @@ major collection's from-space is every block (`Heap::next_generation`):
   subtracted from the freeing thread's count, which stays signed so the
   free cannot underflow; the reporting thread is the one that runs the
   program and frees its own buffers.
-- `stubs_made`, `binrefs_made` and `stubs_survived`: objects keyed by the site
+- `stubs_made`, `binrefs_made` and `stubs_survived` (each the string
+  `"disabled"` when the program does not count memory): objects keyed by the site
   that made the binary object, every site present (0 when none), always in this order:
   `appended_in_place` (an append wrote into the spare room of the buffer its
   left side views, and the view is the longer view of that buffer),

@@ -432,8 +432,8 @@ cold block that calls `fz_tuple_size`. With the arity a field's word lies at
 `SlotLayout::slot_offset(0) + index * 8` and its kind byte `arity * 8 + index`
 after that. `fz_tuple_size` answers the arity, or -1 for any other value;
 `fz_tuple_elem` answers the field's word and kind (`Stored`), or `nil` outside
-the tuple; `fz_tuple_put(tuple, index, stored_value)` calls `fz_tuple_copy` to
-place the copy (counted at the same reuse site as `fz_tuple_put`) and stores
+the tuple; `fz_tuple_put(tuple, index, stored_value)` calls `fz_struct_copy` to
+place the copy and stores
 the value's word and kind byte into it, `nil` outside the tuple. All three are
 total over what they are handed, as the runtime functions are; the interpreter
 and the cold path call the functions. `tuple_row_test` proves each row against its

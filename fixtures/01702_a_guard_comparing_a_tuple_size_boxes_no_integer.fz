@@ -1,6 +1,7 @@
 #---
 # purpose: a guard that compares an integer with `tuple_size/1` boxes neither, in a user guard and in `Kernel.elem/2`'s own; a guard whose nested call mixes an integer with an atom still answers correctly
 # kind: run
+# count: memory
 #---
 #
 # Each loop takes 1,000 steps, and the program prints the heap scalars boxed per

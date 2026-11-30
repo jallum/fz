@@ -1,6 +1,7 @@
 #---
 # purpose: decoding a JSON `\uXXXX` escape, and a surrogate pair, boxes no scalar per escape
 # kind: run
+# count: memory
 #---
 #
 # The document is a list of 1,000 strings, each holding one `\u00e9` and one

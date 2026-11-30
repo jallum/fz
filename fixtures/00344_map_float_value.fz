@@ -1,5 +1,6 @@
 #---
 # purpose: a map with a float value allocates no box for the float on any path, and the map itself only where it is built at run time: the interpreter builds it, compiled code reads it as program data
+# count: memory
 #---
 def main() do
   m = %{a: 3.14}

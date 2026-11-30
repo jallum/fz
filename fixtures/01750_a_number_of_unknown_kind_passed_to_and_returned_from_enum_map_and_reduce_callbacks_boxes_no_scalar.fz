@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01750_a_number_of_unknown_kind_passed_to_and_returned_from_enum_map_and_reduce_callbacks_boxes_no_scalar.oracle.exs
 # oracle.stamp: a488bb4081d4f682
+# count: memory
 #---
 #
 # The list holds integers and floats, so each element is a number of either

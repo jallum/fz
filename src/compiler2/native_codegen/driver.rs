@@ -942,7 +942,8 @@ pub(crate) fn compile_with_backend_surface<
     let locals = declare_local_bodies(backend.module_mut())?;
 
     let mut fbctx = FunctionBuilderContext::new();
-    let site_table = RefCell::new(SiteTable::declare(backend.module_mut())?);
+    let counting = backend.counted();
+    let site_table = RefCell::new(SiteTable::declare(backend.module_mut(), counting)?);
 
     emit_main_trampoline(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
     emit_drain_dtor_entry(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
@@ -1070,6 +1071,7 @@ pub(crate) fn compile_with_backend_surface<
 
     let (site_counts, sites) = site_table.into_inner().define(backend.module_mut())?;
     let metadata = CompiledMetadata {
+        counting,
         site_counts,
         sites,
         closure_denotations: surface

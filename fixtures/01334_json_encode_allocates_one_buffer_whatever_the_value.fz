@@ -1,5 +1,6 @@
 #---
 # purpose: JSON.encode! writes a string and every nested value into one growing buffer, so the off-heap buffers and bytes it allocates do not grow with the number of bytes or values, and it boxes no scalar per byte
+# count: memory
 #---
 defmodule Cost do
   # {output size, off-heap buffers, off-heap bytes, boxed scalars} allocated by one encode.

@@ -1,5 +1,6 @@
 #---
 # purpose: "a process parked on a receive keeps everything the receive needs across a collection: the pinned list the matcher compares against, the clause body's captured values and the after body; a sender's matching message still wins afterwards"
+# count: memory
 #---
 #
 # The parent builds a 100-element list to pin and 200 cells of garbage within

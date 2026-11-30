@@ -16,6 +16,7 @@ use crate::diag::driver::emit_through;
 use crate::diag::style::ColorMode;
 use crate::telemetry::diag_render::{DiagRenderer, DiagnosticStatus};
 use crate::telemetry::{ConfiguredTelemetry, JsonlBackend, StatsHandler};
+use fz_runtime::counting::Counting;
 use fz_runtime::exec_ctx::Argv;
 
 use super::dump::{DumpKind, DumpSpec, FileRequestedOutput, max_requested_stage, parse_dump_spec};
@@ -128,6 +129,7 @@ struct CommandLine {
 /// The option of a program-running command that consumes the token after it,
 /// so that value is never mistaken for the source path.
 const DUMP_OPTION: &str = "--dump";
+const COUNT_OPTION: &str = "--count";
 
 /// fz fixes where the program's arguments begin: the first token of `run` or
 /// `interp` that is neither an option nor an option's value is the source
@@ -152,7 +154,7 @@ fn parse_command_line(raw_args: Vec<OsString>) -> CommandLine {
                 }));
             }
             "--emit=stats" => line.emit_stats = true,
-            DUMP_OPTION => {
+            DUMP_OPTION | COUNT_OPTION => {
                 line.args.push(text);
                 line.args.extend(tokens.next().map(utf8_option));
             }
@@ -242,6 +244,13 @@ Compile options (run, build):
   --dump <spec>            install one dump sink; spec is either <path>
                            (kind inferred from extension) or <kind>=<path>
 
+Counting options (run, interp, build, test):
+  --count <name>           switch on the counters <name> names; `memory` counts
+                           what the program allocates and reuses, `all` every
+                           counter. Given more than once, the names add up. A
+                           counter that is off reads :disabled, never 0, and a
+                           built program counts what it was built with.
+
 build options:
   -o <out>                 output executable path (required)
 "
@@ -254,9 +263,10 @@ fn run_command(
     program_args: Argv,
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(), CliError> {
-    let options = parse_source_options("fz2 run [--dump <spec>] <src.fz> [args...]", args)?;
+    let options = parse_source_options("fz2 run [--dump <spec>] [--count <name>] <src.fz> [args...]", args)?;
     let path = options.path;
     let (mut compiler, root) = load_main_root(tel, &path, diagnostic_status)?;
+    compiler.set_counting(options.counting);
     compiler.set_program_args(program_args);
     compiler.set_requested_output(Box::new(FileRequestedOutput::new(root, &options.dumps)));
     emit_requested_root_dumps(&mut compiler, root, &options.dumps).map_err(CliError::failure)?;
@@ -272,9 +282,10 @@ fn interp_command(
     program_args: Argv,
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(), CliError> {
-    let options = parse_source_options("fz2 interp [--dump <spec>] <src.fz> [args...]", args)?;
+    let options = parse_source_options("fz2 interp [--dump <spec>] [--count <name>] <src.fz> [args...]", args)?;
     let path = options.path;
     let (mut compiler, root) = load_main_root(tel, &path, diagnostic_status)?;
+    compiler.set_counting(options.counting);
     compiler.set_program_args(program_args);
     compiler.set_requested_output(Box::new(FileRequestedOutput::new(root, &options.dumps)));
     emit_requested_root_dumps(&mut compiler, root, &options.dumps).map_err(CliError::failure)?;
@@ -298,6 +309,7 @@ fn build_command(
         let path = options.path;
         let output = options.output;
         let root = submit_main_root_from_path(&mut compiler, &path)?;
+        compiler.set_counting(options.counting);
         compiler.set_requested_output(Box::new(FileRequestedOutput::new(root, &options.dumps)));
         emit_requested_root_dumps(&mut compiler, root, &options.dumps).map_err(CliError::failure)?;
         let obj_name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("fz_program");
@@ -347,6 +359,9 @@ fn test_command(
         command.arg("run-test-root").arg(&path).arg(&module_arg).arg(&test.name);
         if options.interp {
             command.arg("--interp");
+        }
+        for name in options.counting.names() {
+            command.arg(COUNT_OPTION).arg(name);
         }
         let status = command
             .status()
@@ -407,12 +422,15 @@ fn run_test_root_command(
     args: &[String],
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(), CliError> {
-    let usage = "fz2 run-test-root [--interp] <src.fz> <module|-> <name>";
+    let usage = "fz2 run-test-root [--interp] [--count <name>] <src.fz> <module|-> <name>";
     let mut interp = false;
+    let mut counting = Counting::NONE;
     let mut positional = Vec::new();
-    for arg in args {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--interp" => interp = true,
+            COUNT_OPTION => counting = counting.with(parse_count_name(usage, args.next())?),
             other => positional.push(other),
         }
     }
@@ -432,6 +450,7 @@ fn run_test_root_command(
         0,
         diagnostic_status,
     );
+    compiler.set_counting(counting);
     if interp {
         compiler
             .run_root_interp(root)
@@ -447,21 +466,25 @@ fn run_test_root_command(
 struct TestOptions {
     path: PathBuf,
     interp: bool,
+    counting: Counting,
 }
 
 fn parse_test_options(args: &[String]) -> Result<TestOptions, CliError> {
-    let usage = "fz2 test [--interp] <src.fz>";
+    let usage = "fz2 test [--interp] [--count <name>] <src.fz>";
     let mut path = None;
     let mut interp = false;
-    for arg in args {
+    let mut counting = Counting::NONE;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--interp" => interp = true,
+            COUNT_OPTION => counting = counting.with(parse_count_name(usage, args.next())?),
             other if !other.starts_with('-') && path.is_none() => path = Some(PathBuf::from(other)),
             other => return Err(CliError::usage(format!("{usage}\nunknown arg `{other}`"))),
         }
     }
     let path = path.ok_or_else(|| CliError::usage(usage))?;
-    Ok(TestOptions { path, interp })
+    Ok(TestOptions { path, interp, counting })
 }
 
 /// One discovered `test(:name) do ... end` item, qualified by the
@@ -648,18 +671,37 @@ fn do_keyword_body_root(
 struct SourceOptions {
     path: PathBuf,
     dumps: Vec<DumpSpec>,
+    counting: Counting,
 }
 
 struct BuildOptions {
     path: PathBuf,
     output: PathBuf,
     dumps: Vec<DumpSpec>,
+    counting: Counting,
+}
+
+/// What the name after `--count` switches on.
+fn parse_count_name(usage: &str, name: Option<&String>) -> Result<Counting, CliError> {
+    let name = name.ok_or_else(|| {
+        CliError::usage(format!(
+            "{usage}
+{COUNT_OPTION} expects a counter name"
+        ))
+    })?;
+    Counting::named(name).map_err(|error| {
+        CliError::usage(format!(
+            "{usage}
+{error}"
+        ))
+    })
 }
 
 /// Options up to the source path, which ends them: whatever follows the path
 /// is the program's and never reaches here (see `parse_command_line`).
 fn parse_source_options(usage: &'static str, args: &[String]) -> Result<SourceOptions, CliError> {
     let mut dumps = Vec::new();
+    let mut counting = Counting::NONE;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -670,6 +712,10 @@ fn parse_source_options(usage: &'static str, args: &[String]) -> Result<SourceOp
                     .ok_or_else(|| CliError::usage(format!("{usage}\n--dump expects a spec")))?;
                 dumps.push(parse_dump_spec(spec).map_err(CliError::usage)?);
             }
+            COUNT_OPTION => {
+                index += 1;
+                counting = counting.with(parse_count_name(usage, args.get(index))?);
+            }
             other if other.starts_with('-') => {
                 return Err(CliError::usage(format!("{usage}\nunknown arg `{other}`")));
             }
@@ -677,6 +723,7 @@ fn parse_source_options(usage: &'static str, args: &[String]) -> Result<SourceOp
                 return Ok(SourceOptions {
                     path: PathBuf::from(path),
                     dumps,
+                    counting,
                 });
             }
         }
@@ -685,39 +732,48 @@ fn parse_source_options(usage: &'static str, args: &[String]) -> Result<SourceOp
     Err(CliError::usage(usage))
 }
 
+const BUILD_USAGE: &str = "fz2 build [--dump <spec>] [--count <name>] <src.fz> -o <out>";
+
 fn parse_build_options(args: &[String]) -> Result<BuildOptions, CliError> {
     let mut path = None;
     let mut output = None;
     let mut dumps = Vec::new();
+    let mut counting = Counting::NONE;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
             "--dump" => {
                 index += 1;
-                let spec = args.get(index).ok_or_else(|| {
-                    CliError::usage("fz2 build [--dump <spec>] <src.fz> -o <out>\n--dump expects a spec")
-                })?;
+                let spec = args
+                    .get(index)
+                    .ok_or_else(|| CliError::usage(format!("{BUILD_USAGE}\n--dump expects a spec")))?;
                 dumps.push(parse_dump_spec(spec).map_err(CliError::usage)?);
+            }
+            COUNT_OPTION => {
+                index += 1;
+                counting = counting.with(parse_count_name(BUILD_USAGE, args.get(index))?);
             }
             "-o" => {
                 index += 1;
-                output =
-                    Some(PathBuf::from(args.get(index).cloned().ok_or_else(|| {
-                        CliError::usage("fz2 build [--dump <spec>] <src.fz> -o <out>")
-                    })?));
+                output = Some(PathBuf::from(
+                    args.get(index).cloned().ok_or_else(|| CliError::usage(BUILD_USAGE))?,
+                ));
             }
             other if !other.starts_with('-') && path.is_none() => path = Some(PathBuf::from(other)),
             other => {
-                return Err(CliError::usage(format!(
-                    "fz2 build [--dump <spec>] <src.fz> -o <out>\nunknown arg `{other}`"
-                )));
+                return Err(CliError::usage(format!("{BUILD_USAGE}\nunknown arg `{other}`")));
             }
         }
         index += 1;
     }
-    let path = path.ok_or_else(|| CliError::usage("fz2 build [--dump <spec>] <src.fz> -o <out>"))?;
+    let path = path.ok_or_else(|| CliError::usage(BUILD_USAGE))?;
     let output = output.ok_or_else(|| CliError::usage("fz2 build: -o <out> is required"))?;
-    Ok(BuildOptions { path, output, dumps })
+    Ok(BuildOptions {
+        path,
+        output,
+        dumps,
+        counting,
+    })
 }
 
 fn emit_requested_root_dumps(

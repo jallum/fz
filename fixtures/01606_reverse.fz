@@ -1,5 +1,6 @@
 #---
 # purpose: "source-level reverse allocation baseline for accumulator-style list traversal"
+# count: memory
 #---
 #
 # # reverse

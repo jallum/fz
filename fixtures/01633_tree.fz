@@ -1,5 +1,6 @@
 #---
 # purpose: "source-level tuple-tree traversal allocation baseline"
+# count: memory
 #---
 #
 # # tree

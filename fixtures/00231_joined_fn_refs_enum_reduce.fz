@@ -1,5 +1,6 @@
 #---
 # purpose: a function reference joined across case branches is callable as an Enum.reduce reducer
+# count: memory
 #---
 def add_a(x, acc), do: acc + x
 def add_b(x, acc), do: acc + x

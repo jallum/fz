@@ -1,6 +1,7 @@
 #---
 # purpose: a float carried from one step of a loop to the next stays a raw float, so float and mixed arithmetic loops box nothing
 # kind: run
+# count: memory
 #---
 #
 # Each loop takes 1,000 steps, and the program prints the heap scalars boxed per

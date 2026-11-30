@@ -318,4 +318,7 @@ pub struct Heap {
     /// inside the collection; the scheduler drains the queue before the
     /// process next runs, after a collection and at exit.
     pub pending_dtors: VecDeque<(u64, u64)>,
+    /// Whether the node counts memory, copied from it so that every runtime
+    /// placement finds the answer with one load from the heap.
+    pub(crate) counts_memory: bool,
 }

@@ -102,7 +102,8 @@ driver (the fixture uses <code>dbg</code> to print):</p>
 <span class="kw">end</span></pre>
 
 <p>An eleven-element input list. The reported allocation stats from this exact
-run, on both the JIT and the AOT backend:</p>
+run (started with <code>--count memory</code>; without it the figures read
+<code>:disabled</code>), on both the JIT and the AOT backend:</p>
 
 <pre>
 list_cons_bytes  = 176          <span class="note">11 cons cells × 16 bytes each</span>

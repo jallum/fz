@@ -1,5 +1,6 @@
 #---
 # purpose: "self() in a receive guard names the receiver, so a message is matched against the receiver's pid even though a different process runs the probe"
+# count: memory
 #---
 #
 # The parent parks on a receive whose guard compares the message's pid field

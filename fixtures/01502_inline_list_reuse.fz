@@ -1,5 +1,6 @@
 #---
 # purpose: "Inline outcome list reconstruction retains the exact source cell without extra allocation"
+# count: memory
 #---
 def rebuild(xs) do
   case xs do

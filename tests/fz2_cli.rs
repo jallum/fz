@@ -1192,17 +1192,12 @@ fn execution_ready_separates_the_compile_from_the_program() {
         (
             "run",
             "fz.compiler2.native_backend.compile",
-            &[
-                "fz.runtime.alloc_site",
-                "fz.runtime.process_exited",
-                "fz.runtime.run_ended",
-            ][..],
+            &["fz.runtime.process_exited", "fz.runtime.run_ended"][..],
         ),
         (
             "interp",
             "fz.compiler2.backend_request.finished",
             &[
-                "fz.runtime.alloc_site",
                 "fz.runtime.interp_ran",
                 "fz.runtime.process_exited",
                 "fz.runtime.run_ended",
@@ -1498,6 +1493,8 @@ fn quicksort_run_lexes_each_source_once() {
         OsStr::new("--log-telemetry"),
         telemetry_path.as_os_str(),
         OsStr::new("run"),
+        OsStr::new("--count"),
+        OsStr::new("memory"),
         OsStr::new(fixture),
     ]);
     assert!(
@@ -2917,6 +2914,8 @@ fn binary_allocations(source: &str, command: &str) -> BTreeMap<String, (u64, u64
         OsStr::new("--log-telemetry"),
         telemetry_path.as_os_str(),
         OsStr::new(command),
+        OsStr::new("--count"),
+        OsStr::new("memory"),
         source_path.as_os_str(),
     ]);
     assert!(out.status.success(), "{command}: {}", output_text(&out));
@@ -3013,4 +3012,142 @@ fn an_interpolation_places_one_binary() {
             "{command}: a chain of `<>` is one construction"
         );
     }
+}
+
+const ALLOCS_PROBE: &str = "def main(), do: dbg(System.alloc_stats()[:allocs])\n";
+
+/// Intent: memory counting is off unless asked for, so a memory figure reads
+/// `:disabled`; `--count memory` and `--count all` turn it on, and the figure
+/// is an integer.
+#[test]
+fn count_switches_memory_counters_on_for_run_and_interp() {
+    let source_path = ScratchPath::new("fz2_count_probe", ".fz");
+    write(&source_path, ALLOCS_PROBE).expect("write count probe");
+
+    for command in ["run", "interp"] {
+        let off = run_fz2(&[OsStr::new(command), source_path.as_os_str()]);
+        assert_successful_stdout(&off, ":disabled\n", &format!("fz2 {command}"));
+        for name in ["memory", "all"] {
+            let on = run_fz2(&[
+                OsStr::new(command),
+                OsStr::new("--count"),
+                OsStr::new(name),
+                source_path.as_os_str(),
+            ]);
+            assert!(on.status.success(), "{command} --count {name}: {}", output_text(&on));
+            let printed = String::from_utf8_lossy(&on.stdout);
+            assert!(
+                printed.trim().parse::<u64>().is_ok(),
+                "{command} --count {name} prints an integer, got {printed:?}"
+            );
+        }
+    }
+}
+
+/// Intent: a built binary keeps the counting it was built with.
+#[test]
+fn a_built_binary_keeps_the_counting_it_was_built_with() {
+    let source_path = ScratchPath::new("fz2_count_build_probe", ".fz");
+    write(&source_path, ALLOCS_PROBE).expect("write count probe");
+
+    for (flags, counted) in [(&[][..], false), (&["--count", "memory"][..], true)] {
+        let binary = ScratchPath::new("fz2_count_build_probe_bin", "");
+        let mut args = vec![OsStr::new("build")];
+        args.extend(flags.iter().map(OsStr::new));
+        args.extend([source_path.as_os_str(), OsStr::new("-o"), binary.as_os_str()]);
+        let built = run_fz2(&args);
+        assert!(built.status.success(), "build {flags:?}: {}", output_text(&built));
+        let ran = Command::new(binary.as_os_str()).output().expect("run built binary");
+        let printed = String::from_utf8_lossy(&ran.stdout);
+        assert_eq!(
+            printed.trim().parse::<u64>().is_ok(),
+            counted,
+            "built with {flags:?} printed {printed:?}"
+        );
+    }
+}
+
+/// Intent: a counter name nobody defined is refused, naming the ones there are.
+#[test]
+fn count_refuses_a_counter_that_does_not_exist() {
+    let source_path = ScratchPath::new("fz2_count_unknown", ".fz");
+    write(&source_path, ALLOCS_PROBE).expect("write count probe");
+
+    let out = run_fz2(&[
+        OsStr::new("run"),
+        OsStr::new("--count"),
+        OsStr::new("everything"),
+        source_path.as_os_str(),
+    ]);
+    assert!(!out.status.success());
+    let text = output_text(&out);
+    assert!(
+        text.contains("no counter named `everything`") && text.contains("memory"),
+        "{text}"
+    );
+}
+
+/// Intent: `fz2 test` runs each test in a child that counts what the parent
+/// was told to count.
+#[test]
+fn test_forwards_count_to_each_test_it_runs() {
+    let source_path = ScratchPath::new("fz2_count_test", ".fz");
+    write(
+        &source_path,
+        "test(:allocs_are_counted, do: is_integer(System.alloc_stats()[:allocs]) || raise(\"allocs are not counted\"))\n",
+    )
+    .expect("write count test");
+
+    for interp in [false, true] {
+        let door: &[&str] = if interp { &["test", "--interp"] } else { &["test"] };
+        let run = |count: &[&str]| {
+            let mut args: Vec<&OsStr> = door.iter().map(OsStr::new).collect();
+            args.extend(count.iter().map(OsStr::new));
+            args.push(source_path.as_os_str());
+            run_fz2(&args)
+        };
+        assert!(
+            !run(&[]).status.success(),
+            "interp {interp}: off, the figure is :disabled"
+        );
+        let counted = run(&["--count", "memory"]);
+        assert!(counted.status.success(), "interp {interp}: {}", output_text(&counted));
+    }
+}
+
+/// Intent: the keys `System.alloc_stats/0` declares are the keys the runtime
+/// writes, so the type and the map cannot drift apart. The declared keys are
+/// read from the `alloc_stats` type in `lib/system.fz`, the written keys from a
+/// run that prints them.
+#[test]
+fn alloc_stats_declares_exactly_the_keys_the_runtime_writes() {
+    let library = include_str!("../lib/system.fz");
+    let declared_type = library
+        .split("@type alloc_stats() ::")
+        .nth(1)
+        .and_then(|rest| rest.split("\n        }").next())
+        .expect("lib/system.fz declares the alloc_stats type");
+    let declared: BTreeSet<String> = declared_type
+        .lines()
+        .filter_map(|line| line.trim().split_once(": ").map(|(key, _)| key.to_owned()))
+        .collect();
+
+    let source_path = ScratchPath::new("fz2_alloc_stats_keys", ".fz");
+    write(
+        &source_path,
+        "def main(), do: dbg(Enum.sort(Map.keys(System.alloc_stats())))\n",
+    )
+    .expect("write keys probe");
+    let out = run_fz2(&[OsStr::new("run"), source_path.as_os_str()]);
+    assert!(out.status.success(), "{}", output_text(&out));
+    let written: BTreeSet<String> = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(", ")
+        .map(|key| key.trim_start_matches(':').to_owned())
+        .collect();
+
+    assert!(declared.len() > 30, "the type names every key: {declared:?}");
+    assert_eq!(declared, written, "declared keys against the keys the runtime writes");
 }

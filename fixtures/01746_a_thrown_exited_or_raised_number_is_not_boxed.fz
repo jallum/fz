@@ -1,5 +1,6 @@
 #---
 # purpose: a number thrown, exited, raised or re-raised reaches its handler as its word and kind, with no box made for it, on every path
+# count: memory
 #---
 #
 # `n + 1` and `x * 2.0` are numbers the program holds in registers. `throw`,

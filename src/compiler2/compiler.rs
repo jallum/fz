@@ -1,5 +1,6 @@
 use crate::execution_ready::signal_execution_ready;
 use crate::telemetry::{RawSpanTelemetry, Telemetry, TelemetryExt as _};
+use fz_runtime::counting::Counting;
 use fz_runtime::exec_ctx::Argv;
 use std::rc::Rc;
 use std::time::Duration;
@@ -81,6 +82,8 @@ pub struct Compiler2<T: Telemetry> {
     requested_output: Box<dyn super::dump::RequestedOutputSink>,
     drive_timeout: Option<Duration>,
     product_sessions: ProductSessions,
+    /// The counters the programs it compiles count.
+    counting: Counting,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,7 +110,13 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
             requested_output: Box::new(super::dump::NullRequestedOutput),
             drive_timeout: None,
             product_sessions: ProductSessions::default(),
+            counting: Counting::NONE,
         }
+    }
+
+    /// The programs this compiler builds count what `counting` names.
+    pub fn set_counting(&mut self, counting: Counting) {
+        self.counting = counting;
     }
 
     pub fn set_drive_timeout(&mut self, timeout: Duration) {
@@ -348,6 +357,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
             self.output.as_ref(),
             &self.program_args,
             &program,
+            self.counting,
         )
     }
 
@@ -474,7 +484,10 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
         let program = self.native_program_for_root(root)?;
         let entry = program.entry;
         let compiled = self
-            .compile_native_backend(&program, super::native_codegen::JitBackend::new())
+            .compile_native_backend(
+                &program,
+                super::native_codegen::JitBackend::new().with_counting(self.counting),
+            )
             .map_err(|err| format!("compiler2 root {} JIT compile failed: {err}", root.as_u32()))?;
         Ok((compiled, entry))
     }
@@ -484,7 +497,10 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     pub fn run_root_jit(&mut self, root: RootId) -> Result<(), RunFailure> {
         let program = self.native_program_for_root(root)?;
         let compiled = self
-            .compile_native_backend(&program, super::native_codegen::JitBackend::new())
+            .compile_native_backend(
+                &program,
+                super::native_codegen::JitBackend::new().with_counting(self.counting),
+            )
             .map_err(|err| format!("compiler2 root {} JIT compile failed: {err}", root.as_u32()))?;
         let tel = &self.telemetry;
         let mut runtime = crate::exec::runtime::Runtime::new(&compiled, 1, tel)
@@ -563,7 +579,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
         super::native_codegen::compile_with_backend_native_program(
             self.world.types_mut(),
             program,
-            super::native_codegen::JitBackend::new(),
+            super::native_codegen::JitBackend::new().with_counting(self.counting),
             tel,
             &mut super::dump::NullRequestedOutput,
         )
@@ -594,8 +610,11 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     /// shared native backend.
     pub fn compile_root_aot(&mut self, root: RootId, obj_name: &str) -> Result<crate::ir_codegen::AotArtifact, String> {
         let program = self.native_program_for_root(root)?;
-        self.compile_native_backend(&program, super::native_codegen::AotBackend::new(obj_name))
-            .map_err(|err| format!("compiler2 root {} AOT compile failed: {err}", root.as_u32()))
+        self.compile_native_backend(
+            &program,
+            super::native_codegen::AotBackend::new(obj_name).with_counting(self.counting),
+        )
+        .map_err(|err| format!("compiler2 root {} AOT compile failed: {err}", root.as_u32()))
     }
 }
 

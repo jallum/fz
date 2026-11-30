@@ -1,5 +1,6 @@
 #---
 # purpose: "opaque call through a multi-clause function value whose selected clause depends on the argument's runtime type"
+# count: memory
 #---
 #
 # # opaque_fn_mixed_return

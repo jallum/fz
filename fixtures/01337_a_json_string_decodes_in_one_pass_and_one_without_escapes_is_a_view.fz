@@ -1,5 +1,6 @@
 #---
 # purpose: JSON.decode takes a string in one pass, so a string with no escapes is a view of the input whatever its characters, and a string made of escapes grows one buffer
+# count: memory
 #---
 defmodule Cost do
   # {decoded size, tuples built, off-heap buffers, off-heap bytes} allocated by one decode

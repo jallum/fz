@@ -1,4 +1,5 @@
 use super::*;
+use crate::counting::Counting;
 use crate::process::Node;
 use crate::site_table::{Site, SiteTable};
 
@@ -15,7 +16,7 @@ fn frame(bytes: u32, function: &str) -> Site {
 /// they recorded; a site that placed nothing is not listed.
 #[test]
 fn a_node_reports_each_site_that_placed_an_object() {
-    let node = Node::empty();
+    let node = Node::empty().with_counting(Counting::MEMORY);
     let mut counts = [3u64, 0];
     node.register_sites(unsafe { SiteTable::new(vec![frame(32, "main/0"), frame(48, "loop/2")], counts.as_mut_ptr()) });
     node.runtime_allocs.record(RuntimeAllocSite::MapNode, 64);

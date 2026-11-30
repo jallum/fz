@@ -3,6 +3,7 @@
 # kind: run
 # oracle: 01754_a_struct_built_around_a_body_recursive_call_writes_the_call_s_result_into_its_open_field_without_a_continuation_per_link.oracle.exs
 # oracle.stamp: 05f8b56901d688a9
+# count: memory
 #---
 #
 # `chain` builds one struct per link and leaves `next` open for the recursive

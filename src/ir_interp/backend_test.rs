@@ -7,6 +7,7 @@ use crate::compiler2::{
 };
 use crate::source::Span;
 use crate::telemetry::ConfiguredTelemetry;
+use fz_runtime::counting::Counting;
 use fz_runtime::ir_runtime::{fz_list_head_ref, fz_list_tail_ref};
 
 /// Entry dispatch refuses to decide when an input its plan reads never
@@ -33,7 +34,7 @@ fn entry_dispatch_refuses_an_input_its_plan_reads_but_never_received() {
     ))
     .expect("a two-clause head compiles");
     let dispatch = crate::compiler2::ExecutableDispatch::new(Rc::new(plan), vec![0, 1]);
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     runtime.current_proc = runtime.process_ptr(1).unwrap();
     let mut world = crate::compiler2::World::new();
     let program = empty_backend_program();
@@ -147,7 +148,7 @@ fn a_panic_during_macro_expansion_becomes_the_expansion_error() {
     let module = Module::default();
     let transport = TransportStore::new(&mut crate::compiler2::Types::new());
     let tel = crate::telemetry::ConfiguredTelemetry::new();
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(names);
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
     let process = runtime.process_ptr(1).unwrap();
     runtime.current_proc = process;
     let types = compiler.world_mut().types_mut() as *mut crate::compiler2::Types;
@@ -240,7 +241,7 @@ fn generic_spawn_dispatch_returns_adapter_error_before_pid_sentinel() {
     let module = Module::default();
     let transport = TransportStore::new(&mut crate::compiler2::Types::new());
     let tel = crate::telemetry::ConfiguredTelemetry::new();
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(names);
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
     let sender = runtime.process_ptr(1).unwrap();
     runtime.current_proc = sender;
     let types = compiler.world_mut().types_mut() as *mut crate::compiler2::Types;
@@ -292,7 +293,7 @@ fn scheduler_adapter_copies_spawn_inputs_and_dead_send_is_observation_free() {
     let executable = backend_executable_ref(&program, compiler.world().types(), program.entry()).unwrap();
     let names = program.atom_names.iter().cloned().collect::<Vec<_>>();
     let module = Module::default();
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(names);
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
     let sender = runtime.process_ptr(1).unwrap();
     runtime.current_proc = sender;
     let input = interp_list_cons(sender, AnyValue::Int(1), AnyValue::EmptyList, "spawn input").unwrap();
@@ -386,7 +387,7 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
         .expect("physical exact source operand");
     let names = program.atom_names.iter().cloned().collect::<Vec<_>>();
     let module = Module::default();
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(names);
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
     let sender = runtime.process_ptr(1).unwrap();
     runtime.current_proc = sender;
     let receiver_pid = runtime
@@ -526,7 +527,7 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
             crate::compiler2::BackendSemanticInputLayout { semantic_index, layout }
         })
         .collect();
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     let bound =
         bind_executable_inputs(&transport, world.types(), &mut runtime, &executable, &[]).expect("zero physical lanes");
     assert!(
@@ -700,7 +701,7 @@ fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
         }],
         generated: Vec::new(),
     };
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     runtime.current_proc = runtime.process_ptr(1).unwrap();
     let result = step_backend_executable(
         &mut runtime,
@@ -828,7 +829,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
         }],
         generated: Vec::new(),
     };
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     runtime.current_proc = runtime.process_ptr(1).unwrap();
     let result = step_backend_executable(
         &mut runtime,
@@ -905,7 +906,7 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
     );
 
     let transport = TransportStore::new(&mut crate::compiler2::Types::new());
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     runtime.current_proc = runtime.process_ptr(1).expect("test process");
     let next = continue_backend_value(
         &mut runtime,
@@ -1081,7 +1082,7 @@ fn tuple_encoding_reprojects_same_arity_partial_transport_by_position() {
         shape: source,
         lanes: vec![AnyValue::Int(1), AnyValue::Int(2), AnyValue::Int(3)],
     };
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     let mut process = runtime.take_process(1).expect("test process");
     let process = &mut process as *mut Process;
     let encoded = encode_for_layout(&transport, process, &value, destination)
@@ -1199,7 +1200,9 @@ fn direct_callable_lanes_cannot_be_published_as_a_runtime_environment() {
             capture_layouts: Box::new([TransportLayout::structural(nothing)]),
         });
     let shape = transport.interners_mut().intern_shape(ShapeDescr::Callable(callable));
-    let mut process = IrInterpRuntime::fresh_with_atoms(Vec::new()).take_process(1).unwrap();
+    let mut process = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY)
+        .take_process(1)
+        .unwrap();
     assert!(
         materialize_transport_value(&transport, &mut process, shape, &[]).is_err(),
         "an elided capture has no value to publish; the source construction must retain it",
@@ -1334,7 +1337,7 @@ impl DirectClosureEdge {
                 return_flow: None,
             },
         }];
-        let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+        let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
         runtime.current_proc = runtime.process_ptr(1).unwrap();
         Self {
             world,
@@ -1410,7 +1413,7 @@ fn a_value_cannot_be_delivered_to_a_handler_frame() {
     let mut program = BackendProgram::empty(key);
     program.add_executable(Rc::clone(&executable), world.types());
     let transport = TransportStore::new(&mut crate::compiler2::Types::new());
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new());
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
     runtime.current_proc = runtime.process_ptr(1).expect("test process");
     let Err(error) = continue_backend_value(
         &mut runtime,
@@ -1641,7 +1644,9 @@ fn a_macro_run_makes_no_allocation_per_atom_the_node_holds() {
     compiler.drive_root_backend_work_starts(root).unwrap();
     let program = compiler.retained_backend_program(root);
     let mut run_on = |atoms: Vec<AtomName>| -> usize {
-        let process: Process = IrInterpRuntime::fresh_with_atoms(atoms).take_process(1).unwrap();
+        let process: Process = IrInterpRuntime::fresh_with_atoms(atoms, Counting::MEMORY)
+            .take_process(1)
+            .unwrap();
         let (types, transport) = compiler.world_mut().types_mut_and_transport();
         let ((_process, result), allocations) = crate::compiler2::allocation_probe::allocations_during(|| {
             run_backend_entry_on_process(
@@ -1677,7 +1682,9 @@ fn a_macro_run_makes_no_allocation_per_atom_the_node_holds() {
 fn a_function_reference_materializes_to_one_literal_closure() {
     use fz_runtime::any_value::ClosureDenotationId;
     let denotation = ClosureDenotationId::user(0);
-    let mut sender = IrInterpRuntime::fresh_with_atoms(Vec::new()).take_process(1).unwrap();
+    let mut sender = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY)
+        .take_process(1)
+        .unwrap();
     let sender_ptr: *mut Process = &mut sender;
     let fn_ref = AnyValue::FnRef(FnId(5), 1, denotation);
 

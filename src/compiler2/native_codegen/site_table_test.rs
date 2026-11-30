@@ -4,6 +4,7 @@
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
 use crate::telemetry::ConfiguredTelemetry;
 use fz_runtime::alloc_site::AllocSiteCount;
+use fz_runtime::counting::Counting;
 use fz_runtime::heap::{AllocStat, HeapAllocKind, HeapAllocStats};
 use fz_runtime::process::{PidId, Process};
 use fz_runtime::telemetry::{ALLOC_SITE, PROCESS_EXITED};
@@ -30,6 +31,7 @@ fn run(source: &str) -> SiteRun {
         process_sink.borrow_mut().push(process.node.alloc_stats());
     });
     let mut compiler = Compiler2::new(tel);
+    compiler.set_counting(Counting::MEMORY);
     let root = compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".to_string(),

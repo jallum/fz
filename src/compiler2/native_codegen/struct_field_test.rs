@@ -6,6 +6,7 @@ use super::*;
 use cranelift_frontend::FunctionBuilderContext;
 use cranelift_module::{Module as _, default_libcall_names};
 use fz_runtime::any_value::STRUCT_HEADER_FIELD_BITS;
+use fz_runtime::counting::Counting;
 
 /// One field read of the object the function is given.
 #[derive(Clone, Copy)]
@@ -30,7 +31,8 @@ fn emit(reads: &[Read]) -> Emission {
     let mut ctx = module.make_context();
     ctx.func.signature.params.push(ir::AbiParam::new(types::I64));
     let mut fbctx = FunctionBuilderContext::new();
-    let sites = std::cell::RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let sites =
+        std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
     let mut cache = CodegenCache::default();
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);

@@ -1,5 +1,6 @@
 #---
 # purpose: "Enumerable.reduce/3 suspend returns a real resumable closure at the runtime-value boundary"
+# count: memory
 #---
 # The figure `key` holds in `now` beyond `start`, less what one read of the
 # figures allocates: `idle` is two reads with nothing between them.

@@ -131,7 +131,9 @@ pub fn sweep(heap: &mut Heap, generation: Generation, visits: &mut u64, survived
             match forwarded_target(object.addr(), object.kind()) {
                 Some(to_p) => {
                     let copy = unsafe { object.same_kind_at(to_p) };
-                    if let OffHeap::BinRef(binref) = object {
+                    if let OffHeap::BinRef(binref) = object
+                        && heap.counts_memory
+                    {
                         survived.record(binref.site());
                     }
                     if let OffHeap::BinRef(kept) = copy {

@@ -8,7 +8,9 @@
 //!
 //! A compiled module owns the counters, one zeroed object. The table
 //! describing them is registered with the program's [`crate::process::Node`]
-//! when the module is loaded, so it costs a process nothing to spawn.
+//! when the module is loaded, so it costs a process nothing to spawn. The
+//! interpreter's table owns its counters itself and is counted at the
+//! interpreter's calls into the runtime.
 
 use crate::alloc_site::AllocSite;
 use crate::heap::HeapAllocKind;
@@ -35,6 +37,8 @@ impl Site {
 pub struct SiteTable {
     sites: Vec<Site>,
     counts: *mut u64,
+    /// The counters of a table that holds its own; `counts` points into it.
+    _owned: Option<Box<[u64]>>,
 }
 
 impl SiteTable {
@@ -43,7 +47,41 @@ impl SiteTable {
     /// outlives the table.
     pub unsafe fn new(sites: Vec<Site>, counts: *mut u64) -> Self {
         assert!(sites.is_empty() || !counts.is_null(), "sites need their counters");
-        Self { sites, counts }
+        Self {
+            sites,
+            counts,
+            _owned: None,
+        }
+    }
+
+    /// A table that holds its own zeroed counters, for sites counted by a
+    /// caller as it goes: see [`SiteTable::count_reuse`].
+    pub fn owning(sites: Vec<Site>) -> Self {
+        let words: usize = sites.iter().map(Site::counter_words).sum();
+        let mut owned = vec![0u64; words].into_boxed_slice();
+        Self {
+            sites,
+            counts: owned.as_mut_ptr(),
+            _owned: Some(owned),
+        }
+    }
+
+    /// Count one outcome, a hit or a miss, at reuse site number `site`.
+    ///
+    /// # Panics
+    /// If the table does not own its counters or `site` is not a reuse site.
+    pub fn count_reuse(&self, site: usize, hit: bool) {
+        assert!(
+            self._owned.is_some(),
+            "only a table that owns its counters is counted into"
+        );
+        let first: usize = self.sites[..site].iter().map(Site::counter_words).sum();
+        assert!(
+            matches!(self.sites[site], Site::Reuse(_)),
+            "site {site} is no reuse site"
+        );
+        let word = first + usize::from(!hit);
+        unsafe { *self.counts.add(word) += 1 };
     }
 
     /// Each site with its counter words as they stand.

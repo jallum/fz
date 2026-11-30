@@ -13,6 +13,7 @@ use fz_runtime::aot_shim::{
     fz_aot_register_tuple_schemas, fz_aot_run_main, fz_aot_set_drain_dtor_entry, fz_aot_set_resume_addr, fz_aot_setup,
 };
 use fz_runtime::bits::{SHARED_BIN_BYTES, shared_bin_destructor_noop};
+use fz_runtime::counting::Counting;
 use fz_runtime::layout_fingerprint::RUNTIME_LAYOUT_FINGERPRINT;
 
 /// The C `main` body under construction: the module that declares a symbol
@@ -57,6 +58,14 @@ impl<M: ClModule> AotMain<'_, '_, M> {
     }
 }
 
+/// The site counters a program that counts memory carries, and the encoded
+/// names of its sites.
+pub(crate) struct AotSites {
+    pub(crate) counts: DataId,
+    pub(crate) names: DataId,
+    pub(crate) names_len: u32,
+}
+
 /// Emit the AOT C-callable main entry `main(argc, argv)`. Drives the cps-in-clif startup:
 /// `fz_aot_check_layout` -> `fz_aot_setup` -> the schema and denotation
 /// registrations -> `fz_aot_run_main`.
@@ -76,9 +85,8 @@ pub(crate) fn emit_aot_c_main<M: ClModule>(
     atom_blob_len: u32,
     closure_denotations_data: Option<DataId>,
     closure_denotations_len: u32,
-    site_counts: DataId,
-    sites_data: DataId,
-    sites_len: u32,
+    counting: Counting,
+    sites: Option<AotSites>,
     tuple_arities_data: Option<DataId>,
     tuple_arities_len: u32,
     named_schemas_data: Option<DataId>,
@@ -115,10 +123,11 @@ pub(crate) fn emit_aot_c_main<M: ClModule>(
         let et_addr = main.local_addr(entry_thunk_id);
         let main_fp = main.local_addr(main_fz_func_id);
 
+        let counting_v = main.iconst32(counting.bits());
         let setup = runtime_call!(
             main,
             fz_aot_setup,
-            [atom_blob_addr, atom_blob_len_v, et_addr, argc, argv,]
+            [atom_blob_addr, atom_blob_len_v, et_addr, argc, argv, counting_v]
         );
         let proc_v = main.sole_result(setup);
 
@@ -134,11 +143,12 @@ pub(crate) fn emit_aot_c_main<M: ClModule>(
             );
         }
 
-        // Name the sites before any compiled code counts at one.
-        {
-            let counts_addr = main.data_addr(Some(site_counts));
-            let sites_addr = main.data_addr(Some(sites_data));
-            let sites_len = main.iconst32(sites_len);
+        // Name the sites before any compiled code counts at one. A program
+        // that does not count memory has none.
+        if let Some(sites) = sites {
+            let counts_addr = main.data_addr(Some(sites.counts));
+            let sites_addr = main.data_addr(Some(sites.names));
+            let sites_len = main.iconst32(sites.names_len);
             runtime_call!(
                 main,
                 fz_aot_register_sites,

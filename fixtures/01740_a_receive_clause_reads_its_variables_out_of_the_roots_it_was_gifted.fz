@@ -1,6 +1,7 @@
 #---
 # purpose: "a receive clause that binds a tuple field, a list cell with its head and tail, and the fields of a binary reads every variable out of the roots the send gifted, whether the message was waiting in the mailbox or the receiver was parked"
 # kind: run
+# count: memory
 #---
 #
 # One clause takes a message apart: `n` is a tuple field, `items` is a list cell

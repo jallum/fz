@@ -1,6 +1,7 @@
 #---
 # purpose: a `<<_c, r :: binary>>` match step allocates nothing: no struct, no view of the rest, and no frame; the clause dispatch only checks the field fits
 # kind: run
+# count: memory
 #---
 #
 # The walk takes 10,000 steps over a 10,000-byte binary. A match keeps its

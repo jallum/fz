@@ -1,6 +1,7 @@
 #---
 # purpose: "reaching a receive builds one frame for the arrival, whether the receive has one clause, three, or three and an after body; the clause table is a constant of the program"
 # kind: run
+# count: memory
 #---
 #
 # Each loop receives a thousand queued `:a` messages. The program prints, per

@@ -5,6 +5,7 @@
 # assert.metric.semantic.executables: 5
 # oracle: 01759_a_list_tail_filled_by_a_callee_that_does_not_repeat_into_it_is_called_for_its_value.oracle.exs
 # oracle.stamp: 18f8a9ce96311ceb
+# count: memory
 #---
 #
 # `second/1` returns a tail of its argument; it never opens a cell around a call

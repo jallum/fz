@@ -1,5 +1,6 @@
 #---
 # purpose: [1 | x] with an integer x places the cell and one terminator cell, 32 bytes of list cells, and boxes no scalar
+# count: memory
 #---
 def cons_onto(x), do: [1 | x]
 

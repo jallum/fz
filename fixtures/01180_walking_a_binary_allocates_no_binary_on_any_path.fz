@@ -1,6 +1,7 @@
 #---
 # purpose: a walk that takes a binary apart a byte at a time, and asks the size of what is left, allocates no binary on the interpreter, the JIT or a built program
 # kind: run
+# count: memory
 #---
 #
 # A rest that is only taken apart travels as the binary it is read from and the

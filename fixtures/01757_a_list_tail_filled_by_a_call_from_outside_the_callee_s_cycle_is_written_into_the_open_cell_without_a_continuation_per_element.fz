@@ -5,6 +5,7 @@
 # assert.metric.semantic.executables: 5
 # oracle: 01757_a_list_tail_filled_by_a_call_from_outside_the_callee_s_cycle_is_written_into_the_open_cell_without_a_continuation_per_element.oracle.exs
 # oracle.stamp: 0609c9749ff8377a
+# count: memory
 #---
 #
 # `start/2` is outside `inc/1`'s call cycle, so nothing at the call site says

@@ -1,6 +1,7 @@
 #---
 # purpose: a `<<_c :: utf8, r :: binary>>` match step allocates nothing, as a byte step does: the rest is the binary being read and the position it starts at, never a new view
 # kind: run
+# count: memory
 #---
 #
 # The walk takes 3,000 steps over 3,000 copies of a three-byte character, so

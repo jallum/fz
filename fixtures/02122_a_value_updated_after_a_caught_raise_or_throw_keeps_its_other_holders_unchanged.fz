@@ -2,7 +2,8 @@
 # purpose: a list or tuple that a raise, a throw or an exit hands to a handler, held in an exception, in a thrown tuple or as the tail of a thrown list, is not updated in place by either holder, so each holder keeps its own value, in either order and from a handler two frames up
 # kind: run
 # oracle: self
-# oracle.stamp: 6de46240a8f858f8
+# oracle.stamp: 08061583252b4231
+# count: memory
 #---
 #
 # `need_map` raises a `BadMapError` that holds its argument; `need` throws a

@@ -1,5 +1,6 @@
 #---
 # purpose: "decoding a JSON document costs work proportional to the document, and the epic's signal says so in numbers"
+# count: memory
 #---
 #
 # # json_decode_cost

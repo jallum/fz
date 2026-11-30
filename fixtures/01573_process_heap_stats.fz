@@ -1,5 +1,6 @@
 #---
 # purpose: "System.alloc_stats/0 exposes deterministic current-process heap allocation counters as ordinary runtime output"
+# count: memory
 #---
 #
 # # process_heap_stats

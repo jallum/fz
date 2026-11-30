@@ -1349,7 +1349,7 @@ cold path only (see [runtime-telemetry](runtime-telemetry.md)).
 The writers are `emit_list_reuse` and `Heap::reuse_or_alloc_list_cons_raw_kind` for
 list cells, `CodegenFn::rewrite_unshared_struct` and `fz_struct_reuse_or_copy` for
 structs, and `frame_young_or_copy` with `fz_frame_for_write` for frames.
-`fz_tuple_put` always copies, and compiled code reaches the same copy through `fz_tuple_copy`. A binary holds bytes and no pointers, so a write into
+`fz_tuple_put` always copies, and compiled code reaches the same copy through `fz_struct_copy`. A binary holds bytes and no pointers, so a write into
 one cannot make an old object point at a young one.
 
 The one exception is a destination fill, which cannot be copied because its

@@ -1,5 +1,6 @@
 #---
 # purpose: "atom-keyed map iteration uses the same name order as the language term order"
+# count: memory
 #---
 #
 # The allocation counts are part of the ordering contract. Comparing atom

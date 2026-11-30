@@ -757,7 +757,9 @@ The JSON projection of `native_program.list_retention` reports
 `construction_count` (List instructions with a retained source) and
 `physical_capture_count` (actual physical source capture lanes). Destructuring
 alone counts as neither. What ran is reported by the `fz.runtime.reuse_site`
-events (see [runtime-telemetry](runtime-telemetry.md#fzruntimereuse_site)):
+events, raised only when the program counts memory (see
+[runtime-telemetry](runtime-telemetry.md#counting) and
+[the events](runtime-telemetry.md#fzruntimereuse_site)):
 a site's hits include unchanged identity retention as well as guarded
 rewriting.
 

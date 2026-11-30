@@ -1,5 +1,6 @@
 use super::*;
 use crate::any_value::{struct_field_kind_slot, struct_field_raw_slot};
+use crate::counting::Counting;
 use crate::heap::{NamedSchema, Schema, SchemaRegistry};
 use crate::module_name::ModuleName;
 use crate::process::Node;
@@ -16,7 +17,7 @@ struct Fixture {
 /// A heap with `%Pt{x, y}` registered.
 fn fixture() -> Fixture {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let node = Rc::new(Node::empty());
+    let node = Rc::new(Node::empty().with_counting(Counting::MEMORY));
     let heap = Heap::with_node(4096, Rc::clone(&schemas), Rc::clone(&node));
     let point = heap.register_schema(Schema::named_struct(
         ModuleName::from_segments(vec!["Pt".to_string()]),
