@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-30T02:49:05Z",
@@ -7,8 +7,8 @@
   "id": "fz-360",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Extract the interned type universe and its contract into fz-types",
   "type": "task",
-  "updated_at": "2026-11-30T02:49:05Z"
+  "updated_at": "2026-11-30T02:49:13Z"
 }
