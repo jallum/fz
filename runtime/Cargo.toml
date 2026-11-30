@@ -9,6 +9,10 @@ workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[features]
+# Constructors only tests call: a heap or a process on a node of its own.
+test-support = []
+
 [dependencies]
 libc = "0.2"
 ryu = "1.0.23"

@@ -392,7 +392,10 @@ each), so a spawn pays for a shell's memory a chunk at a time and a process
 spawned after warm-up makes no allocation of its own. A chunk's shells are
 uninitialized until a spawn carves one. `Process::with_node` builds a process
 and `Process::reuse` resets a shell in place; both name every field, so a new
-field fails the build until both set it. `ProcTable::take` returns only a lent
+field fails the build until both set it. `Process::new` and `Heap::new`, each
+on a node of its own that counts memory, exist only for tests: they build under
+`cfg(test)` or fz-runtime's `test-support` feature, which fz's dev-dependency
+turns on. `ProcTable::take` returns only a lent
 process; a spawned process is retired, not taken. The program's end drops the
 live processes and the carved idle shells, then frees the chunks.
 

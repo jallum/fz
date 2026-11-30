@@ -1097,7 +1097,9 @@ impl Process {
     }
 
     /// A process on a node of its own that counts memory, so what it places is
-    /// observable.
+    /// observable. Tests build one; a program's heaps and processes are made on
+    /// its node.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(schemas: Rc<RefCell<SchemaRegistry>>) -> Self {
         Self::with_node(
             Rc::new(Node::empty().with_counting(Counting::MEMORY)),
