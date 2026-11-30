@@ -5,12 +5,12 @@
     "fz-naf.1"
   ],
   "created": "2026-11-30T19:04:21Z",
-  "description": "RED on 3c08b5db8: writing k to map_top leaves can_miss true. Writing k=:new on map_top minus maps with all atom keys holding :new excludes %{k: :new} even when %{k: :old} is a legal input. Exercise the public write and preserve independent exclusions.",
+  "description": "RED on 3c08b5db8: writing k to map_top leaves can_miss true. Writing k=:new on map_top minus maps with all atom keys holding :new excludes %{k: :new} even when %{k: :old} is a legal input. Exercise the public write and preserve independent exclusions.\n\nOwner: GC (assigned by Coordinator 2026-11-30 on the user's word \"distribute it\"). Coordinate with Binary Handling before touching kernel files (clash.rs, descr): BH's projection paper (page W18gHB9ENZ2v69qiEGrUz3) changes the same walk. First step: a failing test per witness above, written before the fix. Report start, completion and any proposed ticket to Coordinator.",
   "id": "fz-tjq",
   "labels": [],
   "priority": 2,
   "status": "in_progress",
   "title": "Map field overlay guarantees the written key and admits values after a write through a domain exclusion",
   "type": "bug",
-  "updated_at": "2026-11-30T19:05:38Z"
+  "updated_at": "2026-11-30T19:09:27Z"
 }
