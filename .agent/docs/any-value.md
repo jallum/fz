@@ -161,8 +161,8 @@ argument is one: `Heap::expect_map_layout`, `Heap::map_view_read` and
 tag, and a debug build asserts it. The test that a value is a map is the
 language's `is_map` guard in the `lib/map.fz` and `lib/maps.fz` wrappers, which
 the compiler drops where the argument is proven. `Heap::map_layout` stays the
-question "is this a map?" for `fz_map_is_map`, `named_schema` and the failure
-renderer. `map_put_slot` takes a map; a map literal is built through a map
+question "is this a map?" for `fz_map_size_of`, `named_schema`, the
+interpreter's `is_map_value` and the failure renderer. `map_put_slot` takes a map; a map literal is built through a map
 destination.
 
 `left <> right` is the construction `<<left::binary, right::binary>>`: a leading unsized binary
@@ -322,14 +322,14 @@ A runtime function that reads a binary is handed a proven one -- its extern's
 `binary`, `bitstring`, `binary_cursor` or `c_string` parameter, checked at the
 call, or a match read the compiler emits after a kind test -- and decodes it
 there. A function whose question is whether a value is a binary
-(`fz_pinned_binary_segment_size`, `fz_binary_equals_literal`, the interpreter's
+(`fz_pinned_binary_segment_size`, `fz_bitstring_byte_size_of`, the interpreter's
 `read_bitstring`, the debug renderer, failure text) makes one `is_bitstring_like`
 test and then calls `Bin::of_binary`. A binary's ref word is its heap object word
 (`AnyValueRef::from_heap_object` packs the kind and address, and `heap_object_word`
 returns that word), so a ref-word argument is decoded as it arrives. Map keys, which
 store a kind beside the word, decode through `Bin::of_stored`. `bit_len`, `ptr` and
-`bytes` (whole bytes only) are `Bin`'s accessors; the receive dispatch reads a
-guarded binary's length with the same inline `emit_proven_binary_bit_len` body code uses.
+`bytes` (whole bytes only) are `Bin`'s accessors; compiled code, a receive's
+matcher included, reads a proven binary's length inline with `emit_proven_binary_bit_len`.
 
 A match that takes a binary apart does not ask for a slice at all when the
 rest stays inside the compiler's own code. Its demand is `Matched` (see
@@ -506,8 +506,8 @@ atom id, or a heap object's address field; the kind rebuilds the ref
 A boundary crossing allocates only for an int or float. Compiled code places
 that one-word box itself with `emit_place` and stores the payload; the runtime
 functions `fz_box_int_for_any` and `fz_box_float_for_any` are the definition the
-recipe test compares against, the interpreter's calls, and the receive dispatch
-bodies' calls (those bodies are entered from Rust, not in the pinned register). An atom has no box:
+recipe test compares against, the interpreter's calls, and a receive
+projector's calls (a projector is entered from Rust with the process as a parameter, not in the pinned register). An atom has no box:
 native code ors the id with the atom tag word inline (`atom_ref_word`), the
 interpreter calls `AnyValueRef::atom`, and neither touches the heap.
 
@@ -837,8 +837,8 @@ STRUCT comparison and the named bit, and no schema id is read or compared. The i
 (`struct_read` in `runtime_type_predicate.rs`).
 
 A tuple is a `STRUCT` with an unnamed schema, so it is no map:
-`Heap::map_layout` answers `None` for it, and `is_map`, a map pattern and
-`fz_map_is_map` all ask `map_layout`.
+`Heap::map_layout` answers `None` for it, and the interpreter's `is_map_value`
+and `fz_map_size_of` ask `map_layout`.
 
 ### A field of a known struct is a slot
 

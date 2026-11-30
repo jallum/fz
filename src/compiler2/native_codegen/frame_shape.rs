@@ -168,7 +168,7 @@ impl FrameShape {
         self.held[slot]
     }
 
-    fn offset(&self, slot: usize) -> i32 {
+    pub(super) fn offset(&self, slot: usize) -> i32 {
         CLOSURE_CAPTURES_OFFSET + (self.word_of[slot] * 8) as i32
     }
 }
@@ -251,25 +251,29 @@ impl<M: Module> CodegenFn<'_, '_, M> {
                 let word = self.b.ins().load(types::I64, flags, address, offset);
                 CodegenValue::from_abi_values(&[word], repr)
             }
-            (Held::Pair, _) => {
-                let word = self.b.ins().load(types::I64, flags, address, offset);
-                let kind = self.b.ins().load(types::I64, flags, address, offset + 8);
-                let stored = CodegenValue::Stored { word, kind };
-                match repr {
-                    ArgRepr::Stored => stored,
-                    ArgRepr::ValueRef => CodegenValue::any_ref(self.value_as_any_ref(stored)),
-                    raw => {
-                        let value = self.coerce_binding_to(stored, raw);
-                        CodegenValue::from_abi_values(&[value], raw)
-                    }
-                }
-            }
+            (Held::Pair, _) => self.load_pair(address, offset, repr),
             (Held::Raw, ArgRepr::RawF64) => CodegenValue::RawF64(self.b.ins().load(types::F64, flags, address, offset)),
             (Held::Raw, ArgRepr::RawInt | ArgRepr::RawAtom) => {
                 let word = self.b.ins().load(types::I64, flags, address, offset);
                 CodegenValue::from_abi_values(&[word], repr)
             }
             (held, repr) => panic!("slot {slot} is held as {held:?} and cannot be read as {repr:?}"),
+        }
+    }
+
+    /// Read the stored pair at `offset` from `address` as a value of `repr`.
+    pub(super) fn load_pair(&mut self, address: ir::Value, offset: i32, repr: ArgRepr) -> CodegenValue {
+        let flags = MemFlagsData::trusted();
+        let word = self.b.ins().load(types::I64, flags, address, offset);
+        let kind = self.b.ins().load(types::I64, flags, address, offset + 8);
+        let stored = CodegenValue::Stored { word, kind };
+        match repr {
+            ArgRepr::Stored => stored,
+            ArgRepr::ValueRef => CodegenValue::any_ref(self.value_as_any_ref(stored)),
+            raw => {
+                let value = self.coerce_binding_to(stored, raw);
+                CodegenValue::from_abi_values(&[value], raw)
+            }
         }
     }
 }

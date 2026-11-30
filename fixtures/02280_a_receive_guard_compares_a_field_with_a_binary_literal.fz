@@ -1,0 +1,25 @@
+#---
+# purpose: "a receive guard that compares a field of the message with a binary literal chooses the clause Elixir chooses, on a match and on a miss"
+# oracle: self
+# oracle.stamp: 9332bb0c43db5839
+#---
+defmodule Main do
+  def wait() do
+    receive do
+      {:m, b} when b == "ab" -> {:equal, b}
+      {:m, b} -> {:other, b}
+    end
+  end
+
+  def main() do
+    me = self()
+    send(me, {:m, "ab"})
+    send(me, {:m, "abc"})
+    send(me, {:m, :ab})
+    IO.inspect(wait())
+    IO.inspect(wait())
+    IO.inspect(wait())
+  end
+end
+
+Main.main()

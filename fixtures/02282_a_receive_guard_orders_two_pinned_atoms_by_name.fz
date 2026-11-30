@@ -1,0 +1,27 @@
+#---
+# purpose: "a receive guard that orders two atoms bound before the receive orders them by name, as Elixir does, whichever was made first"
+# oracle: self
+# oracle.stamp: 826d05db84b9c6fb
+#---
+defmodule Main do
+  def wait(a, b) do
+    receive do
+      {^a, n} when a < b -> {:before, n}
+      {^a, n} -> {:not_before, n}
+    end
+  end
+
+  def main() do
+    me = self()
+    z = String.to_atom("zz_made_first")
+    a = String.to_atom("aa_made_second")
+    send(me, {a, 1})
+    send(me, {z, 2})
+    send(me, {a, 3})
+    IO.inspect(wait(a, z))
+    IO.inspect(wait(z, a))
+    IO.inspect(wait(a, a))
+  end
+end
+
+Main.main()

@@ -6,7 +6,7 @@ use crate::any_value::{
 use crate::handler_stack::Innermost;
 use crate::handler_stack::handler_stack_test::push_template;
 use crate::heap::{GcStats, Heap, Roots, SchemaRegistry};
-use crate::park::park_test::{frame_of, leaked_site};
+use crate::park::park_test::{frame_of, leaked_site, pinned_offset};
 use crate::park::{ParkRecord, ReceiveClause};
 use std::cell::RefCell;
 use std::ptr::null_mut;
@@ -135,8 +135,9 @@ fn captured_list(closure: AnyValueRef) -> AnyValueRef {
 }
 
 /// Matches a message whose list head equals the pinned list's head.
-extern "C" fn pinned_head_matcher(word: u64, kind: u64, frame: u64, _out: *mut Stored) -> u32 {
-    let pinned = AnyValueRef::from_raw_word(crate::ir_runtime::fz_receive_pinned_ref(frame, 1)).expect("pinned ref");
+extern "C" fn pinned_head_matcher(word: u64, kind: u64, pinned: *const Stored, _out: *mut Stored) -> u32 {
+    // SAFETY: the site this matcher serves pins one value.
+    let pinned = unsafe { *pinned }.heap_ref();
     let msg = Stored { word, kind }.heap_ref();
     u32::from(list_head(msg) == list_head(pinned))
 }
@@ -151,7 +152,7 @@ fn park_on(process: &mut Process, capture: AnyValueRef, pinned: AnyValueRef) {
     };
     let frame = frame_of(&mut process.heap, &[capture], &[Stored::of_ref(pinned)], &[]);
     process.delivery.borrow_mut().install_park(ParkRecord {
-        site: leaked_site(pinned_head_matcher, None, 1, &[clause]),
+        site: leaked_site(pinned_head_matcher, None, 1, pinned_offset(1, 0), &[clause]),
         frame,
         after_deadline_ms: None,
         after_timer_id: None,

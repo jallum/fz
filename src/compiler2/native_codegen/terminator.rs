@@ -233,7 +233,8 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
     cont_param: Option<ir::Value>,
 ) -> Result<(), CodegenError> {
     let caller_fn_id = f.id;
-    let cont = || cont_param.expect("a machine function never suspends, so it holds no continuation");
+    let cont =
+        || cont_param.expect("a machine function or a receive matcher never suspends, so it holds no continuation");
     let edges = GotoEdges {
         f,
         native_body: env.body_native(this_spec_id),
@@ -297,7 +298,9 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
             args,
             ident: _,
         } => emit_tail_call_closure(body, var_env, cont(), closure, args),
+        Term::ReceiveDecided { clause, roots } => emit_receive_decided(body, var_env, *clause, roots),
         Term::ReceiveMatched {
+            matcher,
             clauses,
             after,
             pinned,
@@ -311,6 +314,7 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
             blk,
             caller_fn_id,
             cont(),
+            *matcher,
             clauses,
             dispatch,
             after.as_ref(),
@@ -1006,6 +1010,7 @@ fn emit_receive_matched<M: cranelift_module::Module>(
     blk: &fz_ir::Block,
     caller_fn_id: FnId,
     cont_param: ir::Value,
+    matcher: FnId,
     clauses: &[ReceiveClause],
     dispatch: &PatternDispatchPlan<RuntimeTypePredicate>,
     after: Option<&ReceiveAfter>,
@@ -1015,10 +1020,10 @@ fn emit_receive_matched<M: cranelift_module::Module>(
     let fns = env
         .receive_dispatch_fn_ids
         .get(&(caller_fn_id.0, blk.id.0))
-        .expect("receive dispatch fn pre-declared by planned codegen pass");
+        .expect("a receive site's projectors are declared before its body is lowered");
     let site_name = format!("__fz_receive_site_{}_{}", caller_fn_id.0, blk.id.0);
     let park_result = build_park_record(
-        body, env, var_env, cont_param, &site_name, clauses, dispatch, after, pinned, captures, fns,
+        body, env, var_env, cont_param, &site_name, matcher, clauses, dispatch, after, pinned, captures, fns,
     )?;
     let yield_sentinel = body.b.ins().iconst(types::I64, YIELD_PTR as i64);
     let parked = body.b.ins().icmp(IntCC::Equal, park_result, yield_sentinel);
@@ -1034,6 +1039,31 @@ fn emit_receive_matched<M: cranelift_module::Module>(
     body.b.switch_to_block(run_blk);
     body.b.seal_block(run_blk);
     emit_resume_closure(body, park_result);
+    Ok(())
+}
+
+// A receive matcher's answer: the roots of the clause it chose go into the
+// buffer its caller handed it, each as the word and kind a container stores,
+// and the clause is what it returns.
+fn emit_receive_decided<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    var_env: &HashMap<u32, CodegenValue>,
+    clause: u32,
+    roots: &[Var],
+) -> Result<(), CodegenError> {
+    let out = body
+        .cache
+        .receive_roots
+        .ok_or_else(|| CodegenError::new("only a receive matcher decides a receive"))?;
+    for (index, root) in roots.iter().enumerate() {
+        let binding = *var_env.get(&root.0).expect("unbound receive root");
+        let [word, kind] = stored_parts(body, binding);
+        let offset = (index * size_of::<fz_runtime::any_value::Stored>()) as i32;
+        body.b.ins().store(MemFlagsData::trusted(), word, out, offset);
+        body.b.ins().store(MemFlagsData::trusted(), kind, out, offset + 8);
+    }
+    let clause = body.b.ins().iconst(types::I32, i64::from(clause));
+    body.b.ins().return_(&[clause]);
     Ok(())
 }
 
@@ -1058,6 +1088,7 @@ fn build_park_record<M: cranelift_module::Module>(
     var_env: &HashMap<u32, CodegenValue>,
     cont_param: ir::Value,
     site_name: &str,
+    matcher: FnId,
     clauses: &[ReceiveClause],
     dispatch: &PatternDispatchPlan<RuntimeTypePredicate>,
     after: Option<&ReceiveAfter>,
@@ -1065,6 +1096,15 @@ fn build_park_record<M: cranelift_module::Module>(
     captures: &[Var],
     fns: &ReceiveFns,
 ) -> Result<ir::Value, CodegenError> {
+    let matcher_sid = env
+        .body_id_for_fn(matcher)
+        .unwrap_or_else(|| panic!("receive matcher fn {} has no registered codegen body id", matcher.0));
+    assert!(
+        env.body_native(matcher_sid).entry_abi == NativeEntryAbi::Matcher
+            && env.param_reprs[matcher_sid as usize].len() == 1 + pinned.len(),
+        "the matcher takes the message and the {} values this receive pins",
+        pinned.len(),
+    );
     let resume_sid = |fn_id: FnId| -> u32 {
         env.body_id_for_fn(fn_id).unwrap_or_else(|| {
             panic!(
@@ -1077,10 +1117,24 @@ fn build_park_record<M: cranelift_module::Module>(
     let clause_sids: Vec<u32> = clauses.iter().map(|c| resume_sid(c.body)).collect();
     let after_sid = after.map(|a| resume_sid(a.body));
     let capture_reprs = receive_capture_reprs(env, clause_sids.iter().chain(&after_sid).copied(), captures.len());
+    let shape = FrameShape::resume(
+        capture_reprs
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(ArgRepr::Stored, pinned.len())),
+    );
+    // The pinned values are the frame's last slots, and so its last pairs.
+    let first_pinned = 1 + captures.len();
+    let pinned_offset = if pinned.is_empty() {
+        0
+    } else {
+        shape.offset(first_pinned) as u32
+    };
     let site = ReceiveSiteLayout {
-        matcher: fns.matcher,
+        matcher: *env.fn_ids.get(&matcher_sid).expect("matcher fn_id missing"),
         after: after_sid.map(resume_code),
         pinned_count: pinned.len() as u32,
+        pinned_offset,
         clauses: clauses
             .iter()
             .zip(&fns.projectors)
@@ -1122,12 +1176,6 @@ fn build_park_record<M: cranelift_module::Module>(
         let [word, kind] = body.value_stored_words(value);
         frame_captures.push(ClosureCapture::Stored { word, kind });
     }
-    let shape = FrameShape::resume(
-        capture_reprs
-            .iter()
-            .copied()
-            .chain(std::iter::repeat_n(ArgRepr::Stored, pinned.len())),
-    );
     let frame = build_cont_closure(body, cont_param, frame_code, &shape, &frame_captures);
 
     let after_ms = match after {

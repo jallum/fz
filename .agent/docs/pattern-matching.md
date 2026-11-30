@@ -36,8 +36,11 @@ should consume `PatternDispatchPlan` or the underlying `DispatchGraph` directly.
 - `src/ir_interp/dispatch_exec.rs` owns `Dispatch`, the interpreter's one
   dispatch door, for inline dispatch, function dispatch, guard helpers, callable
   construction and receive probes.
-- `src/compiler2/native_codegen/receive.rs` emits the scheduler-facing receive
-  probe function by walking the same plan.
+- `lower_receive_matcher` in `jobs/native.rs` lowers a receive's matcher, the
+  function the scheduler shows each message, with the same
+  `lower_dispatch_graph`. `src/compiler2/native_codegen/receive.rs` emits the
+  projector of a clause whose arguments are not its roots, by walking the same
+  plan.
 
 Once a typed plan leaves its producer, `Rc<PatternDispatchPlan<Ty>>` is its
 only retained representation. Inline control, receive control, call-edge
@@ -100,8 +103,8 @@ of the type.
 A question about a literal atom key of a subject typed as one known struct is
 not asked of the map at all: `key_read` (`docs/any-value.md`) answers it as
 `Prim::StructKeyHeld` and `Prim::StructSlot`.
-Function bodies (`Prim::MatcherMapGet`) and the receive matcher
-(`emit_dispatch_map_get_value`) both go through it. The sequences are
+Function bodies and a receive's matcher (`Prim::MatcherMapGet`) and a receive
+projector (`emit_dispatch_map_get_value`) go through it. The sequences are
 `fz_flat_get` in `bench/maps/floor/flat.s` and `fz_trie_get` in
 `bench/maps/floor/trie.s`;
 `fixtures/01768_a_map_pattern_finds_a_one_word_key_in_a_small_map_a_large_map_and_a_struct.fz`
@@ -211,8 +214,8 @@ in `quoted_function.rs`). A bare name stays a `Var`, and a pinned
   callees (`+`, `div`, `byte_size`, ...) a size calls, so a size may call
   whatever a guard may.
 - Every backend evaluates the size with its one guard evaluator: the interpreter
-  in `Dispatch::bit_size_value`, native dispatch in `lower_dispatch_bit_size`,
-  and the receive matcher in `emit_dispatch_bit_size`. A guard that fails (a
+  in `Dispatch::bit_size_value`, and native dispatch, a receive's matcher
+  included, in `lower_dispatch_bit_size`. A guard that fails (a
   call that errors, an unbound earlier field) or a size the binary cannot hold
   is a miss of the whole bitstring test, as for a guard; the result narrows to
   `u32` like every other runtime size, so a negative size misses.
@@ -238,8 +241,8 @@ comparison is asked.
 
 `ComparisonValue::Subject` is the third operand of an equality, beside
 `Const` and `Pinned`, and every evaluator compares it as strictly as a pin
-(`1` is not `1.0`): `interp_value_eq` in the interpreter, `IrBinOp::Identical`
-in native code, and `emit_typed_eq_branch` in the native receive matcher. The
+(`1` is not `1.0`): `interp_value_eq` in the interpreter and
+`IrBinOp::Identical` in native code, a receive's matcher included. The
 question narrows no type, is not rebased into a caller by guard unfolding
 (the helper stays a call), and charges the earlier subject's input as read in
 full. A map-key question never holds a `Subject`.
@@ -632,7 +635,8 @@ clause's arguments, the *roots*: the outermost argument subjects on each
 chain of tuple-field, struct-field, list-head and list-tail projections (a
 bitstring field or a map value ends a chain and is its own root). Roots are
 disjoint, and each argument is a root plus the path of projections below it.
-The native matcher writes the roots to its `out` buffer, and a clause whose
+The native matcher ends every leaf in `Term::ReceiveDecided`, which writes the
+roots to its `out` buffer and returns the clause, and a clause whose
 roots are not its arguments in order gets a projector beside the matcher that
 reads the arguments back out of the roots by those paths; the interpreter reads
 the same table. A sender-side winning probe runs the matcher on the sender and
@@ -714,19 +718,15 @@ of `I64`, `F64`, `Any`, `Bool` or `Never`, either plain or `Checked` (an extern 
 declares `raises:`); any other class (a binary, a pair, a variadic extern) is
 refused with `GuardExternClass` where the node is made, so no evaluator is handed
 a call it cannot carry. A `Checked` extern's failure is the guard's failure: the
-clause does not match and nothing is raised. The three evaluators each handle the
+clause does not match and nothing is raised. The two evaluators each handle the
 node once:
 
 - the interpreter's `eval_guard` calls `call_lowered_extern`, and
   `ExternCallValue::CheckedFailure` ends the guard with `DispatchStop::NoMatch`;
-- native entry and case lowering (`lower_guard_extern`) emits `Prim::Extern`,
-  declares the extern the first time a guard names it, and branches a `Checked`
-  return's `failed` lane to the guard's failure block;
-- the receive matcher (`emit_guard_extern`) carries an integer, a float, a
-  reference word (`emit_receive_value_ref`) and a stored word with its kind
-  (`receive_value_stored_parts`), and answers a `Bool` return as the
-  atom `true` or `false`, and `emit_checked_return` branches
-  the `failed` lane to the guard's failure block.
+- native lowering (`lower_guard_extern`), for entry dispatch, `case` and a
+  receive's matcher alike, emits `Prim::Extern`, declares the extern the first
+  time a guard names it, and branches a `Checked` return's `failed` lane to the
+  guard's failure block.
 
 The arithmetic operators in a guard (`+ - * / %`, unary plus and unary minus) are calls, not
 guard operators: `guard_expr_from_ast` resolves them through `guard_call_expr`
@@ -740,10 +740,9 @@ A helper's dispatch graph tests the clauses of every operand type, so a value
 held unboxed in one scalar lane meets tests of other lanes. A test the lane
 decides is answered without a branch: `settled_by_lane` asks `RuntimeTypePredicate::
 settled_for_scalar_lane` and `emit_runtime_type_branch` turns the answer into a
-plain jump, entry dispatch
-(`lower_dispatch_test`, through `scalar_lane_answer`) and the receive matcher
-(`emit_test_edges`) lower only the live successor, and the readers of a wrong
-lane (`as_raw_i64`, `as_raw_f64`, `receive_value_int`, `receive_value_float`)
+plain jump, dispatch lowering
+(`lower_dispatch_test`, through `scalar_lane_answer`) lowers only the live
+successor, and the readers of a wrong lane (`as_raw_i64`, `as_raw_f64`)
 refuse rather than reinterpret.
 
 A list question (`Region::List`) of a value that cannot be a list is answered
@@ -804,28 +803,23 @@ A guard's literal operands are an integer, a float, a binary, an atom, a boolean
 `PatternGuardExpr::Const(GroundValue)`. `[]` is `PatternGuardExpr::EmptyList`,
 because a `GroundValue` is a scalar or a binary and the empty list is a list; each
 evaluator builds it as a body's `[]` is built (the interpreter's
-`AnyValue::EmptyList`, a `MakeList` with no elements in native lowering, the
-empty-list word in the receive matcher) and compares it with the ordinary `==` and
+`AnyValue::EmptyList`, a `MakeList` with no elements in native lowering) and
+compares it with the ordinary `==` and
 `===`, so `c === []`, `[] == c`, `c !== []` and `not (c === [])` answer as in
 Elixir for a value of any type. `collect_guard_calls_in_expr` and
 `guard_expr_from_ast` each name the operand forms, so a new one is added to both.
 Any other list literal, and a tuple or map literal, is refused as not
 dispatch-pure.
 
-The receive matcher's `<`, `<=`, `>` and `>=` (`emit_ordering_cmp_value`) compare
-two integers as machine words and ask `fz_value_cmp_ref`, the one dynamic
-ordering a body and the interpreter use, for every other pair: a float, a mixed
-integer and float, an atom against a number, or a value of unknown type. Two
-values of unknown type first test both kinds and take the `fz_op_lt_bb`,
-`fz_op_lte_bb`, `fz_op_gt_bb` or `fz_op_gte_bb` row for two binaries.
-
-Its `==` and `!=` are the loose comparison (`emit_typed_eq_cmp` with
-`Equality::Loose`): two integers or two atoms compare as words, two floats by
-value, two binaries by the `fz_op_eq_bb` row (behind a test of both kinds), and every
-other pair asks `fz_value_eq_widening_ref`, the comparator the
-interpreter and body lowering use for the `==` operator, so `1 == 1.0` and
-`0.0 == -0.0` hold. A pinned match and a literal pattern use `Equality::Strict`
-(`fz_value_eq_ref`, with the same binary test), which tells `1` from `1.0`.
+A receive guard's comparisons are a body's. `lower_guard_binop` names the
+`IrBinOp`, and `lower_cmp_binop` and `lower_eq_binop` (`native_codegen/prim.rs`)
+emit it in the matcher as in any function. A pinned match and a literal pattern
+are `IrBinOp::Identical`, which tells `1` from `1.0`. A matcher holds its
+message as a stored word and kind, and `lower_eq_binop` compares a value held
+that way with an unboxed atom, or under `Identical` an unboxed integer, by two
+inline compares, of the kind and of the word (`raw_scalar_vs_stored`). `==` and
+`!=` against an unboxed integer ask `fz_value_eq_widening_ref`, because a float
+may equal it.
 
 ### Receive Guards Run On The Sender
 

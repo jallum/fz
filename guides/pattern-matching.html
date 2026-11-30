@@ -211,11 +211,10 @@ outer <code>ref</code> with a fresh binding to whatever's in slot 1.
 With the <code>^</code>, the pattern says: "field 1 must equal the
 <code>ref</code> I already have."</p>
 
-<p>At compile time the matcher snapshots all pinned values into a side
-table, in pattern order. At run time the <code>EqPinned</code> test
-compares the subject against the snapshot. For <code>receive</code>,
-that snapshot is the <code>pinned</code> array the ABI matcher takes as
-its second argument.</p>
+<p>A pinned value is an input of the match, beside the subject. At run
+time the <code>EqPinned</code> test compares the subject against it. For
+<code>receive</code>, the pinned values sit in the receive's frame after
+the captures, and the matcher reads each one from its slot there.</p>
 
 <p>A pin always names a binding that existed <em>before</em> the pattern
 began. A <code>def</code> head has none: its own parameters are bound
@@ -502,12 +501,12 @@ the receiver's whole program.</p>
 
 <p>That "ask" is a function call with a fixed shape:</p>
 
-<pre><span class="kw">extern</span> <span class="str">"C"</span> <span class="kw">fn</span>(msg_word: u64, msg_kind: u64, frame: u64, out: *<span class="kw">mut</span> value) -&gt; u32</pre>
+<pre><span class="kw">extern</span> <span class="str">"C"</span> <span class="kw">fn</span>(msg_word: u64, msg_kind: u64, pinned: *<span class="kw">const</span> value, out: *<span class="kw">mut</span> value) -&gt; u32</pre>
 
 <ul>
   <li>The process running the match is not a parameter. The matcher reads it from the pinned register, like all compiled code.</li>
   <li><code>msg_word</code>, <code>msg_kind</code> &mdash; the candidate message, as the word and kind a container stores for it.</li>
-  <li><code>frame</code> &mdash; the receiver's frame; the matcher reads the <code>^name</code> values from its end.</li>
+  <li><code>pinned</code> &mdash; the <code>^name</code> values, where the receiver's frame holds them.</li>
   <li><code>out</code> &mdash; a scratch buffer the matcher fills with the winning clause's <em>roots</em>.</li>
   <li>return <code>0</code> on miss; return <code>k &gt; 0</code> for a hit on the 1-based <em>k</em>th clause.</li>
 </ul>
@@ -574,7 +573,8 @@ and yields.</p>
 <pre>ReceiveSite               <span class="com"># one per receive, read-only</span>
   matcher                 <span class="com"># the extern "C" matcher</span>
   after_code              <span class="com"># the after body, if any</span>
-  pinned_count            <span class="com"># how many ^name values the frame ends with</span>
+  pinned_count            <span class="com"># how many ^name values the frame holds</span>
+  pinned_offset           <span class="com"># where in the frame they begin</span>
   root_arity              <span class="com"># widest clause, sizes the out buffer</span>
   clauses[]               <span class="com"># per clause: code, projector, root count, argument count</span>
 

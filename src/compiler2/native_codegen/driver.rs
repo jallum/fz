@@ -1,6 +1,6 @@
 use super::receive::{
-    ReceiveFns, clause_roots, declare_receive_dispatch, declare_receive_projector, emit_receive_dispatch_body,
-    emit_receive_projector_body, receive_tuple_arities,
+    ReceiveFns, clause_roots, declare_receive_projector, emit_receive_projector_body, receive_dispatch_signature,
+    receive_tuple_arities,
 };
 use super::*;
 use crate::compiler2::NativeEntryAbi;
@@ -68,11 +68,14 @@ fn collect_tuple_arities_and_register_schemas(
 /// Per-spec Cranelift Signature: the typed args plus the continuation, in
 /// `Tail`. A sentinel slot is never declared, so its signature is only a
 /// placeholder.
-fn build_fn_sigs(surface: &NativeCodegenSurface<'_>) -> Vec<Signature> {
+fn build_fn_sigs<M: cranelift_module::Module>(m: &mut M, surface: &NativeCodegenSurface<'_>) -> Vec<Signature> {
     surface
         .body_slots
         .iter()
         .map(|body_slot| match body_slot {
+            Some(body_slot) if body_slot.native_body.entry_abi == NativeEntryAbi::Matcher => {
+                receive_dispatch_signature(m)
+            }
             Some(body_slot) if matches!(body_slot.native_body.entry_abi, NativeEntryAbi::Machine) => {
                 build_machine_fn_signature(
                     &surface.param_reprs[body_slot.codegen_id as usize],
@@ -672,8 +675,6 @@ fn declare_receive_dispatch_fns<M: cranelift_module::Module>(
             let Term::ReceiveMatched { clauses, dispatch, .. } = &blk.terminator else {
                 continue;
             };
-            let name = format!("fz_receive_dispatch_fn_{}_b{}", f.id.0, blk.id.0);
-            let matcher = declare_receive_dispatch(m, &name)?;
             let projectors = clauses
                 .iter()
                 .enumerate()
@@ -685,43 +686,29 @@ fn declare_receive_dispatch_fns<M: cranelift_module::Module>(
                     declare_receive_projector(m, &name).map(Some)
                 })
                 .collect::<Result<Vec<_>, CodegenError>>()?;
-            dispatch_fn_ids.insert((f.id.0, blk.id.0), ReceiveFns { matcher, projectors });
+            dispatch_fn_ids.insert((f.id.0, blk.id.0), ReceiveFns { projectors });
             receive_matched_sites.push((f.id, blk.id));
         }
     }
     Ok((dispatch_fn_ids, receive_matched_sites))
 }
 
-/// Emit receive-dispatch fn bodies for every Term::ReceiveMatched site
-/// discovered in the pre-pass above. Dispatch fns were declared before the
-/// fn-compilation loop so the park-site terminator arm could take
-/// `func_addr` of the still-undefined symbols. A body never parks and runs
-/// no `receive` of its own, so it always returns to its caller; it can still
-/// call a runtime boxing extern when a test needs a raw scalar as an
-/// `AnyValueRef`.
-fn emit_receive_dispatch_bodies<M: cranelift_module::Module>(
+/// Emit the projector bodies of every Term::ReceiveMatched site discovered in
+/// the pre-pass above. They were declared before the fn-compilation loop so the
+/// park-site terminator arm could take `func_addr` of the still-undefined
+/// symbols.
+fn emit_receive_projector_bodies<M: cranelift_module::Module>(
     m: &mut M,
     fbctx: &mut FunctionBuilderContext,
-    bitstring_literals: &RefCell<BitstringLiterals>,
     module: &Module,
-    tuple_schema_ids: &HashMap<usize, u32>,
-    named_schema_ids: &HashMap<fz_runtime::module_name::ModuleName, u32>,
     dispatch_fn_ids: &ReceiveDispatchFnIds,
     receive_matched_sites: &[(FnId, BlockId)],
     tel: &impl RawSpanTelemetry,
-    output: &mut dyn super::super::dump::RequestedOutputSink,
 ) -> Result<(), CodegenError> {
-    let wants_clif = output.wants_clif();
     for (fn_id, blk_id) in receive_matched_sites {
         let f = module.fn_by_id(*fn_id);
         let blk = f.block(*blk_id);
-        let Term::ReceiveMatched {
-            clauses,
-            pinned,
-            dispatch,
-            ..
-        } = &blk.terminator
-        else {
+        let Term::ReceiveMatched { clauses, dispatch, .. } = &blk.terminator else {
             unreachable!("receive_matched_sites holds only Term::ReceiveMatched terms");
         };
         let fns = &dispatch_fn_ids[&(fn_id.0, blk_id.0)];
@@ -729,34 +716,9 @@ fn emit_receive_dispatch_bodies<M: cranelift_module::Module>(
             let _span = tel.raw_span2_0(&["fz", "codegen", "lower_function"], module, fn_id);
             for (clause, projector) in clauses.iter().zip(&fns.projectors) {
                 if let Some(projector) = projector {
-                    emit_receive_projector_body(
-                        m,
-                        fbctx,
-                        *projector,
-                        bitstring_literals,
-                        module,
-                        tuple_schema_ids,
-                        named_schema_ids,
-                        clause,
-                        dispatch,
-                    )?;
+                    emit_receive_projector_body(m, fbctx, *projector, module, clause, dispatch)?;
                 }
             }
-            let mut list = |text: &str| output.clif(module, *fn_id, text);
-            let listing = wants_clif.then_some(&mut list as &mut dyn FnMut(&str));
-            emit_receive_dispatch_body(
-                m,
-                fbctx,
-                fns.matcher,
-                bitstring_literals,
-                module,
-                tuple_schema_ids,
-                named_schema_ids,
-                pinned.as_slice(),
-                clauses.as_slice(),
-                dispatch,
-                listing,
-            )?;
         }
     }
     Ok(())
@@ -999,7 +961,9 @@ fn prepare_native_codegen_surface_from_native_program<'a>(
         .filter_map(|body| match body.entry_abi {
             crate::compiler2::NativeEntryAbi::Continuation { .. }
             | crate::compiler2::NativeEntryAbi::RuntimeResume { .. } => Some(body.fn_id),
-            crate::compiler2::NativeEntryAbi::Direct | crate::compiler2::NativeEntryAbi::Machine => None,
+            crate::compiler2::NativeEntryAbi::Direct
+            | crate::compiler2::NativeEntryAbi::Machine
+            | crate::compiler2::NativeEntryAbi::Matcher => None,
         })
         .collect::<HashSet<_>>();
     let entry_body = program
@@ -1069,7 +1033,7 @@ pub(crate) fn compile_with_backend_surface<
     let module = surface.module;
     let body_slots = &surface.body_slots;
 
-    let fn_sigs = build_fn_sigs(surface);
+    let fn_sigs = build_fn_sigs(backend.module_mut(), surface);
 
     let linkage = backend.fn_linkage();
     let fn_ids = declare_spec_fns(backend.module_mut(), linkage, body_slots, &fn_sigs)?;
@@ -1157,17 +1121,13 @@ pub(crate) fn compile_with_backend_surface<
     }
 
     let emit_runtime_span = tel.raw_span1_0(&["fz", "codegen", "emit_runtime"], module);
-    emit_receive_dispatch_bodies(
+    emit_receive_projector_bodies(
         backend.module_mut(),
         &mut fbctx,
-        &bitstring_literals,
         module,
-        &tuple_schema_ids,
-        &named_schema_ids,
         &receive_dispatch_fn_ids,
         &receive_matched_sites,
         tel,
-        output,
     )?;
 
     emit_mid_flight_cont_bodies(

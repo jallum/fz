@@ -338,6 +338,11 @@ fn collect_term_vars(t: &Term, used: &mut VarMarks) {
                 used.insert(*v);
             }
         }
+        Term::ReceiveDecided { roots, .. } => {
+            for v in roots {
+                used.insert(*v);
+            }
+        }
         // fz-yxs — Vars referenced by ReceiveMatched: pinned and captures
         // are live (passed to matcher / clause-body fns), as is the
         // computed timeout Var if there's an after clause.

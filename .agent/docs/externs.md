@@ -270,7 +270,7 @@ of its name. All of this lives in `native_codegen/runtime_call.rs`.
 A body that can call helpers is a `RuntimeCaller`: it holds the module that
 declares the symbol, the builder that emits the call (`with_builder`), and the
 memo. `CodegenFn` is one, for an fz function; `DispatchBody`
-(`native_codegen/receive.rs`) is another, for the receive-dispatch function,
+(`native_codegen/receive.rs`) is another, for a receive clause's projector,
 which is emitted straight onto a `FunctionBuilder` and takes its `Process*` as a
 parameter rather than reading the pinned register; the AOT `main`
 (`ir_codegen/aot_main.rs`), which reaches `fz_aot_setup` and its neighbours, is
@@ -318,8 +318,8 @@ runtime on a cold path, `Emit::BinaryCompare`, `Emit::AtomCompare` and
 `Emit::MapCount`; `emit_in_body` (a `CodegenFn`) also answers the tuple rows,
 which read the body's lanes. `call_runtime1` and `call_runtime_condition` ask
 `emit_with_runtime`, so a row's fast path is taken wherever its function's
-answer is read: a guard's `Prim::BinOp` ordering (`lower_cmp_binop`) and a
-receive guard's (`emit_runtime_ordering`) reach the atom row as Kernel's
+answer is read: a guard's `Prim::BinOp` ordering (`lower_cmp_binop`), a
+receive guard's included, reaches the atom row as Kernel's
 `compare` does. `emit_inline` panics for a row it cannot answer rather than
 return the call.
 
@@ -375,13 +375,11 @@ calls the row's own function and takes its word as the condition. The ordering
 rows have only the same-word test, since bit lengths do not settle an order.
 `lower_eq_binop` takes the same instructions for two operands typed as
 bitstrings under `==`, `!=`, `===` and `!==`, and `lower_cmp_binop` for
-`<`, `<=`, `>` and `>=`. `lower_eq_binop` compares a value held as a stored word and kind
+`<`, `<=`, `>` and `>=`. A receive's matcher is lowered by the same two
+functions. `lower_eq_binop` compares a value held as a stored word and kind
 with an unboxed atom, or under `Identical` an unboxed integer, by two inline
-compares, of the kind and of the word (`raw_scalar_vs_stored`), with no call. A receive guard's comparison of two values it cannot
-type tests both kinds and takes them for two binaries
-(`emit_comparison_of_refs`), `fz_value_eq_widening_ref`, `fz_value_eq_ref` or
-`fz_value_cmp_ref` otherwise. A guard may call these functions: an `fz`
-extern's `binary` parameter is admitted to `GuardExtern`, and all three guard
+compares, of the kind and of the word (`raw_scalar_vs_stored`), with no call. A guard may call these functions: an `fz`
+extern's `binary` parameter is admitted to `GuardExtern`, and both guard
 evaluators pass the tagged word. The interpreter's `interp_operator_eq` and
 `interp_value_eq` call `fz_op_eq_bb`, and `interp_cmp` orders with `Bin::cmp`,
 for two binaries before the generic comparator. `recipe_test` proves every row
@@ -402,8 +400,7 @@ tie it answers 0 for one atom, and otherwise calls `fz_atom_names_cmp` (the
 process and the two ids, straight to `Node::cmp_atom_names`) in a cold block. Kernel's `<`, `<=`, `>` and `>=` on atoms reach it through
 `compare(l, r)`, and a guard's `<`, `<=`, `>` and `>=` reach it through
 `lower_cmp_binop`'s runtime call. Every other operand pair gets the runtime
-function: the rows decline. A receive guard loads its operands untyped, so
-their kinds are not constants there and the atom row declines.
+function: the rows decline.
 `recipe_test` proves every row against its function over atoms interned out of
 name order, names that share their first eight bytes, shorter names and names
 with NUL bytes, and checks that an atom row declines without two constant atom
@@ -517,9 +514,10 @@ the box's address under the value's kind; the slot's second word is padding the
 runtime leaves unwritten too. A float whose exponent bits are all ones (a NaN
 or an infinity, which a foreign function can return) is not a language value:
 the row sends it to `fz_box_float_for_any`, which raises, so the refusal is the
-runtime's on every path. The receive dispatch bodies are entered from Rust with
-the process as a parameter rather than in the pinned register, so they still
-call the three functions (`runtime_call!`, not an inline row).
+runtime's on every path. A receive projector is entered from Rust with
+the process as a parameter rather than in the pinned register, so
+`emit_receive_value_ref` calls `fz_box_int_for_any` and `fz_box_float_for_any`
+(`runtime_call!`, not an inline row).
 
 A binary field is a row too. `fz_bs_slice_ref(process, source, pos, bit_len)` takes a window the
 caller has proved lies inside the source and answers what `Heap::slice` makes of it; a call site asks
@@ -528,8 +526,7 @@ and ends on a byte boundary, is at most 64 bytes and is not the whole source, as
 counted as a `Bitstring` site (one object size when the length is a constant, five sizes for a length
 known only at run time), and calls the function on a cold path for every other window. The bytes
 address is read from both possible words and chosen by the source's kind, so the source's form costs no
-branch. The receive dispatch bodies call `fz_bs_slice_ref` directly, as the native call does on its cold
-path, because they are entered from Rust and have no pinned heap to place a copy in. The interpreter calls
+branch. The interpreter calls
 `fz_bs_read_binary_ref`, which reads the field's width from its spec and makes the same call.
 
 A construction of whole-byte integers and binaries is not a row: `fz_bs_build` takes a variable number
@@ -569,7 +566,7 @@ The bodies codegen emits itself — the five halt-cont bodies, `fz_entry_thunk`,
 signatures are written out where they are declared, `Local`, as `LocalBodies` in
 `native_codegen/driver.rs`. A body fz code enters is `Tail`; a body the host
 enters through an `extern "C"` fn pointer — `fz_drain_dtor_entry`, `fz_resume`,
-and each receive dispatch fn — is built with `Module::make_signature`, so the
+and each receive matcher (`receive_dispatch_signature`) — is built with `Module::make_signature`, so the
 target names its convention just as it does for an imported helper.
 
 ## The wire alphabet
@@ -1325,13 +1322,9 @@ Every extern is callable from a guard; the guard-expression node is
 admits parameters of class `I64`, `Opaque`, `F64`, `Any`, `StoredValue` or `BinaryCursor` and returns of `I64`,
 `Opaque`, `F64`, `Any`, `Bool` or `Never`, plain or `Checked`; an `fz` extern may also take and return a
 `Binary`, which is one reference word like `Any` on every path. Any other class
-is `SourcePatternError::GuardExternClass`, a compile error on every path. The
-receive matcher's shim (`emit_guard_extern`) therefore marshals five classes
-of operand: an integer (`receive_value_int`), a float (`receive_value_float`),
-a pid or reference (a pid is read from and packed into its ref inline; a reference goes through `fz_unbox_opaque` on the way in and `fz_box_opaque_for_any`
-on the way out), a reference word (`emit_receive_value_ref`) and a stored word
-with its kind (`receive_value_stored_parts`, two arguments, no box); a `Bool` return is a nonzero
-word read as the atom `true` or `false`. `===` and `!==` in a guard are the
+is `SourcePatternError::GuardExternClass`, a compile error on every path. A
+receive's matcher calls a guard's extern through `lower_guard_extern` like every
+other native dispatch. `===` and `!==` in a guard are the
 Kernel functions a body calls, so they reach `fz_op_identical*` and
 `fz_op_not_identical*` through this node. An extern returning `none` fails the
 guard without being called, and a `Checked` extern that reports failure fails it

@@ -1,0 +1,27 @@
+#---
+# purpose: "a receive guard that takes a part of a binary field compares the part as Elixir does, and a field binary_part refuses fails the guard and falls to the next clause"
+# oracle: self
+# oracle.stamp: 8692cb15eaaf83f6
+#---
+defmodule Main do
+  def wait() do
+    receive do
+      {:m, b} when binary_part(b, 1, 2) == "bc" -> {:part, b}
+      {:m, b} -> {:other, b}
+    end
+  end
+
+  def main() do
+    me = self()
+    send(me, {:m, "abcd"})
+    send(me, {:m, "axcd"})
+    send(me, {:m, "a"})
+    send(me, {:m, 7})
+    IO.inspect(wait())
+    IO.inspect(wait())
+    IO.inspect(wait())
+    IO.inspect(wait())
+  end
+end
+
+Main.main()

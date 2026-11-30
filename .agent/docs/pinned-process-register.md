@@ -108,9 +108,10 @@ Both shims exist on the JIT path (`compiled.rs`, `src/exec/runtime.rs`) and the
 AOT path (`runtime/src/aot_shim.rs`); the four call sites are the only users of
 `pinned_abi::call1` / `call2`.
 
-A receive's matcher is the third thing Rust enters. It is not a shim: it is a
-leaf built with `Module::make_signature` that returns to its caller, and it
-reads its process from the pinned register. `ParkRecord::try_match`
+A receive's matcher is the third thing Rust enters. It is not a shim: it is an
+IR function (`NativeEntryAbi::Matcher`) compiled with the
+`Module::make_signature` convention (`receive_dispatch_signature`) that returns
+to its caller, and it reads its process from the pinned register. `ParkRecord::try_match`
 (`runtime/src/park.rs`) is its one call site and the one user of
 `pinned_abi::call4`. The process installed is the one running the match: the
 sender inside `fz_send`, the receiver in its own mailbox scan.

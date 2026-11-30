@@ -1,10 +1,12 @@
 //! Entry-block harness: bind entry params and load closure captures.
 
 use super::*;
+use crate::compiler2::NativeEntryAbi;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::FnIr;
 use cranelift_codegen::ir;
 use cranelift_module::Module as ClModule;
+use fz_runtime::any_value::Stored;
 use std::rc::Rc;
 
 pub(crate) struct EntryHarnessOut {
@@ -17,6 +19,8 @@ pub(crate) struct EntryHarnessOut {
     pub(super) self_ref: Option<ir::Value>,
     /// The shape of the body frame a continuation runs in, when it runs in one.
     pub(super) frame_shape: Option<Rc<FrameShape>>,
+    /// A receive matcher's roots buffer.
+    pub(super) receive_roots: Option<ir::Value>,
 }
 
 pub(crate) fn build_entry_harness<M: ClModule>(
@@ -32,6 +36,16 @@ pub(crate) fn build_entry_harness<M: ClModule>(
     let mut var_env: HashMap<u32, CodegenValue> = HashMap::default();
     let params: Vec<ir::Value> = body.b.block_params(entry_cl).to_vec();
     let my_param_reprs = &param_reprs[this_spec_id as usize];
+    if env.body_native(this_spec_id).entry_abi == NativeEntryAbi::Matcher {
+        let receive_roots = harness_matcher(body, entry_blk, &params, my_param_reprs, &mut var_env);
+        return EntryHarnessOut {
+            var_env,
+            cont_param: None,
+            self_ref: None,
+            frame_shape: None,
+            receive_roots: Some(receive_roots),
+        };
+    }
     let mut self_ref = None;
     let mut frame_shape = None;
     let cont_param = if is_cont_fn {
@@ -59,7 +73,37 @@ pub(crate) fn build_entry_harness<M: ClModule>(
         cont_param,
         self_ref,
         frame_shape,
+        receive_roots: None,
     }
+}
+
+/// Receive matcher entry harness, for `fz_runtime::park::MatcherFn`:
+///   params[0], params[1] = the message's word and kind -> fz_param[0]
+///   params[2]            = the pinned values, as stored pairs
+///   params[3]            = the roots buffer, which is returned
+/// Pinned value `i` becomes fz_param[1 + i], converted to the form its type
+/// travels in.
+fn harness_matcher<M: ClModule>(
+    body: &mut CodegenFn<'_, '_, M>,
+    entry_blk: &crate::fz_ir::Block,
+    params: &[ir::Value],
+    my_param_reprs: &[ArgRepr],
+    var_env: &mut HashMap<u32, CodegenValue>,
+) -> ir::Value {
+    let (message, pinned) = entry_blk.params.split_first().expect("a matcher takes the message");
+    var_env.insert(
+        message.0,
+        CodegenValue::Stored {
+            word: params[0],
+            kind: params[1],
+        },
+    );
+    for (index, pin) in pinned.iter().enumerate() {
+        let offset = (index * size_of::<Stored>()) as i32;
+        let value = body.load_pair(params[2], offset, my_param_reprs[1 + index]);
+        var_env.insert(pin.0, value);
+    }
+    params[3]
 }
 
 /// Cont fn entry harness:

@@ -827,11 +827,9 @@ Useful reruns:
 - `fz2 --log-telemetry /tmp/quicksort.jsonl run fixtures/01577_quicksort.fz` writes a compile's JSONL log.
 
 For runtime-membership regressions below the native handoff, the fast probes are
-the explicit runtime-predicate projection tests and the cached receive-dispatch
-test:
+the explicit runtime-predicate projection tests:
 
 - `cargo test --lib runtime_type_predicate_ -- --nocapture`
-- `cargo test --lib cached_matcher_type_region_uses_runtime_type_predicate -- --exact --nocapture`
 
 ## Codegen Regression Events
 
