@@ -54,7 +54,6 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 
 type OutputFacts = Vec<(FactKey, bool)>;
 
@@ -414,7 +413,7 @@ pub(crate) fn module_name(text: &str) -> ModuleName {
 type JobOutputMap = Rc<RefCell<HashMap<Job, Vec<OutputFacts>>>>;
 type AppliedSteps = Rc<RefCell<Vec<AppliedStep<Job, DependencyKey>>>>;
 type EntryDispatchMap = Rc<RefCell<HashMap<FunctionId, Vec<Rc<PatternDispatchPlan<Ty>>>>>>;
-type GuardDispatchMap = Rc<RefCell<HashMap<FunctionId, Vec<Arc<PatternGuardDispatch<Ty>>>>>>;
+type GuardDispatchMap = Rc<RefCell<HashMap<FunctionId, Vec<Rc<PatternGuardDispatch<Ty>>>>>>;
 type LoweredBodyDefs = Rc<RefCell<HashMap<FunctionId, Vec<LoweredBody>>>>;
 type FunctionDefs = Rc<RefCell<HashMap<FunctionId, FunctionDefinedRecord>>>;
 type SourceNotes = Rc<RefCell<Vec<FunctionRef>>>;
@@ -1050,7 +1049,7 @@ impl GuardDispatchCapture {
         );
     }
 
-    pub(crate) fn take(&self, function: FunctionId) -> Option<Arc<PatternGuardDispatch<Ty>>> {
+    pub(crate) fn take(&self, function: FunctionId) -> Option<Rc<PatternGuardDispatch<Ty>>> {
         let mut dispatches = self.dispatches.borrow_mut();
         let matches = dispatches.get_mut(&function)?;
         let dispatch = matches.pop();
@@ -1060,7 +1059,7 @@ impl GuardDispatchCapture {
         dispatch
     }
 
-    pub(crate) fn last(&self, function: FunctionId) -> Option<Arc<PatternGuardDispatch<Ty>>> {
+    pub(crate) fn last(&self, function: FunctionId) -> Option<Rc<PatternGuardDispatch<Ty>>> {
         self.dispatches
             .borrow()
             .get(&function)
@@ -1199,7 +1198,7 @@ pub(crate) fn metadata_str<'a>(event: &'a crate::telemetry::capture::OwnedEvent,
     }
 }
 
-pub(crate) fn guard_dispatch(capture: &GuardDispatchCapture, function: FunctionId) -> Arc<PatternGuardDispatch<Ty>> {
+pub(crate) fn guard_dispatch(capture: &GuardDispatchCapture, function: FunctionId) -> Rc<PatternGuardDispatch<Ty>> {
     capture
         .take(function)
         .unwrap_or_else(|| panic!("guard_dispatch.defined for {function:?}"))
@@ -1214,7 +1213,7 @@ pub(crate) fn entry_dispatch(capture: &EntryDispatchCapture, function: FunctionI
 pub(crate) fn latest_guard_dispatch(
     capture: &GuardDispatchCapture,
     function: FunctionId,
-) -> Arc<PatternGuardDispatch<Ty>> {
+) -> Rc<PatternGuardDispatch<Ty>> {
     capture
         .last(function)
         .unwrap_or_else(|| panic!("guard_dispatch.defined for {function:?}"))

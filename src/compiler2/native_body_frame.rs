@@ -183,6 +183,7 @@ impl ConstructionSites {
                 self.entered_elsewhere.insert(*matcher);
                 for clause in clauses {
                     self.entered_elsewhere.insert(clause.body);
+                    self.entered_elsewhere.extend(clause.projector);
                 }
                 if let Some(after) = after {
                     self.entered_elsewhere.insert(after.body);

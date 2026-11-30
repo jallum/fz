@@ -35,9 +35,8 @@ pub(crate) struct FunctionDispatchMap<T> {
     slots: Vec<DispatchState<T>>,
 }
 
-/// A reified helper (or the extern a guard calls as it is) is shared atomically
-/// because callers embed it in their own plans, and a plan travels between scheduler threads inside
-/// `fz_ir::Term::ReceiveMatched`. An entry plan stays inside the compiler.
+/// A reified helper (or the extern a guard calls as it is) is shared because
+/// callers embed it in their own plans.
 pub(crate) type GuardDispatchMap = FunctionDispatchMap<GuardCallee<Ty>>;
 pub(crate) type EntryDispatchMap = FunctionDispatchMap<Rc<PatternDispatchPlan<Ty>>>;
 

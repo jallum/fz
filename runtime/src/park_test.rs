@@ -232,11 +232,12 @@ fn an_outcome_closure_is_the_winning_clauses_code_over_the_frame_without_its_pin
 }
 
 /// Writes the second root, then the first, as the clause's two arguments.
-extern "C" fn swap_projector(_process: *mut Process, roots: *const Stored, out: *mut Stored) {
+extern "C" fn swap_projector(roots: *const Stored, out: *mut Stored) -> u32 {
     unsafe {
         *out = *roots.add(1);
         *out.add(1) = *roots;
     }
+    1
 }
 
 /// A clause with a projector hands the receiver's heap and the roots to it,

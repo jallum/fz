@@ -9,7 +9,7 @@ use crate::any_value::{
     closure_flags_halt_kind, continuation_word_slot,
 };
 use crate::heap::Heap;
-use crate::pinned_abi::call4;
+use crate::pinned_abi::{call2, call4};
 use crate::process::Process;
 use crate::timer::TimerId;
 use smallvec::SmallVec;
@@ -52,10 +52,13 @@ pub type MatcherFn = extern "C" fn(msg_word: u64, msg_kind: u64, pinned: *const 
 /// - `out`: pointer to a `[Stored; argument_count]` buffer the projector
 ///   fills, one slot per outcome argument, in argument order.
 ///
-/// The roots are values in `process`'s heap. A projector follows list heads,
-/// list tails, tuple fields and struct fields and nothing else, so it
-/// allocates nothing.
-pub type ProjectorFn = extern "C" fn(process: *mut Process, roots: *const Stored, out: *mut Stored);
+/// The roots are values in the heap of the process the projector runs under,
+/// which it reads from the pinned register, so it is entered through
+/// `pinned_abi::call2`. A projector follows list heads, list tails, tuple
+/// fields and struct fields and nothing else, so it allocates nothing.
+///
+/// Return: the 1-based index of the clause the projector belongs to.
+pub type ProjectorFn = extern "C" fn(roots: *const Stored, out: *mut Stored) -> u32;
 
 /// One clause of a receive site: the code its outcome closure runs, and how its
 /// outcome arguments are read from the roots the matcher binds.
@@ -187,7 +190,16 @@ impl ParkRecord {
             return self.resume_closure(&mut task.heap, clause.code, roots);
         };
         let mut arguments = Roots::from_elem(Stored::of(AnyValue::null()), clause.argument_count as usize);
-        project(task, roots.as_ptr(), arguments.as_mut_ptr());
+        // SAFETY: a clause's projector is a function of `ProjectorFn`'s two words, and it reads
+        // nothing through the pinned register but the process this call installs.
+        unsafe {
+            call2(
+                project as *const u8,
+                task,
+                roots.as_ptr() as u64,
+                arguments.as_mut_ptr() as u64,
+            )
+        };
         self.resume_closure(&mut task.heap, clause.code, &arguments)
     }
 

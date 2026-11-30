@@ -3435,7 +3435,7 @@ fn scheduler_receive_buffers_are_any_value_refs() {
         "runtime/src/park.rs",
         "runtime/src/sched.rs",
         "src/exec/runtime.rs",
-        "src/compiler2/native_codegen/receive.rs",
+        "src/compiler2/native_codegen/entry.rs",
     ];
     let forbidden = [
         "flattened `(value, kind)`",

@@ -38,17 +38,18 @@ should consume `PatternDispatchPlan` or the underlying `DispatchGraph` directly.
   construction and receive probes.
 - `lower_receive_matcher` in `jobs/native.rs` lowers a receive's matcher, the
   function the scheduler shows each message, with the same
-  `lower_dispatch_graph`. `src/compiler2/native_codegen/receive.rs` emits the
-  projector of a clause whose arguments are not its roots, by walking the same
-  plan.
+  `lower_dispatch_graph`. `lower_receive_projector` beside it lowers the
+  projector of a clause whose arguments are not its roots: an IR function that
+  takes the roots and reads each argument through the same subject reads
+  (`dispatch_subject_var`).
 
 Once a typed plan leaves its producer, `Rc<PatternDispatchPlan<Ty>>` is its
 only retained representation. Inline control, receive control, call-edge
 dispatch, and callable-construction selection all carry that same immutable
 allocation through the artifact projections; cloning one retains identity, it
-does not copy the graph or payloads. Native receive is the deliberate type
-boundary: it maps that typed plan once to `RuntimeTypePredicate` and puts the
-result in the scheduler-facing `Arc` receive term.
+does not copy the graph or payloads. No plan leaves the compiler: a native
+receive's `Term::ReceiveMatched` names the matcher and projector functions
+lowered from the plan, not the plan.
 
 ## Test First, Project Second
 
@@ -103,8 +104,8 @@ of the type.
 A question about a literal atom key of a subject typed as one known struct is
 not asked of the map at all: `key_read` (`docs/any-value.md`) answers it as
 `Prim::StructKeyHeld` and `Prim::StructSlot`.
-Function bodies and a receive's matcher (`Prim::MatcherMapGet`) and a receive
-projector (`emit_dispatch_map_get_value`) go through it. The sequences are
+Function bodies and a receive's matcher (`Prim::MatcherMapGet`) go through it.
+The sequences are
 `fz_flat_get` in `bench/maps/floor/flat.s` and `fz_trie_get` in
 `bench/maps/floor/trie.s`;
 `fixtures/01768_a_map_pattern_finds_a_one_word_key_in_a_small_map_a_large_map_and_a_struct.fz`
@@ -600,9 +601,9 @@ readings of "did this input arrive" cannot disagree quietly.
 Each of these plans carries the exception it raises
 (`PatternDispatchPlan::last_resort`); see
 [exceptions](exceptions.md) for the table of what each prints.
-- `receive` builds one subject for the candidate message. The receive term
-  stores an `Arc<PatternDispatchPlan>`; the interpreter and native receive probe
-  both run that cached plan against mailbox messages.
+- `receive` builds one subject for the candidate message. The interpreter
+  runs the plan against mailbox messages; native code runs the matcher
+  function lowered from it.
 - Function heads, inline `case`, `with`, `with else` and `=` outcomes do not
   re-walk syntax to bind values: an outcome argument names the subject each
   bound name reads. Only a pattern that asks nothing is bound from syntax
@@ -635,11 +636,12 @@ clause's arguments, the *roots*: the outermost argument subjects on each
 chain of tuple-field, struct-field, list-head and list-tail projections (a
 bitstring field or a map value ends a chain and is its own root). Roots are
 disjoint, and each argument is a root plus the path of projections below it.
-The native matcher ends every leaf in `Term::ReceiveDecided`, which writes the
+The native matcher ends every leaf in `Term::ReceiveAnswer`, which writes the
 roots to its `out` buffer and returns the clause, and a clause whose
-roots are not its arguments in order gets a projector beside the matcher that
-reads the arguments back out of the roots by those paths; the interpreter reads
-the same table. A sender-side winning probe runs the matcher on the sender and
+roots are not its arguments in order gets a projector beside the matcher
+(`ReceiveClause::projector`): an IR function whose parameters are the roots and
+whose one `Term::ReceiveAnswer` writes the arguments, each read back out of its
+root by those paths; the interpreter reads the same table. A sender-side winning probe runs the matcher on the sender and
 copies each root once, with no record of what it has copied, into a gift on the
 sender's own heap; the receiver grafts the gift at its next dispatch and
 projects its arguments from the roots it finds there. A pattern like
@@ -702,11 +704,10 @@ A right side that is neither stays `in` and fails as not dispatch-pure.
 A helper call lowers to a nested `PatternGuardExpr::Dispatch` whose
 `PatternGuardDispatch` contains a full `PatternDispatchPlan` for the helper
 clauses plus one expression per helper body. That helper is shared, not copied:
-the node holds an `Arc<PatternGuardDispatch>`, so every reference to a helper --
+the node holds an `Rc<PatternGuardDispatch>`, so every reference to a helper --
 across guards, across clauses and across caller plans -- names the one artifact
 `Job::ReifyGuardDispatch` built, and `World::guard_callee` hands out that same
-pointer. The share is atomic because a plan travels between scheduler threads
-inside `fz_ir::Term::ReceiveMatched`. Guard helper lowering tracks a call stack
+pointer. Guard helper lowering tracks a call stack
 and rejects cycles with `GuardCallCycle`.
 
 An extern call lowers to `PatternGuardExpr::Extern { extern_fn, args }`. Every

@@ -506,8 +506,7 @@ atom id, or a heap object's address field; the kind rebuilds the ref
 A boundary crossing allocates only for an int or float. Compiled code places
 that one-word box itself with `emit_place` and stores the payload; the runtime
 functions `fz_box_int_for_any` and `fz_box_float_for_any` are the definition the
-recipe test compares against, the interpreter's calls, and a receive
-projector's calls (a projector is entered from Rust with the process as a parameter, not in the pinned register). An atom has no box:
+recipe test compares against and the interpreter's calls. An atom has no box:
 native code ors the id with the atom tag word inline (`atom_ref_word`), the
 interpreter calls `AnyValueRef::atom`, and neither touches the heap.
 

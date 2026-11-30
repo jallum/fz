@@ -25,7 +25,7 @@
 //! is_integer(x)` resolves to the predicate being published, so the check of a
 //! self-referential clause holds by construction.
 
-use std::sync::Arc;
+use std::rc::Rc;
 
 use crate::ast::{Expr, Pattern, Spanned};
 use crate::diag::{Diagnostic, codes};
@@ -285,7 +285,7 @@ fn predicate_callee(
             ),
         )
     })?;
-    Ok(GuardCallee::Helper(Arc::new(dispatch)))
+    Ok(GuardCallee::Helper(Rc::new(dispatch)))
 }
 
 /// Each `true` clause admits what its spec names, and the last admits the

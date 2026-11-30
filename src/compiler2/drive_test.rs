@@ -1315,18 +1315,73 @@ fn compiler2_receive_outcomes_own_typed_semantic_and_physical_arguments() {
     settle_native_product(&mut compiler, root);
     assert_resolved(compiler.drive(), "typed receive ABI");
     let program = native.last(root).program;
+    let mut projectors = 0;
     for function in &program.module.fns {
         for block in &function.blocks {
-            if let IrTerm::ReceiveMatched { clauses, .. } = &block.terminator {
-                for edge in clauses {
-                    let target = program.module.fn_by_id(edge.body);
-                    for (_, parameter) in &edge.arguments {
-                        assert!(target.blocks[target.entry.0 as usize].params.contains(parameter));
-                    }
+            let IrTerm::ReceiveMatched { clauses, .. } = &block.terminator else {
+                continue;
+            };
+            for clause in clauses {
+                let Some(projector) = clause.projector else {
+                    assert_eq!(
+                        clause.roots, clause.arguments,
+                        "arguments that are the roots need no reading"
+                    );
+                    continue;
+                };
+                projectors += 1;
+                let projector = program.module.fn_by_id(projector);
+                assert_eq!(
+                    projector.blocks[projector.entry.0 as usize].params.len(),
+                    clause.roots as usize,
+                    "a projector takes the roots its clause is answered with"
+                );
+                assert!(
+                    projector.blocks.iter().any(|block| matches!(
+                        &block.terminator,
+                        IrTerm::ReceiveAnswer { values, .. } if values.len() == clause.arguments as usize
+                    )),
+                    "a projector answers with its clause's arguments"
+                );
+                for stmt in projector.blocks.iter().flat_map(|block| &block.stmts) {
+                    assert!(
+                        matches!(
+                            stmt.prim(),
+                            IrPrim::TupleField(..)
+                                | IrPrim::StructField(..)
+                                | IrPrim::ListHead(_)
+                                | IrPrim::ListTail(_)
+                        ),
+                        "a projector reads fields and cells and builds nothing: {stmt:?}"
+                    );
                 }
             }
         }
     }
+    assert!(
+        projectors >= clauses_sharing_a_root,
+        "each clause that reads several arguments out of one root has a function that reads them"
+    );
+}
+
+/// The dispatch plan of the one receive `root` holds.
+fn the_receive_plan(
+    compiler: &mut Compiler2<ConfiguredTelemetry>,
+    root: super::RootId,
+) -> std::rc::Rc<PatternDispatchPlan<Ty>> {
+    let backend = compiler.retained_backend_program(root);
+    backend
+        .executables()
+        .iter()
+        .find_map(|executable| {
+            let facts = compiler.world().executable_facts(&executable.key)?;
+            let LoweredBody::Clauses { entries, .. } = facts.body();
+            entries.iter().find_map(|entry| match &entry.tail {
+                LoweredTail::Receive(receive) => Some(receive.dispatch.clone()),
+                _ => None,
+            })
+        })
+        .expect("the program receives")
 }
 
 #[test]
@@ -6976,7 +7031,8 @@ fn compiler2_native_program_resume_payload_shape_is_schedule_independent() {
                     NativeEntryAbi::Direct
                     | NativeEntryAbi::Machine
                     | NativeEntryAbi::RuntimeResume { .. }
-                    | NativeEntryAbi::Matcher => None,
+                    | NativeEntryAbi::Matcher
+                    | NativeEntryAbi::Projector => None,
                 },
                 _ => None,
             })
@@ -7052,7 +7108,8 @@ fn compiler2_native_program_resume_shape_distinguishes_destination_passing_from_
                     NativeEntryAbi::Direct
                     | NativeEntryAbi::Machine
                     | NativeEntryAbi::RuntimeResume { .. }
-                    | NativeEntryAbi::Matcher => None,
+                    | NativeEntryAbi::Matcher
+                    | NativeEntryAbi::Projector => None,
                 },
                 _ => None,
             })
@@ -20586,7 +20643,7 @@ fn compiler2_receive_guard_zero_argument_calls_lower_to_pinned_values() {
     assert_eq!(compiler.run_root_interp(root), Ok(1));
     settle_native_product(&mut compiler, root);
     let program = native.last(root).program;
-    let IrTerm::ReceiveMatched { dispatch, pinned, .. } = program
+    let IrTerm::ReceiveMatched { pinned, .. } = program
         .module
         .fns
         .iter()
@@ -20602,6 +20659,7 @@ fn compiler2_receive_guard_zero_argument_calls_lower_to_pinned_values() {
         2,
         "each zero-argument guard call is evaluated by the receiver before it parks"
     );
+    let dispatch = the_receive_plan(&mut compiler, root);
     for guard in &dispatch.guards {
         let PatternGuardExpr::Binary { lhs, rhs, .. } = guard else {
             panic!("a comparison guard stays a comparison: {guard:?}")
@@ -20645,14 +20703,14 @@ fn compiler2_nested_guard_bindings_preserve_owner_ids() {
                 .map(|block| (function, block))
         })
         .unwrap();
-    let IrTerm::ReceiveMatched { dispatch, pinned, .. } = &program.module.fns[function].blocks[block].terminator else {
+    let IrTerm::ReceiveMatched { pinned, .. } = &program.module.fns[function].blocks[block].terminator else {
         unreachable!()
     };
     assert!(
         pinned.is_empty(),
         "a constant key is the matcher's own constant, so the receive pins nothing"
     );
-    assert_eq!(**dispatch, dispatch.map_type_handle(&mut |ty| ty.clone()));
+    let dispatch = the_receive_plan(&mut compiler, root);
     let PatternGuardExpr::Dispatch {
         prepared,
         dispatch: child,
@@ -20673,19 +20731,6 @@ fn compiler2_nested_guard_bindings_preserve_owner_ids() {
         prepared,
         &[PreparedKeyId(0)],
         "nested key is local to the intermediate helper"
-    );
-
-    let mut invalid = (*program).clone();
-    let IrTerm::ReceiveMatched { dispatch, .. } = &mut invalid.module.fns[function].blocks[block].terminator else {
-        unreachable!()
-    };
-    let PatternGuardExpr::Dispatch { prepared, .. } = &mut std::sync::Arc::make_mut(dispatch).guards[0] else {
-        unreachable!()
-    };
-    prepared[0] = PreparedKeyId(99);
-    assert_ne!(
-        *program, invalid,
-        "operand edges participate in native artifact equality"
     );
 }
 

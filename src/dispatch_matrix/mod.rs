@@ -96,20 +96,6 @@ pub(crate) struct DispatchMatrix<TypeHandle> {
     pub(crate) arms: Vec<DispatchArm<TypeHandle>>,
 }
 
-#[cfg(test)]
-impl<TypeHandle> DispatchMatrix<TypeHandle> {
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> DispatchMatrix<MappedHandle> {
-        DispatchMatrix {
-            subjects: self.subjects.clone(),
-            outcomes: self.outcomes.clone(),
-            arms: self.arms.iter().map(|arm| arm.map_type_handle(map)).collect(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Subject {
     pub(crate) id: SubjectId,
@@ -146,25 +132,6 @@ pub(crate) struct DispatchArm<TypeHandle> {
     pub(crate) outcome: OutcomeId,
 }
 
-#[cfg(test)]
-impl<TypeHandle> DispatchArm<TypeHandle> {
-    fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> DispatchArm<MappedHandle> {
-        DispatchArm {
-            id: self.id,
-            questions: self
-                .questions
-                .iter()
-                .map(|question| question.map_type_handle(map))
-                .collect(),
-            evidence: self.evidence.map_type_handle(map),
-            outcome: self.outcome,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RegionPredicate<TypeHandle> {
     pub(crate) subject: SubjectId,
@@ -174,16 +141,6 @@ pub(crate) struct RegionPredicate<TypeHandle> {
 impl<TypeHandle> RegionPredicate<TypeHandle> {
     pub(crate) fn new(subject: SubjectId, region: Region<TypeHandle>) -> Self {
         Self { subject, region }
-    }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> RegionPredicate<MappedHandle> {
-        RegionPredicate {
-            subject: self.subject,
-            region: self.region.map_type_handle(map),
-        }
     }
 }
 
@@ -248,26 +205,7 @@ impl ProjectedProperty {
     }
 }
 
-impl<TypeHandle> Region<TypeHandle> {
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> Region<MappedHandle> {
-        match self {
-            Region::Type(ty) => Region::Type(map(ty)),
-            Region::Equal(value) => Region::Equal(value.clone()),
-            Region::TupleArity(arity) => Region::TupleArity(*arity),
-            Region::List(region) => Region::List(*region),
-            Region::MapKind => Region::MapKind,
-            Region::MapKeyPresent { key } => Region::MapKeyPresent { key: key.clone() },
-            Region::Arity(size) => Region::Arity(*size),
-            Region::MapSize(size) => Region::MapSize(*size),
-            Region::ByteSize(size) => Region::ByteSize(*size),
-            Region::Bitstring(shape) => Region::Bitstring(shape.clone()),
-            Region::Guard(guard) => Region::Guard(*guard),
-        }
-    }
-}
+impl<TypeHandle> Region<TypeHandle> {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum ComparisonValue {
@@ -432,16 +370,6 @@ impl<TypeHandle> EdgeEvidence<TypeHandle> {
         self.projections.push(projection);
         self
     }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> EdgeEvidence<MappedHandle> {
-        EdgeEvidence {
-            proofs: self.proofs.iter().map(|proof| proof.map_type_handle(map)).collect(),
-            projections: self.projections.clone(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -450,17 +378,7 @@ pub(crate) struct Proof<TypeHandle> {
     pub(crate) sense: ProofSense,
 }
 
-impl<TypeHandle> Proof<TypeHandle> {
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> Proof<MappedHandle> {
-        Proof {
-            predicate: self.predicate.map_type_handle(map),
-            sense: self.sense,
-        }
-    }
-}
+impl<TypeHandle> Proof<TypeHandle> {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProofSense {
@@ -577,18 +495,7 @@ impl<TypeHandle> RegionQuestion<TypeHandle> {
     }
 }
 
-impl<TypeHandle> RegionQuestion<TypeHandle> {
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> RegionQuestion<MappedHandle> {
-        RegionQuestion {
-            predicate: self.predicate.map_type_handle(map),
-            match_evidence: self.match_evidence.map_type_handle(map),
-            miss_evidence: self.miss_evidence.map_type_handle(map),
-        }
-    }
-}
+impl<TypeHandle> RegionQuestion<TypeHandle> {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DispatchGraph<TypeHandle> {
@@ -777,22 +684,6 @@ impl<TypeHandle> DispatchGraph<TypeHandle> {
                 .expect("a rebuilt graph names only nodes it added"),
         )
     }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> DispatchGraph<MappedHandle> {
-        DispatchGraph {
-            subjects: self.subjects.clone(),
-            nodes: self.nodes.iter().map(|node| node.map_type_handle(map)).collect(),
-            root: self.root,
-            input_demand: self.input_demand.clone(),
-            asked: self.asked.clone(),
-            test_count: self.test_count,
-            can_fail: self.can_fail,
-            joins: self.joins.clone(),
-        }
-    }
 }
 
 /// Which edges of a test a decision can take.
@@ -865,29 +756,7 @@ pub(crate) enum DispatchNode<TypeHandle> {
     },
 }
 
-impl<TypeHandle> DispatchNode<TypeHandle> {
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> DispatchNode<MappedHandle> {
-        match self {
-            DispatchNode::Fail => DispatchNode::Fail,
-            DispatchNode::Outcome { outcome, evidence } => DispatchNode::Outcome {
-                outcome: *outcome,
-                evidence: evidence.map_type_handle(map),
-            },
-            DispatchNode::Test {
-                predicate,
-                on_match,
-                on_miss,
-            } => DispatchNode::Test {
-                predicate: predicate.map_type_handle(map),
-                on_match: on_match.map_type_handle(map),
-                on_miss: on_miss.map_type_handle(map),
-            },
-        }
-    }
-}
+impl<TypeHandle> DispatchNode<TypeHandle> {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DispatchEdge<TypeHandle> {
@@ -906,16 +775,6 @@ impl<TypeHandle> DispatchEdge<TypeHandle> {
 
     pub(crate) fn with_evidence(target: GraphNodeId, evidence: EdgeEvidence<TypeHandle>) -> Self {
         Self { target, evidence }
-    }
-
-    pub(crate) fn map_type_handle<MappedHandle>(
-        &self,
-        map: &mut impl FnMut(&TypeHandle) -> MappedHandle,
-    ) -> DispatchEdge<MappedHandle> {
-        DispatchEdge {
-            target: self.target,
-            evidence: self.evidence.map_type_handle(map),
-        }
     }
 }
 
