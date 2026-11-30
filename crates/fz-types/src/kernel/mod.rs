@@ -1988,7 +1988,7 @@ impl Types {
             let (tail_elem, tail_last) = {
                 let cx = self.ctx();
                 let d = cx.descr(&t);
-                (list_element_type(cx, d), list_terminator_type(cx, d))
+                (list_element_type(cx, d), split::list_endings(cx, d))
             };
             let (Some(tail_elem), Some(tail_last)) = (tail_elem, tail_last) else {
                 ends.push(t);
@@ -2336,13 +2336,13 @@ impl Types {
         (empty_required_fields == 0).then_some(final_fields)
     }
 
-    /// The type of the first cell of `a`'s non-empty lists: `list_element_type`
-    /// narrowed by what the lists know of their head. Every value when `a`
-    /// has no list axis.
+    /// The type of the first cell of `a`'s non-empty lists: the head
+    /// coordinate of the pair a list is, after every subtraction. Every value
+    /// when `a` has no list axis.
     pub fn list_head_type(&mut self, a: &Ty) -> Ty {
         let projected = {
             let cx = self.ctx();
-            list_head_type(cx, cx.descr(a))
+            split::list_heads(cx, cx.descr(a))
         };
         match projected {
             Some(d) => self.intern(d),
@@ -2364,12 +2364,13 @@ impl Types {
         }
     }
 
-    /// What `a`'s non-empty lists end in: `[]` for proper lists. Every value
-    /// when `a` has no list axis.
+    /// What `a`'s non-empty lists end in: `[]` for proper lists, read off the
+    /// tail coordinate of the pair after every subtraction. Every value when
+    /// `a` has no list axis.
     pub fn list_terminator_type(&mut self, a: &Ty) -> Ty {
         let projected = {
             let cx = self.ctx();
-            list_terminator_type(cx, cx.descr(a))
+            split::list_endings(cx, cx.descr(a))
         };
         match projected {
             Some(d) => self.intern(d),
@@ -2380,14 +2381,14 @@ impl Types {
     /// The tail of a cell of `a`: the rest of the list, or its terminator.
     /// For a proper `list(T)` that is `list(T)`.
     pub fn list_tail_type(&mut self, a: &Ty) -> Ty {
-        if !self.has_list_shape(a) {
-            return self.any();
+        let tails = {
+            let cx = self.ctx();
+            split::list_tails(cx, cx.descr(a))
+        };
+        match tails {
+            Some(d) => self.intern(d),
+            None => self.any(),
         }
-        let cx = self.ctx();
-        let tails = cx.descr(a).lists.iter().fold(Descr::none(), |tails, clause| {
-            tails.union(cx, &list_clause_tails(cx, clause))
-        });
-        self.intern(tails)
     }
 
     pub fn has_list_shape(&self, a: &Ty) -> bool {
@@ -5206,31 +5207,6 @@ fn returned_values(returned: &DispatchDemand) -> Option<&DispatchDemand> {
     }
 }
 
-/// Removing the first cell leaves either the terminator or more cells, all in `elem`.
-fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
-    Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
-}
-
-fn list_clause_tails(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
-    let mut heads = Descr::any();
-    let mut tails = Descr::any();
-    for positive in &clause.pos {
-        let Some(cons) = positive.cons else {
-            return Descr::none();
-        };
-        heads = heads.intersect(cx.descr(&cons.head));
-        tails = tails.intersect(&cell_tails(cx, cons));
-    }
-    let cuts: Vec<_> = clause
-        .neg
-        .iter()
-        .filter_map(|sig| sig.cons)
-        .map(|cons| (cx.descr(&cons.head), cell_tails(cx, cons)))
-        .collect();
-    let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
-    split::project_product(cx, &[&heads, &tails], &cuts, vec![1]).remove(0)
-}
-
 /// The element type of a descriptor whose list axis is one clause with one
 /// positive signature and an element: that element, already an id. Negatives
 /// do not narrow the element of an inhabited homogeneous list clause.
@@ -5269,27 +5245,10 @@ fn meet_of<'a>(mut descrs: impl Iterator<Item = &'a Descr>) -> Option<Cow<'a, De
 }
 
 /// The element type of a descriptor's list axis, or `None` when it has no list
-/// axis and the projection is every value.
+/// axis and the projection is every value: within a clause the positives'
+/// elements meet, a clause with no positive leaves the element `any`, and the
+/// clauses join. Negatives do not narrow it.
 fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    list_cons_coordinate(cx, d, |cons| cons.elem, Descr::any)
-}
-
-/// The first cell of a descriptor's non-empty lists, or `None` when it has no
-/// list axis and the projection is every value.
-fn list_head_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    list_cons_coordinate(cx, d, |cons| cons.head, Descr::any)
-}
-
-/// What a descriptor's non-empty lists end in, or `None` when it has no list
-/// axis.
-fn list_terminator_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    list_cons_coordinate(cx, d, |cons| cons.last, Descr::any_terminator)
-}
-
-/// One coordinate of a list axis's non-empty fragments, joined across its
-/// clauses: within a clause the positives' coordinates meet, and a clause with
-/// no positive leaves the coordinate `top`. Negatives do not narrow it.
-fn list_cons_coordinate(cx: TyCtx<'_>, d: &Descr, coordinate: fn(ConsSig) -> Ty, top: fn() -> Descr) -> Option<Descr> {
     if d.lists.is_empty() {
         return None;
     }
@@ -5300,8 +5259,8 @@ fn list_cons_coordinate(cx: TyCtx<'_>, d: &Descr, coordinate: fn(ConsSig) -> Ty,
         let Some(conses) = conj.pos.iter().map(|sig| sig.cons).collect::<Option<Vec<_>>>() else {
             continue;
         };
-        let clause = meet_of(conses.iter().map(|cons| cx.descr(&coordinate(*cons))));
-        let clause = clause.unwrap_or_else(|| Cow::Owned(top()));
+        let clause = meet_of(conses.iter().map(|cons| cx.descr(&cons.elem)));
+        let clause = clause.unwrap_or_else(|| Cow::Owned(Descr::any()));
         joined = joined.union(cx, &clause);
     }
     Some(joined)

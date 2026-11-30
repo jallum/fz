@@ -42,8 +42,9 @@ plan is the executable's dispatch graph.
 
 List head/tail observations are positional. A `ListSig` keeps the type of the
 first cell (`head`) apart from the type of every cell (`elem`), so the head
-projection reads `Types::list_head_type`; the second cell and beyond share
-`elem`. The calculator may select an already-correlated list alternative
+projection reads `Types::list_head_type`. Head, tail and terminator reads all go
+through the one split of the (head, tail) pair, so each is exact after
+subtractions; the second cell and beyond share `elem`. The calculator may select an already-correlated list alternative
 whose projected head is proved inside or outside a region, but an ambiguous
 head never narrows the whole list element type. Thus observing one head cannot
 silently constrain a later element.

@@ -11,7 +11,7 @@ use std::ops::{ControlFlow, Range};
 use super::TyCtx;
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::TupleSig;
+use super::sigs::{ConsSig, ListSig, TupleSig};
 
 /// What a walk does with the pieces it finds.
 pub(super) trait Pieces {
@@ -225,6 +225,124 @@ pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wante
         found = true;
     }
     found.then_some(fields)
+}
+
+/// Removing a list's first cell leaves its terminator or more cells, all in `elem`.
+fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
+    Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
+}
+
+const HEAD: usize = 0;
+const TAIL: usize = 1;
+
+/// The join of one coordinate of the pair over the pieces of one list clause.
+/// A nonempty list is the pair (head, tail): `[h | t]` with `h` in `head` and
+/// `t` in `cell_tails`. A clause is its positives' meet of those pairs, minus
+/// one rectangle per negative signature.
+fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usize) -> Descr {
+    let mut heads = Descr::any();
+    let mut tails = Descr::any();
+    for positive in &clause.pos {
+        let Some(cons) = positive.cons else {
+            return Descr::none();
+        };
+        heads = heads.intersect(cx.descr(&cons.head));
+        tails = tails.intersect(&cell_tails(cx, cons));
+    }
+    let cuts: Vec<_> = clause
+        .neg
+        .iter()
+        .filter_map(|sig| sig.cons)
+        .map(|cons| (cx.descr(&cons.head), cell_tails(cx, cons)))
+        .collect();
+    let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
+    project_product(cx, &[&heads, &tails], &cuts, vec![coordinate]).remove(0)
+}
+
+/// What a list clause's nonempty lists end in. A clause with no negative
+/// signature ends in the meet of its positives' `last`. Otherwise the ending is
+/// read off the tail coordinate of the pair.
+fn list_clause_ending(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+    if clause.neg.iter().all(|sig| sig.cons.is_none()) {
+        return meet_of_lasts(cx, clause).unwrap_or_else(Descr::none);
+    }
+    ending_of_tail(cx, &list_clause_coordinate(cx, clause, TAIL))
+}
+
+fn meet_of_lasts(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Option<Descr> {
+    let mut ends = Descr::any_terminator();
+    for positive in &clause.pos {
+        ends = ends.intersect(cx.descr(&positive.cons?.last));
+    }
+    Some(ends)
+}
+
+/// What the values of a tail end in: a value that is no non-empty list ends
+/// in itself, and a non-empty list ends where its own clause does.
+///
+/// A tail's non-empty lists are homogeneous (`cell_tails` builds them so), and
+/// subtracting a signature that covers every one of a clause's first cells
+/// and cells removes every list that ends in what it ends in. A signature
+/// that does not can be avoided by a cell outside it, so it leaves every
+/// ending in place.
+fn ending_of_tail(cx: TyCtx<'_>, tail: &Descr) -> Descr {
+    let non_lists = tail.intersect(&Descr::any_terminator());
+    tail.lists.iter().fold(non_lists, |ends, clause| {
+        let nested = nested_clause_ending(cx, clause);
+        ends.union(cx, &nested)
+    })
+}
+
+fn nested_clause_ending(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+    let Some(mut ends) = meet_of_lasts(cx, clause) else {
+        return Descr::none();
+    };
+    let heads = clause
+        .pos
+        .iter()
+        .filter_map(|sig| sig.cons)
+        .map(|cons| cx.descr(&cons.head));
+    let cells = clause
+        .pos
+        .iter()
+        .filter_map(|sig| sig.cons)
+        .map(|cons| cx.descr(&cons.elem));
+    let heads = heads.fold(Descr::any(), |met, head| met.intersect(head));
+    let cells = cells.fold(Descr::any(), |met, cell| met.intersect(cell));
+    for cons in clause.neg.iter().filter_map(|sig| sig.cons) {
+        let covers = heads.diff(cx.descr(&cons.head)).is_empty(cx) && cells.diff(cx.descr(&cons.elem)).is_empty(cx);
+        if covers {
+            ends = ends.diff(cx.descr(&cons.last));
+        }
+    }
+    ends
+}
+
+fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> Descr) -> Option<Descr> {
+    if d.lists.is_empty() {
+        return None;
+    }
+    Some(
+        d.lists
+            .iter()
+            .fold(Descr::none(), |joined, clause| joined.union(cx, &read(clause))),
+    )
+}
+
+/// The first cells of `d`'s non-empty lists, or `None` when `d` has no list axis.
+pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+    join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, HEAD))
+}
+
+/// What follows the first cell of `d`'s non-empty lists, or `None` when `d` has
+/// no list axis.
+pub(super) fn list_tails(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+    join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, TAIL))
+}
+
+/// What `d`'s non-empty lists end in, or `None` when `d` has no list axis.
+pub(super) fn list_endings(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+    join_list_clauses(cx, d, |clause| list_clause_ending(cx, clause))
 }
 
 #[cfg(test)]

@@ -223,17 +223,23 @@ ends in `2`. `Types::cons(h, t)` is the type of `[h | t]`: always non-empty,
 improper when `t` may be a non-list. A list whose first cell is the whole of `elem`
 (`head == elem`, the same `Ty`) is the homogeneous list and has the id and
 canonical form it has without a head; `[1, :a]` is the only shape that keeps its
-head apart, and `Types::list_head_type` reads it. Clauses that differ only in
+head apart. Clauses that differ only in
 `head` merge into one clause over the union of the heads. `Types::forget_list_heads`
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
 remove first cells the type holds. For one signature over
 `E` ending in `L`, the first cell pairs a head in `head` with a tail in
-`cons(E, L) ∪ L`. A non-empty list is that pair, so its tail is coordinate 1
-of the tuple split above at arity two: each subtracted signature is a
-rectangle (its head set, its tail set), and the surviving tails are the
-second coordinate of the pieces. The projection joins the surviving tails
-across clauses. For example, removing
+`cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
+arity two: each subtracted signature is a rectangle (its head set, its tail set),
+and the surviving heads and tails are coordinates 0 and 1 of the pieces.
+`Types::list_head_type` joins coordinate 0, `Types::list_tail_type` joins
+coordinate 1, and `Types::list_terminator_type` reads what the joined tail ends in:
+its non-list part, plus each of its list clauses' `last` less the `last` of every
+subtracted signature whose head set and cells cover that clause's. After removing
+the `:a`-headed lists ending in `:x` and then those ending in `:y` from the
+non-empty lists over `:a | :b` ending in `:x | :y`, the head is `:b`; after
+removing the `:a`-headed and the `:b`-headed lists ending in `:x`, the ending is `:y`. `Types::list_element_type` is positive-only. The
+projection joins across clauses. For example, removing
 both uniform families from proper lists over `:a | :b` leaves lists containing
 both atoms. Their tails are exactly the non-empty lists over `:a | :b`.
 `Types::list(any)` is the proper lists only; `Types::any_list()` is every list,
