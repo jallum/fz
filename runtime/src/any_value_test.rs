@@ -387,10 +387,22 @@ fn object_size_dispatches_from_pointer_tag_and_object_local_metadata() {
         struct_size_for_payload(24)
     );
 
-    write_word0(closure_header_word(ClosureDenotationId::INTERNAL, 2, 0, 0));
+    write_word0(closure_header_word(ClosureDenotationId::user(0), 2, 0, 0));
     assert_eq!(
         object_size(heap_object_word(addr, ValueKind::CLOSURE)),
-        closure_size_for_count(2)
+        lambda_size_for_count(2)
+    );
+
+    let frame = ContinuationShape {
+        words: 6,
+        refs: 2,
+        pairs: 1,
+    };
+    write_word0(frame.header_word(0));
+    assert_eq!(
+        object_size(heap_object_word(addr, ValueKind::CLOSURE)),
+        frame.size(),
+        "a continuation is sized by its word count alone: it has no kind bytes"
     );
 
     write_word0(bitstring_header_word(17));

@@ -1,6 +1,6 @@
 use super::super::clif::fn_addr;
 use super::super::closure::{place_cont_closure, push_handler_record};
-use super::super::{CodeHome, CodegenCache, SiteScope, SiteTable, host_isa_for};
+use super::super::{ArgRepr, CodeHome, CodegenCache, FrameShape, SiteScope, SiteTable, host_isa_for};
 use super::*;
 use cranelift_codegen::ir::AbiParam;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
@@ -104,7 +104,7 @@ fn assert_heads_copied(code: &str, heads: usize) {
 #[test]
 fn a_frame_copies_its_head_in_one_load_and_one_store() {
     let code = machine_code(|body, resume| {
-        place_cont_closure(body, 2, resume);
+        place_cont_closure(body, &FrameShape::resume([ArgRepr::ValueRef; 2]), resume);
     });
     assert_heads_copied(&code, 1);
 }
@@ -135,7 +135,7 @@ fn a_closure_copies_its_head_and_forms_no_code_address() {
 fn a_handler_record_copies_its_head_in_one_load_and_one_store() {
     let code = machine_code(|body, resume| {
         let outer = body.b.ins().iconst(types::I64, 0);
-        push_handler_record(body, outer, resume, &[], 1);
+        push_handler_record(body, outer, resume, &FrameShape::resume([]), &[]);
     });
     assert_heads_copied(&code, 1);
 }

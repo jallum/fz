@@ -202,9 +202,9 @@ fn timer_drain_wakes_after_cont() {
     let p = spawn_task(&mut sched);
     let timer_id = timer_schedule_hook::<AotScheduler>()(sched_handle(&mut sched), p.pid, 1);
     let after_code: usize = 0xCAFE_BABE;
-    let frame = frame_of(&mut p.heap, &[]);
+    let frame = frame_of(&mut p.heap, &[], &[], &[]);
     p.delivery.borrow_mut().install_park(ParkRecord {
-        site: leaked_site(never_match, Some((after_code, 0)), 0, &[]),
+        site: leaked_site(never_match, Some(after_code), 0, &[]),
         frame,
         after_deadline_ms: Some(1),
         after_timer_id: Some(timer_id),
@@ -341,7 +341,7 @@ fn one_life(
     let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
     child.state = ProcessState::Running;
     child.take_runnable_closure().expect("a spawned process has an entry");
-    let frame = frame_of(&mut child.heap, &[]);
+    let frame = frame_of(&mut child.heap, &[], &[], &[]);
     child.delivery.borrow_mut().install_park(ParkRecord {
         site,
         frame,
@@ -383,7 +383,7 @@ fn a_spawn_park_send_wake_exit_cycle_allocates_nothing_but_debug_views_after_the
     let mut sched = test_scheduler();
     sched.entry_thunk = 0x1000 as *const u8;
     let parent = spawn_task(&mut sched);
-    let closure = frame_of(&mut parent.heap, &[]);
+    let closure = a_lambda(&mut parent.heap);
     let msg = closure;
     let site = leaked_site(
         take_anything,
@@ -394,7 +394,6 @@ fn a_spawn_park_send_wake_exit_cycle_allocates_nothing_but_debug_views_after_the
             projector: None,
             root_count: 0,
             argument_count: 0,
-            empty_slots: 0,
         }],
     );
 
@@ -418,6 +417,13 @@ fn a_spawn_park_send_wake_exit_cycle_allocates_nothing_but_debug_views_after_the
     );
 }
 
+/// A lambda of no captures on `heap`, as a spawn's entry closure is.
+fn a_lambda(heap: &mut Heap) -> AnyValueRef {
+    let bits = heap.alloc_closure(crate::any_value::ClosureDenotationId::user(0), 0, 0, 0, 0x10, &[]);
+    let addr = crate::any_value::closure_addr_from_tagged(bits).expect("closure addr");
+    AnyValueRef::from_heap_object(crate::any_value::ValueKind::CLOSURE, addr).expect("closure ref")
+}
+
 /// A list of `len` integers on `heap`.
 fn list_of_ints(heap: &mut Heap, len: i64) -> AnyValueRef {
     (0..len).fold(AnyValueRef::empty_list(), |tail, n| {
@@ -428,8 +434,15 @@ fn list_of_ints(heap: &mut Heap, len: i64) -> AnyValueRef {
 /// The child a spawn of a closure capturing `len` integers started.
 fn spawn_capturing(sched: &mut AotScheduler, parent: &mut Process, len: i64) -> &'static mut Process {
     let list = list_of_ints(&mut parent.heap, len);
-    let closure = frame_of(&mut parent.heap, &[list]);
-    let pid = aot_spawn_hook(parent, sched_handle(sched), closure.raw_word());
+    let bits = parent.heap.alloc_closure(
+        crate::any_value::ClosureDenotationId::user(0),
+        0,
+        1,
+        0,
+        0x10,
+        &[crate::any_value::AnyValue::from_ref(list).expect("a list value")],
+    );
+    let pid = aot_spawn_hook(parent, sched_handle(sched), bits);
     // SAFETY: the table keeps the child at its address until it exits.
     unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") }
 }
@@ -485,7 +498,7 @@ fn spawn_and_park(
     let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
     child.state = ProcessState::Running;
     child.take_runnable_closure().expect("a spawned process has an entry");
-    let frame = frame_of(&mut child.heap, &[]);
+    let frame = frame_of(&mut child.heap, &[], &[], &[]);
     child.delivery.borrow_mut().install_park(ParkRecord {
         site,
         frame,
@@ -517,7 +530,7 @@ fn allocations_for_fresh_children(children: usize) -> usize {
     let mut sched = test_scheduler();
     sched.entry_thunk = 0x1000 as *const u8;
     let parent = spawn_task(&mut sched);
-    let closure = frame_of(&mut parent.heap, &[]);
+    let closure = a_lambda(&mut parent.heap);
     let site = leaked_site(
         take_anything,
         None,
@@ -527,7 +540,6 @@ fn allocations_for_fresh_children(children: usize) -> usize {
             projector: None,
             root_count: 0,
             argument_count: 0,
-            empty_slots: 0,
         }],
     );
     let first = spawn_and_park(&mut sched, parent, site, closure);

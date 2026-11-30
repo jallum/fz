@@ -4346,7 +4346,7 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
     assert!(events.iter().all(|e| e.pid != 1), "run: the parent is never collected");
     assert_eq!(
         events.iter().map(|e| e.copied_bytes).sum::<usize>(),
-        512_352,
+        512_320,
         "run: the bytes every collection copied"
     );
 
@@ -4510,7 +4510,7 @@ fn a_list_the_body_no_longer_uses_is_not_kept_by_its_frame() {
         let tail = &events[events.len().saturating_sub(2)..];
         assert_eq!(
             tail.iter().map(|e| e.copied_bytes).max(),
-            Some(48_512),
+            Some(48_448),
             "{label}: the most bytes one of the last two collections copied"
         );
     }
@@ -4583,7 +4583,7 @@ fn many_senders_into_one_guarded_receive_gift_one_message_each_and_leave_the_mis
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Run, "run");
     assert_eq!(
         collections_as_tuples(&events),
-        vec![(1, "park", 304)],
+        vec![(1, "park", 288)],
         "run: the parent's park only; its exit is not collected"
     );
 }
@@ -4654,15 +4654,15 @@ fn a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_p
             // The parent's call of main returns to a 32-byte continuation in the program
             // entry, live in the collections that copy its oldest values; a spawned
             // process's function is its whole body and returns to nothing.
-            (1, "yield", 64_144),
-            (1, "yield", 192_144),
-            (2, "park", 288),
+            (1, "yield", 64_128),
+            (1, "yield", 192_128),
+            (2, "park", 256),
             (1, "park", 208),
-            (2, "park", 192),
+            (2, "park", 160),
             (1, "park", 144),
-            (2, "park", 192),
+            (2, "park", 160),
             (1, "park", 144),
-            (1, "yield", 256_096),
+            (1, "yield", 256_112),
         ],
         "run: the parent's collected yields and each park that follows a ball taken"
     );

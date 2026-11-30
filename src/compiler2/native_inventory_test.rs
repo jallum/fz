@@ -94,7 +94,6 @@ fn inventory_fixture(count: u32) -> NativeProgram {
         module.fns.push(FnIr {
             id: fn_id,
             name: format!("inventory_{id}"),
-            frame_schema_id: 0,
             blocks: vec![Block {
                 id: BlockId(0),
                 params: vec![Var(0)],

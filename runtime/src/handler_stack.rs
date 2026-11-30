@@ -25,7 +25,7 @@
 //! handler from it the way it would from a heap template. The interpreter
 //! keeps its handler frame itself, so its record is the trailer alone.
 
-use crate::any_value::{ValueKind, closure_capture_raw_kind, closure_capture_raw_slot, closure_captured_count};
+use crate::any_value::{ContinuationEdge, continuation_for_each_edge};
 
 /// One unit of the handler stack: every record is a whole number of them.
 #[repr(C, align(16))]
@@ -133,23 +133,17 @@ impl HandlerStack {
         self.records().count()
     }
 
-    /// Hand every capture of every compiled record, innermost first, to
-    /// `each` as the address of its word and its kind. A collection forwards
-    /// each by that kind, as it does the captures of a heap closure, so the
-    /// kinds that name a cell move with it and the rest are left alone.
-    pub fn for_each_capture(&mut self, mut each: impl FnMut(*mut u64, ValueKind)) {
+    /// Hand every ref word and stored pair of every compiled record,
+    /// innermost first, to `each`. A collection forwards each as it does the
+    /// edges of a heap continuation, so the values that name a cell move with
+    /// it and the rest are left alone.
+    pub fn for_each_edge(&mut self, mut each: impl FnMut(ContinuationEdge)) {
         for (record, _) in self.records() {
             let Innermost::Compiled(image) = record else {
                 continue;
             };
-            let image = image as *const u8;
-            // SAFETY: a compiled record is a closure image.
-            let count = unsafe { closure_captured_count(image) };
-            for idx in 0..count {
-                // SAFETY: `idx` is one of the image's captures.
-                let (_, kind) = unsafe { closure_capture_raw_kind(image, idx) };
-                each(unsafe { closure_capture_raw_slot(image, idx) }, kind);
-            }
+            // SAFETY: a compiled record is a continuation image.
+            unsafe { continuation_for_each_edge(image as *const u8, &mut each) };
         }
     }
 

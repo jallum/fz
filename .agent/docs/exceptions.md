@@ -123,8 +123,9 @@ when the value is not an exception map, which a throw or an exit's value never
 is by kind, whatever it holds).
 
 - A compiled record is the image of the handler's continuation, laid out as a
-  heap closure is (`[outer_cont, captures...]` and their kind bytes), followed
-  by the trailer. Its header and code address are copied from the same
+  continuation frame is (`[outer_cont, captures...]`: ref words, then stored
+  pairs, then raw words, with no kind bytes; `native_codegen/frame_shape.rs`),
+  followed by the trailer. Its header and code address are copied from the same
   read-only head image a heap frame copies (`native_codegen/closure_head.rs`).
   `emit_try` (`native_codegen/terminator.rs`) writes it in
   place on the stack through `push_handler_record` (`native_codegen/closure.rs`):

@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{
-    AnyValueRef, ClosureDenotationId, Stored, ValueKind, closure_addr_from_tagged, closure_capture_set,
-    closure_capture_value, map_addr_from_tagged,
+    AnyValueRef, ContinuationShape, NIL_ATOM_ID, Stored, ValueKind, closure_addr_from_tagged, continuation_word_slot,
+    map_addr_from_tagged,
 };
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::Innermost;
@@ -169,13 +169,17 @@ fn a_panic_hands_its_line_to_the_fault_sink_marks_the_process_failed_and_returns
     });
 }
 
-/// A handler template: the one-capture closure image compiled code copies into
-/// a handler record. Compiled code puts the outer continuation, a closure, in
-/// capture 0; these tests never resume it, so `nil` stands in for it.
+/// A handler template: the one-ref continuation image compiled code copies
+/// into a handler record. Compiled code puts the outer continuation, a closure,
+/// in its ref word; these tests never resume it, so `nil` stands in for it.
 fn handler_template(process: &mut Process) -> ClosureRef {
-    let closure = closure_addr_from_tagged(process.heap.alloc_closure_slots(ClosureDenotationId::INTERNAL, 0, 1, 0))
-        .expect("a closure");
-    unsafe { closure_capture_set(closure, 0, AnyValue::nil_atom()) };
+    let shape = ContinuationShape {
+        words: 1,
+        refs: 1,
+        pairs: 0,
+    };
+    let closure = closure_addr_from_tagged(process.heap.alloc_continuation_slots(shape)).expect("a closure");
+    unsafe { continuation_word_slot(closure, 0).write(AnyValueRef::atom(NIL_ATOM_ID).raw_word()) };
     ClosureRef::new(AnyValueRef::from_heap_object(ValueKind::CLOSURE, closure).expect("a closure ref"))
 }
 
@@ -187,8 +191,19 @@ fn push_compiled(process: &mut Process, template: ClosureRef) -> *mut u8 {
     )
 }
 
+/// What a delivered handler holds at `index`: its outer continuation, then the
+/// arguments the raise delivered, each a stored pair.
 fn capture(closure: *mut u8, index: usize) -> AnyValue {
-    unsafe { closure_capture_value(closure, index) }
+    unsafe {
+        if index == 0 {
+            let word = continuation_word_slot(closure, 0).read();
+            return AnyValue::from_ref(AnyValueRef::from_raw_word(word).expect("a ref word")).expect("a value");
+        }
+        let at = 1 + 2 * (index - 1);
+        let word = continuation_word_slot(closure, at).read();
+        let kind = continuation_word_slot(closure, at + 1).read();
+        Stored { word, kind }.value("delivered argument")
+    }
 }
 
 #[derive(Default)]

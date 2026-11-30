@@ -22,6 +22,14 @@ impl<'t, 'a> RootForwarder<'t, 'a> {
         self.tracer.forward_root(root);
     }
 
+    /// Forward the ref word in `slot`, as a root.
+    ///
+    /// # Safety
+    /// `slot` is a readable, writable word holding a ref word.
+    pub unsafe fn forward_ref_word(&mut self, slot: *mut u64) {
+        unsafe { self.tracer.forward_ref_word(slot) };
+    }
+
     /// Forward the value in the kinded slot `slot`, as a collection forwards a
     /// closure's capture: a heap kind moves, a destination moves its cell and
     /// is rebased, and any other kind is left alone.

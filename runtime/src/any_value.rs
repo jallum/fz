@@ -802,8 +802,8 @@ pub fn closure_flags_halt_kind(flags: u16) -> u16 {
 pub const CLOSURE_LAYOUT_FLAGS_SHIFT: u32 = 4;
 /// Offset of a closure's code pointer.
 pub const CLOSURE_CODE_OFFSET: i32 = 8;
-/// Offset of a closure's first capture slot. The capture kind bytes follow the
-/// last slot, one byte per capture.
+/// Offset of a closure's first capture slot. A lambda's capture kind bytes
+/// follow its last slot, one byte per capture; a continuation has none.
 pub const CLOSURE_CAPTURES_OFFSET: i32 = 16;
 /// Bit position of `arity` in the closure header's layout half.
 const CLOSURE_LAYOUT_ARITY_SHIFT: u32 = 20;
@@ -820,6 +820,11 @@ pub const CLOSURE_ARITY_LIMIT: u32 = 1 << 12;
 /// marker sets it.
 #[inline]
 pub fn closure_header_word(denotation: ClosureDenotationId, captured_count: u16, halt_kind: u16, arity: u16) -> u64 {
+    assert_ne!(
+        denotation,
+        ClosureDenotationId::INTERNAL,
+        "a continuation's header is `ContinuationShape::header_word`"
+    );
     assert!(
         (arity as u32) < CLOSURE_ARITY_LIMIT,
         "closure arity {arity} exceeds the {CLOSURE_ARITY_LIMIT} the header holds"
@@ -837,11 +842,154 @@ pub unsafe fn closure_header_write(addr: *mut u8, header: u64) {
     unsafe { ptr::write(addr as *mut u64, header) };
 }
 
+/// The size of a lambda of `captured_count` captures: its header, code
+/// address, one word per capture, then one kind byte per capture, padded to 16.
 #[inline]
-pub const fn closure_size_for_count(captured_count: usize) -> usize {
+pub const fn lambda_size_for_count(captured_count: usize) -> usize {
     let raw_bytes = (captured_count + 1) * 8;
     let kind_bytes = (captured_count + 7) & !7;
     (8 + raw_bytes + kind_bytes + 15) & !15
+}
+
+/// Bits of a continuation header's arity field that count one slot class.
+pub const CONTINUATION_COUNT_BITS: u32 = 6;
+/// The most refs, and the most stored pairs, a continuation can count.
+pub const CONTINUATION_COUNT_MAX: usize = (1 << CONTINUATION_COUNT_BITS) - 1;
+
+/// A continuation frame's size: its header, code address and `words` slot
+/// words, padded to 16. It carries no kind bytes, so the header alone sizes it.
+#[inline]
+pub const fn continuation_size_for_words(words: usize) -> usize {
+    (CLOSURE_CAPTURES_OFFSET as usize + words * 8 + 15) & !15
+}
+
+/// How a continuation frame holds its slot words, counted in its header.
+///
+/// The first `refs` words are ref words, each a whole `AnyValueRef`. The next
+/// `2 * pairs` words are stored pairs: a value's word, then its kind as a full
+/// word. Every word after those is raw and names nothing the collector moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContinuationShape {
+    pub words: usize,
+    pub refs: usize,
+    pub pairs: usize,
+}
+
+impl ContinuationShape {
+    /// The word index where the raw slots begin.
+    #[inline]
+    pub fn raw_start(self) -> usize {
+        self.refs + 2 * self.pairs
+    }
+
+    /// Whether the header can count this shape.
+    pub fn fits(self) -> bool {
+        self.words <= CLOSURE_FLAGS_CAPTURED_MASK as usize
+            && self.refs <= CONTINUATION_COUNT_MAX
+            && self.pairs <= CONTINUATION_COUNT_MAX
+            && self.raw_start() <= self.words
+    }
+
+    #[inline]
+    pub fn size(self) -> usize {
+        continuation_size_for_words(self.words)
+    }
+
+    /// The first word of a continuation: the internal denotation, the slot
+    /// word count, the halt kind, and the ref and pair counts in the arity
+    /// field. A shape the header cannot count is a builder's defect.
+    pub fn header_word(self, halt_kind: u16) -> u64 {
+        assert!(self.fits(), "a continuation of {self:?} exceeds what its header counts");
+        let counts = self.refs | (self.pairs << CONTINUATION_COUNT_BITS);
+        let layout = ((closure_flags_pack(self.words as u16, halt_kind) as u32) << CLOSURE_LAYOUT_FLAGS_SHIFT)
+            | ((counts as u32) << CLOSURE_LAYOUT_ARITY_SHIFT);
+        ((ClosureDenotationId::INTERNAL.as_u32() as u64) << 32) | layout as u64
+    }
+
+    /// The shape a continuation's header records.
+    ///
+    /// # Safety
+    ///
+    /// `addr` must point to the start of an initialized strict Closure object
+    /// whose denotation is internal.
+    #[inline]
+    pub unsafe fn of(addr: *const u8) -> Self {
+        debug_assert!(unsafe { closure_is_continuation(addr) });
+        let counts = unsafe { closure_arity(addr) } as usize;
+        Self {
+            words: unsafe { closure_captured_count(addr) },
+            refs: counts & CONTINUATION_COUNT_MAX,
+            pairs: counts >> CONTINUATION_COUNT_BITS,
+        }
+    }
+}
+
+/// Whether the closure at `addr` is a continuation frame, laid out by
+/// `ContinuationShape`, rather than a lambda with kind bytes.
+///
+/// # Safety
+///
+/// `addr` must point to the start of an initialized strict Closure object.
+#[inline]
+pub unsafe fn closure_is_continuation(addr: *const u8) -> bool {
+    let denotation = unsafe { closure_denotation(addr) };
+    denotation == ClosureDenotationId::INTERNAL
+}
+
+/// The size of the closure at `addr`, a lambda or a continuation.
+///
+/// # Safety
+///
+/// `addr` must point to the start of an initialized strict Closure object.
+#[inline]
+pub unsafe fn closure_size(addr: *const u8) -> usize {
+    if unsafe { closure_is_continuation(addr) } {
+        continuation_size_for_words(unsafe { closure_captured_count(addr) })
+    } else {
+        lambda_size_for_count(unsafe { closure_captured_count(addr) })
+    }
+}
+
+/// The address of slot word `word` of the continuation at `addr`.
+///
+/// # Safety
+///
+/// `addr` must point to a continuation with at least `word + 1` slot words.
+#[inline]
+pub unsafe fn continuation_word_slot(addr: *const u8, word: usize) -> *mut u64 {
+    unsafe { addr.add(CLOSURE_CAPTURES_OFFSET as usize + word * 8) as *mut u64 }
+}
+
+/// A word of a continuation the collector follows.
+#[derive(Clone, Copy, Debug)]
+pub enum ContinuationEdge {
+    /// A ref word: forwarded as a root is.
+    Ref(*mut u64),
+    /// A stored pair's word, with the kind its kind word names.
+    Pair(*mut u64, ValueKind),
+}
+
+/// Hand `each` every ref word and every stored pair of the continuation at
+/// `addr`. Raw words are not visited.
+///
+/// # Safety
+///
+/// `addr` must point to an initialized continuation whose pairs hold valid kinds.
+#[inline(always)]
+pub unsafe fn continuation_for_each_edge(addr: *const u8, mut each: impl FnMut(ContinuationEdge)) {
+    let shape = unsafe { ContinuationShape::of(addr) };
+    for word in 0..shape.refs {
+        each(ContinuationEdge::Ref(unsafe { continuation_word_slot(addr, word) }));
+    }
+    for pair in 0..shape.pairs {
+        let at = shape.refs + 2 * pair;
+        let kind = unsafe { ptr::read(continuation_word_slot(addr, at + 1)) };
+        let kind = ValueKind::new(kind as u8).expect("continuation pair kind");
+        each(ContinuationEdge::Pair(
+            unsafe { continuation_word_slot(addr, at) },
+            kind,
+        ));
+    }
 }
 
 #[inline]
@@ -943,6 +1091,10 @@ pub unsafe fn closure_capture_raw_slot(addr: *const u8, idx: usize) -> *mut u64 
 /// `idx` must be in-bounds for its captured-count prefix.
 #[inline]
 pub unsafe fn closure_capture_kind_slot(addr: *const u8, idx: usize) -> *mut u8 {
+    debug_assert!(
+        !unsafe { closure_is_continuation(addr) },
+        "a continuation frame has no kind bytes"
+    );
     let count = unsafe { closure_captured_count(addr) };
     unsafe { addr.add(CLOSURE_CAPTURES_OFFSET as usize + count * 8 + idx) as *mut u8 }
 }
@@ -1031,56 +1183,35 @@ pub unsafe fn closure_capture_set(addr: *const u8, idx: usize, value: AnyValue) 
     unsafe { closure_capture_set_raw_kind(addr, idx, value.raw(), value.kind()) };
 }
 
+/// The ref word that names the stored pair `from_end` pairs from the end of
+/// the pairs of the continuation at `addr`. An int, float or reference names
+/// the pair's word slot, so the frame must outlive the ref; an atom, pid or
+/// heap value carries its word.
+///
 /// # Safety
 ///
-/// `addr` must point to the start of an initialized strict Closure object and
-/// `idx` must be in-bounds for its captured-count prefix.
-#[inline]
-pub unsafe fn closure_capture_ref_word(addr: *const u8, idx: usize) -> u64 {
-    let raw_slot = unsafe { closure_capture_raw_slot(addr, idx) };
-    let (raw, kind) = unsafe { closure_capture_raw_kind(addr, idx) };
+/// `addr` must point to a live continuation holding at least `from_end` pairs.
+pub unsafe fn continuation_pair_ref_word(addr: *const u8, from_end: usize) -> u64 {
+    let shape = unsafe { ContinuationShape::of(addr) };
+    assert!(
+        from_end >= 1 && from_end <= shape.pairs,
+        "a pinned pair lies within the frame's pairs"
+    );
+    let word = shape.raw_start() - 2 * from_end;
+    let slot = unsafe { continuation_word_slot(addr, word) };
+    let raw = unsafe { ptr::read(slot) };
+    let kind = unsafe { ptr::read(slot.add(1)) };
+    let kind = ValueKind::new(kind as u8).expect("continuation pair kind");
     match kind {
         ValueKind::NULL => AnyValueRef::null().raw_word(),
         ValueKind::LIST if raw == 0 => AnyValueRef::empty_list().raw_word(),
         ValueKind::ATOM => AnyValueRef::atom(raw as u32).raw_word(),
-        ValueKind::PID => AnyValueRef::pid(raw).expect("closure pid capture ref").raw_word(),
-        ValueKind::INT | ValueKind::FLOAT | ValueKind::REF => {
-            AnyValueRef::from_scalar_slot(kind, raw_slot as *const u64)
-                .expect("closure scalar capture ref")
-                .raw_word()
-        }
+        ValueKind::PID => AnyValueRef::pid(raw).expect("continuation pid ref").raw_word(),
+        ValueKind::INT | ValueKind::FLOAT | ValueKind::REF => AnyValueRef::from_scalar_slot(kind, slot as *const u64)
+            .expect("continuation scalar ref")
+            .raw_word(),
         kind if kind.is_heap() => heap_object_word(raw as *const u8, kind),
-        _ => unreachable!("unknown closure capture kind"),
-    }
-}
-
-/// # Safety
-///
-/// `addr` must point to the start of an initialized strict Closure object and
-/// `idx` must be in-bounds for its captured-count prefix.
-/// The caller must exclusively own this unpublished closure. `value` must refer
-/// to a published immutable finite acyclic term with no path to `addr`.
-#[inline]
-pub unsafe fn closure_capture_set_ref_word(addr: *const u8, idx: usize, value: u64) {
-    let value = AnyValueRef::from_raw_word(value).expect("closure capture ref word");
-    let any = AnyValue::from_ref(value).expect("closure capture ref value");
-    unsafe { closure_capture_set(addr, idx, any) };
-}
-
-/// # Safety
-///
-/// Both closure addresses must be initialized strict Closure objects, and both
-/// capture indexes must be in-bounds.
-/// The caller must exclusively own the unpublished destination closure. The
-/// source capture must be a published immutable finite acyclic term that cannot
-/// reach the destination closure.
-#[inline]
-pub unsafe fn closure_capture_copy(src_addr: *const u8, src_idx: usize, dst_addr: *const u8, dst_idx: usize) {
-    let raw = unsafe { ptr::read(closure_capture_raw_slot(src_addr, src_idx)) };
-    let kind = unsafe { ptr::read(closure_capture_kind_slot(src_addr, src_idx)) };
-    unsafe {
-        ptr::write(closure_capture_raw_slot(dst_addr, dst_idx), raw);
-        ptr::write(closure_capture_kind_slot(dst_addr, dst_idx), kind);
+        _ => unreachable!("unknown continuation pair kind"),
     }
 }
 
@@ -1168,8 +1299,8 @@ unsafe fn size_of_struct(addr: *const u8, struct_payload_size: &mut impl FnMut(u
     struct_size_for_payload(struct_payload_size(schema_id))
 }
 
-unsafe fn size_of_closure(_addr: *const u8) -> usize {
-    closure_size_for_count(unsafe { closure_captured_count(_addr) })
+unsafe fn size_of_closure(addr: *const u8) -> usize {
+    unsafe { closure_size(addr) }
 }
 
 unsafe fn size_of_bitstring(_addr: *const u8) -> usize {

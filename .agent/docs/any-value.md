@@ -687,9 +687,20 @@ List cons (16 bytes): head payload word
 Map:                  count, one packed key/value kind byte per entry,
                       then key payload words, then value payload words
                       -- UP TO 32 ENTRIES ARE SORTED BY KEY; more are a hash trie, see below
-Closure:              ClosureDenotationId + header word, code pointer,
+Closure (lambda):     ClosureDenotationId + header word, code pointer,
                       capture payload words, capture kind bytes
+Continuation frame:   internal denotation + header word (word count, halt
+                      kind, ref and pair counts), code pointer, ref words,
+                      stored pairs (word, kind word), raw words; no kind bytes
 ```
+
+A continuation frame (a closure whose denotation is `ClosureDenotationId::INTERNAL`)
+holds each slot as the code that builds it holds the value. The collector
+forwards the `refs` words as roots, forwards each of the `pairs` by its kind
+word, and never reads the raw words; `ContinuationShape` and
+`continuation_for_each_edge` in `runtime/src/any_value.rs` are the one
+description of the layout, and `closure_size` sizes either kind of closure
+from its header.
 
 A list that ends in a value that is not a list (`[1 | 2]`) is an *improper*
 list. `ListLink::tail()` answers a `ListTail`: `Proper(addr)` (0 is `[]`),
@@ -717,6 +728,7 @@ the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below). Littl
 Struct:    (schema_id << 32) | words << 19 | map keys << 6 | named bit (bit 5) | shared mark (bit 4)
            words, map keys: 13 bits each, all ones = ask the schema
 Closure:   (denotation << 32) | (flags << 4) | (arity << 20)   arity < 4096
+           (a continuation frame's arity field holds refs | pairs << 6)
 Bitstring: bit_len << 4 | shared mark (BINARY_SHARED_MASK)
 Map:       count << 4                                  (published)
            FLAG(bit 63) | filled << 33 | capacity << 4  (destination, 29-bit fields)

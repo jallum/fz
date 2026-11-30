@@ -1,0 +1,52 @@
+#---
+# purpose: a try that captures five or more values of different kinds hands them to its handler unchanged when the raise, throw or exit arrives after collections have moved the heap, and the handler receives the kind and the value the raise carried
+# kind: run
+# oracle: self
+# oracle.stamp: 1928d3c3aa662e1a
+#---
+#
+# `guarded` captures a value of unknown type, a float, an int read from a
+# struct field, a binary and a computed int in the handler. `churn` forces
+# collections while the handler's record is on the handler stack, then
+# `raise`, `throw` or `exit` reaches it. Each handler clause also reads the
+# value the raise carried.
+defmodule Point do
+  defstruct count: 0
+end
+
+defmodule Main do
+  def churn(n), do: length(Enum.to_list(1..n))
+
+  def trip(:raise), do: raise("boom")
+  def trip(:throw), do: throw({:thrown, 3.5, "three"})
+  def trip(:exit), do: exit({:gone, [1, 2, 3]})
+
+  def guarded(kind, any, x, p, name, n) do
+    f = x * 1.5
+    k = p.count + n
+    label = name <> "-" <> Integer.to_string(n)
+
+    try do
+      churn(20000)
+      trip(kind)
+    rescue
+      e in RuntimeError -> {:rescued, any, f, k, label, n + 1, e.message}
+    catch
+      :throw, v -> {:thrown, any, f, k, label, n + 1, v}
+      :exit, v -> {:exited, any, f, k, label, n + 1, v}
+    end
+  end
+
+  def mixed(i), do: Enum.at([7, :seven, "seven", 7.5, {7}, [7, :x]], rem(i, 6))
+
+  def main() do
+    IO.inspect(guarded(:raise, mixed(0), 2, %Point{count: 40}, "a", 2))
+    IO.inspect(guarded(:throw, mixed(1), 3, %Point{count: 1}, "b", 5))
+    IO.inspect(guarded(:exit, mixed(2), 4, %Point{count: 2}, "c", 7))
+    IO.inspect(guarded(:raise, mixed(3), 5, %Point{count: 3}, "d", 9))
+    IO.inspect(guarded(:throw, mixed(4), 6, %Point{count: 4}, "e", 11))
+    IO.inspect(guarded(:exit, mixed(5), 7, %Point{count: 5}, "f", 13))
+  end
+end
+
+Main.main()

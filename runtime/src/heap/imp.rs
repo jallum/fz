@@ -17,15 +17,15 @@ use super::stats::{GcStats, Generation, StubCounts, StubSite};
 use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefError, ListCons, ListLink, ListTail, MAP_FLAT_MAX, MAP_HEADER_FIELD_SHIFT,
-    MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout,
-    ValueKind, bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_kind_slot,
-    closure_capture_raw_slot, closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word,
-    closure_header_write, closure_size_for_count, heap_object_word, list_addr_from_tagged, map_addr_from_tagged,
-    map_count, map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key,
-    map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr,
-    map_value_kind, map_values_ptr, share_bitstring, share_struct, struct_field_kind_slot, struct_field_raw_slot,
-    struct_schema_id, struct_size_for_payload,
+    AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
+    MAP_HEADER_FIELD_SHIFT, MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
+    STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
+    closure_addr_from_tagged, closure_capture_kind_slot, closure_capture_raw_slot, closure_capture_set,
+    closure_capture_value, closure_captured_field, closure_header_word, closure_header_write, heap_object_word,
+    lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word,
+    map_destination_state, map_entry, map_header_word, map_key, map_key_in_arrays, map_key_kind, map_keys_ptr,
+    map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind, map_values_ptr, share_bitstring,
+    share_struct, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id, struct_size_for_payload,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -1373,14 +1373,24 @@ impl Heap {
     /// A continuation frame: an internal closure the compiler builds to
     /// resume a call's caller. The statistics count it apart from the
     /// closures a program makes.
-    pub fn alloc_continuation_slots(&mut self, arity: u16, captured_count: usize) -> u64 {
-        self.alloc_closure_slots_of(
-            RuntimeAllocSite::Continuation,
-            crate::any_value::ClosureDenotationId::INTERNAL,
-            arity,
-            captured_count,
-            0,
-        )
+    pub fn alloc_continuation_slots(&mut self, shape: ContinuationShape) -> u64 {
+        self.alloc_continuation_of(RuntimeAllocSite::Continuation, shape, 0)
+    }
+
+    /// A continuation the runtime builds on a program's behalf, such as the
+    /// closure a receive or a raise resumes through.
+    pub fn alloc_continuation(&mut self, shape: ContinuationShape, halt_kind: u16) -> u64 {
+        self.alloc_continuation_of(RuntimeAllocSite::Closure, shape, halt_kind)
+    }
+
+    fn alloc_continuation_of(&mut self, site: RuntimeAllocSite, shape: ContinuationShape, halt_kind: u16) -> u64 {
+        let total = shape.size();
+        let p = self.alloc_at(site, total);
+        unsafe {
+            closure_header_write(p, shape.header_word(halt_kind));
+            write_bytes(p.add(8), 0, total - 8);
+        }
+        heap_object_word(p, ValueKind::CLOSURE)
     }
 
     fn alloc_closure_slots_of(
@@ -1392,7 +1402,7 @@ impl Heap {
         halt_kind: u16,
     ) -> u64 {
         let captured_field = closure_captured_field(captured_count).unwrap_or_else(|overflow| panic!("{overflow}"));
-        let total = closure_size_for_count(captured_count);
+        let total = lambda_size_for_count(captured_count);
         let p = self.alloc_at(site, total);
         unsafe {
             closure_header_write(p, closure_header_word(denotation, captured_field, halt_kind, arity));

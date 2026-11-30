@@ -166,68 +166,47 @@ fn hand_continuation_on<M: cranelift_module::Module>(
     if is_frame_member(env, cont_sid) {
         return hand_frame_on(body, env, var_env, cont_sid, captured);
     }
-    ContinuationPayload::from_capture_vars(body, env, var_env, cont_sid, captured).emit_value(body, cont_param)
+    let shape = env.resume_frame_shape(cont_sid);
+    ContinuationPayload::from_capture_vars(body, env, var_env, cont_sid, shape, captured).emit_value(body, cont_param)
 }
 
-/// The slots a continuation's body keeps empty behind the outer continuation
-/// and its `capture_count` captures.
-fn continuation_empty_slots(env: &CodegenEnv<'_>, cont_sid: u32, capture_count: usize) -> usize {
-    match env.body_native(cont_sid).frame {
-        Some(BodyFrame {
-            role: FrameRole::Root,
-            slots,
-        }) => slots as usize - 1 - capture_count,
-        _ => 0,
-    }
-}
-
+/// A continuation to build: the code it resumes in, how its frame holds its
+/// slots, and the values it captures, each held as that frame holds it.
 struct ContinuationPayload {
     cont_fid: FuncId,
-    semantic_cap_bindings: Vec<ClosureCapture>,
-    empty_slots: usize,
+    shape: FrameShape,
+    cap_bindings: Vec<ClosureCapture>,
 }
 
 impl ContinuationPayload {
-    fn from_parts(env: &CodegenEnv<'_>, cont_sid: u32, semantic_cap_bindings: Vec<ClosureCapture>) -> Self {
-        let cont_fid = *env.fn_ids.get(&cont_sid).expect("cont fn_id missing");
-        let empty_slots = continuation_empty_slots(env, cont_sid, semantic_cap_bindings.len());
-        Self {
-            cont_fid,
-            semantic_cap_bindings,
-            empty_slots,
-        }
-    }
-
+    /// The payload of continuation `cont_sid`, which runs in the frame shaped
+    /// as `shape`, capturing `captures` after the values its entry receives.
     fn from_capture_vars<M: cranelift_module::Module>(
         body: &mut CodegenFn<'_, '_, M>,
         env: &CodegenEnv<'_>,
         var_env: &HashMap<u32, CodegenValue>,
         cont_sid: u32,
+        shape: FrameShape,
         captures: &[Var],
     ) -> Self {
-        let extras_count = continuation_entry_extra_count(env.body_native(cont_sid));
+        let reprs = env.continuation_capture_reprs(cont_sid);
         let cap_bindings = captures
             .iter()
             .enumerate()
             .map(|(i, cv)| {
-                let repr = env.param_reprs[cont_sid as usize]
-                    .get(extras_count + i)
-                    .copied()
-                    .unwrap_or(ArgRepr::ValueRef);
+                let repr = reprs.get(i).copied().unwrap_or(ArgRepr::ValueRef);
                 closure_capture_for_var_as(body, var_env, cv.0, repr)
             })
             .collect();
-        Self::from_parts(env, cont_sid, cap_bindings)
+        Self {
+            cont_fid: *env.fn_ids.get(&cont_sid).expect("cont fn_id missing"),
+            shape,
+            cap_bindings,
+        }
     }
 
     fn push_handler_record<M: cranelift_module::Module>(&self, body: &mut CodegenFn<'_, '_, M>, cont_param: ir::Value) {
-        closure::push_handler_record(
-            body,
-            cont_param,
-            self.cont_fid,
-            &self.semantic_cap_bindings,
-            self.empty_slots,
-        );
+        closure::push_handler_record(body, cont_param, self.cont_fid, &self.shape, &self.cap_bindings);
     }
 
     fn emit_value<M: cranelift_module::Module>(
@@ -235,13 +214,7 @@ impl ContinuationPayload {
         body: &mut CodegenFn<'_, '_, M>,
         cont_param: ir::Value,
     ) -> ir::Value {
-        build_cont_closure(
-            body,
-            cont_param,
-            self.cont_fid,
-            &self.semantic_cap_bindings,
-            self.empty_slots,
-        )
+        build_cont_closure(body, cont_param, self.cont_fid, &self.shape, &self.cap_bindings)
     }
 }
 
@@ -366,11 +339,9 @@ fn emit_try<M: cranelift_module::Module>(
     let cont_sid = env
         .body_id_for_fn(handler)
         .unwrap_or_else(|| panic!("native try handler fn {} has no registered codegen body id", handler.0));
-    let cap_bindings: Vec<ClosureCapture> = captures
-        .iter()
-        .map(|cv| closure_capture_for_var(body, var_env, cv.0))
-        .collect();
-    ContinuationPayload::from_parts(env, cont_sid, cap_bindings).push_handler_record(body, cont_param);
+    let shape = env.handler_image_shape(cont_sid, captures.len());
+    ContinuationPayload::from_capture_vars(body, env, var_env, cont_sid, shape, captures)
+        .push_handler_record(body, cont_param);
     if bottom {
         // The program's bottom handler: a process with none of its own is
         // delivered a copy of it.
@@ -910,18 +881,27 @@ pub(super) fn define_back_edge_yield_stub<M: cranelift_module::Module>(
         debug_assert_eq!(abi_cursor, native_args.len());
         let process = body.process_arg();
         runtime_call!(body, fz_yield_slow_path_begin, [process]);
-        let cont_closure = place_cont_closure(&mut body, roots.len(), resume_id).reference;
-        for (i, (shape, root)) in arg_shapes.iter().zip(roots.iter().copied()).enumerate() {
-            match root {
-                CodegenValue::RawInt(word) if matches!(shape, MidFlightArgShape::Value(ArgRepr::Destination)) => {
-                    body.store_closure_capture_destination(cont_closure, i, word)
+        let shape = FrameShape::of_mid_flight(arg_shapes);
+        let placed = place_cont_closure(&mut body, &shape, resume_id);
+        for (i, root) in roots.iter().copied().enumerate() {
+            let capture = match root {
+                CodegenValue::RawInt(word)
+                    if matches!(arg_shapes[i], MidFlightArgShape::Value(ArgRepr::Destination)) =>
+                {
+                    ClosureCapture::Destination(word)
                 }
-                CodegenValue::RawInt(word) => body.store_closure_capture_i64(cont_closure, i, word),
-                CodegenValue::RawF64(word) => body.store_closure_capture_f64(cont_closure, i, word),
-                CodegenValue::RawAtom(word) => body.store_closure_capture_atom(cont_closure, i, word),
-                root => body.store_closure_capture_taken(cont_closure, i, root),
-            }
+                CodegenValue::RawInt(word) => ClosureCapture::RawInt(word),
+                CodegenValue::RawF64(word) => ClosureCapture::RawF64(word),
+                CodegenValue::RawAtom(word) => ClosureCapture::RawAtom(word),
+                CodegenValue::Stored { word, kind } => ClosureCapture::Stored { word, kind },
+                CodegenValue::AnyRef(word) => ClosureCapture::RefWord(word),
+                CodegenValue::Known { .. } | CodegenValue::Condition(_) => {
+                    unreachable!("a mid-flight root arrives in its argument repr")
+                }
+            };
+            body.store_slot(&shape, placed.address, i, capture);
         }
+        let cont_closure = placed.reference;
         let reason = body.b.ins().iconst(types::I32, YIELD_REASON_REDUCTIONS as i64);
         let yield_ret = runtime_call1!(
             body,
@@ -1068,8 +1048,10 @@ pub(super) fn emit_resume_closure<M: cranelift_module::Module>(body: &mut Codege
     body.b.ins().return_call_indirect(sig_ref, code, &[closure]);
 }
 
-// Build this arrival's frame, `[outer_cont, captures..., pinned...]`, and
-// hand it to fz_receive_park_matched with the receive's site record.
+// Build this arrival's frame and hand it to fz_receive_park_matched with the
+// receive's site record. The frame holds the outer continuation, the
+// captures as each outcome body reads them, then the pinned values, each as a
+// stored pair that the matcher reads back from the end of the frame's pairs.
 fn build_park_record<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     env: &CodegenEnv<'_>,
@@ -1083,33 +1065,38 @@ fn build_park_record<M: cranelift_module::Module>(
     captures: &[Var],
     fns: &ReceiveFns,
 ) -> Result<ir::Value, CodegenError> {
-    // Each resume body's code and the slots it keeps empty behind the captures.
-    let resume_body = |fn_id: FnId| -> (FuncId, u32) {
-        let cont_sid = env.body_id_for_fn(fn_id).unwrap_or_else(|| {
+    let resume_sid = |fn_id: FnId| -> u32 {
+        env.body_id_for_fn(fn_id).unwrap_or_else(|| {
             panic!(
                 "native receive outcome fn {} has no registered codegen body id",
                 fn_id.0
             )
-        });
-        let code = *env.fn_ids.get(&cont_sid).expect("cont fn_id missing");
-        (code, continuation_empty_slots(env, cont_sid, captures.len()) as u32)
+        })
     };
+    let resume_code = |sid: u32| *env.fn_ids.get(&sid).expect("cont fn_id missing");
+    let clause_sids: Vec<u32> = clauses.iter().map(|c| resume_sid(c.body)).collect();
+    let after_sid = after.map(|a| resume_sid(a.body));
+    let capture_reprs = receive_capture_reprs(env, clause_sids.iter().chain(&after_sid).copied(), captures.len());
     let site = ReceiveSiteLayout {
         matcher: fns.matcher,
-        after: after.map(|a| resume_body(a.body)),
+        after: after_sid.map(resume_code),
         pinned_count: pinned.len() as u32,
         clauses: clauses
             .iter()
             .zip(&fns.projectors)
-            .map(|(c, projector)| {
-                let (code, empty_slots) = resume_body(c.body);
+            .zip(&clause_sids)
+            .map(|((c, projector), sid)| {
                 let roots = clause_roots(env.module, dispatch, c);
+                assert_eq!(
+                    env.runtime_resume_arguments(*sid),
+                    c.arguments.len(),
+                    "a receive clause's body takes the arguments the clause binds"
+                );
                 ReceiveClauseLayout {
-                    code,
+                    code: resume_code(*sid),
                     projector: *projector,
                     root_count: roots.roots.len() as u32,
                     argument_count: c.arguments.len() as u32,
-                    empty_slots,
                 }
             })
             .collect(),
@@ -1121,19 +1108,27 @@ fn build_park_record<M: cranelift_module::Module>(
         .clauses
         .first()
         .map(|clause| clause.code)
-        .or(site.after.map(|(code, _)| code))
+        .or(site.after)
         .expect("a receive has a clause or an after body");
     let site_data = define_receive_site(body.jmod, site_name, &site)?;
     let site_addr = data_addr(body.jmod, site_data, body.b);
 
     let mut frame_captures: Vec<ClosureCapture> = Vec::with_capacity(captures.len() + pinned.len());
-    for capture in captures {
-        frame_captures.push(closure_capture_for_var(body, var_env, capture.0));
+    for (capture, repr) in captures.iter().zip(&capture_reprs) {
+        frame_captures.push(closure_capture_for_var_as(body, var_env, capture.0, *repr));
     }
     for pinned_var in pinned {
-        frame_captures.push(closure_capture_for_var(body, var_env, pinned_var.0));
+        let value = binding_for_var(var_env, pinned_var.0);
+        let [word, kind] = body.value_stored_words(value);
+        frame_captures.push(ClosureCapture::Stored { word, kind });
     }
-    let frame = build_cont_closure(body, cont_param, frame_code, &frame_captures, 0);
+    let shape = FrameShape::resume(
+        capture_reprs
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(ArgRepr::Stored, pinned.len())),
+    );
+    let frame = build_cont_closure(body, cont_param, frame_code, &shape, &frame_captures);
 
     let after_ms = match after {
         Some(a) => body.as_raw_i64(var_env, a.timeout.0),
@@ -1142,4 +1137,29 @@ fn build_park_record<M: cranelift_module::Module>(
     let process = body.process_arg();
     let park_inst = runtime_call!(body, fz_receive_park_matched, [process, site_addr, frame, after_ms]);
     Ok(body.b.inst_results(park_inst)[0])
+}
+
+/// How the captures of a receive are held in its frame: as every outcome body
+/// of the receive reads them. The frame is built once for all the outcomes, so
+/// they must agree.
+fn receive_capture_reprs(env: &CodegenEnv<'_>, outcomes: impl Iterator<Item = u32>, captures: usize) -> Vec<ArgRepr> {
+    let mut agreed: Option<Vec<ArgRepr>> = None;
+    for sid in outcomes {
+        let reprs = env.continuation_capture_reprs(sid);
+        assert_eq!(
+            reprs.len(),
+            captures,
+            "a receive outcome body takes every capture of the receive"
+        );
+        let held = |reprs: &[ArgRepr]| reprs.iter().copied().map(Held::of_repr).collect::<Vec<_>>();
+        match &agreed {
+            Some(first) => assert_eq!(
+                held(first),
+                held(reprs),
+                "every outcome body of a receive holds its captures alike"
+            ),
+            None => agreed = Some(reprs.to_vec()),
+        }
+    }
+    agreed.expect("a receive has an outcome body")
 }

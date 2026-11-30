@@ -169,6 +169,14 @@ impl MidFlightArgShape {
         }
     }
 
+    /// The repr a frame holds this argument in: a heap ref is held whole.
+    pub(crate) fn held_repr(&self) -> ArgRepr {
+        match self {
+            MidFlightArgShape::Value(repr) => *repr,
+            MidFlightArgShape::HeapRef => ArgRepr::ValueRef,
+        }
+    }
+
     pub(crate) fn capture_from_args(&self, args: &[ir::Value], value_index: usize) -> CodegenValue {
         match self {
             MidFlightArgShape::Value(repr) => CodegenValue::from_abi_values(&args[value_index..], *repr),

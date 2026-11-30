@@ -25,9 +25,9 @@
 use crate::any_value::debug::{InspectOptions, render_value, render_with_options};
 use crate::any_value::{
     AnyValue, AnyValueRef, FALSE_ATOM_ID, ListCons, NIL_ATOM_ID, SlotLayout, Stored, ValueKind,
-    closure_addr_from_tagged, closure_arity, closure_capture_ref_word, closure_captured_count, closure_denotation,
-    closure_fn_ptr, closure_halt_kind, map_addr_from_tagged, object_size, struct_is_named, struct_is_shared,
-    struct_schema_id,
+    closure_addr_from_tagged, closure_arity, closure_captured_count, closure_denotation, closure_fn_ptr,
+    closure_halt_kind, continuation_pair_ref_word, map_addr_from_tagged, object_size, struct_is_named,
+    struct_is_shared, struct_schema_id,
 };
 use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstring_like, referenced_byte_len};
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
@@ -646,19 +646,15 @@ pub extern "C" fn fz_receive_park_matched(
     }
 }
 
-/// A pinned value of a receive's frame, as a value ref word. A receive matcher
-/// calls it for each value its patterns pin. The frame is
-/// `[outer_cont, captures..., pinned...]`, so `from_end` counts the pinned values
-/// from the last capture: `1` is the last pinned value.
+/// A pinned value of a receive's frame, as a value ref word: the `from_end`th
+/// stored pair from the end of the frame's pairs. A receive matcher calls it
+/// for each value its patterns pin.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_receive_pinned_ref(frame_bits: u64, from_end: u64) -> u64 {
     let frame = closure_ref_from_word(frame_bits, "fz_receive_pinned_ref frame");
     let addr = frame.closure_addr().expect("a receive frame is a closure ref");
-    // SAFETY: the frame is a live closure its arrival holds, and `from_end` names one of its pinned captures.
-    unsafe {
-        let captured = closure_captured_count(addr);
-        closure_capture_ref_word(addr, captured - from_end as usize)
-    }
+    // SAFETY: the frame is a live continuation its arrival holds, and `from_end` names one of its pinned pairs.
+    unsafe { continuation_pair_ref_word(addr, from_end as usize) }
 }
 
 /// Boundary-reporting mid-flight yield entry.
@@ -711,7 +707,7 @@ pub extern "C" fn fz_heap_room(process: *mut Process, size: usize) -> *mut u8 {
 /// The copy of a body frame a write goes to, at the heap tip. A collection
 /// keeps its survivors in old blocks, and a write into one that names a
 /// younger object is invisible to the next minor collection; the copy is young,
-/// and the frame it replaces is dead. Every slot and kind byte is copied, so
+/// and the frame it replaces is dead. Every slot word is copied, so
 /// the copy resumes where the original would have. Compiled code asks only for
 /// a frame it found old or read-only, and a literal frame is copied without
 /// being counted as an old target.
@@ -720,13 +716,13 @@ pub extern "C" fn fz_frame_for_write(process: *mut Process, frame: u64) -> u64 {
     let frame_ref = any_value_ref_from_word(frame, "fz_frame_for_write frame");
     let src = frame_ref.closure_addr().expect("fz_frame_for_write frame");
     let process = unsafe { &mut *process };
-    let count = unsafe { crate::any_value::closure_captured_count(src) };
+    let shape = unsafe { crate::any_value::ContinuationShape::of(src) };
     if !frame_ref.is_literal() {
         process.heap.count_old_target_copied();
     }
-    let bits = process.heap.alloc_continuation_slots(1, count);
+    let bits = process.heap.alloc_continuation_slots(shape);
     let dst = closure_addr_from_tagged(bits).expect("copied frame bits");
-    unsafe { std::ptr::copy_nonoverlapping(src, dst, crate::any_value::closure_size_for_count(count)) };
+    unsafe { std::ptr::copy_nonoverlapping(src, dst, shape.size()) };
     closure_ref_word_from_bits(bits)
 }
 
@@ -2579,22 +2575,6 @@ pub extern "C" fn fz_closure_set_capture_atom(process: *mut Process, closure_ref
             .heap
             .write_closure_capture_value(addr, index as usize, AnyValue::Atom(value as u32))
     };
-}
-
-/// Store a destination word in capture `index` of a closure being built, under
-/// the kind a collection forwards it by.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_closure_set_capture_destination(
-    _process: *mut Process,
-    closure_ref_word: u64,
-    index: u64,
-    value: u64,
-) {
-    let closure = any_value_ref_from_word(closure_ref_word, "fz_closure_set_capture_destination closure");
-    let addr = closure
-        .closure_addr()
-        .expect("fz_closure_set_capture_destination closure");
-    unsafe { crate::any_value::closure_capture_set_raw_kind(addr, index as usize, value, ValueKind::DESTINATION) };
 }
 
 // ===== Arith / cmp / eq cluster =====

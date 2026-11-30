@@ -3077,10 +3077,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     tys.extend(layout.tys.iter().copied());
                     reprs.extend(layout.reprs.iter().copied());
                 }
+                let arguments = reprs.len();
                 self.append_entry_capture_lanes(executable, entry, &mut tys, &mut reprs);
                 let abi = match &entry.origin {
                     BackendEntryOrigin::Clause | BackendEntryOrigin::Branch => NativeEntryAbi::Direct,
-                    _ => NativeEntryAbi::Continuation { extra_params: 0 },
+                    _ => NativeEntryAbi::RuntimeResume { arguments },
                 };
                 (tys, reprs, abi)
             }

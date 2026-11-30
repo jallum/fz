@@ -221,7 +221,12 @@ fn closure_allocation_does_not_change_struct_schema_identity() {
 #[should_panic(expected = "internal continuation is not a user closure")]
 fn internal_continuation_cannot_render_as_a_user_closure() {
     let mut heap = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let bits = heap.alloc_closure_slots(crate::any_value::ClosureDenotationId::INTERNAL, 0, 0, 0);
+    let shape = crate::any_value::ContinuationShape {
+        words: 0,
+        refs: 0,
+        pairs: 0,
+    };
+    let bits = heap.alloc_continuation_slots(shape);
     crate::any_value::debug::render_value(null_mut(), heap_root(bits));
 }
 
@@ -1265,6 +1270,55 @@ fn collect_forwards_a_closure_root_and_a_mailbox_root_together() {
     );
 }
 
+/// A continuation frame's collector walk follows its ref words and the stored
+/// pairs' kind words, and reads its raw words as plain data: a raw word that
+/// looks like a list address keeps its bits and keeps nothing alive.
+#[test]
+fn collect_follows_a_continuation_frames_refs_and_pairs_and_leaves_its_raws() {
+    use crate::any_value::{ContinuationShape, continuation_word_slot};
+    let mut h = Heap::new(1024, fresh_registry());
+    let by_ref = alloc_int_list_cons(&mut h, 1, EMPTY_LIST);
+    let by_pair = alloc_int_list_cons(&mut h, 2, EMPTY_LIST);
+    let by_raw = alloc_int_list_cons(&mut h, 3, EMPTY_LIST);
+    let shape = ContinuationShape {
+        words: 4,
+        refs: 1,
+        pairs: 1,
+    };
+    let frame_bits = h.alloc_continuation_slots(shape);
+    let frame = closure_addr_from_tagged(frame_bits).unwrap();
+    unsafe {
+        *continuation_word_slot(frame, 0) = list_ref_from_bits(by_ref).raw_word();
+        *continuation_word_slot(frame, 1) = by_pair;
+        *continuation_word_slot(frame, 2) = ValueKind::LIST.tag() as u64;
+        *continuation_word_slot(frame, 3) = by_raw;
+    }
+    let mut roots = [heap_ref(frame_bits)];
+
+    let stats = h.collect_stats(&mut roots);
+
+    let moved = roots[0].closure_addr().unwrap();
+    assert_ne!(moved, frame);
+    let (ref_word, pair_word, raw_word) = unsafe {
+        (
+            *continuation_word_slot(moved, 0),
+            *continuation_word_slot(moved, 1),
+            *continuation_word_slot(moved, 3),
+        )
+    };
+    assert_ne!(
+        ref_word,
+        list_ref_from_bits(by_ref).raw_word(),
+        "the ref word names the copy"
+    );
+    assert_ne!(pair_word, by_pair, "the pair's word names the copy");
+    assert_eq!(raw_word, by_raw, "a raw word is not rewritten");
+    assert_eq!(
+        stats.copied_objects, 3,
+        "the frame, the ref's list and the pair's list; the raw's list is not kept"
+    );
+}
+
 /// Cheney drops unreachable objects: a cell allocated alongside the
 /// root chain but not pointed to by it is discarded. Only the
 /// chain is kept.
@@ -1368,7 +1422,7 @@ fn deep_copy_closure_publishes_its_list_capture() {
     let mut source = Heap::new(1024, registry.clone());
     let mut destination = Heap::new(1024, registry);
     let list = alloc_int_list_cons(&mut source, 7, EMPTY_LIST);
-    let closure = source.alloc_closure_slots(crate::any_value::ClosureDenotationId::INTERNAL, 0, 1, 0);
+    let closure = source.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 0, 1, 0);
     let address = closure_addr_from_tagged(closure).unwrap();
     unsafe { source.write_closure_capture_value(address, 0, heap_root(list)) };
     let copied = deep_copy_slot(heap_root(closure), &source.view(), &mut destination);

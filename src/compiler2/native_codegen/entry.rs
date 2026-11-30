@@ -5,6 +5,7 @@ use crate::fast_hash::HashMap;
 use crate::fz_ir::FnIr;
 use cranelift_codegen::ir;
 use cranelift_module::Module as ClModule;
+use std::rc::Rc;
 
 pub(crate) struct EntryHarnessOut {
     pub(super) var_env: HashMap<u32, CodegenValue>,
@@ -14,6 +15,8 @@ pub(crate) struct EntryHarnessOut {
     pub(super) cont_param: Option<ir::Value>,
     /// A continuation fn's own closure (the frame it runs in).
     pub(super) self_ref: Option<ir::Value>,
+    /// The shape of the body frame a continuation runs in, when it runs in one.
+    pub(super) frame_shape: Option<Rc<FrameShape>>,
 }
 
 pub(crate) fn build_entry_harness<M: ClModule>(
@@ -30,19 +33,23 @@ pub(crate) fn build_entry_harness<M: ClModule>(
     let params: Vec<ir::Value> = body.b.block_params(entry_cl).to_vec();
     let my_param_reprs = &param_reprs[this_spec_id as usize];
     let mut self_ref = None;
+    let mut frame_shape = None;
     let cont_param = if is_cont_fn {
         let continuation_extra_count = continuation_entry_extra_count(env.body_native(this_spec_id));
         let in_frame = env.body_native(this_spec_id).frame.is_some();
+        let shape = Rc::new(env.resume_frame_shape(this_spec_id));
         let (outer, own) = harness_cont_fn(
             body,
             entry_blk,
             &params,
             my_param_reprs,
             continuation_extra_count,
+            &shape,
             in_frame,
             &mut var_env,
         );
         self_ref = Some(own);
+        frame_shape = in_frame.then_some(shape);
         Some(outer)
     } else {
         harness_plain_native(entry_blk, &params, my_param_reprs, &mut var_env)
@@ -51,18 +58,17 @@ pub(crate) fn build_entry_harness<M: ClModule>(
         var_env,
         cont_param,
         self_ref,
+        frame_shape,
     }
 }
 
 /// Cont fn entry harness:
 ///   params[0..N] = extras     -> fz_param[0..N]
 ///   params[N]    = self       -> closure ptr (the frame; given back after the reads)
-/// Closure env layout:
+/// The frame holds the outer continuation as slot 0 and the captures as slots
+/// 1.., each read once as `shape` holds it:
 ///   self+8  : code_ptr
-///   self+16 : outer_cont       (synthetic; not in fz_param)
-///   self+24 : user_cap[0]      -> fz_param[N]
-///   self+32 : user_cap[1]      -> fz_param[N+1]
-///   ...
+///   self+16 : refs, then stored pairs, then raw words
 ///
 /// extras_count defaults to 1 (single-input call continuation), unless the
 /// settled continuation entry ABI says otherwise.
@@ -74,17 +80,18 @@ pub(crate) fn build_entry_harness<M: ClModule>(
 /// not one synthetic tuple param. If the semantic program wants a tuple value,
 /// native lowering reconstructs it explicitly in the body with `Prim::MakeTuple`.
 ///
-/// Every capture and the outer continuation are read into registers first,
-/// then the frame is released (see `release_resumed_frame`), unless the frame
-/// is a body frame (`in_frame`): other continuations of the body still read it,
-/// so it is never released at a resume. Returns the outer continuation, which
-/// is the fn's `cont_param`, and the frame the fn runs in.
+/// Every slot is read into a register first, then the frame is released (see
+/// `release_resumed_frame`), unless the frame is a body frame (`in_frame`):
+/// other continuations of the body still read it, so it is never released at a
+/// resume. Returns the outer continuation, which is the fn's `cont_param`, and
+/// the frame the fn runs in.
 fn harness_cont_fn<M: ClModule>(
     body: &mut CodegenFn<'_, '_, M>,
     entry_blk: &crate::fz_ir::Block,
     params: &[ir::Value],
     my_param_reprs: &[ArgRepr],
     extras_count: usize,
+    shape: &FrameShape,
     in_frame: bool,
     var_env: &mut HashMap<u32, CodegenValue>,
 ) -> (ir::Value, ir::Value) {
@@ -94,31 +101,22 @@ fn harness_cont_fn<M: ClModule>(
         var_env.insert(p.0, take_param_binding(params, &mut param_cursor, repr));
     }
     let self_val = params[param_cursor];
-    let slot_count = 1 + entry_blk.params.len() - extras_count;
-    let count = if in_frame {
-        CaptureCount::InHeader
-    } else {
-        CaptureCount::Compiled(slot_count)
-    };
+    let address = address_field(body.b, self_val);
     for (i, p) in entry_blk.params.iter().enumerate().skip(extras_count) {
-        let capture_idx = 1 + i - extras_count;
-        let repr_idx = i;
-        let binding = body.closure_capture_as_binding(self_val, capture_idx, my_param_reprs[repr_idx], count);
+        let slot = 1 + i - extras_count;
+        let binding = body.load_slot(shape, address, slot, my_param_reprs[i]);
         var_env.insert(p.0, binding);
     }
+    let read_outer = |body: &mut CodegenFn<'_, '_, M>| body.load_slot(shape, address, 0, ArgRepr::ValueRef).value();
     if in_frame {
-        return (body.outer_cont_ref(self_val), self_val);
+        return (read_outer(body), self_val);
     }
-    let ref_slots: Vec<usize> = (extras_count..entry_blk.params.len())
-        .filter(|&i| my_param_reprs[i] == ArgRepr::ValueRef)
-        .map(|i| 1 + i - extras_count)
-        .collect();
     if outer_cont_read_after_release() {
-        release_resumed_frame(body, self_val, &ref_slots, slot_count);
-        return (body.outer_cont_ref(self_val), self_val);
+        release_resumed_frame(body, self_val, shape);
+        return (read_outer(body), self_val);
     }
-    let outer_cont = body.outer_cont_ref(self_val);
-    release_resumed_frame(body, self_val, &ref_slots, slot_count);
+    let outer_cont = read_outer(body);
+    release_resumed_frame(body, self_val, shape);
     (outer_cont, self_val)
 }
 

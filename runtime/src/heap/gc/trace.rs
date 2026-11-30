@@ -2,9 +2,10 @@
 
 use super::forward::Tracer;
 use crate::any_value::{
-    ListCons, StructName, ValueKind, closure_capture_raw_kind, closure_capture_raw_slot, closure_captured_count,
-    map_key_kind, map_keys_ptr, map_node_child_count, map_node_children_ptr, map_node_entry_count, map_tag_ptr,
-    map_value_kind, map_values_ptr, struct_field_kind_slot, struct_field_raw_slot, struct_is_named, struct_schema_id,
+    ContinuationEdge, ListCons, StructName, ValueKind, closure_capture_raw_kind, closure_capture_raw_slot,
+    closure_captured_count, closure_is_continuation, continuation_for_each_edge, map_key_kind, map_keys_ptr,
+    map_node_child_count, map_node_children_ptr, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr,
+    struct_field_kind_slot, struct_field_raw_slot, struct_is_named, struct_schema_id,
 };
 use std::ptr::read;
 
@@ -110,10 +111,26 @@ impl Tracer<'_> {
 
     #[inline]
     fn trace_closure(&mut self, obj: *mut u8) {
+        if unsafe { closure_is_continuation(obj as *const u8) } {
+            return self.trace_continuation(obj);
+        }
         for idx in 0..unsafe { closure_captured_count(obj as *const u8) } {
             let (_, kind) = unsafe { closure_capture_raw_kind(obj as *const u8, idx) };
             unsafe { self.forward_slot(closure_capture_raw_slot(obj as *const u8, idx), kind) };
         }
+    }
+
+    /// A continuation frame holds ref words, which are forwarded as roots
+    /// are, and stored pairs, which are forwarded by their kind words. Its raw
+    /// words name nothing and are not read.
+    #[inline]
+    fn trace_continuation(&mut self, obj: *mut u8) {
+        unsafe {
+            continuation_for_each_edge(obj as *const u8, |edge| match edge {
+                ContinuationEdge::Ref(slot) => self.forward_ref_word(slot),
+                ContinuationEdge::Pair(slot, kind) => self.forward_slot(slot, kind),
+            })
+        };
     }
 }
 

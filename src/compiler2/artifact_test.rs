@@ -191,7 +191,6 @@ fn compiler2_native_program_contract_keeps_codegen_facts_on_body_records() {
     module.fns.push(FnIr {
         id: entry_fn,
         name: "main".to_string(),
-        frame_schema_id: 0,
         blocks: vec![Block {
             id: BlockId(0),
             params: vec![Var(0)],
@@ -350,7 +349,6 @@ fn compiler2_native_program_contract_maps_old_native_inputs_to_local_facts() {
     module.fns.push(FnIr {
         id: entry_fn,
         name: "main".to_string(),
-        frame_schema_id: 0,
         blocks: vec![Block {
             id: BlockId(0),
             params: vec![Var(0)],
@@ -367,7 +365,6 @@ fn compiler2_native_program_contract_maps_old_native_inputs_to_local_facts() {
     module.fns.push(FnIr {
         id: cont_fn,
         name: "main__k0".to_string(),
-        frame_schema_id: 0,
         blocks: vec![Block {
             id: BlockId(0),
             params: vec![Var(1)],
@@ -541,7 +538,6 @@ fn compiler2_native_program_contract_uses_native_body_extern_marshals_as_authori
     module.fns.push(FnIr {
         id: entry_fn,
         name: "main".to_string(),
-        frame_schema_id: 0,
         blocks: vec![Block {
             id: BlockId(0),
             params: vec![Var(0)],

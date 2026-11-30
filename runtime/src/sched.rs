@@ -15,7 +15,7 @@
 //! copies on its own heap, inside a gift window, and queues the result on the
 //! receiver's `in_queue`; the receiver grafts the queue at its next dispatch.
 
-use crate::any_value::{self, AnyValue, AnyValueRef, Stored, ValueKind};
+use crate::any_value::{self, AnyValueRef, ContinuationShape, Stored, ValueKind};
 use crate::delivery::Delivery;
 use crate::exec_ctx::{timer_cancel, timer_schedule};
 use crate::heap::{GiftSegment, Heap, HeapView, deep_copy_any_value_ref, deep_copy_stored, measure_deep_copy};
@@ -37,13 +37,17 @@ use std::rc::Rc;
 /// minted main inner). The capture is a real closure reference, so GC traces
 /// through the thunk to the inner closure.
 pub fn mint_entry_thunk(heap: &mut Heap, entry_thunk_addr: *const u8, inner: AnyValueRef) -> AnyValueRef {
-    let bits = heap.alloc_closure_slots(crate::any_value::ClosureDenotationId::INTERNAL, SCAFFOLDING_ARITY, 1, 0);
+    let shape = ContinuationShape {
+        words: 1,
+        refs: 1,
+        pairs: 0,
+    };
+    let bits = heap.alloc_continuation(shape, 0);
     let p = any_value::closure_addr_from_tagged(bits).expect("entry thunk closure ptr");
-    let inner_av = AnyValue::from_ref(inner).expect("entry thunk inner closure ref");
     assert_eq!(inner.tag(), ValueKind::CLOSURE, "an entry thunk wraps a closure");
     unsafe {
         write(p.add(8) as *mut u64, entry_thunk_addr as u64);
-        any_value::closure_capture_set(p, 0, inner_av);
+        write(any_value::continuation_word_slot(p, 0), inner.raw_word());
     }
     AnyValueRef::from_heap_object(ValueKind::CLOSURE, p).expect("entry thunk closure ref")
 }
@@ -93,10 +97,6 @@ fn spawn_with<T>(
     Ok((child, copied))
 }
 
-/// Scheduler scaffolding closures are entered by `fz_resume`, never applied to
-/// user arguments and never rendered, so their arity is 0.
-const SCAFFOLDING_ARITY: u16 = 0;
-
 /// Mint a main-style entry's synthetic inner closure on `heap`: code is
 /// `fz_main_trampoline`, `capture[0]` is the raw `(cont)` main fn pointer stored
 /// as a raw int (so GC never treats it as a heap reference), and `halt_kind`
@@ -108,16 +108,16 @@ pub fn mint_main_inner(
     main_fp: *const u8,
     halt_kind: u16,
 ) -> AnyValueRef {
-    let bits = heap.alloc_closure_slots(
-        crate::any_value::ClosureDenotationId::INTERNAL,
-        SCAFFOLDING_ARITY,
-        1,
-        halt_kind,
-    );
+    let shape = ContinuationShape {
+        words: 1,
+        refs: 0,
+        pairs: 0,
+    };
+    let bits = heap.alloc_continuation(shape, halt_kind);
     let p = any_value::closure_addr_from_tagged(bits).expect("main inner closure ptr");
     unsafe {
         write(p.add(8) as *mut u64, main_trampoline_addr as u64);
-        any_value::closure_capture_set(p, 0, AnyValue::Int(main_fp as i64));
+        write(any_value::continuation_word_slot(p, 0), main_fp as u64);
     }
     AnyValueRef::from_heap_object(ValueKind::CLOSURE, p).expect("main inner closure ref")
 }
