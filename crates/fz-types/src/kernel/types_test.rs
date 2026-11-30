@@ -2975,6 +2975,50 @@ fn tuple_emptiness_under_many_overlapping_negations_is_tractable() {
     );
 }
 
+// Projecting every field out of the same many-negation difference visits the
+// inhabited pieces, ended early by saturation, rather than `arity ^ |negs|`
+// leaves. The count is observed through the interning work counters; the
+// emptiness walk on the same cover is pinned above at 7 steps.
+#[test]
+fn tuple_projection_under_many_overlapping_negations_is_tractable() {
+    let mut t = Types::new();
+    let int = t.int();
+    let atom = t.atom();
+    let elem = t.union(int, atom);
+    let any = t.any();
+    let none = t.none();
+    let arity = 4;
+    let big = t.tuple(&vec![elem; arity]);
+    let mut cover = none;
+    for i in 0..14 {
+        let a = t.atom_lit(&format!("a{i}"));
+        let mut elems = vec![any; arity];
+        elems[i % arity] = a;
+        let neg = t.tuple(&elems);
+        cover = t.union(cover, neg);
+    }
+    let left = t.difference(big, cover);
+
+    let before = t.interning_work_stats();
+    let fields = t.tuple_projections(&left, arity);
+    let after = t.interning_work_stats();
+    let projection = after.tuple_projection_steps - before.tuple_projection_steps;
+    for (i, field) in fields.iter().enumerate() {
+        // A tuple whose field `i` is `a_j` for `j % 4 == i` is one of the negations.
+        let mut expected = elem;
+        for j in (i..14).step_by(arity) {
+            let removed = t.atom_lit(&format!("a{j}"));
+            expected = t.difference(expected, removed);
+        }
+        assert!(t.is_equivalent(field, &expected), "field {i} is {}", t.display(field));
+    }
+    assert_eq!(
+        (after.tuple_emptiness_steps - before.tuple_emptiness_steps, projection),
+        (0, 5),
+        "projecting four fields visits a bounded number of walk steps, fewer than the 7 that deciding this difference's subtyping takes"
+    );
+}
+
 // fz-go4.24 — the tuples axis of an interned descriptor is hygienic by
 // construction: the clause product dedups (`A ∨ A = A`), drops clauses that are
 // empty by construction (arity mismatch, empty coordinate — a product with an

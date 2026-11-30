@@ -18,7 +18,8 @@ Kernel unit tests may inspect descriptors and count interner work. The public
 contract tests in `crates/fz-types/tests/contract.rs` exercise handle identity
 and canonical rendering across universes, and the order independence of dispatch
 demand joins. The adjacent `projection.rs` checks public tuple, list, and map
-readers against independently enumerated survivors after subtraction. The compiler's
+readers against independently enumerated survivors after subtraction: tuple fields
+and list tails equal the union of the survivors' coordinates, map values contain them. The compiler's
 dev-dependency enables `test-support` for its cross-layer assertions.
 
 The ground operation tests in `crates/fz-types/tests/primitive_laws.rs` use the
@@ -71,7 +72,7 @@ new one. Two structurally equal types therefore get the **same** id: equality is
 `u32` compare, and a `Vec<Ty>` compares in O(arity). Each descriptor is stored
 once, in the arena; the index is a hash table of ids, found by a descriptor's hash
 and confirmed by comparing against the arena. The structural kernel (`dnf`,
-`conj`, `bits`, `emptiness`, `sigs`) is private; callers work through
+`conj`, `bits`, `emptiness`, `split`, `sigs`) is private; callers work through
 `Ty` and the `Types` methods.
 
 ## What a handle settles once

@@ -21,6 +21,7 @@ mod memo;
 mod order;
 mod recursive;
 mod sigs;
+mod split;
 
 use crate::fast_hash::RandomState;
 use crate::fast_hash::{HashMap, HashSet};
@@ -388,6 +389,9 @@ pub struct InterningWorkStats {
     pub inserted: usize,
     /// Calls of the tuple emptiness walk (`phi_tuple`), recursive ones included.
     pub tuple_emptiness_steps: usize,
+    /// Calls of the same walk made to project a coordinate rather than to
+    /// decide emptiness, recursive ones included.
+    pub tuple_projection_steps: usize,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -400,6 +404,7 @@ struct InterningWork {
     inserted: usize,
     /// Counted through a shared `TyCtx`, which only borrows the interner.
     tuple_emptiness_steps: std::cell::Cell<usize>,
+    tuple_projection_steps: std::cell::Cell<usize>,
     descr_reads: std::cell::Cell<usize>,
 }
 
@@ -509,6 +514,8 @@ pub(super) struct TyCtx<'a> {
     #[cfg(any(test, feature = "test-support"))]
     tuple_emptiness_steps: &'a std::cell::Cell<usize>,
     #[cfg(any(test, feature = "test-support"))]
+    tuple_projection_steps: &'a std::cell::Cell<usize>,
+    #[cfg(any(test, feature = "test-support"))]
     descr_reads: &'a std::cell::Cell<usize>,
 }
 
@@ -516,6 +523,11 @@ impl<'a> TyCtx<'a> {
     #[cfg(any(test, feature = "test-support"))]
     fn count_tuple_emptiness_step(&self) {
         self.tuple_emptiness_steps.set(self.tuple_emptiness_steps.get() + 1);
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn count_tuple_projection_step(&self) {
+        self.tuple_projection_steps.set(self.tuple_projection_steps.get() + 1);
     }
 
     /// The facts about `t` settled when it was interned.
@@ -649,6 +661,8 @@ impl TypeInterner {
             recursion: &self.recursion,
             #[cfg(any(test, feature = "test-support"))]
             tuple_emptiness_steps: &self.work.tuple_emptiness_steps,
+            #[cfg(any(test, feature = "test-support"))]
+            tuple_projection_steps: &self.work.tuple_projection_steps,
             #[cfg(any(test, feature = "test-support"))]
             descr_reads: &self.work.descr_reads,
         }
@@ -1436,6 +1450,8 @@ impl Types {
             #[cfg(any(test, feature = "test-support"))]
             tuple_emptiness_steps: &self.interner.work.tuple_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
+            tuple_projection_steps: &self.interner.work.tuple_projection_steps,
+            #[cfg(any(test, feature = "test-support"))]
             descr_reads: &self.interner.work.descr_reads,
         }
     }
@@ -1571,6 +1587,7 @@ impl Types {
             canonical_index_probes: work.canonical_index_probes,
             inserted: work.inserted,
             tuple_emptiness_steps: work.tuple_emptiness_steps.get(),
+            tuple_projection_steps: work.tuple_projection_steps.get(),
         }
     }
 
@@ -2300,43 +2317,45 @@ impl Types {
     }
 
     pub fn tuple_projections(&mut self, a: &Ty, arity: usize) -> Vec<Ty> {
-        if has_tuple_clause_without_positive(self.descr(a)) {
-            return vec![self.any(); arity];
-        }
         if let Some(elems) = sole_tuple_elems(self.descr(a), arity) {
             return elems;
         }
-        let ds = {
+        let fields = {
             let cx = self.ctx();
-            tuple_projections(cx, cx.descr(a), arity)
+            split::tuple_fields(cx, cx.descr(a), Some(arity), 0..arity)
         };
-        ds.into_iter().map(|d| self.intern(d)).collect()
+        match fields {
+            Some(fields) => fields.into_iter().map(|d| self.intern(d)).collect(),
+            None => vec![self.any(); arity],
+        }
     }
 
+    /// What field `index` holds in the tuples of `a`: the union over its
+    /// surviving values, none when `a` has no tuple with that field.
     pub fn tuple_field_type(&mut self, a: &Ty, index: usize) -> Ty {
-        if has_tuple_clause_without_positive(self.descr(a)) {
-            return self.any();
-        }
-        let d = {
+        let field = {
             let cx = self.ctx();
-            tuple_field_type(cx, cx.descr(a), index)
+            split::tuple_fields(cx, cx.descr(a), None, index..index + 1)
         };
-        self.intern(d)
+        let field = field.map_or_else(Descr::none, |mut fields| fields.remove(0));
+        self.intern(field)
     }
 
     /// The type of some field of `a`: the union of `tuple_field_type` over
-    /// every index a tuple of `a` has, `any` when `a` constrains no tuple.
+    /// every index a tuple of `a` has, `any` when a clause of `a` is every
+    /// tuple but some.
     pub fn tuple_any_field_type(&mut self, a: &Ty) -> Ty {
-        if has_tuple_clause_without_positive(self.descr(a)) {
-            return self.any();
-        }
-        let arity = self.max_tuple_arity(a);
-        let mut out = self.none();
-        for index in 0..arity {
-            let field = self.tuple_field_type(a, index);
-            out = self.union(out, field);
-        }
-        out
+        let widest = self.max_tuple_arity(a).max(1);
+        let fields = {
+            let cx = self.ctx();
+            split::tuple_fields(cx, cx.descr(a), None, 0..widest)
+        };
+        let cx = self.ctx();
+        let any_field = fields
+            .into_iter()
+            .flatten()
+            .fold(Descr::none(), |out, field| out.union(cx, &field));
+        self.intern(any_field)
     }
 
     pub fn max_tuple_arity(&self, a: &Ty) -> usize {
@@ -4996,23 +5015,8 @@ fn list_clause_tails(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
         .filter_map(|sig| sig.cons)
         .map(|cons| (cx.descr(&cons.elem), cell_tails(cx, cons)))
         .collect();
-    surviving_cell_tails(cx, &heads, tails, &cuts)
-}
-
-/// Heads outside a cut keep every tail. Heads inside it must escape through the tail.
-fn surviving_cell_tails(cx: TyCtx<'_>, heads: &Descr, tails: Descr, cuts: &[(&Descr, Descr)]) -> Descr {
-    if heads.is_empty(cx) || tails.is_empty(cx) {
-        return Descr::none();
-    }
-    let Some(((cut_heads, cut_tails), rest)) = cuts.split_first() else {
-        return tails;
-    };
-    if heads.is_disjoint(cx, cut_heads) || tails.is_disjoint(cx, cut_tails) {
-        return surviving_cell_tails(cx, heads, tails, rest);
-    }
-    let inside = surviving_cell_tails(cx, &heads.intersect(cut_heads), tails.diff(cut_tails), rest);
-    let outside = surviving_cell_tails(cx, &heads.diff(cut_heads), tails, rest);
-    outside.union(cx, &inside)
+    let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
+    split::project_product(cx, &[&heads, &tails], &cuts, vec![1]).remove(0)
 }
 
 /// The element type of a descriptor whose list axis is one clause with one
@@ -5029,11 +5033,15 @@ fn sole_list_element(d: &Descr) -> Option<Ty> {
 }
 
 /// The coordinates of a descriptor whose tuple axis is one clause with one
-/// positive signature of this arity: exactly that signature's elements.
+/// positive signature of this arity and no negative: exactly that signature's
+/// elements.
 fn sole_tuple_elems(d: &Descr, arity: usize) -> Option<Vec<Ty>> {
     let [conj] = d.tuples.as_slice() else {
         return None;
     };
+    if !conj.neg.is_empty() {
+        return None;
+    }
     let [sig] = conj.pos.as_slice() else {
         return None;
     };
@@ -5101,63 +5109,6 @@ fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
         acc = acc.union(cx, &payload);
     }
     Some(acc)
-}
-
-/// The coordinates of one tuple clause: the meet of its positive signatures of
-/// this arity, each coordinate read where it lives when one signature decides
-/// it. `None` when no positive has this arity.
-fn clause_coordinates<'a>(cx: TyCtx<'a>, sigs: impl Iterator<Item = &'a TupleSig>) -> Option<Vec<Cow<'a, Descr>>> {
-    sigs.fold(None, |coords: Option<Vec<Cow<'a, Descr>>>, sig| {
-        Some(match coords {
-            None => sig.elems.iter().map(|t| Cow::Borrowed(cx.descr(t))).collect(),
-            Some(prev) => prev
-                .iter()
-                .zip(&sig.elems)
-                .map(|(p, s)| Cow::Owned(p.intersect(cx.descr(s))))
-                .collect(),
-        })
-    })
-}
-
-fn tuple_projections(cx: TyCtx<'_>, d: &Descr, arity: usize) -> Vec<Descr> {
-    let mut comps = vec![Descr::none(); arity];
-    let mut found = false;
-    for conj in &d.tuples {
-        let sigs = conj.pos.iter().filter(|sig| sig.elems.len() == arity);
-        if let Some(cs) = clause_coordinates(cx, sigs) {
-            for i in 0..arity {
-                comps[i] = comps[i].union(cx, &cs[i]);
-            }
-            found = true;
-        }
-    }
-    if found { comps } else { vec![Descr::any(); arity] }
-}
-
-fn has_tuple_clause_without_positive(d: &Descr) -> bool {
-    d.tuples.iter().any(|conj| conj.pos.is_empty())
-}
-
-fn tuple_field_type(cx: TyCtx<'_>, d: &Descr, index: usize) -> Descr {
-    if has_tuple_clause_without_positive(d) {
-        return Descr::any();
-    }
-    let mut out = Descr::none();
-    let mut found = false;
-    for conj in &d.tuples {
-        let arity = conj.pos[0].elems.len();
-        let feasible = arity > index && conj.pos.iter().all(|sig| sig.elems.len() == arity);
-        if !feasible {
-            continue;
-        }
-        let fields = clause_coordinates(cx, conj.pos.iter()).expect("a tuple clause here has a positive");
-        if fields.iter().any(|field| field.is_empty(cx)) {
-            continue;
-        }
-        out = out.union(cx, &fields[index]);
-        found = true;
-    }
-    if found { out } else { Descr::none() }
 }
 
 /// What `d` holds at `key` across every axis a field can come from: a map's

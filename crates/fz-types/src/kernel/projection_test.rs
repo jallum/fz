@@ -1,7 +1,9 @@
-use super::{Descr, Ty, TyCtx, Types, list_element_type, resource_payload_type, tuple_field_type};
+use super::split::tuple_fields;
+use super::{Descr, Ty, TyCtx, Types, list_element_type, resource_payload_type};
 
 /// The projections as they were written when every coordinate was cloned out of
-/// its interned descriptor before it was folded.
+/// its interned descriptor before it was folded. The tuple field reads the
+/// positives alone, so it is the over-approximation the split narrows.
 mod by_copying {
     use super::*;
 
@@ -166,11 +168,18 @@ fn a_projection_reads_the_descriptors_it_unions_in_place_and_answers_as_before()
         let resource = by_copying::resource_payload_type(cx, d);
         assert_eq!(resource_payload_type(cx, d), resource, "resource payload of {d:?}");
         for index in 0..4 {
-            assert_eq!(
-                tuple_field_type(cx, d, index),
-                by_copying::tuple_field_type(cx, d, index),
-                "tuple field {index} of {d:?}"
+            let split = tuple_fields(cx, d, None, index..index + 1).map_or_else(Descr::none, |mut f| f.remove(0));
+            let positives = by_copying::tuple_field_type(cx, d, index);
+            assert!(
+                split.diff(&positives).is_empty(cx),
+                "tuple field {index} of {d:?} exceeds what the positives allow"
             );
+            if d.tuples.iter().all(|c| c.neg.is_empty()) {
+                assert_eq!(
+                    split, positives,
+                    "tuple field {index} of {d:?} has no negatives to split on"
+                );
+            }
         }
         metlists += d.lists.iter().filter(|c| c.pos.len() > 1).count();
         metresources += d.resources.iter().filter(|c| c.pos.len() > 1).count();
@@ -208,12 +217,12 @@ fn the_projection_entry_points_intern_what_the_copying_algorithm_built() {
         let d = cx.descr(&ty).clone();
         let elem = by_copying::list_element_type(cx, &d);
         let payload = by_copying::resource_payload_type(cx, &d);
-        let fields: Vec<Descr> = (0..4).map(|i| by_copying::tuple_field_type(cx, &d, i)).collect();
         let elem = t.intern(elem);
         assert_eq!(t.list_element_type(&ty), elem);
         let payload = payload.map(|p| t.intern(p));
         assert_eq!(t.resource_payload_type(&ty), payload);
-        for (index, field) in fields.into_iter().enumerate() {
+        for index in 0..4 {
+            let field = tuple_fields(t.ctx(), &d, None, index..index + 1).map_or_else(Descr::none, |mut f| f.remove(0));
             let field = t.intern(field);
             assert_eq!(t.tuple_field_type(&ty, index), field);
         }
