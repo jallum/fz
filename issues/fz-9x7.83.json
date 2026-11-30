@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T17:05:56Z",
+  "description": "Semantic merge conflict between #1213 (fz-9x7.75) and #1197 (fz-9x7.76, adds the Counting parameter). src/compiler2/native_codegen/clif_test.rs:263 calls SiteTable::declare(\u0026mut module); site_table.rs:56 takes (jmod, counting: Counting). Lib tests do not compile; develop CI is red at 04a8a3f93. Fix: SiteTable::declare(\u0026mut module, Counting::MEMORY), as the other calls in the file. Found by Optimize, verified by Coordinator reading origin/develop. Owner: GC (author of both PRs). Blocks the receive stack restack (#1216-#1222).",
+  "id": "fz-9x7.83",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 0,
+  "status": "open",
+  "title": "[BUG] develop 04a8a3f93: clif_test.rs calls SiteTable::declare with one argument",
+  "type": "bug",
+  "updated_at": "2026-11-30T17:05:56Z"
+}
