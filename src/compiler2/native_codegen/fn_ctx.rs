@@ -16,10 +16,10 @@ use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
-    AnyValueRef, AnyValueRefPacking, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET,
-    CLOSURE_FLAGS_CAPTURED_MASK, CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT,
-    STRUCT_HEADER_SHARED_MASK, SlotLayout, StructName, TaggedRefArch, ValueKind, map_header_word, map_size_for_count,
-    struct_header_word,
+    AnyValueRef, AnyValueRefPacking, BINARY_SHARED_MASK, BOXED_SCALAR_KINDS, CLOSURE_CAPTURES_OFFSET,
+    CLOSURE_CODE_OFFSET, CLOSURE_FLAGS_CAPTURED_MASK, CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID,
+    STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, SlotLayout, StructName, TaggedRefArch, ValueKind,
+    map_header_word, map_size_for_count, struct_header_word,
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
@@ -728,8 +728,8 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 
     /// A capture as a ref word: its kind byte over its raw slot. An int,
-    /// float, pid or reference names the slot that holds its raw word; every
-    /// other kind carries its raw word as the payload.
+    /// float or reference names the slot that holds its raw word; every other
+    /// kind carries its raw word as the payload.
     pub(crate) fn closure_capture_ref(&mut self, closure_ref: ir::Value, index: ir::Value) -> ir::Value {
         let packing = AnyValueRefPacking::current();
         let flags = MemFlagsData::trusted();
@@ -746,17 +746,13 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.ins().bor(kind_bits, payload)
     }
 
-    /// Whether a ref of this kind points at the slot that holds its raw word.
+    /// Whether a ref of this kind points at the slot that holds its raw word:
+    /// a boxed scalar, tested against the runtime's set of them. Nonzero when
+    /// it does.
     pub(crate) fn kind_names_its_slot(&mut self, kind: ir::Value) -> ir::Value {
-        let at_least_ref =
-            self.b
-                .ins()
-                .icmp_imm_s(IntCC::UnsignedGreaterThanOrEqual, kind, i64::from(ValueKind::REF.tag()));
-        let at_most_float =
-            self.b
-                .ins()
-                .icmp_imm_s(IntCC::UnsignedLessThanOrEqual, kind, i64::from(ValueKind::FLOAT.tag()));
-        self.b.ins().band(at_least_ref, at_most_float)
+        let boxed = self.b.ins().iconst(types::I64, i64::from(BOXED_SCALAR_KINDS));
+        let shifted = self.b.ins().ushr(boxed, kind);
+        self.b.ins().band_imm_u(shifted, 1)
     }
 
     pub(crate) fn closure_code_ref(&mut self, closure_ref: ir::Value) -> ir::Value {

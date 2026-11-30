@@ -82,6 +82,11 @@ pub(crate) const EMPTY_LIST: u64 = EMPTY_LIST_BITS;
 #[repr(transparent)]
 pub struct ValueKind(u8);
 
+/// The boxed scalar kinds as one set: bit `k` is set when kind `k` is an
+/// integer, a float or a reference. Generated code tests a kind against this
+/// same word, so the two agree by construction.
+pub const BOXED_SCALAR_KINDS: u16 = 1 << TAG_KIND_INT | 1 << TAG_KIND_FLOAT | 1 << TAG_KIND_REF;
+
 impl ValueKind {
     pub const NULL: Self = Self(TAG_NULL as u8);
     pub const LIST: Self = Self(TAG_LIST as u8);
@@ -147,7 +152,7 @@ impl ValueKind {
     /// A scalar whose ref word points at a heap box holding its payload word:
     /// an integer, a float or a reference.
     pub const fn is_boxed_scalar(self) -> bool {
-        matches!(self, Self::INT | Self::FLOAT | Self::REF)
+        BOXED_SCALAR_KINDS >> self.0 & 1 != 0
     }
 
     /// A kind whose ref is its payload word under its kind bits, made without
