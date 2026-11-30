@@ -4,14 +4,16 @@
     "fz-sc8.332"
   ],
   "blocks": [],
+  "closed_at": "2026-11-30T01:36:34Z",
+  "close_reason": "Merged as #1190 (7a6ded430). Corrected rule gave no cycle win on the bench (dist-dist +0.95%, dist-full +1.01%, instructions flat); landed on the user's decision.",
   "created": "2026-11-29T04:26:42Z",
   "description": "Follow-up to fz-sc8.332, approved by the user 2026-11-28 (\"Approved.\" on page https://claude.ai/artifact/T3ChZuuPrg5Jqgu62fbATR, relayed by Optimize). Owner: Optimize.\n\nA struct or tuple field whose type is binary is known to hold a reference, never a boxed scalar, so its read takes the single-reference lane under sc8.332's rule. See the page's follow-up section.\n\nDone when the effect is measured on the bench, cycles first; pins move only down; interp/JIT/AOT agree; docs are updated in the same commit.\n\nMechanism and result so far (Optimize, 2026-11-29): cause is Descr::erase_nominal (types/descr.rs) widening every opaque tag to any, so no type was value-disjoint from reference; binary/bitstring/tuple/map/function fields and binary|nil took ValueLane::Reference (10 instr) instead of Word (3); pid/ref took Stored across calls. First head 06a264e91 benched as no win (cycles all within spread; distiller instructions +0.03..+0.10%). Its fault: c_pointer was treated as a runtime kind of its own, but it travels as an integer (externs.md: its runtime test admits every value), so File.open's {:ok, resource(c_pointer)} moved off Stored and open boxed the int (16-byte alloc), and IO.read results in step/line_step gained an fz_stored_ref conversion; ref moved Stored -\u003e Reference, changing its ABI though a ref is a boxed scalar like int/float. Corrected rule: pid, ref and destination erase to themselves; c_pointer, protocol tags and type variables erase to any; value_lane puts any type that may hold a boxed scalar (int, float, reference) in Stored (ref keeps Stored; binary, tuple, map, function, pid -\u003e Word). p2c CLIF -222 net lines, one cold +20 in message__e290. Not merge-ready until re-benched. Possible follow-up (only if the rule lands): ValueLane::Reference is reached only by the empty type; fold it into Word if the empty type can ride there. Filed as a ticket only then, after a board search.",
   "id": "fz-sc8.337",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A binary field is known not to be a boxed scalar",
   "type": "bug",
-  "updated_at": "2026-11-30T00:44:01Z"
+  "updated_at": "2026-11-30T01:36:34Z"
 }
