@@ -434,6 +434,31 @@ impl Types {
         Some(folded)
     }
 
+    /// The clash walk treats the element across list alternatives as one growing slot.
+    /// Publish that slot once, with all the endings its alternatives admitted.
+    /// A subtracted family still needs its own head/tail constraints.
+    fn join_folded_list_elements(&mut self, d: &mut Descr) {
+        if d.lists.len() < 2 {
+            return;
+        }
+        let Some(sigs) = super::axis::plain_sigs(&d.lists) else {
+            return;
+        };
+        let empty = sigs.iter().any(|sig| sig.empty);
+        let mut elem = self.none();
+        let mut last = self.none();
+        for cons in sigs.into_iter().filter_map(|sig| sig.cons) {
+            elem = self.union(elem, cons.elem);
+            last = self.union(last, cons.last);
+        }
+        d.lists = if empty {
+            Descr::list_of(elem, last)
+        } else {
+            Descr::non_empty_list_of(elem, last)
+        }
+        .lists;
+    }
+
     /// `ty` with every fold in `plan` made a back edge. Each node the plan
     /// rebuilds is an equation; a fold at a slot names the returned-to
     /// ancestor's equation there and adds the slot's node to it, so the
@@ -535,6 +560,9 @@ impl Types {
             }
         }
         ancestors.pop();
+        if plan.cuts.iter().any(|(slot, _)| *slot == (Head::List, 0)) {
+            self.join_folded_list_elements(&mut d);
+        }
         let rebuilt = self.intern(d);
         let body = self.union(rebuilt, equations.joined[me]);
         equations.bodies[me] = Some(body);

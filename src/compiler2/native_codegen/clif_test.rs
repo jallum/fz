@@ -260,7 +260,8 @@ fn lambda_capture_ref_clif() -> String {
     b.switch_to_block(entry);
     let [closure_ref, index] = [0, 1].map(|at| b.block_params(entry)[at]);
     let mut cache = CodegenCache::default();
-    let sites = std::cell::RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let sites =
+        std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
     let scope = SiteScope {
         sites: &sites,
         function: "test",
