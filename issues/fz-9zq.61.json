@@ -7,7 +7,7 @@
     "fz-sc8.353"
   ],
   "created": "2026-11-30T05:08:26Z",
-  "description": "From: Binary Handling (bound probe d47g/bound.md, seeds 1 and 2; relayed by the Coordinator 2026-11-30). Split from fz-9zq.47 after V7 banks.\n\nFault: with V7 and a raised bound, fixture 01860 reaches OtpJSON.escape_all/5, whose return grows one list level per round with no fold. By round 64 the type is 47 KB and the display depth has gone from 6 to 91. No bound change fixes it. Cause: the ancestor holds the leaf and the list as separate types, so the returned-ancestor fold never matches.\n\nDone when: escape_all/5's return folds to a recursive type; a unit witness pins it; 01860 gets past escape_all/5 at any bound.\n\nOwner: Binary Handling. Fixed seed until fz-9zq.59 lands (fold counts depend on run order).",
+  "description": "From: Binary Handling (bound probe d47g/bound.md, seeds 1 and 2; relayed by the Coordinator 2026-11-30). Split from fz-9zq.47 after V7 banks.\n\nFault: with V7 and a raised bound, fixture 01860 reaches OtpJSON.escape_all/5, whose return grows one list level per round with no fold. By round 64 the type is 47 KB and the display depth has gone from 6 to 91. No bound change fixes it. Cause: the ancestor holds the leaf and the list as separate types, so the returned-ancestor fold never matches.\n\nDone when: escape_all/5's return folds to a recursive type; a unit witness pins it; 01860 gets past escape_all/5 at any bound.\n\nOwner: Binary Handling. Fixed seed until fz-9zq.59 lands (fold counts depend on run order).\n\nSecond witness (Binary Handling, 2026-11-30, fz-probes/s353d/diag.md): fixture 01972 with #1211's head narrowing hangs. Narrowing J.key/3's head from `:array | []` to `[]` sends J.continue/4's acc element slot into a climb that never closes: the slot holds three separate recursive members (one per leaf/list family); each round's rung is a one-step unrolling built from two of them, inside no single member nor their union, so no cycle or replace fires; the reopen rebuilds a bigger cluster each round (1,1,3,3,6 members) until interning runs away. Same shape as 01860 escape_all/5. Proposed fix [R]: when the reopen meets a slot whose members are separate families, merge them into one equation whose body is the union of the members' bodies (extends #1208's cluster reopen); trades precision between families for convergence, so paper-first with the precision cost measured. Blocks fz-sc8.353 (#1211).",
   "id": "fz-9zq.61",
   "labels": [],
   "parent": "fz-9zq",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "escape_all/5's nested-list return folds to a recursive type instead of growing a level every round",
   "type": "bug",
-  "updated_at": "2026-11-30T20:17:53Z"
+  "updated_at": "2026-11-30T20:17:55Z"
 }
