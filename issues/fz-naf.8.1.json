@@ -7,9 +7,15 @@
   "id": "fz-naf.8.1",
   "labels": [],
   "parent": "fz-naf.8",
+  "comments": [
+    {
+      "text": "Instrumented refine directly: 64 nodes, 64 passes, 4096 full descriptor shapes per invocation. Both first solve and equivalent rebuild call it twice (8192 shapes per solve) on this single SCC. Keep canonical class order stable across binder permutations and do not assume whole-graph labels remain valid when projecting to one component of a multi-SCC graph.",
+      "timestamp": "2026-11-30T20:21:16Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Bound repeated partition refinement when resolving a recursive cluster or rediscovering its identity",
   "type": "task",
-  "updated_at": "2026-11-30T20:20:16Z"
+  "updated_at": "2026-11-30T20:21:16Z"
 }
