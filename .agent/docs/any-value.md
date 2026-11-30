@@ -49,7 +49,10 @@ owns packing, projection, and the platform difference behind the word.
 - **`ValueKind`**: the tag, one byte. `is_heap()` (List..Resource) and
   `is_scalar()` (Int/Float/Atom/Pid/Reference) classify it; `is_immediate()`
   (Atom/Pid) and `is_boxed_scalar()` (Int/Float/Reference) split the scalars by
-  whether the ref word carries the value or points at a box; `is_opaque_word()` is
+  whether the ref word carries the value or points at a box. `is_boxed_scalar()`
+  reads `BOXED_SCALAR_KINDS`, a bit per kind, and generated code that asks
+  whether a lambda capture's ref names its own slot tests that same word;
+  `is_opaque_word()` is
   the pid and reference kinds, whose one word is meaningless as an integer: a
   pid is not `1`, and `self() == 1` is false. `debug::render_opaque_word`
   prints them as Elixir does: `#PID<0.N.S>` (the pid's slot and its

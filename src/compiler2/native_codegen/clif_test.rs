@@ -240,3 +240,54 @@ fn a_ref_of_a_stored_pair_of_an_unknown_kind_branches_once_to_a_cold_runtime_cal
         "the kinds that pack are one mask:\n{clif}"
     );
 }
+
+/// The CLIF of reading capture `index` of a lambda as a ref word.
+fn lambda_capture_ref_clif() -> String {
+    use cranelift_codegen::ir::{Function, Signature, UserFuncName};
+    use cranelift_codegen::isa::CallConv;
+    let mut module = executable_module();
+    let mut signature = Signature::new(CallConv::SystemV);
+    signature.params.extend([ir::AbiParam::new(types::I64); 2]);
+    signature.returns.push(ir::AbiParam::new(types::I64));
+    let mut func = Function::with_name_signature(UserFuncName::default(), signature);
+    let mut fbctx = FunctionBuilderContext::new();
+    let mut b = FunctionBuilder::new(&mut func, &mut fbctx);
+    let entry = b.create_block();
+    b.append_block_params_for_function_params(entry);
+    b.switch_to_block(entry);
+    let [closure_ref, index] = [0, 1].map(|at| b.block_params(entry)[at]);
+    let mut cache = CodegenCache::default();
+    let sites = std::cell::RefCell::new(SiteTable::declare(&mut module).expect("declare the site counters"));
+    let scope = SiteScope {
+        sites: &sites,
+        function: "test",
+    };
+    let mut body = CodegenFn::new(&mut b, &mut module, &mut cache, scope);
+    let made = body.closure_capture_ref(closure_ref, index);
+    body.b.ins().return_(&[made]);
+    body.b.func.display().to_string()
+}
+
+/// A lambda capture read as a ref points at its own slot only when its kind
+/// is a boxed scalar, and the test is the runtime's own set of those kinds: a
+/// destination or the unassigned kind code is never taken for a slot address.
+#[test]
+fn a_lambda_capture_names_its_slot_only_for_the_runtimes_boxed_scalar_kinds() {
+    let clif = lambda_capture_ref_clif();
+    let boxed: u64 = (0..=u8::MAX)
+        .filter_map(ValueKind::new)
+        .filter(|kind| kind.is_boxed_scalar())
+        .fold(0, |mask, kind| mask | 1 << kind.tag());
+    assert_eq!(boxed, u64::from(fz_runtime::any_value::BOXED_SCALAR_KINDS));
+    for kind in [
+        ValueKind::DESTINATION,
+        ValueKind::new(0xC).expect("the unassigned kind code"),
+    ] {
+        assert_eq!(boxed >> kind.tag() & 1, 0, "{kind:?} names no slot");
+    }
+    assert!(
+        clif.contains(&format!("iconst.i64 {boxed:#x}")),
+        "the kinds that name a slot are one mask:\n{clif}"
+    );
+    assert_eq!(ops(&clif, "icmp_imm"), 0, "no kind range is tested:\n{clif}");
+}

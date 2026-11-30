@@ -19,6 +19,17 @@ fn proper(bits: u64) -> ListTail {
     ListTail::Proper(list_addr_from_tagged(bits).map_or(0, |addr| addr as u64))
 }
 
+/// The boxed scalars are exactly the integer, float and reference kinds; the
+/// set the generated code tests is this one.
+#[test]
+fn the_boxed_scalar_kinds_are_the_integer_the_float_and_the_reference() {
+    let boxed: Vec<ValueKind> = (0..=u8::MAX)
+        .filter_map(ValueKind::new)
+        .filter(|kind| kind.is_boxed_scalar())
+        .collect();
+    assert_eq!(boxed, [ValueKind::REF, ValueKind::INT, ValueKind::FLOAT]);
+}
+
 #[test]
 fn list_cons_size_is_16() {
     assert_eq!(mem::size_of::<ListCons>(), 16);
