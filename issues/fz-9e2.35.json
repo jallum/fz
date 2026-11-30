@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T00:48:21Z",
+  "description": "Owner: Binary Handling (fz-9e2 epic owner; queue behind fz-9zq.59/.47/.351, Coordinator may reassign). Found by Make Distiller Fast refreshing the BEAM-gap page at develop 5618e5982 (page https://claude.ai/artifact/4JyVHKjbDBw1bzRDu17PZd). Related, closed/open: fz-9e2.7 (inline slice), fz-sc8.183.10 (a small slice costs its copy and nothing else, open): check for overlap before building.\nWhat happens: JSON's string copies a key of 8 to 23 bytes into a fresh 32-byte binary, then slices all of it (offset 0, full length). The in-line slice test excludes a whole-binary slice, so it goes out of line: fz_bs_slice_ref -\u003e Process::slice -\u003e Heap::share -\u003e AnyValue::from_ref. 132 instructions per key to get back the same binary.\nSize: binaries_shared at exit is 10,310,242 (bitstrings made less 4); at 132 each about 1.36G instructions. fz_bs_slice_ref is 5.48% of parse-only time; 117 of its 120 samples come from string.\nEvidence: exact7 traces (po4, key 3) and exact7/p2c.tel1 in MDF's fz-distill-hunt (copy durable before use).\nDone when: a whole-binary slice (offset 0, full length) of a proven binary compiles to that binary with no call; instruction and cycle delta measured on the bench (cycles first); pins only down.",
+  "id": "fz-9e2.35",
+  "labels": [],
+  "parent": "fz-9e2",
+  "priority": 2,
+  "status": "open",
+  "title": "A whole-binary slice of a known binary is that binary, with no call",
+  "type": "task",
+  "updated_at": "2026-11-30T00:48:21Z"
+}
