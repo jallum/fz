@@ -7,9 +7,15 @@
   "id": "fz-9zq.38",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Additional successful decoder witness: #1250 cuts 01972 release user CPU from 617 to 558 ms over nine paired runs. fz-naf.9 has the merge replay and fz-naf.3.2 the residual profile. The residual repeatedly reaches list_clause_empty and cut_reach inside tuple normalization; bypassing occupancy checks just for unchanged settled coordinates has negligible end-to-end effect. Useful independent small workload to distinguish repeated list differences/coverage from the number of jobs. Relationship to s03/m05 remains unproven.",
+      "timestamp": "2026-11-30T23:54:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Analysing a function over a large recursive tuple type costs work proportional to the program, not the type",
   "type": "bug",
-  "updated_at": "2026-11-27T21:43:37Z"
+  "updated_at": "2026-11-30T23:54:23Z"
 }
