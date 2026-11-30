@@ -10576,6 +10576,41 @@ fn atom_ordering_asks_the_runtime_only_on_the_cold_tie_path() {
     }
 }
 
+/// A guard asks the same ordering question as the expression it spells, so a
+/// guard on two known atoms orders them in place exactly as `a < b` does,
+/// whether the guard heads a clause or a `case` branch.
+#[test]
+fn atom_ordering_in_a_guard_asks_the_runtime_only_on_the_cold_tie_path() {
+    let clause = |op: &str| {
+        format!(
+            concat!(
+                "defmodule P do\n",
+                "  def go(a, b, n), do: walk(a, b, n, 0)\n",
+                "  defp walk(_a, _b, 0, acc), do: acc\n",
+                "  defp walk(a, b, n, acc) when a {op} b, do: walk(a, b, n - 1, acc + 1)\n",
+                "  defp walk(a, b, n, acc), do: walk(a, b, n - 1, acc)\n",
+                "end\n",
+                "def main(), do: P.go(String.to_atom(\"a\"), String.to_atom(\"z\"), String.length(\"abc\"))\n",
+            ),
+            op = op
+        )
+    };
+    let case = |op: &str| atom_comparison_program(&format!("case a do\n x when x {op} b -> true\n _ -> false\n end"));
+    for op in ["<", "<=", ">", ">="] {
+        for (form, program) in [("clause", clause(op)), ("case", case(op))] {
+            let clif = lowered_clif_text(&program);
+            assert!(
+                calls_only_from_cold_blocks(&clif, "fz_atom_names_cmp"),
+                "a {form} guard `a {op} b` calls fz_atom_names_cmp from the cold tie path only:\n{clif}"
+            );
+            assert!(
+                !declares_import(&clif, "fz_value_cmp_ref"),
+                "a {form} guard `a {op} b` on two atoms never asks the general ordering:\n{clif}"
+            );
+        }
+    }
+}
+
 /// Only two known atoms are compared in place: two lists the program makes
 /// from text still ask the runtime, for equality and for order.
 #[test]

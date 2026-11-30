@@ -53,7 +53,7 @@
 //!
 //! The map count row, `fz_map_count`, answers the entry count of a map from its
 //! header word and calls the runtime function for a struct and for a map
-//! destination still being filled. It is asked for through `emit_in_body`, and
+//! destination still being filled. It is asked for through [`emit_with_runtime`], and
 //! the test compares its answer over every layout.
 //!
 //! A recipe does not validate its arguments. The Rust function panics on a
@@ -596,12 +596,13 @@ pub(crate) fn recipe_for(symbol: &str) -> Option<&'static Recipe> {
     RECIPES.iter().find(|row| row.symbol == symbol)
 }
 
-/// Emit the instructions for the runtime function `symbol` applied to `args`,
-/// or `None` when the table has no row for it or the row declines this
-/// instance, and the call is to be emitted instead. A row that places an
-/// object is not emitted here, because placing needs the body and its sites:
-/// asking for one is a bug, and answered by a panic rather than a call that
-/// would quietly bring the runtime path back.
+/// Emit the instructions for the in-place runtime function `symbol` applied
+/// to `args`, or `None` when the table has no row for it or the row declines
+/// this instance, and the call is to be emitted instead. Only the builder is
+/// needed, because an in-place row never calls the runtime. A row that may
+/// call the runtime on a cold path, or that places an object, is not emitted
+/// here: asking for one is a bug, and answered by a panic rather than a call
+/// that would quietly bring the runtime path back.
 pub(crate) fn emit_inline(b: &mut FunctionBuilder<'_>, symbol: &str, args: &[ir::Value]) -> Option<Emitted> {
     let row = recipe_for(symbol)?;
     assert_eq!(
@@ -613,12 +614,12 @@ pub(crate) fn emit_inline(b: &mut FunctionBuilder<'_>, symbol: &str, args: &[ir:
     );
     match row.emit {
         Emit::InPlace(emit) => emit(b, args),
-        Emit::BinaryCompare(_) => {
-            panic!("`{symbol}` may call the runtime on a cold path; ask for it through `emit_in_body`")
+        Emit::BinaryCompare(_) | Emit::AtomCompare | Emit::MapCount => {
+            panic!("`{symbol}` may call the runtime on a cold path; ask for it through `emit_with_runtime`")
         }
-        // The symbol is also called from sites that have no body to host the
-        // cold call: they get the runtime function.
-        Emit::AtomCompare | Emit::MapCount | Emit::TuplePut | Emit::TupleSize | Emit::TupleElem => None,
+        Emit::TuplePut | Emit::TupleSize | Emit::TupleElem => {
+            panic!("`{symbol}` reads the function body's lanes; ask for it through `emit_in_body`")
+        }
         Emit::Cell(_) | Emit::Reuse(_) | Emit::Struct | Emit::Map | Emit::Closure | Emit::Box(_) | Emit::Slice => {
             panic!(
                 "`{symbol}` places an object; ask for it through `emit_cell`, `emit_reuse`, `emit_box`, `emit_slice` or `emit_object`"
@@ -627,22 +628,33 @@ pub(crate) fn emit_inline(b: &mut FunctionBuilder<'_>, symbol: &str, args: &[ir:
     }
 }
 
-/// [`emit_inline`] for a call site that has the body: it also answers the
-/// rows that may call the runtime function on a cold path, which need the body
-/// to declare the import.
+/// [`emit_inline`] for a site that can call the runtime: it also answers the
+/// rows that call the runtime function on a cold path. Every runtime call
+/// whose answer is read goes through here, so a row's fast path is taken
+/// wherever the call is made. The tuple rows read the lanes only a function
+/// body has: at any other site they are the runtime call.
+pub(crate) fn emit_with_runtime<B: RuntimeCaller>(body: &mut B, symbol: &str, args: &[ir::Value]) -> Option<Emitted> {
+    match recipe_for(symbol)?.emit {
+        Emit::BinaryCompare(which) => Some(Emitted::Condition(emit_binary_compare(body, which, args))),
+        Emit::AtomCompare => emit_atom_compare(body, args),
+        Emit::MapCount => Some(Emitted::Value(emit_map_count(body, args))),
+        Emit::TuplePut | Emit::TupleSize | Emit::TupleElem => None,
+        _ => body.with_builder(|b| emit_inline(b, symbol, args)),
+    }
+}
+
+/// [`emit_with_runtime`] for a call site in a function body: it also answers
+/// the tuple rows, which read the body's lanes.
 pub(crate) fn emit_in_body<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     symbol: &str,
     args: &[ir::Value],
 ) -> Option<Emitted> {
     match recipe_for(symbol)?.emit {
-        Emit::BinaryCompare(which) => Some(Emitted::Condition(emit_binary_compare(body, which, args))),
-        Emit::AtomCompare => emit_atom_compare(body, args),
-        Emit::MapCount => Some(Emitted::Value(emit_map_count(body, args))),
         Emit::TuplePut => Some(Emitted::Value(emit_tuple_put(body, args))),
         Emit::TupleSize => Some(emit_tuple_size(body, args)),
         Emit::TupleElem => Some(emit_tuple_elem(body, args)),
-        _ => emit_inline(body.b, symbol, args),
+        _ => emit_with_runtime(body, symbol, args),
     }
 }
 
