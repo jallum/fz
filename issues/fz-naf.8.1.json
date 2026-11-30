@@ -11,11 +11,15 @@
     {
       "text": "Instrumented refine directly: 64 nodes, 64 passes, 4096 full descriptor shapes per invocation. Both first solve and equivalent rebuild call it twice (8192 shapes per solve) on this single SCC. Keep canonical class order stable across binder permutations and do not assume whole-graph labels remain valid when projecting to one component of a multi-SCC graph.",
       "timestamp": "2026-11-30T20:21:16Z"
+    },
+    {
+      "text": "Measured after reusing the whole-component partition: fresh 64-member solve 55225 to 29685 allocations; rebuilding equivalent equations 53606 to 28066. A direct cost test first saw four partitions across the standalone and embedded cycles, then three, with reversed binder identities verified.",
+      "timestamp": "2026-11-30T20:55:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Bound repeated partition refinement when resolving a recursive cluster or rediscovering its identity",
   "type": "task",
-  "updated_at": "2026-11-30T20:53:39Z"
+  "updated_at": "2026-11-30T20:55:34Z"
 }
