@@ -2,14 +2,16 @@
   "assignee": "Callables",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-30T13:38:23Z",
+  "close_reason": "Merged in #1198 (3e18618be)",
   "created": "2026-11-28T18:41:22Z",
   "description": "Proposed by Callables (2026-11-28) from Make Distiller Fast's finding that each pending call carries 31 kind-test instructions. Probe cont5/c4 at develop c5ed2a0c9; Callables' research agent read the CLIF.\n\nMechanism:\n- `frame_store` (frame.rs:63) always passes `StoredRefKind::Open`.\n- `closure_capture_for_var` (value.rs:93-96) sends every non-scalar to RefWord.\n- So capturing a `binary` emits three range tests on its kind byte (`kind_names_its_slot`, fn_ctx.rs:675-685):\n  - at the store (closure.rs:241-270): 13 instructions;\n  - at the frame release (closure.rs:317-319): 8;\n  - at the reload (`closure_capture_ref`, fn_ctx.rs:667): 10.\n- `StoredRefKind::Heap(kind)` exists, but only the outer continuation uses it (closure.rs:128).\n- Related and closed: fz-9x7.39 specialized the continuation's capture-slot stores to each capture's kind. This ticket is the heap frame capture path, which still takes Open.\n\nMeasured at develop d512adf88, in /Users/j5n/Workspace/fz-distill-hunt/cont6/listing.txt and frame7/:\n- The 31 instructions are still there: store lines 58-72, release lines 122-129, reload lines 144-153.\n- The store's Open dispatch also loads the new frame's header word (`ldr x6,[x6]`, line 67) as a branch-free select. That load goes with the test.\n- Of the decoder's 64.2M frames, 85% have only captures whose type admits heap kinds that never name a slot. 62% have every capture's kind fixed at the site.\n- The remaining 15% capture an `any`. Their kind is decided at run time, and they keep the test.\n\nDone when:\n- A capture whose type admits only heap kinds that never name a slot is stored, released and reloaded with no kind test and no header load.\n- The c4 pending call loses those 31 instructions (the header load is one of them), checked by disassembly.\n- A fixture pins the behaviour on three paths.\n- No pin rises.",
   "id": "fz-9x7.44.24",
   "labels": [],
   "parent": "fz-9x7.71",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A heap frame capture whose static type fixes its kind stores and reloads it without testing the kind",
   "type": "bug",
-  "updated_at": "2026-11-29T16:06:32Z"
+  "updated_at": "2026-11-30T13:38:23Z"
 }
