@@ -1,0 +1,115 @@
+diff --git a/crates/fz-types/src/kernel/axis.rs b/crates/fz-types/src/kernel/axis.rs
+index 88884f912..4bf3c2ffe 100644
+--- a/crates/fz-types/src/kernel/axis.rs
++++ b/crates/fz-types/src/kernel/axis.rs
+@@ -947,17 +947,24 @@ fn next_widening(cx: TyCtx<'_>, rects: &[Rect], unions: &mut SiblingUnions) -> O
+         .collect();
+     for (index, row) in rows.iter().enumerate() {
+         let arity = row.len();
+-        let same_arity = || rows.iter().filter(|other| other.len() == arity);
++        let peers: Vec<_> = rows
++            .iter()
++            .map(Vec::as_slice)
++            .filter(|other| other.len() == arity)
++            .collect();
++        if peers.len() < 2 {
++            continue;
++        }
+         for coord in 0..arity {
+-            let candidate = unions
+-                .entry((arity, coord))
+-                .or_insert_with(|| same_arity().fold(Descr::none(), |acc, sibling| acc.union(cx, sibling[coord])));
++            let candidate = unions.entry((arity, coord)).or_insert_with(|| {
++                peers
++                    .iter()
++                    .fold(Descr::none(), |acc, sibling| acc.union(cx, sibling[coord]))
++            });
+             if *candidate == *row[coord] {
+                 continue;
+             }
+-            let mut trial = row.clone();
+-            trial[coord] = candidate;
+-            if emptiness::phi_tuple(cx, &trial, &same_arity().collect::<Vec<_>>()) {
++            if widening_is_covered(cx, &rects[index], row, coord, candidate, &peers) {
+                 return unions.remove(&(arity, coord)).map(|grown| (index, coord, grown));
+             }
+         }
+@@ -965,6 +972,28 @@ fn next_widening(cx: TyCtx<'_>, rects: &[Rect], unions: &mut SiblingUnions) -> O
+     None
+ }
+ 
++fn widening_is_covered(cx: TyCtx<'_>, original: &[Coord], row: &[&Descr], coord: usize, candidate: &Descr, peers: &[&[&Descr]]) -> bool {
++    if original.iter().enumerate().any(|(i, part)| i != coord && match part {
++        Coord::Interned(ty) => cx.coordinate_empty(ty),
++        Coord::Built(d) => d.is_empty(cx),
++    }) {
++        return true;
++    }
++    let mut trial = row.to_vec();
++    let added;
++    let siblings;
++    let covers = if candidate.brands == row[coord].brands {
++        added = candidate.diff(row[coord]);
++        trial[coord] = &added;
++        siblings = peers.iter().copied().filter(|peer| !std::ptr::eq(*peer, row)).collect::<Vec<_>>();
++        &siblings
++    } else {
++        trial[coord] = candidate;
++        peers
++    };
++    trial[coord].is_empty(cx) || emptiness::inhabited_product_is_covered(cx, &trial, covers)
++}
++
+ #[cfg(test)]
+ #[path = "axis_test.rs"]
+ mod axis_test;
+diff --git a/crates/fz-types/src/kernel/axis_test.rs b/crates/fz-types/src/kernel/axis_test.rs
+index 0b3f2c19e..476964b25 100644
+--- a/crates/fz-types/src/kernel/axis_test.rs
++++ b/crates/fz-types/src/kernel/axis_test.rs
+@@ -104,3 +104,22 @@ fn writing_an_arrow_as_the_set_it_denotes_would_erase_the_inputs_a_key_reads_bac
+         "so writing it as the set it denotes would throw the inputs away",
+     );
+ }
++
++#[test]
++fn widening_a_tag_does_not_reprove_a_shared_recursive_payload_is_inhabited() {
++    let mut t = Types::new();
++    let int = t.int();
++    let atom = t.atom();
++    let tree = t.recursive(1, |t, me| {
++        let nil = t.nil();
++        let node = t.tuple(&[me[0], me[0]]);
++        vec![t.union(nil, node)]
++    })[0];
++    let float = t.float();
++    let number = t.union(int, float);
++    let rect = |tag, payload| vec![Coord::Interned(tag), Coord::Interned(payload), Coord::Interned(tree)];
++    let rects = vec![rect(int, int), rect(atom, number)];
++    let before = t.interner.recursion.questions_asked();
++    assert!(next_widening(t.ctx(), &rects, &mut SiblingUnions::new()).is_some());
++    assert_eq!(t.interner.recursion.questions_asked() - before, 0);
++}
+diff --git a/crates/fz-types/src/kernel/emptiness.rs b/crates/fz-types/src/kernel/emptiness.rs
+index f7f3c16d3..dee84bc78 100644
+--- a/crates/fz-types/src/kernel/emptiness.rs
++++ b/crates/fz-types/src/kernel/emptiness.rs
+@@ -26,7 +26,17 @@ pub(crate) fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>) -> bool {
+ /// subtracts nothing and belongs to the caller's filter.
+ pub(super) fn phi_tuple<'d>(cx: TyCtx<'_>, t: &[&Descr], n: &[impl AsRef<[&'d Descr]>]) -> bool {
+     // One empty coordinate empties the whole product -- no negation needed.
+-    t.iter().any(|d| d.is_empty(cx)) || inhabited_pieces(cx, t, n, &mut FirstPiece).is_continue()
++    if t.iter().any(|d| d.is_empty(cx)) {
++        return true;
++    }
++    inhabited_product_is_covered(cx, t, n)
++}
++
++pub(super) fn inhabited_product_is_covered<'d>(cx: TyCtx<'_>, t: &[&Descr], n: &[impl AsRef<[&'d Descr]>]) -> bool {
++    if let [only] = n {
++        return t.iter().zip(only.as_ref()).all(|(a, b)| a == b || a.is_subtype(cx, b));
++    }
++    inhabited_pieces(cx, t, n, &mut FirstPiece).is_continue()
+ }
+ 
+ /// The visitor that asks only whether any piece exists.
