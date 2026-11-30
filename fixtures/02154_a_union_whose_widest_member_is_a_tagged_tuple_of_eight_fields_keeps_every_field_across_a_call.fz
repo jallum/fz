@@ -1,0 +1,25 @@
+#---
+# purpose: a loop over {:wide, a, b, c, d, e, f, g} | {:error, n} | nil reads all seven fields of the wide member after a call that is not in tail position, and sums them as Elixir does
+# kind: run
+# oracle: self
+# oracle.stamp: 9d92871b31421cd5
+#---
+defmodule W do
+  def step(0), do: nil
+  def step(n) when n < 0, do: {:error, n}
+  def step(n), do: {:wide, n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6}
+
+  def side(x), do: x * 2 + 1
+
+  def take({:wide, a, b, c, d, e, f, g}, acc) do
+    s = side(a)
+    take(step(a - 1), acc + s + b + c + d + e + f + g)
+  end
+
+  def take(nil, acc), do: acc + 1000000
+  def take(_other, acc), do: acc
+end
+
+IO.puts(W.take(W.step(3000), 0))
+IO.puts(W.take(W.step(-4), 0))
+IO.puts(W.take(W.step(0), 0))

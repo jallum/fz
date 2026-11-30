@@ -1,0 +1,32 @@
+#---
+# purpose: a reader takes two bytes at a time from a tail that starts at an offset inside a larger binary and returns {:ok, sum, rest}, {:error, :odd} or nil; the loop over it gives Elixir's answer at every offset
+# kind: run
+# oracle: self
+# oracle.stamp: a857fd49987a4c14
+#---
+defmodule C do
+  def pair(<<a, b, rest::binary>>), do: {:ok, a + b, rest}
+  def pair(<<>>), do: nil
+  def pair(<<_>>), do: {:error, :odd}
+
+  def go({:ok, v, rest}, acc), do: go(pair(rest), rem(acc * 3 + v, 1000003))
+  def go(nil, acc), do: {:done, acc}
+  def go({:error, why}, acc), do: {why, acc}
+
+  def skip(bin, n) do
+    <<_::binary-size(n), tail::binary>> = bin
+    tail
+  end
+end
+
+big = String.duplicate("0123456789abcdef", 1000)
+
+for n <- [0, 1, 3, 7, 16, 4001] do
+  mid = C.skip(big, n)
+  IO.inspect({n, C.go(C.pair(mid), 0)})
+  IO.inspect({n, C.go(C.pair(C.skip(mid, 1)), 1)})
+  IO.inspect({n, byte_size(mid)})
+end
+
+IO.inspect(C.go(C.pair(C.skip("abcde", 3)), 0))
+IO.inspect(C.go(C.pair(C.skip("abcdef", 3) <> "x"), 0))

@@ -1,0 +1,3 @@
+# A union of tagged tuples travels in lanes: the entry dispatch demand is read against the settled inputs, so List.reduce_while_cont's and Range.reduce_while_cont's callers, and the integer callees JSON.integer_digits and integer_lead demand as one union field, re-derive once more; accepted by the user 2026-11-29
+derivations -2
+reads handed +39

@@ -9045,6 +9045,48 @@ fn compiler2_native_partition_step_reads_its_cells_without_a_runtime_call() {
     );
 }
 
+/// A reader's `{:ok, byte, rest} | {:error, :eof} | nil` reaches the loop
+/// that takes it apart in lanes: the loop asks lane 0 which member it holds
+/// before it reads anything else, finds the byte and the rest already in its
+/// parameters, and builds no tuple and no view of the rest to hand the next
+/// result back to itself.
+#[test]
+fn compiler2_native_union_of_tagged_tuples_is_dispatched_on_its_tag_lane_and_never_built() {
+    let source = "defmodule P do\n\
+         \x20 def step(<<0, _r::binary>>), do: nil\n\
+         \x20 def step(<<c, r::binary>>), do: {:ok, c, r}\n\
+         \x20 def step(_), do: {:error, :eof}\n\
+         \x20 def take({:ok, v, r}, acc), do: take(step(r), acc + v)\n\
+         \x20 def take(nil, acc), do: acc + 1000000\n\
+         \x20 def take(_other, acc), do: acc\n\
+         end\n\
+         def main(), do: IO.puts(P.take(P.step(<<1, 2, 3>>), 0))\n";
+    let clif = lowered_clif_of(source, "take");
+    let declared = declared_functions(&clif);
+    for runtime in ["fz_heap_room", "fz_bs_slice_ref"] {
+        assert!(
+            !declared.contains(&runtime),
+            "the union is neither built nor sliced into a view ({runtime}):\n{clif}"
+        );
+    }
+    let mut body = clif.lines().skip_while(|line| !line.starts_with("block0("));
+    let header = body.next().expect("the body's first block");
+    let tag = header
+        .trim_start_matches("block0(")
+        .split(':')
+        .next()
+        .expect("the first parameter");
+    let (constant, _) = body
+        .next()
+        .and_then(|line| line.trim().split_once(" = iconst"))
+        .unwrap_or_else(|| panic!("the body first names the atom it asks for:\n{clif}"));
+    let question = body.next().unwrap_or_default();
+    assert!(
+        question.contains(&format!("= icmp eq {tag}, {constant}")),
+        "the dispatch compares lane 0 ({tag}) against an atom before any load:\n{clif}"
+    );
+}
+
 /// A proper list handed to a callee copied into its caller is read to its
 /// tail with no terminator test and no runtime call: the copy's head
 /// parameters are born with the type the callers prove, as the callee's own

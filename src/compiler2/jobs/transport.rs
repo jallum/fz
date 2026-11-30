@@ -22,7 +22,7 @@ use super::super::transport::{
     CallableConstructionMember, CallableConstructionOwner, CallableDescr, CallableDirectEdge, CallableFacts,
     CallableId, ExecutableSymbol, ShapeDescr, ShapeId, TransportPosition,
 };
-use super::super::types::{Ty, Types};
+use super::super::types::{LaneUnion, LaneVariant, Ty, Types};
 use super::super::world::World;
 use super::transport_layouts::{ExecutableLayouts, fact_layouts, layout_fact};
 use fz_engine::FactUse;
@@ -711,12 +711,12 @@ fn project_generic_owner_node(
                 );
             }
         }
-        ShapeDescr::Tuple(fields) => {
+        ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
             let arity = fields.len();
             let ShapeDemand::TupleFields(field_demands) = &demand.shape else {
                 return;
             };
-            let field_tys = exact_tuple_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
+            let field_tys = laned_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
             for (index, (field_ty, field_demand)) in field_tys.into_iter().zip(field_demands).enumerate() {
                 let field = tuple_field(world, shape, index);
                 project_generic_owner_node(
@@ -795,12 +795,12 @@ fn record_generic_owner_facts(
             };
             facts.record_callable(callable, &[], &surface_shapes, &[], &boundary_ids);
         }
-        ShapeDescr::Tuple(fields) => {
+        ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
             let arity = fields.len();
             let ShapeDemand::TupleFields(field_demands) = &demand.shape else {
                 return;
             };
-            let field_tys = exact_tuple_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
+            let field_tys = laned_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
             for (index, (field_ty, field_demand)) in field_tys.into_iter().zip(field_demands).enumerate() {
                 let field = tuple_field(world, shape, index);
                 record_generic_owner_facts(world, facts, field.structural, field_ty, field_demand, publication);
@@ -883,7 +883,11 @@ fn callee_supplies_target_captures(world: &mut World, callee: TransportLayout, t
                 _ => descr.capture_layouts.len(),
             }
         }
-        ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Tuple(_) | ShapeDescr::Cursor { .. } => 0,
+        ShapeDescr::Nothing
+        | ShapeDescr::Lane(_)
+        | ShapeDescr::Tuple(_)
+        | ShapeDescr::Union { .. }
+        | ShapeDescr::Cursor { .. } => 0,
     };
     held == world.activation_capture_count(target)
 }
@@ -1111,7 +1115,7 @@ pub(super) fn evaluate_transport_recipe(
             };
             match evaluate_transport_recipe(world, layouts, source, ty, demand, position) {
                 RecipeLayout::Exact(layout) => match world.shape(layout.structural) {
-                    ShapeDescr::Tuple(fields) => {
+                    ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
                         if let Some(field) = fields.get(*index as usize).copied() {
                             RecipeLayout::Exact(TransportLayout {
                                 structural: field.structural,
@@ -1930,12 +1934,66 @@ fn shape_carries(world: &mut World, shape: ShapeId, ty: Ty) -> bool {
                         layout_carries(world, field, field_ty)
                     })
         }
+        ShapeDescr::Union { .. } => union_shape_carries(world, shape, ty),
         ShapeDescr::Callable(_) => true,
         &ShapeDescr::Cursor { source, .. } => {
             let source_ty = world.lane(source).ty;
             world.types().is_subtype(&ty, &source_ty)
         }
     }
+}
+
+/// Whether a union shape has a lane and a member for every value of `ty`: a
+/// sub-union, one member tuple, or bare atoms.
+fn union_shape_carries(world: &mut World, shape: ShapeId, ty: Ty) -> bool {
+    let Some(members) = lane_members(world, ty) else {
+        return false;
+    };
+    let held = world.union_variants(shape).expect("a union shape has variants");
+    members.variants.iter().all(|member| held.contains(member))
+        && members.fields.len() <= world.shape(shape).lane_fields().map_or(0, <[_]>::len)
+        && members.fields.iter().enumerate().all(|(index, &lane_ty)| {
+            let field = tuple_field(world, shape, index);
+            layout_carries(world, field, lane_ty)
+        })
+}
+
+/// The members a type is made of when it travels in a union's lanes, and the
+/// type it puts in each lane: a union of tagged tuples and bare atoms, one
+/// tagged tuple, or bare atoms.
+fn lane_members(world: &mut World, ty: Ty) -> Option<Rc<LaneUnion>> {
+    if let Some(union) = world.types_mut().lane_union(&ty) {
+        return Some(union);
+    }
+    if let Some(arity) = world.types().exact_tuple_arity(&ty) {
+        let lanes = tuple_field_tys(world, ty, arity);
+        let tags = world.types().atom_literals(lanes.first()?);
+        let [tag] = tags.as_slice() else {
+            return None;
+        };
+        return Some(Rc::new(LaneUnion {
+            variants: Rc::new([LaneVariant {
+                tag: tag.clone(),
+                arity,
+            }]),
+            fields: lanes.into(),
+        }));
+    }
+    let atoms = world.types().atom_literals(&ty);
+    let only_atoms = !atoms.is_empty() && {
+        let mut union = world.types_mut().none();
+        for atom in &atoms {
+            let lit = world.types_mut().atom_lit(atom);
+            union = world.types_mut().union(union, lit);
+        }
+        world.types().is_subtype(&ty, &union)
+    };
+    only_atoms.then(|| {
+        Rc::new(LaneUnion {
+            variants: atoms.into_iter().map(|tag| LaneVariant { tag, arity: 0 }).collect(),
+            fields: Box::new([ty]),
+        })
+    })
 }
 
 fn layout_carries(world: &mut World, layout: TransportLayout, ty: Ty) -> bool {
@@ -2142,6 +2200,9 @@ fn joined_tuple_structural(
     let Some(field_tys) = decomposed_field_tys(world, ty, demand) else {
         return Ok(None);
     };
+    if world.types_mut().lane_union(&ty).is_some() {
+        return Ok(None);
+    }
     let arity = field_tys.len();
     let all_tuples = layouts
         .iter()
@@ -2294,6 +2355,16 @@ fn layout_from_demand(
             (field_tys, field_demands)
         }
     };
+    let union = world.types_mut().lane_union(&ty);
+    let mut field_demands = field_demands;
+    if union.is_some()
+        && let Some(tag) = field_demands.first_mut()
+        && tag.is_ignore()
+    {
+        // The tag says which member a value is, so it travels whenever any
+        // lane does.
+        *tag = RuntimeDemand::whole();
+    }
     let mut items = Vec::with_capacity(field_demands.len());
     for (field_ty, field_demand) in field_tys.into_iter().zip(&field_demands) {
         match layout_from_demand(world, reborrow_reads(&mut reads), field_ty, field_demand) {
@@ -2301,9 +2372,15 @@ fn layout_from_demand(
             interrupted => return interrupted,
         }
     }
-    RecipeLayout::Exact(TransportLayout::structural(
-        world.intern_shape(ShapeDescr::Tuple(items.into_boxed_slice())),
-    ))
+    let items = items.into_boxed_slice();
+    let shape = match union {
+        Some(union) => ShapeDescr::Union {
+            fields: items,
+            variants: Rc::clone(&union.variants),
+        },
+        None => ShapeDescr::Tuple(items),
+    };
+    RecipeLayout::Exact(TransportLayout::structural(world.intern_shape(shape)))
 }
 
 /// The layout a CALLABLE demand produces, at every depth.
@@ -2406,7 +2483,9 @@ fn boundary_resolution_symbols_for_flow_surfaces(
 /// fields fit the budget; a wider tuple is built once and travels by
 /// reference, as a value of an inexact tuple type does.
 fn decomposed_field_tys(world: &mut World, ty: Ty, demand: &RuntimeDemand) -> Option<Vec<Ty>> {
-    let fields = exact_tuple_field_tys(world, ty)?;
+    let Some(fields) = exact_tuple_field_tys(world, ty) else {
+        return lane_union_field_tys(world, ty, demand);
+    };
     if matches!(demand.shape, ShapeDemand::Whole | ShapeDemand::Matched)
         && !demand.is_callable()
         && !fits_lane_budget(world, &fields)
@@ -2414,6 +2493,23 @@ fn decomposed_field_tys(world: &mut World, ty: Ty, demand: &RuntimeDemand) -> Op
         return None;
     }
     Some(fields)
+}
+
+/// The lane types of a union of tagged tuples and bare atoms that `demand`
+/// only reads field by field. A union asked for whole travels as one reference,
+/// because building it back from lanes would have to pick the member to build.
+fn lane_union_field_tys(world: &mut World, ty: Ty, demand: &RuntimeDemand) -> Option<Vec<Ty>> {
+    if !matches!(demand.shape, ShapeDemand::TupleFields(_)) || demand.is_callable() {
+        return None;
+    }
+    let fields = world.types_mut().lane_union(&ty)?.fields.to_vec();
+    fits_lane_budget(world, &fields).then_some(fields)
+}
+
+/// The field types of a value that travels as lanes whatever the demand: an
+/// exact tuple's, or a lane union's.
+fn laned_field_tys(world: &mut World, ty: Ty) -> Option<Vec<Ty>> {
+    exact_tuple_field_tys(world, ty).or_else(|| world.types_mut().lane_union(&ty).map(|union| union.fields.to_vec()))
 }
 
 /// Whether `demand` asks for a value as it stands, without reading into it or

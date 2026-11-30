@@ -1226,12 +1226,11 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         }
     }
 
-    let activation_inputs = executable.activation.inputs(types);
     for (semantic_index, dispatch_demand) in facts.entry_dispatch_demand.iter().enumerate() {
         if !dispatch_demand.asks_anything() {
             continue;
         }
-        let Some(&ty) = activation_inputs.get(semantic_index) else {
+        let Some(&ty) = input.joined_inputs.get(semantic_index) else {
             continue;
         };
         let demand = facts.dispatch_demand(ty);

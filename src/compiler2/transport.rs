@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use super::body::{CallSiteId, ControlEntryId, ValueId};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId, cmp_activation_entry};
-use super::types::{Ty, Types};
+use super::types::{LaneVariant, Ty, Types};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use fz_engine::SemanticOrd;
 
@@ -162,6 +162,15 @@ pub enum ShapeDescr {
     Nothing,
     Lane(LaneId),
     Tuple(Box<[TransportLayout]>),
+    /// A union of tagged tuples and bare atoms, laid out as a tuple of its
+    /// widest member: field 0 is the tag, field `i` the `i`th field of the
+    /// member held, and a filler of the lane's physical kind where that member
+    /// is shorter. The variants say which tag has which arity, so a reader
+    /// tests the tag before it reads any field past it.
+    Union {
+        fields: Box<[TransportLayout]>,
+        variants: Rc<[LaneVariant]>,
+    },
     Callable(CallableId),
     /// A binary that is only taken apart: the binary it is read from and the
     /// bit position its remaining bytes start at. The first lane is a binary
@@ -173,6 +182,15 @@ pub enum ShapeDescr {
 }
 
 impl ShapeDescr {
+    /// The fields a value of this shape travels in, in order: a tuple's, or a
+    /// union's with the tag first. `None` for every other shape.
+    pub fn lane_fields(&self) -> Option<&[TransportLayout]> {
+        match self {
+            Self::Tuple(fields) | Self::Union { fields, .. } => Some(fields),
+            Self::Nothing | Self::Lane(_) | Self::Callable(_) | Self::Cursor { .. } => None,
+        }
+    }
+
     /// Semantic absence excludes callable and tuple structures, even when
     /// their complete physical representation has zero lanes.
     pub fn is_semantically_absent(&self) -> bool {
@@ -521,7 +539,7 @@ impl TransportInterners {
     pub fn shape_contains_callable(&self, shape: ShapeId) -> bool {
         match self.shape(shape) {
             ShapeDescr::Callable(_) => true,
-            ShapeDescr::Tuple(fields) => fields
+            ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => fields
                 .iter()
                 .any(|field| self.shape_contains_callable(field.structural)),
             ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Cursor { .. } => false,
@@ -533,7 +551,9 @@ impl TransportInterners {
             ShapeDescr::Nothing => 0,
             ShapeDescr::Lane(_) => 1,
             ShapeDescr::Cursor { .. } => 2,
-            ShapeDescr::Tuple(fields) => fields.iter().copied().map(|field| self.layout_width(field)).sum(),
+            ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
+                fields.iter().copied().map(|field| self.layout_width(field)).sum()
+            }
             ShapeDescr::Callable(callable) => self
                 .callable(*callable)
                 .capture_layouts
@@ -594,7 +614,7 @@ impl TransportInterners {
                     });
                 }
             }
-            ShapeDescr::Tuple(fields) => {
+            ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
                 for field in fields.iter().copied() {
                     self.push_layout_physical_lanes(field, lanes);
                 }
@@ -627,9 +647,8 @@ impl TransportInterners {
     /// is asked.
     pub fn field_layouts(&self, shape: ShapeId) -> Option<&[TransportLayout]> {
         match self.shape(shape) {
-            ShapeDescr::Tuple(fields) => Some(fields),
             ShapeDescr::Callable(callable) => Some(&self.callable(*callable).capture_layouts),
-            ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Cursor { .. } => None,
+            other => other.lane_fields(),
         }
     }
 
@@ -656,7 +675,23 @@ impl TransportInterners {
     pub fn tuple_arity(&self, shape: ShapeId) -> Option<usize> {
         match self.shape(shape) {
             ShapeDescr::Tuple(fields) => Some(fields.len()),
-            ShapeDescr::Nothing | ShapeDescr::Lane(_) | ShapeDescr::Callable(_) | ShapeDescr::Cursor { .. } => None,
+            ShapeDescr::Nothing
+            | ShapeDescr::Lane(_)
+            | ShapeDescr::Union { .. }
+            | ShapeDescr::Callable(_)
+            | ShapeDescr::Cursor { .. } => None,
+        }
+    }
+
+    /// The members of a union shape, or `None` for every other shape.
+    pub fn union_variants(&self, shape: ShapeId) -> Option<Rc<[LaneVariant]>> {
+        match self.shape(shape) {
+            ShapeDescr::Union { variants, .. } => Some(Rc::clone(variants)),
+            ShapeDescr::Nothing
+            | ShapeDescr::Lane(_)
+            | ShapeDescr::Tuple(_)
+            | ShapeDescr::Callable(_)
+            | ShapeDescr::Cursor { .. } => None,
         }
     }
 

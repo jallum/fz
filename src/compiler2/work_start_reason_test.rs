@@ -253,7 +253,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job gated on a fact its subject already carries never starts to
         // discover that fact missing, then wake once the fact lands
         // (`Job::missing_gates`).
-        (2791, 15, 31, 191),
+        (2799, 15, 31, 191),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -288,7 +288,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job still standing on an unmet wait is started by the waiter path
         // once its last wait is met, so that wake carries the cause that met
         // it: the whole-input-vector wake after fn 206 concludes.
-        (419, 421, [23, 190, 11, 197, 0]),
+        (427, 429, [23, 190, 19, 197, 0]),
         "every demand completion and ordinary helper wake retains its precise cause",
     );
     assert_eq!(
