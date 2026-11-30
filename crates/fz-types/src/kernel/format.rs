@@ -140,6 +140,19 @@ impl Render<'_> {
     fn list_clause(&self, c: &Conj<ListSig>) -> String {
         format_conj(c, "[any | any]", |sig| match (sig.empty, sig.cons) {
             (true, None) => "[]".to_string(),
+            (_, Some(cons)) if cons.head != cons.elem => {
+                let last = if self.is_empty_list(cons.last) {
+                    String::new()
+                } else {
+                    format!(" | {}", self.ty(&cons.last))
+                };
+                format!(
+                    "[head: {}, cells: {}{}]",
+                    self.ty(&cons.head),
+                    self.ty(&cons.elem),
+                    last
+                )
+            }
             (_, Some(cons)) if self.is_empty_list(cons.last) => format!("[{}]", self.ty(&cons.elem)),
             (_, Some(cons)) => format!("[{} | {}]", self.ty(&cons.elem), self.ty(&cons.last)),
             (false, None) => "nonempty([])".to_string(),

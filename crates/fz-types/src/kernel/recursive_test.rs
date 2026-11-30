@@ -699,16 +699,24 @@ fn a_solved_list_type_is_what_the_constructors_build_from_it() {
         t.union(leaf, cell)
     };
     assert_eq!(
-        rebuilt, nested,
-        "a tail with two clauses is folded the way a ground tail is"
+        rebuilt,
+        nested,
+        "a tail with two clauses is folded the way a ground tail is: {} vs {}",
+        t.display(&rebuilt),
+        t.display(&nested)
+    );
+    let x_then_ints = t.cons(nested, ints);
+    assert!(
+        t.is_subtype(&x_then_ints, &nested),
+        "[x, 1] is in it: its first cell and its tail are each in it"
     );
     let int_then_list = {
         let inner = t.cons(nested, empty);
         t.cons(int, inner)
     };
     assert!(
-        t.is_subtype(&int_then_list, &nested),
-        "[1, x] is in it, as cons(int, cons(x, [])) reaches it from the tail"
+        !t.is_subtype(&int_then_list, &nested),
+        "[1, x] is not in it: its first cell is neither a binary, a list nor a cell"
     );
     let non_empty_ints = t.non_empty_list(int);
     let leaf = t.union(binary, non_empty_ints);

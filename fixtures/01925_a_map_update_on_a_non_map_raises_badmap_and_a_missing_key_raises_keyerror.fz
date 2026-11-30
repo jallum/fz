@@ -1,7 +1,7 @@
 #---
 # purpose: "a map update %{base | key: value} on a map answers the updated map, on a map missing the key raises KeyError, on a base that is not a map raises BadMapError carrying the term, and on a struct updates it"
 # oracle: self
-# oracle.stamp: f92d8d045369e001
+# oracle.stamp: b82742c7f31441b7
 #---
 #
 # The compiler proves nothing about a base picked from a list head, so the
@@ -9,7 +9,7 @@
 defmodule Main do
   defstruct [:a, :b]
 
-  def pick([head | _]), do: head
+  def pick(list), do: Enum.at(list, 0)
 
   def update(base), do: %{base | 1 => :new}
 

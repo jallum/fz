@@ -420,28 +420,28 @@ fn system() -> (Types, System) {
     d0.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k1, last: k4 }),
+            cons: Some(ConsSig::homogeneous(k1, k4)),
         }],
         neg: vec![],
     });
     d0.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k5, last: k6 }),
+            cons: Some(ConsSig::homogeneous(k5, k6)),
         }],
         neg: vec![],
     });
     d0.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k7, last: k8 }),
+            cons: Some(ConsSig::homogeneous(k7, k8)),
         }],
         neg: vec![],
     });
     d0.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k9, last: k12 }),
+            cons: Some(ConsSig::homogeneous(k9, k12)),
         }],
         neg: vec![],
     });
@@ -450,14 +450,14 @@ fn system() -> (Types, System) {
     d1.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k13, last: k14 }),
+            cons: Some(ConsSig::homogeneous(k13, k14)),
         }],
         neg: vec![],
     });
     d1.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k15, last: k16 }),
+            cons: Some(ConsSig::homogeneous(k15, k16)),
         }],
         neg: vec![],
     });
@@ -467,14 +467,14 @@ fn system() -> (Types, System) {
     d2.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k17, last: k18 }),
+            cons: Some(ConsSig::homogeneous(k17, k18)),
         }],
         neg: vec![],
     });
     d2.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k19, last: k20 }),
+            cons: Some(ConsSig::homogeneous(k19, k20)),
         }],
         neg: vec![],
     });
@@ -484,21 +484,21 @@ fn system() -> (Types, System) {
     d3.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k21, last: k22 }),
+            cons: Some(ConsSig::homogeneous(k21, k22)),
         }],
         neg: vec![],
     });
     d3.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k23, last: k24 }),
+            cons: Some(ConsSig::homogeneous(k23, k24)),
         }],
         neg: vec![],
     });
     d3.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k56, last: k57 }),
+            cons: Some(ConsSig::homogeneous(k56, k57)),
         }],
         neg: vec![],
     });
@@ -507,21 +507,21 @@ fn system() -> (Types, System) {
     d4.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k58, last: k59 }),
+            cons: Some(ConsSig::homogeneous(k58, k59)),
         }],
         neg: vec![],
     });
     d4.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k60, last: k61 }),
+            cons: Some(ConsSig::homogeneous(k60, k61)),
         }],
         neg: vec![],
     });
     d4.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k62, last: k63 }),
+            cons: Some(ConsSig::homogeneous(k62, k63)),
         }],
         neg: vec![],
     });
@@ -531,28 +531,28 @@ fn system() -> (Types, System) {
     d5.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k64, last: k65 }),
+            cons: Some(ConsSig::homogeneous(k64, k65)),
         }],
         neg: vec![],
     });
     d5.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k66, last: k67 }),
+            cons: Some(ConsSig::homogeneous(k66, k67)),
         }],
         neg: vec![],
     });
     d5.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k134, last: k135 }),
+            cons: Some(ConsSig::homogeneous(k134, k135)),
         }],
         neg: vec![],
     });
     d5.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k136, last: k137 }),
+            cons: Some(ConsSig::homogeneous(k136, k137)),
         }],
         neg: vec![],
     });
@@ -562,14 +562,14 @@ fn system() -> (Types, System) {
     d6.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k138, last: k139 }),
+            cons: Some(ConsSig::homogeneous(k138, k139)),
         }],
         neg: vec![],
     });
     d6.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k140, last: k141 }),
+            cons: Some(ConsSig::homogeneous(k140, k141)),
         }],
         neg: vec![],
     });
@@ -579,21 +579,21 @@ fn system() -> (Types, System) {
     d7.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k142, last: k143 }),
+            cons: Some(ConsSig::homogeneous(k142, k143)),
         }],
         neg: vec![],
     });
     d7.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k144, last: k145 }),
+            cons: Some(ConsSig::homogeneous(k144, k145)),
         }],
         neg: vec![],
     });
     d7.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k146, last: k147 }),
+            cons: Some(ConsSig::homogeneous(k146, k147)),
         }],
         neg: vec![],
     });
@@ -602,28 +602,28 @@ fn system() -> (Types, System) {
     d8.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k148, last: k149 }),
+            cons: Some(ConsSig::homogeneous(k148, k149)),
         }],
         neg: vec![],
     });
     d8.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k150, last: k151 }),
+            cons: Some(ConsSig::homogeneous(k150, k151)),
         }],
         neg: vec![],
     });
     d8.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k152, last: k153 }),
+            cons: Some(ConsSig::homogeneous(k152, k153)),
         }],
         neg: vec![],
     });
     d8.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k154, last: k155 }),
+            cons: Some(ConsSig::homogeneous(k154, k155)),
         }],
         neg: vec![],
     });
@@ -633,21 +633,21 @@ fn system() -> (Types, System) {
     d9.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k156, last: k157 }),
+            cons: Some(ConsSig::homogeneous(k156, k157)),
         }],
         neg: vec![],
     });
     d9.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k158, last: k159 }),
+            cons: Some(ConsSig::homogeneous(k158, k159)),
         }],
         neg: vec![],
     });
     d9.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k160, last: k161 }),
+            cons: Some(ConsSig::homogeneous(k160, k161)),
         }],
         neg: vec![],
     });
@@ -656,35 +656,35 @@ fn system() -> (Types, System) {
     d10.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k162, last: k163 }),
+            cons: Some(ConsSig::homogeneous(k162, k163)),
         }],
         neg: vec![],
     });
     d10.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k164, last: k165 }),
+            cons: Some(ConsSig::homogeneous(k164, k165)),
         }],
         neg: vec![],
     });
     d10.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k166, last: k167 }),
+            cons: Some(ConsSig::homogeneous(k166, k167)),
         }],
         neg: vec![],
     });
     d10.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k179, last: k180 }),
+            cons: Some(ConsSig::homogeneous(k179, k180)),
         }],
         neg: vec![],
     });
     d10.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k181, last: k182 }),
+            cons: Some(ConsSig::homogeneous(k181, k182)),
         }],
         neg: vec![],
     });
@@ -694,35 +694,35 @@ fn system() -> (Types, System) {
     d11.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k183, last: k184 }),
+            cons: Some(ConsSig::homogeneous(k183, k184)),
         }],
         neg: vec![],
     });
     d11.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k185, last: k186 }),
+            cons: Some(ConsSig::homogeneous(k185, k186)),
         }],
         neg: vec![],
     });
     d11.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k187, last: k188 }),
+            cons: Some(ConsSig::homogeneous(k187, k188)),
         }],
         neg: vec![],
     });
     d11.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k189, last: k190 }),
+            cons: Some(ConsSig::homogeneous(k189, k190)),
         }],
         neg: vec![],
     });
     d11.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k191, last: k192 }),
+            cons: Some(ConsSig::homogeneous(k191, k192)),
         }],
         neg: vec![],
     });
@@ -732,14 +732,14 @@ fn system() -> (Types, System) {
     d12.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k193, last: k194 }),
+            cons: Some(ConsSig::homogeneous(k193, k194)),
         }],
         neg: vec![],
     });
     d12.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k195, last: k196 }),
+            cons: Some(ConsSig::homogeneous(k195, k196)),
         }],
         neg: vec![],
     });
@@ -749,14 +749,14 @@ fn system() -> (Types, System) {
     d13.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k197, last: k198 }),
+            cons: Some(ConsSig::homogeneous(k197, k198)),
         }],
         neg: vec![],
     });
     d13.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k199, last: k200 }),
+            cons: Some(ConsSig::homogeneous(k199, k200)),
         }],
         neg: vec![],
     });
@@ -766,14 +766,14 @@ fn system() -> (Types, System) {
     d14.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k201, last: k202 }),
+            cons: Some(ConsSig::homogeneous(k201, k202)),
         }],
         neg: vec![],
     });
     d14.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k203, last: k204 }),
+            cons: Some(ConsSig::homogeneous(k203, k204)),
         }],
         neg: vec![],
     });
@@ -783,14 +783,14 @@ fn system() -> (Types, System) {
     d15.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k205, last: k206 }),
+            cons: Some(ConsSig::homogeneous(k205, k206)),
         }],
         neg: vec![],
     });
     d15.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k207, last: k208 }),
+            cons: Some(ConsSig::homogeneous(k207, k208)),
         }],
         neg: vec![],
     });
@@ -800,28 +800,28 @@ fn system() -> (Types, System) {
     d16.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k209, last: k210 }),
+            cons: Some(ConsSig::homogeneous(k209, k210)),
         }],
         neg: vec![],
     });
     d16.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k211, last: k212 }),
+            cons: Some(ConsSig::homogeneous(k211, k212)),
         }],
         neg: vec![],
     });
     d16.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k213, last: k214 }),
+            cons: Some(ConsSig::homogeneous(k213, k214)),
         }],
         neg: vec![],
     });
     d16.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k215, last: k216 }),
+            cons: Some(ConsSig::homogeneous(k215, k216)),
         }],
         neg: vec![],
     });
@@ -831,35 +831,35 @@ fn system() -> (Types, System) {
     d17.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k217, last: k218 }),
+            cons: Some(ConsSig::homogeneous(k217, k218)),
         }],
         neg: vec![],
     });
     d17.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k219, last: k220 }),
+            cons: Some(ConsSig::homogeneous(k219, k220)),
         }],
         neg: vec![],
     });
     d17.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k221, last: k222 }),
+            cons: Some(ConsSig::homogeneous(k221, k222)),
         }],
         neg: vec![],
     });
     d17.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k223, last: k224 }),
+            cons: Some(ConsSig::homogeneous(k223, k224)),
         }],
         neg: vec![],
     });
     d17.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k225, last: k226 }),
+            cons: Some(ConsSig::homogeneous(k225, k226)),
         }],
         neg: vec![],
     });
@@ -869,42 +869,42 @@ fn system() -> (Types, System) {
     d18.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k227, last: k228 }),
+            cons: Some(ConsSig::homogeneous(k227, k228)),
         }],
         neg: vec![],
     });
     d18.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k229, last: k230 }),
+            cons: Some(ConsSig::homogeneous(k229, k230)),
         }],
         neg: vec![],
     });
     d18.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k231, last: k232 }),
+            cons: Some(ConsSig::homogeneous(k231, k232)),
         }],
         neg: vec![],
     });
     d18.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k233, last: k234 }),
+            cons: Some(ConsSig::homogeneous(k233, k234)),
         }],
         neg: vec![],
     });
     d18.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k235, last: k236 }),
+            cons: Some(ConsSig::homogeneous(k235, k236)),
         }],
         neg: vec![],
     });
     d18.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k237, last: k238 }),
+            cons: Some(ConsSig::homogeneous(k237, k238)),
         }],
         neg: vec![],
     });
@@ -914,28 +914,28 @@ fn system() -> (Types, System) {
     d19.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k239, last: k240 }),
+            cons: Some(ConsSig::homogeneous(k239, k240)),
         }],
         neg: vec![],
     });
     d19.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k241, last: k242 }),
+            cons: Some(ConsSig::homogeneous(k241, k242)),
         }],
         neg: vec![],
     });
     d19.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k243, last: k244 }),
+            cons: Some(ConsSig::homogeneous(k243, k244)),
         }],
         neg: vec![],
     });
     d19.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k245, last: k246 }),
+            cons: Some(ConsSig::homogeneous(k245, k246)),
         }],
         neg: vec![],
     });
@@ -945,28 +945,28 @@ fn system() -> (Types, System) {
     d20.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k247, last: k248 }),
+            cons: Some(ConsSig::homogeneous(k247, k248)),
         }],
         neg: vec![],
     });
     d20.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k249, last: k250 }),
+            cons: Some(ConsSig::homogeneous(k249, k250)),
         }],
         neg: vec![],
     });
     d20.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k251, last: k252 }),
+            cons: Some(ConsSig::homogeneous(k251, k252)),
         }],
         neg: vec![],
     });
     d20.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k253, last: k254 }),
+            cons: Some(ConsSig::homogeneous(k253, k254)),
         }],
         neg: vec![],
     });
@@ -976,35 +976,35 @@ fn system() -> (Types, System) {
     d21.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k255, last: k256 }),
+            cons: Some(ConsSig::homogeneous(k255, k256)),
         }],
         neg: vec![],
     });
     d21.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k257, last: k258 }),
+            cons: Some(ConsSig::homogeneous(k257, k258)),
         }],
         neg: vec![],
     });
     d21.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k259, last: k260 }),
+            cons: Some(ConsSig::homogeneous(k259, k260)),
         }],
         neg: vec![],
     });
     d21.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k261, last: k262 }),
+            cons: Some(ConsSig::homogeneous(k261, k262)),
         }],
         neg: vec![],
     });
     d21.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k263, last: k264 }),
+            cons: Some(ConsSig::homogeneous(k263, k264)),
         }],
         neg: vec![],
     });
@@ -1014,35 +1014,35 @@ fn system() -> (Types, System) {
     d22.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k265, last: k266 }),
+            cons: Some(ConsSig::homogeneous(k265, k266)),
         }],
         neg: vec![],
     });
     d22.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k267, last: k268 }),
+            cons: Some(ConsSig::homogeneous(k267, k268)),
         }],
         neg: vec![],
     });
     d22.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k269, last: k270 }),
+            cons: Some(ConsSig::homogeneous(k269, k270)),
         }],
         neg: vec![],
     });
     d22.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k271, last: k272 }),
+            cons: Some(ConsSig::homogeneous(k271, k272)),
         }],
         neg: vec![],
     });
     d22.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k273, last: k274 }),
+            cons: Some(ConsSig::homogeneous(k273, k274)),
         }],
         neg: vec![],
     });
@@ -1052,59 +1052,59 @@ fn system() -> (Types, System) {
     d23.lists.push(Conj {
         pos: vec![ListSig {
             empty: false,
-            cons: Some(ConsSig { elem: k275, last: k276 }),
+            cons: Some(ConsSig::homogeneous(k275, k276)),
         }],
         neg: vec![
             ListSig {
                 empty: false,
-                cons: Some(ConsSig { elem: k286, last: k287 }),
+                cons: Some(ConsSig::homogeneous(k286, k287)),
             },
             ListSig {
                 empty: false,
-                cons: Some(ConsSig { elem: k298, last: k299 }),
+                cons: Some(ConsSig::homogeneous(k298, k299)),
             },
             ListSig {
                 empty: false,
-                cons: Some(ConsSig { elem: k300, last: k301 }),
+                cons: Some(ConsSig::homogeneous(k300, k301)),
             },
             ListSig {
                 empty: false,
-                cons: Some(ConsSig { elem: k302, last: k303 }),
+                cons: Some(ConsSig::homogeneous(k302, k303)),
             },
         ],
     });
     d23.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k304, last: k305 }),
+            cons: Some(ConsSig::homogeneous(k304, k305)),
         }],
         neg: vec![],
     });
     d23.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k306, last: k307 }),
+            cons: Some(ConsSig::homogeneous(k306, k307)),
         }],
         neg: vec![],
     });
     d23.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k308, last: k309 }),
+            cons: Some(ConsSig::homogeneous(k308, k309)),
         }],
         neg: vec![],
     });
     d23.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k310, last: k311 }),
+            cons: Some(ConsSig::homogeneous(k310, k311)),
         }],
         neg: vec![],
     });
     d23.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k312, last: k313 }),
+            cons: Some(ConsSig::homogeneous(k312, k313)),
         }],
         neg: vec![],
     });
@@ -1114,49 +1114,49 @@ fn system() -> (Types, System) {
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k314, last: k315 }),
+            cons: Some(ConsSig::homogeneous(k314, k315)),
         }],
         neg: vec![],
     });
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k316, last: k317 }),
+            cons: Some(ConsSig::homogeneous(k316, k317)),
         }],
         neg: vec![],
     });
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k318, last: k319 }),
+            cons: Some(ConsSig::homogeneous(k318, k319)),
         }],
         neg: vec![],
     });
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k320, last: k321 }),
+            cons: Some(ConsSig::homogeneous(k320, k321)),
         }],
         neg: vec![],
     });
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k322, last: k323 }),
+            cons: Some(ConsSig::homogeneous(k322, k323)),
         }],
         neg: vec![],
     });
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k324, last: k325 }),
+            cons: Some(ConsSig::homogeneous(k324, k325)),
         }],
         neg: vec![],
     });
     d24.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k326, last: k327 }),
+            cons: Some(ConsSig::homogeneous(k326, k327)),
         }],
         neg: vec![],
     });
@@ -1166,28 +1166,28 @@ fn system() -> (Types, System) {
     d25.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k328, last: k329 }),
+            cons: Some(ConsSig::homogeneous(k328, k329)),
         }],
         neg: vec![],
     });
     d25.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k330, last: k331 }),
+            cons: Some(ConsSig::homogeneous(k330, k331)),
         }],
         neg: vec![],
     });
     d25.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k332, last: k333 }),
+            cons: Some(ConsSig::homogeneous(k332, k333)),
         }],
         neg: vec![],
     });
     d25.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k334, last: k335 }),
+            cons: Some(ConsSig::homogeneous(k334, k335)),
         }],
         neg: vec![],
     });
@@ -1197,28 +1197,28 @@ fn system() -> (Types, System) {
     d26.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k336, last: k337 }),
+            cons: Some(ConsSig::homogeneous(k336, k337)),
         }],
         neg: vec![],
     });
     d26.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k338, last: k339 }),
+            cons: Some(ConsSig::homogeneous(k338, k339)),
         }],
         neg: vec![],
     });
     d26.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k340, last: k341 }),
+            cons: Some(ConsSig::homogeneous(k340, k341)),
         }],
         neg: vec![],
     });
     d26.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k342, last: k343 }),
+            cons: Some(ConsSig::homogeneous(k342, k343)),
         }],
         neg: vec![],
     });
@@ -1228,28 +1228,28 @@ fn system() -> (Types, System) {
     d27.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k344, last: k345 }),
+            cons: Some(ConsSig::homogeneous(k344, k345)),
         }],
         neg: vec![],
     });
     d27.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k346, last: k347 }),
+            cons: Some(ConsSig::homogeneous(k346, k347)),
         }],
         neg: vec![],
     });
     d27.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k348, last: k349 }),
+            cons: Some(ConsSig::homogeneous(k348, k349)),
         }],
         neg: vec![],
     });
     d27.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k350, last: k351 }),
+            cons: Some(ConsSig::homogeneous(k350, k351)),
         }],
         neg: vec![],
     });
@@ -1259,28 +1259,28 @@ fn system() -> (Types, System) {
     d28.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k352, last: k353 }),
+            cons: Some(ConsSig::homogeneous(k352, k353)),
         }],
         neg: vec![],
     });
     d28.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k354, last: k355 }),
+            cons: Some(ConsSig::homogeneous(k354, k355)),
         }],
         neg: vec![],
     });
     d28.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k356, last: k357 }),
+            cons: Some(ConsSig::homogeneous(k356, k357)),
         }],
         neg: vec![],
     });
     d28.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k358, last: k359 }),
+            cons: Some(ConsSig::homogeneous(k358, k359)),
         }],
         neg: vec![],
     });
@@ -1290,28 +1290,28 @@ fn system() -> (Types, System) {
     d29.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k360, last: k361 }),
+            cons: Some(ConsSig::homogeneous(k360, k361)),
         }],
         neg: vec![],
     });
     d29.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k362, last: k363 }),
+            cons: Some(ConsSig::homogeneous(k362, k363)),
         }],
         neg: vec![],
     });
     d29.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k364, last: k365 }),
+            cons: Some(ConsSig::homogeneous(k364, k365)),
         }],
         neg: vec![],
     });
     d29.lists.push(Conj {
         pos: vec![ListSig {
             empty: true,
-            cons: Some(ConsSig { elem: k366, last: k367 }),
+            cons: Some(ConsSig::homogeneous(k366, k367)),
         }],
         neg: vec![],
     });

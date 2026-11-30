@@ -60,15 +60,17 @@ pub(crate) fn demand_at_step(step: &DemandPathStep, demand: DispatchDemand) -> D
         // another, holds of the value however deep the position sits.
         DemandPathStep::MapValue | DemandPathStep::StructField => match demand {
             DispatchDemand::Ignore | DispatchDemand::Class | DispatchDemand::Whole => demand,
-            DispatchDemand::TupleFields(_) | DispatchDemand::ListShape(_) | DispatchDemand::MapValues(_) => {
-                DispatchDemand::MapValues(Box::new(demand))
-            }
+            DispatchDemand::TupleFields(_)
+            | DispatchDemand::ListShape(_)
+            | DispatchDemand::ListCells(_)
+            | DispatchDemand::MapValues(_) => DispatchDemand::MapValues(Box::new(demand)),
         },
         DemandPathStep::ListTail | DemandPathStep::BitstringField => match demand {
             DispatchDemand::Ignore | DispatchDemand::Class => demand,
             DispatchDemand::Whole
             | DispatchDemand::TupleFields(_)
             | DispatchDemand::ListShape(_)
+            | DispatchDemand::ListCells(_)
             | DispatchDemand::MapValues(_) => DispatchDemand::Whole,
         },
     }
@@ -79,12 +81,15 @@ pub(crate) fn demand_at_step(step: &DemandPathStep, demand: DispatchDemand) -> D
 ///
 /// The one step this reads more finely than [`demand_at_step`] is a list's
 /// tail: the tail is a list of the same shape, so a question about its
-/// elements is a question about the elements of the list it is the tail of.
+/// first cell is a question about the cells of the list it is the tail of.
 /// That is what lets `count(t)` in `count([_ | t])` ask of `t` what the
-/// recursion asks of the whole.
+/// recursion asks of the whole, and it is what tells a callee that reads one
+/// cell (`hd`) from one that walks them all.
 pub(crate) fn demand_at_path(path: &[DemandPathStep], demand: DispatchDemand) -> DispatchDemand {
     path.iter().rev().fold(demand, |demand, step| match (step, demand) {
-        (DemandPathStep::ListTail, shape @ DispatchDemand::ListShape(_)) => shape,
+        (DemandPathStep::ListTail, DispatchDemand::ListShape(cell) | DispatchDemand::ListCells(cell)) => {
+            DispatchDemand::ListCells(cell)
+        }
         (step, demand) => demand_at_step(step, demand),
     })
 }
@@ -95,12 +100,12 @@ pub(crate) fn demand_at_path(path: &[DemandPathStep], demand: DispatchDemand) ->
 /// demand that names the value's structure asks of a position what the
 /// structure says, and of a position it cannot name, everything.
 pub(crate) fn demand_within_step<'a>(demand: &'a DispatchDemand, step: &DemandPathStep) -> &'a DispatchDemand {
-    use DispatchDemand::{Class, Ignore, ListShape, MapValues, TupleFields, Whole};
+    use DispatchDemand::{Class, Ignore, ListCells, ListShape, MapValues, TupleFields, Whole};
     match (demand, step) {
         (Ignore | Class, _) => demand,
         (TupleFields(fields), DemandPathStep::TupleField(field)) => fields.get(field).unwrap_or(&Ignore),
-        (ListShape(element), DemandPathStep::ListHead) => element,
-        (ListShape(_), DemandPathStep::ListTail) => demand,
+        (ListShape(element) | ListCells(element), DemandPathStep::ListHead) => element,
+        (ListShape(_) | ListCells(_), DemandPathStep::ListTail) => demand,
         (MapValues(values), DemandPathStep::MapValue | DemandPathStep::StructField) => values,
         _ => &Whole,
     }

@@ -2,11 +2,11 @@
 # purpose: "A union operand that overlaps +'s integer clause is accepted at compile time; the binary member meets Kernel arithmetic's default clause and aborts with ArithmeticError"
 # expect: abort
 # oracle: self
-# oracle.stamp: a8ccbbdd1d6dccaf
+# oracle.stamp: c73fb430563681d3
 #---
 defmodule Main do
   def main() do
-    [v | _] = ["s", 1]
+    v = Enum.at(["s", 1], 0)
     1 + v
   end
 end

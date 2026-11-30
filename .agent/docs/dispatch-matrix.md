@@ -709,9 +709,9 @@ with negations is not one element type, so either degrades the whole axis to the
 shape-only reading, which is what every clause answered before fz-kdt.107 step 3.
 An `[]`-only clause puts no head question: there is no cons cell to read.
 
-**The one-sided-filter law.** A list type is HOMOGENEOUS by construction —
-`ListSig` carries one element type for the whole list — so one head load is a
-one-sided test:
+**The one-sided-filter law.** A list type knows its first cell's type and
+the type every cell shares, and nothing about a second cell on its own — so one
+head load is a one-sided test:
 
 - EXACT ON REJECTION. A head outside the element question proves the whole value
   lies outside the surface. That is a real proof, and it is what makes disjoint

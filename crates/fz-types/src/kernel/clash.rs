@@ -511,6 +511,22 @@ impl Types {
         if old == new || !self.descr(&old).has_constructors() || !self.descr(&new).has_constructors() {
             return None;
         }
+        // A recursive type climbs along its spine, and a head kept apart there
+        // is a second channel the climb never closes: the walk sees the cells
+        // alone, and a recursive iterate is kept without heads, folded or not.
+        // So is an iterate that grew only in its heads. Any other type stops
+        // growing on its own and keeps its heads.
+        let recursive = self.carries_recursion(&old) || self.carries_recursion(&new);
+        let (old, flat) = (self.forget_list_heads(&old), self.forget_list_heads(&new));
+        self.fold_clash(old, flat)
+            .or_else(|| ((recursive || old == flat) && flat != new).then_some(flat))
+    }
+
+    fn carries_recursion(&self, ty: &Ty) -> bool {
+        self.is_recursive_member(ty) || !self.nested_members(ty).is_empty()
+    }
+
+    fn fold_clash(&mut self, old: Ty, new: Ty) -> Option<Ty> {
         if self.is_empty(&old) || self.is_empty(&new) || self.is_subtype(&new, &old) {
             return None;
         }
@@ -639,6 +655,7 @@ impl Types {
             for sig in &mut conj.pos {
                 if let Some(cons) = &mut sig.cons {
                     cons.elem = at(self, &[Head::List], 0, cons.elem);
+                    cons.head = cons.elem;
                     cons.last = at(self, &[Head::List], 1, cons.last);
                 }
             }

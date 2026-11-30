@@ -619,8 +619,16 @@ impl Types {
             for sig in conj.pos.iter_mut().chain(conj.neg.iter_mut()) {
                 if let Some(cons) = &mut sig.cons {
                     path.push(AddrStep::Elem);
-                    cons.elem = self.reference_remap_with(cons.elem, path, correlations, owner);
+                    let elem = self.reference_remap_with(cons.elem, path, correlations, owner);
                     path.pop();
+                    if cons.head == cons.elem {
+                        cons.head = elem;
+                    } else {
+                        path.push(AddrStep::Head);
+                        cons.head = self.reference_remap_with(cons.head, path, correlations, owner);
+                        path.pop();
+                    }
+                    cons.elem = elem;
                     path.push(AddrStep::Last);
                     cons.last = self.reference_remap_with(cons.last, path, correlations, owner);
                     path.pop();

@@ -87,7 +87,8 @@ Dropping empty clauses, absorbing the four DENOTATIONAL axes, carving the tuple
 axis, and reading a list clause from its denotation are not among the steps
 above, because they are shared rules (`types::axis`, `emptiness::list_denotation`)
 that `Types::intern` applies at the persistence boundary. A `ListSig` denotes
-`[]` plus lists over an element type, so `list(T) & not([])` and
+`[]` plus lists whose first cell lies in `head`, whose cells lie in `elem` and
+that end in `last` (the head is rendered only when it differs from `elem`), so `list(T) & not([])` and
 `non_empty_list(T)` are one thing. The boundary stores the clause that way for a
 ground clause, and for a var-bearing clause that needs no element arithmetic; a
 var-bearing clause that needs it is stored as it was built, because the meet the

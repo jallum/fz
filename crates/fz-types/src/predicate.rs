@@ -133,11 +133,10 @@ impl RuntimeTestAxis {
             Self::Ints | Self::Floats | Self::Opaques => AxisPrecision::Separating,
             // A list test decides empty-or-cons and, where the projection
             // could name the element type, the first element's own question.
-            // A list type is HOMOGENEOUS by construction (`ListSig` carries
-            // one element type for the whole list), so a head OUTSIDE the
-            // element question proves the value outside the surface -- exact
-            // on rejection -- while a head INSIDE it proves nothing about the
-            // tail the test never reads. So the axis separates exactly where
+            // A list type's cells all lie in one element type (`ListSig`'s
+            // `elem`), so a head OUTSIDE the element question proves the value
+            // outside the surface -- exact on rejection -- while a head INSIDE
+            // it proves nothing about the tail the test never reads. So the axis separates exactly where
             // two head questions are DISJOINT and erases wherever they are
             // not: `[:ok]` against `[int]` is a real separation, `[int]`
             // against `[int | :ok]` is one and the same question about a
@@ -676,9 +675,9 @@ impl RuntimeTypePredicate {
 /// The list shapes a test admits, plus the question a cons cell's HEAD is put.
 ///
 /// This is the list axis' answer to [`TupleShapes`], and its shape follows what
-/// the type lattice actually says about a list: `ListSig` carries ONE element
-/// type for the whole list, so a list type is HOMOGENEOUS by construction. That
-/// is what makes a single head load worth reading.
+/// the type lattice actually says about a list: every cell of a list type lies
+/// in one element type, so a list holds no cell outside it. That is what makes
+/// a single head load worth reading.
 ///
 /// `heads` holds one entry per list CLAUSE that admits a cons cell, which is
 /// what keeps the clauses correlated -- the same reason [`TupleShapes`] keeps
@@ -812,8 +811,9 @@ impl ListShapes {
     /// THE ONE-SIDED-FILTER LAW (fz-kdt.107 step 3; the rule this replaced was
     /// refuted by measurement, so read this one as written). A head load is
     ///
-    /// - EXACT ON REJECTION: a list type is homogeneous, so a head outside the
-    ///   element question proves the whole value lies outside the surface;
+    /// - EXACT ON REJECTION: every cell of a list type lies in its element type,
+    ///   so a head outside the element question proves the whole value lies
+    ///   outside the surface;
     /// - ERASING ON ACCEPTANCE: a head inside it proves nothing about the tail,
     ///   which no test reads.
     ///

@@ -161,7 +161,10 @@ Compiler2 owns the active contract path:
     `tl(xs)` is `Kernel.tl/1([int]) => [int]`. An argument typed `any` keeps the
     raise set at `ArgumentError`, because the guard makes the helpers total; a
     literal `hd([])` fits no clause and is a compile-time `spec/violation`.
-    Fixture `02108` pins the keys in its call-edge snapshot.
+    Fixture `02108` pins the keys in its call-edge snapshot. A list built from
+    items of different types keeps its first cell's type (`[1, :a]` has head
+    `int`), so `hd([1, :a])` is keyed on `int` where `tl` and later cells see
+    `int | atom`; fixtures `02290`-`02296` pin it on all three paths.
   - Admission, extern: an extern is a raw machine call with no clause tests
     (`FunctionContract::extern_wire` is set), so a column other than `any` must
     fit its instantiated parameter whole: `witness ⊆ param`. The judgement is on

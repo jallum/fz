@@ -51,6 +51,9 @@ pub enum AddrStep {
     Field(u16),
     /// Alternative `k` of a tuple union at the current address.
     Variant(u16),
+    /// The first cell of the list at the current address, when its type says
+    /// more of it than of the other cells.
+    Head,
     /// The element of the list at the current address.
     Elem,
     /// The terminator of the list at the current address.
@@ -138,6 +141,7 @@ pub(super) fn format_address(path: &[AddrStep]) -> String {
             (_, AddrStep::Field(j)) | (_, AddrStep::MapField(j)) => out.push_str(&format!("_{j}")),
             (_, AddrStep::Variant(k)) => out.push_str(&format!("_u{k}")),
             (_, AddrStep::VarSlot(k)) => out.push_str(&format!("_v{k}")),
+            (_, AddrStep::Head) => out.push_str("_h"),
             (_, AddrStep::Elem) => out.push_str("_e"),
             (_, AddrStep::Last) => out.push_str("_t"),
             (_, AddrStep::Payload) => out.push_str("_p"),
@@ -488,9 +492,14 @@ impl Types {
                     continue;
                 };
                 let elem = self.address_child(cons.elem, AddrStep::Elem, path, correlations, owner);
+                let head = if cons.head == cons.elem {
+                    elem
+                } else {
+                    self.address_child(cons.head, AddrStep::Head, path, correlations, owner)
+                };
                 let last = self.address_child(cons.last, AddrStep::Last, path, correlations, owner);
-                if elem != cons.elem || last != cons.last {
-                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons = Some(ConsSig { elem, last });
+                if head != cons.head || elem != cons.elem || last != cons.last {
+                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons = Some(ConsSig { head, elem, last });
                 }
             }
         }

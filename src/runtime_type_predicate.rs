@@ -363,8 +363,8 @@ fn list_shape_of(value: RuntimeAnyValue) -> Option<ListShape> {
 ///   same disjunction under the same cons guard, so this function and the
 ///   compiled code answer alike.
 /// - Under [`PositionScope::Full`] the reading is what the TYPE says rather
-///   than what a test can afford: a list clause is homogeneous by construction
-///   (`ListSig` carries one element type for the whole list), so lying inside
+///   than what a test can afford: every cell of a list clause lies in its one
+///   element type (`ListSig`'s `elem`), so lying inside
 ///   the surface means SOME ONE clause's element question admits EVERY element.
 ///   Each element is asked under `Full` in turn, so a list inside a list, or a
 ///   list inside a tuple position, walks too.

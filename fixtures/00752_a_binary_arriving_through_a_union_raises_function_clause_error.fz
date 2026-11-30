@@ -2,7 +2,7 @@
 # purpose: "A union argument that overlaps a function's @spec domain is accepted at compile time; the member outside the domain meets the callee's arm of last resort and aborts with FunctionClauseError"
 # expect: abort
 # oracle: self
-# oracle.stamp: 1986ab98c4e4618b
+# oracle.stamp: fc834f3f03c736c3
 #---
 defmodule M do
   @spec f(integer) :: integer
@@ -11,7 +11,7 @@ end
 
 defmodule Main do
   def main() do
-    [v | _] = ["x", 1]
+    v = Enum.at(["x", 1], 0)
     M.f(v)
   end
 end

@@ -137,6 +137,7 @@ pub(super) enum Mapper {
     ValueLane,
     StructuralSurface,
     RuntimeReading,
+    ForgetListHeads,
     WidenLiterals,
     EraseClosureIdentity,
     CanonicalClosureSurface,
@@ -584,7 +585,11 @@ impl Types {
             if self.is_empty(&elem) || self.is_empty(&last) {
                 continue;
             }
-            d.lists[at].pos[0].cons = Some(ConsSig { elem, last });
+            d.lists[at].pos[0].cons = Some(ConsSig {
+                head: cons.head,
+                elem,
+                last,
+            });
         }
         d
     }

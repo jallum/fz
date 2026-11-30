@@ -21,8 +21,14 @@ pub(crate) struct ListSig {
     pub cons: Option<ConsSig>,
 }
 
-/// Every non-empty list whose elements all lie in `elem` and whose
-/// terminator -- the value after its last cell -- lies in `last`.
+/// Every non-empty list whose first cell lies in `head`, whose cells all lie
+/// in `elem`, and whose terminator -- the value after its last cell -- lies in
+/// `last`. The first cell is a cell, so `head ⊆ elem`.
+///
+/// `head == elem` is the homogeneous list Elixir's `list_descr` describes, and
+/// is how every constructor spells a list that says nothing more about its
+/// first cell. A list that does -- `[1, "x"]` has head `int` and elements
+/// `int | binary` -- carries the narrower `head`.
 ///
 /// A proper list ends in `[]`, so `list(T)` is `last = []`. An improper list
 /// such as `[1 | 2]` ends in a value that is not a list. A non-empty list
@@ -33,6 +39,7 @@ pub(crate) struct ListSig {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct ConsSig {
+    pub head: Ty,
     pub elem: Ty,
     pub last: Ty,
 }
@@ -41,6 +48,13 @@ pub(crate) struct ConsSig {
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct ResourceSig {
     pub payload: Ty,
+}
+
+impl ConsSig {
+    /// A list whose first cell is no narrower than its cells.
+    pub(super) fn homogeneous(elem: Ty, last: Ty) -> Self {
+        Self { head: elem, elem, last }
+    }
 }
 
 impl ListSig {
@@ -54,14 +68,28 @@ impl ListSig {
     pub(super) fn possibly_empty(elem: Ty, last: Ty) -> Self {
         Self {
             empty: true,
-            cons: Some(ConsSig { elem, last }),
+            cons: Some(ConsSig::homogeneous(elem, last)),
         }
     }
 
     pub(super) fn non_empty(elem: Ty, last: Ty) -> Self {
         Self {
             empty: false,
-            cons: Some(ConsSig { elem, last }),
+            cons: Some(ConsSig::homogeneous(elem, last)),
+        }
+    }
+
+    pub(super) fn possibly_empty_headed(head: Ty, elem: Ty, last: Ty) -> Self {
+        Self {
+            empty: true,
+            cons: Some(ConsSig { head, elem, last }),
+        }
+    }
+
+    pub(super) fn non_empty_headed(head: Ty, elem: Ty, last: Ty) -> Self {
+        Self {
+            empty: false,
+            cons: Some(ConsSig { head, elem, last }),
         }
     }
 
@@ -331,9 +359,19 @@ impl MergeSig for ListSig {
         let cons = match (a.cons, b.cons) {
             (Some(a), Some(b)) => {
                 let elem = types.intersect(a.elem, b.elem);
+                let head = if a.head == a.elem && b.head == b.elem {
+                    elem
+                } else {
+                    let head = types.intersect(a.head, b.head);
+                    types.intersect(head, elem)
+                };
                 let last = types.intersect(a.last, b.last);
                 let last = types.terminator(last);
-                (!types.is_empty(&elem) && !types.is_empty(&last)).then_some(ConsSig { elem, last })
+                (!types.is_empty(&head) && !types.is_empty(&elem) && !types.is_empty(&last)).then_some(ConsSig {
+                    head,
+                    elem,
+                    last,
+                })
             }
             _ => None,
         };

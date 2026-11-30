@@ -208,6 +208,14 @@ impl Descr {
         Self::list_sig(ListSig::non_empty(elem, last))
     }
 
+    pub(super) fn list_headed(head: Ty, elem: Ty, last: Ty) -> Self {
+        Self::list_sig(ListSig::possibly_empty_headed(head, elem, last))
+    }
+
+    pub(super) fn non_empty_list_headed(head: Ty, elem: Ty, last: Ty) -> Self {
+        Self::list_sig(ListSig::non_empty_headed(head, elem, last))
+    }
+
     /// Every value that can end a list: everything but a non-empty list.
     pub(super) fn any_terminator() -> Self {
         let mut d = Self::any();

@@ -1,0 +1,12 @@
+#---
+# purpose: "A list literal [1, t] keeps its head's type int when a later cell is a binary, so hd of it passes where an integer is required"
+# oracle: self
+# oracle.stamp: 625cfd06f5148b55
+#---
+defmodule Main do
+  def arg(), do: Enum.at(["x", "y"], 0)
+  def f(t), do: [1, t | []]
+  def main(), do: IO.puts(Integer.to_string(hd(f(arg()))))
+end
+
+Main.main()

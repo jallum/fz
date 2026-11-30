@@ -1,7 +1,7 @@
 #---
 # purpose: "a field read v.a on a map or a struct answers the field, and on any other value raises BadMapError carrying the value"
 # oracle: self
-# oracle.stamp: 5a2c8197f9818b9e
+# oracle.stamp: d5be5d1cb37ccbac
 #---
 #
 # Each value is picked from a list head beside a map, so the compiler knows only
@@ -9,7 +9,7 @@
 defmodule Main do
   defstruct [:a]
 
-  def pick([head | _]), do: head
+  def pick(list), do: Enum.at(list, 0)
 
   def read(v), do: v.a
 

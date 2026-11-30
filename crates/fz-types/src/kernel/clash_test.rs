@@ -52,6 +52,24 @@ fn a_list_that_nests_itself_folds_at_the_element_that_grew() {
 }
 
 #[test]
+fn an_iterate_that_grew_only_in_its_heads_is_widened_to_its_cells() {
+    let mut t = Types::new();
+    let (int, atom) = (t.int(), t.atom());
+    let (binary, either) = (t.str_t(), t.union(int, atom));
+    let cells = t.union(either, binary);
+    let rest = t.list(cells);
+    let int_headed = t.cons(int, rest);
+    let atom_headed = t.cons(atom, rest);
+    let new = t.union(int_headed, atom_headed);
+    let widened = t.clash_fold(int_headed, new).expect("the heads alone grew");
+    assert_eq!(
+        t.forget_list_heads(&widened),
+        widened,
+        "a first cell kept apart is no second channel for the climb"
+    );
+}
+
+#[test]
 fn a_map_that_nests_itself_folds_at_the_field_that_grew() {
     let mut t = Types::new();
     let int = t.int();

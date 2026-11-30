@@ -557,7 +557,7 @@ pub(crate) fn project_subject(
         ProjectionKind::StructField(field) => types
             .value_at(&source, &KeyAt::Exact(MapKey::Atom(field.clone())))
             .unwrap_or_else(|| types.any()),
-        ProjectionKind::ListHead => types.list_element_type(&source),
+        ProjectionKind::ListHead => types.list_head_type(&source),
         ProjectionKind::ListTail => types.list_tail_type(&source),
         ProjectionKind::MapValue { key } => map_value_key(types, plan, roots, scope_pins, key)
             .and_then(|key| types.value_at(&source, &key))

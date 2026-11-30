@@ -9938,11 +9938,11 @@ fn compiler2_native_put_loop_over_a_proven_map_asks_no_kind_question() {
 #[test]
 fn compiler2_native_is_map_guard_of_an_unknown_value_reads_no_schema_id() {
     let source = "defmodule P do\n\
-         \x20 def pick([h | _]), do: h\n\
+         \x20 def pick([_, h | _]), do: h\n\
          \x20 def loop(m, 0), do: m\n\
          \x20 def loop(m, n), do: loop(Map.put(m, n, n), n - 1)\n\
          end\n\
-         def main(), do: P.loop(P.pick([%{a: 1}, 7, :x]), 10)\n";
+         def main(), do: P.loop(P.pick([0, %{a: 1}, 7, :x]), 10)\n";
     let clif = lowered_clif_of(source, "loop");
     let map_kind = "iconst.i64 2\n";
     let struct_kind = "iconst.i64 3\n";
@@ -13898,7 +13898,7 @@ def describe(value), do: Sizer.size(value)
 
 def main() do
   case [1..3, [1, 2, 3]] do
-    [a, b] -> describe(a) + describe(b)
+    [_, b] -> describe(b)
     _ -> 0
   end
 end
@@ -25920,7 +25920,7 @@ fn a_map_update_of_a_proven_map_loads_no_module_for_its_dead_failure_arm() {
     let unproven = Drive::source(
         "unproven_update.fz",
         "defmodule P do\n  def pick([h | _]), do: h\n  def put(m), do: %{m | a: 2}\nend\n\
-         def main(), do: P.put(P.pick([%{a: 1}, 7]))\n",
+         def main(), do: P.put(P.pick([if(System.argv() == [], do: %{a: 1}, else: 7)]))\n",
     )
     .settle();
     assert!(
@@ -25945,7 +25945,7 @@ fn a_field_read_and_an_index_read_define_the_exceptions_they_can_raise() {
     let program = |read: &str| {
         format!(
             "defmodule P do\n  def pick([h | _]), do: h\n  def read(v), do: {read}\nend\n\
-             def main(), do: P.read(P.pick([%{{a: 1}}, 7]))\n"
+             def main(), do: P.read(P.pick([if(System.argv() == [], do: %{{a: 1}}, else: 7)]))\n"
         )
     };
     let defined = |read: &str| defined_exceptions(&Drive::source("read_exceptions.fz", &program(read)).settle());

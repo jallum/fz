@@ -148,11 +148,12 @@ fn a_literal_blind_read_survives_every_step_into_the_value() {
 }
 
 /// A list's tail is a list of the same shape: what the recursion asks of its
-/// elements it asks of the tail's.
+/// elements it asks of the tail's, and it reads every cell.
 #[test]
 fn a_question_about_the_elements_of_a_tail_is_one_about_the_elements_of_the_list() {
     let shape = DispatchDemand::ListShape(Box::new(DispatchDemand::Whole));
-    assert_eq!(demand_at_path(&[DemandPathStep::ListTail], shape.clone()), shape);
+    let cells = DispatchDemand::ListCells(Box::new(DispatchDemand::Whole));
+    assert_eq!(demand_at_path(&[DemandPathStep::ListTail], shape.clone()), cells);
     assert_eq!(demand_within_step(&shape, &DemandPathStep::ListTail), &shape);
     assert_eq!(
         demand_within_step(&shape, &DemandPathStep::ListHead),

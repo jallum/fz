@@ -5960,11 +5960,14 @@ mod terminators {
         let consed = t.cons(atom, ints);
         let int_or_atom = t.union(int, atom);
         assert_eq!(
-            consed,
-            t.non_empty_list(int_or_atom),
-            "`[x | xs]` keeps every element and is never `[]`: {}",
+            t.list_element_type(&consed),
+            int_or_atom,
+            "`[x | xs]` keeps every element: {}",
             t.display(&consed)
         );
+        assert_eq!(t.list_head_type(&consed), atom, "and its first cell is `x`");
+        let non_empty = t.non_empty_list(int_or_atom);
+        assert!(t.is_subtype(&consed, &non_empty), "it is never `[]`");
     }
 
     /// A tail's own lists add their elements and their terminators: consing
@@ -5978,7 +5981,11 @@ mod terminators {
         let inner = t.cons(int, end);
         let outer = t.cons(atom, inner);
         let int_or_atom = t.union(int, atom);
-        assert_eq!(outer, t.cons(int_or_atom, end), "{}", t.display(&outer));
+        let homogeneous = t.cons(int_or_atom, end);
+        assert!(t.is_subtype(&outer, &homogeneous), "{}", t.display(&outer));
+        assert_eq!(t.list_element_type(&outer), int_or_atom);
+        assert_eq!(t.list_head_type(&outer), atom);
+        assert_eq!(t.list_terminator_type(&outer), end);
     }
 
     /// A list type whose tail is the type being defined or a binary ends in
