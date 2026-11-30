@@ -2277,10 +2277,11 @@ impl Types {
         if !self.has_list_shape(a) {
             return self.any();
         }
-        let elem = self.list_element_type(a);
-        let last = self.list_terminator_type(a);
-        let rest = self.cons(elem, last);
-        self.union(rest, last)
+        let cx = self.ctx();
+        let tails = cx.descr(a).lists.iter().fold(Descr::none(), |tails, clause| {
+            tails.union(cx, &list_clause_tails(cx, clause))
+        });
+        self.intern(tails)
     }
 
     pub fn has_list_shape(&self, a: &Ty) -> bool {
@@ -4960,9 +4961,49 @@ fn returned_values(returned: &DispatchDemand) -> Option<&DispatchDemand> {
     }
 }
 
+/// Removing one cell leaves either the terminator or more cells of the same signature.
+fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
+    Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
+}
+
+fn list_clause_tails(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+    let mut heads = Descr::any();
+    let mut tails = Descr::any();
+    for positive in &clause.pos {
+        let Some(cons) = positive.cons else {
+            return Descr::none();
+        };
+        heads = heads.intersect(cx.descr(&cons.elem));
+        tails = tails.intersect(&cell_tails(cx, cons));
+    }
+    let cuts: Vec<_> = clause
+        .neg
+        .iter()
+        .filter_map(|sig| sig.cons)
+        .map(|cons| (cx.descr(&cons.elem), cell_tails(cx, cons)))
+        .collect();
+    surviving_cell_tails(cx, &heads, tails, &cuts)
+}
+
+/// Heads outside a cut keep every tail. Heads inside it must escape through the tail.
+fn surviving_cell_tails(cx: TyCtx<'_>, heads: &Descr, tails: Descr, cuts: &[(&Descr, Descr)]) -> Descr {
+    if heads.is_empty(cx) || tails.is_empty(cx) {
+        return Descr::none();
+    }
+    let Some(((cut_heads, cut_tails), rest)) = cuts.split_first() else {
+        return tails;
+    };
+    if heads.is_disjoint(cx, cut_heads) || tails.is_disjoint(cx, cut_tails) {
+        return surviving_cell_tails(cx, heads, tails, rest);
+    }
+    let inside = surviving_cell_tails(cx, &heads.intersect(cut_heads), tails.diff(cut_tails), rest);
+    let outside = surviving_cell_tails(cx, &heads.diff(cut_heads), tails, rest);
+    outside.union(cx, &inside)
+}
+
 /// The element type of a descriptor whose list axis is one clause with one
 /// positive signature and an element: that element, already an id. Negatives
-/// do not narrow a list projection.
+/// do not narrow the element of an inhabited homogeneous list clause.
 fn sole_list_element(d: &Descr) -> Option<Ty> {
     let [conj] = d.lists.as_slice() else {
         return None;
