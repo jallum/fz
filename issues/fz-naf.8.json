@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:05:52Z",
+  "description": "Combine self and mutual cycles, empty and productive SCCs, deep shared and signed structures. Compare least solutions with finite unfoldings, check fold contains the iterate and converges, test binder renaming and cold/warm comparison orders. Reuse fz-9zq.28/.33/.43. Run representative compiler fixtures and the existing distiller; distinguish kernel guarantees from .368/.12 diagnostic reachability. Record baseline versus resulting cost and close the matrix only when all failed applicable cells are corrected and verified.",
+  "id": "fz-naf.8",
+  "labels": [],
+  "parent": "fz-naf",
+  "priority": 2,
+  "status": "open",
+  "title": "Compose type families in mutually recursive equations and verify compiler consumers",
+  "type": "task",
+  "updated_at": "2026-11-30T19:05:52Z"
+}
