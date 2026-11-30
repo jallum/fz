@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T02:12:07Z",
+  "description": "Owner: Elixir Parity. Proposed by Elixir Parity from the if-as-dispatch spike (page https://claude.ai/artifact/3Xh3fZC6N66V12P8V9XYji; prototype /Users/j5n/Workspace/fz-parity-shelf/sc8.355-proto/if_dispatch2.patch). Member of fz-fzm. Board duplicate search found none. Blocked by the guard-comparison ticket (fz-sc8.365) and the shared-body ticket (fz-sc8.366). This is the removal ticket for #1188's scaffolding if #1188 merges first.\nScope: fuse a comparison that feeds a branch into one test (Term::If did; the prototype takes 2 icmps); rewrite the six test programs that use 'if true' as an opaque join; fix the bitstring test's 'first dispatch' selection; make the blind-escape census count two-row if plans.\nEvidence: with gaps A and B open the prototype puts the distiller reads 28 over the ceiling and leaves 12 lib reds.\nDone when: LoweredTail::If and the analysis-only branch test are gone, no pin rises, and gates are green.",
+  "id": "fz-sc8.367",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "An if lowers through the decision matrix; LoweredTail::If and the if's analysis-only branch test are deleted",
+  "type": "task",
+  "updated_at": "2026-11-30T02:12:07Z"
+}
