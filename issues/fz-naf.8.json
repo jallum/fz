@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-naf.2"
+    "fz-naf.2",
+    "fz-naf.3"
   ],
   "blocks": [],
   "created": "2026-11-30T19:05:52Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Compose type families in mutually recursive equations and verify compiler consumers",
   "type": "task",
-  "updated_at": "2026-11-30T19:05:53Z"
+  "updated_at": "2026-11-30T19:05:54Z"
 }
