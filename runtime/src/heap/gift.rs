@@ -131,6 +131,12 @@ impl GiftSegment {
         usize::from(self.block.is_some())
     }
 
+    /// The capacity of the shared buffers the segment's BinRefs hold, read
+    /// off the segment's own chain, which ends in 0 until it is grafted.
+    pub fn binary_bytes(&self) -> usize {
+        off_heap::binary_capacity(self.offheap.head)
+    }
+
     /// The head of the segment's own off-heap chain, or 0 when the copy made
     /// no BinRef or resource stub.
     pub fn off_heap_head(&self) -> u64 {
@@ -199,14 +205,30 @@ impl Heap {
     /// blocks and its off-heap prefix is spliced ahead of this heap's young
     /// chain. The block's fill counts toward the next collection like any
     /// allocation, so a message that is dead by then is reclaimed by a minor
-    /// collection and one that is live is copied once.
+    /// collection and one that is live is copied once. The buffers the
+    /// segment's BinRefs hold count toward the binary budget, as the buffers
+    /// a process makes do, and a budget they reach leaves no room.
     pub fn graft(&mut self, mut segment: GiftSegment) {
         if let Some(block) = segment.block.take() {
             self.received_bytes += block.fill();
             self.park(block);
         }
-        self.off_heap_head = segment.offheap.splice_onto(self.off_heap_head);
-        segment.offheap = SegmentChain::EMPTY;
+        let chain = std::mem::replace(&mut segment.offheap, SegmentChain::EMPTY);
+        let received = off_heap::binary_capacity(chain.head);
+        if received > 0 {
+            self.record_binary_made(received);
+        }
+        self.off_heap_head = chain.splice_onto(self.off_heap_head);
+    }
+
+    /// Count `capacity` bytes of shared buffer that a message copy took a
+    /// BinRef on. A copy into an open gift window is counted by the heap that
+    /// grafts the segment; with no window the copy is into the receiving heap
+    /// itself and the budget counts it at once.
+    pub(crate) fn record_binary_received(&mut self, capacity: usize) {
+        if self.gift.is_none() {
+            self.record_binary_made(capacity);
+        }
     }
 
     /// Whether `begin_gift` has set the tip aside and `end_gift` has not yet cut

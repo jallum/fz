@@ -1,4 +1,4 @@
-//! The off-heap binary bytes a heap has made, and the point at which they make
+//! The off-heap binary bytes a heap has made or received, and the point at which they make
 //! a collection due.
 //!
 //! A shared binary's bytes live outside the heap; the heap holds a 32-byte
@@ -35,7 +35,7 @@ impl BinaryBudget {
         }
     }
 
-    /// The capacity of a shared binary's buffer made since the last
+    /// The capacity of a shared binary's buffer made or received since the last
     /// collection. An in-place append makes no buffer and records nothing.
     pub fn record_made(&mut self, capacity: usize) {
         self.young_binary_bytes += capacity;

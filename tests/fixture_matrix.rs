@@ -316,6 +316,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields,
         ),
         (
+            "a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path",
+            a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path,
+        ),
+        (
             "a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build",
             a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build,
         ),
@@ -4211,6 +4215,10 @@ struct GcEvent {
     generation: String,
     copied_bytes: usize,
     open_holes: usize,
+    young_bytes: usize,
+    young_budget: usize,
+    young_binary_bytes: usize,
+    binary_budget: usize,
 }
 
 /// Every collection the fixture reports on `path`, in emission order.
@@ -4224,6 +4232,10 @@ fn gc_events_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, label: 
             generation: json_str_field(line, "generation").unwrap_or_else(|| panic!("gc event missing generation")),
             copied_bytes: required_json_u64_field(line, "copied_bytes", "gc event"),
             open_holes: required_json_u64_field(line, "open_holes", "gc event"),
+            young_bytes: required_json_u64_field(line, "young_bytes", "gc event"),
+            young_budget: required_json_u64_field(line, "young_budget", "gc event"),
+            young_binary_bytes: required_json_u64_field(line, "young_binary_bytes", "gc event"),
+            binary_budget: required_json_u64_field(line, "binary_budget", "gc event"),
         })
         .collect()
 }
@@ -4388,6 +4400,35 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
         events.is_empty(),
         "interp: no yield mid-run and no parent collection, so nothing is collected"
     );
+}
+
+/// Fixture 02131's consumer (pid 2) receives 100 messages of 65536 bytes each,
+/// one at a time, and drops every binary. Each message's heap footprint is a
+/// few hundred bytes, far under the young budget, so only the binary bytes the
+/// messages bring can make a collection due: every 4 messages the received
+/// capacity reaches the 262144-byte budget, and the consumer collects at its
+/// next park. The 100th message ends the consumer, and an exit is not a
+/// collection, so it is collected 24 times.
+fn a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path() {
+    let fixture = FixtureCase::new(
+        "fixtures/02131_a_receiver_of_large_binaries_is_collected_by_the_binary_bytes_its_messages_bring.fz",
+    );
+    for (path, label) in RUNTIME_TELEMETRY_PATHS {
+        let events = gc_events_for_fixture(&fixture, path, label);
+        let consumer: Vec<&GcEvent> = events.iter().filter(|event| event.pid == 2).collect();
+        assert_eq!(consumer.len(), 24, "{label}: the consumer's collections");
+        for event in consumer {
+            assert_eq!(event.boundary, "park", "{label}: the consumer collects where it waits");
+            assert!(
+                event.young_bytes < event.young_budget,
+                "{label}: the heap's own bytes did not make this collection due: {event:?}"
+            );
+            assert!(
+                event.young_binary_bytes >= event.binary_budget,
+                "{label}: the received binary bytes made this collection due: {event:?}"
+            );
+        }
+    }
 }
 
 /// Fixture 01758 builds a list whose last cell has an open tail while the

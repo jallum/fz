@@ -72,7 +72,10 @@ quanta through a self tail call beside a second process.
   collection (`binary_budget.young_binary_bytes()`) have reached the bytes of
   binary buffers the heap still holds, at least 256 KiB (`BinaryBudget` in
   `runtime/src/heap/binary_budget.rs`), so the same compare answers the binary
-  rule: `Heap::record_binary_made` zeroes it as the budget is reached. In debug
+  rule: `Heap::record_binary_made` zeroes it as the budget is reached. A message copy
+  counts the capacity of each buffer it takes a BinRef on: `graft` reads the sum off the
+  segment's own off-heap chain (`GiftSegment::binary_bytes`) before splicing it, and a copy
+  straight into a heap records at once (`Heap::record_binary_received`). In debug
   builds `should_gc` asserts that the compare equals the formula it replaces,
   `young_bytes() >= collection_budget() || binary_budget.is_due()`. A process allocating a
   shared binary through `Process::alloc_bitstring`, `alloc_bitstring_with` or
