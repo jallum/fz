@@ -17,11 +17,15 @@
     {
       "text": "Use fz-9zq.61 as a workload: on Binary Handling’s pinned #1211 replay, capture the equation graph for a representative 01972 reopen and replay identical inputs before/after refinement. Compare class/handle equivalence, nodes reclassified and allocations. Separately measure compiler rounds and cluster size; changing these would indicate a semantic change. Treat 01860 as evidence for escape_all/5 only once the trace reaches it past continue/7 (.62). Keep Binary Handling’s widening/precision decision on .61 independent.",
       "timestamp": "2026-11-30T21:34:32Z"
+    },
+    {
+      "text": "01972 replay on 71de72135 plus #1245-47, FIFO with hash seed 1. Full and eager predecessor classifiers matched all 505 class/shape vectors. Shapes 1286 -\u003e 1250; allocation calls 14412 -\u003e 15861. Same 179 activation starts, 70 fold starts and 69 returned handles. Retain baseline on this workload. Distinguish this dense-ID candidate from a stable-block/lazy design. Evidence and reproduction attached.",
+      "timestamp": "2026-11-30T21:41:17Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Refine only equation classes affected by a changed successor partition",
   "type": "task",
-  "updated_at": "2026-11-30T21:34:32Z"
+  "updated_at": "2026-11-30T21:41:17Z"
 }
