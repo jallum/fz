@@ -1,0 +1,53 @@
+#---
+# purpose: a call that is still running while collections move the heap leaves every value its caller's continuation holds, of whatever kind, as it was: a value of unknown type, a float, an int read from a struct field, a binary, an int computed on the spot, and the list a builder is still filling
+# kind: run
+# oracle: self
+# oracle.stamp: 8287c35e14f63f61
+#---
+#
+# `hold` keeps five values alive across `churn`, which builds and drops a list
+# large enough to force collections. `deep` stacks the same call under several
+# non-tail frames, each holding a value of its own, so a collection meets
+# many frames at once. `build` fills a list one cell per call and collects at
+# its base, so the list under construction is live when the heap moves.
+defmodule Point do
+  defstruct count: 0
+end
+
+defmodule Main do
+  def churn(n), do: length(Enum.to_list(1..n))
+
+  def hold(any, x, p, name, n) do
+    f = x * 1.5
+    k = p.count + n
+    label = name <> "-" <> Integer.to_string(n)
+    total = churn(20000)
+    {any, f, k, label, n + 1, total}
+  end
+
+  def deep(0, any, x, p, name), do: hold(any, x, p, name, 0)
+
+  def deep(d, any, x, p, name) do
+    {a, f, k, l, n, t} = deep(d - 1, any, x, p, name)
+    churn(5000)
+    {a, f + d, k + d, l <> "!", n + d, t}
+  end
+
+  def build(0), do: [churn(3000)]
+  def build(n), do: [n | build(n - 1)]
+
+  def mixed(i), do: Enum.at([7, :seven, "seven", 7.5, {7}, [7, :x]], rem(i, 6))
+
+  def main() do
+    IO.inspect(hold(mixed(0), 2, %Point{count: 40}, "a", 2))
+    IO.inspect(hold(mixed(1), 3, %Point{count: 1}, "b", 5))
+    IO.inspect(hold(mixed(2), 4, %Point{count: 2}, "c", 7))
+    IO.inspect(hold(mixed(3), 5, %Point{count: 3}, "d", 9))
+    IO.inspect(hold(mixed(4), 6, %Point{count: 4}, "e", 11))
+    IO.inspect(hold(mixed(5), 7, %Point{count: 5}, "f", 13))
+    IO.inspect(deep(6, mixed(2), 2, %Point{count: 10}, "deep"))
+    IO.inspect(build(12))
+  end
+end
+
+Main.main()

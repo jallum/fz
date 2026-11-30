@@ -6,11 +6,11 @@ use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{Linkage, Module};
-use fz_runtime::any_value::AnyValueRefPacking;
 use fz_runtime::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, SlotLayout, TRUE_ATOM_ID, ValueKind,
     closure_addr_from_tagged, struct_size_for_payload,
 };
+use fz_runtime::any_value::{AnyValueRefPacking, ContinuationShape};
 use fz_runtime::bits::Bin;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
 use fz_runtime::ir_runtime::*;
@@ -1133,6 +1133,9 @@ enum Object {
         captures: usize,
         halt_kind: u16,
     },
+    Continuation {
+        shape: ContinuationShape,
+    },
 }
 
 struct ObjectCase {
@@ -1218,9 +1221,26 @@ fn closure_cases() -> Vec<ObjectCase> {
     for halt_kind in 1..=3 {
         cases.push(closure(3, ClosureDenotationId::user(70_000), 0, halt_kind));
     }
-    cases.push(closure(1, ClosureDenotationId::INTERNAL, 1, 0));
     cases.push(closure(4, ClosureDenotationId::user(0), 255, 2));
     cases
+}
+
+/// Continuation frames of every mix of refs, pairs and raw words, placed by the
+/// closure row and made by the heap's `alloc_continuation_slots`.
+fn continuation_cases() -> Vec<ObjectCase> {
+    [(1, 0, 0), (0, 0, 0), (1, 0, 3), (3, 2, 1), (1, 6, 0), (10, 5, 20)]
+        .into_iter()
+        .map(|(refs, pairs, raws)| ObjectCase {
+            name: format!("a continuation of {refs} refs, {pairs} pairs and {raws} raw words"),
+            object: Object::Continuation {
+                shape: ContinuationShape {
+                    words: refs + 2 * pairs + raws,
+                    refs,
+                    pairs,
+                },
+            },
+        })
+        .collect()
 }
 
 fn object_proofs(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectProof> {
@@ -1235,7 +1255,7 @@ fn object_proofs(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectProof> {
         },
         ObjectProof {
             symbol: "Heap::alloc_closure",
-            cases: closure_cases(),
+            cases: closure_cases().into_iter().chain(continuation_cases()).collect(),
         },
     ]
 }
@@ -1256,7 +1276,8 @@ fn compiled_size(object: Object, schemas: &SchemaRegistry) -> usize {
     match object {
         Object::Struct { schema } => SlotLayout::of(schemas.get(schema).value_field_count()).size(),
         Object::FlatMap { count } => fz_runtime::any_value::map_size_for_count(count),
-        Object::Closure { captures, .. } => fz_runtime::any_value::closure_size_for_count(captures),
+        Object::Closure { captures, .. } => fz_runtime::any_value::lambda_size_for_count(captures),
+        Object::Continuation { shape } => shape.size(),
     }
 }
 
@@ -1304,6 +1325,17 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
                 let code = fn_addr(body.jmod, id, body.b);
                 body.alloc_closure(denotation, arity, captures, halt_kind, code)
             }
+            Object::Continuation { shape } => {
+                let held = [
+                    (Held::Ref, shape.refs),
+                    (Held::Pair, shape.pairs),
+                    (Held::Raw, shape.words - shape.raw_start()),
+                ]
+                .into_iter()
+                .flat_map(|(held, count)| std::iter::repeat_n(held, count))
+                .collect();
+                place_cont_closure(&mut body, &FrameShape::new(held), id).reference
+            }
         };
         body.b.ins().return_(&[reference]);
         b.finalize(module.target_config());
@@ -1317,6 +1349,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
         Object::Struct { .. } => HeapAllocKind::Struct,
         Object::FlatMap { .. } => HeapAllocKind::Map,
         Object::Closure { .. } => HeapAllocKind::Closure,
+        Object::Continuation { .. } => HeapAllocKind::Continuation,
     };
     assert_eq!(allocation_site(&registered[0]).kind, expected_kind);
     assert_eq!(
@@ -1427,13 +1460,22 @@ fn place_in_runtime(object: Object, schemas: &SchemaRegistry, code: *const u8, p
                 .expect("a closure ref")
                 .raw_word()
         }
+        Object::Continuation { shape } => {
+            let bits = heap.alloc_continuation_slots(shape);
+            let address = closure_addr_from_tagged(bits).expect("a continuation address");
+            // SAFETY: the continuation's code word is its second word.
+            unsafe { (address.add(8) as *mut u64).write(code as u64) };
+            AnyValueRef::from_heap_object(ValueKind::CLOSURE, address)
+                .expect("a continuation ref")
+                .raw_word()
+        }
     }
 }
 
 fn defined_words(object: Object) -> usize {
     match object {
         Object::Struct { .. } | Object::FlatMap { .. } => 1,
-        Object::Closure { .. } => 2,
+        Object::Closure { .. } | Object::Continuation { .. } => 2,
     }
 }
 

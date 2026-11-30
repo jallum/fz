@@ -21,9 +21,10 @@ use super::stats::StubSite;
 use crate::any_value::{
     AnyValue, ListCons, ListLink, ListTail, ValueKind, bitstring_bit_len, bitstring_bytes_ptr,
     closure_addr_from_tagged, closure_arity, closure_capture_set, closure_capture_value, closure_capture_word_tag,
-    closure_captured_count, closure_fn_ptr, closure_halt_kind, closure_may_hold_heap, closure_size_for_count,
-    heap_object_word, list_addr_from_tagged, map_addr_from_tagged, map_node_child, map_node_child_count,
-    map_node_entry_count, map_slot, share_struct, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id,
+    closure_captured_count, closure_fn_ptr, closure_halt_kind, closure_is_continuation, closure_may_hold_heap,
+    heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_node_child,
+    map_node_child_count, map_node_entry_count, map_slot, share_struct, struct_field_kind_slot, struct_field_raw_slot,
+    struct_schema_id,
 };
 use crate::any_value::{AnyValueRef, AnyValueRefPacking, Stored};
 use crate::bits::{BINREF_BYTES, BinView, SharedBinHandle, alloc_binref, alloc_view, shared_bin_freeze};
@@ -149,8 +150,12 @@ impl CopyMeasure<'_> {
 
     /// A closure is its header and captures, and what its heap captures hold.
     fn closure(&mut self, sp: *mut u8) {
+        assert!(
+            !unsafe { closure_is_continuation(sp as *const u8) },
+            "a continuation frame is never part of a copied term"
+        );
         let count = unsafe { closure_captured_count(sp as *const u8) };
-        self.bytes += closure_size_for_count(count);
+        self.bytes += lambda_size_for_count(count);
         if !unsafe { closure_may_hold_heap(sp as *const u8) } {
             return;
         }
@@ -385,6 +390,10 @@ fn write_list_cell(dst_heap: &Heap, dp: *mut u8, head: AnyValue, link: ListLink)
 }
 
 fn deep_copy_strict_closure(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyValue {
+    assert!(
+        !unsafe { closure_is_continuation(sp as *const u8) },
+        "a continuation frame is never part of a copied term"
+    );
     let captured_count = unsafe { closure_captured_count(sp as *const u8) };
     let halt_kind = unsafe { closure_halt_kind(sp as *const u8) };
     let fn_ptr = unsafe { closure_fn_ptr(sp as *const u8) };

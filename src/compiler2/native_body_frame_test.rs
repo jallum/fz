@@ -9,6 +9,7 @@ use crate::compiler2::drive_harness::NativeProgramCapture;
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
 use crate::exec::runtime::{ExitRecord, ProcessExitCapture};
 use crate::telemetry::ConfiguredTelemetry;
+use fz_runtime::any_value::CONTINUATION_COUNT_MAX as COUNT_MAX;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -86,11 +87,11 @@ fn compile_and_run_here(name: &str, source: &str) -> FramedRun {
             _ => None,
         })
         .collect();
-    let frames = || program.bodies.iter().filter_map(|body| body.frame);
+    let frames = || program.bodies.iter().filter_map(|body| body.frame.as_ref());
     FramedRun {
         roots: frames()
             .filter(|frame| frame.role == FrameRole::Root)
-            .map(|frame| frame.slots)
+            .map(|frame| 1 + frame.lanes.len() as u32)
             .collect(),
         members: frames().filter(|frame| frame.role == FrameRole::Member).count(),
         refused: refused.borrow().clone(),
@@ -175,12 +176,13 @@ fn compiler2_a_frame_holds_each_live_value_once_however_many_names_the_body_give
     assert_eq!(run.refused, [], "a frame this size fits the header");
 }
 
-/// A frame placed one slot wider than the closure header counts is refused
+/// A frame placed one ref wider than the closure header counts is refused
 /// with every member that runs in it, and the report names its width; a frame
 /// exactly as wide as the header counts stays.
 #[test]
 fn compiler2_a_frame_wider_than_the_closure_header_counts_is_refused_with_its_members() {
-    let limit = u32::from(CLOSURE_FLAGS_CAPTURED_MASK);
+    // Refs are the lanes the header counts fewest of: six bits.
+    let limit = COUNT_MAX;
     let (too_wide, fits) = (FnId(1), FnId(10));
     let (wide_member, fitting_member) = (FnId(2), FnId(11));
     let site = Site {
@@ -200,8 +202,8 @@ fn compiler2_a_frame_wider_than_the_closure_header_counts_is_refused_with_its_me
         held: HashMap::default(),
     };
     let mut layout = FrameLayout::default();
-    layout.root_slots.insert(too_wide, limit + 1);
-    layout.root_slots.insert(fits, limit);
+    layout.root_lanes.insert(too_wide, vec![FrameLane::Ref; limit]);
+    layout.root_lanes.insert(fits, vec![FrameLane::Ref; limit - 1]);
     for (fn_id, root) in [
         (too_wide, too_wide),
         (wide_member, too_wide),
@@ -219,7 +221,7 @@ fn compiler2_a_frame_wider_than_the_closure_header_counts_is_refused_with_its_me
         refused,
         [RefusedFrame {
             root: too_wide,
-            slots: limit + 1
+            slots: limit as u32 + 1
         }]
     );
     let mut kept: Vec<FnId> = layout.frames.keys().copied().collect();
@@ -231,7 +233,7 @@ fn compiler2_a_frame_wider_than_the_closure_header_counts_is_refused_with_its_me
         "the refused chain's member no longer joins a frame"
     );
     assert_eq!(layout.joins[0].member, fitting_member);
-    assert_eq!(layout.root_slots.keys().copied().collect::<Vec<_>>(), [fits]);
+    assert_eq!(layout.root_lanes.keys().copied().collect::<Vec<_>>(), [fits]);
 }
 
 /// `clauses` clauses of one function, each a distinct four-byte literal then a

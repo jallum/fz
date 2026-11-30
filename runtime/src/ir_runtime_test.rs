@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefPacking, EMPTY_LIST_BITS, SlotLayout, ValueKind, closure_size_for_count,
-    heap_object_word, list_addr_from_tagged, map_count, map_entry, struct_is_shared,
+    AnyValue, AnyValueRef, AnyValueRefPacking, EMPTY_LIST_BITS, SlotLayout, ValueKind, heap_object_word,
+    lambda_size_for_count, list_addr_from_tagged, map_count, map_entry, struct_is_shared,
 };
 use crate::bits::{BINVIEW_BYTES, Bin};
 use crate::exec_ctx::Argv;
@@ -545,7 +545,7 @@ fn yield_mid_flight_report_stashes_runnable_closure() {
         assert_eq!(process.yield_reasons, YIELD_REASON_REDUCTIONS);
         assert_eq!(
             process.counters.max_yield_continuation_bytes,
-            closure_size_for_count(0) as u64
+            lambda_size_for_count(0) as u64
         );
         assert!(process.counters.min_yield_continuation_margin_after_bytes > 0);
     });
@@ -2063,21 +2063,26 @@ fn fz_heap_room_parks_a_huge_object_alone() {
     });
 }
 
-/// A body frame of `slots` capture slots, its first slot holding `value`, and
-/// the reference word that names it.
+/// A body frame of `slots` raw words, its first holding `value`, and the
+/// reference word that names it.
 fn body_frame_holding(process: &mut Process, slots: usize, value: i64) -> u64 {
-    let bits = process.heap.alloc_continuation_slots(1, slots);
+    let shape = crate::any_value::ContinuationShape {
+        words: slots,
+        refs: 0,
+        pairs: 0,
+    };
+    let bits = process.heap.alloc_continuation_slots(shape);
     let address = closure_addr_from_tagged(bits).expect("frame address");
     let frame = AnyValueRef::from_heap_object(ValueKind::CLOSURE, address)
         .expect("frame ref")
         .raw_word();
-    unsafe { crate::any_value::closure_capture_set(address, 1, AnyValue::int(value)) };
+    unsafe { crate::any_value::continuation_word_slot(address, 0).write(value as u64) };
     frame
 }
 
 fn first_capture(frame: u64) -> i64 {
     let address = closure_addr_from_ref_word(frame, "test frame");
-    unsafe { crate::any_value::closure_capture_value(address, 1) }.raw() as i64
+    unsafe { crate::any_value::continuation_word_slot(address, 0).read() as i64 }
 }
 
 /// Compiled code writes a frame where it is when the age test, read through

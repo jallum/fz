@@ -23,7 +23,7 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::any_value::{AnyValue, AnyValueRef};
+use crate::any_value::{AnyValue, AnyValueRef, ContinuationEdge};
 use crate::delivery::DeliveryCell;
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::HandlerStack;
@@ -319,8 +319,10 @@ impl<T: Roots + ?Sized> Roots for ProcessRoots<'_, T> {
         if let Some(closure) = self.delivered {
             closure.forward(forwarder);
         }
-        self.handlers
-            .for_each_capture(|slot, kind| unsafe { forwarder.forward_slot(slot, kind) });
+        self.handlers.for_each_edge(|edge| match edge {
+            ContinuationEdge::Ref(slot) => unsafe { forwarder.forward_ref_word(slot) },
+            ContinuationEdge::Pair(slot, kind) => unsafe { forwarder.forward_slot(slot, kind) },
+        });
         if let Some(stored) = self.exit_reason {
             let kind = ValueKind::new(stored.kind as u8).expect("an exit reason is a value");
             unsafe { forwarder.forward_slot(&mut stored.word, kind) };

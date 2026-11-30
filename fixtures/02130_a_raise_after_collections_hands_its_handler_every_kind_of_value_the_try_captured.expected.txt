@@ -1,0 +1,6 @@
+{:rescued, 7, 3.0, 42, "a-2", 3, "boom"}
+{:thrown, :seven, 4.5, 6, "b-5", 6, {:thrown, 3.5, "three"}}
+{:exited, "seven", 6.0, 9, "c-7", 8, {:gone, [1, 2, 3]}}
+{:rescued, 7.5, 7.5, 12, "d-9", 10, "boom"}
+{:thrown, {7}, 9.0, 15, "e-11", 12, {:thrown, 3.5, "three"}}
+{:exited, [7, :x], 10.5, 18, "f-13", 14, {:gone, [1, 2, 3]}}

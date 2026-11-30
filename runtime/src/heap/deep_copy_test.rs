@@ -5,7 +5,7 @@
 use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, ListCons, ListLink, ListTail, Stored, ValueKind,
-    closure_addr_from_tagged, closure_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_size_for_count,
+    closure_addr_from_tagged, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_size_for_count,
     struct_size_for_payload,
 };
 use crate::bits::{BINREF_BYTES, BINVIEW_BYTES, SharedBinHandle, alloc_buffer_view};
@@ -202,7 +202,7 @@ fn a_closure_measures_itself_and_what_it_captures() {
     );
     let closure = heap_ref(ValueKind::CLOSURE, closure_addr_from_tagged(bits).expect("closure"));
     let bytes = measured_equals_copied(&mut sender, &[closure]);
-    assert_eq!(bytes, closure_size_for_count(2) + 4 * CELL);
+    assert_eq!(bytes, lambda_size_for_count(2) + 4 * CELL);
 }
 
 /// A closure of `captures`, on `heap`, as a ref.
@@ -227,7 +227,7 @@ fn a_closure_of_inline_captures_measures_only_itself() {
     let closure = closure_of(&mut sender, &captures);
     assert_eq!(
         measured_equals_copied(&mut sender, &[closure]),
-        closure_size_for_count(19)
+        lambda_size_for_count(19)
     );
 }
 
@@ -244,7 +244,7 @@ fn a_heap_capture_is_measured_at_any_position() {
         let closure = closure_of(&mut sender, &captures);
         assert_eq!(
             measured_equals_copied(&mut sender, &[closure]),
-            closure_size_for_count(17) + 3 * CELL,
+            lambda_size_for_count(17) + 3 * CELL,
             "a list captured at position {position}"
         );
     }

@@ -1,7 +1,7 @@
 //! CodegenEnv (immutable per-module ctx) and CodegenCache (per-fn caches).
 
 use super::*;
-use crate::compiler2::NativeBody;
+use crate::compiler2::{NativeBody, NativeEntryAbi};
 use crate::fast_hash::{HashMap, HashSet, IndexMap};
 use crate::fz_ir::{BlockId, ExternId, FnId, Module, Var};
 use cranelift_codegen::ir::{self};
@@ -65,6 +65,58 @@ impl CodegenEnv<'_> {
         self.surface.body(codegen_id).native_body
     }
 
+    /// How the frame body `codegen_id` resumes in holds its slots: slot 0 is
+    /// the outer continuation, then the stored pairs the runtime delivers (a
+    /// receive's outcome and a handler's raise), then the captures as their
+    /// entry params take them. A body frame holds the lanes it was placed with.
+    pub(super) fn resume_frame_shape(&self, codegen_id: u32) -> FrameShape {
+        let body = self.body_native(codegen_id);
+        if let Some(frame) = &body.frame {
+            return FrameShape::of_body_frame(frame);
+        }
+        let reprs = &self.param_reprs[codegen_id as usize];
+        let (extras, arguments) = match body.entry_abi {
+            NativeEntryAbi::Continuation { extra_params } => (extra_params, 0),
+            NativeEntryAbi::RuntimeResume { arguments } => (0, arguments),
+            NativeEntryAbi::Direct | NativeEntryAbi::Machine => {
+                panic!("body {codegen_id} is not a continuation and has no frame")
+            }
+        };
+        let delivered = std::iter::repeat_n(Held::Pair, arguments);
+        let captured = reprs[extras + arguments..].iter().copied().map(Held::of_repr);
+        FrameShape::new(std::iter::once(Held::Ref).chain(delivered).chain(captured).collect())
+    }
+
+    /// The reprs a continuation's captures take, after the values its entry
+    /// receives and the ones the runtime delivers. A body no code resumes (a
+    /// handler or outcome that diverges, entered `Direct`) has none: its
+    /// captures are held as refs.
+    pub(super) fn continuation_capture_reprs(&self, codegen_id: u32) -> &[ArgRepr] {
+        let lead = match self.body_native(codegen_id).entry_abi {
+            NativeEntryAbi::Continuation { extra_params } => extra_params,
+            NativeEntryAbi::RuntimeResume { arguments } => arguments,
+            NativeEntryAbi::Direct | NativeEntryAbi::Machine => return &[],
+        };
+        &self.param_reprs[codegen_id as usize][lead..]
+    }
+
+    /// The number of stored values the runtime delivers into the frame of
+    /// continuation `codegen_id`.
+    pub(super) fn runtime_resume_arguments(&self, codegen_id: u32) -> usize {
+        match self.body_native(codegen_id).entry_abi {
+            NativeEntryAbi::RuntimeResume { arguments } => arguments,
+            _ => 0,
+        }
+    }
+
+    /// The frame image a `try` pushes for its handler `codegen_id` capturing
+    /// `captures` values: the handler's frame before a raise delivers its
+    /// stored pairs, so only the outer continuation and the captures.
+    pub(super) fn handler_image_shape(&self, codegen_id: u32, captures: usize) -> FrameShape {
+        let reprs = self.continuation_capture_reprs(codegen_id);
+        FrameShape::resume((0..captures).map(|i| reprs.get(i).copied().unwrap_or(ArgRepr::ValueRef)))
+    }
+
     pub(super) fn active_native_body(&self) -> &NativeBody {
         self.body_native(self.active_spec_id)
     }
@@ -115,6 +167,8 @@ pub(crate) struct CodegenCache {
     /// A continuation's own descriptor, which is the body frame it runs in
     /// when it runs in one.
     pub(super) own_continuation: Option<ir::Value>,
+    /// How that body frame holds its slots.
+    pub(super) frame_shape: Option<std::rc::Rc<FrameShape>>,
     /// The block a tail call to the function itself jumps to, when the
     /// function has one.
     pub(super) loop_head: Option<ir::Block>,

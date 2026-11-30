@@ -6973,7 +6973,7 @@ fn compiler2_native_program_resume_payload_shape_is_schedule_independent() {
             .filter_map(|body| match body.origin {
                 NativeBodyOrigin::Continuation { owner, .. } if qsort_owners.contains(&owner) => match body.entry_abi {
                     NativeEntryAbi::Continuation { extra_params } => Some(extra_params),
-                    NativeEntryAbi::Direct | NativeEntryAbi::Machine => None,
+                    NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::RuntimeResume { .. } => None,
                 },
                 _ => None,
             })
@@ -7046,7 +7046,7 @@ fn compiler2_native_program_resume_shape_distinguishes_destination_passing_from_
             .filter_map(|body| match body.origin {
                 NativeBodyOrigin::Continuation { owner, .. } if qsort_owners.contains(&owner) => match body.entry_abi {
                     NativeEntryAbi::Continuation { extra_params } => Some(extra_params),
-                    NativeEntryAbi::Direct | NativeEntryAbi::Machine => None,
+                    NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::RuntimeResume { .. } => None,
                 },
                 _ => None,
             })

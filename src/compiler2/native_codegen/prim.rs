@@ -22,7 +22,7 @@ use crate::ast::BitType;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{
     BinOp, BitFieldIr, BitMatchField, BitSizeIr, BlockId, Const, ExternArg, ExternDecl, ExternId, ExternMarshalSite,
-    ExternTy, FieldSizeIr, FnId, FrameLane, ModuleAtoms, OpenSlot, Prim, UnOp, Var,
+    ExternTy, FieldSizeIr, FnId, ModuleAtoms, OpenSlot, Prim, UnOp, Var,
 };
 use crate::runtime_type_predicate::{CallableShapes, Listing, RuntimeTypePredicate};
 use crate::types::ValueLane;
@@ -1528,7 +1528,8 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         )),
         Prim::FrameLoad { frame, slot, lane } => {
             let frame = frame_word(var_env, *frame);
-            Ok(LowerOut::Strict(body.frame_load(frame, *slot, *lane)))
+            let shape = active_frame_shape(body);
+            Ok(LowerOut::Strict(body.frame_load(frame, &shape, *slot, *lane)))
         }
         Prim::FrameStore {
             frame,
@@ -1538,12 +1539,14 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         } => {
             let frame = frame_word(var_env, *frame);
             let capture = closure_capture_for_var_as(body, var_env, value.0, lane_repr(*lane));
-            let frame = body.frame_store(frame, frame_width(env), *slot, capture);
+            let shape = active_frame_shape(body);
+            let frame = body.frame_store(frame, &shape, *slot, capture);
             Ok(LowerOut::ValueRef(frame))
         }
         Prim::FrameClear { frame, slot } => {
             let frame = frame_word(var_env, *frame);
-            let frame = body.frame_clear(frame, frame_width(env), *slot);
+            let shape = active_frame_shape(body);
+            let frame = body.frame_clear(frame, &shape, *slot);
             Ok(LowerOut::ValueRef(frame))
         }
     }
@@ -1556,23 +1559,11 @@ fn frame_word(var_env: &HashMap<u32, CodegenValue>, frame: Var) -> ir::Value {
     }
 }
 
-fn frame_width(env: &CodegenEnv<'_>) -> u32 {
-    env.active_native_body()
-        .frame
-        .as_ref()
+fn active_frame_shape<M: cranelift_module::Module>(body: &CodegenFn<'_, '_, M>) -> std::rc::Rc<FrameShape> {
+    body.cache
+        .frame_shape
+        .clone()
         .expect("a body that touches a frame runs in one")
-        .slots
-}
-
-fn lane_repr(lane: FrameLane) -> ArgRepr {
-    match lane {
-        FrameLane::Ref => ArgRepr::ValueRef,
-        FrameLane::Int => ArgRepr::RawInt,
-        FrameLane::Float => ArgRepr::RawF64,
-        FrameLane::Atom => ArgRepr::RawAtom,
-        FrameLane::Stored => ArgRepr::Stored,
-        FrameLane::Destination => ArgRepr::Destination,
-    }
 }
 
 /// The captured value's kind byte makes every lexical slot self-describing.
@@ -1584,11 +1575,9 @@ fn lower_closure_capture<M: cranelift_module::Module>(
 ) -> Result<LowerOut, CodegenError> {
     let value = *var_env.get(&closure.0).expect("closure capture subject");
     let closure_ref = body.value_as_any_ref(value);
-    Ok(LowerOut::ValueRef(body.closure_capture_ref_at(
-        closure_ref,
-        index as usize,
-        CaptureCount::InHeader,
-    )))
+    Ok(LowerOut::ValueRef(
+        body.closure_capture_ref_at(closure_ref, index as usize),
+    ))
 }
 
 /// Lower a `RuntimeTypeTest` prim.
@@ -1764,11 +1753,9 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
 
     fn closure_capture(&mut self, value: CodegenValue, index: usize) -> Result<CodegenValue, CodegenError> {
         let closure_ref = self.body.value_as_any_ref(value);
-        Ok(CodegenValue::AnyRef(self.body.closure_capture_ref_at(
-            closure_ref,
-            index,
-            CaptureCount::InHeader,
-        )))
+        Ok(CodegenValue::AnyRef(
+            self.body.closure_capture_ref_at(closure_ref, index),
+        ))
     }
 
     fn callable_constructions(&mut self, callables: &CallableShapes) -> Result<Vec<ConstructionTest>, CodegenError> {

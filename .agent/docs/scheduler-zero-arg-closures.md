@@ -434,16 +434,27 @@ The placement is `emit_place` (`native_codegen/place.rs`), the one inline bump:
 
 ```text
 top, end = heap.bump_top, heap.block_end           one paired load
-heap.bump_top = top + closure_size_for_count(n)    the claim, before the compare
+heap.bump_top = top + frame size                   the claim, before the compare
 if heap.bump_top > end:                            tip block full (cold)
   heap.bump_top = top                              the claim is put back
   top = fz_heap_room(process, size)                the runtime climbs or parks; writes nothing
 placed:                                            both paths join
   the allocation site's counter += 1
 [top+0..16] = head image                          header, code address: ldr q; str q
-[top+16+8*i]        = raw word of capture i        (capture 0 is the outer cont)
-[top+16+8*n+i]      = kind byte of capture i
+[top+16 ...]        = ref words, then stored pairs, then raw words
 ```
+
+A continuation frame stores no kind bytes. Each slot is held as the code that
+builds and resumes it holds the value (`native_codegen/frame_shape.rs`,
+`FrameShape`): a value held as a ref (`ValueRef`) is a whole ref word; a
+value held as a word and a kind (`Stored`, and a destination) is a pair, the
+word and then its kind as a full word; an int, float or atom the code holds
+bare is a raw word. The words are laid out by class in that order, each class
+keeping the order the code names its slots, so the frame's header counts
+`refs` and `pairs` (6 bits each, in the arity field) and its word count, and
+nothing else. Slot 0, the outer continuation, is the first ref. A shape the
+header cannot count (64 refs or pairs, or 8192 words) is a builder's defect for
+a frame and a refusal for a shared body frame.
 
 The yield closure of an exhausted budget is placed the same way. The header
 and code address are written by `emit_closure` (`native_codegen/inline_object.rs`),
@@ -457,44 +468,40 @@ offsets, and a heap test pins them against the real fields. Because the placemen
 counts its own allocation after the join, `System.alloc_stats()` reports every
 continuation in its own `continuation_allocs` / `continuation_bytes` row (the
 total includes it); the `closure` rows count only closures a program makes. The
-stats map holds 34 entries, past `MAP_FLAT_MAX` (32). A ref capture's raw word is the payload of
-its ref word; an int, float, pid or reference ref names a slot, so its raw word
-is read through the ref. A capture does not mark a list shared: whether a cell a
+stats map holds 34 entries, past `MAP_FLAT_MAX` (32). A capture does not mark a list shared: whether a cell a
 continuation holds may be rewritten in place is the compiler's call-site
 ownership decision, and an argument that a retained alias may reach is published
 before the call.
 
-Captures are read by inline loads (`closure_capture_ref`, `closure_capture_i64`,
-`closure_capture_f64`, `closure_capture_atom`, `closure_code_ref`), and a
+Slots are read by inline loads (`load_slot`: one load for a ref or raw word,
+two for a pair, converted to the representation the code wants), and a
 continuation is delivered with `return_call` / `return_call_indirect`, so a chain
 of pending continuations lives on the heap rather than the native stack.
 
-A frame holds its raw capture slots, then one kind byte per capture, so a read
-needs the capture count to find a kind byte, and the release needs it for the
-frame's end. A continuation function is compiled for one frame shape: its
-capture reads and `release_resumed_frame` use the compile-time count
-(`CaptureCount::Compiled`), and the frame's end is its address plus the constant
-`closure_size_for_count(count)`. A read that does not know the shape (a closure
-body reading its own captures, a body-frame slot, a callable-boundary shim)
-takes the count from the frame's header (`CaptureCount::InHeader`); so does a
-continuation that runs in a shared body frame, whose width is the chain's.
+A continuation function is compiled for one frame shape, so every slot's offset
+and the frame's size are constants of the code: a read takes no count from the
+frame's header, and the frame's end is its address plus the shape's size. The
+collector alone reads the header: it follows the `refs` ref words as it follows
+a root, each of the `pairs` as a word under its kind word, and never reads a raw
+word. The runtime builds frames of the same layout (`ContinuationShape`) for a
+receive's clause, after and arrival bodies and for the handler a raise delivers:
+an argument the runtime delivers is a pair, a capture keeps the class it had.
 
 A continuation is resumed at most once (the rule is written on
-`fz_ir::Cont`). At entry a continuation function reads every capture and its
+`fz_ir::Cont`). At entry a continuation function reads every slot and its
 outer continuation into registers, then `release_resumed_frame` gives the frame
-back: when the frame ends at `heap.bump_top` and no `ValueRef` capture is
-scalar-kinded (kinds 0xA..=0xE name their raw slot inside the frame), `bump_top`
-returns to the frame's start. The end-at-`bump_top` test is block-relative
+back when it ends at `heap.bump_top`: `bump_top` returns to the frame's start.
+No ref names a slot of a frame (a ref word is held whole, and a pair or raw word
+read as a ref is boxed), so a frame is dead once its slots are read. The
+end-at-`bump_top` test is block-relative
 without an extra compare because no heap block's end is another block's start
 (every span carries slack past its capacity, `heap/arena.rs`). The site's count keeps
-the allocation; a frame under a newer object, or a pinned one, stays until the
+the allocation; a frame under a newer object stays until the
 next collection. The mid-flight yield continuation body releases its frame the
 same way before it calls the callee. The back-edge yield stores a raw int, float
-or atom straight into the frame's raw slot, and the body reads that slot raw, so
-only its `ValueRef` and `HeapRef` slots count as ref slots; a frame of raw
-captures is the newest object at resume and is given back. Only a capture whose
-type is an integer, a float or an atom is raw (`AbiValueRepr::for_ty`); an `any`
-or `int | float` capture is a `ValueRef`.
+or atom straight into the frame's raw word, and the body reads that word bare.
+Only a capture whose type is an integer, a float or an atom is raw
+(`AbiValueRepr::for_ty`); an `any` or `int | float` capture is a `ValueRef`.
 
 ### Shared body frames
 
@@ -506,7 +513,7 @@ a chain when it is built at exactly one site, by another continuation of the
 chain, nothing else enters it (a direct call, closure, protocol, `try` handler
 or `receive` does), and at least `MIN_CHAIN` (16) continuations precede it.
 The chain's root is built with a slot for every value the chain holds
-(`BodyFrame { role: Root, slots }`); each member (`role: Member`) is handed the
+(`BodyFrame { role: Root, lanes }`); each member (`role: Member`) is handed the
 frame itself: its builder writes the values new at the site with
 `Prim::FrameStore`, clears the boxed slots whose values die there
 (`Prim::FrameClear`), points the frame's code at the member
@@ -521,13 +528,12 @@ stored again and a root's slots grow with the values the body makes, not with
 the square of its calls (two hundred closures called in one body take 370
 slots).
 
-A frame's slot count is the capture count of its root's closure header, which
-holds 13 bits (`CLOSURE_FLAGS_CAPTURED_MASK`, 8191). A root placed wider than that is
+A frame's counts are those of its root's closure header: at most 63 refs, 63
+pairs and 8191 words (`ContinuationShape::fits`). A root placed wider than that is
 refused after placement: it and its members get no frame, the chain keeps a
 continuation per call, and `[fz, compiler2, native_program, frame_refused]`
-reports the root and its slot count. Every closure header takes its count
-through `closure_captured_field`, which refuses a count past the field in every
-build, so a header never states a count other than the one it was given.
+reports the root and its slot count. A header never states counts other than
+the ones it was given: `ContinuationShape::header_word` refuses a shape past them.
 
 A body frame is never released at a resume: later members still read it, so the
 entry harness skips `release_resumed_frame` (the pop, and the poison under
@@ -544,12 +550,11 @@ the tip, and the store goes to the copy, which the rest of the step uses. A youn
 frame outside the tip (one too large for the tip is parked alone in a young block)
 is written where it is. `Heap::old_targets_copied` counts the copies of old frames
 and the `process_exited` event reports it as `old_targets_copied`. A clear overwrites
-a dead boxed slot with the nil atom so the frame does not keep the value
-reachable; a slot whose kind is scalar is left whole, because a live ref to a
-scalar names its own slot.
+a dead slot with nil in the form the slot holds a value, so the frame does not
+keep the value reachable and every slot always holds a value the collector reads.
 
 The `poison_dead_frames` cargo feature builds a compiler that poisons a
-releasable frame (null code pointer, kind bytes 0xB, raw words
+releasable frame (null code pointer, every slot word
 `0xDEAD000000000008`) instead of giving it back, and
 `FZ_POISON_LATE_OUTER_READ` makes it read the outer continuation after the
 release. `cargo test --features poison_dead_frames --test poison_dead_frames`
@@ -558,17 +563,6 @@ the late read fails. CI runs that command as its own pull-request step
 (`.github/workflows/ci.yml`); the workspace step and the coverage run do not
 pass `--all-features`, because the feature replaces the pop with poison and so
 changes the heap pins of every other test. The local gate does not run it.
-
-A resumed frame is popped only when no ref capture still names one of its slots:
-a ref to a boxed-scalar kind (int, float, reference) read from a frame names the
-capture slot itself, so `release_resumed_frame` keeps a frame while any ref
-capture's kind is such a kind. The `x1_ignore_pin` cargo feature builds a
-compiler that pops without asking. `cargo test --features x1_ignore_pin --test
-x1_ignore_pin` runs the fixtures whose output once depended on the pin and
-checks that each prints its golden and exits 0; none fails, because a number a
-continuation holds travels as a stored word and kind, not as a ref into the
-frame. CI runs it as its own pull-request step, for the same reason as the
-poison step.
 
 ## Spawn: a fresh task is still just a closure
 

@@ -102,9 +102,11 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         mut var_env,
         cont_param,
         self_ref,
+        frame_shape,
     } = build_entry_harness(&mut body, env, f, this_spec_id, is_cont_fn, entry_cl);
 
     body.cache.own_continuation = self_ref;
+    body.cache.frame_shape = frame_shape;
     body.cache.loop_head = loops.then_some(entry_cl);
     body.cache.uses = uses;
     // Walk blocks in declared order with entry first.

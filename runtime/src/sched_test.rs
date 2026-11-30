@@ -1,6 +1,6 @@
 use super::*;
 use crate::any_value::ValueKind;
-use crate::any_value::{AnyValueRef, Stored};
+use crate::any_value::{AnyValue, AnyValueRef, Stored};
 use crate::bits::{SharedBinHandle, alloc_buffer_view};
 use crate::exec_ctx::ExecCtx;
 use crate::heap::StubSite;
@@ -37,6 +37,16 @@ fn fresh_task() -> Process {
     Process::new(schemas)
 }
 
+/// The value of the stored pair at word `at` of a continuation.
+fn continuation_pair(closure: *const u8, at: usize) -> AnyValue {
+    // SAFETY: `closure` is a live continuation with a pair at `at`.
+    unsafe {
+        let word = any_value::continuation_word_slot(closure, at).read();
+        let kind = any_value::continuation_word_slot(closure, at + 1).read();
+        Stored { word, kind }.value("continuation pair")
+    }
+}
+
 const CLAUSE_CODE: usize = 0xdead_beef;
 const AFTER_CODE: usize = 0xcafe_babe;
 
@@ -48,11 +58,10 @@ fn record_of(task: &mut Process, matcher: MatcherFn, root_count: u32, timer: Opt
         projector: None,
         root_count,
         argument_count: root_count,
-        empty_slots: 0,
     };
     ParkRecord {
-        site: leaked_site(matcher, Some((AFTER_CODE, 0)), 0, &[clause]),
-        frame: frame_of(&mut task.heap, &[]),
+        site: leaked_site(matcher, Some(AFTER_CODE), 0, &[clause]),
+        frame: frame_of(&mut task.heap, &[], &[], &[]),
         after_deadline_ms: timer.map(|_| 0),
         after_timer_id: timer,
     }
@@ -214,7 +223,7 @@ fn deliver_in_queue_finishes_a_matched_receive_with_the_gifted_values() {
         .expect("runnable closure addr");
     unsafe {
         assert_eq!(read((runnable as *const u8).add(8) as *const u64), CLAUSE_CODE as u64);
-        assert_eq!(any_value::closure_capture_value(runnable, 1), AnyValue::Int(42));
+        assert_eq!(continuation_pair(runnable, 1), AnyValue::Int(42));
     }
     assert!(task.mailbox.is_empty());
 }
@@ -472,7 +481,7 @@ fn reach_receive_hit_continues_with_the_clause_and_splices_the_message_out() {
     let cont = cont.closure_addr().expect("continuation closure addr");
     unsafe {
         assert_eq!(read(cont.add(8) as *const u64), CLAUSE_CODE as u64);
-        assert_eq!(any_value::closure_capture_value(cont, 1), AnyValue::Int(42));
+        assert_eq!(continuation_pair(cont, 1), AnyValue::Int(42));
     }
     assert!(task.delivery.borrow().park().is_none());
     assert_eq!(task.state, ProcessState::Running);

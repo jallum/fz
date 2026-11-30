@@ -6,7 +6,9 @@
 //! given. The fingerprint names the layout, so a program can refuse an archive
 //! whose layout is not the one it was compiled for.
 
-use crate::any_value::{LIST_CONS_HEAD_OFFSET, LIST_CONS_LINK_OFFSET, ListCons, Stored};
+use crate::any_value::{
+    CLOSURE_CAPTURES_OFFSET, CONTINUATION_COUNT_BITS, LIST_CONS_HEAD_OFFSET, LIST_CONS_LINK_OFFSET, ListCons, Stored,
+};
 use crate::construction::FzBsField;
 use crate::heap::{AGE_GRANULE_SHIFT, Heap, INLINE_ALLOC_LAYOUT};
 use crate::park::{ReceiveClause, ReceiveSite};
@@ -32,6 +34,8 @@ const BAKED_LAYOUT: &[usize] = &[
     INLINE_ALLOC_LAYOUT.block_end,
     INLINE_ALLOC_LAYOUT.age_bias,
     AGE_GRANULE_SHIFT as usize,
+    CLOSURE_CAPTURES_OFFSET as usize,
+    CONTINUATION_COUNT_BITS as usize,
     size_of::<ListCons>(),
     LIST_CONS_HEAD_OFFSET,
     LIST_CONS_LINK_OFFSET,
@@ -48,13 +52,11 @@ const BAKED_LAYOUT: &[usize] = &[
     offset_of!(ReceiveSite, clause_count),
     offset_of!(ReceiveSite, pinned_count),
     offset_of!(ReceiveSite, root_arity),
-    offset_of!(ReceiveSite, after_empty_slots),
     size_of::<ReceiveClause>(),
     offset_of!(ReceiveClause, code),
     offset_of!(ReceiveClause, projector),
     offset_of!(ReceiveClause, root_count),
     offset_of!(ReceiveClause, argument_count),
-    offset_of!(ReceiveClause, empty_slots),
 ];
 
 /// The fingerprint of this runtime's layout. The compiler bakes it into every
