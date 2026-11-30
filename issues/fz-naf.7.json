@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.1"
+  ],
   "blocks": [],
   "created": "2026-11-30T19:05:50Z",
   "description": "Exercise arities, parameter variance, return types, repeated variables, substitutions, closure identity and captured recursion. Check match outcomes and canonical rendering across renamed variables and different creation orders. Link fz-9zq.8. For each applicable primitive, run public semantic witnesses, measure work on increasing size and sharing, and land a RED/GREEN correction or document the supported bound. Link tests and measurements in the inventory.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Arrows, callable identities and captures under recursive composition",
   "type": "task",
-  "updated_at": "2026-11-30T19:05:50Z"
+  "updated_at": "2026-11-30T19:05:51Z"
 }
