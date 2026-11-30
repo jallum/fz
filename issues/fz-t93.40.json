@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:09:41Z",
+  "description": "On 3c08b5db8, N waits from one job entering N members of one foreign group generated 1+N*N wait lookups on an unsuccessful search. One group entry and N separate ungrouped producers both cost 1+N. At N=256: 65537 versus 257. A global visited-group shortcut changes which jobs join: edges from 0 in order [1,3,2], group [1,2], both 2 and 3 waiting on 4 yield witness [2,0] before the shortcut and [3,0] after. Preserve actual witness and iteration order. A consecutive-entry control matches the reference on 25088 seeded path comparisons and bounds the measured family. Reproduction in /Users/j5n/Workspace/fz-engine-coverage-study.html.",
+  "id": "fz-t93.40",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "A wait-path search avoids redundant foreign-group expansion and preserves its witness",
+  "type": "bug",
+  "updated_at": "2026-11-30T19:09:41Z"
+}
