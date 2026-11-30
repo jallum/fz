@@ -1,0 +1,28 @@
+#---
+# purpose: a one-element tuple of a value read from a tuple field, whose type is not known, holds that value on every path, whether it is built in the function that prints it or passed on to another
+# kind: run
+# oracle: self
+# oracle.stamp: 780677d6c259ce4e
+#---
+#
+# Each value is read from a field of a tuple built at run time, so its type is
+# `any`. The tuple `{x}` travels to `IO.inspect` and to `show` as its one
+# field, and each must read that field as the value it is, not as the tuple.
+defmodule Main do
+  def show(t), do: IO.inspect(t)
+
+  def wrap(x), do: show({x})
+
+  def wrap_here(x), do: IO.inspect({x})
+
+  def main() do
+    fields = List.to_tuple(Enum.to_list(1..2) ++ [:a, [1, 2], "b", {3}])
+
+    for i <- 0..(tuple_size(fields) - 1) do
+      wrap(elem(fields, i))
+      wrap_here(elem(fields, i))
+    end
+  end
+end
+
+Main.main()
