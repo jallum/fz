@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T04:03:01Z",
+  "description": "Counterexample to the shelf proof rule, confirmed with proto_01567_rule.patch on develop ef2c55a70. Define broken(x) as x + 1. In main, case System.argv() do [] -\u003e IO.puts(\"ok\"); _ -\u003e IO.inspect(broken(:bad)) end. Elixir with no arguments prints ok. Patched fz2 interp refuses +/2. A second variant puts the two-faulting-target dispatch of 01567 inside the nonempty-argv arm: Elixir prints ok, patched interp reports both errors. The callsite can be skipped even in a forced caller. Done when the empty-argv arm runs on all backends, the faulting arm raises at runtime, and unconditional 01567 remains a compile-time refusal. Evaluate under the proposed definitely-reached rule.",
+  "id": "fz-5bq.12.1",
+  "labels": [],
+  "parent": "fz-5bq.12",
+  "priority": 2,
+  "status": "open",
+  "title": "A single-target or all-faulting call can still be skipped by its caller",
+  "type": "bug",
+  "updated_at": "2026-11-30T04:03:01Z"
+}
