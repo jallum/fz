@@ -1343,13 +1343,10 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
         sessions: &mut super::pull::ProductSessions,
         timeout: Option<Duration>,
     ) -> DriveOutcome<Job, DependencyKey> {
-        sessions.begin_standalone_drive(world.work_ledger());
-        let outcome = super::product_drive::drive_agenda(
+        super::product_drive::drive_agenda(
             &mut ExecutionContext::with_product_sessions(world, telemetry, sessions),
             timeout,
-        );
-        sessions.finish_standalone_drive(world.work_ledger());
-        outcome
+        )
     }
 
     pub(super) fn settle_waits(&mut self, questions: &[FactKey]) -> bool {

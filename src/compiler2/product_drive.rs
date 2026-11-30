@@ -195,10 +195,9 @@ pub(crate) fn with_retained_root_request<'a, T, E, R>(
 where
     T: crate::telemetry::RawSpanTelemetry,
 {
-    let (session, retained) = sessions.take(scope, world.work_ledger());
+    let (session, retained) = sessions.take(scope);
     let mut driver = ProductDriver::with_shared_session(tel, session);
     let result = run(world, tel, sessions, &mut driver, retained);
-    sessions.finish_activation(scope, &mut driver.session_mut(), world.work_ledger());
     let session = driver.into_session();
     sessions.restore(session);
     result

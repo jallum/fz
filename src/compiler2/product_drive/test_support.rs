@@ -63,7 +63,7 @@ pub(crate) fn drive_root_backend_product_with_budgets<
     product_stack_budget: u64,
     fact_wait_budget: u64,
 ) -> Result<(Rc<BackendProgram>, ProductDriver<'a, T>), E> {
-    let (session, _) = sessions.take(ProductScope::Root(root), world.work_ledger());
+    let (session, _) = sessions.take(ProductScope::Root(root));
     let mut driver = ProductDriver::with_shared_session(tel, Rc::clone(&session));
     let result = drive_root_backend_product_with_driver(
         world,
@@ -74,7 +74,6 @@ pub(crate) fn drive_root_backend_product_with_budgets<
         product_stack_budget,
         fact_wait_budget,
     );
-    sessions.finish_activation(ProductScope::Root(root), &mut driver.session_mut(), world.work_ledger());
     sessions.restore(session);
     let program = result?;
     Ok((program, driver))

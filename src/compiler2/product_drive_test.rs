@@ -896,7 +896,7 @@ fn compiler_retains_exact_root_products_across_requests_and_releases_them_on_ret
 }
 
 #[test]
-fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hit() {
+fn one_drive_partitions_every_work_ledger_counter_across_sessions() {
     let tel = ConfiguredTelemetry::new();
     let evaluated = std::rc::Rc::new(std::cell::RefCell::new(Vec::<ProductKey>::new()));
     let observed_evaluated = std::rc::Rc::clone(&evaluated);
@@ -911,7 +911,7 @@ fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hi
         move |_, _, _, session| {
             observed
                 .borrow_mut()
-                .push((session.root(), session.producer_pokes(), session.work_ledger().ran));
+                .push((session.root(), session.producer_pokes(), session.work_ledger()));
         },
     );
     let mut compiler = Compiler2::new(tel);
@@ -954,11 +954,11 @@ fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hi
             .all(|key| !matches!(key, ProductKey::NativeProgram(native_root) if macro_roots.contains(native_root))),
         "typed product telemetry must show that macro roots never evaluate NativeProgram",
     );
-    let mut cold_work = WorkStartTally::default();
+    let mut cold_work = crate::compiler2::work_start::WorkLedger::default();
     for (_, _, work) in finished.borrow().iter().copied() {
         cold_work.add(work);
     }
-    assert_eq!(cold_work, compiler.world().work_start_tally());
+    assert_eq!(cold_work, compiler.world().work_ledger());
 
     compiler.run_root_interp(root).expect("unchanged nested-macro request");
     let finished = finished.borrow();
@@ -967,7 +967,7 @@ fn nested_retained_activations_partition_work_without_replaying_it_on_a_cache_hi
     assert!(
         unchanged
             .iter()
-            .all(|(_, pokes, work)| { *pokes == 0 && *work == WorkStartTally::default() })
+            .all(|(_, pokes, work)| { *pokes == 0 && *work == crate::compiler2::work_start::WorkLedger::default() })
     );
 }
 

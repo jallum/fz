@@ -27,7 +27,12 @@ struct Requests<'t, T: crate::telemetry::Telemetry> {
 }
 
 impl<'t, T: RawSpanTelemetry> Requests<'t, T> {
-    fn next(&mut self, context: &mut ExecutionContext<'_, T>, tel: &'t T) -> bool {
+    fn next(
+        &mut self,
+        context: &mut ExecutionContext<'_, T>,
+        tel: &'t T,
+        owner: Option<&mut ProductDriver<'_, T>>,
+    ) -> bool {
         let Some(sessions) = context.product_sessions.as_deref_mut() else {
             return false;
         };
@@ -49,7 +54,8 @@ impl<'t, T: RawSpanTelemetry> Requests<'t, T> {
         let Some(task) = ready else {
             return false;
         };
-        let (session, _) = sessions.take(task.scope, context.world.work_ledger());
+        sessions.account_work(owner, context.world.work_ledger());
+        let (session, _) = sessions.take(task.scope);
         self.active = Some((task, ProductDriver::with_shared_session(tel, session)));
         true
     }
@@ -60,7 +66,7 @@ impl<'t, T: RawSpanTelemetry> Requests<'t, T> {
             task.finish(&mut active, context.world, context.telemetry);
         }
         let sessions = context.product_sessions.as_deref_mut().expect("retained product");
-        sessions.finish_activation(task.scope, &mut active.session_mut(), context.world.work_ledger());
+        sessions.account_work(Some(&mut active), context.world.work_ledger());
         sessions.restore(active.into_session());
         if !complete {
             self.suspended.push(task);
@@ -73,10 +79,9 @@ impl<'t, T: RawSpanTelemetry> Requests<'t, T> {
         }
         for mut task in self.suspended.drain(..) {
             let sessions = context.product_sessions.as_deref_mut().expect("retained product");
-            let (session, _) = sessions.take(task.scope, context.world.work_ledger());
+            let (session, _) = sessions.take(task.scope);
             let mut active = ProductDriver::with_shared_session(context.telemetry, session);
             task.finish(&mut active, context.world, context.telemetry);
-            sessions.finish_activation(task.scope, &mut active.session_mut(), context.world.work_ledger());
             sessions.restore(active.into_session());
             sessions.retry_request(ProductAddress::in_session(task.scope, task.key));
         }
@@ -293,7 +298,7 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
             jobs_ran += 1;
             continue;
         }
-        if pending.next(context, tel) {
+        if pending.next(context, tel, target.as_mut().map(|(_, driver)| &mut **driver)) {
             continue;
         }
         let task = if primary {
@@ -351,6 +356,12 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
         break Ok(());
     })();
     pending.cancel(context);
+    if let Some(sessions) = context.product_sessions.as_deref_mut() {
+        sessions.account_work(
+            target.as_mut().map(|(_, driver)| &mut **driver),
+            context.world.work_ledger(),
+        );
+    }
     if let Some((mut task, driver)) = target {
         task.finish(driver, context.world, tel);
         ProductDriveReport { requests, budget }.report(tel, &task.key);

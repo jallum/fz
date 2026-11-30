@@ -1534,8 +1534,9 @@ Retained sessions remain reachable while active. Short checked borrows end
 before scheduler execution, so a nested macro root can read the same product
 state authority without copying it or recursively borrowing an active drive.
 Session activation identities persist across requests, while product request
-ids advance. Each activation owns its work-start delta; nested roots and
-standalone drives have separate balanced accounting boundaries.
+ids advance. Before switching to a queued product and when finishing a selection, the drive
+charges the change in the scheduler’s work ledger to the session it was serving.
+Standalone intervals advance the cursor without charging a product session.
 
 RootBackendProduct owns an Rc<BackendProgram>. ProductMemo retains the existing
 allocation and generation when its answer reproduces equal. NativeProgram and
