@@ -19,6 +19,11 @@ contract tests in `crates/fz-types/tests/contract.rs` exercise handle identity
 and canonical rendering through a downstream caller's imports. The compiler's
 dev-dependency enables `test-support` for its cross-layer assertions.
 
+The ground operation tests in `crates/fz-types/tests/primitive_laws.rs` use the
+membership tables for disjoint scalar kinds, tagged tuples and maps, list
+endings, resource payloads, arrow arities, opaque leaves and type variables. They also check that
+splitting tuple or list alternatives for dispatch preserves their correlations.
+
 ## Representation, not naming
 
 `Types` deals in **symbols**: it constructs them (`int`, `list`, `tuple`, `union`,
