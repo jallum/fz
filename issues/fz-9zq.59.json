@@ -7,9 +7,15 @@
   "id": "fz-9zq.59",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Update 2026-11-30 (Binary Handling): from 0d46a5b44 (#1187), develop's 01860 gives 19 folds on seeds 1-12 and on 5 unseeded runs. 01860 no longer reaches the order-dependent path, though its event ORDER still varies by seed (82023 events, permuted). The scheduler bug is unfixed, and the '20 runs of 01860 give one mode' gate now passes vacuously, so a new witness is needed. Shim correction: seedshim.diff is inert unless the root src/fast_hash.rs and crates/fz-types also use fz-engine's seeded RandomState (re-export it from both).",
+      "timestamp": "2026-11-30T05:45:45Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "One fz2 binary compiles 01860 two ways: fold count and time depend on run order",
   "type": "bug",
-  "updated_at": "2026-11-30T02:20:15Z"
+  "updated_at": "2026-11-30T05:45:45Z"
 }
