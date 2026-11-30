@@ -311,6 +311,18 @@ lowering of an `extern "C" defp` declaration (`lower_extern_generic`,
 declares no import; a symbol with no row, or a row that declines the instance,
 emits the call.
 
+The table has three entry points, each answering what its site can host:
+`emit_inline` (a bare `FunctionBuilder`) answers the in-place rows;
+`emit_with_runtime` (any `RuntimeCaller`) also answers the rows that call the
+runtime on a cold path, `Emit::BinaryCompare`, `Emit::AtomCompare` and
+`Emit::MapCount`; `emit_in_body` (a `CodegenFn`) also answers the tuple rows,
+which read the body's lanes. `call_runtime1` and `call_runtime_condition` ask
+`emit_with_runtime`, so a row's fast path is taken wherever its function's
+answer is read: a guard's `Prim::BinOp` ordering (`lower_cmp_binop`) and a
+receive guard's (`emit_runtime_ordering`) reach the atom row as Kernel's
+`compare` does. `emit_inline` panics for a row it cannot answer rather than
+return the call.
+
 A row answers in one of four shapes (`Emitted`) and no others:
 
 - `Value`: one word or float, in the lane the function returns.
@@ -350,8 +362,8 @@ rounds up to whole bytes.
 
 The six `fz_op_*_bb` functions (`==`, `!=`, `<`, `<=`, `>` and `>=` of two
 binaries) are `Emit::BinaryCompare` rows, `Condition` rows that may call the
-runtime, so a call site asks `emit_in_body(body, symbol, args)` (it answers
-every in-place row, and `emit_inline` panics for these). Their arguments are
+runtime, so a call site asks `emit_with_runtime(body, symbol, args)` (it
+answers every in-place row, and `emit_inline` panics for these). Their arguments are
 the process, then the two tagged words, as the `fz` extern passes them, and
 `lower_extern_generic` offers a process-taking extern to the table with the
 process first. `native_codegen/binary_compare.rs` emits them: the same word is
@@ -386,8 +398,10 @@ atoms' name prefixes through `Process::atom_name_prefixes` and, when they
 differ, answers -1 or 1 from an unsigned compare of the two words; when they
 tie it answers 0 for one atom, and otherwise calls `fz_atom_names_cmp` (the
 process and the two ids, straight to `Node::cmp_atom_names`) in a cold block. Kernel's `<`, `<=`, `>` and `>=` on atoms reach it through
-`compare(l, r)`. Every other operand pair, and a call site with no body to host
-the cold call (`emit_inline`), gets the runtime function: the rows decline.
+`compare(l, r)`, and a guard's `<`, `<=`, `>` and `>=` reach it through
+`lower_cmp_binop`'s runtime call. Every other operand pair gets the runtime
+function: the rows decline. A receive guard loads its operands untyped, so
+their kinds are not constants there and the atom row declines.
 `recipe_test` proves every row against its function over atoms interned out of
 name order, names that share their first eight bytes, shorter names and names
 with NUL bytes, and checks that an atom row declines without two constant atom
@@ -395,7 +409,7 @@ kinds.
 
 `fz_map_count` (`map_size` of a value proved a map or a struct) is an
 `Emit::MapCount` row, a `Value` row that may call the runtime, so a call site
-asks `emit_in_body`; `emit_inline` declines it. Its arguments are the process
+asks `emit_with_runtime`; `emit_inline` panics for it. Its arguments are the process
 and the map's tagged word. `native_codegen/map_count.rs` emits it: the kind
 field of a map and of a struct differ in one bit; the first word is loaded at the
 word's address (the literal bit is dropped, so a literal map reads the same) and

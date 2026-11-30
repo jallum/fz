@@ -13,7 +13,7 @@
 //! A helper that has a row in the inline recipe table (`recipe.rs`) is not
 //! called: the row's instructions are emitted and no symbol is declared.
 
-use super::recipe::{Emitted, emit_inline};
+use super::recipe::{Emitted, emit_with_runtime};
 use super::*;
 use crate::fast_hash::HashMap;
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, Signature, condcodes::IntCC};
@@ -159,8 +159,11 @@ pub(crate) trait RuntimeCaller {
 
     /// A runtime helper's single result: the instructions of its inline
     /// recipe when the table has one for this call, else the call's result.
-    fn call_runtime1<F: RuntimeFn + Copy>(&mut self, name: &'static str, item: F, args: &[ir::Value]) -> ir::Value {
-        match self.with_builder(|b| emit_inline(b, name, args)) {
+    fn call_runtime1<F: RuntimeFn + Copy>(&mut self, name: &'static str, item: F, args: &[ir::Value]) -> ir::Value
+    where
+        Self: Sized,
+    {
+        match emit_with_runtime(self, name, args) {
             Some(Emitted::Value(value)) => value,
             Some(other) => panic!("`{name}` answers {other:?}, not a value; ask for it by its shape"),
             None => {
@@ -178,8 +181,11 @@ pub(crate) trait RuntimeCaller {
         name: &'static str,
         item: F,
         args: &[ir::Value],
-    ) -> ir::Value {
-        match self.with_builder(|b| emit_inline(b, name, args)) {
+    ) -> ir::Value
+    where
+        Self: Sized,
+    {
+        match emit_with_runtime(self, name, args) {
             Some(Emitted::Condition(condition)) => condition,
             Some(other) => panic!("`{name}` answers {other:?}, not a condition; ask for it by its shape"),
             None => {
