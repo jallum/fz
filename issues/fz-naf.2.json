@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:05:41Z",
+  "description": "Partition bits, finite/cofinite atoms, builtin and protocol opaques, brands and variables. Check ground membership, typing versus runtime erasure, representable versus conservative subtraction, alpha substitution and stable structural keys. Embed each leaf under a recursive constructor. For each applicable primitive, run public semantic witnesses, measure work on increasing size and sharing, and land a RED/GREEN correction or document the supported bound. Link tests and measurements in the inventory.",
+  "id": "fz-naf.2",
+  "labels": [],
+  "parent": "fz-naf",
+  "priority": 2,
+  "status": "open",
+  "title": "Scalar leaves, nominal refinements and type variables under recursive composition",
+  "type": "task",
+  "updated_at": "2026-11-30T19:05:41Z"
+}
