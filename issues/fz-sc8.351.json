@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.47"
+  ],
   "blocks": [
     "fz-qbh"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A proper list's cells keep their positions: [1, t] has head int",
   "type": "bug",
-  "updated_at": "2026-11-30T02:52:03Z"
+  "updated_at": "2026-11-30T02:52:05Z"
 }
