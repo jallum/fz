@@ -1,0 +1,267 @@
+diff --git a/src/compiler2/types/clash_test.rs b/src/compiler2/types/clash_test.rs
+index ba7b5ab12..c1806490c 100644
+--- a/src/compiler2/types/clash_test.rs
++++ b/src/compiler2/types/clash_test.rs
+@@ -467,3 +467,262 @@ fn a_leaf_only_widening_inside_a_list_that_an_ancestor_holds_folds() {
+         t.display(&new)
+     );
+ }
++
++// ---- SCRATCH s351c: cons as a 2-tuple {head, tail} -------------------------
++fn cons2(t: &mut Types, tail: Ty, head: Ty) -> Ty { t.tuple(&[head, tail]) }
++
++fn cons_ladder(t: &mut Types, nil: Ty, head: Ty, depth: usize) -> Ty {
++    // A_0 = nil ; A_{n+1} = nil | {head, A_n}
++    let mut ty = nil;
++    for _ in 0..depth { let c = cons2(t, ty, head); ty = t.union(nil, c); }
++    ty
++}
++
++#[test]
++fn s351c_cons_ladder_atom_nil() {
++    let mut t = Types::new();
++    let int = t.int();
++    let nil = t.atom_lit("nil");
++    let old = cons_ladder(&mut t, nil, int, 2);
++    let new = cons_ladder(&mut t, nil, int, 3);
++    let folded = t.clash_fold(old, new);
++    let mu = t.recursive(1, |t, me| { let c = t.tuple(&[int, me[0]]); vec![t.union(nil, c)] })[0];
++    eprintln!("S351C atom-nil d2->d3 folded={:?} equals_mu={}", folded.is_some(), folded == Some(mu));
++    assert_eq!(folded, Some(mu));
++}
++
++#[test]
++fn s351c_cons_ladder_real_empty_list() {
++    let mut t = Types::new();
++    let int = t.int();
++    let nil = t.empty_list();
++    let old = cons_ladder(&mut t, nil, int, 2);
++    let new = cons_ladder(&mut t, nil, int, 3);
++    let folded = t.clash_fold(old, new);
++    let mu = t.recursive(1, |t, me| { let c = t.tuple(&[int, me[0]]); vec![t.union(nil, c)] })[0];
++    eprintln!("S351C []-nil d2->d3 folded={:?} equals_mu={}", folded.is_some(), folded == Some(mu));
++    assert_eq!(folded, Some(mu));
++}
++
++#[test]
++fn s351c_cons_ladder_depth_1_to_2() {
++    let mut t = Types::new();
++    let int = t.int();
++    let nil = t.atom_lit("nil");
++    let old = cons_ladder(&mut t, nil, int, 1);
++    let new = cons_ladder(&mut t, nil, int, 2);
++    let folded = t.clash_fold(old, new);
++    eprintln!("S351C d1->d2 folded={:?}", folded.is_some());
++}
++
++#[test]
++fn s351c_cons_ladder_head_grows_each_round() {
++    // acc = [x_n | acc] with x_n a fresh atom each round (head union grows).
++    let mut t = Types::new();
++    let nil = t.atom_lit("nil");
++    let int = t.int();
++    let mut acc: Vec<Ty> = vec![nil];
++    for n in 0..4 {
++        let h = if n % 2 == 0 { int } else { t.atom_lit(&format!("a{n}")) };
++        let prev = *acc.last().unwrap();
++        let c = cons2(&mut t, prev, h);
++        let u = t.union(nil, c);
++        acc.push(u);
++    }
++    for i in 1..acc.len()-1 {
++        let f = t.clash_fold(acc[i], acc[i+1]);
++        eprintln!("S351C head-grow {}->{} folded={:?}", i, i+1, f.is_some());
++    }
++}
++
++#[test]
++fn s351c_cons_of_cons_stack() {
++    // stack = [[x|acc] | stack] : tail-grow plus head-nested-list growth
++    let mut t = Types::new();
++    let nil = t.atom_lit("nil");
++    let int = t.int();
++    let mut acc = nil; let mut stack = nil;
++    let mut hist = vec![];
++    for _ in 0..4 {
++        let c = cons2(&mut t, acc, int); acc = t.union(nil, c);
++        let s = cons2(&mut t, stack, acc); stack = t.union(nil, s);
++        hist.push(stack);
++    }
++    for i in 0..hist.len()-1 {
++        let f = t.clash_fold(hist[i], hist[i+1]);
++        eprintln!("S351C stack {}->{} folded={:?}", i, i+1, f.is_some());
++        if let Some(f)=f { eprintln!("S351C   -> {}", t.display(&f)); }
++    }
++}
++
++#[test]
++fn s351c_head_monotone_growth() {
++    // A_n = nil | {H_n, A_{n-1}} with H_n = int | a1..a_n (head grows monotonically each round)
++    let mut t = Types::new();
++    let nil = t.atom_lit("nil");
++    let int = t.int();
++    let mut h = int;
++    let mut acc = nil;
++    let mut hist = vec![acc];
++    for n in 1..6 {
++        let a = t.atom_lit(&format!("a{n}"));
++        h = t.union(h, a);
++        let c = cons2(&mut t, acc, h);
++        acc = t.union(nil, c);
++        hist.push(acc);
++    }
++    for i in 1..hist.len()-1 {
++        let f = t.clash_fold(hist[i], hist[i+1]);
++        eprintln!("S351C mono-head {}->{} folded={:?} {}", i, i+1, f.is_some(), f.map(|f| t.display(&f)).unwrap_or_default());
++    }
++}
++
++#[test]
++fn s351c_tree_acc_in_head() {
++    // A_n = nil | {A_{n-1}, A_{n-1}}  (acc = [acc | acc])
++    let mut t = Types::new();
++    let nil = t.atom_lit("nil");
++    let mut acc = nil;
++    let mut hist = vec![acc];
++    for _ in 0..5 { let c = t.tuple(&[acc, acc]); acc = t.union(nil, c); hist.push(acc); }
++    for i in 1..hist.len()-1 {
++        let f = t.clash_fold(hist[i], hist[i+1]);
++        eprintln!("S351C tree {}->{} folded={:?} {}", i, i+1, f.is_some(), f.map(|f| t.display(&f)).unwrap_or_default());
++    }
++}
++
++#[test]
++fn s351c_period_two() {
++    // acc = [int, atom | acc]: A_n = nil | {int, {atom, A_{n-1}}}  (the [c, t | r] shape of unicode_util:59)
++    let mut t = Types::new();
++    let nil = t.atom_lit("nil");
++    let int = t.int();
++    let b = t.atom_lit("b");
++    let mut acc = nil;
++    let mut hist = vec![acc];
++    for _ in 0..6 {
++        let inner = cons2(&mut t, acc, b);
++        let inner_u = t.union(nil, inner);
++        let c = cons2(&mut t, inner_u, int);
++        acc = t.union(nil, c);
++        hist.push(acc);
++    }
++    for i in 1..hist.len()-1 {
++        let f = t.clash_fold(hist[i], hist[i+1]);
++        eprintln!("S351C period2 {}->{} folded={:?} {}", i, i+1, f.is_some(), f.map(|f| t.display(&f)).unwrap_or_default());
++    }
++}
++
++#[test]
++fn s351c_json_like_value_ladder() {
++    // V_{n+1} = int | acc_n | {:o, acc_n};  acc_n = nil | {V_n, acc_{n-1}}   (value/array/object mutual growth)
++    let mut t = Types::new();
++    let nil = t.atom_lit("nil");
++    let int = t.int();
++    let o = t.atom_lit("o");
++    let mut v = int;
++    let mut acc = nil;
++    let mut hist = vec![v];
++    for _ in 0..7 {
++        let c = cons2(&mut t, acc, v);
++        acc = t.union(nil, c);
++        let obj = t.tuple(&[o, acc]);
++        let u = t.union(int, acc);
++        v = t.union(u, obj);
++        hist.push(v);
++    }
++    let mut cur = hist[1];
++    for i in 1..hist.len()-1 {
++        let f = t.clash_fold(cur, hist[i+1]);
++        eprintln!("S351C json {}->{} folded={:?} {}", i, i+1, f.is_some(), f.map(|f| t.display(&f)).unwrap_or_default());
++        if let Some(f) = f { cur = f; } else { cur = hist[i+1]; }
++    }
++}
++
++#[test]
++fn s351c_list_vs_cons_same_ladder() {
++    // same ladder with today's real list(elem) for comparison
++    let mut t = Types::new();
++    let int = t.int();
++    let o = t.atom_lit("o");
++    let mut v = int;
++    let mut hist = vec![v];
++    for _ in 0..7 {
++        let l = t.list(v);
++        let obj = t.tuple(&[o, l]);
++        let u = t.union(int, l);
++        v = t.union(u, obj);
++        hist.push(v);
++    }
++    let mut cur = hist[1];
++    for i in 1..hist.len()-1 {
++        let f = t.clash_fold(cur, hist[i+1]);
++        eprintln!("S351C jsonlist {}->{} folded={:?} {}", i, i+1, f.is_some(), f.map(|f| t.display(&f)).unwrap_or_default());
++        if let Some(f) = f { cur = f; } else { cur = hist[i+1]; }
++    }
++}
++
++fn s351c_mu_list(t: &mut Types, e: Ty) -> Ty {
++    let nil = t.empty_list();
++    t.recursive(1, |t, me| { let c = t.tuple(&[e, me[0]]); vec![t.union(nil, c)] })[0]
++}
++
++#[test]
++fn s351c_cost_of_mu_list_vs_list() {
++    let mut t = Types::new();
++    let int = t.int(); let a = t.atom_lit("a"); let bin = t.float();
++    let ia = t.union(int, a);
++    let w = |t: &Types| t.interning_work_stats();
++    // build
++    let b0 = w(&t);
++    let l_int = t.list(int); let l_ia = t.list(ia); let l_bin = t.list(bin);
++    let b1 = w(&t);
++    eprintln!("S351C build3 list : inserted={} norm={}", b1.inserted - b0.inserted, b1.normalizations - b0.normalizations);
++    let mut t2 = Types::new();
++    let int2 = t2.int(); let a2 = t2.atom_lit("a"); let bin2 = t2.float();
++    let ia2 = t2.union(int2, a2);
++    let c0 = t2.interning_work_stats();
++    let m_int = s351c_mu_list(&mut t2, int2); let m_ia = s351c_mu_list(&mut t2, ia2); let m_bin = s351c_mu_list(&mut t2, bin2);
++    let c1 = t2.interning_work_stats();
++    eprintln!("S351C build3 mu   : inserted={} norm={} tuple_steps={}", c1.inserted - c0.inserted, c1.normalizations - c0.normalizations, c1.tuple_emptiness_steps - c0.tuple_emptiness_steps);
++    // ops
++    let ops_l = |t: &mut Types, x: Ty, y: Ty, z: Ty| {
++        let s0 = t.interning_work_stats();
++        let _u = t.union(x, z); let _i = t.intersect(y, x); let _d = t.difference(y, x);
++        let _s1 = t.is_subtype(&x, &y); let _s2 = t.is_subtype(&y, &x); let _u2 = t.union(x, y);
++        let s1 = t.interning_work_stats();
++        (s1.inserted - s0.inserted, s1.normalizations - s0.normalizations, s1.tuple_emptiness_steps - s0.tuple_emptiness_steps)
++    };
++    let l = ops_l(&mut t, l_int, l_ia, l_bin);
++    let m = ops_l(&mut t2, m_int, m_ia, m_bin);
++    eprintln!("S351C ops list: inserted={} norm={} tuple_steps={}", l.0, l.1, l.2);
++    eprintln!("S351C ops mu  : inserted={} norm={} tuple_steps={}", m.0, m.1, m.2);
++    let dd = t2.difference(m_ia, m_int); eprintln!("S351C diff mu = {}", t2.display(&dd));
++    let uu = t2.union(m_int, m_bin); eprintln!("S351C union mu = {}", t2.display(&uu));
++    let ii = t2.intersect(m_ia, m_int); eprintln!("S351C inter = {}", t2.display(&ii));
++    // literal chain interns
++    let c0 = t2.interning_work_stats();
++    let mut cur = t2.empty_list();
++    for _ in 0..50 { cur = t2.tuple(&[int2, cur]); }
++    let c1 = t2.interning_work_stats();
++    eprintln!("S351C 50-literal chain inserted={}", c1.inserted - c0.inserted);
++}
++
++#[test]
++fn s351c_literal_chain_costs() {
++    for (het, n) in [(false, 5usize), (false, 10), (false, 14), (false, 20), (true, 5), (true, 8), (true, 10)] {
++        let mut t = Types::new();
++        let int = t.int(); let a = t.atom_lit("a");
++        let nil = t.empty_list();
++        let mut cur = nil;
++        for i in 0..n { let h = if het && i % 7 == 0 { a } else { int }; cur = t.tuple(&[h, cur]); }
++        let ia = if het { t.union(int, a) } else { int };
++        let mu_ia = s351c_mu_list(&mut t, ia);
++        let s2 = t.interning_work_stats();
++        let ok = t.is_subtype(&cur, &mu_ia);
++        let s3 = t.interning_work_stats();
++        let u = t.union(cur, mu_ia);
++        let s4 = t.interning_work_stats();
++        eprintln!("S351C chain het={het} n={n}: subtype ok={ok} steps={} ; union==mu {} inserted={} steps={}", s3.tuple_emptiness_steps-s2.tuple_emptiness_steps, u==mu_ia, s4.inserted-s3.inserted, s4.tuple_emptiness_steps-s3.tuple_emptiness_steps);
++    }
++}
