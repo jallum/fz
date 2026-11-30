@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-nml.9.5.10"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-nml.9.5",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A hot function's frame costs only what its common path uses",
   "type": "task",
-  "updated_at": "2026-11-30T14:49:39Z"
+  "updated_at": "2026-11-30T14:49:52Z"
 }
