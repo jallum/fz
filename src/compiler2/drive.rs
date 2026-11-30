@@ -7,13 +7,13 @@
 use crate::diag::Diagnostic;
 use crate::diag::driver::emit_through;
 use crate::fast_hash::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::telemetry::{RawSpanGuard, RawSpanStop0, RawSpanStop1 as _, RawSpanTelemetry, TelemetryExt};
+use crate::telemetry::{RawSpanStop0, RawSpanTelemetry, TelemetryExt};
 
 use super::code::SourceOwner;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId, TypeName};
-use super::pull::{ProductKey, ProductScope, ProductSessions};
+use super::pull::{ProductKey, ProductScope};
 use super::reach::CallChain;
 use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
 use super::types::Types;
@@ -1336,9 +1336,7 @@ impl World {
 }
 
 impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
-    /// Runs the bare drive: the drive with no product drive beneath it. It is
-    /// the bottom frame of the drive stack for as long as it runs, so every
-    /// product drive it serves counts it and defers to its drain.
+    /// Drive the submitted work to quiescence without requesting a root artifact.
     pub(crate) fn drive_standalone(
         world: &mut World,
         telemetry: &T,
@@ -1346,85 +1344,31 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
         timeout: Option<Duration>,
     ) -> DriveOutcome<Job, DependencyKey> {
         sessions.begin_standalone_drive(world.work_ledger());
-        let deadline = timeout.map(|limit| Instant::now() + limit);
-        let outcome =
-            ExecutionContext::with_product_sessions(world, telemetry, sessions).drive_until(deadline, timeout, true);
+        let outcome = super::product_drive::drive_agenda(
+            &mut ExecutionContext::with_product_sessions(world, telemetry, sessions),
+            timeout,
+        );
         sessions.finish_standalone_drive(world.work_ledger());
         outcome
     }
 
-    /// Applies only work already on the agenda (including exact wakes it
-    /// causes). Root-product reconciliation uses this boundary to publish
-    /// queued edits without expanding unrelated standing demand. It leaves
-    /// quiescent questions indexed, not half-arbitrated: the requested
-    /// product's exact fact wait settles and immediately publishes any
-    /// readiness movement it needs. Fatal or timed-out execution still exits
-    /// before the queue is drained, so the caller cannot assume edit
-    /// visibility and must reject the request.
-    pub(crate) fn drain_pending_for(&mut self, timeout: Option<Duration>) -> DriveOutcome<Job, DependencyKey> {
-        let deadline = timeout.map(|limit| Instant::now() + limit);
-        self.drive_until(deadline, timeout, false)
-    }
-
-    /// Nothing is runnable. First serves any product request a completion
-    /// queued, then arbitrates the settled questions standing over quiesced
-    /// ground (the blocked waiters' own, plus `also_settled`) and publishes
-    /// what moved. There is no demand expansion left to do here: a need
-    /// starts its producer when it is recorded (`demand_recorded_needs`,
-    /// `park_on_gates`), never when the agenda happens to run dry, so a
-    /// drain starts no demand. It starts exactly one kind of job: when the
-    /// arbitration moves nothing, a job whose ground shifted and whose wait
-    /// nothing will ever answer, because deadness is final only once no
-    /// producer is queued (`Scheduler::start_dead_waiters_ordered`). Both job
-    /// loops (the bare drive and the product fact-wait pump) answer "what
-    /// work is left?" through this.
-    ///
-    /// Quiescence is a property of the whole drive stack: a drive with another
-    /// drive beneath it can still be moved by that frame. So only the drain of
-    /// the outermost drive arbitrates; any other settles nothing and returns
-    /// `Deferred`.
-    pub(crate) fn drain(&mut self, also_settled: &[FactKey]) -> Result<Drained, (ProductAddress, FatalError)> {
-        if let Drained::Served = self.serve_requests()? {
-            return Ok(Drained::Served);
-        }
-        let depth = self.product_sessions.as_deref().map_or(0, ProductSessions::drive_depth);
-        if depth > 1 {
-            return Ok(Drained::Deferred);
-        }
-        let questions = self.arbitration_questions(also_settled);
+    pub(super) fn settle_waits(&mut self, questions: &[FactKey]) -> bool {
         self.world.settle_quiescent_waits(self.product_sessions.as_deref());
         self.world
-            .settle_quiescent_with_sessions(&questions, self.product_sessions.as_deref());
-        let mut steps = flush_quiescence(self.world, self.telemetry, depth);
+            .settle_quiescent_with_sessions(questions, self.product_sessions.as_deref());
+        let mut steps = flush_quiescence(self.world, self.telemetry);
         if steps.is_empty() {
             self.world.start_dead_waiters(self.product_sessions.as_deref());
-            steps = flush_quiescence(self.world, self.telemetry, depth);
+            steps = flush_quiescence(self.world, self.telemetry);
         }
         for step in &steps {
             self.publish_dependency_movements(&step.movements);
         }
         if steps.is_empty() {
             self.world.assert_drain_aftermath(self.product_sessions.as_deref());
-            return Ok(Drained::Silent);
+            return false;
         }
-        Ok(Drained::Moved)
-    }
-
-    /// The settled questions the arbiter answers beyond the blocked waiters'
-    /// own. Drives that deferred recorded the facts they wait on, and the
-    /// innermost of those come first: an outer question is only asked of
-    /// ground the inner answers have finished moving. With none recorded the
-    /// caller's own set stands.
-    fn arbitration_questions(&self, also_settled: &[FactKey]) -> Vec<FactKey> {
-        let inner = self
-            .product_sessions
-            .as_deref()
-            .into_iter()
-            .flat_map(ProductSessions::innermost_deferred_waits)
-            .filter(|fact| fact.readiness() == fz_engine::FactReadiness::Settled)
-            .map(|fact| fact.fact().clone())
-            .collect::<Vec<_>>();
-        if inner.is_empty() { also_settled.to_vec() } else { inner }
+        true
     }
 
     /// Runs queued jobs until the work graph has no ready work.
@@ -1441,123 +1385,8 @@ impl<T: RawSpanTelemetry> ExecutionContext<'_, T> {
             let mut sessions = super::pull::ProductSessions::default();
             return Self::drive_standalone(self.world, self.telemetry, &mut sessions, None);
         }
-        self.drive_until(None, None, true)
+        super::product_drive::drive_agenda(self, None)
     }
-
-    fn drive_until(
-        &mut self,
-        deadline: Option<Instant>,
-        timeout: Option<Duration>,
-        settle_quiescent_on_drain: bool,
-    ) -> DriveOutcome<Job, DependencyKey> {
-        let ExecutionContext {
-            world,
-            telemetry,
-            product_sessions,
-        } = self;
-        let tel = *telemetry;
-        world.clear_reported_warnings();
-        let span = tel.raw_span0_1::<DriveOutcome<Job, DependencyKey>>(&["fz", "compiler2", "drive"]);
-        let mut jobs_ran = 0_u64;
-        let outcome = 'outcome: {
-            'drive: loop {
-                while world.work_graph.pending_jobs() > 0 {
-                    if deadline.is_some_and(|limit| Instant::now() >= limit) {
-                        let pending_jobs = world.work_graph.pending_jobs();
-                        emit_drive_timed_out(tel, &timeout);
-                        world.clear_unresolved_diagnostics();
-                        ExecutionContext::new(world, tel).flush_reported_warnings();
-                        break 'outcome DriveOutcome::TimedOut { jobs_ran, pending_jobs };
-                    }
-                    let Some((job, cause)) = world.pop_runnable(tel) else {
-                        break;
-                    };
-                    let job_span = start_job_span(tel, &job, &cause);
-                    let result = super::jobs::run(
-                        &mut ExecutionContext::with_optional_product_sessions(
-                            world,
-                            tel,
-                            product_sessions.as_deref_mut(),
-                        ),
-                        &job,
-                    );
-                    match result {
-                        Ok(effects) => {
-                            jobs_ran += 1;
-                            ExecutionContext::with_optional_product_sessions(
-                                world,
-                                tel,
-                                product_sessions.as_deref_mut(),
-                            )
-                            .complete_job(job, effects);
-                            stop_job_span(job_span);
-                        }
-                        Err(_) => {
-                            job_span.exception();
-                            world.clear_unresolved_diagnostics();
-                            ExecutionContext::new(world, tel).flush_reported_warnings();
-                            break 'outcome DriveOutcome::Fatal { job };
-                        }
-                    }
-                }
-                let mut context =
-                    ExecutionContext::with_optional_product_sessions(world, tel, product_sessions.as_deref_mut());
-                let drained = if settle_quiescent_on_drain {
-                    context.drain(&[])
-                } else {
-                    context.serve_requests()
-                };
-                match drained {
-                    Ok(Drained::Deferred) => {
-                        unreachable!(
-                            "only a drain beneath another drive defers, and the bare drive has none beneath it"
-                        )
-                    }
-                    Ok(Drained::Served | Drained::Moved) => continue 'drive,
-                    Ok(Drained::Silent) if !settle_quiescent_on_drain => {
-                        world.clear_unresolved_diagnostics();
-                        ExecutionContext::new(world, tel).flush_reported_warnings();
-                        break 'outcome DriveOutcome::Resolved;
-                    }
-                    Ok(Drained::Silent) => break 'drive,
-                    Err((address, _)) => {
-                        break 'outcome DriveOutcome::DependencyFailed {
-                            dependency: DependencyKey::Product(address),
-                        };
-                    }
-                }
-            }
-            world.work_graph.assert_every_blocked_job_is_waited();
-            if !world.work_graph.has_unresolved() {
-                world.clear_unresolved_diagnostics();
-                ExecutionContext::new(world, tel).flush_reported_warnings();
-                DriveOutcome::Resolved
-            } else {
-                let waits =
-                    ExecutionContext::with_optional_product_sessions(world, tel, product_sessions.as_deref_mut())
-                        .report_unresolved_waits();
-                ExecutionContext::new(world, tel).flush_reported_warnings();
-                DriveOutcome::Unresolved { waits }
-            }
-        };
-        span.stop1(&outcome);
-        outcome
-    }
-}
-
-/// What a drain found to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Drained {
-    /// A queued product request was driven.
-    Served,
-    /// Quiescence arbitration moved a fact's readiness.
-    Moved,
-    /// Neither: the drain changed nothing.
-    Silent,
-    /// The drain is not the outermost drive's. It arbitrated nothing: the
-    /// drive must end, its request still standing, and leave quiescence to the
-    /// frame beneath it.
-    Deferred,
 }
 
 /// Emits every drain-arbiter step `World` stashed, and hands them back.
@@ -1568,17 +1397,12 @@ pub(crate) enum Drained {
 pub(super) fn flush_quiescence<T: RawSpanTelemetry>(
     world: &mut World,
     tel: &T,
-    depth: usize,
 ) -> Vec<fz_engine::AppliedStep<Job, DependencyKey>> {
     let steps = world.take_quiescence_steps();
     for step in &steps {
-        tel.raw_event2(&["fz", "compiler2", "work_graph", "quiesced"], step, &depth);
+        tel.raw_event1(&["fz", "compiler2", "work_graph", "quiesced"], step);
     }
     steps
-}
-
-fn emit_drive_timed_out(tel: &impl crate::telemetry::Telemetry, timeout: &Option<Duration>) {
-    tel.raw_event1(&["fz", "compiler2", "drive", "timed_out"], timeout);
 }
 
 pub(super) fn start_job_span<'a, T: RawSpanTelemetry>(

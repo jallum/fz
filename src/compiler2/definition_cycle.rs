@@ -5,8 +5,8 @@
 //! module. The module's definition then waits on code that waits on the
 //! module's definition, and the drive stalls. At the terminal frontier that
 //! loop is visible in the waits: each stalled job waits on a fact or a
-//! product, each fact has the job that produces it, and each product drive
-//! that deferred has the facts it waits on.
+//! product, each fact has the job that produces it, and each suspended product traversal
+//! holds its exact fact waits.
 
 use crate::fast_hash::{HashMap, HashSet};
 
@@ -39,12 +39,12 @@ pub(crate) struct WaitForGraph {
 }
 
 impl WaitForGraph {
-    /// `producer` names the job that publishes a fact; `deferred` names the
-    /// facts a product drive that deferred is waiting on.
+    /// `producer` names the job that publishes a fact; `product_waits` names the
+    /// facts the suspended traversal is waiting on.
     pub(crate) fn new(
         waits: &[UnresolvedWait<Job, DependencyKey>],
         producer: impl Fn(&FactKey) -> Option<Job>,
-        deferred: impl Fn(&ProductScope) -> Vec<FactKey>,
+        product_waits: impl Fn(&ProductScope) -> Vec<FactKey>,
     ) -> Self {
         let mut jobs = Vec::new();
         let mut edges: HashMap<Job, Vec<(DependencyKey, Vec<Job>)>> = HashMap::default();
@@ -52,7 +52,7 @@ impl WaitForGraph {
             let dependency = wait.fact.fact();
             let next: Vec<Job> = match dependency {
                 DependencyKey::Fact(fact) => producer(fact).into_iter().collect(),
-                DependencyKey::Product(address) => deferred(&address.scope).iter().filter_map(&producer).collect(),
+                DependencyKey::Product(address) => product_waits(&address.scope).iter().filter_map(&producer).collect(),
             };
             for job in &wait.jobs {
                 let job_edges = edges.entry(job.clone()).or_insert_with(|| {

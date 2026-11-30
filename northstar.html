@@ -467,6 +467,8 @@ first user ScopeCode(source)
       - waiters that previously blocked on them
 }</code></pre>
       <p>
+        One drive serves the submitted root, every macro it needs, and every shared schema it
+        requests. A blocked product keeps its traversal position while the drive runs other work.
         A drive ends only when nothing more can be demanded. It resolves when the agenda is empty
         and no wait remains. It is unresolved when exact waits remain with no producer to map them
         to, and world-derived diagnostics are emitted from that frontier. A failed product
@@ -614,7 +616,7 @@ MaterializedExecutable(E)
         producer records each dependency at the read site; a wait only names a dependency already
         recorded. The scheduler passes one final fact movement per moved key to a reverse index,
         and only the retained roots that read that fact receive it, including dormant roots and
-        roots suspended around a nested macro drive. The memo's reader index emits a subscription
+        roots whose traversals are suspended while the drive serves a macro. The memo's reader index emits a subscription
         change only as a fact's first reader appears or its last reader leaves, so delivery scans
         neither roots nor dependencies. The world retains one product session per root, user or
         macro; the session's memo owns the artifact answers, and retiring the root releases both.

@@ -5799,13 +5799,7 @@ impl super::product_drive::ProductDriveError for PanicProductDriveError {
         panic!("{scope} job {job:?} failed producing {fact:?}: {source:?}");
     }
 
-    fn no_ready_producer<T: crate::telemetry::Telemetry>(
-        _world: &mut World,
-        _tel: &T,
-        _sessions: Option<&mut super::pull::ProductSessions>,
-        scope: super::pull::ProductScope,
-        fact: &FactUse<FactKey>,
-    ) -> Self {
+    fn no_ready_producer(scope: super::pull::ProductScope, fact: &FactUse<FactKey>) -> Self {
         panic!("{scope} no ready producer for {fact:?}");
     }
 

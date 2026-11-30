@@ -33,11 +33,9 @@
 //! (`enqueued` -> `started`): a fresh capture has different timings and may
 //! not tie.
 //!
-//! Compiling the script is itself a measurement. One drive of the product
-//! stack spends at most `PRODUCT_DRIVE_BUDGET` requests, and a compile runs
-//! several drives; the ceilings below bound the script's compile by the numbers
-//! `pull.drive.finished`, `pull.product.requested` and `work_graph.applied`
-//! report.
+//! Compiling the script is itself a measurement. All of its roots and
+//! schemas share a single drive. The ceilings below bound its request
+//! count, derivations and reads.
 
 use std::fs::{File, create_dir, read_dir, read_to_string, write};
 use std::io::{BufRead, BufReader};
@@ -339,6 +337,11 @@ fn the_distiller_compiles_inside_its_ceilings() {
     let spend = read_compile_spend(trace);
     assert_prints_expected(&stdout, "fz2 interp --log-telemetry");
 
+    assert_eq!(
+        spend.drives,
+        [spend.requests],
+        "one drive accounts for every product request"
+    );
     let measured = [
         spend.largest_drive(),
         spend.requests,

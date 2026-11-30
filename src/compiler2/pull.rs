@@ -635,10 +635,7 @@ pub struct ProductValidation {
     pub ordering_comparisons: u64,
 }
 
-/// What one `drive_root_product_with` call spent. `requests` counts the loop
-/// turns charged against `budget`; a turn that hands a program-scoped key to
-/// its own session is charged here but emits no `pull.product.requested` of its
-/// own, so a drive's request events can be fewer than its `requests`.
+/// Every product pull performed for the target, across all retained scopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProductDriveReport {
     pub requests: u64,
@@ -648,21 +645,6 @@ pub struct ProductDriveReport {
 impl ProductDriveReport {
     pub(super) fn report(&self, tel: &impl Telemetry, key: &ProductKey) {
         tel.raw_event2(&["fz", "compiler2", "pull", "drive", "finished"], key, self);
-    }
-}
-
-/// A drive that ran dry beneath another drive and unwound with its request
-/// standing. `scope` is the scope the drive was in and `depth` how many drives
-/// were on the stack, itself included; the standalone drive counts as one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProductDeferral {
-    pub scope: ProductScope,
-    pub depth: usize,
-}
-
-impl ProductDeferral {
-    pub(super) fn report(&self, tel: &impl Telemetry, key: &ProductKey) {
-        tel.raw_event2(&["fz", "compiler2", "pull", "drive", "deferred"], key, self);
     }
 }
 
@@ -1694,10 +1676,6 @@ pub(crate) struct ProductSessions {
     active_work_starts: Vec<WorkStartOwner>,
     pending_requests: fz_engine::Agenda<ProductAddress, ()>,
     requested: HashSet<ProductAddress>,
-    /// What each drive that deferred was waiting on, and how deep the stack
-    /// was when it did, in the order they deferred. Dropped when the drive
-    /// starts again.
-    deferred_waits: IndexMap<ProductScope, (usize, Vec<FactUse<FactKey>>)>,
 }
 
 #[derive(Debug, Default)]
@@ -1760,35 +1738,15 @@ impl ProductSessions {
         None
     }
 
-    /// How many drives are on the stack right now, the one asking included:
-    /// the standalone drive, when one runs, and every product drive.
-    pub(crate) fn drive_depth(&self) -> usize {
-        self.active_work_starts.len()
-    }
-
-    /// A drive that ended deferred leaves the facts it was waiting on for the
-    /// outermost drain to arbitrate on its behalf, until it is driven again.
-    pub(crate) fn defer_waits<'a>(&mut self, scope: ProductScope, facts: impl Iterator<Item = &'a FactUse<FactKey>>) {
-        let depth = self.drive_depth();
-        self.deferred_waits.insert(scope, (depth, facts.cloned().collect()));
-    }
-
-    /// The facts the drive of `scope` was waiting on when it deferred.
-    pub(crate) fn deferred_waits_of(&self, scope: &ProductScope) -> Vec<FactKey> {
-        self.deferred_waits
-            .get(scope)
-            .into_iter()
-            .flat_map(|(_, facts)| facts.iter().map(|fact| fact.fact().clone()))
-            .collect()
-    }
-
-    /// The waits of the deepest deferred drives, in the order they deferred.
-    pub(crate) fn innermost_deferred_waits(&self) -> impl Iterator<Item = &FactUse<FactKey>> {
-        let deepest = self.deferred_waits.values().map(|(depth, _)| *depth).max();
-        self.deferred_waits
-            .values()
-            .filter(move |(depth, _)| Some(*depth) == deepest)
-            .flat_map(|(_, facts)| facts)
+    pub(crate) fn traversal_invalidated(
+        &self,
+        scope: ProductScope,
+        tel: &impl Telemetry,
+        types: &super::types::Types,
+    ) -> bool {
+        let mut session = self.sessions[&scope].borrow_mut();
+        session.reconcile_fact_movements(tel, types);
+        session.memo.canceled_wait_frame.is_some()
     }
 
     pub(crate) fn retry_request(&mut self, address: ProductAddress) {
@@ -1916,17 +1874,11 @@ impl ProductSessions {
         );
     }
 
-    /// Whether `scope`'s session is on the stack of drives right now.
-    pub(crate) fn is_driving(&self, scope: ProductScope) -> bool {
-        self.active_scopes.contains_key(&scope)
-    }
-
     pub(crate) fn take(&mut self, scope: ProductScope, work_starts: WorkLedger) -> (Rc<RefCell<PullSession>>, bool) {
         assert!(
             self.active_scopes.insert(scope, ActiveRootProduct::default()).is_none(),
             "one product session cannot be driven recursively"
         );
-        self.deferred_waits.shift_remove(&scope);
         let delta = self.take_work_start_delta(work_starts);
         let initial = match self.active_work_starts.last_mut() {
             Some(WorkStartOwner::StandaloneDrive) => WorkLedger::default(),

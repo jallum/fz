@@ -316,17 +316,12 @@ impl<P> FactSlot<P> {
 #[derive(Debug)]
 pub struct FactTable<P, F> {
     slots: HashMap<F, FactSlot<P>>,
-    /// Every change the table has ever reported: a revision, a settled bit or
-    /// a conclusion that moved. It only grows, so two readings that differ say
-    /// that some fact moved between them.
-    movements: u64,
 }
 
 impl<P, F> Default for FactTable<P, F> {
     fn default() -> Self {
         Self {
             slots: HashMap::default(),
-            movements: 0,
         }
     }
 }
@@ -342,11 +337,6 @@ where
 
     pub fn revision(&self, key: &F) -> Option<u64> {
         self.slots.get(key).and_then(FactSlot::revision)
-    }
-
-    /// How many fact changes the table has reported so far.
-    pub(crate) fn movements(&self) -> u64 {
-        self.movements
     }
 
     pub fn publishers(&self, key: &F) -> impl Iterator<Item = &P> {
@@ -522,7 +512,6 @@ where
             }
         }
 
-        self.movements += changed.len() as u64;
         FactReplace { changed, output_keys }
     }
 
@@ -609,7 +598,6 @@ where
             }
         }
 
-        self.movements += changed.len() as u64;
         FactReplace { changed, output_keys }
     }
 
@@ -627,7 +615,7 @@ where
         let new_settled = slot.is_settled();
         let revision = slot.revision();
         let concluded = slot.is_locally_settled();
-        let change = (old_settled != new_settled).then(|| FactChange {
+        (old_settled != new_settled).then(|| FactChange {
             key: key.clone(),
             old_revision: revision,
             new_revision: revision,
@@ -637,9 +625,7 @@ where
             new_concluded: concluded,
             content_movement: None,
             concluded_movement: None,
-        });
-        self.movements += u64::from(change.is_some());
-        change
+        })
     }
 
     /// The change that tells readers `key` has concluded though nothing about
@@ -648,7 +634,6 @@ where
     pub fn report_conclusion(&mut self, key: &F) -> FactChange<F> {
         let revision = self.revision(key);
         let settled = self.is_settled(key);
-        self.movements += 1;
         FactChange {
             key: key.clone(),
             old_revision: revision,
@@ -694,7 +679,6 @@ where
                 });
             }
         }
-        self.movements += changed.len() as u64;
         changed
     }
 }

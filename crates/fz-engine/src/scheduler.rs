@@ -765,12 +765,6 @@ where
         self.ledger
     }
 
-    /// How many fact changes the work graph has reported so far; see
-    /// `FactTable::movements`.
-    pub fn fact_movements(&self) -> u64 {
-        self.facts.movements()
-    }
-
     /// Whether any answer this job owns stood on ground that shifted since it
     /// last concluded. The job re-runs as a whole, so this is the question a
     /// re-demand asks. A shifted job that is not on the ready frontier stays
