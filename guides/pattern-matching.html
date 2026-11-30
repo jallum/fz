@@ -502,10 +502,11 @@ the receiver's whole program.</p>
 
 <p>That "ask" is a function call with a fixed shape:</p>
 
-<pre><span class="kw">extern</span> <span class="str">"C"</span> <span class="kw">fn</span>(process: *<span class="kw">mut</span> process, msg: u64, frame: u64, out: *<span class="kw">mut</span> value) -&gt; u32</pre>
+<pre><span class="kw">extern</span> <span class="str">"C"</span> <span class="kw">fn</span>(msg_word: u64, msg_kind: u64, frame: u64, out: *<span class="kw">mut</span> value) -&gt; u32</pre>
 
 <ul>
-  <li><code>msg</code> &mdash; the candidate message (raw value bits).</li>
+  <li>The process running the match is not a parameter. The matcher reads it from the pinned register, like all compiled code.</li>
+  <li><code>msg_word</code>, <code>msg_kind</code> &mdash; the candidate message, as the word and kind a container stores for it.</li>
   <li><code>frame</code> &mdash; the receiver's frame; the matcher reads the <code>^name</code> values from its end.</li>
   <li><code>out</code> &mdash; a scratch buffer the matcher fills with the winning clause's <em>roots</em>.</li>
   <li>return <code>0</code> on miss; return <code>k &gt; 0</code> for a hit on the 1-based <em>k</em>th clause.</li>

@@ -196,7 +196,7 @@ fn timer_drain_wakes_after_cont() {
 
     // Stand up a single task with a wait that has an
     // after_timer_id. matcher_fn is unused on the drain path.
-    extern "C" fn never_match(_process: *mut Process, _word: u64, _kind: u64, _frame: u64, _out: *mut Stored) -> u32 {
+    extern "C" fn never_match(_word: u64, _kind: u64, _frame: u64, _out: *mut Stored) -> u32 {
         0
     }
     let p = spawn_task(&mut sched);
@@ -321,7 +321,7 @@ fn an_observed_event_without_a_log_is_dropped() {
 
 /// A matcher that takes every message as the receive's one clause, which binds
 /// nothing.
-extern "C" fn take_anything(_process: *mut Process, _word: u64, _kind: u64, _frame: u64, _out: *mut Stored) -> u32 {
+extern "C" fn take_anything(_word: u64, _kind: u64, _frame: u64, _out: *mut Stored) -> u32 {
     1
 }
 

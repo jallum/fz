@@ -235,7 +235,8 @@ pub fn probe_sender(sender: &mut Process, receiver: &Process, msg: Stored) -> Se
     let before = sender.reductions_remaining;
     let hit = delivery
         .undecided_park()
-        .and_then(|park| park.try_match(sender_ptr, msg, &mut roots))
+        // SAFETY: `sender_ptr` is the live sender, which runs this match.
+        .and_then(|park| unsafe { park.try_match(sender_ptr, msg, &mut roots) })
         .map(|(clause_idx, roots)| (clause_idx, roots.len()));
     let reductions = i64::from(before) - i64::from(sender.reductions_remaining);
     let Some((clause_idx, root_count)) = hit else {
@@ -431,8 +432,8 @@ pub fn reach_receive(task: &mut Process, mut park: ParkRecord) -> ReceiveStep {
     let hit = task
         .mailbox
         .first_match::<_, std::convert::Infallible>(|message| {
-            Ok(park
-                .try_match(task_ptr, message, &mut roots)
+            // SAFETY: `task_ptr` is the live receiver, which runs this match.
+            Ok(unsafe { park.try_match(task_ptr, message, &mut roots) }
                 .map(|(clause_idx, roots)| (clause_idx, roots.len())))
         })
         .unwrap_or_else(|never| match never {})

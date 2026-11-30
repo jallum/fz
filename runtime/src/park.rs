@@ -9,6 +9,7 @@ use crate::any_value::{
     closure_flags_halt_kind, continuation_word_slot,
 };
 use crate::heap::Heap;
+use crate::pinned_abi::call4;
 use crate::process::Process;
 use crate::timer::TimerId;
 use smallvec::SmallVec;
@@ -37,10 +38,13 @@ pub type Roots = SmallVec<[Stored; 8]>;
 ///   Untouched on a miss. Only the winning clause's own root count is
 ///   meaningful; wider scratch slots are ignored.
 ///
+/// The process the match runs under is not a parameter: a matcher reads it
+/// from the pinned register, as all compiled code does, so it is entered
+/// through `pinned_abi::call4`.
+///
 /// Return: `k = 0` on miss; `k > 0` is the 1-based clause index the
 /// site's clauses index into via `clause = clauses[k-1]`.
-pub type MatcherFn =
-    extern "C" fn(process: *mut Process, msg_word: u64, msg_kind: u64, frame: u64, out: *mut Stored) -> u32;
+pub type MatcherFn = extern "C" fn(msg_word: u64, msg_kind: u64, frame: u64, out: *mut Stored) -> u32;
 
 /// Reads a clause's outcome arguments out of its roots.
 ///
@@ -125,7 +129,12 @@ impl ParkRecord {
     /// Try the site's matcher against `msg`. On a hit, returns the winning
     /// clause's index and its roots, which the matcher wrote into `roots`. On a
     /// miss, returns `None`.
-    pub fn try_match<'a>(
+    ///
+    /// # Safety
+    /// `process` is what the matcher may read as its process for the call:
+    /// the live process running the match, or null for a matcher that reads
+    /// no process.
+    pub unsafe fn try_match<'a>(
         &self,
         process: *mut Process,
         msg: Stored,
@@ -133,7 +142,18 @@ impl ParkRecord {
     ) -> Option<(usize, &'a [Stored])> {
         roots.clear();
         roots.resize(self.site.root_arity as usize, Stored::of(AnyValue::null()));
-        let k = (self.site.matcher)(process, msg.word, msg.kind, self.frame.raw_word(), roots.as_mut_ptr());
+        // SAFETY: a site's matcher is a function of `MatcherFn`'s four words, and it reads
+        // nothing through the pinned register but the process this call installs.
+        let k = unsafe {
+            call4(
+                self.site.matcher as *const u8,
+                process,
+                msg.word,
+                msg.kind,
+                self.frame.raw_word(),
+                roots.as_mut_ptr() as u64,
+            )
+        } as u32;
         if k == 0 {
             return None;
         }

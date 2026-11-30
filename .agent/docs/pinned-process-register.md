@@ -67,7 +67,7 @@ take the process as their leading argument; `call1_p` / `call_p` prepend
 directly for the same purpose.)
 
 Installing the register is the host's job. The Rust-side wrappers in
-`runtime/src/pinned_abi.rs` — `call1` and `call2` — save the host's pinned
+`runtime/src/pinned_abi.rs` — `call1`, `call2` and `call4` — save the host's pinned
 register, install the `Process*` the scheduler is dispatching, call the generated
 entry, then restore the host's register before returning to Rust:
 
@@ -86,8 +86,7 @@ cannot pin a process, so callers that need the register are unsupported there.
 
 Because the wrapper preserves Rust's caller state at the boundary
 (`clobber_abi("C")`) and restores the host register on return, the pinned register
-survives ordinary runtime-helper calls made from within generated code — proven by
-`pinned_register_survives_runtime_helper_call` in `clif_test.rs`.
+survives ordinary runtime-helper calls made from within generated code.
 
 ## Entry coverage
 
@@ -108,6 +107,13 @@ names for C:
 Both shims exist on the JIT path (`compiled.rs`, `src/exec/runtime.rs`) and the
 AOT path (`runtime/src/aot_shim.rs`); the four call sites are the only users of
 `pinned_abi::call1` / `call2`.
+
+A receive's matcher is the third thing Rust enters. It is not a shim: it is a
+leaf built with `Module::make_signature` that returns to its caller, and it
+reads its process from the pinned register. `ParkRecord::try_match`
+(`runtime/src/park.rs`) is its one call site and the one user of
+`pinned_abi::call4`. The process installed is the one running the match: the
+sender inside `fz_send`, the receiver in its own mailbox scan.
 
 ## Back-edge spending
 
