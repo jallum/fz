@@ -3,8 +3,7 @@
   "blocked_by": [],
   "blocks": [
     "fz-fzm",
-    "fz-sc8.355",
-    "fz-sc8.367"
+    "fz-sc8.355"
   ],
   "created": "2026-11-30T02:12:05Z",
   "description": "Owner: Optimize (guard lowering and recipes; codegen cycles). Proposed by Elixir Parity from the if-as-dispatch spike (page https://claude.ai/artifact/3Xh3fZC6N66V12P8V9XYji; prototype /Users/j5n/Workspace/fz-parity-shelf/sc8.355-proto/if_dispatch2.patch). Member of fz-fzm. Board duplicate search found none.\nWhat happens: on develop a guard comparison is emitted as a bare Prim::BinOp (jobs/native.rs:4469-4473, mapped at :7480). An expression comparison calls the Kernel extern, whose recipes carry the atom and list fast paths (native_codegen/recipe.rs:299 atom_compare!, :505-511). So 'case ... when a \u003c b' on atoms is slower than 'a \u003c b'.\nDone when: a guard comparison and the same expression comparison lower to the same code for atoms and lists; a fixture pins it on all three paths; cycles measured on the bench.\nProbe (Optimize, develop CLIF): atoms: expression 'a \u003c b' has the inline name-prefix path (fz_atom_names_cmp only cold); guard 'when a \u003c b' calls fz_value_cmp_ref every time. Lists: expression and guard both call fz_value_cmp_ref; no list ordering fast path exists, so for lists done-when is 'proven identical', not 'add a path'.\nCause: guard ordering in heads uses prim.rs lower_cmp_binop and receive guards use emit_runtime_ordering; both reach runtime_call1!(fz_value_cmp_ref). RuntimeCaller::call_runtime1 asks only emit_inline, which returns None for the AtomCompare, BinaryCompare and MapCount rows on the stale premise that sites with no body cannot host the cold call.\nPlan (one door): recipe.rs gets one RuntimeCaller-level emitter for InPlace, AtomCompare, BinaryCompare, MapCount; call_runtime1 and call_runtime_condition answer through it; emit_in_body keeps only tuple rows; emit_inline's no-body arm is deleted. Not chosen: guard comparisons as Kernel calls (unfold.rs projection_question and constant fold read the comparison ops; Kernel.\u003c fallback would be a guard-helper cycle).\nVerification: fixture of atom ordering in a guard and an expression (tying and differing prefixes) on all three paths; CLIF guard vs expression match for atoms and lists; bench distiller cycles. Pins only down.",
@@ -15,5 +14,5 @@
   "status": "in_progress",
   "title": "A comparison in a guard takes the fast paths the same comparison takes as an expression",
   "type": "bug",
-  "updated_at": "2026-11-30T02:25:33Z"
+  "updated_at": "2026-11-30T02:25:36Z"
 }
