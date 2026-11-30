@@ -3,6 +3,7 @@
   "blocked_by": [],
   "blocks": [
     "fz-fzm",
+    "fz-sc8.355",
     "fz-sc8.367"
   ],
   "created": "2026-11-30T02:12:06Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "Two rows of a decision matrix can share a body",
   "type": "task",
-  "updated_at": "2026-11-30T02:12:11Z"
+  "updated_at": "2026-11-30T02:25:34Z"
 }

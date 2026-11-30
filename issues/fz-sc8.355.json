@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-sc8.365"
+    "fz-sc8.365",
+    "fz-sc8.366"
   ],
   "blocks": [
     "fz-5bq.15",
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "An if narrows each branch by its condition, as a guard does",
   "type": "bug",
-  "updated_at": "2026-11-30T02:25:33Z"
+  "updated_at": "2026-11-30T02:25:34Z"
 }
