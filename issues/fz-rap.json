@@ -8,9 +8,15 @@
   "description": "Check exact basic types and cofinite atoms against a finite partition through public constructors, union, intersection, subtraction, emptiness, subtyping and disjointness. Check split and fallback paths in projection_alternatives preserve all input alternatives and correlations.",
   "id": "fz-rap",
   "labels": [],
+  "comments": [
+    {
+      "text": "The clean develop-based test branch covers 1,472 operand pairs: 32 by 32 ground sets and seven type families of 8 by 8 sets. All 551 fz-types tests passed. Projection alternative splitting is now exercised through the public API for signed tuples, improper lists and mixed-kind fallbacks.",
+      "timestamp": "2026-11-30T19:11:29Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Check ground set operations and projection alternatives against independent finite witnesses",
   "type": "task",
-  "updated_at": "2026-11-30T19:05:39Z"
+  "updated_at": "2026-11-30T19:11:29Z"
 }
