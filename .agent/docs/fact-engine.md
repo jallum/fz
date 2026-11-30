@@ -1071,7 +1071,9 @@ moves when a read the job holds moves (ascent or shift) or a wait it stands on
 becomes met; the `moved` index records both, and a pop or a completion clears it, so one movement starts a job at most once. A met
 wait matters because the job may take, on re-running, a path that no longer
 needs the dead wait. Every candidate is judged before any starts, so one start
-never makes another's edge live. Nothing is scanned: the candidates are the
+never makes another's edge live. During that judgment all candidates share
+the dead/live result for each blocked producer they reach. A new drain judges
+its current graph afresh. The candidates are the
 `moved` jobs, filtered by `blocked` and not queued.
 
 **Aftermath of a drain.** Three debug assertions check what a drain leaves, over

@@ -4460,3 +4460,59 @@ fn compiler2_scheduler_a_completion_may_not_wait_on_a_current_fact_already_prese
         Vec::new(),
     );
 }
+
+#[test]
+fn a_drain_checks_shared_waits_once_across_moved_readers() {
+    struct Owner(std::cell::Cell<usize>);
+    impl crate::ExternalDependencyStates<&'static str> for Owner {
+        fn external_state(&self, key: &&'static str) -> Option<crate::FactState> {
+            self.0.set(self.0.get() + 1);
+            (*key == "outside").then_some(crate::FactState {
+                revision: None,
+                settled: false,
+            })
+        }
+    }
+
+    let mut scheduler = TestScheduler::new();
+    let layers = [["a", "b"], ["c", "d"], ["e", "f"], ["g", "h"]];
+    let producer = |layer: usize, side: usize| 10 + (2 * layer + side) as u32;
+    let waits_on = |layer: usize| {
+        layers[layer]
+            .iter()
+            .enumerate()
+            .map(|(side, fact)| (current(fact), Answerer::Job(producer(layer, side))))
+            .collect()
+    };
+    for reader in [2, 3] {
+        complete_waiting(&mut scheduler, reader, "edited", waits_on(0));
+    }
+    for layer in 0..layers.len() {
+        for side in 0..2 {
+            let waits = if layer + 1 == layers.len() {
+                external_waits([current("outside")])
+            } else {
+                waits_on(layer + 1)
+            };
+            scheduler.wait_without_running(producer(layer, side), waits);
+        }
+    }
+    publish_changed(&mut scheduler, 1, "edited");
+    let owner = Owner(std::cell::Cell::new(0));
+    let step = scheduler.start_dead_waiters_ordered_with_external(&owner, &TestOrder);
+    assert!(step.wakes.is_empty(), "the external owner can still answer");
+    let edges = 4 + 4 * (layers.len() - 1) + 2;
+    assert!(
+        owner.0.get() <= edges,
+        "{} state queries for {edges} standing waits",
+        owner.0.get()
+    );
+
+    scheduler.wait_without_running(producer(3, 1), dead_waits([current("orphan")]));
+    let step = scheduler.start_dead_waiters_ordered_with_external(&owner, &TestOrder);
+    assert_eq!(started_jobs(&step), [2, 3], "both readers can now reach a dead wait");
+    assert!(
+        step.wakes.iter().all(|wake| wake.cause == current("a")),
+        "both dead branches lead back to the same least cause"
+    );
+}

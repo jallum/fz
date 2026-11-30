@@ -1744,15 +1744,15 @@ where
         P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
+        let mut producer_dead = HashMap::default();
         let mut dead = self
             .moved
             .iter()
             .filter(|job| self.deps.blocked(job) && !self.agenda.contains(job))
             .filter_map(|job| {
-                let mut path = vec![job];
                 let cause = self
                     .unmet_waits(job, external)
-                    .filter(|(_, answerer)| self.is_dead_wait(*answerer, &mut path, external))
+                    .filter(|(_, answerer)| self.is_dead_wait(*answerer, &mut producer_dead, external))
                     .map(|(wait, _)| wait)
                     .min_by(|left, right| left.semantic_cmp(right, ctx))?;
                 Some((job.clone(), cause.clone()))
@@ -1836,36 +1836,37 @@ where
     fn is_dead_wait<'a>(
         &'a self,
         answerer: Answerer<&'a P::Run>,
-        path: &mut Vec<&'a P::Run>,
+        producer_dead: &mut HashMap<&'a P::Run, bool>,
         external: &'a impl ExternalDependencyStates<F>,
     ) -> bool {
         match answerer {
             Answerer::Nobody => true,
             Answerer::External => false,
-            Answerer::Job(producer) => self.is_dead_edge(producer, path, external),
+            Answerer::Job(producer) => self.is_dead_edge(producer, producer_dead, external),
         }
     }
 
     /// A producer is dead when it is not queued and is itself blocked on a
-    /// dead wait or on a cycle of waits (`path` holds the jobs being walked).
+    /// dead wait or on a cycle of waits.
     /// A queued, never-run or concluded producer keeps its edge live.
     fn is_dead_edge<'a>(
         &'a self,
         producer: &'a P::Run,
-        path: &mut Vec<&'a P::Run>,
+        producer_dead: &mut HashMap<&'a P::Run, bool>,
         external: &'a impl ExternalDependencyStates<F>,
     ) -> bool {
         if self.agenda.contains(producer) || !self.deps.blocked(producer) {
             return false;
         }
-        if path.contains(&producer) {
-            return true;
+        if let Some(dead) = producer_dead.get(producer) {
+            return *dead;
         }
-        path.push(producer);
+        // Reaching an unfinished producer closes a cycle of unmet waits.
+        producer_dead.insert(producer, true);
         let dead = self
             .unmet_waits(producer, external)
-            .any(|(_, answerer)| self.is_dead_wait(answerer, path, external));
-        path.pop();
+            .any(|(_, answerer)| self.is_dead_wait(answerer, producer_dead, external));
+        producer_dead.insert(producer, dead);
         dead
     }
 
