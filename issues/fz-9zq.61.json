@@ -11,9 +11,15 @@
   "id": "fz-9zq.61",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Fixed-hash 01972 replay comparing partition strategies is attached to fz-naf.8.3. All arms reached the same 6-member-occurrence/6-binder reopen after 69 completed folds. Live sample in solve_equations -\u003e tuple absorb_axis -\u003e recursive subtype and clause splitting. This supports isolating a containment question during settlement (see fz-9zq.38); it does not establish a family merge precision or escape_all/5 result.",
+      "timestamp": "2026-11-30T21:41:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "escape_all/5's nested-list return folds to a recursive type instead of growing a level every round",
   "type": "bug",
-  "updated_at": "2026-11-30T21:29:01Z"
+  "updated_at": "2026-11-30T21:41:19Z"
 }
