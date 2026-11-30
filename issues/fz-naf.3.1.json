@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T20:20:14Z",
+  "description": "On develop 1941aa4af, compare a depth-8 doubling tuple over :a with the same shape over atom(). A cold successful subtype query takes 7684 descriptor reads and 30471 allocations. A diagnostic prototype using ordinary handle-pair caching for children of plain ground products gave 20 reads and 3 allocations. Protect the count, exercise false, arity, branded, signed and recursive cases, assess cache growth, and compare real compiler workloads. See fz-9zq.38 for the separate compiler reproducer.",
+  "id": "fz-naf.3.1",
+  "labels": [],
+  "parent": "fz-naf.3",
+  "priority": 2,
+  "status": "open",
+  "title": "Compare shared ground tuple products once per distinct pair of interned children",
+  "type": "task",
+  "updated_at": "2026-11-30T20:20:14Z"
+}
