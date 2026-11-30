@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-gbi"
+  ],
   "blocks": [],
   "created": "2026-11-30T18:31:06Z",
   "description": "Bundle the tested LLVM coverage reader with a discoverable repository skill. Preserve the existing CLI entry point and exercise both report views from the skill package.",
@@ -10,5 +12,5 @@
   "status": "in_progress",
   "title": "Package Fz coverage triage as a repository skill",
   "type": "task",
-  "updated_at": "2026-11-30T18:31:16Z"
+  "updated_at": "2026-11-30T18:32:15Z"
 }
