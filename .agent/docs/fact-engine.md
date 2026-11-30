@@ -395,7 +395,9 @@ re-listing at derivation grain: `Scheduler::complete_ordered_with_external`
 compares what the job owned before this run (`DependencyIndex::derivations_of`)
 against what it lists this time, and any derivation it owned but did not
 re-emit is unreached — retracted outright if the job concluded, or left
-standing and dirty if the job is still waiting on something else. The scope
+standing and dirty if the job is still waiting on something else. While dirty,
+the omitted answer retains its revision and input subscriptions. Withdrawing it
+on conclusion releases those subscriptions. The scope
 walk's re-derivation of a shorter function list (a definition dropped by a
 rebase upstream) retracts exactly the `Function(f)` derivations it no longer
 reaches, the same way an ordinary job's shrinking output list retracts a fact.
@@ -486,7 +488,10 @@ jobs of one climb so that readers outside it hear one answer.
   question `World::answer_use` asks. A job is its own partner. Otherwise the
   two are partners when the producer waits on the reader through standing
   waits, and the question then forms a group of the reader, the producer and
-  every job on the wait path between them (`Groups::wait_path`). A group that
+  every job on the wait path between them (`Groups::wait_path`). Within one
+  search, entries into the same foreign group share a reverse member iterator.
+  The most recent entry reaches the remaining members first, preserving which
+  path forms the group even when the search reenters it. A group that
   already holds a job of the path counts as one node, however far along the
   path it sits: a wait on any member reaches every member. Joining merges every
   group a joiner already belongs to. Membership is by run identity, so every
@@ -1069,7 +1074,9 @@ moves when a read the job holds moves (ascent or shift) or a wait it stands on
 becomes met; the `moved` index records both, and a pop or a completion clears it, so one movement starts a job at most once. A met
 wait matters because the job may take, on re-running, a path that no longer
 needs the dead wait. Every candidate is judged before any starts, so one start
-never makes another's edge live. Nothing is scanned: the candidates are the
+never makes another's edge live. During that judgment all candidates share
+the dead/live result for each blocked producer they reach. A new drain judges
+its current graph afresh. The candidates are the
 `moved` jobs, filtered by `blocked` and not queued.
 
 **Aftermath of a drain.** Three debug assertions check what a drain leaves, over

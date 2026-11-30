@@ -70,3 +70,52 @@ fn a_wait_path_enters_a_foreign_group_whole() {
     );
     assert_eq!(groups.wait_path(&[4], &1, lookup), None, "waits do not run backwards");
 }
+
+fn job_waits(jobs: impl IntoIterator<Item = u32>) -> StandingWaits<u32, u32> {
+    jobs.into_iter()
+        .map(|job| (crate::FactUse::current(job), Answerer::Job(job)))
+        .collect()
+}
+
+#[test]
+fn alternating_entries_into_two_groups_visit_each_leaf_once() {
+    for width in [8, 32, 128] {
+        let mut groups = Groups::default();
+        groups.join((1..=width).step_by(2));
+        groups.join((2..=width).step_by(2));
+        let root = job_waits(1..=width);
+        let leaf = StandingWaits::default();
+        let visits = std::cell::Cell::new(0);
+        assert_eq!(
+            groups.wait_path(&[0], &(width + 1), |job| {
+                visits.set(visits.get() + 1);
+                if *job == 0 { &root } else { &leaf }
+            }),
+            None
+        );
+        assert_eq!(
+            visits.get(),
+            width + 1,
+            "every leaf is reachable and none has an outgoing wait"
+        );
+    }
+}
+
+#[test]
+fn reentering_a_group_from_a_member_keeps_the_inner_path() {
+    let mut groups = Groups::default();
+    groups.join([1, 2]);
+    let rows = [job_waits([1]), job_waits([4]), job_waits([3]), job_waits([1])];
+    assert_eq!(
+        groups.wait_path(&[0], &4, |job| &rows[*job as usize]),
+        Some(vec![1, 3, 2, 0])
+    );
+}
+
+#[test]
+fn the_last_foreign_group_entry_precedes_an_intervening_job() {
+    let mut groups = Groups::default();
+    groups.join([1, 2]);
+    let rows = [job_waits([1, 3, 2]), job_waits([]), job_waits([4]), job_waits([4])];
+    assert_eq!(groups.wait_path(&[0], &4, |job| &rows[*job as usize]), Some(vec![2, 0]));
+}

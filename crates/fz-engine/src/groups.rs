@@ -168,29 +168,51 @@ impl<J: Clone + Eq + Hash> Groups<J> {
         to: &J,
         waits_for: impl Fn(&J) -> &'a StandingWaits<F, J>,
     ) -> Option<Vec<J>> {
-        let mut pending: Vec<(&'a J, Option<usize>)> = starts.iter().map(|start| (start, None)).collect();
-        let mut expanded: Vec<(&'a J, Option<usize>)> = Vec::new();
-        let mut seen: HashSet<&'a J> = HashSet::default();
-        while let Some((job, via)) = pending.pop() {
+        enum Entry<'a, J> {
+            Job(&'a J),
+            Group(GroupId),
+        }
+        let mut pending: Vec<_> = starts.iter().map(|job| (Entry::Job(job), None)).collect();
+        let mut expanded = Vec::new();
+        let mut seen = HashSet::default();
+        let mut remaining = HashMap::default();
+        let target_group = self.group_of(to);
+        while let Some((entry, via)) = pending.pop() {
+            let job = match entry {
+                Entry::Job(job) => job,
+                Entry::Group(id) => {
+                    // The newest entry inherits any members an older entry has yet to visit.
+                    let members = remaining.entry(id).or_insert_with(|| self.members(&id).iter());
+                    let Some(job) = members.next_back() else { continue };
+                    if !members.as_slice().is_empty() {
+                        pending.push((Entry::Group(id), via));
+                    }
+                    job
+                }
+            };
             let waits = waits_for(job);
             if waits.is_empty() || !seen.insert(job) {
                 continue;
             }
             let at = expanded.len();
             expanded.push((job, via));
-            let job_group = self.of.get(job);
+            let job_group = self.group_of(job);
             for producer in waits.producers() {
-                let producer_group = self.of.get(producer);
-                let entered = match producer_group {
-                    Some(group) if Some(group) != job_group => self.members(group),
-                    _ => std::slice::from_ref(producer),
-                };
-                for next in entered {
-                    if next == to {
-                        return Some(path_to_start(&expanded, at));
+                let next = match self.group_of(producer) {
+                    Some(id) if Some(id) != job_group => {
+                        if Some(id) == target_group {
+                            return Some(path_to_start(&expanded, at));
+                        }
+                        Entry::Group(id)
                     }
-                    pending.push((next, Some(at)));
-                }
+                    _ => {
+                        if producer == to {
+                            return Some(path_to_start(&expanded, at));
+                        }
+                        Entry::Job(producer)
+                    }
+                };
+                pending.push((next, Some(at)));
             }
         }
         None

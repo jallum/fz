@@ -1861,6 +1861,53 @@ fn compiler2_scheduler_a_concluded_derivation_is_final_while_its_job_waits() {
     );
 }
 
+#[test]
+fn an_omitted_answer_loses_readiness_when_waiting_and_ownership_on_conclusion() {
+    let mut scheduler: Scheduler<TestDerivation, &'static str> = Scheduler::new();
+    let run = |scheduler: &mut Scheduler<TestDerivation, &'static str>, derivations, waits| {
+        scheduler.complete_ordered(&1, CompletionEffects { derivations, waits }, &TestOrder)
+    };
+    let answer = |slot, key, reads| DerivationEffects {
+        publisher: (1, slot),
+        reads,
+        outputs: vec![key],
+        changed: vec![key],
+    };
+    run(
+        &mut scheduler,
+        vec![
+            answer(1, "first", HashSet::default()),
+            answer(2, "second", HashSet::from_iter([current("input")])),
+        ],
+        StandingWaits::default(),
+    );
+    let revision = scheduler.facts().revision(&"second").unwrap();
+    assert!(scheduler.facts().is_settled(&"second"));
+    run(
+        &mut scheduler,
+        vec![answer(1, "first", HashSet::default())],
+        dead_waits([current("gate")]),
+    );
+    assert_eq!(scheduler.facts().revision(&"second"), Some(revision));
+    assert!(
+        !scheduler.facts().is_settled(&"second"),
+        "unreached answer must lose readiness"
+    );
+    assert!(scheduler.facts().is_settled(&"first"));
+    assert!(scheduler.has_dependency_consumers(&"input"));
+    run(
+        &mut scheduler,
+        vec![answer(1, "first", HashSet::default())],
+        StandingWaits::default(),
+    );
+    assert_eq!(scheduler.facts().revision(&"second"), None);
+    assert!(
+        !scheduler.has_dependency_consumers(&"input"),
+        "withdrawal must unsubscribe the absent answer"
+    );
+    assert!(scheduler.facts().is_settled(&"first"));
+}
+
 const UPSTREAM: u32 = 1;
 const JOB_A: u32 = 2;
 const JOB_B: u32 = 3;
@@ -4411,5 +4458,61 @@ fn compiler2_scheduler_a_completion_may_not_wait_on_a_current_fact_already_prese
         HashSet::from_iter([current("module_defined")]),
         Vec::new(),
         Vec::new(),
+    );
+}
+
+#[test]
+fn a_drain_checks_shared_waits_once_across_moved_readers() {
+    struct Owner(std::cell::Cell<usize>);
+    impl crate::ExternalDependencyStates<&'static str> for Owner {
+        fn external_state(&self, key: &&'static str) -> Option<crate::FactState> {
+            self.0.set(self.0.get() + 1);
+            (*key == "outside").then_some(crate::FactState {
+                revision: None,
+                settled: false,
+            })
+        }
+    }
+
+    let mut scheduler = TestScheduler::new();
+    let layers = [["a", "b"], ["c", "d"], ["e", "f"], ["g", "h"]];
+    let producer = |layer: usize, side: usize| 10 + (2 * layer + side) as u32;
+    let waits_on = |layer: usize| {
+        layers[layer]
+            .iter()
+            .enumerate()
+            .map(|(side, fact)| (current(fact), Answerer::Job(producer(layer, side))))
+            .collect()
+    };
+    for reader in [2, 3] {
+        complete_waiting(&mut scheduler, reader, "edited", waits_on(0));
+    }
+    for layer in 0..layers.len() {
+        for side in 0..2 {
+            let waits = if layer + 1 == layers.len() {
+                external_waits([current("outside")])
+            } else {
+                waits_on(layer + 1)
+            };
+            scheduler.wait_without_running(producer(layer, side), waits);
+        }
+    }
+    publish_changed(&mut scheduler, 1, "edited");
+    let owner = Owner(std::cell::Cell::new(0));
+    let step = scheduler.start_dead_waiters_ordered_with_external(&owner, &TestOrder);
+    assert!(step.wakes.is_empty(), "the external owner can still answer");
+    let edges = 4 + 4 * (layers.len() - 1) + 2;
+    assert!(
+        owner.0.get() <= edges,
+        "{} state queries for {edges} standing waits",
+        owner.0.get()
+    );
+
+    scheduler.wait_without_running(producer(3, 1), dead_waits([current("orphan")]));
+    let step = scheduler.start_dead_waiters_ordered_with_external(&owner, &TestOrder);
+    assert_eq!(started_jobs(&step), [2, 3], "both readers can now reach a dead wait");
+    assert!(
+        step.wakes.iter().all(|wake| wake.cause == current("a")),
+        "both dead branches lead back to the same least cause"
     );
 }
