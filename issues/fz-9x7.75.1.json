@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T17:04:02Z",
+  "description": "Workspace tests and Clippy on develop 04a8a3f93 cannot compile clif_test.rs:263 after #1213 and #1197 landed. SiteTable::declare requires its Counting argument. Align the lambda capture test setup with the other native CLIF test builders and verify the existing lambda capture test.",
+  "id": "fz-9x7.75.1",
+  "labels": [],
+  "parent": "fz-9x7.75",
+  "priority": 2,
+  "status": "open",
+  "title": "The lambda capture CLIF test supplies the site counting mode",
+  "type": "bug",
+  "updated_at": "2026-11-30T17:04:02Z"
+}
