@@ -526,7 +526,10 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
   (`Types::forget_list_heads`): a head kept apart is a second channel a climb
   never closes. A fold is made over the cells alone. An iterate that is
   recursive, or that grew only in its heads, is kept without heads whether or
-  not a fold fires; any other type keeps its heads.
+  not a fold fires; any other type keeps its heads. Forgetting widens what a
+  type holds, so it reaches only positive signatures, at any depth through
+  positive children; a signature a clause subtracts is kept as written,
+  because widening it would remove values the type holds.
 - A node's HEAD is its constructor kind. A tuple's head is its arity plus at
   most one atom tag: a clause whose first slot is a finite set of atoms yields one
   head per atom, any other first slot yields the untagged head of that arity. A

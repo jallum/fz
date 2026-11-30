@@ -4725,7 +4725,9 @@ impl Types {
     }
 
     /// The type with every list's first cell ranging over all its cells, at
-    /// any depth. `head ⊆ elem`, so this only widens. A key that reads a value
+    /// any depth. `head ⊆ elem`, so this only widens: the signatures a clause
+    /// subtracts keep their heads, so the result holds every value `a` held.
+    /// A key that reads a value
     /// whole reads every cell, so it has no use for the first cell's type
     /// apart from the others. Memoized.
     pub fn forget_list_heads(&mut self, a: &Ty) -> Ty {
@@ -6324,20 +6326,23 @@ fn widen_literals(t: &mut Types, a: Ty) -> Descr {
 }
 
 fn forget_list_heads(t: &mut Types, a: Ty) -> Descr {
-    let base = t.descr(&a).clone();
-    if base.looks_empty() {
+    let mut forgotten = t.descr(&a).clone();
+    if forgotten.looks_empty() {
         return Descr::none();
     }
-    let mut forgotten = map_recursive_inputs_with(t, base, &mut |t, nested| t.forget_list_heads(&nested));
-    for conj in &mut forgotten.lists {
-        for cons in conj
-            .pos
-            .iter_mut()
-            .chain(conj.neg.iter_mut())
-            .filter_map(|sig| sig.cons.as_mut())
-        {
-            cons.head = cons.elem;
-        }
+    // Widening what a clause holds widens the clause; widening what it
+    // subtracts narrows it. Only the positives are widened.
+    forgotten.map_positive_children(&mut |ty, role| match role {
+        ChildRole::Capture { .. } => ty,
+        _ => t.forget_list_heads(&ty),
+    });
+    for cons in forgotten
+        .lists
+        .iter_mut()
+        .flat_map(|conj| conj.pos.iter_mut())
+        .filter_map(|sig| sig.cons.as_mut())
+    {
+        cons.head = cons.elem;
     }
     forgotten
 }

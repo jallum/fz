@@ -1,5 +1,14 @@
 //! One conjunctive clause inside a DNF: `⋀ pos  ∧  ⋀ (¬neg)`.
 
+/// Which of a clause's signatures a walk reaches. A negative signature is
+/// subtracted, so what a walk does to a type it holds is reversed there: a
+/// walk that only widens must leave the negatives as they are.
+#[derive(Clone, Copy)]
+pub(crate) enum Signs {
+    All,
+    Positive,
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct Conj<T> {
@@ -27,8 +36,13 @@ impl<T> Conj<T> {
         self.pos.iter().chain(self.neg.iter())
     }
 
-    pub(crate) fn sigs_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        self.pos.iter_mut().chain(self.neg.iter_mut())
+    /// The signatures of the clause that `signs` selects, positive then negative.
+    pub(crate) fn sigs_mut_of(&mut self, signs: Signs) -> impl Iterator<Item = &mut T> {
+        let negatives = match signs {
+            Signs::All => &mut self.neg[..],
+            Signs::Positive => &mut [],
+        };
+        self.pos.iter_mut().chain(negatives)
     }
 
     /// How many signatures the clause holds, positive then negative.

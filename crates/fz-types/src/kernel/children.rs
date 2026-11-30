@@ -5,6 +5,7 @@
 //! closure captures. Every walk over interned types asks this module for them,
 //! so no walker restates which positions a descriptor has.
 
+use super::conj::Signs;
 use super::descr::Descr;
 use super::sigs::ArrowSig;
 use super::{CallableValueKind, MapKey, Ty, is_struct_module_key};
@@ -84,10 +85,20 @@ impl Descr {
 
     /// Replace every child type by what `f` makes of it, in place.
     pub(super) fn map_children(&mut self, f: &mut impl FnMut(Ty, ChildRole) -> Ty) {
-        for sig in self.tuples.iter_mut().flat_map(|c| c.sigs_mut()) {
+        self.map_children_of(Signs::All, f);
+    }
+
+    /// [`Self::map_children`] over the positive signatures alone: what a
+    /// clause subtracts is left exactly as it is.
+    pub(super) fn map_positive_children(&mut self, f: &mut impl FnMut(Ty, ChildRole) -> Ty) {
+        self.map_children_of(Signs::Positive, f);
+    }
+
+    fn map_children_of(&mut self, signs: Signs, f: &mut impl FnMut(Ty, ChildRole) -> Ty) {
+        for sig in self.tuples.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             sig.elems.iter_mut().for_each(|ty| *ty = f(*ty, ChildRole::Value));
         }
-        for sig in self.lists.iter_mut().flat_map(|c| c.sigs_mut()) {
+        for sig in self.lists.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             if let Some(cons) = &mut sig.cons {
                 let ranges_over_cells = cons.head == cons.elem;
                 if !ranges_over_cells {
@@ -100,10 +111,10 @@ impl Descr {
                 cons.last = f(cons.last, ChildRole::Value);
             }
         }
-        for sig in self.resources.iter_mut().flat_map(|c| c.sigs_mut()) {
+        for sig in self.resources.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             sig.payload = f(sig.payload, ChildRole::Value);
         }
-        for sig in self.maps.iter_mut().flat_map(|c| c.sigs_mut()) {
+        for sig in self.maps.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             for (key, field) in sig.fields.iter_mut() {
                 field.ty = f(field.ty, field_role(key));
             }
@@ -111,7 +122,7 @@ impl Descr {
                 *ty = f(*ty, ChildRole::Value);
             }
         }
-        for sig in self.funcs.iter_mut().flat_map(|c| c.sigs_mut()) {
+        for sig in self.funcs.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             let surface = surface_role(sig);
             sig.args.iter_mut().for_each(|ty| *ty = f(*ty, surface));
             sig.ret = f(sig.ret, surface);
