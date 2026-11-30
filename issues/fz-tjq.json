@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-30T19:04:21Z",
+  "description": "RED on 3c08b5db8: writing k to map_top leaves can_miss true. Writing k=:new on map_top minus maps with all atom keys holding :new excludes %{k: :new} even when %{k: :old} is a legal input. Exercise the public write and preserve independent exclusions.",
+  "id": "fz-tjq",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Map field overlay guarantees the written key and admits values after a write through a domain exclusion",
+  "type": "bug",
+  "updated_at": "2026-11-30T19:04:21Z"
+}
