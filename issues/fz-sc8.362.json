@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-fzm"
+  ],
   "created": "2026-11-30T00:01:23Z",
   "description": "Owner: Elixir Parity (found while building fz-sc8.355 / #1188). Member of fz-fzm, last. Board checked: fz-yh5.22 (guard operand forms listed once) is different.\nToday every guard (def ... when, case, and now if) is walked twice inside the one lower_function job: collect_local_dispatch_requirements (src/compiler2/jobs/body.rs:590, called at :402), then at lowering (compile_match_dispatch / Lowerer::lower_branch_test). Carrying the answer means changing collect_local_dispatch_requirements, which has about 40 call sites. Pre-existing; #1188 follows the pattern.\nDone when: one walk per guard; call sites updated; no pin rises unexplained. Paper first.",
   "id": "fz-sc8.362",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A guard is asked what it needs once: the walk that collects its requirements also yields what lowering consumes",
   "type": "task",
-  "updated_at": "2026-11-30T00:01:23Z"
+  "updated_at": "2026-11-30T00:01:25Z"
 }
