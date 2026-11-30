@@ -20,7 +20,7 @@ use super::types::Types;
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
 use fz_engine::SemanticOrd;
-use fz_engine::{Answerer, DriveOutcome, FatalError, ParkCause, Scheduler, StandingWaits};
+use fz_engine::{Answerer, DriveOutcome, FatalError, OrderedSet, ParkCause, Scheduler, StandingWaits};
 use fz_engine::{ClaimShape, FactUse, Publisher};
 
 pub(crate) struct ExecutionContext<'a, T: crate::telemetry::Telemetry> {
@@ -926,44 +926,6 @@ impl World {
         }
     }
 
-    /// Walks a blocked job's own standing waits, and the waits of any
-    /// producer among them that is itself only blocked (not concluded or
-    /// rebased), looking for the first wait whose producer never ran at
-    /// all. That is the one kind of stale wait nothing else will ever ask
-    /// about again: a failed run concludes nothing and leaves no record,
-    /// so once it drops off the agenda it is gone unless something walks
-    /// back to it. Each job is visited at most once, so a genuine cycle --
-    /// two producers blocked on each other, such as a type definition
-    /// recursive on itself -- is walked once and left exactly as blocked
-    /// as it was, not retried forever. Returns how many producers were
-    /// actually demanded.
-    fn revive_blocked_chain(&mut self, job: &Job) -> u64 {
-        let mut demanded = 0_u64;
-        let mut visited = HashSet::from_iter([job.clone()]);
-        let mut frontier = vec![job.clone()];
-        while let Some(current) = frontier.pop() {
-            let mut waits: Vec<(FactKey, Job)> = self
-                .work_graph
-                .waits_for(&current)
-                .iter()
-                .filter_map(|(wait, answerer)| match answerer {
-                    Answerer::Job(producer) => Some((wait.fact().fact()?.clone(), producer.clone())),
-                    Answerer::External | Answerer::Nobody => None,
-                })
-                .collect();
-            waits.sort_by(|(left, _), (right, _)| left.semantic_cmp(right, self.types()));
-            waits.dedup_by(|(left, _), (right, _)| left == right);
-            for (fact, producer) in waits {
-                if !self.work_graph.has_run(&producer) {
-                    demanded += self.demand_fact_producer(&fact, WorkStartReason::GateExpansion);
-                } else if self.work_graph.blocked(&producer) && visited.insert(producer.clone()) {
-                    frontier.push(producer);
-                }
-            }
-        }
-        demanded
-    }
-
     /// Parks a never-run job on its own missing gates instead of starting
     /// it: the job waits on each gate at the readiness `Job::missing_gates`
     /// named, and each gate's producer is demanded in the same breath, so
@@ -1134,7 +1096,7 @@ impl World {
 
     /// The concluded answers `job`'s last run read that are being derived
     /// again, which it would find missing.
-    fn concluded_reads_missing(&self, job: &Job) -> HashSet<FactUse<DependencyKey>> {
+    fn concluded_reads_missing(&self, job: &Job) -> OrderedSet<FactUse<DependencyKey>> {
         self.work_graph
             .reads(job)
             .filter_map(|use_| match use_ {
@@ -1152,7 +1114,7 @@ impl World {
     /// The standing waits of `job` that do not hold for it: a job woken on one
     /// of several waits must not run while another is still unanswered, or it
     /// would immediately re-park on the one it was never actually given.
-    fn unheld_waits_to_park_on(&self, job: &Job) -> HashSet<FactUse<DependencyKey>> {
+    fn unheld_waits_to_park_on(&self, job: &Job) -> OrderedSet<FactUse<DependencyKey>> {
         self.work_graph
             .unheld_waits(job)
             .filter(|wait| match wait.fact() {
@@ -1276,18 +1238,8 @@ impl World {
             return true;
         }
         if self.work_graph.blocked(&job) {
-            // Already blocked on standing waits that wake it the ordinary way
-            // once those facts land -- but a wait's producer, or a producer
-            // further down the same chain, can itself have failed and left
-            // no record (a failed run concludes nothing, by design), in
-            // which case nothing else will ever ask for it again. Chasing
-            // down to the first never-run producer along this job's own
-            // wait chain is the only remaining chance for a link that
-            // silently died to be tried again; it is checked ahead of the
-            // rebase case below because a blocked job may be rebased: its
-            // ground shifted while it stood on live waits, and it re-derives
-            // its claims when those waits are met and it runs.
-            return self.revive_blocked_chain(&job) > 0;
+            // Its standing waits wake it the ordinary way once they land.
+            return false;
         }
         if self.work_graph.rebased(&job) {
             // Ground shifted since its last conclusion: its claims are
@@ -1357,6 +1309,7 @@ impl World {
 
     /// A silent drain leaves no blocked job with every wait met.
     pub(crate) fn assert_drain_aftermath(&self, sessions: Option<&super::pull::ProductSessions>) {
+        self.work_graph.assert_no_blocked_job_stands_on_an_unstarted_producer();
         match sessions {
             Some(sessions) => self.work_graph.assert_no_ready_job_is_asleep(sessions),
             None => self

@@ -676,9 +676,7 @@ owns the rest and reaches the engine as `WorkStart::Client`:
   immediately parked is never enqueued at all.
 - `BlockedWaiterExpansion` is `World::demand_recorded_needs` demanding the
   producer of a fact a completion still waits on, the instant that
-  completion is applied — never on a later drain. `revive_blocked_chain`
-  (walking a blocked job's own wait chain for a producer that failed
-  silently and left no record) tags its own demands this way too.
+  completion is applied — never on a later drain.
 
 `WorkStart::Unclassified` is the default and makes an untagged enqueue fail the running
 guard through `unsanctioned_work_starts`. The fixture guard also pins

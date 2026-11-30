@@ -4136,6 +4136,31 @@ fn the_drain_check_accepts_a_job_waiting_on_an_unmet_wait_and_a_queued_one() {
     scheduler.assert_every_blocked_job_is_waited();
 }
 
+/// A blocked job standing on a producer that never ran and is not queued has
+/// nothing that will ever start that producer: the engine reports it loudly at
+/// a silent drain.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "producer nothing has demanded")]
+fn a_blocked_job_standing_on_an_unqueued_never_run_producer_fails_the_drain_check() {
+    let mut scheduler = TestScheduler::new();
+    complete_waiting(&mut scheduler, 2, "read", waits_answered_by(10, [current("answer")]));
+    assert!(!scheduler.has_run(&10) && !scheduler.is_queued(&10));
+    scheduler.assert_no_blocked_job_stands_on_an_unstarted_producer();
+}
+
+/// A producer that is queued, or has run, or answers from outside the jobs,
+/// leaves nothing for the drain check to report.
+#[test]
+fn the_drain_check_accepts_blocked_jobs_whose_producers_are_queued_or_have_run() {
+    let mut scheduler = TestScheduler::new();
+    scheduler.enqueue(10, crate::scheduler::WorkStart::ChangedRevisionWake);
+    complete_waiting(&mut scheduler, 2, "read", waits_answered_by(10, [current("queued")]));
+    complete_waiting(&mut scheduler, 3, "read", waits_answered_by(2, [current("ran")]));
+    complete_waiting(&mut scheduler, 4, "read", external_waits([current("outside")]));
+    scheduler.assert_no_blocked_job_stands_on_an_unstarted_producer();
+}
+
 /// Completes `job` as a run that read `reads`, stopped on `waits` and
 /// published `outputs` as changed.
 fn complete_with(

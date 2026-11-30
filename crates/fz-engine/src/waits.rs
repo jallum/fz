@@ -1,7 +1,4 @@
-use std::hash::Hash;
-
 use crate::facts::FactUse;
-use crate::fast_hash::HashMap;
 
 /// Who will answer a wait.
 ///
@@ -36,50 +33,61 @@ impl<J> Answerer<J> {
     }
 }
 
-/// The waits that stopped one run, each with who will answer it.
+/// The waits that stopped one run, each with who will answer it, in the order
+/// the run recorded them.
 ///
 /// A wait names its answerer, so the wait graph (which job waits on which) is
 /// stored with the waits and never re-derived from a fact. A wait with no
-/// answering job blocks the run like any other and has no edge.
+/// answering job blocks the run like any other and has no edge. Waits are only
+/// ever walked, never looked up by fact, so the store is the order they were
+/// recorded in and nothing indexes it.
 #[derive(Debug, Clone)]
 pub struct StandingWaits<F, J> {
-    answerers: HashMap<FactUse<F>, Answerer<J>>,
+    waits: Vec<(FactUse<F>, Answerer<J>)>,
 }
 
 impl<F, J> Default for StandingWaits<F, J> {
     fn default() -> Self {
-        Self {
-            answerers: HashMap::default(),
-        }
+        Self { waits: Vec::new() }
     }
 }
 
-impl<F: Eq + Hash, J> StandingWaits<F, J> {
+impl<F, J> StandingWaits<F, J> {
     pub fn is_empty(&self) -> bool {
-        self.answerers.is_empty()
+        self.waits.is_empty()
     }
 
     pub fn uses(&self) -> impl Iterator<Item = &FactUse<F>> {
-        self.answerers.keys()
+        self.waits.iter().map(|(usage, _)| usage)
     }
 
     /// Each wait with who answers it.
     pub fn iter(&self) -> impl Iterator<Item = (&FactUse<F>, Answerer<&J>)> {
-        self.answerers
-            .iter()
-            .map(|(usage, answerer)| (usage, answerer.as_ref()))
+        self.waits.iter().map(|(usage, answerer)| (usage, answerer.as_ref()))
     }
 
     /// The jobs these waits stand on: the out-edges of the waiting job.
     pub fn producers(&self) -> impl Iterator<Item = &J> {
-        self.answerers.values().filter_map(Answerer::job)
+        self.waits.iter().filter_map(|(_, answerer)| answerer.job())
     }
 }
 
-impl<F: Eq + Hash, J> FromIterator<(FactUse<F>, Answerer<J>)> for StandingWaits<F, J> {
+/// The recorder names each fact once: a repeated wait would be a second edge
+/// to the same producer for the same fact.
+impl<F: Eq, J> FromIterator<(FactUse<F>, Answerer<J>)> for StandingWaits<F, J> {
     fn from_iter<I: IntoIterator<Item = (FactUse<F>, Answerer<J>)>>(pairs: I) -> Self {
-        Self {
-            answerers: pairs.into_iter().collect(),
-        }
+        let waits: Vec<_> = pairs.into_iter().collect();
+        debug_assert!(
+            waits
+                .iter()
+                .enumerate()
+                .all(|(at, (usage, _))| waits[..at].iter().all(|(earlier, _)| earlier != usage)),
+            "a wait is recorded once"
+        );
+        Self { waits }
     }
 }
+
+#[cfg(test)]
+#[path = "waits_test.rs"]
+mod waits_test;

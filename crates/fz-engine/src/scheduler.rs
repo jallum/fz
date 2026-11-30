@@ -1813,6 +1813,31 @@ where
         );
     }
 
+    /// A blocked job's wait never stands on a producer that has never run and
+    /// is not queued: recording a wait demands its producer, and nothing takes
+    /// a demanded producer off the agenda without running it. Examines the
+    /// blocked jobs only, and only in debug builds.
+    pub fn assert_no_blocked_job_stands_on_an_unstarted_producer(&self) {
+        debug_assert!(
+            self.deps.blocked_jobs().all(|job| {
+                self.deps
+                    .waits_for(job)
+                    .producers()
+                    .all(|producer| self.has_run(producer) || self.is_queued(producer))
+            }),
+            "a blocked job stands on a producer nothing has demanded: {:?}",
+            self.deps
+                .blocked_jobs()
+                .flat_map(|job| self
+                    .deps
+                    .waits_for(job)
+                    .producers()
+                    .map(move |producer| (job, producer)))
+                .filter(|(_, producer)| !self.has_run(producer) && !self.is_queued(producer))
+                .collect::<Vec<_>>()
+        );
+    }
+
     /// Every blocked job is listed in the waiter index, so a drive that ends
     /// with jobs blocked can name what each waits on (`unresolved`). Examines
     /// the blocked jobs only, and only in debug builds.
