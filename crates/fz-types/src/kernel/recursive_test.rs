@@ -894,3 +894,33 @@ fn a_kept_answer_that_could_lean_on_an_outer_assumption_is_the_answer_decided_fr
     assert!(checked > 0, "no answer was kept to check");
     assert_eq!(differing, 0);
 }
+
+#[test]
+fn a_whole_recursive_group_reuses_its_equation_partition() {
+    let mut t = Types::new();
+    let stop = t.atom_lit("stop");
+    let (a, b) = (t.atom_lit("a"), t.atom_lit("b"));
+    let mut solve = |tags: [Ty; 2], extra: bool| {
+        t.recursive(2 + usize::from(extra), |t, vars| {
+            let mut bodies: Vec<_> = tags
+                .iter()
+                .enumerate()
+                .map(|(i, tag)| {
+                    let pair = t.tuple(&[*tag, vars[1 - i]]);
+                    t.union(stop, pair)
+                })
+                .collect();
+            if extra {
+                bodies.push(stop);
+            }
+            bodies
+        })
+    };
+    let whole = solve([a, b], false);
+    let embedded = solve([b, a], true);
+    assert_eq!(embedded, [whole[1], whole[0], stop]);
+    assert_eq!(
+        t.interner.recursion.refinements, 3,
+        "one partition for the whole group, two for the embedded group"
+    );
+}

@@ -256,3 +256,8 @@ Runtime `Node` retains the same typed origins for closure comparisons. Interpret
 closure creation registers each used origin from its existing shared allocation;
 loading another backend program extends the registry without renumbering live
 closures or scanning the program's construction inventory.
+
+When all solved equation classes form one cyclic component, their global
+class order is already the cluster's canonical order. The solver uses those
+shapes as the interning key. Components embedded in a larger graph get a
+local partition after their outgoing references resolve.
