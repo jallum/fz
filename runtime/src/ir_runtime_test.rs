@@ -2255,12 +2255,9 @@ fn a_named_function_reports_its_module_name_and_arity_and_a_lambda_reports_nothi
         let closure = |process: &mut Process, id, arity| process.heap.alloc_closure(id, arity, 0, 0, 0x1234, &[]);
 
         let named = closure(process, named_id, 2);
-        let answer = AnyValueRef::from_raw_word(fz_function_name(process_ptr, named)).unwrap();
-        let module = process.heap.read_list_head_ref(answer).unwrap();
-        let rest = process.heap.read_list_tail_ref(answer).unwrap();
-        let name = process.heap.read_list_head_ref(rest).unwrap();
-        let rest = process.heap.read_list_tail_ref(rest).unwrap();
-        let arity = process.heap.read_list_head_ref(rest).unwrap();
+        let answer = fz_function_name(process_ptr, named);
+        assert_eq!(fz_tuple_size(process_ptr, answer), 3, "a named function is a 3-tuple");
+        let field = |index| AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, answer, index)).unwrap();
         let atom = |process: &Process, value: AnyValueRef| {
             process
                 .node
@@ -2268,22 +2265,135 @@ fn a_named_function_reports_its_module_name_and_arity_and_a_lambda_reports_nothi
                 .unwrap()
                 .to_string()
         };
-        assert_eq!(atom(process, module), "Elixir.Shop.Cart");
-        assert_eq!(atom(process, name), "total");
-        assert_eq!(arity.load_int(), Ok(2));
-        assert_eq!(
-            process.heap.read_list_tail_ref(rest).unwrap(),
-            AnyValueRef::empty_list()
-        );
+        assert_eq!(atom(process, field(0)), "Elixir.Shop.Cart");
+        assert_eq!(atom(process, field(1)), "total");
+        assert_eq!(field(2).load_int(), Ok(2));
 
         for (id, arity) in [(lambda_id, 1), (top_level_id, 0)] {
             let unnamed = closure(process, id, arity);
             assert_eq!(
                 fz_function_name(process_ptr, unnamed),
-                AnyValueRef::empty_list().raw_word(),
+                nil_atom_ref().raw_word(),
                 "only a named function in a module can be written `&Mod.fun/arity`",
             );
         }
+    });
+}
+
+/// The text of the binary a ref word names.
+fn binary_text(word: u64) -> String {
+    String::from_utf8(unsafe { Bin::of_binary(word) }.bytes().to_vec()).unwrap()
+}
+
+/// Intent: `unescape_string` answers the binary itself when every escape is
+/// well formed, and `{:error, message}` (the atom, then the binary) when one
+/// is not, so the library declares `binary | {:error, binary}` and re-matches
+/// nothing.
+#[test]
+fn unescaping_answers_the_binary_or_an_error_tuple_that_carries_the_message() {
+    with_process(|process| {
+        let process_ptr = process as *mut Process;
+        let ask = |process: &mut Process, text: &[u8]| {
+            let input = process
+                .alloc_bitstring(text, (text.len() * 8) as u64)
+                .ref_word()
+                .raw_word();
+            fz_unescape_string(process as *mut Process, input)
+        };
+
+        let answer = ask(process, b"a\\nb");
+        assert_eq!(binary_text(answer), "a\nb");
+
+        let answer = ask(process, b"\\xZ");
+        assert_eq!(fz_tuple_size(process_ptr, answer), 2);
+        let tag = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, answer, 0)).unwrap();
+        assert_eq!(
+            process.node.atom_name(tag.load_atom().unwrap() as u32).unwrap(),
+            "error"
+        );
+        assert!(binary_text(fz_tuple_elem(process_ptr, answer, 1)).contains("\\x"));
+    });
+}
+
+/// A context whose compiler answers the code and ast its `output_context`
+/// names.
+struct ScriptedCompiler {
+    code: u64,
+    expanded: u64,
+}
+
+unsafe extern "C" fn scripted_expand(script: *const (), _ast: u64, _expansion_context: i64, answered: *mut u64) -> u64 {
+    let script = unsafe { &*(script as *const ScriptedCompiler) };
+    unsafe { *answered = script.expanded };
+    script.code
+}
+
+/// Intent: `fz_macro_expand` answers every alternative of its declared type
+/// `{any, boolean} | :awaiting_compiler | :no_compiler`: the call itself with
+/// `false` when it is no macro, the expansion with `true`, and an atom naming
+/// the compiler's state otherwise.
+#[test]
+fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler_state() {
+    use crate::exec_ctx::ExecCtx;
+    use crate::output::Expansion;
+
+    with_process(|process| {
+        let process_ptr = process as *mut Process;
+        let call = process
+            .heap
+            .alloc_tuple(&[AnyValue::int(1), AnyValue::int(2)])
+            .ref_word()
+            .raw_word();
+        let expansion = process
+            .heap
+            .alloc_tuple(&[AnyValue::int(3), AnyValue::int(4)])
+            .ref_word()
+            .raw_word();
+        let atom_name = |process: &Process, word: u64| {
+            let atom = AnyValueRef::from_raw_word(word).unwrap().load_atom().unwrap() as u32;
+            process.node.atom_name(atom).unwrap().to_string()
+        };
+
+        let no_compiler = fz_macro_expand(process_ptr, call, 0);
+        assert_eq!(atom_name(process, no_compiler), "no_compiler");
+
+        let answer_with = |process: &mut Process, code: u64| {
+            let script = ScriptedCompiler {
+                code,
+                expanded: expansion,
+            };
+            let mut ctx = ExecCtx {
+                output_context: &script as *const ScriptedCompiler as *const (),
+                expand: Some(scripted_expand),
+                ..ExecCtx::empty()
+            };
+            process.ctx = &mut ctx;
+            let answer = fz_macro_expand(process as *mut Process, call, 0);
+            process.ctx = std::ptr::null_mut();
+            answer
+        };
+
+        let flag = |process: &Process, answer: u64| {
+            assert_eq!(fz_tuple_size(process as *const Process as *mut Process, answer), 2);
+            fz_tuple_elem(process as *const Process as *mut Process, answer, 1)
+        };
+        let unexpanded = answer_with(process, Expansion::NOT_A_MACRO_CODE);
+        assert_eq!(
+            fz_tuple_elem(process_ptr, unexpanded, 0),
+            call,
+            "a call that is no macro comes back as received"
+        );
+        assert_eq!(flag(process, unexpanded), AnyValueRef::atom(FALSE_ATOM_ID).raw_word());
+
+        let expanded = answer_with(process, Expansion::EXPANDED_CODE);
+        assert_eq!(fz_tuple_elem(process_ptr, expanded, 0), expansion);
+        assert_eq!(
+            flag(process, expanded),
+            AnyValueRef::atom(crate::any_value::TRUE_ATOM_ID).raw_word()
+        );
+
+        let asked = answer_with(process, Expansion::ASKED_CODE);
+        assert_eq!(atom_name(process, asked), "awaiting_compiler");
     });
 }
 

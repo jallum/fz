@@ -358,12 +358,13 @@ the last row is a question the running macro asks and `macro_step` answers:
 
 1. `lib/macro.fz` calls the private extern `fz_macro_expand(call, context)`,
    where `context` is 0 for `env.context == nil`, 1 for `:match`, 2 for
-   `:guard`. The extern reads `ExecCtx.expand` and answers `[code]` or
-   `[code, expanded]`: 0 not a macro, 1 expanded, 2 asked, 3 no compiler.
+   `:guard`. The extern reads `ExecCtx.expand` and answers
+   `{call, false}` (not a macro), `{expanded, true}` (expanded),
+   `:awaiting_compiler` (asked) or `:no_compiler`.
 2. The interpreter's hook reaches `MacroRunOutput::expand` (`macro_run.rs`). It
    answers from the answers the compiler already holds, in the order asked.
    At the first question it has no answer for it records the request and
-   answers 2, and `lib/macro.fz` raises: that run is over, whatever the body
+   answers `:awaiting_compiler`, and `lib/macro.fz` raises: that run is over, whatever the body
    does with the raise. A run that asked is discarded with its warnings and
    prints; only the last run prints.
 3. The expander (`answer_expansion_request`, `quoted_expander.rs`) answers the
@@ -759,6 +760,7 @@ bitstring that is not a binary is a `<<>>` of its leading
 name is the capture that names it,
 `{:&, [], [{:/, [], [{{:., [], [Mod, :fun]}, [no_parens: true], []}, arity]}]}`,
 with `Mod` the module's atom. `escape/1` asks the runtime for the three parts
+as the tuple `{Mod, fun, arity}`, or `nil` for a function no module names
 (`fz_function_name`, which reads the source denotation the `Node` keeps for
 every closure) and the quoted reader takes that shape as a capture
 (`decode_fn_ref_target` in `src/compiler2/quoted_function.rs`). A function
