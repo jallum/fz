@@ -1585,7 +1585,6 @@ fn box_proofs() -> Vec<BoxProof> {
         ("the largest", f64::MAX.to_bits()),
         ("a large negative", (-1e300f64).to_bits()),
     ];
-    let references = [("zero", 0), ("a word", 9), ("a full word", u64::MAX)];
     vec![
         BoxProof {
             symbol: "fz_box_int_for_any",
@@ -1600,13 +1599,6 @@ fn box_proofs() -> Vec<BoxProof> {
             kind: ValueKind::FLOAT,
             reference: |process, payload| fz_box_float_for_any(process, f64::from_bits(payload)),
             payloads: floats.to_vec(),
-        },
-        BoxProof {
-            symbol: "fz_box_opaque_for_any",
-            lane: BoxLane::Opaque,
-            kind: ValueKind::REF,
-            reference: |process, payload| fz_box_opaque_for_any(process, payload, u64::from(ValueKind::REF.tag())),
-            payloads: references.to_vec(),
         },
     ]
 }
@@ -1647,10 +1639,6 @@ fn compile_box(proof: &BoxProof) -> CompiledBox {
             BoxLane::Float => {
                 let float = body.b.ins().bitcast(types::F64, MemFlagsData::new(), payload);
                 emit_box(&mut body, proof.symbol, &[process, float])
-            }
-            BoxLane::Opaque => {
-                let kind = body.b.ins().iconst(types::I64, i64::from(proof.kind.tag()));
-                emit_box(&mut body, proof.symbol, &[process, payload, kind])
             }
         };
         body.b.ins().return_(&[reference]);

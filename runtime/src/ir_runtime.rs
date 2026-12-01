@@ -336,14 +336,6 @@ pub extern "C" fn fz_box_opaque_for_any(process: *mut Process, raw: u64, kind: u
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_unbox_opaque(ref_word: u64, kind: u64) -> u64 {
-    let kind = ValueKind::new(kind as u8).expect("opaque word kind");
-    any_value_ref_from_word(ref_word, "fz_unbox_opaque")
-        .load_opaque_word(kind)
-        .unwrap_or_else(|err| panic!("fz_unbox_opaque: {err:?}"))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn fz_box_int_for_any(process: *mut Process, raw: i64) -> u64 {
     box_scalar_for_any(process, raw as u64, ValueKind::INT)
 }

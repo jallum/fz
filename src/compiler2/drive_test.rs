@@ -9335,6 +9335,54 @@ fn compiler2_native_stored_value_result_read_as_a_float_is_bitcast_once() {
     assert_eq!(bitcasts, 1, "the word {word} is bitcast once:\n{clif}");
 }
 
+/// The scalar boxes `source` allocates between its two `System.alloc_stats()`
+/// reads, run natively.
+fn native_scalar_boxes_between_stats(source: &str) -> String {
+    let dbg = DbgCapture::new();
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.set_counting(Counting::MEMORY);
+    compiler.set_output(dbg.sink());
+    compiler.submit_code(CodeSubmission {
+        name: Some("reference_boxes.fz".to_string()),
+        text: source.to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_jit(root).expect("the program runs natively");
+    dbg.lines().join("\n")
+}
+
+/// A reference an extern answers is its word with the constant reference kind,
+/// so making one allocates no scalar box.
+#[test]
+fn compiler2_native_a_reference_result_allocates_no_scalar_box() {
+    let source = "def main() do\n  before = System.alloc_stats()\n  ref = make_ref()\n  after_ = System.alloc_stats()\n  dbg(after_[:scalar_box_allocs] - before[:scalar_box_allocs])\n  dbg(ref == ref)\nend\n";
+    assert_eq!(native_scalar_boxes_between_stats(source), "0\ntrue");
+}
+
+/// A reference handed to an extern is the word of its stored pair. Taking a
+/// monitor and giving it up allocates no scalar box and declares no unbox in
+/// any function it runs through.
+#[test]
+fn compiler2_native_a_reference_crosses_an_extern_without_a_box() {
+    let source = "def main() do\n  before = System.alloc_stats()\n  ref = Process.monitor(self())\n  Process.demonitor(ref)\n  after_ = System.alloc_stats()\n  dbg(after_[:scalar_box_allocs] - before[:scalar_box_allocs])\nend\n";
+    assert_eq!(native_scalar_boxes_between_stats(source), "0");
+    let unboxing: Vec<String> = lowered_clif_by_function(source)
+        .into_iter()
+        .filter(|(_, clif)| {
+            declared_functions(clif)
+                .iter()
+                .any(|name| name.contains("unbox_opaque"))
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert!(unboxing.is_empty(), "these functions unbox a reference: {unboxing:?}");
+}
+
 /// Read at `any`, the same two results stay a word and a kind, and nothing
 /// selects between them.
 #[test]
