@@ -154,7 +154,7 @@ defmodule :erlang do
     raises: ArgumentError, reason: :badarg,
     do: fz_tuple_elem(tuple, index - 1)
 
-  extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
+  extern "fz" defp fz_tuple_elem(tuple, integer) :: stored_value, reads: :field
 
   @doc """
   Returns the `length` bytes of `binary` that start at byte `start`. A

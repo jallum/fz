@@ -38,10 +38,7 @@ fn elements(process: &mut Process, message: Stored) -> Vec<AnyValue> {
     };
     let word = tuple.raw_word();
     (0..fz_tuple_size(process, word))
-        .map(|index| {
-            let field = AnyValueRef::from_raw_word(fz_tuple_elem(process, word, index)).expect("a field ref");
-            AnyValue::from_ref(field).expect("a field value")
-        })
+        .map(|index| fz_tuple_elem(process, word, index).value("a message field"))
         .collect()
 }
 

@@ -20159,6 +20159,46 @@ fn compiler2_arithmetic_edges_raise_through_declared_externs_at_interp_and_force
     );
 }
 
+/// Intent: a tuple field read answers the number the tuple holds, an integer
+/// or a float, whether `Kernel.elem/2` or `:erlang.element/2` reads it, on the
+/// interpreter and on native code alike: `1 + round(1.5 * 2)` is 4 only if
+/// each read hands its caller the field's own word and kind.
+#[test]
+fn compiler2_tuple_field_reads_answer_integers_and_floats_at_interp_and_native() {
+    let source = concat!(
+        "def main() do\n",
+        "  n = String.length(\"a\")\n",
+        "  elem({n, :a}, 0) + round(:erlang.element(1, {n * 1.5, :a}) * 2)\n",
+        "end\n",
+    );
+
+    let mut interp = Compiler2::new(ConfiguredTelemetry::new());
+    interp.submit_code(CodeSubmission {
+        name: Some("tuple_field_reads_interp.fz".to_string()),
+        text: source.to_string(),
+    });
+    let interp_root = main_root(&mut interp);
+    assert_eq!(interp.run_root_interp(interp_root), Ok(4), "the interpreter's reads");
+
+    let native_tel = ConfiguredTelemetry::new();
+    let native = NativeProgramCapture::new();
+    native.install(&native_tel);
+    let mut compiler = Compiler2::new(native_tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("tuple_field_reads_native.fz".to_string()),
+        text: source.to_string(),
+    });
+    let native_root = main_root(&mut compiler);
+    settle_native_product(&mut compiler, native_root);
+    let program = native.last(native_root).program;
+    let compiled = jit_compile_native_program(&mut compiler, &program);
+    assert_eq!(
+        compiled.run(compiler.telemetry(), program.entry),
+        4,
+        "native code's reads"
+    );
+}
+
 #[test]
 fn compiler2_typed_kernel_arithmetic_helpers_call_real_checked_exports_or_compute_them_in_place_in_the_native_path() {
     use object::{BinaryFormat, Object, ObjectSymbol};

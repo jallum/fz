@@ -1,0 +1,41 @@
+#---
+# purpose: elem/2 and :erlang.element/2 read a number field, in a body and in a guard, without boxing it
+# kind: run
+# count: memory
+#---
+#
+# The tuples are built at run time and reached through a mixed list, so the
+# compiler cannot fold the reads. `fz_tuple_elem` answers the word and kind the
+# tuple stores for the field, so an integer field and a float field are read, and
+# compared in a guard, without a scalar box.
+defmodule P do
+  def body_elem({}), do: :empty
+  def body_elem(t), do: {elem(t, 0), elem(t, 1)}
+
+  def body_erlang(t), do: {:erlang.element(1, t), :erlang.element(2, t)}
+
+  def guard_elem(t) when elem(t, 0) == 1, do: :int_is_one
+  def guard_elem(t) when elem(t, 1) > 2.0, do: :float_above_two
+  def guard_elem(_t), do: :neither
+
+  def guard_erlang(t) when :erlang.element(1, t) == 1, do: :int_is_one
+  def guard_erlang(t) when :erlang.element(2, t) > 2.0, do: :float_above_two
+  def guard_erlang(_t), do: :neither
+
+  def all(_f, []), do: []
+  def all(f, [head | rest]), do: [f.(head) | all(f, rest)]
+end
+
+n = length(System.argv()) + 1
+tuples = [{n, n * 2.5}, {n + 1, n * 2.5}, {n + 1, n * 0.5}]
+before = System.alloc_stats()[:scalar_box_allocs]
+a = P.all(&P.body_elem/1, tuples)
+b = P.all(&P.body_erlang/1, tuples)
+c = P.all(&P.guard_elem/1, tuples)
+d = P.all(&P.guard_erlang/1, tuples)
+boxes = System.alloc_stats()[:scalar_box_allocs] - before
+dbg(a)
+dbg(b)
+dbg(c)
+dbg(d)
+dbg(boxes)

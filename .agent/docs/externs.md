@@ -358,8 +358,8 @@ A row answers in one of four shapes (`Emitted`) and no others:
 
 - `Value`: one word or float, in the lane the function returns.
 - `Stored`: a value as the pair a container holds, its raw word and its kind
-  (`CodegenValue::Stored`), for a function that answers `any` and reads the value
-  out of a field it does not own, so no reference is built for the caller to
+  (`CodegenValue::Stored`), for a function that answers `stored_value` and reads
+  the value out of a field it does not own, so no reference is built for the caller to
   decode again. `fz_tuple_elem` answers it.
 - `Condition`: an `I8` the next branch uses directly. It is a
   `CodegenValue::Condition` when every use of the variable is a branch
@@ -898,7 +898,7 @@ a dispatch question (see [pattern matching](pattern-matching.md#projection-quest
 An extern whose result is part of the tuple or map it is given says which part:
 
 ```fz
-extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
+extern "fz" defp fz_tuple_elem(tuple, integer) :: stored_value, reads: :field
 extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 ```
 
@@ -913,7 +913,8 @@ with the declared return:
 - `:field` is the union of the tuple argument's fields
   (`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
   arity the type admits), or `any` when the argument constrains no tuple, so
-  the declared `:: any` is only the physical lane. `lib/kernel.fz` marks
+  the declared `:: stored_value` is only the physical lane (the type checker
+  sees `any`). `lib/kernel.fz` marks
   `fz_tuple_elem`, which `Kernel.elem/2` calls once its guard has passed;
   `lib/erlang.fz` declares its own, which `:erlang.element/2` calls with
   `index - 1`.
