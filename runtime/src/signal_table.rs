@@ -2,6 +2,7 @@
 //! them: it runs no code and remembers the signal events it was told about and
 //! the lines its processes reported.
 
+use crate::any_value::Stored;
 use crate::exec_ctx::ExecCtx;
 use crate::heap::SchemaRegistry;
 use crate::proc_table::ProcTable;
@@ -55,7 +56,7 @@ impl Scheduler for Table {
         self.tasks.retire(process.pid);
     }
 
-    fn run_destructor(&mut self, _process: &mut Process, _closure: u64, _payload: u64) {}
+    fn run_destructor(&mut self, _process: &mut Process, _closure: u64, _payload: Stored) {}
 }
 
 impl Table {

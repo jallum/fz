@@ -935,8 +935,8 @@ The destructor is a literal closure that captures nothing, held by the shared
 off-heap Resource, so it lives outside every heap and nothing about it is
 forwarded or searched for. Each stub is visited once, by the sweep, which queues
 <code>(destructor, payload)</code> on <code>heap.pending_dtors</code> for the
-resource whose last reference it dropped; the payload is the raw integer, boxed
-on the process heap only when the scheduler dispatches the destructor. A process
+resource whose last reference it dropped; the payload is the raw integer, handed
+to the destructor as a word and an integer kind when the scheduler dispatches it, with no box made. A process
 that halts takes the same sweep without a collection:
 <code>Heap::release_resources_at_exit</code> decides every stub on every chain
 with nothing live and copies nothing. <code>Heap::drop</code> releases
