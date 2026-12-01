@@ -5,7 +5,7 @@
     "fz-naf.10.2"
   ],
   "created": "2026-12-01T00:31:39Z",
-  "description": "On current develop (46beda48a), sixteen tuple joins that vary only tags trigger 64 internal list-element differences over two existing ordinal pairs, with zero public difference lookups (fz-naf.3.2). Evidence::meet drops the input Ty and surviving_terminators builds an uninterned descriptor difference. Done when: a repeated element difference on a stable operand pair is constructed once; unstable handles are guarded; fresh emptiness decisions are preserved; the 16-join witness is pinned; fixture 01972 cycles and live bytes are measured on the bench (cycles lead; in-use memory). Do not cache provisional answers resting on an open recursive assumption across proofs. Owner: Codex Types.",
+  "description": "On current develop (46beda48a), sixteen tuple joins that vary only tags trigger 64 internal list-element differences over two existing ordinal pairs, with zero public difference lookups (fz-naf.3.2). Evidence::meet drops the input Ty and surviving_terminators builds an uninterned descriptor difference. Done when: a repeated element difference on a stable operand pair is constructed once; unstable handles are guarded; fresh emptiness decisions are preserved; the 16-join witness is pinned; fixture 01972 cycles and live bytes are measured on the bench (cycles lead; in-use memory). Do not cache provisional answers resting on an open recursive assumption across proofs. Owner: Codex Types.\n\nDraft PR #1256 (be5a16d0b), held for user review of measured memory rise. Median sampled process-wide allocator size_in_use peak across five matched pairs: develop 46beda48a 28,002,064 B; PR 29,327,152 B (+1,325,088 B / 4.73%, 5/5 higher). Separate untimed teardown probe on the local machine: freeing the 1,414-entry table and its raw difference descriptors released 915,632 live allocator bytes. This is directly attributable storage, distinct from the sampled whole-process peak. Cycles -8.29% and instructions -9.89%, 12/12 lower, with unchanged output.",
   "id": "fz-naf.10.1",
   "labels": [],
   "parent": "fz-naf.10",
@@ -19,5 +19,5 @@
   "status": "in_progress",
   "title": "A repeated element difference is constructed once per stable operand pair",
   "type": "task",
-  "updated_at": "2026-12-01T00:38:37Z"
+  "updated_at": "2026-12-01T00:40:39Z"
 }
