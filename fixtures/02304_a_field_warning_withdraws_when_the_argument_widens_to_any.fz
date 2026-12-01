@@ -1,0 +1,26 @@
+#---
+# purpose: "a field read whose argument widens from map or integer to any withdraws the provisional warning"
+# args: ab cd
+# oracle: self
+# oracle.stamp: 5c5bad0c8822f833
+#---
+defmodule M do
+  def my_map(l, f), do: ml(l, f)
+  defp ml([], _f), do: []
+  defp ml([h | t], f), do: [f.(h) | ml(t, f)]
+end
+
+defmodule Main do
+  def pick(x), do: if(x == "ab", do: %{a: 1}, else: 7)
+  def opaque(_arg) do
+    send(self(), %{a: 1})
+    receive do value -> value end
+  end
+  def read(x), do: x.a
+  def main() do
+    [_first, _] = M.my_map(System.argv(), &Main.pick/1)
+    [x, _] = M.my_map(System.argv(), &Main.opaque/1)
+    IO.inspect(read(x))
+  end
+end
+Main.main()

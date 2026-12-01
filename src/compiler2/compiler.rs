@@ -471,7 +471,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     /// end does.
     #[cfg(test)]
     pub(crate) fn flush_reported_warnings_for_test(&mut self) {
-        ExecutionContext::new(&mut self.world, &self.telemetry).flush_reported_warnings();
+        ExecutionContext::new(&mut self.world, &self.telemetry).flush_reported_warnings(None, None);
     }
 
     /// Drives one root to `NativeProgram` and JIT-compiles it through the

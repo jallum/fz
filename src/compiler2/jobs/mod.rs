@@ -48,6 +48,9 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
     job: &Job,
 ) -> Result<JobEffects, FatalError> {
     if let Some(retired) = retire_ungrounded(context, job) {
+        if let Job::AnalyzeActivation(key) = job {
+            context.world.replace_map_warnings(key, Vec::new());
+        }
         context.world.release_refusals(context.telemetry, job);
         return Ok(retired);
     }
