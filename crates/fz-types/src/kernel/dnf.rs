@@ -38,7 +38,22 @@ pub(crate) fn dnf_union<T: Clone + PartialEq>(a: &[Conj<T>], b: &[Conj<T>]) -> V
 }
 
 pub(crate) fn dnf_intersect<T: Clone + PartialEq>(a: &[Conj<T>], b: &[Conj<T>]) -> Vec<Conj<T>> {
-    dnf_intersect_with(a, b, |c1, c2| Some(merge_clauses(c1, c2)))
+    intersect_clauses(a, b, FactorSource::Raw)
+}
+
+#[derive(Clone, Copy)]
+enum FactorSource {
+    Raw,
+    Complement,
+}
+
+fn intersect_clauses<T: Clone + PartialEq>(a: &[Conj<T>], b: &[Conj<T>], source: FactorSource) -> Vec<Conj<T>> {
+    dnf_intersect_with(a, b, |left, right| {
+        Some(Conj {
+            pos: merge_factors(&left.pos, &right.pos, source),
+            neg: merge_factors(&left.neg, &right.neg, source),
+        })
+    })
 }
 
 /// The one clause-product skeleton behind both intersections: the structural
@@ -114,23 +129,21 @@ pub(crate) fn dnf_diff<T: Clone + PartialEq>(a: &[Conj<T>], b: &[Conj<T>]) -> Ve
     if a.is_empty() {
         return Vec::new();
     }
-    dnf_intersect(a, &dnf_neg(b))
+    intersect_clauses(a, &dnf_neg(b), FactorSource::Complement)
 }
 
-pub(crate) fn merge_clauses<T: Clone + PartialEq>(a: &Conj<T>, b: &Conj<T>) -> Conj<T> {
-    let mut pos = a.pos.clone();
-    for new_sig in &b.pos {
-        if !pos.contains(new_sig) {
-            pos.push(new_sig.clone());
+fn merge_factors<T: Clone + PartialEq>(left: &[T], right: &[T], source: FactorSource) -> Vec<T> {
+    // Negation already removed repeats within its factors.
+    if left.is_empty() && matches!(source, FactorSource::Complement) {
+        return right.to_vec();
+    }
+    let mut merged = left.to_vec();
+    for factor in right {
+        if !merged.contains(factor) {
+            merged.push(factor.clone());
         }
     }
-    let mut neg = a.neg.clone();
-    for x in &b.neg {
-        if !neg.contains(x) {
-            neg.push(x.clone());
-        }
-    }
-    Conj { pos, neg }
+    merged
 }
 
 /// ¬(⋀ pos ∧ ⋀ ¬neg) = ⋁ (¬p) ∨ ⋁ n  — one single-literal clause per element.
