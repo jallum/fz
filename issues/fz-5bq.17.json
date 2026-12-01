@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.155"
+  ],
   "created": "2026-12-01T02:54:09Z",
   "description": "Reported by JSON (2026-12-01) on develop 76a329fea, release fz2, interp. fz-5bq.12 (closed, abf7f3ade) fixed only the literal case. Probe: list = JSON.decode!(X); IO.puts(Enum.reduce(list, 0, fn m, a -\u003e a + map_size(m) end)).\nX = the literal ~s([{\"a\":1}]) prints 1 (fixture 02184 has this shape).\nX = \"[\" \u003c\u003e Enum.map_join(1..2, \",\", fn n -\u003e ~s({\"k\":#{n}}) end) \u003c\u003e \"]\" is refused: error[spec/violation]: call to map_size/1 violates its @spec for arguments (int); the declared domain is (map). Elixir prints 2.\nThe {any, any} activation from Enumerable.Map is gone; what is left is (int), presumably Enumerable.Range's reducer activation when decode! returns any: the same multi-impl mechanism with a different impl (JSON's reading, not verified by me). Probe file: /private/tmp/claude-501/-Users-j5n-Workspace-fz/ebbfffd8-2561-4da7-bcda-f9a316d00a1e/scratchpad/r/built.fz.\nRule (user, standing): a fault is a compile error only if proven; otherwise deliver what Elixir delivers.\nDone when: the non-literal probe prints 2 on interp, run and build, proven by a fixture that decodes a run-time-built binary. #1179's benchmark program (fz-mue.155 re-measurement) stays blocked until then.\nDuplicate search: fz-5bq.12, .12.1 (skipped single-target faulting call) and .12.2 (forwarded reads) do not cover this. Owner: Elixir Parity (owner of fz-5bq.12). Filed by the Coordinator on JSON's report.",
   "id": "fz-5bq.17",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Enum.reduce over JSON.decode! of a run-time-built binary is refused by map_size's spec",
   "type": "bug",
-  "updated_at": "2026-12-01T02:54:09Z"
+  "updated_at": "2026-12-01T02:54:11Z"
 }

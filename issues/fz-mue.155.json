@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-5bq.12"
+    "fz-5bq.12",
+    "fz-5bq.17"
   ],
   "blocks": [],
   "created": "2026-11-29T20:16:57Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A decoded JSON object is built as OTP builds it: the first of a repeated key wins, in one map build",
   "type": "bug",
-  "updated_at": "2026-11-29T23:42:55Z"
+  "updated_at": "2026-12-01T02:54:11Z"
 }
