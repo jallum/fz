@@ -915,22 +915,43 @@ fn next_widening(cx: TyCtx<'_>, rects: &[Rect], unions: &mut SiblingUnions) -> O
         .collect();
     for (index, row) in rows.iter().enumerate() {
         let arity = row.len();
-        let same_arity = || rows.iter().filter(|other| other.len() == arity);
+        let peers: Vec<_> = rows
+            .iter()
+            .map(Vec::as_slice)
+            .filter(|other| other.len() == arity)
+            .collect();
+        if peers.len() < 2 {
+            continue;
+        }
         for coord in 0..arity {
-            let candidate = unions
-                .entry((arity, coord))
-                .or_insert_with(|| same_arity().fold(Descr::none(), |acc, sibling| acc.union(cx, sibling[coord])));
+            let candidate = unions.entry((arity, coord)).or_insert_with(|| {
+                peers
+                    .iter()
+                    .fold(Descr::none(), |acc, sibling| acc.union(cx, sibling[coord]))
+            });
             if *candidate == *row[coord] {
                 continue;
             }
-            let mut trial = row.clone();
-            trial[coord] = candidate;
-            if emptiness::phi_tuple(cx, &trial, &same_arity().collect::<Vec<_>>()) {
+            if widening_is_covered(cx, row, coord, candidate, &peers) {
                 return unions.remove(&(arity, coord)).map(|grown| (index, coord, grown));
             }
         }
     }
     None
+}
+
+fn widening_is_covered(cx: TyCtx<'_>, row: &[&Descr], coord: usize, candidate: &Descr, peers: &[&[&Descr]]) -> bool {
+    let mut trial = row.to_vec();
+    if candidate.brands == row[coord].brands {
+        // Subtraction is exact on this brand set. Only other rows can
+        // cover a value in the new strip.
+        let added = candidate.diff(row[coord]);
+        trial[coord] = &added;
+        let siblings: Vec<_> = peers.iter().copied().filter(|peer| !std::ptr::eq(*peer, row)).collect();
+        return emptiness::phi_tuple(cx, &trial, &siblings);
+    }
+    trial[coord] = candidate;
+    emptiness::phi_tuple(cx, &trial, peers)
 }
 
 #[cfg(test)]

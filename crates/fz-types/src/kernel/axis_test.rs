@@ -104,3 +104,76 @@ fn writing_an_arrow_as_the_set_it_denotes_would_erase_the_inputs_a_key_reads_bac
         "so writing it as the set it denotes would throw the inputs away",
     );
 }
+
+#[test]
+fn a_pair_of_diagonal_rectangles_needs_no_product_splits() {
+    let mut types = Types::new();
+    let int = types.int();
+    let atom = types.atom();
+    // Growing either diagonal rectangle introduces an off-diagonal point.
+    // For each of four trials only the other rectangle can cover that point.
+    let rect = |ty| vec![Coord::Interned(ty), Coord::Interned(ty)];
+    let before = types.interning_work_stats().tuple_emptiness_steps;
+    let mut rows = vec![rect(int), rect(atom)];
+    assert!(!widen_to_axis_union(types.ctx(), &mut rows));
+    let steps = types.interning_work_stats().tuple_emptiness_steps - before;
+    assert_eq!(steps, 0, "the sibling's coordinate types decide each trial");
+}
+
+#[test]
+fn pair_widening_agrees_with_membership_for_every_two_by_two_grid() {
+    let mut types = Types::new();
+    let int = types.int();
+    let atom = types.atom();
+    let choices = [types.none(), int, atom, types.union(int, atom)];
+    let cx = types.ctx();
+    for a in 0..4 {
+        for b in 0..4 {
+            for p in 0..4 {
+                for q in 0..4 {
+                    let row = [cx.descr(&choices[a]), cx.descr(&choices[p])];
+                    let sibling = [cx.descr(&choices[b]), cx.descr(&choices[q])];
+                    let candidate = row[0].union(cx, sibling[0]);
+                    let covered = widening_is_covered(cx, &row, 0, &candidate, &[&sibling, &row]);
+                    // Each mask is a set of concrete coordinate values.
+                    let expected = [1, 2].into_iter().all(|x| {
+                        [1, 2]
+                            .into_iter()
+                            .all(|y| (a | b) & x == 0 || p & y == 0 || a & x != 0 || (b & x != 0 && q & y != 0))
+                    });
+                    assert_eq!(covered, expected, "growing ({a},{p}) beside ({b},{q})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn several_siblings_need_only_cover_the_new_values() {
+    let mut types = Types::new();
+    let rect = |ty| vec![Coord::Interned(ty), Coord::Interned(ty)];
+    let mut rows = vec![rect(types.int()), rect(types.atom()), rect(types.float())];
+    let before = types.interning_work_stats().tuple_emptiness_steps;
+    assert!(!widen_to_axis_union(types.ctx(), &mut rows));
+    let steps = types.interning_work_stats().tuple_emptiness_steps - before;
+    assert!(
+        steps <= 18,
+        "six trials need at most two siblings and one witness each, saw {steps}"
+    );
+}
+
+#[test]
+fn a_mixed_brand_union_must_cover_the_crossed_values_it_admits() {
+    let mut types = Types::new();
+    let int = types.int();
+    let bin = types.str_t();
+    let meters = types.mint_brand(int, "Meters");
+    let utf8 = types.mint_brand(bin, "Utf8");
+    let cx = types.ctx();
+    let row = [cx.descr(&meters), cx.descr(&int)];
+    let sibling = [cx.descr(&utf8), cx.descr(&int)];
+    let candidate = row[0].union(cx, sibling[0]);
+    // Both rectangles have an integer second field. Their union still
+    // excludes a Meters-branded binary in the first field.
+    assert!(!widening_is_covered(cx, &row, 0, &candidate, &[&row, &sibling]));
+}

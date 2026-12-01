@@ -26,7 +26,13 @@ pub(crate) fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>) -> bool {
 /// subtracts nothing and belongs to the caller's filter.
 pub(super) fn phi_tuple<'d>(cx: TyCtx<'_>, t: &[&Descr], n: &[impl AsRef<[&'d Descr]>]) -> bool {
     // One empty coordinate empties the whole product -- no negation needed.
-    t.iter().any(|d| d.is_empty(cx)) || inhabited_pieces(cx, t, n, &mut FirstPiece).is_continue()
+    if t.iter().any(|d| d.is_empty(cx)) {
+        return true;
+    }
+    if let [only] = n {
+        return t.iter().zip(only.as_ref()).all(|(a, b)| a == b || a.is_subtype(cx, b));
+    }
+    inhabited_pieces(cx, t, n, &mut FirstPiece).is_continue()
 }
 
 /// The visitor that asks only whether any piece exists.
