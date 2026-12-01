@@ -601,6 +601,49 @@ tail call's `ReturnPayload` take `bottom_transport_layout`; the callable-owner p
 `jobs/transport.rs` treats them as unreachable). An absent fact could never carry that: nothing
 claims it, so it can never settle.
 
+## What a path through the walk answers
+
+`analyze_entry` and everything it calls answer each path with a `PathResult`
+(`jobs/semantic.rs`), not an `Option<Ty>`:
+
+| Answer | Meaning |
+| --- | --- |
+| `Value(ty)` | the path returns `ty` |
+| `Unknown(why)` | no value yet; a fact the walk needs is absent and may arrive |
+| `Awaited` | a dispatch's input content is still unknown, so the walk stopped there and the run withholds its return |
+| `NeverReturns(why)` | the path provably does not return |
+
+The reasons:
+
+- `UnknownWhy`: `ClauseInputShort`, `DirectCallOperand`, `ModuleValueOperand`,
+  `ClosureCallOperand`, `DispatchOperand` and `DeliveredValue` (an operand or
+  input with no type in scope); `PartnerRead` (the callee is a partner in this
+  climb and has no value yet); `CalleeTypeOpen` (the callee's type still has
+  variables, so no target can be named); `ExternWithoutContract` (an extern,
+  which has no body, whose declared contract applied to none of its input rows).
+- `NoReturnWhy`: `Unreachable` (the lowered body says control never gets
+  here); `NoImpl` (a protocol call no implementation provides); `NoTargets` (a
+  resolved callee list that came out empty); `CalleeNeverReturns` (the callee
+  concluded with no stored return); `NoPath`, which names three things: no
+  clause of the body reached, a dispatch or receive with no reachable arm, and
+  the empty fold (the seed of every join).
+
+`join_path_results` joins two paths. A value joins another value by union and
+outranks every answer that has none. With no value on either side the more open
+answer wins: `Awaited`, then `Unknown`, then `NeverReturns`, so a join never
+claims "never returns" while some path may still answer; within one kind the
+later-declared reason wins. `CallReturn` carries the same four answers for a
+call's callee, and `join_call_return` joins several targets of one call through
+the same rule, with `Awaited` dominating.
+
+Stored facts keep a value or nothing. `PathResult::evidence` is how a walk's
+answer reaches `ReturnType`, a call site's `return_ty` or an emission, and
+`join_evidence` joins those stored `Option<Ty>` values (merging rows and
+targets into the facts already published). The reason a path has no value is
+read from telemetry (`fz.compiler2.semantic.walk`, see
+[performance instrumentation](performance-instrumentation.md)); no fact stores
+it.
+
 ## How recursive convergence works right now
 
 `canonical_activation_key(function, raw_inputs)` still decides activation

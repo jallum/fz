@@ -243,7 +243,7 @@ impl EntryWalkTable {
 }
 
 struct EntryAnswer {
-    ty: Option<Ty>,
+    ty: PathResult,
     claims: Box<[usize]>,
 }
 
@@ -544,12 +544,17 @@ fn walk_activation(
     let mut answering_clauses = Vec::new();
     let mut walks = EntryWalkTable::new();
     let mut value_types = ValueMap::new();
-    // The activation's return evidence. `None` is the ascent's bottom — "no
-    // path has produced a value yet" — never the type `none`, which remains
-    // a provable fact (a body all of whose paths halt). At the fixpoint the
-    // two coincide; mid-climb only readers of settled facts may conflate
+    // The activation's return evidence. A path with no value yet is
+    // `Unknown`, `Awaited` or `NeverReturns`, never the type `none`, which
+    // remains a provable fact (a body all of whose paths halt). The stored
+    // fact keeps a value or nothing (`PathResult::evidence`); at the fixpoint
+    // the two coincide, mid-climb only readers of settled facts may conflate
     // them, and the settled gate keeps everyone else out.
-    let mut return_evidence: Option<Ty> = None;
+    let mut return_evidence = if is_extern {
+        PathResult::Unknown(UnknownWhy::ExternWithoutContract)
+    } else {
+        PathResult::NO_PATH
+    };
     // An extern has no body to walk: this block never runs for it, and its
     // return evidence comes entirely from the contract loop that follows --
     // the declaration is its only witness, so that evidence is set directly
@@ -566,7 +571,7 @@ fn walk_activation(
                     // incomplete evidence yields no evidence — the analysis
                     // re-runs when the joined inputs grow. Never `any`.
                     if clause.params.len() > clause_inputs.len() {
-                        return Ok(None);
+                        return Ok(PathResult::Unknown(UnknownWhy::ClauseInputShort));
                     }
                     let mut values = SemanticValues {
                         row: row_entry.clone(),
@@ -605,10 +610,10 @@ fn walk_activation(
                         walk,
                     )
                 })?;
-                if clause_return.is_some_and(|ty| !world.types().is_empty(&ty)) {
+                if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
                     answering_clauses.push(*clause_id);
                 }
-                return_evidence = join_evidence(world, return_evidence, clause_return);
+                return_evidence = join_path_results(world, return_evidence, clause_return);
             }
         }
         judge_map_bases(
@@ -627,9 +632,14 @@ fn walk_activation(
                 // applied to this row IS the return, not a refinement of a
                 // walked body that does not exist. Distinct rows join by
                 // union, the same rule the clause arm above uses.
-                join_evidence(world, return_evidence, Some(contract_return_ty))
+                join_path_results(world, return_evidence, PathResult::Value(contract_return_ty))
             } else {
-                return_evidence.map(|ty| refine_observed_return(world, ty, Some(contract_return_ty)))
+                match return_evidence {
+                    PathResult::Value(ty) => {
+                        PathResult::Value(refine_observed_return(world, ty, Some(contract_return_ty)))
+                    }
+                    PathResult::Unknown(_) | PathResult::Awaited | PathResult::NeverReturns(_) => return_evidence,
+                }
             };
         }
     }
@@ -708,7 +718,7 @@ fn walk_activation(
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
         let return_changed = super::super::drive::ExecutionContext::new(world, tel)
-            .define_activation_return(activation, return_evidence)
+            .define_activation_return(activation, return_evidence.evidence())
             .map_err(|diverged| emit_return_did_not_converge(world, function, diverged))?;
         let return_fact = FactKey::ReturnType(activation.clone());
         outputs.push(return_fact.clone());
@@ -717,7 +727,13 @@ fn walk_activation(
         }
     }
 
-    emit_semantic_walk(tel, function, walks.entries_walked);
+    emit_semantic_walk(
+        tel,
+        activation,
+        walks.entries_walked,
+        return_evidence,
+        walk.withholds_return(),
+    );
     let trimmed = TrimmedPlans::of(world.types(), entry_edges, std::mem::take(&mut walks.cases));
     outputs.extend([FactKey::NameableModules, FactKey::Raisable(activation.root)]);
     let written = std::mem::take(&mut walks.raised);
@@ -880,11 +896,25 @@ fn raises_of(
 /// visited. A join reached again with a scope the walk table already answered
 /// costs nothing further, so this count grows with the entries the body
 /// contains rather than with the number of paths that reach them.
-fn emit_semantic_walk(tel: &impl crate::telemetry::Telemetry, function: FunctionId, entries_walked: u64) {
+fn emit_semantic_walk(
+    tel: &impl crate::telemetry::Telemetry,
+    activation: &ActivationKey,
+    entries_walked: u64,
+    result: PathResult,
+    withheld: bool,
+) {
+    let (kind, why) = result.kind();
     tel.dispatch(
         &["fz", "compiler2", "semantic", "walk"],
         &crate::measurements! { entries_walked: entries_walked },
-        &crate::metadata! { function_id: u64::from(function.as_u32()) },
+        &crate::metadata! {
+            function_id: u64::from(activation.function.as_u32()),
+            root_id: u64::from(activation.root.as_u32()),
+            arrow: u64::from(activation.arrow.as_u32()),
+            return_kind: kind.to_string(),
+            return_why: why.to_string(),
+            return_withheld: withheld,
+        },
     );
 }
 
@@ -941,7 +971,7 @@ fn analyze_entry(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, WalkStop> {
+) -> Result<PathResult, WalkStop> {
     // What this walk finds depends only on the entry and the scope flowing
     // in. A join reached again with the same scope answers with the same
     // evidence it already recorded -- walking it again would record nothing
@@ -1216,8 +1246,10 @@ fn map_read_ty(world: &mut World, base: &Ty, key: &KeyAt) -> Ty {
     types.union(value, nil)
 }
 
-/// Join two path results. `None` ("no evidence on this path yet") is the
-/// identity; evidence joins by union, which preserves closure identities.
+/// Join two stored return facts. `None` (no value) is the identity; values
+/// join by union, which preserves closure identities. The walk's own paths
+/// join through [`join_path_results`], which also keeps the reason a path has
+/// no value.
 fn join_evidence(world: &mut World, a: Option<Ty>, b: Option<Ty>) -> Option<Ty> {
     match (a, b) {
         (None, x) | (x, None) => x,
@@ -1226,14 +1258,142 @@ fn join_evidence(world: &mut World, a: Option<Ty>, b: Option<Ty>) -> Option<Ty> 
     }
 }
 
+/// Why a path has no value yet. Every reason is the absence of a fact the walk
+/// needs, so the path may still answer once that fact arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum UnknownWhy {
+    /// The clause's joined input evidence has fewer columns than its params.
+    ClauseInputShort,
+    /// A direct call's argument has no type in scope.
+    DirectCallOperand,
+    /// A module-value call's module has no type in scope.
+    ModuleValueOperand,
+    /// A closure call's callee or argument has no type in scope.
+    ClosureCallOperand,
+    /// A dispatch input has no type in scope.
+    DispatchOperand,
+    /// A delivered value has no type in scope.
+    DeliveredValue,
+    /// The callee is a partner in this climb and has not yet produced a value.
+    PartnerRead,
+    /// The callee's type still has variables, so no target can be named.
+    CalleeTypeOpen,
+    /// An extern, which has no body to walk, whose declared contract applied
+    /// to none of its input rows, so nothing yet witnesses its return.
+    ExternWithoutContract,
+}
+
+/// Why a path provably does not return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum NoReturnWhy {
+    /// No path contributed: no clause of the body was reached, a dispatch or
+    /// receive had no reachable arm, or the join folded no results (the seed of
+    /// every fold). It is the weakest reason and the identity of the join.
+    NoPath,
+    /// A callee list that came out empty: no target to return from.
+    NoTargets,
+    /// The lowered body says control never gets here.
+    Unreachable,
+    /// A protocol call no implementation provides the callback for.
+    NoImpl,
+    /// A callee whose concluded answer produced no value.
+    CalleeNeverReturns,
+}
+
+/// What a path through the walk answers, with the reason when it answers no
+/// value. [`Self::Value`] is evidence; the other variants contribute no value
+/// to a join but keep apart why, which stored facts (`Option<Ty>`) cannot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathResult {
+    /// No evidence yet; more facts may produce some.
+    Unknown(UnknownWhy),
+    /// A wait is registered that will wake this run.
+    Awaited,
+    /// The path provably does not return.
+    NeverReturns(NoReturnWhy),
+    Value(Ty),
+}
+
+impl PathResult {
+    /// The join of no paths.
+    const NO_PATH: Self = PathResult::NeverReturns(NoReturnWhy::NoPath);
+
+    /// What the stored facts keep of a path: a value or nothing.
+    fn evidence(self) -> Option<Ty> {
+        match self {
+            PathResult::Value(ty) => Some(ty),
+            PathResult::Unknown(_) | PathResult::Awaited | PathResult::NeverReturns(_) => None,
+        }
+    }
+
+    /// The telemetry name of the answer's kind.
+    fn kind(self) -> (&'static str, &'static str) {
+        match self {
+            PathResult::Value(_) => ("value", ""),
+            PathResult::Awaited => ("awaited", ""),
+            PathResult::Unknown(why) => (
+                "unknown",
+                match why {
+                    UnknownWhy::ClauseInputShort => "clause_input_short",
+                    UnknownWhy::DirectCallOperand => "direct_call_operand",
+                    UnknownWhy::ModuleValueOperand => "module_value_operand",
+                    UnknownWhy::ClosureCallOperand => "closure_call_operand",
+                    UnknownWhy::DispatchOperand => "dispatch_operand",
+                    UnknownWhy::DeliveredValue => "delivered_value",
+                    UnknownWhy::PartnerRead => "partner_read",
+                    UnknownWhy::CalleeTypeOpen => "callee_type_open",
+                    UnknownWhy::ExternWithoutContract => "extern_without_contract",
+                },
+            ),
+            PathResult::NeverReturns(why) => (
+                "never_returns",
+                match why {
+                    NoReturnWhy::NoPath => "no_path",
+                    NoReturnWhy::NoTargets => "no_targets",
+                    NoReturnWhy::Unreachable => "unreachable",
+                    NoReturnWhy::NoImpl => "no_impl",
+                    NoReturnWhy::CalleeNeverReturns => "callee_never_returns",
+                },
+            ),
+        }
+    }
+}
+
+/// Join two path results. A value is evidence and joins by union; every other
+/// answer contributes no value, but the join keeps the strongest reason when
+/// no side has a value: Awaited > Unknown > NeverReturns, so a join never
+/// claims "never returns" while some path may still answer. Within a kind the
+/// later-declared reason wins.
+fn join_path_results(world: &mut World, a: PathResult, b: PathResult) -> PathResult {
+    match (a, b) {
+        (PathResult::Value(a), PathResult::Value(b)) if a == b => PathResult::Value(a),
+        (PathResult::Value(a), PathResult::Value(b)) => PathResult::Value(world.types_mut().union(a, b)),
+        (PathResult::Value(ty), PathResult::Awaited)
+        | (PathResult::Value(ty), PathResult::Unknown(_))
+        | (PathResult::Value(ty), PathResult::NeverReturns(_))
+        | (PathResult::Awaited, PathResult::Value(ty))
+        | (PathResult::Unknown(_), PathResult::Value(ty))
+        | (PathResult::NeverReturns(_), PathResult::Value(ty)) => PathResult::Value(ty),
+        (PathResult::Awaited, PathResult::Awaited)
+        | (PathResult::Awaited, PathResult::Unknown(_))
+        | (PathResult::Awaited, PathResult::NeverReturns(_))
+        | (PathResult::Unknown(_), PathResult::Awaited)
+        | (PathResult::NeverReturns(_), PathResult::Awaited) => PathResult::Awaited,
+        (PathResult::Unknown(a), PathResult::Unknown(b)) => PathResult::Unknown(a.max(b)),
+        (PathResult::Unknown(why), PathResult::NeverReturns(_))
+        | (PathResult::NeverReturns(_), PathResult::Unknown(why)) => PathResult::Unknown(why),
+        (PathResult::NeverReturns(a), PathResult::NeverReturns(b)) => PathResult::NeverReturns(a.max(b)),
+    }
+}
+
 /// What a called function's return currently is, for the caller resolving
-/// the call. [`World::answer_use`] decides which of the three a given read
-/// becomes: a partner's current answer or a concluded one is `Known` (or
-/// `Bottom`, when that answer has not produced a value at all), and anything
-/// still waited for is `Awaited`.
+/// the call. [`World::answer_use`] decides which a given read becomes: a
+/// partner's current answer or a concluded one is `Known` when it has a value,
+/// and otherwise says why it has none (`Unknown` mid-climb, `NeverReturns`
+/// once concluded); anything still waited for is `Awaited`.
 ///
-/// `Bottom` ends the path. `Awaited` does not: the caller marks the
-/// delivered value unknown and keeps walking past it, so a later,
+/// `Unknown` and `NeverReturns` end the path. `Awaited` does not: the caller
+/// marks the delivered value unknown and keeps walking past it, so a later,
 /// independent call in the same body is still discovered this run, and the
 /// run's own return publishes nothing new, so it never rises from a path
 /// whose true value nobody has seen yet.
@@ -1241,21 +1401,30 @@ fn join_evidence(world: &mut World, a: Option<Ty>, b: Option<Ty>) -> Option<Ty> 
 enum CallReturn {
     Known(Ty),
     Awaited,
-    Bottom,
+    Unknown(UnknownWhy),
+    NeverReturns(NoReturnWhy),
 }
 
 impl CallReturn {
-    fn of_evidence(evidence: Option<Ty>) -> Self {
-        match evidence {
-            Some(ty) => CallReturn::Known(ty),
-            None => CallReturn::Bottom,
+    fn evidence(self) -> Option<Ty> {
+        self.path().evidence()
+    }
+
+    fn path(self) -> PathResult {
+        match self {
+            CallReturn::Known(ty) => PathResult::Value(ty),
+            CallReturn::Awaited => PathResult::Awaited,
+            CallReturn::Unknown(why) => PathResult::Unknown(why),
+            CallReturn::NeverReturns(why) => PathResult::NeverReturns(why),
         }
     }
 
-    fn evidence(self) -> Option<Ty> {
-        match self {
-            CallReturn::Known(ty) => Some(ty),
-            CallReturn::Awaited | CallReturn::Bottom => None,
+    fn of_path(path: PathResult) -> Self {
+        match path {
+            PathResult::Value(ty) => CallReturn::Known(ty),
+            PathResult::Awaited => CallReturn::Awaited,
+            PathResult::Unknown(why) => CallReturn::Unknown(why),
+            PathResult::NeverReturns(why) => CallReturn::NeverReturns(why),
         }
     }
 
@@ -1468,15 +1637,17 @@ fn emit_field_past_every_arity(world: &World, tuple: &Ty, index: i64, span: Span
 }
 
 /// Join two targets of the same call (several protocol targets, or several
-/// closure clauses). `Bottom` is the identity, exactly like `join_evidence`;
+/// closure clauses). A target with no value is the identity, exactly like
+/// `join_evidence`, and keeps its reason (see [`join_path_results`]);
 /// `Awaited` dominates, because the call's true return depends on every
 /// target's, and one target left unanswered leaves the whole call unanswered
 /// too.
 fn join_call_return(world: &mut World, a: CallReturn, b: CallReturn) -> CallReturn {
     match (a, b) {
         (CallReturn::Awaited, _) | (_, CallReturn::Awaited) => CallReturn::Awaited,
-        (CallReturn::Bottom, other) | (other, CallReturn::Bottom) => other,
-        (CallReturn::Known(a), CallReturn::Known(b)) => CallReturn::of_evidence(join_evidence(world, Some(a), Some(b))),
+        (a @ (CallReturn::Known(_) | CallReturn::Unknown(_) | CallReturn::NeverReturns(_)), b) => {
+            CallReturn::of_path(join_path_results(world, a.path(), b.path()))
+        }
     }
 }
 
@@ -1502,8 +1673,8 @@ fn analyze_paths(
     world: &mut World,
     walk: &mut SemanticWalk,
     mut paths: Vec<Vec<Ty>>,
-    mut analyze: impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<Option<Ty>, WalkStop>,
-) -> Result<Option<Ty>, WalkStop> {
+    mut analyze: impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<PathResult, WalkStop>,
+) -> Result<PathResult, WalkStop> {
     if paths.len() == 1 {
         return analyze(world, walk, paths.remove(0));
     }
@@ -1514,10 +1685,10 @@ fn analyze_each_path(
     world: &mut World,
     walk: &mut SemanticWalk,
     paths: Vec<Vec<Ty>>,
-    analyze: &mut impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<Option<Ty>, WalkStop>,
-) -> Result<Option<Ty>, WalkStop> {
-    let mut joined = None;
-    let mut refused_joined = None;
+    analyze: &mut impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<PathResult, WalkStop>,
+) -> Result<PathResult, WalkStop> {
+    let mut joined = PathResult::NO_PATH;
+    let mut refused_joined = PathResult::NO_PATH;
     let mut survivors = 0;
     let mut refusals = Vec::new();
     for path in paths {
@@ -1526,10 +1697,10 @@ fn analyze_each_path(
         let claims = walk.claims.selected.split_off(mark);
         if claims.is_empty() {
             survivors += 1;
-            joined = join_evidence(world, joined, ty);
+            joined = join_path_results(world, joined, ty);
         } else {
             refusals.extend(claims);
-            refused_joined = join_evidence(world, refused_joined, ty);
+            refused_joined = join_path_results(world, refused_joined, ty);
         }
     }
     if survivors == 0 {
@@ -1553,7 +1724,7 @@ fn analyze_branch(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, WalkStop> {
+) -> Result<PathResult, WalkStop> {
     let scope = entry_scope(entries, entry_id, values, None, params);
     analyze_entry(
         world,
@@ -1589,7 +1760,7 @@ fn analyze_tail(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, WalkStop> {
+) -> Result<PathResult, WalkStop> {
     match tail {
         LoweredTail::Value { value, dest } => deliver_tail_value(
             world,
@@ -1617,7 +1788,7 @@ fn analyze_tail(
                 .collect::<Option<Vec<_>>>()
             else {
                 calls.push(reached_but_unresolved(activation, *callsite));
-                return Ok(None);
+                return Ok(PathResult::Unknown(UnknownWhy::DirectCallOperand));
             };
             let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
                 calls.push(reached_but_unresolved(activation, *callsite));
@@ -1636,7 +1807,7 @@ fn analyze_tail(
                     DirectCallee::ModuleValue { module, function } => {
                         let Some(module_ty) = value_ty(values, *module) else {
                             calls.push(reached_but_unresolved(activation, *callsite));
-                            return Ok(None);
+                            return Ok(PathResult::Unknown(UnknownWhy::ModuleValueOperand));
                         };
                         resolve_module_value_call(
                             world,
@@ -1699,7 +1870,7 @@ fn analyze_tail(
                     .collect::<Option<Vec<_>>>(),
             ) else {
                 calls.push(reached_but_unresolved(activation, *callsite));
-                return Ok(None);
+                return Ok(PathResult::Unknown(UnknownWhy::ClosureCallOperand));
             };
             let (emission, call_return) = if call_inputs_unknown(values, Some(*callee), args) {
                 calls.push(reached_but_unresolved(activation, *callsite));
@@ -1767,7 +1938,7 @@ fn analyze_tail(
                 activation,
                 walk,
             )?;
-            Ok(join_evidence(world, then_ty, else_ty))
+            Ok(join_path_results(world, then_ty, else_ty))
         }
         LoweredTail::Dispatch {
             inputs,
@@ -1780,7 +1951,7 @@ fn analyze_tail(
                 .map(|input| value_ty(values, *input))
                 .collect::<Option<Vec<_>>>()
             else {
-                return Ok(None);
+                return Ok(PathResult::Unknown(UnknownWhy::DispatchOperand));
             };
             if values.any_unknown(inputs.iter().copied()) {
                 // A dispatch picks its path from the value itself; an
@@ -1788,7 +1959,7 @@ fn analyze_tail(
                 // choice, so the walk stops here rather than guessing a
                 // branch the real value might not take.
                 walk.mark_unknown();
-                return Ok(None);
+                return Ok(PathResult::Awaited);
             }
             let pins = pinned_tys(values, &bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &dispatch.plan, &input_tys, &pins);
@@ -1815,7 +1986,7 @@ fn analyze_tail(
             if fail_reachable && dispatch.plan.last_resort == Some(LastResort::Raise) {
                 walks.raised.push(input_tys[0]);
             }
-            let mut merged = None;
+            let mut merged = PathResult::NO_PATH;
             for (outcome, paths) in outcome_paths(reachability.outcome_inputs) {
                 let edge = dispatch.outcome(outcome);
                 let arm_entry = edge.target;
@@ -1854,7 +2025,7 @@ fn analyze_tail(
                         walk,
                     )
                 })?;
-                merged = join_evidence(world, merged, arm_ty);
+                merged = join_path_results(world, merged, arm_ty);
             }
             let Some(miss_entry) = dispatch.miss_entry.filter(|_| fail_reachable) else {
                 return Ok(merged);
@@ -1872,12 +2043,12 @@ fn analyze_tail(
                 activation,
                 walk,
             )?;
-            Ok(join_evidence(world, merged, miss_ty))
+            Ok(join_path_results(world, merged, miss_ty))
         }
         LoweredTail::Receive(receive) => {
             // Mailbox messages are a runtime boundary: `any` is earned here.
             let any = world.types_mut().any();
-            let mut merged = None;
+            let mut merged = PathResult::NO_PATH;
             let pins = pinned_tys(values, &receive.bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &receive.dispatch, &[any], &pins);
             for (outcome, paths) in outcome_paths(reachability.outcome_inputs) {
@@ -1913,7 +2084,7 @@ fn analyze_tail(
                         walk,
                     )
                 })?;
-                merged = join_evidence(world, merged, clause_ty);
+                merged = join_path_results(world, merged, clause_ty);
             }
             if let Some(after) = &receive.after {
                 let after_ty = analyze_branch(
@@ -1929,7 +2100,7 @@ fn analyze_tail(
                     activation,
                     walk,
                 )?;
-                merged = join_evidence(world, merged, after_ty);
+                merged = join_path_results(world, merged, after_ty);
             }
             Ok(merged)
         }
@@ -1990,13 +2161,13 @@ fn analyze_tail(
                     activation,
                     walk,
                 )?;
-                joined = join_evidence(world, joined, handler_ty);
+                joined = join_path_results(world, joined, handler_ty);
             }
             Ok(joined)
         }
         // Control no execution reaches contributes no value: the join
         // identity, not a type.
-        LoweredTail::Unreachable => Ok(None),
+        LoweredTail::Unreachable => Ok(PathResult::NeverReturns(NoReturnWhy::Unreachable)),
     }
 }
 
@@ -2013,7 +2184,7 @@ fn deliver_tail_value(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, WalkStop> {
+) -> Result<PathResult, WalkStop> {
     // The value may have picked up its unknown mark anywhere upstream in
     // this entry's steps, not only at a call tail, so a plain `Value` tail
     // delivering it flags the run too.
@@ -2022,15 +2193,15 @@ fn deliver_tail_value(
     }
     // No evidence for the delivered value means no evidence for the path.
     let Some(delivered) = value_ty(values, value) else {
-        return Ok(None);
+        return Ok(PathResult::Unknown(UnknownWhy::DeliveredValue));
     };
     // A proven-empty value is evidence: nothing flows past this point, the
     // path is dead.
     if world.types().is_empty(&delivered) {
-        return Ok(Some(delivered));
+        return Ok(PathResult::Value(delivered));
     }
     match dest {
-        ControlDestination::Return => Ok(Some(delivered)),
+        ControlDestination::Return => Ok(PathResult::Value(delivered)),
         ControlDestination::Deliver(entry_id) => {
             let scope = entry_scope(entries, *entry_id, values, Some((value, delivered)), &[]);
             analyze_entry(
@@ -2064,14 +2235,15 @@ fn deliver_call_return(
     calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
-) -> Result<Option<Ty>, WalkStop> {
+) -> Result<PathResult, WalkStop> {
     let delivered_ty = match call_return {
         CallReturn::Known(ty) => ty,
         CallReturn::Awaited => {
             walk.mark_unknown();
             any_ty(world)
         }
-        CallReturn::Bottom => return Ok(None),
+        CallReturn::Unknown(why) => return Ok(PathResult::Unknown(why)),
+        CallReturn::NeverReturns(why) => return Ok(PathResult::NeverReturns(why)),
     };
     let mut delivered = values.clone();
     delivered.insert(value, delivered_ty);
@@ -2212,7 +2384,7 @@ fn resolve_module_value_call(
     if world.types().has_vars(&module_ty) {
         return Ok((
             Some(emission(CallSiteResolution::Unresolved, Vec::new())),
-            CallReturn::Bottom,
+            CallReturn::Unknown(UnknownWhy::CalleeTypeOpen),
         ));
     }
     let receiver = module_value_receiver(
@@ -2267,7 +2439,7 @@ fn resolve_module_value_call(
     }
     let mut targets = Vec::new();
     let mut activations = Vec::new();
-    let mut call_return = CallReturn::Bottom;
+    let mut call_return = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
     for (selector, callee, plan) in planned {
         let (resolution, callee_activations, callee_return) = match plan {
             None => resolve_function_call(world, tel, caller, callee, arg_types.clone(), callsite.span(), call)?,
@@ -2918,12 +3090,12 @@ fn resolve_protocol_call(
         let resolution = match last_resort {
             Some(last_resort) => CallSiteResolution::Resolved(CallSiteSummary {
                 targets: Vec::new(),
-                return_ty: CallReturn::Bottom.evidence(),
+                return_ty: None,
                 last_resort: Some(last_resort),
             }),
             None => CallSiteResolution::Unresolved,
         };
-        return Ok((resolution, Vec::new(), CallReturn::Bottom));
+        return Ok((resolution, Vec::new(), CallReturn::NeverReturns(NoReturnWhy::NoImpl)));
     }
 
     let matches = merge_protocol_matches_by_function(world, matches);
@@ -2971,7 +3143,7 @@ fn resolve_protocol_call(
     // side effects (seeding its activation, demanding its body).
     let mut targets = Vec::new();
     let mut activations = Vec::new();
-    let mut call_return = CallReturn::Bottom;
+    let mut call_return = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
     for (selected, overlap) in matches {
         let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, overlap);
         let caller_owner = world.function_definition(caller.function).0.owner;
@@ -3169,7 +3341,7 @@ fn resolve_closure_call(
     };
     let Some(clauses) = world.types_mut().callable_value_clauses(&callee_ty) else {
         if !callee_is_a_dynamic_edge(world, callee_ty) {
-            return unresolved(CallReturn::Bottom);
+            return unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen));
         }
         return answers_without_target(any_ty(world));
     };
@@ -3178,7 +3350,7 @@ fn resolve_closure_call(
     }
     let mut selected_targets = Vec::new();
     let mut activations = Vec::new();
-    let mut call_return = CallReturn::Bottom;
+    let mut call_return = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
 
     // A closure-shaped clause whose arity matches names a concrete target. Its
     // analysis may still be pending this round (no summary yet), which is
@@ -3253,8 +3425,11 @@ fn resolve_closure_call(
         if let Some(declared) = ground_join(world, bare_arrow_returns) {
             return answers_without_target(declared);
         }
+        // No closure clause named a target (`named_concrete_target` is
+        // false), so `call_return` is still the empty fold's seed; what the
+        // call lacks is a callee type without variables.
         if !callee_is_a_dynamic_edge(world, callee_ty) {
-            return unresolved(call_return);
+            return unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen));
         }
         return answers_without_target(any_ty(world));
     };
@@ -3619,8 +3794,8 @@ fn instantiate_open_inputs<'a>(
 
 /// Apply a declared contract on top of the callee's observed return. A
 /// contract only ever narrows a return that evidence already witnessed:
-/// `Awaited` and `Bottom` both mean nothing has been observed yet, so the
-/// contract does not get to manufacture a value in evidence's place.
+/// `Awaited`, `Unknown` and `NeverReturns` all mean no value has been
+/// observed, so the contract does not get to manufacture one in evidence's place.
 fn refine_call_return(world: &mut World, observed: CallReturn, contract: Option<Ty>) -> CallReturn {
     match observed {
         CallReturn::Known(observed) => CallReturn::Known(refine_observed_return(world, observed, contract)),
@@ -3671,9 +3846,14 @@ fn prepare_function_call(
     let activation = call_key(world, caller, function, arg_types);
     let fact = FactKey::ReturnType(activation.clone());
     let call_return = match uses.answer(world, fact) {
-        AnswerUse::Partner(_) | AnswerUse::Concluded(_) => {
-            CallReturn::of_evidence(world.activation_return(&activation))
-        }
+        AnswerUse::Partner(_) => match world.activation_return(&activation) {
+            Some(ty) => CallReturn::Known(ty),
+            None => CallReturn::Unknown(UnknownWhy::PartnerRead),
+        },
+        AnswerUse::Concluded(_) => match world.activation_return(&activation) {
+            Some(ty) => CallReturn::Known(ty),
+            None => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        },
         AnswerUse::Wait(_) => CallReturn::awaited(uses),
     };
     (activation, call_return)
