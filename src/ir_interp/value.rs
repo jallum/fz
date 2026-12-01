@@ -344,21 +344,19 @@ pub(super) fn interp_value_from_ref(value: AnyValueRef, context: &str) -> Result
     })
 }
 
-/// The ref word of the field at byte `offset` of the struct or tuple that
-/// `struct_ref_word` names, as the process heap's `read_struct_field_ref`
-/// answers it.
-pub(super) fn interp_struct_field_ref_word(
+/// The field at byte `offset` of the struct or tuple that `struct_ref_word`
+/// names, as the word and kind the struct stores for it.
+pub(super) fn interp_struct_field_stored(
     proc: *mut Process,
     struct_ref_word: u64,
     offset: u32,
     context: &str,
-) -> Result<u64, String> {
+) -> Result<Stored, String> {
     let object = AnyValueRef::from_raw_word(struct_ref_word)
         .map_err(|err| format!("{context}: invalid any value ref {struct_ref_word:#x}: {err:?}"))?;
     unsafe { &*proc }
         .heap
-        .read_struct_field_ref(object, offset)
-        .map(AnyValueRef::raw_word)
+        .read_struct_field_stored(object, offset)
         .map_err(|err| format!("{context}: {err:?}"))
 }
 
@@ -370,9 +368,9 @@ pub(super) fn interp_struct_field(
     context: &str,
 ) -> Result<AnyValue, String> {
     with_value_ref(proc, object, context, |object_ref| {
-        interp_struct_field_ref_word(proc, object_ref, offset, context)
+        interp_struct_field_stored(proc, object_ref, offset, context)
     })?
-    .and_then(|ref_word| interp_value_from_ref_word(ref_word, context))
+    .and_then(|field| interp_value_from_stored(field, context))
 }
 
 pub(super) fn with_value_ref<T>(

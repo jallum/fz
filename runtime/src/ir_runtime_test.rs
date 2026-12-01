@@ -956,10 +956,7 @@ fn a_struct_field_and_a_closure_capture_take_their_value_as_word_and_kind_and_bo
             "the struct field reads back {value:?}"
         );
         assert_eq!(
-            any_value_from_ref_word(
-                fz_closure_get_capture_ref(closure_ref.raw_word(), index as u64),
-                "capture"
-            ),
+            fz_closure_get_capture(closure_ref.raw_word(), index as u64).value("capture"),
             value,
             "the capture reads back {value:?}"
         );

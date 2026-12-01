@@ -1300,13 +1300,13 @@ impl TypeTest<'_> {
         let (types, transport, program) = (self.types, self.transport, self.program);
         let callables = |code: u64| backend_callable_identity(types, transport, program, code);
         let fields = |value: RuntimeAnyValue, index: usize| {
-            interp_struct_field_ref_word(
+            interp_struct_field_stored(
                 proc,
                 value.ref_word().raw_word(),
                 (index as u32) * 8,
                 "tuple shape field",
             )
-            .and_then(|field| interp_value_from_ref_word(field, "tuple shape field"))
+            .and_then(|field| interp_value_from_stored(field, "tuple shape field"))
             .ok()
             .and_then(|value| value.value(proc).ok())
         };
