@@ -56,10 +56,9 @@ use fz_runtime::reuse_site::ReuseKind;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
-/// A value arriving as a stored word and its kind, answered in the
-/// representation its destination's type names: an integer, a float or an atom
-/// is the stored word itself, any other value is carried with its kind. A map
-/// read and a declared extern returning `stored_value` both answer this way.
+/// A value arriving as a stored word and its kind, answered in the lane its
+/// destination's type travels in. A map read and a declared extern returning
+/// `stored_value` both answer this way.
 fn stored_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
@@ -67,15 +66,9 @@ fn stored_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     dest_var: Var,
     [word, kind]: [ir::Value; 2],
 ) -> LowerOut {
-    if ty_is_int(t, value_types, dest_var) {
-        LowerOut::RawI64(word)
-    } else if ty_is_float(t, value_types, dest_var) {
-        LowerOut::RawF64(body.b.ins().bitcast(types::F64, MemFlagsData::new(), word))
-    } else if ty_is_atom(t, value_types, dest_var) {
-        LowerOut::Strict(CodegenValue::RawAtom(word))
-    } else {
-        LowerOut::Strict(CodegenValue::Stored { word, kind })
-    }
+    let lane = struct_field::lane_of(t, value_types, dest_var);
+    let field = struct_field::Loaded { word, kind: Some(kind) };
+    body.with_builder(|b| struct_field::answer(b, lane, field, |_| None))
 }
 
 /// The runtime's one single-key read, answered as the value's stored word and
