@@ -41,7 +41,6 @@ pub struct HeapAllocStats {
     pub binview: AllocStat,
     /// BinRefs: the one object per buffer per heap that holds its reference.
     pub binref: AllocStat,
-    pub scalar_box: AllocStat,
     pub resource: AllocStat,
     pub other: AllocStat,
     /// Off-heap binary buffers allocated by the program.
@@ -65,7 +64,6 @@ pub enum HeapAllocKind {
     Bitstring,
     BinView,
     BinRef,
-    ScalarBox,
     Resource,
     Other,
     /// An off-heap binary buffer: its bytes are not on any heap.
@@ -73,7 +71,7 @@ pub enum HeapAllocKind {
 }
 
 impl HeapAllocKind {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 11] = [
         Self::ListCons,
         Self::Struct,
         Self::Closure,
@@ -82,7 +80,6 @@ impl HeapAllocKind {
         Self::Bitstring,
         Self::BinView,
         Self::BinRef,
-        Self::ScalarBox,
         Self::Resource,
         Self::Other,
         Self::SharedBin,
@@ -99,7 +96,6 @@ impl HeapAllocKind {
             Self::Bitstring => "bitstring",
             Self::BinView => "binview",
             Self::BinRef => "binref",
-            Self::ScalarBox => "scalar_box",
             Self::Resource => "resource",
             Self::Other => "other",
             Self::SharedBin => "shared_bin",
@@ -131,7 +127,6 @@ impl HeapAllocStats {
             HeapAllocKind::Bitstring => &mut self.bitstring,
             HeapAllocKind::BinView => &mut self.binview,
             HeapAllocKind::BinRef => &mut self.binref,
-            HeapAllocKind::ScalarBox => &mut self.scalar_box,
             HeapAllocKind::Resource => &mut self.resource,
             HeapAllocKind::Other => &mut self.other,
             HeapAllocKind::SharedBin => &mut self.shared_bin,

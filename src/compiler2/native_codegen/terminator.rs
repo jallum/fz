@@ -185,12 +185,12 @@ impl ContinuationPayload {
         shape: FrameShape,
         captures: &[Var],
     ) -> Self {
-        let reprs = env.continuation_capture_reprs(cont_sid);
+        let reprs = env.continuation_capture_reprs(cont_sid, captures.len());
         let cap_bindings = captures
             .iter()
             .enumerate()
             .map(|(i, cv)| {
-                let repr = reprs.get(i).copied().unwrap_or(ArgRepr::ValueRef);
+                let repr = reprs[i];
                 closure_capture_for_var_as(body, var_env, cv.0, repr)
             })
             .collect();
@@ -500,7 +500,7 @@ fn emit_raise_undefined<M: cranelift_module::Module>(
     arity: usize,
     modules_without: Var,
 ) -> Result<(), CodegenError> {
-    let receiver = body.any_ref_for_var(var_env, receiver.0);
+    let [receiver_word, receiver_kind] = stored_parts(body, binding_for_var(var_env, receiver.0));
     let function = body.any_ref_for_var(var_env, function.0);
     let modules_without = body.any_ref_for_var(var_env, modules_without.0);
     let arity = body.b.ins().iconst(types::I64, arity as i64);
@@ -508,7 +508,7 @@ fn emit_raise_undefined<M: cranelift_module::Module>(
     runtime_call!(
         body,
         fz_raise_undefined_function,
-        [process, receiver, function, arity, modules_without]
+        [process, receiver_word, receiver_kind, function, arity, modules_without]
     );
     continue_after_raise(body);
     Ok(())
@@ -1159,12 +1159,7 @@ fn build_park_record<M: cranelift_module::Module>(
 fn receive_capture_reprs(env: &CodegenEnv<'_>, outcomes: impl Iterator<Item = u32>, captures: usize) -> Vec<ArgRepr> {
     let mut agreed: Option<Vec<ArgRepr>> = None;
     for sid in outcomes {
-        let reprs = env.continuation_capture_reprs(sid);
-        assert_eq!(
-            reprs.len(),
-            captures,
-            "a receive outcome body takes every capture of the receive"
-        );
+        let reprs = env.continuation_capture_reprs(sid, captures);
         let held = |reprs: &[ArgRepr]| reprs.iter().copied().map(Held::of_repr).collect::<Vec<_>>();
         match &agreed {
             Some(first) => assert_eq!(

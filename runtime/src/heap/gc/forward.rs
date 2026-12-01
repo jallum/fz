@@ -22,7 +22,6 @@ pub(in super::super) struct Tracer<'a> {
     pub(super) worklist: Vec<CopiedObject>,
     pub(super) cells: CellSpace,
     leaves: u64,
-    scalar_boxes: u64,
 }
 
 impl<'a> Tracer<'a> {
@@ -42,14 +41,12 @@ impl<'a> Tracer<'a> {
             worklist,
             cells,
             leaves: 0,
-            scalar_boxes: 0,
         }
     }
 
     /// What the collection copied. The scan visited the cell region's cells
-    /// and every object the worklist held; a leaf, a view, a struct or map
-    /// node holding only immediates, and a root's scalar box were counted as
-    /// they were copied. The worklist
+    /// and every object the worklist held; a leaf, a view, and a struct or map
+    /// node holding only immediates were counted as they were copied. The worklist
     /// goes back to the heap emptied, with the capacity it grew to.
     pub(in super::super) fn finish(self) -> CopiedCounts {
         let Self {
@@ -57,7 +54,6 @@ impl<'a> Tracer<'a> {
             mut worklist,
             cells,
             leaves,
-            scalar_boxes,
             ..
         } = self;
         let objects = worklist.len() as u64;
@@ -70,27 +66,16 @@ impl<'a> Tracer<'a> {
             scanned: objects + cells,
             cells,
             leaves,
-            scalar_boxes,
         }
     }
 
-    /// Forward a root. A boxed scalar root is the one place a scalar box is
-    /// copied: its 16 bytes move and the root points at the copy. Any other root
-    /// forwards as the word it is.
+    /// Forward a root: the word it is.
     pub(in super::super) fn forward_root(&mut self, root: &mut AnyValueRef) {
         let kind = root.tag();
         debug_assert!(
             !kind.is_destination(),
             "a root is a value; a destination names only a slot"
         );
-        if kind.is_boxed_scalar() {
-            let p = root.addr();
-            if self.from_space.moves(self.heap, p, root.is_literal()) {
-                let copy = self.copy_scalar_box(p);
-                *root = AnyValueRef::from_scalar_slot(kind, copy as *const u64).expect("forwarded scalar root ref");
-            }
-            return;
-        }
         let word = self.forward(root.raw_word(), kind);
         *root = AnyValueRef::from_raw_word(word).expect("forwarded root ref");
     }
@@ -270,12 +255,6 @@ impl<'a> Tracer<'a> {
         unsafe { copy_words::<2>(p, dst) };
         write_forwarding_marker(p, ValueKind::LIST, dst);
         dst
-    }
-
-    fn copy_scalar_box(&mut self, p: *mut u8) -> *mut u8 {
-        let copy = self.copy_to_space(p, 16);
-        self.scalar_boxes += 1;
-        copy
     }
 
     /// Copy `size` bytes at `p` to where the heap's to-space bump places them,

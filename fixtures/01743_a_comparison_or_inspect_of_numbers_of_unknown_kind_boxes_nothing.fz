@@ -1,14 +1,20 @@
 #---
-# purpose: ==, !=, ===, !==, compare/2, inspect/1, inspect/2 and a receive guard's == and compare/2 take numbers of a kind known only at run time without boxing them, on every path
+# purpose: ==, !=, ===, !==, compare/2, inspect/1, inspect/2 and a receive guard's == and compare/2 answer as Elixir does for numbers of a kind known only at run time, on every path
 # count: memory
 #---
 #
 # The values come out of a list, so the compiler knows none of their kinds.
-# Each crosses into the runtime as the word it holds and its kind, so no
-# comparison and no inspection allocates a scalar box for an integer or a
-# float. Only the number of boxes is measured; the answers are printed beside
-# it. The guarded value travels inside a tuple, which is no scalar to box.
+# Each crosses into the runtime as the word it holds and its kind. The answers
+# are printed beside the list cells and bitstrings the run places: 28 list
+# cells, the 4 of the outer `Enum.map`, the 16 of the inner ones, the 4 of
+# `shown` and the 4 one-element option lists of `inspect(a, limit: 5)`; and 8
+# bitstrings, the two inspections of each of the 4 values. The guarded value
+# travels inside a tuple.
 defmodule Main do
+  # The figure `key` holds in `now` beyond `start`, less what one read of the
+  # figures allocates: `idle` is two reads with nothing between them.
+  def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
   def compares(a, b) do
     {a == b, a != b, a === b, a !== b, Kernel.compare(a, b)}
   end
@@ -37,7 +43,8 @@ defmodule Main do
 
   def main() do
     values = [7, 2.5, :a, 7.0]
-    before = System.alloc_stats()[:scalar_box_allocs]
+    idle = {System.alloc_stats(), System.alloc_stats()}
+    start = System.alloc_stats()
 
     answers =
       Enum.map(values, fn a ->
@@ -45,10 +52,10 @@ defmodule Main do
       end)
 
     shown = Enum.map(values, fn a -> shows(a) end)
-    boxes = System.alloc_stats()[:scalar_box_allocs] - before
+    now = System.alloc_stats()
     Enum.each(answers, fn row -> dbg(row) end)
     dbg(shown)
-    dbg(boxes)
+    dbg({net(now, start, idle, :list_cons_allocs), net(now, start, idle, :bitstring_allocs)})
   end
 end
 

@@ -110,8 +110,7 @@ pub(crate) fn ty_is_tuple<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Va
 /// How a store shares `v`, when every value of `v`'s type is a tuple, a map
 /// or a bitstring: an object a reference names by its address. Such a
 /// reference is never a list, whose spine a holder must share, and never a
-/// boxed scalar, whose value sits behind the reference. `None` when the type
-/// allows either.
+/// number, which has no reference. `None` when the type allows either.
 pub(crate) fn addressed_object_share<T: Types<Ty = Ty>>(
     t: &mut T,
     value_types: &HashMap<Var, Ty>,

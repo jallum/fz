@@ -19,15 +19,8 @@ mod stored_return {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     use fz_runtime::counting::Counting;
 
-    fn scalar_boxes(runtime: &IrInterpRuntime) -> u64 {
-        let process = unsafe { &*runtime.cur_proc() };
-        process.node.alloc_stats().scalar_box.allocs
-    }
-
-    /// The interpreter's answer to the call of a `stored_value` extern, and
-    /// how many scalar boxes the call made on the running process.
-    fn call_stored(runtime: &mut IrInterpRuntime, symbol: &str, word: i64) -> (AnyValue, u64) {
-        let before = scalar_boxes(runtime);
+    /// The interpreter's answer to the call of a `stored_value` extern.
+    fn call_stored(runtime: &mut IrInterpRuntime, symbol: &str, word: i64) -> AnyValue {
         let answered = call_fixed_extern(
             runtime,
             FixedExtern {
@@ -42,39 +35,34 @@ mod stored_return {
         let ExternCallValue::Scalar(value) = answered else {
             panic!("a stored_value extern answers a value, not {answered:?}");
         };
-        (value, scalar_boxes(runtime) - before)
+        value
     }
 
     /// An extern declared `:: stored_value` answers its word and kind as the
-    /// value they spell, and the interpreter builds no box for a number on the
-    /// way: no ref word exists between the callee's two registers and the
-    /// value.
+    /// value they spell: no ref word exists between the callee's two registers
+    /// and the value.
     #[test]
-    fn a_stored_value_result_is_the_value_its_word_and_kind_spell_with_no_box() {
+    fn a_stored_value_result_is_the_value_its_word_and_kind_spell() {
         let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
         runtime.current_proc = runtime.process_ptr(1).unwrap();
 
-        let (int, boxes) = call_stored(&mut runtime, "_test_stored_int", 7);
+        let int = call_stored(&mut runtime, "_test_stored_int", 7);
         assert!(matches!(int, AnyValue::Int(7)), "an integer: {int:?}");
-        assert_eq!(boxes, 0, "an integer is not boxed");
 
-        let (float, boxes) = call_stored(&mut runtime, "_test_stored_float", 3);
+        let float = call_stored(&mut runtime, "_test_stored_float", 3);
         assert!(matches!(float, AnyValue::Float(f) if f == 3.0), "a float: {float:?}");
-        assert_eq!(boxes, 0, "a float is not boxed");
 
-        let (atom, boxes) = call_stored(&mut runtime, "_test_stored_atom", 0);
+        let atom = call_stored(&mut runtime, "_test_stored_atom", 0);
         assert!(
             matches!(atom, AnyValue::Atom(id) if id == fz_runtime::any_value::TRUE_ATOM_ID),
             "an atom: {atom:?}"
         );
-        assert_eq!(boxes, 0, "an atom is not boxed");
 
-        let (pid, boxes) = call_stored(&mut runtime, "_test_stored_pid", 0xabc);
+        let pid = call_stored(&mut runtime, "_test_stored_pid", 0xabc);
         assert!(
             matches!(pid, AnyValue::Opaque(fz_runtime::any_value::ValueKind::PID, 0xabc)),
             "a pid: {pid:?}"
         );
-        assert_eq!(boxes, 0, "a pid word is not boxed");
     }
 
     /// A cursor is two words going in; it has no meaning as a result, so the

@@ -1,17 +1,15 @@
 #---
-# purpose: a receive field binding stays an unboxed integer unless the clause body reads it; the dispatch still reads it for a guard
+# purpose: a receive field binding that the body ignores, that only a guard reads and that the body reads each give the result Elixir gives
 # kind: run
-# count: memory
 #---
 #
-# Each probe pre-sends 1000 four-byte messages, then receives them all inside
-# the measured window. A binding the body ignores, or only a guard reads, is
-# never stored in the receive's out-slots. A binding the body reads is stored
-# as its word and kind, which the body picks up, so no probe makes a scalar box,
-# on any path. The guard probe counts the messages with
+# Each probe pre-sends 1000 four-byte messages, then receives them all. A
+# binding the body ignores, or only a guard reads, is never stored in the
+# receive's out-slots. A binding the body reads is stored as its word and kind,
+# which the body picks up. The guard probe counts the messages with
 # `x >= 500` and prints 500, proving the guard still reads the field.
 #
-# Each probe prints its result, then scalar boxes per message.
+# Each probe prints its result.
 defmodule P do
   def fill(i, n) do
     if i == n do
@@ -55,24 +53,16 @@ defmodule P do
       used(i + 1, n, acc + x)
     end
   end
-
-  def boxes(), do: System.alloc_stats()[:scalar_box_allocs]
 end
 
 P.fill(0, 1000)
-a = P.boxes()
 r = P.ignored(0, 1000, 0)
-b = P.boxes()
-dbg({:ignored, r, div(b - a, 1000)})
+dbg({:ignored, r})
 
 P.fill(0, 1000)
-a = P.boxes()
 r = P.guarded(0, 1000, 0)
-b = P.boxes()
-dbg({:guarded, r, div(b - a, 1000)})
+dbg({:guarded, r})
 
 P.fill(0, 1000)
-a = P.boxes()
 r = P.used(0, 1000, 0)
-b = P.boxes()
-dbg({:used, r, div(b - a, 1000)})
+dbg({:used, r})

@@ -198,7 +198,7 @@ fn the_extern_words_the_breach_of_a_segment_read_from_the_list_compiled_code_pas
     let segments = [broken, kept].into_iter().fold(AnyValue::EmptyList, |tail, head| {
         AnyValue::from_ref(process.heap.alloc_list_cons_any(head, tail)).expect("a list cell")
     });
-    let segments = process.heap.box_any_value_ref(segments).raw_word();
+    let segments = segments.ref_word().raw_word();
 
     let message = fz_construction_failure_message(process_ptr, segments);
 

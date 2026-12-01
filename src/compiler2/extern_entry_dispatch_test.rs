@@ -23,9 +23,7 @@ extern "C" defp spell_c_pointer(c_pointer) :: integer
 extern "C" defp spell_resource(resource(c_pointer)) :: integer
 extern "C" defp spell_resource_of(resource(t)) :: integer when t: integer | c_pointer
 extern "C" defp spell_callable((c_pointer -> nil)) :: integer
-extern "C" defp spell_any(any) :: integer
-extern "C" defp spell_free(t) :: integer when t: any
-extern "C" defp spell_var(t, t) :: integer when t: var
+extern "C" defp spell_stored(stored_value) :: integer
 extern "C" defp spell_bounded(t) :: integer when t: integer | c_pointer
 extern "C" defp spell_bounded_with_callable(t, (t -> nil)) :: integer when t: integer | c_pointer
 def main(), do: 0
@@ -102,22 +100,12 @@ fn every_parameter_spelling_a_library_extern_uses_has_a_runtime_test() {
 }
 
 #[test]
-fn a_bounded_variable_is_tested_as_its_bound_and_a_parameter_that_admits_everything_asks_nothing() {
+fn a_bounded_variable_is_tested_as_its_bound_and_a_stored_value_parameter_asks_nothing() {
     let planned = plan_every_declaration(PARAMETER_SPELLINGS);
     assert_eq!(
-        planned.type_tests("spell_any", 1),
+        planned.type_tests("spell_stored", 1),
         0,
-        "an `any` parameter has no precondition"
-    );
-    assert_eq!(
-        planned.type_tests("spell_free", 1),
-        0,
-        "an unbounded variable admits every value, so it has no precondition"
-    );
-    assert_eq!(
-        planned.type_tests("spell_var", 2),
-        0,
-        "Elixir's `t: var` is the same unbounded variable"
+        "a `stored_value` parameter admits every value, so it has no precondition"
     );
     assert!(
         planned.type_tests("spell_bounded", 1) > 0,

@@ -20,9 +20,8 @@
 //!   call site holds unboxed is such a head whose kind is a constant: the
 //!   cell's kind is then a constant and nothing needs sharing. Any other kind
 //!   is shared as its ref would be, and is read from the register that holds it.
-//! - a ref word is decoded as `AnyValue::from_ref` decodes it: a boxed scalar
-//!   (int, float, reference) is read from its box, any other word is its
-//!   payload. The kind is the word's own. A list or struct head is shared by
+//! - a ref word is decoded by its own bits: its payload field is the stored
+//!   word and its kind field is the kind. A list or struct head is shared by
 //!   the runtime before the cell is placed.
 //!
 //! A new cell carries no alias bit: only a second holder sets one.
@@ -269,8 +268,7 @@ pub(super) fn tail_word_of_link(b: &mut FunctionBuilder<'_>, link: ir::Value) ->
 
 /// The head of the cell `list_ref` names, in `lane`: its word (an `F64` in
 /// the float lane), and its kind from the link's tag bits when the lane needs
-/// one. The lane decides the answer as it does for a struct field; the cell
-/// itself is the slot a reference to a boxed scalar names.
+/// one. The lane decides the answer as it does for a struct field.
 pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, lane: ValueLane) -> LowerOut {
     caller.with_builder(|b| {
         let cell = cell_address(b, list_ref);
@@ -287,8 +285,18 @@ pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, l
                 .ushr_imm_u(link, i64::from(AnyValueRefPacking::current().tag_shift()));
             b.ins().band_imm_u(shifted, ((1u64 << TAG_BITS) - 1) as i64)
         });
-        struct_field::answer(b, lane, Loaded { word, kind }, |_| Some(cell))
+        struct_field::answer(b, lane, Loaded { word, kind })
     })
+}
+
+/// The head of the cell `list_ref` names, which the code reaching here has
+/// proven is a cons cell, as the stored word and kind its cell holds: whatever
+/// its kind, no ref is made for it.
+pub(super) fn proven_cons_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value) -> CodegenValue {
+    match read_head(caller, list_ref, ValueLane::Stored) {
+        LowerOut::Strict(head) => head,
+        _ => unreachable!("the stored lane answers a stored pair"),
+    }
 }
 
 /// Jump to `block`, passing the word and, when there is one, the kind.
@@ -338,7 +346,7 @@ pub(super) fn emit_tail<C: RuntimeCaller>(
         Loaded { word, kind }
     });
     let (Some(terminated), Some(done)) = (terminated, done) else {
-        return caller.with_builder(|b| struct_field::answer(b, lane, tail, |_| None));
+        return caller.with_builder(|b| struct_field::answer(b, lane, tail));
     };
     caller.with_builder(|b| {
         jump_with(b, done, tail);
@@ -359,18 +367,8 @@ pub(super) fn emit_tail<C: RuntimeCaller>(
             word: params[0],
             kind: params.get(1).copied(),
         };
-        struct_field::answer(b, lane, met, |_| None)
+        struct_field::answer(b, lane, met)
     })
-}
-
-/// The ref word of the value a container stores at `slot` as `word` of kind
-/// `kind`, in the form a slot ref takes: an integer, a float or
-/// a reference names its slot, and any other kind is its word under its kind.
-pub(super) fn ref_at_slot(b: &mut FunctionBuilder<'_>, slot: ir::Value, word: ir::Value, kind: ir::Value) -> ir::Value {
-    let payload = payload_field(b, word);
-    let boxed = kind_is_one_of(b, kind, ValueKind::is_boxed_scalar);
-    let address = b.ins().select(boxed, slot, payload);
-    ref_under_kind(b, address, kind)
 }
 
 impl Head {
@@ -395,34 +393,7 @@ pub(super) fn decode<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M
 /// two `I64`s read at run time.
 pub(crate) fn stored_parts_of_ref(b: &mut FunctionBuilder<'_>, word: ir::Value) -> [ir::Value; 2] {
     let kind = kind_field(b, word);
-    [payload_of(b, word, kind), kind]
-}
-
-/// The payload word a container stores for the value `word` names: what a
-/// boxed scalar's box holds, and for any other kind the word's address field
-/// with its literal bit.
-fn payload_of(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> ir::Value {
-    let boxed = kind_is_one_of(b, kind, ValueKind::is_boxed_scalar);
-    let in_box = b.create_block();
-    let in_word = b.create_block();
-    let joined = b.create_block();
-    b.append_block_param(joined, types::I64);
-    b.ins().brif(boxed, in_box, &[], in_word, &[]);
-
-    b.switch_to_block(in_box);
-    b.seal_block(in_box);
-    let box_address = address_field(b, word);
-    let stored = b.ins().load(types::I64, MemFlagsData::trusted(), box_address, 0);
-    b.ins().jump(joined, &[BlockArg::Value(stored)]);
-
-    b.switch_to_block(in_word);
-    b.seal_block(in_word);
-    let payload = payload_field(b, word);
-    b.ins().jump(joined, &[BlockArg::Value(payload)]);
-
-    b.switch_to_block(joined);
-    b.seal_block(joined);
-    b.block_params(joined)[0]
+    [payload_field(b, word), kind]
 }
 
 #[cfg(test)]

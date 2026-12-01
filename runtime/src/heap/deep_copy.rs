@@ -5,7 +5,6 @@
 //! in debug builds, its address ranges), so a sender that copies into a gift window on its own heap
 //! holds one `&mut Heap` and no second reference to the same heap.
 
-use crate::alloc_site::RuntimeAllocSite;
 use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::ptr::{copy_nonoverlapping, read, write};
@@ -228,14 +227,6 @@ pub fn deep_copy_any_value_ref(value: AnyValueRef, src_heap: &HeapView, dst_heap
     match value.tag() {
         ValueKind::NULL => value,
         tag if tag.is_immediate() => value,
-        tag if tag.is_boxed_scalar() => {
-            let src = value.addr();
-            let dst = dst_heap.alloc_at(RuntimeAllocSite::ScalarBoxCopy, 8);
-            unsafe {
-                write(dst as *mut u64, read(src as *const u64));
-            }
-            AnyValueRef::from_scalar_slot(tag, dst as *const u64).expect("deep-copied scalar ref")
-        }
         tag if tag.is_heap() => {
             let src = AnyValue::from_ref(value).expect("heap ref value");
             deep_copy_any_value(src, src_heap, dst_heap).ref_word()

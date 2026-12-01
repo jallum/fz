@@ -774,49 +774,6 @@ def main(), do: fz_float_id(1.0)
 }
 
 #[test]
-fn compiler2_extern_any_marshals_a_raw_scalar_without_promoting_its_transport_carrier() {
-    let source = r#"
-extern "C" defp fz_any_id(any) :: any
-def main(), do: fz_any_id(1.0)
-"#;
-
-    let tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    world.submit_code(Some("transport_extern_any_scalar.fz".to_string()), source.to_string());
-    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
-    let (driver, program) = pull_backend_for_test(&tel, &mut world, root);
-    let executable = executable_for(&world, &driver.session(), "fz_any_id", 1);
-    let input = retained_layout_at(
-        &program,
-        &TransportPosition::ExecutableInput {
-            executable: executable.clone(),
-            semantic_index: 0,
-        },
-    )
-    .expect("the extern scalar input should have a transport layout");
-
-    assert_eq!(input.carrier, TransportCarrier::Absent);
-    assert_eq!(
-        retained_executable(&program, &executable).abi.semantic_inputs[0]
-            .layout
-            .reprs
-            .as_ref(),
-        &[AbiValueRepr::RawF64],
-        "the language input remains a raw scalar"
-    );
-    let main = executable_for(&world, &driver.session(), "main", 0);
-    let super::artifact::BackendBody::Clauses { entries, .. } = &retained_executable(&program, &main).body else {
-        panic!("main has clauses")
-    };
-    assert!(
-        entries.iter().any(|entry| matches!(&entry.tail,
-        BackendTail::DirectCall { target: super::artifact::CallEdge::Direct(edge), .. }
-            if edge.extern_marshals.as_deref() == Some(&[crate::fz_ir::ExternTy::Any]))),
-        "the extern call owns the Any marshal that boxes the raw input"
-    );
-}
-
-#[test]
 fn compiler2_transport_flow_publishes_callable_value_lane_for_spawn_boundary_input() {
     let source = r#"
 extern "C" defp callable_sink((-> any)) :: pid
@@ -851,60 +808,6 @@ def main(), do: spawn(child)
         input.tys[0],
         "the runtime input carries the published callable value lane"
     );
-}
-
-#[test]
-fn compiler2_transport_flow_keeps_extern_value_input_boxed_when_argument_is_tuple() {
-    let source = r#"
-extern "C" defp fz_dbg(any) :: any
-def dbg(x), do: fz_dbg(x)
-def main(), do: dbg({:zero, :pos, :other})
-"#;
-
-    let tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    world.submit_code(
-        Some("transport_extern_tuple_value_input.fz".to_string()),
-        source.to_string(),
-    );
-    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
-    let (driver, program) = pull_backend_for_test(&tel, &mut world, root);
-    let session = &*driver.session();
-    let dbg_wrapper = executable_for(&world, session, "dbg", 1);
-    let dbg = executable_for(&world, session, "fz_dbg", 1);
-    let wrapper_input = retained_layout_at(
-        &program,
-        &TransportPosition::ExecutableInput {
-            executable: dbg_wrapper,
-            semantic_index: 0,
-        },
-    )
-    .expect("the direct wrapper input should have a transport layout");
-    assert!(
-        matches!(shape_descr(&world, wrapper_input.structural), ShapeDescr::Tuple(_))
-            && wrapper_input.carrier == TransportCarrier::Absent,
-        "the direct wrapper input should retain complete tuple lanes until the extern boundary",
-    );
-    let input = retained_layout_at(
-        &program,
-        &TransportPosition::ExecutableInput {
-            executable: dbg.clone(),
-            semantic_index: 0,
-        },
-    )
-    .expect("the extern input should have a transport layout");
-    assert!(
-        input.carrier.is_value_ref(),
-        "extern any input should attach one explicit boxed carrier",
-    );
-    let leaf_lanes = world.layout_physical_lanes(input);
-    let [physical] = leaf_lanes.as_slice() else {
-        panic!("extern any input should have exactly one boxed lane")
-    };
-    let emitted = &retained_executable(&program, &dbg).abi.semantic_inputs[0].layout;
-    assert_eq!(emitted.structural, physical.structural);
-    assert_eq!(emitted.carrier, input.carrier);
-    assert_eq!(emitted.reprs.as_ref(), &[AbiValueRepr::ValueRef]);
 }
 
 #[test]

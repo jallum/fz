@@ -1,5 +1,5 @@
 #---
-# purpose: the size guards map_size and byte_size ask a number its kind without boxing it
+# purpose: the size guards map_size and byte_size ask a number its kind and answer :neither for it, as Elixir does
 # kind: run
 # count: memory
 #---
@@ -7,9 +7,13 @@
 # The values are built at run time, so the compiler cannot fold them. A list
 # of mixed kinds hands `classify` heads whose kind it cannot know: an integer,
 # a float, a one-key map and a two-byte binary. `map_size` and `byte_size` are
-# answered by a reader that takes the subject as its word and kind, so asking a
-# number whether it is a one-key map or a two-byte binary allocates no scalar
-# box, and nor does the comparison with the size.
+# answered by a reader that takes the subject as its word and kind, so a number
+# answers `:neither`. Walking the five values places the five cells of the
+# answer list.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def classify(x) when map_size(x) == 1, do: :one_key_map
   def classify(x) when byte_size(x) == 2, do: :two_bytes
@@ -22,9 +26,10 @@ end
 n = length(System.argv()) + 41
 values = [n, n * 1.5, %{k: n}, "ab", n + 1]
 direct = [P.classify(n), P.classify(n * 1.5), P.classify(%{k: n}), P.classify("ab")]
-before = System.alloc_stats()[:scalar_box_allocs]
+idle = {System.alloc_stats(), System.alloc_stats()}
+start = System.alloc_stats()
 mixed = P.all(values)
-boxes = System.alloc_stats()[:scalar_box_allocs] - before
+now = System.alloc_stats()
 dbg(direct)
 dbg(mixed)
-dbg(boxes)
+dbg(net(now, start, idle, :list_cons_allocs))

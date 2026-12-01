@@ -322,7 +322,6 @@ fn alloc_stats_record_heap_allocations_by_kind() {
     let _ = h.alloc_bitstring(b"abc", 24);
     let _ = h.alloc_bitstring(&[0; SHARED_BIN_THRESHOLD_BYTES + 1], 65 * 8);
     let _ = h.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 0, 1, 0);
-    let _ = h.box_any_value_ref(AnyValue::int(42));
     let _ = h.alloc(16);
 
     let stats = h.node.alloc_stats();
@@ -333,9 +332,8 @@ fn alloc_stats_record_heap_allocations_by_kind() {
     assert_eq!(stats.binview.allocs, 1);
     assert_eq!(stats.binref.allocs, 1, "a buffer entering the heap makes one BinRef");
     assert_eq!(stats.closure.allocs, 1);
-    assert_eq!(stats.scalar_box.allocs, 1);
     assert_eq!(stats.other.allocs, 1);
-    assert_eq!(stats.total.allocs, 9);
+    assert_eq!(stats.total.allocs, 8);
     assert_eq!(
         stats.total.bytes,
         stats.struct_.bytes
@@ -345,7 +343,6 @@ fn alloc_stats_record_heap_allocations_by_kind() {
             + stats.binview.bytes
             + stats.binref.bytes
             + stats.closure.bytes
-            + stats.scalar_box.bytes
             + stats.other.bytes
     );
 }
@@ -544,29 +541,18 @@ fn typed_list_construction_writes_scalar_head_and_heap_tail() {
 }
 
 #[test]
-#[should_panic(expected = "alloc_list_cons_ref head requires a heap/sentinel ref; use the typed scalar write path")]
-fn list_ref_construction_rejects_scalar_head() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let head_slot = 42u64;
-    let head_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &head_slot).expect("head ref");
-
-    let _ = h.alloc_list_cons_ref(head_ref, AnyValueRef::empty_list());
-}
-
-#[test]
 fn any_value_ref_list_construction_rejects_non_list_tail() {
     let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let head_bits = h.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
     let head_addr = map_addr_from_tagged(head_bits).expect("head addr");
-    let tail_slot = 2u64;
     let head_ref = AnyValueRef::from_heap_object(ValueKind::MAP, head_addr).expect("head ref");
-    let tail_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &tail_slot).expect("tail ref");
+    let tail_ref = AnyValueRef::atom(2);
 
     assert_eq!(
         h.alloc_list_cons_ref(head_ref, tail_ref),
         Err(AnyValueRefError::ExpectedTag {
             expected: ValueKind::LIST,
-            found: ValueKind::INT
+            found: ValueKind::ATOM
         })
     );
 }
@@ -1000,10 +986,9 @@ fn shared_spine_publication_visits_only_newly_protected_cells() {
 #[test]
 fn published_ref_alias_marking_ignores_non_list_refs_and_empty_list() {
     let mut h = Heap::new(1024, fresh_registry());
-    let scalar = 42u64;
-    let int_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &scalar).expect("int ref");
+    let atom_ref = AnyValueRef::atom(42);
 
-    assert_eq!(h.mark_published_ref_aliased(int_ref).expect("mark int"), int_ref);
+    assert_eq!(h.mark_published_ref_aliased(atom_ref).expect("mark atom"), atom_ref);
     assert_eq!(
         h.mark_published_ref_aliased(AnyValueRef::empty_list())
             .expect("mark empty list"),
@@ -1133,41 +1118,6 @@ fn any_value_ref_root_gc_forwards_heap_ref() {
     assert_eq!(head, AnyValue::int(1));
     assert_eq!(stats.copied_objects, 1);
     assert_eq!(stats.copied_bytes, 16);
-}
-
-#[test]
-fn any_value_ref_root_gc_copies_scalar_box_without_tracing_payload() {
-    let mut h = Heap::new(1024, fresh_registry());
-    let decoy_bits = alloc_int_list_cons(&mut h, 99, EMPTY_LIST);
-    let decoy_addr = list_addr_from_tagged(decoy_bits).unwrap();
-    let scalar = h.alloc(8);
-    unsafe {
-        write(scalar as *mut u64, decoy_addr as u64);
-    }
-    let mut roots = [AnyValueRef::from_scalar_slot(ValueKind::INT, scalar as *const u64).expect("scalar root ref")];
-
-    let stats = h.collect_stats(&mut roots);
-
-    assert_ne!(roots[0].addr(), scalar);
-    assert_eq!(roots[0].load_int().unwrap(), decoy_addr as i64);
-    assert_eq!(stats.copied_objects, 1);
-    assert_eq!(stats.copied_bytes, 16);
-}
-
-#[test]
-fn any_value_ref_root_gc_preserves_tagged_literal_scalar_ref() {
-    static STATIC_INT: u64 = 42;
-    let mut h = Heap::new(1024, fresh_registry());
-    let original = AnyValueRef::from_scalar_slot(ValueKind::INT, &STATIC_INT)
-        .expect("static scalar ref")
-        .literal();
-    let mut roots = [original];
-
-    let stats = h.collect_stats(&mut roots);
-
-    assert_eq!(roots[0], original);
-    assert_eq!(roots[0].load_int().unwrap(), 42);
-    assert_eq!(stats.copied_objects, 0);
 }
 
 #[test]
@@ -3433,9 +3383,8 @@ fn an_unwritten_struct_reads_back_exactly_what_was_stored() {
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let layout = SlotLayout::of(3);
     let list = alloc_int_list_cons(&mut h, 7, EMPTY_LIST_BITS);
-    let int_slot = 41u64;
     let values = [
-        AnyValueRef::from_scalar_slot(ValueKind::INT, &int_slot).unwrap(),
+        AnyValueRef::atom(41),
         list_ref_from_bits(list),
         AnyValueRef::empty_list(),
     ];
@@ -3454,7 +3403,7 @@ fn an_unwritten_struct_reads_back_exactly_what_was_stored() {
         .expect("store");
     }
 
-    assert_eq!(h.read_field_slot(object, 0), AnyValue::int(41));
+    assert_eq!(h.read_field_slot(object, 0), AnyValue::atom(41));
     assert_eq!(
         h.read_field_slot(object, 8),
         AnyValue::from_ref(list_ref_from_bits(list)).unwrap()
@@ -3585,15 +3534,9 @@ fn map_publication_orders_keys_and_keeps_the_last_value_of_a_repeated_key_at_eve
 }
 
 #[test]
-fn boxing_an_atom_allocates_nothing_and_the_ref_carries_its_id() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let before = h.node.alloc_stats();
+fn an_atom_ref_carries_its_id() {
+    let atom = AnyValue::atom(1234).ref_word();
 
-    let atom = h.box_any_value_ref(AnyValue::atom(1234));
-
-    let after = h.node.alloc_stats();
-    assert_eq!(after.scalar_box.allocs, before.scalar_box.allocs);
-    assert_eq!(after.total.allocs, before.total.allocs);
     assert_eq!(atom, AnyValueRef::atom(1234));
     assert_eq!(atom.load_atom(), Ok(1234));
 }
@@ -3747,17 +3690,11 @@ fn an_atom_read_from_a_literal_struct_names_no_literal() {
 }
 
 #[test]
-fn boxing_a_pid_allocates_nothing_and_the_ref_round_trips_its_word() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let before = h.node.alloc_stats();
+fn a_pid_ref_round_trips_its_word() {
+    let pid = AnyValue::Opaque(ValueKind::PID, 0x1_0007).ref_word();
 
-    let pid = h.box_any_value_ref(AnyValue::Opaque(ValueKind::PID, 0x1_0007));
-
-    let after = h.node.alloc_stats();
-    assert_eq!(after.scalar_box.allocs, before.scalar_box.allocs);
-    assert_eq!(after.total.allocs, before.total.allocs);
     assert_eq!(pid.tag(), ValueKind::PID);
-    assert_eq!(pid.load_opaque_word(ValueKind::PID), Ok(0x1_0007));
+    assert_eq!(pid.load_pid(), Ok(0x1_0007));
     assert_eq!(
         pid.raw_word() & AnyValueRefPacking::current().address_mask(),
         0x1_0007,
@@ -3767,26 +3704,15 @@ fn boxing_a_pid_allocates_nothing_and_the_ref_round_trips_its_word() {
 }
 
 #[test]
-fn boxing_a_reference_still_allocates_one_scalar_box() {
-    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let before = h.node.alloc_stats();
-
-    let reference = h.box_any_value_ref(AnyValue::Opaque(ValueKind::REF, (3 << 32) | 9));
-
-    assert_eq!(h.node.alloc_stats().scalar_box.allocs, before.scalar_box.allocs + 1);
-    assert_eq!(reference.load_opaque_word(ValueKind::REF), Ok((3 << 32) | 9));
-}
-
-#[test]
 fn a_pid_ref_is_a_root_the_collector_leaves_as_it_is() {
     let mut h = Heap::new(1024, fresh_registry());
-    let original = h.box_any_value_ref(AnyValue::Opaque(ValueKind::PID, 77));
+    let original = AnyValue::Opaque(ValueKind::PID, 77).ref_word();
     let mut roots = [original];
 
     let stats = h.collect_stats(&mut roots);
 
     assert_eq!(roots[0], original);
-    assert_eq!(roots[0].load_opaque_word(ValueKind::PID), Ok(77));
+    assert_eq!(roots[0].load_pid(), Ok(77));
     assert_eq!(stats.copied_objects, 0);
     assert_eq!(stats.copied_bytes, 0);
 }
@@ -3797,7 +3723,7 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
     let schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let pid_value = AnyValue::Opaque(ValueKind::PID, 21);
-    let pid = h.box_any_value_ref(pid_value);
+    let pid = pid_value.ref_word();
 
     let list_bits = h.alloc_list_cons_slot(pid_value, EMPTY_LIST_BITS);
     let list = AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(list_bits).expect("list addr"))
@@ -3849,7 +3775,7 @@ fn a_pid_in_a_struct_field_survives_a_collection() {
     let reg = fresh_registry();
     let schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(1024, reg);
-    let pid = h.box_any_value_ref(AnyValue::Opaque(ValueKind::PID, 21));
+    let pid = AnyValue::Opaque(ValueKind::PID, 21).ref_word();
     let struct_addr = h.alloc_struct(schema);
     unsafe {
         h.store_struct_field(
@@ -4241,10 +4167,9 @@ fn the_reported_copy_is_the_fill_of_the_blocks_the_collection_filled() {
 }
 
 /// Intent: consing onto a value that is not a list places the value in a
-/// terminator cell and nothing else: two list cells, and no box for the
-/// scalar.
+/// terminator cell and nothing else: two list cells.
 #[test]
-fn an_int_tail_costs_two_list_cells_and_no_scalar_box() {
+fn an_int_tail_costs_two_list_cells() {
     let mut h = Heap::new(1024, fresh_registry());
     let before = h.node.alloc_stats();
 
@@ -4255,11 +4180,6 @@ fn an_int_tail_costs_two_list_cells_and_no_scalar_box() {
         stats.list_cons.allocs - before.list_cons.allocs,
         2,
         "the cell and its terminator cell"
-    );
-    assert_eq!(
-        stats.scalar_box.allocs - before.scalar_box.allocs,
-        0,
-        "the int is stored in the cell, not boxed"
     );
     assert_eq!(
         stats.total.allocs - before.total.allocs,

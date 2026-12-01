@@ -931,18 +931,25 @@ fn value_from_word(word: u64, context: &str) -> AnyValue {
         .unwrap_or_else(|error| panic!("{context}: a value ref ({error:?})"))
 }
 
-/// Raise for a call `receiver.function(..)` that reached no function.
-/// `modules_ref` lists the atoms naming a module that lacks the function.
+/// Raise for a call `receiver.function(..)` that reached no function. The
+/// receiver is any value, so it arrives as the word and kind a container
+/// stores for it: a number receiver is as good a call as an atom. `modules_ref`
+/// lists the atoms naming a module that lacks the function.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn fz_raise_undefined_function(
     process: *mut Process,
-    receiver_ref: u64,
+    receiver_word: u64,
+    receiver_kind: u64,
     function_ref: u64,
     arity: i64,
     modules_ref: u64,
 ) {
-    let receiver = value_from_word(receiver_ref, "fz_raise_undefined_function receiver");
+    let receiver = Stored {
+        word: receiver_word,
+        kind: receiver_kind,
+    }
+    .value("fz_raise_undefined_function receiver");
     let function = value_from_word(function_ref, "fz_raise_undefined_function function");
     let mut modules = AnyValueRef::from_raw_word(modules_ref).expect("fz_raise_undefined_function: a list ref");
     let mut module_is_defined = false;

@@ -19,12 +19,11 @@ use std::rc::Rc;
 const FUNCTION: &str = "place_parity";
 
 /// The kinds compiled code places inline, each with a size it places.
-const PLACED: [(HeapAllocKind, usize); 5] = [
+const PLACED: [(HeapAllocKind, usize); 4] = [
     (HeapAllocKind::Continuation, 48),
     (HeapAllocKind::ListCons, 16),
     (HeapAllocKind::Struct, 32),
     (HeapAllocKind::Closure, 32),
-    (HeapAllocKind::ScalarBox, 16),
 ];
 
 /// How full the tip is when the placement runs.

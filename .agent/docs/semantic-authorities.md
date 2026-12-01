@@ -7,8 +7,8 @@ doors must agree.
 
 This note says, for each question, WHO OWNS THE ANSWER and which per-door fast
 paths are allowed to sit beside it. A fast path is legitimate: quicksort's
-zero-scalar-box allocation pin depends on an inline both-integer compare, and
-boxing two integers to ask a shared function would defeat it. What is not
+allocation pin depends on an inline both-integer compare, and
+asking a shared function about two integers would defeat it. What is not
 legitimate is a SECOND ANSWER — a door deciding the question itself, so that
 changing the rule in the owner leaves the other statement behind.
 
@@ -103,7 +103,7 @@ its two decoded operands; `TermComparator::order`, `equal` and `key_order` ask
 them too, so a scalar pair has one implementation however it arrives.
 
 **Ordering** — the same `TermComparator`, reached through `fz_value_cmp_ref`
-and unboxed scalar adapters, owns every published finite term's order:
+and its scalar adapters, which take a number as its word and kind, owns every published finite term's order:
 `number < atom < reference < fun < port < pid < tuple < map < list < bitstring`.
 A pid and a reference each have a `ValueKind` of their own, so each stands in
 its category and two of one kind order by their words; a resource stands with
@@ -132,8 +132,8 @@ call `term::compare_int_float` through `fz_int_float_cmp`, the same exact helper
 used by `TermComparator`. No integer is rounded through `f64` before comparing
 its magnitude. Strict mode breaks equal numeric magnitudes by kind and retains
 signed-zero identity; widening mode equates signed zeros.
-`fz_value_cmp_raw_const` compares a ref against an unboxed payload without
-allocating a scalar box.
+`fz_value_cmp_raw_const` compares a ref against a raw payload without
+allocating.
 
 For the ORDERING operators `Kernel` declares a typed clause per numeric pair
 and a final `any`/`any` clause through `Kernel.compare/2`, so `1 < :atom`
@@ -371,7 +371,7 @@ metadata-erased keys retain runtime order.
 Published terms are finite immutable DAGs. Proper list construction rejects
 non-list tails; low-level struct/closure/map writes require exclusive unpublished
 ownership. Map destinations carry construction state and cannot re-enter it
-after freeze. Checked float construction, ref decoding, and scalar-box ingress
+after freeze. Checked float construction and ref decoding
 reject nonfinite payloads. Collector-only cyclic test graphs stay outside term
 comparison. Comparison defensively rejects unfinished maps, internal absence,
 forged nonfinite floats, and unregistered atom IDs; none receives a fallback

@@ -42,7 +42,6 @@ pub(crate) mod recipe;
 pub(crate) mod repr;
 pub(crate) mod runtime_call;
 mod runtime_test;
-mod scalar_box;
 mod site_table;
 mod static_object;
 mod struct_field;

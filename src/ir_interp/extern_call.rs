@@ -724,9 +724,9 @@ pub(crate) mod tests_support {
         Stored::of_parts(word, ValueKind::PID)
     }
 
-    /// A callee taking a tuple's reference and a field index, answering the
-    /// index as an integer.
-    pub extern "C" fn _test_stored_field(_tuple: u64, index: u64) -> Stored {
+    /// A callee taking a tuple as a stored pair and a field index, answering
+    /// the index as an integer.
+    pub extern "C" fn _test_stored_field(_tuple_word: u64, _tuple_kind: u64, index: u64) -> Stored {
         Stored::of_parts(index, ValueKind::INT)
     }
 

@@ -130,7 +130,7 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
     use cranelift_codegen::isa::CallConv;
     let mut module = executable_module();
     let mut signature = Signature::new(CallConv::SystemV);
-    signature.params.extend([ir::AbiParam::new(types::I64); 3]);
+    signature.params.extend([ir::AbiParam::new(types::I64); 2]);
     signature.returns.push(ir::AbiParam::new(types::I64));
     let mut func = Function::with_name_signature(UserFuncName::default(), signature);
     let mut fbctx = FunctionBuilderContext::new();
@@ -138,7 +138,7 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
     let entry = b.create_block();
     b.append_block_params_for_function_params(entry);
     b.switch_to_block(entry);
-    let [process, word, arriving_kind] = [0, 1, 2].map(|at| b.block_params(entry)[at]);
+    let [word, arriving_kind] = [0, 1].map(|at| b.block_params(entry)[at]);
     let kind = match known {
         Some(kind) => b.ins().iconst(types::I64, i64::from(kind.tag())),
         None => arriving_kind,
@@ -151,13 +151,13 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
         function: "test",
     };
     let mut body = CodegenFn::new(&mut b, &mut module, &mut cache, scope);
-    let made = stored_ref_of(&mut body, process, word, kind);
+    let made = stored_ref_of(&mut body, word, kind);
     body.b.ins().return_(&[made]);
     body.b.func.display().to_string()
 }
 
 /// Whether each call of `clif` sits in a block marked cold. The function
-/// calls nothing but the runtime's `fz_stored_ref`.
+/// calls nothing but the runtime's `fz_refuse_number_ref`.
 fn stored_ref_call_blocks(clif: &str) -> Vec<bool> {
     let mut cold = false;
     let mut found = Vec::new();
@@ -193,33 +193,26 @@ fn a_ref_of_a_stored_pair_of_a_known_packing_kind_calls_nothing_and_branches_now
     }
 }
 
-/// A stored pair whose kind is known to be a number needs a box, so the runtime
-/// makes it, in straight-line code.
+/// A stored pair whose kind is known when compiling to be a number, a
+/// destination or the unassigned code has no one-word reference: asking for
+/// one is a compiler fault, refused while compiling.
 #[test]
-fn a_ref_of_a_stored_pair_of_a_known_number_kind_calls_the_runtime_without_a_branch() {
-    for kind in [ValueKind::INT, ValueKind::FLOAT, ValueKind::REF] {
-        let clif = stored_ref_clif(Some(kind));
-        assert_eq!(stored_ref_call_blocks(&clif), [false], "{kind:?}:\n{clif}");
-        assert!(!clif.contains("brif"), "{kind:?} takes no branch:\n{clif}");
-    }
-}
-
-/// A kind that names no value is never packed: a destination or the unassigned
-/// kind code goes to the runtime, which refuses it.
-#[test]
-fn a_ref_of_a_stored_pair_of_a_known_kind_without_a_value_is_left_to_the_runtime() {
+fn a_ref_of_a_stored_pair_of_a_known_kind_that_does_not_pack_is_refused_while_compiling() {
     for kind in [
+        ValueKind::INT,
+        ValueKind::FLOAT,
+        ValueKind::REF,
         ValueKind::DESTINATION,
         ValueKind::new(0xC).expect("the unassigned kind code"),
     ] {
-        let clif = stored_ref_clif(Some(kind));
-        assert_eq!(stored_ref_call_blocks(&clif), [false], "{kind:?}:\n{clif}");
+        let refused = std::panic::catch_unwind(|| stored_ref_clif(Some(kind)));
+        assert!(refused.is_err(), "{kind:?} has no one-word reference");
     }
 }
 
 /// A stored pair whose kind arrives at run time is tested against one mask of
 /// the kinds that pack: a hit is the word under its kind bits, a miss goes to
-/// the one runtime call, in a cold block.
+/// the one runtime abort, in a cold block.
 #[test]
 fn a_ref_of_a_stored_pair_of_an_unknown_kind_branches_once_to_a_cold_runtime_call() {
     let clif = stored_ref_clif(None);

@@ -95,7 +95,6 @@ fn the_programs_figure_is_the_sum_of_what_its_sites_placed() {
         (HeapAllocKind::Bitstring, process.bitstring),
         (HeapAllocKind::BinView, process.binview),
         (HeapAllocKind::BinRef, process.binref),
-        (HeapAllocKind::ScalarBox, process.scalar_box),
         (HeapAllocKind::Resource, process.resource),
         (HeapAllocKind::Other, process.other),
     ];

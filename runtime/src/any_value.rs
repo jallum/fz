@@ -82,10 +82,11 @@ pub(crate) const EMPTY_LIST: u64 = EMPTY_LIST_BITS;
 #[repr(transparent)]
 pub struct ValueKind(u8);
 
-/// The boxed scalar kinds as one set: bit `k` is set when kind `k` is an
-/// integer, a float or a reference. Generated code tests a kind against this
-/// same word, so the two agree by construction.
-pub const BOXED_SCALAR_KINDS: u16 = 1 << TAG_KIND_INT | 1 << TAG_KIND_FLOAT | 1 << TAG_KIND_REF;
+/// The kinds no ref names, as one set: bit `k` is set when kind `k` is an
+/// integer, a float or a reference. A value of one of them is a word and a kind
+/// held apart, never one word. Generated code tests a kind against this same
+/// word, so the two agree by construction.
+pub const KINDS_WITHOUT_A_REF: u16 = 1 << TAG_KIND_INT | 1 << TAG_KIND_FLOAT | 1 << TAG_KIND_REF;
 
 impl ValueKind {
     pub const NULL: Self = Self(TAG_NULL as u8);
@@ -149,16 +150,17 @@ impl ValueKind {
         matches!(self, Self::ATOM | Self::PID)
     }
 
-    /// A scalar whose ref word points at a heap box holding its payload word:
-    /// an integer, a float or a reference.
-    pub const fn is_boxed_scalar(self) -> bool {
-        BOXED_SCALAR_KINDS >> self.0 & 1 != 0
+    /// A kind no ref names: an integer, a float or a reference. A value of one
+    /// is carried as its word and its kind, and a word whose kind bits spell
+    /// one is not a ref.
+    pub const fn has_no_ref(self) -> bool {
+        KINDS_WITHOUT_A_REF >> self.0 & 1 != 0
     }
 
     /// A kind whose ref is its payload word under its kind bits, made without
     /// the heap: nil, the heap kinds a value takes, a pid and an atom. The
-    /// boxed scalars need a box; the destination, the unassigned kind and a
-    /// buffer holder name no value.
+    /// numbers have no ref; the destination, the unassigned kind and a buffer
+    /// holder name no value.
     pub const fn packs_into_ref(self) -> bool {
         matches!(
             self,
@@ -199,11 +201,10 @@ pub enum AnyValueRefError {
         expected: ValueKind,
         found: ValueKind,
     },
-    ExpectedScalarTag(ValueKind),
     ExpectedHeapObjectTag(ValueKind),
     NullAddress(ValueKind),
-    /// An atom or pid ref carries its value; no slot holds it.
-    ImmediateHasNoSlot(ValueKind),
+    /// The word's kind bits spell an integer, a float or a reference, which no ref names.
+    KindHasNoRef(ValueKind),
     /// A pid is a 32-bit id; this word is wider.
     PidOutOfRange(u64),
 }
@@ -333,7 +334,11 @@ impl AnyValueRefPacking {
 
     pub fn tag(self, value: AnyValueRef) -> Result<ValueKind, AnyValueRefError> {
         let field = self.kind_field(value.word) as u8;
-        ValueKind::new(field).ok_or(AnyValueRefError::UnknownTag(field))
+        let kind = ValueKind::new(field).ok_or(AnyValueRefError::UnknownTag(field))?;
+        if kind.has_no_ref() {
+            return Err(AnyValueRefError::KindHasNoRef(kind));
+        }
+        Ok(kind)
     }
 
     fn address(self, value: AnyValueRef) -> usize {
@@ -379,20 +384,6 @@ impl AnyValueRef {
         Ok(AnyValueRefPacking::current().pack(ValueKind::PID, id as usize))
     }
 
-    /// A ref to the integer, float or reference payload word at `slot`.
-    pub fn from_scalar_slot(tag: ValueKind, slot: *const u64) -> Result<Self, AnyValueRefError> {
-        if tag.is_immediate() {
-            return Err(AnyValueRefError::ImmediateHasNoSlot(tag));
-        }
-        if !tag.is_boxed_scalar() {
-            return Err(AnyValueRefError::ExpectedScalarTag(tag));
-        }
-        if slot.is_null() {
-            return Err(AnyValueRefError::NullAddress(tag));
-        }
-        Ok(AnyValueRefPacking::current().pack(tag, slot as usize))
-    }
-
     pub fn from_heap_object(tag: ValueKind, addr: *const u8) -> Result<Self, AnyValueRefError> {
         if !tag.is_heap() {
             return Err(AnyValueRefError::ExpectedHeapObjectTag(tag));
@@ -433,10 +424,8 @@ impl AnyValueRef {
         }
         Ok(match self.tag() {
             ValueKind::NULL => 0,
-            ValueKind::INT => self.load_int()? as u64,
-            ValueKind::FLOAT => self.load_float()?.to_bits(),
             ValueKind::ATOM => self.load_atom()?,
-            tag if tag.is_opaque_word() => self.load_opaque_word(tag)?,
+            ValueKind::PID => self.load_pid()?,
             tag if tag.is_heap() => self.word & AnyValueRefPacking::current().payload_mask(),
             tag => refuse_kind_without_value(tag),
         })
@@ -458,22 +447,9 @@ impl AnyValueRef {
         self.tag() == ValueKind::LIST && self.addr().is_null()
     }
 
-    pub fn load_int(self) -> Result<i64, AnyValueRefError> {
-        self.expect_tag(ValueKind::INT)?;
-        Ok(unsafe { ptr::read(self.addr() as *const i64) })
-    }
-
-    pub fn load_opaque_word(self, kind: ValueKind) -> Result<u64, AnyValueRefError> {
-        self.expect_tag(kind)?;
-        if kind == ValueKind::PID {
-            return Ok(self.addr() as u64);
-        }
-        Ok(unsafe { ptr::read(self.addr() as *const u64) })
-    }
-
-    pub fn load_float(self) -> Result<f64, AnyValueRefError> {
-        self.expect_tag(ValueKind::FLOAT)?;
-        Ok(f64::from_bits(unsafe { ptr::read(self.addr() as *const u64) }))
+    pub fn load_pid(self) -> Result<u64, AnyValueRefError> {
+        self.expect_tag(ValueKind::PID)?;
+        Ok(self.addr() as u64)
     }
 
     pub fn load_atom(self) -> Result<u64, AnyValueRefError> {
@@ -600,9 +576,7 @@ impl AnyValue {
         }
         Ok(match value.tag() {
             ValueKind::NULL => Self::Null,
-            ValueKind::INT => Self::Int(value.load_int()?),
-            tag if tag.is_opaque_word() => Self::Opaque(tag, value.load_opaque_word(tag)?),
-            ValueKind::FLOAT => Self::float(value.load_float()?),
+            ValueKind::PID => Self::Opaque(ValueKind::PID, value.load_pid()?),
             ValueKind::ATOM => Self::Atom(value.load_atom()? as u32),
             tag if tag.is_heap() => Self::HeapRef(value),
             tag => refuse_kind_without_value(tag),
@@ -683,7 +657,7 @@ impl AnyValue {
             Self::Atom(atom_id) => AnyValueRef::atom(atom_id),
             Self::Opaque(ValueKind::PID, word) => AnyValueRef::pid(word).expect("a pid fits its ref"),
             Self::Int(_) | Self::Float(_) | Self::Opaque(..) => {
-                panic!("int, float or reference AnyValue needs object-local storage before it can become a ref")
+                panic!("an int, a float or a reference has no ref: it is carried as a word and its kind")
             }
         }
     }
