@@ -1492,3 +1492,174 @@ fn contributed_columns(effects: &JobEffects) -> Vec<(ActivationKey, Vec<Ty>)> {
         .map(|(key, input)| (key.clone(), input.columns.clone()))
         .collect()
 }
+
+fn callback_driver(
+    tel: ConfiguredTelemetry,
+    definition: &str,
+) -> (Compiler2<ConfiguredTelemetry>, crate::compiler2::RootId) {
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("caller.fz".into()),
+        text: format!("{definition}\ndef visit(f), do: f.(1)\ndef main(), do: visit(&value/1)"),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    (compiler, root)
+}
+
+#[test]
+fn a_callback_caller_tracks_the_return_across_edits_without_reading_the_body() {
+    use crate::compiler2::JobCompletion;
+    let tel = ConfiguredTelemetry::new();
+    let reads = Rc::new(RefCell::new(Vec::new()));
+    let observed = Rc::clone(&reads);
+    tel.attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, world, completion| {
+            let Job::AnalyzeActivation(key) = &completion.job else {
+                return;
+            };
+            if world.function_ref(key.function).is_named("visit") {
+                observed.borrow_mut().extend(
+                    world
+                        .work_graph
+                        .reads(&completion.job)
+                        .filter_map(|usage| usage.fact().fact().cloned()),
+                );
+            }
+        },
+    );
+
+    let answer = |compiler: &mut Compiler2<ConfiguredTelemetry>, root| match compiler.drive() {
+        DriveOutcome::Resolved => {
+            let world = compiler.world_mut();
+            let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
+            let key = world.activation_key(root, main, &[]);
+            let ty = world
+                .activation_return_evidence(&key)
+                .expect("main returns the callback result");
+            Some(world.types().display_for_diag(&ty))
+        }
+        DriveOutcome::Fatal { .. } => None,
+        other => panic!("unexpected drive outcome: {other:?}"),
+    };
+    let (mut retained, root) = callback_driver(tel, "def value(x), do: x");
+    let initial = answer(&mut retained, root).expect("identity returns its argument");
+    for (body, expected) in [(":changed", Some(":changed")), ("map_size(1)", None)] {
+        retained.submit_code(CodeSubmission {
+            name: Some("edit.fz".into()),
+            text: format!("def value(x), do: {body}\n"),
+        });
+        let (mut fresh, fresh_root) = callback_driver(ConfiguredTelemetry::new(), &format!("def value(x), do: {body}"));
+        let rebuilt = answer(&mut fresh, fresh_root);
+        assert_ne!(rebuilt.as_ref(), Some(&initial));
+        assert_eq!(answer(&mut retained, root), rebuilt, "callback body {body}");
+        assert_eq!(rebuilt.as_deref(), expected, "callback body {body}");
+    }
+    let function = retained.world_mut().reference_function(ModuleId::GLOBAL, "value", 1);
+    let reads = reads.borrow();
+    assert!(
+        reads
+            .iter()
+            .any(|fact| matches!(fact, FactKey::ReturnType(key) if key.function == function))
+    );
+    assert!(
+        !reads.contains(&FactKey::LoweredBody(function)),
+        "the caller consumes the callback's answer"
+    );
+}
+
+#[test]
+fn adding_a_spec_to_a_callback_rechecks_its_existing_caller() {
+    const CHECKED: &str = "@spec value(atom()) :: integer()\ndef value(_x), do: 7\n";
+    let rejects_call = |mut compiler: Compiler2<ConfiguredTelemetry>| {
+        let diagnostics = crate::telemetry::Capture::new();
+        diagnostics.install(compiler.telemetry(), &["fz", "diag"]);
+        assert!(matches!(compiler.drive(), DriveOutcome::Fatal { .. }));
+        assert!(diagnostics.events().iter().any(|event| {
+            event
+                .diagnostic
+                .as_ref()
+                .is_some_and(|d| d.code == codes::SPEC_VIOLATION)
+        }));
+    };
+    rejects_call(callback_driver(ConfiguredTelemetry::new(), CHECKED).0);
+    let (mut retained, _) = callback_driver(ConfiguredTelemetry::new(), "def value(_x), do: 7");
+    assert!(matches!(retained.drive(), DriveOutcome::Resolved));
+    retained.submit_code(CodeSubmission {
+        name: Some("new_spec.fz".into()),
+        text: CHECKED.into(),
+    });
+    rejects_call(retained);
+}
+
+#[test]
+fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
+    let tel = ConfiguredTelemetry::new();
+    let blocked_reads = Rc::new(RefCell::new(HashMap::default()));
+    let observed = Rc::clone(&blocked_reads);
+    tel.attach_raw_event2::<World, crate::compiler2::JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, world, completion| {
+            let Job::AnalyzeActivation(key) = &completion.job else {
+                return;
+            };
+            if !world.function_ref(key.function).is_named("map_list") {
+                return;
+            }
+            for blocked in &completion.step.blocked {
+                if let Some(FactKey::LoweredBody(callback)) = blocked.fact().fact() {
+                    let asks_for_cycle = completion.step.blocked.iter().any(|usage| {
+                        matches!(usage.fact().fact(), Some(FactKey::Recursive(function)) if function == callback)
+                    });
+                    observed
+                        .borrow_mut()
+                        .insert(*callback, (completion.reads_handed, asks_for_cycle));
+                }
+            }
+        },
+    );
+    let mut source = String::from("defmodule Probe do\n");
+    for n in 1..=10 {
+        source.push_str(&format!("def f{n}(x), do: x\n"));
+        let mapped = format!("Enum.map(xs, &Probe.f{n}/1)");
+        let next = if n == 10 {
+            mapped
+        } else {
+            format!("stage{}({mapped})", n + 1)
+        };
+        source.push_str(&format!("def stage{n}(xs), do: {next}\n"));
+    }
+    source.push_str("end\ndef main(), do: length(Probe.stage1(Enum.map(System.argv(), fn x -> {x} end)))\n");
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("staged_callbacks.fz".into()),
+        text: source,
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(0));
+    let world = compiler.world_mut();
+    let probe = world.reference_module(ModuleName::parse_dotted("Probe").unwrap());
+    let ninth = world.reference_function(probe, "f9", 1);
+    let tenth = world.reference_function(probe, "f10", 1);
+    let reads = blocked_reads.borrow();
+    let (first_reads, first_cycle) = reads[&ninth];
+    let (next_reads, next_cycle) = reads[&tenth];
+    assert!(
+        first_cycle && next_cycle,
+        "a tuple argument needs its callback’s cycle fact in the same wait as its body"
+    );
+    assert!(
+        next_reads <= first_reads,
+        "once callbacks share an input row, the next missing body should cost no extra reads: {reads:?}"
+    );
+}
