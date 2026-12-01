@@ -1819,7 +1819,7 @@ macro_rules! seam_helper_conformance_tests {
             }
 
             #[test]
-            fn a_binary_or_a_pid_travels_as_a_word_and_a_reference_as_a_boxed_scalar() {
+            fn a_binary_or_a_pid_travels_as_a_word_and_a_reference_as_a_stored_pair() {
                 use crate::types::ValueLane;
                 let mut t = $ctor;
                 let binary = t.str_t();

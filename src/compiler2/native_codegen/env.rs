@@ -82,19 +82,18 @@ impl CodegenEnv<'_> {
         FrameShape::new(std::iter::once(Held::Ref).chain(delivered).chain(captured).collect())
     }
 
-    /// The reprs a continuation's captures take, after the values its entry
-    /// receives and the ones the runtime delivers. A body no code resumes (a
-    /// handler or outcome that diverges, entered `Direct`) has none: its
-    /// captures are held as refs.
-    pub(super) fn continuation_capture_reprs(&self, codegen_id: u32) -> &[ArgRepr] {
-        let lead = match self.body_native(codegen_id).entry_abi {
-            NativeEntryAbi::Continuation { extra_params } => extra_params,
-            NativeEntryAbi::RuntimeResume { arguments } => arguments,
-            NativeEntryAbi::Direct | NativeEntryAbi::Machine | NativeEntryAbi::Matcher | NativeEntryAbi::Projector => {
-                return &[];
-            }
-        };
-        &self.param_reprs[codegen_id as usize][lead..]
+    /// The reprs the last `captures` lanes of body `codegen_id`'s entry take:
+    /// its captures, which follow the values the entry receives and the ones
+    /// the runtime delivers.
+    pub(super) fn continuation_capture_reprs(&self, codegen_id: u32, captures: usize) -> &[ArgRepr] {
+        let reprs = &self.param_reprs[codegen_id as usize];
+        let lead = reprs.len().checked_sub(captures).unwrap_or_else(|| {
+            panic!(
+                "body {codegen_id} takes {} lanes, fewer than its {captures} captures",
+                reprs.len()
+            )
+        });
+        &reprs[lead..]
     }
 
     /// The number of stored values the runtime delivers into the frame of
@@ -110,8 +109,7 @@ impl CodegenEnv<'_> {
     /// `captures` values: the handler's frame before a raise delivers its
     /// stored pairs, so only the outer continuation and the captures.
     pub(super) fn handler_image_shape(&self, codegen_id: u32, captures: usize) -> FrameShape {
-        let reprs = self.continuation_capture_reprs(codegen_id);
-        FrameShape::resume((0..captures).map(|i| reprs.get(i).copied().unwrap_or(ArgRepr::ValueRef)))
+        FrameShape::resume(self.continuation_capture_reprs(codegen_id, captures).iter().copied())
     }
 
     pub(super) fn active_native_body(&self) -> &NativeBody {
@@ -147,7 +145,7 @@ pub(crate) enum StaticLiteralField {
 /// `emit_terminator`. Holds orthogonal caches and per-spec delivery plans:
 ///
 /// - `const_cache`: per-block constant deduplication (avoids redundant iconst).
-/// - `raw_int_consts`: raw i64 value for RawInt vars (drives box-int const fold).
+/// - `raw_int_consts`: raw i64 value for RawInt vars (drives the integer constant fold).
 /// - `static_scalar_consts` / `static_objects`: compile-time literal facts
 ///   for immutable aggregate literals whose storage may be emitted as static
 ///   data instead of heap construction.
@@ -175,7 +173,7 @@ pub(crate) struct CodegenCache {
     /// Cranelift values for small integer/atom constants, keyed by
     /// (block, value) so entries from sibling blocks are never reused.
     pub(super) const_cache: HashMap<(ir::Block, i64), ir::Value>,
-    /// Raw (unboxed) i64 values for integer constants keyed by Var ID.
+    /// Raw i64 values for integer constants keyed by Var ID.
     pub(super) raw_int_consts: HashMap<u32, i64>,
     /// Canonical scalar values for source constants keyed by Var ID. These
     /// facts are compile-time data only; dynamic `Known` values are excluded.

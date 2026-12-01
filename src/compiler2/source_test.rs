@@ -801,7 +801,7 @@ fn heap_bytes(heap: &Rc<QuotedSourceHeap>) -> usize {
 }
 
 /// A number is its word and its kind: building one writes nothing to the
-/// quoted-source heap, so no scalar box is placed while source is built.
+/// quoted-source heap.
 #[test]
 fn building_a_number_writes_nothing_to_the_source_heap() {
     let heap = Rc::new(QuotedSourceHeap::new());

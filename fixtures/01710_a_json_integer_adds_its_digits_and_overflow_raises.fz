@@ -1,13 +1,11 @@
 #---
-# purpose: decoding a JSON integer boxes no scalar per digit, and an integer out of range is still reported whole
+# purpose: decoding a JSON integer adds its digits as a plain integer, and an integer out of range is reported whole
 # kind: run
-# count: memory
 #---
 #
 # Each document is a list of 1,000 integers of one width, 1, 5, 10 and 19
-# digits. The program prints the heap scalars boxed per decoded integer, taken
-# from the process's allocation counters around the decode, and a checksum (the
-# sum of each value modulo 1,000) of the decoded result. The digits are added
+# digits. The program prints a checksum (the sum of each value modulo 1,000)
+# of the decoded result. The digits are added
 # up as plain integers; an integer past 64 bits raises `ArithmeticError`, and
 # only then is the text scanned again to report it.
 #
@@ -26,14 +24,10 @@ defmodule M do
   def checksum([], acc), do: acc
   def checksum([n | rest], acc), do: checksum(rest, acc + rem(n, 1000))
 
-  def boxed(a, b), do: div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000)
-
   def row(width, digits) do
     input = doc(1000, digits, "")
-    a = System.alloc_stats()
     {:ok, ints} = JSON.decode(input)
-    b = System.alloc_stats()
-    dbg({:width, width, length(ints), checksum(ints, 0), boxed(a, b)})
+    dbg({:width, width, length(ints), checksum(ints, 0)})
   end
 end
 

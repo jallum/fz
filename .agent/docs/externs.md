@@ -61,9 +61,13 @@ not interchangeable, though — see the register banks below.
 **An fz extern's answer is one scalar or one value reference, declared as the
 type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, stored_value) ::
 tuple` and `fz_binary_part(binary, integer, integer) :: binary` all answer one word
-that the caller reads at the declared type; `any` is for a word whose type the
-declaration cannot name. `stored_value` is the exception: it answers two words, a value's
-word and its kind, so a number of unknown type returns without a box. A tuple return is refused only for the `C` ABI, whose
+that the caller reads at the declared type. `stored_value` is the exception: it answers two words, a value's
+word and its kind, so a number of unknown type returns as itself. A parameter or
+result declared `any`, or any other type that admits an integer, a float or a
+reference beside another kind, has the one-word `any` wire and is refused with
+`lower/unsupported` (`number_safe_wire`, `compiler2/jobs/contract.rs`), because
+that word cannot carry a number; the declaration says `stored_value`.
+Fixtures 02139 (a parameter) and 02320 (a result) pin the refusal. A tuple return is refused only for the `C` ABI, whose
 function cannot return an aggregate. A runtime helper builds a tuple with
 `Heap::alloc_tuple` and answers its one ref word. A helper that can fail
 answers the failure as a value of its declared union.
@@ -89,7 +93,7 @@ in [`macro-expansion`](macro-expansion.md).
 quoted code, and `fz_unquote_raise(stored_value) :: none` raises the `ArgumentError` Elixir
 words when it may not (`runtime/src/failure.rs`, beside `fz_panic`). Lowering
 calls both directly, handing each the value's word and kind, so an integer or a
-float is checked and spliced without a scalar box. See `QuoteLowerer` in [`macro-expansion`](macro-expansion.md)
+float is checked and spliced as its word and kind. See `QuoteLowerer` in [`macro-expansion`](macro-expansion.md)
 and "An `fz` extern that raises" below.
 
 Both doors read the same property from the same declaration
@@ -491,7 +495,7 @@ function at indices -1 to 9000 over tuples of 0 to 4 fields and of 8189 to 8192,
 named structs and values that are no tuple.
 
 A row that allocates is the other kind of row (`Emit::Cell`, `Emit::Reuse`, `Emit::Struct`,
-`Emit::Closure`, `Emit::Box`): it takes the
+`Emit::Closure`): it takes the
 process as its first argument, as the runtime function does, and writes the
 object itself. Asking `emit_inline` for one panics; a call site asks
 `emit_cell(body, symbol, args)`, which registers the allocation site in the
@@ -552,15 +556,13 @@ that builds the object stores the fields or captures and their kind bytes. The
 runtime writes nothing: compiled code places a continuation frame the same
 way, through the same `emit_closure`.
 
-A scalar box is placed the same way. `fz_box_int_for_any`,
-`fz_box_float_for_any` are rows, and a call site asks
-`emit_box(body, symbol, args)`. `native_codegen/scalar_box.rs` places one
-16-byte slot, counted as a `ScalarBox`, stores the one payload word and answers
-the box's address under the value's kind; the slot's second word is padding the
-runtime leaves unwritten too. A float whose exponent bits are all ones (a NaN
-or an infinity, which a foreign function can return) is not a language value:
-the row sends it to `fz_box_float_for_any`, which raises, so the refusal is the
-runtime's on every path.
+A number has no row of this kind: an integer, a float or a reference has no
+ref, so it crosses every boundary as its word and kind (`stored_value`), and
+nothing places a box for it. A float whose exponent bits are all ones (a NaN or
+an infinity, which a foreign function can return) is not a language value: the
+runtime refuses it where the pair is read as one (`AnyValue::float` asserts the
+float is finite), so a NaN a C function returns panics when it is printed, put
+in a list or sent, and arithmetic on it raises `ArithmeticError`.
 
 A binary field is a row too. `fz_bs_slice_ref(process, source, pos, bit_len)` takes a window the
 caller has proved lies inside the source and answers what `Heap::slice` makes of it; a call site asks
@@ -584,8 +586,8 @@ bit operations `fz_op_band_ii`, `fz_op_bor_ii`, `fz_op_bxor_ii`, `fz_op_bnot_i`,
 result needs more than 64 bits fails; the recipe is a branch-free select between
 the left and right shift), the
 `fz_op_*_ff` comparisons, `fz_op_neg_f`, `fz_op_abs_f`, the list-cell,
-list-reuse, struct, closure, scalar-box and binary-slice allocations above, and the helpers
-`fz_type_of`, `fz_truthy_ref`, `fz_unbox_int`, `fz_unbox_atom`,
+list-reuse, struct, closure and binary-slice allocations above, and the helpers
+`fz_type_of`, `fz_truthy_ref`, `fz_unbox_atom`,
 `fz_struct_schema_id_ref` and `fz_value_eq_raw_const` (an atom or integer
 constant kind only; another kind keeps the call). The Rust function stays the
 definition and the interpreter keeps calling it. To add an intrinsic, add one

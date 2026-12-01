@@ -1,4 +1,4 @@
-{true, 0}
-{true, 0}
-{:sent_to_parked, true, 0}
-{:sent_to_queued, true, 0}
+true
+true
+{:sent_to_parked, true}
+{:sent_to_queued, true}

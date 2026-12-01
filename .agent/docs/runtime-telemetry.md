@@ -232,7 +232,7 @@ An allocation site is one place that puts an object on a heap
   join, so one placement is one count. The counters are one zeroed, writable
   data object of the module; its kind and size are fixed per site, so bytes are
   the count times the size. The continuation frame, the list cell, the struct or
-  tuple, the closure and the scalar box are the allocations compiled code places inline,
+  tuple, and the closure are the allocations compiled code places inline,
   through `emit_place` (`native_codegen/place.rs`), the one emitter of the
   bump: a non-tail call's frame, the frame a budget yield leaves, each cell a
   list literal or a cons builds, each struct or tuple that is not a constant,
@@ -428,7 +428,7 @@ pins fixture 00910's hundred probes on `run`, `interp` and `build` (fifty misses
 bytes, the one hit of 48, then forty-nine misses; 7968 bytes in all), and
 `a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_path`
 pins fixture 00911's nine hits (the empty announcement, then eight balls of
-320016 bytes: 20000 cells plus the bound number as a boxed scalar). Both
+320000 bytes: 20000 cells; the bound number crosses as its word and kind and holds no block). Both
 fixtures have the same probes on all three paths.
 
 ## `fz.runtime.signal`

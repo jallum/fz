@@ -4035,8 +4035,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     }
 
     /// The constant that is `value`. Its known type travels with it: a later
-    /// comparison against a raw atom or int then takes the fast path that
-    /// needs no boxed scalar.
+    /// comparison against a raw atom or int then takes the fast path.
     fn ground_var(&mut self, ctx: &mut NativeFnCtx, value: &GroundValue) -> Var {
         let (prim, ty) = match value {
             GroundValue::Int(value) => (Const::Int(*value), self.world.types_mut().int()),

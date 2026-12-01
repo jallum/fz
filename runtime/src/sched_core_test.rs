@@ -700,15 +700,14 @@ fn a_quantum_that_ends_parked_counts_one_park() {
 }
 
 /// The queue holds the raw payload, no heap word, and dispatch hands it on as
-/// an integer's word and kind: the process heap allocates no box for it.
+/// an integer's word and kind: the process heap allocates nothing for it.
 #[test]
-fn a_queued_raw_payload_is_dispatched_as_an_integer_without_a_box() {
+fn a_queued_raw_payload_is_dispatched_as_an_integer() {
     let mut scheduler = Recording::new();
     let mut process = new_process();
     let destructor = process.heap.node.static_closure(ClosureDenotationId::user(0), 1, 11);
     process.heap.pending_dtors.push_back((destructor.raw_word(), 0xfeed));
     let bytes_before = process.heap.bytes_used();
-    let boxes_before = process.heap.node.alloc_stats().scalar_box.allocs;
 
     drain_destructors(&mut scheduler, &mut process);
 
@@ -717,7 +716,6 @@ fn a_queued_raw_payload_is_dispatched_as_an_integer_without_a_box() {
     };
     assert_eq!(closure, destructor.raw_word());
     assert_eq!(payload_of(payload), 0xfeed);
-    assert_eq!(process.heap.node.alloc_stats().scalar_box.allocs, boxes_before);
     assert_eq!(process.heap.bytes_used(), bytes_before, "dispatch allocates nothing");
     assert!(process.heap.pending_dtors.is_empty());
 }

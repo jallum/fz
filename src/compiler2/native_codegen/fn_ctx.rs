@@ -7,13 +7,13 @@
 //! runtime helper calls remain an implementation detail behind those methods.
 
 use super::list_cell::{self, ListShape};
-use super::recipe::{constant_of, emit_box, emit_object};
+use super::recipe::{constant_of, emit_object};
 use super::type_pred::{AdmittedKinds, ShareClass};
 use super::*;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::Var;
 use crate::types::ValueLane;
-use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
+use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, TrapCode, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
@@ -26,8 +26,8 @@ use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT,
 use fz_runtime::ir_runtime::{
     fz_closure_halt_kind_ref, fz_closure_set_capture_atom, fz_closure_set_capture_f64, fz_closure_set_capture_i64,
     fz_closure_set_capture_ref, fz_halt_implicit_atom, fz_halt_implicit_f64, fz_halt_implicit_i64,
-    fz_halt_implicit_ref, fz_halt_implicit_stored, fz_number_ref_float_bits, fz_share_list_spine, fz_stored_ref,
-    fz_struct_copy, fz_struct_store_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom, fz_unbox_float, fz_unbox_int,
+    fz_halt_implicit_ref, fz_halt_implicit_stored, fz_refuse_number_ref, fz_share_list_spine, fz_struct_copy,
+    fz_struct_store_ref, fz_truthy_ref, fz_type_of, fz_unbox_atom,
 };
 use fz_runtime::process_abi::{PROCESS_BINARIES_SHARED_OFFSET, PROCESS_HEAP_OFFSET, PROCESS_OLD_TARGETS_COPIED_OFFSET};
 use fz_runtime::reuse_site::ReuseKind;
@@ -516,7 +516,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// Store `value` as field `index` of `object`. A value whose stored form
     /// the compiler can name is two stores in place: its raw word and its
     /// kind byte. Any other reference may be a list, which a struct shares,
-    /// or a boxed scalar, so the runtime reads it and stores it.
+    /// so the runtime reads it and stores it.
     /// `addressed` says the value's type makes it a tuple, a map or a binary,
     /// and how a holder shares it.
     pub(crate) fn store_field(
@@ -585,28 +585,10 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         (raw, self.b.ins().ireduce(types::I8, kind))
     }
 
-    pub(crate) fn box_int_for_any(&mut self, raw: ir::Value) -> ir::Value {
-        let process = self.process_arg();
-        emit_box(self, "fz_box_int_for_any", &[process, raw])
-    }
-
-    pub(crate) fn box_float_for_any(&mut self, raw: ir::Value) -> ir::Value {
-        let process = self.process_arg();
-        emit_box(self, "fz_box_float_for_any", &[process, raw])
-    }
-
     /// An atom ref is its id under the atom tag: one `or`, no call and no
     /// address to clear, on every arch.
     pub(crate) fn box_atom_for_any(&mut self, raw: ir::Value) -> ir::Value {
         immediate_ref_word(self.b, raw, ValueKind::ATOM)
-    }
-
-    pub(crate) fn unbox_int(&mut self, value_ref: ir::Value) -> ir::Value {
-        runtime_call1!(self, fz_unbox_int, [value_ref])
-    }
-
-    pub(crate) fn unbox_float(&mut self, value_ref: ir::Value) -> ir::Value {
-        runtime_call1!(self, fz_unbox_float, [value_ref])
     }
 
     pub(crate) fn unbox_atom(&mut self, value_ref: ir::Value) -> ir::Value {
@@ -833,8 +815,8 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
                 payload,
                 kind: ValueKind::INT,
             } => payload,
-            CodegenValue::AnyRef(value_ref) => self.unbox_int(value_ref),
             CodegenValue::Stored { word, .. } => word,
+            CodegenValue::AnyRef(_) => self.after_a_refuted_proof(),
             _ => panic!("CodegenValue is not an int"),
         }
     }
@@ -849,11 +831,11 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
                 payload,
                 kind: ValueKind::INT,
             } => payload,
-            CodegenValue::AnyRef(value_ref) => self.unbox_int(value_ref),
             CodegenValue::RawAtom(value) | CodegenValue::Condition(value) => value,
             CodegenValue::Known { payload, .. } => payload,
             CodegenValue::Stored { word, .. } => word,
             CodegenValue::RawF64(value) => self.b.ins().bitcast(types::I64, MemFlagsData::new(), value),
+            CodegenValue::AnyRef(_) => self.after_a_refuted_proof(),
         }
     }
 
@@ -864,23 +846,21 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
                 payload,
                 kind: ValueKind::FLOAT,
             } => self.b.ins().bitcast(types::F64, MemFlagsData::new(), payload),
-            CodegenValue::AnyRef(value_ref) => self.unbox_float(value_ref),
             CodegenValue::Stored { word, .. } => self.b.ins().bitcast(types::F64, MemFlagsData::new(), word),
+            CodegenValue::AnyRef(_) => self.after_a_refuted_float_proof(),
             _ => panic!("CodegenValue is not a float"),
         }
     }
 
     // -- ABI boxing / representation coercion (cache-free) --
 
-    /// The ref word of a value whose kind is known. A scalar is boxed; a heap
-    /// kind's payload is already the ref word, literal bit included.
+    /// The ref word of a value whose kind is known. A heap
+    /// kind's payload is already the ref word, literal bit included; an integer,
+    /// a float or a reference has no ref word, and asking for one stops the
+    /// compile.
     pub(crate) fn known_ref_word(&mut self, raw: ir::Value, kind: ValueKind) -> ir::Value {
-        if kind == ValueKind::INT {
-            return self.box_int_for_any(raw);
-        }
-        if kind == ValueKind::FLOAT {
-            let raw = self.b.ins().bitcast(types::F64, MemFlagsData::new(), raw);
-            return self.box_float_for_any(raw);
+        if kind == ValueKind::INT || kind == ValueKind::FLOAT || kind == ValueKind::REF {
+            number_has_no_ref("known_ref_word", kind);
         }
         if kind == ValueKind::ATOM {
             return self.box_atom_for_any(raw);
@@ -953,9 +933,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             (CodegenValue::Known { .. }, _) => {
                 panic!("known scalar kind does not match requested raw ABI repr")
             }
-            (CodegenValue::AnyRef(value), ArgRepr::RawInt) => self.unbox_int(value),
-            (CodegenValue::AnyRef(value), ArgRepr::RawF64) => self.unbox_float(value),
             (CodegenValue::AnyRef(value), ArgRepr::RawAtom) => self.unbox_atom(value),
+            (CodegenValue::AnyRef(_), ArgRepr::RawInt) => self.after_a_refuted_proof(),
+            (CodegenValue::AnyRef(_), ArgRepr::RawF64) => self.after_a_refuted_float_proof(),
             (CodegenValue::Stored { word, .. }, ArgRepr::RawInt | ArgRepr::RawAtom) => word,
             (CodegenValue::Stored { word, .. }, ArgRepr::RawF64) => {
                 self.b.ins().bitcast(types::F64, MemFlagsData::new(), word)
@@ -993,8 +973,8 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         match *var_env.get(&v).expect("unbound var") {
             CodegenValue::RawInt(value) => value,
             CodegenValue::Known { payload, .. } => payload,
-            CodegenValue::AnyRef(value_ref) => self.unbox_int(value_ref),
             CodegenValue::Stored { word, .. } => word,
+            CodegenValue::AnyRef(_) => self.after_a_refuted_proof(),
             _ => panic!("cannot read raw i64 from non-integer value"),
         }
     }
@@ -1003,19 +983,16 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         match *var_env.get(&v).expect("unbound var") {
             CodegenValue::RawF64(value) => value,
             CodegenValue::Known { payload, .. } => self.b.ins().bitcast(types::F64, MemFlagsData::new(), payload),
-            CodegenValue::AnyRef(value_ref) => self.unbox_float(value_ref),
             CodegenValue::Stored { word, .. } => self.b.ins().bitcast(types::F64, MemFlagsData::new(), word),
+            CodegenValue::AnyRef(_) => self.after_a_refuted_float_proof(),
             _ => panic!("cannot read raw f64 from non-float value"),
         }
     }
 
     /// The IEEE 754 bits of the number `v` holds as an f64, an integer being
-    /// converted first, whether the compiler knows its kind or only a ref names it: the raw word a float bitstring field is written from.
+    /// converted first, whether the compiler knows its kind or holds it as a stored pair: the raw word a float bitstring field is written from.
     pub(crate) fn as_float_word(&mut self, var_env: &HashMap<u32, CodegenValue>, v: u32) -> ir::Value {
         let binding = *var_env.get(&v).expect("unbound var");
-        if let CodegenValue::AnyRef(value_ref) = binding {
-            return runtime_call1!(self, fz_number_ref_float_bits, [value_ref]);
-        }
         if let CodegenValue::Stored { word, kind } = binding {
             let as_float = self.b.ins().fcvt_from_sint(types::F64, word);
             let converted = self.b.ins().bitcast(types::I64, MemFlagsData::new(), as_float);
@@ -1089,7 +1066,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             self.closure_capture_i64_at(closure_ref, idx)
         };
         let kind = struct_field::needs_kind(lane).then(|| self.closure_capture_kind_at(closure_ref, idx));
-        self.with_builder(|b| struct_field::answer(b, lane, struct_field::Loaded { word, kind }, |_| None))
+        self.with_builder(|b| struct_field::answer(b, lane, struct_field::Loaded { word, kind }))
     }
 
     fn closure_capture_kind_at(&mut self, closure_ref: ir::Value, idx: usize) -> ir::Value {
@@ -1141,8 +1118,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 
     fn stored_ref(&mut self, word: ir::Value, kind: ir::Value) -> ir::Value {
-        let process = self.process_arg();
-        stored_ref_of(self, process, word, kind)
+        stored_ref_of(self, word, kind)
     }
 
     /// Materialize a value as an ABI `AnyValueRef` word. Cache-bearing:
@@ -1151,8 +1127,8 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         match value {
             CodegenValue::AnyRef(value) => value,
             CodegenValue::Stored { word, kind } => self.stored_ref(word, kind),
-            CodegenValue::RawInt(value) => self.box_int_for_any(value),
-            CodegenValue::RawF64(value) => self.box_float_for_any(value),
+            CodegenValue::RawInt(_) => number_has_no_ref("value_as_any_ref", ValueKind::INT),
+            CodegenValue::RawF64(_) => number_has_no_ref("value_as_any_ref", ValueKind::FLOAT),
             CodegenValue::RawAtom(value) => self.box_atom_for_any(value),
             CodegenValue::Condition(value) => {
                 let atom = bool_to_fz(self.b, self.cache, value);
@@ -1163,10 +1139,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 
     pub(crate) fn heap_ref_word_from_addr(&mut self, ptr: ir::Value, kind: ValueKind) -> ir::Value {
-        assert!(
-            kind.is_heap() || kind.is_boxed_scalar(),
-            "heap_ref_word_from_addr requires a heap or boxed scalar kind"
-        );
+        assert!(kind.is_heap(), "heap_ref_word_from_addr requires a heap kind");
         let ptr_payload = match TaggedRefArch::current() {
             TaggedRefArch::Arm64Tbi => ptr,
             TaggedRefArch::X86_64Canonical57 => {
@@ -1180,12 +1153,66 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 
     /// The ref of a value the code reaching here has proven is a heap object.
-    /// Only a number is boxed to be given a ref, so a stored pair spells this
-    /// one with no call: its kind over its word.
+    /// A stored pair spells this one with no call: its kind over its word. A
+    /// value held as a number contradicts the proof, so the code that asks is
+    /// code no run reaches (a clause for a binary, specialized to an integer
+    /// argument): see `after_a_refuted_proof`.
     pub(crate) fn proven_object_ref(&mut self, value: CodegenValue) -> ir::Value {
         match value {
             CodegenValue::Stored { word, kind } => heap_ref_of_stored(self.b, word, kind),
+            held => self.ref_of_a_value_that_is_no_number(held),
+        }
+    }
+
+    /// The ref of a value the code reaching here has proven is no number, a
+    /// parameter's type that is a list, a map, an atom and the like. A value
+    /// held as a number contradicts the proof, so the code that asks is code
+    /// no run reaches; see `after_a_refuted_proof`.
+    pub(crate) fn ref_of_a_value_that_is_no_number(&mut self, value: CodegenValue) -> ir::Value {
+        match value {
+            CodegenValue::RawInt(_) | CodegenValue::RawF64(_) => self.after_a_refuted_proof(),
+            CodegenValue::Known { kind, .. } if kind.has_no_ref() => self.after_a_refuted_proof(),
             held => self.value_as_any_ref(held),
+        }
+    }
+
+    /// Code that a type proof makes unreachable but that still has to be
+    /// written down: it traps if it is ever entered, and what follows it is a
+    /// block with no way in, whose operands are never read.
+    fn after_a_refuted_proof(&mut self) -> ir::Value {
+        self.enter_the_unreachable_block();
+        self.b.ins().iconst(types::I64, 0)
+    }
+
+    /// [`Self::after_a_refuted_proof`] where an `f64` is wanted.
+    fn after_a_refuted_float_proof(&mut self) -> ir::Value {
+        self.enter_the_unreachable_block();
+        self.b.ins().f64const(0.0)
+    }
+
+    fn enter_the_unreachable_block(&mut self) {
+        self.b.ins().trap(TrapCode::user(1).unwrap());
+        let unreachable = self.b.create_block();
+        self.b.switch_to_block(unreachable);
+        self.b.seal_block(unreachable);
+    }
+
+    /// `proven_object_ref` of the value a variable is bound to.
+    pub(crate) fn proven_object_var(&mut self, var_env: &HashMap<u32, CodegenValue>, var: u32) -> ir::Value {
+        let binding = *var_env.get(&var).expect("unbound var");
+        self.proven_object_ref(binding)
+    }
+
+    /// The kind a value is held as when its representation says so: a raw
+    /// number or atom, or a known kind. A ref or a stored pair holds its kind
+    /// at run time, so it answers `None`.
+    pub(crate) fn value_static_kind(&self, value: CodegenValue) -> Option<ValueKind> {
+        match value {
+            CodegenValue::RawInt(_) => Some(ValueKind::INT),
+            CodegenValue::RawF64(_) => Some(ValueKind::FLOAT),
+            CodegenValue::RawAtom(_) | CodegenValue::Condition(_) => Some(ValueKind::ATOM),
+            CodegenValue::Known { kind, .. } => Some(kind),
+            CodegenValue::AnyRef(_) | CodegenValue::Stored { .. } => None,
         }
     }
 
@@ -1203,16 +1230,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// cached `iconst` for known raw-int constants.
     pub(crate) fn tagged_var(&mut self, var_env: &HashMap<u32, CodegenValue>, var: u32) -> ir::Value {
         match *var_env.get(&var).expect("unbound var") {
-            CodegenValue::RawF64(value) => self.box_float_for_any(value),
+            CodegenValue::RawF64(_) => number_has_no_ref("tagged_var", ValueKind::FLOAT),
             CodegenValue::RawAtom(value) => self.box_atom_for_any(value),
-            CodegenValue::RawInt(value) => {
-                let raw = if let Some(&n) = self.cache.raw_int_consts.get(&var) {
-                    cached_iconst(self.b, self.cache, n)
-                } else {
-                    value
-                };
-                self.box_int_for_any(raw)
-            }
+            CodegenValue::RawInt(_) => number_has_no_ref("tagged_var", ValueKind::INT),
             CodegenValue::Known { payload, kind } => self.known_ref_word(payload, kind),
             CodegenValue::Stored { word, kind } => self.stored_ref(word, kind),
             CodegenValue::AnyRef(value) => value,
@@ -1276,11 +1296,11 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         out
     }
 
-    /// Push the words `binding` takes in `to`: a reference is boxed for, a
-    /// stored pair is spelled for, and a raw lane is converted to.
+    /// Push the words `binding` takes in `to`: a reference is passed as its ref
+    /// word, a stored pair is spelled for, and a raw lane is converted to.
     pub(crate) fn push_binding_as_abi_arg(&mut self, out: &mut Vec<ir::Value>, binding: CodegenValue, to: ArgRepr) {
         match to {
-            ArgRepr::ValueRef => out.push(self.value_as_any_ref(binding)),
+            ArgRepr::ValueRef => out.push(self.ref_of_a_value_that_is_no_number(binding)),
             ArgRepr::Stored => out.extend(self.value_stored_words(binding)),
             ArgRepr::Condition => out.push(self.value_truthy(binding)),
             _ => out.push(self.coerce_binding_to(binding, to)),
@@ -1288,25 +1308,28 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 }
 
+/// An integer, a float or a reference has no one-word ref: asking for one is a
+/// fault of the compiler, named by the site that asked.
+fn number_has_no_ref(site: &str, kind: ValueKind) -> ! {
+    panic!("{site}: a {kind:?} value was asked for a one-word reference, which only a packing kind has")
+}
+
 /// The ref a stored pair spells. A kind whose ref is its word under its kind
 /// bits (`ValueKind::packs_into_ref`) is made by pure instructions that a
 /// repeated use of one pair shares. Every other kind goes to the runtime, which
-/// boxes a number and refuses a kind that spells no value. A kind known when
+/// refuses a number and a kind that spells no value. A kind known when
 /// compiling takes one arm outright.
-pub(crate) fn stored_ref_of<C: RuntimeCaller>(
-    caller: &mut C,
-    process: ir::Value,
-    word: ir::Value,
-    kind: ir::Value,
-) -> ir::Value {
+pub(crate) fn stored_ref_of<C: RuntimeCaller>(caller: &mut C, word: ir::Value, kind: ir::Value) -> ir::Value {
     let known = caller
         .with_builder(|b| constant_of(b, kind))
         .and_then(|tag| u8::try_from(tag).ok())
         .and_then(ValueKind::new);
     match known {
         Some(known) if known.packs_into_ref() => caller.with_builder(|b| stored_word_as_ref(b, word, kind)),
-        Some(_) => runtime_call1!(caller, fz_stored_ref, [process, word, kind]),
-        None => stored_ref_by_kind(caller, process, word, kind),
+        Some(known) => {
+            panic!("a stored pair of kind {known:?} is asked for a one-word reference, which only a packing kind has")
+        }
+        None => stored_ref_by_kind(caller, word, kind),
     }
 }
 
@@ -1315,12 +1338,7 @@ fn stored_word_as_ref(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Va
     ref_under_kind(b, payload, kind)
 }
 
-fn stored_ref_by_kind<C: RuntimeCaller>(
-    caller: &mut C,
-    process: ir::Value,
-    word: ir::Value,
-    kind: ir::Value,
-) -> ir::Value {
+fn stored_ref_by_kind<C: RuntimeCaller>(caller: &mut C, word: ir::Value, kind: ir::Value) -> ir::Value {
     let done = caller.with_builder(|b| {
         let inline = stored_word_as_ref(b, word, kind);
         let packs = kind_is_one_of(b, kind, ValueKind::packs_into_ref);
@@ -1337,7 +1355,7 @@ fn stored_ref_by_kind<C: RuntimeCaller>(
         b.set_cold_block(box_blk);
         done
     });
-    let boxed_ref = runtime_call1!(caller, fz_stored_ref, [process, word, kind]);
+    let boxed_ref = runtime_call1!(caller, fz_refuse_number_ref, [word, kind]);
     caller.with_builder(|b| {
         b.ins().jump(done, &[BlockArg::Value(boxed_ref)]);
         b.switch_to_block(done);

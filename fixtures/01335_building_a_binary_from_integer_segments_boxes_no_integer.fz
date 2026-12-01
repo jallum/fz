@@ -1,7 +1,11 @@
 #---
-# purpose: a binary built from raw integer segments (a byte, several bytes, a sized integer, a utf8 scalar) allocates no scalar box on any path, and its bytes are unchanged
+# purpose: a binary built from raw integer segments (a byte, several bytes, a sized integer, a utf8 scalar) holds the bytes the segments spell, and the program places nine binaries, one for each `<<...>>` it evaluates
 # count: memory
 #---
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule Build do
   def copy_one(<<c, rest :: binary>>, n), do: copy_one(rest, n + byte_size(<<c>>))
   def copy_one(<<>>, n), do: n
@@ -16,7 +20,8 @@ end
 
 def main() do
   s = "abc"
-  before = System.alloc_stats()
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   one = Build.copy_one(s, 0)
   two = Build.rebuild(s, <<>>)
   three = Build.pair(s)
@@ -24,5 +29,5 @@ def main() do
   five = Build.scalar(s)
   after_stats = System.alloc_stats()
   dbg({one, two, three, four, five})
-  dbg(after_stats[:scalar_box_allocs] - before[:scalar_box_allocs])
+  dbg(net(after_stats, start, idle, :bitstring_allocs))
 end

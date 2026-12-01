@@ -1,5 +1,5 @@
 #---
-# purpose: an integer or a float is passed to and returned from Enum.map and Enum.reduce callbacks that are chosen at run time as its word and kind, without boxing a scalar, and the answers are Elixir's
+# purpose: an integer or a float is passed to and returned from Enum.map and Enum.reduce callbacks that are chosen at run time, and the answers are Elixir's, a round of map placing the four cells of its result
 # kind: run
 # oracle: 01750_a_number_of_unknown_kind_passed_to_and_returned_from_enum_map_and_reduce_callbacks_boxes_no_scalar.oracle.exs
 # oracle.stamp: a488bb4081d4f682
@@ -10,7 +10,12 @@
 # kind. Which callback runs comes out of a receive, so the call goes through a
 # closure, which takes each argument as a stored word and its kind and hands its
 # result back the same way. The program prints what a map and a reduce answer,
-# then runs a thousand of each and checks that none of them boxed a scalar.
+# then runs a thousand of each. Each round's map places the four cells of its
+# result, and its reduce places none.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def opaque(x) do
     send(self(), x)
@@ -41,8 +46,9 @@ dbg(P.bump(list, P.opaque(false)))
 dbg(P.total(list, P.opaque(true)))
 dbg(P.total(list, P.opaque(false)))
 
-before = System.alloc_stats()[:scalar_box_allocs]
+idle = {System.alloc_stats(), System.alloc_stats()}
+start = System.alloc_stats()
 sum = P.repeat(1000, list, 0)
-boxes = System.alloc_stats()[:scalar_box_allocs] - before
+now = System.alloc_stats()
 dbg(sum)
-boxes == 0 || raise("a number crosses a callback as its word and kind, so map and reduce box no scalar")
+net(now, start, idle, :list_cons_allocs) == 4000 || raise("each of the thousand rounds places the four cells of its map result and its reduce places none")

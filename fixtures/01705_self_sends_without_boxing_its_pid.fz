@@ -1,17 +1,21 @@
 #---
-# purpose: a pid is carried in its ref word, so `self()`, `send`, `==` and a pid held in a tuple box nothing
+# purpose: a pid is carried in its ref word, so `self()`, `send` and `==` place no tuple, and a pid sent in a tuple places the tuple built and the copy the send hands to the mailbox
 # kind: run
 # count: memory
 #---
 #
-# Each loop takes 1,000 steps, and the program prints the heap scalars boxed per
+# Each loop takes 1,000 steps, and the program prints the tuples allocated per
 # step. A pid is an immediate: its ref word holds the pid in the address field,
-# as an atom's holds its id, so handing `self()` to `send`, comparing two pids
-# and storing a pid in a tuple allocate nothing. An integer, a float and a
-# reference are boxed.
+# as an atom's holds its id, so handing `self()` to `send` and comparing two
+# pids allocate no tuple. A pid sent in a tuple costs the two tuples the send
+# makes: the tuple built and the copy the send hands to the mailbox.
 #
 # Before the loops it prints that a pid sent in a tuple reads back equal to
 # `self()`.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def send_loop(i, n) do
     if i == n do
@@ -46,23 +50,23 @@ defmodule P do
       tuple_loop(i + 1, n, same)
     end
   end
-
-  def boxed(a, b), do: div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000)
 end
 
 dbg(P.tuple_loop(0, 1, false))
 
+idle = {System.alloc_stats(), System.alloc_stats()}
+
 a = System.alloc_stats()
 _ = P.send_loop(0, 1000)
 b = System.alloc_stats()
-dbg({:send_self, P.boxed(a, b)})
+dbg({:send_self, div(net(b, a, idle, :struct_allocs), 1000)})
 
 a = System.alloc_stats()
 r = P.eq_loop(0, 1000, false)
 b = System.alloc_stats()
-dbg({:self_eq_self, r, P.boxed(a, b)})
+dbg({:self_eq_self, r, div(net(b, a, idle, :struct_allocs), 1000)})
 
 a = System.alloc_stats()
 r = P.tuple_loop(0, 1000, false)
 b = System.alloc_stats()
-dbg({:pid_in_tuple, r, P.boxed(a, b)})
+dbg({:pid_in_tuple, r, div(net(b, a, idle, :struct_allocs), 1000)})

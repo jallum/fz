@@ -117,7 +117,7 @@ fn define_zero_capture_closures<M: cranelift_module::Module>(
         let body_fid = *callable_boundary_fn_ids
             .get(&boundary_id)
             .expect("zero-cap closure boundary must have a callable-boundary FuncId");
-        let halt_kind = boundary.task_halt_repr.unwrap_or(ArgRepr::ValueRef).halt_kind();
+        let halt_kind = boundary.task_halt_kind();
         let arity = boundary.arg_reprs.len() as u32;
         let data_id = define_static_closure(
             m,

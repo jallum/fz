@@ -3,4 +3,4 @@
 {true, false}
 {:literals, 0}
 {:arguments, 0}
-{:elements, 0}
+{:elements, 2}

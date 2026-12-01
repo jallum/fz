@@ -25,12 +25,12 @@ pub type Roots = SmallVec<[Stored; 8]>;
 /// Called from both fz-compiled code (sender's `fz_send`, receiver's
 /// mailbox scan) and runtime code. It is a leaf in the scheduling sense: it
 /// never parks and runs no `receive` of its own, so it always returns to its
-/// caller. It is not allocation-free — a value it must name by reference, a
-/// number it hands a runtime helper that takes one, is boxed on the process
-/// heap. Nothing checks either property statically.
+/// caller. It is not allocation-free: a value it builds, such as a binary or a
+/// tuple, lives on the process heap. Nothing checks either property
+/// statically.
 ///
 /// - `msg_word`, `msg_kind`: the candidate message as the pair a container
-///   stores (`Stored`), so a number arrives without a box.
+///   stores (`Stored`), so a number arrives as its word and kind.
 /// - `pinned`: the receive's pinned values, where the arrival's frame holds
 ///   them as stored pairs, in order.
 /// - `out`: pointer to a caller-supplied `[Stored; root_arity]`

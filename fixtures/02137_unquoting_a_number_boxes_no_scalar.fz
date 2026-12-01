@@ -1,12 +1,17 @@
 #---
-# purpose: unquote of an integer and of a float computed at run time splices each into the quoted code without boxing it
+# purpose: unquote of an integer and of a float computed at run time splices each into the quoted code as it is
 # kind: run
 # count: memory
 #---
 #
 # `unquote(value)` checks that the value is quoted code before splicing it in.
 # The check is handed the value's word and kind, so an integer and a float pass
-# it, and are spliced into a call node, without a scalar box.
+# it, and are spliced into a call node. The two call nodes place the two
+# one-element argument lists.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def splice(value), do: quote(do: unquote(value))
   def in_call(value), do: quote(do: foo(unquote(value)))
@@ -15,14 +20,15 @@ end
 n = length(System.argv()) + 1
 integer = n * 3
 float = n * 2.5
-before = System.alloc_stats()[:scalar_box_allocs]
+idle = {System.alloc_stats(), System.alloc_stats()}
+start = System.alloc_stats()
 a = P.splice(integer)
 b = P.splice(float)
 c = P.in_call(integer)
 d = P.in_call(float)
-boxes = System.alloc_stats()[:scalar_box_allocs] - before
+now = System.alloc_stats()
 dbg(a)
 dbg(b)
 dbg(c)
 dbg(d)
-dbg(boxes)
+dbg(net(now, start, idle, :list_cons_allocs))

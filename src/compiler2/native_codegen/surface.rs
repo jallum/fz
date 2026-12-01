@@ -34,6 +34,16 @@ pub(crate) struct NativeCallableBoundarySurface {
     pub task_halt_repr: Option<ArgRepr>,
 }
 
+impl NativeCallableBoundarySurface {
+    /// The halt kind a closure of this boundary reports when it runs as a task.
+    /// A boundary with no task halt repr takes arguments, has no member or never
+    /// returns, so it is never run as a task and the kind is never read: it is
+    /// spelled as the value ref kind.
+    pub(crate) fn task_halt_kind(&self) -> u32 {
+        self.task_halt_repr.unwrap_or(ArgRepr::ValueRef).halt_kind()
+    }
+}
+
 pub(crate) struct NativeCodegenSurface<'a> {
     pub module: &'a Module,
     pub diagnostics: Diagnostics,

@@ -8,9 +8,9 @@
 # native paths hold it as program data and allocate no map, and the
 # interpreter builds it once, the one 64-byte map, classified as Map, not
 # Other. The families stay fixed: map `0/0` native and `1/64` on the
-# interpreter, list cons `15/240`, struct `3/96`, scalar box `0/0`. An atom ref carries
+# interpreter, list cons `15/240`, struct `3/96`. An atom ref carries
 # its id and allocates nothing, and the integer `Kernel.compare/2` answers
-# reaches `dbg/1` as a word and its kind, so nothing is boxed.
+# reaches `dbg/1` as a word and its kind.
 #
 # Other is `0/0`.
 # Dynamic list heads use the same source-retention guard as statically known heads.
@@ -41,8 +41,6 @@ def main() do
     net(now, start, idle, :list_cons_bytes),
     net(now, start, idle, :struct_allocs),
     net(now, start, idle, :struct_bytes),
-    net(now, start, idle, :scalar_box_allocs),
-    net(now, start, idle, :scalar_box_bytes),
     net(now, start, idle, :other_allocs),
     net(now, start, idle, :other_bytes)
   })

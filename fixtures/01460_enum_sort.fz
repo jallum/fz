@@ -32,7 +32,6 @@
 #
 # - `list_cons_allocs = 22`
 # - `closure_allocs = 0`
-# - `scalar_box_allocs = 0`
 # - `heap_bytes = 352`
 #
 # All doors consume the same construction-owned retention and ownership edges.
@@ -70,9 +69,7 @@ def main() do
     net(now, start, idle, :struct_allocs),
     net(now, start, idle, :struct_bytes),
     net(now, start, idle, :closure_allocs),
-    net(now, start, idle, :closure_bytes),
-    net(now, start, idle, :scalar_box_allocs),
-    net(now, start, idle, :scalar_box_bytes)
+    net(now, start, idle, :closure_bytes)
   })
   heap_bytes = net(now, start, idle, :list_cons_bytes) + net(now, start, idle, :struct_bytes) + net(now, start, idle, :map_bytes)
   dbg(heap_bytes)

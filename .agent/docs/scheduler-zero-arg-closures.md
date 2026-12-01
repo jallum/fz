@@ -689,7 +689,7 @@ handler slot (a raise's handler, resumed inside the quantum that raised it, see
 - `cargo test --test fixture_matrix enum_reduce_suspend` — a runtime-value suspend
   (`Enumerable.reduce` returning `{:suspended, acc, fn () -> … end}`) stays a real
   heap closure across all four paths, never optimized away. Every path pins
-  `closure_allocs = 1` (`closure_bytes = 48`) and `scalar_box_allocs = 0`.
+  `closure_allocs = 1` (`closure_bytes = 48`).
 - `cargo test --test fixture_matrix receive_selective_refs` — selective receive
   with `^`-pinned matchers and an `after` timeout resumes through the closure entry
   across all four paths.
@@ -728,7 +728,7 @@ handler slot (a raise's handler, resumed inside the quantum that raised it, see
   pool census back at its starting value.
 - `cargo test --test fixture_matrix a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_path`
   — fixture 00911, on `run` and `interp`: a 20000-element list passed for four
-  rounds; every message is a hit gifting 320016 bytes in one block. Both
+  rounds; every message is a hit gifting 320000 bytes in one block. Both
   fixtures run on all three paths for output parity.
 - `cargo test --test fixture_matrix spawn_with_captures` — a spawned task is
   resumed as an entry thunk through `fz_resume`, the same verb a continuation

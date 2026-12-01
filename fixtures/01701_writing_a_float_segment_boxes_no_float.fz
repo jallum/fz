@@ -1,16 +1,21 @@
 #---
-# purpose: writing a float segment into a bitstring boxes no float: the segment is written from the float's own bits, for 32-bit, 64-bit and little-endian fields alike
+# purpose: writing a float segment into a bitstring places the one bitstring the segment builds, for 32-bit, 64-bit and little-endian fields alike, and the bytes written are the bytes Elixir writes
 # kind: run
 # count: memory
 #---
 #
 # The program builds a list of 1,000 floats, then walks it once per field type,
-# writing each float into a bitstring. A list keeps its floats unboxed, so a
-# float read from its head is a raw word and the write is the only thing that
-# could ask for a heap box. It prints the bytes written for 4.75, which are the
-# bytes Elixir writes for each field, then the scalar boxes allocated per float
-# written. A list of integers and floats reaches the field as a value that is
-# either, and an integer in a float field is written as the float it equals.
+# writing each float into a bitstring. A list stores its floats as raw words,
+# so a float read from its head is a raw word. It prints the bytes written for
+# 4.75, which are the bytes Elixir writes for each field, then the bitstrings
+# allocated per float written: one, the bitstring the segment builds. A list of integers and floats
+# reaches the field as a value that is either, and an integer in a float field
+# is written as the float it equals; building its four elements' bitstrings
+# places four list cells and four bitstrings.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def floats(0, acc), do: acc
   def floats(n, acc), do: floats(n - 1, [n * 1.5 + 0.25 | acc])
@@ -37,20 +42,22 @@ dbg(P.bytes64([4.75]))
 dbg(P.bytes32([4.75]))
 dbg(P.bytes_little([4.75]))
 
+idle = {System.alloc_stats(), System.alloc_stats()}
+
 a = System.alloc_stats()
 P.walk64(xs, 0)
 b = System.alloc_stats()
-dbg(div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000))
+dbg(div(net(b, a, idle, :bitstring_allocs), 1000))
 
 a = System.alloc_stats()
 P.walk32(xs, 0)
 b = System.alloc_stats()
-dbg(div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000))
+dbg(div(net(b, a, idle, :bitstring_allocs), 1000))
 
 a = System.alloc_stats()
 P.walk_little(xs, 0)
 b = System.alloc_stats()
-dbg(div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000))
+dbg(div(net(b, a, idle, :bitstring_allocs), 1000))
 
 dbg(P.mixed([1, 2.5, 3], []))
 
@@ -58,4 +65,4 @@ zs = [1, 2.5, 3, 4.5]
 a = System.alloc_stats()
 P.mixed(zs, [])
 b = System.alloc_stats()
-dbg(b[:scalar_box_allocs] - a[:scalar_box_allocs])
+dbg({net(b, a, idle, :list_cons_allocs), net(b, a, idle, :bitstring_allocs)})

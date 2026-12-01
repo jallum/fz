@@ -72,8 +72,6 @@ defmodule System do
           binref_bytes: non_neg_integer | :disabled,
           shared_bin_allocs: non_neg_integer | :disabled,
           shared_bin_bytes: non_neg_integer | :disabled,
-          scalar_box_allocs: non_neg_integer | :disabled,
-          scalar_box_bytes: non_neg_integer | :disabled,
           resource_allocs: non_neg_integer | :disabled,
           resource_bytes: non_neg_integer | :disabled,
           other_allocs: non_neg_integer | :disabled,
@@ -99,7 +97,7 @@ defmodule System do
 
   The map carries an allocation count and a byte count for each value family
   the runtime allocates -- list cells, structs, closures, maps, bitstrings,
-  binary views and references, scalar boxes, resources, and everything else
+  binary views and references, resources, and everything else
   under `other` -- and for the continuation frames compiled code builds for
   calls that return to a caller (`continuation_allocs`, `continuation_bytes`;
   the closure rows count only closures a program makes). `allocs` and `bytes`

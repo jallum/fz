@@ -1,13 +1,17 @@
 #---
-# purpose: a map lookup whose integer or float key has a kind known only at run time allocates no box for it, on every path
+# purpose: a map lookup whose integer or float key has a kind known only at run time finds the entry on every path, placing three result cells, three result tuples and three maps for three keys
 # count: memory
 #---
 #
 # The keys come out of a list, so the compiler knows none of their kinds. Each
-# crosses into the runtime as the word the map stores and its kind, so neither
-# `Map.get`, `Map.has_key?`, `Map.delete` nor a pinned-key pattern boxes the
-# integer or the float.
+# crosses into the runtime as the word the map stores and its kind, for
+# `Map.get`, `Map.has_key?`, `Map.delete` and a pinned-key pattern alike. The three lookups answer three cells of the result
+# list, three result tuples, and three maps, one from each `Map.delete`.
 defmodule Main do
+  # The figure `key` holds in `now` beyond `start`, less what one read of the
+  # figures allocates: `idle` is two reads with nothing between them.
+  def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
   def pinned(map, key) do
     case map do
       %{^key => found} -> found
@@ -22,11 +26,12 @@ defmodule Main do
   def main() do
     map = %{7 => :int, 2.5 => :float, :a => :atom}
     keys = [7, 2.5, :a]
-    before = System.alloc_stats()[:scalar_box_allocs]
+    idle = {System.alloc_stats(), System.alloc_stats()}
+    start = System.alloc_stats()
     found = Enum.map(keys, fn key -> look(map, key) end)
-    boxes = System.alloc_stats()[:scalar_box_allocs] - before
+    now = System.alloc_stats()
     dbg(found)
-    dbg(boxes)
+    dbg({net(now, start, idle, :list_cons_allocs), net(now, start, idle, :struct_allocs), net(now, start, idle, :map_allocs)})
   end
 end
 

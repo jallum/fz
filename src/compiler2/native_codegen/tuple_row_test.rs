@@ -146,8 +146,6 @@ fn world() -> (*mut Process, Vec<(&'static str, u64)>, Vec<Stored>) {
         let tuple = AnyValueRef::from_heap_object(ValueKind::STRUCT, object as *const u8).expect("large tuple");
         words.push(("large tuple", tuple.raw_word()));
     }
-    words.push(("integer", process.heap.box_any_value_ref(AnyValue::int(5)).raw_word()));
-    words.push(("float", process.heap.box_any_value_ref(AnyValue::float(2.5)).raw_word()));
     words.push(("atom", AnyValueRef::atom(NIL_ATOM_ID).raw_word()));
     words.push(("list", list.raw_word()));
     words.push(("empty list", AnyValueRef::empty_list().raw_word()));

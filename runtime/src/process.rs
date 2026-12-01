@@ -227,7 +227,7 @@ pub struct LifeCounters {
     pub pending_yield_continuation_margin_before_bytes: u64,
 
     /// Largest scheduler continuation allocation window observed at a
-    /// mid-flight yield. This includes the closure, scalar capture boxes, and
+    /// mid-flight yield. This includes the closure and the
     /// materialized continuation state when the compiled slow path provides a
     /// begin sample.
     pub max_yield_continuation_bytes: u64,

@@ -1374,7 +1374,7 @@ fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
 /// clause for everything else. `raises_otherwise/2` raises there;
 /// `answers_otherwise/2` answers a binary.
 const FORWARDING_READERS: &str = r#"
-extern "C" defp read_field(any, integer) :: any, reads: :field
+extern "C" defp read_field(stored_value, integer) :: stored_value, reads: :field
 
 @spec pair() :: {integer, binary}
 def pair(), do: {1, "a"}

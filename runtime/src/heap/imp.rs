@@ -9,7 +9,7 @@ use super::gc::roots::{RootForwarder, Roots};
 use super::gc::{FromSpace, Tracer};
 use super::map_view::destination_layout;
 use super::ref_io::ptr_in_ranges;
-use super::ref_io::{list_tail_bits_from_ref, reject_scalar_ref_write, write_any_value_to_storage};
+use super::ref_io::{list_tail_bits_from_ref, write_any_value_to_storage};
 use super::schema::{Schema, SchemaRegistry};
 use super::stats::{GcStats, Generation, StubCounts, StubSite};
 use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
@@ -33,7 +33,7 @@ use crate::term::TermComparator;
 use crate::term_hash::int_hash;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::mem::{MaybeUninit, size_of};
+use std::mem::MaybeUninit;
 use std::ptr::{copy, copy_nonoverlapping, read, write, write_bytes};
 use std::rc::Rc;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
@@ -639,44 +639,11 @@ impl Heap {
         AnyValueRef::from_heap_object(ValueKind::LIST, list_addr).expect("new list ref")
     }
 
-    pub fn box_any_value_ref(&mut self, value: AnyValue) -> AnyValueRef {
-        match value {
-            AnyValue::Null => AnyValueRef::null(),
-            AnyValue::EmptyList => AnyValueRef::empty_list(),
-            AnyValue::HeapRef(value) => value,
-            AnyValue::Int(value) => {
-                let slot = self.alloc_at(RuntimeAllocSite::ScalarBox, size_of::<u64>()) as *mut u64;
-                unsafe {
-                    write(slot, value as u64);
-                }
-                AnyValueRef::from_scalar_slot(ValueKind::INT, slot as *const u64).expect("int ref")
-            }
-            AnyValue::Opaque(ValueKind::PID, word) => AnyValueRef::pid(word).expect("a pid fits its ref"),
-            AnyValue::Opaque(kind, word) => {
-                let slot = self.alloc_at(RuntimeAllocSite::ScalarBox, size_of::<u64>()) as *mut u64;
-                unsafe {
-                    write(slot, word);
-                }
-                AnyValueRef::from_scalar_slot(kind, slot as *const u64).expect("opaque word ref")
-            }
-            AnyValue::Float(bits) => {
-                let bits = AnyValue::float(f64::from_bits(bits)).raw();
-                let slot = self.alloc_at(RuntimeAllocSite::ScalarBox, size_of::<u64>()) as *mut u64;
-                unsafe {
-                    write(slot, bits);
-                }
-                AnyValueRef::from_scalar_slot(ValueKind::FLOAT, slot as *const u64).expect("float ref")
-            }
-            AnyValue::Atom(atom_id) => AnyValueRef::atom(atom_id),
-        }
-    }
-
     pub fn alloc_list_cons_ref(
         &mut self,
         head: AnyValueRef,
         tail: AnyValueRef,
     ) -> Result<AnyValueRef, AnyValueRefError> {
-        reject_scalar_ref_write("alloc_list_cons_ref head", head);
         let tail_bits = list_tail_bits_from_ref(tail)?;
         let list_bits = self.alloc_list_cons_value(head, tail_bits);
         let list_addr = list_addr_from_tagged(list_bits).expect("new list addr");
@@ -1724,8 +1691,7 @@ impl Heap {
     /// holds its forwarded value on return. A root that is not a pointer into
     /// the from-space (a scalar immediate, the empty list, a static closure or
     /// halt continuation, a pointer into an old block a minor collection
-    /// leaves) is left as it was; a scalar box in the from-space is copied
-    /// without tracing its payload.
+    /// leaves) is left as it was.
     ///
     /// The caller passes every reference it holds into this heap. For a
     /// `Process` that is `Process::collect`, which hands over the runnable

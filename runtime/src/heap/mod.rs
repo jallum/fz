@@ -58,8 +58,7 @@
 //! the scan; a leaf (a bitstring, BinRef or resource) and a view, whose one
 //! edge is forwarded as it is copied, never do. `scanned_objects` is the
 //! cells plus the queue's length (`copied_cells` is the cells), and
-//! `copied_objects` adds the leaves, the views and the scalar boxes the roots
-//! copied, each counted as it was made.
+//! `copied_objects` adds the leaves and the views, each counted as it was made.
 //!
 //! Forwarding marker: every heap object is 16-byte aligned, so a live
 //! pointer's low nibble is clear. A copied from-space object has the one

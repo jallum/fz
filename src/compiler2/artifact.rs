@@ -1740,7 +1740,7 @@ impl AbiValueRepr {
             ValueLane::Atom => Self::RawAtom,
             ValueLane::Destination => Self::Destination,
             ValueLane::Stored => Self::Stored,
-            ValueLane::List | ValueLane::Word | ValueLane::Reference => Self::ValueRef,
+            ValueLane::List | ValueLane::Word => Self::ValueRef,
         }
     }
 }
