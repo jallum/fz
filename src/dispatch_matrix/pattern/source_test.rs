@@ -309,6 +309,40 @@ fn a_guard_extern_may_take_a_stored_value() {
     assert!(admitted.is_ok(), "expected the extern to be admitted, got {admitted:?}");
 }
 
+/// Intent: a guard may call an extern that answers a value of any kind as its
+/// stored word and kind, which is how a guard carries a value of unknown kind
+/// without boxing a number.
+#[test]
+fn a_guard_extern_may_answer_a_stored_value() {
+    use crate::fz_ir::{ExternReturn, ExternTy};
+    let admitted = guard_extern(&[ExternTy::Any], ExternReturn::Scalar(ExternTy::StoredValue), false);
+    assert!(admitted.is_ok(), "expected the extern to be admitted, got {admitted:?}");
+}
+
+/// Intent: a checked `stored_value` result stays refused, and the refusal says
+/// why: a checked result is one value and a failure flag, and a stored value is
+/// already two words, so there is no register for the flag.
+#[test]
+fn a_guard_extern_may_not_answer_a_checked_stored_value() {
+    use crate::dispatch_matrix::pattern::LastResort;
+    use crate::fz_ir::{ExternReturn, ExternTy};
+    let failure = LastResort::declared("Elixir.ArithmeticError".to_string(), "bad", Some("badarith"));
+    let refused = guard_extern(
+        &[ExternTy::Any],
+        ExternReturn::Checked(ExternTy::StoredValue, failure),
+        false,
+    );
+    match refused {
+        Err(SourcePatternError::GuardExternClass { why, .. }) => {
+            assert!(
+                why.contains("no register for the failure flag"),
+                "the refusal says why: {why}"
+            );
+        }
+        other => panic!("expected a class refusal, got {other:?}"),
+    }
+}
+
 /// Intent: a guard function may take and return numbers, and may declare a
 /// failure, because a guard calls the same Kernel operators a body does.
 #[test]

@@ -1,0 +1,30 @@
+#---
+# purpose: the size guards map_size and byte_size ask a number its kind without boxing it
+# kind: run
+# count: memory
+#---
+#
+# The values are built at run time, so the compiler cannot fold them. A list
+# of mixed kinds hands `classify` heads whose kind it cannot know: an integer,
+# a float, a one-key map and a two-byte binary. `map_size` and `byte_size` are
+# answered by a reader that takes the subject as its word and kind, so asking a
+# number whether it is a one-key map or a two-byte binary allocates no scalar
+# box, and nor does the comparison with the size.
+defmodule P do
+  def classify(x) when map_size(x) == 1, do: :one_key_map
+  def classify(x) when byte_size(x) == 2, do: :two_bytes
+  def classify(_x), do: :neither
+
+  def all([]), do: []
+  def all([head | rest]), do: [classify(head) | all(rest)]
+end
+
+n = length(System.argv()) + 41
+values = [n, n * 1.5, %{k: n}, "ab", n + 1]
+direct = [P.classify(n), P.classify(n * 1.5), P.classify(%{k: n}), P.classify("ab")]
+before = System.alloc_stats()[:scalar_box_allocs]
+mixed = P.all(values)
+boxes = System.alloc_stats()[:scalar_box_allocs] - before
+dbg(direct)
+dbg(mixed)
+dbg(boxes)

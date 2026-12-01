@@ -1132,15 +1132,25 @@ pub extern "C" fn fz_bitstring_byte_extent(ref_word: u64, bit_pos: u64) -> i64 {
     (bit_len - bit_pos).div_ceil(8) as i64
 }
 
+/// The kind a stored pair's kind word names, if it names one.
+fn kind_of(kind_word: u64) -> Option<ValueKind> {
+    u8::try_from(kind_word).ok().and_then(ValueKind::new)
+}
+
 /// The number of bytes that hold a bitstring, a partial last byte counted; -1
 /// for any other value, so the question "do `n` bytes hold this value" is total
-/// over what it is handed.
+/// over what it is handed. The value is its stored word and kind, and the kind
+/// answers first: only a binary's word is read as a heap address.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_bitstring_byte_size_of(_process: *mut Process, value_ref_word: u64) -> i64 {
-    if !is_bitstring_like(value_ref_word) {
+pub extern "C" fn fz_bitstring_byte_size_of(_process: *mut Process, value_word: u64, value_kind: u64) -> i64 {
+    let stored = Stored {
+        word: value_word,
+        kind: value_kind,
+    };
+    if !kind_of(value_kind).is_some_and(ValueKind::is_binary_repr) {
         return -1;
     }
-    fz_bitstring_byte_extent(value_ref_word, 0)
+    fz_bitstring_byte_extent(stored.heap_ref().raw_word(), 0)
 }
 
 /// The number of BITS in the bitstring starting `bit_pos` bits into
@@ -2003,9 +2013,18 @@ pub extern "C" fn fz_map_count(process: *mut Process, map_ref_word: u64) -> i64 
 
 /// The number of entries of a map or struct; -1 for any other value, so the
 /// question "does this value have `n` entries" is total over what it is handed.
+/// The value is its stored word and kind, and the kind answers first: only a
+/// map's or struct's word is read as a heap address.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_map_size_of(process: *mut Process, value_ref_word: u64) -> i64 {
-    let value = any_value_ref_from_word(value_ref_word, "fz_map_size_of value");
+pub extern "C" fn fz_map_size_of(process: *mut Process, value_word: u64, value_kind: u64) -> i64 {
+    if !kind_of(value_kind).is_some_and(|kind| matches!(kind, ValueKind::MAP | ValueKind::STRUCT)) {
+        return -1;
+    }
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    }
+    .heap_ref();
     let heap = &(unsafe { &*process }).heap;
     heap.map_layout(value)
         .map_or(-1, |layout| heap.map_view_count(layout) as i64)

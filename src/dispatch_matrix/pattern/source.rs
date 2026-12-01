@@ -114,8 +114,10 @@ pub(crate) enum SourcePatternError {
     /// reported, the way Elixir reports every undefined variable in a head.
     UndefinedPins(Vec<PatternPinnedInput>),
     GuardCallCycle(String, usize),
-    /// An extern a guard calls whose parameters or return are not an integer
-    /// or a reference word, the two classes every guard evaluator carries.
+    /// An extern a guard calls whose parameters or return are not a number, a
+    /// reference word, a stored word and kind or a boolean, the classes both
+    /// run-time guard evaluators carry, or whose checked return is a stored
+    /// word and kind.
     GuardExternClass {
         symbol: String,
         why: String,
