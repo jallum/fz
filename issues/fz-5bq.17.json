@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.12.1"
+  ],
   "blocks": [
     "fz-mue.155"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Enum.reduce over JSON.decode! of a run-time-built binary is refused by map_size's spec",
   "type": "bug",
-  "updated_at": "2026-12-01T02:54:11Z"
+  "updated_at": "2026-12-01T02:56:48Z"
 }
