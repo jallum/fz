@@ -9,9 +9,15 @@
   "id": "fz-naf.10.1",
   "labels": [],
   "parent": "fz-naf.10",
+  "comments": [
+    {
+      "text": "16 tagged joins RED 64 builds -\u003e GREEN 2. Stable-pair reuse is restricted to construction. Tests cover left/right temporary ID reuse and the same recursive difference under and outside an open assumption. 01972 bench vs 46beda48a over 12 counter pairs: median cycles 1605471175 -\u003e 1472408176.5, instructions 8489578469 -\u003e 7649744104.5, all 12 lower for both. Five separate pairs: median sampled peak size_in_use 28002064 -\u003e 29327152 bytes, all five higher (+4.73%). Golden matches throughout. Raw results and exact scripts attached. Draft hold for memory trade-off; follow-on structural levels recorded in .10.2-.10.4.",
+      "timestamp": "2026-12-01T00:38:37Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A repeated element difference is constructed once per stable operand pair",
   "type": "task",
-  "updated_at": "2026-12-01T00:37:08Z"
+  "updated_at": "2026-12-01T00:38:37Z"
 }
