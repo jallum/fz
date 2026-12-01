@@ -1042,6 +1042,25 @@ where
         P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
+        self.complete_with_ground_shifts(Vec::new(), job, effects, external, ctx)
+    }
+
+    /// Complete a run that also reset cumulative evidence derived around a cycle.
+    /// Those values have moved even where their other publishers still stand.
+    /// Notify their readers in the same wave as the conclusion.
+    pub fn complete_with_ground_shifts<Ctx>(
+        &mut self,
+        mut shifts: Vec<F>,
+        job: &P::Run,
+        effects: CompletionEffects<P, F>,
+        external: &impl ExternalDependencyStates<F>,
+        ctx: &Ctx,
+    ) -> AppliedStep<P::Run, F>
+    where
+        P: SemanticOrd<Ctx>,
+        P::Run: SemanticOrd<Ctx>,
+        F: SemanticOrd<Ctx>,
+    {
         assert!(
             effects
                 .derivations
@@ -1109,8 +1128,15 @@ where
         }
         let quiet_before = self.quiet_snapshot(&touched);
 
-        let mut changed = Vec::new();
-        for (derivation, concluding, rebased, unfinal) in conclusions {
+        shifts.sort_by(|left, right| left.semantic_cmp(right, ctx));
+        shifts.dedup();
+        let mut changed: Vec<_> = shifts.iter().map(|key| self.facts.shift_value(key)).collect();
+        for (mut derivation, concluding, rebased, unfinal) in conclusions {
+            if !shifts.is_empty() {
+                derivation
+                    .changed
+                    .retain(|key| shifts.binary_search_by(|shift| shift.semantic_cmp(key, ctx)).is_err());
+            }
             let publisher = derivation.publisher;
             if concluding {
                 let previous_keys = self.deps.output_keys(&publisher);

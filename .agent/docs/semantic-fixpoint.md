@@ -428,6 +428,19 @@ whose ground actually shifted — withdraws (`World::preserved_analysis_claims`;
 path*). Silence keeps fixpoint evidence from descending just because an
 intermediate clause-reachability approximation changed. The row set is compared by per-column type equivalence, not raw `Ty`
 handle equality, so representative-only changes do not dirty the scheduler.
+
+A recursive caller can feed an input row straight back into the activation that
+supplied it. After an edit, that copy can keep a removed callback in the joined
+rows. Each activation records the external submission in which it first accumulated evidence.
+When an input to a retained activation is replaced or withdrawn, the compiler
+checks whether the remaining
+callers outside the cycle still supply the old evidence. When they do not,
+it clears the cycle's feedback contributions and return evidence. Other
+callers' rows stand. The work graph publishes the affected cumulative facts
+at new revisions and their existing readers derive the new result. A rebased
+callsite replaces its resolved input and return snapshot so materialization
+uses the same return as the semantic walk.
+
 `ReturnType(a)` is a CUMULATIVE claim: the store
 (`ActivationMap::define_return`) joins each round's evidence by union (which
 preserves closure identities), reports `changed=false` for equal joins (equal

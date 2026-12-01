@@ -204,6 +204,7 @@ const STATE_FIELDS: &[&str] = &[
     "rebased",
     "runtime_demand_evaluations",
     "activation_input_refolds",
+    "recursive_returns_reset",
     "derivations",
     "reads_handed",
     "retired",
