@@ -735,6 +735,71 @@ fn question(t: &Types, ty: Ty) -> Question<&Descr> {
     Question::Empty(t.descr(&ty))
 }
 
+/// Each equation takes two operands from the three variables, false and true.
+/// Short-circuiting makes operand order observable to the proof table.
+#[derive(Clone, Copy, Debug)]
+struct Equation {
+    left: usize,
+    right: usize,
+    conjunction: bool,
+}
+
+impl Equation {
+    fn evaluate(self, mut operand: impl FnMut(usize) -> bool) -> bool {
+        if self.conjunction {
+            operand(self.left) && operand(self.right)
+        } else {
+            operand(self.left) || operand(self.right)
+        }
+    }
+}
+
+#[test]
+fn cached_and_fresh_recursive_proofs_agree_with_the_greatest_fixed_point() {
+    fn prove(index: usize, graph: &[Equation; 3], keys: &[Question<&Descr>; 3], recursion: &Recursion) -> bool {
+        match index {
+            3 => false,
+            4 => true,
+            _ => recursion.assume(keys[index], || {
+                graph[index].evaluate(|child| prove(child, graph, keys, recursion))
+            }),
+        }
+    }
+
+    let mut types = Types::new();
+    let keys = [types.int(), types.nil(), types.empty_list()].map(|ty| question(&types, ty));
+    let cached = Recursion::default();
+    let fresh = Recursion::default();
+    fresh.questions.borrow_mut().forgetful = true;
+
+    let equations: [Equation; 50] = std::array::from_fn(|i| Equation {
+        left: i % 5,
+        right: (i / 5) % 5,
+        conjunction: i >= 25,
+    });
+    for a in equations {
+        for b in equations {
+            for c in equations {
+                let graph = [a, b, c];
+                let mut fixed = [true; 3];
+                loop {
+                    let operands = [fixed[0], fixed[1], fixed[2], false, true];
+                    let next = graph.map(|equation| equation.evaluate(|i| operands[i]));
+                    if next == fixed {
+                        break;
+                    }
+                    fixed = next;
+                }
+                for (root, expected) in fixed.into_iter().enumerate() {
+                    for table in [&cached, &fresh] {
+                        assert_eq!(prove(root, &graph, &keys, table), expected, "root {root} in {graph:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Ask a deciding closure's question and count how often it was really decided.
 fn decided<'a>(
     recursion: &'a Recursion,
@@ -767,13 +832,12 @@ fn a_question_that_leaned_on_no_open_question_is_decided_once_per_root() {
 }
 
 #[test]
-fn a_question_that_leaned_on_an_open_question_is_decided_again_when_asked_again() {
+fn a_repeated_question_uses_the_same_open_assumption() {
     let mut t = Types::new();
     let (int, str_t) = (t.int(), t.str_t());
     let (outer, inner) = (question(&t, int), question(&t, str_t));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
-    let copies = KEY_COPIES.get();
     recursion.assume(outer, || {
         let leaning = decided(&recursion, &inner, &decisions, || {
             recursion.assume(outer, || unreachable!())
@@ -782,25 +846,22 @@ fn a_question_that_leaned_on_an_open_question_is_decided_again_when_asked_again(
         assert_eq!(
             recursion.questions.borrow().keys.len(),
             2,
-            "the inner key stays named after its dependent answer expires"
+            "each distinct question has one slot"
         );
         let standing = decided(&recursion, &inner, &decisions, || false);
-        assert!(
-            !standing,
-            "the assumption the first answer leaned on did not outlive it"
-        );
+        assert!(standing, "the outer assumption still holds here");
         false
     });
     assert_eq!(
-        KEY_COPIES.get() - copies,
+        recursion.questions.borrow().owned_keys,
         2,
         "only the two distinct keys needed an owned copy"
     );
-    assert_eq!(decisions.get(), 2);
+    assert_eq!(decisions.get(), 1);
 }
 
 #[test]
-fn a_question_two_levels_inside_the_one_it_leaned_on_is_not_kept_either() {
+fn a_question_inherits_the_open_assumption_used_by_its_child() {
     let mut t = Types::new();
     let (int, str_t, nil) = (t.int(), t.str_t(), t.nil());
     let (root, middle, deep) = (question(&t, int), question(&t, str_t), question(&t, nil));
@@ -813,10 +874,91 @@ fn a_question_two_levels_inside_the_one_it_leaned_on_is_not_kept_either() {
             })
         });
         let again = decided(&recursion, &middle, &decisions, || false);
-        assert!(!again, "the middle question leaned on the root through the deep one");
+        assert!(again, "the root is still open");
         true
     });
-    assert_eq!(decisions.get(), 3);
+    assert_eq!(decisions.get(), 2);
+}
+
+#[test]
+fn disproving_an_assumption_expires_answers_that_borrowed_it_through_a_cache_hit() {
+    let mut t = Types::new();
+    let (a, b, c, d) = (t.int(), t.str_t(), t.nil(), t.empty_list());
+    let [root, outer, inner, sibling] = [a, b, c, d].map(|ty| question(&t, ty));
+    let r = Recursion::default();
+    r.assume(root, || {
+        r.assume(outer, || {
+            assert!(r.assume(inner, || r.assume(outer, || unreachable!())));
+            assert!(!r.assume(sibling, || !r.assume(inner, || unreachable!())));
+            false
+        });
+        assert!(!r.assume(inner, || r.assume(outer, || unreachable!())));
+        assert!(r.assume(sibling, || !r.assume(inner, || unreachable!())));
+        true
+    });
+}
+
+#[test]
+fn settling_the_deepest_assumption_transfers_its_own_dependencies() {
+    let mut t = Types::new();
+    let (a, b, c, d) = (t.int(), t.str_t(), t.nil(), t.empty_list());
+    let [root, outer, middle, inner] = [a, b, c, d].map(|ty| question(&t, ty));
+    let r = Recursion::default();
+    r.assume(root, || {
+        r.assume(outer, || {
+            r.assume(middle, || {
+                assert!(r.assume(inner, || r.assume(middle, || unreachable!())));
+                r.assume(outer, || unreachable!())
+            });
+            assert!(r.assume(inner, || unreachable!("still valid through outer")));
+            false
+        });
+        assert!(!r.assume(inner, || r.assume(middle, || r.assume(outer, || unreachable!()))));
+        true
+    });
+}
+
+#[test]
+fn discharging_one_of_two_assumptions_leaves_the_other_in_force() {
+    let mut t = Types::new();
+    let (a, b, c, d) = (t.int(), t.str_t(), t.nil(), t.empty_list());
+    let [root, outer, middle, inner] = [a, b, c, d].map(|ty| question(&t, ty));
+    let r = Recursion::default();
+    r.assume(root, || {
+        r.assume(outer, || {
+            r.assume(middle, || {
+                r.assume(inner, || {
+                    r.assume(outer, || unreachable!()) && r.assume(middle, || unreachable!())
+                })
+            });
+            assert!(r.assume(inner, || unreachable!("only middle has closed")));
+            false
+        });
+        assert!(!r.assume(inner, || r.assume(outer, || unreachable!())));
+        true
+    });
+}
+
+#[test]
+fn a_branching_recursive_proof_decides_each_distinct_question_once() {
+    fn walk(r: &Recursion, keys: &[Question<&Descr>], depth: usize, decisions: &std::cell::Cell<u32>) -> bool {
+        decided(r, &keys[depth], decisions, || {
+            if depth + 1 == keys.len() {
+                return r.assume(keys[0], || unreachable!());
+            }
+            walk(r, keys, depth + 1, decisions) && walk(r, keys, depth + 1, decisions)
+        })
+    }
+    let mut t = Types::new();
+    let atoms: Vec<_> = (0..140).map(|n| t.atom_lit(&n.to_string())).collect();
+    let keys: Vec<_> = atoms.iter().map(|ty| question(&t, *ty)).collect();
+    for count in [10, 140] {
+        let r = Recursion::default();
+        let decisions = std::cell::Cell::new(0);
+        assert!(walk(&r, &keys[..count], 0, &decisions));
+        assert_eq!(decisions.get() as usize, count);
+        assert_eq!(r.questions_asked(), 2 * count as u64);
+    }
 }
 
 /// Every pair drawn from `tys`, asked as emptiness of the difference, of the
@@ -827,7 +969,20 @@ fn kept_answers_checked_over(t: &mut Types, tys: &[Ty]) -> (u64, u64) {
     for &a in tys {
         for &b in tys {
             let (minus, meet) = (t.difference(a, b), t.intersect(a, b));
-            let _ = (t.is_empty(&minus), t.is_empty(&meet), t.is_subtype(&a, &b));
+            let answers = || {
+                let cx = t.ctx();
+                (
+                    t.descr(&minus).is_empty(cx),
+                    t.descr(&meet).is_empty(cx),
+                    t.descr(&a).is_subtype(cx, t.descr(&b)),
+                    t.descr(&a).is_disjoint(cx, t.descr(&b)),
+                )
+            };
+            let kept = answers();
+            t.interner.recursion.questions.borrow_mut().forgetful = true;
+            let fresh = answers();
+            t.interner.recursion.questions.borrow_mut().forgetful = false;
+            assert_eq!(kept, fresh, "root verdicts must agree with a walk that keeps nothing");
         }
     }
     t.interner.recursion.kept_answers_checked()
