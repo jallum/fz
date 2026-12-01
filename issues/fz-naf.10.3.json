@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T00:37:06Z",
+  "description": "After the signature-identity ticket. Done when: repeated clauses share one handle; polarity, canonical order, recursive alpha-renaming and exported semantics are tested; 01972 cycles and in-use bytes measured. Owner: Codex Types.",
+  "id": "fz-naf.10.3",
+  "labels": [],
+  "parent": "fz-naf.10",
+  "priority": 1,
+  "status": "open",
+  "title": "Signed clauses are interned by their signature IDs",
+  "type": "task",
+  "updated_at": "2026-12-01T00:37:06Z"
+}
