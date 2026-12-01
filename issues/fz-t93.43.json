@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T01:31:58Z",
+  "description": "Baseline 324694dc8, also observed on the callback-read experiment. Submit driver with Visitor.visit(f) = f.(1), Visitor.run() = if is_atom(visit(\u0026Callback.value/1)), do: 11, else: 22, and main() = Visitor.run(). Submit Callback.value(x) = x separately. After the root returns 22, submit a second defmodule Callback at the same filename with value(x) = :changed. Retained root returns 22; a fresh compiler receiving only the second Callback returns 11. CodeMap::define allocates a new source owner on each submission even for the same filename. Establish the intended contract for duplicate module definitions, including diagnostics, before attributing this specifically to read subscriptions.",
+  "id": "fz-t93.43",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "Determine which named-module definition a retained callback should use after a second submission",
+  "type": "task",
+  "updated_at": "2026-12-01T01:31:58Z"
+}
