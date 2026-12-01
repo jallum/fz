@@ -19,7 +19,9 @@
 //! each handing the reference lane the address of its own slot. A map read, the
 //! tail a list ends in (`list_cell::emit_tail`) and a declared extern's
 //! `stored_value` result answer through it too, with no slot, since the runtime
-//! hands back the word and kind a container stores.
+//! hands back the word and kind a container stores. So does a closure capture
+//! (`CodegenFn::closure_capture_in_lane`), which holds a word and a kind byte
+//! as a field does and has no slot to name.
 
 use super::clif::{address_field, payload_field, word_at};
 use super::list_cell::ref_at_slot;

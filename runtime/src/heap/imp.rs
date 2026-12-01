@@ -20,12 +20,13 @@ use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
     MAP_HEADER_FIELD_SHIFT, MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
     STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
-    closure_addr_from_tagged, closure_capture_kind_slot, closure_capture_raw_slot, closure_capture_set,
-    closure_capture_value, closure_captured_field, closure_header_word, closure_header_write, heap_object_word,
-    lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word,
-    map_destination_state, map_entry, map_header_word, map_key, map_key_in_arrays, map_key_kind, map_keys_ptr,
-    map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind, map_values_ptr, share_bitstring,
-    share_struct, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id, struct_size_for_payload,
+    closure_addr_from_tagged, closure_capture_kind_slot, closure_capture_raw_kind, closure_capture_raw_slot,
+    closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word, closure_header_write,
+    heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_count,
+    map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key, map_key_in_arrays,
+    map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind,
+    map_values_ptr, share_bitstring, share_struct, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id,
+    struct_size_for_payload,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -121,6 +122,14 @@ fn terminator_tail_ref(tail: ListTail) -> Result<AnyValueRef, AnyValueRefError> 
         ListTail::Hole => panic!("list_tail_ref: the tail is a hole"),
         ListTail::Proper(_) => unreachable!("a proper tail is read in place"),
     }
+}
+
+/// The capture `idx` of the closure `closure` names, as the word and kind the
+/// closure stores for it.
+pub fn closure_capture_stored(closure: AnyValueRef, idx: usize) -> Result<Stored, AnyValueRefError> {
+    let addr = closure.closure_addr()?;
+    let (word, kind) = unsafe { closure_capture_raw_kind(addr as *const u8, idx) };
+    Ok(Stored::of_parts(word, kind))
 }
 
 pub fn closure_capture_ref(closure: AnyValueRef, idx: usize) -> Result<AnyValueRef, AnyValueRefError> {
@@ -1654,14 +1663,30 @@ impl Heap {
     }
 
     pub fn read_struct_field_ref(&self, obj: AnyValueRef, field_offset: u32) -> Result<AnyValueRef, AnyValueRefError> {
+        let kind_offset = self.struct_field_kind_offset(obj, field_offset)?;
+        self.read_struct_field_ref_at(obj, field_offset, kind_offset)
+    }
+
+    /// The field of the struct or tuple `obj` at byte `field_offset`, as the
+    /// word and kind the struct stores for it. No ref is built, so a number is
+    /// never named by its slot.
+    pub fn read_struct_field_stored(&self, obj: AnyValueRef, field_offset: u32) -> Result<Stored, AnyValueRefError> {
+        let kind_offset = self.struct_field_kind_offset(obj, field_offset)?;
+        let addr = obj.struct_addr()?;
+        let word = unsafe { read(struct_field_raw_slot(addr as *const u8, field_offset)) };
+        let kind = unsafe { read(struct_field_kind_slot(addr as *const u8, kind_offset)) };
+        Ok(Stored::of_parts(word, ValueKind::new(kind).expect("struct field kind")))
+    }
+
+    /// Where the kind byte of the field at `field_offset` lies in `obj`.
+    fn struct_field_kind_offset(&self, obj: AnyValueRef, field_offset: u32) -> Result<u32, AnyValueRefError> {
         let addr = obj.struct_addr()?;
         let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        let kind_offset = self
+        Ok(self
             .schemas
             .borrow()
             .get(schema_id)
-            .value_field_kind_offset(field_offset);
-        self.read_struct_field_ref_at(obj, field_offset, kind_offset)
+            .value_field_kind_offset(field_offset))
     }
 
     /// The field of `obj` whose raw word and kind byte the caller has located.

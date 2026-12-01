@@ -443,6 +443,70 @@ fn any_value_ref_struct_reads_scalar_and_heap_fields() {
     assert_eq!(h.read_struct_field_ref(obj_ref, 8).unwrap().list_addr(), Ok(child_addr));
 }
 
+/// Intent: a struct field is read as the word and kind the struct stores for
+/// it, whatever its kind, so a number is never named by the slot holding it.
+#[test]
+fn a_struct_field_is_read_as_its_stored_word_and_kind() {
+    let reg = fresh_registry();
+    let schema_id = reg.borrow_mut().register(Schema::tuple_of_arity(4));
+    let mut h = Heap::new(SIZE_TABLE[0], reg);
+    let child_bits = h.alloc_list_cons_slot(AnyValue::atom(1), EMPTY_LIST_BITS);
+    let child_addr = list_addr_from_tagged(child_bits).expect("child addr");
+    let fields = [
+        AnyValue::int(i64::MIN),
+        AnyValue::float(2.5),
+        AnyValue::atom(9),
+        AnyValue::heap_ptr(child_addr, ValueKind::LIST),
+    ];
+    let obj = h.alloc_struct(schema_id);
+    for (index, field) in fields.into_iter().enumerate() {
+        unsafe { h.write_field_slot(obj, (index * 8) as u32, field) };
+    }
+    let obj_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).expect("struct ref");
+
+    for (index, field) in fields.into_iter().enumerate() {
+        assert_eq!(
+            h.read_struct_field_stored(obj_ref, (index * 8) as u32),
+            Ok(Stored::of(field)),
+            "field {index}"
+        );
+    }
+}
+
+/// Intent: a closure capture is read as the word and kind the closure stores
+/// for it, whatever its kind.
+#[test]
+fn a_closure_capture_is_read_as_its_stored_word_and_kind() {
+    let reg = fresh_registry();
+    let mut h = Heap::new(SIZE_TABLE[0], reg);
+    let child_bits = h.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
+    let child_addr = map_addr_from_tagged(child_bits).expect("child addr");
+    let captures = [
+        AnyValue::int(-3),
+        AnyValue::float(0.5),
+        AnyValue::atom(7),
+        AnyValue::heap_ptr(child_addr, ValueKind::MAP),
+    ];
+    let closure_bits = h.alloc_closure(
+        crate::any_value::ClosureDenotationId::user(0),
+        0,
+        captures.len(),
+        0,
+        0xfeed,
+        &captures,
+    );
+    let closure_addr = closure_addr_from_tagged(closure_bits).expect("closure addr");
+    let closure_ref = AnyValueRef::from_heap_object(ValueKind::CLOSURE, closure_addr).expect("closure ref");
+
+    for (index, capture) in captures.into_iter().enumerate() {
+        assert_eq!(
+            closure_capture_stored(closure_ref, index),
+            Ok(Stored::of(capture)),
+            "capture {index}"
+        );
+    }
+}
+
 #[test]
 fn any_value_ref_closure_capture_reads_are_ported() {
     let reg = fresh_registry();
