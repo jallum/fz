@@ -398,7 +398,9 @@ Every other comparison stays the residue it was. The run-time test reads the
 property in place on all three paths: `Arity` is a `RuntimeTypePredicate` that
 admits callables of that argument count, and `MapSize` and `ByteSize` call the
 total runtime readers `fz_map_size_of` and `fz_bitstring_byte_size_of`, which
-answer -1 for a value of the wrong kind, so no size matches it.
+take the subject as its stored word and kind and answer -1 for a value of the
+wrong kind before any heap word is read, so no size matches it and asking a
+number boxes nothing.
 
 Reachability decides each question from the subject's type. `Arity(n)` has the
 type `arrow(none^n, any)` -- the functions of `n` arguments -- exactly, so a
@@ -723,8 +725,9 @@ extern is guard-callable. `Job::ReifyGuardDispatch` publishes the same
 `GuardDispatch(function)` fact for an extern, holding a `GuardExtern` built from
 the extern's settled wire, so a guard waits on the extern's `FunctionContract`.
 `GuardExtern::new` admits parameters of class `I64`, `F64`, `Any`, `StoredValue` or `BinaryCursor` and a return
-of `I64`, `F64`, `Any`, `Bool` or `Never`, either plain or `Checked` (an extern that
-declares `raises:`); any other class (a binary, a pair, a variadic extern) is
+of `I64`, `F64`, `Any`, `StoredValue`, `Bool` or `Never`, either plain or `Checked` (an extern that
+declares `raises:`; a `Checked` return is never `StoredValue`, whose two words leave no
+register for the failure flag); any other class (a binary, a pair, a variadic extern) is
 refused with `GuardExternClass` where the node is made, so no evaluator is handed
 a call it cannot carry. A `Checked` extern's failure is the guard's failure: the
 clause does not match and nothing is raised. The two evaluators each handle the

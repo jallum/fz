@@ -343,9 +343,11 @@ A runtime function that reads a binary is handed a proven one -- its extern's
 `binary`, `bitstring`, `binary_cursor` or `c_string` parameter, checked at the
 call, or a match read the compiler emits after a kind test -- and decodes it
 there. A function whose question is whether a value is a binary
-(`fz_pinned_binary_segment_size`, `fz_bitstring_byte_size_of`, the interpreter's
+(`fz_pinned_binary_segment_size`, the interpreter's
 `read_bitstring`, the debug renderer, failure text) makes one `is_bitstring_like`
-test and then calls `Bin::of_binary`. A binary's ref word is its heap object word
+test and then calls `Bin::of_binary`. `fz_bitstring_byte_size_of` and
+`fz_map_size_of` take the value as its word and kind, so they ask the kind
+first and read no heap word for a number. A binary's ref word is its heap object word
 (`AnyValueRef::from_heap_object` packs the kind and address, and `heap_object_word`
 returns that word), so a ref-word argument is decoded as it arrives. Map keys, which
 store a kind beside the word, decode through `Bin::of_stored`. `bit_len`, `ptr` and

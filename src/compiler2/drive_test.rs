@@ -9363,6 +9363,51 @@ fn dbg_of_counted_run(source: &str, run: impl FnOnce(&mut Compiler2<ConfiguredTe
     dbg.lines().join("\n")
 }
 
+/// A guard that calls a runtime extern declared `:: stored_value`, with every
+/// way a guard consumes the answer: compared with `==` and `<`, asked its type,
+/// and combined with `and`, `or` and `not`. The lists hold an integer, a float
+/// and an atom built at run time, so the head's kind is unknown to the guard.
+const GUARD_STORED_RESULT_SOURCE: &str = "extern \"C\" defp fz_list_head(any) :: stored_value\n\
+     defmodule P do\n\
+     \x20 def classify(l) when fz_list_head(l) == 7, do: :seven\n\
+     \x20 def classify(l) when is_float(fz_list_head(l)) and fz_list_head(l) < 2.0, do: :small_float\n\
+     \x20 def classify(l) when not is_integer(fz_list_head(l)) or fz_list_head(l) > 100, do: :other_kind\n\
+     \x20 def classify(_l), do: :integer\n\
+     end\n\
+     def main() do\n\
+     \x20 n = length(System.argv()) + 7\n\
+     \x20 before = System.alloc_stats()\n\
+     \x20 a = P.classify([n])\n\
+     \x20 b = P.classify([n * 0.1])\n\
+     \x20 c = P.classify([if(n > 0, do: :atom, else: :never)])\n\
+     \x20 d = P.classify([n + 1])\n\
+     \x20 e = P.classify([n + 1000])\n\
+     \x20 boxes = System.alloc_stats()[:scalar_box_allocs] - before[:scalar_box_allocs]\n\
+     \x20 dbg({a, b, c, d, e})\n\
+     \x20 dbg(boxes)\n\
+     end\n";
+
+/// A guard calling an extern that answers `stored_value` carries the answer as
+/// a word and a kind: natively, comparing it, asking its type and combining the
+/// results answer as Elixir does and allocate no scalar box.
+#[test]
+fn compiler2_native_a_guard_carries_a_stored_value_result_without_a_box() {
+    let counts = dbg_of_counted_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}\n0");
+}
+
+/// The interpreter's guard evaluator reads the same extern's answer as a word
+/// and a kind and allocates no scalar box.
+#[test]
+fn compiler2_interp_a_guard_carries_a_stored_value_result_without_a_box() {
+    let counts = dbg_of_counted_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}\n0");
+}
+
 /// A program that drops a resource, whose destructor reads the scalar box
 /// count when the exit sweep runs it: main reads the count first.
 const RESOURCE_DESTRUCTOR_SOURCE: &str = "extern \"C\" defp fz_resource_test_print_dtor(integer) :: nil\n\

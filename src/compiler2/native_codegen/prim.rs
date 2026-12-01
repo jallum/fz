@@ -1778,11 +1778,7 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
 /// Negation is PER-LANE. `ineg` on a float's bits is not negation of that
 /// float -- it is two's complement applied to an IEEE-754 encoding, which lands
 /// nowhere near the answer. For one operand the codegen
-/// value's repr IS the lane.
-///
-/// Before this, `-3.0` reached `as_raw_i64` and aborted with "cannot read raw
-/// i64 from non-integer value" on `run` and `build` while `interp` answered
-/// `-3.0` (fz-5xp.33). A negative float literal is not an exotic input.
+/// value's repr IS the lane. An operand that is proven neither is refused.
 fn lower_neg<M, T>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
@@ -1803,39 +1799,14 @@ where
         let xi = body.as_raw_i64(var_env, x.0);
         return Ok(LowerOut::RawI64(body.b.ins().ineg(xi)));
     }
-    // Neither lane is provable, so ask the value at runtime.
-    //
-    // An expression never gets here -- the front door rewrites `-x` to
-    // `Kernel.-/1`, whose typed clauses dispatch (fz-5xp.38). A GUARD
-    // does: it is lowered inside the dispatch plan rather than as a call, so
-    // `when -x > 0.0` on an operand the plan has not yet narrowed reached
-    // `as_raw_i64` and aborted in `fz_unbox_int` (fz-5xp.47).
-    let value = *var_env.get(&x.0).expect("neg operand");
-    let is_int = body.value_is_tag(value, ValueKind::INT);
-    let int_blk = body.b.create_block();
-    let float_blk = body.b.create_block();
-    let join_blk = body.b.create_block();
-    body.b.append_block_param(join_blk, types::I64);
-    let no_args: Vec<BlockArg> = Vec::new();
-    body.b.ins().brif(is_int, int_blk, &no_args, float_blk, &no_args);
-
-    body.b.switch_to_block(int_blk);
-    body.b.seal_block(int_blk);
-    let raw_int = body.value_raw_int_for_checked_branch(value);
-    let negated_int = body.b.ins().ineg(raw_int);
-    let boxed_int = body.box_int_for_any(negated_int);
-    body.b.ins().jump(join_blk, &[BlockArg::Value(boxed_int)]);
-
-    body.b.switch_to_block(float_blk);
-    body.b.seal_block(float_blk);
-    let raw_float = body.value_raw_float(value);
-    let negated_float = body.b.ins().fneg(raw_float);
-    let boxed_float = body.box_float_for_any(negated_float);
-    body.b.ins().jump(join_blk, &[BlockArg::Value(boxed_float)]);
-
-    body.b.switch_to_block(join_blk);
-    body.b.seal_block(join_blk);
-    Ok(LowerOut::ValueRef(body.b.block_params(join_blk)[0]))
+    // Every negation that reaches codegen has an operand the plan proved to be
+    // an integer or a float: `-x` on anything else is a call to `Kernel.-/1`,
+    // whose typed clauses dispatch, in a body (`source_sugar`) and in a guard
+    // (`guard_call_expr`) alike. An operand of unknown kind has no lane to
+    // negate, and answering it would take a box to join the two lanes.
+    Err(CodegenError::new(format!(
+        "negation of {x:?}, which is neither an integer nor a float: `-x` is a call to `Kernel.-/1` unless its operand is proven numeric"
+    )))
 }
 
 /// Same-kind typed fast path for a binop: when the typer proves both
