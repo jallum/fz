@@ -80,14 +80,14 @@ pub(crate) fn produce_materialized_executable_product(
         .unwrap_or_else(|| world.types_mut().none());
     let extern_wire = executable_facts.extern_wire().cloned();
     let pruned = executable_facts.pruned_body();
-    let body = pruned.body.clone();
+    let body = &pruned.body;
     let mut transport_positions = vec![TransportPosition::ExecutableReturn {
         executable: ExecutableSymbol::new(executable),
     }];
     transport_positions.extend(required_call_edge_transport_positions(
         executable,
         &executable_facts,
-        &body,
+        body,
     ));
     let position_layouts = match read_transport_layouts(world, context, transport_positions) {
         Ok(position_layouts) => position_layouts,
@@ -112,20 +112,20 @@ pub(crate) fn produce_materialized_executable_product(
         analysis,
         executable_facts.callsites(),
         executable_facts.callsite_needs(),
-        &body,
+        body,
         &pruned.original_entry_ids,
     ) else {
         return PullOutcome::Failed;
     };
     let call_edges = call_edges.expect("product materialization should have complete call edges after waits");
-    let retained_values = super::body::retained_value_ids(&body);
+    let retained_values = super::body::retained_value_ids(body);
     let value_types: ValueMap<Ty> = analysis
         .value_types
         .iter()
         .filter(|(value, _)| retained_values.contains(*value))
         .map(|(value, ty)| (value, *ty))
         .collect();
-    let effects = local_effects(&body, extern_wire.as_ref(), &call_edges);
+    let effects = local_effects(body, extern_wire.as_ref(), &call_edges);
     let struct_modules = reachable_struct_modules(world.types(), executable, return_ty, &value_types, &call_edges);
     let materialized = Rc::new(MaterializedExecutable {
         entry_dispatch: executable_facts.entry_dispatch().cloned(),
@@ -136,7 +136,7 @@ pub(crate) fn produce_materialized_executable_product(
         value_types,
         effects,
         struct_modules,
-        body,
+        body: body.clone(),
         extern_wire,
         call_edges,
     });
