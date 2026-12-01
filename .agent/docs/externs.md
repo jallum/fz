@@ -552,8 +552,7 @@ runtime writes nothing: compiled code places a continuation frame the same
 way, through the same `emit_closure`.
 
 A scalar box is placed the same way. `fz_box_int_for_any`,
-`fz_box_float_for_any` and `fz_box_opaque_for_any` (a reference's word; a pid
-is packed into its ref and has no box) are rows, and a call site asks
+`fz_box_float_for_any` are rows, and a call site asks
 `emit_box(body, symbol, args)`. `native_codegen/scalar_box.rs` places one
 16-byte slot, counted as a `ScalarBox`, stores the one payload word and answers
 the box's address under the value's kind; the slot's second word is padding the
@@ -618,8 +617,14 @@ target names its convention just as it does for an imported helper.
 I64       proven i64                       F64    proven f64
 I32       C `int`: the low 32 bits of an integer register, read as signed
 Bool      C `uint64_t`: false=0, true=any nonzero word (never an atom id or C _Bool)
-Opaque    a pid or a reference: one word in an integer register, held as a
-          value of its own kind (`ValueKind::PID` or `ValueKind::REF`)
+Opaque    a pid or a reference: one word in an integer register. A pid is
+          packed into its ref. A reference is the word of a stored pair with
+          the constant kind `ValueKind::REF`: a result is answered in its
+          destination's lane (`stored_out`, the one answerer of
+          `struct_field::answer`), and a parameter is the word of the
+          binding's `stored_parts`, read without building a ref. A call
+          whose argument is outside the declared `ref` is refused by the
+          extern's entry dispatch, so the parameter's kind is not read.
 Any       one opaque fz value word         Unit   maps to 0 on return
 Binary    under "C": *const u8 to the bytes, no NUL guarantee (caller passes
           length). Under "fz": the tagged value ref.

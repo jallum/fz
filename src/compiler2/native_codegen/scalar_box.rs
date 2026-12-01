@@ -15,7 +15,6 @@
 //! here.
 
 use super::place::emit_place;
-use super::recipe::constant_of;
 use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, types};
 use fz_runtime::any_value::ValueKind;
@@ -27,8 +26,6 @@ use fz_runtime::ir_runtime::fz_box_float_for_any;
 pub(crate) enum BoxLane {
     Int,
     Float,
-    /// A reference word. The call names its kind with a constant.
-    Opaque,
 }
 
 /// A scalar box is one 16-byte slot: the payload and a padding word.
@@ -39,7 +36,7 @@ const FLOAT_EXPONENT_MASK: i64 = 0x7ff0_0000_0000_0000;
 
 /// Place a box for the payload in `args` and answer its ref word. `args[0]` is
 /// the process, which `emit_place` reads from the pinned register; the payload
-/// follows, and an opaque box ends with its kind as a constant.
+/// follows.
 pub(super) fn emit_scalar_box<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     lane: BoxLane,
@@ -48,13 +45,6 @@ pub(super) fn emit_scalar_box<M: cranelift_module::Module>(
     match (lane, args) {
         (BoxLane::Int, &[_process, raw]) => place_box(body, raw, ValueKind::INT),
         (BoxLane::Float, &[_process, raw]) => emit_float_box(body, raw),
-        (BoxLane::Opaque, &[_process, raw, kind]) => {
-            let kind = constant_of(body.b, kind)
-                .and_then(|tag| ValueKind::new(u8::try_from(tag).ok()?))
-                .filter(|kind| kind.is_boxed_scalar())
-                .unwrap_or_else(|| panic!("an opaque box names a boxed scalar kind with a constant"));
-            place_box(body, raw, kind)
-        }
         _ => panic!("a {lane:?} box row got {} arguments", args.len()),
     }
 }

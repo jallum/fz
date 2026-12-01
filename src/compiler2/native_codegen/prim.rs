@@ -13,7 +13,7 @@ use super::construction::{
 };
 use super::list_cell;
 use super::map_literal::lower_make_map;
-use super::recipe::{Emitted, emit_box, emit_cell, emit_in_body, emit_slice};
+use super::recipe::{Emitted, emit_cell, emit_in_body, emit_slice};
 use super::repr::ExternLane;
 use super::runtime_test::{
     ConstructionTest, KindEvidence, RuntimeTestEmitter, emit_runtime_type_branch, emit_runtime_type_flag,
@@ -42,6 +42,7 @@ use fz_runtime::any_value::{
 use fz_runtime::bits::BINVIEW_BYTES_PTR_OFFSET;
 use fz_runtime::construction::FzBsField;
 use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
+use fz_runtime::ir_runtime::fz_share_list_spine;
 use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
@@ -49,7 +50,6 @@ use fz_runtime::ir_runtime::{
     fz_map_read, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const, fz_value_eq_raw_const,
     fz_value_eq_ref, fz_value_eq_widening_ref,
 };
-use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use fz_runtime::reuse_site::ReuseKind;
@@ -1122,10 +1122,7 @@ fn marshal_extern_arg<M: cranelift_module::Module>(
 ) -> Result<ir::Value, CodegenError> {
     Ok(match ty {
         ExternTy::I64 => body.as_raw_i64(var_env, var.0),
-        ExternTy::Opaque(kind) => {
-            let value_ref = body.tagged_var(var_env, var.0);
-            unbox_opaque_word(body, value_ref, kind)
-        }
+        ExternTy::Opaque(kind) => opaque_param(body, var_env, var, kind),
         // A C `int` parameter is the low half of the fz integer.
         ExternTy::I32 => {
             let word = body.as_raw_i64(var_env, var.0);
@@ -1160,48 +1157,55 @@ fn marshal_extern_arg<M: cranelift_module::Module>(
     })
 }
 
-/// A pid or reference word an extern returned, held as a value of its kind.
-fn box_extern_opaque_word<M: cranelift_module::Module>(
+/// A pid or reference word an extern returned. A pid is packed into a ref; a
+/// reference is its word with the constant reference kind, answered in its
+/// destination's lane.
+fn opaque_result<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
+    value_types: &HashMap<Var, Ty>,
+    dest_var: Var,
     raw: ir::Value,
     kind: ValueKind,
-) -> ir::Value {
-    let process = body.process_arg();
-    box_opaque_word(body, process, raw, kind)
+) -> LowerOut {
+    match kind {
+        ValueKind::PID => LowerOut::ValueRef(immediate_ref_word(body.b, raw, kind)),
+        ValueKind::REF => {
+            let kind = body.b.ins().iconst(types::I64, i64::from(kind.tag()));
+            stored_out(body, t, value_types, dest_var, [raw, kind])
+        }
+        other => unreachable!("an opaque extern lane is a pid or a reference, not {other:?}"),
+    }
 }
 
-/// The ref word of a pid or reference word. A pid is packed into the ref; a
-/// reference is boxed on the heap by the runtime.
-fn box_opaque_word<M: cranelift_module::Module>(
+/// The word a pid or reference parameter passes. A pid is read from its ref.
+/// A reference is the word of its stored pair: the entry dispatch of an extern
+/// admits only a value of the declared `ref` type, so its kind is the
+/// reference kind and is not read.
+fn opaque_param<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
-    process: ir::Value,
-    raw: ir::Value,
+    var_env: &HashMap<u32, CodegenValue>,
+    var: Var,
     kind: ValueKind,
 ) -> ir::Value {
-    if kind == ValueKind::PID {
-        return immediate_ref_word(body.b, raw, kind);
+    match kind {
+        ValueKind::PID => {
+            let value_ref = body.tagged_var(var_env, var.0);
+            address_field(body.b, value_ref)
+        }
+        ValueKind::REF => {
+            let [word, _kind] = stored_parts(body, binding_for_var(var_env, var.0));
+            word
+        }
+        other => unreachable!("an opaque extern lane is a pid or a reference, not {other:?}"),
     }
-    let kind = body.b.ins().iconst(types::I64, kind.tag() as i64);
-    emit_box(body, "fz_box_opaque_for_any", &[process, raw, kind])
 }
 
-/// The pid or reference word a ref word holds. A pid is read from the ref; a
-/// reference is read through its heap box by the runtime.
-fn unbox_opaque_word<M: cranelift_module::Module>(
+fn emit_variadic_extern_call<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
-    value_ref: ir::Value,
-    kind: ValueKind,
-) -> ir::Value {
-    if kind == ValueKind::PID {
-        return address_field(body.b, value_ref);
-    }
-    let kind = body.b.ins().iconst(types::I64, kind.tag() as i64);
-    runtime_call1!(body, fz_unbox_opaque, [value_ref, kind])
-}
-
-fn emit_variadic_extern_call<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
     env: &CodegenEnv<'_>,
+    value_types: &HashMap<Var, Ty>,
     var_env: &HashMap<u32, CodegenValue>,
     eid: ExternId,
     args: &[ExternArg],
@@ -1279,7 +1283,7 @@ fn emit_variadic_extern_call<M: cranelift_module::Module>(
     };
     match ret {
         ExternTy::I64 => Ok(LowerOut::RawI64(raw)),
-        ExternTy::Opaque(kind) => Ok(LowerOut::ValueRef(box_extern_opaque_word(body, raw, kind))),
+        ExternTy::Opaque(kind) => Ok(opaque_result(body, t, value_types, dest_var, raw, kind)),
         ExternTy::I32 => Ok(LowerOut::RawI64(body.b.ins().sextend(types::I64, raw))),
         ExternTy::Bool => Ok(LowerOut::Strict(decode_foreign_boolean_word(
             body,
@@ -1428,7 +1432,18 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::Extern(_, eid, args) => {
             let decl = env.module.extern_by_id(*eid);
             if decl.variadic {
-                return emit_variadic_extern_call(body, env, var_env, *eid, args, dest_var, block_id, stmt_idx);
+                return emit_variadic_extern_call(
+                    body,
+                    t,
+                    env,
+                    value_types,
+                    var_env,
+                    *eid,
+                    args,
+                    dest_var,
+                    block_id,
+                    stmt_idx,
+                );
             }
             lower_extern_generic(body, t, var_env, value_types, decl, eid, args, dest_var)
         }
@@ -2402,7 +2417,7 @@ fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
         // to an f64 that failed Cranelift verification.
         return Ok(match ret {
             ExternTy::I64 => LowerOut::RawI64(raw),
-            ExternTy::Opaque(kind) => LowerOut::ValueRef(box_extern_opaque_word(body, raw, kind)),
+            ExternTy::Opaque(kind) => opaque_result(body, t, value_types, dest_var, raw, kind),
             // A C `int` result fills only the low half of the return
             // register, so the fz integer is its sign extension. Reading the
             // whole register instead is what turned `open`'s -1 into
