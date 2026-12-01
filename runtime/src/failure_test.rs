@@ -913,3 +913,42 @@ fn a_main_process_ended_by_a_signal_reports_it_and_fails_whatever_the_reason() {
         );
     }
 }
+
+/// What `unquote(value)` of an invalid `value` raises, as the line an uncaught
+/// raise would print, together with the scalar boxes the raise allocated.
+fn unquote_raised(process: &mut Process, value: AnyValue) -> (String, u64) {
+    let boxes = |process: &Process| process.heap.node.alloc_stats().scalar_box.allocs;
+    let before = boxes(process);
+    let (_, exception) = delivered_by(process, value, |process, word, kind| {
+        fz_unquote_raise(process, word, kind)
+    });
+    let allocated = boxes(process) - before;
+    (error_line(process, exception), allocated)
+}
+
+/// Intent: `unquote` of a value that is not quoted code raises an
+/// `ArgumentError` worded as Elixir's, naming the value it was handed as a word
+/// and kind: a map, an integer and a float each print as themselves, and the
+/// number reaches the message without a scalar box.
+#[test]
+fn an_unquoted_invalid_value_raises_argument_error_naming_it_from_its_word_and_kind() {
+    with_observed_process(|process, _| {
+        declare_undefined_call_exceptions(process);
+        let map = map(process, &[("a", AnyValue::int(1))]);
+        let tail = "\nDid you forget to escape term using Macro.escape/1?";
+        for (value, shown) in [
+            (map, "%{a: 1}"),
+            (AnyValue::int(41), "41"),
+            (AnyValue::float(2.5), "2.5"),
+        ] {
+            let (line, boxes) = unquote_raised(process, value);
+            assert_eq!(
+                line,
+                format!("** (ArgumentError) tried to unquote invalid AST: {shown}{tail}")
+            );
+            if !matches!(value, AnyValue::HeapRef(_)) {
+                assert_eq!(boxes, 0, "{shown} reaches the message as a word");
+            }
+        }
+    });
+}

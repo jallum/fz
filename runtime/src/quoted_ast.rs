@@ -2,13 +2,13 @@
 //! code, as Elixir's `elixir_quote:shallow_valid_ast/1` does: the value is
 //! looked at one level deep, so a nested list is accepted without being read.
 
-use crate::any_value::{AnyValue, AnyValueRef, ValueKind, struct_schema_id};
+use crate::any_value::{AnyValue, ValueKind, struct_schema_id};
 use crate::heap::{Heap, SchemaIdentity, list_head_stored, list_tail_stored};
 
 /// Whether `value` may stand where `unquote(value)` is written: a proper list
 /// of valid elements, or a valid element.
-pub fn shallow_valid_ast(heap: &Heap, value: AnyValueRef) -> bool {
-    valid_ast(heap, AnyValue::from_ref(value).expect("shallow_valid_ast: a value"))
+pub fn shallow_valid_ast(heap: &Heap, value: AnyValue) -> bool {
+    valid_ast(heap, value)
 }
 
 fn valid_ast(heap: &Heap, value: AnyValue) -> bool {

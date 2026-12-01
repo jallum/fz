@@ -619,14 +619,15 @@ a node's metadata is always part of a constant.
   - splices `unquote(e)` by taking the next already-decoded splice in walk
     order and lowering it with the same `lower_expr` any other expression
     goes through, exactly as if `e` had been written at that position
-    directly, then tests it with the extern `fz_shallow_valid_ast`
+    directly, then tests it with the extern `fz_shallow_valid_ast(stored_value)`
     (`runtime/src/quoted_ast.rs`, a port of `elixir_quote.erl`'s
     `shallow_valid_ast`: a proper list, a pair, or a `{call, meta, args}` node,
     read one level deep, where a struct, a map and a reference are refused). An
     `If` on the answer keeps the value, and its false edge calls the extern
-    `fz_unquote_raise(value) :: none` (`runtime/src/failure.rs`), which raises
+    `fz_unquote_raise(stored_value) :: none` (`runtime/src/failure.rs`), which raises
     `ArgumentError` with Elixir's message, "tried to unquote invalid AST: ...
-    Did you forget to escape term using Macro.escape/1?". Both externs are
+    Did you forget to escape term using Macro.escape/1?". Both externs take the
+    value as a word and kind, so a number is checked unboxed. Both are
     private to `Kernel` and are referenced by `World::reference_function`, so a
     macro that unquotes analyses two externs and no wrapper function. The raise
     is declared `raises: ArgumentError`, which registers that struct for the

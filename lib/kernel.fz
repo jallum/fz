@@ -1023,9 +1023,9 @@ defmodule Kernel do
   # `unquote(value)` inside a quote is lowered to a test of `value` and, when
   # it is not quoted code, a raise of `ArgumentError`: Elixir's `quote` builds
   # a call of `:elixir_quote.unquote/1` that raises the same way.
-  extern "fz" defp fz_shallow_valid_ast(any) :: boolean
+  extern "fz" defp fz_shallow_valid_ast(stored_value) :: boolean
 
-  extern "fz" defp fz_unquote_raise(any) :: none, raises: ArgumentError
+  extern "fz" defp fz_unquote_raise(stored_value) :: none, raises: ArgumentError
 
   # Unary minus. Every binary operator is a typed clause family, so a
   # dynamically-typed operand dispatches; unary minus was lowered straight to

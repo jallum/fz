@@ -396,11 +396,16 @@ fn tuple_ref_word(process: &mut Process, elements: &[AnyValue]) -> u64 {
     process.heap.alloc_tuple(elements).ref_word().raw_word()
 }
 
-/// Whether `value` may be spliced into quoted code by `unquote`: 1 or 0.
-/// The test is `quoted_ast::shallow_valid_ast`.
+/// Whether the value spelled by `value_word` and `value_kind` may be spliced
+/// into quoted code by `unquote`: 1 or 0. The test is
+/// `quoted_ast::shallow_valid_ast`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_shallow_valid_ast(process: *mut Process, value_ref_word: u64) -> u64 {
-    let value = any_value_ref_from_word(value_ref_word, "fz_shallow_valid_ast value");
+pub extern "C" fn fz_shallow_valid_ast(process: *mut Process, value_word: u64, value_kind: u64) -> u64 {
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    }
+    .value("fz_shallow_valid_ast value");
     u64::from(crate::quoted_ast::shallow_valid_ast(
         &(unsafe { &*process }).heap,
         value,
