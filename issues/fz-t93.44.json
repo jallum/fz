@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T01:42:07Z",
+  "description": "Reproduced on baseline 324694dc8 and the experiment for fz-t93.42. In one source submit def value(x), do: x; def visit(f), do: f.(1); def main(), do: if is_atom(visit(\u0026value/1)), do: 11, else: 22. Use run_root_interp on main (returns 22). Submit a new top-level value/1 returning :changed, compare with a fresh compiler. The retained control, which also edits value/1 to map_size(1) after the atom, panics at jobs/backend.rs:327 inside run_root_interp. Scope includes identifying the first failing edit and checking its semantic answer, diagnostic and ABI. Reproducer and backtrace from the original run in /tmp/fz-callback-trial/backend-control.rs and red-backtrace.log.",
+  "id": "fz-t93.44",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "A retained callback edit can reach symbolic backend lowering with an incomplete ABI product",
+  "type": "bug",
+  "updated_at": "2026-12-01T01:42:07Z"
+}
