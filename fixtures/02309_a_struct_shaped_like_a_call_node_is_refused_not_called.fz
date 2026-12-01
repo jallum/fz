@@ -1,0 +1,20 @@
+#---
+# purpose: "A three-field struct holding an atom and two lists is refused, not run as the call it resembles"
+# expect: diagnostic
+# diagnostic.code: macro/invalid-quoted-expr
+#---
+defmodule Call do
+  defstruct [:head, :meta, :args]
+end
+
+defmodule Macros do
+  defmacro bad, do: %Call{head: :hd, meta: [], args: [[1]]}
+end
+
+defmodule Main do
+  require Macros
+
+  def main(), do: Macros.bad()
+end
+
+Main.main()

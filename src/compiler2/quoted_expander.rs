@@ -1415,9 +1415,7 @@ pub(crate) trait QuotedExpansionCtx {
             }
             for option in argument.list_iter() {
                 let option = option.map_err(|e| read_failed(self.telemetry(), e))?;
-                if option.root().tag() != ValueKind::STRUCT
-                    || option.tuple_arity().map_err(|e| read_failed(self.telemetry(), e))? != 2
-                {
+                if option.tuple_arity() != Some(2) {
                     continue;
                 }
                 let key = option.tuple_item(0).map_err(|e| read_failed(self.telemetry(), e))?;
@@ -1596,7 +1594,7 @@ pub(crate) trait QuotedExpansionCtx {
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let items = match cursor.root().tag() {
             ValueKind::LIST => cursor.list_items(),
-            ValueKind::STRUCT if cursor.tuple_arity().is_ok_and(|arity| arity == 2) => cursor.tuple_items(),
+            ValueKind::STRUCT if cursor.tuple_arity() == Some(2) => cursor.tuple_items(),
             _ => return Ok(ExpandedValue::Complete(cursor.root())),
         }
         .map_err(|error| emit_internal_surface_error(self.telemetry(), format!("quoted code read failed: {error}")))?;
@@ -2116,9 +2114,12 @@ pub(crate) trait QuotedExpansionCtx {
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let arity = cursor.tuple_arity().map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("quoted tuple expansion failed: {error}"))
-        })?;
+        let Some(arity) = cursor.tuple_arity() else {
+            return Err(emit_internal_surface_error(
+                self.telemetry(),
+                "quoted tuple expansion failed: the value is a struct, not a tuple".to_string(),
+            ));
+        };
         let mut expanded = Vec::with_capacity(arity);
         let mut changed = false;
         for index in 0..arity {
@@ -2768,13 +2769,10 @@ fn first_invalid_quoted_expr(
     if tag == ValueKind::LIST {
         return invalid_unless_readable(cursor.list_iter().collect());
     }
-    if tag != ValueKind::STRUCT {
-        return Ok(Some(cursor.clone()));
-    }
-    match cursor.tuple_arity()? {
-        2 => invalid_unless_readable(cursor.tuple_items()),
-        3 => first_invalid_call_node(cursor, sources),
-        _ if decode_token(cursor, sources).is_ok() => Ok(None),
+    match cursor.tuple_arity() {
+        Some(2) => invalid_unless_readable(cursor.tuple_items()),
+        Some(3) => first_invalid_call_node(cursor, sources),
+        Some(_) if decode_token(cursor, sources).is_ok() => Ok(None),
         _ => Ok(Some(cursor.clone())),
     }
 }

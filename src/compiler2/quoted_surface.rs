@@ -616,7 +616,9 @@ fn mentions_unquote(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
     let Some(node) = cursor.ast_node(sources)? else {
         return match cursor.root().tag() {
             ValueKind::LIST => mentions_unquote_among(cursor.list_iter(), sources),
-            ValueKind::STRUCT if cursor.tuple_arity()? == 2 => mentions_unquote_among(cursor.tuple_iter()?, sources),
+            ValueKind::STRUCT if cursor.tuple_arity() == Some(2) => {
+                mentions_unquote_among(cursor.tuple_iter()?, sources)
+            }
             _ => Ok(false),
         };
     };
@@ -1078,7 +1080,7 @@ fn parse_import_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<Im
     if let Some(options) = args.next().transpose()? {
         for entry in options.list_iter() {
             let entry = entry?;
-            if entry.tuple_arity()? != 2 {
+            if entry.tuple_arity() != Some(2) {
                 return Err(QuotedSourceError::new("expected keyword tuple"));
             }
             let value = entry.tuple_item(1)?;
@@ -1319,7 +1321,7 @@ fn parse_protocol_impl_form(
     let mut target = None;
     for entry in options.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             continue;
         }
         let key = entry.tuple_item(0)?;
@@ -1405,7 +1407,7 @@ fn parse_struct_field_default(
     span: Span,
     sources: &SourceMap,
 ) -> Result<Option<(String, LiteralTerm)>, QuotedSourceError> {
-    if field.tuple_arity()? != 2 {
+    if field.tuple_arity() != Some(2) {
         return Err(QuotedSourceError::new(
             "a defstruct field is an atom or a `name: default` entry",
         ));
@@ -1439,7 +1441,7 @@ fn name_arity_pairs(cursor: &QuotedSourceCursor) -> Result<Vec<(String, usize)>,
         .list_iter()
         .map(|pair| {
             let pair = pair?;
-            if pair.tuple_arity()? != 2 {
+            if pair.tuple_arity() != Some(2) {
                 return Err(QuotedSourceError::new("expected a `name: arity` pair"));
             }
             Ok((
@@ -1623,7 +1625,7 @@ fn parse_alias_keyword_args(
 ) -> Result<Option<String>, QuotedSourceError> {
     for entry in cursor.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             return Err(QuotedSourceError::new("expected alias keyword tuple"));
         }
         if entry.tuple_item(0)?.atom_name()? == "as" {
@@ -1658,7 +1660,7 @@ fn extract_do_body_list_root(
     };
     for entry in kwargs.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             return Err(QuotedSourceError::new("expected keyword tuple in quoted do body"));
         }
         if entry.tuple_item(0)?.atom_name()? == "do" {

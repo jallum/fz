@@ -193,3 +193,83 @@ fn a_value_that_is_not_quoted_syntax_is_found_where_it_sits_in_the_expression() 
         );
     }
 }
+
+#[test]
+fn a_struct_is_not_quoted_syntax_whatever_its_shape_or_where_it_sits() {
+    use crate::compiler2::source_test::named_struct;
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let sources = SourceMap::new();
+    let meta = QuotedSourceMetadata::default();
+    let int = |n| builder.int(n);
+    let pair_shaped = named_struct(&heap, "S", &[("a", int(1)), ("b", int(2))]);
+    let call_shaped = named_struct(
+        &heap,
+        "S3",
+        &[
+            ("a", builder.atom("hd")),
+            ("b", builder.empty_list()),
+            ("c", builder.list(&[builder.list(&[int(1)]).unwrap()]).unwrap()),
+        ],
+    );
+    let in_list = builder.list(&[pair_shaped]).unwrap();
+    let in_tuple = builder.tuple(&[builder.atom("ok"), pair_shaped]).unwrap();
+    let in_call = builder
+        .ast_node(builder.atom("f"), &meta, builder.list(&[int(0), pair_shaped]).unwrap())
+        .unwrap();
+
+    for (invalid, wanted) in [
+        (pair_shaped, pair_shaped),
+        (call_shaped, call_shaped),
+        (in_list, pair_shaped),
+        (in_tuple, pair_shaped),
+        (in_call, pair_shaped),
+    ] {
+        let root = builder.root(invalid).unwrap();
+        let found = first_invalid_quoted_expr(&root.cursor(), &sources)
+            .unwrap()
+            .expect("a struct is refused");
+        assert_eq!(found.root(), wanted, "the report names the struct");
+    }
+}
+
+#[test]
+fn a_define_call_may_carry_its_env_struct_while_every_other_struct_is_refused() {
+    use crate::compiler2::source_test::named_struct;
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let sources = SourceMap::new();
+    let meta = QuotedSourceMetadata::default();
+    let env = named_struct(&heap, "Env", &[("line", builder.int(1))]);
+    let callee = builder
+        .call_callee(
+            builder.atom("."),
+            &meta,
+            &[
+                builder.alias(&meta, &["Fz", "Compiler"]).unwrap(),
+                builder.atom("define"),
+            ],
+        )
+        .unwrap();
+    let define = |env| {
+        builder
+            .call_callee(callee, &meta, &[builder.atom("name"), env])
+            .unwrap()
+    };
+
+    let root = builder.root(define(env)).unwrap();
+    assert!(
+        first_invalid_quoted_expr(&root.cursor(), &sources).unwrap().is_none(),
+        "the env argument of Fz.Compiler.define is the compiler's own value"
+    );
+    let root = builder.root(define(builder.int(1))).unwrap();
+    assert!(first_invalid_quoted_expr(&root.cursor(), &sources).unwrap().is_none());
+    let other = builder
+        .call_callee(builder.atom("g"), &meta, &[builder.atom("name"), env])
+        .unwrap();
+    let root = builder.root(other).unwrap();
+    let found = first_invalid_quoted_expr(&root.cursor(), &sources)
+        .unwrap()
+        .expect("refused elsewhere");
+    assert_eq!(found.root(), env);
+}

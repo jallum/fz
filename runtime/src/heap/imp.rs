@@ -1691,6 +1691,17 @@ impl Heap {
         id
     }
 
+    /// The arity of a tuple, or `None` for any other value. Structs share the
+    /// STRUCT tag with tuples, and only a tuple schema carries an arity.
+    pub fn tuple_arity(&self, value: AnyValueRef) -> Option<usize> {
+        let addr = value.struct_addr().ok()?;
+        let schema_id = unsafe { struct_schema_id(addr as *const u8) };
+        match self.schemas.borrow().get(schema_id).identity {
+            super::schema::SchemaIdentity::Tuple(arity) => Some(arity),
+            _ => None,
+        }
+    }
+
     /// Borrow the SchemaRegistry handle. Used by render paths that need to
     /// know a struct's arity / field layout from its schema_id.
     pub fn schemas_registry(&self) -> Rc<RefCell<SchemaRegistry>> {

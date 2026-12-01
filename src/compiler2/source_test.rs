@@ -1,17 +1,45 @@
 use std::rc::Rc;
 
-use fz_runtime::any_value::{ValueKind, map_count, map_values_ptr};
+use fz_runtime::any_value::{AnyValueRef, ValueKind, map_count, map_values_ptr};
+use fz_runtime::heap::Schema;
 
 use super::source::{
     META_FROM_OPERATOR_KEY, META_SPAN_KEY, META_SPAN_LENGTH_KEY, META_SPAN_START_KEY, META_SPAN_VERSION_KEY,
+    any_value_from_ref,
 };
 use super::{
-    Horizon, QuotedSourceCursor, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot, parse_quoted_program,
+    Horizon, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot,
+    parse_quoted_program,
 };
 use crate::ast::Var;
 use crate::modules::runtime_library;
 use crate::source::{SourceVersion, Span};
 use crate::telemetry::ConfiguredTelemetry;
+
+/// A heap struct `%module{field: value, ..}` whose fields are `fields`: the
+/// STRUCT-tagged value a macro returns when it forgets to escape a struct.
+pub(super) fn named_struct(heap: &Rc<QuotedSourceHeap>, module: &str, fields: &[(&str, AnyValueRef)]) -> AnyValueRef {
+    heap.lend_process(|mut process| {
+        let schema = Schema::named_struct(
+            fz_runtime::module_name::ModuleName::from_segments(vec![module.into()]),
+            fields.iter().map(|(name, _)| name.to_string()),
+        );
+        let schema_id = process.heap.register_schema(schema);
+        let ptr = process.heap.alloc_struct(schema_id);
+        for (index, (_, value)) in fields.iter().enumerate() {
+            unsafe {
+                process.heap.write_field_slot(
+                    ptr,
+                    (index * 8) as u32,
+                    any_value_from_ref(*value).expect("field value"),
+                )
+            };
+        }
+        let value = AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).expect("struct value");
+        (process, Ok::<_, QuotedSourceError>(value))
+    })
+    .expect("struct allocated")
+}
 
 /// Every atom name and UTF-8 binary payload reachable in a quoted graph, in
 /// traversal order. Tests use this to assert a parse carried specific forms
@@ -611,7 +639,7 @@ fn list_and_tuple_iterators_read_the_items_the_vec_accessors_collect() {
         ints(streamed_tuple),
         ints(tuple.cursor().tuple_items().expect("tuple_items"))
     );
-    assert_eq!(tuple.cursor().tuple_arity().expect("arity"), 5);
+    assert_eq!(tuple.cursor().tuple_arity(), Some(5));
     assert_eq!(
         list.cursor().list_len().expect("list_len"),
         list.cursor().list_items().expect("list_items").len()
@@ -870,4 +898,23 @@ fn a_call_is_imported_from_the_module_listing_its_arity_when_context_is_present(
 fn imports_without_a_context_name_no_import() {
     assert_eq!(import_meta(&[("imports", true)]).imported_from(1).unwrap(), None);
     assert_eq!(import_meta(&[("context", true)]).imported_from(1).unwrap(), None);
+}
+
+#[test]
+fn a_struct_is_not_a_tuple_to_the_cursor_though_both_carry_the_struct_tag() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let two_fields = named_struct(&heap, "S", &[("a", builder.int(1)), ("b", builder.int(2))]);
+    let tuple = builder.tuple(&[builder.int(1), builder.int(2)]).unwrap();
+    let list = builder.list(&[builder.int(1)]).unwrap();
+
+    assert_eq!(two_fields.tag(), tuple.tag(), "the two share one heap tag");
+    assert_eq!(heap.cursor(tuple).tuple_arity(), Some(2));
+    assert_eq!(heap.cursor(two_fields).tuple_arity(), None);
+    assert_eq!(
+        heap.cursor(list).tuple_arity(),
+        None,
+        "a value that is no heap struct is no tuple"
+    );
+    assert!(heap.cursor(two_fields).tuple_items().is_err());
 }

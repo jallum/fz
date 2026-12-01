@@ -1,0 +1,20 @@
+#---
+# purpose: "A struct nested in a tuple a macro returns is refused, though a pair of two integers would be valid"
+# expect: diagnostic
+# diagnostic.code: macro/invalid-quoted-expr
+#---
+defmodule Point do
+  defstruct [:x, :y]
+end
+
+defmodule Macros do
+  defmacro bad, do: {:ok, %Point{x: 1, y: 2}}
+end
+
+defmodule Main do
+  require Macros
+
+  def main(), do: Macros.bad()
+end
+
+Main.main()
