@@ -131,6 +131,12 @@ literal is two clauses rather than 2^n; every map literal carries the
 struct-exclusion negative, so a union of n map literals negates this way.
 `dnf_union` drops duplicate clauses and `dnf_neg` skips duplicate factors.
 
+The structural difference in `kernel/dnf.rs` intersects the left clauses with the
+negation of the right. Negation constructs each clause from single literals and
+removes repeated factors as it goes. When the left factor list is empty, the
+product can copy the complement factors directly. Raw
+intersection also accepts repeated factors within its right operand.
+
 The persistence boundary (`Types::intern`) canonicalizes every descriptor
 entering the interner.
 

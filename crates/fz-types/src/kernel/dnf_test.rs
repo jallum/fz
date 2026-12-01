@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 
 fn clause(pos: &[u8], neg: &[u8]) -> Conj<u8> {
     Conj {
@@ -93,4 +94,56 @@ fn the_negation_of_a_union_of_clauses_sharing_one_negative_is_two_clauses() {
     const EXCLUSION: u8 = 200;
     let members: Vec<Conj<u8>> = (0..12).map(|i| clause(&[i], &[EXCLUSION])).collect();
     assert_eq!(dnf_neg(&members).len(), 2);
+}
+
+#[derive(Clone)]
+struct CountedLiteral<'a>(usize, &'a Cell<usize>);
+
+impl PartialEq for CountedLiteral<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.1.set(self.1.get() + 1);
+        self.0 == other.0
+    }
+}
+
+#[test]
+fn subtracting_single_literals_from_top_only_pays_for_negation() {
+    let comparisons = Cell::new(0);
+    let literals: Vec<_> = (0..32).map(|i| Conj::pos_of(CountedLiteral(i, &comparisons))).collect();
+    let complement = dnf_neg(&literals);
+    let negation_cost = comparisons.replace(0);
+    let difference = dnf_diff(&[Conj::top()], &literals);
+    assert_eq!(
+        comparisons.get(),
+        negation_cost,
+        "subtracting from top already has its complete answer"
+    );
+    assert!(difference == complement);
+}
+
+#[test]
+fn subtracting_many_alternatives_checks_the_complement_against_only_the_left_factors() {
+    let cost = |n| {
+        let comparisons = Cell::new(0);
+        let side = |offset| {
+            (offset..offset + n)
+                .map(|i| Conj::pos_of(CountedLiteral(i, &comparisons)))
+                .collect::<Vec<_>>()
+        };
+        let result = dnf_diff(&side(0), &side(n / 2));
+        assert_eq!(result.len(), n / 2);
+        comparisons.get()
+    };
+    assert!(
+        cost(64) <= 5 * cost(32),
+        "doubling two half-overlapping unions should fit quadratic work"
+    );
+}
+
+#[test]
+fn subtraction_preserves_literal_order_and_raw_intersection_deduplicates_the_right() {
+    let a = [clause(&[3, 1, 3], &[4]), clause(&[], &[1, 1])];
+    let b = [clause(&[2, 2], &[3]), clause(&[4], &[]), clause(&[], &[2, 2])];
+    assert_eq!(dnf_diff(&a, &b), dnf_intersect(&a, &dnf_neg(&b)));
+    assert_eq!(dnf_intersect(&[Conj::top()], &b[..1]), vec![clause(&[2], &[3])]);
 }
