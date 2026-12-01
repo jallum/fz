@@ -1,0 +1,4 @@
+GROUP epoch calls=149086 distinct=9473 mixed=154
+GROUP epoch_no_open_question calls=24892 distinct=1076 mixed=0
+GROUP nonrecursive calls=33838 distinct=428 mixed=0
+CUTS elem=148541 head=545 distinct=2436 identical=1095 mixed_answers=55 top1=4351 top10=30273
