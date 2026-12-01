@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-01T01:38:22Z",
-  "description": "On develop, recursive_operation interns type_var upfront for every recursive union, intersection and mapper, and later reconstructs the name from the descriptor via single_var. The reduced strict-containment join still performs one normalization when the result is already known; that normalization is its unused binder. Done when: a recursive operation that finishes without recursion makes zero arena insertions and zero normalizations; nested, reentered and pending equations still solve; fixture 01972 cycles and live bytes are measured on the bench, independent of #1256 (first isolated PR is directly on develop). Duplicate search: no open or closed ticket covers binder lifetime (fz-naf.9, fz-naf.10.x and fz-9zq.61 cover structural identity, tuple widening and recursive-family merge; fz-348 is closure binders in the compiler, unrelated). Owner: Codex Types. Proposed via file channel 1796089091-Codex-Types-propose.",
+  "description": "On develop, recursive_operation interns type_var upfront for every recursive union, intersection and mapper, and later reconstructs the name from the descriptor via single_var. The reduced strict-containment join still performs one normalization when the result is already known; that normalization is its unused binder. Done when: a recursive operation that finishes without recursion makes zero arena insertions and zero normalizations; nested, reentered and pending equations still solve; fixture 01972 cycles and live bytes are measured on the bench, independent of #1256 (first isolated PR is directly on develop). Duplicate search: no open or closed ticket covers binder lifetime (fz-naf.9, fz-naf.10.x and fz-9zq.61 cover structural identity, tuple widening and recursive-family merge; fz-348 is closure binders in the compiler, unrelated). Owner: Codex Types. Proposed via file channel 1796089091-Codex-Types-propose.\n\nDraft PR #1258 on develop bb6feb149. RED one spurious arena insertion for intersect(tree, any); GREEN zero insertions and normalizations. 01972 had 7026 open operations, 378 reentries (317 names), and 414 equation binders. 6612 binder names had no type-level use. Arena length 10825 -\u003e 4213, both printed expected bytes. Diagnostic patch/logs attached. Dedicated cycles/live bytes pending: bench host unreachable, coordinator HOLD. No pin moves.",
   "id": "fz-naf.10.5",
   "labels": [],
   "parent": "fz-naf.10",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "A recursive operation reserves its binder name and interns a type variable only when it recurs",
   "type": "task",
-  "updated_at": "2026-12-01T01:38:37Z"
+  "updated_at": "2026-12-01T01:46:14Z"
 }
