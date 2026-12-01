@@ -1345,10 +1345,10 @@ fn an_update_of_an_old_unshared_struct_copies_and_the_next_minor_collection_keep
     );
     let mut roots = [AnyValueRef::from_raw_word(updated).expect("copy ref")];
     process.collect_stats(&mut roots);
-    let field = process.heap.read_struct_field_ref(roots[0], 0).expect("field");
+    let field = process.heap.read_struct_field_stored(roots[0], 0).expect("field");
     assert_eq!(
-        list_head_ref(field).and_then(|head| head.load_int()),
-        Ok(9),
+        list_head_stored(field.heap_ref()).map(|head| head.value("head")),
+        Ok(AnyValue::int(9)),
         "the stored list survived the minor collection"
     );
 }
@@ -1602,8 +1602,10 @@ fn list_of_binaries(mut word: u64) -> Vec<Vec<u8>> {
         if list.is_empty_list() {
             return out;
         }
-        out.push(binary_bytes(list_head_ref(list).expect("head").raw_word()));
-        word = list_tail_ref(list).expect("tail").raw_word();
+        out.push(binary_bytes(
+            list_head_stored(list).expect("head").heap_ref().raw_word(),
+        ));
+        word = list_tail_stored(list).expect("tail").heap_ref().raw_word();
     }
 }
 

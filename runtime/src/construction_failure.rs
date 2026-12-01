@@ -17,7 +17,7 @@ use crate::any_value::debug::render_value;
 use crate::any_value::{AnyValue, AnyValueRef};
 use crate::bits::{Bin, is_bitstring_like};
 use crate::bitstr::BitType;
-use crate::heap::{list_head_ref, list_tail_ref};
+use crate::heap::{list_head_stored, list_tail_stored};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::process::Process;
 
@@ -224,9 +224,11 @@ pub extern "C" fn fz_construction_failure_message(process: *mut Process, segment
     let mut passed_segments = Vec::new();
     let mut list = AnyValueRef::from_raw_word(segments_ref).expect("fz_construction_failure_message: a list ref");
     while !list.is_empty_list() {
-        let head = list_head_ref(list).expect("fz_construction_failure_message: a list head");
-        passed_segments.push(passed(process, head.raw_word()));
-        list = list_tail_ref(list).expect("fz_construction_failure_message: a list tail");
+        let head = list_head_stored(list).expect("fz_construction_failure_message: a list head");
+        passed_segments.push(passed(process, head.heap_ref().raw_word()));
+        list = list_tail_stored(list)
+            .expect("fz_construction_failure_message: a list tail")
+            .heap_ref();
     }
     let segments: Vec<Segment> = passed_segments.iter().map(|passed| passed.segment).collect();
     let (index, breach) = first_breach(&segments)

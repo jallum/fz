@@ -28,7 +28,6 @@ use crate::any_value::{
     struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_map_keys_of_header,
     struct_schema_id, struct_size_for_payload,
 };
-use crate::heap::map_slot_refs;
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::ptr::{read, write};
 
@@ -545,24 +544,12 @@ impl Heap {
         self.flat_find(addr, key).map(|slot| (addr, slot))
     }
 
-    /// The value under `key`, or `None` when the map lacks it.
-    pub fn map_view_get(&mut self, layout: MapLayout, key: AnyValue) -> Option<AnyValueRef> {
-        match layout {
-            MapLayout::Entries(addr) | MapLayout::Trie(addr) => self
-                .find(addr, key)
-                .map(|(node, slot)| unsafe { map_slot_refs(node, slot).1 }),
-            MapLayout::Struct { object, schema_id } => {
-                let hit = self.locate_struct_key(schema_id, key)?;
-                Some(self.struct_key_value_ref(object, hit.slot))
-            }
-        }
-    }
-
-    /// The value `map`, a map, binds to `key`, as a ref.
+    /// The value `map`, a map, binds to `key`.
     #[cfg(test)]
-    pub fn read_map_value(&mut self, map: AnyValueRef, key: AnyValue) -> Option<AnyValueRef> {
+    pub fn read_map_value(&self, map: AnyValueRef, key: AnyValue) -> Option<AnyValue> {
         let layout = self.expect_map_layout(map, "map read");
-        self.map_view_get(layout, key)
+        self.map_view_read(layout, Stored::of(key))
+            .map(|stored| stored.value("read_map_value"))
     }
 
     /// The value under `key`, as the word and kind its container stores, or
@@ -703,15 +690,6 @@ impl Heap {
             KeySlot::Field(field) => self.read_field_slot_at(addr, field.offset, field.kind_offset),
         };
         (reading.key_atom(index), value)
-    }
-
-    fn struct_key_value_ref(&mut self, object: AnyValueRef, slot: KeySlot) -> AnyValueRef {
-        match slot {
-            KeySlot::Module(module) => self.box_any_value_ref(module),
-            KeySlot::Field(field) => self
-                .read_struct_field_ref_at(object, field.offset, field.kind_offset)
-                .expect("struct field ref"),
-        }
     }
 
     /// A copy of the struct at `addr`, whose slots `layout` places, with the field at `offset` replaced by `value`.

@@ -112,7 +112,7 @@ fn map_freeze_keeps_one_allocation_and_gc_preserves_structural_lookup() {
     let fresh = heap.alloc_list_cons_slot(AnyValue::int(7), EMPTY_LIST);
     let map = roots[0];
     assert_eq!(unsafe { map_count(map.map_addr().unwrap()) }, 2);
-    assert_eq!(heap.read_map_value(map, heap_root(fresh)).unwrap().load_int(), Ok(3));
+    assert_eq!(heap.read_map_value(map, heap_root(fresh)), Some(AnyValue::int(3)));
     let before = heap.node.alloc_stats();
     assert_eq!(heap.map_view_delete(map, AnyValue::int(99)), map);
     assert_eq!(
@@ -182,7 +182,7 @@ fn map_publication_collapses_independently_allocated_structural_keys_last_wins()
         1,
         "one strict structural key must occupy one entry"
     );
-    assert_eq!(heap.read_map_value(slots, keys[2]).unwrap().load_int(), Ok(20));
+    assert_eq!(heap.read_map_value(slots, keys[2]), Some(AnyValue::int(20)));
 
     let first = AnyValueRef::from_heap_object(ValueKind::STRUCT, keys[0].raw() as *const u8).unwrap();
     let second = AnyValueRef::from_heap_object(ValueKind::STRUCT, keys[1].raw() as *const u8).unwrap();
@@ -201,7 +201,7 @@ fn map_publication_collapses_independently_allocated_structural_keys_last_wins()
         ])
         .unwrap();
     assert_eq!(unsafe { map_count(refs.map_addr().unwrap()) }, 1);
-    assert_eq!(heap.read_map_value(refs, keys[2]).unwrap().load_int(), Ok(20));
+    assert_eq!(heap.read_map_value(refs, keys[2]), Some(AnyValue::int(20)));
 }
 
 #[test]
@@ -417,12 +417,12 @@ fn any_value_ref_map_lookup_reads_scalar_and_heap_values() {
     let map_addr = map_addr_from_tagged(map_bits).expect("map addr");
     let map_ref = AnyValueRef::from_heap_object(ValueKind::MAP, map_addr).expect("map ref");
     let scalar = h.read_map_value(map_ref, AnyValue::int(1)).expect("present int key");
-    assert_eq!(scalar.load_int(), Ok(10));
+    assert_eq!(scalar, AnyValue::int(10));
 
     let heap_value = h
         .read_map_value(map_ref, AnyValue::atom(key_atom))
         .expect("present atom key");
-    assert_eq!(heap_value.list_addr(), Ok(child_addr));
+    assert_eq!(heap_value.heap_addr(), Some(child_addr));
 
     assert_eq!(h.read_map_value(map_ref, AnyValue::atom(missing_atom)), None);
 }
@@ -590,10 +590,7 @@ fn any_value_ref_map_construction_and_put_write_scalar_and_heap_values() {
             AnyValueRef::from_scalar_slot(ValueKind::INT, &int_any_value).expect("int value"),
         )])
         .expect("map ref");
-    assert_eq!(
-        h.read_map_value(map_ref, AnyValue::int(1)).expect("int key").load_int(),
-        Ok(10)
-    );
+    assert_eq!(h.read_map_value(map_ref, AnyValue::int(1)), Some(AnyValue::int(10)));
 
     let map_ref = h.map_put_slot(
         map_ref,
@@ -603,15 +600,12 @@ fn any_value_ref_map_construction_and_put_write_scalar_and_heap_values() {
     assert_eq!(
         h.read_map_value(map_ref, AnyValue::atom(key_atom))
             .expect("atom key")
-            .list_addr(),
-        Ok(child_addr)
+            .heap_addr(),
+        Some(child_addr)
     );
 
     let map_ref = h.map_put_slot(map_ref, AnyValue::int(1), AnyValue::int(11));
-    assert_eq!(
-        h.read_map_value(map_ref, AnyValue::int(1)).expect("int key").load_int(),
-        Ok(11)
-    );
+    assert_eq!(h.read_map_value(map_ref, AnyValue::int(1)), Some(AnyValue::int(11)));
 }
 
 #[test]
@@ -728,9 +722,9 @@ fn any_value_ref_heap_writes_are_traced_by_gc() {
     let moved_map_value = h
         .read_map_value(moved_map_ref, AnyValue::from_ref(key_ref).unwrap())
         .expect("map value")
-        .list_addr();
+        .heap_addr();
 
-    let moved_struct_field = h.read_struct_field_ref(moved_struct_ref, 0).unwrap().list_addr();
+    let moved_struct_field = h.read_struct_field_ref(moved_struct_ref, 0).unwrap().list_addr().ok();
 
     let moved_closure_capture = h.read_closure_capture_ref(moved_closure_ref, 0).unwrap().map_addr();
 
@@ -3400,7 +3394,10 @@ fn a_map_holding_a_literal_closure_and_a_literal_struct_survives_a_collection_wi
 
     let moved = roots[0].map_addr().expect("moved map");
     assert!(h.contains_heap_addr(moved), "the map itself was forwarded");
-    let mut held = |key: u32| h.read_map_value(roots[0], AnyValue::atom(key)).expect("entry");
+    let held = |key: u32| match h.read_map_value(roots[0], AnyValue::atom(key)) {
+        Some(AnyValue::HeapRef(held)) => held,
+        other => panic!("the map holds a heap value under the key, found {other:?}"),
+    };
     assert!(held(k1).is_literal());
     assert_eq!(
         held(k1).closure_addr(),
@@ -3655,7 +3652,7 @@ fn an_atom_read_from_a_map_key_or_value_is_the_atom_stored() {
     assert_eq!(value, AnyValueRef::atom(value_atom));
     assert_eq!(
         h.read_map_value(map, AnyValue::atom(key_atom)),
-        Some(AnyValueRef::atom(value_atom))
+        Some(AnyValue::atom(value_atom))
     );
 }
 
@@ -3782,7 +3779,7 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
     let map_bits = h.alloc_map_slots(&[(AnyValue::atom(key), pid_value)]);
     let map = AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(map_bits).expect("map addr"))
         .expect("map ref");
-    assert_eq!(h.read_map_value(map, AnyValue::atom(key)), Some(pid));
+    assert_eq!(h.read_map_value(map, AnyValue::atom(key)), Some(pid_value));
 
     let struct_addr = h.alloc_struct(schema);
     let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr).expect("struct ref");

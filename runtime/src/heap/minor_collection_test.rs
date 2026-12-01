@@ -1156,7 +1156,10 @@ impl OpenField {
         match self.layout {
             Layout::ListTail => list_tail_ref(container).unwrap(),
             Layout::StructField(_) => heap.read_struct_field_ref(container, 8).unwrap(),
-            Layout::MapValue(_) => heap.read_map_value(container, AnyValue::int(1)).unwrap(),
+            Layout::MapValue(_) => match heap.read_map_value(container, AnyValue::int(1)) {
+                Some(AnyValue::HeapRef(held)) => held,
+                other => panic!("the map holds a heap value under 1, found {other:?}"),
+            },
         }
     }
 }
@@ -1488,10 +1491,7 @@ fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
     let flat_tuple = roots[0].addr();
     assert_eq!(heap.read_field_slot(flat_tuple, 0), AnyValue::int(1));
     assert_eq!(heap.read_field_slot(flat_tuple, 8), AnyValue::int(2));
-    assert_eq!(
-        heap.read_map_value(roots[1], AnyValue::int(1)).unwrap().load_int(),
-        Ok(10)
-    );
+    assert_eq!(heap.read_map_value(roots[1], AnyValue::int(1)), Some(AnyValue::int(10)));
     let held = heap.read_struct_field_ref(roots[2], 8).expect("held list");
     assert_eq!(heads(held), vec![7], "the holder names the cell's copy");
 }
