@@ -164,6 +164,15 @@ its negatives leave every field unconstrained, so the field is `any`. For
 example, the union of `tuple() \ {:a, any}` and `{:a, :a}` still admits
 `{:b, :c}`.
 
+A recursive union can sometimes skip tuple normalization entirely. Joining
+`{:ok, tree}` and `{atom, tree}` for a recursive `tree` returns the second
+operand's existing handle. The kernel checks for strict containment when the
+combined tuple axis has multiple alternatives and differs from both inputs.
+Both operands must be settled, and a recursive cluster must have finished
+installing its descriptors. If both operands contain each other, ordinary
+normalization selects the handle. Two equivalent tuples can carry different
+callable capture cases, and the compiler uses those cases during transport.
+
 First the TUPLE NORMALIZER (`crates/fz-types/src/kernel/axis.rs`), the tuple axis's own normal form
 and the one rule that reaches a different CARVING of one type. Per clause
 first: a ground difference whose cover differs in exactly one coordinate is
