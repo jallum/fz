@@ -1894,7 +1894,7 @@ fn raw_scalar_vs_dynamic(
     dyn_side: Var,
 ) -> Option<(ValueKind, ir::Value, Var)> {
     let (kind, raw) = raw_scalar(var_env, raw_side)?;
-    if binding_for_var(var_env, dyn_side.0).repr() != ArgRepr::ValueRef {
+    if binding_for_var(var_env, dyn_side.0).repr() != ArgRepr::ValueRef || raw_scalar(var_env, dyn_side).is_some() {
         return None;
     }
     Some((kind, raw, dyn_side))
