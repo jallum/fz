@@ -64,9 +64,7 @@ fn render(value: &QuotedSourceCursor) -> String {
 fn env_field(world: &World, scope: ScopeSnapshot, context: ExpansionContext, site: &CallSite, field: &str) -> String {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let env = builder
-        .root(world.project_env_value(&builder, scope, context, site).unwrap())
-        .unwrap();
+    let env = builder.root(world.project_env_value(&builder, scope, context, site));
     render(
         &env.cursor()
             .map_value(field)

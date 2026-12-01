@@ -168,7 +168,7 @@ impl FunctionForm {
         let mut items = self.clause_items()?;
         items.extend(later.clause_items()?);
         Ok(FunctionForm {
-            source: self.source.interned_list_subroot(&items)?,
+            source: self.source.interned_list_subroot(&items),
             ..self.clone()
         })
     }
@@ -461,7 +461,7 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
                 let mut item_roots = std::mem::take(&mut pending_function_attrs);
                 item_roots.push(quoted_item.root());
-                let grouped = source.interned_list_subroot(&item_roots)?;
+                let grouped = source.interned_list_subroot(&item_roots);
                 forms.push(build_form(grouped, sources)?);
             }
             _ => {
@@ -549,7 +549,7 @@ fn flush_function_groups(
 ) -> Result<(), QuotedSourceError> {
     for key in order.drain(..) {
         if let Some(group) = groups.remove(&key) {
-            let grouped = source.interned_list_subroot(&group.item_roots)?;
+            let grouped = source.interned_list_subroot(&group.item_roots);
             forms.push(build_form(grouped, sources)?);
         }
     }
@@ -599,7 +599,7 @@ fn build_fragment_form(
                 span: Some(span),
                 ..QuotedSourceMetadata::default()
             };
-            source.subroot(builder.call("__block__", &meta, items)?)
+            source.subroot(builder.call("__block__", &meta, items))
         }
     };
     Ok(FragmentForm {

@@ -5469,9 +5469,9 @@ fn a_macro_returning_a_bare_number_places_no_box_on_the_source_heap() {
 
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let caller = builder.map(&[]).expect("caller env map");
-    let carrier_root = builder.list(&[caller]).expect("carrier source root");
-    let carrier = builder.root(carrier_root).expect("carrier source");
+    let caller = builder.map(&[]);
+    let carrier_root = builder.list(&[caller]);
+    let carrier = builder.root(carrier_root);
 
     for (name, expected_kind) in [("five", ValueKind::INT), ("half", ValueKind::FLOAT)] {
         let macro_id = function_id(&functions, name, 0);
@@ -5514,9 +5514,9 @@ fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let arg = builder.int(41);
-    let caller = builder.map(&[]).expect("caller env map");
-    let carrier_root = builder.list(&[caller, arg]).expect("carrier source root");
-    let carrier = builder.root(carrier_root).expect("carrier source");
+    let caller = builder.map(&[]);
+    let carrier_root = builder.list(&[caller, arg]);
+    let carrier = builder.root(carrier_root);
 
     let expanded = compiler
         .run_macro_on_source(inc, &carrier, caller, &[arg])
@@ -5566,20 +5566,14 @@ fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
     );
 
     let forward_define = function_id(&functions, "forward_define", 1);
-    let forwarded_source = builder
-        .call(
-            "def",
-            &QuotedSourceMetadata::default(),
-            &[
-                builder
-                    .call("answer", &QuotedSourceMetadata::default(), &[])
-                    .expect("head"),
-                builder
-                    .list(&[builder.keyword("do", builder.int(42)).expect("do keyword")])
-                    .expect("kw list"),
-            ],
-        )
-        .expect("forwarded function source");
+    let forwarded_source = builder.call(
+        "def",
+        &QuotedSourceMetadata::default(),
+        &[
+            builder.call("answer", &QuotedSourceMetadata::default(), &[]),
+            builder.list(&[builder.keyword("do", builder.int(42))]),
+        ],
+    );
     let forwarded = compiler
         .run_macro_on_source(forward_define, &carrier, caller, &[forwarded_source])
         .expect("macro should return a quoted compiler-service call")
@@ -5630,10 +5624,9 @@ def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
     let long_doc_source = parse_quoted_program(&source_map.borrow(), long_doc_version, compiler.telemetry())
         .expect("long-doc quoted parse");
     let long_doc_items = long_doc_source.cursor().list_items().expect("long-doc items");
-    let long_doc_group = long_doc_source
-        .interned_list_subroot(&long_doc_items.iter().map(|item| item.root()).collect::<Vec<_>>())
-        .expect("long-doc grouped function root");
-    let long_doc_caller = long_doc_group.builder().map(&[]).expect("long-doc caller env map");
+    let long_doc_group =
+        long_doc_source.interned_list_subroot(&long_doc_items.iter().map(|item| item.root()).collect::<Vec<_>>());
+    let long_doc_caller = long_doc_group.builder().map(&[]);
     let forwarded_long_doc = compiler
         .run_macro_on_source(
             forward_define,
@@ -5678,7 +5671,7 @@ end
         parse_quoted_program(&source_map.borrow(), module_version, compiler.telemetry()).expect("module quoted parse");
     let module_items = module_source.cursor().list_items().expect("module items");
     assert_eq!(module_items.len(), 1, "test module should have one top-level form");
-    let module_caller = module_source.builder().map(&[]).expect("module caller env map");
+    let module_caller = module_source.builder().map(&[]);
     let forwarded_module = compiler
         .run_macro_on_source(forward_define, &module_source, module_caller, &[module_items[0].root()])
         .expect("macro should forward a whole module source node")
@@ -5694,9 +5687,7 @@ end
         module_items[0].root(),
         "unquote(source) should preserve whole defmodule source nodes by identity too",
     );
-    let forwarded_module_root = module_source
-        .interned_list_subroot(&[forwarded_module_args[0].root()])
-        .expect("wrap forwarded module form as a top-level source list");
+    let forwarded_module_root = module_source.interned_list_subroot(&[forwarded_module_args[0].root()]);
     let forwarded_module_surface =
         crate::compiler2::quoted_surface::read_scope_surface(&forwarded_module_root, &source_map.borrow())
             .expect("forwarded whole-module source should still read as scope surface");
@@ -5706,10 +5697,7 @@ end
         .expect("forwarded module surface should contain one form")
     {
         crate::compiler2::quoted_surface::ScopeForm::MacroCall(macro_call) => {
-            let compiler_fragment_root = macro_call
-                .source
-                .interned_list_subroot(&[macro_call.source.root()])
-                .expect("wrap forwarded compiler fragment as a grouped source list");
+            let compiler_fragment_root = macro_call.source.interned_list_subroot(&[macro_call.source.root()]);
             let compiler_fragment = crate::compiler2::quoted_surface::read_compiler_fragment_surface(
                 &compiler_fragment_root,
                 &source_map.borrow(),

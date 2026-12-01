@@ -127,20 +127,12 @@ fn compiler2_protocol_surface_rejects_a_bodyless_defp_fragment() {
         .expect("callback node");
     let callback_head = callback.tail.list_items().expect("callback args")[0].root();
     let builder = root.builder();
-    let private_callback_args = builder.list(&[callback_head]).expect("private callback args");
-    let private_callback = builder
-        .tuple(&[builder.atom("defp"), callback.meta.root(), private_callback_args])
-        .expect("private callback node");
-    let private_body = builder.list(&[private_callback]).expect("private callback body");
-    let private_keywords = builder
-        .list(&[builder.keyword("do", private_body).expect("do keyword")])
-        .expect("protocol keywords");
-    let private_protocol_args = builder
-        .list(&[protocol_args[0].root(), private_keywords])
-        .expect("protocol args");
-    let private_protocol = builder
-        .tuple(&[builder.atom("defprotocol"), protocol.meta.root(), private_protocol_args])
-        .expect("protocol node");
+    let private_callback_args = builder.list(&[callback_head]);
+    let private_callback = builder.tuple(&[builder.atom("defp"), callback.meta.root(), private_callback_args]);
+    let private_body = builder.list(&[private_callback]);
+    let private_keywords = builder.list(&[builder.keyword("do", private_body)]);
+    let private_protocol_args = builder.list(&[protocol_args[0].root(), private_keywords]);
+    let private_protocol = builder.tuple(&[builder.atom("defprotocol"), protocol.meta.root(), private_protocol_args]);
     let form = ProtocolForm {
         source: root.subroot(private_protocol),
         name: crate::modules::identity::ModuleName::parse_dotted("Fold").expect("module name"),
@@ -176,22 +168,14 @@ fn compiler2_quoted_surface_names_a_function_by_any_atom_a_generated_definition_
     let builder = root.builder();
 
     for generated_name in ["_", "Foo", "do", "true", "a b"] {
-        let generated_head = builder
-            .tuple(&[
-                builder.atom(generated_name),
-                valid_head.meta.root(),
-                valid_head.tail.root(),
-            ])
-            .expect("invalid head node");
-        let generated_args = builder
-            .list(&[generated_head, definition_args[1].root()])
-            .expect("definition args");
-        let generated_definition = builder
-            .tuple(&[definition.head.root(), definition.meta.root(), generated_args])
-            .expect("definition node");
-        let generated_root = root
-            .interned_list_subroot(&[generated_definition])
-            .expect("definition root");
+        let generated_head = builder.tuple(&[
+            builder.atom(generated_name),
+            valid_head.meta.root(),
+            valid_head.tail.root(),
+        ]);
+        let generated_args = builder.list(&[generated_head, definition_args[1].root()]);
+        let generated_definition = builder.tuple(&[definition.head.root(), definition.meta.root(), generated_args]);
+        let generated_root = root.interned_list_subroot(&[generated_definition]);
 
         let surface = read_compiler_fragment_surface(&generated_root, &sources).expect("a generated name is any atom");
         let names = surface
@@ -244,21 +228,11 @@ fn compiler2_quoted_surface_rejects_nested_when_definition_heads() {
         .expect("guard node");
     let guard_args = guard.tail.list_items().expect("guard args");
     let builder = root.builder();
-    let nested_guard_args = builder
-        .list(&[definition_args[0].root(), guard_args[1].root()])
-        .expect("nested guard args");
-    let nested_guard = builder
-        .tuple(&[guard.head.root(), guard.meta.root(), nested_guard_args])
-        .expect("nested guard");
-    let nested_definition_args = builder
-        .list(&[nested_guard, definition_args[1].root()])
-        .expect("definition args");
-    let nested_definition = builder
-        .tuple(&[definition.head.root(), definition.meta.root(), nested_definition_args])
-        .expect("definition node");
-    let nested_root = root
-        .interned_list_subroot(&[nested_definition])
-        .expect("definition root");
+    let nested_guard_args = builder.list(&[definition_args[0].root(), guard_args[1].root()]);
+    let nested_guard = builder.tuple(&[guard.head.root(), guard.meta.root(), nested_guard_args]);
+    let nested_definition_args = builder.list(&[nested_guard, definition_args[1].root()]);
+    let nested_definition = builder.tuple(&[definition.head.root(), definition.meta.root(), nested_definition_args]);
+    let nested_root = root.interned_list_subroot(&[nested_definition]);
 
     let error = read_compiler_fragment_surface(&nested_root, &sources)
         .expect_err("accepted function heads must not discard an inner guard");
