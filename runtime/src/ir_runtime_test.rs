@@ -2656,6 +2656,72 @@ fn trap_exit_reads_its_boolean_word_whole() {
     });
 }
 
+/// What `fz_map_size_of` and `fz_bitstring_byte_size_of` answer for `value`
+/// given as its stored word and kind.
+fn size_answers(process: &mut Process, value: AnyValue) -> (i64, i64) {
+    let [word, kind] = stored(value);
+    let process: *mut Process = process;
+    (
+        fz_map_size_of(process, word, kind),
+        fz_bitstring_byte_size_of(process, word, kind),
+    )
+}
+
+/// Intent: the size readers are total over the pair they are handed. A number,
+/// an atom or a list is no map and no bitstring, so both answer -1, and asking
+/// never builds a scalar box to hold the number.
+#[test]
+fn the_size_readers_answer_minus_one_for_a_value_of_another_kind() {
+    with_process(|process| {
+        let boxes = |process: &Process| process.heap.node.alloc_stats().scalar_box.allocs;
+        let before = boxes(process);
+        let list = AnyValue::from_ref(process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList))
+            .expect("a list value");
+        let subjects = [
+            AnyValue::int(7),
+            AnyValue::int(-1),
+            AnyValue::float(1.5),
+            AnyValue::atom(3),
+            AnyValue::EmptyList,
+            list,
+        ];
+        for subject in subjects {
+            assert_eq!(size_answers(process, subject), (-1, -1), "{subject:?}");
+        }
+        assert_eq!(boxes(process), before, "no scalar was boxed to be asked its kind");
+    });
+}
+
+/// Intent: a map answers its entry count and no byte size, and a binary answers
+/// its byte count (a partial last byte counted, a shared view included) and no
+/// entry count.
+#[test]
+fn the_size_readers_answer_the_size_of_a_map_and_of_a_binary() {
+    with_process(|process| {
+        let one = process.node.intern_atom("one");
+        let two = process.node.intern_atom("two");
+        let one_key = process.heap.alloc_map_slots(&[(AnyValue::atom(one), AnyValue::int(1))]);
+        let two_keys = process.heap.alloc_map_slots(&[
+            (AnyValue::atom(one), AnyValue::int(1)),
+            (AnyValue::atom(two), AnyValue::int(2)),
+        ]);
+        let map_value = |bits: u64| {
+            let addr = crate::any_value::map_addr_from_tagged(bits).expect("a map word");
+            AnyValue::from_ref(AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref")).expect("a map")
+        };
+        assert_eq!(size_answers(process, map_value(one_key)), (1, -1));
+        assert_eq!(size_answers(process, map_value(two_keys)), (2, -1));
+
+        let inline = alloc_binary(process, b"ab");
+        let nine_bits = process.heap.alloc_bitstring(&[0xff, 0x80], 9).ref_word();
+        let shared = alloc_binary(process, &[3u8; 200]);
+        for (word, bytes) in [(inline, 2), (nine_bits.raw_word(), 2), (shared, 200)] {
+            let value = AnyValue::from_ref(any_value_ref_from_word(word, "a binary")).expect("a binary value");
+            assert_eq!(size_answers(process, value), (-1, bytes));
+        }
+    });
+}
+
 /// The cell holding `head` in front of `tail`, as a ref word.
 fn cell_word(process: &mut Process, head: AnyValue, tail: AnyValue) -> u64 {
     process.heap.alloc_list_cons_any(head, tail).raw_word()

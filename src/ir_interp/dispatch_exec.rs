@@ -778,29 +778,26 @@ impl<'a> Dispatch<'a> {
                 }
                 Ok(true)
             }
-            Region::MapSize(size) => {
-                self.value_property_is(word, *size, |process, ref_word| fz_map_size_of(process, ref_word))
-            }
-            Region::ByteSize(size) => self.value_property_is(word, *size, |process, ref_word| {
-                fz_bitstring_byte_size_of(process, ref_word)
-            }),
+            Region::MapSize(size) => self.value_property_is(word, *size, fz_map_size_of),
+            Region::ByteSize(size) => self.value_property_is(word, *size, fz_bitstring_byte_size_of),
             Region::Type(_) | Region::TupleArity(_) | Region::Arity(_) | Region::Guard(_) | Region::Bitstring(_) => {
                 unreachable!("a type, arity, guard or bitstring question fetches for itself and answers above")
             }
         }
     }
 
-    /// Whether the property `read` answers for `word` is `size`. The reads
-    /// answer -1 for a value that has no such property, so no size matches it.
+    /// Whether the property `read` answers for `word`, handed over as its
+    /// stored word and kind, is `size`. The reads answer -1 for a value that
+    /// has no such property, so no size matches it.
     fn value_property_is(
         &mut self,
         word: AnyValue,
         size: u32,
-        read: impl FnOnce(*mut Process, u64) -> i64,
+        read: extern "C" fn(*mut Process, u64, u64) -> i64,
     ) -> Result<bool, DispatchStop> {
         let proc = self.proc();
-        let property = required(with_value_ref(proc, word, "dispatch property", |ref_word| read(proc, ref_word)).ok())?;
-        Ok(property == i64::from(size))
+        let [stored_word, kind] = required(stored_words(proc, word).ok())?;
+        Ok(read(proc, stored_word, kind) == i64::from(size))
     }
 
     /// A bitstring question reads the subject where it is: a cursor is read

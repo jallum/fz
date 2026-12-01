@@ -657,10 +657,14 @@ kind, and any other type gets the ref `heap_ref_of_stored` builds. A result has 
 one that would name a slot, carries the word and the kind. The interpreter calls through `dispatch_fn_returning_stored` and
 decodes the pair with `interp_value_from_stored`, so no ref word is built and a
 number is not boxed. The contract is the same as the parameter's: the type
-checker sees `any`. Three doors stay closed to it: a guard extern's result
-(`GuardExtern::new` carries only a number, a boolean or a reference word), a
-variadic extern's result on every path (the generated variadic call carries
-one result word), and `binary_cursor`, which is a parameter only.
+checker sees `any`. Two doors stay closed to it: a variadic extern's result on
+every path (the generated variadic call carries one result word), and
+`binary_cursor`, which is a parameter only. A guard extern may answer it plain;
+a checked (`raises:`) `stored_value` result is refused by `GuardExtern::new`,
+because the checked return's failure flag has no register beside the two words.
+A guard carries the answer as a word and a kind: natively it is the same
+`stored_out` binding a body call gets, and the interpreter decodes it with
+`interp_value_from_stored`.
 `two_integer_returns_read_the_word_and_kind_a_c_function_answers` runs a
 two-`I64`-return call under the host's convention (AAPCS64 locally, SysV
 x86-64 in CI), and the `compiler2_native_stored_value_result_*` tests pin the
