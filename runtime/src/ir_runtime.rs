@@ -33,8 +33,8 @@ use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar
 use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
 use crate::heap::{
-    AllocStat, MapPart, PairListFault, StubSite, closure_capture_ref, list_head_ref, list_head_stored, list_tail_ref,
-    list_tail_stored,
+    AllocStat, MapPart, PairListFault, StubSite, closure_capture_stored, list_head_ref, list_head_stored,
+    list_tail_ref, list_tail_stored,
 };
 use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
@@ -2486,28 +2486,30 @@ pub extern "C" fn fz_map_named_schema_ref(process: *mut Process, map_ref_word: u
     unsafe { &*process }.heap.named_schema(map).word()
 }
 
+/// The capture `index` of the closure `closure_ref_word` names, as its stored
+/// word and kind.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_closure_get_capture_ref(closure_ref_word: u64, index: u64) -> u64 {
+pub extern "C" fn fz_closure_get_capture(closure_ref_word: u64, index: u64) -> Stored {
     let value = AnyValueRef::from_raw_word(closure_ref_word).unwrap_or_else(|err| {
         panic!(
-            "fz_closure_get_capture_ref idx={} invalid any value ref {:#x}: {:?}",
+            "fz_closure_get_capture idx={} invalid any value ref {:#x}: {:?}",
             index, closure_ref_word, err
         )
     });
     if value.tag() != ValueKind::CLOSURE {
         panic!(
-            "fz_closure_get_capture_ref idx={} expected closure ref, got tag {:?} word={:#x}",
+            "fz_closure_get_capture idx={} expected closure ref, got tag {:?} word={:#x}",
             index,
             value.tag(),
             closure_ref_word
         );
     }
-    match closure_capture_ref(value, index as usize) {
-        Ok(capture) => capture.raw_word(),
+    match closure_capture_stored(value, index as usize) {
+        Ok(capture) => capture,
         Err(err) => {
-            let addr = value.closure_addr().expect("fz_closure_get_capture_ref closure");
+            let addr = value.closure_addr().expect("fz_closure_get_capture closure");
             panic!(
-                "fz_closure_get_capture_ref idx={} denotation={:?} captured_count={} code_ptr={:#x}: {:?}",
+                "fz_closure_get_capture idx={} denotation={:?} captured_count={} code_ptr={:#x}: {:?}",
                 index,
                 unsafe { closure_denotation(addr) },
                 unsafe { closure_captured_count(addr) },

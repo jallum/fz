@@ -50,9 +50,7 @@ owns packing, projection, and the platform difference behind the word.
   `is_scalar()` (Int/Float/Atom/Pid/Reference) classify it; `is_immediate()`
   (Atom/Pid) and `is_boxed_scalar()` (Int/Float/Reference) split the scalars by
   whether the ref word carries the value or points at a box. `is_boxed_scalar()`
-  reads `BOXED_SCALAR_KINDS`, a bit per kind, and generated code that asks
-  whether a lambda capture's ref names its own slot tests that same word;
-  `is_opaque_word()` is
+  reads `BOXED_SCALAR_KINDS`, a bit per kind; `is_opaque_word()` is
   the pid and reference kinds, whose one word is meaningless as an integer: a
   pid is not `1`, and `self() == 1` is false. `debug::render_opaque_word`
   prints them as Elixir does: `#PID<0.N.S>` (the pid's slot and its
@@ -102,11 +100,15 @@ fz_value_cmp_ref(process, a_word, a_kind, b_word, b_kind)  -> -1, 0 or 1 (two in
 fz_inspect(process, word, kind) / fz_inspect_with(process, word, kind, options)  -> utf8 binary
 fz_struct_store_ref(process, struct, slot_offset, kind_offset, value_word, value_kind)
 fz_closure_set_capture_ref(process, closure, index, value_word, value_kind)
+fz_closure_get_capture(closure, index)  -> value word, value kind: the interpreter's capture read
 fz_binary_part(process, binary, from, size)
 ```
 
-**Dynamic reads return refs into existing storage, not copies.**
-`Heap::read_struct_field_ref` builds a ref over the slot already living in the
+**Dynamic reads return refs into existing storage, not copies, or the stored
+word and kind.** A struct or tuple field read as a pair is
+`Heap::read_struct_field_stored` and a capture read as a pair is
+`closure_capture_stored`; no ref is built for either. A ref read,
+`Heap::read_struct_field_ref`, builds a ref over the slot already living in the
 container. For an int or float slot the returned ref points straight at that
 payload word (`any_value_ref_from_storage`); for a heap slot it carries the
 slot's heap pointer; for an atom slot it is the atom ref of the id the slot
@@ -914,8 +916,9 @@ interpreter asks `Heap::has_struct_layout_of`. Native code asks
 object's first word is the struct's header word, both tested inline before
 one branch. The read by name is the cold block.
 
-The interpreter reads the slot with `Heap::read_struct_field_ref`, the one
-runtime read of a struct or tuple field. Native code lowers the step to
+The interpreter reads the slot with `Heap::read_struct_field_stored`, which
+answers the word and kind the struct stores (`interp_struct_field` decodes the
+pair with `interp_value_from_stored`, so no ref is built for a number). Native code lowers the step to
 `Prim::StructSlot`, and a tuple's `Prim::TupleField`, and a receive's dispatch
 reads a tuple's fields, all through `struct_field::read`, which answers the lane the field's type travels in
 (`Types::value_lane`, the rule `AbiValueRepr::for_ty` is derived from). A field
@@ -930,6 +933,16 @@ byte at `SlotLayout::of(n).kind_offset(i)`:
   tuple, a map, a function or a pid;
 - the empty type (`Reference`): the word and kind, then the kind chooses
   between the ref to the slot and the word under its kind.
+
+A closure capture is read by the same rule. The boundary shim that unpacks a
+lambda reads each capture in the repr the capture's type travels in
+(`CodegenFn::closure_capture_as_binding`): a raw lane is one load, `Stored` is
+the word and kind byte, and `ValueRef` is the word under its kind byte, which
+needs no slot because `AbiValueRepr::for_ty` gives a type that admits a number
+the `Stored` repr. `Prim::ClosureCapture` answers in the lane of its
+destination's type (`CodegenFn::closure_capture_in_lane`, through
+`struct_field::answer`), and a receive dispatch reads the capture as the pair.
+The runtime's `fz_closure_get_capture` answers the same word and kind.
 
 A list cell's head is read by the same rule. `Prim::ListHead` lowers to
 `list_cell::read_head` in the lane of the destination's type

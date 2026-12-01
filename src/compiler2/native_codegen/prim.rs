@@ -1505,7 +1505,10 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::MakeFnRef(_, fn_id) => lower_make_fn_ref(body, env, *fn_id),
         Prim::MakeClosure(_, fn_id, captured) => lower_make_closure(body, env, var_env, *fn_id, captured),
         Prim::RuntimeTypeTest(v, descr) => lower_runtime_type_predicate(body, env, var_env, *v, descr, dest_var),
-        Prim::ClosureCapture { closure, index } => lower_closure_capture(body, var_env, *closure, *index),
+        Prim::ClosureCapture { closure, index } => {
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            lower_closure_capture(body, var_env, *closure, *index, lane)
+        }
         Prim::Frame => Ok(LowerOut::ValueRef(
             body.cache
                 .own_continuation
@@ -1551,18 +1554,18 @@ fn active_frame_shape<M: cranelift_module::Module>(body: &CodegenFn<'_, '_, M>) 
         .expect("a body that touches a frame runs in one")
 }
 
-/// The captured value's kind byte makes every lexical slot self-describing.
+/// A capture is read in the lane its destination travels in: the kind byte
+/// beside each capture's word says what the word is.
 fn lower_closure_capture<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     var_env: &HashMap<u32, CodegenValue>,
     closure: Var,
     index: u32,
+    lane: ValueLane,
 ) -> Result<LowerOut, CodegenError> {
     let value = *var_env.get(&closure.0).expect("closure capture subject");
     let closure_ref = body.value_as_any_ref(value);
-    Ok(LowerOut::ValueRef(
-        body.closure_capture_ref_at(closure_ref, index as usize),
-    ))
+    Ok(body.closure_capture_in_lane(closure_ref, index as usize, lane))
 }
 
 /// Lower a `RuntimeTypeTest` prim.
@@ -1729,9 +1732,7 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
 
     fn closure_capture(&mut self, value: CodegenValue, index: usize) -> Result<CodegenValue, CodegenError> {
         let closure_ref = self.body.value_as_any_ref(value);
-        Ok(CodegenValue::AnyRef(
-            self.body.closure_capture_ref_at(closure_ref, index),
-        ))
+        Ok(self.body.closure_capture_stored_at(closure_ref, index))
     }
 
     fn callable_constructions(&mut self, callables: &CallableShapes) -> Result<Vec<ConstructionTest>, CodegenError> {
