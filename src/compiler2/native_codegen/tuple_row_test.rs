@@ -160,13 +160,6 @@ const LARGE_ARITIES: [usize; 4] = [8189, 8190, 8191, 8192];
 
 const INDICES: [i64; 14] = [-1, 0, 1, 2, 3, 4, 5, 8188, 8189, 8190, 8191, 8192, 8193, 9000];
 
-/// The field a runtime ref names, as the word and kind a container stores.
-fn stored(word: u64) -> [u64; 2] {
-    let value = AnyValue::from_ref(AnyValueRef::from_raw_word(word).expect("ref")).expect("value");
-    let stored = Stored::of(value);
-    [stored.word, stored.kind]
-}
-
 /// Intent: the size row answers the arity of a tuple and -1 for every other
 /// value, as the runtime function does, and asks the runtime only for a value the header cannot answer for.
 #[test]
@@ -191,7 +184,10 @@ fn the_elem_row_answers_what_the_runtime_function_answers() {
         for index in INDICES {
             assert_eq!(
                 compiled.call(process, [word, index as u64, 0, 0]),
-                stored(fz_tuple_elem(process, word, index)),
+                {
+                    let expected = fz_tuple_elem(process, word, index);
+                    [expected.word, expected.kind]
+                },
                 "elem {index} of {name}"
             );
         }
@@ -224,8 +220,8 @@ fn the_put_row_makes_what_the_runtime_function_makes() {
                 assert_eq!(fz_tuple_size(process, inline), size, "arity of put {index} into {name}");
                 for at in 0..size.max(0) {
                     assert_eq!(
-                        stored(fz_tuple_elem(process, inline, at)),
-                        stored(fz_tuple_elem(process, expected, at)),
+                        fz_tuple_elem(process, inline, at),
+                        fz_tuple_elem(process, expected, at),
                         "field {at} of put {index} into {name}"
                     );
                 }

@@ -2364,7 +2364,7 @@ fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
         }
     }
     let row_args: Vec<ir::Value> = process_arg.into_iter().chain(arg_vals.iter().copied()).collect();
-    if let Some(out) = inline_scalar_extern(body, decl, ret, &row_args, dest_var)? {
+    if let Some(out) = inline_scalar_extern(body, t, value_types, decl, ret, &row_args, dest_var)? {
         return Ok(out);
     }
     let mut sig = body.jmod.make_signature();
@@ -2422,8 +2422,10 @@ fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
 /// The scalar extern `decl` computed in place by its recipe, when the table
 /// has a row for its symbol. The row's answer must be the lane the declaration
 /// returns: a disagreement is an error, not a conversion.
-fn inline_scalar_extern<M: cranelift_module::Module>(
+fn inline_scalar_extern<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
+    value_types: &HashMap<Var, Ty>,
     decl: &ExternDecl,
     ret: ExternTy,
     args: &[ir::Value],
@@ -2448,7 +2450,9 @@ fn inline_scalar_extern<M: cranelift_module::Module>(
         (Emitted::Value(reference), ExternTy::Any) if body.b.func.dfg.value_type(reference) == types::I64 => {
             LowerOut::ValueRef(reference)
         }
-        (Emitted::Stored { word, kind }, ExternTy::Any) => LowerOut::Strict(CodegenValue::Stored { word, kind }),
+        (Emitted::Stored { word, kind }, ExternTy::StoredValue) => {
+            stored_out(body, t, value_types, dest_var, [word, kind])
+        }
         (Emitted::Condition(condition), ExternTy::Bool) => LowerOut::Strict(condition_value(
             body.b,
             condition,

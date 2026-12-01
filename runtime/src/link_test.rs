@@ -126,10 +126,7 @@ fn a_link_to_an_ended_process_is_answered_noproc_to_a_caller_that_traps_exits() 
     let AnyValue::HeapRef(tuple) = message.value("a message") else {
         panic!("the answer is a tuple");
     };
-    let mut field = |index| {
-        let word = crate::ir_runtime::fz_tuple_elem(a, tuple.raw_word(), index);
-        AnyValue::from_ref(crate::any_value::AnyValueRef::from_raw_word(word).unwrap()).unwrap()
-    };
+    let mut field = |index| crate::ir_runtime::fz_tuple_elem(a, tuple.raw_word(), index).value("an :EXIT field");
     let (tag, from, reason) = (field(0), field(1), field(2));
     assert_eq!(tag, atom(a, "EXIT"));
     assert_eq!(from, AnyValue::Opaque(ValueKind::PID, u64::from(gone_pid)));

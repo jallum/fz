@@ -118,7 +118,10 @@ segment list in `construction_failure.rs`, `shallow_valid_ast` in
 read through these and build no ref over a slot. The ref readers
 (`list_head_ref`, `list_tail_ref`, `Heap::read_struct_field_ref`,
 `closure_capture_ref`, `map_entry_refs`, `map_entries_refs`) remain for the
-compiler's quoted-AST reads in `src/compiler2/source.rs` and for `fz_tuple_elem`.
+compiler's quoted-AST reads in `src/compiler2/source.rs`.
+`fz_tuple_elem` answers the stored pair, declared `:: stored_value` in
+`lib/kernel.fz` and `lib/erlang.fz`, so `elem/2` and `:erlang.element/2` build
+no box for a number field.
 A ref read,
 `Heap::read_struct_field_ref`, builds a ref over the slot already living in the
 container. For an int or float slot the returned ref points straight at that

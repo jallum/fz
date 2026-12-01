@@ -100,18 +100,14 @@ fn shutdown_status(process: *mut Process, reason: AnyValue) -> Option<i32> {
     if fz_tuple_size(process, word) != 2 {
         return None;
     }
-    let field = |index| value_of_word(fz_tuple_elem(process, word, index));
-    if !atom_named(process, field(0)?, "shutdown") {
+    let field = |index| fz_tuple_elem(process, word, index).value("a tuple field");
+    if !atom_named(process, field(0), "shutdown") {
         return None;
     }
-    Some(match field(1)? {
+    Some(match field(1) {
         AnyValue::Int(status) => status as i32,
         _ => 0,
     })
-}
-
-fn value_of_word(word: u64) -> Option<AnyValue> {
-    AnyValue::from_ref(AnyValueRef::from_raw_word(word).ok()?).ok()
 }
 
 /// The class of an exit with `reason`: `:normal` is normal, a shutdown reason
@@ -212,8 +208,8 @@ fn pair(process: *mut Process, value: AnyValue) -> Option<(AnyValue, AnyValue)> 
     if fz_tuple_size(process, word) != 2 {
         return None;
     }
-    let field = |index| value_of_word(fz_tuple_elem(process, word, index));
-    Some((field(0)?, field(1)?))
+    let field = |index| fz_tuple_elem(process, word, index).value("a tuple field");
+    Some((field(0), field(1)))
 }
 
 /// What a process prints when it ends by an uncaught raise of `kind` and
@@ -755,7 +751,7 @@ fn pending_exception(process: *mut Process, pending: Stored) -> AnyValue {
     let AnyValue::HeapRef(pair) = pending.value("pending_exception") else {
         panic!("a pending error is a pair");
     };
-    value_of_word(fz_tuple_elem(process, pair.raw_word(), 0)).expect("a pending error's reason is a value")
+    fz_tuple_elem(process, pair.raw_word(), 0).value("a pending error's reason")
 }
 
 /// Tell the context's raise observer about a raise: its kind, the exception's
