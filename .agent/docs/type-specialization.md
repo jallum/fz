@@ -578,6 +578,14 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
   the old binder and carry a closed copy of the previous iterate into the
   result, one more layer every round. When an added member is not nested inside
   a taken one, the reopen is refused and the walk descends into the slot.
+- Several recursive families can occupy one slot. When the live values
+  extend beyond the old slot's union, a fresh alternative can reopen the
+  families it overlaps. For example, trees of integers and trees of binaries
+  already cover the scalar union `integer | binary`. A list with both kinds
+  of leaf can fall outside their union. Reopening lets those leaves mix at
+  further depths. Scalar fields keep their types. A closed recursive member disjoint from the
+  reopened families also keeps its type. Fields with the same substitution
+  share a binder in the equation system for this fold.
 - A recursive type met on the walk is its own fixpoint: the walk enters only a
   node's other members and judges growth on them. A recursive member never
   absorbs a neighbour, because a tuple slot gathers members from every
