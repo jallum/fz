@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T03:15:53Z",
+  "description": "Proposed by Codex Engine (2026-12-01); filed by the Coordinator. Owner: Codex Engine. Checked open and closed refold and first-contribution tickets and open PRs: fz-t93.21 handles unchanged contributions; fz-t93.34 covers three broader scaling families. This case is isolated to V::EXACT and a previously absent publisher during conclude_exact, including the authoritative empty set.\n\nEvidence: profile on #1262 at 512 escaping closures: 474/1147 main-thread samples in incoming source conclude_exact. A local probe counted 2,095 refolds, all insertions, revisiting 267,348 contributor entries.\n\nDone when: a real first publication has zero refolds; replacement and retraction remain exact; paired native cycles and full outputs are measured. fz-t93.34's other scaling acceptance stays with the parent.\n\nTouches: compiler2/semantic.rs, incoming_inputs_test.rs (worktree fz-input-refolds).",
+  "id": "fz-t93.34.1",
+  "labels": [],
+  "parent": "fz-t93.34",
+  "priority": 2,
+  "status": "open",
+  "title": "A first publisher of exact incoming sources extends the slot without refolding its other publishers",
+  "type": "task",
+  "updated_at": "2026-12-01T03:15:53Z"
+}
