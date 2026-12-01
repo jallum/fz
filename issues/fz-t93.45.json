@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T01:53:27Z",
+  "description": "At 32 staged callbacks, fz-t93.42 establishes two separate questions: a reached callback body must become available, and an established call must observe both its returned type and any newly declared spec. Dropping the latter accepts a stale call: add @spec value(atom()) :: integer() to a previously unspecced value/1 returning 7, while the caller still passes 1. The correct local candidate reduces reads in 32 body-wait runs from 1280 to 344, including 71 -\u003e 9 for the final callback. The 32 return-wait runs still hand 1312 reads and the 34 conclusions 1366. Determine which prior callback answers can be reused at the same callsite, with source/contract edits, input narrowing, disappearance and recursive partners all invalidating the reuse. Measure total work, including any new publishers, and gated native cycles. At 32 stages a half cut needs at most 1979 reads for the map. Reject moving the same work to a different job. The report ../fz-engine-arc.html contains the source and rejected controls.",
+  "id": "fz-t93.45",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "Recheck only the callback answers affected by a new target or an edit",
+  "type": "task",
+  "updated_at": "2026-12-01T01:53:27Z"
+}
