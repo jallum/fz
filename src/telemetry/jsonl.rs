@@ -2404,17 +2404,11 @@ fn write_transport_position_field(out: &mut String, position: &crate::compiler2:
     out.push('}');
 }
 
-fn write_executable_reach_identity(
-    out: &mut String,
-    key: &crate::compiler2::ExecutableKey,
-    chain: crate::compiler2::CallChain,
-) {
-    use crate::compiler2::CallChain;
-    out.push_str(match chain {
-        CallChain::Direct => ",\"chain\":\"direct\"",
-        CallChain::All => ",\"chain\":\"all\"",
-    });
-    write_executable_key(out, key);
+fn write_executable_reach_identity(out: &mut String, seed: &crate::compiler2::ReachSeed) {
+    match seed {
+        crate::compiler2::ReachSeed::Entry(root) => write_root_id(out, *root),
+        crate::compiler2::ReachSeed::Callee(key) => write_executable_key(out, key),
+    }
 }
 
 /// The identity payload for a `Job`, shared by the `Job` arm and the
@@ -2441,7 +2435,7 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
         | Job::DeriveRuntimeDemand(key)
         | Job::DeriveTransportInterface(key)
         | Job::DeriveTransportBody(key) => write_executable_key(out, key),
-        Job::DeriveExecutableReach(key, chain) => write_executable_reach_identity(out, key, *chain),
+        Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
         Job::DeriveCallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
     }
 }
@@ -2488,7 +2482,7 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::TransportInterface(key)
         | FactKey::TransportBody(key)
         | FactKey::RuntimeDemandInputs(key) => write_executable_key(out, key),
-        FactKey::ExecutableReach(key, chain) => write_executable_reach_identity(out, key, *chain),
+        FactKey::ExecutableReach(seed) => write_executable_reach_identity(out, seed),
         FactKey::IncomingInputSlot(slot) => {
             write_executable_key(out, &slot.executable);
             write_semantic_index(out, slot.semantic_index);

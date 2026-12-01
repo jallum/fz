@@ -24,7 +24,7 @@ use super::super::drive::{FactKey, Job, JobEffects, UseCollector};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId, RootId};
 use super::super::pull::TransportLayout;
-use super::super::reach::CallChain;
+use super::super::reach::{CallChain, ReachSeed};
 use super::super::semantic::{ExecutableRuntimeDemand, RuntimeDemand};
 use super::super::transport::{ExecutableSymbol, ShapeDescr, TransportPosition};
 use super::super::types::{Ty, Types};
@@ -151,7 +151,7 @@ impl<'w> NamingWalk<'w> {
             world.types(),
             &mut recipe,
             &mut blocked,
-            &mut |from, chain| match reaches_owner(world, &inputs.executable, &from, chain) {
+            &mut |from, chain| match reaches_owner(world, inputs, &from, chain, |_| {}) {
                 Ok(on_cycle) => Some(on_cycle),
                 Err(unsettled) => {
                     self.name(unsettled);
@@ -189,21 +189,28 @@ impl<'w> NamingWalk<'w> {
 /// names, or the reach fact that has not settled.
 fn reaches_owner(
     world: &World,
-    owner: &ExecutableKey,
+    inputs: &LayoutInputs,
     from: &ExecutableKey,
     chain: CallChain,
+    mut read: impl FnMut(FactKey),
 ) -> Result<bool, FactKey> {
-    if from == owner {
+    if from == &inputs.executable {
         return Ok(true);
     }
-    let reach = FactKey::ExecutableReach(from.clone(), chain);
-    if !world.fact_is_settled(&reach) {
-        return Err(reach);
+    let mut query = |seed: ReachSeed| {
+        let fact = FactKey::ExecutableReach(seed.clone());
+        if !world.fact_is_settled(&fact) {
+            return Err(fact);
+        }
+        let graph = world.executable_reach(&seed).expect("settled executable graph");
+        let result = graph.reaches(from, &inputs.executable, chain);
+        read(fact);
+        Ok(result)
+    };
+    if let Some(result) = query(ReachSeed::Entry(inputs.root()))? {
+        return Ok(result);
     }
-    let reached = world
-        .executable_reach(from, chain)
-        .expect("a settled reach fact is defined");
-    Ok(reached.contains(owner))
+    Ok(query(ReachSeed::Callee(from.clone()))?.expect("a graph contains its own seed"))
 }
 
 /// The positions a recipe may read. A grounded closure call names its callee
@@ -712,13 +719,8 @@ impl<'i> ExecutableLayouts<'i> {
     /// Whether the executable `from` calls reaches `owner` over the edges
     /// `chain` names. `None` while that reach has not settled.
     fn on_cycle(&mut self, world: &World, from: ExecutableKey, chain: CallChain) -> Option<bool> {
-        match reaches_owner(world, &self.inputs.executable, &from, chain) {
-            Ok(on_cycle) => {
-                if from != self.inputs.executable {
-                    self.record_read(FactKey::ExecutableReach(from, chain));
-                }
-                Some(on_cycle)
-            }
+        match reaches_owner(world, self.inputs, &from, chain, |fact| self.record_read(fact)) {
+            Ok(on_cycle) => Some(on_cycle),
             Err(unsettled) => {
                 self.uses.record_wait(FactUse::settled(unsettled));
                 None

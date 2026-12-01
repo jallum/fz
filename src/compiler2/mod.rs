@@ -112,7 +112,7 @@ pub use module_interface::{
 };
 pub use namespace::{BindingId, Namespace, NamespaceStore, NamespaceSymbol};
 pub(crate) use pull::{ProductKey, ProductScope, PullSession};
-pub use reach::CallChain;
+pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;
 pub(crate) use semantic::CallableConstructionTargetKey;
 pub use semantic::{

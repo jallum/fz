@@ -1,0 +1,3 @@
+# Direct and closure queries share one typed call inventory.
+derivations -1101
+reads handed -23419

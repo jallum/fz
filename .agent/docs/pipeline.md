@@ -54,11 +54,10 @@ semantic  SeedRoot, SeedActivation, AnalyzeActivation
           DeriveExecutableFacts(E)
             one World-owned immutable projection of settled analysis, body,
             entry dispatch, callsite summaries, origins, and demand type inputs
-          DeriveExecutableReach(E, chain)
-            ExecutableReach(E, chain): every executable reachable from E over
-            the settled call-site targets of its ExecutableFacts, walked by the
-            job and read fact by fact; `Direct` skips call sites whose return
-            arrives through a closure call, `All` follows every one
+          DeriveExecutableReach(seed)
+            one typed call graph from a root entry or a disconnected callee;
+            callable resolutions join its inventory, while only actual calls
+            add edges. Direct and All queries share the settled graph.
           DeriveRuntimeDemand(E)
             one reactive executable demand fact plus exact caller-owned target
             contributions; peer propagation reads only exact target

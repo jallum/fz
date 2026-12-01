@@ -1,21 +1,19 @@
 //! Scheduler producers for the reach facts: `StaticReach(f)` and
-//! `ExecutableReach(e, chain)`.
+//! `ExecutableReach(seed)`.
 //!
-//! A reach job walks the edge facts of everything its node reaches and reads
-//! each one, so a change to any edge in the cone reopens the answer and the
-//! answer stands on exactly what was read. It never reads another reach:
-//! nodes that reach each other each walk the same cycle and conclude the same
-//! set, so no group is needed.
+//! A static reach collects the callees of one function. Typed reach indexes a
+//! seed’s whole graph so every transport query within it shares those reads.
+//! Both producers wait on missing edges and reopen when a read changes.
 
-use crate::fast_hash::HashSet;
+use crate::fast_hash::{HashSet, IndexSet};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector};
-use super::super::identity::{ExecutableKey, FunctionId};
-use super::super::reach::{CallChain, ReachSet, executable_successors};
+use super::super::identity::FunctionId;
+use super::super::reach::{CallEdges, ExecutableGraph, ReachSeed, executable_calls};
 use super::super::world::World;
-use fz_engine::{FactUse, FatalError};
+use fz_engine::{FactUse, FatalError, SemanticOrd};
 
 /// A walk that met facts not yet answered stops with what it read and what it
 /// waits on; it runs again when one of them arrives.
@@ -73,8 +71,17 @@ pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Re
 
 /// The facts `derive_executable_reach` cannot start without: the executable's
 /// own facts, which hold its call-site targets.
-pub(super) fn derive_executable_reach_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
-    let facts = FactKey::ExecutableFacts(executable.clone());
+pub(super) fn derive_executable_reach_gates(world: &mut World, seed: &ReachSeed) -> Vec<FactKey> {
+    let missing = seed
+        .keying_facts(world)
+        .into_iter()
+        .flatten()
+        .filter(|fact| !world.fact_is_settled(fact))
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return missing;
+    }
+    let facts = FactKey::ExecutableFacts(seed.executable(world));
     if world.fact_is_settled(&facts) {
         Vec::new()
     } else {
@@ -82,42 +89,67 @@ pub(super) fn derive_executable_reach_gates(world: &World, executable: &Executab
     }
 }
 
-/// Derives every executable reachable from `executable` over one or more
-/// call-site targets of `chain`, by walking the settled `ExecutableFacts` of
-/// each executable met.
-pub(super) fn derive_executable_reach(
-    world: &mut World,
-    executable: &ExecutableKey,
-    chain: CallChain,
-) -> Result<JobEffects, FatalError> {
-    let mut uses = UseCollector::new(Job::DeriveExecutableReach(executable.clone(), chain));
-    let mut reach = ReachSet::default();
-    let mut walked = HashSet::from_iter([executable.clone()]);
-    let mut frontier = vec![executable.clone()];
-    while let Some(node) = frontier.pop() {
-        let facts = FactUse::settled(FactKey::ExecutableFacts(node.clone()));
-        if !world.fact_is_settled(facts.fact()) {
-            uses.record_wait(facts);
+/// Indexes typed call edges and callable members from settled facts.
+/// A constructed executable joins the inventory without creating a call.
+pub(super) fn derive_executable_reach(world: &mut World, seed: &ReachSeed) -> Result<JobEffects, FatalError> {
+    let mut uses = UseCollector::new(Job::DeriveExecutableReach(seed.clone()));
+    for fact in seed.keying_facts(world).into_iter().flatten() {
+        read_settled(world, &mut uses, fact);
+    }
+    if uses.has_waits() {
+        return Ok(waiting_on(uses));
+    }
+    let executable = seed.executable(world);
+    let mut nodes = IndexSet::from_iter([executable]);
+    let mut edges = Vec::new();
+    let mut index = 0;
+    while let Some(node) = nodes.get_index(index) {
+        index += 1;
+        if !read_settled(world, &mut uses, FactKey::ExecutableFacts(node.clone())) {
             continue;
         }
-        uses.record_read(facts);
-        for callee in executable_successors(world, &node, chain) {
-            reach.insert(callee.clone());
-            if walked.insert(callee.clone()) {
-                frontier.push(callee);
+        let calls = executable_calls(world, node);
+        let facts = world.executable_facts(node).expect("settled executable facts");
+        if !facts.callable_origins.is_empty() {
+            if !read_settled(world, &mut uses, FactKey::RuntimeDemand(node.clone())) {
+                continue;
             }
+            let runtime = world.runtime_demand(node).expect("settled callable resolutions");
+            let mut members = runtime
+                .callable_flows
+                .values()
+                .flat_map(|flow| &flow.resolutions)
+                .collect::<Vec<_>>();
+            members.sort_by(|a, b| a.semantic_cmp(b, world.types()));
+            nodes.extend(members.into_iter().cloned());
         }
+        let direct = calls.partition_point(|(_, direct)| *direct);
+        let targets = calls
+            .into_iter()
+            .map(|(callee, _)| nodes.insert_full(callee).0)
+            .collect();
+        edges.push(CallEdges { targets, direct });
     }
     if uses.has_waits() {
         return Ok(waiting_on(uses));
     }
     let (reads, _) = uses.into_reads_waits();
-    let fact = FactKey::ExecutableReach(executable.clone(), chain);
-    let changed = world.define_executable_reach(executable.clone(), chain, Rc::new(reach));
+    let fact = FactKey::ExecutableReach(seed.clone());
+    let changed = world.define_executable_reach(seed.clone(), Rc::new(ExecutableGraph::new(nodes, edges)));
     Ok(JobEffects {
         reads,
         outputs: vec![fact.clone()],
         changed: changed.then_some(fact).into_iter().collect(),
         ..JobEffects::default()
     })
+}
+
+fn read_settled(world: &World, uses: &mut UseCollector, fact: FactKey) -> bool {
+    let settled = world.fact_is_settled(&fact);
+    if settled {
+        uses.record_read(FactUse::settled(fact));
+    } else {
+        uses.record_wait(FactUse::settled(fact));
+    }
+    settled
 }

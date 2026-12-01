@@ -60,7 +60,7 @@ use super::protocol::{
 use super::pull::ProductScope;
 use super::quoted_expander::{ExpansionContext, surface_read_diagnostic};
 use super::quoted_surface::{ReservedSourceDefinition, ScopeForm, ScopeSurface, reserved_source_definition};
-use super::reach::{CallChain, ReachSet};
+use super::reach::{ExecutableGraph, ReachSeed};
 use super::runtime::{self, RuntimeModuleCode};
 use super::scope::ScopeSnapshot;
 use super::semantic::{
@@ -202,7 +202,7 @@ pub struct World {
     input_demands: InputDemandMap,
     static_callees: StaticCalleeMap,
     static_reach: StaticReachMap,
-    executable_reach: HashMap<(ExecutableKey, CallChain), std::rc::Rc<ReachSet>>,
+    executable_reach: HashMap<ReachSeed, std::rc::Rc<ExecutableGraph>>,
     transport_interfaces: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     transport_bodies: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     protocol_callbacks: ProtocolCallbackMap,
@@ -2188,23 +2188,18 @@ impl World {
 
     pub(crate) fn define_executable_reach(
         &mut self,
-        executable: ExecutableKey,
-        chain: CallChain,
-        reach: std::rc::Rc<ReachSet>,
+        executable: ReachSeed,
+        reach: std::rc::Rc<ExecutableGraph>,
     ) -> bool {
-        define_changed(&mut self.executable_reach, (executable, chain), reach)
+        define_changed(&mut self.executable_reach, executable, reach)
     }
 
-    pub(crate) fn executable_reach(
-        &self,
-        executable: &ExecutableKey,
-        chain: CallChain,
-    ) -> Option<&std::rc::Rc<ReachSet>> {
-        self.executable_reach.get(&(executable.clone(), chain))
+    pub(crate) fn executable_reach(&self, executable: &ReachSeed) -> Option<&std::rc::Rc<ExecutableGraph>> {
+        self.executable_reach.get(executable)
     }
 
     #[cfg(test)]
-    pub(crate) fn executable_reach_entries(&self) -> Vec<((ExecutableKey, CallChain), std::rc::Rc<ReachSet>)> {
+    pub(crate) fn executable_reach_entries(&self) -> Vec<(ReachSeed, std::rc::Rc<ExecutableGraph>)> {
         self.executable_reach
             .iter()
             .map(|(key, reach)| (key.clone(), std::rc::Rc::clone(reach)))

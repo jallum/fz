@@ -1237,13 +1237,15 @@ group is not borrowed, so no cycle widens toward "borrowed". `RuntimeDemand(E)` 
 product and never enters this graph; its exact World-fact dependencies converge
 through ordinary content-changing wakes. Reach is a fact too, never a product:
 `StaticReach(f)` is the set of functions `f` reaches over `StaticCallees`, and
-`ExecutableReach(E, chain)` the set of executables `E` reaches over the settled
-`ExecutableFacts` call targets (`CallChain::Direct` skips call sites whose
-return arrives through a closure call; `CallChain::All` follows every one).
-Its job (`jobs/reach.rs`) walks the edge facts of everything the node reaches
-and reads each of them, so a change to any edge in the cone reopens the answer.
-No reach fact reads another: nodes that reach each other each walk the same
-cycle and conclude the same set, so no group is needed.
+`ExecutableReach(seed)` indexes settled typed calls and includes executable
+resolutions carried as callable values. Constructing a function reference adds
+its target to the inventory without adding a call edge. Transport asks the root entry's graph first. A callable outside
+that graph supplies its own seed. The producer reads each visited executable's
+facts, so a changed edge reopens the graph. Direct queries omit closure-call
+returns. All-call queries include them. The two views share the graph inventory. Component numbers are topologically ordered:
+executables in a component reach one another and a later component cannot
+reach an earlier one. For a forward one-way query the graph follows edges
+until it finds the target component or exhausts the possible paths.
 
 The transport layouts are facts of the same shape. `TransportInterface(E)` is
 the layouts at `E`'s inputs and return and `TransportBody(E)` the layouts at

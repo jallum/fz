@@ -1988,7 +1988,7 @@ fn retained_closure_source_replacement_does_not_request_obsolete_products() {
         text: "def main(), do: 42\n".into(),
     });
     assert_eq!(compiler.run_root_interp(root), Ok(42));
-    assert_orphans_retired_not_rebuilt(&watch, &[generated], owner);
+    assert_orphans_retired_not_rebuilt(compiler.world(), &watch, &[generated], owner);
     assert!(
         !requests.borrow().iter().any(|product| match product {
             ProductKey::MaterializedExecutable(executable)
@@ -2035,12 +2035,12 @@ impl RevisionWatch {
         self.retired.borrow_mut().clear();
     }
 
-    fn applied_on(&self, functions: &[FunctionId]) -> Vec<Job> {
+    fn applied_on(&self, world: &World, functions: &[FunctionId]) -> Vec<Job> {
         self.applied
             .borrow()
             .iter()
             .filter(|job| {
-                job.subject_function()
+                job.subject_function(world)
                     .is_some_and(|function| functions.contains(&function))
             })
             .cloned()
@@ -2081,8 +2081,8 @@ fn run_program(
     compiler.run_root_interp(root)
 }
 
-fn assert_orphans_retired_not_rebuilt(watch: &RevisionWatch, orphans: &[FunctionId], owner: FunctionId) {
-    let applied = watch.applied_on(orphans);
+fn assert_orphans_retired_not_rebuilt(world: &World, watch: &RevisionWatch, orphans: &[FunctionId], owner: FunctionId) {
+    let applied = watch.applied_on(world, orphans);
     let retired = watch.retired.borrow();
     assert!(
         !retired.is_empty(),
@@ -2128,7 +2128,7 @@ fn a_lambda_its_owner_no_longer_mints_is_retired_not_rebuilt_from_the_owner() {
     watch.restart();
 
     assert_eq!(run_program(&mut compiler, root, "def main() do\n 7\nend\n"), Ok(7));
-    assert_orphans_retired_not_rebuilt(&watch, &orphans, owner);
+    assert_orphans_retired_not_rebuilt(compiler.world(), &watch, &orphans, owner);
 }
 
 #[test]
@@ -2149,7 +2149,7 @@ fn several_lambdas_an_owner_stops_minting_are_all_retired() {
     watch.restart();
 
     assert_eq!(run_program(&mut compiler, root, "def main() do\n 7\nend\n"), Ok(7));
-    assert_orphans_retired_not_rebuilt(&watch, &orphans, owner);
+    assert_orphans_retired_not_rebuilt(compiler.world(), &watch, &orphans, owner);
 }
 
 #[test]
