@@ -1,5 +1,5 @@
 use super::*;
-use crate::any_value::{struct_field_kind_slot, struct_field_raw_slot};
+use crate::any_value::{EMPTY_LIST, list_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot};
 use crate::counting::Counting;
 use crate::heap::{NamedSchema, Schema, SchemaRegistry};
 use crate::module_name::ModuleName;
@@ -86,10 +86,16 @@ fn a_struct_reads_as_a_map_of_its_fields_and_module() {
     let x = f.atom("x");
     let module_key = f.atom("__struct__");
     let absent = f.atom("z");
-    assert_eq!(f.heap.map_view_get(layout, x).map(|v| v.load_int()), Some(Ok(1)));
-    let module = f.heap.map_view_get(layout, module_key).expect("__struct__ is a key");
-    assert_eq!(AnyValue::from_ref(module).unwrap(), f.atom("Elixir.Pt"));
-    assert!(f.heap.map_view_get(layout, absent).is_none());
+    assert_eq!(
+        f.heap.map_view_read(layout, Stored::of(x)),
+        Some(Stored::of(AnyValue::int(1)))
+    );
+    let module = f
+        .heap
+        .map_view_read(layout, Stored::of(module_key))
+        .expect("__struct__ is a key");
+    assert_eq!(module.value("module"), f.atom("Elixir.Pt"));
+    assert!(f.heap.map_view_read(layout, Stored::of(absent)).is_none());
     assert!(f.heap.map_view_read(layout, Stored::of(module_key)).is_some());
     assert!(
         !f.heap.map_view_read(layout, Stored::of(AnyValue::int(0))).is_some(),
@@ -224,31 +230,46 @@ fn a_nested_struct_answers_its_whole_module_name() {
     let object = AnyValueRef::from_heap_object(ValueKind::STRUCT, f.heap.alloc_struct(nested)).unwrap();
     let layout = f.heap.map_layout(object).unwrap();
     let module_key = f.atom("__struct__");
-    let module = f.heap.map_view_get(layout, module_key).expect("__struct__ is a key");
-    assert_eq!(AnyValue::from_ref(module).unwrap(), f.atom("Elixir.Geo.Pt"));
+    let module = f
+        .heap
+        .map_view_read(layout, Stored::of(module_key))
+        .expect("__struct__ is a key");
+    assert_eq!(module.value("module"), f.atom("Elixir.Geo.Pt"));
 }
 
-/// A scalar field's ref points into the struct's own payload, so a field read
-/// from a literal struct as a map names read-only data, as a direct field
-/// read does.
+/// A map answers a value as the word and kind it stores, whatever the value
+/// is: an integer, a float, an atom or a list, in a flat map and in a struct
+/// read as a map, from a heap struct and from a literal one.
 #[test]
-fn a_scalar_value_read_from_a_literal_struct_as_a_map_is_literal() {
+fn a_map_view_read_answers_each_value_as_its_stored_word_and_kind() {
     let mut f = fixture();
+    let list = AnyValue::HeapRef(
+        AnyValueRef::from_heap_object(
+            ValueKind::LIST,
+            list_addr_from_tagged(f.heap.alloc_list_cons_slot(AnyValue::int(5), EMPTY_LIST)).expect("list addr"),
+        )
+        .expect("list ref"),
+    );
+    let (integer, float, atom) = (AnyValue::int(-3), AnyValue::float(2.5), f.atom("stored"));
+    let (ik, fk, ak, lk) = (f.atom("i"), f.atom("f"), f.atom("a"), f.atom("l"));
+    let bits = f
+        .heap
+        .alloc_map_slots(&[(ik, integer), (fk, float), (ak, atom), (lk, list)]);
+    let map = AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(bits).expect("map addr")).unwrap();
+    let layout = f.heap.expect_map_layout(map, "test");
+    for (key, value) in [(ik, integer), (fk, float), (ak, atom), (lk, list)] {
+        assert_eq!(f.heap.map_view_read(layout, Stored::of(key)), Some(Stored::of(value)));
+    }
+
     let point = f.point(1, 2);
     let y = f.atom("y");
-
-    let from_heap = {
-        let layout = f.heap.expect_map_layout(point, "test");
-        f.heap.map_view_get(layout, y).expect("y")
-    };
-    let from_literal = {
-        let layout = f.heap.expect_map_layout(point.literal(), "test");
-        f.heap.map_view_get(layout, y).expect("y")
-    };
-
-    assert!(!from_heap.is_literal(), "a field of a heap struct is heap data");
-    assert!(from_literal.is_literal(), "a field of a literal struct is literal data");
-    assert_eq!(from_literal.load_int().unwrap(), 2);
+    for object in [point, point.literal()] {
+        let layout = f.heap.expect_map_layout(object, "test");
+        assert_eq!(
+            f.heap.map_view_read(layout, Stored::of(y)),
+            Some(Stored::of(AnyValue::int(2)))
+        );
+    }
 }
 
 /// A value the types call a `Pt` may be in either layout. Only a value in

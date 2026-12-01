@@ -148,9 +148,9 @@ fn assert_holds_model(heap: &mut Heap, map: AnyValueRef, model: &BTreeMap<i64, i
     assert_eq!(heap.map_view_count(layout), model.len());
     for (&key, &value) in model {
         let found = heap
-            .map_view_get(layout, AnyValue::int(key))
+            .map_view_read(layout, Stored::of(AnyValue::int(key)))
             .expect("a present key is found");
-        assert_eq!(int_of(AnyValue::from_ref(found).unwrap()), value);
+        assert_eq!(int_of(found.value("found")), value);
     }
     let missing = AnyValue::int(model.keys().next_back().copied().unwrap_or(0) + 1);
     assert!(
@@ -252,8 +252,10 @@ fn a_young_trie_collects_with_its_entries_under_minor_and_major_collections() {
     assert_eq!(check_trie(&heap, map), 300);
     let layout = layout_of(&heap, map);
     for i in 0..300i64 {
-        let value = heap.map_view_get(layout, AnyValue::int(i)).expect("key survives");
-        let head = unsafe { list_head(value) };
+        let value = heap
+            .map_view_read(layout, Stored::of(AnyValue::int(i)))
+            .expect("key survives");
+        let head = unsafe { list_head(value.heap_ref()) };
         assert_eq!(head, i, "the list under key {i} survives with its contents");
     }
     let mut roots = [map];
@@ -262,9 +264,9 @@ fn a_young_trie_collects_with_its_entries_under_minor_and_major_collections() {
     let layout = layout_of(&heap, roots[0]);
     for i in 0..300i64 {
         let value = heap
-            .map_view_get(layout, AnyValue::int(i))
+            .map_view_read(layout, Stored::of(AnyValue::int(i)))
             .expect("key survives a major collection");
-        assert_eq!(unsafe { list_head(value) }, i);
+        assert_eq!(unsafe { list_head(value.heap_ref()) }, i);
     }
 }
 

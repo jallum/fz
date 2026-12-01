@@ -33,8 +33,7 @@ use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar
 use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
 use crate::heap::{
-    AllocStat, MapPart, PairListFault, StubSite, closure_capture_stored, list_head_ref, list_head_stored,
-    list_tail_ref, list_tail_stored,
+    AllocStat, MapPart, PairListFault, StubSite, closure_capture_stored, list_head_stored, list_tail_stored,
 };
 use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
@@ -2123,8 +2122,9 @@ pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, ar
     let layout = SlotLayout::of(arity);
     let mut cursor = any_value_ref_from_word(list_ref_word, "fz_list_to_tuple list");
     for index in 0..arity {
-        let element = AnyValue::from_ref(list_head_ref(cursor).expect("fz_list_to_tuple head"))
-            .expect("fz_list_to_tuple element");
+        let element = list_head_stored(cursor)
+            .expect("fz_list_to_tuple head")
+            .value("fz_list_to_tuple element");
         unsafe {
             process
                 .heap
@@ -2136,7 +2136,7 @@ pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, ar
                 )
                 .expect("fz_list_to_tuple store");
         }
-        cursor = list_tail_ref(cursor).expect("fz_list_to_tuple tail");
+        cursor = list_tail_stored(cursor).expect("fz_list_to_tuple tail").heap_ref();
     }
     heap_ref_word(ValueKind::STRUCT, object)
 }
@@ -2146,15 +2146,20 @@ pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, ar
 /// apart from `[]`.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_list_length(list_ref_word: u64) -> FzIntegerArithmeticResult {
-    let mut cursor = any_value_ref_from_word(list_ref_word, "fz_list_length list");
+    let mut cursor =
+        AnyValue::from_ref(any_value_ref_from_word(list_ref_word, "fz_list_length list")).expect("fz_list_length list");
     let mut length = 0i64;
-    while cursor.tag() == ValueKind::LIST && !cursor.is_empty_list() {
+    while let AnyValue::HeapRef(cell) = cursor
+        && cell.tag() == ValueKind::LIST
+    {
         length += 1;
-        cursor = list_tail_ref(cursor).expect("fz_list_length tail");
+        cursor = list_tail_stored(cell)
+            .expect("fz_list_length tail")
+            .value("fz_list_length tail");
     }
     FzIntegerArithmeticResult {
         result: length,
-        failed: u64::from(!cursor.is_empty_list()),
+        failed: u64::from(cursor != AnyValue::EmptyList),
     }
 }
 

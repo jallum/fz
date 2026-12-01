@@ -127,7 +127,7 @@ pub use self::imp::{
 };
 pub use self::map_from_pairs::PairListFault;
 pub use self::map_view::{MAP_BATCH_LEN, MapLayout, MapPart};
-pub use self::ref_io::{map_entries_refs, map_entry_refs, map_slot_refs};
+pub use self::ref_io::{map_entries_refs, map_entry_refs};
 pub use self::schema::{FieldDescriptor, FieldKind, NamedSchema, Schema, SchemaIdentity, SchemaRegistry, StructKey};
 pub use self::stats::{AllocStat, GcStats, Generation, HeapAllocKind, HeapAllocStats, StubCounts, StubSite};
 pub(crate) use self::struct_reading::StructReadings;
