@@ -4816,6 +4816,43 @@ fn return_flow_arms(
 }
 
 #[test]
+fn a_literal_abi_gets_its_return_layout_from_materialization() {
+    let tel = ConfiguredTelemetry::new();
+    let settled = PullTelemetryCapture::install(&tel);
+    let mut world = World::new();
+    world.submit_code(Some("literal_layout.fz".into()), "def main(), do: 3".into());
+    let root = world.submit_root(None, "main".into(), 0, ExecutableNeed::Value);
+    let driver = pull_root_backend_driver_for_test(&tel, &mut world, root);
+    let events = settled.produced.borrow();
+    let (abi, executable) = events
+        .iter()
+        .find_map(|key| match key {
+            ProductKey::AbiExecutable(executable)
+                if world.function_ref(executable.activation.function).is_named("main") =>
+            {
+                Some((key, executable))
+            }
+            _ => None,
+        })
+        .expect("the literal main publishes an ABI");
+    let session = driver.session();
+    let memo = session.memo();
+    let materialized = ProductKey::MaterializedExecutable(executable.clone());
+    let interface = FactUse::settled(FactKey::TransportInterface(executable.clone()));
+    assert!(memo.product_dependencies(abi).unwrap().contains_key(&materialized));
+    assert!(memo.fact_dependencies(&materialized).unwrap().contains_key(&interface));
+    let direct = memo.fact_dependencies(abi).unwrap();
+    assert!(
+        direct.contains_key(&FactUse::settled(FactKey::TransportBody(executable.clone()))),
+        "the ABI still obtains local value layouts from the body fact"
+    );
+    assert!(
+        !direct.contains_key(&interface),
+        "the literal's materialized return already supplies its entire ABI interface"
+    );
+}
+
+#[test]
 fn positioned_callable_owners_have_observable_obligations() {
     for (name, source) in [
         (

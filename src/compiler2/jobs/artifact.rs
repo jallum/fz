@@ -5,7 +5,7 @@
 //! root-wide projection stack.
 
 use crate::compiler2::ValueMap;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet, IndexMap};
 use std::rc::Rc;
 
 use crate::diag::Diagnostic;
@@ -89,16 +89,11 @@ pub(crate) fn produce_materialized_executable_product(
         &executable_facts,
         body,
     ));
-    let position_layouts = match read_transport_layouts(world, context, transport_positions) {
-        Ok(position_layouts) => position_layouts,
-        Err(transport_waits) => {
-            waits.extend(transport_waits);
-            TransportLayouts::default()
-        }
-    };
-    if !waits.is_empty() {
-        return PullOutcome::Waiting(waits);
-    }
+    let position_layouts =
+        match read_transport_layouts(world, context, &TransportLayouts::default(), transport_positions) {
+            Ok(layouts) => layouts,
+            Err(waits) => return PullOutcome::Waiting(waits),
+        };
     let transport = materialized_executable_transport(position_layouts, executable);
     let transport_plan = &transport.position_layouts;
     // A call this program cannot lower has already said why through a
@@ -317,14 +312,12 @@ pub(crate) fn produce_abi_executable_product(
 
     let materialized = materialized.expect("materialized executable product wait should have been satisfied");
     let effects = effects.expect("executable effects product wait should have been satisfied");
-    let mut transport_positions = materialized
-        .transport
-        .position_layouts
-        .positions()
-        .cloned()
-        .collect::<Vec<_>>();
-    transport_positions.extend(required_executable_transport_positions(executable, &materialized));
-    let position_layouts = match read_transport_layouts(world, context, transport_positions) {
+    let position_layouts = match read_transport_layouts(
+        world,
+        context,
+        &materialized.transport.position_layouts,
+        required_executable_transport_positions(executable, &materialized),
+    ) {
         Ok(position_layouts) => position_layouts,
         Err(transport_waits) => {
             waits.extend(transport_waits);
@@ -654,24 +647,31 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
     positions
 }
 
-/// The layout at each of `positions`, read from the transport facts that hold
-/// them, or the facts still to wait for.
+/// Extend the carried layouts with the required positions, in semantic order.
+/// Each missing layout comes from its settled transport fact.
 fn read_transport_layouts(
     world: &World,
     context: &mut ProductReadContext<'_>,
-    positions: impl IntoIterator<Item = TransportPosition>,
+    carried: &TransportLayouts,
+    required: impl IntoIterator<Item = TransportPosition>,
 ) -> Result<TransportLayouts, Vec<PullWait>> {
     let root = context.session().root().expect("transport reads are root-scoped");
-    let mut positions = positions
-        .into_iter()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    positions.sort_by(|left, right| left.semantic_cmp(right, world.types()));
+    let mut positions: IndexMap<_, _> = carried
+        .iter()
+        .map(|(position, layout)| (position.clone(), Some(layout)))
+        .collect();
+    for position in required {
+        positions.entry(position).or_insert(None);
+    }
+    positions.sort_unstable_by(|left, _, right, _| left.semantic_cmp(right, world.types()));
     let mut layouts = Vec::with_capacity(positions.len());
     let mut waits: Vec<PullWait> = Vec::new();
     let mut settled: HashMap<FactKey, bool> = HashMap::default();
-    for position in positions {
+    for (position, carried_layout) in positions {
+        if let Some(layout) = carried_layout {
+            layouts.push((position, layout));
+            continue;
+        }
         let owner = super::transport::executable_key_for_transport_position(root, &position);
         let fact = super::transport_layouts::layout_fact(&owner, &position);
         let ready = *settled.entry(fact.clone()).or_insert_with_key(|fact| {

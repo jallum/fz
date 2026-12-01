@@ -1257,7 +1257,9 @@ every other position `E` owns (`jobs/transport_layouts.rs`). The body enumerates
 its positions from its pruned body and runtime demand. Materialization collects
 the positions on both sides of a call when it connects the caller and callee.
 It borrows the pruned body to read those layouts and copies the body when it
-constructs the materialized executable.
+constructs the materialized executable. The ABI job takes those positioned
+layouts from the materialized executable and reads transport facts for any
+additional positions it needs. The combined layouts retain semantic order.
 Both jobs gate on
 `ExecutableFacts(E)` and `RuntimeDemand(E)`, compute the positions they own
 inline, and read another executable's position as one read of its interface
