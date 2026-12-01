@@ -97,7 +97,7 @@ pub(super) struct Recursion {
     next_binder: u32,
     /// The constructions in flight over recursive types, each with the
     /// binder that answers a re-entry.
-    open: Vec<(Open, Ty)>,
+    open: Vec<(Open, TypeVarId)>,
     /// What each operation binder stands for, once its operation finished but
     /// its result still mentioned an operation further out.
     pending: HashMap<TypeVarId, Ty>,
@@ -429,28 +429,27 @@ impl Types {
     /// result and whether it may be remembered: a result that still names a
     /// construction in flight stands for something unfinished.
     pub(super) fn recursive_operation(&mut self, key: Open, compute: impl FnOnce(&mut Self) -> Ty) -> (Ty, bool) {
-        if let Some((_, binder)) = self.interner.recursion.open.iter().find(|(open, _)| *open == key) {
-            return (*binder, false);
+        if let Some(&(_, id)) = self.interner.recursion.open.iter().find(|(open, _)| *open == key) {
+            return (self.type_var(id), false);
         }
         let id = self.mint_binder();
-        let binder = self.type_var(id);
-        self.interner.recursion.open.push((key, binder));
+        self.interner.recursion.open.push((key, id));
         let result = compute(self);
         let mut mentioned = self.mentioned_operation_binders(result);
         self.interner.recursion.open.pop();
         if mentioned.is_empty() {
             return (result, true);
         }
+        let binder = self.type_var(id);
         mentioned.insert(id);
         self.interner.recursion.pending.insert(id, result);
-        let open: Vec<TypeVarId> = self
+        if self
             .interner
             .recursion
             .open
             .iter()
-            .map(|(_, open)| self.single_var(*open))
-            .collect();
-        if open.iter().any(|id| mentioned.contains(id)) {
+            .any(|(_, open)| mentioned.contains(open))
+        {
             return (binder, false);
         }
         let binders: Vec<TypeVarId> = mentioned.into_iter().collect();
@@ -512,17 +511,7 @@ impl Types {
 
     fn is_operation_binder(&self, id: TypeVarId) -> bool {
         let recursion = &self.interner.recursion;
-        recursion.pending.contains_key(&id) || recursion.open.iter().any(|(_, open)| self.single_var(*open) == id)
-    }
-
-    fn single_var(&self, ty: Ty) -> TypeVarId {
-        *self
-            .descr(&ty)
-            .vars
-            .values
-            .iter()
-            .next()
-            .expect("a binder type is one variable")
+        recursion.pending.contains_key(&id) || recursion.open.iter().any(|(_, open)| *open == id)
     }
 
     /// Solve the equations `binders[i] = bodies[i]` and commit the solution.

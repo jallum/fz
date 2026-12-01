@@ -924,3 +924,38 @@ fn a_whole_recursive_group_reuses_its_equation_partition() {
         "one partition for the whole group, two for the embedded group"
     );
 }
+
+#[test]
+fn a_recursive_intersection_that_returns_its_operand_interns_nothing() {
+    let mut t = Types::new();
+    let tree = tree(&mut t);
+    let any = t.any();
+    let before = t.interning_work_stats();
+    assert_eq!(t.intersect(tree, any), tree);
+    let after = t.interning_work_stats();
+    assert_eq!(after.inserted - before.inserted, 0);
+    assert_eq!(after.normalizations - before.normalizations, 0);
+}
+
+#[test]
+fn nested_operations_solve_the_inner_body_that_refers_back_to_the_outer_one() {
+    let mut t = Types::new();
+    let nil = t.nil();
+    let outer = Open::Map(Mapper::ValueLane, nil);
+    let inner = Open::Map(Mapper::RuntimeReading, nil);
+    let (root, settled) = t.recursive_operation(outer.clone(), |t| {
+        let (link, settled) = t.recursive_operation(inner, |t| {
+            let (back, settled) = t.recursive_operation(outer, |_| unreachable!());
+            assert!(!settled);
+            t.non_empty_list(back)
+        });
+        assert!(!settled);
+        t.union(nil, link)
+    });
+    assert!(settled);
+    let expected = t.recursive(1, |t, me| {
+        let link = t.non_empty_list(me[0]);
+        vec![t.union(nil, link)]
+    })[0];
+    assert!(t.is_equivalent(&root, &expected));
+}
