@@ -3726,13 +3726,11 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     let in_cycle = world
         .static_reach(function)
         .is_some_and(|reach| reach.contains(&caller.function));
-    let mask = if in_cycle {
-        world.body_keying(function).map_or(0, |keying| keying.cycle_supplied)
-    } else {
-        0
+    let Some(body) = world.body_keying(function).filter(|_| in_cycle) else {
+        return Vec::new();
     };
     (0..arg_types.len().min(u64::BITS as usize))
-        .filter(|slot| mask & (1 << slot) != 0)
+        .filter(|slot| body.supplies(*slot))
         .collect()
 }
 
@@ -3970,6 +3968,14 @@ fn list_ty(world: &mut World, values: &SemanticValues, items: &[ValueId], tail: 
         .iter()
         .map(|item| value_ty(values, *item))
         .collect::<Option<Vec<_>>>()?;
+    if tail.is_some() && (items.len() > 1 || world.types().has_constructed_prefix(&tail_ty)) {
+        return Some(
+            items
+                .iter()
+                .rev()
+                .fold(tail_ty, |tail, head| world.types_mut().cons_cell(*head, tail)),
+        );
+    }
     Some(cells_ty(world, &items, tail_ty))
 }
 

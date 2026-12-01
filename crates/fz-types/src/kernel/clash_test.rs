@@ -1,5 +1,6 @@
 use super::*;
 use crate::kernel::Types;
+use crate::{DispatchDemand, KeyDemand};
 
 fn tuple_of(t: &mut Types, e: Ty) -> Ty {
     t.tuple(&[e])
@@ -666,4 +667,291 @@ fn a_reopened_term_takes_its_list_partner_so_the_return_ladder_settles() {
         folded = t.clash_fold(folded, joined).unwrap_or(joined);
     }
     assert!(settled_after.is_some(), "the ladder settles within six rounds");
+}
+
+fn frame(t: &mut Types, tag: Ty, saved: Ty, stack: Ty) -> Ty {
+    let payload = t.cons_cell(saved, stack);
+    t.cons_cell(tag, payload)
+}
+
+#[test]
+fn pushing_a_complete_frame_folds_after_its_saved_field() {
+    let mut t = Types::new();
+    let empty = t.empty_list();
+    let tag = t.atom_lit("frame");
+    let saved = t.int();
+    let push = |t: &mut Types, stack| frame(t, tag, saved, stack);
+    let first = push(&mut t, empty);
+    let old = t.union(empty, first);
+    let second = push(&mut t, old);
+    let grown = t.union(old, second);
+    let folded = t.clash_fold(old, grown).expect("the same frame was pushed again");
+    assert!(t.is_subtype(&grown, &folded), "every observed stack is reachable");
+    let payload = t.list_tail_type(&folded);
+    assert_eq!(
+        t.list_head_type(&payload),
+        saved,
+        "popping the tag exposes only the saved field"
+    );
+    let suffix = t.list_tail_type(&payload);
+    assert!(
+        t.is_equivalent(&suffix, &folded),
+        "popping the saved field restores a stack"
+    );
+    let next = push(&mut t, folded);
+    assert!(
+        t.is_subtype(&next, &folded),
+        "another complete push stays inside the fold"
+    );
+    assert!(
+        t.clash_fold_join(folded, next).is_none(),
+        "the next iteration has settled"
+    );
+}
+
+#[test]
+fn a_recursive_stack_of_alternate_frames_preserves_each_tags_payload() {
+    let mut t = Types::new();
+    let empty = t.empty_list();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let int = t.int();
+    let fields = [(a, empty), (b, int)];
+    let push = |t: &mut Types, stack| {
+        let alternatives = fields.map(|(tag, saved)| frame(t, tag, saved, stack));
+        t.union(alternatives[0], alternatives[1])
+    };
+    let first = push(&mut t, empty);
+    let old = t.union(empty, first);
+    let next = push(&mut t, old);
+    let folded = t
+        .clash_fold_join(old, next)
+        .expect("both pushes return to the same stack");
+    assert!(t.is_subtype(&old, &folded) && t.is_subtype(&next, &folded));
+    for (tag, saved) in fields {
+        let any = t.any();
+        let guard = t.cons(tag, any);
+        let matched = t.intersect(folded, guard);
+        let payload = t.list_tail_type(&matched);
+        assert_eq!(t.list_head_type(&payload), saved);
+        let suffix = t.list_tail_type(&payload);
+        assert!(t.is_equivalent(&suffix, &folded));
+    }
+    let grown = push(&mut t, folded);
+    assert!(t.is_subtype(&grown, &folded));
+}
+
+#[test]
+fn a_stack_carried_in_a_tuple_keeps_its_saved_field_when_folded() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let int = t.int();
+    let tag = t.atom_lit("tag");
+    let push = |t: &mut Types, stack| frame(t, tag, int, stack);
+    let first = push(&mut t, nil);
+    let old_stack = t.union(nil, first);
+    let second = push(&mut t, old_stack);
+    let new_stack = t.union(old_stack, second);
+    let old = t.tuple(&[old_stack]);
+    let new = t.tuple(&[new_stack]);
+    let folded = t.clash_fold(old, new).expect("the tuple carries a growing stack");
+    assert!(t.is_subtype(&new, &folded));
+    let stack = t.descr(&folded).tuples[0].pos[0].elems[0];
+    let payload = t.list_tail_type(&stack);
+    assert_eq!(t.list_head_type(&payload), int);
+    let next = push(&mut t, stack);
+    assert!(t.is_subtype(&next, &stack));
+}
+
+#[test]
+fn a_one_cell_push_and_a_two_cell_push_return_to_the_stack_at_different_depths() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let tag = t.float();
+    let key = t.str_t();
+    let saved = t.int();
+    let push = |t: &mut Types, stack| {
+        let frame = frame(t, tag, saved, stack);
+        let key = t.cons_cell(key, stack);
+        t.union(key, frame)
+    };
+    let first = push(&mut t, nil);
+    let old = t.union(nil, first);
+    let second = push(&mut t, old);
+    let folded = t
+        .clash_fold_join(old, second)
+        .expect("both pushes terminate at a stack");
+    let any = t.any();
+    let with_tag = t.cons(tag, any);
+    let tagged = t.intersect(folded, with_tag);
+    let payload = t.list_tail_type(&tagged);
+    assert_eq!(t.list_head_type(&payload), saved);
+    let with_key = t.cons(key, any);
+    let keyed = t.intersect(folded, with_key);
+    let suffix = t.list_tail_type(&keyed);
+    assert!(t.is_equivalent(&folded, &suffix));
+    let next = push(&mut t, folded);
+    assert!(t.is_subtype(&next, &folded));
+}
+
+#[test]
+fn a_nonempty_stack_preserves_its_shortest_frame_as_it_grows() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let array = t.atom_lit("array");
+    let object = t.atom_lit("object");
+    let key = t.str_t();
+    let shortest = frame(&mut t, array, nil, nil);
+    let object = frame(&mut t, object, nil, nil);
+    let keyed = t.cons_cell(key, object);
+    let mut stack = t.union(shortest, keyed);
+    for _ in 0..5 {
+        let next = frame(&mut t, array, nil, stack);
+        if t.is_subtype(&next, &stack) {
+            assert!(t.is_subtype(&shortest, &stack) && t.is_subtype(&keyed, &stack));
+            let any = t.any();
+            let guard = t.cons(array, any);
+            let tagged = t.intersect(stack, guard);
+            let payload = t.list_tail_type(&tagged);
+            let rest = t.list_tail_type(&payload);
+            assert!(t.is_subtype(&nil, &rest), "the shortest frame still ends in []");
+            return;
+        }
+        stack = t.clash_fold_join(stack, next).unwrap_or_else(|| t.union(stack, next));
+    }
+    panic!("the nonempty stack kept growing");
+}
+
+#[test]
+fn folding_a_list_summary_beside_a_constructed_frame_preserves_the_frame() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let int = t.int();
+    let tag = t.atom_lit("frame");
+    let fixed = frame(&mut t, tag, int, nil);
+    let old = nest(&mut t, int, |t, item| t.list(item), 1);
+    let new = nest(&mut t, int, |t, item| t.list(item), 2);
+    let old = t.union(old, fixed);
+    let new = t.union(new, fixed);
+    let folded = t.clash_fold(old, new).expect("the summary's element recurs");
+    let any = t.any();
+    let guard = t.cons(tag, any);
+    let tagged = t.intersect(folded, guard);
+    assert!(
+        t.is_equivalent(&tagged, &fixed),
+        "only the frame has this tag: {}",
+        t.display(&folded)
+    );
+}
+
+#[test]
+fn a_key_that_reads_all_cells_forgets_a_recursive_frames_position() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let tag = t.atom_lit("tag");
+    let int = t.int();
+    let stack = t.recursive(1, |t, vars| {
+        let pushed = frame(t, tag, int, vars[0]);
+        vec![t.union(nil, pushed)]
+    })[0];
+    let cells = t.union(tag, int);
+    let summary = t.list(cells);
+    let key = |t: &mut Types, input| {
+        let any = t.any();
+        let arrow = t.arrow(&[input], any);
+        let demand = [DispatchDemand::Whole];
+        t.activation_key_arrow(
+            arrow,
+            false,
+            &KeyDemand {
+                local: &demand,
+                forwarded: &demand,
+                returned: &[],
+                consumes_callable_identity: false,
+            },
+        )
+    };
+    assert!(!t.probe_keys_as_itself(&stack, 0));
+    assert_eq!(key(&mut t, stack), key(&mut t, summary));
+    let payload = t.list_tail_type(&stack);
+    assert_eq!(t.list_head_type(&payload), int);
+}
+
+#[test]
+fn folding_a_walk_down_an_improper_list_keeps_every_suffix() {
+    let mut t = Types::new();
+    let int = t.int();
+    let end = t.atom_lit("end");
+    let one = t.cons_cell(int, end);
+    let two = t.cons_cell(int, one);
+    let three = t.cons_cell(int, two);
+    let mut row = three;
+    for suffix in [two, one, end] {
+        let incoming = t.union(row, suffix);
+        let folded = t.clash_fold_join(row, suffix).unwrap_or(incoming);
+        assert!(
+            t.is_subtype(&incoming, &folded),
+            "{} must cover {}",
+            t.display(&folded),
+            t.display(&incoming)
+        );
+        row = folded;
+    }
+    for suffix in [one, two, three] {
+        assert!(t.is_subtype(&suffix, &row));
+    }
+}
+
+#[test]
+fn reopening_keyed_object_frames_keeps_the_saved_list_separate_from_the_stack() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let int = t.int();
+    let items = t.list(int);
+    let array = t.atom_lit("array");
+    let object = t.atom_lit("object");
+    let key = t.str_t();
+    let any = t.any();
+    let invalid_object = frame(&mut t, object, array, any);
+    let invalid_stack = t.cons_cell(key, invalid_object);
+
+    let join = |t: &mut Types, old, next| {
+        let joined = t.clash_fold_join(old, next).unwrap_or_else(|| t.union(old, next));
+        assert!(t.is_subtype(&old, &joined) && t.is_subtype(&next, &joined));
+        assert!(
+            t.is_disjoint(&joined, &invalid_stack),
+            "a key and object tag must still precede a saved list"
+        );
+        joined
+    };
+    let array_frame = frame(&mut t, array, nil, nil);
+    let first = join(&mut t, nil, array_frame);
+    let object_frame = frame(&mut t, object, items, nil);
+    let second = join(&mut t, first, object_frame);
+    let nested = frame(&mut t, object, nil, first);
+    let mut stack = join(&mut t, second, nested);
+    let keyed = |t: &mut Types, saved, stack| {
+        let frame = frame(t, object, saved, stack);
+        t.cons_cell(key, frame)
+    };
+    let next = keyed(&mut t, items, stack);
+    stack = join(&mut t, stack, next);
+    let next = keyed(&mut t, nil, stack);
+    stack = join(&mut t, stack, next);
+    let further = keyed(&mut t, nil, stack);
+    assert!(
+        t.is_subtype(&further, &stack),
+        "another legal push stays inside the folded stack"
+    );
+
+    let matches_key = t.cons_cell(key, any);
+    let keyed_stack = t.intersect(stack, matches_key);
+    let object_frame = t.list_tail_type(&keyed_stack);
+    let fields = t.list_tail_type(&object_frame);
+    let saved = t.list_head_type(&fields);
+    let proper = t.list(any);
+    assert!(
+        t.is_subtype(&saved, &proper),
+        "every saved accumulator is a proper list"
+    );
 }

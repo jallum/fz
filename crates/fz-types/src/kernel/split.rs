@@ -228,7 +228,10 @@ pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wante
 }
 
 /// Removing a list's first cell leaves its terminator or more cells, all in `elem`.
-fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
+pub(super) fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
+    if let Some(tail) = cons.tail {
+        return cx.descr(&tail).clone();
+    }
     Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
 }
 
@@ -294,6 +297,9 @@ fn ending_of_tail(cx: TyCtx<'_>, tail: &Descr) -> Descr {
 }
 
 fn nested_clause_ending(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+    if clause.has_exact_tail() {
+        return list_clause_ending(cx, clause);
+    }
     let Some(mut ends) = meet_of_lasts(cx, clause) else {
         return Descr::none();
     };
@@ -331,7 +337,11 @@ fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> 
 
 /// The first cells of `d`'s non-empty lists, or `None` when `d` has no list axis.
 pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, HEAD))
+    join_list_clauses(cx, d, |clause| list_clause_heads(cx, clause))
+}
+
+pub(super) fn list_clause_heads(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+    list_clause_coordinate(cx, clause, HEAD)
 }
 
 /// What follows the first cell of `d`'s non-empty lists, or `None` when `d` has

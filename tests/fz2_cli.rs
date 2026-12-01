@@ -1456,6 +1456,51 @@ fn target_fixture_public_causal_and_backend_observations_are_reproducible() {
 }
 
 #[test]
+fn a_tagged_stack_frame_carries_its_saved_field_through_a_call() {
+    let source = ScratchPath::new("tagged_stack", ".fz");
+    let types = ScratchPath::new("tagged_stack", ".types");
+    write(
+        &source,
+        r#"defmodule M do
+  def push(flag, suffix) do
+    if flag, do: [:array, [] | suffix], else: [:object, 42 | suffix]
+  end
+  def wrap(frame), do: ["key" | frame]
+  def pop([_key | frame]) do
+    case frame do
+      [:array, saved | _] -> array_result(saved)
+      [:object, saved | _] -> object_result(saved)
+    end
+  end
+  def array_result(x), do: {:array, x}
+  def object_result(x), do: {:object, x}
+end
+
+defmodule Main do
+  def main(), do: IO.inspect(M.pop(M.wrap(M.push(System.argv() == [], []))))
+end
+
+Main.main()
+"#,
+    )
+    .unwrap();
+
+    let out = run_fz2(&[
+        OsStr::new("interp"),
+        OsStr::new("--dump"),
+        types.as_os_str(),
+        source.as_os_str(),
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_file_contains(&types, "M.array_result/1[[]] => {:array, []}", "array frame payload");
+    assert_file_contains(
+        &types,
+        "M.object_result/1[int] => {:object, int}",
+        "object frame payload",
+    );
+}
+
+#[test]
 fn build_accepts_repeated_dump_specs_with_extension_or_kind_override() {
     let source_path = ScratchPath::new("fz2_dump_build", ".fz");
     let output_path = ScratchPath::new("fz2_dump_build", ".out");

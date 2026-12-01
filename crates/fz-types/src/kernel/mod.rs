@@ -1130,7 +1130,10 @@ impl Types {
                 let Some(other) = axis::plain_cons(&clauses[next]).filter(|other| {
                     other.empty == sig.empty
                         && other.cons.zip(sig.cons).is_some_and(|(o, s)| {
-                            o.elem == s.elem && o.last == s.last && !self.head_names_committing(o.head, s.head)
+                            o.tail == s.tail
+                                && o.elem == s.elem
+                                && o.last == s.last
+                                && !self.head_names_committing(o.head, s.head)
                         })
                 }) else {
                     next += 1;
@@ -1161,6 +1164,9 @@ impl Types {
     /// empty-clause drop below removes it, and rewriting what is about to go
     /// is work for nobody.
     fn list_normal_form(&mut self, c: Conj<ListSig>) -> Conj<ListSig> {
+        if c.has_exact_tail() {
+            return c;
+        }
         // A clause that constrains nothing is the axis top, and `is_dnf_top`
         // reads it structurally, so it keeps its empty conjunction.
         if c.is_top() {
@@ -1280,6 +1286,7 @@ impl Types {
             let cons = sig.cons.expect("a terminator carrying lists belongs to a cons");
             let (elem, last) = self.fold_tail(cons.elem, cons.last);
             sig.cons = Some(ConsSig {
+                tail: cons.tail,
                 head: cons.head,
                 elem,
                 last,
@@ -1941,6 +1948,40 @@ impl Types {
         self.intern(Descr::non_empty_list_headed(head, elem, last))
     }
 
+    /// The pair made by prepending one value to a known tail.
+    pub fn cons_cell(&mut self, head: Ty, tail: Ty) -> Ty {
+        if self.is_empty(&head) || self.is_empty(&tail) {
+            return self.core.none;
+        }
+        let mut d = Descr::unbranded();
+        d.lists.push(Conj::pos_of(ListSig {
+            empty: false,
+            cons: Some(self.cell_sig(head, tail)),
+        }));
+        self.intern(d)
+    }
+
+    fn cell_sig(&mut self, head: Ty, tail: Ty) -> ConsSig {
+        let (elem, last) = self.fold_tail(head, tail);
+        ConsSig {
+            head,
+            elem,
+            last,
+            tail: Some(tail),
+        }
+    }
+
+    fn cons_tail(&mut self, cons: ConsSig) -> Ty {
+        match cons.tail {
+            Some(tail) => tail,
+            None => {
+                let cx = self.ctx();
+                let d = split::cell_tails(cx, cons);
+                self.intern(d)
+            }
+        }
+    }
+
     /// `[] | cons(elem, tail)`: every list over `elem` ending in `tail`, and
     /// `[]`. Elixir's `maybe_improper_list(elem, tail)` is this with `[]`
     /// added to `tail`. Its first cell lies in `elem`.
@@ -2381,6 +2422,11 @@ impl Types {
     /// The tail of a cell of `a`: the rest of the list, or its terminator.
     /// For a proper `list(T)` that is `list(T)`.
     pub fn list_tail_type(&mut self, a: &Ty) -> Ty {
+        if let [clause] = self.descr(a).lists.as_slice()
+            && let Some(tail) = axis::plain_cons(clause).and_then(|sig| sig.cons?.tail)
+        {
+            return tail;
+        }
         let tails = {
             let cx = self.ctx();
             split::list_tails(cx, cx.descr(a))
@@ -2389,6 +2435,11 @@ impl Types {
             Some(d) => self.intern(d),
             None => self.any(),
         }
+    }
+
+    /// Whether a list clause distinguishes a particular constructed suffix.
+    pub fn has_constructed_prefix(&self, a: &Ty) -> bool {
+        self.descr(a).lists.iter().any(Conj::has_exact_tail)
     }
 
     pub fn has_list_shape(&self, a: &Ty) -> bool {
@@ -2672,7 +2723,8 @@ impl Types {
     /// which outweighs the activations the collapse saves.
     pub fn probe_keys_as_itself(&mut self, a: &Ty, slot: usize) -> bool {
         let path = [AddrStep::Param(slot as u16)];
-        !self.has_vars(a)
+        !self.ctx().attrs(a).has_exact_tail()
+            && !self.has_vars(a)
             && self.convergence_class_at(a, &path, ClassReach::Freight, KeyCollapse::Recursive) == *a
             && self.convergence_class_at(a, &path, ClassReach::Demanded, KeyCollapse::Recursive) == *a
             && self.erase_closure_identity(a) == *a
@@ -3010,6 +3062,25 @@ impl Types {
         }
     }
 
+    /// A constructed stack can recur through its suffix alone. Dispatch
+    /// reads the head and element summary, which can be acyclic even when
+    /// the input evidence contains a cycle.
+    fn recursive_list_summary_for_key(&mut self, ty: Ty) -> Ty {
+        if !self.is_recursive_member(&ty) || !self.has_constructed_prefix(&ty) {
+            return ty;
+        }
+        let mut summary = self.descr(&ty).clone();
+        for cell in summary
+            .lists
+            .iter_mut()
+            .flat_map(|c| &mut c.pos)
+            .filter_map(|s| s.cons.as_mut())
+        {
+            cell.tail = None;
+        }
+        self.intern(summary)
+    }
+
     fn convergence_collapse_ty(
         &mut self,
         ty: Ty,
@@ -3018,6 +3089,7 @@ impl Types {
         path: &[AddrStep],
         collapse: KeyCollapse,
     ) -> Ty {
+        let ty = self.recursive_list_summary_for_key(ty);
         if self.is_recursive_member(&ty) {
             return ty;
         }
@@ -6037,7 +6109,16 @@ fn runtime_list_sig(
     }
     Some(ListSig {
         empty: sig.empty,
-        cons: Some(ConsSig { head, elem, last }),
+        cons: Some(ConsSig {
+            tail: if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+                None
+            } else {
+                cons.tail.map(|t| runtime_envelope(types, t, polarity, purpose, bounds))
+            },
+            head,
+            elem,
+            last,
+        }),
     })
 }
 
@@ -6291,18 +6372,19 @@ fn forget_list_heads(t: &mut Types, a: Ty) -> Descr {
     }
     // Widening what a clause holds widens the clause; widening what it
     // subtracts narrows it. Only the positives are widened.
-    forgotten.map_positive_children(&mut |ty, role| match role {
-        ChildRole::Capture { .. } => ty,
-        _ => t.forget_list_heads(&ty),
-    });
     for cons in forgotten
         .lists
         .iter_mut()
         .flat_map(|conj| conj.pos.iter_mut())
         .filter_map(|sig| sig.cons.as_mut())
     {
+        cons.tail = None;
         cons.head = cons.elem;
     }
+    forgotten.map_positive_children(&mut |ty, role| match role {
+        ChildRole::Capture { .. } => ty,
+        _ => t.forget_list_heads(&ty),
+    });
     forgotten
 }
 

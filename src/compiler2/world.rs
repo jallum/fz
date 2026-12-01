@@ -1299,15 +1299,16 @@ impl World {
         next
     }
 
-    /// A column whose key keeps no list's first cell apart from its cells
-    /// carries no first cell apart either: the activation's body reads only
-    /// what its key tells apart, and a first cell the key cannot tell from
-    /// the cells would otherwise specialise the body's first iteration into
-    /// activations of its own before the evidence merges.
+    /// A recursive walk can carry several suffix lengths through the same
+    /// key. Its body must accept every length that key routes to it. Fields
+    /// built by the cycle can still travel as positional evidence.
     fn forget_list_heads_the_key_forgot(&mut self, activation: &ActivationKey, columns: &mut [Ty]) {
+        let keying = self.body_keying(activation.function);
         let keyed = self.types.arrow_params(&activation.arrow).to_vec();
-        for (column, key) in columns.iter_mut().zip(keyed) {
-            if self.types.forget_list_heads(&key) == key {
+        for (slot, (column, key)) in columns.iter_mut().zip(keyed).enumerate() {
+            let walks_input = keying.is_some_and(|body| body.recursive && !body.supplies(slot));
+            if (walks_input || !self.types.has_constructed_prefix(column)) && self.types.forget_list_heads(&key) == key
+            {
                 *column = self.types.forget_list_heads(column);
             }
         }

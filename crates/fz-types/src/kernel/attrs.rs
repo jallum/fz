@@ -38,8 +38,14 @@ const RECURSIVE: u8 = 32;
 /// descriptor is in the arena so emptiness can walk it, but nothing has
 /// proved it inhabited yet.
 const UNSETTLED: u8 = 64;
+/// A constructed list cell retains its tail at this node or below it.
+const HAS_EXACT_TAIL: u8 = 128;
 
 impl TyAttrs {
+    pub(super) fn has_exact_tail(self) -> bool {
+        self.0 & HAS_EXACT_TAIL != 0
+    }
+
     /// Whether any type variable occurs at any depth.
     pub(super) fn has_vars(self) -> bool {
         self.0 & HAS_VARS != 0
@@ -98,6 +104,9 @@ pub(super) fn attrs_of(attrs: &[TyAttrs], d: &Descr) -> TyAttrs {
 /// attributes are a fixpoint the caller iterates through this function.
 pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAttrs {
     let mut bits = 0;
+    if d.lists.iter().any(|clause| clause.has_exact_tail()) {
+        bits |= HAS_EXACT_TAIL;
+    }
     if !d.vars.values.is_empty() {
         bits |= HAS_VARS | HAS_OPEN_VARS;
     }
@@ -110,7 +119,7 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
     }
     for (child, role) in d.children() {
         let child = child_attrs(child).0;
-        bits |= child & (HAS_VARS | MENTIONS_CLOSURE_LITERAL | HAS_ADDRESS_LEAF | RECURSIVE);
+        bits |= child & (HAS_VARS | MENTIONS_CLOSURE_LITERAL | HAS_ADDRESS_LEAF | RECURSIVE | HAS_EXACT_TAIL);
         if role != ChildRole::LiteralSurface {
             bits |= child & HAS_OPEN_VARS;
         }

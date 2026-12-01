@@ -32,6 +32,12 @@ pub(crate) struct BodyKeying {
     pub(crate) cycle_supplied: u64,
 }
 
+impl BodyKeying {
+    pub(crate) fn supplies(self, slot: usize) -> bool {
+        slot < u64::BITS as usize && self.cycle_supplied & (1 << slot) != 0
+    }
+}
+
 /// What one function's inputs are DEMANDED for, as `Job::DeriveInputDemand`
 /// publishes it under `FactKey::InputDemand`: both halves live in one value so
 /// a consumer can never observe one without the other, exactly as

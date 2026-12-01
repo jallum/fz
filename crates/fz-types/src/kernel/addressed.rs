@@ -58,6 +58,8 @@ pub enum AddrStep {
     Elem,
     /// The terminator of the list at the current address.
     Last,
+    /// The stored suffix of a constructed list cell.
+    Tail,
     /// The payload of the resource at the current address.
     Payload,
     /// Child `j` (by position) of the map at the current address: its fields
@@ -143,6 +145,7 @@ pub(super) fn format_address(path: &[AddrStep]) -> String {
             (_, AddrStep::VarSlot(k)) => out.push_str(&format!("_v{k}")),
             (_, AddrStep::Head) => out.push_str("_h"),
             (_, AddrStep::Elem) => out.push_str("_e"),
+            (_, AddrStep::Tail) => out.push_str("_tail"),
             (_, AddrStep::Last) => out.push_str("_t"),
             (_, AddrStep::Payload) => out.push_str("_p"),
         }
@@ -498,8 +501,11 @@ impl Types {
                     self.address_child(cons.head, AddrStep::Head, path, correlations, owner)
                 };
                 let last = self.address_child(cons.last, AddrStep::Last, path, correlations, owner);
-                if head != cons.head || elem != cons.elem || last != cons.last {
-                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons = Some(ConsSig { head, elem, last });
+                let tail = cons
+                    .tail
+                    .map(|v| self.address_child(v, AddrStep::Tail, path, correlations, owner));
+                if tail != cons.tail || head != cons.head || elem != cons.elem || last != cons.last {
+                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons = Some(ConsSig { tail, head, elem, last });
                 }
             }
         }
