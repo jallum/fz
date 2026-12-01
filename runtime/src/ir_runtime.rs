@@ -1926,7 +1926,6 @@ pub extern "C" fn fz_map_read(
 }
 
 /// `fz_map_read` without the C boundary, so a refusal can be tested as a panic.
-#[inline(always)]
 fn map_read_impl(process: &Process, subject_ref_word: u64, key_word: u64, key_kind: u64, read_as: u64) -> Stored {
     let subject = AnyValueRef::from_raw_word(subject_ref_word).unwrap_or_else(|_| invalid_subject(subject_ref_word));
     if !matches!(subject.tag(), ValueKind::MAP | ValueKind::STRUCT) {
@@ -1943,8 +1942,6 @@ fn map_read_impl(process: &Process, subject_ref_word: u64, key_word: u64, key_ki
         .unwrap_or_else(|| missing_key_answer(read_as))
 }
 
-#[cold]
-#[inline(never)]
 fn invalid_subject(word: u64) -> ! {
     panic!("fz_map_read: invalid any value ref {word:#x}")
 }

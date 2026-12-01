@@ -124,7 +124,6 @@ impl<'a> TermComparator<'a> {
 
     /// The order of two stored keys the words and kinds do not settle by
     /// themselves: by class when the classes differ, else from the decoded values.
-    #[inline(never)]
     fn decoded_key_order(&self, a: u64, a_kind: ValueKind, b: u64, b_kind: ValueKind) -> Ordering {
         // Two kinds of different class order by class, with nothing decoded.
         if let (Some(a_class), Some(b_class)) = (kind_category(a_kind), kind_category(b_kind))
