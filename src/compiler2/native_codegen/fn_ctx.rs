@@ -672,21 +672,6 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         emit_object(self, "Heap::alloc_closure", &args).reference
     }
 
-    /// The ref word of the head of the cell `list_ref` names.
-    pub(crate) fn list_head(&mut self, list_ref: ir::Value) -> ir::Value {
-        list_cell::emit_head_ref(self, list_ref)
-    }
-
-    pub(crate) fn list_head_int(&mut self, list_ref: ir::Value) -> ir::Value {
-        let cell = list_cell::cell_address(self.b, list_ref);
-        list_cell::load_head(self.b, cell, types::I64)
-    }
-
-    pub(crate) fn list_head_float(&mut self, list_ref: ir::Value) -> ir::Value {
-        let cell = list_cell::cell_address(self.b, list_ref);
-        list_cell::load_head(self.b, cell, types::F64)
-    }
-
     /// The ref word of what follows the cell `list_ref` names.
     pub(crate) fn list_tail(&mut self, list_ref: ir::Value, shape: ListShape) -> ir::Value {
         list_cell::emit_tail_ref(self, list_ref, shape)

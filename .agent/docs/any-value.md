@@ -927,6 +927,15 @@ byte at `SlotLayout::of(n).kind_offset(i)`:
 - the empty type (`Reference`): the word and kind, then the kind chooses
   between the ref to the slot and the word under its kind.
 
+A list cell's head is read by the same rule. `Prim::ListHead` lowers to
+`list_cell::read_head` in the lane of the destination's type
+(`struct_field::lane_of`), and `read_head` answers through the same
+`struct_field::answer`: the head is the cell's first word (an `F64` in the float
+lane) and, when the lane needs a kind, the kind in the tag bits of the cell's
+link word. The reference lane's slot is the cell itself, so a `Stored` head is
+two loads and the kind extraction, with no boxed test and no select. A receive
+dispatch's head read has no destination and reads the reference lane.
+
 A tuple whose arity the type does not name reads it from the header's count
 field with one bit-field extract, decoded once per object per block; the
 all-ones sentinel (a tuple of 8191 or more fields) asks the schema for the arity

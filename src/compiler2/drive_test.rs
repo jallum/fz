@@ -9229,9 +9229,9 @@ fn compiler2_native_tail_of_a_proper_list_handed_to_a_copied_callee_needs_no_ter
     );
 }
 
-/// A head that may be an integer or an atom is asked its kind where the
-/// compare stands: an integer is compared in place, and the runtime's compare
-/// is reached only when that test fails.
+/// A head that may be an integer or an atom is read as the cell's word and
+/// kind and asked its kind where the compare stands: an integer is compared in
+/// place, and the runtime's compare is handed the word and kind otherwise.
 #[test]
 fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a_failed_integer_test() {
     let source = "defmodule P do\n\
@@ -9241,15 +9241,20 @@ fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a
          end\n\
          def main(), do: IO.inspect(P.below([1, :a, 3], 2, 0))\n";
     let clif = lowered_clif_of(source, "below");
+    let declared = declared_functions(&clif);
     assert!(
-        declared_functions(&clif).contains(&"fz_value_cmp_raw_const"),
+        declared.contains(&"fz_value_cmp_cold"),
         "a head that may be an atom keeps the runtime compare:\n{clif}"
     );
-    let entered_by = condition_guarding_call(&clif, "fz_value_cmp_raw_const");
+    assert!(
+        !declared.contains(&"fz_list_head_ref"),
+        "the head is read from the cell, not from the runtime:\n{clif}"
+    );
+    let entered_by = condition_guarding_call(&clif, "fz_value_cmp_cold");
     let integer_kind = format!("= {}", fz_runtime::any_value::ValueKind::INT.tag());
     assert!(
-        entered_by.contains(" = icmp") && entered_by.ends_with(&integer_kind),
-        "the runtime compare is entered from the failed integer test, not from the entry: {entered_by}\n{clif}"
+        entered_by.contains(" = icmp eq ") && entered_by.ends_with(&integer_kind),
+        "the runtime compare is entered from the failed integer-kind test, not from the entry: {entered_by}\n{clif}"
     );
     assert!(
         clif.contains(" = icmp slt ") || clif.contains(" = icmp sge "),
@@ -9312,6 +9317,39 @@ fn compiler2_native_stored_value_result_read_as_any_is_a_word_and_a_kind() {
         "the pair reaches the inspect:\n{clif}"
     );
     assert!(!clif.contains(" select "), "no select between word and box:\n{clif}");
+}
+
+/// A list head whose type admits a number beside other kinds is read as the
+/// cell's own word and kind. Reading it never builds a ref to the head, so no
+/// select chooses between the cell's address and its payload.
+#[test]
+fn compiler2_native_mixed_head_is_read_without_choosing_a_ref_to_the_cell() {
+    let (path, _) = super::drive_harness::locate_fixture(2132);
+    let source = std::fs::read_to_string(&path).expect("fixture 02132 is readable");
+    let clif = lowered_clif_of(&source, "tally");
+    let cells: Vec<&str> = clif
+        .lines()
+        .filter_map(|line| {
+            line.split_once(" = load.i64 ")?
+                .1
+                .rsplit(' ')
+                .next()?
+                .strip_suffix("+8")
+        })
+        .collect();
+    assert!(
+        !cells.is_empty(),
+        "tally loads a cell's link:
+{clif}"
+    );
+    let chooses_a_cell = |line: &str| {
+        line.split_once(" = select ")
+            .is_some_and(|(_, operands)| operands.split(", ").any(|operand| cells.contains(&operand.trim())))
+    };
+    assert!(
+        !clif.lines().any(chooses_a_cell),
+        "a mixed head is the cell's word and kind, not a ref chosen from the cell's address:\n{clif}"
+    );
 }
 
 /// A partition step over a list the plan proves holds integers calls no
