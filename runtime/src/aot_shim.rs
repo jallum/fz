@@ -35,7 +35,7 @@ use crate::link::{link_hook, unlink_hook};
 use crate::loop_boundary;
 use crate::monitor::{demonitor_hook, monitor_hook};
 use crate::output::{OutputSink as _, STDOUT_OUTPUT};
-use crate::pinned_abi::{call1, call2};
+use crate::pinned_abi::{call1, call3};
 use crate::proc_table::ProcTable;
 use crate::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Disposition, Node, Process, ProcessState};
 use crate::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
@@ -719,12 +719,12 @@ impl Scheduler for AotScheduler {
         self.tasks.retire(process.pid);
     }
 
-    fn run_destructor(&mut self, process: &mut Process, closure: u64, payload: u64) {
+    fn run_destructor(&mut self, process: &mut Process, closure: u64, payload: Stored) {
         assert!(
             !self.drain_dtor_entry.is_null(),
             "fz_aot_set_drain_dtor_entry must register the drain shim before a process runs"
         );
-        let _ = unsafe { call2(self.drain_dtor_entry, process, closure, payload) };
+        let _ = unsafe { call3(self.drain_dtor_entry, process, closure, payload.word, payload.kind) };
     }
 }
 

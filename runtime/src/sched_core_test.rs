@@ -44,7 +44,7 @@ struct Recording {
     exits: Vec<(PidId, u64)>,
     /// The pids the scheduler was asked to retire, in order.
     retired: Vec<PidId>,
-    destructors: Vec<(u64, u64)>,
+    destructors: Vec<(u64, Stored)>,
 }
 
 impl Recording {
@@ -117,7 +117,7 @@ impl Scheduler for Recording {
         self.retired.push(process.pid);
     }
 
-    fn run_destructor(&mut self, _process: &mut Process, closure: u64, payload: u64) {
+    fn run_destructor(&mut self, _process: &mut Process, closure: u64, payload: Stored) {
         self.destructors.push((closure, payload));
     }
 }
@@ -587,10 +587,9 @@ fn code_of(closure: u64) -> u64 {
     unsafe { crate::any_value::closure_fn_ptr(closure) }
 }
 
-fn payload_of(payload_ref: u64) -> i64 {
-    let value = AnyValueRef::from_raw_word(payload_ref).expect("payload ref");
-    assert_eq!(value.tag(), ValueKind::INT);
-    value.storage_raw().expect("scalar slot") as i64
+fn payload_of(payload: Stored) -> i64 {
+    assert_eq!(payload.kind, u64::from(ValueKind::INT.tag()));
+    payload.word as i64
 }
 
 /// A collection reports the objects it copied: a yielding process whose
@@ -700,15 +699,16 @@ fn a_quantum_that_ends_parked_counts_one_park() {
     assert_eq!(process.counters.parks, 2);
 }
 
-/// The queue holds the raw payload, no heap word; the payload becomes a boxed
-/// integer on the process heap only as the destructor is dispatched.
+/// The queue holds the raw payload, no heap word, and dispatch hands it on as
+/// an integer's word and kind: the process heap allocates no box for it.
 #[test]
-fn a_queued_raw_payload_is_boxed_as_an_integer_just_before_dispatch() {
+fn a_queued_raw_payload_is_dispatched_as_an_integer_without_a_box() {
     let mut scheduler = Recording::new();
     let mut process = new_process();
     let destructor = process.heap.node.static_closure(ClosureDenotationId::user(0), 1, 11);
     process.heap.pending_dtors.push_back((destructor.raw_word(), 0xfeed));
     let bytes_before = process.heap.bytes_used();
+    let boxes_before = process.heap.node.alloc_stats().scalar_box.allocs;
 
     drain_destructors(&mut scheduler, &mut process);
 
@@ -717,10 +717,8 @@ fn a_queued_raw_payload_is_boxed_as_an_integer_just_before_dispatch() {
     };
     assert_eq!(closure, destructor.raw_word());
     assert_eq!(payload_of(payload), 0xfeed);
-    assert!(
-        process.heap.bytes_used() > bytes_before,
-        "the box was allocated at dispatch"
-    );
+    assert_eq!(process.heap.node.alloc_stats().scalar_box.allocs, boxes_before);
+    assert_eq!(process.heap.bytes_used(), bytes_before, "dispatch allocates nothing");
     assert!(process.heap.pending_dtors.is_empty());
 }
 
@@ -897,7 +895,7 @@ fn a_destructor_that_yields_is_a_fault() {
         fn retire(&mut self, process: &mut Process) {
             self.0.retire(process);
         }
-        fn run_destructor(&mut self, process: &mut Process, _closure: u64, _payload: u64) {
+        fn run_destructor(&mut self, process: &mut Process, _closure: u64, _payload: Stored) {
             let continuation = closure_ref_capturing(process, AnyValue::int(1));
             process.set_runnable_closure(continuation);
         }

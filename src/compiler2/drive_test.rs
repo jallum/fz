@@ -7,7 +7,7 @@ use super::drive_harness::{
     latest_entry_dispatch, latest_guard_dispatch, lowered_body, metadata_str, module_function_id, module_id,
     module_indexed_ids, module_name, named_module_id, presence, try_module_function_id,
 };
-use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootSubmission, RunFailure};
+use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootId, RootSubmission, RunFailure};
 use crate::compiler2::artifact::{BackendCallableReturn, BackendEntry, BackendReturnFlow, BackendTail, CallEdge};
 use crate::compiler2::artifact::{NativeBodyOrigin, NativeCallableBoundaryId, NativeEntryAbi, NativeProgram};
 use crate::compiler2::body::OutcomeEdge;
@@ -9338,6 +9338,13 @@ fn compiler2_native_stored_value_result_read_as_a_float_is_bitcast_once() {
 /// The scalar boxes `source` allocates between its two `System.alloc_stats()`
 /// reads, run natively.
 fn native_scalar_boxes_between_stats(source: &str) -> String {
+    dbg_of_counted_run(source, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    })
+}
+
+/// What `source` dbg-prints when run with memory counting through `run`.
+fn dbg_of_counted_run(source: &str, run: impl FnOnce(&mut Compiler2<ConfiguredTelemetry>, RootId)) -> String {
     let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
     compiler.set_counting(Counting::MEMORY);
@@ -9352,8 +9359,34 @@ fn native_scalar_boxes_between_stats(source: &str) -> String {
         arity: 0,
         need: ExecutableNeed::Value,
     });
-    compiler.run_root_jit(root).expect("the program runs natively");
+    run(&mut compiler, root);
     dbg.lines().join("\n")
+}
+
+/// A program that drops a resource, whose destructor reads the scalar box
+/// count when the exit sweep runs it: main reads the count first.
+const RESOURCE_DESTRUCTOR_SOURCE: &str = "extern \"C\" defp fz_resource_test_print_dtor(integer) :: nil\n\
+     def dwrap(x) do\n  dbg(System.alloc_stats()[:scalar_box_allocs])\n  fz_resource_test_print_dtor(x)\nend\n\
+     def main() do\n  dbg(System.alloc_stats()[:scalar_box_allocs])\n  _r = make_resource(77, &dwrap/1)\n  :done\nend\n";
+
+/// A destructor receives its payload as a word and kind: running one natively
+/// allocates no scalar box, so the count its body reads is main's.
+#[test]
+fn compiler2_native_a_destructor_payload_allocates_no_scalar_box() {
+    let counts = dbg_of_counted_run(RESOURCE_DESTRUCTOR_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(counts, "0\n0");
+}
+
+/// The interpreter builds the destructor's integer argument from the payload's
+/// word, so it allocates no scalar box either.
+#[test]
+fn compiler2_interp_a_destructor_payload_allocates_no_scalar_box() {
+    let counts = dbg_of_counted_run(RESOURCE_DESTRUCTOR_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(counts, "0\n0");
 }
 
 /// A reference an extern answers is its word with the constant reference kind,
