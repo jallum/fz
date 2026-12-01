@@ -183,6 +183,14 @@ descends and ends; below a recursive type a coordinate can lead back to the
 descriptor being interned, and the in-flight protocol of "Recursive types"
 answers the re-entry.
 
+When deciding which list terminators survive a subtraction, the kernel constructs
+the difference between the allowed and excluded element types. A single positive
+constraint retains its element ID. The type world can then reuse the difference
+for the same ordered pair of permanent IDs, even when the surrounding tuple tags
+change. An intersection built during the fold, an unsettled solver slot, or a
+cluster still being normalized takes the direct construction path. Each proof
+tests the difference for emptiness under its own recursive assumptions.
+
 Then, still before the sort, the LIST NORMAL FORM (`emptiness::list_denotation`,
 `crates/fz-types/src/kernel/axis.rs`). A `ListSig` denotes `[]` (when `empty`) together with every
 non-empty list over `elem` that ends in `last` (a `ConsSig`), so a list clause

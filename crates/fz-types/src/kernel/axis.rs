@@ -135,13 +135,13 @@
 
 use std::collections::BTreeMap;
 
-use super::Ty;
 use super::TyCtx;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::dnf::is_dnf_top;
 use super::emptiness::{self, ListDenotation, NonEmptyLists};
 use super::sigs::{ConsSig, ListSig, MapDomain, MapSig, ResourceSig, TupleSig};
+use super::{Coord, Ty};
 
 /// Install one axis's clauses into an otherwise contentless descriptor. The
 /// axis's containment questions are then asked of the shared type calculator
@@ -786,23 +786,7 @@ fn axis_of<T>(clauses: Vec<Conj<T>>, install: InstallAxis<T>) -> Descr {
 // Tuple carving
 // ----------------------------------------------------------------------
 
-/// One tuple coordinate. Carving builds coordinates that no type names yet, so
-/// a coordinate is either the id it arrived as or a descriptor still to be
-/// interned — and a coordinate carving never touched costs no interning at
-/// all.
-pub(super) enum Coord {
-    Interned(Ty),
-    Built(Box<Descr>),
-}
-
 impl Coord {
-    fn descr<'a>(&'a self, cx: TyCtx<'a>) -> &'a Descr {
-        match self {
-            Self::Interned(ty) => cx.descr(ty),
-            Self::Built(d) => d,
-        }
-    }
-
     fn same_as(&self, other: &Self, cx: TyCtx<'_>) -> bool {
         match (self, other) {
             (Self::Interned(a), Self::Interned(b)) => a == b,
