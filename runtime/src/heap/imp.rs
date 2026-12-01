@@ -9,9 +9,7 @@ use super::gc::roots::{RootForwarder, Roots};
 use super::gc::{FromSpace, Tracer};
 use super::map_view::destination_layout;
 use super::ref_io::ptr_in_ranges;
-use super::ref_io::{
-    any_value_ref_from_storage, list_tail_bits_from_ref, reject_scalar_ref_write, write_any_value_to_storage,
-};
+use super::ref_io::{list_tail_bits_from_ref, reject_scalar_ref_write, write_any_value_to_storage};
 use super::schema::{Schema, SchemaRegistry};
 use super::stats::{GcStats, Generation, StubCounts, StubSite};
 use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
@@ -20,13 +18,12 @@ use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
     MAP_HEADER_FIELD_SHIFT, MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
     STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
-    closure_addr_from_tagged, closure_capture_kind_slot, closure_capture_raw_kind, closure_capture_raw_slot,
-    closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word, closure_header_write,
-    heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_count,
-    map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key, map_key_in_arrays,
-    map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind,
-    map_values_ptr, share_bitstring, share_struct, struct_field_kind_slot, struct_field_raw_slot, struct_schema_id,
-    struct_size_for_payload,
+    closure_addr_from_tagged, closure_capture_raw_kind, closure_capture_set, closure_capture_value,
+    closure_captured_field, closure_header_word, closure_header_write, heap_object_word, lambda_size_for_count,
+    list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word, map_destination_state,
+    map_entry, map_header_word, map_key, map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag,
+    map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind, map_values_ptr, share_bitstring, share_struct,
+    struct_field_kind_slot, struct_field_raw_slot, struct_schema_id, struct_size_for_payload,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -92,55 +89,12 @@ pub fn list_tail_stored(list: AnyValueRef) -> Result<Stored, AnyValueRefError> {
     Ok(Stored::of(unsafe { cons.tail().value() }))
 }
 
-pub fn list_head_ref(list: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
-    let addr = list.list_addr()?;
-    let cons = unsafe { &*(addr as *const ListCons) };
-    any_value_ref_from_storage(&cons.head as *const u64, cons.head_kind())
-}
-
-/// What follows the cell `list` names: `[]`, the next cell, or the value the
-/// list ends in, which its terminator cell holds as a head does.
-pub fn list_tail_ref(list: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
-    let addr = list.list_addr()?;
-    let cons = unsafe { &*(addr as *const ListCons) };
-    match cons.tail() {
-        ListTail::Proper(0) => Ok(AnyValueRef::empty_list()),
-        ListTail::Proper(next) => AnyValueRef::from_heap_object(ValueKind::LIST, next as *const u8),
-        ending => terminator_tail_ref(ending),
-    }
-}
-
-/// The value a list ends in, read from its terminator cell.
-#[cold]
-#[inline(never)]
-fn terminator_tail_ref(tail: ListTail) -> Result<AnyValueRef, AnyValueRefError> {
-    match tail {
-        ListTail::Terminator(cell) => {
-            let terminator = unsafe { &*(cell as *const ListCons) };
-            any_value_ref_from_storage(&terminator.head as *const u64, terminator.head_kind())
-        }
-        ListTail::Hole => panic!("list_tail_ref: the tail is a hole"),
-        ListTail::Proper(_) => unreachable!("a proper tail is read in place"),
-    }
-}
-
 /// The capture `idx` of the closure `closure` names, as the word and kind the
 /// closure stores for it.
 pub fn closure_capture_stored(closure: AnyValueRef, idx: usize) -> Result<Stored, AnyValueRefError> {
     let addr = closure.closure_addr()?;
     let (word, kind) = unsafe { closure_capture_raw_kind(addr as *const u8, idx) };
     Ok(Stored::of_parts(word, kind))
-}
-
-pub fn closure_capture_ref(closure: AnyValueRef, idx: usize) -> Result<AnyValueRef, AnyValueRefError> {
-    let addr = closure.closure_addr()?;
-    let raw_slot = unsafe { closure_capture_raw_slot(addr as *const u8, idx) };
-    let kind_slot = unsafe { closure_capture_kind_slot(addr as *const u8, idx) };
-    let kind = unsafe { read(kind_slot) };
-    any_value_ref_from_storage(
-        raw_slot as *const u64,
-        ValueKind::new(kind).expect("closure capture kind"),
-    )
 }
 
 impl Heap {
@@ -754,16 +708,6 @@ impl Heap {
         ptr_in_ranges(p, self.block_ranges())
     }
 
-    /// Publish a map, normalizing its strict structural keys exactly once.
-    pub fn alloc_map_refs_bits(&mut self, entries: &[(AnyValueRef, AnyValueRef)]) -> u64 {
-        self.alloc_map_unordered(entries.iter().map(|&(key, value)| {
-            (
-                AnyValue::from_ref(key).expect("map key"),
-                AnyValue::from_ref(value).expect("map value"),
-            )
-        }))
-    }
-
     pub fn alloc_map_slots(&mut self, entries: &[(AnyValue, AnyValue)]) -> u64 {
         self.alloc_map_unordered(entries.iter().copied())
     }
@@ -1045,12 +989,6 @@ impl Heap {
             let (earlier, later) = unsafe { (map_key(dest, i - 1), map_key(dest, i)) };
             comparator.key_order_of(earlier, later).is_lt()
         })
-    }
-
-    pub fn alloc_map_refs(&mut self, entries: &[(AnyValueRef, AnyValueRef)]) -> Result<AnyValueRef, AnyValueRefError> {
-        let map_bits = self.alloc_map_refs_bits(entries);
-        let map_addr = map_addr_from_tagged(map_bits).expect("new map addr");
-        AnyValueRef::from_heap_object(ValueKind::MAP, map_addr)
     }
 
     /// `map`, a map, with `key` bound to `value`.
@@ -1550,21 +1488,14 @@ impl Heap {
     }
 
     /// A field whose raw word and kind byte the caller has located. It is
-    /// always inlined, as `read_struct_field_ref_at` is.
+    /// always inlined: as a call of its own, the field reads behind
+    /// `read_struct_field_stored` cost the distiller 1.5% more instructions.
     pub(super) fn read_field_slot_at(&self, obj: *mut u8, field_offset: u32, kind_offset: u32) -> AnyValue {
         unsafe {
             let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
             let kind = read(struct_field_kind_slot(obj as *const u8, kind_offset));
             AnyValue::decode_parts(raw, kind).expect("struct field kind")
         }
-    }
-
-    pub fn read_list_head_ref(&self, list: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
-        list_head_ref(list)
-    }
-
-    pub fn read_list_tail_ref(&self, list: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
-        list_tail_ref(list)
     }
 
     pub fn mark_published_ref_aliased(&mut self, value: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
@@ -1662,11 +1593,6 @@ impl Heap {
         AnyValueRef::from_heap_object(ValueKind::LIST, addr)
     }
 
-    pub fn read_struct_field_ref(&self, obj: AnyValueRef, field_offset: u32) -> Result<AnyValueRef, AnyValueRefError> {
-        let kind_offset = self.struct_field_kind_offset(obj, field_offset)?;
-        self.read_struct_field_ref_at(obj, field_offset, kind_offset)
-    }
-
     /// The field of the struct or tuple `obj` at byte `field_offset`, as the
     /// word and kind the struct stores for it. No ref is built, so a number is
     /// never named by its slot.
@@ -1687,37 +1613,6 @@ impl Heap {
             .borrow()
             .get(schema_id)
             .value_field_kind_offset(field_offset))
-    }
-
-    /// The field of `obj` whose raw word and kind byte the caller has located.
-    /// It is always inlined: as a call of its own, the field reads behind
-    /// `read_struct_field_ref` cost the distiller 1.5% more instructions.
-    pub(super) fn read_struct_field_ref_at(
-        &self,
-        obj: AnyValueRef,
-        field_offset: u32,
-        kind_offset: u32,
-    ) -> Result<AnyValueRef, AnyValueRefError> {
-        let addr = obj.struct_addr()?;
-        let raw_slot = unsafe { struct_field_raw_slot(addr as *const u8, field_offset) };
-        let kind = unsafe { read(struct_field_kind_slot(addr as *const u8, kind_offset)) };
-        let field =
-            any_value_ref_from_storage(raw_slot as *const u64, ValueKind::new(kind).expect("struct field kind"))?;
-        // An integer, float or reference field's ref points into the struct's own payload,
-        // so it is read-only data exactly when the struct is. A heap field's ref
-        // is its stored address and an atom or pid field's ref is its value; each already
-        // says what it names.
-        Ok(
-            if obj.is_literal() && matches!(field.tag(), ValueKind::INT | ValueKind::FLOAT | ValueKind::REF) {
-                field.literal()
-            } else {
-                field
-            },
-        )
-    }
-
-    pub fn read_closure_capture_ref(&self, closure: AnyValueRef, idx: usize) -> Result<AnyValueRef, AnyValueRefError> {
-        closure_capture_ref(closure, idx)
     }
 
     /// Register a schema in this heap's registry, returning its id. Codegen

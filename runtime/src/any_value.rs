@@ -705,6 +705,26 @@ pub struct Stored {
 }
 
 impl Stored {
+    /// The empty list: the list kind with no cell.
+    pub const EMPTY_LIST: Self = Self {
+        word: 0,
+        kind: ValueKind::LIST.tag() as u64,
+    };
+
+    /// The kind this pair is stored under. A kind byte that names no kind is
+    /// a broken caller.
+    pub fn value_kind(self) -> ValueKind {
+        u8::try_from(self.kind)
+            .ok()
+            .and_then(ValueKind::new)
+            .unwrap_or_else(|| self.spells_no_value("Stored::value_kind"))
+    }
+
+    /// Whether this is `[]`: the list kind with no cell.
+    pub fn is_empty_list(self) -> bool {
+        self == Self::EMPTY_LIST
+    }
+
     /// Whether this is an integer or an atom key, a map's one-word keys: the
     /// word alone, beside the kind, says which key it is.
     #[inline(always)]

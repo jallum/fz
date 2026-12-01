@@ -11,7 +11,7 @@
 //! annotates the body of each `quote` it meets, and quote lowering copies the
 //! annotations into the code it builds.
 
-use fz_runtime::any_value::{AnyValueRef, ValueKind};
+use fz_runtime::any_value::{Stored, ValueKind};
 use fz_runtime::process::AtomName;
 
 use crate::source::SourceMap;
@@ -65,9 +65,9 @@ pub(super) fn annotated_parts(
     site: &QuoteSite,
     node: &QuotedAstNode,
     sources: &SourceMap,
-) -> Result<(AnyValueRef, AnyValueRef), QuotedSourceError> {
+) -> Result<(Stored, Stored), QuotedSourceError> {
     let unchanged = (node.meta.root(), node.tail.root());
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(unchanged);
     }
     let name = node.head.atom_name()?;
@@ -100,11 +100,11 @@ pub(super) fn annotated_definition_head(
     site: &QuoteSite,
     definition: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     let Some(node) = definition.ast_node(sources)? else {
         return Ok(definition.root());
     };
-    if node.head.root().tag() == ValueKind::ATOM && node.head.atom_name()? == "when" {
+    if node.head.root().value_kind() == ValueKind::ATOM && node.head.atom_name()? == "when" {
         let arguments = node.tail.call_args().collect::<Result<Vec<_>, _>>()?;
         let [signature, rest @ ..] = arguments.as_slice() else {
             return Ok(definition.root());
@@ -179,7 +179,8 @@ fn captured_name_and_arity(
     let Some(slash) = operand.ast_node(sources)? else {
         return Ok(None);
     };
-    if slash.head.root().tag() != ValueKind::ATOM || slash.head.atom_name()? != "/" || !slash.tail.is_list_like() {
+    if slash.head.root().value_kind() != ValueKind::ATOM || slash.head.atom_name()? != "/" || !slash.tail.is_list_like()
+    {
         return Ok(None);
     }
     let Some((target, arity)) = slash.tail.list_pair()? else {
@@ -188,7 +189,9 @@ fn captured_name_and_arity(
     let Some(target) = target.ast_node(sources)? else {
         return Ok(None);
     };
-    if target.head.root().tag() != ValueKind::ATOM || target.tail.is_list_like() || arity.root().tag() != ValueKind::INT
+    if target.head.root().value_kind() != ValueKind::ATOM
+        || target.tail.is_list_like()
+        || arity.root().value_kind() != ValueKind::INT
     {
         return Ok(None);
     }
@@ -199,9 +202,9 @@ fn captured_name_and_arity(
 }
 
 /// A variable's tail is its context: the quote's, where the source wrote none.
-fn context_tail(builder: &QuotedSourceBuilder, site: &QuoteSite, node: &QuotedAstNode) -> AnyValueRef {
+fn context_tail(builder: &QuotedSourceBuilder, site: &QuoteSite, node: &QuotedAstNode) -> Stored {
     let written_none =
-        node.tail.root().tag() == ValueKind::ATOM && node.tail.atom_name().is_ok_and(|name| name == "nil");
+        node.tail.root().value_kind() == ValueKind::ATOM && node.tail.atom_name().is_ok_and(|name| name == "nil");
     if written_none {
         builder.atom(site.context.as_str())
     } else {
@@ -215,7 +218,7 @@ fn import_list(
     world: &World,
     builder: &QuotedSourceBuilder,
     imports: &[(usize, ModuleId)],
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     let pairs = imports
         .iter()
         .map(|&(arity, module)| {
@@ -228,8 +231,8 @@ fn import_list(
 
 /// A node's metadata entries, for the `Keyword` edits `quote` makes.
 struct MetaEntries {
-    original: AnyValueRef,
-    entries: Vec<(String, AnyValueRef, AnyValueRef)>,
+    original: Stored,
+    entries: Vec<(String, Stored, Stored)>,
     edited: bool,
 }
 
@@ -252,7 +255,7 @@ impl MetaEntries {
 
     /// `Keyword.keystore`: `value` replaces the first `key` entry where it
     /// stands, and is added at the end when there is none.
-    fn keystore(&mut self, builder: &QuotedSourceBuilder, key: &str, value: AnyValueRef) {
+    fn keystore(&mut self, builder: &QuotedSourceBuilder, key: &str, value: Stored) {
         self.edited = true;
         match self.entries.iter_mut().find(|(name, ..)| name == key) {
             Some(entry) => entry.2 = value,
@@ -261,7 +264,7 @@ impl MetaEntries {
     }
 
     /// The metadata as edited: the list it started as when nothing was.
-    fn build(&self, builder: &QuotedSourceBuilder) -> Result<AnyValueRef, QuotedSourceError> {
+    fn build(&self, builder: &QuotedSourceBuilder) -> Result<Stored, QuotedSourceError> {
         if !self.edited {
             return Ok(self.original);
         }

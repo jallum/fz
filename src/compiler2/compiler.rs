@@ -521,8 +521,8 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
         &mut self,
         function: super::FunctionId,
         source: &super::QuotedSourceRoot,
-        caller: fz_runtime::any_value::AnyValueRef,
-        args: &[fz_runtime::any_value::AnyValueRef],
+        caller: fz_runtime::any_value::Stored,
+        args: &[fz_runtime::any_value::Stored],
     ) -> Result<super::macro_run::MacroExpansion, String> {
         // A never-run gated job's demand redirects to its one missing gate's
         // producer rather than starting the job itself

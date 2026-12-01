@@ -35,6 +35,7 @@ use crate::telemetry::sink::NullTelemetry;
 use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
 use fz_engine::DriveOutcome;
 use fz_engine::FactUse;
+use fz_runtime::any_value::ValueKind;
 use fz_runtime::counting::Counting;
 use fz_runtime::failure::RaiseKind;
 use std::cell::{Cell, RefCell};
@@ -5447,6 +5448,48 @@ fn compiler2_root_source_publication_is_once_per_code_fact() {
         1,
         "user entry source should be noted exactly once per code fact"
     );
+}
+
+/// A macro that returns a bare number answers with the number's word and kind:
+/// the run places nothing on the quoted-source heap for it, neither for the
+/// integer nor for the float.
+#[test]
+fn a_macro_returning_a_bare_number_places_no_box_on_the_source_heap() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+
+    let mut compiler = Compiler2::new(tel);
+    let source_owner = compiler.submit_code(CodeSubmission {
+        name: Some("macro_numbers.fz".to_string()),
+        text: "defmacro five(), do: 5\n\ndefmacro half(), do: 0.5\n".to_string(),
+    });
+    assert!(compiler.demand(Job::ScopeCode(source_owner)));
+    assert_resolved(compiler.drive(), "scoping should publish the macro source");
+
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let caller = builder.map(&[]).expect("caller env map");
+    let carrier_root = builder.list(&[caller]).expect("carrier source root");
+    let carrier = builder.root(carrier_root).expect("carrier source");
+
+    for (name, expected_kind) in [("five", ValueKind::INT), ("half", ValueKind::FLOAT)] {
+        let macro_id = function_id(&functions, name, 0);
+        let before = heap.lend_process::<_, ()>(|p| {
+            let bytes = p.heap.bytes_used();
+            (p, Ok(bytes))
+        });
+        let answer = compiler
+            .run_macro_on_source(macro_id, &carrier, caller, &[])
+            .expect("macro should run over the source heap")
+            .root;
+        let after = heap.lend_process::<_, ()>(|p| {
+            let bytes = p.heap.bytes_used();
+            (p, Ok(bytes))
+        });
+        assert_eq!(answer.root().value_kind(), expected_kind, "{name} answers its number");
+        assert_eq!(before, after, "{name} answers without placing a box on the source heap");
+    }
 }
 
 #[test]

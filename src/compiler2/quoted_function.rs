@@ -560,7 +560,7 @@ fn decode_expr(
         }
 
         let args = node.tail.list_items()?;
-        if node.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+        if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
             if let Some(head_node) = node.head.ast_node(sources)?
                 && head_node.head.atom_name()? == "."
             {
@@ -597,12 +597,9 @@ fn decode_expr(
     }
 
     let span = fallback_span.unwrap_or(Span::DUMMY);
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         fz_runtime::any_value::ValueKind::INT => Ok(Spanned::new(Expr::Int(cursor.int_value()?), span)),
-        fz_runtime::any_value::ValueKind::FLOAT => Ok(Spanned::new(
-            Expr::Float(cursor.root().load_float().map_err(QuotedSourceError::from)?),
-            span,
-        )),
+        fz_runtime::any_value::ValueKind::FLOAT => Ok(Spanned::new(Expr::Float(cursor.float_value()?), span)),
         fz_runtime::any_value::ValueKind::ATOM => {
             let atom = cursor.atom_name()?;
             Ok(Spanned::new(
@@ -835,12 +832,9 @@ pub(super) fn decode_pattern(
     }
 
     let span = fallback_span.unwrap_or(Span::DUMMY);
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         fz_runtime::any_value::ValueKind::INT => Ok(Spanned::new(Pattern::Int(cursor.int_value()?), span)),
-        fz_runtime::any_value::ValueKind::FLOAT => Ok(Spanned::new(
-            Pattern::Float(cursor.root().load_float().map_err(QuotedSourceError::from)?),
-            span,
-        )),
+        fz_runtime::any_value::ValueKind::FLOAT => Ok(Spanned::new(Pattern::Float(cursor.float_value()?), span)),
         fz_runtime::any_value::ValueKind::ATOM => {
             let atom = cursor.atom_name()?;
             Ok(Spanned::new(
@@ -1380,7 +1374,7 @@ fn rescue_in_operands(
     let [first, second] = args.as_slice() else {
         return Ok(None);
     };
-    if node.head.root().tag() == fz_runtime::any_value::ValueKind::ATOM {
+    if node.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM {
         return Ok((node.head.atom_name()? == "in").then(|| (first.clone(), second.clone())));
     }
     let stamped_in = match node.meta.meta_value(META_FROM_OPERATOR_KEY)? {
@@ -1486,7 +1480,7 @@ fn collect_quoted_splices(
     out: &mut Vec<Spanned<Expr>>,
 ) -> Result<(), QuotedSourceError> {
     let Some(node) = cursor.ast_node(sources)? else {
-        return match cursor.root().tag() {
+        return match cursor.root().value_kind() {
             fz_runtime::any_value::ValueKind::LIST => {
                 for item in cursor.list_items()? {
                     collect_quoted_splices(occurrences, &item, sources, out)?;
@@ -1506,7 +1500,7 @@ fn collect_quoted_splices(
         return Ok(()); // a bare variable mention, nothing to splice
     }
     let args = node.tail.list_items()?;
-    if node.head.root().tag() == fz_runtime::any_value::ValueKind::ATOM {
+    if node.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM {
         let name = node.head.atom_name()?;
         // An `unquote` inside a nested `quote` belongs to that quote.
         if name == "quote" {
@@ -1651,7 +1645,7 @@ fn decode_fn_ref_target(
     else {
         return read_as_expr(cursor);
     };
-    if dot.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM || dot.head.atom_name()? != "." {
+    if dot.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM || dot.head.atom_name()? != "." {
         return read_as_expr(cursor);
     }
     let parts = dot.tail.list_items()?;
@@ -2483,7 +2477,7 @@ fn apply_bit_spec_modifier(
         };
     }
 
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         fz_runtime::any_value::ValueKind::INT => {
             let raw = cursor.int_value()?;
             let size = u32::try_from(raw).map_err(|_| {
@@ -2553,7 +2547,7 @@ fn decode_bit_size(
             sources,
         )?)));
     }
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         // A bare atom, unlike the `Var`-shaped node above, has no tail and no
         // meta to carry a macro's or sugar's context in — it is structurally
         // only ever a variable the user wrote. No producer in this compiler
@@ -2856,11 +2850,11 @@ fn decode_var_context(node: &QuotedAstNode) -> Result<VarContext, QuotedSourceEr
 ///
 /// An AST node's `head` is not always an atom: remote calls and closure
 /// calls carry a quoted callee AST there instead (see `decode_expr`'s own
-/// `node.head.root().tag() != ATOM` guard). Special-form markers such as the
+/// `node.head.root().value_kind() != ATOM` guard). Special-form markers such as the
 /// improper-list `|` node are only ever atom-headed, so a non-atom head just
 /// means "not this marker" rather than a decode error.
 fn node_head_is_atom_named(node: &QuotedAstNode, name: &str) -> Result<bool, QuotedSourceError> {
-    if node.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+    if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
         return Ok(false);
     }
     Ok(node.head.atom_name()? == name)
@@ -2917,9 +2911,11 @@ pub(super) fn is_bracket_access_callee(head_node: &QuotedAstNode) -> Result<bool
 }
 
 fn is_remote_target(head_node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
-    Ok(head_node.head.root().tag() == fz_runtime::any_value::ValueKind::ATOM
-        && head_node.head.atom_name()? == "."
-        && head_node.tail.list_len()? == 2)
+    Ok(
+        head_node.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM
+            && head_node.head.atom_name()? == "."
+            && head_node.tail.list_len()? == 2,
+    )
 }
 
 /// The `target.name` a `{:., meta, [target, :name]}` head names, read as the

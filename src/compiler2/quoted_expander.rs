@@ -1,4 +1,4 @@
-use fz_runtime::any_value::{AnyValueRef, ValueKind};
+use fz_runtime::any_value::{Stored, ValueKind};
 
 use crate::diag::{Diagnostic, codes};
 use crate::modules::identity::ModuleName;
@@ -88,7 +88,7 @@ pub(crate) enum ExpandedRoot {
 }
 
 pub(crate) enum ExpandedValue {
-    Complete(AnyValueRef),
+    Complete(Stored),
     Blocked(Box<JobEffects>),
 }
 
@@ -97,7 +97,7 @@ pub(crate) enum ExpandedValue {
 pub(crate) enum BodyWalk {
     Blocked(Box<JobEffects>),
     Done {
-        expanded: Vec<AnyValueRef>,
+        expanded: Vec<Stored>,
         scope: ScopeSnapshot,
     },
 }
@@ -124,7 +124,7 @@ pub(crate) enum ExpandedScopeFragment {
 /// in an argument or a branch keeps its scope to itself.
 #[derive(Debug, Default)]
 pub(crate) struct ScopeHandoff {
-    statement: Option<AnyValueRef>,
+    statement: Option<Stored>,
     scope: Option<ScopeSnapshot>,
 }
 
@@ -163,7 +163,7 @@ pub(crate) enum Answered {
 /// What one step of a macro call came to.
 pub(crate) enum MacroStep {
     NotAMacro,
-    Expanded(AnyValueRef),
+    Expanded(Stored),
     Blocked(Box<JobEffects>),
 }
 
@@ -414,7 +414,7 @@ pub(crate) trait QuotedExpansionCtx {
             return self.expand_syntax_form(owner, cursor, &node, scope, depth);
         }
 
-        match cursor.root().tag() {
+        match cursor.root().value_kind() {
             ValueKind::LIST => self.expand_list(owner, cursor, scope, depth),
             ValueKind::STRUCT => self.expand_tuple(owner, cursor, scope, depth),
             ValueKind::MAP => self.expand_map(owner, cursor, scope, depth),
@@ -434,7 +434,7 @@ pub(crate) trait QuotedExpansionCtx {
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let head = (node.head.root().tag() == ValueKind::ATOM)
+        let head = (node.head.root().value_kind() == ValueKind::ATOM)
             .then(|| node.head.atom_name())
             .transpose()
             .map_err(|error| {
@@ -469,7 +469,7 @@ pub(crate) trait QuotedExpansionCtx {
             emit_internal_surface_error(self.telemetry(), format!("quoted alias read failed: {error}"))
         })?;
         match node {
-            Some(node) if node.head.root().tag() == ValueKind::ATOM && is_list_like(&node.tail) => {
+            Some(node) if node.head.root().value_kind() == ValueKind::ATOM && is_list_like(&node.tail) => {
                 let is_alias = node.head.atom_name().is_ok_and(|name| &*name == "__aliases__");
                 Ok(is_alias && self.starts_with_a_node(&node.tail)?)
             }
@@ -549,7 +549,7 @@ pub(crate) trait QuotedExpansionCtx {
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<Option<ExpandedValue>, fz_engine::FatalError> {
-        if node.head.root().tag() != ValueKind::ATOM || !is_list_like(&node.tail) {
+        if node.head.root().value_kind() != ValueKind::ATOM || !is_list_like(&node.tail) {
             return Ok(None);
         }
         let op = node.head.atom_name().map_err(|error| {
@@ -628,7 +628,7 @@ pub(crate) trait QuotedExpansionCtx {
             MacroCall::NotAMacro => {}
         }
 
-        if node.head.root().tag() != ValueKind::ATOM {
+        if node.head.root().value_kind() != ValueKind::ATOM {
             return Ok(None);
         }
         let head = node.head.atom_name().map_err(|error| {
@@ -739,7 +739,7 @@ pub(crate) trait QuotedExpansionCtx {
         scope: ScopeSnapshot,
         arity: usize,
     ) -> Result<MacroCall, fz_engine::FatalError> {
-        if node.head.root().tag() != ValueKind::ATOM {
+        if node.head.root().value_kind() != ValueKind::ATOM {
             return Ok(MacroCall::NotAMacro);
         }
         let head = node.head.atom_name().map_err(|error| {
@@ -876,7 +876,10 @@ pub(crate) trait QuotedExpansionCtx {
         let read_failed = |tel: &Self::Telemetry, error: QuotedSourceError| {
             emit_internal_surface_error(tel, format!("quoted capture read failed: {error}"))
         };
-        if arity != 1 || node.head.root().tag() != ValueKind::ATOM || node.head.atom_name().is_ok_and(|n| n != "&") {
+        if arity != 1
+            || node.head.root().value_kind() != ValueKind::ATOM
+            || node.head.atom_name().is_ok_and(|n| n != "&")
+        {
             return Ok(None);
         }
         let operand = node
@@ -890,7 +893,7 @@ pub(crate) trait QuotedExpansionCtx {
         else {
             return Ok(None);
         };
-        if slash.head.root().tag() != ValueKind::ATOM
+        if slash.head.root().value_kind() != ValueKind::ATOM
             || slash.head.atom_name().is_ok_and(|n| n != "/")
             || !is_list_like(&slash.tail)
         {
@@ -900,7 +903,7 @@ pub(crate) trait QuotedExpansionCtx {
         let [target, capture_arity] = parts.as_slice() else {
             return Ok(None);
         };
-        if capture_arity.root().tag() != ValueKind::INT {
+        if capture_arity.root().value_kind() != ValueKind::INT {
             return Ok(None);
         }
         let Some(target_node) = target
@@ -945,7 +948,7 @@ pub(crate) trait QuotedExpansionCtx {
                 .tuple(&[dot_head, target_node.meta.root(), target_node.tail.root()])
                 .map_err(|e| read_failed(self.telemetry(), e))?
         } else {
-            if target_node.head.root().tag() != ValueKind::ATOM || is_list_like(&target_node.tail) {
+            if target_node.head.root().value_kind() != ValueKind::ATOM || is_list_like(&target_node.tail) {
                 return Ok(None);
             }
             let name = target_node
@@ -1021,8 +1024,8 @@ pub(crate) trait QuotedExpansionCtx {
         cursor: &QuotedSourceCursor,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
-    ) -> Result<Option<AnyValueRef>, fz_engine::FatalError> {
-        if node.head.root().tag() != ValueKind::ATOM
+    ) -> Result<Option<Stored>, fz_engine::FatalError> {
+        if node.head.root().value_kind() != ValueKind::ATOM
             || !is_list_like(&node.tail)
             || node.head.atom_name().is_ok_and(|name| name != "__aliases__")
             || self.starts_with_a_node(&node.tail)?
@@ -1183,7 +1186,7 @@ pub(crate) trait QuotedExpansionCtx {
         else {
             return Ok(None);
         };
-        let is_directive = node.head.root().tag() == ValueKind::ATOM
+        let is_directive = node.head.root().value_kind() == ValueKind::ATOM
             && is_list_like(&node.tail)
             && node.head.atom_name().is_ok_and(|name| is_scope_directive_head(&name));
         if !is_directive {
@@ -1255,14 +1258,14 @@ pub(crate) trait QuotedExpansionCtx {
         let mut expanded = Vec::with_capacity(entries.len());
         for entry in &entries {
             // A tuple is a schema'd struct in quoted source.
-            let pair = match entry.root().tag() == ValueKind::STRUCT {
+            let pair = match entry.root().value_kind() == ValueKind::STRUCT {
                 true => entry
                     .tuple_items()
                     .map_err(|error| read_failed(self.telemetry(), error))?,
                 false => Vec::new(),
             };
             let is_section = match pair.as_slice() {
-                [key, _] if key.root().tag() == ValueKind::ATOM => {
+                [key, _] if key.root().value_kind() == ValueKind::ATOM => {
                     key.atom_name().map_err(|error| read_failed(self.telemetry(), error))? == section
                 }
                 _ => false,
@@ -1326,7 +1329,7 @@ pub(crate) trait QuotedExpansionCtx {
                 .ast_node(&source_map.borrow())
                 .map_err(|error| read_failed(self.telemetry(), error))?;
             let arrow = match node {
-                Some(node) if node.head.root().tag() == ValueKind::ATOM && node.tail.is_list_like() => {
+                Some(node) if node.head.root().value_kind() == ValueKind::ATOM && node.tail.is_list_like() => {
                     let is_arrow = node
                         .head
                         .atom_name()
@@ -1410,18 +1413,18 @@ pub(crate) trait QuotedExpansionCtx {
         };
         let mut written = None;
         for argument in self.call_args(&node.tail)? {
-            if argument.root().tag() != ValueKind::LIST {
+            if argument.root().value_kind() != ValueKind::LIST {
                 continue;
             }
             for option in argument.list_iter() {
                 let option = option.map_err(|e| read_failed(self.telemetry(), e))?;
-                if option.root().tag() != ValueKind::STRUCT
+                if option.root().value_kind() != ValueKind::STRUCT
                     || option.tuple_arity().map_err(|e| read_failed(self.telemetry(), e))? != 2
                 {
                     continue;
                 }
                 let key = option.tuple_item(0).map_err(|e| read_failed(self.telemetry(), e))?;
-                if key.root().tag() == ValueKind::ATOM && key.atom_name().is_ok_and(|key| key == "context") {
+                if key.root().value_kind() == ValueKind::ATOM && key.atom_name().is_ok_and(|key| key == "context") {
                     written = Some(option.tuple_item(1).map_err(|e| read_failed(self.telemetry(), e))?);
                 }
             }
@@ -1429,7 +1432,7 @@ pub(crate) trait QuotedExpansionCtx {
         let Some(written) = written else {
             return Ok(self.world().quote_context(scope.module_id()));
         };
-        if written.root().tag() == ValueKind::ATOM {
+        if written.root().value_kind() == ValueKind::ATOM {
             return written.atom_name().map_err(|e| read_failed(self.telemetry(), e));
         }
         let alias = alias_path(&written, &source_map.borrow()).map_err(|e| read_failed(self.telemetry(), e))?;
@@ -1442,7 +1445,7 @@ pub(crate) trait QuotedExpansionCtx {
             .ast_node(&source_map.borrow())
             .map_err(|e| read_failed(self.telemetry(), e))?
             .is_some_and(|written| {
-                written.head.root().tag() == ValueKind::ATOM
+                written.head.root().value_kind() == ValueKind::ATOM
                     && written.head.atom_name().is_ok_and(|name| name == "__MODULE__")
             });
         if is_module {
@@ -1501,7 +1504,7 @@ pub(crate) trait QuotedExpansionCtx {
 
     /// The atom a quoted call is headed by, when it is headed by one.
     fn quoted_head_name(&self, node: &QuotedAstNode) -> Result<Option<String>, fz_engine::FatalError> {
-        if node.head.root().tag() != ValueKind::ATOM {
+        if node.head.root().value_kind() != ValueKind::ATOM {
             return Ok(None);
         }
         node.head
@@ -1520,7 +1523,7 @@ pub(crate) trait QuotedExpansionCtx {
         owner: &QuotedSourceRoot,
         cursor: &QuotedSourceCursor,
         node: &QuotedAstNode,
-        (meta, tail): (AnyValueRef, AnyValueRef),
+        (meta, tail): (Stored, Stored),
         scope: ScopeSnapshot,
         site: &QuoteSite,
         depth: usize,
@@ -1594,7 +1597,7 @@ pub(crate) trait QuotedExpansionCtx {
         site: &QuoteSite,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let items = match cursor.root().tag() {
+        let items = match cursor.root().value_kind() {
             ValueKind::LIST => cursor.list_items(),
             ValueKind::STRUCT if cursor.tuple_arity().is_ok_and(|arity| arity == 2) => cursor.tuple_items(),
             _ => return Ok(ExpandedValue::Complete(cursor.root())),
@@ -1611,7 +1614,7 @@ pub(crate) trait QuotedExpansionCtx {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
         let builder = owner.builder();
-        let rebuilt = if cursor.root().tag() == ValueKind::LIST {
+        let rebuilt = if cursor.root().value_kind() == ValueKind::LIST {
             builder.list(&expanded)
         } else {
             builder.tuple(&expanded)
@@ -1627,7 +1630,7 @@ pub(crate) trait QuotedExpansionCtx {
         cursor: &QuotedSourceCursor,
         node: &QuotedAstNode,
         args: &[QuotedSourceCursor],
-        expanded: &[AnyValueRef],
+        expanded: &[Stored],
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         if expanded.iter().copied().eq(args.iter().map(QuotedSourceCursor::root)) {
             return Ok(ExpandedValue::Complete(cursor.root()));
@@ -2183,14 +2186,14 @@ pub(crate) fn alias_path(
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(None);
     };
-    if node.head.root().tag() != ValueKind::ATOM || node.head.atom_name()? != "__aliases__" {
+    if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "__aliases__" {
         return Ok(None);
     }
     node.tail.list_atom_names().map(Some)
 }
 
 pub(crate) fn is_list_like(cursor: &QuotedSourceCursor) -> bool {
-    cursor.root().is_empty_list() || cursor.root().tag() == ValueKind::LIST
+    cursor.root().is_empty_list() || cursor.root().value_kind() == ValueKind::LIST
 }
 
 /// What one expansion claims: the variables a `quote` of the macro's module
@@ -2213,7 +2216,7 @@ fn stamp_expansion_counter(
     cursor: &QuotedSourceCursor,
     claim: &ExpansionClaim,
     sources: &SourceMap,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     if let Some(node) = cursor.ast_node(sources)? {
         if is_claimed_variable(&node, claim)? {
             let builder = owner.builder();
@@ -2231,7 +2234,7 @@ fn stamp_expansion_counter(
         }
         return owner.builder().tuple(&[head, node.meta.root(), tail]);
     }
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::LIST => match changed_elements(
             || Ok(cursor.list_iter()),
             |item| stamp_expansion_counter(owner, item, claim, sources),
@@ -2267,8 +2270,8 @@ fn stamp_expansion_counter(
 }
 
 fn is_claimed_variable(node: &QuotedAstNode, claim: &ExpansionClaim) -> Result<bool, QuotedSourceError> {
-    Ok(node.head.root().tag() == ValueKind::ATOM
-        && node.tail.root().tag() == ValueKind::ATOM
+    Ok(node.head.root().value_kind() == ValueKind::ATOM
+        && node.tail.root().value_kind() == ValueKind::ATOM
         && node.tail.atom_name()? == claim.receiver
         && node.head.atom_name()?.as_str() != "_"
         && node.meta.var_counter()?.is_none())
@@ -2280,12 +2283,12 @@ fn is_claimed_variable(node: &QuotedAstNode, claim: &ExpansionClaim) -> Result<b
 /// change is found, so an unchanged value is walked without collecting it.
 fn changed_elements<I>(
     walk: impl Fn() -> Result<I, QuotedSourceError>,
-    mut visit: impl FnMut(&QuotedSourceCursor) -> Result<AnyValueRef, QuotedSourceError>,
-) -> Result<Option<Vec<AnyValueRef>>, QuotedSourceError>
+    mut visit: impl FnMut(&QuotedSourceCursor) -> Result<Stored, QuotedSourceError>,
+) -> Result<Option<Vec<Stored>>, QuotedSourceError>
 where
     I: Iterator<Item = Result<QuotedSourceCursor, QuotedSourceError>>,
 {
-    let mut out: Option<Vec<AnyValueRef>> = None;
+    let mut out: Option<Vec<Stored>> = None;
     for (index, item) in walk()?.enumerate() {
         let item = item?;
         let stamped = visit(&item)?;
@@ -2325,7 +2328,7 @@ fn stamp_span_fallback(
     cursor: &QuotedSourceCursor,
     macro_call_span: Span,
     sources: &SourceMap,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     if let Some(node) = cursor.ast_node(sources)? {
         if is_quote_call(&node)? {
             if node.span.is_none() {
@@ -2355,7 +2358,7 @@ fn stamp_span_fallback(
         }
         return owner.builder().tuple(&[head, node.meta.root(), tail]);
     }
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::LIST => match changed_elements(
             || Ok(cursor.list_iter()),
             |item| stamp_span_fallback(owner, item, macro_call_span, sources),
@@ -2399,7 +2402,7 @@ fn is_scope_directive_head(head: &str) -> bool {
 }
 
 fn is_quote_call(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(false);
     }
     Ok(node.head.atom_name()? == "quote" && is_list_like(&node.tail))
@@ -2407,7 +2410,7 @@ fn is_quote_call(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
 
 /// The name `@name` reads, when `node` is that read.
 fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Option<String>, QuotedSourceError> {
-    if node.head.root().tag() != ValueKind::ATOM || node.head.atom_name()? != "@" || !is_list_like(&node.tail) {
+    if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "@" || !is_list_like(&node.tail) {
         return Ok(None);
     }
     let mut args = node.tail.list_iter();
@@ -2417,7 +2420,7 @@ fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Opti
     let Some(name_node) = arg.ast_node(sources)? else {
         return Ok(None);
     };
-    if name_node.head.root().tag() != ValueKind::ATOM || is_list_like(&name_node.tail) {
+    if name_node.head.root().value_kind() != ValueKind::ATOM || is_list_like(&name_node.tail) {
         return Ok(None);
     }
     Ok(Some(name_node.head.atom_name()?.to_string()))
@@ -2429,7 +2432,7 @@ fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Opti
 /// `__` gate keeps this off the hot path for ordinary variables; a name that is
 /// not actually bound to a [`NamespaceSymbol::Splice`] is left untouched.
 fn splice_candidate_name(node: &QuotedAstNode) -> Result<Option<String>, QuotedSourceError> {
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(None);
     }
     let name = node.head.atom_name()?;
@@ -2499,9 +2502,9 @@ fn item_macro_fragment_root(
         .map_err(|error| emit_internal_surface_error(tel, format!("item macro fragment root read failed: {error}")))
 }
 
-fn expanded_items(expansion: QuotedSourceCursor, sources: &SourceMap) -> Result<Vec<AnyValueRef>, QuotedSourceError> {
+fn expanded_items(expansion: QuotedSourceCursor, sources: &SourceMap) -> Result<Vec<Stored>, QuotedSourceError> {
     let mut items = Vec::new();
-    if expansion.root().tag() == ValueKind::LIST {
+    if expansion.root().value_kind() == ValueKind::LIST {
         for element in expansion.list_iter() {
             collect_statements(element?, sources, &mut items)?;
         }
@@ -2514,7 +2517,7 @@ fn expanded_items(expansion: QuotedSourceCursor, sources: &SourceMap) -> Result<
 fn collect_statements(
     quoted: QuotedSourceCursor,
     sources: &SourceMap,
-    items: &mut Vec<AnyValueRef>,
+    items: &mut Vec<Stored>,
 ) -> Result<(), QuotedSourceError> {
     match block_statements(&quoted, sources)? {
         Some(statements) => statements
@@ -2529,7 +2532,7 @@ fn collect_statements(
 
 fn block_statements(quoted: &QuotedSourceCursor, sources: &SourceMap) -> Result<Option<ListItems>, QuotedSourceError> {
     match quoted.ast_node(sources)? {
-        Some(node) if node.head.root().tag() == ValueKind::ATOM && node.head.atom_name()? == "__block__" => {
+        Some(node) if node.head.root().value_kind() == ValueKind::ATOM && node.head.atom_name()? == "__block__" => {
             Ok(Some(node.tail.list_iter()))
         }
         _ => Ok(None),
@@ -2556,7 +2559,7 @@ fn item_macro_invocation(
         .ast_node(&source_map.borrow())
         .map_err(|error| emit_internal_surface_error(tel, format!("item macro source read failed: {error}")))?
     {
-        if node.head.root().tag() == ValueKind::ATOM {
+        if node.head.root().value_kind() == ValueKind::ATOM {
             let head = node
                 .head
                 .atom_name()
@@ -2635,7 +2638,7 @@ fn item_macro_invocation(
         else {
             return Err(item_macro_not_defmacro(tel, "item", span));
         };
-        if node.head.root().tag() != ValueKind::ATOM {
+        if node.head.root().value_kind() != ValueKind::ATOM {
             return Err(item_macro_not_defmacro(tel, "item", span));
         }
         let head = node.head.atom_name().map_err(|error| {
@@ -2686,7 +2689,7 @@ fn read_surface_root_with(
     sources: &crate::source::SourceMap,
     read: fn(&QuotedSourceRoot, &crate::source::SourceMap) -> Result<ScopeSurface, QuotedSourceError>,
 ) -> Result<ScopeSurface, fz_engine::FatalError> {
-    let source = if root.root().is_empty_list() || root.root().tag() == ValueKind::LIST {
+    let source = if root.root().is_empty_list() || root.root().value_kind() == ValueKind::LIST {
         root.clone()
     } else {
         root.interned_list_subroot(&[root.root()])
@@ -2748,7 +2751,7 @@ fn first_invalid_quoted_expr(
     cursor: &QuotedSourceCursor,
     sources: &SourceMap,
 ) -> Result<Option<QuotedSourceCursor>, QuotedSourceError> {
-    let tag = cursor.root().tag();
+    let tag = cursor.root().value_kind();
     if [
         ValueKind::ATOM,
         ValueKind::INT,
@@ -2798,8 +2801,8 @@ fn first_invalid_call_node(
     let Ok(Some(node)) = cursor.ast_node(sources) else {
         return Ok(Some(cursor.clone()));
     };
-    let head_tag = node.head.root().tag();
-    let tail_tag = node.tail.root().tag();
+    let head_tag = node.head.root().value_kind();
+    let tail_tag = node.tail.root().value_kind();
     if (head_tag != ValueKind::ATOM && head_tag != ValueKind::STRUCT)
         || (tail_tag != ValueKind::ATOM && tail_tag != ValueKind::LIST)
     {
@@ -2957,7 +2960,7 @@ pub(crate) fn item_macro_not_defmacro(
 }
 
 fn item_macro_display_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<String, QuotedSourceError> {
-    if node.head.root().tag() == ValueKind::ATOM {
+    if node.head.root().value_kind() == ValueKind::ATOM {
         return node.head.atom_name().map(|name| name.to_string());
     }
     let Some(head_node) = node.head.ast_node(sources)? else {
@@ -2966,10 +2969,10 @@ fn item_macro_display_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<
     let Some((module, function)) = head_node.tail.list_pair()? else {
         return Ok("item".to_string());
     };
-    if head_node.head.root().tag() == ValueKind::ATOM
+    if head_node.head.root().value_kind() == ValueKind::ATOM
         && head_node.head.atom_name()? == "."
         && let Some(path) = alias_path(&module, sources)?
-        && function.root().tag() == ValueKind::ATOM
+        && function.root().value_kind() == ValueKind::ATOM
     {
         return Ok(format!("{}.{}", path.join("."), function.atom_name()?));
     }
@@ -2994,7 +2997,7 @@ pub(super) fn is_compiler_define_call(
         return Ok(false);
     };
     if !alias_path(&module_cursor, sources)?.is_some_and(|path| path == ["Fz".to_string(), "Compiler".to_string()])
-        || function_cursor.root().tag() != ValueKind::ATOM
+        || function_cursor.root().value_kind() != ValueKind::ATOM
     {
         return Ok(false);
     }
@@ -3004,13 +3007,15 @@ pub(super) fn is_compiler_define_call(
 /// The front door's `extern(abi, details)` form: its details are a map the
 /// compiler reads back, not syntax.
 fn is_extern_form(node: &QuotedAstNode, arity: usize) -> bool {
-    arity == 2 && node.head.root().tag() == ValueKind::ATOM && node.head.atom_name().is_ok_and(|name| name == "extern")
+    arity == 2
+        && node.head.root().value_kind() == ValueKind::ATOM
+        && node.head.atom_name().is_ok_and(|name| name == "extern")
 }
 
 /// `&Mod.fun/1`: the target names a function and calls nothing, so it is not a
 /// remote call to expand.
 fn is_remote_function_capture(node: &QuotedAstNode, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
-    if node.head.root().tag() != ValueKind::ATOM || node.head.atom_name()? != "&" {
+    if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "&" {
         return Ok(false);
     }
     let operands = node.tail.list_items()?;
@@ -3020,7 +3025,7 @@ fn is_remote_function_capture(node: &QuotedAstNode, sources: &SourceMap) -> Resu
     let Some(slash) = operand.ast_node(sources)? else {
         return Ok(false);
     };
-    if slash.head.root().tag() != ValueKind::ATOM || slash.head.atom_name()? != "/" {
+    if slash.head.root().value_kind() != ValueKind::ATOM || slash.head.atom_name()? != "/" {
         return Ok(false);
     }
     let parts = slash.tail.list_items()?;
@@ -3030,7 +3035,7 @@ fn is_remote_function_capture(node: &QuotedAstNode, sources: &SourceMap) -> Resu
     let Some(target) = target.ast_node(sources)? else {
         return Ok(false);
     };
-    Ok(arity.root().tag() == ValueKind::INT && super::quoted_function::is_no_parens_call(&target)?)
+    Ok(arity.root().value_kind() == ValueKind::INT && super::quoted_function::is_no_parens_call(&target)?)
 }
 
 /// An alias that starts with a module's atom (`__MODULE__` once expanded) is
@@ -3041,7 +3046,7 @@ fn fold_module_atom_alias(
     owner: &QuotedSourceRoot,
     alias: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let Some(node) = alias.ast_node(sources)? else {
         return Ok(None);
     };
@@ -3049,7 +3054,7 @@ fn fold_module_atom_alias(
     let Some((first, rest)) = segments.split_first() else {
         return Ok(None);
     };
-    if first.root().tag() != ValueKind::ATOM {
+    if first.root().value_kind() != ValueKind::ATOM {
         return Ok(None);
     }
     let builder = owner.builder();
@@ -3072,7 +3077,7 @@ fn fold_module_atom_alias(
 }
 
 fn is_remote_dot_callee(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(false);
     }
     Ok(node.head.atom_name()? == ".")

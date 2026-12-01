@@ -1260,8 +1260,8 @@ fn a_struct_update_rewrites_its_base_only_when_permitted_and_unshared() {
     let copy = AnyValueRef::from_raw_word(copied).expect("copy ref");
     assert!(!is_shared(copy), "the copy is fresh, so the next update may rewrite it");
     assert_eq!(
-        process.heap.read_struct_field_ref(copy, 8).and_then(|y| y.load_int()),
-        Ok(4),
+        process.heap.read_struct_field_stored(copy, 8),
+        Ok(Stored::of(AnyValue::int(4))),
         "the copy keeps the fields the update does not replace"
     );
 }
@@ -2350,10 +2350,15 @@ fn unescaping_answers_the_binary_or_an_error_tuple_that_carries_the_message() {
 /// names.
 struct ScriptedCompiler {
     code: u64,
-    expanded: u64,
+    expanded: Stored,
 }
 
-unsafe extern "C" fn scripted_expand(script: *const (), _ast: u64, _expansion_context: i64, answered: *mut u64) -> u64 {
+unsafe extern "C" fn scripted_expand(
+    script: *const (),
+    _ast: Stored,
+    _expansion_context: i64,
+    answered: *mut Stored,
+) -> u64 {
     let script = unsafe { &*(script as *const ScriptedCompiler) };
     unsafe { *answered = script.expanded };
     script.code
@@ -2391,7 +2396,7 @@ fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler
         let answer_with = |process: &mut Process, code: u64| {
             let script = ScriptedCompiler {
                 code,
-                expanded: expansion,
+                expanded: Stored::of_ref(AnyValueRef::from_raw_word(expansion).unwrap()),
             };
             let mut ctx = ExecCtx {
                 output_context: &script as *const ScriptedCompiler as *const (),
@@ -2427,6 +2432,41 @@ fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler
 
         let asked = answer_with(process, Expansion::ASKED_CODE);
         assert_eq!(atom_name(process, asked), "awaiting_compiler");
+    });
+}
+
+/// Intent: a macro call the compiler expands to a bare number comes back from
+/// `fz_macro_expand` as that number in the answer tuple, with no scalar box
+/// made for it, and the call it was given answers as received when it is a
+/// number too.
+#[test]
+fn a_macro_expansion_to_a_bare_number_answers_the_number_without_a_box() {
+    use crate::exec_ctx::ExecCtx;
+    use crate::output::Expansion;
+
+    with_process(|process| {
+        let process_ptr = process as *mut Process;
+        let script = ScriptedCompiler {
+            code: Expansion::EXPANDED_CODE,
+            expanded: Stored::of(AnyValue::float(2.5)),
+        };
+        let mut ctx = ExecCtx {
+            output_context: &script as *const ScriptedCompiler as *const (),
+            expand: Some(scripted_expand),
+            ..ExecCtx::empty()
+        };
+        process.ctx = &mut ctx;
+        let call = fz_box_int_for_any(process_ptr, 7);
+        let boxes_before = process.heap.node.alloc_stats().scalar_box.allocs;
+        let answer = fz_macro_expand(process_ptr, call, 0);
+        process.ctx = std::ptr::null_mut();
+
+        assert_eq!(fz_tuple_elem(process_ptr, answer, 0), Stored::of(AnyValue::float(2.5)));
+        assert_eq!(
+            process.heap.node.alloc_stats().scalar_box.allocs,
+            boxes_before,
+            "answering the number allocates no scalar box"
+        );
     });
 }
 

@@ -39,7 +39,9 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
 
 - One source graph lives on one Fz `Process` heap, carried as runtime-shaped
   values only: atoms, lists, tuple structs, maps, and bitstrings.
-- A source root is an `AnyValueRef` into that heap.
+- A source root is a `Stored` (a word and its kind) over that heap: a heap
+  object's pointer under its kind, or a number, atom, boolean or nil as itself.
+  A bare number is never boxed on the heap.
 - The durable source key is `{heap, root}`:
   `QuotedSourceKey { heap_id, root }`.
 - Structural comparison is separate:
@@ -48,7 +50,7 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
   rendering or digest is ever materialized.
 - Maps keep the heap's published order: strict structural key order up to 32
   entries, hash-trie node order above. Quoted construction calls the one
-  runtime publisher; reads use stored entries directly (`map_entries_refs`
+  runtime publisher; reads use stored entries directly (`map_entries_stored`
   walks a trie once), with no compiler sort and no dependence on the order. Independently allocated equal composite
   keys occupy one entry, so structural addresses do not depend on allocation.
 - Quoted equality erases diagnostic metadata: a `{:__fz_span__, _}` element of
@@ -354,7 +356,7 @@ old entry goes and the new one is put first).
   `publish_scope` / `publish_protocol_surface`, stages demanded body expansion,
   and derives `FunctionDefined` from `ExpandedFunctionSource`.
 - `Fz.Compiler.define(source_root, __ENV__)` is the compiler-service entry into
-  this boundary. The first argument is an Fz `AnyValueRef` source root on the
+  this boundary. The first argument is an Fz source root, a `Stored`, on the
   active quoted source heap; the second argument is the caller environment root
   that records the source-session authority. The service reads the source root
   as a scope form and applies it in source order through the live
@@ -449,7 +451,7 @@ old entry goes and the new one is put first).
   interpreter and restores it after the run. Before the process returns to the
   quoted-source heap, runtime-owned pointers such as any transient `ExecCtx` are
   detached again. Macro
-  arguments and returns are `AnyValueRef` roots in that same heap; the returned
+  arguments and returns are `Stored` roots over that same heap; the returned
   root becomes another
   `QuotedSourceRoot` over the same owner. There is no AST codec, copied scratch
   heap, or old `CompileTimeEvaluator` on this path.
@@ -480,10 +482,19 @@ old entry goes and the new one is put first).
 ## Rooting Contract
 
 - `QuotedSourceRoot` retains the owning `QuotedSourceHeap` by `Rc`, so the
-  heap outlives the `AnyValueRef`.
-- The raw `AnyValueRef` is never treated as durable without its heap owner.
-- Runtime bitstring/binview readers operate on heap-object words
-  (`AnyValueRef::heap_object_word()`), not `AnyValueRef::raw_word()`.
+  heap outlives the `Stored`.
+- A `Stored` that names a heap object is never treated as durable without its
+  heap owner. A `Stored` that is a number, atom, boolean or nil names no object
+  and is the same value on any heap.
+- Equality of roots is `{heap_id, word, kind}`. For a number that is value
+  equality on one heap, which is correct wherever a root is a key: a bare number
+  carries no span or metadata, so every answer computed from it (the sugar
+  rewrite memo, the macro-expansion memo, the interned lists, the
+  unchanged-expansion checks) is the same for equal numbers. Floats compare by
+  bits, so `0.0` and `-0.0` are two roots.
+- The heap is an arena: it grows and is never collected behind a held `Stored`.
+  `run_backend_entry_on_process` skips the end-of-quantum collection for a
+  macro's completion on the lent process.
 - Quoted graphs are built bottom-up on an immutable heap, so they are acyclic
   by construction. The semantic walk treats unsupported runtime-only value
   kinds as a structural error, which `semantically_eq` reports conservatively

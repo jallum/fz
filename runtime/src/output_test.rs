@@ -1,4 +1,5 @@
 use super::*;
+use crate::any_value::ValueKind;
 use std::cell::{Cell, RefCell};
 
 struct BorrowCapture {
@@ -119,10 +120,10 @@ struct ExpansionAnswers;
 impl OutputSink for ExpansionAnswers {
     fn emit(&self, _bytes: &[u8]) {}
 
-    fn expand(&self, ast: u64, context: i64) -> Expansion {
+    fn expand(&self, ast: Stored, context: i64) -> Expansion {
         match context {
             0 => Expansion::NotAMacro,
-            1 => Expansion::Expanded(ast + 8),
+            1 => Expansion::Expanded(Stored::of_parts(ast.word + 8, ValueKind::INT)),
             _ => Expansion::Asked,
         }
     }
@@ -132,28 +133,34 @@ impl OutputSink for ExpansionAnswers {
 fn expand_hook_hands_the_sink_the_call_and_returns_its_answer_with_the_expanded_code() {
     let sink = ExpansionAnswers;
     let context = OutputContext::new(&sink);
-    let mut expanded = 0u64;
+    let mut expanded = Stored::EMPTY_LIST;
+    let call = Stored::of_parts(100, ValueKind::INT);
 
-    let ask = |expansion_context, expanded: &mut u64| unsafe {
-        EXPAND_HOOK(context.as_ptr(), 100, expansion_context, expanded)
+    let ask = |expansion_context, expanded: &mut Stored| unsafe {
+        EXPAND_HOOK(context.as_ptr(), call, expansion_context, expanded)
     };
 
     assert_eq!(ask(0, &mut expanded), Expansion::NOT_A_MACRO_CODE);
     assert_eq!(ask(1, &mut expanded), Expansion::EXPANDED_CODE);
-    assert_eq!(expanded, 108);
+    assert_eq!(
+        expanded,
+        Stored::of_parts(108, ValueKind::INT),
+        "the answer comes back as the word and kind the sink gave"
+    );
     assert_eq!(ask(2, &mut expanded), Expansion::ASKED_CODE);
 }
 
 #[test]
 fn a_sink_that_does_not_answer_expansions_and_a_missing_context_have_no_compiler() {
-    let mut expanded = 0u64;
+    let mut expanded = Stored::EMPTY_LIST;
+    let call = Stored::of_parts(100, ValueKind::INT);
     let context = OutputContext::new(&NullOutput);
     assert_eq!(
-        unsafe { EXPAND_HOOK(context.as_ptr(), 100, 0, &mut expanded) },
+        unsafe { EXPAND_HOOK(context.as_ptr(), call, 0, &mut expanded) },
         Expansion::NO_COMPILER_CODE
     );
     assert_eq!(
-        unsafe { EXPAND_HOOK(std::ptr::null(), 100, 0, &mut expanded) },
+        unsafe { EXPAND_HOOK(std::ptr::null(), call, 0, &mut expanded) },
         Expansion::NO_COMPILER_CODE
     );
 }

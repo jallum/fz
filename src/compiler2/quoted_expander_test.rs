@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use super::{ExpansionClaim, first_invalid_quoted_expr, is_remote_dot_callee, stamp_expansion_counter};
 use crate::compiler2::{QuotedSourceHeap, QuotedSourceMetadata};
@@ -10,7 +10,7 @@ use crate::source::SourceMap;
 fn remote_callee_probe_propagates_an_invalid_atom_payload() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let unknown_atom = AnyValueRef::atom(u32::MAX);
+    let unknown_atom = Stored::of(fz_runtime::any_value::AnyValue::atom(u32::MAX));
     let encoded = builder
         .ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list())
         .expect("builder copies the atom into its owned heap");
@@ -167,7 +167,7 @@ fn a_value_that_is_not_quoted_syntax_is_found_where_it_sits_in_the_expression() 
         .tuple(&[builder.int(1), builder.int(2), builder.int(3)])
         .unwrap();
     let pair = builder.tuple(&[builder.atom("ok"), builder.int(1)]).unwrap();
-    let call = |args: &[AnyValueRef]| {
+    let call = |args: &[Stored]| {
         builder
             .ast_node(builder.atom("f"), &meta, builder.list(args).unwrap())
             .unwrap()

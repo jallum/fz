@@ -19,8 +19,8 @@ fn meta() -> QuotedSourceMetadata {
 fn function_form(
     builder: &QuotedSourceBuilder,
     name: &str,
-    body: fz_runtime::any_value::AnyValueRef,
-) -> fz_runtime::any_value::AnyValueRef {
+    body: fz_runtime::any_value::Stored,
+) -> fz_runtime::any_value::Stored {
     let head = builder.call(name, &meta(), &[]).expect("function head");
     let do_kw = builder.keyword("do", body).expect("do keyword");
     let kw = builder.list(&[do_kw]).expect("function keyword list");
@@ -29,9 +29,9 @@ fn function_form(
 
 fn compiler_define_form(
     builder: &QuotedSourceBuilder,
-    source: fz_runtime::any_value::AnyValueRef,
-    env: fz_runtime::any_value::AnyValueRef,
-) -> fz_runtime::any_value::AnyValueRef {
+    source: fz_runtime::any_value::Stored,
+    env: fz_runtime::any_value::Stored,
+) -> fz_runtime::any_value::Stored {
     let compiler = builder.alias(&meta(), &["Fz", "Compiler"]).expect("Fz.Compiler alias");
     let callee_tail = builder
         .list(&[compiler, builder.atom("define")])
@@ -44,7 +44,7 @@ fn compiler_define_form(
         .expect("compiler define call")
 }
 
-fn root_list(builder: &QuotedSourceBuilder, items: &[fz_runtime::any_value::AnyValueRef]) -> QuotedSourceRoot {
+fn root_list(builder: &QuotedSourceBuilder, items: &[fz_runtime::any_value::Stored]) -> QuotedSourceRoot {
     builder
         .root(builder.list(items).expect("quoted root list"))
         .expect("quoted source root")

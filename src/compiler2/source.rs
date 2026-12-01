@@ -6,9 +6,13 @@ use std::sync::OnceLock;
 
 use smallvec::SmallVec;
 
-use fz_runtime::any_value::{AnyValue, AnyValueRef, AnyValueRefError, ValueKind, map_count, struct_schema_id};
+use fz_runtime::any_value::{
+    AnyValue, AnyValueRef, AnyValueRefError, Stored, ValueKind, map_addr_from_tagged, map_count, struct_schema_id,
+};
 use fz_runtime::bits::Bin;
-use fz_runtime::heap::{Schema, SchemaRegistry, map_entries_refs, map_entry_refs};
+use fz_runtime::heap::{
+    Schema, SchemaRegistry, list_head_stored, list_tail_stored, map_entries_stored, map_entry_stored,
+};
 use fz_runtime::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
 
 use crate::source::{SourceMap, Span};
@@ -131,11 +135,11 @@ impl From<AnyValueRefError> for QuotedSourceError {
 /// This is only meaningful while some `QuotedSourceRoot` (or equivalent owner)
 /// keeps the heap alive. It is not itself a rooted carrier for the source
 /// graph; storing `QuotedSourceKey` without the owning heap/root state would
-/// leave the raw `AnyValueRef` dangling.
+/// leave the raw heap address in `root` dangling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuotedSourceKey {
     pub heap_id: usize,
-    pub root: AnyValueRef,
+    pub root: Stored,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -160,20 +164,20 @@ const PROCESS_LENT: &str = "the quoted-source process is on loan to a running ma
 
 /// Owns the source-process heap that backs one quoted-source graph.
 ///
-/// The root handle itself is only an `AnyValueRef`. Keeping the heap alive is
+/// The root handle itself is only a stored word and kind. Keeping the heap alive is
 /// what makes the root durable across job boundaries, so `QuotedSourceRoot`
 /// retains this heap by `Rc`.
 ///
 /// Compiler2 treats this heap as an arena while quoted source escapes into
 /// fact/state storage: the heap may grow, but it must not run a moving GC
-/// behind out-of-band `AnyValueRef` roots held in Rust state. A bare
+/// behind out-of-band `Stored` roots held in Rust state. A bare
 /// `{heap_id, root}` label is therefore not enough to carry quoted source; the
 /// owning `QuotedSourceRoot` is the actual transport/persistence unit.
 pub struct QuotedSourceHeap {
     process: RefCell<Option<Process>>,
     tuple_schemas: RefCell<HashMap<usize, u32>>,
-    interned_lists: RefCell<HashMap<Vec<u64>, AnyValueRef>>,
-    source_sugar_rewrites: RefCell<HashMap<u64, AnyValueRef>>,
+    interned_lists: RefCell<HashMap<Vec<(u64, u64)>, Stored>>,
+    source_sugar_rewrites: RefCell<HashMap<(u64, u64), Stored>>,
 }
 
 impl fmt::Debug for QuotedSourceHeap {
@@ -231,14 +235,14 @@ impl QuotedSourceHeap {
         QuotedSourceBuilder { heap: self.clone() }
     }
 
-    pub fn cursor(self: &Rc<Self>, root: AnyValueRef) -> QuotedSourceCursor {
+    pub fn cursor(self: &Rc<Self>, root: Stored) -> QuotedSourceCursor {
         QuotedSourceCursor {
             heap: self.clone(),
             root,
         }
     }
 
-    fn key(self: &Rc<Self>, root: AnyValueRef) -> QuotedSourceKey {
+    fn key(self: &Rc<Self>, root: Stored) -> QuotedSourceKey {
         QuotedSourceKey {
             heap_id: Rc::as_ptr(self) as usize,
             root,
@@ -261,58 +265,52 @@ pub struct QuotedSourceBuilder {
 }
 
 impl QuotedSourceBuilder {
-    pub fn int(&self, value: i64) -> AnyValueRef {
+    pub fn int(&self, value: i64) -> Stored {
+        Stored::of(AnyValue::int(value))
+    }
+
+    pub fn float(&self, value: f64) -> Stored {
+        Stored::of(AnyValue::float(value))
+    }
+
+    pub fn atom(&self, name: &str) -> Stored {
+        let atom_id = self.heap.process().node.intern_atom(name);
+        Stored::of(AnyValue::atom(atom_id))
+    }
+
+    pub fn bool(&self, value: bool) -> Stored {
+        Stored::of(AnyValue::bool_atom(value))
+    }
+
+    pub fn nil(&self) -> Stored {
+        Stored::of(AnyValue::nil_atom())
+    }
+
+    pub fn empty_list(&self) -> Stored {
+        Stored::EMPTY_LIST
+    }
+
+    pub fn bitstring(&self, bytes: &[u8], bit_len: u64) -> Result<Stored, QuotedSourceError> {
         let mut proc = self.heap.process_mut();
-        proc.heap.box_any_value_ref(AnyValue::int(value))
+        Ok(Stored::of(proc.alloc_bitstring(bytes, bit_len)))
     }
 
-    pub fn float(&self, value: f64) -> AnyValueRef {
-        let mut proc = self.heap.process_mut();
-        proc.heap.box_any_value_ref(AnyValue::float(value))
-    }
-
-    pub fn atom(&self, name: &str) -> AnyValueRef {
-        let mut proc = self.heap.process_mut();
-        let atom_id = proc.node.intern_atom(name);
-        proc.heap.box_any_value_ref(AnyValue::atom(atom_id))
-    }
-
-    pub fn bool(&self, value: bool) -> AnyValueRef {
-        let mut proc = self.heap.process_mut();
-        proc.heap.box_any_value_ref(AnyValue::bool_atom(value))
-    }
-
-    pub fn nil(&self) -> AnyValueRef {
-        let mut proc = self.heap.process_mut();
-        proc.heap.box_any_value_ref(AnyValue::nil_atom())
-    }
-
-    pub fn empty_list(&self) -> AnyValueRef {
-        AnyValueRef::empty_list()
-    }
-
-    pub fn bitstring(&self, bytes: &[u8], bit_len: u64) -> Result<AnyValueRef, QuotedSourceError> {
-        let mut proc = self.heap.process_mut();
-        Ok(proc.alloc_bitstring(bytes, bit_len).ref_word())
-    }
-
-    pub fn utf8_binary(&self, text: &str) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn utf8_binary(&self, text: &str) -> Result<Stored, QuotedSourceError> {
         self.bitstring(text.as_bytes(), (text.len() * 8) as u64)
     }
 
-    pub fn list(&self, items: &[AnyValueRef]) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn list(&self, items: &[Stored]) -> Result<Stored, QuotedSourceError> {
         let mut proc = self.heap.process_mut();
-        let mut tail = AnyValueRef::empty_list();
-        for item in items.iter().rev().copied() {
-            tail = proc
-                .heap
-                .alloc_list_cons_any(any_value_from_ref(item)?, any_value_from_ref(tail)?);
+        let mut tail = AnyValue::empty_list();
+        for item in items.iter().rev() {
+            let head = item.value("a quoted list item");
+            tail = AnyValue::HeapRef(proc.heap.alloc_list_cons_any(head, tail));
         }
-        Ok(tail)
+        Ok(Stored::of(tail))
     }
 
-    pub fn interned_list(&self, items: &[AnyValueRef]) -> Result<AnyValueRef, QuotedSourceError> {
-        let key = items.iter().map(|item| item.raw_word()).collect::<Vec<_>>();
+    pub fn interned_list(&self, items: &[Stored]) -> Result<Stored, QuotedSourceError> {
+        let key = items.iter().map(|item| (item.word, item.kind)).collect::<Vec<_>>();
         if let Some(existing) = self.heap.interned_lists.borrow().get(&key).copied() {
             return Ok(existing);
         }
@@ -321,33 +319,39 @@ impl QuotedSourceBuilder {
         Ok(list)
     }
 
-    pub fn tuple(&self, items: &[AnyValueRef]) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn tuple(&self, items: &[Stored]) -> Result<Stored, QuotedSourceError> {
         let mut proc = self.heap.process_mut();
         let schema_id = self.heap.tuple_schema_id(&mut proc, items.len());
         let ptr = proc.heap.alloc_struct(schema_id);
-        for (index, item) in items.iter().copied().enumerate() {
+        for (index, item) in items.iter().enumerate() {
             unsafe {
                 proc.heap
-                    .write_field_slot(ptr, (index * 8) as u32, any_value_from_ref(item)?)
+                    .write_field_slot(ptr, (index * 8) as u32, item.value("a quoted tuple item"))
             };
         }
-        AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).map_err(QuotedSourceError::from)
+        Ok(Stored::of(AnyValue::heap_ptr(ptr, ValueKind::STRUCT)))
     }
 
     /// The heap publishes the entries once: sorted by strict structural key up
     /// to 32 entries, in a hash trie above.
-    pub fn map(&self, entries: &[(AnyValueRef, AnyValueRef)]) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn map(&self, entries: &[(Stored, Stored)]) -> Result<Stored, QuotedSourceError> {
         let mut proc = self.heap.process_mut();
-        proc.heap.alloc_map_refs(entries).map_err(QuotedSourceError::from)
+        let slots = entries
+            .iter()
+            .map(|(key, value)| (key.value("a quoted map key"), value.value("a quoted map value")))
+            .collect::<SmallVec<[(AnyValue, AnyValue); META_ENTRY_CAPACITY]>>();
+        let bits = proc.heap.alloc_map_slots(&slots);
+        let addr = map_addr_from_tagged(bits).expect("a published map");
+        Ok(Stored::of(AnyValue::heap_ptr(addr, ValueKind::MAP)))
     }
 
-    pub(crate) fn span(&self, span: &Span) -> Result<AnyValueRef, QuotedSourceError> {
+    pub(crate) fn span(&self, span: &Span) -> Result<Stored, QuotedSourceError> {
         let entries = quoted_span_entries(*span).map(|(key, value)| (self.atom(key), self.int(value)));
         self.map(&entries)
     }
 
-    pub fn meta(&self, meta: &QuotedSourceMetadata) -> Result<AnyValueRef, QuotedSourceError> {
-        let mut entries: SmallVec<[(AnyValueRef, AnyValueRef); META_ENTRY_CAPACITY]> = SmallVec::new();
+    pub fn meta(&self, meta: &QuotedSourceMetadata) -> Result<Stored, QuotedSourceError> {
+        let mut entries: SmallVec<[(Stored, Stored); META_ENTRY_CAPACITY]> = SmallVec::new();
         if meta.no_parens {
             entries.push((self.atom(META_NO_PARENS_KEY), self.bool(true)));
         }
@@ -364,11 +368,11 @@ impl QuotedSourceBuilder {
     }
 
     /// A keyword list: `[{key, value}, …]` in the given order.
-    pub fn keyword_list(&self, entries: &[(AnyValueRef, AnyValueRef)]) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn keyword_list(&self, entries: &[(Stored, Stored)]) -> Result<Stored, QuotedSourceError> {
         let pairs = entries
             .iter()
             .map(|(key, value)| self.tuple(&[*key, *value]))
-            .collect::<Result<SmallVec<[AnyValueRef; META_ENTRY_CAPACITY]>, _>>()?;
+            .collect::<Result<SmallVec<[Stored; META_ENTRY_CAPACITY]>, _>>()?;
         self.list(&pairs)
     }
 
@@ -378,8 +382,8 @@ impl QuotedSourceBuilder {
         &self,
         meta: &QuotedSourceCursor,
         key: &str,
-        value: AnyValueRef,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+        value: Stored,
+    ) -> Result<Stored, QuotedSourceError> {
         let mut entries = vec![(self.atom(key), value)];
         for (entry_key, entry_value) in meta.meta_entries()? {
             if entry_key.atom_name()? != key {
@@ -391,10 +395,10 @@ impl QuotedSourceBuilder {
 
     pub fn ast_node(
         &self,
-        head: AnyValueRef,
+        head: Stored,
         meta: &QuotedSourceMetadata,
-        tail: AnyValueRef,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+        tail: Stored,
+    ) -> Result<Stored, QuotedSourceError> {
         self.tuple(&[head, self.meta(meta)?, tail])
     }
 
@@ -403,16 +407,12 @@ impl QuotedSourceBuilder {
     /// tail, exactly where a call's arguments would be, and a counter, when
     /// the variable has one, sits in `meta` beside its span. A user-written
     /// variable has context `nil` and no counter.
-    pub fn variable(
-        &self,
-        var: &crate::ast::Var,
-        meta: &QuotedSourceMetadata,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn variable(&self, var: &crate::ast::Var, meta: &QuotedSourceMetadata) -> Result<Stored, QuotedSourceError> {
         self.variable_named(&var.name, &var.context, meta)
     }
 
     /// A user-written variable named `name`, without building a `Var` for it.
-    pub fn user_variable(&self, name: &str, meta: &QuotedSourceMetadata) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn user_variable(&self, name: &str, meta: &QuotedSourceMetadata) -> Result<Stored, QuotedSourceError> {
         self.variable_named(name, &crate::ast::VarContext::user(), meta)
     }
 
@@ -421,7 +421,7 @@ impl QuotedSourceBuilder {
         name: &str,
         context: &crate::ast::VarContext,
         meta: &QuotedSourceMetadata,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Result<Stored, QuotedSourceError> {
         let tail = context
             .context
             .as_ref()
@@ -434,41 +434,36 @@ impl QuotedSourceBuilder {
     }
 
     /// A counter as Elixir's `counter` meta holds it.
-    pub fn var_counter(&self, counter: &crate::ast::VarCounter) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn var_counter(&self, counter: &crate::ast::VarCounter) -> Result<Stored, QuotedSourceError> {
         match counter {
             crate::ast::VarCounter::Module { module, n } => self.tuple(&[self.atom(module), self.int(*n)]),
             crate::ast::VarCounter::Integer(n) => Ok(self.int(*n)),
         }
     }
 
-    pub fn call(
-        &self,
-        name: &str,
-        meta: &QuotedSourceMetadata,
-        args: &[AnyValueRef],
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn call(&self, name: &str, meta: &QuotedSourceMetadata, args: &[Stored]) -> Result<Stored, QuotedSourceError> {
         self.ast_node(self.atom(name), meta, self.list(args)?)
     }
 
     pub fn call_callee(
         &self,
-        callee: AnyValueRef,
+        callee: Stored,
         meta: &QuotedSourceMetadata,
-        args: &[AnyValueRef],
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+        args: &[Stored],
+    ) -> Result<Stored, QuotedSourceError> {
         self.ast_node(callee, meta, self.list(args)?)
     }
 
-    pub fn alias(&self, meta: &QuotedSourceMetadata, segments: &[&str]) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn alias(&self, meta: &QuotedSourceMetadata, segments: &[&str]) -> Result<Stored, QuotedSourceError> {
         let values = segments.iter().map(|segment| self.atom(segment)).collect::<Vec<_>>();
         self.ast_node(self.atom("__aliases__"), meta, self.list(&values)?)
     }
 
-    pub fn keyword(&self, key: &str, value: AnyValueRef) -> Result<AnyValueRef, QuotedSourceError> {
+    pub fn keyword(&self, key: &str, value: Stored) -> Result<Stored, QuotedSourceError> {
         self.tuple(&[self.atom(key), value])
     }
 
-    pub fn root(&self, root: AnyValueRef) -> Result<QuotedSourceRoot, QuotedSourceError> {
+    pub fn root(&self, root: Stored) -> Result<QuotedSourceRoot, QuotedSourceError> {
         Ok(QuotedSourceRoot::new(self.heap.clone(), root))
     }
 }
@@ -476,7 +471,7 @@ impl QuotedSourceBuilder {
 #[derive(Debug, Clone)]
 pub struct QuotedSourceRoot {
     heap: Rc<QuotedSourceHeap>,
-    root: AnyValueRef,
+    root: Stored,
     key: QuotedSourceKey,
 }
 
@@ -495,9 +490,9 @@ impl QuotedSourceRoot {
     ///
     /// Keeping this object alive keeps the source heap alive. Compiler2 state
     /// that persists quoted source must store this owner (or another object
-    /// with the same rooting contract), not just `AnyValueRef` or
+    /// with the same rooting contract), not just `Stored` or
     /// `QuotedSourceKey`.
-    pub fn new(heap: Rc<QuotedSourceHeap>, root: AnyValueRef) -> Self {
+    pub fn new(heap: Rc<QuotedSourceHeap>, root: Stored) -> Self {
         Self {
             key: heap.key(root),
             heap,
@@ -506,10 +501,10 @@ impl QuotedSourceRoot {
     }
 
     pub fn empty() -> Self {
-        Self::new(Rc::new(QuotedSourceHeap::new()), AnyValueRef::empty_list())
+        Self::new(Rc::new(QuotedSourceHeap::new()), Stored::EMPTY_LIST)
     }
 
-    pub fn root(&self) -> AnyValueRef {
+    pub fn root(&self) -> Stored {
         self.root
     }
 
@@ -517,19 +512,19 @@ impl QuotedSourceRoot {
         self.key
     }
 
-    pub(crate) fn source_sugar_rewrite(&self, source: AnyValueRef) -> Option<AnyValueRef> {
+    pub(crate) fn source_sugar_rewrite(&self, source: Stored) -> Option<Stored> {
         self.heap
             .source_sugar_rewrites
             .borrow()
-            .get(&source.raw_word())
+            .get(&(source.word, source.kind))
             .copied()
     }
 
-    pub(crate) fn memoize_source_sugar_rewrite(&self, source: AnyValueRef, rewritten: AnyValueRef) {
+    pub(crate) fn memoize_source_sugar_rewrite(&self, source: Stored, rewritten: Stored) {
         self.heap
             .source_sugar_rewrites
             .borrow_mut()
-            .insert(source.raw_word(), rewritten);
+            .insert((source.word, source.kind), rewritten);
     }
 
     /// Semantic structural equality, fast-failing at the first difference.
@@ -555,12 +550,12 @@ impl QuotedSourceRoot {
         self.heap.builder()
     }
 
-    pub fn interned_list_subroot(&self, items: &[AnyValueRef]) -> Result<Self, QuotedSourceError> {
+    pub fn interned_list_subroot(&self, items: &[Stored]) -> Result<Self, QuotedSourceError> {
         let list = self.builder().interned_list(items)?;
         Ok(self.subroot(list))
     }
 
-    pub fn subroot(&self, root: AnyValueRef) -> Self {
+    pub fn subroot(&self, root: Stored) -> Self {
         Self::new(self.heap.clone(), root)
     }
 
@@ -581,21 +576,22 @@ impl std::hash::Hash for QuotedSourceRoot {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         // Identity-hash by key, consistent with the key-based `PartialEq`.
         self.key.heap_id.hash(state);
-        self.key.root.raw_word().hash(state);
+        self.key.root.word.hash(state);
+        self.key.root.kind.hash(state);
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct QuotedSourceCursor {
     heap: Rc<QuotedSourceHeap>,
-    root: AnyValueRef,
+    root: Stored,
 }
 
 /// The cells of a quoted list still to be read; `None` once the list ends or
 /// a cell failed to read.
 pub struct ListItems {
     heap: Rc<QuotedSourceHeap>,
-    rest: Option<AnyValueRef>,
+    rest: Option<Stored>,
 }
 
 impl Iterator for ListItems {
@@ -603,11 +599,10 @@ impl Iterator for ListItems {
 
     fn next(&mut self) -> Option<Self::Item> {
         let cell = self.rest.take().filter(|cell| !cell.is_empty_list())?;
-        let proc = self.heap.process();
-        let read = proc
-            .heap
-            .read_list_head_ref(cell)
-            .and_then(|head| proc.heap.read_list_tail_ref(cell).map(|tail| (head, tail)));
+        let read = heap_ref_of_kind(cell, ValueKind::LIST).and_then(|list| {
+            let head = list_head_stored(list)?;
+            Ok((head, list_tail_stored(list)?))
+        });
         match read {
             Ok((head, tail)) => {
                 self.rest = Some(tail);
@@ -616,7 +611,7 @@ impl Iterator for ListItems {
                     root: head,
                 }))
             }
-            Err(error) => Some(Err(QuotedSourceError::from(error))),
+            Err(error) => Some(Err(error)),
         }
     }
 }
@@ -638,7 +633,7 @@ impl QuotedSourceCursor {
     /// written there. Only a list is arguments; anything else is a bare
     /// name, whatever context it carries.
     pub(crate) fn is_list_like(&self) -> bool {
-        self.root.tag() == ValueKind::LIST
+        self.root.value_kind() == ValueKind::LIST
     }
 
     /// The module this metadata says a call of `arity` is imported from, as
@@ -653,17 +648,17 @@ impl QuotedSourceCursor {
         let Some(imports) = self.meta_value(META_IMPORTS_KEY)? else {
             return Ok(None);
         };
-        if imports.root().tag() != ValueKind::LIST {
+        if imports.root().value_kind() != ValueKind::LIST {
             return Ok(None);
         }
         for import in imports.list_iter() {
             let import = import?;
-            if import.root().tag() != ValueKind::STRUCT || import.tuple_arity()? != 2 {
+            if import.root().value_kind() != ValueKind::STRUCT || import.tuple_arity()? != 2 {
                 continue;
             }
             let (listed, module) = (import.tuple_item(0)?, import.tuple_item(1)?);
-            if listed.root().tag() == ValueKind::INT
-                && module.root().tag() == ValueKind::ATOM
+            if listed.root().value_kind() == ValueKind::INT
+                && module.root().value_kind() == ValueKind::ATOM
                 && usize::try_from(listed.int_value()?).is_ok_and(|listed| listed == arity)
             {
                 return Ok(Some(module.atom_name()?));
@@ -677,12 +672,14 @@ impl QuotedSourceCursor {
         let Some(value) = self.meta_value(META_COUNTER_KEY)? else {
             return Ok(None);
         };
-        match value.root().tag() {
+        match value.root().value_kind() {
             ValueKind::INT => Ok(Some(crate::ast::VarCounter::Integer(value.int_value()?))),
             ValueKind::STRUCT => {
                 let parts = value.tuple_iter()?.collect::<Result<Vec<_>, _>>()?;
                 match parts.as_slice() {
-                    [module, n] if module.root().tag() == ValueKind::ATOM && n.root().tag() == ValueKind::INT => {
+                    [module, n]
+                        if module.root().value_kind() == ValueKind::ATOM && n.root().value_kind() == ValueKind::INT =>
+                    {
                         Ok(Some(crate::ast::VarCounter::Module {
                             module: module.atom_name()?,
                             n: n.int_value()?,
@@ -699,18 +696,22 @@ impl QuotedSourceCursor {
         }
     }
 
-    pub fn root(&self) -> AnyValueRef {
+    pub fn root(&self) -> Stored {
         self.root
     }
 
     pub fn atom_name(&self) -> Result<AtomName, QuotedSourceError> {
-        let atom_id = self.root.load_atom().map_err(QuotedSourceError::from)? as u32;
+        let atom_id = scalar_word(self.root, ValueKind::ATOM)? as u32;
         let proc = self.heap.process();
         render_atom_name(&proc, atom_id)
     }
 
     pub fn int_value(&self) -> Result<i64, QuotedSourceError> {
-        self.root.load_int().map_err(QuotedSourceError::from)
+        Ok(scalar_word(self.root, ValueKind::INT)? as i64)
+    }
+
+    pub fn float_value(&self) -> Result<f64, QuotedSourceError> {
+        Ok(f64::from_bits(scalar_word(self.root, ValueKind::FLOAT)?))
     }
 
     pub fn utf8_binary_text(&self) -> Result<String, QuotedSourceError> {
@@ -720,10 +721,8 @@ impl QuotedSourceCursor {
     }
 
     pub fn raw_bytes(&self) -> Result<Vec<u8>, QuotedSourceError> {
-        let heap_word = match self.root.tag() {
-            ValueKind::BITSTRING | ValueKind::BINVIEW => {
-                self.root.heap_object_word().map_err(QuotedSourceError::from)?
-            }
+        let binary = match self.root.value_kind() {
+            ValueKind::BITSTRING | ValueKind::BINVIEW => binary_of(self.root)?,
             other => {
                 return Err(QuotedSourceError::new(format!(
                     "expected UTF-8 bitstring-like root, got {:?}",
@@ -731,7 +730,6 @@ impl QuotedSourceCursor {
                 )));
             }
         };
-        let binary = unsafe { Bin::of_binary(heap_word) };
         if !binary.bit_len().is_multiple_of(8) {
             return Err(QuotedSourceError::new(format!(
                 "expected whole-byte UTF-8 bitstring, got {} bits",
@@ -790,7 +788,7 @@ impl QuotedSourceCursor {
 
     /// `inspect/1` of this value.
     pub(crate) fn inspect(&self) -> Result<String, QuotedSourceError> {
-        let value = any_value_from_ref(self.root)?;
+        let value = self.root.value("quoted source inspect");
         let mut process = self.heap.process_mut();
         Ok(fz_runtime::any_value::debug::render_value(&mut *process, value))
     }
@@ -804,7 +802,7 @@ impl QuotedSourceCursor {
     /// The number of fields of a quoted tuple, once every field is known to
     /// hold a value this reader can follow.
     pub(crate) fn tuple_arity(&self) -> Result<usize, QuotedSourceError> {
-        let addr = self.root.struct_addr().map_err(QuotedSourceError::from)?;
+        let addr = heap_ref_of_kind(self.root, ValueKind::STRUCT)?.struct_addr()?;
         let schema_id = unsafe { struct_schema_id(addr as *const u8) };
         let proc = self.heap.process();
         let schema_handle = proc.heap.schemas_registry();
@@ -824,14 +822,11 @@ impl QuotedSourceCursor {
     }
 
     pub(crate) fn tuple_item(&self, index: usize) -> Result<Self, QuotedSourceError> {
-        let addr = self.root.struct_addr().map_err(QuotedSourceError::from)?;
-        let schema_id = unsafe { struct_schema_id(addr as *const u8) };
+        let object = heap_ref_of_kind(self.root, ValueKind::STRUCT)?;
+        let schema_id = unsafe { struct_schema_id(object.struct_addr()? as *const u8) };
         let proc = self.heap.process();
         let offset = proc.heap.schemas_registry().borrow().get(schema_id).fields[index].offset;
-        let value = proc
-            .heap
-            .read_struct_field_ref(self.root, offset)
-            .map_err(QuotedSourceError::from)?;
+        let value = proc.heap.read_struct_field_stored(object, offset)?;
         Ok(Self {
             heap: self.heap.clone(),
             root: value,
@@ -841,8 +836,8 @@ impl QuotedSourceCursor {
     /// Every entry, in the map's own order: key order up to 32 entries, hash
     /// order above.
     pub fn map_entries(&self) -> Result<Vec<(Self, Self)>, QuotedSourceError> {
-        let addr = self.root.map_addr().map_err(QuotedSourceError::from)?;
-        let entries = unsafe { map_entries_refs(addr) };
+        let addr = heap_ref_of_kind(self.root, ValueKind::MAP)?.map_addr()?;
+        let entries = unsafe { map_entries_stored(addr) };
         Ok(entries
             .into_iter()
             .map(|(key, value)| self.entry_cursors(key, value))
@@ -850,11 +845,11 @@ impl QuotedSourceCursor {
     }
 
     fn map_entry(&self, addr: *mut u8, index: usize) -> (Self, Self) {
-        let (key, value) = unsafe { map_entry_refs(addr, index) };
+        let (key, value) = unsafe { map_entry_stored(addr, index) };
         self.entry_cursors(key, value)
     }
 
-    fn entry_cursors(&self, key: AnyValueRef, value: AnyValueRef) -> (Self, Self) {
+    fn entry_cursors(&self, key: Stored, value: Stored) -> (Self, Self) {
         (
             Self {
                 heap: self.heap.clone(),
@@ -879,16 +874,16 @@ impl QuotedSourceCursor {
         &self,
     ) -> Result<impl Iterator<Item = Result<(Self, Self), QuotedSourceError>> + '_, QuotedSourceError> {
         let malformed = || QuotedSourceError::new("quoted metadata must be a keyword list");
-        if self.root.tag() != ValueKind::LIST {
+        if self.root.value_kind() != ValueKind::LIST {
             return Err(malformed());
         }
         Ok(self.list_iter().map(move |entry| {
             let entry = entry?;
-            if entry.root.tag() != ValueKind::STRUCT || entry.tuple_arity()? != 2 {
+            if entry.root.value_kind() != ValueKind::STRUCT || entry.tuple_arity()? != 2 {
                 return Err(malformed());
             }
             let key = entry.tuple_item(0)?;
-            if key.root.tag() != ValueKind::ATOM {
+            if key.root.value_kind() != ValueKind::ATOM {
                 return Err(malformed());
             }
             Ok((key, entry.tuple_item(1)?))
@@ -909,11 +904,11 @@ impl QuotedSourceCursor {
     /// The value under the atom key `key_name`. Entries are read in map order
     /// and reading stops at the match, so a lookup builds no entry list.
     pub fn map_value(&self, key_name: &str) -> Result<Option<Self>, QuotedSourceError> {
-        let addr = self.root.map_addr().map_err(QuotedSourceError::from)?;
+        let addr = heap_ref_of_kind(self.root, ValueKind::MAP)?.map_addr()?;
         let count = unsafe { map_count(addr as *const u8) };
         for index in 0..count {
             let (key, value) = self.map_entry(addr, index);
-            if key.root.tag() == ValueKind::ATOM && key.atom_name()? == key_name {
+            if key.root.value_kind() == ValueKind::ATOM && key.atom_name()? == key_name {
                 return Ok(Some(value));
             }
         }
@@ -921,7 +916,7 @@ impl QuotedSourceCursor {
     }
 
     fn ast_node_parts(&self) -> Result<Option<[Self; 3]>, QuotedSourceError> {
-        if self.root.tag() != ValueKind::STRUCT || self.tuple_arity()? != 3 {
+        if self.root.value_kind() != ValueKind::STRUCT || self.tuple_arity()? != 3 {
             return Ok(None);
         }
         Ok(Some([self.tuple_item(0)?, self.tuple_item(1)?, self.tuple_item(2)?]))
@@ -988,27 +983,17 @@ fn span_from_meta(meta: &QuotedSourceCursor, sources: &SourceMap) -> Result<Opti
 /// ever built. Atoms compare by name (atom ids differ per heap); structs by
 /// typed schema identity + fields; lists by spine; maps by metadata-erased
 /// content, whose relation differs from runtime key identity.
-fn values_eq(
-    pa: &Process,
-    a: AnyValueRef,
-    pb: &Process,
-    b: AnyValueRef,
-    horizon: Horizon,
-) -> Result<bool, QuotedSourceError> {
-    let tag = a.tag();
-    if tag != b.tag() {
+fn values_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon) -> Result<bool, QuotedSourceError> {
+    let kind = a.value_kind();
+    if kind != b.value_kind() {
         return Ok(false);
     }
-    match tag {
+    match kind {
         ValueKind::NULL => Ok(true),
-        ValueKind::INT => {
-            Ok(a.load_int().map_err(QuotedSourceError::from)? == b.load_int().map_err(QuotedSourceError::from)?)
-        }
-        ValueKind::FLOAT => Ok(a.load_float().map_err(QuotedSourceError::from)?.to_bits()
-            == b.load_float().map_err(QuotedSourceError::from)?.to_bits()),
+        ValueKind::INT | ValueKind::FLOAT => Ok(a.word == b.word),
         ValueKind::ATOM => {
-            let left = render_atom_name(pa, a.load_atom().map_err(QuotedSourceError::from)? as u32)?;
-            let right = render_atom_name(pb, b.load_atom().map_err(QuotedSourceError::from)? as u32)?;
+            let left = render_atom_name(pa, a.word as u32)?;
+            let right = render_atom_name(pb, b.word as u32)?;
             Ok(left == right)
         }
         ValueKind::LIST => list_eq(pa, a, pb, b, horizon),
@@ -1021,13 +1006,7 @@ fn values_eq(
     }
 }
 
-fn list_eq(
-    pa: &Process,
-    a: AnyValueRef,
-    pb: &Process,
-    b: AnyValueRef,
-    horizon: Horizon,
-) -> Result<bool, QuotedSourceError> {
+fn list_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon) -> Result<bool, QuotedSourceError> {
     let mut left = a;
     let mut right = b;
     loop {
@@ -1037,59 +1016,59 @@ fn list_eq(
         if left_empty || right_empty {
             return Ok(left_empty == right_empty);
         }
-        let left_head = pa.heap.read_list_head_ref(left).map_err(QuotedSourceError::from)?;
-        let right_head = pb.heap.read_list_head_ref(right).map_err(QuotedSourceError::from)?;
-        if !values_eq(pa, left_head, pb, right_head, horizon)? {
+        let (left_cell, right_cell) = (
+            heap_ref_of_kind(left, ValueKind::LIST)?,
+            heap_ref_of_kind(right, ValueKind::LIST)?,
+        );
+        if !values_eq(
+            pa,
+            list_head_stored(left_cell)?,
+            pb,
+            list_head_stored(right_cell)?,
+            horizon,
+        )? {
             return Ok(false);
         }
-        left = pa.heap.read_list_tail_ref(left).map_err(QuotedSourceError::from)?;
-        right = pb.heap.read_list_tail_ref(right).map_err(QuotedSourceError::from)?;
+        left = list_tail_stored(left_cell)?;
+        right = list_tail_stored(right_cell)?;
     }
 }
 
 /// The list from its first element that is not a `{:__fz_span__, _}`
 /// metadata entry. A span is provenance, not meaning, so equality skips it.
-fn past_span_entries(proc: &Process, mut list: AnyValueRef) -> Result<AnyValueRef, QuotedSourceError> {
+fn past_span_entries(proc: &Process, mut list: Stored) -> Result<Stored, QuotedSourceError> {
     while !list.is_empty_list() {
-        let head = proc.heap.read_list_head_ref(list).map_err(QuotedSourceError::from)?;
-        if !is_span_entry(proc, head)? {
+        let cell = heap_ref_of_kind(list, ValueKind::LIST)?;
+        if !is_span_entry(proc, list_head_stored(cell)?)? {
             break;
         }
-        list = proc.heap.read_list_tail_ref(list).map_err(QuotedSourceError::from)?;
+        list = list_tail_stored(cell)?;
     }
     Ok(list)
 }
 
-fn is_span_entry(proc: &Process, value: AnyValueRef) -> Result<bool, QuotedSourceError> {
-    if value.tag() != ValueKind::STRUCT {
+fn is_span_entry(proc: &Process, value: Stored) -> Result<bool, QuotedSourceError> {
+    if value.value_kind() != ValueKind::STRUCT {
         return Ok(false);
     }
-    let layout = struct_layout(proc, value)?;
+    let tuple = heap_ref_of_kind(value, ValueKind::STRUCT)?;
+    let layout = struct_layout(proc, tuple)?;
     if layout.identity != fz_runtime::heap::SchemaIdentity::Tuple(2) {
         return Ok(false);
     }
-    let key = proc
-        .heap
-        .read_struct_field_ref(value, layout.offsets[0])
-        .map_err(QuotedSourceError::from)?;
+    let key = proc.heap.read_struct_field_stored(tuple, layout.offsets[0])?;
     is_atom_named(proc, key, META_SPAN_KEY)
 }
 
 /// A map's entries, in its own order. That order includes the spans inside
 /// composite keys, and erasing them can change it, so callers match the
 /// span-erased content.
-fn map_entries_of(value: AnyValueRef) -> Result<Vec<(AnyValueRef, AnyValueRef)>, QuotedSourceError> {
-    let addr = value.map_addr().map_err(QuotedSourceError::from)?;
-    Ok(unsafe { map_entries_refs(addr) })
+fn map_entries_of(value: Stored) -> Result<Vec<(Stored, Stored)>, QuotedSourceError> {
+    let addr = heap_ref_of_kind(value, ValueKind::MAP)?.map_addr()?;
+    Ok(unsafe { map_entries_stored(addr) })
 }
 
-fn map_eq(
-    pa: &Process,
-    a: AnyValueRef,
-    pb: &Process,
-    b: AnyValueRef,
-    horizon: Horizon,
-) -> Result<bool, QuotedSourceError> {
+fn map_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon) -> Result<bool, QuotedSourceError> {
     let left = map_entries_of(a)?;
     let mut right = map_entries_of(b)?;
     if left.len() != right.len() {
@@ -1146,15 +1125,13 @@ fn struct_layout(proc: &Process, value: AnyValueRef) -> Result<StructLayout, Quo
     })
 }
 
-fn struct_eq(
-    pa: &Process,
-    a: AnyValueRef,
-    pb: &Process,
-    b: AnyValueRef,
-    horizon: Horizon,
-) -> Result<bool, QuotedSourceError> {
-    let left = struct_layout(pa, a)?;
-    let right = struct_layout(pb, b)?;
+fn struct_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon) -> Result<bool, QuotedSourceError> {
+    let (left_object, right_object) = (
+        heap_ref_of_kind(a, ValueKind::STRUCT)?,
+        heap_ref_of_kind(b, ValueKind::STRUCT)?,
+    );
+    let left = struct_layout(pa, left_object)?;
+    let right = struct_layout(pb, right_object)?;
     if left.identity != right.identity || left.offsets.len() != right.offsets.len() {
         return Ok(false);
     }
@@ -1163,28 +1140,16 @@ fn struct_eq(
     // the key but skip the body — bodies belong to their own per-function facts,
     // so a body-only edit must not move the surface.
     if horizon == Horizon::Surface && left.identity == fz_runtime::heap::SchemaIdentity::Tuple(2) {
-        let left_key = pa
-            .heap
-            .read_struct_field_ref(a, left.offsets[0])
-            .map_err(QuotedSourceError::from)?;
+        let left_key = pa.heap.read_struct_field_stored(left_object, left.offsets[0])?;
         if is_atom_named(pa, left_key, "do")? {
-            let right_key = pb
-                .heap
-                .read_struct_field_ref(b, right.offsets[0])
-                .map_err(QuotedSourceError::from)?;
+            let right_key = pb.heap.read_struct_field_stored(right_object, right.offsets[0])?;
             return values_eq(pa, left_key, pb, right_key, horizon);
         }
     }
 
     for (&left_offset, &right_offset) in left.offsets.iter().zip(&right.offsets) {
-        let left_field = pa
-            .heap
-            .read_struct_field_ref(a, left_offset)
-            .map_err(QuotedSourceError::from)?;
-        let right_field = pb
-            .heap
-            .read_struct_field_ref(b, right_offset)
-            .map_err(QuotedSourceError::from)?;
+        let left_field = pa.heap.read_struct_field_stored(left_object, left_offset)?;
+        let right_field = pb.heap.read_struct_field_stored(right_object, right_offset)?;
         if !values_eq(pa, left_field, pb, right_field, horizon)? {
             return Ok(false);
         }
@@ -1192,19 +1157,19 @@ fn struct_eq(
     Ok(true)
 }
 
-fn is_atom_named(proc: &Process, value: AnyValueRef, name: &str) -> Result<bool, QuotedSourceError> {
-    if value.tag() != ValueKind::ATOM {
+fn is_atom_named(proc: &Process, value: Stored, name: &str) -> Result<bool, QuotedSourceError> {
+    if value.value_kind() != ValueKind::ATOM {
         return Ok(false);
     }
-    Ok(render_atom_name(proc, value.load_atom().map_err(QuotedSourceError::from)? as u32)? == name)
+    Ok(render_atom_name(proc, value.word as u32)? == name)
 }
 
-fn bitstring_eq(a: AnyValueRef, b: AnyValueRef) -> Result<bool, QuotedSourceError> {
+fn bitstring_eq(a: Stored, b: Stored) -> Result<bool, QuotedSourceError> {
     Ok(binary_of(a)? == binary_of(b)?)
 }
 
-fn binary_of(value: AnyValueRef) -> Result<Bin, QuotedSourceError> {
-    let heap_word = value.heap_object_word().map_err(QuotedSourceError::from)?;
+fn binary_of(value: Stored) -> Result<Bin, QuotedSourceError> {
+    let heap_word = value.heap_ref().heap_object_word()?;
     Ok(unsafe { Bin::of_binary(heap_word) })
 }
 
@@ -1224,6 +1189,20 @@ fn well_known_atom_names() -> &'static [AtomName; 3] {
     NAMES.get_or_init(|| [NIL_ATOM, TRUE_ATOM, FALSE_ATOM].map(AtomName::from))
 }
 
-fn any_value_from_ref(value: AnyValueRef) -> Result<AnyValue, QuotedSourceError> {
-    AnyValue::from_ref(value).map_err(QuotedSourceError::from)
+/// The heap object `value` names, which must be of kind `expected`.
+fn heap_ref_of_kind(value: Stored, expected: ValueKind) -> Result<AnyValueRef, QuotedSourceError> {
+    let found = value.value_kind();
+    if found != expected {
+        return Err(AnyValueRefError::ExpectedTag { expected, found }.into());
+    }
+    Ok(value.heap_ref())
+}
+
+/// The word of a scalar of kind `expected`.
+fn scalar_word(value: Stored, expected: ValueKind) -> Result<u64, QuotedSourceError> {
+    let found = value.value_kind();
+    if found != expected {
+        return Err(AnyValueRefError::ExpectedTag { expected, found }.into());
+    }
+    Ok(value.word)
 }

@@ -122,6 +122,18 @@ impl AnyValue {
         interp_value_from_ref(value, "interpreter tagged mailbox value")
     }
 
+    /// The value a stored word and kind spell, with no box made for a number.
+    pub(crate) fn from_stored(stored: Stored, context: &str) -> Result<Self, String> {
+        interp_value_from_stored(stored, context)
+    }
+
+    /// The word and kind this value is stored under, with no box made for a
+    /// number. `proc` must be the running process: a function reference
+    /// becomes a closure on its heap.
+    pub(crate) fn stored(self, proc: *mut Process) -> Result<Stored, String> {
+        self.value(proc).map(Stored::of)
+    }
+
     /// Box this value into a heap ref word. The Int and Float arms allocate a
     /// ScalarBox on `proc`'s heap (`proc` must be the running process);
     /// Atom/Ref/EmptyList/Null arms are allocation-free and ignore it.

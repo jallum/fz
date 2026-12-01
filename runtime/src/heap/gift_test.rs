@@ -5,8 +5,8 @@ use super::binary_budget::MIN_BINARY_BUDGET;
 use super::imp::BUDGET_FLOOR;
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, EMPTY_LIST, ValueKind, binview_addr_from_tagged, heap_kind_from_tagged, heap_object_word,
-    heap_word_addr, list_addr_from_tagged, struct_addr_from_tagged, struct_size_for_payload,
+    AnyValue, AnyValueRef, EMPTY_LIST, Stored, ValueKind, binview_addr_from_tagged, heap_kind_from_tagged,
+    heap_object_word, heap_word_addr, list_addr_from_tagged, struct_addr_from_tagged, struct_size_for_payload,
 };
 use crate::bits::{
     BINREF_BYTES, BINVIEW_BYTES, BinRef, BinView, SharedBinHandle, alloc_binref, alloc_buffer_view, alloc_view,
@@ -174,8 +174,8 @@ fn end_gift_restores_the_senders_tip_and_leaves_its_earlier_allocations_untouche
     );
     assert!(sender.young_blocks.is_empty(), "the sender's own chain is as it was");
     assert_eq!(sender.bytes_used(), bytes_used);
-    let head = sender.read_list_head_ref(list_ref_from_bits(kept)).expect("head");
-    assert_eq!(head.load_int().expect("int"), 42);
+    let head = list_head_stored(list_ref_from_bits(kept)).expect("head");
+    assert_eq!(head, Stored::of(AnyValue::int(42)));
     assert_eq!(
         sender.node.alloc_stats().other.allocs,
         2,
@@ -524,8 +524,8 @@ fn a_grafted_list_is_readable_and_survives_the_receivers_gc() {
     assert_eq!(stats.generation, Generation::Minor);
     assert_ne!(kept, bits, "a gift is young: the minor collection copied the live cell");
     assert!(receiver.contains_heap_addr(list_addr_from_tagged(kept).expect("addr")));
-    let head = receiver.read_list_head_ref(list_ref_from_bits(kept)).expect("head");
-    assert_eq!(head.load_int().expect("int"), 7);
+    let head = list_head_stored(list_ref_from_bits(kept)).expect("head");
+    assert_eq!(head, Stored::of(AnyValue::int(7)));
 }
 
 #[test]

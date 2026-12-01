@@ -380,10 +380,11 @@ pub extern "C" fn fz_io_warn(process: *mut Process, message_ref: u64, file_ref: 
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_macro_expand(process: *mut Process, ast_ref: u64, context: i64) -> u64 {
     use crate::output::Expansion;
-    let (code, expanded) = crate::request_expansion(process, ast_ref, context);
+    let call = any_value_from_ref_word(ast_ref, "fz_macro_expand call");
+    let (code, expanded) = crate::request_expansion(process, Stored::of(call), context);
     let (call, expanded) = match code {
-        Expansion::NOT_A_MACRO_CODE => (any_value_from_ref_word(ast_ref, "fz_macro_expand call"), false),
-        Expansion::EXPANDED_CODE => (any_value_from_ref_word(expanded, "fz_macro_expand"), true),
+        Expansion::NOT_A_MACRO_CODE => (call, false),
+        Expansion::EXPANDED_CODE => (expanded.value("fz_macro_expand"), true),
         Expansion::ASKED_CODE => return AnyValueRef::atom(process_atom_id(process, "awaiting_compiler")).raw_word(),
         Expansion::NO_COMPILER_CODE => return AnyValueRef::atom(process_atom_id(process, "no_compiler")).raw_word(),
         other => panic!("fz_macro_expand: the expansion code {other} is not one of the four"),

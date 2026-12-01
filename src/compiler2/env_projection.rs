@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
@@ -79,7 +79,7 @@ impl World {
         scope: ScopeSnapshot,
         context: ExpansionContext,
         call_site: &CallSite,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Result<Stored, QuotedSourceError> {
         let (functions, macros) = self.imports_in_scope(scope);
         let mut entries = vec![(
             builder.atom("__struct__"),
@@ -104,7 +104,7 @@ impl World {
         call_site: &CallSite,
         functions: &ImportsByModule,
         macros: &ImportsByModule,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Result<Stored, QuotedSourceError> {
         match field {
             "aliases" => self.project_aliases(builder, scope),
             "context" => Ok(context
@@ -144,7 +144,7 @@ impl World {
         &self,
         builder: &QuotedSourceBuilder,
         scope: ScopeSnapshot,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Result<Stored, QuotedSourceError> {
         let mut aliases: Vec<(&str, String)> = Vec::new();
         let bindings: Vec<_> = self.namespace_bindings(scope.namespace()).collect();
         for (name, symbol) in bindings.into_iter().rev() {
@@ -178,7 +178,7 @@ impl World {
         scope: ScopeSnapshot,
         functions: &ImportsByModule,
         macros: &ImportsByModule,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Result<Stored, QuotedSourceError> {
         let required = self
             .required_modules(scope.namespace())
             .filter_map(|module| self.module_name(module))
@@ -227,7 +227,7 @@ fn short_atom_name(name: &str) -> String {
 }
 
 /// `[{Module, [{name, arity}]}]`.
-fn project_imports(builder: &QuotedSourceBuilder, imports: &ImportsByModule) -> Result<AnyValueRef, QuotedSourceError> {
+fn project_imports(builder: &QuotedSourceBuilder, imports: &ImportsByModule) -> Result<Stored, QuotedSourceError> {
     let groups = imports
         .iter()
         .map(|(module, callables)| {

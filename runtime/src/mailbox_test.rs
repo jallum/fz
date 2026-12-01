@@ -2,8 +2,8 @@
 //! brings a message into the heap.
 
 use super::*;
-use crate::any_value::{AnyValue, AnyValueRef};
-use crate::heap::SchemaRegistry;
+use crate::any_value::{AnyValue, AnyValueRef, ValueKind};
+use crate::heap::{SchemaRegistry, list_head_stored};
 use crate::process::Process;
 use crate::sched::{gift_copy_one, self_send};
 use std::cell::RefCell;
@@ -25,15 +25,14 @@ fn gifted_list(sender: &mut Heap, n: i64) -> (Stored, GiftSegment) {
     (copy, segment)
 }
 
-fn head(heap: &Heap, message: Stored) -> i64 {
-    heap.read_list_head_ref(message.heap_ref())
-        .expect("head")
-        .load_int()
-        .expect("int")
+fn head(message: Stored) -> i64 {
+    let head = list_head_stored(message.heap_ref()).expect("head");
+    assert_eq!(head.kind, u64::from(ValueKind::INT.tag()), "an int head");
+    head.word as i64
 }
 
 fn heads(process: &Process) -> Vec<i64> {
-    process.mailbox.messages().map(|m| head(&process.heap, m)).collect()
+    process.mailbox.messages().map(head).collect()
 }
 
 #[test]
@@ -150,7 +149,7 @@ fn first_match_answers_the_oldest_message_the_probe_accepts_with_its_index() {
 
     let found = receiver
         .mailbox
-        .first_match::<_, ()>(|m| Ok((head(&receiver.heap, m) == 3).then_some("three")));
+        .first_match::<_, ()>(|m| Ok((head(m) == 3).then_some("three")));
 
     assert_eq!(found, Ok(Some((2, "three"))));
 }
