@@ -131,6 +131,12 @@ until some later submission's walk publishes the source.
 Blocked work is not an error; exact waits are how ordering emerges without a
 separate phase schedule.
 
+A concluding publisher replaces its set of reads. The reverse index adds
+subscriptions for new fact uses and removes subscriptions for dropped uses.
+A read the publisher still holds keeps its place. Changing from a current
+read to a settled read changes the subscription even for the same fact.
+Readers wake in semantic order.
+
 No job names another job to run. A job that cannot proceed records a bare
 wait (`JobEffects::wait_on_current(fact)`) and returns; the fact->producer map
 is what restarts it. `JobEffects` has no `follow_up` field — nothing in the
