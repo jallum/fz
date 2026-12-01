@@ -8,10 +8,11 @@ use crate::ast::{
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::function_surface::FunctionSurface;
 use crate::modules::identity::ModuleName;
-use crate::parser::lexer::{Tok, Token};
+use crate::parser::lexer::{Tok, Token, function_name, keyword_spelling};
 use crate::source::{SourceMap, Span};
 
 use super::bad_arguments::{DeclaredFailure, failure_clause};
+use super::frontdoor::infix_binding_power;
 use super::quoted_concat_pattern::{concat_operands, decode_concat_pattern, refuse_concat_call};
 use super::source::{META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot};
 use super::token_payload;
@@ -2216,76 +2217,158 @@ fn quoted_type_expr_body(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Re
     Ok(TypeExprBody(token_payload::decode_tokens(cursor, sources)?))
 }
 
-/// The name a `@spec name(...)` form opens with: an identifier or an operator
-/// token, followed by `(`.
-fn spec_prefix_name(parser: &FragmentCursor<'_>) -> Option<String> {
-    if !matches!(parser.peek_at(1), Some(Tok::LParen)) {
+/// Whether a token may name a spec head: a reserved-word operator or an
+/// operator symbol. `when`, `<-`, `//`, `=`, `|` and `::` are syntax, not
+/// function names, as in Elixir; `^`, `@` and `&` only open forms.
+fn spec_operator_name(tok: &Tok) -> Option<&'static str> {
+    let reserved_word = keyword_spelling(tok).is_some();
+    let word_operator = matches!(tok, Tok::Not | Tok::And | Tok::Or | Tok::In);
+    let syntax = matches!(
+        tok,
+        Tok::LArrow | Tok::SlashSlash | Tok::Eq | Tok::Bar | Tok::ColonColon | Tok::Caret | Tok::At | Tok::Amp
+    );
+    if syntax || (reserved_word && !word_operator) {
         return None;
     }
-    match parser.peek() {
-        Tok::Ident(name) => Some(name.clone()),
-        tok => operator_token_name(tok).map(str::to_string),
+    function_name(tok)
+}
+
+/// The name a `@spec name(...)` head opens with, when the head is exactly that
+/// call: a name, then a parenthesised parameter list that ends the head.
+fn spec_call_name(head: &[Token]) -> Option<String> {
+    let name = match &head.first()?.tok {
+        Tok::Ident(name) => name.clone(),
+        tok => spec_operator_name(tok)?.to_string(),
+    };
+    if !matches!(head.get(1)?.tok, Tok::LParen) {
+        return None;
+    }
+    let mut depth = 0_i32;
+    for (index, token) in head.iter().enumerate().skip(1) {
+        depth += bracket_depth_change(&token.tok);
+        if depth == 0 {
+            return (index + 1 == head.len()).then_some(name);
+        }
+    }
+    None
+}
+
+fn bracket_depth_change(tok: &Tok) -> i32 {
+    match tok {
+        Tok::LParen | Tok::LBrack | Tok::LBrace | Tok::PercentLBrace | Tok::LBitstr => 1,
+        Tok::RParen | Tok::RBrack | Tok::RBrace | Tok::RBitstr => -1,
+        _ => 0,
+    }
+}
+
+/// Where an infix head splits: the top-level operator that binds loosest, as
+/// the front door's parser would make it the root of the expression. Of equal
+/// operators a left-associative one splits at the last, a right-associative
+/// one at the first.
+fn infix_split(head: &[Token]) -> Option<usize> {
+    let mut depth = 0_i32;
+    let mut loosest: Option<(usize, u8, u8)> = None;
+    for (index, token) in head.iter().enumerate() {
+        let at_top = depth == 0;
+        depth += bracket_depth_change(&token.tok);
+        let Some((left, right)) = infix_binding_power(&token.tok) else {
+            continue;
+        };
+        let after_operand = index > 0 && !is_operator_token(&head[index - 1].tok);
+        if !at_top || !after_operand {
+            continue;
+        }
+        let looser = match loosest {
+            None => true,
+            Some((_, best, _)) if left < best => true,
+            Some((_, best, best_right)) => left == best && best_right > best,
+        };
+        // A left-associative tie (`a - b - c`) splits at the later operator, a
+        // right-associative one (`a ++ b ++ c`) at the first.
+        if looser {
+            loosest = Some((index, left, right));
+        }
+    }
+    loosest.map(|(index, _, _)| index)
+}
+
+/// Whether a token is an operator, so that a `-` after it is unary.
+fn is_operator_token(tok: &Tok) -> bool {
+    infix_binding_power(tok).is_some() || matches!(tok, Tok::Not | Tok::Bang)
+}
+
+fn spec_head_error(span: Span, message: &str) -> QuotedSourceError {
+    QuotedSourceError::user(crate::diag::codes::PARSE_EXPECTED_TOKEN, Some(span), message)
+}
+
+fn operand_body(operand: &[Token], span: Span, message: &str) -> Result<TypeExprBody, QuotedSourceError> {
+    if operand.is_empty() {
+        return Err(spec_head_error(span, message));
+    }
+    Ok(TypeExprBody(operand.to_vec()))
+}
+
+/// The name and parameter types an `@spec` head declares: a call
+/// `name(T1, T2)`, an infix `T1 <op> T2`, or `not T` / `! T`.
+fn decode_spec_head(head: &[Token], head_span: Span) -> Result<(String, Vec<TypeExprBody>), QuotedSourceError> {
+    let expected = "expected `@spec name(`, `@spec T1 <op> T2` or `@spec not T`";
+    if let Some(name) = spec_call_name(head) {
+        let mut params = FragmentCursor::new(&head[2..head.len() - 1]);
+        return Ok((name, spec_call_params(&mut params)?));
+    }
+    if let Some(split) = infix_split(head) {
+        let operator = &head[split];
+        let name = spec_operator_name(&operator.tok).ok_or_else(|| spec_head_error(operator.span, expected))?;
+        let left = operand_body(
+            &head[..split],
+            head_span,
+            "expected type expression before operator in @spec",
+        )?;
+        let right = operand_body(
+            &head[split + 1..],
+            operator.span,
+            "expected type expression after operator in @spec",
+        )?;
+        return Ok((name.to_string(), vec![left, right]));
+    }
+    match head.split_first() {
+        Some((operator, operand)) if matches!(operator.tok, Tok::Not | Tok::Bang) => {
+            let name = function_name(&operator.tok).expect("`not` and `!` name functions");
+            let operand = operand_body(
+                operand,
+                operator.span,
+                "expected type expression after operator in @spec",
+            )?;
+            Ok((name.to_string(), vec![operand]))
+        }
+        _ => Err(spec_head_error(head_span, expected)),
+    }
+}
+
+fn spec_call_params(params: &mut FragmentCursor<'_>) -> Result<Vec<TypeExprBody>, QuotedSourceError> {
+    let mut bodies = Vec::new();
+    if matches!(params.peek(), Tok::Eof) {
+        return Ok(bodies);
+    }
+    loop {
+        let span = params.current_span();
+        let tokens = params.collect_type_tokens(TypeTokenBoundary::SpecParam);
+        if tokens.is_empty() {
+            return Err(spec_head_error(span, "expected type expression in @spec param list"));
+        }
+        bodies.push(TypeExprBody(tokens));
+        if !params.eat_comma() {
+            return Ok(bodies);
+        }
     }
 }
 
 fn decode_spec_attribute(payload: &QuotedSourceCursor, sources: &SourceMap) -> Result<Attribute, QuotedSourceError> {
     let tokens = token_payload::decode_tokens(payload, sources)?;
     let mut parser = FragmentCursor::new(&tokens);
-    let (name, param_body_tokens) = if let Some(name) = spec_prefix_name(&parser) {
-        parser.bump();
-        parser.expect_lparen("`(` after @spec name")?;
-        let mut params = Vec::new();
-        if !matches!(parser.peek(), Tok::RParen) {
-            loop {
-                let span = parser.current_span();
-                let tokens = parser.collect_type_tokens(TypeTokenBoundary::SpecParam);
-                if tokens.is_empty() {
-                    return Err(QuotedSourceError::user(
-                        crate::diag::codes::PARSE_EXPECTED_TOKEN,
-                        Some(span),
-                        "expected type expression in @spec param list",
-                    ));
-                }
-                params.push(TypeExprBody(tokens));
-                if !parser.eat_comma() {
-                    break;
-                }
-            }
-        }
-        parser.expect_rparen("`)` after @spec param list")?;
-        (name, params)
-    } else {
-        let left_span = parser.current_span();
-        let left = parser.collect_type_tokens(TypeTokenBoundary::SpecInfixOperand);
-        if left.is_empty() {
-            return Err(QuotedSourceError::user(
-                crate::diag::codes::PARSE_EXPECTED_TOKEN,
-                Some(left_span),
-                "expected type expression before operator in @spec",
-            ));
-        }
-        let op_span = parser.current_span();
-        let name = parser
-            .bump()
-            .and_then(|tok| operator_token_name(tok).map(str::to_string))
-            .ok_or_else(|| {
-                QuotedSourceError::user(
-                    crate::diag::codes::PARSE_EXPECTED_TOKEN,
-                    Some(op_span),
-                    "expected `@spec name(` or `@spec T1 <op> T2`",
-                )
-            })?;
-        let right_span = parser.current_span();
-        let right = parser.collect_type_tokens(TypeTokenBoundary::SpecInfixOperand);
-        if right.is_empty() {
-            return Err(QuotedSourceError::user(
-                crate::diag::codes::PARSE_EXPECTED_TOKEN,
-                Some(right_span),
-                "expected type expression after operator in @spec",
-            ));
-        }
-        (name, vec![TypeExprBody(left), TypeExprBody(right)])
-    };
+    let head_span = parser.current_span();
+    let head = parser.collect_type_tokens(TypeTokenBoundary::SpecHead);
+    let (name, param_body_tokens) = decode_spec_head(&head, head_span)?;
 
     parser.expect_colon_colon("`::` in @spec")?;
     let result_span = parser.current_span();
@@ -2550,7 +2633,7 @@ fn strip_extern_param_name(tokens: Vec<Token>) -> Result<Vec<Token>, QuotedSourc
 #[derive(Debug, Clone, Copy)]
 enum TypeTokenBoundary {
     SpecParam,
-    SpecInfixOperand,
+    SpecHead,
     TypeBody,
     Constraint,
 }
@@ -2562,9 +2645,7 @@ impl TypeTokenBoundary {
         }
         match self {
             TypeTokenBoundary::SpecParam => matches!(tok, Tok::Comma | Tok::RParen | Tok::Eof),
-            TypeTokenBoundary::SpecInfixOperand => {
-                operator_token_name(tok).is_some() || matches!(tok, Tok::ColonColon | Tok::Eof)
-            }
+            TypeTokenBoundary::SpecHead => matches!(tok, Tok::ColonColon | Tok::Eof),
             TypeTokenBoundary::TypeBody => matches!(tok, Tok::When | Tok::Eof),
             TypeTokenBoundary::Constraint => matches!(tok, Tok::Comma | Tok::Eof),
         }
@@ -2614,14 +2695,6 @@ impl<'t> FragmentCursor<'t> {
 
     fn eat_when(&mut self) -> bool {
         self.eat(|tok| matches!(tok, Tok::When))
-    }
-
-    fn expect_lparen(&mut self, label: &str) -> Result<(), QuotedSourceError> {
-        self.expect(|tok| matches!(tok, Tok::LParen), label)
-    }
-
-    fn expect_rparen(&mut self, label: &str) -> Result<(), QuotedSourceError> {
-        self.expect(|tok| matches!(tok, Tok::RParen), label)
     }
 
     fn expect_colon_colon(&mut self, label: &str) -> Result<(), QuotedSourceError> {
@@ -2690,30 +2763,6 @@ impl<'t> FragmentCursor<'t> {
             )),
         }
     }
-}
-
-fn operator_token_name(tok: &Tok) -> Option<&'static str> {
-    Some(match tok {
-        Tok::Plus => "+",
-        Tok::Minus => "-",
-        Tok::Star => "*",
-        Tok::Slash => "/",
-        Tok::Percent => "%",
-        Tok::Concat => "<>",
-        Tok::EqEq => "==",
-        Tok::NotEq => "!=",
-        Tok::EqEqEq => "===",
-        Tok::NotEqEq => "!==",
-        Tok::Lt => "<",
-        Tok::LtEq => "<=",
-        Tok::Gt => ">",
-        Tok::GtEq => ">=",
-        Tok::AndAndAnd => "&&&",
-        Tok::OrOrOr => "|||",
-        Tok::LtLtLt => "<<<",
-        Tok::GtGtGt => ">>>",
-        _ => return None,
-    })
 }
 
 fn required_map_utf8(cursor: &QuotedSourceCursor, key: &str) -> Result<String, QuotedSourceError> {

@@ -1797,3 +1797,45 @@ fn the_largest_integer_is_an_ordinary_token() {
         .expect("lex");
     assert_eq!(tokens[0].tok, Tok::Int(i64::MAX));
 }
+
+/// Lexes `spelling` alone and answers its one token.
+fn lex_one(spelling: &str) -> Tok {
+    let tokens = test_lexer(spelling)
+        .tokenize(&crate::telemetry::ConfiguredTelemetry::new())
+        .expect("lex");
+    let toks = tokens
+        .into_iter()
+        .map(|token| token.tok)
+        .filter(|tok| !matches!(tok, Tok::Newline | Tok::Eof))
+        .collect::<Vec<_>>();
+    assert_eq!(toks.len(), 1, "`{spelling}` lexes to one token: {toks:?}");
+    toks.into_iter().next().unwrap()
+}
+
+#[test]
+fn a_token_names_the_function_its_spelling_calls() {
+    for spelling in [
+        "not", "and", "or", "in", "when", "+", "-", "*", "/", "<>", "++", "--", "..", "==", "!=", "===", "!==", "<",
+        "<=", ">", ">=", "&&", "||", "&&&", "|||", "<<<", ">>>", "|>", "!", "::", "<-", "=", "|", "^", "@", "&", "//",
+    ] {
+        assert_eq!(function_name(&lex_one(spelling)), Some(spelling), "`{spelling}`");
+    }
+}
+
+#[test]
+fn a_token_that_is_not_a_name_names_no_function() {
+    for spelling in ["foo", "Foo", "1", "(", ",", "->", "=>", ":", "."] {
+        assert_eq!(function_name(&lex_one(spelling)), None, "`{spelling}`");
+    }
+}
+
+/// The atoms after a colon are a wider question than the names tokens spell
+/// (`:**` and `:=~` are atoms with no token), and `::` and `//` are never
+/// atoms; every other spelling is one.
+#[test]
+fn every_operator_spelling_but_the_two_syntax_ones_is_an_operator_atom() {
+    for (_, spelling) in OPERATOR_SPELLINGS {
+        let never_an_atom = matches!(*spelling, "::" | "//");
+        assert_eq!(OPERATOR_ATOMS.contains(spelling), !never_an_atom, "`:{spelling}`");
+    }
+}

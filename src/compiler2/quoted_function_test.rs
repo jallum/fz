@@ -1175,3 +1175,181 @@ fn a_function_is_not_a_type_predicate_unless_every_clause_has_its_own_literal_sp
         assert!(predicate_of(source).is_none(), "{label}");
     }
 }
+
+/// The `(name, parameter types, result)` an `@spec` line declares, each type
+/// written as the space-joined spelling of its tokens.
+fn spec_head(spec_line: &str, def_line: &str) -> Result<(String, Vec<String>, String), String> {
+    fn spell(body: &[crate::parser::lexer::Token]) -> String {
+        body.iter()
+            .map(|token| match &token.tok {
+                Tok::Ident(name) | Tok::Upper(name) => name.clone(),
+                Tok::Int(value) => value.to_string(),
+                other => crate::parser::lexer::function_name(other)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("{other:?}")),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    let source = format!("{spec_line}\n{def_line}\n");
+    let tel = ConfiguredTelemetry::new();
+    let mut sources = crate::source::SourceMap::default();
+    let version = sources.add_code(Some("spec_head.fz"), source.as_str());
+    let root = parse_quoted_program(&sources, version, &tel).map_err(|error| format!("{error:?}"))?;
+    let items = root.cursor().list_items().expect("top-level items");
+    let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
+    let grouped = root.interned_list_subroot(&item_roots).expect("grouped function root");
+    let surface = derive_function_surface(&grouped, &sources).map_err(|error| format!("{error:?}"))?;
+    let Attribute::Spec(spec) = &surface.attrs[0] else {
+        panic!("expected @spec attr");
+    };
+    Ok((
+        spec.name.clone(),
+        spec.param_body_tokens.iter().map(|body| spell(&body.0)).collect(),
+        spell(&spec.result_body_tokens.0),
+    ))
+}
+
+#[test]
+fn a_spec_head_may_name_every_operator_elixir_accepts() {
+    for operator in [
+        "and", "or", "in", "+", "-", "*", "/", "++", "--", "..", "<>", "==", "!=", "===", "!==", "<", ">", "<=", ">=",
+        "|>", "&&", "||", "&&&", "|||", "<<<", ">>>",
+    ] {
+        let (name, params, result) = spec_head(
+            &format!("@spec integer {operator} atom :: boolean"),
+            &format!("def a {operator} b, do: a"),
+        )
+        .unwrap_or_else(|error| panic!("`{operator}` is a spec head: {error}"));
+        assert_eq!(name, operator);
+        assert_eq!(params, ["integer", "atom"], "operands of `{operator}`");
+        assert_eq!(result, "boolean");
+    }
+}
+
+#[test]
+fn a_spec_head_may_call_a_prefix_operator() {
+    for operator in ["not", "!", "+", "-"] {
+        let (name, params, _) = spec_head(
+            &format!("@spec {operator}(integer) :: integer"),
+            &format!("def {operator}(a), do: a"),
+        )
+        .unwrap_or_else(|error| panic!("`{operator}(a)` is a spec head: {error}"));
+        assert_eq!(name, operator);
+        assert_eq!(params, ["integer"]);
+    }
+}
+
+#[test]
+fn a_spec_head_may_apply_not_and_bang_without_parens() {
+    for operator in ["not", "!"] {
+        let (name, params, result) = spec_head(
+            &format!("@spec {operator} boolean :: boolean"),
+            &format!("def {operator}(a), do: a"),
+        )
+        .unwrap_or_else(|error| panic!("`{operator} a` is a spec head: {error}"));
+        assert_eq!(name, operator);
+        assert_eq!(params, ["boolean"]);
+        assert_eq!(result, "boolean");
+    }
+}
+
+#[test]
+fn a_spec_head_refuses_what_elixir_refuses() {
+    for head in [
+        "integer when atom",
+        "integer <- atom",
+        "integer \\\\ atom",
+        "integer = atom",
+        "integer | atom",
+        "+ integer",
+        "- integer",
+        "and(integer, atom)",
+        "in(integer, atom)",
+        "integer",
+    ] {
+        assert!(
+            spec_head(&format!("@spec {head} :: boolean"), "def probe(a), do: a").is_err(),
+            "`@spec {head} :: boolean` is no spec head"
+        );
+    }
+}
+
+#[test]
+fn an_infix_spec_head_splits_at_the_operator_that_binds_loosest() {
+    // `..` binds looser than `+`, so the range is the head and `+` is inside
+    // its left operand; `|>` binds looser than `in`.
+    let cases = [
+        (
+            "@spec integer + integer .. integer :: t",
+            "..",
+            ["integer + integer", "integer"],
+        ),
+        (
+            "@spec integer .. integer + integer :: t",
+            "..",
+            ["integer", "integer + integer"],
+        ),
+        (
+            "@spec integer + integer * integer :: t",
+            "+",
+            ["integer", "integer * integer"],
+        ),
+        (
+            "@spec integer - integer - integer :: t",
+            "-",
+            ["integer - integer", "integer"],
+        ),
+        (
+            "@spec integer ++ integer ++ integer :: t",
+            "++",
+            ["integer", "integer ++ integer"],
+        ),
+        (
+            "@spec integer and integer or integer :: t",
+            "or",
+            ["integer and integer", "integer"],
+        ),
+        (
+            "@spec integer |> integer in integer :: t",
+            "|>",
+            ["integer", "integer in integer"],
+        ),
+        ("@spec not integer + integer :: t", "+", ["not integer", "integer"]),
+    ];
+    for (line, operator, operands) in cases {
+        let (name, params, _) =
+            spec_head(line, &format!("def a {operator} b, do: a")).unwrap_or_else(|error| panic!("`{line}`: {error}"));
+        assert_eq!(name, operator, "{line}");
+        assert_eq!(params, operands, "{line}");
+    }
+}
+
+#[test]
+fn an_infix_spec_head_keeps_a_range_or_bracketed_type_inside_an_operand() {
+    let (name, params, _) =
+        spec_head("@spec (1..10) + integer :: t", "def a + b, do: a").expect("a parenthesised range operand");
+    assert_eq!(name, "+");
+    assert_eq!(params.len(), 2);
+    assert!(
+        params[0].contains(".."),
+        "the range stays in the left operand: {params:?}"
+    );
+
+    let (name, params, _) = spec_head("@spec [integer] ++ [atom] :: t", "def a ++ b, do: a").expect("list operands");
+    assert_eq!(name, "++");
+    assert_eq!(params.len(), 2);
+
+    let (name, params, _) =
+        spec_head("@spec {integer, atom} in %{a: integer} :: t", "def a in b, do: a").expect("tuple and map operands");
+    assert_eq!(name, "in");
+    assert_eq!(params.len(), 2);
+}
+
+#[test]
+fn a_prefix_call_head_is_read_only_when_its_parens_close_the_head() {
+    let (name, params, _) =
+        spec_head("@spec -(integer) + integer :: t", "def a + b, do: a").expect("a unary operand of an infix head");
+    assert_eq!(name, "+");
+    assert_eq!(params.len(), 2);
+}

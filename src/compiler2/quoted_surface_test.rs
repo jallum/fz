@@ -786,3 +786,18 @@ fn compiler2_quoted_surface_reads_an_alias_group_and_the_import_options() {
     ));
     assert_eq!(require.as_name.as_deref(), Some("L"));
 }
+
+#[test]
+fn compiler2_quoted_surface_admits_the_range_operator_as_a_binary_definition() {
+    let tel = ConfiguredTelemetry::new();
+    let read = |name: &str, source: &str| {
+        let mut code = CodeMap::new();
+        let owner = code.define(Some(name.to_string()), source.to_string());
+        let root = parse_code(&code, owner, &tel);
+        let source_map = code.source_map();
+        let sources = source_map.borrow();
+        read_compiler_fragment_surface(&root, &sources).map(|_| ())
+    };
+
+    read("range.fz", "def a .. b, do: a\n").expect("`..` is definable with two parameters");
+}

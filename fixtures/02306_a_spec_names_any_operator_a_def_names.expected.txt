@@ -1,0 +1,11 @@
+{:not, 1}
+{:bang, 2}
+{:and, 1, 2}
+{:or, 1, 2}
+{:in, 1, 2}
+{:concat, 1, 2}
+{:subtract, 1, 2}
+{:pipe, 1, 2}
+{:and_and, 1, 2}
+{:or_or, 1, 2}
+{:range, 1, 2}

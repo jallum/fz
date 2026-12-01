@@ -1,0 +1,58 @@
+#---
+# purpose: "an @spec head may name every operator Elixir accepts: not(a), ! a, and, or, in, ++, --, |>, &&, || and .., each applied through the function the module defines"
+# oracle: self
+# oracle.stamp: 2ab77e12b48a1eba
+#---
+defmodule Ops do
+
+  @spec not(term) :: term
+  def not(a), do: {:not, a}
+
+  @spec ! term :: term
+  def !(a), do: {:bang, a}
+
+  @spec term and term :: term
+  def a and b, do: {:and, a, b}
+
+  @spec term or term :: term
+  def a or b, do: {:or, a, b}
+
+  @spec term in term :: term
+  def a in b, do: {:in, a, b}
+
+  @spec term ++ term :: term
+  def a ++ b, do: {:concat, a, b}
+
+  @spec term -- term :: term
+  def a -- b, do: {:subtract, a, b}
+
+  @spec term |> term :: term
+  def a |> b, do: {:pipe, a, b}
+
+  @spec term && term :: term
+  def a && b, do: {:and_and, a, b}
+
+  @spec term || term :: term
+  def a || b, do: {:or_or, a, b}
+
+  @spec term .. term :: term
+  def a .. b, do: {:range, a, b}
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(Ops.not(1))
+    IO.inspect(Ops.!(2))
+    IO.inspect(Ops.and(1, 2))
+    IO.inspect(Ops.or(1, 2))
+    IO.inspect(Ops.in(1, 2))
+    IO.inspect(Ops.++(1, 2))
+    IO.inspect(Ops.--(1, 2))
+    IO.inspect(Ops.|>(1, 2))
+    IO.inspect(Ops.&&(1, 2))
+    IO.inspect(Ops.||(1, 2))
+    IO.inspect(apply(Ops, :.., [1, 2]))
+  end
+end
+
+Main.main()
