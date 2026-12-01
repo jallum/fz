@@ -9303,6 +9303,38 @@ fn compiler2_native_stored_value_result_read_as_an_integer_is_its_word() {
     );
 }
 
+/// Read at a type the plan proves to be a list, the word a declared extern
+/// answers as `stored_value` is the list's ref once its list tag is set. The
+/// pair is not carried to the use, so the runtime is not asked to turn it into
+/// a ref.
+#[test]
+fn compiler2_native_stored_value_result_read_as_a_list_is_its_ref_word() {
+    let source =
+        format!("{STORED_FIELD_EXTERN}def main(), do: IO.inspect(length(_test_stored_field({{[1, 2], [3]}}, 0)))\n");
+    let clif = lowered_clif_of(&source, "main");
+    let declared = declared_functions(&clif);
+    assert!(declared.contains(&"fz_list_length"), "the list is measured:\n{clif}");
+    assert!(
+        !declared.contains(&"fz_stored_ref"),
+        "the stored pair is not turned into a ref by the runtime:\n{clif}"
+    );
+}
+
+/// Read at a type the plan proves to be a float, the integer word a declared
+/// extern answers as `stored_value` is reinterpreted as a float exactly once.
+#[test]
+fn compiler2_native_stored_value_result_read_as_a_float_is_bitcast_once() {
+    let source = format!("{STORED_FIELD_EXTERN}def main(), do: _test_stored_field({{1.5, 2.5}}, 0) + 1.0\n");
+    let clif = lowered_clif_of(&source, "main");
+    let (results, _) = results_of_call_to(&clif, "_test_stored_field");
+    let word = results[0];
+    let bitcasts = clif
+        .lines()
+        .filter(|line| line.contains(" = bitcast.f64 ") && line.trim_end().ends_with(word))
+        .count();
+    assert_eq!(bitcasts, 1, "the word {word} is bitcast once:\n{clif}");
+}
+
 /// Read at `any`, the same two results stay a word and a kind, and nothing
 /// selects between them.
 #[test]

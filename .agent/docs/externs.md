@@ -642,11 +642,14 @@ without a box: a C function returning `fz_runtime::any_value::Stored`
 AArch64 and rax:rdx on x86-64. A call's signature takes its result lanes from
 `ExternLane::return_lanes`, which is `param_lanes` for a result that carries a
 value, so a `stored_value` has two `I64` returns whether it crosses as a
-parameter or comes back. Natively the two results are answered by `stored_out`
-(`native_codegen/prim.rs`), the function that answers a map read too: a
-destination the plan types as an integer, a float or an atom gets the word
-alone, and any other destination gets the word and the kind, with no select and
-no unbox between them. The interpreter calls through `dispatch_fn_returning_stored` and
+parameter or comes back. Natively the two results are answered by `struct_field::answer`
+(`native_codegen/struct_field.rs`), the one function that answers a struct or
+tuple field, a list head and a map read too, in the lane the destination's type
+travels in (`Types::value_lane`): an integer or an atom gets the word alone, a
+float gets the word reinterpreted as an `F64`, a list gets the word under the
+list tag, a type that admits a number beside another kind gets the word and the
+kind, and any other type gets the ref `heap_ref_of_stored` builds. A result has no slot, so the empty type, the
+one that would name a slot, carries the word and the kind. The interpreter calls through `dispatch_fn_returning_stored` and
 decodes the pair with `interp_value_from_stored`, so no ref word is built and a
 number is not boxed. The contract is the same as the parameter's: the type
 checker sees `any`. Three doors stay closed to it: a guard extern's result

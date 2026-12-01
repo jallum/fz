@@ -289,7 +289,7 @@ pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, l
                 .ushr_imm_u(link, i64::from(AnyValueRefPacking::current().tag_shift()));
             b.ins().band_imm_u(shifted, ((1u64 << TAG_BITS) - 1) as i64)
         });
-        struct_field::answer(b, lane, Loaded { word, kind }, |_| cell)
+        struct_field::answer(b, lane, Loaded { word, kind }, |_| Some(cell))
     })
 }
 

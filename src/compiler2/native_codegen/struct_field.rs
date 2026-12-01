@@ -13,10 +13,12 @@
 //! `read_struct_field_ref` answers it; every other kind is its word under its
 //! kind.
 //!
-//! `answer` is the one place a lane decides what a container's value answers:
-//! a struct field, a tuple field and a list cell's head (`list_cell::read_head`)
-//! all load their word and kind and answer through it, and each hands the
-//! reference lane the address of its own slot.
+//! `answer` is the one place a lane decides what a stored word and kind
+//! answer: a struct field, a tuple field and a list cell's head
+//! (`list_cell::read_head`) load their word and kind and answer through it,
+//! each handing the reference lane the address of its own slot. A map read and
+//! a declared extern's `stored_value` result answer through it too, with no
+//! slot, since the runtime hands back the word and kind a container stores.
 
 use super::clif::{address_field, payload_field, word_at};
 use super::list_cell::ref_at_slot;
@@ -98,7 +100,7 @@ pub(super) fn read<C: FieldReader>(
     match count {
         FieldCount::Known(fields) => body.with_builder(|b| {
             let field = load(b, object_ref, KindsAt::Fixed(fields), FieldAt::Const(index), lane);
-            answer(b, lane, field, |b| slot_in_struct(b, object_ref, index))
+            answer(b, lane, field, |b| Some(slot_in_struct(b, object_ref, index)))
         }),
         FieldCount::TupleHeader => read_by_header(body, object_ref, index, lane),
     }
@@ -149,18 +151,25 @@ fn load(b: &mut FunctionBuilder<'_>, object_ref: ir::Value, kinds: KindsAt, at: 
     Loaded { word, kind }
 }
 
-/// What a container's value answers in `lane`, given what was loaded. Only
-/// the reference lane needs the address of the value's slot, so `slot` runs
-/// for that lane alone.
+/// What a value that arrives as a stored word and kind answers in `lane`: a
+/// struct or tuple field, a list cell's head, a map read's result and a
+/// declared extern's `stored_value` all answer through here. A value in a
+/// container has a slot, and the reference lane names it; a value the runtime
+/// returned has none, so `slot` answers `None` and the reference lane, which
+/// only the empty type travels in, carries the pair itself. `slot` runs for
+/// that lane alone.
+///
+/// A float field is loaded as an `F64`, while a returned word is an `I64`
+/// that the float lane reinterprets.
 pub(super) fn answer(
     b: &mut FunctionBuilder<'_>,
     lane: ValueLane,
     field: Loaded,
-    slot: impl FnOnce(&mut FunctionBuilder<'_>) -> ir::Value,
+    slot: impl FnOnce(&mut FunctionBuilder<'_>) -> Option<ir::Value>,
 ) -> LowerOut {
     let Loaded { word, kind } = field;
     match lane {
-        ValueLane::Float => LowerOut::RawF64(word),
+        ValueLane::Float => LowerOut::RawF64(as_float(b, word)),
         ValueLane::Int => LowerOut::RawI64(word),
         ValueLane::Atom => LowerOut::Strict(CodegenValue::RawAtom(word)),
         ValueLane::List => {
@@ -175,15 +184,21 @@ pub(super) fn answer(
             LowerOut::ValueRefWord(heap_ref_of_stored(b, word, kind.expect("a word lane reads the kind")))
         }
         ValueLane::Reference => {
-            let slot = slot(b);
-            LowerOut::ValueRefWord(ref_at_slot(
-                b,
-                slot,
-                word,
-                kind.expect("a reference lane reads the kind"),
-            ))
+            let kind = kind.expect("a reference lane reads the kind");
+            match slot(b) {
+                Some(slot) => LowerOut::ValueRefWord(ref_at_slot(b, slot, word, kind)),
+                None => LowerOut::Strict(CodegenValue::Stored { word, kind }),
+            }
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
+    }
+}
+
+fn as_float(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    if b.func.dfg.value_type(word) == types::F64 {
+        word
+    } else {
+        b.ins().bitcast(types::F64, MemFlagsData::new(), word)
     }
 }
 
@@ -295,7 +310,7 @@ fn read_after(
     lane: ValueLane,
 ) -> Vec<BlockArg> {
     let field = load(b, object_ref, KindsAt::After(arity), FieldAt::Const(index), lane);
-    match answer(b, lane, field, |b| slot_in_struct(b, object_ref, index)) {
+    match answer(b, lane, field, |b| Some(slot_in_struct(b, object_ref, index))) {
         LowerOut::Strict(CodegenValue::Stored { word, kind }) => vec![BlockArg::Value(word), BlockArg::Value(kind)],
         LowerOut::ValueRefWord(word) => vec![BlockArg::Value(word)],
         _ => unreachable!("a header read answers a stored value or a ref word"),
