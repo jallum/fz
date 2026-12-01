@@ -141,7 +141,8 @@ impl<'w> NamingWalk<'w> {
     fn visit(&mut self, position: &TransportPosition) {
         let (world, inputs) = (self.world, self.inputs);
         let mut recipe = inputs.position_recipe(world, position);
-        if !inputs.asks_the_cut(world, position, &recipe) {
+        let demand = position_demand(&inputs.facts, &inputs.runtime, position);
+        if !inputs.asks_the_cut(world, position, &recipe, &demand) {
             return;
         }
         let mut blocked = false;
@@ -150,6 +151,7 @@ impl<'w> NamingWalk<'w> {
             inputs.root(),
             world.types(),
             &mut recipe,
+            needs_cycle_contract(position, &demand),
             &mut blocked,
             &mut |from, chain| match reaches_owner(world, inputs, &from, chain, |_| {}) {
                 Ok(on_cycle) => Some(on_cycle),
@@ -429,10 +431,16 @@ impl LayoutInputs {
     /// Whether deriving the layout at `position` runs its recipe through the
     /// cut: a return with no type yet and a position nothing is demanded of
     /// are bottom without it.
-    fn asks_the_cut(&self, world: &World, position: &TransportPosition, recipe: &TransportRecipe) -> bool {
+    fn asks_the_cut(
+        &self,
+        world: &World,
+        position: &TransportPosition,
+        recipe: &TransportRecipe,
+        demand: &RuntimeDemand,
+    ) -> bool {
         let typed = !position_aliases_caller_return(&self.facts, position)
             || world.activation_return(&self.executable.activation).is_some();
-        typed && !demands_nothing(&position_demand(&self.facts, &self.runtime, position), recipe)
+        typed && !demands_nothing(demand, recipe)
     }
 
     /// An argument's layout is whichever input of its call's targets receives it.
@@ -622,14 +630,14 @@ impl<'i> ExecutableLayouts<'i> {
         if demands_nothing(&demand, &recipe) {
             return Some(bottom_transport_layout(world));
         }
-        let names_in_component_direct_return = self.cut_in_component_returns(world, &mut recipe)?;
+        let needs_cycle_contract = needs_cycle_contract(position, &demand);
+        let names_in_component_direct_return =
+            self.cut_in_component_returns(world, &mut recipe, needs_cycle_contract)?;
         // A CALLABLE return is exempt: a callable's form is not a lane contract but
         // the row its own demand names, which `exact_direct_callable_layout`
         // derives from facts alone and every view of the convention reaches the
         // same way. There is no type contract to state for a clause set.
-        let cycle_return = names_in_component_direct_return
-            && matches!(position, TransportPosition::ExecutableReturn { .. })
-            && !demand.is_callable();
+        let cycle_return = needs_cycle_contract && names_in_component_direct_return;
         let layout = match evaluate_transport_recipe(world, self, &recipe, ty, &demand, position) {
             RecipeLayout::Waiting => return None,
             // A return whose recipe names an in-component DIRECT return publishes
@@ -730,8 +738,8 @@ impl<'i> ExecutableLayouts<'i> {
 
     /// Cuts the recursion out of a recipe before it is evaluated, so evaluation
     /// is a function of settled facts and of interfaces that can settle without
-    /// it, and answers whether the recipe named an in-cycle return AT ALL -- cut
-    /// or kept. `None` while a reach it asks has not settled; every reach the
+    /// it. A return that needs the cycle contract checks every direct edge,
+    /// including one the ordering keeps. `None` while a reach it asks has not settled; every reach the
     /// recipe asks is waited on at once.
     ///
     /// Every cycle in the position graph runs through some executable return: a
@@ -759,7 +767,12 @@ impl<'i> ExecutableLayouts<'i> {
     /// surviving edges -- they run one way round the cycle only -- but the
     /// contract every return on the cycle publishes: the answer this returns
     /// says which returns those are.
-    fn cut_in_component_returns(&mut self, world: &World, recipe: &mut TransportRecipe) -> Option<bool> {
+    fn cut_in_component_returns(
+        &mut self,
+        world: &World,
+        recipe: &mut TransportRecipe,
+        needs_cycle_contract: bool,
+    ) -> Option<bool> {
         let inputs = self.inputs;
         let mut blocked = false;
         let names_cycle = cut_recipe(
@@ -767,6 +780,7 @@ impl<'i> ExecutableLayouts<'i> {
             inputs.root(),
             world.types(),
             recipe,
+            needs_cycle_contract,
             &mut blocked,
             &mut |from, chain| self.on_cycle(world, from, chain),
         );
@@ -793,12 +807,14 @@ fn cut_recipe(
     root: RootId,
     types: &Types,
     recipe: &mut TransportRecipe,
+    needs_cycle_contract: bool,
     blocked: &mut bool,
     on_cycle: &mut impl FnMut(ExecutableKey, CallChain) -> Option<bool>,
 ) -> bool {
     match recipe {
         TransportRecipe::Alias(child @ TransportPosition::ExecutableReturn { .. }) => {
-            let (names_cycle, cut) = direct_return_edge(owner, root, types, child, blocked, on_cycle);
+            let (names_cycle, cut) =
+                direct_return_edge(owner, root, types, child, needs_cycle_contract, blocked, on_cycle);
             if cut {
                 *recipe = TransportRecipe::CutEdge;
             }
@@ -807,11 +823,13 @@ fn cut_recipe(
         TransportRecipe::Alternatives(children) | TransportRecipe::Tuple(children) => {
             let mut names_cycle = false;
             for child in children {
-                names_cycle |= cut_recipe(owner, root, types, child, blocked, on_cycle);
+                names_cycle |= cut_recipe(owner, root, types, child, needs_cycle_contract, blocked, on_cycle);
             }
             names_cycle
         }
-        TransportRecipe::Projection { source: tuple, .. } => cut_recipe(owner, root, types, tuple, blocked, on_cycle),
+        TransportRecipe::Projection { source: tuple, .. } => {
+            cut_recipe(owner, root, types, tuple, needs_cycle_contract, blocked, on_cycle)
+        }
         TransportRecipe::ClosureCallReturn {
             grounded: Some(grounded),
             ..
@@ -828,6 +846,10 @@ fn cut_recipe(
     }
 }
 
+fn needs_cycle_contract(position: &TransportPosition, demand: &RuntimeDemand) -> bool {
+    matches!(position, TransportPosition::ExecutableReturn { .. }) && !demand.is_callable()
+}
+
 /// A direct call's return edge: whether it names an in-cycle return, and
 /// whether it is the side the typed-origin order cuts.
 fn direct_return_edge(
@@ -835,12 +857,17 @@ fn direct_return_edge(
     root: RootId,
     types: &Types,
     callee: &TransportPosition,
+    needs_cycle_contract: bool,
     blocked: &mut bool,
     on_cycle: &mut impl FnMut(ExecutableKey, CallChain) -> Option<bool>,
 ) -> (bool, bool) {
     let function = callee.executable().activation.function;
+    let cut_if_cyclic = return_edge_is_cut(types, function, owner);
+    if !needs_cycle_contract && !cut_if_cyclic {
+        return (false, false);
+    }
     match on_cycle(executable_key_for_transport_position(root, callee), CallChain::Direct) {
-        Some(on_cycle) => (on_cycle, on_cycle && return_edge_is_cut(types, function, owner)),
+        Some(on_cycle) => (on_cycle, on_cycle && cut_if_cyclic),
         None => {
             *blocked = true;
             (false, false)

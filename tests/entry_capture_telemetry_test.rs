@@ -33,6 +33,7 @@ fn sequential_calls_program(calls: usize) -> String {
 /// What a compile spends: derivations and reads handed over every completion.
 #[derive(Debug)]
 struct Spend {
+    typed_reach_runs: u64,
     typed_reach_reads: u64,
     derivations: u64,
     reads_handed: u64,
@@ -54,6 +55,7 @@ fn compile_spend(program: &Path, trace: &Path) -> (String, Spend) {
     );
     let lines = BufReader::new(File::open(trace).expect("open telemetry trace"));
     let mut spend = Spend {
+        typed_reach_runs: 0,
         typed_reach_reads: 0,
         derivations: 0,
         reads_handed: 0,
@@ -70,6 +72,7 @@ fn compile_spend(program: &Path, trace: &Path) -> (String, Spend) {
             .expect("a completion counts its reads");
         spend.reads_handed += reads;
         if completion["kind"] == "DeriveExecutableReach" {
+            spend.typed_reach_runs += 1;
             spend.typed_reach_reads += reads;
         }
     }
@@ -155,4 +158,16 @@ fn extending_a_call_chain_does_not_read_its_existing_suffixes_again() {
             );
         }
     }
+}
+
+#[test]
+fn the_entry_wrapper_for_a_literal_needs_no_typed_reach_graph() {
+    let program = ScratchPath::new("literal_without_a_cycle_question", ".fz");
+    let trace = ScratchPath::new("literal_without_a_cycle_question", ".jsonl");
+    write(&program, "def main(), do: 3\n").expect("write literal program");
+    let (_, spend) = compile_spend(&program, &trace);
+    assert_eq!(
+        spend.typed_reach_runs, 0,
+        "the wrapper can return the literal without asking for a typed reach graph"
+    );
 }
