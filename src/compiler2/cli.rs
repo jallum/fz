@@ -577,7 +577,7 @@ fn collect_from_macro_call(
     let Some(node) = cursor.ast_node(sources).map_err(|error| error.to_string())? else {
         return Ok(());
     };
-    if node.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+    if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
         return Ok(());
     }
     let head = node.head.atom_name().map_err(|error| error.to_string())?;
@@ -590,7 +590,7 @@ fn collect_from_macro_call(
             // and left to blow up opaquely inside macro expansion.
             let args = node.tail.list_items().map_err(|error| error.to_string())?;
             let name = match args.first() {
-                Some(first) if first.root().tag() == fz_runtime::any_value::ValueKind::ATOM => {
+                Some(first) if first.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM => {
                     Some(first.atom_name().map_err(|error| error.to_string())?.to_string())
                 }
                 _ => None,
@@ -647,7 +647,9 @@ fn module_alias_name(
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(None);
     };
-    if node.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM || node.head.atom_name()? != "__aliases__" {
+    if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM
+        || node.head.atom_name()? != "__aliases__"
+    {
         return Ok(None);
     }
     Ok(Some(node.tail.list_atom_names()?.join(".")))

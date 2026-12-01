@@ -14,6 +14,7 @@
 //! once. This module now only defines the callback fn-pointer *types* (the shape
 //! of those ExecCtx fields) plus the `YIELD_PTR` sentinel.
 
+use crate::any_value::Stored;
 use crate::process::Process;
 
 /// Non-pointer trampoline sentinel: fz_receive_attempt returns this when
@@ -90,11 +91,12 @@ pub type WarnHook = unsafe extern "C" fn(
 
 /// The expansion hook: a macro body asks the compiler to expand the macro call
 /// `ast` one step in the caller's scope, standing in `expansion_context` (0 an
-/// expression, 1 a pattern, 2 a guard). The answer is one of the
+/// expression, 1 a pattern, 2 a guard). The call and the answer are values
+/// as a container stores them, a word and its kind. The answer is one of the
 /// `ExpansionAnswer` codes; `answered_ast` receives the expanded code when the
 /// answer is `EXPANDED`.
 pub type ExpandHook =
-    unsafe extern "C" fn(context: *const (), ast: u64, expansion_context: i64, answered_ast: *mut u64) -> u64;
+    unsafe extern "C" fn(context: *const (), ast: Stored, expansion_context: i64, answered_ast: *mut Stored) -> u64;
 
 /// The raise observer: `fz_panic` reports every raise here before deciding
 /// where it goes, with the kind atom's text, the exception's name (empty when

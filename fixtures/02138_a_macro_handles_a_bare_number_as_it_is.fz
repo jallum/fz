@@ -1,0 +1,46 @@
+#---
+# purpose: a macro returns a bare integer or float, takes one as its argument, passes quoted lists and tuples of numbers through, and has one answered by Macro.expand, each number handled as the number it is
+# kind: run
+#---
+defmodule M do
+  defmacro five(), do: 5
+  defmacro two_and_a_half(), do: 2.5
+  defmacro negative(), do: -7
+  defmacro twice(n), do: quote(do: unquote(n) * 2)
+  defmacro same(ast), do: ast
+  defmacro sum_of_list(ast), do: Enum.sum(ast)
+  defmacro tuple_size_of(ast), do: tuple_size(ast)
+  defmacro expand(ast), do: Macro.expand(ast, __CALLER__)
+end
+
+defmodule Main do
+  require M
+
+  def main() do
+    IO.inspect(M.five())
+    IO.inspect(M.two_and_a_half())
+    IO.inspect(M.negative())
+    IO.inspect(M.five() + M.five())
+    IO.inspect(M.twice(21))
+    IO.inspect(M.twice(1.25))
+    IO.inspect(M.same(42))
+    IO.inspect(M.same(-0.5))
+    IO.inspect(M.same([1, 2.5, 3]))
+    IO.inspect(M.same({1, 2.5}))
+    IO.inspect(M.same([{1, 2}, {3.5, 4}]))
+    IO.inspect(M.sum_of_list([1, 2, 3, 4]))
+    IO.inspect(M.sum_of_list([1.5, 2.5]))
+    IO.inspect(M.tuple_size_of({1, 2.5}))
+    IO.inspect(M.expand(9))
+    IO.inspect(M.expand(-1.5))
+    IO.inspect(M.expand(-(-5)))
+    IO.inspect(macro_expand_at_run_time())
+  end
+
+  defp macro_expand_at_run_time() do
+    env = __ENV__
+    [Macro.expand(3, env), Macro.expand(1.5, env), Macro.expand({:-, [], [3]}, env)]
+  end
+end
+
+Main.main()

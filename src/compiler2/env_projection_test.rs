@@ -36,7 +36,7 @@ fn no_site() -> CallSite {
 
 /// The value as Elixir prints it, so a test reads the shape it expects.
 fn render(value: &QuotedSourceCursor) -> String {
-    match value.root().tag() {
+    match value.root().value_kind() {
         ValueKind::ATOM => value.atom_name().unwrap().to_string(),
         ValueKind::INT => value.int_value().unwrap().to_string(),
         ValueKind::BITSTRING | ValueKind::BINVIEW => format!("{:?}", value.utf8_binary_text().unwrap()),

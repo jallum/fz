@@ -183,25 +183,6 @@ fn map_publication_collapses_independently_allocated_structural_keys_last_wins()
         "one strict structural key must occupy one entry"
     );
     assert_eq!(heap.read_map_value(slots, keys[2]), Some(AnyValue::int(20)));
-
-    let first = AnyValueRef::from_heap_object(ValueKind::STRUCT, keys[0].raw() as *const u8).unwrap();
-    let second = AnyValueRef::from_heap_object(ValueKind::STRUCT, keys[1].raw() as *const u8).unwrap();
-    let old_value = 10u64;
-    let new_value = 20u64;
-    let refs = heap
-        .alloc_map_refs(&[
-            (
-                first,
-                AnyValueRef::from_scalar_slot(ValueKind::INT, &old_value).unwrap(),
-            ),
-            (
-                second,
-                AnyValueRef::from_scalar_slot(ValueKind::INT, &new_value).unwrap(),
-            ),
-        ])
-        .unwrap();
-    assert_eq!(unsafe { map_count(refs.map_addr().unwrap()) }, 1);
-    assert_eq!(heap.read_map_value(refs, keys[2]), Some(AnyValue::int(20)));
 }
 
 #[test]
@@ -378,10 +359,13 @@ fn any_value_ref_list_reads_scalar_head_and_heap_tail() {
     let list_addr = list_addr_from_tagged(list_bits).expect("list addr");
     let list_ref = AnyValueRef::from_heap_object(ValueKind::LIST, list_addr).expect("list ref");
 
-    assert_eq!(h.read_list_head_ref(list_ref).unwrap().load_int(), Ok(42));
-    assert_eq!(h.read_list_tail_ref(list_ref).unwrap().list_addr(), Ok(tail_addr));
+    assert_eq!(list_head_stored(list_ref), Ok(Stored::of(AnyValue::int(42))));
+    assert_eq!(
+        list_tail_stored(list_ref).unwrap().heap_ref().list_addr(),
+        Ok(tail_addr)
+    );
     assert!(
-        h.read_list_tail_ref(AnyValueRef::from_heap_object(ValueKind::LIST, tail_addr).expect("tail ref"))
+        list_tail_stored(AnyValueRef::from_heap_object(ValueKind::LIST, tail_addr).expect("tail ref"))
             .unwrap()
             .is_empty_list()
     );
@@ -396,7 +380,10 @@ fn any_value_ref_list_reads_heap_object_head() {
     let list_addr = list_addr_from_tagged(list_bits).expect("list addr");
     let list_ref = AnyValueRef::from_heap_object(ValueKind::LIST, list_addr).expect("list ref");
 
-    assert_eq!(h.read_list_head_ref(list_ref).unwrap().map_addr(), Ok(child_addr));
+    assert_eq!(
+        list_head_stored(list_ref).unwrap().heap_ref().map_addr(),
+        Ok(child_addr)
+    );
 }
 
 #[test]
@@ -439,8 +426,14 @@ fn any_value_ref_struct_reads_scalar_and_heap_fields() {
     unsafe { h.write_field_slot(obj, 8, AnyValue::heap_ptr(child_addr, ValueKind::LIST)) };
     let obj_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).expect("struct ref");
 
-    assert_eq!(h.read_struct_field_ref(obj_ref, 0).unwrap().load_float(), Ok(2.5));
-    assert_eq!(h.read_struct_field_ref(obj_ref, 8).unwrap().list_addr(), Ok(child_addr));
+    assert_eq!(
+        h.read_struct_field_stored(obj_ref, 0),
+        Ok(Stored::of(AnyValue::float(2.5)))
+    );
+    assert_eq!(
+        h.read_struct_field_stored(obj_ref, 8).unwrap().heap_ref().list_addr(),
+        Ok(child_addr)
+    );
 }
 
 /// Intent: a struct field is read as the word and kind the struct stores for
@@ -524,9 +517,12 @@ fn any_value_ref_closure_capture_reads_are_ported() {
     let closure_addr = closure_addr_from_tagged(closure_bits).expect("closure addr");
     let closure_ref = AnyValueRef::from_heap_object(ValueKind::CLOSURE, closure_addr).expect("closure ref");
 
-    assert_eq!(h.read_closure_capture_ref(closure_ref, 0).unwrap().load_atom(), Ok(7));
     assert_eq!(
-        h.read_closure_capture_ref(closure_ref, 1).unwrap().map_addr(),
+        closure_capture_stored(closure_ref, 0),
+        Ok(Stored::of(AnyValue::atom(7)))
+    );
+    assert_eq!(
+        closure_capture_stored(closure_ref, 1).unwrap().heap_ref().map_addr(),
         Ok(child_addr)
     );
 }
@@ -540,8 +536,11 @@ fn typed_list_construction_writes_scalar_head_and_heap_tail() {
 
     let list_ref = h.alloc_list_cons_int(42, tail_ref).expect("list ref");
 
-    assert_eq!(h.read_list_head_ref(list_ref).unwrap().load_int(), Ok(42));
-    assert_eq!(h.read_list_tail_ref(list_ref).unwrap().list_addr(), Ok(tail_addr));
+    assert_eq!(list_head_stored(list_ref), Ok(Stored::of(AnyValue::int(42))));
+    assert_eq!(
+        list_tail_stored(list_ref).unwrap().heap_ref().list_addr(),
+        Ok(tail_addr)
+    );
 }
 
 #[test]
@@ -580,15 +579,8 @@ fn any_value_ref_map_construction_and_put_write_scalar_and_heap_values() {
     let child_bits = h.alloc_list_cons_slot(AnyValue::atom(child_atom), EMPTY_LIST_BITS);
     let child_addr = list_addr_from_tagged(child_bits).expect("child addr");
     let child_ref = AnyValueRef::from_heap_object(ValueKind::LIST, child_addr).expect("child ref");
-    let int_key_slot = 1u64;
-    let int_any_value = 10u64;
-    let int_key = AnyValueRef::from_scalar_slot(ValueKind::INT, &int_key_slot).expect("int key");
-
-    let map_ref = h
-        .alloc_map_refs(&[(
-            int_key,
-            AnyValueRef::from_scalar_slot(ValueKind::INT, &int_any_value).expect("int value"),
-        )])
+    let map_bits = h.alloc_map_slots(&[(AnyValue::int(1), AnyValue::int(10))]);
+    let map_ref = AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(map_bits).expect("map addr"))
         .expect("map ref");
     assert_eq!(h.read_map_value(map_ref, AnyValue::int(1)), Some(AnyValue::int(10)));
 
@@ -639,9 +631,12 @@ fn any_value_ref_struct_and_closure_writes_store_scalar_and_heap_values() {
         )
     }
     .expect("write heap field");
-    assert_eq!(h.read_struct_field_ref(struct_ref, 0).unwrap().load_atom(), Ok(99));
     assert_eq!(
-        h.read_struct_field_ref(struct_ref, 8).unwrap().map_addr(),
+        h.read_struct_field_stored(struct_ref, 0),
+        Ok(Stored::of(AnyValue::atom(99)))
+    );
+    assert_eq!(
+        h.read_struct_field_stored(struct_ref, 8).unwrap().heap_ref().map_addr(),
         Ok(child_addr)
     );
 
@@ -662,9 +657,12 @@ fn any_value_ref_struct_and_closure_writes_store_scalar_and_heap_values() {
             AnyValue::from_ref(child_ref).expect("value"),
         )
     };
-    assert_eq!(h.read_closure_capture_ref(closure_ref, 0).unwrap().load_atom(), Ok(99));
     assert_eq!(
-        h.read_closure_capture_ref(closure_ref, 1).unwrap().map_addr(),
+        closure_capture_stored(closure_ref, 0),
+        Ok(Stored::of(AnyValue::atom(99)))
+    );
+    assert_eq!(
+        closure_capture_stored(closure_ref, 1).unwrap().heap_ref().map_addr(),
         Ok(child_addr)
     );
 }
@@ -674,8 +672,7 @@ fn any_value_ref_heap_writes_are_traced_by_gc() {
     let reg = fresh_registry();
     let struct_schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let key_slot = 1u64;
-    let key_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &key_slot).expect("key ref");
+    let key = AnyValue::int(1);
 
     let child_map_bits = h.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
     let child_map_addr = map_addr_from_tagged(child_map_bits).expect("child map addr");
@@ -687,7 +684,9 @@ fn any_value_ref_heap_writes_are_traced_by_gc() {
     let child_list_bits = h.alloc_list_cons_slot(AnyValue::atom(3), EMPTY_LIST_BITS);
     let child_list_addr = list_addr_from_tagged(child_list_bits).expect("child list addr");
     let child_list_ref = AnyValueRef::from_heap_object(ValueKind::LIST, child_list_addr).expect("child list ref");
-    let map_ref = h.alloc_map_refs(&[(key_ref, child_list_ref)]).expect("map ref");
+    let map_bits = h.alloc_map_slots(&[(key, AnyValue::from_ref(child_list_ref).expect("child list value"))]);
+    let map_ref = AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(map_bits).expect("map addr"))
+        .expect("map ref");
 
     let struct_addr = h.alloc_struct(struct_schema);
     let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr).expect("struct ref");
@@ -717,16 +716,21 @@ fn any_value_ref_heap_writes_are_traced_by_gc() {
     h.collect_stats(&mut roots);
 
     let [moved_list_ref, moved_map_ref, moved_struct_ref, moved_closure_ref] = roots;
-    let moved_list_head = h.read_list_head_ref(moved_list_ref).unwrap().map_addr();
+    let moved_list_head = list_head_stored(moved_list_ref).unwrap().heap_ref().map_addr();
 
-    let moved_map_value = h
-        .read_map_value(moved_map_ref, AnyValue::from_ref(key_ref).unwrap())
-        .expect("map value")
-        .heap_addr();
+    let moved_map_value = h.read_map_value(moved_map_ref, key).expect("map value").heap_addr();
 
-    let moved_struct_field = h.read_struct_field_ref(moved_struct_ref, 0).unwrap().list_addr().ok();
+    let moved_struct_field = h
+        .read_struct_field_stored(moved_struct_ref, 0)
+        .unwrap()
+        .heap_ref()
+        .list_addr()
+        .ok();
 
-    let moved_closure_capture = h.read_closure_capture_ref(moved_closure_ref, 0).unwrap().map_addr();
+    let moved_closure_capture = closure_capture_stored(moved_closure_ref, 0)
+        .unwrap()
+        .heap_ref()
+        .map_addr();
 
     assert_eq!(moved_list_head, moved_closure_capture);
     assert_eq!(moved_map_value, moved_struct_field);
@@ -1935,7 +1939,7 @@ fn a_copy_larger_than_the_guessed_tip_parks_to_space_blocks() {
     let mut seen = 0;
     while !cursor.is_empty_list() {
         assert!(h.contains_heap_addr(cursor.addr()), "every cell is in a heap block");
-        cursor = h.read_list_tail_ref(cursor).expect("tail");
+        cursor = list_tail_stored(cursor).expect("tail").heap_ref();
         seen += 1;
     }
     assert_eq!(seen, len);
@@ -3311,25 +3315,6 @@ fn many_grafted_gifts_collect_with_every_survivor_forwarded_and_every_literal_le
     );
 }
 
-/// A scalar field's ref points into the struct's own payload, so it is
-/// read-only data exactly when the struct is.
-#[test]
-fn a_scalar_field_read_from_a_tagged_literal_is_tagged() {
-    let registry = fresh_registry();
-    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
-    let mut h = Heap::new(SIZE_TABLE[0], registry);
-    let obj = h.alloc_struct(pair);
-    unsafe { h.write_field_slot(obj, 0, AnyValue::int(7)) };
-    let plain = AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).expect("struct ref");
-
-    let from_heap = h.read_struct_field_ref(plain, 0).expect("heap field");
-    let from_literal = h.read_struct_field_ref(plain.literal(), 0).expect("literal field");
-
-    assert!(!from_heap.is_literal(), "a field of a heap struct is heap data");
-    assert!(from_literal.is_literal(), "a field of a literal struct is literal data");
-    assert_eq!(from_literal.load_int().unwrap(), 7);
-}
-
 /// A heap child stored in a literal parent keeps the bit its payload word
 /// carries; the parent being literal does not tag it.
 #[test]
@@ -3342,7 +3327,7 @@ fn a_literal_child_read_from_a_struct_keeps_its_stored_tag() {
     unsafe { h.write_field_slot(obj, 0, closure.value()) };
     let parent = AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).expect("struct ref");
 
-    let child = h.read_struct_field_ref(parent, 0).expect("child");
+    let child = h.read_struct_field_stored(parent, 0).expect("child").heap_ref();
 
     assert!(child.is_literal());
     assert_eq!(child.closure_addr(), Ok(closure.page));
@@ -3634,7 +3619,7 @@ fn an_atom_read_from_a_list_head_is_the_atom_stored() {
     let list = AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(bits).expect("list addr"))
         .expect("list ref");
 
-    assert_eq!(list_head_ref(list), Ok(AnyValueRef::atom(9)));
+    assert_eq!(list_head_stored(list), Ok(Stored::of(AnyValue::atom(9))));
 }
 
 #[test]
@@ -3646,14 +3631,56 @@ fn an_atom_read_from_a_map_key_or_value_is_the_atom_stored() {
     let map =
         AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(bits).expect("map addr")).expect("map ref");
 
-    let (key, value) = unsafe { super::ref_io::map_entry_refs(map.map_addr().expect("map addr"), 0) };
+    let (key, value) = unsafe { super::ref_io::map_entry_stored(map.map_addr().expect("map addr"), 0) };
 
-    assert_eq!(key, AnyValueRef::atom(key_atom));
-    assert_eq!(value, AnyValueRef::atom(value_atom));
+    assert_eq!(key, Stored::of(AnyValue::atom(key_atom)));
+    assert_eq!(value, Stored::of(AnyValue::atom(value_atom)));
     assert_eq!(
         h.read_map_value(map, AnyValue::atom(key_atom)),
         Some(AnyValue::atom(value_atom))
     );
+}
+
+/// Intent: a map's entries read as pairs answer each key and value as the word
+/// and kind the map stores, integers and floats included, in the map's own
+/// order, both from one walk and one entry at a time, for a flat map and for a
+/// trie.
+#[test]
+fn a_maps_entries_read_as_the_words_and_kinds_it_stores() {
+    for count in [3_i64, MAP_FLAT_MAX as i64 + 5] {
+        let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+        let entries: Vec<(AnyValue, AnyValue)> = (0..count)
+            .map(|n| {
+                let value = if n % 2 == 0 {
+                    AnyValue::int(n * 10)
+                } else {
+                    AnyValue::float(n as f64 + 0.5)
+                };
+                (AnyValue::int(n), value)
+            })
+            .collect();
+        let bits = h.alloc_map_slots(&entries);
+        let addr = map_addr_from_tagged(bits).expect("map addr");
+
+        let walked = unsafe { map_entries_stored(addr) };
+
+        assert_eq!(walked.len(), count as usize, "one pair per entry");
+        for (key, value) in &entries {
+            let found = walked.iter().find(|(stored, _)| *stored == Stored::of(*key));
+            assert_eq!(
+                found.map(|(_, v)| *v),
+                Some(Stored::of(*value)),
+                "{key:?} keeps its value and kind"
+            );
+        }
+        for (index, pair) in walked.iter().enumerate() {
+            assert_eq!(
+                unsafe { map_entry_stored(addr, index) },
+                *pair,
+                "entry {index} reads the same either way"
+            );
+        }
+    }
 }
 
 #[test]
@@ -3674,7 +3701,10 @@ fn an_atom_read_from_a_struct_field_or_closure_capture_is_the_atom_stored() {
         )
     }
     .expect("write atom field");
-    assert_eq!(h.read_struct_field_ref(struct_ref, 0), Ok(AnyValueRef::atom(21)));
+    assert_eq!(
+        h.read_struct_field_stored(struct_ref, 0),
+        Ok(Stored::of(AnyValue::atom(21)))
+    );
 
     let closure_bits = h.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 0, 1, 0);
     let closure = AnyValueRef::from_heap_object(
@@ -3689,7 +3719,7 @@ fn an_atom_read_from_a_struct_field_or_closure_capture_is_the_atom_stored() {
             AnyValue::from_ref(AnyValueRef::atom(22)).expect("value"),
         )
     };
-    assert_eq!(h.read_closure_capture_ref(closure, 0), Ok(AnyValueRef::atom(22)));
+    assert_eq!(closure_capture_stored(closure, 0), Ok(Stored::of(AnyValue::atom(22))));
 }
 
 #[test]
@@ -3711,10 +3741,9 @@ fn an_atom_read_from_a_literal_struct_names_no_literal() {
     }
     .expect("write atom field");
 
-    let field = h.read_struct_field_ref(literal, 0).expect("field");
+    let field = h.read_struct_field_stored(literal, 0).expect("field");
 
-    assert!(!field.is_literal());
-    assert_eq!(field, AnyValueRef::atom(5));
+    assert_eq!(field, Stored::of(AnyValue::atom(5)));
 }
 
 #[test]
@@ -3773,7 +3802,7 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
     let list_bits = h.alloc_list_cons_slot(pid_value, EMPTY_LIST_BITS);
     let list = AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(list_bits).expect("list addr"))
         .expect("list ref");
-    assert_eq!(list_head_ref(list), Ok(pid));
+    assert_eq!(list_head_stored(list), Ok(Stored::of(pid_value)));
 
     let key = h.node.intern_atom("pid");
     let map_bits = h.alloc_map_slots(&[(AnyValue::atom(key), pid_value)]);
@@ -3792,12 +3821,11 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
         )
     }
     .expect("write pid field");
-    assert_eq!(h.read_struct_field_ref(struct_ref, 0), Ok(pid));
+    assert_eq!(h.read_struct_field_stored(struct_ref, 0), Ok(Stored::of(pid_value)));
     assert_eq!(
-        h.read_struct_field_ref(struct_ref.literal(), 0)
-            .map(AnyValueRef::is_literal),
-        Ok(false),
-        "a pid read from a literal struct names no literal"
+        h.read_struct_field_stored(struct_ref.literal(), 0),
+        Ok(Stored::of(pid_value)),
+        "a pid read from a literal struct is the pid stored"
     );
 
     let closure_bits = h.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 0, 1, 0);
@@ -3813,7 +3841,7 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
             AnyValue::from_ref(pid).expect("value"),
         )
     };
-    assert_eq!(h.read_closure_capture_ref(closure, 0), Ok(pid));
+    assert_eq!(closure_capture_stored(closure, 0), Ok(Stored::of(pid_value)));
 }
 
 #[test]
@@ -3836,7 +3864,10 @@ fn a_pid_in_a_struct_field_survives_a_collection() {
 
     h.collect_stats(&mut roots);
 
-    assert_eq!(h.read_struct_field_ref(roots[0], 0), Ok(pid));
+    assert_eq!(
+        h.read_struct_field_stored(roots[0], 0),
+        Ok(Stored::of(AnyValue::Opaque(ValueKind::PID, 21)))
+    );
 }
 
 #[test]
@@ -4235,9 +4266,8 @@ fn an_int_tail_costs_two_list_cells_and_no_scalar_box() {
         2,
         "no other object was placed"
     );
-    let tail = h.read_list_tail_ref(cell).expect("a tail");
-    assert_eq!(tail.tag(), ValueKind::INT);
-    assert_eq!(tail.load_int(), Ok(2));
+    let tail = list_tail_stored(cell).expect("a tail");
+    assert_eq!(tail, Stored::of(AnyValue::int(2)));
 }
 
 /// Intent: the terminator is read where a tail is read, whatever its kind.
@@ -4245,9 +4275,8 @@ fn an_int_tail_costs_two_list_cells_and_no_scalar_box() {
 fn the_tail_of_an_improper_cell_is_the_terminator_value() {
     let mut h = Heap::new(1024, fresh_registry());
     let cell = h.alloc_list_cons_any(AnyValue::int(1), AnyValue::atom(7));
-    let tail = h.read_list_tail_ref(cell).expect("a tail");
-    assert_eq!(tail.tag(), ValueKind::ATOM);
-    assert_eq!(tail.load_atom(), Ok(7));
+    let tail = list_tail_stored(cell).expect("a tail");
+    assert_eq!(tail, Stored::of(AnyValue::atom(7)));
 }
 
 /// Intent: a hole is reserved for the destination that fills it, so reading
@@ -4259,7 +4288,7 @@ fn reading_the_tail_of_a_hole_is_refused() {
     let bits = alloc_int_list_cons(&mut h, 1, EMPTY_LIST);
     let addr = list_addr_from_tagged(bits).expect("list addr") as *mut ListCons;
     unsafe { *addr = ListCons::with_link(1, ListLink::hole(ValueKind::INT)) };
-    let _ = h.read_list_tail_ref(list_ref_from_bits(bits));
+    let _ = list_tail_stored(list_ref_from_bits(bits));
 }
 
 /// A collection's two regions share one guess: what fits in one largest

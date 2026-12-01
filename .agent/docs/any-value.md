@@ -115,20 +115,16 @@ atom its schema names). The runtime's own readers of containers, among them the
 exception fields and the undefined-function module list in `failure.rs`, the
 segment list in `construction_failure.rs`, `shallow_valid_ast` in
 `quoted_ast.rs` and `fz_list_to_tuple` and `fz_list_length` in `ir_runtime.rs`,
-read through these and build no ref over a slot. The ref readers
-(`list_head_ref`, `list_tail_ref`, `Heap::read_struct_field_ref`,
-`closure_capture_ref`, `map_entry_refs`, `map_entries_refs`) remain for the
-compiler's quoted-AST reads in `src/compiler2/source.rs`.
+read through these and build no ref over a slot. The compiler's quoted-AST
+reads in `src/compiler2/source.rs` use the same pair readers
+(`list_head_stored`, `list_tail_stored`, `Heap::read_struct_field_stored`,
+`closure_capture_stored`, `map_entry_stored`, `map_entries_stored`); no ref
+reader of a container slot remains.
 `fz_tuple_elem` answers the stored pair, declared `:: stored_value` in
 `lib/kernel.fz` and `lib/erlang.fz`, so `elem/2` and `:erlang.element/2` build
 no box for a number field.
-A ref read,
-`Heap::read_struct_field_ref`, builds a ref over the slot already living in the
-container. For an int or float slot the returned ref points straight at that
-payload word (`any_value_ref_from_storage`); for a heap slot it carries the
-slot's heap pointer; for an atom slot it is the atom ref of the id the slot
-holds, so no ref to an atom points into the container. A struct read as a map
-keeps one more difference: its keys and its `__struct__` module live in no slot,
+A struct read as a map
+keeps one difference from a flat map: its keys and its `__struct__` module live in no slot,
 and each is an atom, so each comes back as an atom ref. `:maps.to_list`, `keys` and
 `values` (`lib/maps.fz`) are the externs `fz_map_to_list`, `fz_map_keys` and
 `fz_map_values`, which list the map in one walk (`Heap::map_list`): each entry's
@@ -650,7 +646,7 @@ allocates the view over it.
 The bit is set only where a literal is named: `static_object_ref`, the entry
 thunk, the child-literal payload words of a static struct (a relocation whose
 addend is the bit), and an int or float field read from a literal struct
-(`read_struct_field_ref`; a heap child keeps the bit its stored payload word
+(`read_struct_field_stored`; a heap child keeps the bit its stored payload word
 carries, and an atom field is its id, which names no object and carries no
 bit). Fresh heap allocations never set it. Anything that dereferences,
 compares identity, hashes or keys on an address reads it through
@@ -1213,14 +1209,14 @@ that differ order as unsigned integers exactly as their names order.
 
 `Heap::map_layout` answers `MapLayout::Trie` for a root. A map of more than 32
 entries is always a trie and a map of 32 or fewer is always a flat array:
-`alloc_map_slots`, `alloc_map_refs_bits`, `alloc_map_from_pairs` and the destination
+`alloc_map_slots`, `alloc_map_from_pairs` and the destination
 freeze and publish make a trie when more than 32 entries result, a put of a new
 key on a flat map of 32 entries makes one (`map_put_entry`), and a delete on a
 trie of 33 entries makes the flat array (`trie_delete`). Debug builds assert
 that no flat map is published with more than 32 entries.
 
 Entries that come in any order, with a key possibly repeated (`alloc_map_slots`,
-`alloc_map_refs_bits`, `alloc_map_from_pairs` and a build destination of more than
+`alloc_map_from_pairs` and a build destination of more than
 32 entries), all end in `runtime/src/heap/map_entries.rs`. Up to 32 entries are
 ordered in a stack array by the cheapest comparison their keys allow and written
 into one flat map; more are sorted by key hash, a repeated key being a run of equal

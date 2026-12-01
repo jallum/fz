@@ -804,12 +804,10 @@ impl Fixture {
 
     fn read_continuation(&self, word: u64) -> BatchEnd {
         let list = AnyValueRef::from_heap_object(ValueKind::LIST, word as *const u8).expect("continuation list");
-        let head = crate::heap::list_head_ref(list).expect("continuation head");
-        let tail = crate::heap::list_tail_ref(list).expect("continuation tail");
-        BatchEnd::Continues(
-            head.load_int().expect("an entry index"),
-            tail.storage_raw().expect("map word"),
-        )
+        let head = crate::heap::list_head_stored(list).expect("continuation head");
+        let tail = crate::heap::list_tail_stored(list).expect("continuation tail");
+        assert_eq!(head.kind, u64::from(ValueKind::INT.tag()), "an entry index");
+        BatchEnd::Continues(head.word as i64, tail.word)
     }
 
     /// The map's entries as the words and kinds the batches hold, walking from

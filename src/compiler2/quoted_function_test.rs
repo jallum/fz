@@ -986,7 +986,7 @@ fn rescue_else_and_after_decode_beside_the_body_in_any_section_order() {
 }
 
 fn decoded_var(
-    build: impl FnOnce(&super::QuotedSourceBuilder) -> fz_runtime::any_value::AnyValueRef,
+    build: impl FnOnce(&super::QuotedSourceBuilder) -> fz_runtime::any_value::Stored,
 ) -> Result<Var, super::QuotedSourceError> {
     let heap = std::rc::Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();

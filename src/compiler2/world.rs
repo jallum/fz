@@ -88,7 +88,7 @@ use fz_engine::FactUse;
 use fz_engine::OrderedSet;
 use fz_engine::UnresolvedWait;
 use fz_engine::{CompletionEffects, FatalError, SemanticOrd};
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 use fz_runtime::failure::{EXCEPTION_FIELD, RaiseKind};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2840,7 +2840,7 @@ impl World {
 
     /// `__MODULE__` where `module` is the enclosing module: the atom the
     /// module is in value position, and nil outside any module.
-    pub(crate) fn module_atom_value(&self, builder: &QuotedSourceBuilder, module: ModuleId) -> AnyValueRef {
+    pub(crate) fn module_atom_value(&self, builder: &QuotedSourceBuilder, module: ModuleId) -> Stored {
         match self.module_name(module) {
             Some(name) => builder.atom(&name.atom_name()),
             None => builder.nil(),
@@ -4405,8 +4405,8 @@ impl World {
         &mut self,
         program: &BackendProgram,
         source: &QuotedSourceRoot,
-        caller: AnyValueRef,
-        args: &[AnyValueRef],
+        caller: Stored,
+        args: &[Stored],
         run: impl FnOnce(
             &mut Types,
             &TransportStore,
@@ -4416,22 +4416,21 @@ impl World {
         ) -> (fz_runtime::process::Process, Result<RuntimeValue, String>),
     ) -> Result<QuotedSourceRoot, String> {
         let mut semantic_values = Vec::with_capacity(1 + args.len());
-        semantic_values.push(RuntimeValue::from_any_value_ref(caller)?);
+        semantic_values.push(RuntimeValue::from_stored(caller, "a macro's caller")?);
         for &arg in args {
-            semantic_values.push(RuntimeValue::from_any_value_ref(arg)?);
+            semantic_values.push(RuntimeValue::from_stored(arg, "a macro's argument")?);
         }
         let runtime_args =
             crate::ir_interp::encode_macro_entry_inputs(program, &self.types, &self.transport, &semantic_values)?;
         // A macro's result is quoted code, and a literal (a number, an atom,
         // a string, or a 2-tuple) is quoted code in its own right, the same
-        // as a call node. Box it onto the source heap with the same
-        // conversion the interpreter uses for a scalar argument, while the
-        // process that owns that heap is still on loan, then root the
-        // subtree on the boxed word exactly as it would on a `Ref`.
+        // as a call node. Read it as the word and kind it spells while the
+        // process that owns the source heap is still on loan, and root the
+        // subtree on that pair.
         let root = source.lend_process(|process| {
             let (mut process, value) = run(&mut self.types, &self.transport, program, process, runtime_args);
-            let boxed = value.and_then(|value| value.as_any_value_ref(&mut process as *mut _));
-            (process, boxed)
+            let stored = value.and_then(|value| value.stored(&mut process as *mut _));
+            (process, stored)
         })?;
         Ok(source.subroot(root))
     }
@@ -4961,8 +4960,8 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         &mut self,
         program: &BackendProgram,
         source: &QuotedSourceRoot,
-        caller: AnyValueRef,
-        args: &[AnyValueRef],
+        caller: Stored,
+        args: &[Stored],
         answers: &[ExpansionAnswer],
     ) -> Result<MacroRun, String> {
         let output = MacroRunOutput::answering(answers);
