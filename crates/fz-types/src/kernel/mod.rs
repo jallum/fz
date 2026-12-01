@@ -4798,8 +4798,9 @@ impl Types {
     }
 
     /// The type with every list's first cell ranging over all its cells, at
-    /// any depth. `head ⊆ elem`, so this only widens: the signatures a clause
-    /// subtracts keep their heads, so the result holds every value `a` held.
+    /// any depth a value can sit in. `head ⊆ elem`, so this only widens: the
+    /// signatures a clause subtracts keep their heads, and so does what a
+    /// callable accepts and returns, so the result holds every value `a` held.
     /// A key that reads a value
     /// whole reads every cell, so it has no use for the first cell's type
     /// apart from the others. Memoized.
@@ -4836,7 +4837,9 @@ impl Types {
     /// resource payloads and closure captures. Structure, arity and every
     /// non-literal kind are left exactly as they were, and a callable's own
     /// surface is untouched because it states what the callable accepts rather
-    /// than a value that reached it.
+    /// than a value that reached it. A subtraction that names a literal is
+    /// dropped, so the result holds every value the type held and names no
+    /// atom.
     ///
     /// The lattice has no numeric or binary singletons, so atoms are the one
     /// literal family there is to widen. Idempotent, monotone, and it
@@ -6359,6 +6362,10 @@ fn widen_literals(t: &mut Types, a: Ty) -> Descr {
         ChildRole::Value | ChildRole::Capture { .. } => t.widen_literals(&ty),
         ChildRole::StructModule | ChildRole::Surface | ChildRole::LiteralSurface => ty,
     });
+    // A subtraction that named a literal would now subtract its whole kind,
+    // and take values the type held. Without it the type holds every value
+    // that differs from one it held only in which atoms it names.
+    widened.keep_negatives_shared_with(t.descr(&a));
     if !widened.atoms.is_none() && !widened.atoms.is_any() {
         widened.atoms = FiniteSet::any();
     }
@@ -6382,8 +6389,10 @@ fn forget_list_heads(t: &mut Types, a: Ty) -> Descr {
         cons.head = cons.elem;
     }
     forgotten.map_positive_children(&mut |ty, role| match role {
-        ChildRole::Capture { .. } => ty,
-        _ => t.forget_list_heads(&ty),
+        ChildRole::Value => t.forget_list_heads(&ty),
+        // A function that accepts more is a different, smaller set of
+        // functions, so what a callable accepts and returns stays as stated.
+        ChildRole::StructModule | ChildRole::Surface | ChildRole::LiteralSurface | ChildRole::Capture { .. } => ty,
     });
     forgotten
 }
@@ -6680,6 +6689,9 @@ mod map_domains_test;
 
 #[cfg(test)]
 mod list_head_test;
+
+#[cfg(test)]
+mod widening_test;
 
 /// One member of a union that travels in lanes: the atom that names it and
 /// its arity, where a bare atom has arity 0.

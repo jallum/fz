@@ -144,7 +144,11 @@ entering the interner.
 (a literal atom, a union of them, `true`, `false`, `nil`, `boolean`) replaced by
 `atom`, through tuple elements, list elements, resource payloads, map field
 values and closure-literal captures. The arguments and result of an arrow are
-left alone: they are a function's contract, not a value's literals. It is
+left alone: they are a function's contract, not a value's literals. A
+subtracted signature that names a literal is dropped, because widened it would
+subtract its whole kind: `{atom, atom} & not({:a, :a})` widens to
+`{atom, atom}`. The result holds every value the input held and names no atom.
+It is
 memoised, idempotent (the widened type maps to itself) and monotone, and
 numeric and binary types pass through because the lattice has no numeric or
 binary singletons. `Types::is_literal_blind` is the same question as a pure
@@ -235,7 +239,8 @@ head apart. Clauses that differ only in
 `head` merge into one clause over the union of the heads. `Types::forget_list_heads`
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
-remove first cells the type holds. For one summary signature over
+remove first cells the type holds. An arrow's arguments and result keep their
+heads too: a function over more lists is a smaller set of functions. For one summary signature over
 `E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
 arity two: each subtracted signature is a rectangle (its head set, its tail set),
