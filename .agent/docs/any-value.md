@@ -686,8 +686,10 @@ for a map, closure or bitstring. A trace that names the kind, a list's tail,
 copies a constant size. An object of up to 64 bytes is copied as paired words;
 only a larger one calls the library copy. The to-space bump is inline, and a
 copy that outgrows its block takes the cold `Heap::overflow_to_space`.
-`Heap::collect` is never inlined: a collection is rare next to the quantum that
-may start one, and inlined it would make every quantum pay for its frame.
+`Heap::collect` carries no inlining attribute: it is a single instantiation of
+about four thousand instructions with one caller, `Process::collect`, so the
+optimizer keeps it a call and a quantum that does not collect pays nothing for
+its frame.
 
 ## Container Storage
 
