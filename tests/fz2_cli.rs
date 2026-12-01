@@ -2371,14 +2371,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 643,
+            evaluations: 616,
             runtime_demand_evaluations: 63,
-            initial: 503,
+            initial: 476,
             content_caused: 138,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 589,
+            changed_outputs: 562,
             unchanged_outputs: 54,
             already_pending: 4,
             blocked_completions: 129,
@@ -2402,9 +2402,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 89),
-            ("changed_revision_wake", 370),
-            ("gate_expansion", 183),
+            ("blocked_waiter_expansion", 93),
+            ("changed_revision_wake", 366),
+            ("gate_expansion", 156),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2421,7 +2421,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     );
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 52)]),
+        BTreeMap::from([("changed_revision_wake", 37)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2431,7 +2431,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 50), ("standing_wait", 2)]),
+        BTreeMap::from([("gate", 35), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
@@ -2455,12 +2455,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (422, 4),
+        (403, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        427,
+        408,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

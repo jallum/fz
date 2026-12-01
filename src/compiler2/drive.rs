@@ -14,7 +14,7 @@ use crate::telemetry::{RawSpanStop0, RawSpanTelemetry, TelemetryExt};
 use super::code::SourceOwner;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId, TypeName};
 use super::pull::{ProductKey, ProductScope};
-use super::reach::CallChain;
+use super::reach::ReachSeed;
 use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
 use super::types::Types;
 use super::work_start::{JobStartCause, WorkStartReason};
@@ -261,7 +261,7 @@ pub enum Job {
     DeriveStaticCallees(FunctionId),
     DeriveRecursive(FunctionId),
     DeriveStaticReach(FunctionId),
-    DeriveExecutableReach(ExecutableKey, CallChain),
+    DeriveExecutableReach(ReachSeed),
     DeriveInputDemand(FunctionId),
     SeedRoot(RootId),
     SeedActivation(ActivationKey),
@@ -294,9 +294,9 @@ impl SemanticOrd<Types> for Job {
                 (Job::DeriveStaticCallees(left), Job::DeriveStaticCallees(right)) => left.cmp(right),
                 (Job::DeriveRecursive(left), Job::DeriveRecursive(right)) => left.cmp(right),
                 (Job::DeriveStaticReach(left), Job::DeriveStaticReach(right)) => left.cmp(right),
-                (Job::DeriveExecutableReach(left, left_chain), Job::DeriveExecutableReach(right, right_chain)) => left
-                    .semantic_cmp(right, types)
-                    .then_with(|| left_chain.cmp(right_chain)),
+                (Job::DeriveExecutableReach(left), Job::DeriveExecutableReach(right)) => {
+                    left.semantic_cmp(right, types)
+                }
                 (Job::SeedRoot(left), Job::SeedRoot(right)) => left.cmp(right),
                 (Job::SeedActivation(left), Job::SeedActivation(right))
                 | (Job::AnalyzeActivation(left), Job::AnalyzeActivation(right)) => left.semantic_cmp(right, types),
@@ -378,7 +378,7 @@ pub enum FactKey {
     StaticReach(FunctionId),
     /// Every executable an executable reaches over one or more call edges of
     /// the chain.
-    ExecutableReach(ExecutableKey, CallChain),
+    ExecutableReach(ReachSeed),
     InputDemand(FunctionId),
     RootEntry(RootId),
     Activation(ActivationKey),
@@ -495,9 +495,7 @@ impl FactKey {
             (FactKey::CallableConstructionTarget(left), FactKey::CallableConstructionTarget(right)) => {
                 left.semantic_cmp(right, types)
             }
-            (FactKey::ExecutableReach(left, left_chain), FactKey::ExecutableReach(right, right_chain)) => left
-                .semantic_cmp(right, types)
-                .then_with(|| left_chain.cmp(right_chain)),
+            (FactKey::ExecutableReach(left), FactKey::ExecutableReach(right)) => left.semantic_cmp(right, types),
             (FactKey::Executable(left), FactKey::Executable(right))
             | (FactKey::ExecutableFacts(left), FactKey::ExecutableFacts(right))
             | (FactKey::RuntimeDemandInput(left), FactKey::RuntimeDemandInput(right))
@@ -1129,7 +1127,7 @@ impl World {
     /// whose concluded read names its product has nothing to wait for.
     fn is_read_of_retired_job(&self, fact: &FactKey) -> bool {
         self.fact_producer(fact)
-            .and_then(|producer| producer.subject_function())
+            .and_then(|producer| producer.subject_function(self))
             .is_some_and(|function| self.is_orphaned(function))
     }
 
@@ -1179,7 +1177,7 @@ impl World {
             FactKey::StaticCallees(function) => Some(Job::DeriveStaticCallees(*function)),
             FactKey::Recursive(function) => Some(Job::DeriveRecursive(*function)),
             FactKey::StaticReach(function) => Some(Job::DeriveStaticReach(*function)),
-            FactKey::ExecutableReach(executable, chain) => Some(Job::DeriveExecutableReach(executable.clone(), *chain)),
+            FactKey::ExecutableReach(seed) => Some(Job::DeriveExecutableReach(seed.clone())),
             FactKey::TransportInterface(executable) => Some(Job::DeriveTransportInterface(executable.clone())),
             FactKey::TransportBody(executable) => Some(Job::DeriveTransportBody(executable.clone())),
             FactKey::InputDemand(function) => Some(Job::DeriveInputDemand(*function)),

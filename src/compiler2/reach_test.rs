@@ -1,4 +1,5 @@
 use crate::fast_hash::HashSet;
+use fz_engine::SemanticOrd;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -7,14 +8,47 @@ use super::super::drive::{FactKey, Job};
 use super::super::drive_harness::Drive;
 use super::super::world::JobCompletion;
 use super::super::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, FunctionId, RootSubmission, World};
-use super::{CallChain, ReachSet, executable_successors};
+use super::{CallChain, ReachSeed, TransportOrigin};
 use crate::telemetry::ConfiguredTelemetry;
+
+/// The call-site targets of a settled executable, along `chain`, in semantic
+/// order. Requires the executable's facts to be present.
+fn executable_successors(world: &World, executable: &ExecutableKey, chain: CallChain) -> Vec<ExecutableKey> {
+    let facts = world.executable_facts(executable).expect("settled executable facts");
+    let mut successors = HashSet::default();
+    for (callsite, summary) in facts.callsites() {
+        if chain == CallChain::Direct
+            && matches!(
+                facts.callsite_return_origin(*callsite),
+                Some(TransportOrigin::ClosureCallReturn { .. })
+            )
+        {
+            continue;
+        }
+        let need = facts
+            .callsite_needs()
+            .get(callsite)
+            .copied()
+            .unwrap_or(ExecutableNeed::Value);
+        for target in &summary.targets {
+            if let Some(activation) = &target.activation {
+                successors.insert(ExecutableKey {
+                    activation: activation.clone(),
+                    need,
+                });
+            }
+        }
+    }
+    let mut successors = successors.into_iter().collect::<Vec<_>>();
+    successors.sort_by(|left, right| left.semantic_cmp(right, world.types()));
+    successors
+}
 
 /// The nodes reachable from `from` by at least one edge, found by walking
 /// `executable_successors` directly. This is the question a reach fact
 /// answers by walking the edge facts, so the plain walk is the oracle the
 /// facts are checked against.
-fn walked_reach(world: &World, from: &ExecutableKey, chain: CallChain) -> ReachSet {
+fn walked_reach(world: &World, from: &ExecutableKey, chain: CallChain) -> HashSet<ExecutableKey> {
     let mut reached = HashSet::default();
     let mut frontier = executable_successors(world, from, chain);
     while let Some(node) = frontier.pop() {
@@ -110,20 +144,41 @@ fn a_closure_threaded_through_a_recursion_is_a_cycle_only_when_closure_calls_are
         .world()
         .executable_reach_entries()
         .into_iter()
-        .filter(|((executable, _), _)| executable.activation.root == root)
+        .filter(|(executable, _)| match executable {
+            ReachSeed::Entry(id) => *id == root,
+            ReachSeed::Callee(key) => key.activation.root == root,
+        })
         .collect::<Vec<_>>();
-    for ((executable, chain), set) in &reaches {
-        assert_eq!(
-            **set,
-            walked_reach(compiler.world(), executable, *chain),
-            "{chain:?} reach of {executable:?} must hold exactly the nodes its successors lead to"
-        );
+    for (seed, graph) in &reaches {
+        let seed = seed.executable(compiler.world_mut());
+        let mut nodes = walked_reach(compiler.world(), &seed, CallChain::All);
+        nodes.insert(seed.clone());
+        assert!(nodes.iter().all(|node| graph.nodes.contains(node)));
+        for (chain, source) in [CallChain::Direct, CallChain::All]
+            .into_iter()
+            .flat_map(|chain| graph.nodes.iter().map(move |source| (chain, source)))
+        {
+            let expected = walked_reach(compiler.world(), source, chain);
+            for target in &graph.nodes {
+                assert_eq!(
+                    graph.reaches(source, target, chain),
+                    Some(source == target || expected.contains(target)),
+                    "transport reach from {source:?} to {target:?} in {chain:?}"
+                );
+            }
+        }
     }
+    let world = compiler.world();
     let on_a_cycle = |wanted: CallChain| {
         reaches
             .iter()
-            .filter(|((_, chain), _)| *chain == wanted)
-            .filter(|((executable, _), set)| set.contains(executable))
+            .flat_map(|(_, graph)| {
+                graph.nodes.iter().filter(move |node| {
+                    executable_successors(world, node, wanted)
+                        .iter()
+                        .any(|next| graph.reaches(next, node, wanted) == Some(true))
+                })
+            })
             .count()
     };
     assert_eq!(
@@ -189,23 +244,23 @@ fn an_executable_reach_job_reads_the_facts_of_every_executable_it_reaches_and_no
     let world = compiler.world();
     let entries = world.executable_reach_entries();
     assert!(!entries.is_empty());
-    for ((executable, chain), reach) in &entries {
+    for (executable, reach) in &entries {
         let reads = world
-            .job_reads(&Job::DeriveExecutableReach(executable.clone(), *chain))
+            .job_reads(&Job::DeriveExecutableReach(executable.clone()))
             .into_iter()
             .map(|usage| usage.fact().clone())
             .collect::<HashSet<_>>();
-        for node in reach.iter().chain([executable]) {
+        for node in reach.nodes.iter() {
             assert!(
                 reads.contains(&FactKey::ExecutableFacts(node.clone())),
-                "the {chain:?} reach of {executable:?} must read the facts of {node:?}"
+                "the reach of {executable:?} must read the facts of {node:?}"
             );
         }
         assert!(
             reads
                 .iter()
                 .all(|fact| !matches!(fact, FactKey::StaticReach(_) | FactKey::ExecutableReach(..))),
-            "the {chain:?} reach of {executable:?} reads another reach"
+            "the reach of {executable:?} reads another reach"
         );
     }
 }
@@ -255,6 +310,127 @@ fn a_static_reach_job_runs_at_most_once_per_function_of_its_cone() {
             own <= 1 + reach.len(),
             "{function:?} ran {own} times for a cone of {}",
             reach.len()
+        );
+    }
+}
+
+#[test]
+fn removing_the_return_edge_of_a_diamond_opens_its_cycle_in_the_retained_compiler() {
+    let diamond = "def left(n), do: leaf(n)
+def right(n), do: leaf(n)
+def join(n), do: left(n) + right(n)
+def main(), do: IO.inspect(join(length(System.argv())))
+";
+    let source = |body: &str| format!("{diamond}def leaf(n), do: {body}\n");
+    let closed = source("if n > 0, do: left(n - 1), else: n");
+    let opened = source("n");
+    let mut retained = Drive::source("diamond.fz", &closed).settle();
+    let check = |settled: &mut super::super::drive_harness::Settled, cyclic| {
+        let root = settled.root();
+        settled
+            .compiler_mut()
+            .drive_root_backend_work_starts(root)
+            .expect("build the diamond");
+        let seed = ReachSeed::Entry(root);
+        let graph = settled.world().executable_reach(&seed).expect("direct call graph");
+        let named = |name| {
+            graph
+                .nodes
+                .iter()
+                .filter(|node| node.activation.function == settled.function(name, 1))
+                .collect::<Vec<_>>()
+        };
+        let left = named("left");
+        let right = named("right");
+        let leaf = named("leaf");
+        assert!(!left.is_empty() && !right.is_empty() && !leaf.is_empty());
+        for branch in left.iter().chain(&right) {
+            assert!(
+                leaf.iter()
+                    .any(|target| graph.reaches(branch, target, CallChain::Direct) == Some(true))
+            );
+        }
+        assert_eq!(
+            leaf.iter().any(|from| left
+                .iter()
+                .any(|to| graph.reaches(from, to, CallChain::Direct) == Some(true))),
+            cyclic
+        );
+        assert!(leaf.iter().all(|from| {
+            right
+                .iter()
+                .all(|to| graph.reaches(from, to, CallChain::Direct) == Some(false))
+        }));
+    };
+    check(&mut retained, true);
+    retained.compiler_mut().submit_code(CodeSubmission {
+        name: Some("diamond.fz".into()),
+        text: opened.clone(),
+    });
+    check(&mut retained, false);
+    check(&mut Drive::source("diamond.fz", &opened).settle(), false);
+}
+
+#[test]
+fn defining_an_uncalled_function_does_not_rebuild_the_entry_call_graph() {
+    let drive = Drive::fixture(611);
+    let graphs = Rc::new(RefCell::new(Vec::new()));
+    let observed = Rc::clone(&graphs);
+    drive.telemetry().attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| {
+            if let Job::DeriveExecutableReach(ReachSeed::Entry(root)) = &completion.job {
+                observed.borrow_mut().push(*root);
+            }
+        },
+    );
+    let mut retained = drive.settle();
+    let root = retained.root();
+    retained
+        .compiler_mut()
+        .drive_root_backend_work_starts(root)
+        .expect("build the call chain");
+    assert!(graphs.borrow().contains(&root));
+    graphs.borrow_mut().clear();
+    retained.compiler_mut().submit_code(CodeSubmission {
+        name: Some("separate.fz".into()),
+        text: "def unrelated(x), do: x + 1\n".into(),
+    });
+    retained
+        .compiler_mut()
+        .drive_root_backend_work_starts(root)
+        .expect("rebuild after the independent definition");
+    assert!(
+        !graphs.borrow().contains(&root),
+        "the unchanged call graph must retain its answer"
+    );
+}
+
+#[test]
+fn an_escaped_callable_is_in_the_graph_without_a_call_from_its_constructor() {
+    let mut settled = Drive::source(
+        "returned_callback.fz",
+        "def plus(x), do: x + 1\ndef held(x), do: plus(x)\ndef main(), do: &held/1\n",
+    )
+    .settle();
+    let root = settled.root();
+    settled
+        .compiler_mut()
+        .drive_root_backend_work_starts(root)
+        .expect("materialize the returned function");
+    let seed = ReachSeed::Entry(root);
+    let entry = seed.executable(settled.compiler_mut().world_mut());
+    let graph = settled.world().executable_reach(&seed).expect("entry call graph");
+    let held = graph
+        .nodes
+        .iter()
+        .find(|e| e.activation.function == settled.function("held", 1))
+        .expect("returned callable is an inventory member");
+    for chain in [CallChain::Direct, CallChain::All] {
+        assert_eq!(
+            graph.reaches(&entry, held, chain),
+            Some(false),
+            "returning a callable does not invoke it"
         );
     }
 }

@@ -31,7 +31,9 @@ fn sequential_calls_program(calls: usize) -> String {
 }
 
 /// What a compile spends: derivations and reads handed over every completion.
+#[derive(Debug)]
 struct Spend {
+    typed_reach_reads: u64,
     derivations: u64,
     reads_handed: u64,
 }
@@ -52,6 +54,7 @@ fn compile_spend(program: &Path, trace: &Path) -> (String, Spend) {
     );
     let lines = BufReader::new(File::open(trace).expect("open telemetry trace"));
     let mut spend = Spend {
+        typed_reach_reads: 0,
         derivations: 0,
         reads_handed: 0,
     };
@@ -62,7 +65,13 @@ fn compile_spend(program: &Path, trace: &Path) -> (String, Spend) {
         let event: serde_json::Value = serde_json::from_str(&line).expect("applied event is JSON");
         let completion = &event["metadata"]["completion"];
         spend.derivations += completion["derivations"].as_u64().unwrap_or(0);
-        spend.reads_handed += completion["reads_handed"].as_u64().unwrap_or(0);
+        let reads = completion["reads_handed"]
+            .as_u64()
+            .expect("a completion counts its reads");
+        spend.reads_handed += reads;
+        if completion["kind"] == "DeriveExecutableReach" {
+            spend.typed_reach_reads += reads;
+        }
     }
     (String::from_utf8(output.stdout).expect("stdout is UTF-8"), spend)
 }
@@ -92,4 +101,58 @@ fn each_sequential_call_adds_two_reads_and_no_derivation() {
          further call: an entry reached from one entry reuses its capture layouts, so each call \
          adds two, not N/2"
     );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ChainEntry {
+    Direct,
+    ThroughClosure,
+    Escaped,
+}
+
+fn spend_for_call_chain(length: usize, entry: ChainEntry) -> Spend {
+    let program = ScratchPath::new(&format!("fz2_call_spine_{length}"), ".fz");
+    let trace = ScratchPath::new(&format!("fz2_call_spine_{length}"), ".jsonl");
+    let mut source = String::from("def f0(x), do: x\n");
+    for i in 1..=length {
+        source.push_str(&format!("def f{i}(x), do: f{}(x) + 1\n", i - 1));
+    }
+    match entry {
+        ChainEntry::Direct => source.push_str(&format!("def main(), do: IO.inspect(f{length}(0))\n")),
+        ChainEntry::ThroughClosure => source.push_str(&format!(
+            "def invoke(k, x), do: k.(x)\ndef main(), do: IO.inspect(invoke(&f{length}/1, 0))\n"
+        )),
+        ChainEntry::Escaped => source.push_str(&format!("def main(), do: IO.inspect(&f{length}/1)\n")),
+    }
+    write(&program, source).expect("write chain of calls");
+    let (stdout, spend) = compile_spend(&program, &trace);
+    match entry {
+        ChainEntry::Escaped => assert!(
+            stdout.trim().starts_with("#fn<") && stdout.trim().ends_with("/1>"),
+            "{stdout}"
+        ),
+        _ => assert_eq!(stdout.trim(), length.to_string()),
+    }
+    spend
+}
+
+#[test]
+fn extending_a_call_chain_does_not_read_its_existing_suffixes_again() {
+    for entry in [ChainEntry::Direct, ChainEntry::ThroughClosure, ChainEntry::Escaped] {
+        let [small, medium, large] = [32, 64, 96].map(|n| spend_for_call_chain(n, entry));
+        assert_eq!(
+            [
+                medium.typed_reach_reads - small.typed_reach_reads,
+                large.typed_reach_reads - medium.typed_reach_reads
+            ],
+            [32, 32],
+            "each additional member contributes one read of its typed calls ({entry:?})"
+        );
+        if !matches!(entry, ChainEntry::Escaped) {
+            assert!(
+                large.reads_handed - medium.reads_handed <= medium.reads_handed - small.reads_handed,
+                "the whole compile also grows linearly when the chain is called ({entry:?}): {small:?}, {medium:?}, {large:?}"
+            );
+        }
+    }
 }

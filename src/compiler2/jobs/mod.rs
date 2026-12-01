@@ -78,7 +78,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::DeriveStaticCallees(function_id) => keying::derive_static_callees(world, *function_id),
         Job::DeriveRecursive(function_id) => keying::derive_recursive(world, *function_id),
         Job::DeriveStaticReach(function_id) => reach::derive_static_reach(world, *function_id),
-        Job::DeriveExecutableReach(executable, chain) => reach::derive_executable_reach(world, executable, *chain),
+        Job::DeriveExecutableReach(seed) => reach::derive_executable_reach(world, seed),
         Job::DeriveTransportInterface(executable) => transport_layouts::derive_transport_interface(world, executable),
         Job::DeriveTransportBody(executable) => transport_layouts::derive_transport_body(world, executable),
         Job::DeriveInputDemand(function_id) => keying::derive_input_demand(world, tel, *function_id),
@@ -112,7 +112,9 @@ fn retire_ungrounded<T: crate::telemetry::RawSpanTelemetry>(
 /// A job on an orphaned generated function: the read of the owner's lowering
 /// wakes it should the owner mint the lambda again.
 fn retire_orphan(world: &mut World, job: &Job) -> Option<(RetirementGround, JobEffects)> {
-    let function = job.subject_function().filter(|function| world.is_orphaned(*function))?;
+    let function = job
+        .subject_function(world)
+        .filter(|function| world.is_orphaned(*function))?;
     let owner = world.generated_owner(function)?;
     if let Job::AnalyzeActivation(activation) = job {
         world.clear_activation(activation);
@@ -138,7 +140,7 @@ fn retire_unclaimed(world: &World, job: &Job) -> Option<(RetirementGround, JobEf
 
 impl Job {
     /// The function this job is about, for the kinds whose subject is one.
-    pub(crate) fn subject_function(&self) -> Option<super::FunctionId> {
+    pub(crate) fn subject_function(&self, world: &World) -> Option<super::FunctionId> {
         match self {
             Job::ExpandFunctionSource(function)
             | Job::DefineFunction(function)
@@ -151,7 +153,8 @@ impl Job {
             | Job::DeriveStaticReach(function)
             | Job::DeriveInputDemand(function) => Some(*function),
             Job::SeedActivation(activation) | Job::AnalyzeActivation(activation) => Some(activation.function),
-            Job::DeriveExecutableReach(executable, _)
+            Job::DeriveExecutableReach(super::ReachSeed::Entry(root)) => Some(world.root_function(*root)),
+            Job::DeriveExecutableReach(super::ReachSeed::Callee(executable))
             | Job::DeriveExecutableFacts(executable)
             | Job::DeriveTransportInterface(executable)
             | Job::DeriveTransportBody(executable)
@@ -180,7 +183,7 @@ impl Job {
     /// its presence; every other kind gates on current.
     pub(crate) fn missing_gates(&self, world: &mut World) -> Vec<FactUse<FactKey>> {
         if self
-            .subject_function()
+            .subject_function(world)
             .is_some_and(|function| world.is_orphaned(function))
         {
             return Vec::new();
@@ -198,7 +201,7 @@ impl Job {
             Job::DeriveInputDemand(function_id) => current_uses(keying::derive_input_demand_gates(world, *function_id)),
             Job::DeriveRecursive(function_id) => current_uses(keying::derive_recursive_gates(world, *function_id)),
             Job::DeriveStaticReach(function_id) => current_uses(reach::derive_static_reach_gates(world, *function_id)),
-            Job::DeriveExecutableReach(executable, _) => {
+            Job::DeriveExecutableReach(executable) => {
                 settled_uses(reach::derive_executable_reach_gates(world, executable))
             }
             Job::DeriveRuntimeDemand(executable) => {
