@@ -378,7 +378,7 @@ impl LayoutInputs {
     }
 
     fn body_positions(&self) -> Vec<TransportPosition> {
-        super::artifact::body_transport_positions(&self.executable, &self.facts, &self.runtime)
+        super::artifact::body_transport_positions(&self.executable, self.facts.pruned_body(), &self.runtime)
     }
 
     /// Where the layout at `position` comes from: the positions it aliases, or

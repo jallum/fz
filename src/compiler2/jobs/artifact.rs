@@ -28,6 +28,7 @@ use super::super::callsite_dispatch::{CallDestinations, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, RootId};
+use super::super::pruned_body::PrunedLoweredBody;
 use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, RecursiveProductRead, TransportLayout,
 };
@@ -415,17 +416,14 @@ impl<'a> LocalPositions<'a> {
     }
 }
 
-/// Every position of `executable` read beside its inputs and its return: what
-/// its call edges, entry captures, resumes and local backend need, and every
-/// value its body retains -- the callable-construction owners of other
-/// executables read the values their sources name. An executable's body fact
-/// holds the layout at each.
+/// The positions whose layouts this executable's body publishes. Retained
+/// values include the callee of a closure call; the local backend positions
+/// supply its arguments and return payload.
 pub(super) fn body_transport_positions(
     executable: &ExecutableKey,
-    facts: &ExecutableFacts,
+    pruned: &PrunedLoweredBody,
     runtime_demand: &ExecutableRuntimeDemand,
 ) -> Vec<TransportPosition> {
-    let pruned = facts.pruned_body();
     let local = LocalPositions {
         executable,
         body: &pruned.body,
@@ -433,8 +431,7 @@ pub(super) fn body_transport_positions(
         runtime_demand,
     };
     let symbol = ExecutableSymbol::new(executable);
-    let mut positions = required_call_edge_transport_positions(executable, facts, &pruned.body);
-    positions.extend(required_entry_capture_transport_positions(&local));
+    let mut positions = required_entry_capture_transport_positions(&local);
     positions.extend(required_resume_transport_positions(&local));
     positions.extend(required_local_backend_transport_positions(&local));
     positions.extend(
@@ -445,13 +442,6 @@ pub(super) fn body_transport_positions(
                 value,
             }),
     );
-    positions.retain(|position| {
-        position.executable() == &symbol
-            && !matches!(
-                position,
-                TransportPosition::ExecutableInput { .. } | TransportPosition::ExecutableReturn { .. }
-            )
-    });
     let mut seen = HashSet::default();
     positions.retain(|position| seen.insert(position.clone()));
     positions

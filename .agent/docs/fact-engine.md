@@ -1253,7 +1253,10 @@ until it finds the target component or exhausts the possible paths.
 
 The transport layouts are facts of the same shape. `TransportInterface(E)` is
 the layouts at `E`'s inputs and return and `TransportBody(E)` the layouts at
-every other position `E` owns (`jobs/transport_layouts.rs`). Both jobs gate on
+every other position `E` owns (`jobs/transport_layouts.rs`). The body enumerates
+its positions from its pruned body and runtime demand. Materialization collects
+the positions on both sides of a call when it connects the caller and callee.
+Both jobs gate on
 `ExecutableFacts(E)` and `RuntimeDemand(E)`, compute the positions they own
 inline, and read another executable's position as one read of its interface
 fact, waiting when that has not settled. Interfaces wait on each other along return edges that survive the cut and
