@@ -2,14 +2,16 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-01T02:49:26Z",
+  "close_reason": "Merged #1251",
   "created": "2026-11-25T18:45:11Z",
   "description": "Proposed by Bugs and Cleanup; user approved 2026-11-25 (relayed). Evidence: fz accepts Kernel.%(...) and answers 1, where Elixir gives a SyntaxError. Found in the fz-sc8.264 research probe at c64bf5ad0. Acceptance: Kernel.% is refused with a parse diagnostic, as in Elixir.",
   "id": "fz-sc8.266",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "Kernel.% is refused, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:13Z"
+  "updated_at": "2026-12-01T02:49:26Z"
 }
