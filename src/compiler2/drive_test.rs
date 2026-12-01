@@ -9408,6 +9408,44 @@ fn compiler2_interp_a_guard_carries_a_stored_value_result_without_a_box() {
     assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}\n0");
 }
 
+/// A quote that unquotes an integer and a float computed at run time, bare and
+/// inside a call, and the scalar boxes allocated while it is built.
+const UNQUOTE_NUMBERS_SOURCE: &str = "def splice(value), do: quote(do: unquote(value))\n\
+     def in_call(value), do: quote(do: foo(unquote(value)))\n\
+     def main() do\n\
+     \x20 n = length(System.argv()) + 1\n\
+     \x20 integer = n * 3\n\
+     \x20 float = n * 2.5\n\
+     \x20 before = System.alloc_stats()\n\
+     \x20 a = splice(integer)\n\
+     \x20 b = splice(float)\n\
+     \x20 c = in_call(integer)\n\
+     \x20 d = in_call(float)\n\
+     \x20 boxes = System.alloc_stats()[:scalar_box_allocs] - before[:scalar_box_allocs]\n\
+     \x20 dbg({a, b, c, d})\n\
+     \x20 dbg(boxes)\n\
+     end\n";
+
+/// `unquote` of a number checks it as a word and kind: natively, an integer and
+/// a float are spliced into quoted code and allocate no scalar box.
+#[test]
+fn compiler2_native_unquoting_a_number_allocates_no_scalar_box() {
+    let counts = dbg_of_counted_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}\n0");
+}
+
+/// The interpreter hands the unquote check the same word and kind, so an
+/// integer and a float spliced into quoted code allocate no scalar box.
+#[test]
+fn compiler2_interp_unquoting_a_number_allocates_no_scalar_box() {
+    let counts = dbg_of_counted_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}\n0");
+}
+
 /// A program that drops a resource, whose destructor reads the scalar box
 /// count when the exit sweep runs it: main reads the count first.
 const RESOURCE_DESTRUCTOR_SOURCE: &str = "extern \"C\" defp fz_resource_test_print_dtor(integer) :: nil\n\

@@ -101,7 +101,7 @@ impl Terms {
     }
 
     fn accepts(&self, term: AnyValueRef) -> bool {
-        shallow_valid_ast(&self.heap, term)
+        shallow_valid_ast(&self.heap, Self::value(term))
     }
 }
 

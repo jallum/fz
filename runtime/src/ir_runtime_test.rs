@@ -2812,3 +2812,43 @@ fn a_proper_tail_is_the_next_cell_under_the_list_kind() {
         assert_eq!(fz_list_tail(last.raw_word()).word, 0);
     });
 }
+
+/// Intent: `fz_shallow_valid_ast` judges a value from the word and kind it is
+/// handed: an integer, a float, an atom, a list and a pair are quoted code, a
+/// map is not, and handing a number allocates no scalar box.
+#[test]
+fn shallow_valid_ast_judges_a_value_from_its_word_and_kind() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Box::new(Process::new(schemas));
+    let pair = process.heap.register_schema(Schema::tuple_of_arity(2));
+    let process_ptr: *mut Process = &mut *process;
+    let tuple = tuple_ref(&mut process, pair, &[AnyValue::atom(3), AnyValue::int(8)]);
+    let list = process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
+    let list = AnyValue::from_ref(list).expect("list value");
+    let map = {
+        let bits = process.heap.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
+        let addr = crate::any_value::map_addr_from_tagged(bits).expect("map addr");
+        AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref")
+    };
+    let boxes_before = process.heap.node.alloc_stats().scalar_box.allocs;
+    let judged = |value: AnyValue| {
+        let Stored { word, kind } = Stored::of(value);
+        fz_shallow_valid_ast(process_ptr, word, kind)
+    };
+
+    assert_eq!(judged(AnyValue::int(41)), 1, "an integer");
+    assert_eq!(judged(AnyValue::float(2.5)), 1, "a float");
+    assert_eq!(judged(AnyValue::atom(3)), 1, "an atom");
+    assert_eq!(judged(list), 1, "a list");
+    assert_eq!(judged(AnyValue::from_ref(tuple).expect("tuple value")), 1, "a pair");
+    assert_eq!(
+        judged(AnyValue::from_ref(map).expect("map value")),
+        0,
+        "a map is not quoted code"
+    );
+    assert_eq!(
+        process.heap.node.alloc_stats().scalar_box.allocs,
+        boxes_before,
+        "judging a number boxes nothing"
+    );
+}
