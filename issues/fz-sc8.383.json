@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-30T23:45:51Z",
-  "description": "Observed at 46beda48a comparing fresh and retained Compiler2 instances and their completed backend executable keys. In helpers.fz define W.map([], _f) -\u003e [], W.map([h|t], f) -\u003e [f.(h) | map(t,f)], W.pick(x) -\u003e if x == \"ab\", do: %{a: 1}, else: 7, W.opaque(_) -\u003e send(self(), %{a: 1}); receive do v -\u003e v end, W.read(x) -\u003e x.a. Submit caller.fz with main: [_first,_] = W.map(System.argv(), \u0026W.pick/1); [x,_] = W.map(System.argv(), \u0026W.opaque/1); W.read(x). Run with argv ab cd. Replace the second capture with \u0026W.pick/1 via submit_code under the same source name and run the same root. Both executions return 1. Fresh compilation now materializes read(int | %{a: int}); the retained build still materializes read(any) and loses the genuine type/maybe-not-a-map warning. The initial opaque build has read(any) on both. Compare the published callsite input and bounded recursive return after the edit; establish where the row is retained and prove cold/edit/undo agreement.",
+  "description": "Observed at 46beda48a comparing fresh and retained Compiler2 instances and their completed backend executable keys. In helpers.fz define W.map([], _f) -\u003e [], W.map([h|t], f) -\u003e [f.(h) | map(t,f)], W.pick(x) -\u003e if x == \"ab\", do: %{a: 1}, else: 7, W.opaque(_) -\u003e send(self(), %{a: 1}); receive do v -\u003e v end, W.read(x) -\u003e x.a. Submit caller.fz with main: [_first,_] = W.map(System.argv(), \u0026W.pick/1); [x,_] = W.map(System.argv(), \u0026W.opaque/1); W.read(x). Run with argv ab cd. Replace the second capture with \u0026W.pick/1 via submit_code under the same source name and run the same root. Both executions return 1. Fresh compilation now materializes read(int | %{a: int}); the retained build still materializes read(any) and loses the genuine type/maybe-not-a-map warning. The initial opaque build has read(any) on both. Compare the published callsite input and bounded recursive return after the edit; establish where the row is retained and prove cold/edit/undo agreement.\n\nPR #1254 (ff10825d9), stacked on #1249. The edited caller publishes only the new callback, but the cycle previously kept the removed input through its own feedback. Track the original source submission, refold outside support, and reset unsupported inputs and returns within the cycle. A rebased retained callsite also replaces its stored result. The edit resets one recursive return for self-recursion and two for mutual recursion. The retained external-caller control resets zero. Cold distiller: one drive, 15,815 applied jobs, 19,720 derivations, 144,017 reads and 12,247 product evaluations on both arms. Fixture 02060 passes interp, JIT and AOT with zero cold resets.",
   "id": "fz-sc8.383",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Editing a recursive map capture leaves any in the retained result after a fresh build narrows it",
   "type": "bug",
-  "updated_at": "2026-11-30T23:56:17Z"
+  "updated_at": "2026-12-01T00:29:44Z"
 }
