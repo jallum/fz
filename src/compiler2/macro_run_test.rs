@@ -246,17 +246,17 @@ fn a_run_answers_its_questions_in_the_order_asked_and_stops_at_the_first_it_has_
     let call = builder.int(1);
     let output = MacroRunOutput::answering(&[ExpansionAnswer::NotAMacro, ExpansionAnswer::Expanded(builder.int(9))]);
 
-    assert_eq!(output.expand(call.raw_word(), 0), Expansion::NotAMacro);
+    assert_eq!(output.expand(call, 0), Expansion::NotAMacro);
     assert!(
-        matches!(output.expand(call.raw_word(), 0), Expansion::Expanded(_)),
+        matches!(output.expand(call, 0), Expansion::Expanded(_)),
         "the second question gets the second answer"
     );
     assert!(output.asked().is_none());
 
-    assert_eq!(output.expand(call.raw_word(), 2), Expansion::Asked);
+    assert_eq!(output.expand(call, 2), Expansion::Asked);
     let asked = output.asked().expect("the third question had no answer");
     assert_eq!(asked.context, ExpansionContext::Guard);
-    assert_eq!(output.expand(call.raw_word(), 1), Expansion::Asked);
+    assert_eq!(output.expand(call, 1), Expansion::Asked);
     assert_eq!(
         output.asked().expect("still the first").context,
         ExpansionContext::Guard,

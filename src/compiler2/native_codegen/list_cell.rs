@@ -364,7 +364,7 @@ pub(super) fn emit_tail<C: RuntimeCaller>(
 }
 
 /// The ref word of the value a container stores at `slot` as `word` of kind
-/// `kind`, as `any_value_ref_from_storage` answers it: an integer, a float or
+/// `kind`, in the form a slot ref takes: an integer, a float or
 /// a reference names its slot, and any other kind is its word under its kind.
 pub(super) fn ref_at_slot(b: &mut FunctionBuilder<'_>, slot: ir::Value, word: ir::Value, kind: ir::Value) -> ir::Value {
     let payload = payload_field(b, word);

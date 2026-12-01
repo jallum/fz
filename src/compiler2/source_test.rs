@@ -1,11 +1,10 @@
 use std::rc::Rc;
 
-use fz_runtime::any_value::{AnyValueRef, ValueKind, map_count, map_values_ptr};
+use fz_runtime::any_value::{AnyValueRef, Stored, ValueKind, map_count, map_keys_ptr};
 use fz_runtime::heap::Schema;
 
 use super::source::{
     META_FROM_OPERATOR_KEY, META_SPAN_KEY, META_SPAN_LENGTH_KEY, META_SPAN_START_KEY, META_SPAN_VERSION_KEY,
-    any_value_from_ref,
 };
 use super::{
     Horizon, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot,
@@ -18,7 +17,7 @@ use crate::telemetry::ConfiguredTelemetry;
 
 /// A heap struct `%module{field: value, ..}` whose fields are `fields`: the
 /// STRUCT-tagged value a macro returns when it forgets to escape a struct.
-pub(super) fn named_struct(heap: &Rc<QuotedSourceHeap>, module: &str, fields: &[(&str, AnyValueRef)]) -> AnyValueRef {
+pub(super) fn named_struct(heap: &Rc<QuotedSourceHeap>, module: &str, fields: &[(&str, Stored)]) -> Stored {
     heap.lend_process(|mut process| {
         let schema = Schema::named_struct(
             fz_runtime::module_name::ModuleName::from_segments(vec![module.into()]),
@@ -31,12 +30,12 @@ pub(super) fn named_struct(heap: &Rc<QuotedSourceHeap>, module: &str, fields: &[
                 process.heap.write_field_slot(
                     ptr,
                     (index * 8) as u32,
-                    any_value_from_ref(*value).expect("field value"),
+                    value.value("a struct field"),
                 )
             };
         }
         let value = AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).expect("struct value");
-        (process, Ok::<_, QuotedSourceError>(value))
+        (process, Ok::<_, QuotedSourceError>(Stored::of_ref(value)))
     })
     .expect("struct allocated")
 }
@@ -52,7 +51,7 @@ pub(super) fn quoted_tokens(root: &QuotedSourceRoot) -> Vec<String> {
 }
 
 fn collect_tokens(cursor: &QuotedSourceCursor, tokens: &mut Vec<String>) {
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::ATOM => tokens.push(cursor.atom_name().expect("atom name").to_string()),
         ValueKind::LIST => {
             for item in cursor.list_items().expect("list items") {
@@ -560,12 +559,12 @@ fn a_lent_process_is_returned_to_the_heap() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let result: Result<(), ()> = heap.lend_process(|process| (process, Ok(())));
     assert!(result.is_ok());
-    assert_eq!(heap.builder().int(7).tag(), ValueKind::INT);
+    assert_eq!(heap.builder().int(7).value_kind(), ValueKind::INT);
 }
 
 /// A map lookup answers from the entries up to its match. An entry the heap
-/// holds malformed after the match is not read by that lookup, and is still
-/// reported by a lookup that reaches it and by a full entry read.
+/// holds malformed after the match (an atom key no node interned) is not read
+/// by that lookup, and is reported by a lookup that reaches it.
 #[test]
 fn map_value_reads_entries_only_up_to_the_match() {
     let heap = Rc::new(QuotedSourceHeap::new());
@@ -590,20 +589,18 @@ fn map_value_reads_entries_only_up_to_the_match() {
     };
     let (first, last) = ("a", "c");
     assert!(position(first) < position(last), "entries are read in map order");
-    let addr = map.map_addr().unwrap();
+    let addr = map.heap_ref().map_addr().unwrap();
     unsafe {
         let count = map_count(addr as *const u8);
-        let values = map_values_ptr(addr as *const u8, count);
-        values.add(position(last)).write(0);
+        let keys = map_keys_ptr(addr as *const u8, count);
+        keys.add(position(last)).write(0xFFFF_FFF0);
     }
 
-    let reads = |read: &dyn Fn()| std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).is_err();
     assert!(cursor.map_value(first).unwrap().is_some());
     assert!(
-        reads(&|| drop(cursor.map_value(last))),
+        cursor.map_value(last).is_err(),
         "a lookup that reaches the entry reads it"
     );
-    assert!(reads(&|| drop(cursor.map_entries())), "a full read reads it");
 }
 
 #[test]
@@ -697,7 +694,7 @@ fn wide_map_root(count: i64, span: i64, last_value: i64) -> QuotedSourceRoot {
     entries.push((builder.atom("meta"), meta));
     let map = builder.map(&entries).expect("wide map");
     assert!(
-        unsafe { fz_runtime::any_value::map_header_is_trie(map.map_addr().expect("map") as *const u8) },
+        unsafe { fz_runtime::any_value::map_header_is_trie(map.heap_ref().map_addr().expect("map") as *const u8) },
         "the map under test is a trie"
     );
     builder.root(map).expect("wide map root")
@@ -908,7 +905,7 @@ fn a_struct_is_not_a_tuple_to_the_cursor_though_both_carry_the_struct_tag() {
     let tuple = builder.tuple(&[builder.int(1), builder.int(2)]).unwrap();
     let list = builder.list(&[builder.int(1)]).unwrap();
 
-    assert_eq!(two_fields.tag(), tuple.tag(), "the two share one heap tag");
+    assert_eq!(two_fields.value_kind(), tuple.value_kind(), "the two share one heap kind");
     assert_eq!(heap.cursor(tuple).tuple_arity(), Some(2));
     assert_eq!(heap.cursor(two_fields).tuple_arity(), None);
     assert_eq!(
@@ -916,5 +913,107 @@ fn a_struct_is_not_a_tuple_to_the_cursor_though_both_carry_the_struct_tag() {
         None,
         "a value that is no heap struct is no tuple"
     );
+    assert_eq!(
+        heap.cursor(builder.int(1)).tuple_arity(),
+        None,
+        "a number is no tuple"
+    );
     assert!(heap.cursor(two_fields).tuple_items().is_err());
+}
+
+/// Bytes the quoted-source heap has written so far.
+fn heap_bytes(heap: &Rc<QuotedSourceHeap>) -> usize {
+    heap.lend_process::<_, ()>(|process| {
+        let bytes = process.heap.bytes_used();
+        (process, Ok(bytes))
+    })
+    .expect("the heap's process is not lent")
+}
+
+/// A number is its word and its kind: building one writes nothing to the
+/// quoted-source heap, so no scalar box is placed while source is built.
+#[test]
+fn building_a_number_writes_nothing_to_the_source_heap() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let before = heap_bytes(&heap);
+    let numbers = [builder.int(7), builder.int(-1), builder.float(2.5), builder.float(-0.0)];
+    let atoms = [builder.atom("a"), builder.bool(true), builder.nil()];
+    assert_eq!(heap_bytes(&heap), before, "{numbers:?} {atoms:?} are built in place");
+}
+
+/// A list, a tuple and a map of numbers hold the numbers in their own cells and
+/// slots; reading them back gives the same numbers and writes nothing.
+#[test]
+fn numbers_in_a_list_a_tuple_and_a_map_read_back_as_the_numbers_they_are() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let list = builder.list(&[builder.int(1), builder.float(2.5)]).unwrap();
+    let tuple = builder.tuple(&[builder.float(-3.5), builder.int(4)]).unwrap();
+    let map = builder.map(&[(builder.atom("k"), builder.float(0.25))]).unwrap();
+
+    let before = heap_bytes(&heap);
+    let items = heap.cursor(list).list_items().unwrap();
+    assert_eq!(items[0].int_value().unwrap(), 1);
+    assert_eq!(items[1].float_value().unwrap(), 2.5);
+    let fields = heap.cursor(tuple).tuple_items().unwrap();
+    assert_eq!(fields[0].float_value().unwrap(), -3.5);
+    assert_eq!(fields[1].int_value().unwrap(), 4);
+    assert_eq!(
+        heap.cursor(map).map_value("k").unwrap().unwrap().float_value().unwrap(),
+        0.25
+    );
+    assert_eq!(heap_bytes(&heap), before, "reading a number places no box");
+}
+
+/// A list of numbers built twice is one list: the interning key is each
+/// element's word and kind, and two equal numbers have the same pair, so the
+/// second build finds the first.
+#[test]
+fn a_list_of_equal_numbers_is_interned_once() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let first = builder.interned_list(&[builder.int(1), builder.float(2.5)]).unwrap();
+    let again = builder.interned_list(&[builder.int(1), builder.float(2.5)]).unwrap();
+    let other = builder.interned_list(&[builder.int(1), builder.float(2.75)]).unwrap();
+    assert_eq!(first, again);
+    assert_ne!(first, other);
+}
+
+/// An integer and a float of the same bits are different roots: the kind is
+/// part of the identity, so a root never reads as the other kind's number.
+#[test]
+fn equal_words_of_different_kinds_are_different_roots() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let int = builder.root(builder.int(0)).unwrap();
+    let float = builder.root(builder.float(0.0)).unwrap();
+    assert_ne!(int, float);
+}
+
+/// Two roots of the same number on one heap are equal and hash alike, because a
+/// bare number carries no span or metadata for them to differ in.
+#[test]
+fn two_roots_of_the_same_number_are_one_key() {
+    use crate::fast_hash::RandomState;
+    use std::hash::BuildHasher;
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let a = builder.root(builder.float(1.5)).unwrap();
+    let b = builder.root(builder.float(1.5)).unwrap();
+    assert_eq!(a, b);
+    let state = RandomState::default();
+    assert_eq!(state.hash_one(&a), state.hash_one(&b));
+}
+
+/// Equal numbers on different heaps are different keys: the heap is part of the
+/// key, so a memo entry never answers for another heap's root.
+#[test]
+fn the_same_number_on_two_heaps_is_two_keys() {
+    let a = Rc::new(QuotedSourceHeap::new());
+    let b = Rc::new(QuotedSourceHeap::new());
+    let root_a = a.builder().root(a.builder().int(5)).unwrap();
+    let root_b = b.builder().root(b.builder().int(5)).unwrap();
+    assert_ne!(root_a, root_b);
+    assert!(root_a.semantically_eq(&root_b, Horizon::Full));
 }

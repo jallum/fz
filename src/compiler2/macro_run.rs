@@ -15,7 +15,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 use fz_runtime::output::{Expansion, OutputSink, STDOUT_OUTPUT, Warning};
 
 use crate::diag::{Diagnostic, codes};
@@ -52,7 +52,7 @@ pub(crate) struct MacroExpansion {
 /// in `context`?
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ExpansionRequest {
-    pub(crate) call: AnyValueRef,
+    pub(crate) call: Stored,
     pub(crate) context: ExpansionContext,
 }
 
@@ -60,7 +60,7 @@ pub(crate) struct ExpansionRequest {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ExpansionAnswer {
     NotAMacro,
-    Expanded(AnyValueRef),
+    Expanded(Stored),
 }
 
 /// How a macro run ended.
@@ -127,17 +127,17 @@ impl OutputSink for MacroRunOutput {
         });
     }
 
-    fn expand(&self, call: u64, context: i64) -> Expansion {
+    fn expand(&self, call: Stored, context: i64) -> Expansion {
         let answered = self.answered.get();
         if let Some(answer) = self.answers.get(answered) {
             self.answered.set(answered + 1);
             return match answer {
                 ExpansionAnswer::NotAMacro => Expansion::NotAMacro,
-                ExpansionAnswer::Expanded(root) => Expansion::Expanded(root.raw_word()),
+                ExpansionAnswer::Expanded(root) => Expansion::Expanded(*root),
             };
         }
         self.asked.borrow_mut().get_or_insert_with(|| ExpansionRequest {
-            call: AnyValueRef::from_raw_word(call).expect("a macro body asks about a quoted value"),
+            call,
             context: ExpansionContext::from_code(context),
         });
         Expansion::Asked

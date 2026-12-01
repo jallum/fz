@@ -9,8 +9,8 @@
 //! What the read answers is the lane the field's type travels in: a raw word
 //! for a type of one scalar kind, the stored word and kind for a type that
 //! admits a number beside another kind, and otherwise the ref word. A ref to
-//! an integer, float or reference names its slot, as the runtime's
-//! `read_struct_field_ref` answers it; every other kind is its word under its
+//! an integer, float or reference names its slot, as a struct
+//! field ref does; every other kind is its word under its
 //! kind.
 //!
 //! `answer` is the one place a lane decides what a stored word and kind

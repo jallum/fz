@@ -97,9 +97,9 @@ fn quoted_shapes(root: &ParsedQuoted) -> Vec<String> {
 }
 
 fn quoted_shape(cursor: &super::QuotedSourceCursor, sources: &crate::source::SourceMap) -> String {
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::INT => cursor.int_value().expect("quoted integer").to_string(),
-        ValueKind::FLOAT => cursor.root().load_float().expect("quoted float").to_string(),
+        ValueKind::FLOAT => cursor.float_value().expect("quoted float").to_string(),
         ValueKind::ATOM => format!(":{}", cursor.atom_name().expect("quoted atom")),
         ValueKind::BITSTRING | ValueKind::BINVIEW => {
             format!("{:?}", cursor.utf8_binary_text().expect("quoted UTF-8 binary"))
@@ -117,7 +117,7 @@ fn quoted_shape(cursor: &super::QuotedSourceCursor, sources: &crate::source::Sou
         ValueKind::STRUCT => {
             if let Some(node) = cursor.ast_node(sources).expect("quoted AST probe") {
                 let head = node.head.atom_name().expect("quoted AST head");
-                if node.tail.root().tag() == ValueKind::LIST {
+                if node.tail.root().value_kind() == ValueKind::LIST {
                     let args = node
                         .tail
                         .list_items()

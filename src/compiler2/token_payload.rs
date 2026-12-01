@@ -1,4 +1,4 @@
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use crate::parser::lexer::{Tok, Token};
 use crate::source::SourceMap;
@@ -8,7 +8,7 @@ use super::source::{QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError};
 pub(crate) fn encode_tokens<'a>(
     builder: &QuotedSourceBuilder,
     tokens: impl IntoIterator<Item = &'a Token>,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     let encoded = tokens
         .into_iter()
         .map(|token| encode_token(builder, token))
@@ -20,7 +20,7 @@ pub(crate) fn decode_tokens(cursor: &QuotedSourceCursor, sources: &SourceMap) ->
     cursor.list_iter().map(|item| decode_token(&item?, sources)).collect()
 }
 
-fn encode_token(builder: &QuotedSourceBuilder, token: &Token) -> Result<AnyValueRef, QuotedSourceError> {
+fn encode_token(builder: &QuotedSourceBuilder, token: &Token) -> Result<Stored, QuotedSourceError> {
     let (kind, payload) = encode_tok(builder, &token.tok)?;
     builder.tuple(&[
         builder.atom(kind),
@@ -32,7 +32,7 @@ fn encode_token(builder: &QuotedSourceBuilder, token: &Token) -> Result<AnyValue
     ])
 }
 
-fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str, AnyValueRef), QuotedSourceError> {
+fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str, Stored), QuotedSourceError> {
     let nil = || builder.nil();
     Ok(match tok {
         Tok::Int(value) => ("int", builder.int(*value)),
@@ -157,7 +157,7 @@ fn decode_tok(kind: &str, payload: &QuotedSourceCursor) -> Result<Tok, QuotedSou
     Ok(match kind {
         "int" => Tok::Int(payload.int_value()?),
         "min_int_magnitude" => Tok::MinIntMagnitude,
-        "float" => Tok::Float(payload.root().load_float().map_err(QuotedSourceError::from)?),
+        "float" => Tok::Float(payload.float_value()?),
         "atom" => Tok::Atom(payload.utf8_binary_text()?),
         "ident" => Tok::Ident(payload.utf8_binary_text()?),
         "upper" => Tok::Upper(payload.utf8_binary_text()?),

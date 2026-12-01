@@ -1,6 +1,7 @@
 use std::io::Write as _;
 use std::slice::from_raw_parts;
 
+use crate::any_value::Stored;
 use crate::scheduler_hooks::{ExpandHook, OutputHook, WarnHook};
 
 /// What `IO.warn` reports: a message, and where it points when it has a
@@ -34,7 +35,7 @@ pub enum Expansion {
     /// The call is no macro call, so it stays as written.
     NotAMacro,
     /// The call expands to this quoted code.
-    Expanded(u64),
+    Expanded(Stored),
     /// The compiler has not answered yet: it will, and the macro body then
     /// runs again with the answer in hand.
     Asked,
@@ -61,7 +62,7 @@ pub trait OutputSink {
     /// Answers a macro body's request to expand the macro call `ast` one step,
     /// standing in `context` (0 an expression, 1 a pattern, 2 a guard). Unless
     /// a sink says otherwise there is no compiler to ask.
-    fn expand(&self, _ast: u64, _context: i64) -> Expansion {
+    fn expand(&self, _ast: Stored, _context: i64) -> Expansion {
         Expansion::NoCompiler
     }
 
@@ -145,7 +146,12 @@ unsafe extern "C" fn stdout_warn_hook(
     STDOUT_OUTPUT.warn(&unsafe { warning_from_raw(message, message_len, file, file_len, line) });
 }
 
-unsafe extern "C" fn expand_hook(context: *const (), ast: u64, expansion_context: i64, answered_ast: *mut u64) -> u64 {
+unsafe extern "C" fn expand_hook(
+    context: *const (),
+    ast: Stored,
+    expansion_context: i64,
+    answered_ast: *mut Stored,
+) -> u64 {
     if context.is_null() {
         return Expansion::NO_COMPILER_CODE;
     }

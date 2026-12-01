@@ -918,7 +918,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         &self,
         owner: &QuotedSourceRoot,
         node: &QuotedAstNode,
-        tail: &[fz_runtime::any_value::AnyValueRef],
+        tail: &[fz_runtime::any_value::Stored],
     ) -> Result<ExpandedValue, FatalError> {
         let builder = owner.builder();
         builder

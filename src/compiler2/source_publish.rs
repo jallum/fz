@@ -7,7 +7,7 @@ use crate::fast_hash::HashMap;
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use crate::ast::{Attribute, SpecDecl, TypeExprBody, Var};
 use crate::diag::{Diagnostic, codes};
@@ -2112,7 +2112,7 @@ fn build_script_main(statements: &[StatementForm], span: Span) -> Result<Functio
         span: Some(span),
         ..QuotedSourceMetadata::default()
     };
-    let roots: Vec<AnyValueRef> = statements.iter().map(|statement| statement.source.root()).collect();
+    let roots: Vec<Stored> = statements.iter().map(|statement| statement.source.root()).collect();
     let body = match roots.as_slice() {
         [only] => *only,
         _ => builder.call("__block__", &meta, &roots)?,
@@ -2205,7 +2205,7 @@ fn module_info_pairs(
     builder: &super::source::QuotedSourceBuilder,
     callables: &[ModuleInterfaceCallable],
     keep: impl Fn(InterfaceCallableKind) -> bool,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     let pairs = callables
         .iter()
         .filter(|callable| keep(callable.kind))
@@ -2247,9 +2247,9 @@ fn def_clause(
     builder: &super::source::QuotedSourceBuilder,
     meta: &QuotedSourceMetadata,
     name: &str,
-    params: &[AnyValueRef],
-    body: AnyValueRef,
-) -> Result<AnyValueRef, QuotedSourceError> {
+    params: &[Stored],
+    body: Stored,
+) -> Result<Stored, QuotedSourceError> {
     let head = builder.call(name, meta, params)?;
     let do_kw = builder.keyword("do", body)?;
     let kw = builder.list(&[do_kw])?;
@@ -2259,11 +2259,11 @@ fn def_clause(
 fn module_info_case(
     builder: &super::source::QuotedSourceBuilder,
     meta: &QuotedSourceMetadata,
-    subject: AnyValueRef,
-    functions: AnyValueRef,
-    macros: AnyValueRef,
-    module: AnyValueRef,
-) -> Result<AnyValueRef, QuotedSourceError> {
+    subject: Stored,
+    functions: Stored,
+    macros: Stored,
+    module: Stored,
+) -> Result<Stored, QuotedSourceError> {
     let clauses = [
         module_info_match_clause(builder, meta, builder.atom("functions"), functions)?,
         module_info_match_clause(builder, meta, builder.atom("macros"), macros)?,
@@ -2278,9 +2278,9 @@ fn module_info_case(
 fn module_info_match_clause(
     builder: &super::source::QuotedSourceBuilder,
     meta: &QuotedSourceMetadata,
-    pattern: AnyValueRef,
-    body: AnyValueRef,
-) -> Result<AnyValueRef, QuotedSourceError> {
+    pattern: Stored,
+    body: Stored,
+) -> Result<Stored, QuotedSourceError> {
     let patterns = builder.list(&[pattern])?;
     builder.call("->", meta, &[patterns, body])
 }

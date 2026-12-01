@@ -44,7 +44,7 @@ pub(super) fn concat_operands(
     node: &QuotedAstNode,
     args: &[QuotedSourceCursor],
 ) -> Result<Option<ConcatOperands>, QuotedSourceError> {
-    let spelling = if node.head.root().tag() == ValueKind::ATOM {
+    let spelling = if node.head.root().value_kind() == ValueKind::ATOM {
         node.head.atom_name()?
     } else {
         match node.meta.meta_value(META_FROM_OPERATOR_KEY)? {
@@ -88,14 +88,14 @@ pub(super) fn refuse_concat_call(
     let Some(callee) = node.head.ast_node(sources)? else {
         return Ok(());
     };
-    if callee.head.root().tag() != ValueKind::ATOM || callee.head.atom_name()? != "." {
+    if callee.head.root().value_kind() != ValueKind::ATOM || callee.head.atom_name()? != "." {
         return Ok(());
     }
     let parts = callee.tail.list_items()?;
     let [_module, function] = parts.as_slice() else {
         return Ok(());
     };
-    let op = match (function.root().tag() == ValueKind::ATOM)
+    let op = match (function.root().value_kind() == ValueKind::ATOM)
         .then(|| function.atom_name())
         .transpose()?
         .as_deref()
@@ -167,7 +167,7 @@ fn push_binary_operand(
         push_binary_operand(&inner.left, false, call_span, sources, fields)?;
         return push_binary_operand(&inner.right, is_last, call_span, sources, fields);
     }
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Err(only_binaries_numbers_and_variables(operand, node_span, sources));
     }
     match node.head.atom_name()?.as_str() {
@@ -194,7 +194,7 @@ fn push_binary_literal(
     sources: &SourceMap,
     fields: &mut Vec<PatternField>,
 ) -> Result<(), QuotedSourceError> {
-    match operand.root().tag() {
+    match operand.root().value_kind() {
         ValueKind::BITSTRING | ValueKind::BINVIEW => {
             let literal = Spanned::new(Pattern::Binary(operand.raw_bytes()?), call_span);
             fields.push(binary_segment(literal));
@@ -266,7 +266,8 @@ fn literal_list_items(
     sources: &SourceMap,
 ) -> Result<Vec<Spanned<Pattern>>, QuotedSourceError> {
     let node = list.ast_node(sources)?;
-    let is_literal_list = node.is_none() && (list.root().is_empty_list() || list.root().tag() == ValueKind::LIST);
+    let is_literal_list =
+        node.is_none() && (list.root().is_empty_list() || list.root().value_kind() == ValueKind::LIST);
     let items = if is_literal_list {
         list.list_items()?
     } else {
@@ -274,7 +275,7 @@ fn literal_list_items(
     };
     let improper = match items.last() {
         Some(last) => last.ast_node(sources)?.is_some_and(|marker| {
-            marker.head.root().tag() == ValueKind::ATOM && marker.head.atom_name().is_ok_and(|name| name == "|")
+            marker.head.root().value_kind() == ValueKind::ATOM && marker.head.atom_name().is_ok_and(|name| name == "|")
         }),
         None => false,
     };
@@ -337,7 +338,7 @@ fn render_operand(operand: &QuotedSourceCursor, sources: &SourceMap) -> String {
 /// author wrote it inside the brackets.
 fn render_list_element(element: &QuotedSourceCursor, sources: &SourceMap) -> String {
     if let Ok(Some(marker)) = element.ast_node(sources)
-        && marker.head.root().tag() == ValueKind::ATOM
+        && marker.head.root().value_kind() == ValueKind::ATOM
         && marker.head.atom_name().is_ok_and(|name| name == "|")
         && let Ok(parts) = marker.tail.list_items()
     {
@@ -352,9 +353,9 @@ fn render_list_element(element: &QuotedSourceCursor, sources: &SourceMap) -> Str
 
 fn render_literal(operand: &QuotedSourceCursor, sources: &SourceMap) -> String {
     let root = operand.root();
-    match root.tag() {
+    match root.value_kind() {
         ValueKind::INT => operand.int_value().map(|value| value.to_string()),
-        ValueKind::FLOAT => root.load_float().map(|value| value.to_string()).map_err(Into::into),
+        ValueKind::FLOAT => operand.float_value().map(|value| value.to_string()),
         ValueKind::ATOM => operand.atom_name().map(|name| match name.as_str() {
             "nil" | "true" | "false" => name.to_string(),
             _ => format!(":{name}"),
@@ -362,7 +363,7 @@ fn render_literal(operand: &QuotedSourceCursor, sources: &SourceMap) -> String {
         ValueKind::BITSTRING | ValueKind::BINVIEW => operand
             .raw_bytes()
             .map(|bytes| format!("{:?}", String::from_utf8_lossy(&bytes))),
-        _ if root.is_empty_list() || root.tag() == ValueKind::LIST => operand.list_items().map(|items| {
+        _ if root.is_empty_list() || root.value_kind() == ValueKind::LIST => operand.list_items().map(|items| {
             let items = items
                 .iter()
                 .map(|item| render_list_element(item, sources))
