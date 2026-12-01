@@ -1681,9 +1681,12 @@ durable root slot, GC copies its boxed payload (`Tracer::forward_root`, a
 small `ScalarBox` heap object) and rewrites the root to the copy — copied, not
 followed. An atom or pid ref has no payload to copy: GC and deep copy leave it as it is,
 like `null`, and a measuring pass charges it nothing. Generated code packs and
-reads a pid ref inline (`immediate_ref_word`, `address_field`); a
-reference is boxed in place by compiled code (the `fz_box_opaque_for_any` row)
-and read through `fz_unbox_opaque`.
+reads a pid ref inline (`immediate_ref_word`, `address_field`). A reference
+crosses an extern as its word: a `ref` result is answered as the word with the
+constant reference kind in its destination's lane, and a `ref` parameter is the
+word of the binding's stored pair. Compiled code places no opaque box;
+the interpreter's `AnyValue::Opaque` is boxed by `fz_box_opaque_for_any` when it
+must become a heap value.
 
 Off-heap binaries and resources have their own atomic reference counts. A
 16-byte `BinRef` owns one edge to a `SharedBin`, and a binary view names its
