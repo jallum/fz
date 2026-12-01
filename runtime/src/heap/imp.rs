@@ -406,7 +406,6 @@ impl Heap {
     /// parks alone. The to-space block's own size, which is a guess and may be
     /// huge, never sets the next block's size. Allocation outside a collection
     /// never comes here: it climbs from the tip it holds (`bump`).
-    #[inline(always)]
     pub(super) fn bump_to_space(&mut self, size: usize) -> *mut u8 {
         debug_assert!(
             size >= 16 && size.is_multiple_of(16),
@@ -1057,7 +1056,6 @@ impl Heap {
         self.flat_map_bits(addr, Edit::skip(slot))
     }
 
-    #[inline(always)]
     fn flat_map_bits(&mut self, source: *const u8, edit: Edit) -> u64 {
         heap_object_word(self.write_flat_map(source, edit), ValueKind::MAP)
     }
@@ -1066,7 +1064,6 @@ impl Heap {
     /// `edit`. An edit that keeps the count copies the map whole; one that
     /// changes it copies each array around the slot. The entries kept were
     /// shared when they were first stored, so only a new entry is published.
-    #[inline(always)]
     fn write_flat_map(&mut self, source: *const u8, edit: Edit) -> *mut u8 {
         let count = unsafe { map_count(source) };
         let puts = usize::from(edit.puts.is_some());
@@ -1104,7 +1101,6 @@ impl Heap {
     }
 
     /// Publish what a new entry holds, and answer the entry as it is stored.
-    #[inline(always)]
     fn publish_entry(&mut self, key: AnyValue, value: AnyValue) -> StoredEntry {
         assert_ne!(key.kind(), ValueKind::NULL, "unpublished map key");
         self.publish_contained_parts(key.raw(), key.kind());
@@ -1532,7 +1528,6 @@ impl Heap {
 
     /// A field whose raw word and kind byte the caller has located. It is
     /// always inlined, as `read_struct_field_ref_at` is.
-    #[inline(always)]
     pub(super) fn read_field_slot_at(&self, obj: *mut u8, field_offset: u32, kind_offset: u32) -> AnyValue {
         unsafe {
             let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
@@ -1585,7 +1580,6 @@ impl Heap {
 
     /// Whether `object`, a heap object of this process, lies in a young block.
     /// A write in place goes only to a young object.
-    #[inline(always)]
     pub(crate) fn is_young(&self, object: *const u8) -> bool {
         debug_assert!(range().contains(object), "{object:p} is outside the heap range");
         Reservation::young_at(self.age_bias, object)
@@ -1659,7 +1653,6 @@ impl Heap {
     /// The field of `obj` whose raw word and kind byte the caller has located.
     /// It is always inlined: as a call of its own, the field reads behind
     /// `read_struct_field_ref` cost the distiller 1.5% more instructions.
-    #[inline(always)]
     pub(super) fn read_struct_field_ref_at(
         &self,
         obj: AnyValueRef,
