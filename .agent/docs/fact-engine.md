@@ -251,6 +251,13 @@ it added something, so every reader runs again. `World` holds each as a set
 that only grows (`NameableModules` is ordered by name); nothing removes an entry. `Raisable` is described in
 [exceptions](exceptions.md).
 
+An incoming executable input slot holds the union of its publishers’ source sets.
+A first contribution from a publisher can extend that union directly, even
+when its job finishes with an exact replacement. The store keeps the publisher’s
+own entry so that a later replacement or withdrawal can rebuild the union from
+the sources that still stand. The first publication of an empty set establishes
+a readable slot.
+
 ### Absence is bottom
 
 For a cumulative fact, absence and bottom are the same answer: the store
