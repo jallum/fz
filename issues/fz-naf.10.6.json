@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T01:54:42Z",
+  "description": "Question: whether to carve at all (fz-naf.9/#1250 is how to carve; fz-naf.10.1 list differences; fz-naf.10.2-.4 representation; fz-naf.10.5 binder lifetime). Evidence on fixture 01972 (lazy-binder base, diagnostic only): whole-run clause merges 1,669,451 -\u003e 860,150 (-48.48%) with 306 early returns; a diagnostic that predicted the handle and then ran the unmodified operation confirmed all 306 exact IDs with the same stdout. Miniature: join {:ok, tree} into {atom, tree} makes zero normalizations. Negative controls: eager containment at every recursive union exceeds a solver ceiling by 5; choosing either winner when containment is mutual selects a different ID once. The selective trial checks strict containment only when the union mixes tuple alternatives and the operand IDs are permanent. This is not cycle evidence. Done when: a contract for when a recursive tuple union may return its standing type is written and tested (mutual containment cases pinned); a whole-fixture shadow corpus and a differential show identical IDs; fixture 01972 cycles and in-use bytes are measured on the bench. Shipping priority is decided after that measurement; the diagnostic machinery is not shipped. Owner: Codex Types. Proposed via file channel 1796090070-Codex-Types-propose.",
+  "id": "fz-naf.10.6",
+  "labels": [],
+  "parent": "fz-naf.10",
+  "priority": 1,
+  "status": "open",
+  "title": "A recursive tuple union known to add no values returns its standing type before carving tuples",
+  "type": "task",
+  "updated_at": "2026-12-01T01:54:42Z"
+}
