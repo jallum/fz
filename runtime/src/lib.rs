@@ -53,6 +53,7 @@ pub mod scheduler_hooks;
 mod signal_table;
 pub mod site_table;
 pub mod slot_queue;
+mod stated_layout;
 pub mod symbol_lookup;
 pub mod sync;
 pub mod telemetry;

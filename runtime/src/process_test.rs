@@ -570,3 +570,32 @@ impl Process {
         *collected.stats()
     }
 }
+
+/// Intent: a process that ends while storage made for it still waits, one
+/// gift in its in-queue and one message in its mailbox, gives every block back
+/// to the pool. The gift and the message each own their block, so nothing
+/// about the order the process's members are dropped in decides it.
+#[test]
+fn a_dropped_process_gives_back_a_queued_gift_and_an_unread_message() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut sender = Process::new(schemas.clone());
+    let pooled_before = crate::heap::pool_outstanding_blocks();
+    {
+        let mut process = Process::new(schemas);
+        let queued = int_list(&mut sender.heap, 7);
+        let (segment, queued) = crate::sched::gift_copy_one(&mut sender.heap, Stored::of_ref(queued));
+        process.delivery.borrow_mut().push_gift(crate::sched::Gift {
+            segment,
+            payload: crate::sched::GiftPayload::Message(queued),
+        });
+        let unread = int_list(&mut sender.heap, 8);
+        let (segment, unread) = crate::sched::gift_copy_one(&mut sender.heap, Stored::of_ref(unread));
+        process.mailbox.push(unread, segment);
+        int_list(&mut process.heap, 9);
+        assert!(
+            crate::heap::pool_outstanding_blocks() >= pooled_before + 2,
+            "the gift and the message each hold a block of their own"
+        );
+    }
+    assert_eq!(crate::heap::pool_outstanding_blocks(), pooled_before);
+}
