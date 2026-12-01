@@ -3999,8 +3999,42 @@ fn replacing_a_root_call_withdraws_its_fault_proof_and_restoring_it_proves_it_ag
 
 #[test]
 fn a_map_warning_follows_the_settled_argument_on_fresh_and_retained_builds() {
+    compare_map_read_after_edits("", "value = W.{function}(hd(System.argv()))", true, 0);
+}
+
+#[test]
+fn editing_a_recursive_map_capture_replaces_its_old_return_evidence() {
+    compare_map_read_after_edits("def map([h | t], f), do: [f.(h) | map(t, f)]", TWO_MAP_CALLS, true, 1);
+}
+
+#[test]
+fn editing_a_capture_carried_through_mutual_recursion_replaces_its_old_return_evidence() {
+    compare_map_read_after_edits(
+        "def map([h | t], f), do: [f.(h) | step(t, f)]\ndef step(xs, f), do: map(xs, f)",
+        TWO_MAP_CALLS,
+        true,
+        2,
+    );
+}
+
+const TWO_MAP_CALLS: &str =
+    "[_first, _] = W.map(System.argv(), &W.pick/1)\n[value, _] = W.map(System.argv(), &W.{function}/1)";
+
+#[test]
+fn another_caller_can_still_supply_the_recursive_row_an_edit_removes() {
+    compare_map_read_after_edits(
+        "def map([h | t], f), do: [f.(h) | map(t, f)]\ndef other(xs) do\nmap(xs, &W.pick/1)\nmap(xs, &W.opaque/1)\nend",
+        "[_first, _] = W.other(System.argv())\n[value, _] = W.map(System.argv(), &W.{function}/1)",
+        false,
+        0,
+    );
+}
+
+fn compare_map_read_after_edits(recursion: &str, bind_value: &str, pick_is_precise: bool, expected_resets: usize) {
     const HELPERS: &str = r#"
 defmodule W do
+  def map([], _f), do: []
+  {recursion}
   def pick(x), do: if(x == "ab", do: %{a: 1}, else: 7)
   def opaque(_x) do
     send(self(), %{a: 1})
@@ -4009,15 +4043,28 @@ defmodule W do
   def read(x), do: x.a
 end
 "#;
-    fn setup() -> (Compiler2<ConfiguredTelemetry>, Capture, RootId) {
+    fn setup(
+        recursion: &str,
+    ) -> (
+        Compiler2<ConfiguredTelemetry>,
+        Capture,
+        RootId,
+        std::rc::Rc<std::cell::Cell<usize>>,
+    ) {
         let tel = ConfiguredTelemetry::new();
         let capture = Capture::new();
         capture.install(&tel, &["fz", "diag"]);
+        let resets = std::rc::Rc::new(std::cell::Cell::new(0));
+        let observed = resets.clone();
+        tel.attach_raw_event2::<World, super::super::JobCompletion, _>(
+            &["fz", "compiler2", "work_graph", "applied"],
+            move |_, _, _, _, completion| observed.set(observed.get() + completion.recursive_returns_reset),
+        );
         let mut compiler = Compiler2::new(tel);
         compiler.set_program_args(fz_runtime::exec_ctx::Argv::new(vec![b"ab".to_vec(), b"cd".to_vec()]));
         compiler.submit_code(CodeSubmission {
             name: Some("helpers.fz".into()),
-            text: HELPERS.into(),
+            text: HELPERS.replace("{recursion}", recursion),
         });
         let root = compiler.submit_root(RootSubmission {
             module_name: None,
@@ -4025,27 +4072,59 @@ end
             arity: 0,
             need: ExecutableNeed::Value,
         });
-        (compiler, capture, root)
+        (compiler, capture, root, resets)
     }
-    let mut retained = setup();
-    for (function, warns) in [("opaque", false), ("pick", true), ("pick", true), ("opaque", false)] {
-        let mut fresh = setup();
-        for (label, (compiler, capture, root)) in [("fresh", &mut fresh), ("retained", &mut retained)] {
+    let mut retained = setup(recursion);
+    for (function, warns, narrows) in [
+        ("opaque", false, false),
+        ("pick", true, true),
+        ("pick", true, false),
+        ("opaque", false, false),
+    ] {
+        let mut fresh = setup(recursion);
+        let mut read_inputs = Vec::new();
+        for (label, (compiler, capture, root, resets)) in [("fresh", &mut fresh), ("retained", &mut retained)] {
             capture.clear();
+            resets.set(0);
             compiler.submit_code(CodeSubmission {
                 name: Some("caller.fz".into()),
-                text: format!("def main(), do: W.read(W.{function}(hd(System.argv())))\n"),
+                text: format!(
+                    "def main() do\n{}\nW.read(value)\nend\n",
+                    bind_value.replace("{function}", function)
+                ),
             });
-            assert_eq!(compiler.run_root_interp(*root), Ok(1));
+            assert_eq!(compiler.run_root_interp(*root), Ok(1), "{label} {function}");
+            assert_eq!(
+                resets.get(),
+                if label == "retained" && narrows {
+                    expected_resets
+                } else {
+                    0
+                },
+                "{label} {function}: only narrowing external support restarts a cycle"
+            );
+            let program = compiler.retained_backend_program(*root);
+            let world = compiler.world();
+            let read = program
+                .executables()
+                .iter()
+                .map(|executable| &executable.key.activation)
+                .find(|key| world.function_ref(key.function).display_name() == "read")
+                .expect("the program calls W.read/1");
+            read_inputs.push(world.types().display(&read.input(world.types(), 0)));
             let warnings = capture.find(&["fz", "diag", "warning"]);
             assert_eq!(
                 warnings
                     .iter()
                     .filter(|event| diagnostic_code(event) == "type/maybe-not-a-map")
                     .count(),
-                usize::from(warns),
+                usize::from(warns && pick_is_precise),
                 "{label}: read receives the settled result of {function}"
             );
         }
+        assert_eq!(
+            read_inputs[0], read_inputs[1],
+            "fresh and retained read/1 inputs for {function}"
+        );
     }
 }

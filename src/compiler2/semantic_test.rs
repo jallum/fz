@@ -682,9 +682,19 @@ mod tests {
         };
         let mut map = CallSiteMap::new();
 
-        assert!(map.define(world.types_mut(), key.clone(), CallSiteResolution::Resolved(ready)));
+        assert!(map.define(
+            world.types_mut(),
+            false,
+            key.clone(),
+            CallSiteResolution::Resolved(ready)
+        ));
         assert!(
-            !map.define(world.types_mut(), key.clone(), CallSiteResolution::Resolved(pending)),
+            !map.define(
+                world.types_mut(),
+                false,
+                key.clone(),
+                CallSiteResolution::Resolved(pending)
+            ),
             "a pending later snapshot must not erase concrete return evidence"
         );
         let stored = map.resolved(&key).expect("joined callsite summary");
@@ -692,7 +702,7 @@ mod tests {
         assert_eq!(stored.targets[0].return_ty, Some(int));
 
         assert!(
-            !map.define(world.types_mut(), key.clone(), CallSiteResolution::Unresolved),
+            !map.define(world.types_mut(), false, key.clone(), CallSiteResolution::Unresolved),
             "an unresolved re-emission is the lattice bottom: it moves nothing"
         );
         assert_eq!(
@@ -735,11 +745,13 @@ mod tests {
 
         assert!(map.define(
             world.types_mut(),
+            false,
             key.clone(),
             CallSiteResolution::Resolved(summary_for(int_activation.clone(), int))
         ));
         assert!(map.define(
             world.types_mut(),
+            false,
             key.clone(),
             CallSiteResolution::Resolved(summary_for(float_activation.clone(), float))
         ));
@@ -804,7 +816,12 @@ mod tests {
         };
         let mut map = CallSiteMap::new();
 
-        assert!(map.define(world.types_mut(), key.clone(), CallSiteResolution::Resolved(summary)));
+        assert!(map.define(
+            world.types_mut(),
+            false,
+            key.clone(),
+            CallSiteResolution::Resolved(summary)
+        ));
 
         let stored = map.resolved(&key).expect("stored callsite summary");
         assert_eq!(stored.targets.len(), 2);
@@ -862,11 +879,17 @@ mod tests {
 
         assert!(map.define(
             world.types_mut(),
+            false,
             key.clone(),
             CallSiteResolution::Resolved(summary(joined))
         ));
         assert!(
-            !map.define(world.types_mut(), key, CallSiteResolution::Resolved(summary(rejoined))),
+            !map.define(
+                world.types_mut(),
+                false,
+                key,
+                CallSiteResolution::Resolved(summary(rejoined))
+            ),
             "equivalent joined callsite evidence should not churn the semantic fact"
         );
     }
