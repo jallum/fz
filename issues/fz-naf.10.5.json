@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-01T01:38:22Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-naf.10",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A recursive operation reserves its binder name and interns a type variable only when it recurs",
   "type": "task",
-  "updated_at": "2026-12-01T01:38:22Z"
+  "updated_at": "2026-12-01T01:38:37Z"
 }
