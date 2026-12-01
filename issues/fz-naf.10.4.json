@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.3"
+  ],
   "blocks": [],
   "created": "2026-12-01T00:37:07Z",
   "description": "After clause identity. Done when: each structural alternative set has an immutable identity; DNF union, intersection and difference run on those identities; repeated tagged witnesses are pinned for each affected axis; operator and proof scopes are preserved and cycles recorded (provisional recursive answers are not cached across proofs); cycles, in-use bytes and differential semantics measured. Before closing the epic, record any other structural signature families still to migrate (Codex Types to report them by kind=finding or kind=propose; do not leave them in comments). Owner: Codex Types.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Structural alternative sets have an immutable identity and DNF algebra runs on it",
   "type": "task",
-  "updated_at": "2026-12-01T00:37:07Z"
+  "updated_at": "2026-12-01T00:37:10Z"
 }
