@@ -1012,10 +1012,12 @@ has to stop where it started.
 - **Questions.** `Descr::is_empty`, `is_subtype` and `is_disjoint` keep one
   table of questions (`Recursion::questions`) once any recursive type exists
   and only for descriptors whose children reach one (`TyAttrs::recursive`).
-  An entry is `Open` while its question is being decided: arriving back at it
+  A borrowed structural key looks up a root-local slot. A miss stores the key
+  once. Closing uses the slot directly. An entry is `Open` while its question
+  is being decided: arriving back at it
   assumes it holds, and records how far out the walk reached. When a question
   closes it becomes `Decided` unless its walk arrived back at a question
-  opened outside it; a question that leaned on an outer assumption is removed,
+  opened outside it. The answer of a question that leaned on an outer assumption expires
   because its answer is only true while that assumption stands. A `Decided`
   entry answers the same question for the rest of the root question, and the
   table is emptied when the root question closes, so no answer outlives it.

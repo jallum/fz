@@ -731,18 +731,18 @@ fn a_solved_list_type_is_what_the_constructors_build_from_it() {
     assert_eq!(non_empty_rebuilt, non_empty);
 }
 
-fn question(t: &mut Types, ty: Ty) -> Question {
-    Question::Empty(t.descr(&ty).clone())
+fn question(t: &Types, ty: Ty) -> Question<&Descr> {
+    Question::Empty(t.descr(&ty))
 }
 
 /// Ask a deciding closure's question and count how often it was really decided.
 fn decided<'a>(
     recursion: &'a Recursion,
-    question: &'a Question,
+    question: &'a Question<&Descr>,
     decisions: &'a std::cell::Cell<u32>,
     walk: impl FnOnce() -> bool + 'a,
 ) -> bool {
-    recursion.assume(question.clone(), || {
+    recursion.assume(*question, || {
         decisions.set(decisions.get() + 1);
         walk()
     })
@@ -752,7 +752,7 @@ fn decided<'a>(
 fn a_question_that_leaned_on_no_open_question_is_decided_once_per_root() {
     let mut t = Types::new();
     let (int, str_t) = (t.int(), t.str_t());
-    let (outer, inner) = (question(&mut t, int), question(&mut t, str_t));
+    let (outer, inner) = (question(&t, int), question(&t, str_t));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
     recursion.assume(outer, || {
@@ -770,14 +770,20 @@ fn a_question_that_leaned_on_no_open_question_is_decided_once_per_root() {
 fn a_question_that_leaned_on_an_open_question_is_decided_again_when_asked_again() {
     let mut t = Types::new();
     let (int, str_t) = (t.int(), t.str_t());
-    let (outer, inner) = (question(&mut t, int), question(&mut t, str_t));
+    let (outer, inner) = (question(&t, int), question(&t, str_t));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
-    recursion.assume(outer.clone(), || {
+    let copies = KEY_COPIES.get();
+    recursion.assume(outer, || {
         let leaning = decided(&recursion, &inner, &decisions, || {
-            recursion.assume(outer.clone(), || unreachable!())
+            recursion.assume(outer, || unreachable!())
         });
         assert!(leaning, "arriving back at an open question assumes it holds");
+        assert_eq!(
+            recursion.questions.borrow().keys.len(),
+            2,
+            "the inner key stays named after its dependent answer expires"
+        );
         let standing = decided(&recursion, &inner, &decisions, || false);
         assert!(
             !standing,
@@ -785,6 +791,11 @@ fn a_question_that_leaned_on_an_open_question_is_decided_again_when_asked_again(
         );
         false
     });
+    assert_eq!(
+        KEY_COPIES.get() - copies,
+        2,
+        "only the two distinct keys needed an owned copy"
+    );
     assert_eq!(decisions.get(), 2);
 }
 
@@ -792,13 +803,13 @@ fn a_question_that_leaned_on_an_open_question_is_decided_again_when_asked_again(
 fn a_question_two_levels_inside_the_one_it_leaned_on_is_not_kept_either() {
     let mut t = Types::new();
     let (int, str_t, nil) = (t.int(), t.str_t(), t.nil());
-    let (root, middle, deep) = (question(&mut t, int), question(&mut t, str_t), question(&mut t, nil));
+    let (root, middle, deep) = (question(&t, int), question(&t, str_t), question(&t, nil));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
-    recursion.assume(root.clone(), || {
+    recursion.assume(root, || {
         decided(&recursion, &middle, &decisions, || {
             decided(&recursion, &deep, &decisions, || {
-                recursion.assume(root.clone(), || unreachable!())
+                recursion.assume(root, || unreachable!())
             })
         });
         let again = decided(&recursion, &middle, &decisions, || false);
