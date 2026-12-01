@@ -247,12 +247,8 @@ pub(crate) trait QuotedExpansionCtx {
     /// What a name that stands for a value of the scope itself, as `__ENV__`
     /// does, expands to where `scope` stands, or `None` when this expansion
     /// binds no such name.
-    fn environment_splice(
-        &mut self,
-        _name: &str,
-        _scope: ScopeSnapshot,
-    ) -> Result<Option<QuotedSourceRoot>, fz_engine::FatalError> {
-        Ok(None)
+    fn environment_splice(&mut self, _name: &str, _scope: ScopeSnapshot) -> Option<QuotedSourceRoot> {
+        None
     }
 
     /// Moves `scope` forward by an `alias`, `import` or `require` written in a
@@ -382,7 +378,7 @@ pub(crate) trait QuotedExpansionCtx {
                 {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
-                if let Some(snippet) = self.environment_splice(&name, scope)? {
+                if let Some(snippet) = self.environment_splice(&name, scope) {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
             }
@@ -529,12 +525,7 @@ pub(crate) trait QuotedExpansionCtx {
         if head == node.head.root() && tail == node.tail.root() {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
-        let rebuilt = owner
-            .builder()
-            .tuple(&[head, node.meta.root(), tail])
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("quoted AST rebuild failed: {error}"))
-            })?;
+        let rebuilt = owner.builder().tuple(&[head, node.meta.root(), tail]);
         Ok(ExpandedValue::Complete(rebuilt))
     }
 
@@ -671,14 +662,8 @@ pub(crate) trait QuotedExpansionCtx {
                 return Ok(Some(ExpandedValue::Complete(cursor.root())));
             }
             let builder = owner.builder();
-            let tail = builder.list(&expanded).map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("quoted definition rebuild failed: {error}"))
-            })?;
-            let rebuilt = builder
-                .tuple(&[node.head.root(), node.meta.root(), tail])
-                .map_err(|error| {
-                    emit_internal_surface_error(self.telemetry(), format!("quoted definition rebuild failed: {error}"))
-                })?;
+            let tail = builder.list(&expanded);
+            let rebuilt = builder.tuple(&[node.head.root(), node.meta.root(), tail]);
             return Ok(Some(ExpandedValue::Complete(rebuilt)));
         }
         let symbol = self.local_call_symbol(node, scope, &head, arity)?;
@@ -839,16 +824,10 @@ pub(crate) trait QuotedExpansionCtx {
         let world = self.world();
         let module = world.function_module(function);
         let module_atom = world.module_atom_value(&builder, module);
-        let remote = builder
-            .meta(&QuotedSourceMetadata::default())
-            .and_then(|meta| {
-                let target = builder.list(&[module_atom, builder.atom(&name)])?;
-                builder.tuple(&[builder.atom("."), meta, target])
-            })
-            .and_then(|dot| builder.tuple(&[dot, node.meta.root(), node.tail.root()]))
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("remote call rebuild failed: {error}"))
-            })?;
+        let meta = builder.meta(&QuotedSourceMetadata::default());
+        let target = builder.list(&[module_atom, builder.atom(&name)]);
+        let dot = builder.tuple(&[builder.atom("."), meta, target]);
+        let remote = builder.tuple(&[dot, node.meta.root(), node.tail.root()]);
         let remote = owner.subroot(remote);
         let source_map = self.world().source_map();
         let remote_node = remote
@@ -938,15 +917,9 @@ pub(crate) trait QuotedExpansionCtx {
             let Some(module_atom) = self.rebound_alias(owner, &module, &module_node, scope)? else {
                 return Ok(None);
             };
-            let dot_tail = builder
-                .list(&[module_atom, function.root()])
-                .map_err(|e| read_failed(self.telemetry(), e))?;
-            let dot_head = builder
-                .tuple(&[dot.head.root(), dot.meta.root(), dot_tail])
-                .map_err(|e| read_failed(self.telemetry(), e))?;
-            builder
-                .tuple(&[dot_head, target_node.meta.root(), target_node.tail.root()])
-                .map_err(|e| read_failed(self.telemetry(), e))?
+            let dot_tail = builder.list(&[module_atom, function.root()]);
+            let dot_head = builder.tuple(&[dot.head.root(), dot.meta.root(), dot_tail]);
+            builder.tuple(&[dot_head, target_node.meta.root(), target_node.tail.root()])
         } else {
             if target_node.head.root().value_kind() != ValueKind::ATOM || is_list_like(&target_node.tail) {
                 return Ok(None);
@@ -982,36 +955,20 @@ pub(crate) trait QuotedExpansionCtx {
             let module = world.function_module(function);
             let module_atom = world.module_atom_value(&builder, module);
             let span = target_node.span.unwrap_or(Span::DUMMY);
-            let meta = builder
-                .meta(&QuotedSourceMetadata {
-                    no_parens: true,
-                    span: Some(span),
-                    ..QuotedSourceMetadata::default()
-                })
-                .map_err(|e| read_failed(self.telemetry(), e))?;
-            let dot_tail = builder
-                .list(&[module_atom, builder.atom(&name)])
-                .map_err(|e| read_failed(self.telemetry(), e))?;
-            let dot_head = builder
-                .tuple(&[builder.atom("."), target_node.meta.root(), dot_tail])
-                .map_err(|e| read_failed(self.telemetry(), e))?;
-            let empty = builder.list(&[]).map_err(|e| read_failed(self.telemetry(), e))?;
-            builder
-                .tuple(&[dot_head, meta, empty])
-                .map_err(|e| read_failed(self.telemetry(), e))?
+            let meta = builder.meta(&QuotedSourceMetadata {
+                no_parens: true,
+                span: Some(span),
+                ..QuotedSourceMetadata::default()
+            });
+            let dot_tail = builder.list(&[module_atom, builder.atom(&name)]);
+            let dot_head = builder.tuple(&[builder.atom("."), target_node.meta.root(), dot_tail]);
+            let empty = builder.list(&[]);
+            builder.tuple(&[dot_head, meta, empty])
         };
-        let slash_tail = builder
-            .list(&[new_target, capture_arity.root()])
-            .map_err(|e| read_failed(self.telemetry(), e))?;
-        let new_slash = builder
-            .tuple(&[slash.head.root(), slash.meta.root(), slash_tail])
-            .map_err(|e| read_failed(self.telemetry(), e))?;
-        let tail = builder
-            .list(&[new_slash])
-            .map_err(|e| read_failed(self.telemetry(), e))?;
-        let rebuilt = builder
-            .tuple(&[node.head.root(), node.meta.root(), tail])
-            .map_err(|e| read_failed(self.telemetry(), e))?;
+        let slash_tail = builder.list(&[new_target, capture_arity.root()]);
+        let new_slash = builder.tuple(&[slash.head.root(), slash.meta.root(), slash_tail]);
+        let tail = builder.list(&[new_slash]);
+        let rebuilt = builder.tuple(&[node.head.root(), node.meta.root(), tail]);
         Ok(Some(ExpandedValue::Complete(rebuilt)))
     }
 
@@ -1060,7 +1017,7 @@ pub(crate) trait QuotedExpansionCtx {
         let statements = self.call_args(&node.tail)?;
         match self.walk_body_statements(owner, &statements, scope, depth)? {
             BodyWalk::Blocked(effects) => Ok(ExpandedValue::Blocked(effects)),
-            BodyWalk::Done { expanded, .. } => self.rebuild_call(owner, cursor, node, &statements, &expanded),
+            BodyWalk::Done { expanded, .. } => Ok(self.rebuild_call(owner, cursor, node, &statements, &expanded)),
         }
     }
 
@@ -1141,7 +1098,7 @@ pub(crate) trait QuotedExpansionCtx {
             BodyWalk::Done { expanded, scope } => (expanded, scope),
         };
         let value = match block {
-            Some(node) => self.rebuild_call(&result, &result.cursor(), &node, &statements, &expanded)?,
+            Some(node) => self.rebuild_call(&result, &result.cursor(), &node, &statements, &expanded),
             None => ExpandedValue::Complete(expanded[0]),
         };
         *self.scope_handoff() = ScopeHandoff {
@@ -1228,7 +1185,7 @@ pub(crate) trait QuotedExpansionCtx {
             ExpandedValue::Complete(value) => value,
             blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
         };
-        self.rebuild_call(owner, cursor, node, args, &[left, right])
+        Ok(self.rebuild_call(owner, cursor, node, args, &[left, right]))
     }
 
     /// `cond`'s clauses, and `receive`'s `after` clause, test an expression
@@ -1275,12 +1232,7 @@ pub(crate) trait QuotedExpansionCtx {
                     ExpandedValue::Complete(value) => value,
                     blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
                 };
-                builder.tuple(&[pair[0].root(), clauses]).map_err(|error| {
-                    emit_internal_surface_error(
-                        self.telemetry(),
-                        format!("quoted clause section rebuild failed: {error}"),
-                    )
-                })?
+                builder.tuple(&[pair[0].root(), clauses])
             } else {
                 match self.expand_cursor(owner, entry, scope, depth)? {
                     ExpandedValue::Complete(value) => value,
@@ -1296,13 +1248,8 @@ pub(crate) trait QuotedExpansionCtx {
         {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
-        let keywords_root = builder.list(&expanded).map_err(|error| {
-            emit_internal_surface_error(
-                self.telemetry(),
-                format!("quoted clause section rebuild failed: {error}"),
-            )
-        })?;
-        self.rebuild_call(owner, cursor, node, std::slice::from_ref(keywords), &[keywords_root])
+        let keywords_root = builder.list(&expanded);
+        Ok(self.rebuild_call(owner, cursor, node, std::slice::from_ref(keywords), &[keywords_root]))
     }
 
     /// Each `test -> body` clause of `clauses`, with `test` an expression.
@@ -1357,7 +1304,7 @@ pub(crate) trait QuotedExpansionCtx {
                     blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
                 }
             }
-            match self.rebuild_call(owner, item, &arrow, &sides, &expanded_sides)? {
+            match self.rebuild_call(owner, item, &arrow, &sides, &expanded_sides) {
                 ExpandedValue::Complete(value) => expanded.push(value),
                 blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
             }
@@ -1365,13 +1312,7 @@ pub(crate) trait QuotedExpansionCtx {
         if expanded.iter().copied().eq(items.iter().map(QuotedSourceCursor::root)) {
             return Ok(ExpandedValue::Complete(clauses.root()));
         }
-        owner
-            .builder()
-            .list(&expanded)
-            .map(ExpandedValue::Complete)
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("quoted clause rebuild failed: {error}"))
-            })
+        Ok(ExpandedValue::Complete(owner.builder().list(&expanded)))
     }
 
     /// A `quote` is data except for its `unquote`s, each of which holds code
@@ -1535,12 +1476,7 @@ pub(crate) trait QuotedExpansionCtx {
             if !annotated {
                 return Ok(ExpandedValue::Complete(cursor.root()));
             }
-            return builder
-                .tuple(&[node.head.root(), meta, tail])
-                .map(ExpandedValue::Complete)
-                .map_err(|error| {
-                    emit_internal_surface_error(self.telemetry(), format!("quoted call rebuild failed: {error}"))
-                });
+            return Ok(ExpandedValue::Complete(builder.tuple(&[node.head.root(), meta, tail])));
         }
         let args = self.call_args(&node.tail)?;
         let unquote = site.unquotes_here() && matches!(head_name.as_deref(), Some("unquote" | "unquote_splicing"));
@@ -1579,13 +1515,8 @@ pub(crate) trait QuotedExpansionCtx {
         if unchanged {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
-        builder
-            .list(&expanded)
-            .and_then(|args| builder.tuple(&[head, meta, args]))
-            .map(ExpandedValue::Complete)
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("quoted call rebuild failed: {error}"))
-            })
+        let args = builder.list(&expanded);
+        Ok(ExpandedValue::Complete(builder.tuple(&[head, meta, args])))
     }
 
     /// The quoted code that is not a call: a list of it, or a pair.
@@ -1619,9 +1550,7 @@ pub(crate) trait QuotedExpansionCtx {
         } else {
             builder.tuple(&expanded)
         };
-        rebuilt.map(ExpandedValue::Complete).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("quoted code rebuild failed: {error}"))
-        })
+        Ok(ExpandedValue::Complete(rebuilt))
     }
 
     fn rebuild_call(
@@ -1631,18 +1560,13 @@ pub(crate) trait QuotedExpansionCtx {
         node: &QuotedAstNode,
         args: &[QuotedSourceCursor],
         expanded: &[Stored],
-    ) -> Result<ExpandedValue, fz_engine::FatalError> {
+    ) -> ExpandedValue {
         if expanded.iter().copied().eq(args.iter().map(QuotedSourceCursor::root)) {
-            return Ok(ExpandedValue::Complete(cursor.root()));
+            return ExpandedValue::Complete(cursor.root());
         }
         let builder = owner.builder();
-        builder
-            .list(expanded)
-            .and_then(|tail| builder.tuple(&[node.head.root(), node.meta.root(), tail]))
-            .map(ExpandedValue::Complete)
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("quoted call rebuild failed: {error}"))
-            })
+        let tail = builder.list(expanded);
+        ExpandedValue::Complete(builder.tuple(&[node.head.root(), node.meta.root(), tail]))
     }
 
     /// `left when guard`: everything before the last argument is a pattern or
@@ -1668,7 +1592,7 @@ pub(crate) trait QuotedExpansionCtx {
             ExpandedValue::Complete(value) => expanded.push(value),
             ExpandedValue::Blocked(effects) => return Ok(ExpandedValue::Blocked(effects)),
         }
-        self.rebuild_call(owner, cursor, node, args, &expanded)
+        Ok(self.rebuild_call(owner, cursor, node, args, &expanded))
     }
 
     /// The macro a qualified call `Module.name(args)` names, when it names one:
@@ -1971,10 +1895,7 @@ pub(crate) trait QuotedExpansionCtx {
         let builder = owner.builder();
         let caller = self
             .world()
-            .project_env_value(&builder, caller_scope, context, &call_site)
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry(), format!("__ENV__ projection failed: {error}"))
-            })?;
+            .project_env_value(&builder, caller_scope, context, &call_site);
         let arg_roots = args.iter().map(QuotedSourceCursor::root).collect::<Vec<_>>();
         let visited_before = self.expansions_visited();
         let mut answers = Vec::new();
@@ -2106,9 +2027,7 @@ pub(crate) trait QuotedExpansionCtx {
         if !changed {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
-        let root = owner.builder().list(&expanded).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("quoted list rebuild failed: {error}"))
-        })?;
+        let root = owner.builder().list(&expanded);
         Ok(ExpandedValue::Complete(root))
     }
 
@@ -2139,9 +2058,7 @@ pub(crate) trait QuotedExpansionCtx {
         if !changed {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
-        let root = owner.builder().tuple(&expanded).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("quoted tuple rebuild failed: {error}"))
-        })?;
+        let root = owner.builder().tuple(&expanded);
         Ok(ExpandedValue::Complete(root))
     }
 
@@ -2172,9 +2089,7 @@ pub(crate) trait QuotedExpansionCtx {
         if !changed {
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
-        let root = owner.builder().map(&expanded).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("quoted map rebuild failed: {error}"))
-        })?;
+        let root = owner.builder().map(&expanded);
         Ok(ExpandedValue::Complete(root))
     }
 }
@@ -2223,30 +2138,30 @@ fn stamp_expansion_counter(
             let meta = builder.meta_put(
                 &node.meta,
                 super::source::META_COUNTER_KEY,
-                builder.var_counter(&claim.counter)?,
+                builder.var_counter(&claim.counter),
             )?;
-            return builder.tuple(&[node.head.root(), meta, node.tail.root()]);
+            return Ok(builder.tuple(&[node.head.root(), meta, node.tail.root()]));
         }
         let head = stamp_expansion_counter(owner, &node.head, claim, sources)?;
         let tail = stamp_expansion_counter(owner, &node.tail, claim, sources)?;
         if head == node.head.root() && tail == node.tail.root() {
             return Ok(cursor.root());
         }
-        return owner.builder().tuple(&[head, node.meta.root(), tail]);
+        return Ok(owner.builder().tuple(&[head, node.meta.root(), tail]));
     }
     match cursor.root().value_kind() {
         ValueKind::LIST => match changed_elements(
             || Ok(cursor.list_iter()),
             |item| stamp_expansion_counter(owner, item, claim, sources),
         )? {
-            Some(out) => owner.builder().list(&out),
+            Some(out) => Ok(owner.builder().list(&out)),
             None => Ok(cursor.root()),
         },
         ValueKind::STRUCT => match changed_elements(
             || cursor.tuple_iter(),
             |item| stamp_expansion_counter(owner, item, claim, sources),
         )? {
-            Some(out) => owner.builder().tuple(&out),
+            Some(out) => Ok(owner.builder().tuple(&out)),
             None => Ok(cursor.root()),
         },
         ValueKind::MAP => {
@@ -2260,7 +2175,7 @@ fn stamp_expansion_counter(
                 out.push((key_root, value_root));
             }
             if changed {
-                owner.builder().map(&out)
+                Ok(owner.builder().map(&out))
             } else {
                 Ok(cursor.root())
             }
@@ -2333,12 +2248,9 @@ fn stamp_span_fallback(
         if is_quote_call(&node)? {
             if node.span.is_none() {
                 let builder = owner.builder();
-                let meta = builder.meta_put(
-                    &node.meta,
-                    super::source::META_SPAN_KEY,
-                    builder.span(&macro_call_span)?,
-                )?;
-                return builder.tuple(&[node.head.root(), meta, node.tail.root()]);
+                let meta =
+                    builder.meta_put(&node.meta, super::source::META_SPAN_KEY, builder.span(&macro_call_span))?;
+                return Ok(builder.tuple(&[node.head.root(), meta, node.tail.root()]));
             }
             return Ok(cursor.root());
         }
@@ -2346,31 +2258,27 @@ fn stamp_span_fallback(
         let tail = stamp_span_fallback(owner, &node.tail, macro_call_span, sources)?;
         if node.span.is_none() {
             let builder = owner.builder();
-            let meta = builder.meta_put(
-                &node.meta,
-                super::source::META_SPAN_KEY,
-                builder.span(&macro_call_span)?,
-            )?;
-            return builder.tuple(&[head, meta, tail]);
+            let meta = builder.meta_put(&node.meta, super::source::META_SPAN_KEY, builder.span(&macro_call_span))?;
+            return Ok(builder.tuple(&[head, meta, tail]));
         }
         if head == node.head.root() && tail == node.tail.root() {
             return Ok(cursor.root());
         }
-        return owner.builder().tuple(&[head, node.meta.root(), tail]);
+        return Ok(owner.builder().tuple(&[head, node.meta.root(), tail]));
     }
     match cursor.root().value_kind() {
         ValueKind::LIST => match changed_elements(
             || Ok(cursor.list_iter()),
             |item| stamp_span_fallback(owner, item, macro_call_span, sources),
         )? {
-            Some(out) => owner.builder().list(&out),
+            Some(out) => Ok(owner.builder().list(&out)),
             None => Ok(cursor.root()),
         },
         ValueKind::STRUCT => match changed_elements(
             || cursor.tuple_iter(),
             |item| stamp_span_fallback(owner, item, macro_call_span, sources),
         )? {
-            Some(out) => owner.builder().tuple(&out),
+            Some(out) => Ok(owner.builder().tuple(&out)),
             None => Ok(cursor.root()),
         },
         ValueKind::MAP => {
@@ -2384,7 +2292,7 @@ fn stamp_span_fallback(
                 out.push((key_root, value_root));
             }
             if changed {
-                owner.builder().map(&out)
+                Ok(owner.builder().map(&out))
             } else {
                 Ok(cursor.root())
             }
@@ -2498,7 +2406,7 @@ fn item_macro_fragment_root(
     sources: &SourceMap,
 ) -> Result<QuotedSourceRoot, fz_engine::FatalError> {
     expanded_items(root.cursor(), sources)
-        .and_then(|items| root.interned_list_subroot(&items))
+        .map(|items| root.interned_list_subroot(&items))
         .map_err(|error| emit_internal_surface_error(tel, format!("item macro fragment root read failed: {error}")))
 }
 
@@ -2693,7 +2601,6 @@ fn read_surface_root_with(
         root.clone()
     } else {
         root.interned_list_subroot(&[root.root()])
-            .map_err(|error| emit_internal_surface_error(tel, format!("{context} wrapper failed: {error}")))?
     };
     read(&source, sources).map_err(|error| emit_surface_read_error(tel, &format!("{context} read failed"), &error))
 }
@@ -3064,8 +2971,8 @@ fn fold_module_atom_alias(
         return Ok(Some(builder.tuple(&[
             node.head.root(),
             node.meta.root(),
-            builder.list(&rest)?,
-        ])?));
+            builder.list(&rest),
+        ])));
     }
     let Some(module) = ModuleName::from_atom_name(&first_name).filter(|_| first_name.starts_with("Elixir.")) else {
         return Ok(None);

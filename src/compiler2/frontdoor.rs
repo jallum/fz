@@ -223,9 +223,7 @@ impl<'t> FrontDoorParser<'t> {
 
     fn parse_program(&mut self) -> Result<QuotedSourceRoot, FrontDoorError> {
         let items = self.parse_items_until(&[Tok::Eof], &[], Self::parse_file_item)?;
-        self.builder
-            .root(self.builder.list(&items)?)
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.root(self.builder.list(&items)))
     }
 
     fn parse_items_until(
@@ -307,9 +305,7 @@ impl<'t> FrontDoorParser<'t> {
         };
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        self.builder
-            .call(&format!("@{name}"), &meta, &[value])
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.call(&format!("@{name}"), &meta, &[value]))
     }
 
     /// An attribute's value: an expression, or keyword entries written
@@ -327,9 +323,7 @@ impl<'t> FrontDoorParser<'t> {
         let head = self.with_trailing_do_suppressed(|parser| parser.parse_defmacro_head(module_path))?;
         let kw = self.parse_defmacro_body(module_path)?;
         let meta = self.meta(start.merge(self.prev_span()))?;
-        self.builder
-            .call("defmacro", &meta, &[head, kw])
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.call("defmacro", &meta, &[head, kw]))
     }
 
     fn parse_protocol_body_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
@@ -345,7 +339,7 @@ impl<'t> FrontDoorParser<'t> {
 
     fn parse_item_macro_call(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
         let expr = self.parse_expr(module_path, &[])?;
-        if !self.builder.root(expr.root)?.cursor().trusted_builder_ast_call()? {
+        if !self.builder.root(expr.root).cursor().trusted_builder_ast_call()? {
             return self.err("expected an item-level macro call");
         }
         Ok(expr.root)
@@ -369,11 +363,11 @@ impl<'t> FrontDoorParser<'t> {
         let target = if self.peek_is(&Tok::Dot) {
             self.parse_alias_group(&path, &meta)?
         } else {
-            self.builder.alias(&meta, &segments_ref(&path))?
+            self.builder.alias(&meta, &segments_ref(&path))
         };
         let mut args = vec![target];
         args.extend(self.parse_directive_options("alias", &["as", "warn"], &meta)?);
-        self.builder.call("alias", &meta, &args).map_err(FrontDoorError::from)
+        Ok(self.builder.call("alias", &meta, &args))
     }
 
     /// The `.{Bar, Baz.Qux}` after `Foo`: Elixir's call of `Foo.{}` on the
@@ -385,7 +379,7 @@ impl<'t> FrontDoorParser<'t> {
         self.skip_newlines();
         while !self.peek_is(&Tok::RBrace) {
             let member = self.parse_upper_path("alias group")?;
-            members.push(self.builder.alias(meta, &segments_ref(&member))?);
+            members.push(self.builder.alias(meta, &segments_ref(&member)));
             self.skip_newlines();
             if !self.eat(&Tok::Comma) {
                 break;
@@ -393,15 +387,13 @@ impl<'t> FrontDoorParser<'t> {
             self.skip_newlines();
         }
         self.expect(&Tok::RBrace, "`}`")?;
-        let prefix = self.builder.alias(meta, &segments_ref(prefix))?;
+        let prefix = self.builder.alias(meta, &segments_ref(prefix));
         let callee = self.builder.ast_node(
             self.builder.atom("."),
             meta,
-            self.builder.list(&[prefix, self.builder.atom("{}")])?,
-        )?;
-        self.builder
-            .call_callee(callee, meta, &members)
-            .map_err(FrontDoorError::from)
+            self.builder.list(&[prefix, self.builder.atom("{}")]),
+        );
+        Ok(self.builder.call_callee(callee, meta, &members))
     }
 
     fn parse_import_like(&mut self, head: &str, head_tok: Tok) -> Result<Stored, FrontDoorError> {
@@ -409,7 +401,7 @@ impl<'t> FrontDoorParser<'t> {
         self.expect(&head_tok, &format!("`{head}`"))?;
         let path = self.parse_upper_path(head)?;
         let meta = self.meta(start)?;
-        let alias = self.builder.alias(&meta, &segments_ref(&path))?;
+        let alias = self.builder.alias(&meta, &segments_ref(&path));
         let mut args = vec![alias];
         let allowed: &[&str] = if head == "import" {
             &["only", "except", "warn"]
@@ -417,7 +409,7 @@ impl<'t> FrontDoorParser<'t> {
             &["as", "only", "except", "warn"]
         };
         args.extend(self.parse_directive_options(head, allowed, &meta)?);
-        self.builder.call(head, &meta, &args).map_err(FrontDoorError::from)
+        Ok(self.builder.call(head, &meta, &args))
     }
 
     /// The `, key: value` options of an `alias`, `import` or `require`, as the
@@ -451,12 +443,12 @@ impl<'t> FrontDoorParser<'t> {
                 "warn" => self.parse_warn_value()?,
                 _ => self.parse_alias_nickname(&key, meta)?,
             };
-            entries.push(self.builder.keyword(&key, value)?);
+            entries.push(self.builder.keyword(&key, value));
         }
         if entries.is_empty() {
             return Ok(Vec::new());
         }
-        Ok(vec![self.builder.list(&entries)?])
+        Ok(vec![self.builder.list(&entries)])
     }
 
     /// `only:` and `except:` take a list of `name: arity`, or `only:` the kind
@@ -482,7 +474,7 @@ impl<'t> FrontDoorParser<'t> {
 
     fn parse_alias_nickname(&mut self, key: &str, meta: &QuotedSourceMetadata) -> Result<Stored, FrontDoorError> {
         match self.bump() {
-            Tok::Upper(name) => self.builder.alias(meta, &[name.as_str()]).map_err(FrontDoorError::from),
+            Tok::Upper(name) => Ok(self.builder.alias(meta, &[name.as_str()])),
             other => self.err(format!(
                 "expected uppercase alias nickname after `{key}:`, got {:?}",
                 other
@@ -501,11 +493,9 @@ impl<'t> FrontDoorParser<'t> {
         nested_path.extend(name_path.iter().cloned());
         let items = self.parse_items_until(&[Tok::End], &nested_path, Self::parse_item)?;
         self.expect(&Tok::End, "`end`")?;
-        let body = self.builder.list(&items)?;
-        let kw = self.builder.list(&[self.builder.keyword("do", body)?])?;
-        self.builder
-            .call("defmodule", &meta, &[name, kw])
-            .map_err(FrontDoorError::from)
+        let body = self.builder.list(&items);
+        let kw = self.builder.list(&[self.builder.keyword("do", body)]);
+        Ok(self.builder.call("defmodule", &meta, &[name, kw]))
     }
 
     /// The name a `defmodule` gives: an alias path, or a bare atom, which is
@@ -520,7 +510,7 @@ impl<'t> FrontDoorParser<'t> {
         let start = self.cur_span();
         let path = self.parse_upper_path("module")?;
         let meta = self.meta(start)?;
-        let alias = self.builder.alias(&meta, &segments_ref(&path))?;
+        let alias = self.builder.alias(&meta, &segments_ref(&path));
         Ok((path, alias))
     }
 
@@ -539,9 +529,7 @@ impl<'t> FrontDoorParser<'t> {
         };
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        self.builder
-            .call("defstruct", &meta, &[self.builder.list(&fields)?])
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.call("defstruct", &meta, &[self.builder.list(&fields)]))
     }
 
     fn parse_struct_fields(&mut self, module_path: &[String], terminator: &Tok) -> Result<Vec<Stored>, FrontDoorError> {
@@ -564,7 +552,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Atom(name) | Tok::Ident(name) => Ok(self.builder.atom(name)),
             Tok::KwKey(name) => {
                 let default = self.parse_expr(module_path, &[])?;
-                self.builder.keyword(name, default.root).map_err(FrontDoorError::from)
+                Ok(self.builder.keyword(name, default.root))
             }
             other => Err(self.error(format!("expected struct field name, got {:?}", other))),
         }
@@ -575,7 +563,7 @@ impl<'t> FrontDoorParser<'t> {
         self.expect(&Tok::Defprotocol, "`defprotocol`")?;
         let name_path = self.parse_upper_path("protocol")?;
         let meta = self.meta(start)?;
-        let alias = self.builder.alias(&meta, &segments_ref(&name_path))?;
+        let alias = self.builder.alias(&meta, &segments_ref(&name_path));
         self.expect(&Tok::Do, "`do`")?;
         self.skip_newlines();
         let mut items = Vec::new();
@@ -588,10 +576,8 @@ impl<'t> FrontDoorParser<'t> {
         let body_meta = self.meta(span)?;
         let kw = self
             .builder
-            .list(&[self.builder.keyword("do", self.builder.list(&items)?)?])?;
-        self.builder
-            .call("defprotocol", &body_meta, &[alias, kw])
-            .map_err(FrontDoorError::from)
+            .list(&[self.builder.keyword("do", self.builder.list(&items))]);
+        Ok(self.builder.call("defprotocol", &body_meta, &[alias, kw]))
     }
 
     fn parse_protocol_impl_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
@@ -605,8 +591,8 @@ impl<'t> FrontDoorParser<'t> {
         }
         let target_path = self.parse_upper_path("implementation target")?;
         let meta = self.meta(start)?;
-        let protocol_alias = self.builder.alias(&meta, &segments_ref(&protocol_path))?;
-        let target_alias = self.builder.alias(&meta, &segments_ref(&target_path))?;
+        let protocol_alias = self.builder.alias(&meta, &segments_ref(&protocol_path));
+        let target_alias = self.builder.alias(&meta, &segments_ref(&target_path));
         self.expect(&Tok::Do, "`do`")?;
         self.skip_newlines();
         let items = self.parse_items_until(&[Tok::End], module_path, Self::parse_item)?;
@@ -614,12 +600,10 @@ impl<'t> FrontDoorParser<'t> {
         let span = start.merge(self.prev_span());
         let body_meta = self.meta(span)?;
         let kw = self.builder.list(&[
-            self.builder.keyword("for", target_alias)?,
-            self.builder.keyword("do", self.builder.list(&items)?)?,
-        ])?;
-        self.builder
-            .call("defimpl", &body_meta, &[protocol_alias, kw])
-            .map_err(FrontDoorError::from)
+            self.builder.keyword("for", target_alias),
+            self.builder.keyword("do", self.builder.list(&items)),
+        ]);
+        Ok(self.builder.call("defimpl", &body_meta, &[protocol_alias, kw]))
     }
 
     fn parse_extern_item(&mut self) -> Result<Stored, FrontDoorError> {
@@ -715,16 +699,16 @@ impl<'t> FrontDoorParser<'t> {
         let constraints = constraints
             .iter()
             .map(|(name, ty)| self.builder.keyword(name, *ty))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Vec<_>>();
         let mut entries = vec![
-            (self.builder.atom("name"), self.builder.utf8_binary(&name)?),
-            (self.builder.atom("params"), self.builder.list(&params)?),
+            (self.builder.atom("name"), self.builder.utf8_binary(&name)),
+            (self.builder.atom("params"), self.builder.list(&params)),
             (self.builder.atom("return"), ret),
             (self.builder.atom("variadic"), self.builder.bool(variadic)),
             (self.builder.atom("private"), self.builder.bool(true)),
         ];
         if !constraints.is_empty() {
-            entries.push((self.builder.atom("when"), self.builder.list(&constraints)?));
+            entries.push((self.builder.atom("when"), self.builder.list(&constraints)));
         }
         match option {
             Some(ExternOption::Raises {
@@ -745,13 +729,11 @@ impl<'t> FrontDoorParser<'t> {
             Some(ExternOption::Reads(what)) => entries.push((self.builder.atom("reads"), what)),
             None => {}
         }
-        self.builder
-            .call(
-                "extern",
-                &meta,
-                &[self.builder.utf8_binary(&abi)?, self.builder.map(&entries)?],
-            )
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.call(
+            "extern",
+            &meta,
+            &[self.builder.utf8_binary(&abi), self.builder.map(&entries)],
+        ))
     }
 
     /// The one option an extern may carry after its return type: `raises:`
@@ -889,9 +871,7 @@ impl<'t> FrontDoorParser<'t> {
         }
         let path = self.parse_upper_path("raises")?;
         let meta = self.meta(start.merge(self.prev_span()))?;
-        self.builder
-            .alias(&meta, &segments_ref(&path))
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.alias(&meta, &segments_ref(&path)))
     }
 
     /// The message is fixed text, so a string that interpolates is refused
@@ -914,7 +894,7 @@ impl<'t> FrontDoorParser<'t> {
         }
         let text = std::str::from_utf8(bytes)
             .map_err(|error| self.error(format!("extern failure message must be valid UTF-8: {error}")))?;
-        self.builder.utf8_binary(text).map_err(FrontDoorError::from)
+        Ok(self.builder.utf8_binary(text))
     }
 
     /// A macro head is an ordinary expression, so `defmacro left || right`
@@ -927,7 +907,7 @@ impl<'t> FrontDoorParser<'t> {
             Some(name) => {
                 self.advance();
                 let meta = self.meta(start)?;
-                let root = self.builder.user_variable(name, &meta)?;
+                let root = self.builder.user_variable(name, &meta);
                 ParsedExpr::direct_name(root, start, Cow::Borrowed(name))
             }
             None => self.parse_prefix(module_path, &[])?,
@@ -960,10 +940,7 @@ impl<'t> FrontDoorParser<'t> {
                 other => return Err(self.error(format!("expected `do:` after `,`, got {:?}", other))),
             }
             let body = self.parse_expr(module_path, &[])?.root;
-            return self
-                .builder
-                .list(&[self.builder.keyword("do", body)?])
-                .map_err(FrontDoorError::from);
+            return Ok(self.builder.list(&[self.builder.keyword("do", body)]));
         }
         self.expect(&Tok::Do, "`do`")?;
         self.parse_do_block(module_path, &[])
@@ -1031,7 +1008,7 @@ impl<'t> FrontDoorParser<'t> {
                 let rhs = self.parse_bp(lbp, module_path, scope)?;
                 let span = lhs.span.merge(rhs.span);
                 let meta = self.meta(span)?;
-                lhs = ParsedExpr::plain(self.builder.call("=", &meta, &[lhs.root, rhs.root])?, span);
+                lhs = ParsedExpr::plain(self.builder.call("=", &meta, &[lhs.root, rhs.root]), span);
                 continue;
             }
             if self.peek_is(&Tok::Not) && self.peek_is_at(1, &Tok::In) {
@@ -1046,7 +1023,7 @@ impl<'t> FrontDoorParser<'t> {
                 let rhs = self.parse_bp(rbp, module_path, scope)?;
                 let span = lhs.span.merge(rhs.span);
                 let meta = self.meta(span)?;
-                lhs = ParsedExpr::plain(self.builder.call("not in", &meta, &[lhs.root, rhs.root])?, span);
+                lhs = ParsedExpr::plain(self.builder.call("not in", &meta, &[lhs.root, rhs.root]), span);
                 continue;
             }
             if lhs.callable_head && self.starts_no_parens_arg() {
@@ -1056,9 +1033,9 @@ impl<'t> FrontDoorParser<'t> {
                 let span = lhs.span.merge(self.prev_span());
                 let meta = self.meta(span)?;
                 let root = if let Some(name) = lhs.call_head {
-                    self.builder.call(&name, &meta, &args)?
+                    self.builder.call(&name, &meta, &args)
                 } else {
-                    self.builder.call_callee(lhs.callee_root(), &meta, &args)?
+                    self.builder.call_callee(lhs.callee_root(), &meta, &args)
                 };
                 lhs = ParsedExpr::plain(root, span);
                 self.saw_no_parens_call = true;
@@ -1070,9 +1047,9 @@ impl<'t> FrontDoorParser<'t> {
                 let span = lhs.span.merge(self.prev_span());
                 let meta = self.meta(span)?;
                 let root = if let Some(name) = lhs.call_head {
-                    self.builder.call(&name, &meta, &args)?
+                    self.builder.call(&name, &meta, &args)
                 } else {
-                    self.builder.call_callee(lhs.callee_root(), &meta, &args)?
+                    self.builder.call_callee(lhs.callee_root(), &meta, &args)
                 };
                 lhs = ParsedExpr::plain(root, span);
                 self.saw_no_parens_call = true;
@@ -1093,7 +1070,7 @@ impl<'t> FrontDoorParser<'t> {
                 let rhs = token_payload::encode_tokens(&self.builder, rhs_tokens)?;
                 let span = lhs.span.merge(self.prev_span());
                 let meta = self.meta(span)?;
-                lhs = ParsedExpr::plain(self.builder.call("::", &meta, &[lhs.root, rhs])?, span);
+                lhs = ParsedExpr::plain(self.builder.call("::", &meta, &[lhs.root, rhs]), span);
                 continue;
             }
             let op = function_name(self.peek()).expect("an infix token names a function");
@@ -1108,7 +1085,7 @@ impl<'t> FrontDoorParser<'t> {
             };
             let span = lhs.span.merge(rhs.span);
             let meta = self.meta(span)?;
-            lhs = ParsedExpr::plain(self.builder.call(op, &meta, &[lhs.root, rhs.root])?, span);
+            lhs = ParsedExpr::plain(self.builder.call(op, &meta, &[lhs.root, rhs.root]), span);
         }
         Ok(lhs)
     }
@@ -1122,7 +1099,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Int(value) => Ok(ParsedExpr::plain(self.builder.int(*value), start)),
             Tok::Float(value) => Ok(ParsedExpr::plain(self.builder.float(*value), start)),
             Tok::Binary(bytes) => Ok(ParsedExpr::plain(
-                self.builder.bitstring(bytes, (bytes.len() * 8) as u64)?,
+                self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
                 start,
             )),
             Tok::True => Ok(ParsedExpr::plain(self.builder.bool(true), start)),
@@ -1136,12 +1113,12 @@ impl<'t> FrontDoorParser<'t> {
                 };
                 let span = start.merge(self.prev_span());
                 let meta = self.meta(span)?;
-                let attribute = self.builder.user_variable(&name, &meta)?;
-                Ok(ParsedExpr::plain(self.builder.call("@", &meta, &[attribute])?, span))
+                let attribute = self.builder.user_variable(&name, &meta);
+                Ok(ParsedExpr::plain(self.builder.call("@", &meta, &[attribute]), span))
             }
             Tok::Underscore => {
                 let meta = self.meta(start)?;
-                Ok(ParsedExpr::plain(self.builder.user_variable("_", &meta)?, start))
+                Ok(ParsedExpr::plain(self.builder.user_variable("_", &meta), start))
             }
             Tok::Ident(name) => {
                 let mut name = Cow::Borrowed(name.as_str());
@@ -1160,7 +1137,7 @@ impl<'t> FrontDoorParser<'t> {
                     }
                 }
                 let meta = self.meta(start)?;
-                let root = self.builder.user_variable(&name, &meta)?;
+                let root = self.builder.user_variable(&name, &meta);
                 Ok(ParsedExpr::direct_name(root, start.merge(self.prev_span()), name))
             }
             Tok::Upper(name) => self.parse_alias_expr(name, start),
@@ -1202,7 +1179,7 @@ impl<'t> FrontDoorParser<'t> {
                 let inner = self.parse_bp(120, module_path, scope)?;
                 let span = start.merge(inner.span);
                 let meta = self.meta(span)?;
-                Ok(ParsedExpr::plain(self.builder.call("-", &meta, &[inner.root])?, span))
+                Ok(ParsedExpr::plain(self.builder.call("-", &meta, &[inner.root]), span))
             }
             Tok::Plus => self.parse_prefix_operator("+", start, module_path, scope),
             Tok::Not => self.parse_prefix_operator("not", start, module_path, scope),
@@ -1215,7 +1192,7 @@ impl<'t> FrontDoorParser<'t> {
             // argument, so it can be built with `unquote`.
             Tok::Defstruct => {
                 let meta = self.meta(start)?;
-                let root = self.builder.user_variable("defstruct", &meta)?;
+                let root = self.builder.user_variable("defstruct", &meta);
                 Ok(ParsedExpr::direct_name(root, start, Cow::Borrowed("defstruct")))
             }
             other => Err(FrontDoorError::syntax(
@@ -1240,24 +1217,24 @@ impl<'t> FrontDoorParser<'t> {
         let mut pieces = Vec::new();
         for piece in &sigil.pieces {
             pieces.push(match piece {
-                SigilPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64)?,
+                SigilPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
                 SigilPiece::Interpolation(tokens) => {
                     let text = self.parse_interpolation(tokens, module_path, scope)?;
-                    let binary = self.builder.user_variable("binary", &meta)?;
-                    self.builder.call("::", &meta, &[text, binary])?
+                    let binary = self.builder.user_variable("binary", &meta);
+                    self.builder.call("::", &meta, &[text, binary])
                 }
             });
         }
-        let body = self.builder.call("<<>>", &meta, &pieces)?;
+        let body = self.builder.call("<<>>", &meta, &pieces);
         let modifiers: Vec<Stored> = sigil
             .modifiers
             .bytes()
             .map(|c| self.builder.int(i64::from(c)))
             .collect();
-        let modifiers = self.builder.list(&modifiers)?;
+        let modifiers = self.builder.list(&modifiers);
         let call = self
             .builder
-            .call(&format!("sigil_{}", sigil.name), &meta, &[body, modifiers])?;
+            .call(&format!("sigil_{}", sigil.name), &meta, &[body, modifiers]);
         Ok(ParsedExpr::plain(call, span))
     }
 
@@ -1286,7 +1263,7 @@ impl<'t> FrontDoorParser<'t> {
         let inner = self.parse_bp(120, module_path, scope)?;
         let span = start.merge(inner.span);
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.call(name, &meta, &[inner.root])?, span))
+        Ok(ParsedExpr::plain(self.builder.call(name, &meta, &[inner.root]), span))
     }
 
     fn finish_call(
@@ -1303,9 +1280,9 @@ impl<'t> FrontDoorParser<'t> {
         let span = lhs.span.merge(self.prev_span());
         let meta = self.meta(span)?;
         let root = if let Some(name) = lhs.call_head {
-            self.builder.call(&name, &meta, &args)?
+            self.builder.call(&name, &meta, &args)
         } else {
-            self.builder.call_callee(lhs.callee_root(), &meta, &args)?
+            self.builder.call_callee(lhs.callee_root(), &meta, &args)
         };
         Ok(ParsedExpr::plain(root, span))
     }
@@ -1327,9 +1304,9 @@ impl<'t> FrontDoorParser<'t> {
         let dot_meta = self.meta(dot_span)?;
         let callee = self
             .builder
-            .ast_node(self.builder.atom("."), &dot_meta, self.builder.list(&[lhs.root])?)?;
+            .ast_node(self.builder.atom("."), &dot_meta, self.builder.list(&[lhs.root]));
         let call_meta = self.meta(dot_span)?;
-        let root = self.builder.call_callee(callee, &call_meta, &args)?;
+        let root = self.builder.call_callee(callee, &call_meta, &args);
         Ok(ParsedExpr::plain(root, dot_span))
     }
 
@@ -1346,13 +1323,13 @@ impl<'t> FrontDoorParser<'t> {
         };
         let span = lhs.span.merge(self.prev_span());
         let meta = self.meta(span)?;
-        let tail = self.builder.list(&[lhs.root, self.builder.atom(&field)])?;
-        let head = self.builder.ast_node(self.builder.atom("."), &meta, tail)?;
+        let tail = self.builder.list(&[lhs.root, self.builder.atom(&field)]);
+        let head = self.builder.ast_node(self.builder.atom("."), &meta, tail);
         let no_parens = QuotedSourceMetadata {
             no_parens: true,
             ..self.meta(span)?
         };
-        let root = self.builder.call_callee(head, &no_parens, &[])?;
+        let root = self.builder.call_callee(head, &no_parens, &[]);
         Ok(ParsedExpr::remote_target(head, root, span))
     }
 
@@ -1389,9 +1366,9 @@ impl<'t> FrontDoorParser<'t> {
             self.builder.atom("."),
             &callee_meta,
             self.builder
-                .list(&[self.builder.alias(&meta, &["Access"])?, self.builder.atom("get")])?,
-        )?;
-        let root = self.builder.call_callee(callee, &meta, &[lhs.root, key.root])?;
+                .list(&[self.builder.alias(&meta, &["Access"]), self.builder.atom("get")]),
+        );
+        let root = self.builder.call_callee(callee, &meta, &[lhs.root, key.root]);
         Ok(ParsedExpr::plain(root, span))
     }
 
@@ -1409,21 +1386,15 @@ impl<'t> FrontDoorParser<'t> {
         let rest = self.parse_dotted_upper_segments()?;
         let span = lhs.span.merge(self.prev_span());
         let meta = self.meta(span)?;
-        let root = self.enclosing_module_alias(&meta, lhs.root, &rest)?;
+        let root = self.enclosing_module_alias(&meta, lhs.root, &rest);
         Ok(ParsedExpr::plain(root, span))
     }
 
-    fn enclosing_module_alias(
-        &self,
-        meta: &QuotedSourceMetadata,
-        module: Stored,
-        rest: &[String],
-    ) -> Result<Stored, FrontDoorError> {
+    fn enclosing_module_alias(&self, meta: &QuotedSourceMetadata, module: Stored, rest: &[String]) -> Stored {
         let mut segments = vec![module];
         segments.extend(rest.iter().map(|segment| self.builder.atom(segment)));
-        Ok(self
-            .builder
-            .ast_node(self.builder.atom("__aliases__"), meta, self.builder.list(&segments)?)?)
+        self.builder
+            .ast_node(self.builder.atom("__aliases__"), meta, self.builder.list(&segments))
     }
 
     /// The `.Upper` segments that follow, each dot allowed a trailing newline.
@@ -1452,7 +1423,7 @@ impl<'t> FrontDoorParser<'t> {
         }
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.alias(&meta, &path)?, span))
+        Ok(ParsedExpr::plain(self.builder.alias(&meta, &path), span))
     }
 
     fn parse_list_literal(
@@ -1503,7 +1474,7 @@ impl<'t> FrontDoorParser<'t> {
         }
         self.expect(&Tok::RBrack, "`]`")?;
         Ok(ParsedExpr::plain(
-            self.builder.list(&items)?,
+            self.builder.list(&items),
             start.merge(self.prev_span()),
         ))
     }
@@ -1539,10 +1510,10 @@ impl<'t> FrontDoorParser<'t> {
         self.expect(&Tok::RBrace, "`}`")?;
         let span = start.merge(self.prev_span());
         let root = if items.len() == 2 {
-            self.builder.tuple(&items)?
+            self.builder.tuple(&items)
         } else {
             let meta = self.meta(span)?;
-            self.builder.call("{}", &meta, &items)?
+            self.builder.call("{}", &meta, &items)
         };
         Ok(ParsedExpr::plain(root, span))
     }
@@ -1557,7 +1528,7 @@ impl<'t> FrontDoorParser<'t> {
         self.expect(&Tok::RBrace, "`}`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.call("%{}", &meta, &entries)?, span))
+        Ok(ParsedExpr::plain(self.builder.call("%{}", &meta, &entries), span))
     }
 
     fn parse_struct_expr(
@@ -1573,30 +1544,30 @@ impl<'t> FrontDoorParser<'t> {
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
         let alias = match name {
-            StructName::Path(path) => self.builder.alias(&meta, &segments_ref(&path))?,
-            StructName::Binder(binder) => self.struct_binder_node(binder, &meta)?,
+            StructName::Path(path) => self.builder.alias(&meta, &segments_ref(&path)),
+            StructName::Binder(binder) => self.struct_binder_node(binder, &meta),
             StructName::EnclosingModule(rest) => {
-                let module = self.builder.user_variable(ENCLOSING_MODULE, &meta)?;
+                let module = self.builder.user_variable(ENCLOSING_MODULE, &meta);
                 if rest.is_empty() {
                     module
                 } else {
-                    self.enclosing_module_alias(&meta, module, &rest)?
+                    self.enclosing_module_alias(&meta, module, &rest)
                 }
             }
         };
-        let map = self.builder.call("%{}", &meta, &entries)?;
-        Ok(ParsedExpr::plain(self.builder.call("%", &meta, &[alias, map])?, span))
+        let map = self.builder.call("%{}", &meta, &entries);
+        Ok(ParsedExpr::plain(self.builder.call("%", &meta, &[alias, map]), span))
     }
 
-    fn struct_binder_node(&self, binder: StructBinder, meta: &QuotedSourceMetadata) -> Result<Stored, FrontDoorError> {
-        Ok(match binder {
-            StructBinder::Variable(name) => self.builder.user_variable(&name, meta)?,
-            StructBinder::Underscore => self.builder.user_variable("_", meta)?,
+    fn struct_binder_node(&self, binder: StructBinder, meta: &QuotedSourceMetadata) -> Stored {
+        match binder {
+            StructBinder::Variable(name) => self.builder.user_variable(&name, meta),
+            StructBinder::Underscore => self.builder.user_variable("_", meta),
             StructBinder::Pinned(name) => {
-                let variable = self.builder.user_variable(&name, meta)?;
-                self.builder.call("^", meta, &[variable])?
+                let variable = self.builder.user_variable(&name, meta);
+                self.builder.call("^", meta, &[variable])
             }
-        })
+        }
     }
 
     /// The struct a `%Name{}` names: a module path, `__MODULE__` for the
@@ -1663,7 +1634,7 @@ impl<'t> FrontDoorParser<'t> {
         self.expect(&Tok::RBitstr, "`>>`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.call("<<>>", &meta, &segments)?, span))
+        Ok(ParsedExpr::plain(self.builder.call("<<>>", &meta, &segments), span))
     }
 
     fn parse_lambda_expr(
@@ -1682,7 +1653,7 @@ impl<'t> FrontDoorParser<'t> {
         self.expect(&Tok::End, "`end`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.call("fn", &meta, &clauses)?, span))
+        Ok(ParsedExpr::plain(self.builder.call("fn", &meta, &clauses), span))
     }
 
     /// The parameters of one `fn` clause, up to but not including its `->`:
@@ -1709,12 +1680,10 @@ impl<'t> FrontDoorParser<'t> {
             let when_meta = self.meta(span)?;
             let mut when_args = params;
             when_args.push(guard.root);
-            let patterns = self
-                .builder
-                .list(&[self.builder.call("when", &when_meta, &when_args)?])?;
+            let patterns = self.builder.list(&[self.builder.call("when", &when_meta, &when_args)]);
             Ok(ClauseHead { patterns, span })
         } else {
-            let patterns = self.builder.list(&params)?;
+            let patterns = self.builder.list(&params);
             Ok(ClauseHead {
                 patterns,
                 span: clause_start,
@@ -1769,7 +1738,7 @@ impl<'t> FrontDoorParser<'t> {
             let span = start.merge(self.prev_span());
             let meta = self.meta(span)?;
             return Ok(ParsedExpr::plain(
-                self.builder.call("&", &meta, &[self.builder.int(index)])?,
+                self.builder.call("&", &meta, &[self.builder.int(index)]),
                 span,
             ));
         }
@@ -1781,7 +1750,7 @@ impl<'t> FrontDoorParser<'t> {
         let operand = self.parse_bp(CAPTURE_OPERAND_BP, module_path, scope)?;
         let span = start.merge(operand.span);
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.call("&", &meta, &[operand.root])?, span))
+        Ok(ParsedExpr::plain(self.builder.call("&", &meta, &[operand.root]), span))
     }
 
     /// `&+/2`: the operator is a name, not an expression, so it is the one
@@ -1790,7 +1759,7 @@ impl<'t> FrontDoorParser<'t> {
         let op = self.bump();
         let name = function_name(op).expect("checked operator token");
         let meta = self.meta(start)?;
-        let target = self.builder.user_variable(name, &meta)?;
+        let target = self.builder.user_variable(name, &meta);
         self.expect(&Tok::Slash, "`/` in capture")?;
         let arity = match self.bump() {
             Tok::Int(arity) if *arity >= 0 => *arity,
@@ -1798,8 +1767,8 @@ impl<'t> FrontDoorParser<'t> {
         };
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
-        let slash = self.builder.call("/", &meta, &[target, self.builder.int(arity)])?;
-        Ok(ParsedExpr::plain(self.builder.call("&", &meta, &[slash])?, span))
+        let slash = self.builder.call("/", &meta, &[target, self.builder.int(arity)]);
+        Ok(ParsedExpr::plain(self.builder.call("&", &meta, &[slash]), span))
     }
 
     fn parse_pin_expr(
@@ -1811,7 +1780,7 @@ impl<'t> FrontDoorParser<'t> {
         let inner = self.parse_bp(120, module_path, scope)?;
         let span = start.merge(inner.span);
         let meta = self.meta(span)?;
-        Ok(ParsedExpr::plain(self.builder.call("^", &meta, &[inner.root])?, span))
+        Ok(ParsedExpr::plain(self.builder.call("^", &meta, &[inner.root]), span))
     }
 
     fn parse_exprs_until(
@@ -1967,9 +1936,7 @@ impl<'t> FrontDoorParser<'t> {
             return Ok(exprs.pop().expect("single block expr"));
         }
         let meta = self.meta(block_end)?;
-        self.builder
-            .call("__block__", &meta, &exprs)
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.call("__block__", &meta, &exprs))
     }
 
     /// Attaches a trailing `do ... end` block to a call as a fresh
@@ -2011,19 +1978,19 @@ impl<'t> FrontDoorParser<'t> {
         ];
         const TERMINATORS: [Tok; 5] = [Tok::Rescue, Tok::Catch, Tok::Else, Tok::After, Tok::End];
         let do_body = self.parse_do_section(ClauseKind::Pattern, &TERMINATORS, module_path, scope)?;
-        let mut kw_entries = vec![self.builder.keyword("do", do_body)?];
+        let mut kw_entries = vec![self.builder.keyword("do", do_body)];
         'sections: loop {
             for (token, name, kind) in &SECTIONS {
                 if self.eat(token) {
                     let body = self.parse_do_section(*kind, &TERMINATORS, module_path, scope)?;
-                    kw_entries.push(self.builder.keyword(name, body)?);
+                    kw_entries.push(self.builder.keyword(name, body));
                     continue 'sections;
                 }
             }
             break;
         }
         self.expect(&Tok::End, "`end`")?;
-        self.builder.list(&kw_entries).map_err(FrontDoorError::from)
+        Ok(self.builder.list(&kw_entries))
     }
 
     /// One `do`/`rescue`/`catch`/`else`/`after` section, decided the way Elixir decides it:
@@ -2044,12 +2011,12 @@ impl<'t> FrontDoorParser<'t> {
         self.skip_eoe()?;
         if terminators.iter().any(|terminator| self.peek_is(terminator)) {
             let meta = self.meta(self.cur_span())?;
-            return self.builder.call("__block__", &meta, &[]).map_err(FrontDoorError::from);
+            return Ok(self.builder.call("__block__", &meta, &[]));
         }
         if matches!(kind, ClauseKind::Params) && self.peek_is(&Tok::Arrow) {
             let head = self.parse_param_head(None, module_path, scope)?;
             let clauses = self.parse_clause_list(kind, head, terminators, module_path, scope)?;
-            return self.builder.list(&clauses).map_err(FrontDoorError::from);
+            return Ok(self.builder.list(&clauses));
         }
         let first = self.parse_expr(module_path, scope)?;
         if self.peek_is(&Tok::Arrow) {
@@ -2058,7 +2025,7 @@ impl<'t> FrontDoorParser<'t> {
         if matches!(kind, ClauseKind::Params) && self.peek_is(&Tok::Comma) {
             let head = self.parse_param_head(Some(first), module_path, scope)?;
             let clauses = self.parse_clause_list(kind, head, terminators, module_path, scope)?;
-            return self.builder.list(&clauses).map_err(FrontDoorError::from);
+            return Ok(self.builder.list(&clauses));
         }
         let end = self.parse_block_lines(
             Some(first),
@@ -2085,16 +2052,16 @@ impl<'t> FrontDoorParser<'t> {
         module_path: &[String],
         scope: &[String],
     ) -> Result<Stored, FrontDoorError> {
-        let head = self.pattern_head(first_pattern)?;
+        let head = self.pattern_head(first_pattern);
         let clauses = self.parse_clause_list(kind, head, terminators, module_path, scope)?;
-        self.builder.list(&clauses).map_err(FrontDoorError::from)
+        Ok(self.builder.list(&clauses))
     }
 
-    fn pattern_head(&mut self, pattern: ParsedExpr<'t>) -> Result<ClauseHead, FrontDoorError> {
-        Ok(ClauseHead {
-            patterns: self.builder.list(&[pattern.root])?,
+    fn pattern_head(&mut self, pattern: ParsedExpr<'t>) -> ClauseHead {
+        ClauseHead {
+            patterns: self.builder.list(&[pattern.root]),
             span: pattern.span,
-        })
+        }
     }
 
     /// The one clause-list reader, for `fn`, the do-block sections and the
@@ -2120,7 +2087,7 @@ impl<'t> FrontDoorParser<'t> {
             let end = self
                 .with_comma_unbound(|parser| parser.parse_clause_body(kind, arrow, terminators, module_path, scope))?;
             let meta = self.meta(head.span.merge(end.span))?;
-            clauses.push(self.builder.call("->", &meta, &[head.patterns, end.body])?);
+            clauses.push(self.builder.call("->", &meta, &[head.patterns, end.body]));
             match end.next_head {
                 Some(next) => head = next,
                 None => return Ok(clauses),
@@ -2183,7 +2150,7 @@ impl<'t> FrontDoorParser<'t> {
             arrow,
         ));
         let meta = self.meta(arrow)?;
-        let body = self.builder.call("__block__", &meta, &[])?;
+        let body = self.builder.call("__block__", &meta, &[]);
         Ok(BlockEnd {
             body,
             span: arrow,
@@ -2213,7 +2180,7 @@ impl<'t> FrontDoorParser<'t> {
                 ClauseKind::Pattern => {
                     let line = parser.parse_expr(module_path, scope)?;
                     if parser.peek_is(&Tok::Arrow) {
-                        Ok(ClauseLine::Head(parser.pattern_head(line)?))
+                        Ok(ClauseLine::Head(parser.pattern_head(line)))
                     } else {
                         Ok(ClauseLine::Body(line))
                     }
@@ -2289,10 +2256,7 @@ impl<'t> FrontDoorParser<'t> {
                         )));
                     }
                 };
-                entries.push(
-                    self.builder
-                        .tuple(&[self.builder.atom(&name), self.builder.int(arity)])?,
-                );
+                entries.push(self.builder.tuple(&[self.builder.atom(&name), self.builder.int(arity)]));
                 self.skip_newlines();
                 if !self.eat(&Tok::Comma) {
                     break;
@@ -2301,7 +2265,7 @@ impl<'t> FrontDoorParser<'t> {
             }
         }
         self.expect(&Tok::RBrack, "`]`")?;
-        self.builder.list(&entries).map_err(FrontDoorError::from)
+        Ok(self.builder.list(&entries))
     }
 
     fn parse_map_entries(
@@ -2323,13 +2287,13 @@ impl<'t> FrontDoorParser<'t> {
                 let updates = self.parse_map_entry_list(module_path, scope)?;
                 let span = base.span.merge(self.prev_span());
                 let meta = self.meta(span)?;
-                let updates = self.builder.list(&updates)?;
-                entries.push(self.builder.call("|", &meta, &[base.root, updates])?);
+                let updates = self.builder.list(&updates);
+                entries.push(self.builder.call("|", &meta, &[base.root, updates]));
                 return Ok(entries);
             }
             self.expect(&Tok::FatArrow, "`=>`")?;
             let value = self.parse_expr(module_path, scope)?;
-            entries.push(self.builder.tuple(&[base.root, value.root])?);
+            entries.push(self.builder.tuple(&[base.root, value.root]));
             self.skip_newlines();
             if self.eat(&Tok::Comma) {
                 self.skip_newlines();
@@ -2374,15 +2338,13 @@ impl<'t> FrontDoorParser<'t> {
         if let Tok::KwKey(name) = self.peek() {
             self.advance();
             let value = self.parse_expr(module_path, scope)?;
-            return self.builder.keyword(name, value.root).map_err(FrontDoorError::from);
+            return Ok(self.builder.keyword(name, value.root));
         }
 
         let key = self.parse_expr(module_path, scope)?;
         self.expect(&Tok::FatArrow, "`=>`")?;
         let value = self.parse_expr(module_path, scope)?;
-        self.builder
-            .tuple(&[key.root, value.root])
-            .map_err(FrontDoorError::from)
+        Ok(self.builder.tuple(&[key.root, value.root]))
     }
 
     fn parse_keyword_entries(
@@ -2414,7 +2376,7 @@ impl<'t> FrontDoorParser<'t> {
             terminator,
             "unexpected expression after keyword list",
         )?;
-        self.builder.list(&entries).map_err(FrontDoorError::from)
+        Ok(self.builder.list(&entries))
     }
 
     fn parse_keyword_entry_expr(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
@@ -2423,7 +2385,7 @@ impl<'t> FrontDoorParser<'t> {
             other => return Err(self.error(format!("expected keyword entry, got {:?}", other))),
         };
         let value = self.parse_expr(module_path, scope)?;
-        self.builder.keyword(name, value.root).map_err(FrontDoorError::from)
+        Ok(self.builder.keyword(name, value.root))
     }
 
     fn continue_keyword_entries(&mut self, terminator: &Tok, positional_msg: &str) -> Result<bool, FrontDoorError> {
@@ -2455,8 +2417,8 @@ impl<'t> FrontDoorParser<'t> {
         };
         let meta = self.meta(span)?;
         let mut rendered = prefix.to_vec();
-        rendered.push(self.builder.call("|", &meta, &[*last, tail])?);
-        self.builder.list(&rendered).map_err(FrontDoorError::from)
+        rendered.push(self.builder.call("|", &meta, &[*last, tail]));
+        Ok(self.builder.list(&rendered))
     }
 
     /// An alias path that stops before a `.{` group.

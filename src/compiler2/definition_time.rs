@@ -14,7 +14,7 @@
 use crate::source::Span;
 
 use super::drive::JobEffects;
-use super::source::{QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
+use super::source::{QuotedSourceMetadata, QuotedSourceRoot};
 
 /// A value the walk has, or the waits it needs before it can have it.
 pub(crate) enum Evaluated<T> {
@@ -55,12 +55,7 @@ pub(crate) struct Evaluator {
     pub(crate) invocation: QuotedSourceRoot,
 }
 
-pub(crate) fn evaluator(
-    expr: &QuotedSourceRoot,
-    evaluation: Evaluation,
-    name: &str,
-    span: Span,
-) -> Result<Evaluator, QuotedSourceError> {
+pub(crate) fn evaluator(expr: &QuotedSourceRoot, evaluation: Evaluation, name: &str, span: Span) -> Evaluator {
     let builder = expr.builder();
     let meta = QuotedSourceMetadata {
         span: Some(span),
@@ -71,20 +66,20 @@ pub(crate) fn evaluator(
             let dot = builder.ast_node(
                 builder.atom("."),
                 &meta,
-                builder.list(&[builder.atom(&format!("Elixir.{module}")), builder.atom(function)])?,
-            )?;
-            builder.call_callee(dot, &meta, &[expr.root()])?
+                builder.list(&[builder.atom(&format!("Elixir.{module}")), builder.atom(function)]),
+            );
+            builder.call_callee(dot, &meta, &[expr.root()])
         }
         Evaluation::Quote => {
-            let quoted = builder.list(&[builder.keyword("do", expr.root())?])?;
-            builder.call("quote", &meta, &[quoted])?
+            let quoted = builder.list(&[builder.keyword("do", expr.root())]);
+            builder.call("quote", &meta, &[quoted])
         }
     };
-    let head = builder.call(name, &meta, &[])?;
-    let do_kw = builder.list(&[builder.keyword("do", body)?])?;
-    let clause = builder.call("defmacro", &meta, &[head, do_kw])?;
-    Ok(Evaluator {
-        definition: expr.subroot(builder.list(&[clause])?),
-        invocation: expr.subroot(builder.call(name, &meta, &[])?),
-    })
+    let head = builder.call(name, &meta, &[]);
+    let do_kw = builder.list(&[builder.keyword("do", body)]);
+    let clause = builder.call("defmacro", &meta, &[head, do_kw]);
+    Evaluator {
+        definition: expr.subroot(builder.list(&[clause])),
+        invocation: expr.subroot(builder.call(name, &meta, &[])),
+    }
 }

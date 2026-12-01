@@ -11,10 +11,8 @@ fn remote_callee_probe_propagates_an_invalid_atom_payload() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let unknown_atom = Stored::of(fz_runtime::any_value::AnyValue::atom(u32::MAX));
-    let encoded = builder
-        .ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list())
-        .expect("builder copies the atom into its owned heap");
-    let root = builder.root(encoded).expect("quoted source root");
+    let encoded = builder.ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list());
+    let root = builder.root(encoded);
     let node = root
         .cursor()
         .ast_node(&SourceMap::new())
@@ -38,22 +36,20 @@ fn an_expansion_claims_exactly_its_modules_unclaimed_variables() {
                 counter,
             },
         };
-        builder.variable(&var, &QuotedSourceMetadata::default()).unwrap()
+        builder.variable(&var, &QuotedSourceMetadata::default())
     };
     let earlier = VarCounter::Module {
         module: AtomName::from("Elixir.Other"),
         n: 4,
     };
-    let tree = builder
-        .list(&[
-            var("x", Some("Elixir.Gen"), None),
-            var("x", Some("Elixir.Gen"), Some(earlier.clone())),
-            var("x", Some("Elixir.Other"), None),
-            var("x", None, None),
-            var("_", Some("Elixir.Gen"), None),
-        ])
-        .unwrap();
-    let root = builder.root(tree).unwrap();
+    let tree = builder.list(&[
+        var("x", Some("Elixir.Gen"), None),
+        var("x", Some("Elixir.Gen"), Some(earlier.clone())),
+        var("x", Some("Elixir.Other"), None),
+        var("x", None, None),
+        var("_", Some("Elixir.Gen"), None),
+    ]);
+    let root = builder.root(tree);
     let ours = VarCounter::Module {
         module: AtomName::from("Elixir.Main"),
         n: 2,
@@ -159,30 +155,18 @@ fn a_value_that_is_not_quoted_syntax_is_found_where_it_sits_in_the_expression() 
     let builder = heap.builder();
     let sources = SourceMap::new();
     let meta = QuotedSourceMetadata::default();
-    let map = builder.map(&[(builder.atom("a"), builder.int(1))]).unwrap();
-    let four = builder
-        .tuple(&[builder.int(1), builder.int(2), builder.int(3), builder.int(4)])
-        .unwrap();
-    let not_a_node = builder
-        .tuple(&[builder.int(1), builder.int(2), builder.int(3)])
-        .unwrap();
-    let pair = builder.tuple(&[builder.atom("ok"), builder.int(1)]).unwrap();
-    let call = |args: &[Stored]| {
-        builder
-            .ast_node(builder.atom("f"), &meta, builder.list(args).unwrap())
-            .unwrap()
-    };
+    let map = builder.map(&[(builder.atom("a"), builder.int(1))]);
+    let four = builder.tuple(&[builder.int(1), builder.int(2), builder.int(3), builder.int(4)]);
+    let not_a_node = builder.tuple(&[builder.int(1), builder.int(2), builder.int(3)]);
+    let pair = builder.tuple(&[builder.atom("ok"), builder.int(1)]);
+    let call = |args: &[Stored]| builder.ast_node(builder.atom("f"), &meta, builder.list(args));
 
-    for valid in [
-        call(&[pair, builder.int(2)]),
-        builder.list(&[pair]).unwrap(),
-        builder.nil(),
-    ] {
-        let root = builder.root(valid).unwrap();
+    for valid in [call(&[pair, builder.int(2)]), builder.list(&[pair]), builder.nil()] {
+        let root = builder.root(valid);
         assert!(first_invalid_quoted_expr(&root.cursor(), &sources).unwrap().is_none());
     }
     for invalid in [map, four, not_a_node] {
-        let root = builder.root(call(&[builder.int(0), pair, invalid])).unwrap();
+        let root = builder.root(call(&[builder.int(0), pair, invalid]));
         let found = first_invalid_quoted_expr(&root.cursor(), &sources)
             .unwrap()
             .expect("the invalid argument is found");
