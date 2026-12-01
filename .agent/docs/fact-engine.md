@@ -1259,7 +1259,11 @@ the positions on both sides of a call when it connects the caller and callee.
 It borrows the pruned body to read those layouts and copies the body when it
 constructs the materialized executable. The ABI job takes those positioned
 layouts from the materialized executable and reads transport facts for any
-additional positions it needs. The combined layouts retain semantic order.
+additional positions it needs. Materialization publishes its map as
+`MaterializedExecutable.position_layouts`. The ABI job uses the available layouts
+to request callable owners. Once layouts and owners are ready, it groups the
+local positions by kind for `AbiReadyExecutable.transport`, preserving semantic
+order within each group.
 Both jobs gate on
 `ExecutableFacts(E)` and `RuntimeDemand(E)`, compute the positions they own
 inline, and read another executable's position as one read of its interface

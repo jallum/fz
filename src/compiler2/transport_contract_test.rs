@@ -4816,6 +4816,54 @@ fn return_flow_arms(
 }
 
 #[test]
+fn a_returned_closures_abi_publishes_the_callable_owner_it_waited_for() {
+    let tel = ConfiguredTelemetry::new();
+    let waited = Rc::new(RefCell::new(Vec::new()));
+    let observed = Rc::clone(&waited);
+    tel.attach_raw_event3::<ProductKey, super::pull::ProductRequestId, PullOutcome, _>(
+        &["fz", "compiler2", "pull", "product", "evaluated"],
+        move |_, _, _, key, _, outcome| {
+            if let (ProductKey::AbiExecutable(executable), PullOutcome::Waiting(waits)) = (key, outcome) {
+                for wait in waits {
+                    if let PullWait::Product(ProductKey::CallableConstruction(position)) = wait {
+                        observed.borrow_mut().push((executable.clone(), position.clone()));
+                    }
+                }
+            }
+        },
+    );
+    let mut world = World::new();
+    world.submit_code(
+        Some("returned_closure.fz".into()),
+        "def main(), do: fn x -> x end".into(),
+    );
+    let root = world.submit_root(None, "main".into(), 0, ExecutableNeed::Value);
+    let driver = pull_root_backend_driver_for_test(&tel, &mut world, root);
+    let session = driver.session();
+    let waited = waited.borrow();
+    let (main, position) = waited
+        .iter()
+        .find(|(key, _)| world.function_ref(key.activation.function).is_named("main"))
+        .expect("the returned closure makes main wait for a callable owner");
+    let abi = session.memo().get(&ProductKey::AbiExecutable(main.clone()));
+    let Some(ProductValue::AbiExecutable(abi)) = abi else {
+        panic!("main must publish its ABI")
+    };
+    assert!(abi.callable_owners.iter().any(|owner| &owner.position == position));
+    let result = &abi.transport.return_position;
+    assert_eq!(
+        abi.materialized
+            .position_layouts
+            .layout_at(result)
+            .expect("materialization carries the return layout"),
+        abi.transport
+            .position_layouts
+            .layout_at(result)
+            .expect("the published ABI classifies the return"),
+    );
+}
+
+#[test]
 fn a_literal_abi_gets_its_return_layout_from_materialization() {
     let tel = ConfiguredTelemetry::new();
     let settled = PullTelemetryCapture::install(&tel);

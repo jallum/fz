@@ -14,7 +14,7 @@ use crate::telemetry::{ConfiguredTelemetry, JsonlBackend};
 
 use super::super::artifact::{
     CallEdge, CallReturnFlow, CallTarget, DirectCallEdge, MaterializedCallEdge, MaterializedExecutable,
-    MaterializedExecutableTransport, TransportLayouts,
+    TransportLayouts,
 };
 use super::super::body::{ControlEntryId, ControlEntryOrigin, LoweredClause, LoweredEntry, LoweredStep, LoweredTail};
 use super::super::identity::{ExecutableNeed, FunctionId};
@@ -2318,24 +2318,11 @@ fn fake_effect_materialized(
     } else {
         Vec::new()
     };
-    let return_position = TransportPosition::ExecutableReturn {
-        executable: executable.clone(),
-    };
     MaterializedExecutable {
         entry_dispatch: None,
         return_ty: effect_test_ty(),
         runtime_demand: Rc::new(ExecutableRuntimeDemand::default()),
-        transport: MaterializedExecutableTransport {
-            executable: executable.clone(),
-            position_layouts: TransportLayouts::default(),
-            input_positions: Vec::new(),
-            return_position,
-            resume_positions: Vec::new(),
-            return_payload_positions: Vec::new(),
-            entry_capture_positions: Vec::new(),
-            call_arg_positions: Vec::new(),
-            value_positions: Vec::new(),
-        },
+        position_layouts: TransportLayouts::default(),
         original_entry_ids: Vec::new(),
         value_types: ValueMap::new(),
         effects,

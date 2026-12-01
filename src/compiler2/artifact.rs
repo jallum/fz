@@ -152,7 +152,7 @@ pub struct BackendConstructionCapture {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MaterializedExecutableTransport {
+pub struct AbiExecutableTransport {
     pub executable: ExecutableSymbol,
     pub position_layouts: TransportLayouts,
     pub input_positions: Vec<TransportPosition>,
@@ -206,7 +206,7 @@ pub struct MaterializedExecutable {
     pub entry_dispatch: Option<ExecutableDispatch>,
     pub return_ty: Ty,
     pub runtime_demand: Rc<ExecutableRuntimeDemand>,
-    pub transport: MaterializedExecutableTransport,
+    pub position_layouts: TransportLayouts,
     pub original_entry_ids: Vec<ControlEntryId>,
     pub value_types: ValueMap<Ty>,
     pub effects: EffectSummary,
@@ -1217,7 +1217,7 @@ pub struct AbiReadyExecutable {
     /// The layouts of the payload and resume positions, which carry one
     /// delivered value each. The executable's own return is `return_layout`.
     pub return_endpoints: Box<[(TransportPosition, BackendValueLayout)]>,
-    pub transport: MaterializedExecutableTransport,
+    pub transport: AbiExecutableTransport,
     pub value_layouts: ValueMap<BackendValueLayout>,
     pub effects: EffectSummary,
     pub call_edges: HashMap<CallSiteId, AbiReadyCallEdge>,
@@ -1290,7 +1290,7 @@ impl BackendExecutable {
 
     pub(crate) fn for_test(key: ExecutableKey, return_ty: Ty, nothing: ShapeId) -> Self {
         let symbol = ExecutableSymbol::new(&key);
-        let transport = MaterializedExecutableTransport {
+        let transport = AbiExecutableTransport {
             executable: symbol.clone(),
             position_layouts: TransportLayouts::default(),
             input_positions: Vec::new(),
@@ -1305,7 +1305,7 @@ impl BackendExecutable {
             entry_dispatch: None,
             return_ty,
             runtime_demand: Rc::default(),
-            transport: transport.clone(),
+            position_layouts: transport.position_layouts.clone(),
             original_entry_ids: Vec::new(),
             value_types: ValueMap::new(),
             effects: EffectSummary::default(),
