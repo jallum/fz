@@ -936,6 +936,14 @@ link word. The reference lane's slot is the cell itself, so a `Stored` head is
 two loads and the kind extraction, with no boxed test and no select. A receive
 dispatch's head read has no destination and reads the reference lane.
 
+A value the runtime returns as a stored word and kind answers through the same
+`struct_field::answer`: a map read (`Prim::StructField`, `Prim::StructModule`,
+`Prim::MapGet`, `Prim::MapField`) from `fz_map_read`, and a declared extern's
+`stored_value` result. Both are `fz_runtime::any_value::Stored`, built with
+`Stored::of` from the word a container stores (`AnyValue::raw`), so the lane's
+rules apply unchanged. Such a value has no slot, so `answer` is given none, and
+the reference lane carries the word and kind as they came.
+
 A tuple whose arity the type does not name reads it from the header's count
 field with one bit-field extract, decoded once per object per block; the
 all-ones sentinel (a tuple of 8191 or more fields) asks the schema for the arity
