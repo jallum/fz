@@ -2,6 +2,8 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-01T02:49:33Z",
+  "close_reason": "Merged (48d97f046, #1257)",
   "created": "2026-11-15T18:35:12Z",
   "description": "Measured in fz-t93.23 (scratch t93_23/probe_a.diff, report.md): replace_held in crates/fz-engine/src/deps.rs removes every previous held use from the reverse index and then re-inserts the new ones. Diffing previous against next touches only what changed: -30M +-15M (-0.25%) on the distiller at 82a6fcd7a, md5 identical, and all suites green together with lever (e). A held-use membership check on StandingWaits is a linear scan in the probe and needs a set or sorted form. Re-measure after fz-t93.7 lands; the step tickets change how many reads are handed over.\n\nControl program and trace evidence from ff10825d9 (2026-11-30). Define Probe.f1 through fN as identity functions. Stage i forwards Enum.map(xs, \u0026Probe.fi/1) to stage i+1 (the last stage returns it). Feed System.argv() with ab cd; compare the result to the input. Use --log-telemetry and tools/distill-telemetry.exs. At N=1,2,4,8,16,32 one Enum.map_list/2 subject runs 5,8,14,26,50,98 times, handing over 52,88,178,430,1222,3958 reads. The last point was predicted from the first five. At 32 callbacks supplied together, the same job runs 5 times and hands over 269 reads. Both arms name 73 distinct fact uses and revise the return twice. Reusing one callback across 32 stages takes 5 runs / 52 reads. All arms match Elixir. In the 34 wait-free conclusions for the staged, distinct, 32-callback arm, re-playing the published read sets yields 1334 retained memberships, 32 additions and zero removals. Full replacement implies 2700 reverse-index remove/insert operations at those conclusions; a set difference implies 32. Waiting completions excluded from these update counts. This is a count, not a timing result. Report: ../fz-engine-arc.html, section Where does one drive still repeat work?\n\nDraft PR #1257 https://github.com/jallum/fz/pull/1257 at 324694dc8 against develop 46beda48a. The paired native distiller build used 0.38% fewer cycles (19/24 lower, exact sign p=0.00661) and 0.18% fewer instructions. Staged cycles inconclusive, instructions down 0.16%. Trace confirms identical job sequence and semantic records for the distiller and staged program; the derived 2700 -\u003e 32 update prediction holds. Full workspace gate 9787 passed, 8 ignored. Paired observations and staged source are in ../fz-engine-arc.html. fz-t93.42 investigates which of the 98 analyses are necessary.",
   "id": "fz-t93.25",
@@ -26,8 +28,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "replace_reads keeps the reads a job still holds",
   "type": "task",
-  "updated_at": "2026-12-01T00:59:47Z"
+  "updated_at": "2026-12-01T02:49:33Z"
 }
