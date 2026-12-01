@@ -36,7 +36,7 @@
 
 use super::place::emit_place;
 use super::recipe::constant_of;
-use super::runtime_call::{RuntimeCaller, runtime_call1};
+use super::runtime_call::{RuntimeCaller, runtime_call};
 use super::struct_field::{self, Loaded};
 use super::*;
 use crate::types::ValueLane;
@@ -47,7 +47,7 @@ use fz_runtime::any_value::{
     TAG_BITS, ValueKind,
 };
 use fz_runtime::heap::HeapAllocKind;
-use fz_runtime::ir_runtime::fz_list_tail_ref;
+use fz_runtime::ir_runtime::fz_list_tail;
 
 /// How a cell's head reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,14 +259,12 @@ pub(super) fn link_is_terminated(b: &mut FunctionBuilder<'_>, link: ir::Value) -
     b.ins().band_imm_u(link, LIST_LINK_TERMINATOR_MASK as i64)
 }
 
-/// The ref word of the list that follows a cell whose link is `link`, which
-/// the caller knows is not terminated: the next cell's address under the kind
-/// of a list, `[]` when the address is zero.
-pub(super) fn tail_of_link(b: &mut FunctionBuilder<'_>, link: ir::Value) -> ir::Value {
-    let packing = AnyValueRefPacking::current();
-    let address = b.ins().band_imm_u(link, packing.address_mask() as i64);
-    let list_kind = u64::from(ValueKind::LIST.tag()) << packing.tag_shift();
-    b.ins().bor_imm_u(address, list_kind as i64)
+/// The stored word of the list that follows a cell whose link is `link`,
+/// which the caller knows is not terminated: the next cell's address, 0 for
+/// `[]`. Its kind is `LIST`.
+pub(super) fn tail_word_of_link(b: &mut FunctionBuilder<'_>, link: ir::Value) -> ir::Value {
+    b.ins()
+        .band_imm_u(link, AnyValueRefPacking::current().address_mask() as i64)
 }
 
 /// The head of the cell `list_ref` names, in `lane`: its word (an `F64` in
@@ -293,11 +291,29 @@ pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, l
     })
 }
 
-/// The ref word of what follows the cell `list_ref` names. A list that is
-/// proper is read with a load and a mask; any other list tests its link for
-/// the terminator flag first, and only a terminated one asks the runtime for
-/// the value it ends in.
-pub(super) fn emit_tail_ref<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, shape: ListShape) -> ir::Value {
+/// Jump to `block`, passing the word and, when there is one, the kind.
+fn jump_with(b: &mut FunctionBuilder<'_>, block: ir::Block, value: Loaded) {
+    let args: Vec<BlockArg> = [Some(value.word), value.kind]
+        .into_iter()
+        .flatten()
+        .map(BlockArg::Value)
+        .collect();
+    b.ins().jump(block, &args);
+}
+
+/// What follows the cell `list_ref` names, in `lane`. A list that is proper is
+/// read with a load and a mask; any other list tests its link for the
+/// terminator flag first, and only a terminated one asks the runtime for the
+/// value it ends in, which comes back as a stored word and kind. The two
+/// paths meet as that word, and as its kind when the lane needs one, so the
+/// tail is answered once, by the rule a struct field is.
+pub(super) fn emit_tail<C: RuntimeCaller>(
+    caller: &mut C,
+    list_ref: ir::Value,
+    shape: ListShape,
+    lane: ValueLane,
+) -> LowerOut {
+    let list_kind = |b: &mut FunctionBuilder<'_>| b.ins().iconst(types::I64, i64::from(ValueKind::LIST.tag()));
     let (link, terminated, done) = caller.with_builder(|b| {
         let cell = cell_address(b, list_ref);
         let link = load_link(b, cell);
@@ -307,28 +323,43 @@ pub(super) fn emit_tail_ref<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Valu
         let next = b.create_block();
         let terminated = b.create_block();
         let done = b.create_block();
-        b.append_block_param(done, types::I64);
+        for _ in 0..1 + usize::from(struct_field::needs_kind(lane)) {
+            b.append_block_param(done, types::I64);
+        }
         let flag = link_is_terminated(b, link);
         b.ins().brif(flag, terminated, &[], next, &[]);
         b.switch_to_block(next);
         b.seal_block(next);
         (link, Some(terminated), Some(done))
     });
-    let tail = caller.with_builder(|b| tail_of_link(b, link));
+    let tail = caller.with_builder(|b| {
+        let word = tail_word_of_link(b, link);
+        let kind = struct_field::needs_kind(lane).then(|| list_kind(b));
+        Loaded { word, kind }
+    });
     let (Some(terminated), Some(done)) = (terminated, done) else {
-        return tail;
+        return caller.with_builder(|b| struct_field::answer(b, lane, tail, |_| None));
     };
     caller.with_builder(|b| {
-        b.ins().jump(done, &[BlockArg::Value(tail)]);
+        jump_with(b, done, tail);
         b.switch_to_block(terminated);
         b.seal_block(terminated);
     });
-    let value = runtime_call1!(caller, fz_list_tail_ref, [list_ref]);
+    let call = runtime_call!(caller, fz_list_tail, [list_ref]);
     caller.with_builder(|b| {
-        b.ins().jump(done, &[BlockArg::Value(value)]);
+        let [word, kind] = *b.inst_results(call) else {
+            unreachable!("fz_list_tail answers a word and a kind");
+        };
+        let kind = struct_field::needs_kind(lane).then_some(kind);
+        jump_with(b, done, Loaded { word, kind });
         b.switch_to_block(done);
         b.seal_block(done);
-        b.block_params(done)[0]
+        let params = b.block_params(done);
+        let met = Loaded {
+            word: params[0],
+            kind: params.get(1).copied(),
+        };
+        struct_field::answer(b, lane, met, |_| None)
     })
 }
 

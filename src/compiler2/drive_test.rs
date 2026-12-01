@@ -9108,7 +9108,7 @@ const QSORT_SOURCE: &str = "defmodule Q do\n\
 fn compiler2_native_partition_step_reads_its_cells_without_a_runtime_call() {
     let clif = lowered_clif_of(QSORT_SOURCE, "partition");
     let declared = declared_functions(&clif);
-    for runtime in ["fz_list_head_ref", "fz_list_tail_ref"] {
+    for runtime in ["fz_list_head", "fz_list_tail"] {
         assert!(!declared.contains(&runtime), "{runtime} is not called:\n{clif}");
     }
     let terminator = format!("= {}", fz_runtime::any_value::LIST_LINK_TERMINATOR_MASK as i64);
@@ -9224,7 +9224,7 @@ fn compiler2_native_tail_of_a_proper_list_handed_to_a_copied_callee_needs_no_ter
         "a proper list's link carries no terminator flag to test:\n{clif}"
     );
     assert!(
-        !declared_functions(&clif).contains(&"fz_list_tail_ref"),
+        !declared_functions(&clif).contains(&"fz_list_tail"),
         "no call reads the tail:\n{clif}"
     );
 }
@@ -9247,7 +9247,7 @@ fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a
         "a head that may be an atom keeps the runtime compare:\n{clif}"
     );
     assert!(
-        !declared.contains(&"fz_list_head_ref"),
+        !declared.contains(&"fz_list_head"),
         "the head is read from the cell, not from the runtime:\n{clif}"
     );
     let entered_by = condition_guarding_call(&clif, "fz_value_cmp_cold");
@@ -9398,7 +9398,7 @@ fn compiler2_native_partition_step_over_proven_integers_calls_no_runtime_functio
     let clif = lowered_clif_of(source, "partition");
     let declared = declared_functions(&clif);
     for runtime in [
-        "fz_list_head_ref",
+        "fz_list_head",
         "fz_value_cmp_raw_const",
         "fz_value_cmp_ref",
         "fz_value_cmp_cold",
@@ -9470,9 +9470,49 @@ fn compiler2_native_tail_of_a_list_that_may_be_improper_tests_the_terminator_fla
             .any(|line| line.contains(" = band") && line.ends_with(&flag)),
         "the link's terminator flag is tested inline:\n{clif}"
     );
+    let (results, _) = results_of_call_to(&clif, "fz_list_tail");
+    assert_eq!(
+        results.len(),
+        2,
+        "the improper tail is read by the runtime as a word and a kind:\n{clif}"
+    );
+}
+
+/// The runtime's tail read answers a word and a kind, as a stored value does,
+/// so a number a list ends in is never named by a slot. A tail that may be a
+/// list or a number is the pair itself: the inline path of a link that is not
+/// terminated supplies the next cell's address with the list kind, the runtime
+/// supplies the value the list ends in, and both reach one join.
+#[test]
+fn compiler2_native_tail_that_may_end_a_list_in_a_number_flows_as_a_word_and_a_kind() {
+    let source = "defmodule P do\n\
+         \x20 def rest([_ | t]), do: t\n\
+         end\n\
+         def main() do\n\
+         \x20 list = if String.to_atom(\"a\") == :a, do: [1 | 2], else: [1, 2]\n\
+         \x20 IO.inspect(P.rest(list))\n\
+         end\n";
+    let clif = lowered_clif_of(source, "main");
+    let (results, _) = results_of_call_to(&clif, "fz_list_tail");
+    assert_eq!(results.len(), 2, "the call answers a word and a kind:\n{clif}");
+    let supplied_by_call = format!("({}, {})", results[0], results[1]);
+    let join = clif
+        .lines()
+        .find(|line| line.trim_start().starts_with("jump ") && line.contains(&supplied_by_call))
+        .and_then(|line| line.trim_start().strip_prefix("jump ")?.split('(').next())
+        .unwrap_or_else(|| panic!("the call's two results go to a join:\n{clif}"));
+    let inline_kind = clif
+        .lines()
+        .filter(|line| line.trim_start().starts_with(&format!("jump {join}(")) && !line.contains(&supplied_by_call))
+        .find_map(|line| line.split(", ").nth(1)?.split(')').next())
+        .unwrap_or_else(|| panic!("the inline path also supplies a word and a kind to {join}:\n{clif}"));
+    let list_kind = format!(
+        "{inline_kind} = iconst.i64 {}",
+        fz_runtime::any_value::ValueKind::LIST.tag()
+    );
     assert!(
-        declared_functions(&clif).contains(&"fz_list_tail_ref"),
-        "the improper tail is read by the runtime:\n{clif}"
+        clif.lines().any(|line| line.trim() == list_kind),
+        "the inline tail is under the list kind ({list_kind}):\n{clif}"
     );
 }
 

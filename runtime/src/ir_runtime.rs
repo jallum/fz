@@ -32,7 +32,10 @@ use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstri
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
 use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
-use crate::heap::{AllocStat, MapPart, PairListFault, StubSite, closure_capture_ref, list_head_ref, list_tail_ref};
+use crate::heap::{
+    AllocStat, MapPart, PairListFault, StubSite, closure_capture_ref, list_head_ref, list_head_stored, list_tail_ref,
+    list_tail_stored,
+};
 use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
 use crate::process::Process;
@@ -2329,16 +2332,19 @@ pub extern "C" fn fz_list_cons_stored(
 
 // Reading a list head/tail is a pure dereference of the self-describing list
 // pointer — no allocation, no heap state — so these take no process.
+/// The head of the cell `list_ref_word` names, as its stored word and kind.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_list_head_ref(list_ref_word: u64) -> u64 {
-    let list = any_value_ref_from_word(list_ref_word, "fz_list_head_ref");
-    list_head_ref(list).expect("fz_list_head_ref").raw_word()
+pub extern "C" fn fz_list_head(list_ref_word: u64) -> Stored {
+    let list = any_value_ref_from_word(list_ref_word, "fz_list_head");
+    list_head_stored(list).expect("fz_list_head")
 }
 
+/// What follows the cell `list_ref_word` names, as a stored word and kind:
+/// `[]`, the next cell, or the value the list ends in.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_list_tail_ref(list_ref_word: u64) -> u64 {
-    let list = any_value_ref_from_word(list_ref_word, "fz_list_tail_ref");
-    list_tail_ref(list).expect("fz_list_tail_ref").raw_word()
+pub extern "C" fn fz_list_tail(list_ref_word: u64) -> Stored {
+    let list = any_value_ref_from_word(list_ref_word, "fz_list_tail");
+    list_tail_stored(list).expect("fz_list_tail")
 }
 
 /// Mark the spine of the list whose first cell is at `cell_addr` shared, up

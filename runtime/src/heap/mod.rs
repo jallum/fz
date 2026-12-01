@@ -122,7 +122,7 @@ pub use self::destination::{FieldDestination, Layout, OPEN_FIELD};
 pub(crate) use self::gc::forwarding::forwarded_target;
 pub use self::gc::roots::{RootForwarder, Roots};
 pub use self::gift::GiftSegment;
-pub use self::imp::{closure_capture_ref, list_head_ref, list_tail_ref};
+pub use self::imp::{closure_capture_ref, list_head_ref, list_head_stored, list_tail_ref, list_tail_stored};
 pub use self::map_from_pairs::PairListFault;
 pub use self::map_view::{MAP_BATCH_LEN, MapLayout, MapPart};
 pub use self::ref_io::{map_entries_refs, map_entry_refs, map_slot_refs};

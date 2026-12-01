@@ -1,6 +1,6 @@
-use super::value::{AnyValue, HeapRef, interp_is_list_cons, interp_value_from_ref_word, with_value_ref};
+use super::value::{AnyValue, HeapRef, interp_is_list_cons, interp_value_from_stored, with_value_ref};
 use fz_runtime::any_value::Stored;
-use fz_runtime::ir_runtime::{fz_list_head_ref, fz_list_tail_ref, read_as};
+use fz_runtime::ir_runtime::{fz_list_head, fz_list_tail, read_as};
 use fz_runtime::process::Process;
 
 pub(super) fn interp_list_cons(
@@ -26,8 +26,8 @@ pub(super) fn interp_list_head(proc: *mut Process, value: AnyValue) -> Result<An
             "internal error: ListHead of a value that is not a list cons ({slot:?})"
         ));
     }
-    with_value_ref(proc, value, "ListHead", |list_ref| fz_list_head_ref(list_ref))
-        .and_then(|ref_word| interp_value_from_ref_word(ref_word, "ListHead"))
+    with_value_ref(proc, value, "ListHead", |list_ref| fz_list_head(list_ref))
+        .and_then(|stored| interp_value_from_stored(stored, "ListHead"))
 }
 
 pub(super) fn interp_list_tail(proc: *mut Process, value: AnyValue) -> Result<AnyValue, String> {
@@ -37,8 +37,8 @@ pub(super) fn interp_list_tail(proc: *mut Process, value: AnyValue) -> Result<An
             "internal error: ListTail of a value that is not a list cons ({slot:?})"
         ));
     }
-    with_value_ref(proc, value, "ListTail", |list_ref| fz_list_tail_ref(list_ref))
-        .and_then(|ref_word| interp_value_from_ref_word(ref_word, "ListTail"))
+    with_value_ref(proc, value, "ListTail", |list_ref| fz_list_tail(list_ref))
+        .and_then(|stored| interp_value_from_stored(stored, "ListTail"))
 }
 
 pub(super) fn interp_map_get(proc: *mut Process, map: AnyValue, key: AnyValue) -> Result<AnyValue, String> {

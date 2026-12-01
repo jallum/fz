@@ -12,6 +12,7 @@ use super::type_pred::{AdmittedKinds, ShareClass};
 use super::*;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::Var;
+use crate::types::ValueLane;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
@@ -672,9 +673,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         emit_object(self, "Heap::alloc_closure", &args).reference
     }
 
-    /// The ref word of what follows the cell `list_ref` names.
-    pub(crate) fn list_tail(&mut self, list_ref: ir::Value, shape: ListShape) -> ir::Value {
-        list_cell::emit_tail_ref(self, list_ref, shape)
+    /// What follows the cell `list_ref` names, in `lane`.
+    pub(crate) fn list_tail(&mut self, list_ref: ir::Value, shape: ListShape, lane: ValueLane) -> LowerOut {
+        list_cell::emit_tail(self, list_ref, shape, lane)
     }
 
     /// The address of capture `index`'s raw slot.

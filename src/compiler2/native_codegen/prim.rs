@@ -598,7 +598,8 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         Prim::ListTail(c) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
             let shape = list_shape(t, value_types, *c);
-            LowerOut::ValueRefWord(body.list_tail(list_ref, shape))
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            body.list_tail(list_ref, shape, lane)
         }
         Prim::MakeList(elems, tail, retention) => {
             if elems.len() == 1
