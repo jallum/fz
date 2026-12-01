@@ -6,6 +6,7 @@
 //! legitimate state absence like "this known function is still a placeholder"
 //! or "this known code has not been indexed yet".
 
+mod map_warnings;
 mod refusal_proof;
 
 use crate::fast_hash::{HashMap, HashSet};
@@ -65,8 +66,8 @@ use super::scope::ScopeSnapshot;
 use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
     ActivationMap, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary, CallSiteTargets, CallSiteTargetsMap,
-    CallableConstructionTargetKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, RuntimeDemand,
-    RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
+    CallableConstructionTargetKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution,
+    RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
@@ -86,7 +87,7 @@ use fz_engine::ExternalDependencyStates;
 use fz_engine::FactUse;
 use fz_engine::OrderedSet;
 use fz_engine::UnresolvedWait;
-use fz_engine::{CompletionEffects, FatalError};
+use fz_engine::{CompletionEffects, FatalError, SemanticOrd};
 use fz_runtime::any_value::AnyValueRef;
 use fz_runtime::failure::{EXCEPTION_FIELD, RaiseKind};
 
@@ -242,6 +243,7 @@ pub struct World {
     extra_preludes: Vec<SourceOwner>,
     runtime_modules: HashMap<ModuleId, RuntimeModuleCode>,
     reported_unresolved: HashSet<UnresolvedIssueKey>,
+    map_warnings: HashMap<ActivationKey, Vec<Diagnostic>>,
     reported_warnings: HashSet<WarningDiagnosticKey>,
     warning_diagnostics: Vec<Diagnostic>,
     /// The refusals each job stands behind right now. A refusal is a verdict
@@ -297,6 +299,13 @@ pub(crate) struct JobRetirement {
     pub(crate) ground: RetirementGround,
 }
 
+#[derive(Default)]
+struct RecursiveReset {
+    shifts: Vec<DependencyKey>,
+    refolds: u64,
+    returns: usize,
+}
+
 pub(crate) struct JobCompletion {
     pub(crate) runtime_demand_evaluations: u64,
     pub(crate) job: Job,
@@ -305,6 +314,7 @@ pub(crate) struct JobCompletion {
     pub(crate) rebased: bool,
     /// How many activation-input keys had every contributor folded again.
     pub(crate) activation_input_refolds: u64,
+    pub(crate) recursive_returns_reset: usize,
     /// How many derivations the completion filed with the work graph.
     pub(crate) derivations: u64,
     /// The reads those derivations handed the work graph, counted per derivation.
@@ -463,6 +473,7 @@ impl World {
             extra_preludes: Vec::new(),
             runtime_modules,
             reported_unresolved: HashSet::default(),
+            map_warnings: HashMap::default(),
             reported_warnings: HashSet::default(),
             warning_diagnostics: Vec::new(),
             held_refusals: HashMap::default(),
@@ -795,6 +806,7 @@ impl World {
         } else {
             HashSet::default()
         };
+        let mut recursive_reset = RecursiveReset::default();
         let ContributionReplace {
             output_keys: activation_input_outputs,
             changed_keys: activation_input_changed,
@@ -806,6 +818,7 @@ impl World {
                 effects.activation_input_contributions,
                 rebased,
                 &withdrawn,
+                &mut recursive_reset,
             )
         } else {
             self.extend_activation_input_contributions(&job, effects.activation_input_contributions)
@@ -917,7 +930,8 @@ impl World {
                 derivations.iter().map(|derivation| derivation.reads.len() as u64).sum(),
             )
         };
-        let step = self.work_graph.complete_ordered_with_external(
+        let step = self.work_graph.complete_with_ground_shifts(
+            recursive_reset.shifts,
             &job,
             CompletionEffects { derivations, waits },
             external,
@@ -930,7 +944,8 @@ impl World {
             step,
             activation_input_changed,
             rebased,
-            activation_input_refolds,
+            activation_input_refolds: activation_input_refolds + recursive_reset.refolds,
+            recursive_returns_reset: recursive_reset.returns,
             derivations: derivation_count,
             reads_handed,
             retired: effects.retired,
@@ -1136,8 +1151,23 @@ impl World {
         contributions: Vec<(ActivationKey, ActivationInput)>,
         rebased: bool,
         withdrawn: &HashSet<ActivationKey>,
+        reset: &mut RecursiveReset,
     ) -> ContributionReplace<ActivationKey> {
         let next = self.normalize_contributions(contributions);
+        if rebased || !withdrawn.is_empty() {
+            let mut entries = previous_output_keys
+                .iter()
+                .filter(|key| self.activations.retained_from_prior_submission(key))
+                .filter(|key| (rebased && next.contains_key(*key)) || withdrawn.contains(*key))
+                .collect::<Vec<_>>();
+            entries.sort_by(|left, right| left.semantic_cmp(right, &self.types));
+            let mut visited = HashSet::default();
+            for entry in entries {
+                if self.recursive_seed_narrowed(entry, job, next.get(entry)) {
+                    self.reset_recursive_evidence(entry, &mut visited, reset);
+                }
+            }
+        }
         let preserve_frontier = rebased || matches!(job, Job::AnalyzeActivation(_));
         if preserve_frontier {
             self.activation_inputs.conclude_preserving_frontier(
@@ -1151,6 +1181,75 @@ impl World {
         } else {
             self.activation_inputs
                 .conclude(&mut self.types, job.clone(), previous_output_keys, next, false)
+        }
+    }
+
+    fn recursive_seed_narrowed(
+        &mut self,
+        entry: &ActivationKey,
+        publisher: &Job,
+        next: Option<&ActivationInputAlternatives>,
+    ) -> bool {
+        let Some(reach) = self.static_reach.get(entry.function) else {
+            return false;
+        };
+        let external = |job: &Job| !matches!(job, Job::AnalyzeActivation(key) if reach.contains(&key.function));
+        if !reach.contains(&entry.function) || !external(publisher) {
+            return false;
+        }
+        let Some(old) = self.activation_inputs.contribution(&self.types, entry, publisher) else {
+            return false;
+        };
+        if Some(old) == next {
+            return false;
+        }
+        let surviving = self
+            .activation_inputs
+            .contributors(entry)
+            .filter(|(job, _)| job != publisher && external(job))
+            .map(|(_, rows)| rows);
+        let mut seed = ActivationInputAlternatives::join_all(&mut self.types, surviving.chain(next));
+        seed.join_assign(old, &mut self.types)
+    }
+
+    /// Start the affected recurrence from its external callers again. A row
+    /// echoed back around the cycle cannot witness its own continued existence.
+    fn reset_recursive_evidence(
+        &mut self,
+        entry: &ActivationKey,
+        visited: &mut HashSet<ActivationKey>,
+        reset: &mut RecursiveReset,
+    ) {
+        let mut pending = vec![entry.clone()];
+        while let Some(key) = pending.pop() {
+            if !visited.insert(key.clone()) {
+                continue;
+            }
+            let publisher = Job::AnalyzeActivation(key.clone());
+            for output in self.work_graph.output_keys(&publisher) {
+                let Some(FactKey::ActivationInputs(callee)) = output.fact() else {
+                    continue;
+                };
+                if !self
+                    .static_reach
+                    .get(callee.function)
+                    .is_some_and(|reach| reach.contains(&entry.function))
+                {
+                    continue;
+                }
+                let applied = self
+                    .activation_inputs
+                    .reset_contribution(&mut self.types, callee, &publisher);
+                reset.refolds += u64::from(applied.refolded);
+                if applied.moved {
+                    reset.shifts.push(output.clone());
+                }
+                pending.push(callee.clone());
+            }
+            if self.activations.reset_return(&key) {
+                reset.returns += 1;
+                reset.shifts.push(DependencyKey::Fact(FactKey::ReturnType(key)));
+            }
         }
     }
 
@@ -1223,8 +1322,8 @@ impl World {
         let Some(standing) = self.activation_inputs.get(activation) else {
             return;
         };
-        for (index, column) in columns.iter_mut().enumerate() {
-            if let Some(folded) = self.types.clash_fold_join(standing.joined()[index], *column) {
+        for (prior, column) in standing.joined().iter().zip(columns.iter_mut()) {
+            if let Some(folded) = self.types.clash_fold_join(*prior, *column) {
                 *column = folded;
             }
         }
@@ -4097,6 +4196,7 @@ impl World {
 
     pub fn submit_code(&mut self, name: Option<String>, text: String) -> SourceOwner {
         let source_owner = self.register_code(name, text);
+        self.activations.begin_submission(source_owner);
         self.work_graph
             .enqueue(Job::IndexCode(source_owner), WorkStartReason::Ignition);
         if !self.roots.is_empty() {
@@ -4182,8 +4282,16 @@ impl World {
         self.types.take_activation_input_collapses()
     }
 
-    fn take_reported_warnings(&mut self) -> Vec<Diagnostic> {
-        self.warning_diagnostics.sort_by(|left, right| {
+    fn take_reported_warnings(
+        &mut self,
+        scope: Option<ProductScope>,
+        program: Option<&super::backend_program::BackendProgram>,
+    ) -> Vec<Diagnostic> {
+        let mut warnings = std::mem::take(&mut self.warning_diagnostics);
+        if !self.map_warnings.is_empty() {
+            self.collect_map_warnings(scope, program, &mut warnings);
+        }
+        warnings.sort_by(|left, right| {
             let left_span = left.primary.span;
             let right_span = right.primary.span;
             left_span
@@ -4195,7 +4303,8 @@ impl World {
                 .then(left.code.0.cmp(right.code.0))
                 .then(left.message.cmp(&right.message))
         });
-        std::mem::take(&mut self.warning_diagnostics)
+        warnings.dedup_by(|a, b| a.primary.span == b.primary.span && a.code == b.code && a.message == b.message);
+        warnings
     }
 
     pub fn define_activation_analysis(&mut self, key: &ActivationKey, analysis: ActivationAnalysis) -> bool {
@@ -4223,7 +4332,9 @@ impl World {
                 self.types.address_inputs(&mut target.surface_inputs);
             }
         }
-        self.callsites.define(&mut self.types, key, resolution)
+        let rebased = self.activations.retained_from_prior_submission(&key.activation)
+            && self.work_graph.rebased(&Job::AnalyzeActivation(key.activation.clone()));
+        self.callsites.define(&mut self.types, rebased, key, resolution)
     }
 
     pub(crate) fn define_executable_facts(
@@ -4779,8 +4890,12 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         Some(job)
     }
 
-    pub(crate) fn flush_reported_warnings(&mut self) {
-        let diagnostics = self.world.take_reported_warnings();
+    pub(crate) fn flush_reported_warnings(
+        &mut self,
+        scope: Option<ProductScope>,
+        program: Option<&super::backend_program::BackendProgram>,
+    ) {
+        let diagnostics = self.world.take_reported_warnings(scope, program);
         if !diagnostics.is_empty() {
             emit_through(self.telemetry, &diagnostics);
         }

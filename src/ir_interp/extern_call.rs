@@ -9,6 +9,7 @@ use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{Linkage, Module};
+use fz_runtime::any_value::Stored;
 use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
 use fz_runtime::symbol_lookup::fz_extern_symbol_addr;
 use std::ffi::CString;
@@ -240,6 +241,12 @@ fn call_variadic_extern(
             signature.symbol
         ));
     }
+    if ret_ty == ExternTy::StoredValue {
+        return Err(format!(
+            "variadic extern `{}` returns `stored_value`, two words, which the generated variadic call does not carry",
+            signature.symbol
+        ));
+    }
     let cname = CString::new(signature.symbol.as_str()).map_err(|e| format!("bad symbol name: {e}"))?;
     let callee = unsafe { fz_extern_symbol_addr(cname.as_ptr()) };
     if callee == 0 {
@@ -281,10 +288,11 @@ fn call_variadic_extern(
         ExternTy::Unit => Ok(ExternCallValue::Scalar(interp_nil_value())),
         ExternTy::Never => Err(format!("extern `{}` declared Never returned", signature.symbol)),
         ExternTy::F64 => unreachable!("a float-returning variadic extern is refused above"),
-        ExternTy::BinaryCursor | ExternTy::StoredValue => Err(format!(
-            "extern `{}` returns {ret_ty:?}, a parameter-only type",
+        ExternTy::BinaryCursor => Err(format!(
+            "extern `{}` returns `binary_cursor`, a parameter-only type",
             signature.symbol
         )),
+        ExternTy::StoredValue => unreachable!("a `stored_value`-returning variadic extern is refused above"),
     }
 }
 
@@ -432,8 +440,12 @@ unsafe fn call_declared_return(
             let value = unsafe { dispatch_fn_returning_int(fp, raw_args) };
             interp_value_from_extern_ref_word(value).map(ExternCallValue::Scalar)
         }
-        ExternReturn::Scalar(ExternTy::BinaryCursor | ExternTy::StoredValue) => {
-            Err("`binary_cursor` and `stored_value` stand only as parameters, never as results".to_string())
+        ExternReturn::Scalar(ExternTy::StoredValue) => {
+            let stored = unsafe { dispatch_fn_returning_stored(fp, raw_args) };
+            interp_value_from_stored(stored, "stored_value extern result").map(ExternCallValue::Scalar)
+        }
+        ExternReturn::Scalar(ExternTy::BinaryCursor) => {
+            Err("`binary_cursor` stands only as a parameter, never as a result".to_string())
         }
         ExternReturn::Checked(lane, failure) => {
             let fields = [*lane, ExternTy::Bool];
@@ -559,6 +571,12 @@ unsafe fn dispatch_fn_returning_c_int(fp: *const (), args: &[ArgWord]) -> i32 {
     dispatch_shapes!(fp, args, i32)
 }
 
+/// A `stored_value` result: a value's word and kind, which a C callee returns
+/// in two integer registers.
+unsafe fn dispatch_fn_returning_stored(fp: *const (), args: &[ArgWord]) -> Stored {
+    dispatch_shapes!(fp, args, Stored)
+}
+
 unsafe fn dispatch_fn_returning_float(fp: *const (), args: &[ArgWord]) -> f64 {
     dispatch_shapes!(fp, args, f64)
 }
@@ -661,6 +679,15 @@ pub(crate) fn tests_support_dtor_last_payload() -> u64 {
     tests_support::DTOR_LAST_PAYLOAD.load(Ordering::Relaxed)
 }
 
+/// The test symbols answering `stored_value`, each with its address.
+#[cfg(test)]
+pub(crate) fn tests_support_stored_symbols() -> impl Iterator<Item = (&'static str, *const u8)> {
+    tests_support::STORED_SYMBOLS.into_iter().map(|name| {
+        let address = tests_support::lookup_test_symbol(name).expect("a stored test symbol is registered");
+        (name, address as *const u8)
+    })
+}
+
 /// fz-swt.10 — shared lock so JIT-leg and interp-leg resource tests
 /// don't race on the static `DTOR_*` counters.
 #[cfg(test)]
@@ -671,12 +698,46 @@ pub(crate) fn tests_support_lock() -> &'static Mutex<()> {
 
 #[cfg(test)]
 pub(crate) mod tests_support {
+    use fz_runtime::any_value::{Stored, TRUE_ATOM_ID, ValueKind};
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     pub static DTOR_FIRED: AtomicUsize = AtomicUsize::new(0);
     pub static DTOR_LAST_PAYLOAD: AtomicU64 = AtomicU64::new(0);
 
     pub unsafe extern "C" fn _test_never_returns() {}
+
+    /// The answers of a callee declared `:: stored_value`: a value's word and
+    /// kind in two registers. Each takes the word to answer with.
+    pub extern "C" fn _test_stored_int(word: u64) -> Stored {
+        Stored::of_parts(word, ValueKind::INT)
+    }
+
+    pub extern "C" fn _test_stored_float(word: u64) -> Stored {
+        Stored::of_parts((word as f64).to_bits(), ValueKind::FLOAT)
+    }
+
+    pub extern "C" fn _test_stored_atom(_word: u64) -> Stored {
+        Stored::of_parts(u64::from(TRUE_ATOM_ID), ValueKind::ATOM)
+    }
+
+    pub extern "C" fn _test_stored_pid(word: u64) -> Stored {
+        Stored::of_parts(word, ValueKind::PID)
+    }
+
+    /// A callee taking a tuple's reference and a field index, answering the
+    /// index as an integer.
+    pub extern "C" fn _test_stored_field(_tuple: u64, index: u64) -> Stored {
+        Stored::of_parts(index, ValueKind::INT)
+    }
+
+    /// The symbols above, by name, for the JIT's symbol table.
+    pub const STORED_SYMBOLS: [&str; 5] = [
+        "_test_stored_int",
+        "_test_stored_float",
+        "_test_stored_atom",
+        "_test_stored_pid",
+        "_test_stored_field",
+    ];
 
     /// Counter-bumping dtor. Used by the fz-side test as the
     /// `&_resource_test_dtor/1` wrapped extern: bumps a global counter
@@ -693,6 +754,11 @@ pub(crate) mod tests_support {
         match name {
             "_resource_test_dtor" => Some(_resource_test_dtor as *const ()),
             "_test_never_returns" => Some(_test_never_returns as *const ()),
+            "_test_stored_int" => Some(_test_stored_int as *const ()),
+            "_test_stored_float" => Some(_test_stored_float as *const ()),
+            "_test_stored_atom" => Some(_test_stored_atom as *const ()),
+            "_test_stored_pid" => Some(_test_stored_pid as *const ()),
+            "_test_stored_field" => Some(_test_stored_field as *const ()),
             _ => None,
         }
     }

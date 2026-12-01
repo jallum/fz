@@ -203,7 +203,6 @@ impl Heap {
     ///
     /// One compare: `collect_at` is the bump pointer at which the young bytes
     /// reach the budget, and the tip's start while the binary budget is due.
-    #[inline]
     pub fn should_gc(&self) -> bool {
         let due = self.tip.top >= self.collect_at;
         debug_assert_eq!(
@@ -322,7 +321,6 @@ impl Heap {
     /// Place `size` bytes (already a multiple of 16) in the tip, or beyond it
     /// when the tip is full. The collector's copies place through
     /// `bump_to_space` instead.
-    #[inline]
     pub(super) fn bump(&mut self, size: usize) -> *mut u8 {
         debug_assert!(
             size >= 16 && size.is_multiple_of(16),
@@ -362,7 +360,6 @@ impl Heap {
     }
 
     /// Advance `bump_top` over `size` bytes the tip has room for.
-    #[inline]
     fn take_from_tip(&mut self, size: usize) -> *mut u8 {
         let p = self.tip.top;
         self.tip.top = unsafe { p.add(size) };
@@ -409,7 +406,6 @@ impl Heap {
     /// parks alone. The to-space block's own size, which is a guess and may be
     /// huge, never sets the next block's size. Allocation outside a collection
     /// never comes here: it climbs from the tip it holds (`bump`).
-    #[inline(always)]
     pub(super) fn bump_to_space(&mut self, size: usize) -> *mut u8 {
         debug_assert!(
             size >= 16 && size.is_multiple_of(16),
@@ -1060,7 +1056,6 @@ impl Heap {
         self.flat_map_bits(addr, Edit::skip(slot))
     }
 
-    #[inline(always)]
     fn flat_map_bits(&mut self, source: *const u8, edit: Edit) -> u64 {
         heap_object_word(self.write_flat_map(source, edit), ValueKind::MAP)
     }
@@ -1069,7 +1064,6 @@ impl Heap {
     /// `edit`. An edit that keeps the count copies the map whole; one that
     /// changes it copies each array around the slot. The entries kept were
     /// shared when they were first stored, so only a new entry is published.
-    #[inline(always)]
     fn write_flat_map(&mut self, source: *const u8, edit: Edit) -> *mut u8 {
         let count = unsafe { map_count(source) };
         let puts = usize::from(edit.puts.is_some());
@@ -1107,7 +1101,6 @@ impl Heap {
     }
 
     /// Publish what a new entry holds, and answer the entry as it is stored.
-    #[inline(always)]
     fn publish_entry(&mut self, key: AnyValue, value: AnyValue) -> StoredEntry {
         assert_ne!(key.kind(), ValueKind::NULL, "unpublished map key");
         self.publish_contained_parts(key.raw(), key.kind());
@@ -1143,7 +1136,6 @@ impl Heap {
     /// The slot of the flat map at `addr` that holds `key`. A key that is its
     /// stored word is found by that word, with no key ordered; any other is
     /// found by the ordered search.
-    #[inline]
     pub(super) fn flat_find(&self, addr: *const u8, key: AnyValue) -> Option<usize> {
         match word_key(key) {
             Some((word, kind)) => unsafe { slot_of_word_key(addr, map_count(addr), word, kind) },
@@ -1154,7 +1146,6 @@ impl Heap {
     /// The node and entry slot that hold the key `word` of `kind`, an integer
     /// or an atom, in the map at `addr`, a flat map or a trie. Nothing is
     /// decoded: the key is compared and hashed as the word it is.
-    #[inline]
     pub(super) fn find_word_key(&self, addr: *const u8, word: u64, kind: ValueKind) -> Option<(*const u8, usize)> {
         if !unsafe { crate::any_value::map_header_is_trie(addr) } {
             return unsafe { slot_of_word_key(addr, map_count(addr), word, kind) }.map(|slot| (addr, slot));
@@ -1537,7 +1528,6 @@ impl Heap {
 
     /// A field whose raw word and kind byte the caller has located. It is
     /// always inlined, as `read_struct_field_ref_at` is.
-    #[inline(always)]
     pub(super) fn read_field_slot_at(&self, obj: *mut u8, field_offset: u32, kind_offset: u32) -> AnyValue {
         unsafe {
             let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
@@ -1590,7 +1580,6 @@ impl Heap {
 
     /// Whether `object`, a heap object of this process, lies in a young block.
     /// A write in place goes only to a young object.
-    #[inline(always)]
     pub(crate) fn is_young(&self, object: *const u8) -> bool {
         debug_assert!(range().contains(object), "{object:p} is outside the heap range");
         Reservation::young_at(self.age_bias, object)
@@ -1664,7 +1653,6 @@ impl Heap {
     /// The field of `obj` whose raw word and kind byte the caller has located.
     /// It is always inlined: as a call of its own, the field reads behind
     /// `read_struct_field_ref` cost the distiller 1.5% more instructions.
-    #[inline(always)]
     pub(super) fn read_struct_field_ref_at(
         &self,
         obj: AnyValueRef,
@@ -1720,7 +1708,6 @@ impl Heap {
     /// object is young. A minor collection does not look inside old objects, so
     /// an old object must never come to hold a pointer to a young one. Checked
     /// in debug builds.
-    #[inline]
     pub(crate) fn assert_written_object_is_young(&self, object: *mut u8) {
         debug_assert!(
             self.is_young(object),
@@ -1821,7 +1808,6 @@ impl Heap {
     /// Never inlined: a collection is rare next to the quantum that may start
     /// one, and inlined into its caller it would make every quantum pay for
     /// the collector's frame and saved registers.
-    #[inline(never)]
     pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized)) -> Collected<'h> {
         assert!(
             self.gift.is_none(),
@@ -2112,7 +2098,6 @@ struct StoredEntry {
 /// The word and kind of a key that is the same key exactly when its stored
 /// word is the same: an integer, an atom, a pid, a reference. A float is
 /// left out, since its word must first be checked to be a number.
-#[inline]
 fn word_key(key: AnyValue) -> Option<(u64, ValueKind)> {
     match key {
         AnyValue::Int(value) => Some((value as u64, ValueKind::INT)),
@@ -2126,7 +2111,6 @@ fn word_key(key: AnyValue) -> Option<(u64, ValueKind)> {
 ///
 /// # Safety
 /// `words` must point at `count` readable words.
-#[inline]
 pub(super) unsafe fn position_of_word(words: *const u64, count: usize, word: u64) -> Option<usize> {
     (0..count).find(|&i| unsafe { read(words.add(i)) } == word)
 }
@@ -2136,7 +2120,6 @@ pub(super) unsafe fn position_of_word(words: *const u64, count: usize, word: u64
 ///
 /// # Safety
 /// `node` must be a map node and `slot` one of its entries.
-#[inline]
 unsafe fn slot_holds_word(node: *const u8, slot: usize, word: u64, kind: ValueKind) -> bool {
     let count = unsafe { crate::any_value::map_node_entry_count(node) };
     unsafe {
@@ -2149,7 +2132,6 @@ unsafe fn slot_holds_word(node: *const u8, slot: usize, word: u64, kind: ValueKi
 ///
 /// # Safety
 /// `addr` must be a map node laid out for `count` entries, all written.
-#[inline]
 unsafe fn slot_of_word_key(addr: *const u8, count: usize, word: u64, kind: ValueKind) -> Option<usize> {
     let (keys, kinds) = unsafe { (map_keys_ptr(addr, count), map_tag_ptr(addr)) };
     let mut from = 0;

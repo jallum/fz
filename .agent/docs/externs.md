@@ -62,7 +62,8 @@ not interchangeable, though — see the register banks below.
 type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, stored_value) ::
 tuple` and `fz_binary_part(binary, integer, integer) :: binary` all answer one word
 that the caller reads at the declared type; `any` is for a word whose type the
-declaration cannot name. A tuple return is refused only for the `C` ABI, whose
+declaration cannot name. `stored_value` is the exception: it answers two words, a value's
+word and its kind, so a number of unknown type returns without a box. A tuple return is refused only for the `C` ABI, whose
 function cannot return an aggregate. A runtime helper builds a tuple with
 `Heap::alloc_tuple` and answers its one ref word. A helper that can fail
 answers the failure as a value of its declared union.
@@ -629,10 +630,33 @@ BinaryCursor  a parameter only: two integer words, the binary's reference word
           and the bit position its view starts at (position 0 for a whole binary).
           Spelled `binary_cursor`; `ExternTy::wire` names its two classes, and
           `ExternLane::param_lanes` gives a lane to each.
-StoredValue  a parameter only: two integer words, the word a container stores
-          for a value of any kind (a scalar's bits, or an object's address
-          with its literal bit) and the value's kind. Spelled `stored_value`.
+StoredValue  two integer words, as a parameter or as a result: the word a
+          container stores for a value of any kind (a scalar's bits, or an
+          object's address with its literal bit) and the value's kind. Spelled
+          `stored_value`.
 ```
+
+A `stored_value` result is how a runtime helper answers a value of any kind
+without a box: a C function returning `fz_runtime::any_value::Stored`
+(`#[repr(C)]`, `word` then `kind`) returns it in two integer registers, x0:x1 on
+AArch64 and rax:rdx on x86-64. A call's signature takes its result lanes from
+`ExternLane::return_lanes`, which is `param_lanes` for a result that carries a
+value, so a `stored_value` has two `I64` returns whether it crosses as a
+parameter or comes back. Natively the two results are answered by `stored_out`
+(`native_codegen/prim.rs`), the function that answers a map read too: a
+destination the plan types as an integer, a float or an atom gets the word
+alone, and any other destination gets the word and the kind, with no select and
+no unbox between them. The interpreter calls through `dispatch_fn_returning_stored` and
+decodes the pair with `interp_value_from_stored`, so no ref word is built and a
+number is not boxed. The contract is the same as the parameter's: the type
+checker sees `any`. Three doors stay closed to it: a guard extern's result
+(`GuardExtern::new` carries only a number, a boolean or a reference word), a
+variadic extern's result on every path (the generated variadic call carries
+one result word), and `binary_cursor`, which is a parameter only.
+`two_integer_returns_read_the_word_and_kind_a_c_function_answers` runs a
+two-`I64`-return call under the host's convention (AAPCS64 locally, SysV
+x86-64 in CI), and the `compiler2_native_stored_value_result_*` tests pin the
+lowered CLIF.
 
 A lane is a whole register: the caller passes and reads the full 64-bit word,
 and on x86_64 the bits above a narrower value are undefined. A Rust `bool`,
@@ -1303,8 +1327,8 @@ lowering. The trampolines and the module holding their code live together on
 variadic count, result lane). Two parameters is all the trampoline takes, so
 `MAX_INTERP_EXTERN_ARGS` never applies to a variadic call.
 
-A variadic call's result is a scalar integer lane; a float-returning variadic
-declaration is refused at each door.
+A variadic call's result is one integer word; a variadic declaration returning
+a float or a `stored_value` is refused at each door.
 
 ## Resource typing
 

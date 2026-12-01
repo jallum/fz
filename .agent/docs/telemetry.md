@@ -356,7 +356,9 @@ identity>, "admission": "started"|"already_pending", "shift": bool}` —
 a job found already pending by two distinct causes in the same `Scheduler::
 complete` call renders as two `Wake` records, not one; `"movements"` is
 the full typed owner-ordered `FactMovement` report, each entry a full identity
-object. The `JobCompletion` arm also carries `"activation_input_refolds"`, how
+object. A completion that resets recursive return evidence also reports
+`recursive_returns_reset`, the number of standing returns reset after the
+cycle lost external input evidence. The `JobCompletion` arm also carries `"activation_input_refolds"`, how
 many activation-input keys the completion folded every contributor of again;
 it counts work, not facts, so the causal report lists it with the state
 fields. The event's `"semantic":{"reads":[...]}` projection reads the

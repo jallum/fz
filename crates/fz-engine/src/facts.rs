@@ -601,6 +601,28 @@ where
         FactReplace { changed, output_keys }
     }
 
+    pub(crate) fn shift_value(&mut self, key: &F) -> FactChange<F> {
+        assert!(key.is_cumulative(), "only cumulative evidence can restart its ascent");
+        let slot = self
+            .slots
+            .get_mut(key)
+            .expect("reset evidence must have a standing claim");
+        let old = slot.revision();
+        slot.revision += 1;
+        let movement = Some(ContentMovement::Shift);
+        FactChange {
+            old_revision: old,
+            new_revision: slot.revision(),
+            old_settled: slot.is_settled(),
+            new_settled: slot.is_settled(),
+            old_concluded: slot.is_locally_settled(),
+            new_concluded: slot.is_locally_settled(),
+            content_movement: movement,
+            concluded_movement: slot.movement_for_concluded_readers(movement),
+            key: key.clone(),
+        }
+    }
+
     /// Records whether `publisher` — a claimant of `key` — is itself reading a
     /// fact that can still move. Returns the settled-bit change if the
     /// projection moved. Edge-triggered: the scheduler calls this exactly when

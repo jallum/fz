@@ -2077,6 +2077,10 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
         out.push_str(if completion.rebased { "true" } else { "false" });
         out.push_str(",\"activation_input_refolds\":");
         push_u64(out, completion.activation_input_refolds);
+        if completion.recursive_returns_reset > 0 {
+            out.push_str(",\"recursive_returns_reset\":");
+            push_u64(out, completion.recursive_returns_reset as u64);
+        }
         out.push_str(",\"derivations\":");
         push_u64(out, completion.derivations);
         out.push_str(",\"reads_handed\":");

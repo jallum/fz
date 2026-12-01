@@ -1252,6 +1252,29 @@ fn scheduler_with_cumulative_reader_and_two_publishers(
 }
 
 #[test]
+fn resetting_shared_evidence_moves_it_once_and_rebases_its_reader() {
+    let (mut scheduler, writer, reader) = scheduler_with_cumulative_reader_and_two_publishers(true);
+    let before = scheduler.facts().revision(&"cum_inputs").unwrap();
+    let step = scheduler.complete_with_ground_shifts(
+        vec!["cum_inputs", "cum_inputs"],
+        &writer,
+        CompletionEffects::single(
+            writer,
+            HashSet::default(),
+            StandingWaits::default(),
+            vec!["cum_inputs"],
+            vec!["cum_inputs"],
+        ),
+        &crate::scheduler::NoExternalDependencyStates,
+        &TestOrder,
+    );
+    assert_eq!(scheduler.facts().revision(&"cum_inputs"), Some(before + 1));
+    assert_eq!(wakes_for(&step, reader).len(), 1);
+    assert!(scheduler.rebased(&reader));
+    assert_eq!(scheduler.facts().publishers(&"cum_inputs").count(), 2);
+}
+
+#[test]
 fn compiler2_scheduler_changed_cumulative_withdrawal_rebases_readers_while_the_fact_survives() {
     let (mut scheduler, withdrawing_writer, reader) = scheduler_with_cumulative_reader_and_two_publishers(true);
 

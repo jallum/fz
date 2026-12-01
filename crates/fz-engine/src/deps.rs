@@ -1,5 +1,4 @@
 use crate::fast_hash::{HashMap, HashSet};
-use std::collections::hash_map::Entry;
 use std::hash::Hash;
 
 use crate::facts::{FactUse, Publisher, SemanticOrd};
@@ -97,7 +96,17 @@ where
     }
 
     pub fn replace_reads(&mut self, publisher: P, next_reads: HashSet<FactUse<F>>) {
-        replace_held(&mut self.reads, &mut self.subscribers, publisher, next_reads);
+        let previous = self.reads.entry(publisher.clone()).or_default();
+        for dropped in previous.difference(&next_reads) {
+            remove_holder(&mut self.subscribers, dropped, &publisher);
+        }
+        for added in next_reads.difference(previous) {
+            self.subscribers
+                .entry(added.clone())
+                .or_default()
+                .insert(publisher.clone());
+        }
+        *previous = next_reads;
     }
 
     pub fn replace_waits(&mut self, job: P::Run, mut next_waits: StandingWaits<F, P::Run>) {
@@ -107,7 +116,14 @@ where
         } else {
             self.blocked.insert(job.clone());
         }
-        replace_held(&mut self.waits, &mut self.waiters, job, next_waits);
+        let previous = self.waits.entry(job.clone()).or_default();
+        for wait in previous.uses() {
+            remove_holder(&mut self.waiters, wait, &job);
+        }
+        for wait in next_waits.uses() {
+            self.waiters.entry(wait.clone()).or_default().insert(job.clone());
+        }
+        *previous = next_waits;
     }
 
     pub fn replace_outputs(&mut self, publisher: P, next_outputs: OrderedSet<F>) {
@@ -302,73 +318,23 @@ where
     pub fn forget(&mut self, publisher: &P) {
         if let Some(previous) = self.reads.remove(publisher) {
             for fact in previous {
-                if let Some(publishers) = self.subscribers.get_mut(&fact) {
-                    publishers.remove(publisher);
-                    if publishers.is_empty() {
-                        self.subscribers.remove(&fact);
-                    }
-                }
+                remove_holder(&mut self.subscribers, &fact, publisher);
             }
         }
         self.outputs.remove(publisher);
     }
 }
 
-/// The facts a held collection names.
-trait HeldUses<F> {
-    fn held_uses<'a>(&'a self) -> impl Iterator<Item = &'a FactUse<F>>
-    where
-        F: 'a;
-}
-
-impl<F: Eq + Hash> HeldUses<F> for HashSet<FactUse<F>> {
-    fn held_uses<'a>(&'a self) -> impl Iterator<Item = &'a FactUse<F>>
-    where
-        F: 'a,
-    {
-        self.iter()
-    }
-}
-
-impl<F: Eq + Hash, J> HeldUses<F> for StandingWaits<F, J> {
-    fn held_uses<'a>(&'a self) -> impl Iterator<Item = &'a FactUse<F>>
-    where
-        F: 'a,
-    {
-        self.uses()
-    }
-}
-
-/// Stores `next` as what `holder` holds, and brings the reverse index in line:
-/// the facts the holder no longer holds forget it, and the facts it holds
-/// remember it. The set is stored whole, then read back from where it lives.
-fn replace_held<K, F, H>(
-    held: &mut HashMap<K, H>,
+fn remove_holder<K: Clone + Eq + Hash, F: Eq + Hash>(
     holders_of: &mut HashMap<FactUse<F>, OrderedSet<K>>,
-    holder: K,
-    next: H,
-) where
-    K: Clone + Eq + Hash,
-    F: Clone + Eq + Hash,
-    H: HeldUses<F>,
-{
-    let stored = match held.entry(holder.clone()) {
-        Entry::Occupied(mut entry) => {
-            let previous = entry.insert(next);
-            for fact in previous.held_uses() {
-                if let Some(holders) = holders_of.get_mut(fact) {
-                    holders.remove(&holder);
-                    if holders.is_empty() {
-                        holders_of.remove(fact);
-                    }
-                }
-            }
-            entry.into_mut()
+    fact: &FactUse<F>,
+    holder: &K,
+) {
+    if let Some(holders) = holders_of.get_mut(fact) {
+        holders.remove(holder);
+        if holders.is_empty() {
+            holders_of.remove(fact);
         }
-        Entry::Vacant(entry) => entry.insert(next),
-    };
-    for fact in stored.held_uses() {
-        holders_of.entry(fact.clone()).or_default().insert(holder.clone());
     }
 }
 

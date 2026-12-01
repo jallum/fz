@@ -133,6 +133,14 @@ impl BackendProgram {
         &self.construction_wrappers
     }
 
+    pub(crate) fn contains_activation(&self, activation: &super::identity::ActivationKey, types: &Types) -> bool {
+        self.executables
+            .lookup(activation, &|key, executable| {
+                key.semantic_cmp(&executable.activation, types)
+            })
+            .is_some()
+    }
+
     pub fn executable_index(&self, key: &ExecutableKey, types: &Types) -> Option<usize> {
         self.executables
             .rank(key, &|left, right| left.semantic_cmp(right, types))

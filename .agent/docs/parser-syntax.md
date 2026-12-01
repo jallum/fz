@@ -68,8 +68,13 @@ As in Elixir (which turns keyword lexing off right after a `.`), the name in
 calls. `FrontDoorParser::name_after_dot` reads it for `finish_remote_target`:
 an identifier or alias, else a reserved word (`parser::lexer::keyword_spelling`,
 the reverse reading of the one `KEYWORDS` table that `classify_source_word`
-reads forward), else an infix operator, else `@ & = | ^`. `operator_name`, the
-narrower table behind captures (`&+/2`) and import filter lists, is unchanged.
+reads forward), else an infix operator, else `@ & = | ^`. `%` is the exception, as in
+Elixir, where it only opens a map or struct: `Kernel.%(1, 2)` is the syntax
+error `expected %{ to define a map, got: %(` (any other token after the `%`
+gives `syntax error before: `%``), and `&%/2` is not an operator
+capture. `operator_name`, the narrower table behind captures (`&+/2`) and
+import filter lists, still lists `%`, which an import filter accepts as
+`only: [%: 2]`, as Elixir does.
 A name Kernel does not define (`Kernel.when`, `Kernel.@`) parses and fails at
 resolve with "does not export". A field access spelled with a reserved word
 (`x.fn`) takes the same path.

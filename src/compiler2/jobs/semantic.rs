@@ -486,6 +486,7 @@ fn walk_activation(
 ) -> Result<JobEffects, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
+        world.replace_map_warnings(activation, Vec::new());
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
@@ -511,6 +512,7 @@ fn walk_activation(
         uses.read(lowered_fact);
     }
     let mut walk = SemanticWalk::new(&mut uses);
+    let mut warnings = Vec::new();
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
 
@@ -609,7 +611,12 @@ fn walk_activation(
                 return_evidence = join_evidence(world, return_evidence, clause_return);
             }
         }
-        judge_map_bases(world, std::mem::take(&mut walks.map_bases), &mut walk.claims);
+        judge_map_bases(
+            world,
+            std::mem::take(&mut walks.map_bases),
+            &mut walk.claims,
+            &mut warnings,
+        );
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
@@ -697,6 +704,7 @@ fn walk_activation(
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
     let held = std::mem::take(&mut walk.claims).into_diagnostics();
+    world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
         let return_changed = super::super::drive::ExecutionContext::new(world, tel)
@@ -3165,6 +3173,9 @@ fn resolve_closure_call(
         }
         return answers_without_target(any_ty(world));
     };
+    if clauses.len() > 1 && wait_for_callback_prerequisites(world, caller.root, &clauses, &arg_types, call.uses) {
+        return unresolved(CallReturn::awaited(call.uses));
+    }
     let mut selected_targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = CallReturn::Bottom;
@@ -3264,8 +3275,7 @@ fn resolve_closure_call(
 
 /// The contract half of a callee's prerequisites: a function that declares
 /// one cannot have its call surface refined until `FunctionContract` is
-/// present. A function that declares none asks for nothing — no wait, no
-/// read, and nothing ever demands its contract.
+/// present. An absent declaration never demands a contract.
 fn require_function_contract(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> bool {
     if !world.function_declares_contract(function) {
         return true;
@@ -3279,11 +3289,39 @@ fn require_function_contract(world: &mut World, function: FunctionId, uses: &mut
     true
 }
 
-/// Everything a callee must already have before this caller can resolve the
-/// call: its contract, and the facts that key its activation. Both halves
-/// register in ONE pass — waits are AND-satisfied, so a caller missing all
-/// three sleeps once instead of learning the next rung only after the first
-/// one lands.
+fn wait_for_callback_prerequisites(
+    world: &mut World,
+    root: crate::compiler2::RootId,
+    clauses: &[fz_types::types::CallableClause<Ty>],
+    args: &[Ty],
+    uses: &mut UseCollector,
+) -> bool {
+    let mut waiting = false;
+    for clause in clauses.iter().filter(|clause| clause.args.len() == args.len()) {
+        let Some(closure) = &clause.closure else { continue };
+        let function = FunctionId::from_closure_target(closure.target);
+        if let Some(body) = missing_callee_body(world, function) {
+            uses.wait(body);
+            require_function_contract(world, function, uses);
+            let inputs = [closure.captures.as_slice(), args].concat();
+            world.require_call_key_facts(root, function, &inputs, uses);
+            waiting = true;
+        }
+    }
+    waiting
+}
+
+fn missing_callee_body(world: &World, function: FunctionId) -> Option<FactKey> {
+    let body = FactKey::LoweredBody(function);
+    (!world.has_fact(&body)
+        && matches!(world.function_body_shape(function), BodyShape::Clauses)
+        && !world.function_is_provider_boundary(function))
+    .then_some(body)
+}
+
+/// A reached callee must have its declared contract and, for an ordinary
+/// function, a lowered body. Callers observe the contract even when absent:
+/// a new spec can reject an existing call whose return type stayed the same.
 fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> bool {
     let contract_ready = require_function_contract(world, function, uses);
     let shape = world.function_body_shape(function);
@@ -3299,20 +3337,14 @@ fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &
         uses.wait(gate);
         return false;
     }
-    if shape.is_extern() {
-        // An extern never gets a `LowerFunction` job: its wire ABI is the
-        // contract this caller already waited on above, so there is no
-        // further body to wait for.
-        return contract_ready;
+    if let Some(body) = missing_callee_body(world, function) {
+        uses.wait(body);
+        return false;
     }
-    let lowered = FactKey::LoweredBody(function);
-    let lowered_ready = world.has_fact(&lowered);
-    if lowered_ready {
-        uses.read(lowered);
-    } else {
-        uses.wait(lowered);
+    if !world.function_declares_contract(function) {
+        uses.read(FactKey::FunctionContract(function));
     }
-    contract_ready && lowered_ready
+    contract_ready
 }
 
 /// Which call a named callee becomes once its prerequisites are in.
@@ -3471,8 +3503,13 @@ fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {
 /// A map update whose base can be no map at all, by the type the base has.
 /// The verdict on every map update the walk reached, once the walk has seen
 /// every scope that reaches it. Errors belong to this activation until the
-/// drive judges its claims. A warning is recorded once.
-fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>, claims: &mut WalkClaims) {
+/// drive judges its claims. Each analysis replaces its map warnings.
+fn judge_map_bases(
+    world: &mut World,
+    mut observed: Vec<BaseObservation>,
+    claims: &mut WalkClaims,
+    warnings: &mut Vec<Diagnostic>,
+) {
     observed.sort_by_key(|base| {
         (
             base.site.span.source_version.as_u32(),
@@ -3483,7 +3520,7 @@ fn judge_map_bases(world: &mut World, mut observed: Vec<BaseObservation>, claims
     for base in &observed {
         match base.verdict() {
             BaseVerdict::Silent => {}
-            BaseVerdict::Warn => world.note_warning_once(maybe_not_a_map_warning(&base.site)),
+            BaseVerdict::Warn => warnings.push(maybe_not_a_map_warning(&base.site)),
             BaseVerdict::Error => {
                 let shown = base.shown.expect("an update judged on a base it saw");
                 claims.push(Refusal {

@@ -366,11 +366,22 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
             context.world.work_ledger(),
         );
     }
-    if let Some((mut task, driver)) = target {
+    if let Some((task, driver)) = target.as_mut() {
         task.finish(driver, context.world, tel);
         ProductDriveReport { requests, budget }.report(tel, &task.key);
     }
-    context.flush_reported_warnings();
+    let session = target.as_ref().map(|(_, driver)| driver.session());
+    let backend = match (value.as_ref(), scope, session.as_ref()) {
+        (Some(ProductValue::RootBackendProduct(program)), _, _) => Some(program.as_ref()),
+        (Some(ProductValue::NativeProgram(_)), Some(ProductScope::Root(root)), Some(session)) => {
+            match session.memo().get(&ProductKey::RootBackendProduct(root)) {
+                Some(ProductValue::RootBackendProduct(program)) => Some(program.as_ref()),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    context.flush_reported_warnings(scope, backend);
     let outcome = match &result {
         Err(Stop::Agenda(outcome)) => outcome.clone(),
         Err(Stop::Dependency(address, _)) => Outcome::DependencyFailed {

@@ -752,6 +752,7 @@ fn completion_job_identity(completion: &serde_json::Value) -> serde_json::Value 
             "opaque_type",
             "rebased",
             "activation_input_refolds",
+            "recursive_returns_reset",
             "derivations",
             "reads_handed",
             "retired",

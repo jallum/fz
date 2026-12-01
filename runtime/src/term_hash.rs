@@ -123,7 +123,6 @@ pub(crate) fn word_hash(node: &Node, value: AnyValue) -> Option<u64> {
 }
 
 /// The hash of the integer `value`.
-#[inline(always)]
 pub(crate) fn int_hash(value: i64) -> u64 {
     finalize(value as u64 ^ SALT_INT)
 }

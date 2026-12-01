@@ -989,8 +989,10 @@ has to stop where it started.
   nothing assumed.
 - **Constructions.** A set operation on a recursive operand, and the interning
   of a descriptor that reaches one, run through `Types::recursive_operation`:
-  a re-entry is answered by the construction's binder, and a result that
-  mentions it is committed as a recursive type. A result that still names a
+  each construction reserves a binder name. A re-entry gets the interned
+  variable for that name. A result mentioning an operation binder supplies
+  a body for the equations the kernel solves. A construction that finishes
+  without either use spends no arena slot on its binder. A result that still names a
   construction in flight is not remembered.
 - **Mappers.** A reading of a type as a type (`widen_literals`,
   `runtime_reading`, `structural_surface`, `value_lane_repr`,

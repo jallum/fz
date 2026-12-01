@@ -3,6 +3,7 @@
 //! This module stores the keyed values the work graph owns: observed input
 //! shapes, reachable callsites, settled return types, and runtime demand.
 
+use super::SourceOwner;
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
 use std::cmp::Ordering;
@@ -982,6 +983,7 @@ impl TrimmedPlans {
 
 #[derive(Debug, Clone)]
 pub struct ActivationSlot {
+    first_submission: Option<SourceOwner>,
     return_ty: Option<Ty>,
     /// Strict ascents of the return evidence since the last rebase. Past
     /// `RETURN_ASCENT_BOUND` the compile stops.
@@ -1011,6 +1013,7 @@ pub struct ReturnDiverged {
 
 #[derive(Debug, Default)]
 pub struct ActivationMap {
+    submission: Option<SourceOwner>,
     slots: HashMap<ActivationKey, ActivationSlot>,
 }
 
@@ -1443,11 +1446,12 @@ impl JoinContribution for ActivationInputAlternatives {
 }
 
 /// What applying one entry to one key did.
-struct Applied {
+#[derive(Default)]
+pub(super) struct Applied {
     /// The key's joined aggregate moved.
-    moved: bool,
+    pub(super) moved: bool,
     /// Every contributor was folded again to find out.
-    refolded: bool,
+    pub(super) refolded: bool,
 }
 
 /// One publisher's entry for a key in a conclusion's `next` map.
@@ -1471,8 +1475,30 @@ impl ActivationMap {
         Self::default()
     }
 
+    pub fn begin_submission(&mut self, owner: SourceOwner) {
+        self.submission = Some(owner);
+    }
+
+    pub fn retained_from_prior_submission(&self, key: &ActivationKey) -> bool {
+        self.get(key)
+            .is_some_and(|slot| slot.first_submission != self.submission)
+    }
+
+    fn slot(&mut self, key: &ActivationKey) -> &mut ActivationSlot {
+        self.slots
+            .entry(key.clone())
+            .or_insert_with(|| ActivationSlot::new(self.submission))
+    }
+
     pub fn retire(&mut self, key: &ActivationKey) {
         self.slots.remove(key);
+    }
+
+    pub fn reset_return(&mut self, key: &ActivationKey) -> bool {
+        self.slots.get_mut(key).is_some_and(|slot| {
+            slot.ascents = 0;
+            slot.return_ty.take().is_some()
+        })
     }
 
     pub fn get(&self, key: &ActivationKey) -> Option<&ActivationSlot> {
@@ -1504,7 +1530,7 @@ impl ActivationMap {
         evidence: Option<Ty>,
         rebased: bool,
     ) -> Result<ReturnDefine, ReturnDiverged> {
-        let slot = self.slots.entry(key.clone()).or_insert_with(ActivationSlot::new);
+        let slot = self.slot(key);
         if rebased {
             let changed = slot.return_ty != evidence;
             slot.return_ty = evidence;
@@ -1543,7 +1569,7 @@ impl ActivationMap {
     }
 
     pub fn define_analysis(&mut self, key: &ActivationKey, analysis: ActivationAnalysis) -> bool {
-        let slot = self.slots.entry(key.clone()).or_insert_with(ActivationSlot::new);
+        let slot = self.slot(key);
         let changed = slot.analysis.as_ref() != Some(&analysis);
         if changed {
             slot.analysis = Some(analysis);
@@ -1567,6 +1593,23 @@ where
     /// `get(key).cloned().unwrap_or_else(V::bottom)`.
     pub fn get(&self, key: &K) -> Option<&V> {
         self.slots.get(key).map(|slot| &slot.joined)
+    }
+
+    pub fn contributors(&self, key: &K) -> impl Iterator<Item = &(P, V)> {
+        self.slots.get(key).into_iter().flat_map(|slot| &slot.contributors)
+    }
+
+    pub fn contribution(&self, ctx: &V::Ctx, key: &K, publisher: &P) -> Option<&V> {
+        let slot = self.slots.get(key)?;
+        let index = find_contributor(ctx, &slot.contributors, publisher).ok()?;
+        Some(&slot.contributors[index].1)
+    }
+
+    pub(super) fn reset_contribution(&mut self, ctx: &mut V::Ctx, key: &K, publisher: &P) -> Applied {
+        if self.contribution(ctx, key, publisher).is_none() {
+            return Applied::default();
+        }
+        self.apply(ctx, key, publisher, SlotEntry::Upsert(V::bottom()), false)
     }
 
     /// The concluding-completion arm: the publisher's contribution key set is
@@ -1754,8 +1797,9 @@ where
 }
 
 impl ActivationSlot {
-    fn new() -> Self {
+    fn new(first_submission: Option<SourceOwner>) -> Self {
         Self {
+            first_submission,
             return_ty: None,
             ascents: 0,
             analysis: None,
@@ -1794,6 +1838,7 @@ impl CallSiteMap {
     pub fn define(
         &mut self,
         types: &mut Types,
+        rebased: bool,
         key: CallSiteKey,
         observed: CallSiteResolution<CallSiteSummary>,
     ) -> bool {
@@ -1802,7 +1847,14 @@ impl CallSiteMap {
         };
         summary.coalesce_targets(types);
         if let Some(CallSiteResolution::Resolved(current)) = self.slots.get_mut(&key) {
-            return current.replace_targets_join_returns(types, summary);
+            if !rebased {
+                return current.replace_targets_join_returns(types, summary);
+            }
+            if *current == summary {
+                return false;
+            }
+            *current = summary;
+            return true;
         }
         self.slots.insert(key, CallSiteResolution::Resolved(summary));
         true

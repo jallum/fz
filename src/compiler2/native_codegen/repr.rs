@@ -89,6 +89,11 @@ pub(crate) trait ExternLane {
     /// for each argument class `ExternTy::wire` passes it as, and two integer
     /// words for a `stored_value`.
     fn param_lanes(self) -> impl Iterator<Item = types::Type>;
+
+    /// The lanes a result of this class comes back in: none for a result that
+    /// carries no value, and the same words a parameter of the class occupies
+    /// otherwise, so a `stored_value` returns in two integer registers.
+    fn return_lanes(self) -> impl Iterator<Item = types::Type>;
 }
 
 impl ExternLane for ExternTy {
@@ -115,6 +120,11 @@ impl ExternLane for ExternTy {
             let words = if class == ExternTy::StoredValue { 2 } else { 1 };
             std::iter::repeat_n(class.lane().unwrap_or(types::I64), words)
         })
+    }
+
+    fn return_lanes(self) -> impl Iterator<Item = types::Type> {
+        let carries_a_value = self.lane().is_some();
+        self.param_lanes().filter(move |_| carries_a_value)
     }
 }
 
