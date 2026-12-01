@@ -102,3 +102,87 @@ fn shared_tuple_products_compare_each_distinct_child_pair_once() {
         assert_eq!(warm, 0);
     }
 }
+
+#[test]
+fn changing_tuple_tags_reuses_the_two_list_element_differences() {
+    fn nested(t: &mut Types, leaf: Ty) -> Ty {
+        t.recursive(1, |t, me| {
+            let list = t.non_empty_list(me[0]);
+            let map = t.map_literal(&[(MapKey::Atom("leaf".into()), leaf)]);
+            vec![t.union(list, map)]
+        })[0]
+    }
+
+    let mut t = Types::new();
+    let int = t.int();
+    let atom = t.atom();
+    let left = nested(&mut t, int);
+    let right = nested(&mut t, atom);
+    let left = t.non_empty_list(left);
+    let right = t.non_empty_list(right);
+    let mut pairs = Vec::new();
+    for tag in 0..16 {
+        let a = t.atom_lit(&format!("left{tag}"));
+        let b = t.atom_lit(&format!("right{tag}"));
+        pairs.push((t.tuple(&[a, left]), t.tuple(&[b, right])));
+    }
+    let before = t.ctx().element_differences.builds.get();
+    for (a, b) in pairs {
+        t.union(a, b);
+    }
+    assert_eq!(t.ctx().element_differences.builds.get() - before, 2);
+}
+
+#[test]
+fn an_element_difference_follows_the_contents_of_a_reused_solver_slot() {
+    let mut t = Types::new();
+    let int = t.int();
+    let atom = t.atom();
+    let base = t.interner.arena.len();
+    let unsettled = attrs::TyAttrs::default().with_recursion(true);
+    let slot = t.interner.push_unindexed(t.descr(&int).clone(), unsettled);
+    let empty = |t: &Types, a, b| {
+        let cx = t.ctx();
+        cx.element_differences.is_empty(cx, &Coord::Interned(a), b)
+    };
+    assert!(empty(&t, slot, int));
+    assert!(empty(&t, int, slot));
+    t.interner.truncate(base);
+    assert_eq!(slot, t.interner.push_unindexed(t.descr(&atom).clone(), unsettled));
+    assert!(!empty(&t, slot, int));
+    assert!(!empty(&t, int, slot));
+}
+
+#[test]
+fn a_shared_element_difference_is_proved_again_outside_its_recursive_assumption() {
+    let mut t = Types::new();
+    let int = t.int();
+    let a = t.recursive(1, |t, me| {
+        let list = t.non_empty_list(me[0]);
+        vec![t.union(int, list)]
+    })[0];
+    let cx = t.ctx();
+    let difference = cx.descr(&a).diff(cx.descr(&int));
+    let decide = || cx.element_differences.is_empty(cx, &Coord::Interned(a), int);
+    assert!(cx.recursion.assume(recursive::Question::Empty(difference), decide));
+    assert!(!decide());
+}
+
+#[test]
+fn an_element_difference_sees_a_cluster_members_final_descriptor() {
+    let mut t = Types::new();
+    let int = t.int();
+    let atom = t.atom();
+    let member = t
+        .interner
+        .push_unindexed(t.descr(&int).clone(), attrs::TyAttrs::default().with_recursion(false));
+    t.interner.recursion.committing.push(member);
+    let empty = |t: &Types| {
+        let cx = t.ctx();
+        cx.element_differences.is_empty(cx, &Coord::Interned(member), int)
+    };
+    assert!(empty(&t));
+    t.interner.arena[member.0 as usize] = t.descr(&atom).clone();
+    t.interner.recursion.committing.clear();
+    assert!(!empty(&t));
+}

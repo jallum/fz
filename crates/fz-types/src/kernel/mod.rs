@@ -370,6 +370,7 @@ struct TypeInterner {
     /// The recursive types among `arena`, and the questions being decided
     /// about them.
     recursion: recursive::Recursion,
+    element_differences: emptiness::ElementDifferences,
     #[cfg(any(test, feature = "test-support"))]
     work: InterningWork,
 }
@@ -502,6 +503,28 @@ pub struct ComparisonCacheStats {
     pub semantic_order_misses: usize,
 }
 
+/// A coordinate retains its type id until a structural operation changes it.
+enum Coord {
+    Interned(Ty),
+    Built(Box<Descr>),
+}
+
+impl Coord {
+    fn descr<'a>(&'a self, cx: TyCtx<'a>) -> &'a Descr {
+        match self {
+            Self::Interned(ty) => cx.descr(ty),
+            Self::Built(d) => d,
+        }
+    }
+
+    fn into_cow(self, cx: TyCtx<'_>) -> Cow<'_, Descr> {
+        match self {
+            Self::Interned(ty) => Cow::Borrowed(cx.descr(&ty)),
+            Self::Built(d) => Cow::Owned(*d),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct TyCtx<'a> {
     arena: &'a [Descr],
@@ -511,6 +534,7 @@ pub(super) struct TyCtx<'a> {
     /// which only resolves descriptors and never renders.
     addresses: &'a [Vec<addressed::AddrStep>],
     recursion: &'a recursive::Recursion,
+    element_differences: &'a emptiness::ElementDifferences,
     #[cfg(any(test, feature = "test-support"))]
     tuple_emptiness_steps: &'a std::cell::Cell<usize>,
     #[cfg(any(test, feature = "test-support"))]
@@ -659,6 +683,7 @@ impl TypeInterner {
             attrs: &self.attrs,
             addresses: &[],
             recursion: &self.recursion,
+            element_differences: &self.element_differences,
             #[cfg(any(test, feature = "test-support"))]
             tuple_emptiness_steps: &self.work.tuple_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
@@ -1365,7 +1390,7 @@ impl Types {
         }
         let rects = plain
             .iter()
-            .map(|elems| elems.iter().map(|ty| axis::Coord::Interned(*ty)).collect())
+            .map(|elems| elems.iter().map(|ty| Coord::Interned(*ty)).collect())
             .collect();
         let rects = axis::fuse_tuple_rects(self.ctx(), rects);
         d.tuples = complex;
@@ -1378,8 +1403,8 @@ impl Types {
             let elems = rect
                 .into_iter()
                 .map(|coord| match coord {
-                    axis::Coord::Interned(ty) => ty,
-                    axis::Coord::Built(descr) => self.intern(*descr),
+                    Coord::Interned(ty) => ty,
+                    Coord::Built(descr) => self.intern(*descr),
                 })
                 .collect();
             d.tuples.push(Conj::pos_of(TupleSig { elems }));
@@ -1390,8 +1415,8 @@ impl Types {
     /// that names a member of the cluster being committed.
     fn carving_names_committing(&self, rects: &[axis::Rect]) -> bool {
         rects.iter().flatten().any(|coord| match coord {
-            axis::Coord::Built(descr) => self.names_committing(descr),
-            axis::Coord::Interned(_) => false,
+            Coord::Built(descr) => self.names_committing(descr),
+            Coord::Interned(_) => false,
         })
     }
 
@@ -1443,16 +1468,8 @@ impl Types {
 
     fn ctx(&self) -> TyCtx<'_> {
         TyCtx {
-            arena: &self.interner.arena,
-            attrs: &self.interner.attrs,
             addresses: &self.address_paths,
-            recursion: &self.interner.recursion,
-            #[cfg(any(test, feature = "test-support"))]
-            tuple_emptiness_steps: &self.interner.work.tuple_emptiness_steps,
-            #[cfg(any(test, feature = "test-support"))]
-            tuple_projection_steps: &self.interner.work.tuple_projection_steps,
-            #[cfg(any(test, feature = "test-support"))]
-            descr_reads: &self.interner.work.descr_reads,
+            ..self.interner.ctx()
         }
     }
 

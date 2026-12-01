@@ -9,7 +9,8 @@ use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::{ArrowSig, ClosureLit, ListSig, MapDomain, MapField, MapSig, ResourceSig, TupleSig};
 use super::split::{Pieces, clause_pieces, inhabited_pieces};
-use super::{MapKey, Ty, TyCtx};
+use super::{Coord, MapKey, Ty, TyCtx};
+use std::rc::Rc;
 
 pub(crate) fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>) -> bool {
     let Some(first) = c.pos.first() else {
@@ -54,36 +55,36 @@ impl Pieces for FirstPiece {
 /// of a list-clause intersection ("unknown is not none"): before any sig is
 /// folded the coordinate is unconstrained -- a distinct state from proven
 /// empty. `Empty` absorbs everything folded after it.
-enum Evidence<'a> {
+enum Evidence {
     Unconstrained,
     Empty,
-    Inhabited(Box<Cow<'a, Descr>>),
+    Inhabited(Coord),
 }
 
-impl<'a> Evidence<'a> {
+impl Evidence {
     /// Fold one positive sig's constraint on this coordinate. Every
     /// transition is a plain set intersection, so inhabited evidence degrades
     /// to `Empty` only on a genuine set fact.
-    fn meet(self, cx: TyCtx<'a>, ty: Ty) -> Self {
+    fn meet(self, cx: TyCtx<'_>, ty: Ty) -> Self {
         let next = match self {
             Self::Empty => return Self::Empty,
-            Self::Unconstrained => Cow::Borrowed(cx.descr(&ty)),
-            Self::Inhabited(prev) => Cow::Owned(prev.intersect(cx.descr(&ty))),
+            Self::Unconstrained => Coord::Interned(ty),
+            Self::Inhabited(prev) => Coord::Built(Box::new(prev.descr(cx).intersect(cx.descr(&ty)))),
         };
-        if next.is_empty(cx) {
+        if next.descr(cx).is_empty(cx) {
             Self::Empty
         } else {
-            Self::Inhabited(Box::new(next))
+            Self::Inhabited(next)
         }
     }
 
     /// The coordinate's descriptor, `top` when nothing constrained it, and
     /// `None` meaning ONLY "proven empty".
-    fn fragment(self, top: impl FnOnce() -> Descr) -> Option<Cow<'a, Descr>> {
+    fn fragment(self, top: impl FnOnce() -> Descr) -> Option<Coord> {
         match self {
-            Self::Unconstrained => Some(Cow::Owned(top())),
+            Self::Unconstrained => Some(Coord::Built(Box::new(top()))),
             Self::Empty => None,
-            Self::Inhabited(d) => Some(*d),
+            Self::Inhabited(d) => Some(d),
         }
     }
 }
@@ -138,7 +139,7 @@ pub(super) fn clause_holds_empty(c: &Conj<ListSig>) -> bool {
 /// The non-empty fragment the positives keep before any subtraction: the
 /// meet of their elements and the meet of their terminators. `None` when it
 /// is empty, which a positive that holds only `[]` forces.
-fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<(Cow<'a, Descr>, Cow<'a, Descr>)> {
+fn positive_fragment(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<(Coord, Coord)> {
     let mut elem = Evidence::Unconstrained;
     let mut last = Evidence::Unconstrained;
     for p in &c.pos {
@@ -149,6 +150,38 @@ fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<(Cow<'a, De
     Some((elem.fragment(Descr::any)?, last.fragment(Descr::any_terminator)?))
 }
 
+/// Raw differences are pure in their operands once both ids are permanent.
+#[derive(Default)]
+pub(super) struct ElementDifferences {
+    by_operands: super::RefCell<super::HashMap<(Ty, Ty), Rc<Descr>>>,
+    #[cfg(test)]
+    pub(super) builds: std::cell::Cell<usize>,
+}
+
+impl ElementDifferences {
+    /// Emptiness depends on the current recursive proof, even on a cache hit.
+    pub(super) fn is_empty(&self, cx: TyCtx<'_>, elem: &Coord, cut: Ty) -> bool {
+        let build = || {
+            #[cfg(test)]
+            self.builds.set(self.builds.get() + 1);
+            elem.descr(cx).diff(cx.descr(&cut))
+        };
+        let Coord::Interned(source) = *elem else {
+            return build().is_empty(cx);
+        };
+        if cx.attrs(&source).unsettled() || cx.attrs(&cut).unsettled() || !cx.recursion.committing.is_empty() {
+            return build().is_empty(cx);
+        }
+        let difference = Rc::clone(
+            self.by_operands
+                .borrow_mut()
+                .entry((source, cut))
+                .or_insert_with(|| Rc::new(build())),
+        );
+        difference.is_empty(cx)
+    }
+}
+
 /// The terminators left once every subtraction whose elements cover `elem`
 /// has taken its own out, or `None` when none is left.
 ///
@@ -156,15 +189,10 @@ fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<(Cow<'a, De
 /// smaller element by holding one element outside it, and one list can hold
 /// such an element for every such subtraction at once; a subtraction that
 /// covers `elem` it escapes only by ending outside it.
-fn surviving_terminators<'a>(
-    cx: TyCtx<'_>,
-    c: &Conj<ListSig>,
-    elem: &Descr,
-    last: Cow<'a, Descr>,
-) -> Option<Cow<'a, Descr>> {
-    let mut last = last;
+fn surviving_terminators<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>, elem: &Coord, last: Coord) -> Option<Cow<'a, Descr>> {
+    let mut last = last.into_cow(cx);
     for cut in c.neg.iter().filter_map(|n| n.cons) {
-        if elem.diff(cx.descr(&cut.elem)).is_empty(cx) {
+        if cx.element_differences.is_empty(cx, elem, cut.elem) {
             last = Cow::Owned(last.diff(cx.descr(&cut.last)));
         }
     }
@@ -186,6 +214,7 @@ pub(crate) fn list_denotation(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<ListDe
     let Some(last) = surviving_terminators(cx, c, &elem, last) else {
         return just_empty();
     };
+    let elem = elem.into_cow(cx);
     let mut minus: Vec<ConsCut> = Vec::new();
     for n in c.neg.iter().filter_map(|n| n.cons) {
         let cut_elem = elem.intersect(cx.descr(&n.elem));
