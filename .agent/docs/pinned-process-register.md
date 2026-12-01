@@ -101,8 +101,10 @@ names for C:
   mid-flight yield; or a fresh-task entry thunk, which is how a spawned task and
   `main` both start) is resumed through it. There is no separate main or spawn
   entry shim.
-- `fz_drain_dtor_entry(closure, payload)` — entered via `call2`. It runs a
-  resource destructor closure (generated fz code) under the process.
+- `fz_drain_dtor_entry(closure, payload_word, payload_kind)` — entered via
+  `call3`. It runs a resource destructor closure (generated fz code) under the
+  process, handing it the payload as a stored word and kind through the
+  closure's stored-pair entry; no box or reference is made for the integer.
 
 Both shims exist on the JIT path (`compiled.rs`, `src/exec/runtime.rs`) and the
 AOT path (`runtime/src/aot_shim.rs`).

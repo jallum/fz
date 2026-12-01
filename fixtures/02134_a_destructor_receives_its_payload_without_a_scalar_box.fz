@@ -1,0 +1,19 @@
+#---
+# purpose: a destructor receives its payload without a scalar box
+# kind: run
+# count: memory
+#---
+#
+# A resource's payload reaches its destructor as a word and its kind. `main`
+# prints the scalar boxes made so far, and the destructor prints them again
+# when the exit sweep runs it: the count has not moved.
+extern "C" defp fz_resource_test_print_dtor(integer) :: nil
+def dwrap(x) do
+  dbg(System.alloc_stats()[:scalar_box_allocs])
+  fz_resource_test_print_dtor(x)
+end
+def main() do
+  dbg(System.alloc_stats()[:scalar_box_allocs])
+  _r = make_resource(77, &dwrap/1)
+  :done
+end

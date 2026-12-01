@@ -268,7 +268,7 @@ exposes it, `wake_expired(pid, timer)` says how an expired timer wakes that
 path's process (`fire_after_timer` for JIT and AOT; the interpreter queues the
 parked receive's `after` entry), `observe(event)` receives every runtime event the core reports (see
 [runtime telemetry](runtime-telemetry.md)), and
-`run_destructor(process, closure, payload)` runs one resource destructor closure
+`run_destructor(process, closure, payload)` (the payload a `Stored` word and kind) runs one resource destructor closure
 as fz code (see [`end_quantum`](#the-step-after-a-quantum)), and
 `retire(process)` frees what the scheduler holds for a process that has exited
 (see [The process table](#the-process-table)).
@@ -358,13 +358,13 @@ raw `u64`, so the queue holds no heap word and nothing is forwarded for it.
 `GcStats::stub_visits` counts the chain links the one sweep followed; it is not
 published on `fz.runtime.gc`.
 
-`end_quantum` then drains `pending_dtors` oldest first, boxing each payload as
-an integer on the process heap just before calling
-`Scheduler::run_destructor` for each and counting it in
+`end_quantum` then drains `pending_dtors` oldest first, handing each payload as
+an integer's word and `ValueKind::INT` to
+`Scheduler::run_destructor` (no box is made for it) and counting it in
 `Process::dtors_dispatched`. A destructor runs to completion under a fresh
 reduction budget; one that yielded would overwrite the process's own
 continuation and is a fault. The JIT enters `fz_drain_dtor_entry` through
-`pinned_abi::call2`, the AOT scheduler does the same through the address
+`pinned_abi::call3`, the AOT scheduler does the same through the address
 `fz_aot_set_drain_dtor_entry` registered, and the interpreter interprets the
 closure. It returns the `Disposition` (`Requeue`, `Parked`, `Exited`) the driver acts on,
 and reports what it did through `Scheduler::observe`: the `Collection` it
