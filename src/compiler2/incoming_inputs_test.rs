@@ -82,6 +82,12 @@ fn slot_ownership_extends_while_waiting_and_withdraws_only_the_concluding_publis
         Rc::ptr_eq(world.incoming_input_sources(&slot).unwrap(), &both),
         "a waiting publisher does not recant sources it has not reached"
     );
+    world.complete_job(first_job.clone(), contribution(&world, &slot, second_source.clone()));
+    assert_eq!(
+        world.incoming_input_sources(&slot).unwrap().as_ref(),
+        std::slice::from_ref(&second_source),
+        "an exact replacement drops the first publisher's old source and shares the second publisher's source"
+    );
     world.complete_job(first_job, JobEffects::default());
     assert!(world.fact_is_settled(&fact));
     assert_eq!(world.incoming_input_sources(&slot).unwrap().as_ref(), &[second_source]);
@@ -91,4 +97,33 @@ fn slot_ownership_extends_while_waiting_and_withdraws_only_the_concluding_publis
         world.incoming_input_sources(&slot).unwrap().is_empty(),
         "withdrawing the last edge preserves the target's empty answer"
     );
+}
+
+#[test]
+fn a_new_transport_publisher_adds_its_sources_without_rebuilding_the_other_publishers() {
+    use crate::compiler2::semantic::ContributionMap;
+    let mut world = World::new();
+    let target = executable(&mut world, 1);
+    let slot = InputSlot {
+        executable: target,
+        semantic_index: 0,
+    };
+    let mut contributions = ContributionMap::new();
+    for id in 2..=10 {
+        let producer = executable(&mut world, id);
+        let source = IncomingInputSource {
+            producer: producer.clone(),
+            value: ValueId::from_u32(id),
+            role: IncomingInputRole::CallArgument,
+        };
+        let publication = IncomingInputSources::new(HashSet::from_iter([source]), world.types());
+        let result = contributions.conclude_exact(
+            world.types_mut(),
+            Job::DeriveRuntimeDemand(producer),
+            HashSet::default(),
+            HashMap::from_iter([(slot.clone(), publication)]),
+        );
+        assert_eq!(result.refolds, 0, "a first publication can only add sources");
+        assert_eq!(contributions.get(&slot).unwrap().0.len(), (id - 1) as usize);
+    }
 }

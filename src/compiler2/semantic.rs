@@ -1755,25 +1755,18 @@ where
         }
         let slot = self.slots.get_mut(key).expect("slot was just ensured");
         let had_contributors = !slot.contributors.is_empty();
+        let position = find_contributor(ctx, &slot.contributors, publisher);
         match entry {
-            SlotEntry::Upsert(value) if V::EXACT && join => {
-                let widened = slot.joined.join_assign(&value, ctx);
-                upsert_contribution(ctx, &mut slot.contributors, publisher, value, true);
-                return Applied {
-                    moved: widened || !had_contributors,
-                    refolded: false,
-                };
-            }
             SlotEntry::Upsert(value) => {
-                if !upsert_contribution(ctx, &mut slot.contributors, publisher, value, join) {
-                    return Applied {
-                        moved: false,
-                        refolded: false,
-                    };
+                let only_adds = V::EXACT && (join || position.is_err());
+                let moved = only_adds && (slot.joined.join_assign(&value, ctx) || !had_contributors);
+                let changed = upsert_contribution(ctx, &mut slot.contributors, position, publisher, value, join);
+                if only_adds || !changed {
+                    return Applied { moved, refolded: false };
                 }
             }
             SlotEntry::Withdraw => {
-                if let Ok(index) = find_contributor(ctx, &slot.contributors, publisher) {
+                if let Ok(index) = position {
                     slot.contributors.remove(index);
                 }
             }
@@ -1969,15 +1962,16 @@ impl CallSiteSummary {
 fn upsert_contribution<P, V>(
     ctx: &mut V::Ctx,
     contributors: &mut Vec<(P, V)>,
+    position: Result<usize, usize>,
     publisher: &P,
     value: V,
     join: bool,
 ) -> bool
 where
-    P: Clone + Eq + SemanticOrd<V::Ctx>,
+    P: Clone,
     V: JoinContribution,
 {
-    match find_contributor(ctx, contributors, publisher) {
+    match position {
         Ok(index) if join => contributors[index].1.join_assign(&value, ctx),
         Ok(index) => {
             let changed = contributors[index].1 != value;
