@@ -1,0 +1,122 @@
+[
+  {
+    "base": {
+      "cycles elapsed": 2483796636,
+      "instructions retired": 11548406261
+    },
+    "pr": {
+      "cycles elapsed": 2345165154,
+      "instructions retired": 10314248766
+    }
+  },
+  {
+    "pr": {
+      "cycles elapsed": 2219118776,
+      "instructions retired": 10310774317
+    },
+    "base": {
+      "cycles elapsed": 2423237815,
+      "instructions retired": 11545488641
+    }
+  },
+  {
+    "base": {
+      "cycles elapsed": 2392660141,
+      "instructions retired": 11542005319
+    },
+    "pr": {
+      "cycles elapsed": 2176155221,
+      "instructions retired": 10299252161
+    }
+  },
+  {
+    "pr": {
+      "cycles elapsed": 2174952189,
+      "instructions retired": 10315285001
+    },
+    "base": {
+      "cycles elapsed": 2402925610,
+      "instructions retired": 11542410825
+    }
+  },
+  {
+    "base": {
+      "cycles elapsed": 2407713095,
+      "instructions retired": 11545986336
+    },
+    "pr": {
+      "cycles elapsed": 2164955306,
+      "instructions retired": 10299754309
+    }
+  },
+  {
+    "pr": {
+      "cycles elapsed": 2169593498,
+      "instructions retired": 10300465088
+    },
+    "base": {
+      "cycles elapsed": 2431284640,
+      "instructions retired": 11544312295
+    }
+  },
+  {
+    "base": {
+      "cycles elapsed": 2437978333,
+      "instructions retired": 11544498462
+    },
+    "pr": {
+      "cycles elapsed": 2191773164,
+      "instructions retired": 10296749827
+    }
+  },
+  {
+    "pr": {
+      "cycles elapsed": 2178787508,
+      "instructions retired": 10300406970
+    },
+    "base": {
+      "cycles elapsed": 2395927373,
+      "instructions retired": 11543137072
+    }
+  },
+  {
+    "base": {
+      "cycles elapsed": 2404762430,
+      "instructions retired": 11545997521
+    },
+    "pr": {
+      "cycles elapsed": 2167898527,
+      "instructions retired": 10305359287
+    }
+  },
+  {
+    "pr": {
+      "cycles elapsed": 2190386529,
+      "instructions retired": 10306013830
+    },
+    "base": {
+      "cycles elapsed": 2575781269,
+      "instructions retired": 11548681818
+    }
+  },
+  {
+    "base": {
+      "cycles elapsed": 2637446111,
+      "instructions retired": 11552418559
+    },
+    "pr": {
+      "cycles elapsed": 2422710061,
+      "instructions retired": 10310913187
+    }
+  },
+  {
+    "pr": {
+      "cycles elapsed": 2426719590,
+      "instructions retired": 10316225606
+    },
+    "base": {
+      "cycles elapsed": 2613162026,
+      "instructions retired": 11545438595
+    }
+  }
+]
