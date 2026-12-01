@@ -15,10 +15,10 @@ use crate::parser::lexer::Tok;
 use crate::source::Span;
 
 use super::super::artifact::{
-    AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendReturnLayout, BackendSemanticInputLayout,
-    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge,
-    DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary, MaterializedCallEdge, MaterializedExecutable,
-    MaterializedExecutableTransport, PositionedCallableConstructionOwner, TransportLayouts,
+    AbiExecutableTransport, AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendReturnLayout,
+    BackendSemanticInputLayout, BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget,
+    ClosureCallEdge, DirectCallEdge, DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary,
+    MaterializedCallEdge, MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts,
 };
 use super::super::body::{
     CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
@@ -94,15 +94,14 @@ pub(crate) fn produce_materialized_executable_product(
             Ok(layouts) => layouts,
             Err(waits) => return PullOutcome::Waiting(waits),
         };
-    let transport = materialized_executable_transport(position_layouts, executable);
-    let transport_plan = &transport.position_layouts;
+
     // A call this program cannot lower has already said why through a
     // diagnostic; the root stops on that diagnostic rather than unwinding here.
     let Ok(call_edges) = materialize_call_edges(
         world,
         tel,
         context.session().root().expect("executable products are root-scoped"),
-        transport_plan,
+        &position_layouts,
         executable,
         analysis,
         executable_facts.callsites(),
@@ -126,7 +125,7 @@ pub(crate) fn produce_materialized_executable_product(
         entry_dispatch: executable_facts.entry_dispatch().cloned(),
         return_ty,
         runtime_demand: runtime_demand.expect("runtime-demand fact wait should have been satisfied"),
-        transport,
+        position_layouts,
         original_entry_ids: pruned.original_entry_ids.clone(),
         value_types,
         effects,
@@ -312,28 +311,20 @@ pub(crate) fn produce_abi_executable_product(
 
     let materialized = materialized.expect("materialized executable product wait should have been satisfied");
     let effects = effects.expect("executable effects product wait should have been satisfied");
-    let position_layouts = match read_transport_layouts(
+    let position_layouts = read_transport_layouts(
         world,
         context,
-        &materialized.transport.position_layouts,
+        &materialized.position_layouts,
         required_executable_transport_positions(executable, &materialized),
-    ) {
-        Ok(position_layouts) => position_layouts,
-        Err(transport_waits) => {
-            waits.extend(transport_waits);
-            TransportLayouts::default()
-        }
-    };
-    let transport = waits
-        .is_empty()
-        .then(|| materialized_executable_transport(position_layouts, executable));
+    );
     let mut callable_owners = Vec::new();
-    let owner_transport = transport.as_ref().unwrap_or(&materialized.transport);
+    let owner_layouts = position_layouts.as_ref().unwrap_or(&materialized.position_layouts);
     let facts = context
         .read_executable_facts(world, executable)
         .expect("materialized prerequisite has settled executable facts");
-    for (position, layout) in owner_transport.position_layouts.iter() {
-        if position.executable() != &owner_transport.executable {
+    let symbol = ExecutableSymbol::new(executable);
+    for (position, layout) in owner_layouts.iter() {
+        if position.executable() != &symbol {
             continue;
         }
         let local_flow =
@@ -353,10 +344,15 @@ pub(crate) fn produce_abi_executable_product(
             None => waits.push(PullWait::Product(key)),
         }
     }
-    if !waits.is_empty() {
-        return PullOutcome::Waiting(waits);
-    }
-    let transport = transport.expect("complete transport reads must construct the ABI transport");
+    let layouts = match position_layouts {
+        Ok(layouts) if waits.is_empty() => layouts,
+        Ok(_) => return PullOutcome::Waiting(waits),
+        Err(mut transport_waits) => {
+            transport_waits.extend(waits);
+            return PullOutcome::Waiting(transport_waits);
+        }
+    };
+    let transport = abi_executable_transport(layouts, symbol);
     let plan = build_executable_abi_plan(world, executable, &materialized, &transport);
     let abi = Rc::new(
         build_abi_executable(
@@ -439,11 +435,8 @@ pub(super) fn body_transport_positions(
     positions.retain(|position| seen.insert(position.clone()));
     positions
 }
-fn materialized_executable_transport(
-    position_layouts: TransportLayouts,
-    executable: &ExecutableKey,
-) -> MaterializedExecutableTransport {
-    let symbol = ExecutableSymbol::new(executable);
+
+fn abi_executable_transport(position_layouts: TransportLayouts, symbol: ExecutableSymbol) -> AbiExecutableTransport {
     let mut input_positions = Vec::new();
     let mut return_position = None;
     let mut resume_positions = Vec::new();
@@ -465,13 +458,12 @@ fn materialized_executable_transport(
             TransportPosition::Value { .. } => value_positions.push(position.clone()),
         }
     }
-    MaterializedExecutableTransport {
+    let return_position = return_position.unwrap_or_else(|| panic!("missing ABI return position for {symbol:?}"));
+    AbiExecutableTransport {
         executable: symbol,
         position_layouts,
         input_positions,
-        return_position: return_position.unwrap_or_else(|| {
-            panic!("transport plan should publish one return position for materialized executable {executable:?}")
-        }),
+        return_position,
         resume_positions,
         return_payload_positions,
         entry_capture_positions,
@@ -1537,7 +1529,7 @@ fn build_executable_abi_plan(
     world: &mut World,
     _key: &ExecutableKey,
     executable: &MaterializedExecutable,
-    transport: &MaterializedExecutableTransport,
+    transport: &AbiExecutableTransport,
 ) -> ExecutableAbiPlan {
     let transport_plan = &transport.position_layouts;
     let semantic_inputs = transport
@@ -1665,7 +1657,7 @@ fn build_executable_abi_plan(
 fn build_abi_executable(
     materialized: Rc<MaterializedExecutable>,
     effects: EffectSummary,
-    transport: MaterializedExecutableTransport,
+    transport: AbiExecutableTransport,
     plan: ExecutableAbiPlan,
     callable_owners: Box<[PositionedCallableConstructionOwner]>,
 ) -> Result<AbiReadyExecutable, FatalError> {
