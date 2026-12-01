@@ -3165,6 +3165,9 @@ fn resolve_closure_call(
         }
         return answers_without_target(any_ty(world));
     };
+    if clauses.len() > 1 && wait_for_callback_prerequisites(world, caller.root, &clauses, &arg_types, call.uses) {
+        return unresolved(CallReturn::awaited(call.uses));
+    }
     let mut selected_targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = CallReturn::Bottom;
@@ -3264,8 +3267,7 @@ fn resolve_closure_call(
 
 /// The contract half of a callee's prerequisites: a function that declares
 /// one cannot have its call surface refined until `FunctionContract` is
-/// present. A function that declares none asks for nothing — no wait, no
-/// read, and nothing ever demands its contract.
+/// present. An absent declaration never demands a contract.
 fn require_function_contract(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> bool {
     if !world.function_declares_contract(function) {
         return true;
@@ -3279,11 +3281,39 @@ fn require_function_contract(world: &mut World, function: FunctionId, uses: &mut
     true
 }
 
-/// Everything a callee must already have before this caller can resolve the
-/// call: its contract, and the facts that key its activation. Both halves
-/// register in ONE pass — waits are AND-satisfied, so a caller missing all
-/// three sleeps once instead of learning the next rung only after the first
-/// one lands.
+fn wait_for_callback_prerequisites(
+    world: &mut World,
+    root: crate::compiler2::RootId,
+    clauses: &[fz_types::types::CallableClause<Ty>],
+    args: &[Ty],
+    uses: &mut UseCollector,
+) -> bool {
+    let mut waiting = false;
+    for clause in clauses.iter().filter(|clause| clause.args.len() == args.len()) {
+        let Some(closure) = &clause.closure else { continue };
+        let function = FunctionId::from_closure_target(closure.target);
+        if let Some(body) = missing_callee_body(world, function) {
+            uses.wait(body);
+            require_function_contract(world, function, uses);
+            let inputs = [closure.captures.as_slice(), args].concat();
+            world.require_call_key_facts(root, function, &inputs, uses);
+            waiting = true;
+        }
+    }
+    waiting
+}
+
+fn missing_callee_body(world: &World, function: FunctionId) -> Option<FactKey> {
+    let body = FactKey::LoweredBody(function);
+    (!world.has_fact(&body)
+        && matches!(world.function_body_shape(function), BodyShape::Clauses)
+        && !world.function_is_provider_boundary(function))
+    .then_some(body)
+}
+
+/// A reached callee must have its declared contract and, for an ordinary
+/// function, a lowered body. Callers observe the contract even when absent:
+/// a new spec can reject an existing call whose return type stayed the same.
 fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> bool {
     let contract_ready = require_function_contract(world, function, uses);
     let shape = world.function_body_shape(function);
@@ -3299,20 +3329,14 @@ fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &
         uses.wait(gate);
         return false;
     }
-    if shape.is_extern() {
-        // An extern never gets a `LowerFunction` job: its wire ABI is the
-        // contract this caller already waited on above, so there is no
-        // further body to wait for.
-        return contract_ready;
+    if let Some(body) = missing_callee_body(world, function) {
+        uses.wait(body);
+        return false;
     }
-    let lowered = FactKey::LoweredBody(function);
-    let lowered_ready = world.has_fact(&lowered);
-    if lowered_ready {
-        uses.read(lowered);
-    } else {
-        uses.wait(lowered);
+    if !world.function_declares_contract(function) {
+        uses.read(FactKey::FunctionContract(function));
     }
-    contract_ready && lowered_ready
+    contract_ready
 }
 
 /// Which call a named callee becomes once its prerequisites are in.
