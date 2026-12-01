@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T00:37:06Z",
+  "description": "After fz-naf.10.1. Today fz-naf.3.1/.3.2, fz-53f.5 and fz-9zq.45 identify whole descriptors and compare child handles, but Descr still owns Vec\u003cConj\u003cSig\u003e\u003e. Done when: published list and tuple signatures carry their child IDs once; repeated signatures in different clauses store one immutable shape; structural scratch is confined to construction and recursive renaming; kernel tests pin it; fixture 01972 cycles and in-use bytes measured on the bench. Owner: Codex Types. Proposed via file channel 1796085416-Codex-Types-propose.",
+  "id": "fz-naf.10.2",
+  "labels": [],
+  "parent": "fz-naf.10",
+  "priority": 1,
+  "status": "open",
+  "title": "Published list and tuple signatures identify their child IDs once",
+  "type": "task",
+  "updated_at": "2026-12-01T00:37:06Z"
+}
