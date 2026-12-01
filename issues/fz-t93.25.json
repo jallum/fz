@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-15T18:35:12Z",
@@ -26,8 +26,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "replace_reads keeps the reads a job still holds",
   "type": "task",
-  "updated_at": "2026-12-01T00:45:59Z"
+  "updated_at": "2026-12-01T00:46:54Z"
 }
