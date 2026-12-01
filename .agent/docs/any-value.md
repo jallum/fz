@@ -96,7 +96,7 @@ fz_unbox_int / _float / _atom(ref)
 fz_map_read(process, subject, key_word, key_kind, read_as) -> value word, value kind
 fz_map_count(process, map) / fz_map_to_list(process, map) / fz_map_keys(process, map) / fz_map_values(process, map)
 fz_map_delete(process, map, key_word, key_kind)     -> map ref
-fz_list_head_ref(list) / fz_list_tail_ref(list)   -- the interpreter's list reads and the compiled tail read of a terminated link; compiled patterns otherwise load the cell inline
+fz_list_head(list) / fz_list_tail(list)   -> value word, value kind: the interpreter's list reads and the compiled tail read of a terminated link; compiled patterns otherwise load the cell inline
 fz_value_eq_ref / fz_value_eq_widening_ref(process, a_word, a_kind, b_word, b_kind) -> 0 or 1
 fz_value_cmp_ref(process, a_word, a_kind, b_word, b_kind)  -> -1, 0 or 1 (two ints or two atoms: answered from the words, undecoded)
 fz_inspect(process, word, kind) / fz_inspect_with(process, word, kind, options)  -> utf8 binary
@@ -106,8 +106,7 @@ fz_binary_part(process, binary, from, size)
 ```
 
 **Dynamic reads return refs into existing storage, not copies.**
-`fz_list_head_ref` (the interpreter's head read, mirrored by the compiled cell read,
-below), and `Heap::read_struct_field_ref` build a ref over the slot already living in the
+`Heap::read_struct_field_ref` builds a ref over the slot already living in the
 container. For an int or float slot the returned ref points straight at that
 payload word (`any_value_ref_from_storage`); for a heap slot it carries the
 slot's heap pointer; for an atom slot it is the atom ref of the id the slot
@@ -134,12 +133,17 @@ terminator cell. `:maps.iterator/1`, `next/1` and `fold/3` walk through it.
 is the one home of the cell layout: the head word at `LIST_CONS_HEAD_OFFSET`,
 the link word at `LIST_CONS_LINK_OFFSET`, and the writer, cons reuse, the share
 barrier and every reader go through it. An integer or float head is the word at
-+0; any other head is that word with the kind the link holds, built as
-`list_head_ref` builds it (a boxed scalar's ref names the head word in the
-cell). A tail is the link's address under the list kind when the type proves a
-proper list, of any emptiness (`list_shape`); otherwise the link's terminator
-flag (bit 63) is tested and only a terminated link calls `fz_list_tail_ref` for
-the value the list ends in. A list parameter of an executable is born with the
++0; any other head is that word with the kind the link holds, answered in the
+lane the head's type travels in by `struct_field::answer`, as a struct field is
+(a reference-lane ref to a boxed scalar names the head word in the cell). The
+runtime's `fz_list_head` and `fz_list_tail` answer the same word and kind as a
+`Stored` pair, for the interpreter, with no ref made for a number. A tail is
+the link's address under the list kind when the type proves a proper list, of
+any emptiness (`list_shape`); otherwise the link's terminator flag (bit 63) is
+tested and only a terminated link calls `fz_list_tail` for the value the list
+ends in. `emit_tail` joins the two paths as a word, and as a kind when the
+destination's lane needs one, and answers the tail once through
+`struct_field::answer`; a list proven proper gains no join. A list parameter of an executable is born with the
 joined input type its callers prove, not the list lane type (`any_list`) its
 layout publishes (`entry_value_tys`, used wherever an executable's inputs enter,
 including a copy inlined into its caller), so a parameter proven proper is read
@@ -938,8 +942,9 @@ dispatch's head read has no destination and reads the reference lane.
 
 A value the runtime returns as a stored word and kind answers through the same
 `struct_field::answer`: a map read (`Prim::StructField`, `Prim::StructModule`,
-`Prim::MapGet`, `Prim::MapField`) from `fz_map_read`, and a declared extern's
-`stored_value` result. Both are `fz_runtime::any_value::Stored`, built with
+`Prim::MapGet`, `Prim::MapField`) from `fz_map_read`, a terminated list tail
+(`Prim::ListTail`) from `fz_list_tail`, and a declared extern's `stored_value`
+result. Each is `fz_runtime::any_value::Stored`, built with
 `Stored::of` from the word a container stores (`AnyValue::raw`), so the lane's
 rules apply unchanged. Such a value has no slot, so `answer` is given none, and
 the reference lane carries the word and kind as they came.

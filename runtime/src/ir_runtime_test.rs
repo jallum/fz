@@ -1143,44 +1143,33 @@ fn list_tail_word(bits: u64) -> u64 {
     list_addr_from_tagged(bits).expect("list addr") as u64
 }
 
+/// Intent: a retention site handed a head and a tail it read from a cell by
+/// their stored words keeps that cell when neither changed, and allocates or
+/// rewrites by permission when the head did.
 #[test]
-fn list_retention_decodes_a_dynamic_head_ref_once() {
-    let reuse = |process: &mut Process, source: u64, head_ref: u64, tail: u64, permission: u64| {
-        let head = any_value_ref_from_word(head_ref, "head");
-        let tail = Stored::of(AnyValue::from_ref(any_value_ref_from_word(tail, "tail")).expect("tail value"));
-        fz_list_reuse_or_cons_parts(
-            process,
-            source,
-            head.storage_raw().expect("list head storage"),
-            u64::from(head.tag().tag()),
-            tail.word,
-            tail.kind,
-            permission,
-        )
+fn list_retention_reuses_the_cell_a_stored_head_and_tail_were_read_from() {
+    let reuse = |process: &mut Process, source: u64, head: Stored, tail: Stored, permission: u64| {
+        fz_list_reuse_or_cons_parts(process, source, head.word, head.kind, tail.word, tail.kind, permission)
     };
     with_process(|process| {
         let source = process.heap.alloc_list_cons_slot(AnyValue::int(42), EMPTY_LIST_BITS);
         let source_ref = list_ref_from_bits(source);
-        let head_ref = fz_list_head_ref(source_ref.raw_word());
-        let tail_ref = fz_list_tail_ref(source_ref.raw_word());
+        let head = fz_list_head(source_ref.raw_word());
+        let tail = fz_list_tail(source_ref.raw_word());
         process
             .heap
             .mark_published_ref_aliased(source_ref)
             .expect("share source");
-        let result = reuse(process, source_ref.raw_word(), head_ref, tail_ref, 0);
-        assert_eq!(
-            result,
-            source_ref.raw_word(),
-            "unchanged shared cell survives a dynamic head"
-        );
+        let result = reuse(process, source_ref.raw_word(), head, tail, 0);
+        assert_eq!(result, source_ref.raw_word(), "unchanged shared cell survives");
         let other = process.heap.alloc_list_cons_slot(AnyValue::int(7), EMPTY_LIST_BITS);
-        let changed_head = fz_list_head_ref(list_ref_from_bits(other).raw_word());
-        let result = reuse(process, source_ref.raw_word(), changed_head, tail_ref, 1);
+        let changed_head = fz_list_head(list_ref_from_bits(other).raw_word());
+        let result = reuse(process, source_ref.raw_word(), changed_head, tail, 1);
         assert_ne!(result, source_ref.raw_word(), "shared changed source allocates");
         for permission in [0, 1] {
             let source = process.heap.alloc_list_cons_slot(AnyValue::int(42), EMPTY_LIST_BITS);
             let source = list_ref_from_bits(source).raw_word();
-            let result = reuse(process, source, changed_head, tail_ref, permission);
+            let result = reuse(process, source, changed_head, tail, permission);
             assert_eq!(
                 result == source,
                 permission == 1,
@@ -2665,5 +2654,51 @@ fn trap_exit_reads_its_boolean_word_whole() {
         assert_eq!(fz_process_flag_trap_exit(process_ptr, 2), 1);
         assert_eq!(fz_process_flag_trap_exit(process_ptr, 0), 1);
         assert!(!unsafe { &*process_ptr }.trap_exit);
+    });
+}
+
+/// The cell holding `head` in front of `tail`, as a ref word.
+fn cell_word(process: &mut Process, head: AnyValue, tail: AnyValue) -> u64 {
+    process.heap.alloc_list_cons_any(head, tail).raw_word()
+}
+
+/// Intent: a list read answers the head and tail as the word and kind a
+/// container stores them as, whatever their kind, so a number is never named
+/// by a slot.
+#[test]
+fn a_list_read_answers_the_stored_word_and_kind_of_each_end() {
+    with_process(|process| {
+        let inner = process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
+        let inner = AnyValue::from_ref(inner).expect("a list value");
+        let cases = [
+            ("an improper integer pair", AnyValue::int(1), AnyValue::int(2)),
+            ("a float", AnyValue::float(1.5), AnyValue::EmptyList),
+            ("atoms", AnyValue::atom(7), AnyValue::EmptyList),
+            ("a list in a list", inner, AnyValue::EmptyList),
+        ];
+        for (name, head, tail) in cases {
+            let cell = cell_word(process, head, tail);
+            assert_eq!(fz_list_head(cell), Stored::of(head), "the head of {name}");
+            assert_eq!(fz_list_tail(cell), Stored::of(tail), "the tail of {name}");
+        }
+    });
+}
+
+/// Intent: the tail of a proper list is the next cell's word under the list
+/// kind, and the end of the list is the empty list's stored form.
+#[test]
+fn a_proper_tail_is_the_next_cell_under_the_list_kind() {
+    with_process(|process| {
+        let last = process.heap.alloc_list_cons_any(AnyValue::int(2), AnyValue::EmptyList);
+        let first = cell_word(
+            process,
+            AnyValue::int(1),
+            AnyValue::from_ref(last).expect("a list value"),
+        );
+        let rest = fz_list_tail(first);
+        assert_eq!(rest, Stored::of_ref(last));
+        assert_eq!(rest.kind, u64::from(ValueKind::LIST.tag()));
+        assert_eq!(fz_list_tail(last.raw_word()), Stored::of(AnyValue::EmptyList));
+        assert_eq!(fz_list_tail(last.raw_word()).word, 0);
     });
 }

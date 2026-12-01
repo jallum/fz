@@ -2274,7 +2274,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
 
     let mut inline = Box::new(Process::new(schemas.clone()));
     let source = kept_source(&mut inline);
-    let tail = fz_list_tail_ref(source.raw_word());
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let answered = unsafe { pinned_abi::call3(compiled.code, &mut *inline, source.raw_word(), new_head, tail) as u64 };
     assert_ne!(answered, source.raw_word(), "the old cell is replaced");
     assert_eq!(inline.heap.old_targets_copied(), 1);
@@ -2282,7 +2282,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
 
     let mut reference = Box::new(Process::new(schemas.clone()));
     let source = kept_source(&mut reference);
-    let tail = fz_list_tail_ref(source.raw_word());
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let process: *mut Process = &mut *reference;
     let answered = fz_list_reuse_or_cons_parts(process, source.raw_word(), new_head, int_kind, tail, LIST_KIND_WORD, 1);
     assert_ne!(answered, source.raw_word(), "the runtime function replaces it too");
@@ -2291,7 +2291,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     let mut young = Box::new(Process::new(schemas));
     let (tail, _) = int_list(&mut young.heap, 2);
     let source = young.heap.alloc_list_cons_int(1, tail).expect("a source cell");
-    let tail = fz_list_tail_ref(source.raw_word());
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let answered = unsafe { pinned_abi::call3(compiled.code, &mut *young, source.raw_word(), new_head, tail) as u64 };
     assert_eq!(answered, source.raw_word(), "a young unshared cell is rewritten");
     assert_eq!(young.heap.old_targets_copied(), 0);

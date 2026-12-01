@@ -16,9 +16,10 @@
 //! `answer` is the one place a lane decides what a stored word and kind
 //! answer: a struct field, a tuple field and a list cell's head
 //! (`list_cell::read_head`) load their word and kind and answer through it,
-//! each handing the reference lane the address of its own slot. A map read and
-//! a declared extern's `stored_value` result answer through it too, with no
-//! slot, since the runtime hands back the word and kind a container stores.
+//! each handing the reference lane the address of its own slot. A map read, the
+//! tail a list ends in (`list_cell::emit_tail`) and a declared extern's
+//! `stored_value` result answer through it too, with no slot, since the runtime
+//! hands back the word and kind a container stores.
 
 use super::clif::{address_field, payload_field, word_at};
 use super::list_cell::ref_at_slot;
@@ -152,8 +153,8 @@ fn load(b: &mut FunctionBuilder<'_>, object_ref: ir::Value, kinds: KindsAt, at: 
 }
 
 /// What a value that arrives as a stored word and kind answers in `lane`: a
-/// struct or tuple field, a list cell's head, a map read's result and a
-/// declared extern's `stored_value` all answer through here. A value in a
+/// struct or tuple field, a list cell's head, a map read's result, the tail a
+/// list ends in and a declared extern's `stored_value` all answer through here. A value in a
 /// container has a slot, and the reference lane names it; a value the runtime
 /// returned has none, so `slot` answers `None` and the reference lane, which
 /// only the empty type travels in, carries the pair itself. `slot` runs for

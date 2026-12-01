@@ -122,13 +122,12 @@ extern "C" fn bind_list_twice(word: u64, kind: u64, _pinned: *const Stored, out:
 /// Matches a list of two lists and writes the first element of each as a root:
 /// two disjoint positions of the message, with the outer cells left behind.
 extern "C" fn bind_both_elements(word: u64, kind: u64, _pinned: *const Stored, out: *mut Stored) -> u32 {
-    use crate::ir_runtime::{fz_list_head_ref, fz_list_tail_ref};
-    let element = |w: u64| Stored::of_ref(AnyValueRef::from_raw_word(w).expect("ref word"));
+    use crate::ir_runtime::{fz_list_head, fz_list_tail};
     let msg = Stored { word, kind }.heap_ref().raw_word();
-    let rest = fz_list_tail_ref(msg);
+    let rest = fz_list_tail(msg).heap_ref().raw_word();
     unsafe {
-        *out = element(fz_list_head_ref(msg));
-        *out.add(1) = element(fz_list_head_ref(rest));
+        *out = fz_list_head(msg);
+        *out.add(1) = fz_list_head(rest);
     }
     1
 }

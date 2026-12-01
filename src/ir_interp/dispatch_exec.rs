@@ -26,7 +26,7 @@ use crate::runtime_type_predicate::{
 use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, ValueKind, struct_schema_id};
 use fz_runtime::bits::{Bin, is_bitstring_like};
 use fz_runtime::ir_runtime::{
-    bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head_ref, fz_list_tail_ref, fz_map_size_of,
+    bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head, fz_list_tail, fz_map_size_of,
     fz_pinned_binary_segment_size, read_as,
 };
 use fz_runtime::process::Process;
@@ -1315,14 +1315,14 @@ impl TypeTest<'_> {
             Some(unsafe { fz_runtime::any_value::closure_capture_value(addr.cast_const(), index) })
         };
         let list_head = |value: RuntimeAnyValue| {
-            let head = fz_list_head_ref(value.ref_word().raw_word());
-            interp_value_from_ref_word(head, "list head")
+            let head = fz_list_head(value.ref_word().raw_word());
+            interp_value_from_stored(head, "list head")
                 .ok()
                 .and_then(|value| value.value(proc).ok())
         };
         let list_tail = |value: RuntimeAnyValue| {
-            let tail = fz_list_tail_ref(value.ref_word().raw_word());
-            interp_value_from_ref_word(tail, "list tail")
+            let tail = fz_list_tail(value.ref_word().raw_word());
+            interp_value_from_stored(tail, "list tail")
                 .ok()
                 .and_then(|value| value.value(proc).ok())
         };
