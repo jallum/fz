@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T00:31:39Z",
+  "description": "On current develop (46beda48a), sixteen tuple joins that vary only tags trigger 64 internal list-element differences over two existing ordinal pairs, with zero public difference lookups (fz-naf.3.2). Evidence::meet drops the input Ty and surviving_terminators builds an uninterned descriptor difference. Done when: a repeated element difference on a stable operand pair is constructed once; unstable handles are guarded; fresh emptiness decisions are preserved; the 16-join witness is pinned; fixture 01972 cycles and live bytes are measured on the bench (cycles lead; in-use memory). Do not cache provisional answers resting on an open recursive assumption across proofs. Owner: Codex Types.",
+  "id": "fz-naf.10.1",
+  "labels": [],
+  "parent": "fz-naf.10",
+  "priority": 1,
+  "status": "open",
+  "title": "A repeated element difference is constructed once per stable operand pair",
+  "type": "task",
+  "updated_at": "2026-12-01T00:31:39Z"
+}
