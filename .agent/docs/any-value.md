@@ -107,7 +107,19 @@ fz_binary_part(process, binary, from, size)
 **Dynamic reads return refs into existing storage, not copies, or the stored
 word and kind.** A struct or tuple field read as a pair is
 `Heap::read_struct_field_stored` and a capture read as a pair is
-`closure_capture_stored`; no ref is built for either. A ref read,
+`closure_capture_stored`; no ref is built for either. A list cell's head and
+tail read as a pair are `list_head_stored` and `list_tail_stored`, and a map
+value under a key is `Heap::map_view_read`, which answers the word and kind a
+flat map, a trie node or a struct stores (a struct's `__struct__` module is the
+atom its schema names). The runtime's own readers of containers, among them the
+exception fields and the undefined-function module list in `failure.rs`, the
+segment list in `construction_failure.rs`, `shallow_valid_ast` in
+`quoted_ast.rs` and `fz_list_to_tuple` and `fz_list_length` in `ir_runtime.rs`,
+read through these and build no ref over a slot. The ref readers
+(`list_head_ref`, `list_tail_ref`, `Heap::read_struct_field_ref`,
+`closure_capture_ref`, `map_entry_refs`, `map_entries_refs`) remain for the
+compiler's quoted-AST reads in `src/compiler2/source.rs` and for `fz_tuple_elem`.
+A ref read,
 `Heap::read_struct_field_ref`, builds a ref over the slot already living in the
 container. For an int or float slot the returned ref points straight at that
 payload word (`any_value_ref_from_storage`); for a heap slot it carries the

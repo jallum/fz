@@ -77,7 +77,7 @@ unsafe fn push_node_entry_refs(node: *mut u8, entries: &mut Vec<(AnyValueRef, An
 ///
 /// `addr` must point to the start of an initialized published Map object and
 /// `slot` must be below its own entry count.
-pub unsafe fn map_slot_refs(addr: *const u8, slot: usize) -> (AnyValueRef, AnyValueRef) {
+unsafe fn map_slot_refs(addr: *const u8, slot: usize) -> (AnyValueRef, AnyValueRef) {
     let count = unsafe { map_node_entry_count(addr) };
     assert!(slot < count, "map entry index out of bounds");
     let tag = unsafe { read(map_tag_ptr(addr).add(slot)) };

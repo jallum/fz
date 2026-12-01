@@ -44,7 +44,7 @@ use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind, closure_size, c
 use crate::bits::{Bin, is_bitstring_like};
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::Innermost;
-use crate::heap::{list_head_ref, list_tail_ref};
+use crate::heap::{list_head_stored, list_tail_stored};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::module_name::ModuleName;
 use crate::park::materialize_outcome_closure;
@@ -269,8 +269,8 @@ fn exception_field(process: *mut Process, value: AnyValue, name: &str) -> Option
     let process = unsafe { process.as_mut()? };
     let key = AnyValue::atom(process.node.intern_atom(name));
     let layout = process.heap.map_layout(value)?;
-    let field = process.heap.map_view_get(layout, key)?;
-    AnyValue::from_ref(field).ok()
+    let field = process.heap.map_view_read(layout, Stored::of(key))?;
+    Some(field.value("exception_field"))
 }
 
 fn atom_named(process: *mut Process, value: AnyValue, name: &str) -> bool {
@@ -948,9 +948,11 @@ pub extern "C" fn fz_raise_undefined_function(
     let mut modules = AnyValueRef::from_raw_word(modules_ref).expect("fz_raise_undefined_function: a list ref");
     let mut module_is_defined = false;
     while !module_is_defined && !modules.is_empty_list() {
-        let head = list_head_ref(modules).and_then(AnyValue::from_ref);
-        module_is_defined = head.expect("fz_raise_undefined_function: a list of atoms") == receiver;
-        modules = list_tail_ref(modules).expect("fz_raise_undefined_function: a list tail");
+        let head = list_head_stored(modules).expect("fz_raise_undefined_function: a list of atoms");
+        module_is_defined = head.value("fz_raise_undefined_function: a list of atoms") == receiver;
+        modules = list_tail_stored(modules)
+            .expect("fz_raise_undefined_function: a list tail")
+            .heap_ref();
     }
     raise_undefined_function(process, receiver, function, arity, module_is_defined);
 }
