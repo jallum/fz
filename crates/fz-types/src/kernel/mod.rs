@@ -3208,12 +3208,38 @@ impl Types {
                 let cx = types.ctx();
                 cx.descr(&a).union(cx, cx.descr(&b))
             };
+            if let Some(wider) = types.strictly_wider_tuple_operand(a, b, &d) {
+                return wider;
+            }
             let joined = types.intern(d);
             if joined == a || joined == b || !key.has_recursive_operand(types.ctx()) {
                 return joined;
             }
             types.recursive_union_standing_operand(a, b).unwrap_or(joined)
         })
+    }
+
+    fn strictly_wider_tuple_operand(&self, a: Ty, b: Ty, union: &Descr) -> Option<Ty> {
+        if union.tuples.len() < 2 {
+            return None;
+        }
+        let cx = self.ctx();
+        let left = cx.attrs(&a);
+        let right = cx.attrs(&b);
+        if !left.recursive() && !right.recursive() {
+            return None;
+        }
+        if left.unsettled() || right.unsettled() || !cx.recursion.committing.is_empty() {
+            return None;
+        }
+        if union.tuples == cx.descr(&a).tuples || union.tuples == cx.descr(&b).tuples {
+            return None;
+        }
+        match (self.is_subtype(&a, &b), self.is_subtype(&b, &a)) {
+            (true, false) => Some(b),
+            (false, true) => Some(a),
+            _ => None,
+        }
     }
 
     /// The operand a recursive union answers with when one operand already

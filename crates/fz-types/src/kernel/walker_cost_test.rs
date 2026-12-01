@@ -186,3 +186,46 @@ fn an_element_difference_sees_a_cluster_members_final_descriptor() {
     t.interner.recursion.committing.clear();
     assert!(!empty(&t));
 }
+
+#[test]
+fn joining_a_recursive_family_with_a_case_it_already_covers_needs_no_normalization() {
+    let mut t = Types::new();
+    let tag = t.atom_lit("ok");
+    let any_tag = t.atom();
+    let tree = t.recursive(1, |t, me| {
+        let child = t.non_empty_list(me[0]);
+        vec![t.union(tag, child)]
+    })[0];
+    let case = t.tuple(&[tag, tree]);
+    let family = t.tuple(&[any_tag, tree]);
+    let before = t.interning_work_stats();
+    assert_eq!(t.union(case, family), family);
+    assert_eq!(t.interning_work_stats().normalizations - before.normalizations, 0);
+}
+
+#[test]
+fn joining_equivalent_recursive_tuples_preserves_the_callable_cases() {
+    for reverse_call in [false, true] {
+        let mut t = Types::new();
+        let tag = t.atom_lit("leaf");
+        let tree = t.recursive(1, |t, me| {
+            let children = t.non_empty_list(me[0]);
+            vec![t.union(tag, children)]
+        })[0];
+        let int = t.int();
+        let any = t.any();
+        let narrow = t.closure_lit(ClosureTarget(66), vec![int], 2);
+        let broad = t.closure_lit(ClosureTarget(66), vec![any], 2);
+        let cases = t.union(narrow, broad);
+        let split = t.tuple(&[cases, tree]);
+        let unsplit = t.tuple(&[broad, tree]);
+        assert_ne!(split, unsplit);
+        assert!(t.is_equivalent(&split, &unsplit));
+        let (a, b) = if reverse_call {
+            (unsplit, split)
+        } else {
+            (split, unsplit)
+        };
+        assert_eq!(t.union(a, b), split);
+    }
+}
