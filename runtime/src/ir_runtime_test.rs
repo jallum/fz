@@ -1393,21 +1393,59 @@ fn tuple_primitives_answer_for_every_value_they_are_handed() {
     assert_eq!(fz_tuple_size(process_ptr, record.raw_word()), -1);
     assert_eq!(fz_tuple_size(process_ptr, integer.raw_word()), -1);
 
-    let second = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, tuple.raw_word(), 1)).expect("element ref");
-    assert_eq!(second.load_int(), Ok(8));
+    assert_eq!(
+        fz_tuple_elem(process_ptr, tuple.raw_word(), 1),
+        Stored::of(AnyValue::int(8))
+    );
     for outside in [
         (tuple.raw_word(), 2),
         (tuple.raw_word(), -1),
         (record.raw_word(), 0),
         (integer.raw_word(), 0),
     ] {
-        let answer = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, outside.0, outside.1)).expect("nil ref");
         assert_eq!(
-            answer.raw_word(),
-            nil_atom_ref().raw_word(),
+            fz_tuple_elem(process_ptr, outside.0, outside.1),
+            Stored::of(AnyValue::nil_atom()),
             "outside the tuple the answer is nil"
         );
     }
+}
+
+/// Intent: a tuple field is answered as the word and kind the tuple stores, so
+/// an integer, a float, an atom and a list each come back as themselves and no
+/// ref names a slot; an index outside the tuple, or a subject that is no tuple,
+/// answers nil's stored form.
+#[test]
+fn tuple_elem_answers_each_field_as_its_stored_word_and_kind() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Box::new(Process::new(schemas));
+    let four = process.heap.register_schema(Schema::tuple_of_arity(4));
+    let process_ptr: *mut Process = &mut *process;
+    let list = process
+        .heap
+        .alloc_list_cons_int(1, AnyValueRef::empty_list())
+        .expect("list");
+    let fields = [
+        AnyValue::int(1),
+        AnyValue::float(2.5),
+        AnyValue::atom(NIL_ATOM_ID),
+        AnyValue::from_ref(list).expect("list value"),
+    ];
+    let tuple = tuple_ref(&mut process, four, &fields);
+
+    for (index, field) in fields.iter().enumerate() {
+        assert_eq!(
+            fz_tuple_elem(process_ptr, tuple.raw_word(), index as i64),
+            Stored::of(*field),
+            "field {index}"
+        );
+    }
+
+    let nil = Stored::of(AnyValue::nil_atom());
+    let integer = process.heap.box_any_value_ref(AnyValue::int(5));
+    assert_eq!(fz_tuple_elem(process_ptr, tuple.raw_word(), 4), nil);
+    assert_eq!(fz_tuple_elem(process_ptr, tuple.raw_word(), -1), nil);
+    assert_eq!(fz_tuple_elem(process_ptr, integer.raw_word(), 0), nil);
 }
 
 #[test]
@@ -1424,8 +1462,10 @@ fn list_to_tuple_builds_a_tuple_of_the_given_arity_in_list_order() {
 
     assert_eq!(fz_tuple_size(process_ptr, tuple), 3);
     for index in 0..3 {
-        let element = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, tuple, index)).expect("element ref");
-        assert_eq!(element.load_int(), Ok(index + 1));
+        assert_eq!(
+            fz_tuple_elem(process_ptr, tuple, index),
+            Stored::of(AnyValue::int(index + 1))
+        );
     }
 
     let empty = fz_list_to_tuple(process_ptr, AnyValueRef::empty_list().raw_word(), 0);
@@ -1456,16 +1496,18 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
     .expect("tuple ref");
     assert_ne!(replaced.raw_word(), tuple.raw_word(), "the update is a copy");
     assert_eq!(fz_tuple_size(process_ptr, replaced.raw_word()), 2);
-    let read = |tuple: AnyValueRef, index| {
-        AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, tuple.raw_word(), index)).expect("element")
-    };
-    assert_eq!(read(replaced, 0).load_int(), Ok(7), "the other field is kept");
+    let read = |tuple: AnyValueRef, index| fz_tuple_elem(process_ptr, tuple.raw_word(), index);
     assert_eq!(
-        read(replaced, 1).raw_word(),
-        list.raw_word(),
-        "the list is stored and readable"
+        read(replaced, 0),
+        Stored::of(AnyValue::int(7)),
+        "the other field is kept"
     );
-    assert_eq!(read(tuple, 1).load_int(), Ok(8), "the original keeps its field");
+    assert_eq!(read(replaced, 1), list_value, "the list is stored and readable");
+    assert_eq!(
+        read(tuple, 1),
+        Stored::of(AnyValue::int(8)),
+        "the original keeps its field"
+    );
 
     let again = AnyValueRef::from_raw_word(fz_tuple_put(
         process_ptr,
@@ -1475,8 +1517,8 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
         integer.kind,
     ))
     .expect("tuple ref");
-    assert_eq!(read(again, 0).load_int(), Ok(5));
-    assert_eq!(read(replaced, 0).load_int(), Ok(7));
+    assert_eq!(read(again, 0), Stored::of(AnyValue::int(5)));
+    assert_eq!(read(replaced, 0), Stored::of(AnyValue::int(7)));
 
     let not_a_tuple = process.heap.box_any_value_ref(AnyValue::int(5));
     for outside in [
@@ -2245,17 +2287,16 @@ fn a_named_function_reports_its_module_name_and_arity_and_a_lambda_reports_nothi
         let named = closure(process, named_id, 2);
         let answer = fz_function_name(process_ptr, named);
         assert_eq!(fz_tuple_size(process_ptr, answer), 3, "a named function is a 3-tuple");
-        let field = |index| AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, answer, index)).unwrap();
-        let atom = |process: &Process, value: AnyValueRef| {
-            process
-                .node
-                .atom_name(value.load_atom().unwrap() as u32)
-                .unwrap()
-                .to_string()
+        let field = |index| fz_tuple_elem(process_ptr, answer, index).value("a function name field");
+        let atom = |process: &Process, value: AnyValue| {
+            let AnyValue::Atom(id) = value else {
+                panic!("{value:?} is no atom")
+            };
+            process.node.atom_name(id).unwrap().to_string()
         };
         assert_eq!(atom(process, field(0)), "Elixir.Shop.Cart");
         assert_eq!(atom(process, field(1)), "total");
-        assert_eq!(field(2).load_int(), Ok(2));
+        assert_eq!(field(2), AnyValue::int(2));
 
         for (id, arity) in [(lambda_id, 1), (top_level_id, 0)] {
             let unnamed = closure(process, id, arity);
@@ -2294,12 +2335,14 @@ fn unescaping_answers_the_binary_or_an_error_tuple_that_carries_the_message() {
 
         let answer = ask(process, b"\\xZ");
         assert_eq!(fz_tuple_size(process_ptr, answer), 2);
-        let tag = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, answer, 0)).unwrap();
-        assert_eq!(
-            process.node.atom_name(tag.load_atom().unwrap() as u32).unwrap(),
-            "error"
-        );
-        assert!(binary_text(fz_tuple_elem(process_ptr, answer, 1)).contains("\\x"));
+        let AnyValue::Atom(tag) = fz_tuple_elem(process_ptr, answer, 0).value("the error tag") else {
+            panic!("the tag is an atom")
+        };
+        assert_eq!(process.node.atom_name(tag).unwrap(), "error");
+        let AnyValue::HeapRef(message) = fz_tuple_elem(process_ptr, answer, 1).value("the error message") else {
+            panic!("the message is a binary")
+        };
+        assert!(binary_text(message.raw_word()).contains("\\x"));
     });
 }
 
@@ -2365,19 +2408,21 @@ fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler
             assert_eq!(fz_tuple_size(process as *const Process as *mut Process, answer), 2);
             fz_tuple_elem(process as *const Process as *mut Process, answer, 1)
         };
+        let field_of = |answer: u64, index| fz_tuple_elem(process_ptr, answer, index);
+        let stored_ref = |word: u64| Stored::of(AnyValue::from_ref(AnyValueRef::from_raw_word(word).unwrap()).unwrap());
         let unexpanded = answer_with(process, Expansion::NOT_A_MACRO_CODE);
         assert_eq!(
-            fz_tuple_elem(process_ptr, unexpanded, 0),
-            call,
+            field_of(unexpanded, 0),
+            stored_ref(call),
             "a call that is no macro comes back as received"
         );
-        assert_eq!(flag(process, unexpanded), AnyValueRef::atom(FALSE_ATOM_ID).raw_word());
+        assert_eq!(flag(process, unexpanded), Stored::of(AnyValue::atom(FALSE_ATOM_ID)));
 
         let expanded = answer_with(process, Expansion::EXPANDED_CODE);
-        assert_eq!(fz_tuple_elem(process_ptr, expanded, 0), expansion);
+        assert_eq!(field_of(expanded, 0), stored_ref(expansion));
         assert_eq!(
             flag(process, expanded),
-            AnyValueRef::atom(crate::any_value::TRUE_ATOM_ID).raw_word()
+            Stored::of(AnyValue::atom(crate::any_value::TRUE_ATOM_ID))
         );
 
         let asked = answer_with(process, Expansion::ASKED_CODE);

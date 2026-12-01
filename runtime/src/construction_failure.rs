@@ -164,12 +164,6 @@ struct Passed {
     size: AnyValue,
 }
 
-fn word_value(word: u64) -> AnyValue {
-    AnyValueRef::from_raw_word(word)
-        .and_then(AnyValue::from_ref)
-        .unwrap_or_else(|error| panic!("fz_construction_failure_message: a value ref ({error:?})"))
-}
-
 fn shape(value: AnyValue) -> Shape {
     match value {
         AnyValue::Int(int) => Shape::Int(int),
@@ -192,7 +186,7 @@ fn passed(process: *mut Process, word: u64) -> Passed {
         4,
         "fz_construction_failure_message: a 4-tuple per segment"
     );
-    let field = |index| word_value(fz_tuple_elem(process, word, index));
+    let field = |index| fz_tuple_elem(process, word, index).value("fz_construction_failure_message: a segment field");
     let AnyValue::Int(tag) = field(0) else {
         panic!("fz_construction_failure_message: a segment type tag")
     };

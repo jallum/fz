@@ -1826,7 +1826,7 @@ defmodule Kernel do
 
   def elem(_, _), do: arithmetic_error()
 
-  extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
+  extern "fz" defp fz_tuple_elem(tuple, integer) :: stored_value, reads: :field
 
   @doc """
   Puts `value` at the zero-based `index` in `tuple`, returning a new tuple;

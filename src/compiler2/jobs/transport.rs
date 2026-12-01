@@ -1813,8 +1813,8 @@ pub(super) fn resume_payload_ty(
 /// crossing it travels as a single boxed reference instead of unboxed lanes.
 ///
 /// Two boundaries are one word wide:
-/// - an extern slot that takes a whole value (`any` or `stored_value`) holding
-///   a tuple or callable, and an extern's
+/// - an extern slot, parameter or return, that takes a whole value (`any` or
+///   `stored_value`) holding a tuple or callable, and an extern's
 ///   return holding a binary that a caller only takes apart;
 /// - the return of the root's entry executable when the host asks for its
 ///   value, because the driver hands that one word to the halt continuation.
@@ -1835,9 +1835,14 @@ pub(super) fn position_requires_value_ref(
             .and_then(|signature| signature.params.get(*semantic_index))
             .is_some_and(|param| param.takes_a_whole_value() && composite),
         TransportPosition::ExecutableReturn { .. } => {
-            extern_wire
-                .is_some_and(|signature| (signature.ret == crate::fz_ir::ExternTy::Any && composite) || is_cursor)
-                || (is_tuple && is_root_value_entry(world, executable))
+            extern_wire.is_some_and(|signature| {
+                (signature
+                    .ret
+                    .scalar_ty()
+                    .is_some_and(crate::fz_ir::ExternTy::takes_a_whole_value)
+                    && composite)
+                    || is_cursor
+            }) || (is_tuple && is_root_value_entry(world, executable))
         }
         _ => false,
     }

@@ -2078,21 +2078,22 @@ pub extern "C" fn fz_tuple_size(process: *mut Process, tuple_ref_word: u64) -> i
     tuple_arity_of(process, value).map_or(-1, |arity| arity as i64)
 }
 
-/// The field of a tuple at a zero-based index; `nil` where the value is no
-/// tuple or the index is outside it, so the call is total over what it is
-/// handed. Callers inside the domain never see the `nil`.
+/// The field of a tuple at a zero-based index, as the word and kind the tuple
+/// stores for it, so a number is answered as itself and no ref names its slot.
+/// `nil` where the value is no tuple or the index is outside it, so the call
+/// is total over what it is handed. Callers inside the domain never see the
+/// `nil`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_tuple_elem(process: *mut Process, tuple_ref_word: u64, index: i64) -> u64 {
+pub extern "C" fn fz_tuple_elem(process: *mut Process, tuple_ref_word: u64, index: i64) -> Stored {
     let value = any_value_ref_from_word(tuple_ref_word, "fz_tuple_elem tuple");
     let in_domain = tuple_arity_of(process, value).is_some_and(|arity| usize::try_from(index).is_ok_and(|i| i < arity));
     if !in_domain {
-        return nil_atom_ref().raw_word();
+        return Stored::of(AnyValue::atom(NIL_ATOM_ID));
     }
     (unsafe { &*process })
         .heap
-        .read_struct_field_ref(value, (index as u32) * 8)
+        .read_struct_field_stored(value, (index as u32) * 8)
         .expect("fz_tuple_elem field")
-        .raw_word()
 }
 
 /// A copy of a tuple with the field at a zero-based index replaced by a
