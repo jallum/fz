@@ -8,7 +8,7 @@ use crate::compiler2::{
 use crate::source::Span;
 use crate::telemetry::ConfiguredTelemetry;
 use fz_runtime::counting::Counting;
-use fz_runtime::ir_runtime::{fz_list_head_ref, fz_list_tail_ref};
+use fz_runtime::ir_runtime::{fz_list_head, fz_list_tail};
 
 /// Entry dispatch refuses to decide when an input its plan reads never
 /// arrived: the questions it asks have no value to ask them of.
@@ -457,16 +457,10 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
     let mut roots = [copied];
     drop(unsafe { &mut *receiver }.heap.collect(&mut roots));
     let source = roots[0].raw_word();
-    let head = fz_runtime::any_value::AnyValueRef::from_raw_word(fz_list_head_ref(source)).unwrap();
-    let tail = fz_runtime::any_value::AnyValueRef::from_raw_word(fz_list_tail_ref(source)).unwrap();
+    let head = fz_list_head(source);
+    let tail = fz_list_tail(source);
     let retained = fz_runtime::ir_runtime::fz_list_reuse_or_cons_parts(
-        receiver,
-        source,
-        head.storage_raw().unwrap(),
-        u64::from(head.tag().tag()),
-        tail.storage_raw().unwrap(),
-        u64::from(tail.tag().tag()),
-        0,
+        receiver, source, head.word, head.kind, tail.word, tail.kind, 0,
     );
     assert_eq!(retained, source, "receiver GC preserves the exact retention operand");
 }

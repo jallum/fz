@@ -19,7 +19,7 @@ use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
     MAP_HEADER_FIELD_SHIFT, MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
-    STRUCT_PAYLOAD_OFFSET, SlotLayout, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
+    STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
     closure_addr_from_tagged, closure_capture_kind_slot, closure_capture_raw_slot, closure_capture_set,
     closure_capture_value, closure_captured_field, closure_header_word, closure_header_write, heap_object_word,
     lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word,
@@ -75,6 +75,20 @@ fn ends_in(cons: &ListCons, tail: AnyValue) -> bool {
         }
         ListTail::Hole => panic!("a list cell whose tail is a hole is not rebuilt"),
     }
+}
+
+/// The head of the cell `list` names, as the word and kind the cell stores.
+pub fn list_head_stored(list: AnyValueRef) -> Result<Stored, AnyValueRefError> {
+    let cons = unsafe { &*(list.list_addr()? as *const ListCons) };
+    Ok(Stored::of(cons.head_value()))
+}
+
+/// What follows the cell `list` names, as a stored word and kind: the empty
+/// list, the next cell under the list kind, or the value the list ends in,
+/// which its terminator cell holds as a head does.
+pub fn list_tail_stored(list: AnyValueRef) -> Result<Stored, AnyValueRefError> {
+    let cons = unsafe { &*(list.list_addr()? as *const ListCons) };
+    Ok(Stored::of(unsafe { cons.tail().value() }))
 }
 
 pub fn list_head_ref(list: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
