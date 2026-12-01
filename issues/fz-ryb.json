@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T00:55:37Z",
+  "description": "cargo audit 0.23.0 on develop 46beda48a reports one allowed warning: clipboard-win 5.4.1 is yanked. cargo tree -i clipboard-win --target all traces it through rustyline 18.0.0. Reconcile the existing lockfile with supported dependency versions and verify the audit and Windows dependency resolution. Found while checking fz-t93.25; that change leaves Cargo.lock untouched.",
+  "id": "fz-ryb",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "The workspace lockfile selects a published clipboard-win release that is available to new resolutions",
+  "type": "task",
+  "updated_at": "2026-12-01T00:55:37Z"
+}
