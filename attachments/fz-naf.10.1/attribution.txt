@@ -1,0 +1,1 @@
+element table 1414 pairs 18963440 -> 18047808, released 915632 bytes
