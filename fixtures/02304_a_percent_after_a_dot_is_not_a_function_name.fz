@@ -1,0 +1,8 @@
+#---
+# purpose: "`%` only opens a map or struct, so `Kernel.%(1, 2)` is a syntax error rather than a call to a function named `%`"
+# expect: diagnostic
+# diagnostic.code: parse/expected-token
+#---
+def main() do
+  dbg(Kernel.%(1, 2))
+end

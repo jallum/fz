@@ -1347,6 +1347,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Ident(name) | Tok::Upper(name) => name.clone(),
             other => match self.name_after_dot(other) {
                 Some(name) => name.to_string(),
+                None if *other == Tok::Percent => return Err(self.percent_after_dot_error()),
                 None => return Err(self.error(format!("expected name after `.`, got {:?}", other))),
             },
         };
@@ -1360,6 +1361,16 @@ impl<'t> FrontDoorParser<'t> {
         };
         let root = self.builder.call_callee(head, &no_parens, &[])?;
         Ok(ParsedExpr::remote_target(head, root, span))
+    }
+
+    /// Elixir names a map opener only when `(` follows the `%`.
+    fn percent_after_dot_error(&self) -> FrontDoorError {
+        let msg = if self.peek_is(&Tok::LParen) {
+            "expected %{ to define a map, got: %("
+        } else {
+            "syntax error before: `%`"
+        };
+        FrontDoorError::syntax(msg, self.prev_span())
     }
 
     fn finish_bracket_access(
@@ -1774,7 +1785,8 @@ impl<'t> FrontDoorParser<'t> {
             ));
         }
 
-        if self.operator_name(self.peek()).is_some() && self.peek_is_at(1, &Tok::Slash) {
+        if self.operator_name(self.peek()).is_some() && !self.peek_is(&Tok::Percent) && self.peek_is_at(1, &Tok::Slash)
+        {
             return self.parse_operator_capture(start);
         }
 
@@ -2905,7 +2917,11 @@ impl<'t> FrontDoorParser<'t> {
     /// What a token after `.` names, as in Elixir: any reserved word, and any
     /// operator, because `Kernel.not(x)` and `Kernel.++(a, b)` call the
     /// functions those spellings name.
+    /// `%` is the exception: it only opens a map or struct.
     fn name_after_dot(&self, tok: &Tok) -> Option<&'static str> {
+        if *tok == Tok::Percent {
+            return None;
+        }
         keyword_spelling(tok)
             .or_else(|| self.infix_bp(tok).map(|(_, _, name)| name))
             .or_else(|| self.operator_name(tok))

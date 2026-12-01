@@ -1771,6 +1771,48 @@ fn compiler2_frontdoor_a_reserved_word_after_a_dot_is_the_name_of_a_remote_call(
 }
 
 #[test]
+fn compiler2_frontdoor_a_percent_after_a_dot_is_not_a_name() {
+    // In Elixir `%` only opens a map or struct, so `Kernel.%(1, 2)` is a
+    // syntax error, though every other operator can follow a `.`.
+    let tel = ConfiguredTelemetry::new();
+    let source = "def main(), do: Kernel.%(1, 2)\n";
+    let (error, version) = parse_quoted_error("percent_after_dot.fz", source, &tel);
+
+    let percent = source.find('%').expect("percent in source") as u32;
+    assert_eq!(error.msg, "expected %{ to define a map, got: %(");
+    assert_eq!(error.span, crate::source::Span::new(version, percent, percent + 1));
+}
+
+#[test]
+fn compiler2_frontdoor_a_percent_after_a_dot_not_followed_by_a_paren_is_a_plain_syntax_error() {
+    // Elixir names a map opener only when `(` follows the `%`; any other
+    // continuation is a plain syntax error before the `%`.
+    let tel = ConfiguredTelemetry::new();
+    for source in [
+        "def main(), do: &Kernel.%/2\n",
+        "def main(), do: Kernel.% 1, 2\n",
+        "def main(x), do: Kernel.%.x\n",
+    ] {
+        let (error, _) = parse_quoted_error("percent_after_dot.fz", source, &tel);
+        assert_eq!(error.msg, "syntax error before: `%`", "{source:?}");
+    }
+}
+
+#[test]
+fn compiler2_frontdoor_a_percent_is_not_an_operator_capture() {
+    // Elixir reads `&%/2` as a syntax error before the `/`: `%` is not a
+    // function name, so there is nothing to capture.
+    let tel = ConfiguredTelemetry::new();
+    let (error, _) = parse_quoted_error("percent_capture.fz", "def main(), do: &%/2\n", &tel);
+
+    assert!(
+        error.msg.contains("expected uppercase struct path"),
+        "a captured `%` should be read as a map opener, not a function name; got `{}`",
+        error.msg
+    );
+}
+
+#[test]
 fn compiler2_frontdoor_parses_attributes_protocols_impls_and_structs() {
     let tel = ConfiguredTelemetry::new();
     let root = parse_quoted_program(
