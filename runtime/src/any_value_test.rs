@@ -19,15 +19,30 @@ fn proper(bits: u64) -> ListTail {
     ListTail::Proper(list_addr_from_tagged(bits).map_or(0, |addr| addr as u64))
 }
 
-/// The boxed scalars are exactly the integer, float and reference kinds; the
-/// set the generated code tests is this one.
+/// The kinds no ref names are exactly the integer, float and reference kinds.
 #[test]
-fn the_boxed_scalar_kinds_are_the_integer_the_float_and_the_reference() {
-    let boxed: Vec<ValueKind> = (0..=u8::MAX)
+fn the_kinds_without_a_ref_are_the_integer_the_float_and_the_reference() {
+    let numbers: Vec<ValueKind> = (0..=u8::MAX)
         .filter_map(ValueKind::new)
-        .filter(|kind| kind.is_boxed_scalar())
+        .filter(|kind| kind.has_no_ref())
         .collect();
-    assert_eq!(boxed, [ValueKind::REF, ValueKind::INT, ValueKind::FLOAT]);
+    assert_eq!(numbers, [ValueKind::REF, ValueKind::INT, ValueKind::FLOAT]);
+}
+
+/// A word whose kind bits spell an integer, a float or a reference is no ref:
+/// those values travel as a word and a kind held apart, so reading such a word
+/// as a ref is refused rather than answered.
+#[test]
+fn a_word_whose_kind_bits_spell_a_number_is_no_ref() {
+    let packing = AnyValueRefPacking::current();
+    for kind in [ValueKind::INT, ValueKind::FLOAT, ValueKind::REF] {
+        let word = packing.pack(kind, 0x4000).raw_word();
+        assert_eq!(
+            AnyValueRef::from_raw_word(word),
+            Err(AnyValueRefError::KindHasNoRef(kind)),
+            "{kind:?}"
+        );
+    }
 }
 
 #[test]
@@ -1428,9 +1443,6 @@ fn float_ingress_rejects_nonfinite_payloads_before_publication() {
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(std::panic::catch_unwind(|| AnyValue::float(value)).is_err());
         assert!(std::panic::catch_unwind(|| AnyValue::decode_parts(value.to_bits(), ValueKind::FLOAT.tag())).is_err());
-        let bits = value.to_bits();
-        let reference = AnyValueRef::from_scalar_slot(ValueKind::FLOAT, &bits).unwrap();
-        assert!(std::panic::catch_unwind(|| AnyValue::from_ref(reference)).is_err());
     }
 }
 
@@ -1539,43 +1551,10 @@ fn empty_list_is_null_address_list_ref() {
 fn x86_packing_preserves_wide_canonical_user_addresses() {
     let packing = AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57);
     let address = 0x00ab_cdef_1234_5000usize;
-    let value = packing.pack(ValueKind::INT, address);
+    let value = packing.pack(ValueKind::MAP, address);
 
-    assert_eq!(packing.tag(value), Ok(ValueKind::INT));
+    assert_eq!(packing.tag(value), Ok(ValueKind::MAP));
     assert_eq!(packing.address(value), address);
-}
-
-#[test]
-fn scalar_refs_load_full_width_payloads() {
-    let int_slot = (-42i64) as u64;
-    let float_slot = 3.5f64.to_bits();
-
-    let int_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &int_slot).expect("int ref");
-    let float_ref = AnyValueRef::from_scalar_slot(ValueKind::FLOAT, &float_slot).expect("float ref");
-    let atom_ref = AnyValueRef::atom(99);
-
-    assert_eq!(int_ref.load_int(), Ok(-42));
-    assert_eq!(float_ref.load_float(), Ok(3.5));
-    assert_eq!(atom_ref.load_atom(), Ok(99));
-    assert!(!int_ref.is_heap_root());
-}
-
-#[test]
-fn bad_scalar_projection_reports_expected_and_found_tags() {
-    let slot = 7u64;
-    let value = AnyValueRef::from_scalar_slot(ValueKind::INT, &slot).expect("int ref");
-
-    assert_eq!(
-        value.load_float(),
-        Err(AnyValueRefError::ExpectedTag {
-            expected: ValueKind::FLOAT,
-            found: ValueKind::INT
-        })
-    );
-    assert_eq!(
-        AnyValueRef::from_scalar_slot(ValueKind::MAP, &slot),
-        Err(AnyValueRefError::ExpectedScalarTag(ValueKind::MAP))
-    );
 }
 
 #[test]
@@ -1723,37 +1702,16 @@ fn an_atom_ref_holds_its_id_in_the_address_field() {
 }
 
 #[test]
-fn an_atom_ref_is_never_built_over_a_slot() {
-    let slot = 7u64;
-    assert_eq!(
-        AnyValueRef::from_scalar_slot(ValueKind::ATOM, &slot),
-        Err(AnyValueRefError::ImmediateHasNoSlot(ValueKind::ATOM))
-    );
-}
-
-#[test]
-fn a_pid_ref_holds_its_word_in_the_address_field_and_is_never_built_over_a_slot() {
+fn a_pid_ref_holds_its_word_in_the_address_field() {
     for word in [0u64, 1, 1234, u64::from(u32::MAX)] {
         let pid = AnyValue::Opaque(ValueKind::PID, word).ref_word();
         assert_eq!(pid.tag(), ValueKind::PID);
-        assert_eq!(pid.load_opaque_word(ValueKind::PID), Ok(word));
+        assert_eq!(pid.load_pid(), Ok(word));
         assert!(!pid.is_literal());
         assert!(!pid.is_heap_root());
         assert_eq!(AnyValue::from_ref(pid), Ok(AnyValue::Opaque(ValueKind::PID, word)));
         assert_eq!(AnyValueRef::from_raw_word(pid.raw_word()), Ok(pid));
     }
-    let slot = 7u64;
-    assert_eq!(
-        AnyValueRef::from_scalar_slot(ValueKind::PID, &slot),
-        Err(AnyValueRefError::ImmediateHasNoSlot(ValueKind::PID))
-    );
-}
-
-#[test]
-fn a_reference_ref_is_still_built_over_a_slot() {
-    let slot = 9u64;
-    let reference = AnyValueRef::from_scalar_slot(ValueKind::REF, &slot).expect("a reference slot ref");
-    assert_eq!(reference.load_opaque_word(ValueKind::REF), Ok(9));
 }
 
 /// The values a container can hold, one of each kind a `Stored` carries.

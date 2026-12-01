@@ -1,5 +1,5 @@
 #---
-# purpose: appending to a list whose heads are numbers or atoms of a kind known only at run time stores each head as the word and kind it carries, without boxing a scalar
+# purpose: appending to a list whose heads are numbers or atoms of a kind known only at run time keeps each head as it was, and a round of appending places ten list cells
 # kind: run
 # count: memory
 #---
@@ -8,7 +8,12 @@
 # knows nothing of the heads and the result may end in a value that is not a
 # list. `app` rebuilds each cell with the head it read, which arrives as a
 # stored word and its kind. The program prints the appended list, then appends
-# to a thousand such lists and checks that none of the heads was boxed.
+# to a thousand such lists. Each round places ten list cells: the four the
+# append rebuilds and the one of `[n]`, and the five the two sends copy.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def opaque(x) do
     send(self(), x)
@@ -25,8 +30,9 @@ end
 dbg(P.app(P.opaque([1, 2.5, :a, 7]), P.opaque(:end)))
 
 list = P.opaque([1, 2.5, :a, 7])
-before = System.alloc_stats()[:scalar_box_allocs]
+idle = {System.alloc_stats(), System.alloc_stats()}
+start = System.alloc_stats()
 total = Enum.reduce(1..1000, 0, fn n, acc -> acc + length(P.app(P.opaque(list), P.opaque([n]))) end)
-boxes = System.alloc_stats()[:scalar_box_allocs] - before
+now = System.alloc_stats()
 dbg(total)
-boxes == 0 || raise("a head of unknown kind is stored as its word and kind, so appending boxes no scalar")
+dbg(net(now, start, idle, :list_cons_allocs))

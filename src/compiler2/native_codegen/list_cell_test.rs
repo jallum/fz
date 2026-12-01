@@ -1,5 +1,5 @@
 //! The code of a list head read, lane by lane: which loads each lane needs
-//! and that none of them tests for a boxed scalar except the reference lane.
+//! and that none of them tests a kind to decide how to read the word.
 
 use super::*;
 use cranelift_frontend::FunctionBuilderContext;
@@ -8,6 +8,12 @@ use fz_runtime::counting::Counting;
 
 /// What `read_head` emits for the list the function is given, as CLIF.
 fn head_read(lane: ValueLane) -> String {
+    clif_of(|body, list| read_head(body, list, lane))
+}
+
+/// The CLIF of a function of one parameter, a list's ref word, that returns
+/// what `read` answers from it.
+fn clif_of(read: impl FnOnce(&mut CodegenFn<'_, '_, cranelift_object::ObjectModule>, ir::Value) -> LowerOut) -> String {
     let isa = host_isa_for(CodeHome::Executable);
     let object = cranelift_object::ObjectBuilder::new(isa, "list_cell_test", default_libcall_names())
         .expect("an object builder for the host");
@@ -29,7 +35,7 @@ fn head_read(lane: ValueLane) -> String {
         function: "list_cell_test",
     };
     let mut body = CodegenFn::new(&mut b, &mut module, &mut cache, scope);
-    let answers = match read_head(&mut body, list, lane) {
+    let answers = match read(&mut body, list) {
         LowerOut::RawF64(word) | LowerOut::RawI64(word) | LowerOut::ValueRefWord(word) => vec![word],
         LowerOut::Strict(CodegenValue::RawAtom(word)) => vec![word],
         LowerOut::Strict(CodegenValue::Stored { word, kind }) => vec![word, kind],
@@ -66,8 +72,8 @@ fn an_int_float_or_atom_head_is_one_load() {
 }
 
 /// Intent: a head that may be a number beside another kind is the cell's word
-/// and the kind its link holds, with no ref built and taken apart, no test for
-/// a boxed scalar and no select.
+/// and the kind its link holds, with no ref built and taken apart, no kind test
+/// and no select.
 #[test]
 fn a_stored_head_is_the_cells_word_and_the_kind_in_its_link() {
     let clif = head_read(ValueLane::Stored);
@@ -78,11 +84,14 @@ fn a_stored_head_is_the_cells_word_and_the_kind_in_its_link() {
     }
 }
 
-/// Intent: a head read for a ref names the cell's own slot when it is a boxed
-/// scalar, so the reference lane chooses between the slot and the word.
+/// Intent: the head a runtime type test asks about is read as the cell's word
+/// and the kind its link holds, whatever the kind: no slot is named, no ref is
+/// built for a number and no runtime call unboxes anything.
 #[test]
-fn a_reference_head_chooses_the_cells_slot_or_its_word_by_the_kind() {
-    let clif = head_read(ValueLane::Reference);
+fn a_head_a_type_test_asks_about_is_the_cells_word_and_kind() {
+    let clif = clif_of(|body, list| LowerOut::Strict(proven_cons_head(body, list)));
     assert_eq!(count(&clif, "load"), 2, "{clif}");
-    assert_eq!(count(&clif, "select"), 1, "{clif}");
+    for op in ["select", "call", "call_indirect"] {
+        assert_eq!(count(&clif, op), 0, "{op}:\n{clif}");
+    }
 }

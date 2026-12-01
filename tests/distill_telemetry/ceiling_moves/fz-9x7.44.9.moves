@@ -1,0 +1,3 @@
+# fz_float_parse answers `list` where it answered `any`. An `any` argument keys as itself, so Float.parse/1's call to parsed/1 read no demand fact; a `list` argument does not, so the call asks for parsed/1's input demand: one more DeriveInputDemand job (+1 derivation, +3 reads handed) and two more reads in the caller. Measured on its parent 2776c2d5d: 18650 -> 18651 derivations, 120433 -> 120438 reads handed; rise accepted by the user 2026-12-01
+derivations +1
+reads handed +5

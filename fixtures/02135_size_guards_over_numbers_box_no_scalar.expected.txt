@@ -1,3 +1,3 @@
 [:neither, :neither, :one_key_map, :two_bytes]
 [:neither, :neither, :one_key_map, :two_bytes, :neither]
-0
+5

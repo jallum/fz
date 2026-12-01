@@ -95,7 +95,7 @@ fn functions(dump: &str, is_wanted: impl Fn(&str) -> bool) -> Vec<(&str, &str)> 
 fn assert_asks_for_no_reference(functions: Vec<(&str, &str)>) {
     for (name, clif) in functions {
         assert!(
-            !clif.contains("= fz_stored_ref"),
+            !clif.contains("= fz_refuse_number_ref"),
             "{name} asks the runtime for the reference of a value it has proven is a tuple:\n{clif}"
         );
     }

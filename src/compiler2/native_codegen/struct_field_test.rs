@@ -199,28 +199,14 @@ mod aarch64 {
         assert_eq!(count(&emitted.clif, "select"), 0, "{}", emitted.clif);
     }
 
-    /// Intent: a field that is no number and no boxed scalar is the two loads
+    /// Intent: a field that is no number and no reference is the two loads
     /// with the kind joined to the word, which is the ref it stands for.
     #[test]
-    fn a_field_that_cannot_be_a_boxed_scalar_is_two_loads_and_a_join() {
+    fn a_field_that_cannot_be_a_number_is_two_loads_and_a_join() {
         assert_eq!(
             instructions(&known(1, ValueLane::Word).machine),
             ["and", "ldr", "ldrb", "orr"]
         );
-    }
-
-    /// Intent: a field that may be a boxed scalar is the two loads, then the
-    /// kind decides between the ref to its slot and the word under its kind.
-    #[test]
-    fn a_field_that_may_be_a_boxed_scalar_chooses_its_ref_by_the_kind() {
-        let emitted = known(1, ValueLane::Reference);
-        assert_eq!(
-            instructions(&emitted.machine),
-            [
-                "and", "ldr", "ldrb", "movz", "lsr", "and", "and", "add", "and", "subs", "csel", "orr"
-            ]
-        );
-        assert_eq!(count(&emitted.clif, "call"), 0, "no runtime call:\n{}", emitted.clif);
     }
 
     /// Intent: a tuple whose arity the type does not name reads its arity from

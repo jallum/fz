@@ -1887,7 +1887,7 @@ defmodule Kernel do
       )
 
   # An improper list is not a list to `length/1`: the count fails the call.
-  extern "C" defp fz_list_length(any) :: integer,
+  extern "C" defp fz_list_length(maybe_improper_list(any, any)) :: integer,
     raises: ArgumentError,
     reason: :badarg,
     message: "errors were found at the given arguments:\n\n  * 1st argument: not a list\n"

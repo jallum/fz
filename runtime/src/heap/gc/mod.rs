@@ -27,8 +27,6 @@ pub(super) struct CopiedCounts {
     /// Objects finished as they were copied: leaves, views, and structs and
     /// map nodes that hold only immediates.
     pub(super) leaves: u64,
-    /// The scalar boxes the roots copied.
-    pub(super) scalar_boxes: u64,
 }
 
 impl CopiedCounts {
@@ -39,7 +37,7 @@ impl CopiedCounts {
 
     /// Everything the collection copied.
     pub(super) fn copied(self) -> u64 {
-        self.kept() + self.scalar_boxes
+        self.kept()
     }
 }
 

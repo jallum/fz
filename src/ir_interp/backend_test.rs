@@ -260,7 +260,7 @@ fn generic_spawn_dispatch_returns_adapter_error_before_pid_sentinel() {
     };
     unsafe { &mut *sender }.ctx = &mut exec_ctx;
 
-    let result = call_lowered_extern(&mut runtime, &signature, None, &[AnyValue::Int(9)]);
+    let result = call_lowered_extern(&mut runtime, &signature, None, &[AnyValue::Atom(9)]);
     let error = result.expect_err("a non-closure must not become pid sentinel 0");
     assert!(
         error.contains("call_closure on non-closure value"),

@@ -196,12 +196,6 @@ pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
         "shared_bin",
         snapshot.map(|stats| stats.shared_bin),
     );
-    alloc_stat_entries(
-        process,
-        &mut entries,
-        "scalar_box",
-        snapshot.map(|stats| stats.scalar_box),
-    );
     alloc_stat_entries(process, &mut entries, "resource", snapshot.map(|stats| stats.resource));
     alloc_stat_entries(process, &mut entries, "other", snapshot.map(|stats| stats.other));
     for (key, figure) in scheduling {
@@ -238,40 +232,6 @@ fn destination_ref_word(bits: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_type_of(ref_word: u64) -> u8 {
     any_value_ref_from_word(ref_word, "fz_type_of").tag().tag()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_unbox_int(ref_word: u64) -> i64 {
-    ref_load_int_impl(ref_word)
-}
-
-fn ref_load_int_impl(ref_word: u64) -> i64 {
-    any_value_ref_from_word(ref_word, "fz_unbox_int")
-        .load_int()
-        .expect("fz_unbox_int")
-}
-
-/// The IEEE 754 bits of the number a ref names as an f64: a float's own bits,
-/// or an integer's converted value. Nothing is allocated.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_number_ref_float_bits(ref_word: u64) -> i64 {
-    let value = any_value_from_ref_word(ref_word, "fz_number_ref_float_bits");
-    match value.kind() {
-        ValueKind::FLOAT => value.raw() as i64,
-        ValueKind::INT => (value.raw() as i64 as f64).to_bits() as i64,
-        _ => panic!("float bit field expects Int or Float"),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_unbox_float(ref_word: u64) -> f64 {
-    ref_load_float_impl(ref_word)
-}
-
-fn ref_load_float_impl(ref_word: u64) -> f64 {
-    any_value_ref_from_word(ref_word, "fz_unbox_float")
-        .load_float()
-        .expect("fz_unbox_float")
 }
 
 #[unsafe(no_mangle)]
@@ -312,36 +272,14 @@ fn ref_load_atom_impl(ref_word: u64) -> u64 {
         .expect("fz_unbox_atom")
 }
 
-fn box_scalar_for_any(process: *mut Process, raw: u64, tag: ValueKind) -> u64 {
-    (unsafe { &mut *process })
-        .heap
-        .box_any_value_ref(AnyValue::decode_parts(raw, tag.tag()).expect("scalar value"))
-        .raw_word()
-}
-
-/// The ref that names the value stored as `word` and `kind`: a heap value's
-/// own ref, and for a number the box it needs. A matcher calls it only where a
-/// runtime helper asks for a ref, so a message that is only tested and bound
-/// is never boxed.
+/// The end of a one-word reference that was asked to name a number or a kind
+/// that spells no value. Generated code reaches it only from the cold arm of
+/// a stored pair whose kind is known at run time; a number has no one-word
+/// reference, so a pair that arrives here is a compiler fault and aborts the
+/// process loudly, naming the kind.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_stored_ref(process: *mut Process, word: u64, kind: u64) -> u64 {
-    let value = Stored { word, kind }.value("fz_stored_ref");
-    (unsafe { &mut *process }).heap.box_any_value_ref(value).raw_word()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_box_opaque_for_any(process: *mut Process, raw: u64, kind: u64) -> u64 {
-    box_scalar_for_any(process, raw, ValueKind::new(kind as u8).expect("opaque word kind"))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_box_int_for_any(process: *mut Process, raw: i64) -> u64 {
-    box_scalar_for_any(process, raw as u64, ValueKind::INT)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_box_float_for_any(process: *mut Process, raw: f64) -> u64 {
-    box_scalar_for_any(process, raw.to_bits(), ValueKind::FLOAT)
+pub extern "C" fn fz_refuse_number_ref(word: u64, kind: u64) -> u64 {
+    panic!("a number reached a one-word reference: kind tag {kind:#x}, word {word:#x}")
 }
 
 // ===== Halt + print cluster =====
@@ -1126,7 +1064,7 @@ pub extern "C" fn fz_binary_to_atom(process: *mut Process, ref_word: u64) -> u64
         panic!("String.to_atom expects valid UTF-8");
     };
     let id = (unsafe { &*process }).node.intern_atom(name);
-    box_scalar_for_any(process, id as u64, ValueKind::ATOM)
+    AnyValueRef::atom(id).raw_word()
 }
 
 /// The number of BYTES that hold the bitstring starting `bit_pos` bits into
@@ -2603,8 +2541,8 @@ pub extern "C" fn fz_closure_set_capture_atom(process: *mut Process, closure_ref
 /// etc. — e.g. matching a `:cont`/`:halt` protocol tag, or an `Enum.member?`
 /// scan against an int argument) without first proving the other side's
 /// static type — the proof `fz_value_eq_ref`'s generic path would otherwise
-/// need before it could avoid materializing the unboxed side into a heap
-/// scalar box.
+/// need before it could compare without building a reference for the
+/// unboxed side.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_value_eq_raw_const(ref_word: u64, expected_tag: u32, raw: u64) -> u64 {
     let value = any_value_ref_from_word(ref_word, "fz_value_eq_raw_const");
@@ -2775,8 +2713,8 @@ fn compare_values(process: *mut Process, a: AnyValue, b: AnyValue, mode: Numeric
 /// allocation on either side — the ordering counterpart to
 /// [`fz_value_eq_raw_const`].
 ///
-/// An `AnyValueRef` for an integer or float is a POINTER to a heap scalar box,
-/// so handing an unboxed operand to a ref-taking function forces an allocation.
+/// An integer or float has no `AnyValueRef`, so an unboxed operand cannot be
+/// handed to a ref-taking function.
 /// Comparison never needs a value's identity, only its kind and payload, so
 /// codegen passes those directly. `swap` says the unboxed side was
 /// the right-hand operand, so the caller does not have to negate the result.

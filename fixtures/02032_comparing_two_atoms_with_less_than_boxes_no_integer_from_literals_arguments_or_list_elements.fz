@@ -1,15 +1,20 @@
 #---
-# purpose: comparing two atoms with `<`, whether they are literals, arguments or list elements, answers as Elixir orders atoms and boxes no integer
+# purpose: comparing two atoms with `<`, whether they are literals, arguments or list elements, answers as Elixir orders atoms and places no list cell of its own
 # kind: run
 # count: memory
 #---
 #
 # Atoms order by their text. Each loop takes 1,000 steps and the program prints
-# the heap scalars boxed per step: a comparison of two literals, of two
-# arguments, and of the head and the second element of a list.
+# the list cells it places: a comparison of two literals, of two arguments, and
+# of the head and the second element of a list. Only the last places any, the
+# two cells of the list literal it is handed.
 #
-# Before the loops it prints the answers, so the unboxed path is shown to be
-# the one that orders atoms.
+# Before the loops it prints the answers, so the path taken is shown to be the
+# one that orders atoms.
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 defmodule P do
   def literal_pair(), do: {:z < :a, :a < :z, :a < :a}
 
@@ -43,25 +48,25 @@ defmodule P do
       elements_loop(list, i + 1, n)
     end
   end
-
-  def boxed(a, b), do: div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000)
 end
 
 dbg(P.literal_pair())
 dbg({P.args(:a, :b), P.args(:b, :a), P.args(:m, :m)})
 dbg({P.elements([:a, :b]), P.elements([:b, :a])})
 
+idle = {System.alloc_stats(), System.alloc_stats()}
+
 a = System.alloc_stats()
 _ = P.literal_loop(0, 1000)
 b = System.alloc_stats()
-dbg({:literals, P.boxed(a, b)})
+dbg({:literals, net(b, a, idle, :list_cons_allocs)})
 
 a = System.alloc_stats()
 _ = P.args_loop(:z, :a, 0, 1000)
 b = System.alloc_stats()
-dbg({:arguments, P.boxed(a, b)})
+dbg({:arguments, net(b, a, idle, :list_cons_allocs)})
 
 a = System.alloc_stats()
 _ = P.elements_loop([:z, :a], 0, 1000)
 b = System.alloc_stats()
-dbg({:elements, P.boxed(a, b)})
+dbg({:elements, net(b, a, idle, :list_cons_allocs)})

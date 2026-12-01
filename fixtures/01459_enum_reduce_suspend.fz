@@ -23,9 +23,7 @@ def main() do
     net(now, start, idle, :struct_allocs),
     net(now, start, idle, :struct_bytes),
     net(now, start, idle, :closure_allocs),
-    net(now, start, idle, :closure_bytes),
-    net(now, start, idle, :scalar_box_allocs),
-    net(now, start, idle, :scalar_box_bytes)
+    net(now, start, idle, :closure_bytes)
   })
   dbg(case out do
     {:suspended, _acc, resume} -> resume.()

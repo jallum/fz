@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefPacking, EMPTY_LIST_BITS, SlotLayout, ValueKind, heap_object_word,
-    lambda_size_for_count, list_addr_from_tagged, map_count, map_entry, struct_is_shared,
+    AnyValue, AnyValueRef, EMPTY_LIST_BITS, SlotLayout, ValueKind, heap_object_word, lambda_size_for_count,
+    list_addr_from_tagged, map_count, map_entry, struct_is_shared,
 };
 use crate::bits::{BINVIEW_BYTES, Bin};
 use crate::exec_ctx::Argv;
@@ -579,16 +579,10 @@ fn fz_brand_bitstring_as_utf8_is_identity() {
 }
 
 #[test]
-fn ref_projection_helpers_load_scalar_payloads() {
-    let int_slot = -42_i64 as u64;
-    let float_slot = 3.5_f64.to_bits();
-    let int_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &int_slot).expect("int ref");
-    let float_ref = AnyValueRef::from_scalar_slot(ValueKind::FLOAT, &float_slot).expect("float ref");
+fn ref_projection_helpers_read_an_atom_ref_by_kind_and_id() {
     let atom_ref = AnyValueRef::atom(17);
 
-    assert_eq!(fz_type_of(int_ref.raw_word()), ValueKind::INT.tag());
-    assert_eq!(fz_unbox_int(int_ref.raw_word()), -42);
-    assert_eq!(fz_unbox_float(float_ref.raw_word()), 3.5);
+    assert_eq!(fz_type_of(atom_ref.raw_word()), ValueKind::ATOM.tag());
     assert_eq!(fz_unbox_atom(atom_ref.raw_word()), 17);
 }
 
@@ -642,10 +636,9 @@ fn a_put_of_an_integer_or_a_float_allocates_only_the_map() {
     });
 }
 
-/// Every comparison entry answers for a pair given as two (word, kind) pairs,
-/// and none boxes an operand.
+/// Every comparison entry answers for a pair given as two (word, kind) pairs.
 #[test]
-fn a_comparison_takes_each_operand_as_word_and_kind_and_boxes_nothing() {
+fn a_comparison_takes_each_operand_as_word_and_kind() {
     with_process(|process| {
         let atom = AnyValue::atom(process.node.intern_atom("a"));
         let other_atom = AnyValue::atom(process.node.intern_atom("b"));
@@ -878,7 +871,7 @@ fn the_word_answers_agree_with_the_comparator_over_random_ints_and_atoms() {
 }
 
 #[test]
-fn inspect_takes_its_value_as_word_and_kind_and_boxes_nothing() {
+fn inspect_takes_its_value_as_word_and_kind() {
     with_process(|process| {
         let options = AnyValueRef::empty_list().raw_word();
         for (value, text) in [
@@ -887,10 +880,8 @@ fn inspect_takes_its_value_as_word_and_kind_and_boxes_nothing() {
             (AnyValue::atom(NIL_ATOM_ID), "nil"),
         ] {
             let [word, kind] = stored(value);
-            let before = process.heap.node.alloc_stats();
             let plain = fz_inspect(process, word, kind);
             let limited = fz_inspect_with(process, word, kind, options);
-            let after = process.heap.node.alloc_stats();
             for rendered in [plain, limited] {
                 let rendered = any_value_from_ref_word(rendered, "inspect");
                 assert_eq!(
@@ -899,10 +890,6 @@ fn inspect_takes_its_value_as_word_and_kind_and_boxes_nothing() {
                     "{value:?}"
                 );
             }
-            assert_eq!(
-                after.scalar_box.allocs, before.scalar_box.allocs,
-                "{value:?} crosses as its word, unboxed"
-            );
         }
     });
 }
@@ -965,7 +952,7 @@ fn a_struct_field_and_a_closure_capture_take_their_value_as_word_and_kind_and_bo
 }
 
 #[test]
-fn a_lookup_takes_its_key_as_word_and_kind_and_boxes_nothing() {
+fn a_lookup_takes_its_key_as_word_and_kind() {
     with_process(|process| {
         let found = AnyValue::atom(process.node.intern_atom("found"));
         let [found_word, found_kind] = stored(found);
@@ -1387,11 +1374,11 @@ fn tuple_primitives_answer_for_every_value_they_are_handed() {
     let process_ptr: *mut Process = &mut *process;
     let tuple = tuple_ref(&mut process, pair, &[AnyValue::int(7), AnyValue::int(8)]);
     let record = tuple_ref(&mut process, named, &[AnyValue::int(1), AnyValue::int(2)]);
-    let integer = process.heap.box_any_value_ref(AnyValue::int(5));
+    let an_atom = AnyValueRef::atom(5);
 
     assert_eq!(fz_tuple_size(process_ptr, tuple.raw_word()), 2);
     assert_eq!(fz_tuple_size(process_ptr, record.raw_word()), -1);
-    assert_eq!(fz_tuple_size(process_ptr, integer.raw_word()), -1);
+    assert_eq!(fz_tuple_size(process_ptr, an_atom.raw_word()), -1);
 
     assert_eq!(
         fz_tuple_elem(process_ptr, tuple.raw_word(), 1),
@@ -1401,7 +1388,7 @@ fn tuple_primitives_answer_for_every_value_they_are_handed() {
         (tuple.raw_word(), 2),
         (tuple.raw_word(), -1),
         (record.raw_word(), 0),
-        (integer.raw_word(), 0),
+        (an_atom.raw_word(), 0),
     ] {
         assert_eq!(
             fz_tuple_elem(process_ptr, outside.0, outside.1),
@@ -1442,10 +1429,10 @@ fn tuple_elem_answers_each_field_as_its_stored_word_and_kind() {
     }
 
     let nil = Stored::of(AnyValue::nil_atom());
-    let integer = process.heap.box_any_value_ref(AnyValue::int(5));
+    let an_atom = AnyValueRef::atom(5);
     assert_eq!(fz_tuple_elem(process_ptr, tuple.raw_word(), 4), nil);
     assert_eq!(fz_tuple_elem(process_ptr, tuple.raw_word(), -1), nil);
-    assert_eq!(fz_tuple_elem(process_ptr, integer.raw_word(), 0), nil);
+    assert_eq!(fz_tuple_elem(process_ptr, an_atom.raw_word(), 0), nil);
 }
 
 #[test]
@@ -1520,7 +1507,7 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
     assert_eq!(read(again, 0), Stored::of(AnyValue::int(5)));
     assert_eq!(read(replaced, 0), Stored::of(AnyValue::int(7)));
 
-    let not_a_tuple = process.heap.box_any_value_ref(AnyValue::int(5));
+    let not_a_tuple = AnyValueRef::atom(5);
     for outside in [
         (tuple.raw_word(), 2),
         (tuple.raw_word(), -1),
@@ -1550,8 +1537,8 @@ fn list_length_counts_a_proper_list_and_refuses_every_other_value() {
             FzIntegerArithmeticResult { result: 3, failed: 0 }
         );
 
-        let integer = process.heap.box_any_value_ref(AnyValue::int(5));
-        assert_eq!(fz_list_length(integer.raw_word()).failed, 1);
+        let an_atom = AnyValueRef::atom(5);
+        assert_eq!(fz_list_length(an_atom.raw_word()).failed, 1);
     });
 }
 
@@ -2436,11 +2423,9 @@ fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler
 }
 
 /// Intent: a macro call the compiler expands to a bare number comes back from
-/// `fz_macro_expand` as that number in the answer tuple, with no scalar box
-/// made for it, and the call it was given answers as received when it is a
-/// number too.
+/// `fz_macro_expand` as that number in the answer tuple.
 #[test]
-fn a_macro_expansion_to_a_bare_number_answers_the_number_without_a_box() {
+fn a_macro_expansion_to_a_bare_number_answers_the_number() {
     use crate::exec_ctx::ExecCtx;
     use crate::output::Expansion;
 
@@ -2456,17 +2441,11 @@ fn a_macro_expansion_to_a_bare_number_answers_the_number_without_a_box() {
             ..ExecCtx::empty()
         };
         process.ctx = &mut ctx;
-        let call = fz_box_int_for_any(process_ptr, 7);
-        let boxes_before = process.heap.node.alloc_stats().scalar_box.allocs;
+        let call = AnyValueRef::atom(7).raw_word();
         let answer = fz_macro_expand(process_ptr, call, 0);
         process.ctx = std::ptr::null_mut();
 
         assert_eq!(fz_tuple_elem(process_ptr, answer, 0), Stored::of(AnyValue::float(2.5)));
-        assert_eq!(
-            process.heap.node.alloc_stats().scalar_box.allocs,
-            boxes_before,
-            "answering the number allocates no scalar box"
-        );
     });
 }
 
@@ -2661,50 +2640,14 @@ fn a_field_read_of_a_resource_names_the_payload_field() {
 #[should_panic(expected = "expected a map, a struct or a resource")]
 fn reading_a_key_of_a_value_that_is_not_a_map_panics() {
     with_process(|process| {
-        let integer = process.heap.box_any_value_ref(AnyValue::int(5)).raw_word();
+        let an_atom = AnyValueRef::atom(5).raw_word();
         let [key, kind] = stored(atom(process, "key"));
-        map_read_impl(process, integer, key, kind, read_as::GET);
+        map_read_impl(process, an_atom, key, kind, read_as::GET);
     });
 }
 
-/// Compiled code makes the ref of a kind that `packs_into_ref` itself, as its
-/// payload under its kind bits; the runtime must answer the same word, or the
-/// two spellings of one value would differ.
-#[test]
-fn fz_stored_ref_of_a_packing_kind_is_the_payload_under_its_kind_bits() {
-    let packing = AnyValueRefPacking::current();
-    let words = [
-        (ValueKind::NULL, 0),
-        (ValueKind::LIST, 0),
-        (ValueKind::LIST, 0x1000),
-        (ValueKind::MAP, 0x1000),
-        (ValueKind::STRUCT, 0x1000),
-        (ValueKind::CLOSURE, 0x1000),
-        (ValueKind::BITSTRING, 0x1000),
-        (ValueKind::BINVIEW, 0x1000),
-        (ValueKind::RESOURCE, 0x1000),
-        (ValueKind::PID, 7),
-        (ValueKind::ATOM, 5),
-    ];
-    let spelled: Vec<ValueKind> = words.iter().map(|(kind, _)| *kind).collect();
-    for tag in 0..=u8::MAX {
-        if let Some(kind) = ValueKind::new(tag) {
-            assert_eq!(kind.packs_into_ref(), spelled.contains(&kind), "{kind:?}");
-        }
-    }
-    with_process(|process| {
-        for (kind, word) in words {
-            let packed = (word & packing.payload_mask()) | u64::from(kind.tag()) << packing.tag_shift();
-            let made = fz_stored_ref(process, word, u64::from(kind.tag()));
-            assert_eq!(made, packed, "{kind:?}");
-        }
-    });
-}
-
-/// A kind that names no value is refused where `fz_stored_ref` reads the pair
-/// (the extern function itself aborts on the panic, which no test can catch).
-/// Compiled code sends every kind that does not pack there, so a corrupt kind
-/// is a loud failure, never a ref.
+/// A kind that names no value is refused where a stored pair is read as a
+/// value, so a corrupt kind is a loud failure, never a ref.
 #[test]
 #[should_panic(expected = "a destination is not a value")]
 fn a_stored_pair_of_a_destination_spells_no_value() {
@@ -2712,7 +2655,7 @@ fn a_stored_pair_of_a_destination_spells_no_value() {
         word: 0,
         kind: u64::from(ValueKind::DESTINATION.tag()),
     }
-    .value("fz_stored_ref");
+    .value("a stored pair");
 }
 
 /// The kind code no kind owns spells no value either.
@@ -2723,7 +2666,7 @@ fn a_stored_pair_of_the_unassigned_kind_spells_no_value() {
         word: 0,
         kind: crate::any_value::TAG_UNASSIGNED,
     }
-    .value("fz_stored_ref");
+    .value("a stored pair");
 }
 
 /// A boolean parameter is a whole word: any nonzero word, not only 1, sets the
@@ -2753,15 +2696,14 @@ fn size_answers(process: &mut Process, value: AnyValue) -> (i64, i64) {
 }
 
 /// Intent: the size readers are total over the pair they are handed. A number,
-/// an atom or a list is no map and no bitstring, so both answer -1, and asking
-/// never builds a scalar box to hold the number.
+/// an atom or a list is no map and no bitstring, so both answer -1.
 #[test]
 fn the_size_readers_answer_minus_one_for_a_value_of_another_kind() {
     with_process(|process| {
-        let boxes = |process: &Process| process.heap.node.alloc_stats().scalar_box.allocs;
-        let before = boxes(process);
+        let allocations = |process: &Process| process.heap.node.alloc_stats().total.allocs;
         let list = AnyValue::from_ref(process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList))
             .expect("a list value");
+        let before = allocations(process);
         let subjects = [
             AnyValue::int(7),
             AnyValue::int(-1),
@@ -2773,7 +2715,11 @@ fn the_size_readers_answer_minus_one_for_a_value_of_another_kind() {
         for subject in subjects {
             assert_eq!(size_answers(process, subject), (-1, -1), "{subject:?}");
         }
-        assert_eq!(boxes(process), before, "no scalar was boxed to be asked its kind");
+        assert_eq!(
+            allocations(process),
+            before,
+            "asking a value its size allocates nothing"
+        );
     });
 }
 
@@ -2855,7 +2801,7 @@ fn a_proper_tail_is_the_next_cell_under_the_list_kind() {
 
 /// Intent: `fz_shallow_valid_ast` judges a value from the word and kind it is
 /// handed: an integer, a float, an atom, a list and a pair are quoted code, a
-/// map is not, and handing a number allocates no scalar box.
+/// map is not.
 #[test]
 fn shallow_valid_ast_judges_a_value_from_its_word_and_kind() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
@@ -2870,7 +2816,7 @@ fn shallow_valid_ast_judges_a_value_from_its_word_and_kind() {
         let addr = crate::any_value::map_addr_from_tagged(bits).expect("map addr");
         AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref")
     };
-    let boxes_before = process.heap.node.alloc_stats().scalar_box.allocs;
+    let allocations_before = process.heap.node.alloc_stats().total.allocs;
     let judged = |value: AnyValue| {
         let Stored { word, kind } = Stored::of(value);
         fz_shallow_valid_ast(process_ptr, word, kind)
@@ -2887,8 +2833,8 @@ fn shallow_valid_ast_judges_a_value_from_its_word_and_kind() {
         "a map is not quoted code"
     );
     assert_eq!(
-        process.heap.node.alloc_stats().scalar_box.allocs,
-        boxes_before,
-        "judging a number boxes nothing"
+        process.heap.node.alloc_stats().total.allocs,
+        allocations_before,
+        "judging a value allocates nothing"
     );
 }

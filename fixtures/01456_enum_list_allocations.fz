@@ -37,13 +37,11 @@
 # - no map objects are needed before the stats snapshot;
 # - `list_cons_allocs = 5`;
 # - `list_cons_bytes = 80`;
-# - every path allocates `scalar_box_allocs = 0`: `dbg` hands an integer
-#   result to `inspect` as its word and kind, and the `true` that
-#   `Enum.member?/2` answers is an atom ref, which carries its id and
-#   allocates nothing. `Enum.member?/2` compares integers
-#   with `===`, whose typed integer/integer clause calls a raw C `fz_op_*`
-#   export, so the compared operands cross that door unboxed and allocate
-#   nothing;
+# - `dbg` hands an integer result to `inspect` as its word and kind, and the
+#   `true` that `Enum.member?/2` answers is an atom ref, which carries its id.
+#   `Enum.member?/2` compares integers with `===`, whose typed integer/integer
+#   clause calls a raw C `fz_op_*` export, so the compared operands cross that
+#   door as words. None of it allocates;
 # - final list/struct/map heap headline is `80`.
 #
 # This fixture deliberately excludes `Enum.sort/1`. The current runtime sort is
@@ -70,8 +68,6 @@ def main() do
     net(now, start, idle, :struct_bytes),
     net(now, start, idle, :closure_allocs),
     net(now, start, idle, :closure_bytes),
-    net(now, start, idle, :scalar_box_allocs),
-    net(now, start, idle, :scalar_box_bytes),
     net(now, start, idle, :map_allocs),
     net(now, start, idle, :map_bytes)
   })

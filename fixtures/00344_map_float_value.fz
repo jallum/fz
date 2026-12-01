@@ -1,5 +1,5 @@
 #---
-# purpose: a map with a float value allocates no box for the float on any path, and the map itself only where it is built at run time: the interpreter builds it, compiled code reads it as program data
+# purpose: a map with a float value holds the float as it is: compiled code reads the map as program data and allocates no map, and the interpreter builds it and allocates one
 # count: memory
 #---
 def main() do
@@ -7,5 +7,4 @@ def main() do
   dbg(m)
   stats = System.alloc_stats()
   dbg(stats[:map_allocs])
-  dbg(stats[:scalar_box_allocs])
 end

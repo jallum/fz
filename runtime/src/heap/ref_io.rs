@@ -73,13 +73,6 @@ unsafe fn map_slot_stored(addr: *const u8, slot: usize) -> (Stored, Stored) {
     (key, value)
 }
 
-pub(super) fn reject_scalar_ref_write(context: &str, value: AnyValueRef) {
-    let tag = value.tag();
-    if tag.is_scalar() {
-        panic!("{context} requires a heap/sentinel ref; use the typed scalar write path");
-    }
-}
-
 pub(super) fn list_tail_bits_from_ref(value: AnyValueRef) -> Result<u64, AnyValueRefError> {
     match value.tag() {
         ValueKind::LIST if value.is_empty_list() => Ok(EMPTY_LIST),

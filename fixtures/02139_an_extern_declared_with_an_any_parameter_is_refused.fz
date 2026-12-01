@@ -1,0 +1,8 @@
+#---
+# purpose: an extern declared with an `any` parameter is refused at compile time, whatever its ABI (here `C`), since `any` admits a number and its wire class is one reference word that cannot carry one
+# expect: diagnostic
+# diagnostic.code: lower/unsupported
+#---
+extern "C" defp take(any) :: integer
+
+def main(), do: dbg(take(1))

@@ -68,9 +68,9 @@ fn boolean_operand(value: AnyValue, operator: &str) -> Result<bool, String> {
 /// are `[1] == [1.0]` and `%{a: 1} == %{a: 1.0}`.
 ///
 /// One implementation, shared by the `fz_op_eq`/`fz_op_neq` externs and by
-/// `BinOp::Eq` -- which is what a GUARD lowers to. Two unboxed numbers skip the
-/// boxing that forming a ref would cost; everything else recurses through the
-/// runtime's widening comparator.
+/// `BinOp::Eq` -- which is what a GUARD lowers to. Two numbers are compared as
+/// numbers; everything else recurses through the runtime's widening
+/// comparator.
 pub(super) fn interp_operator_eq(proc: *mut Process, a: AnyValue, b: AnyValue) -> Result<bool, String> {
     Ok(match (a, b) {
         (AnyValue::Int(left), AnyValue::Int(right)) => left == right,

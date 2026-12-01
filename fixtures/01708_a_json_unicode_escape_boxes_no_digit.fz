@@ -1,15 +1,12 @@
 #---
-# purpose: decoding a JSON `\uXXXX` escape, and a surrogate pair, boxes no scalar per escape
+# purpose: decoding a JSON `\uXXXX` escape, and a surrogate pair, yields the code points they spell, and a bad escape reports the exact error
 # kind: run
-# count: memory
 #---
 #
 # The document is a list of 1,000 strings, each holding one `\u00e9` and one
-# surrogate pair `\ud83d\ude00`. The program prints the heap scalars boxed per
-# decoded string, taken from the process's allocation counters around the
-# decode, and a checksum of the decoded result. A `\uXXXX` is matched by one
-# clause that checks its four bytes are hex digits and computes the code point
-# from them, so no digit value is carried as a boxed integer or a tagged result.
+# surrogate pair `\ud83d\ude00`. The program prints a checksum of the decoded
+# result. A `\uXXXX` is matched by one clause that checks its four bytes are hex
+# digits and computes the code point from them.
 #
 # The last row decodes four bad escapes, and prints the exact error each one
 # reports: a non-hex digit, a sequence cut short, an unknown simple escape and a
@@ -23,16 +20,12 @@ defmodule M do
 
   def checksum([], acc), do: acc
   def checksum([s | rest], acc), do: checksum(rest, acc + byte_size(s))
-
-  def boxed(a, b), do: div(b[:scalar_box_allocs] - a[:scalar_box_allocs], 1000)
 end
 
 input = M.doc(1000, "")
 
-a = System.alloc_stats()
 {:ok, strings} = JSON.decode(input)
-b = System.alloc_stats()
-dbg({:decoded, length(strings), M.checksum(strings, 0), hd(strings), M.boxed(a, b)})
+dbg({:decoded, length(strings), M.checksum(strings, 0), hd(strings)})
 
 dbg({:non_hex_digit, JSON.decode("[\"\\u00g9\"]")})
 dbg({:short_sequence, JSON.decode("[\"\\u12\"]")})

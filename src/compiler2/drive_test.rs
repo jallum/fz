@@ -9295,7 +9295,8 @@ fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a
 
 /// A declared extern that reads a field of its tuple and answers
 /// `stored_value`: the read's type is the tuple's field type.
-const STORED_FIELD_EXTERN: &str = "extern \"C\" defp _test_stored_field(any, integer) :: stored_value, reads: :field\n";
+const STORED_FIELD_EXTERN: &str =
+    "extern \"C\" defp _test_stored_field(stored_value, integer) :: stored_value, reads: :field\n";
 
 /// The values `function`'s call answers, and the line of the call.
 fn results_of_call_to<'a>(clif: &'a str, function: &str) -> (Vec<&'a str>, &'a str) {
@@ -9346,8 +9347,8 @@ fn compiler2_native_stored_value_result_read_as_a_list_is_its_ref_word() {
     let declared = declared_functions(&clif);
     assert!(declared.contains(&"fz_list_length"), "the list is measured:\n{clif}");
     assert!(
-        !declared.contains(&"fz_stored_ref"),
-        "the stored pair is not turned into a ref by the runtime:\n{clif}"
+        !declared.contains(&"fz_refuse_number_ref"),
+        "the stored pair is not sent to the runtime to be made a ref:\n{clif}"
     );
 }
 
@@ -9366,22 +9367,13 @@ fn compiler2_native_stored_value_result_read_as_a_float_is_bitcast_once() {
     assert_eq!(bitcasts, 1, "the word {word} is bitcast once:\n{clif}");
 }
 
-/// The scalar boxes `source` allocates between its two `System.alloc_stats()`
-/// reads, run natively.
-fn native_scalar_boxes_between_stats(source: &str) -> String {
-    dbg_of_counted_run(source, |compiler, root| {
-        compiler.run_root_jit(root).expect("the program runs natively");
-    })
-}
-
-/// What `source` dbg-prints when run with memory counting through `run`.
-fn dbg_of_counted_run(source: &str, run: impl FnOnce(&mut Compiler2<ConfiguredTelemetry>, RootId)) -> String {
+/// What `source` dbg-prints when run through `run`.
+fn dbg_of_run(source: &str, run: impl FnOnce(&mut Compiler2<ConfiguredTelemetry>, RootId)) -> String {
     let dbg = DbgCapture::new();
     let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
-    compiler.set_counting(Counting::MEMORY);
     compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
-        name: Some("reference_boxes.fz".to_string()),
+        name: Some("dbg_of_run.fz".to_string()),
         text: source.to_string(),
     });
     let root = compiler.submit_root(RootSubmission {
@@ -9398,7 +9390,7 @@ fn dbg_of_counted_run(source: &str, run: impl FnOnce(&mut Compiler2<ConfiguredTe
 /// way a guard consumes the answer: compared with `==` and `<`, asked its type,
 /// and combined with `and`, `or` and `not`. The lists hold an integer, a float
 /// and an atom built at run time, so the head's kind is unknown to the guard.
-const GUARD_STORED_RESULT_SOURCE: &str = "extern \"C\" defp fz_list_head(any) :: stored_value\n\
+const GUARD_STORED_RESULT_SOURCE: &str = "extern \"C\" defp fz_list_head(list) :: stored_value\n\
      defmodule P do\n\
      \x20 def classify(l) when fz_list_head(l) == 7, do: :seven\n\
      \x20 def classify(l) when is_float(fz_list_head(l)) and fz_list_head(l) < 2.0, do: :small_float\n\
@@ -9407,127 +9399,68 @@ const GUARD_STORED_RESULT_SOURCE: &str = "extern \"C\" defp fz_list_head(any) ::
      end\n\
      def main() do\n\
      \x20 n = length(System.argv()) + 7\n\
-     \x20 before = System.alloc_stats()\n\
      \x20 a = P.classify([n])\n\
      \x20 b = P.classify([n * 0.1])\n\
      \x20 c = P.classify([if(n > 0, do: :atom, else: :never)])\n\
      \x20 d = P.classify([n + 1])\n\
      \x20 e = P.classify([n + 1000])\n\
-     \x20 boxes = System.alloc_stats()[:scalar_box_allocs] - before[:scalar_box_allocs]\n\
      \x20 dbg({a, b, c, d, e})\n\
-     \x20 dbg(boxes)\n\
      end\n";
 
 /// A guard calling an extern that answers `stored_value` carries the answer as
 /// a word and a kind: natively, comparing it, asking its type and combining the
-/// results answer as Elixir does and allocate no scalar box.
+/// results answer as Elixir does.
 #[test]
-fn compiler2_native_a_guard_carries_a_stored_value_result_without_a_box() {
-    let counts = dbg_of_counted_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
+fn compiler2_native_a_guard_carries_a_stored_value_result() {
+    let counts = dbg_of_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
         compiler.run_root_jit(root).expect("the program runs natively");
     });
-    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}\n0");
+    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}");
 }
 
 /// The interpreter's guard evaluator reads the same extern's answer as a word
-/// and a kind and allocates no scalar box.
+/// and a kind.
 #[test]
-fn compiler2_interp_a_guard_carries_a_stored_value_result_without_a_box() {
-    let counts = dbg_of_counted_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
+fn compiler2_interp_a_guard_carries_a_stored_value_result() {
+    let counts = dbg_of_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
         compiler.run_root_interp(root).expect("the program runs interpreted");
     });
-    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}\n0");
+    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}");
 }
 
 /// A quote that unquotes an integer and a float computed at run time, bare and
-/// inside a call, and the scalar boxes allocated while it is built.
+/// inside a call.
 const UNQUOTE_NUMBERS_SOURCE: &str = "def splice(value), do: quote(do: unquote(value))\n\
      def in_call(value), do: quote(do: foo(unquote(value)))\n\
      def main() do\n\
      \x20 n = length(System.argv()) + 1\n\
      \x20 integer = n * 3\n\
      \x20 float = n * 2.5\n\
-     \x20 before = System.alloc_stats()\n\
      \x20 a = splice(integer)\n\
      \x20 b = splice(float)\n\
      \x20 c = in_call(integer)\n\
      \x20 d = in_call(float)\n\
-     \x20 boxes = System.alloc_stats()[:scalar_box_allocs] - before[:scalar_box_allocs]\n\
      \x20 dbg({a, b, c, d})\n\
-     \x20 dbg(boxes)\n\
      end\n";
 
 /// `unquote` of a number checks it as a word and kind: natively, an integer and
-/// a float are spliced into quoted code and allocate no scalar box.
+/// a float are spliced into quoted code.
 #[test]
-fn compiler2_native_unquoting_a_number_allocates_no_scalar_box() {
-    let counts = dbg_of_counted_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
+fn compiler2_native_unquoting_a_number_splices_it() {
+    let counts = dbg_of_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
         compiler.run_root_jit(root).expect("the program runs natively");
     });
-    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}\n0");
+    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}");
 }
 
 /// The interpreter hands the unquote check the same word and kind, so an
-/// integer and a float spliced into quoted code allocate no scalar box.
+/// integer and a float are spliced into quoted code.
 #[test]
-fn compiler2_interp_unquoting_a_number_allocates_no_scalar_box() {
-    let counts = dbg_of_counted_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
+fn compiler2_interp_unquoting_a_number_splices_it() {
+    let counts = dbg_of_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
         compiler.run_root_interp(root).expect("the program runs interpreted");
     });
-    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}\n0");
-}
-
-/// A program that drops a resource, whose destructor reads the scalar box
-/// count when the exit sweep runs it: main reads the count first.
-const RESOURCE_DESTRUCTOR_SOURCE: &str = "extern \"C\" defp fz_resource_test_print_dtor(integer) :: nil\n\
-     def dwrap(x) do\n  dbg(System.alloc_stats()[:scalar_box_allocs])\n  fz_resource_test_print_dtor(x)\nend\n\
-     def main() do\n  dbg(System.alloc_stats()[:scalar_box_allocs])\n  _r = make_resource(77, &dwrap/1)\n  :done\nend\n";
-
-/// A destructor receives its payload as a word and kind: running one natively
-/// allocates no scalar box, so the count its body reads is main's.
-#[test]
-fn compiler2_native_a_destructor_payload_allocates_no_scalar_box() {
-    let counts = dbg_of_counted_run(RESOURCE_DESTRUCTOR_SOURCE, |compiler, root| {
-        compiler.run_root_jit(root).expect("the program runs natively");
-    });
-    assert_eq!(counts, "0\n0");
-}
-
-/// The interpreter builds the destructor's integer argument from the payload's
-/// word, so it allocates no scalar box either.
-#[test]
-fn compiler2_interp_a_destructor_payload_allocates_no_scalar_box() {
-    let counts = dbg_of_counted_run(RESOURCE_DESTRUCTOR_SOURCE, |compiler, root| {
-        compiler.run_root_interp(root).expect("the program runs interpreted");
-    });
-    assert_eq!(counts, "0\n0");
-}
-
-/// A reference an extern answers is its word with the constant reference kind,
-/// so making one allocates no scalar box.
-#[test]
-fn compiler2_native_a_reference_result_allocates_no_scalar_box() {
-    let source = "def main() do\n  before = System.alloc_stats()\n  ref = make_ref()\n  after_ = System.alloc_stats()\n  dbg(after_[:scalar_box_allocs] - before[:scalar_box_allocs])\n  dbg(ref == ref)\nend\n";
-    assert_eq!(native_scalar_boxes_between_stats(source), "0\ntrue");
-}
-
-/// A reference handed to an extern is the word of its stored pair. Taking a
-/// monitor and giving it up allocates no scalar box and declares no unbox in
-/// any function it runs through.
-#[test]
-fn compiler2_native_a_reference_crosses_an_extern_without_a_box() {
-    let source = "def main() do\n  before = System.alloc_stats()\n  ref = Process.monitor(self())\n  Process.demonitor(ref)\n  after_ = System.alloc_stats()\n  dbg(after_[:scalar_box_allocs] - before[:scalar_box_allocs])\nend\n";
-    assert_eq!(native_scalar_boxes_between_stats(source), "0");
-    let unboxing: Vec<String> = lowered_clif_by_function(source)
-        .into_iter()
-        .filter(|(_, clif)| {
-            declared_functions(clif)
-                .iter()
-                .any(|name| name.contains("unbox_opaque"))
-        })
-        .map(|(name, _)| name)
-        .collect();
-    assert!(unboxing.is_empty(), "these functions unbox a reference: {unboxing:?}");
+    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}");
 }
 
 /// Read at `any`, the same two results stay a word and a kind, and nothing

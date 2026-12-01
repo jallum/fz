@@ -17,68 +17,60 @@ fn terms() -> Terms {
 }
 
 impl Terms {
-    fn value(term: AnyValueRef) -> AnyValue {
-        AnyValue::from_ref(term).expect("term has a value")
+    fn int(&mut self, n: i64) -> AnyValue {
+        AnyValue::int(n)
     }
 
-    fn int(&mut self, n: i64) -> AnyValueRef {
-        self.heap.box_any_value_ref(AnyValue::int(n))
+    fn binary(&mut self, bytes: &[u8]) -> AnyValue {
+        self.heap.alloc_bitstring(bytes, (bytes.len() * 8) as u64)
     }
 
-    fn binary(&mut self, bytes: &[u8]) -> AnyValueRef {
-        let bits = self.heap.alloc_bitstring(bytes, (bytes.len() * 8) as u64);
-        self.heap.box_any_value_ref(bits)
+    fn atom(&self, id: u32) -> AnyValue {
+        AnyValue::atom(id)
     }
 
-    fn atom(&self, id: u32) -> AnyValueRef {
-        AnyValueRef::atom(id)
+    fn pid(&self) -> AnyValue {
+        AnyValue::Opaque(ValueKind::PID, 7)
     }
 
-    fn pid(&self) -> AnyValueRef {
-        AnyValueRef::pid(7).expect("pid ref")
+    fn reference(&mut self) -> AnyValue {
+        AnyValue::Opaque(ValueKind::REF, 9)
     }
 
-    fn reference(&mut self) -> AnyValueRef {
-        self.heap.box_any_value_ref(AnyValue::Opaque(ValueKind::REF, 9))
-    }
-
-    fn closure(&mut self) -> AnyValueRef {
+    fn closure(&mut self) -> AnyValue {
         let bits = self
             .heap
             .alloc_closure(crate::any_value::ClosureDenotationId::user(0), 0, 0, 0, 0xfeed, &[]);
         let addr = crate::any_value::closure_addr_from_tagged(bits).expect("closure addr");
-        AnyValueRef::from_heap_object(ValueKind::CLOSURE, addr).expect("closure ref")
+        AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::CLOSURE, addr).expect("closure ref"))
     }
 
-    fn map(&mut self) -> AnyValueRef {
+    fn map(&mut self) -> AnyValue {
         let bits = self.heap.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
         let addr = crate::any_value::map_addr_from_tagged(bits).expect("map addr");
-        AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref")
+        AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref"))
     }
 
-    fn list(&mut self, items: &[AnyValueRef]) -> AnyValueRef {
-        self.improper(items, AnyValueRef::empty_list())
+    fn list(&mut self, items: &[AnyValue]) -> AnyValue {
+        self.improper(items, AnyValue::EmptyList)
     }
 
     /// `[items... | tail]`
-    fn improper(&mut self, items: &[AnyValueRef], tail: AnyValueRef) -> AnyValueRef {
-        let mut list = Self::value(tail);
+    fn improper(&mut self, items: &[AnyValue], tail: AnyValue) -> AnyValue {
+        let mut list = tail;
         for item in items.iter().rev() {
-            let cell = self.heap.alloc_list_cons_any(Self::value(*item), list);
-            list = Self::value(cell);
+            let cell = self.heap.alloc_list_cons_any(*item, list);
+            list = AnyValue::from_ref(cell).expect("a list cell");
         }
-        match list {
-            AnyValue::EmptyList => AnyValueRef::empty_list(),
-            other => self.heap.box_any_value_ref(other),
-        }
+        list
     }
 
-    fn tuple(&mut self, fields: &[AnyValueRef]) -> AnyValueRef {
+    fn tuple(&mut self, fields: &[AnyValue]) -> AnyValue {
         let schema = self.heap.register_schema(Schema::tuple_of_arity(fields.len()));
         self.struct_of(schema, fields)
     }
 
-    fn struct_of(&mut self, schema: u32, fields: &[AnyValueRef]) -> AnyValueRef {
+    fn struct_of(&mut self, schema: u32, fields: &[AnyValue]) -> AnyValue {
         let object = self.heap.alloc_struct(schema);
         let layout = SlotLayout::of(fields.len());
         for (index, field) in fields.iter().enumerate() {
@@ -88,20 +80,20 @@ impl Terms {
                         object,
                         SlotLayout::slot_offset(index),
                         layout.kind_offset(index),
-                        Self::value(*field),
+                        *field,
                     )
                     .expect("field stored")
             };
         }
-        AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("struct ref")
+        AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("struct ref"))
     }
 
-    fn call_node(&mut self, call: AnyValueRef, meta: AnyValueRef, args: AnyValueRef) -> AnyValueRef {
+    fn call_node(&mut self, call: AnyValue, meta: AnyValue, args: AnyValue) -> AnyValue {
         self.tuple(&[call, meta, args])
     }
 
-    fn accepts(&self, term: AnyValueRef) -> bool {
-        shallow_valid_ast(&self.heap, Self::value(term))
+    fn accepts(&self, term: AnyValue) -> bool {
+        shallow_valid_ast(&self.heap, term)
     }
 }
 
@@ -117,7 +109,7 @@ fn a_literal_a_pid_and_a_fun_are_quoted_code() {
     assert!(t.accepts(one));
     assert!(t.accepts(pid));
     assert!(t.accepts(fun));
-    assert!(t.accepts(AnyValueRef::empty_list()));
+    assert!(t.accepts(AnyValue::EmptyList));
 }
 
 /// A binary is quoted code: a string literal stands for itself, as
@@ -194,7 +186,7 @@ fn a_three_tuple_must_be_a_call_node() {
     let mut t = terms();
     let (one, two, three) = (t.int(1), t.int(2), t.int(3));
     let f = t.atom(4);
-    let nil = AnyValueRef::empty_list();
+    let nil = AnyValue::EmptyList;
     let args = t.list(&[one]);
     let call = t.call_node(f, nil, args);
     assert!(t.accepts(call));
@@ -215,7 +207,7 @@ fn a_three_tuple_must_be_a_call_node() {
 fn a_call_node_whose_head_is_code_takes_list_args() {
     let mut t = terms();
     let f = t.atom(4);
-    let nil = AnyValueRef::empty_list();
+    let nil = AnyValue::EmptyList;
     let one = t.int(1);
     let args = t.list(&[one]);
     let head = t.call_node(f, nil, args);
@@ -257,10 +249,7 @@ fn a_struct_is_not_quoted_code() {
         ["a".to_string(), "b".to_string(), "c".to_string()],
     ));
     let pair = t.struct_of(pair, &[one, one]);
-    let triple = t.struct_of(
-        triple,
-        &[t.atom(4), AnyValueRef::empty_list(), AnyValueRef::empty_list()],
-    );
+    let triple = t.struct_of(triple, &[t.atom(4), AnyValue::EmptyList, AnyValue::EmptyList]);
     assert!(!t.accepts(pair));
     assert!(!t.accepts(triple));
 }
