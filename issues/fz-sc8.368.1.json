@@ -7,7 +7,7 @@
   "closed_at": "2026-11-30T23:56:13Z",
   "close_reason": "aae0cc39d, PR #1249. The stale warning fixture passes all three doors, fresh and retained controls agree, and the full workspace suite passed.",
   "created": "2026-11-30T20:14:08Z",
-  "description": "Start with a reproducer for type/maybe-not-a-map. Compare the final evidence and emitted diagnostics on a fresh build and an incremental build, with a control whose warning persists. Evaluate replacing append-only warning storage with job-owned diagnostics.\n\nOwner: Elixir Parity; member of epic fz-fzm (Coordinator, 2026-11-30, on Elixir Parity's report that the user approved the joint .368/.12 page and both follow-ups; the approval is relayed, unverified). Filed by the Codex session working #1242/#1244; no duplicate filed.",
+  "description": "Start with a reproducer for type/maybe-not-a-map. Compare the final evidence and emitted diagnostics on a fresh build and an incremental build, with a control whose warning persists. Evaluate replacing append-only warning storage with job-owned diagnostics.\n\nOwner: Elixir Parity; member of epic fz-fzm (Coordinator, 2026-11-30, on Elixir Parity's report that the user approved the joint .368/.12 page and both follow-ups; the approval is relayed, unverified). Filed by the Codex session working #1242/#1244; no duplicate filed.\n\nPR #1249 (aae0cc39d) based on 46beda48a. Fixture 02304 previously warned on all three paths; after warning ownership follows the settled backend program it prints only 1. The inverse retained-build reproducer now emits one genuine warning. Native inlining requires the shared backend inventory. The separate recursive inference finding is fz-sc8.383, stacked in #1254.",
   "id": "fz-sc8.368.1",
   "labels": [],
   "parent": "fz-sc8.368",
@@ -15,5 +15,5 @@
   "status": "closed",
   "title": "Withdraw a type warning when the job reruns with wider evidence",
   "type": "bug",
-  "updated_at": "2026-11-30T23:56:13Z"
+  "updated_at": "2026-12-01T00:29:44Z"
 }
