@@ -345,6 +345,57 @@ pub(crate) fn keyword_spelling(tok: &Tok) -> Option<&'static str> {
         .map(|(word, _)| *word)
 }
 
+/// The symbols a token spells as a function name: every operator token. The
+/// reserved words that are operators (`not`, `and`, `or`, `in`) are spelled by
+/// `KEYWORDS`.
+const OPERATOR_SPELLINGS: &[(Tok, &str)] = &[
+    (Tok::Plus, "+"),
+    (Tok::Minus, "-"),
+    (Tok::Star, "*"),
+    (Tok::Slash, "/"),
+    (Tok::Percent, "%"),
+    (Tok::Concat, "<>"),
+    (Tok::PlusPlus, "++"),
+    (Tok::MinusMinus, "--"),
+    (Tok::DotDot, ".."),
+    (Tok::SlashSlash, "//"),
+    (Tok::EqEq, "=="),
+    (Tok::NotEq, "!="),
+    (Tok::EqEqEq, "==="),
+    (Tok::NotEqEq, "!=="),
+    (Tok::Lt, "<"),
+    (Tok::LtEq, "<="),
+    (Tok::Gt, ">"),
+    (Tok::GtEq, ">="),
+    (Tok::AndAnd, "&&"),
+    (Tok::OrOr, "||"),
+    (Tok::AndAndAnd, "&&&"),
+    (Tok::OrOrOr, "|||"),
+    (Tok::LtLtLt, "<<<"),
+    (Tok::GtGtGt, ">>>"),
+    (Tok::Pipe, "|>"),
+    (Tok::Bang, "!"),
+    (Tok::ColonColon, "::"),
+    (Tok::LArrow, "<-"),
+    (Tok::Eq, "="),
+    (Tok::Bar, "|"),
+    (Tok::Caret, "^"),
+    (Tok::At, "@"),
+    (Tok::Amp, "&"),
+];
+
+/// The function name a token spells: a reserved word as written, or an
+/// operator's symbol. This is the one table that answers "what does this token
+/// call?"; each reader keeps its own list of the names it refuses.
+pub(crate) fn function_name(tok: &Tok) -> Option<&'static str> {
+    keyword_spelling(tok).or_else(|| {
+        OPERATOR_SPELLINGS
+            .iter()
+            .find(|(operator, _)| operator == tok)
+            .map(|(_, spelling)| *spelling)
+    })
+}
+
 /// Classifies a source word through the keyword table.
 fn classify_source_word(name: &str) -> SourceWord {
     if let Some((_, keyword)) = KEYWORDS.iter().find(|(word, _)| *word == name) {

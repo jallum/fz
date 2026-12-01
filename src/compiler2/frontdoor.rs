@@ -8,7 +8,7 @@ use crate::diag::{
     codes::{PARSE_EMPTY_CLAUSE_BODY, PARSE_EXPECTED_TOKEN},
 };
 use crate::dispatch_matrix::ProjectedProperty;
-use crate::parser::lexer::{Lexer, Sigil, SigilPiece, Tok, Token, is_infix_only_continuation, keyword_spelling};
+use crate::parser::lexer::{Lexer, Sigil, SigilPiece, Tok, Token, function_name, is_infix_only_continuation};
 use crate::source::{SourceVersion, Span};
 use crate::telemetry::RawSpanTelemetry;
 use fz_runtime::any_value::AnyValueRef;
@@ -1086,7 +1086,7 @@ impl<'t> FrontDoorParser<'t> {
                 self.saw_no_parens_call = true;
                 continue;
             }
-            let Some((lbp, rbp, op)) = self.infix_bp(self.peek()) else {
+            let Some((lbp, rbp)) = infix_binding_power(self.peek()) else {
                 break;
             };
             if lbp < min_bp {
@@ -1104,6 +1104,7 @@ impl<'t> FrontDoorParser<'t> {
                 lhs = ParsedExpr::plain(self.builder.call("::", &meta, &[lhs.root, rhs])?, span);
                 continue;
             }
+            let op = function_name(self.peek()).expect("an infix token names a function");
             self.advance();
             self.skip_newlines();
             let rhs = if op == "when" && matches!(self.peek(), Tok::KwKey(_)) {
@@ -1785,8 +1786,7 @@ impl<'t> FrontDoorParser<'t> {
             ));
         }
 
-        if self.operator_name(self.peek()).is_some() && !self.peek_is(&Tok::Percent) && self.peek_is_at(1, &Tok::Slash)
-        {
+        if function_name(self.peek()).is_some() && !self.peek_is(&Tok::Percent) && self.peek_is_at(1, &Tok::Slash) {
             return self.parse_operator_capture(start);
         }
 
@@ -1800,7 +1800,7 @@ impl<'t> FrontDoorParser<'t> {
     /// capture target the expression parser cannot read.
     fn parse_operator_capture(&mut self, start: Span) -> Result<ParsedExpr<'t>, FrontDoorError> {
         let op = self.bump();
-        let name = self.operator_name(op).expect("checked operator token");
+        let name = function_name(op).expect("checked operator token");
         let meta = self.meta(start)?;
         let target = self.builder.user_variable(name, &meta)?;
         self.expect(&Tok::Slash, "`/` in capture")?;
@@ -2280,8 +2280,8 @@ impl<'t> FrontDoorParser<'t> {
             loop {
                 let name = match self.bump() {
                     Tok::KwKey(name) => name.clone(),
-                    other if self.operator_name(other).is_some() => {
-                        let name = self.operator_name(other).expect("checked operator token").to_string();
+                    other if function_name(other).is_some() => {
+                        let name = function_name(other).expect("checked operator token").to_string();
                         self.expect(&Tok::Colon, "`:` after operator name in import/require filter list")?;
                         name
                     }
@@ -2602,7 +2602,7 @@ impl<'t> FrontDoorParser<'t> {
                 if self.peek_is(&Tok::Not) && self.peek_is_at(1, &Tok::In) && 70 < min_bp {
                     break;
                 }
-                if let Some((lbp, _, _)) = self.infix_bp(tok)
+                if let Some((lbp, _)) = infix_binding_power(tok)
                     && lbp < min_bp
                 {
                     break;
@@ -2877,43 +2877,6 @@ impl<'t> FrontDoorParser<'t> {
         }
     }
 
-    fn infix_bp(&self, tok: &Tok) -> Option<(u8, u8, &'static str)> {
-        Some(match tok {
-            Tok::When => (4, 4, "when"),
-            Tok::LArrow => (2, 3, "<-"),
-            Tok::Or => (20, 21, "or"),
-            Tok::OrOr => (20, 21, "||"),
-            Tok::OrOrOr => (20, 21, "|||"),
-            Tok::And => (30, 31, "and"),
-            Tok::AndAnd => (30, 31, "&&"),
-            Tok::AndAndAnd => (30, 31, "&&&"),
-            Tok::EqEq => (40, 41, "=="),
-            Tok::NotEq => (40, 41, "!="),
-            Tok::EqEqEq => (40, 41, "==="),
-            Tok::NotEqEq => (40, 41, "!=="),
-            Tok::Lt => (50, 51, "<"),
-            Tok::LtEq => (50, 51, "<="),
-            Tok::Gt => (50, 51, ">"),
-            Tok::GtEq => (50, 51, ">="),
-            Tok::Pipe => (60, 61, "|>"),
-            Tok::LtLtLt => (60, 61, "<<<"),
-            Tok::GtGtGt => (60, 61, ">>>"),
-            Tok::In => (70, 71, "in"),
-            Tok::ColonColon => (80, 81, "::"),
-            Tok::SlashSlash => (81, 80, "//"),
-            Tok::PlusPlus => (91, 90, "++"),
-            Tok::MinusMinus => (91, 90, "--"),
-            Tok::Concat => (91, 90, "<>"),
-            Tok::DotDot => (91, 90, ".."),
-            Tok::Plus => (100, 101, "+"),
-            Tok::Minus => (100, 101, "-"),
-            Tok::Star => (110, 111, "*"),
-            Tok::Slash => (110, 111, "/"),
-            Tok::Percent => (110, 111, "%"),
-            _ => return None,
-        })
-    }
-
     /// What a token after `.` names, as in Elixir: any reserved word, and any
     /// operator, because `Kernel.not(x)` and `Kernel.++(a, b)` call the
     /// functions those spellings name.
@@ -2922,46 +2885,48 @@ impl<'t> FrontDoorParser<'t> {
         if *tok == Tok::Percent {
             return None;
         }
-        keyword_spelling(tok)
-            .or_else(|| self.infix_bp(tok).map(|(_, _, name)| name))
-            .or_else(|| self.operator_name(tok))
-            .or(match tok {
-                Tok::At => Some("@"),
-                Tok::Amp => Some("&"),
-                Tok::Eq => Some("="),
-                Tok::Bar => Some("|"),
-                Tok::Caret => Some("^"),
-                _ => None,
-            })
+        function_name(tok)
     }
+}
 
-    fn operator_name(&self, tok: &Tok) -> Option<&'static str> {
-        Some(match tok {
-            Tok::Plus => "+",
-            Tok::Minus => "-",
-            Tok::Star => "*",
-            Tok::Slash => "/",
-            Tok::Percent => "%",
-            Tok::Concat => "<>",
-            Tok::EqEq => "==",
-            Tok::NotEq => "!=",
-            Tok::EqEqEq => "===",
-            Tok::NotEqEq => "!==",
-            Tok::Lt => "<",
-            Tok::LtEq => "<=",
-            Tok::Gt => ">",
-            Tok::GtEq => ">=",
-            Tok::Pipe => "|>",
-            Tok::OrOr => "||",
-            Tok::AndAnd => "&&",
-            Tok::AndAndAnd => "&&&",
-            Tok::OrOrOr => "|||",
-            Tok::LtLtLt => "<<<",
-            Tok::GtGtGt => ">>>",
-            Tok::Bang => "!",
-            _ => return None,
-        })
-    }
+/// The binding powers of an infix token: `(left, right)`. A left-binding power
+/// below the right is left-associative. The front door's expression parser and
+/// the `@spec` head splitter read this one table.
+pub(crate) fn infix_binding_power(tok: &Tok) -> Option<(u8, u8)> {
+    Some(match tok {
+        Tok::When => (4, 4),
+        Tok::LArrow => (2, 3),
+        Tok::Or => (20, 21),
+        Tok::OrOr => (20, 21),
+        Tok::OrOrOr => (20, 21),
+        Tok::And => (30, 31),
+        Tok::AndAnd => (30, 31),
+        Tok::AndAndAnd => (30, 31),
+        Tok::EqEq => (40, 41),
+        Tok::NotEq => (40, 41),
+        Tok::EqEqEq => (40, 41),
+        Tok::NotEqEq => (40, 41),
+        Tok::Lt => (50, 51),
+        Tok::LtEq => (50, 51),
+        Tok::Gt => (50, 51),
+        Tok::GtEq => (50, 51),
+        Tok::Pipe => (60, 61),
+        Tok::LtLtLt => (60, 61),
+        Tok::GtGtGt => (60, 61),
+        Tok::In => (70, 71),
+        Tok::ColonColon => (80, 81),
+        Tok::SlashSlash => (81, 80),
+        Tok::PlusPlus => (91, 90),
+        Tok::MinusMinus => (91, 90),
+        Tok::Concat => (91, 90),
+        Tok::DotDot => (91, 90),
+        Tok::Plus => (100, 101),
+        Tok::Minus => (100, 101),
+        Tok::Star => (110, 111),
+        Tok::Slash => (110, 111),
+        Tok::Percent => (110, 111),
+        _ => return None,
+    })
 }
 
 /// The attributes whose payload is a type expression. `@typep` and `@opaque`

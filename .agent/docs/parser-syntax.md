@@ -65,16 +65,20 @@ top-level expressions are its `main/0`".
 As in Elixir (which turns keyword lexing off right after a `.`), the name in
 `target.name` may be any reserved word or any operator token, so
 `Kernel.not(x)`, `Kernel.and(a, b)` and `Kernel.++(a, b)` parse as remote
-calls. `FrontDoorParser::name_after_dot` reads it for `finish_remote_target`:
-an identifier or alias, else a reserved word (`parser::lexer::keyword_spelling`,
-the reverse reading of the one `KEYWORDS` table that `classify_source_word`
-reads forward), else an infix operator, else `@ & = | ^`. `%` is the exception, as in
-Elixir, where it only opens a map or struct: `Kernel.%(1, 2)` is the syntax
-error `expected %{ to define a map, got: %(` (any other token after the `%`
-gives `syntax error before: `%``), and `&%/2` is not an operator
-capture. `operator_name`, the narrower table behind captures (`&+/2`) and
-import filter lists, still lists `%`, which an import filter accepts as
-`only: [%: 2]`, as Elixir does.
+calls. `parser::lexer::function_name` is the one table of the function name a
+token spells: a reserved word (`keyword_spelling`, the reverse reading of the
+`KEYWORDS` table that `classify_source_word` reads forward), else an operator
+symbol (`OPERATOR_SPELLINGS`). Each reader keeps its own refusals.
+`FrontDoorParser::name_after_dot` reads it for `finish_remote_target` and
+refuses `%`, as Elixir does, where it only opens a map or struct:
+`Kernel.%(1, 2)` is the syntax error `expected %{ to define a map, got: %(` (any
+other token after the `%` gives `syntax error before: `%``), and `&%/2` is not
+an operator capture. The operator capture (`&+/2`), the infix operator the
+Pratt loop applies and the import filter list (`only: [%: 2]`, which accepts
+`%` as Elixir does) read the same table; `infix_binding_power` holds only the
+binding powers. `OPERATOR_ATOMS` is a different question (the spellings legal
+after a colon, a superset with no tokens such as `**` and `=~`, and without
+`::` and `//`) and stays its own list.
 A name Kernel does not define (`Kernel.when`, `Kernel.@`) parses and fails at
 resolve with "does not export". A field access spelled with a reserved word
 (`x.fn`) takes the same path.
@@ -208,6 +212,17 @@ newline to guess intent.
   before it can end an expression; after an infix-only operator, a comma or a
   `-`, the expression continues. The enclosing block's `end` always ends it.
   The payload leaves the newlines out, since a type expression never needs one.
+
+  `@spec` heads (`decode_spec_attribute`) are read from the payload up to the
+  first top-level `::` (outside every bracket). A head is `name(T1, ...)` when
+  the parenthesised list ends the head; else an infix `T1 <op> T2`, split at the
+  top-level operator that binds loosest by `infix_binding_power`, the Pratt
+  parser's table (of equal operators a left-associative one splits at the last,
+  a right-associative one at the first), so `1..10 + integer` has the head `..`;
+  else `not T` or `! T`. The operator is any name `function_name` gives except
+  `when`, `<-`, `//`, `=`, `|`, `::`, `^`, `@`, `&` and the reserved words that
+  are no operator. `@spec not(boolean)`, `@spec a and b`, `@spec a ++ b` and
+  `@spec a .. b` all declare a spec, as in Elixir; `@spec + a` does not.
 
 There is no `starts_expr_continuation` / `peek_after_newlines`-style
 lookahead in the parser. Continuation vs. new-statement is a static,
