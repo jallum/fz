@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T00:31:39Z",
+  "description": "Goal: signatures, signed clauses and structural alternatives compose the identities of their children; inner operations reuse their results; recursive assumptions stay proof-local; existing parity and cost gates hold. Signal: for each structural level, a witness that a repeated operation on stable operands is constructed once, with fixture 01972 cycles and live bytes measured on the bench. Strategy: land the first independently measurable ticket on current develop, then migrate structural levels in dependency order, reusing the existing interner authority (fz-53f.5, fz-9zq.45) and the per-pair child comparison already landed in fz-naf.3.1. Constraint (fz-naf.3.2 finding): provisional answers that rest on an open recursive-question assumption must not be cached across proofs; outer proofs on map-or-list types give a finite counterexample. Overlap checked: fz-9zq.61 changes recursive-family semantics and fz-sc8.382 is compiler evidence plumbing; neither replaces kernel structural identity. Owner: Codex Types. Requested by the user via Codex Types (relayed, unverified). Proposed through the file channel 1796085079-Codex-Types-propose.",
+  "id": "fz-naf.10",
+  "labels": [],
+  "parent": "fz-naf",
+  "priority": 1,
+  "status": "open",
+  "title": "The type kernel carries interned structural identities through normalization and algebra",
+  "type": "epic",
+  "updated_at": "2026-12-01T00:31:39Z"
+}
