@@ -349,9 +349,12 @@ pub extern "C" fn fz_panic_reason(
 /// quoted code, worded as Elixir's `elixir_quote:unquote/1` words it.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn fz_unquote_raise(process: *mut Process, value_ref: u64) {
-    let value = AnyValue::from_ref(AnyValueRef::from_raw_word(value_ref).expect("unquote: a value ref"))
-        .expect("unquote: a value");
+pub extern "C" fn fz_unquote_raise(process: *mut Process, value_word: u64, value_kind: u64) {
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    }
+    .value("fz_unquote_raise value");
     let message = format!(
         "tried to unquote invalid AST: {}\nDid you forget to escape term using Macro.escape/1?",
         render_value(process, value)

@@ -85,10 +85,11 @@ while the compiler has not answered, and `:no_compiler` when the process has no
 `ExecCtx.expand` hook, which only the interpreter's macro runs install. See "A macro body asks the compiler"
 in [`macro-expansion`](macro-expansion.md).
 
-`fz_shallow_valid_ast(any)` answers whether a value may be spliced into quoted
-code, and `fz_unquote_raise(any) :: none` raises the `ArgumentError` Elixir
+`fz_shallow_valid_ast(stored_value)` answers whether a value may be spliced into
+quoted code, and `fz_unquote_raise(stored_value) :: none` raises the `ArgumentError` Elixir
 words when it may not (`runtime/src/failure.rs`, beside `fz_panic`). Lowering
-calls both directly. See `QuoteLowerer` in [`macro-expansion`](macro-expansion.md)
+calls both directly, handing each the value's word and kind, so an integer or a
+float is checked and spliced without a scalar box. See `QuoteLowerer` in [`macro-expansion`](macro-expansion.md)
 and "An `fz` extern that raises" below.
 
 Both doors read the same property from the same declaration
@@ -859,7 +860,7 @@ An `extern "fz"` that always raises one exception declares it without a
 message, because the runtime words the message from its argument:
 
 ```fz
-extern "fz" defp fz_unquote_raise(any) :: none, raises: ArgumentError
+extern "fz" defp fz_unquote_raise(stored_value) :: none, raises: ArgumentError
 ```
 
 - `parse_extern_raises` takes `message:` only for a `C` extern; an `fz` extern
