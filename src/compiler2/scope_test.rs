@@ -17,13 +17,7 @@ fn compiler2_impl_environment_projects_the_impl_modules_atom() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let site = CallSite::locate(None, &world.source_map().borrow());
-    let env = builder
-        .root(
-            world
-                .project_env_value(&builder, scope, ExpansionContext::Expression, &site)
-                .unwrap(),
-        )
-        .unwrap();
+    let env = builder.root(world.project_env_value(&builder, scope, ExpansionContext::Expression, &site));
     let module = env.cursor().map_value("module").unwrap().unwrap();
     assert_eq!(module.atom_name().unwrap().to_string(), "Elixir.A.B.C");
     assert_eq!(
@@ -45,9 +39,7 @@ fn compiler2_scope_snapshot_projects_module_atom_and_env_from_one_authority() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
 
-    let module_atom = builder
-        .root(world.module_atom_value(&builder, scope.module_id()))
-        .expect("module root");
+    let module_atom = builder.root(world.module_atom_value(&builder, scope.module_id()));
     assert_eq!(
         module_atom.cursor().atom_name().expect("module atom").to_string(),
         "Elixir.App.Tools",
@@ -55,13 +47,7 @@ fn compiler2_scope_snapshot_projects_module_atom_and_env_from_one_authority() {
     );
 
     let site = CallSite::locate(None, &world.source_map().borrow());
-    let env_root = builder
-        .root(
-            world
-                .project_env_value(&builder, scope, ExpansionContext::Expression, &site)
-                .expect("project __ENV__"),
-        )
-        .expect("env root");
+    let env_root = builder.root(world.project_env_value(&builder, scope, ExpansionContext::Expression, &site));
     let env = env_root.cursor();
     let env_module = env
         .map_value("module")

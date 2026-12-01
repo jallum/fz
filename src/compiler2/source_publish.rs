@@ -40,7 +40,7 @@ use super::quoted_surface::{
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{ScopeDirective, advance_scope};
-use super::source::{QuotedSourceError, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
+use super::source::{QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
 use super::type_expr::{NominalKind, TypeDefBody, TypeExpr, parse_type_def_body, parse_type_expr};
 use super::world::{ProtocolCallbackSurface, World};
@@ -389,8 +389,7 @@ pub(crate) fn publish_protocol_surface(
             )
         })?
         .to_string();
-    let function = build_module_info_function(&callables, &module_name)
-        .map_err(|error| emit_surface_read_error(tel, "protocol module info synthesis failed", &error))?;
+    let function = build_module_info_function(&callables, &module_name);
     let function_id = world.reference_function(module_id, function.name.clone(), function.arity);
     scope = world.bind_namespace(scope, function.name.clone(), NamespaceSymbol::Function(function_id));
     let publication = publish_function_source(world, tel, source_owner, module_id, module_id, scope, &function, true);
@@ -671,9 +670,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(main) = self.local_callables.get(&("main".to_string(), 0)) {
             return Err(self.script_and_main_diagnostic(first.span, main.symbol.clone()));
         }
-        let function = build_script_main(&self.statements, span).map_err(|error| {
-            emit_internal_surface_error(self.telemetry, format!("script main synthesis failed: {error}"))
-        })?;
+        let function = build_script_main(&self.statements, span);
         let context = FragmentPublicationContext::module_surface(self.current_module);
         let publication = self.define_source_function(
             self.current_module,
@@ -699,9 +696,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if !self.is_script_scope() || !has_main {
             return Ok(());
         }
-        let function = build_program_entry().map_err(|error| {
-            emit_internal_surface_error(self.telemetry, format!("program entry synthesis failed: {error}"))
-        })?;
+        let function = build_program_entry();
         let main = self
             .world
             .reference_function(self.current_module, "main".to_string(), 0);
@@ -761,9 +756,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 )
             })?
             .to_string();
-        let function = build_module_info_function(&self.callables, &module_name).map_err(|error| {
-            emit_internal_surface_error(self.telemetry, format!("module info source synthesis failed: {error}"))
-        })?;
+        let function = build_module_info_function(&self.callables, &module_name);
         let function_id = self
             .world
             .reference_function(self.current_module, function.name.clone(), function.arity);
@@ -1278,9 +1271,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                     Evaluated::Blocked(effects) => return Ok(Some(*effects)),
                 };
                 self.publish_struct_def(&def)?;
-                let function = build_struct_function(def.span).map_err(|error| {
-                    emit_internal_surface_error(self.telemetry, format!("struct function synthesis failed: {error}"))
-                })?;
+                let function = build_struct_function(def.span);
                 self.apply_function(&function, context)
             }
         }
@@ -1394,12 +1385,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     ) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
         let name = definition_time::evaluator_name(self.definition_time_evaluations);
         self.definition_time_evaluations += 1;
-        let evaluator = definition_time::evaluator(expr, evaluation, &name, span).map_err(|error| {
-            emit_internal_surface_error(
-                self.telemetry,
-                format!("definition-time evaluator synthesis failed: {error}"),
-            )
-        })?;
+        let evaluator = definition_time::evaluator(expr, evaluation, &name, span);
         let function = FunctionForm {
             source: evaluator.definition,
             name,
@@ -2106,7 +2092,7 @@ pub(super) fn first_clause_span(source: &QuotedSourceRoot, sources: &SourceMap) 
 
 /// `def main() do <statements> end`: one statement is the body as written,
 /// several are one `__block__` in walk order.
-fn build_script_main(statements: &[StatementForm], span: Span) -> Result<FunctionForm, QuotedSourceError> {
+fn build_script_main(statements: &[StatementForm], span: Span) -> FunctionForm {
     let builder = statements[0].source.builder();
     let meta = QuotedSourceMetadata {
         span: Some(span),
@@ -2115,20 +2101,20 @@ fn build_script_main(statements: &[StatementForm], span: Span) -> Result<Functio
     let roots: Vec<Stored> = statements.iter().map(|statement| statement.source.root()).collect();
     let body = match roots.as_slice() {
         [only] => *only,
-        _ => builder.call("__block__", &meta, &roots)?,
+        _ => builder.call("__block__", &meta, &roots),
     };
-    let head = builder.call("main", &meta, &[])?;
-    let do_kw = builder.list(&[builder.keyword("do", body)?])?;
-    let clause = builder.call("def", &meta, &[head, do_kw])?;
-    Ok(FunctionForm {
-        source: statements[0].source.subroot(builder.list(&[clause])?),
+    let head = builder.call("main", &meta, &[]);
+    let do_kw = builder.list(&[builder.keyword("do", body)]);
+    let clause = builder.call("def", &meta, &[head, do_kw]);
+    FunctionForm {
+        source: statements[0].source.subroot(builder.list(&[clause])),
         name: "main".to_string(),
         arity: 0,
         is_macro: false,
         is_private: false,
         variadic: false,
         span,
-    })
+    }
 }
 
 /// The library function that escapes an evaluated `defstruct` field list,
@@ -2150,62 +2136,59 @@ pub(crate) const PROGRAM_ENTRY: &str = "__entry__";
 ///   end
 /// end
 /// ```
-fn build_program_entry() -> Result<FunctionForm, QuotedSourceError> {
+fn build_program_entry() -> FunctionForm {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let meta = QuotedSourceMetadata::default();
-    let bound = builder.variable(&Var::user("exception"), &meta)?;
-    let exception = builder.alias(&meta, &["Exception"])?;
-    let uncaught = builder.call(".", &meta, &[exception, builder.atom("__uncaught__")])?;
-    let rendered = builder.call_callee(uncaught, &meta, &[bound])?;
-    let rescued = builder.call("->", &meta, &[builder.list(&[bound])?, rendered])?;
+    let bound = builder.variable(&Var::user("exception"), &meta);
+    let exception = builder.alias(&meta, &["Exception"]);
+    let uncaught = builder.call(".", &meta, &[exception, builder.atom("__uncaught__")]);
+    let rendered = builder.call_callee(uncaught, &meta, &[bound]);
+    let rescued = builder.call("->", &meta, &[builder.list(&[bound]), rendered]);
     let clauses = builder.list(&[
-        builder.keyword("do", builder.call("main", &meta, &[])?)?,
-        builder.keyword("rescue", builder.list(&[rescued])?)?,
-    ])?;
-    let body = builder.call("try", &meta, &[clauses])?;
-    let clause = def_clause(&builder, &meta, PROGRAM_ENTRY, &[], body)?;
-    Ok(FunctionForm {
-        source: builder.root(builder.list(&[clause])?)?,
+        builder.keyword("do", builder.call("main", &meta, &[])),
+        builder.keyword("rescue", builder.list(&[rescued])),
+    ]);
+    let body = builder.call("try", &meta, &[clauses]);
+    let clause = def_clause(&builder, &meta, PROGRAM_ENTRY, &[], body);
+    FunctionForm {
+        source: builder.root(builder.list(&[clause])),
         name: PROGRAM_ENTRY.to_string(),
         arity: 0,
         is_macro: false,
         is_private: false,
         variadic: false,
         span: Span::DUMMY,
-    })
+    }
 }
 
-fn build_module_info_function(
-    callables: &[ModuleInterfaceCallable],
-    module_name: &str,
-) -> Result<FunctionForm, QuotedSourceError> {
+fn build_module_info_function(callables: &[ModuleInterfaceCallable], module_name: &str) -> FunctionForm {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let meta = QuotedSourceMetadata::default();
     let functions = module_info_pairs(&builder, callables, |kind| {
         matches!(kind, InterfaceCallableKind::PublicFunction)
-    })?;
-    let macros = module_info_pairs(&builder, callables, |kind| matches!(kind, InterfaceCallableKind::Macro))?;
-    let kind = builder.variable(&Var::user("kind"), &meta)?;
-    let body = module_info_case(&builder, &meta, kind, functions, macros, builder.atom(module_name))?;
-    let clause = def_clause(&builder, &meta, "__info__", &[kind], body)?;
-    Ok(FunctionForm {
-        source: builder.root(builder.list(&[clause])?)?,
+    });
+    let macros = module_info_pairs(&builder, callables, |kind| matches!(kind, InterfaceCallableKind::Macro));
+    let kind = builder.variable(&Var::user("kind"), &meta);
+    let body = module_info_case(&builder, &meta, kind, functions, macros, builder.atom(module_name));
+    let clause = def_clause(&builder, &meta, "__info__", &[kind], body);
+    FunctionForm {
+        source: builder.root(builder.list(&[clause])),
         name: "__info__".to_string(),
         arity: 1,
         is_macro: false,
         is_private: false,
         variadic: false,
         span: Span::DUMMY,
-    })
+    }
 }
 
 fn module_info_pairs(
     builder: &super::source::QuotedSourceBuilder,
     callables: &[ModuleInterfaceCallable],
     keep: impl Fn(InterfaceCallableKind) -> bool,
-) -> Result<Stored, QuotedSourceError> {
+) -> Stored {
     let pairs = callables
         .iter()
         .filter(|callable| keep(callable.kind))
@@ -2215,7 +2198,7 @@ fn module_info_pairs(
                 builder.int(callable.reference.arity as i64),
             ])
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Vec<_>>();
     builder.list(&pairs)
 }
 
@@ -2224,23 +2207,23 @@ const STRUCT_FUNCTION: &str = "__struct__";
 
 /// `def __struct__(), do: %__MODULE__{}`: the struct the module declares, each
 /// field at its default.
-fn build_struct_function(span: Span) -> Result<FunctionForm, QuotedSourceError> {
+fn build_struct_function(span: Span) -> FunctionForm {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let meta = QuotedSourceMetadata::default();
-    let module = builder.user_variable("__MODULE__", &meta)?;
-    let fields = builder.call("%{}", &meta, &[])?;
-    let body = builder.call("%", &meta, &[module, fields])?;
-    let clause = def_clause(&builder, &meta, STRUCT_FUNCTION, &[], body)?;
-    Ok(FunctionForm {
-        source: builder.root(builder.list(&[clause])?)?,
+    let module = builder.user_variable("__MODULE__", &meta);
+    let fields = builder.call("%{}", &meta, &[]);
+    let body = builder.call("%", &meta, &[module, fields]);
+    let clause = def_clause(&builder, &meta, STRUCT_FUNCTION, &[], body);
+    FunctionForm {
+        source: builder.root(builder.list(&[clause])),
         name: STRUCT_FUNCTION.to_string(),
         arity: 0,
         is_macro: false,
         is_private: false,
         variadic: false,
         span,
-    })
+    }
 }
 
 fn def_clause(
@@ -2249,10 +2232,10 @@ fn def_clause(
     name: &str,
     params: &[Stored],
     body: Stored,
-) -> Result<Stored, QuotedSourceError> {
-    let head = builder.call(name, meta, params)?;
-    let do_kw = builder.keyword("do", body)?;
-    let kw = builder.list(&[do_kw])?;
+) -> Stored {
+    let head = builder.call(name, meta, params);
+    let do_kw = builder.keyword("do", body);
+    let kw = builder.list(&[do_kw]);
     builder.call("def", meta, &[head, kw])
 }
 
@@ -2263,15 +2246,15 @@ fn module_info_case(
     functions: Stored,
     macros: Stored,
     module: Stored,
-) -> Result<Stored, QuotedSourceError> {
+) -> Stored {
     let clauses = [
-        module_info_match_clause(builder, meta, builder.atom("functions"), functions)?,
-        module_info_match_clause(builder, meta, builder.atom("macros"), macros)?,
-        module_info_match_clause(builder, meta, builder.atom("module"), module)?,
-        module_info_match_clause(builder, meta, builder.variable(&Var::user("_"), meta)?, builder.nil())?,
+        module_info_match_clause(builder, meta, builder.atom("functions"), functions),
+        module_info_match_clause(builder, meta, builder.atom("macros"), macros),
+        module_info_match_clause(builder, meta, builder.atom("module"), module),
+        module_info_match_clause(builder, meta, builder.variable(&Var::user("_"), meta), builder.nil()),
     ];
-    let body = builder.list(&clauses)?;
-    let kw = builder.list(&[builder.keyword("do", body)?])?;
+    let body = builder.list(&clauses);
+    let kw = builder.list(&[builder.keyword("do", body)]);
     builder.call("case", meta, &[subject, kw])
 }
 
@@ -2280,8 +2263,8 @@ fn module_info_match_clause(
     meta: &QuotedSourceMetadata,
     pattern: Stored,
     body: Stored,
-) -> Result<Stored, QuotedSourceError> {
-    let patterns = builder.list(&[pattern])?;
+) -> Stored {
+    let patterns = builder.list(&[pattern]);
     builder.call("->", meta, &[patterns, body])
 }
 

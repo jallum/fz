@@ -290,36 +290,36 @@ impl QuotedSourceBuilder {
         Stored::EMPTY_LIST
     }
 
-    pub fn bitstring(&self, bytes: &[u8], bit_len: u64) -> Result<Stored, QuotedSourceError> {
+    pub fn bitstring(&self, bytes: &[u8], bit_len: u64) -> Stored {
         let mut proc = self.heap.process_mut();
-        Ok(Stored::of(proc.alloc_bitstring(bytes, bit_len)))
+        Stored::of(proc.alloc_bitstring(bytes, bit_len))
     }
 
-    pub fn utf8_binary(&self, text: &str) -> Result<Stored, QuotedSourceError> {
+    pub fn utf8_binary(&self, text: &str) -> Stored {
         self.bitstring(text.as_bytes(), (text.len() * 8) as u64)
     }
 
-    pub fn list(&self, items: &[Stored]) -> Result<Stored, QuotedSourceError> {
+    pub fn list(&self, items: &[Stored]) -> Stored {
         let mut proc = self.heap.process_mut();
         let mut tail = AnyValue::empty_list();
         for item in items.iter().rev() {
             let head = item.value("a quoted list item");
             tail = AnyValue::HeapRef(proc.heap.alloc_list_cons_any(head, tail));
         }
-        Ok(Stored::of(tail))
+        Stored::of(tail)
     }
 
-    pub fn interned_list(&self, items: &[Stored]) -> Result<Stored, QuotedSourceError> {
+    pub fn interned_list(&self, items: &[Stored]) -> Stored {
         let key = items.iter().map(|item| (item.word, item.kind)).collect::<Vec<_>>();
         if let Some(existing) = self.heap.interned_lists.borrow().get(&key).copied() {
-            return Ok(existing);
+            return existing;
         }
-        let list = self.list(items)?;
+        let list = self.list(items);
         self.heap.interned_lists.borrow_mut().insert(key, list);
-        Ok(list)
+        list
     }
 
-    pub fn tuple(&self, items: &[Stored]) -> Result<Stored, QuotedSourceError> {
+    pub fn tuple(&self, items: &[Stored]) -> Stored {
         let mut proc = self.heap.process_mut();
         let schema_id = self.heap.tuple_schema_id(&mut proc, items.len());
         let ptr = proc.heap.alloc_struct(schema_id);
@@ -329,12 +329,12 @@ impl QuotedSourceBuilder {
                     .write_field_slot(ptr, (index * 8) as u32, item.value("a quoted tuple item"))
             };
         }
-        Ok(Stored::of(AnyValue::heap_ptr(ptr, ValueKind::STRUCT)))
+        Stored::of(AnyValue::heap_ptr(ptr, ValueKind::STRUCT))
     }
 
     /// The heap publishes the entries once: sorted by strict structural key up
     /// to 32 entries, in a hash trie above.
-    pub fn map(&self, entries: &[(Stored, Stored)]) -> Result<Stored, QuotedSourceError> {
+    pub fn map(&self, entries: &[(Stored, Stored)]) -> Stored {
         let mut proc = self.heap.process_mut();
         let slots = entries
             .iter()
@@ -342,37 +342,37 @@ impl QuotedSourceBuilder {
             .collect::<SmallVec<[(AnyValue, AnyValue); META_ENTRY_CAPACITY]>>();
         let bits = proc.heap.alloc_map_slots(&slots);
         let addr = map_addr_from_tagged(bits).expect("a published map");
-        Ok(Stored::of(AnyValue::heap_ptr(addr, ValueKind::MAP)))
+        Stored::of(AnyValue::heap_ptr(addr, ValueKind::MAP))
     }
 
-    pub(crate) fn span(&self, span: &Span) -> Result<Stored, QuotedSourceError> {
+    pub(crate) fn span(&self, span: &Span) -> Stored {
         let entries = quoted_span_entries(*span).map(|(key, value)| (self.atom(key), self.int(value)));
         self.map(&entries)
     }
 
-    pub fn meta(&self, meta: &QuotedSourceMetadata) -> Result<Stored, QuotedSourceError> {
+    pub fn meta(&self, meta: &QuotedSourceMetadata) -> Stored {
         let mut entries: SmallVec<[(Stored, Stored); META_ENTRY_CAPACITY]> = SmallVec::new();
         if meta.no_parens {
             entries.push((self.atom(META_NO_PARENS_KEY), self.bool(true)));
         }
         if let Some(span) = meta.span.filter(|span| !span.is_dummy()) {
-            entries.push((self.atom(META_SPAN_KEY), self.span(&span)?));
+            entries.push((self.atom(META_SPAN_KEY), self.span(&span)));
         }
         if meta.from_brackets {
             entries.push((self.atom(META_FROM_BRACKETS_KEY), self.bool(true)));
         }
         if let Some(counter) = &meta.counter {
-            entries.push((self.atom(META_COUNTER_KEY), self.var_counter(counter)?));
+            entries.push((self.atom(META_COUNTER_KEY), self.var_counter(counter)));
         }
         self.keyword_list(&entries)
     }
 
     /// A keyword list: `[{key, value}, …]` in the given order.
-    pub fn keyword_list(&self, entries: &[(Stored, Stored)]) -> Result<Stored, QuotedSourceError> {
+    pub fn keyword_list(&self, entries: &[(Stored, Stored)]) -> Stored {
         let pairs = entries
             .iter()
             .map(|(key, value)| self.tuple(&[*key, *value]))
-            .collect::<Result<SmallVec<[Stored; META_ENTRY_CAPACITY]>, _>>()?;
+            .collect::<SmallVec<[Stored; META_ENTRY_CAPACITY]>>();
         self.list(&pairs)
     }
 
@@ -390,16 +390,11 @@ impl QuotedSourceBuilder {
                 entries.push((entry_key.root(), entry_value.root()));
             }
         }
-        self.keyword_list(&entries)
+        Ok(self.keyword_list(&entries))
     }
 
-    pub fn ast_node(
-        &self,
-        head: Stored,
-        meta: &QuotedSourceMetadata,
-        tail: Stored,
-    ) -> Result<Stored, QuotedSourceError> {
-        self.tuple(&[head, self.meta(meta)?, tail])
+    pub fn ast_node(&self, head: Stored, meta: &QuotedSourceMetadata, tail: Stored) -> Stored {
+        self.tuple(&[head, self.meta(meta), tail])
     }
 
     /// The one constructor for a `Var`-shaped quoted node, front door, quote
@@ -407,21 +402,16 @@ impl QuotedSourceBuilder {
     /// tail, exactly where a call's arguments would be, and a counter, when
     /// the variable has one, sits in `meta` beside its span. A user-written
     /// variable has context `nil` and no counter.
-    pub fn variable(&self, var: &crate::ast::Var, meta: &QuotedSourceMetadata) -> Result<Stored, QuotedSourceError> {
+    pub fn variable(&self, var: &crate::ast::Var, meta: &QuotedSourceMetadata) -> Stored {
         self.variable_named(&var.name, &var.context, meta)
     }
 
     /// A user-written variable named `name`, without building a `Var` for it.
-    pub fn user_variable(&self, name: &str, meta: &QuotedSourceMetadata) -> Result<Stored, QuotedSourceError> {
+    pub fn user_variable(&self, name: &str, meta: &QuotedSourceMetadata) -> Stored {
         self.variable_named(name, &crate::ast::VarContext::user(), meta)
     }
 
-    fn variable_named(
-        &self,
-        name: &str,
-        context: &crate::ast::VarContext,
-        meta: &QuotedSourceMetadata,
-    ) -> Result<Stored, QuotedSourceError> {
+    fn variable_named(&self, name: &str, context: &crate::ast::VarContext, meta: &QuotedSourceMetadata) -> Stored {
         let tail = context
             .context
             .as_ref()
@@ -434,37 +424,32 @@ impl QuotedSourceBuilder {
     }
 
     /// A counter as Elixir's `counter` meta holds it.
-    pub fn var_counter(&self, counter: &crate::ast::VarCounter) -> Result<Stored, QuotedSourceError> {
+    pub fn var_counter(&self, counter: &crate::ast::VarCounter) -> Stored {
         match counter {
             crate::ast::VarCounter::Module { module, n } => self.tuple(&[self.atom(module), self.int(*n)]),
-            crate::ast::VarCounter::Integer(n) => Ok(self.int(*n)),
+            crate::ast::VarCounter::Integer(n) => self.int(*n),
         }
     }
 
-    pub fn call(&self, name: &str, meta: &QuotedSourceMetadata, args: &[Stored]) -> Result<Stored, QuotedSourceError> {
-        self.ast_node(self.atom(name), meta, self.list(args)?)
+    pub fn call(&self, name: &str, meta: &QuotedSourceMetadata, args: &[Stored]) -> Stored {
+        self.ast_node(self.atom(name), meta, self.list(args))
     }
 
-    pub fn call_callee(
-        &self,
-        callee: Stored,
-        meta: &QuotedSourceMetadata,
-        args: &[Stored],
-    ) -> Result<Stored, QuotedSourceError> {
-        self.ast_node(callee, meta, self.list(args)?)
+    pub fn call_callee(&self, callee: Stored, meta: &QuotedSourceMetadata, args: &[Stored]) -> Stored {
+        self.ast_node(callee, meta, self.list(args))
     }
 
-    pub fn alias(&self, meta: &QuotedSourceMetadata, segments: &[&str]) -> Result<Stored, QuotedSourceError> {
+    pub fn alias(&self, meta: &QuotedSourceMetadata, segments: &[&str]) -> Stored {
         let values = segments.iter().map(|segment| self.atom(segment)).collect::<Vec<_>>();
-        self.ast_node(self.atom("__aliases__"), meta, self.list(&values)?)
+        self.ast_node(self.atom("__aliases__"), meta, self.list(&values))
     }
 
-    pub fn keyword(&self, key: &str, value: Stored) -> Result<Stored, QuotedSourceError> {
+    pub fn keyword(&self, key: &str, value: Stored) -> Stored {
         self.tuple(&[self.atom(key), value])
     }
 
-    pub fn root(&self, root: Stored) -> Result<QuotedSourceRoot, QuotedSourceError> {
-        Ok(QuotedSourceRoot::new(self.heap.clone(), root))
+    pub fn root(&self, root: Stored) -> QuotedSourceRoot {
+        QuotedSourceRoot::new(self.heap.clone(), root)
     }
 }
 
@@ -550,9 +535,9 @@ impl QuotedSourceRoot {
         self.heap.builder()
     }
 
-    pub fn interned_list_subroot(&self, items: &[Stored]) -> Result<Self, QuotedSourceError> {
-        let list = self.builder().interned_list(items)?;
-        Ok(self.subroot(list))
+    pub fn interned_list_subroot(&self, items: &[Stored]) -> Self {
+        let list = self.builder().interned_list(items);
+        self.subroot(list)
     }
 
     pub fn subroot(&self, root: Stored) -> Self {

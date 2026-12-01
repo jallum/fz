@@ -13,7 +13,7 @@ pub(crate) fn encode_tokens<'a>(
         .into_iter()
         .map(|token| encode_token(builder, token))
         .collect::<Result<Vec<_>, _>>()?;
-    builder.list(&encoded)
+    Ok(builder.list(&encoded))
 }
 
 pub(crate) fn decode_tokens(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Vec<Token>, QuotedSourceError> {
@@ -22,14 +22,14 @@ pub(crate) fn decode_tokens(cursor: &QuotedSourceCursor, sources: &SourceMap) ->
 
 fn encode_token(builder: &QuotedSourceBuilder, token: &Token) -> Result<Stored, QuotedSourceError> {
     let (kind, payload) = encode_tok(builder, &token.tok)?;
-    builder.tuple(&[
+    Ok(builder.tuple(&[
         builder.atom(kind),
         payload,
         builder.int(token.span.start as i64),
         builder.int(token.span.end as i64),
         builder.bool(token.space_before),
         builder.int(token.span.source_version.as_u32() as i64),
-    ])
+    ]))
 }
 
 fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str, Stored), QuotedSourceError> {
@@ -38,10 +38,10 @@ fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str,
         Tok::Int(value) => ("int", builder.int(*value)),
         Tok::MinIntMagnitude => ("min_int_magnitude", nil()),
         Tok::Float(value) => ("float", builder.float(*value)),
-        Tok::Atom(value) => ("atom", builder.utf8_binary(value)?),
-        Tok::Ident(value) => ("ident", builder.utf8_binary(value)?),
-        Tok::Upper(value) => ("upper", builder.utf8_binary(value)?),
-        Tok::KwKey(value) => ("kw_key", builder.utf8_binary(value)?),
+        Tok::Atom(value) => ("atom", builder.utf8_binary(value)),
+        Tok::Ident(value) => ("ident", builder.utf8_binary(value)),
+        Tok::Upper(value) => ("upper", builder.utf8_binary(value)),
+        Tok::KwKey(value) => ("kw_key", builder.utf8_binary(value)),
         Tok::Sigil(_) => {
             return Err(QuotedSourceError::new(
                 "a sigil cannot appear in a type or spec attribute: it is an expression",
@@ -52,7 +52,7 @@ fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str,
                 .iter()
                 .map(|byte| builder.int(i64::from(*byte)))
                 .collect::<Vec<_>>();
-            ("binary", builder.list(&items)?)
+            ("binary", builder.list(&items))
         }
         Tok::True => ("true", nil()),
         Tok::False => ("false", nil()),
