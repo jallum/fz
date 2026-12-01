@@ -1239,7 +1239,11 @@ through ordinary content-changing wakes. Reach is a fact too, never a product:
 `StaticReach(f)` is the set of functions `f` reaches over `StaticCallees`, and
 `ExecutableReach(seed)` indexes settled typed calls and includes executable
 resolutions carried as callable values. Constructing a function reference adds
-its target to the inventory without adding a call edge. Transport asks the root entry's graph first. A callable outside
+its target to the inventory without adding a call edge. For a direct return,
+gate discovery and layout evaluation consult reach when the typed-origin order
+allows cutting the edge or when the executable return needs cycle membership
+to choose its contract. A body position whose edge always stays can read the
+callee's interface directly. When reach is needed, transport asks the root entry's graph first. A callable outside
 that graph supplies its own seed. The producer reads each visited executable's
 facts, so a changed edge reopens the graph. Direct queries omit closure-call
 returns. All-call queries include them. The two views share the graph inventory. Component numbers are topologically ordered:

@@ -434,3 +434,26 @@ fn an_escaped_callable_is_in_the_graph_without_a_call_from_its_constructor() {
         );
     }
 }
+
+#[test]
+fn a_kept_body_edge_follows_its_interface_when_an_edit_opens_or_closes_the_cycle() {
+    let source = |body| format!("def aa(n), do: zz(n)\ndef zz(n), do: {body}\ndef main(), do: aa(3)\n");
+    let open = source("n + 1");
+    let closed = source("if n == 0, do: 12, else: aa(n - 1)");
+    let mut retained = Drive::source("cycle_edit.fz", &open).settle();
+    let result = |settled: &mut super::super::drive_harness::Settled, expected| {
+        let root = settled.root();
+        assert_eq!(settled.compiler_mut().run_root_interp(root), Ok(expected));
+        let program = settled.compiler().retained_backend_program(root);
+        super::super::canon::canon_backend_program(settled.world(), &program)
+    };
+    result(&mut retained, 4);
+    for (text, expected) in [(&closed, 12), (&open, 4), (&closed, 12)] {
+        retained.compiler_mut().submit_code(CodeSubmission {
+            name: Some("cycle_edit.fz".into()),
+            text: text.clone(),
+        });
+        let mut fresh = Drive::source("cycle_edit.fz", text).settle();
+        assert_eq!(result(&mut retained, expected), result(&mut fresh, expected));
+    }
+}

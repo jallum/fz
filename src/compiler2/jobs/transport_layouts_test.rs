@@ -410,3 +410,25 @@ fn recursive_executables_sharing_a_function_cut_one_edge_and_settle() {
         "main reads each of the pair, and exactly one of them reads the other besides: {edges:?}"
     );
 }
+
+#[test]
+fn only_the_body_whose_direct_edge_can_be_cut_subscribes_to_reach() {
+    for (callee, needs_reach) in [("zz", false), ("aa", true)] {
+        let (mut observed, root) = Observed::new(&format!("def main(), do: {callee}(3)\ndef {callee}(n), do: n\n"));
+        assert_eq!(observed.compiler.run_root_interp(root), Ok(3));
+        let owner = observed.compiler.root_function(root);
+        let runs = observed.runs();
+        let bodies = last_runs(
+            &runs,
+            |job| matches!(job, Job::DeriveTransportBody(key) if key.activation.function == owner),
+        );
+        assert!(!bodies.is_empty(), "the caller's body was evaluated");
+        for run in bodies {
+            assert_eq!(
+                run.reads.iter().any(|fact| matches!(fact, FactKey::ExecutableReach(_))),
+                needs_reach,
+                "main calls {callee}: only an answer that can cut this body edge is a dependency"
+            );
+        }
+    }
+}
