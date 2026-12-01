@@ -26,7 +26,7 @@ use binop::*;
 #[cfg(test)]
 pub(crate) use extern_call::{
     tests_support_dtor_fired, tests_support_dtor_last_payload, tests_support_dtor_reset, tests_support_lock,
-    tests_support_resolved_symbol_addr, tests_support_test_dtor_addr,
+    tests_support_resolved_symbol_addr, tests_support_stored_symbols, tests_support_test_dtor_addr,
 };
 use prim::*;
 pub(crate) use value::AnyValue;

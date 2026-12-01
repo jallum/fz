@@ -9257,6 +9257,63 @@ fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a
     );
 }
 
+/// A declared extern that reads a field of its tuple and answers
+/// `stored_value`: the read's type is the tuple's field type.
+const STORED_FIELD_EXTERN: &str = "extern \"C\" defp _test_stored_field(any, integer) :: stored_value, reads: :field\n";
+
+/// The values `function`'s call answers, and the line of the call.
+fn results_of_call_to<'a>(clif: &'a str, function: &str) -> (Vec<&'a str>, &'a str) {
+    let id = clif
+        .lines()
+        .find_map(|line| line.strip_prefix("; ")?.strip_suffix(&format!(" = {function}")))
+        .unwrap_or_else(|| panic!("{function} is declared:\n{clif}"));
+    let call = clif
+        .lines()
+        .find(|line| line.contains(&format!(" = call {id}(")))
+        .unwrap_or_else(|| panic!("{function} is called:\n{clif}"));
+    let results = call.split(" = call ").next().unwrap_or("").trim().split(", ").collect();
+    (results, call)
+}
+
+/// A declared extern answering `stored_value` is one call whose two results
+/// are the value's word and kind. Read at a type the plan proves to be
+/// `integer`, the word is the integer: it is added to directly, nothing
+/// unboxes it and nothing selects between a word and a box.
+#[test]
+fn compiler2_native_stored_value_result_read_as_an_integer_is_its_word() {
+    let source = format!("{STORED_FIELD_EXTERN}def main(), do: _test_stored_field({{1, 2}}, 0) + 1\n");
+    let clif = lowered_clif_of(&source, "main");
+    let (results, _) = results_of_call_to(&clif, "_test_stored_field");
+    assert_eq!(results.len(), 2, "the call answers a word and a kind:\n{clif}");
+    let word = results[0];
+    assert!(
+        clif.lines()
+            .any(|line| line.contains("sadd_overflow") && !line.contains(" = call ")),
+        "the sum is computed in place:\n{clif}"
+    );
+    assert!(!clif.contains(" select "), "no select between word and box:\n{clif}");
+    assert!(
+        !declared_functions(&clif).iter().any(|name| name.contains("unbox")),
+        "no unbox of {word}:\n{clif}"
+    );
+}
+
+/// Read at `any`, the same two results stay a word and a kind, and nothing
+/// selects between them.
+#[test]
+fn compiler2_native_stored_value_result_read_as_any_is_a_word_and_a_kind() {
+    let source = "extern \"C\" defp _test_stored_int(integer) :: stored_value\n\
+                  def main(), do: IO.inspect(_test_stored_int(7))\n";
+    let clif = lowered_clif_of(source, "main");
+    let (results, _) = results_of_call_to(&clif, "_test_stored_int");
+    assert_eq!(results.len(), 2, "the call answers a word and a kind:\n{clif}");
+    assert!(
+        declared_functions(&clif).contains(&"fz_inspect"),
+        "the pair reaches the inspect:\n{clif}"
+    );
+    assert!(!clif.contains(" select "), "no select between word and box:\n{clif}");
+}
+
 /// A partition step over a list the plan proves holds integers calls no
 /// runtime function to read a cell or to compare a head with the pivot: the
 /// head is the integer word at the cell, and `h < p` is one `icmp`.
