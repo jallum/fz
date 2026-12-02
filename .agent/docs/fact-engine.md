@@ -154,7 +154,10 @@ that stops for want of a fact waits on it while absent and reads it once
 present. `DeriveTypeDef` and `DefineModule` use it for `ModuleDefined`: once a
 module is defined it has noted every type it declares, so a missing type is the
 answer "none", read from the module so an edit that adds the type re-runs the
-job.
+job. Expansion uses it for the module of a remote call: a module submitted
+again is indexed again and is not defined until it is defined once more, while
+its earlier `ModuleDefined` is still published, so the expansion reads that
+fact and runs again when the module's new definition moves it.
 
 A job must record `reads` unconditionally for every fact its conclusion
 consulted, including a fact that was absent at read time. A read gated on

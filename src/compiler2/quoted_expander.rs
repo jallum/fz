@@ -1694,7 +1694,8 @@ pub(crate) trait QuotedExpansionCtx {
             // not reachable in practice -- `ModuleId::GLOBAL` is defined before
             // any expansion runs, so `module_defined.is_none()` is never true for
             // it here.
-            return Ok(MacroCall::Blocked(Box::new(JobEffects::wait_on_current(
+            return Ok(MacroCall::Blocked(Box::new(JobEffects::needing_current(
+                self.world(),
                 FactKey::ModuleDefined(module),
             ))));
         }
