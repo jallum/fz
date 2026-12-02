@@ -148,7 +148,7 @@ impl<'f> Flow<'f> {
                 param_at[slot] = Some((at, position));
             }
             match &block.terminator {
-                Term::If { then_b, else_b, .. } => {
+                Term::If { then_b, else_b, .. } | Term::IfProperty { then_b, else_b, .. } => {
                     predecessors[then_b.0 as usize] += 1;
                     predecessors[else_b.0 as usize] += 1;
                 }
@@ -263,6 +263,9 @@ fn collect_term_vars(t: &Term, used: &mut VarMarks) {
         }
         Term::If { cond, .. } => {
             used.insert(*cond);
+        }
+        Term::IfProperty { subject, .. } => {
+            used.insert(*subject);
         }
         Term::Call {
             ident: _,

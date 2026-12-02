@@ -165,6 +165,7 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let callsite = CallSiteId::from_u32(0);
@@ -211,6 +212,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let callsite = CallSiteId::from_u32(0);

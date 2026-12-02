@@ -26,7 +26,7 @@ use super::super::types::{Ty, Types};
 use super::super::world::World;
 use crate::dispatch_matrix::demand::DispatchDemand;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
-use crate::dispatch_matrix::{ProjectionKind, SubjectId, SubjectSource};
+use crate::dispatch_matrix::{ProjectedProperty, ProjectionKind, SubjectId, SubjectSource};
 use crate::fz_ir::ExternTy;
 use crate::telemetry::Telemetry;
 use fz_engine::FactUse;
@@ -1180,7 +1180,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
                 signature
                     .params
                     .get(index)
-                    .map(|wire| extern_param_demand(*wire))
+                    .map(|wire| extern_param_demand(*wire, signature.projects))
                     .unwrap_or_else(|| facts.boundary_demand(*ty))
             })
             .collect();
@@ -1233,7 +1233,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
                 join_input_demand(
                     facts,
                     &mut out.input_demands[index],
-                    &demand,
+                    &demand.handed_on(),
                     input.joined_inputs.get(index),
                 );
             }
@@ -1262,10 +1262,12 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
 }
 
 /// What an extern asks of an argument: a `binary_cursor` is read from a position, so a
-/// cursor will do, and every other wire type takes the value whole.
-fn extern_param_demand(wire: ExternTy) -> RuntimeDemand {
-    match wire {
-        ExternTy::BinaryCursor => RuntimeDemand::matched(),
+/// cursor will do, an extern that declares `projects:` reads that one property of
+/// it, and every other wire type takes the value whole.
+fn extern_param_demand(wire: ExternTy, projects: Option<ProjectedProperty>) -> RuntimeDemand {
+    match (wire, projects) {
+        (ExternTy::BinaryCursor, _) => RuntimeDemand::matched(),
+        (_, Some(property)) => RuntimeDemand::projected(property),
         _ => RuntimeDemand::whole(),
     }
 }
@@ -1575,7 +1577,7 @@ fn collect_entry_live_demands(
                 |ordinal, slot, demand| facts.join_input_demand(slot, demand, facts.value_type(inputs[ordinal])),
             );
             for (input, demand) in inputs.iter().zip(input_demands) {
-                note_live_demand(facts, out, &mut live, *input, demand);
+                note_live_demand(facts, out, &mut live, *input, demand.handed_on());
             }
         }
         LoweredTail::Receive(receive) => {
@@ -2494,7 +2496,7 @@ fn local_target_input_demands<'a>(
                     .enumerate()
                     .map(|(index, ty)| {
                         if let Some(wire) = extern_params.get(index) {
-                            extern_param_demand(*wire)
+                            extern_param_demand(*wire, target.extern_projects)
                         } else {
                             facts.boundary_demand(*ty)
                         }

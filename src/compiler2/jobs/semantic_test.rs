@@ -1105,6 +1105,7 @@ impl SupersessionFixture {
                 activation: Some(target.clone()),
                 activation_inputs: None,
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             }],
             return_ty: None,

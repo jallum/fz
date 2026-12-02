@@ -4876,6 +4876,81 @@ fn positioned_callable_owners_have_observable_obligations() {
     }
 }
 
+/// A clause whose body only asks an extern that declares `projects:` for the
+/// number of entries of its parameter reads one property of it, and the demand
+/// fact says so. The clause that raises for any other value reads the whole
+/// value, so the executable's input is read whole.
+#[test]
+fn applying_a_projecting_extern_records_the_property_as_the_parameter_demand() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("projected_demand.fz".into()),
+        "def main() do\n send(self(), %{a: 1})\n m = receive do\n x -> x\n end\n map_size(m)\nend".into(),
+    );
+    let root = world.submit_root(None, "main".into(), 0, ExecutableNeed::Value);
+    let driver = pull_root_backend_driver_for_test(&tel, &mut world, root);
+    let session = driver.session();
+    let (executable, abi) = session
+        .memo()
+        .abi_executables()
+        .find(|(key, _)| function_is(&world, key.activation.function, "map_size", 1))
+        .expect("reached map_size executable");
+    let demand = world.runtime_demand(executable).expect("settled demand authority");
+    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let map_size_only = ShapeDemand::Projected(crate::dispatch_matrix::ProjectedProperty::MapSize);
+    let clause_demands: Vec<_> = clauses
+        .iter()
+        .map(|clause| {
+            demand
+                .value_demands
+                .get(&clause.params[0])
+                .map(|demand| demand.shape.clone())
+        })
+        .collect();
+    assert_eq!(
+        clause_demands,
+        [Some(map_size_only), Some(ShapeDemand::Whole)],
+        "the count clause reads the size alone; the clause that raises reads the value"
+    );
+    assert_eq!(demand.input_demands[0].shape, ShapeDemand::Whole);
+}
+
+/// A property demand belongs to the clause that applies the extern. A clause
+/// that hands its map to a function that asks the size hands it whole, so the
+/// clause is never entered with a count in place of the map.
+#[test]
+fn a_value_handed_to_a_function_that_counts_it_is_read_whole() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("handed_on.fz".into()),
+        "def size(m) when is_map(m), do: map_size(m)\n\
+         def size(_), do: -1\n\
+         def main() do\n send(self(), %{a: 1})\n size(receive do\n x -> x\n end)\nend"
+            .into(),
+    );
+    let root = world.submit_root(None, "main".into(), 0, ExecutableNeed::Value);
+    let driver = pull_root_backend_driver_for_test(&tel, &mut world, root);
+    let session = driver.session();
+    let (executable, abi) = session
+        .memo()
+        .abi_executables()
+        .find(|(key, _)| function_is(&world, key.activation.function, "size", 1))
+        .expect("reached size executable");
+    let demand = world.runtime_demand(executable).expect("settled demand authority");
+    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let read: Vec<_> = clauses
+        .iter()
+        .filter_map(|clause| demand.value_demands.get(&clause.params[0]))
+        .map(|demand| demand.shape.clone())
+        .collect();
+    assert!(
+        read.contains(&ShapeDemand::Whole) && !read.iter().any(|shape| matches!(shape, ShapeDemand::Projected(_))),
+        "a map handed on to a function is read whole: {read:?}"
+    );
+}
+
 #[test]
 fn ignored_forwarded_input_requests_no_positioned_products() {
     let tel = ConfiguredTelemetry::new();

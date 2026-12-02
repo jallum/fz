@@ -9880,6 +9880,64 @@ fn compiler2_native_map_size_of_a_struct_parameter_calls_the_runtime_only_in_a_c
     }
 }
 
+/// `map_size` of a value the compiler cannot type is one test of the value's
+/// kind: the dispatch of `Kernel.map_size` asks "is it a map or a struct" by
+/// reading the count, and the clause that wanted the count is handed it, so
+/// the loop neither tests the kind again nor reads the header a second time.
+#[test]
+fn compiler2_native_map_size_of_an_untyped_value_tests_its_kind_once() {
+    let clif = lowered_clif_of(
+        &format!(
+            "{POINT}defmodule P do\n\
+             \x20 def total(0, _m, s), do: s\n\
+             \x20 def total(n, m, s), do: total(n - 1, m, s + map_size(m))\n\
+             end\n\
+             def main() do\n\
+             \x20 send(self(), %Pt{{b: 7}})\n\
+             \x20 m = receive do\n\
+             \x20   x -> x\n\
+             \x20 end\n\
+             \x20 P.total(3, m, 0)\n\
+             end\n"
+        ),
+        "total",
+    );
+    let range_start = format!("= -{}", fz_runtime::any_value::TAG_MAP);
+    let kind_range_tests = clif.lines().filter(|line| line.ends_with(&range_start)).count();
+    assert_eq!(
+        kind_range_tests, 1,
+        "the kind is tested once, as a range over map and struct:\n{clif}"
+    );
+    let named = format!("= {}", fz_runtime::any_value::STRUCT_HEADER_NAMED_MASK);
+    let header = clif
+        .lines()
+        .find(|line| line.contains("band") && line.ends_with(&named))
+        .and_then(|line| line.split("band.i64 ").nth(1))
+        .and_then(|rest| rest.split(',').next())
+        .unwrap_or_else(|| panic!("the header's named bit is tested:\n{clif}"));
+    let mut address_of_header = None;
+    for line in clif.lines() {
+        if line.trim_start().starts_with(&format!("{header} = load")) {
+            address_of_header = line.rsplit(' ').next().map(str::to_owned);
+        }
+    }
+    let address = address_of_header.expect("the header is loaded");
+    let loads_from_it = clif
+        .lines()
+        .filter(|line| line.contains("load.i64 notrap aligned") && line.ends_with(&format!(" {address}")))
+        .count();
+    assert_eq!(loads_from_it, 1, "the map's header is loaded once:\n{clif}");
+    let ask_schema = format!("= {}", fz_runtime::any_value::STRUCT_HEADER_ASK_SCHEMA);
+    let header_masks = clif
+        .lines()
+        .filter(|line| line.contains("band") && line.ends_with(&ask_schema))
+        .count();
+    assert_eq!(
+        header_masks, 1,
+        "the struct's key count is masked out of the header once:\n{clif}"
+    );
+}
+
 /// The compiled loop `total` of a module whose loop adds `map_size` of `value`
 /// to the sum on every iteration.
 fn clif_of_map_size_loop(prelude: &str, value: &str) -> String {

@@ -795,6 +795,7 @@ pub(super) fn ir_control_fn_ids(function: &IrFn) -> Vec<FnId> {
             IrTerm::Try { handler, .. } => fn_ids.push(*handler),
             IrTerm::Goto(..)
             | IrTerm::If { .. }
+            | IrTerm::IfProperty { .. }
             | IrTerm::TailCallClosure { .. }
             | IrTerm::Return(_)
             | IrTerm::ReturnLanes(_)
@@ -874,6 +875,9 @@ pub(crate) fn indirect_callee_only_vars(function: &IrFn) -> HashSet<Var> {
             }
             IrTerm::If { cond, .. } => {
                 other_uses.insert(*cond);
+            }
+            IrTerm::IfProperty { subject, .. } => {
+                other_uses.insert(*subject);
             }
             IrTerm::Call { args, continuation, .. } => {
                 other_uses.extend(args.iter().copied());
@@ -1000,6 +1004,7 @@ fn visit_ir_control_fn_ids(function: &mut IrFn, mut visit: impl FnMut(&mut FnId)
             IrTerm::Try { handler, .. } => visit(handler),
             IrTerm::Goto(..)
             | IrTerm::If { .. }
+            | IrTerm::IfProperty { .. }
             | IrTerm::TailCallClosure { .. }
             | IrTerm::Return(_)
             | IrTerm::ReturnLanes(_)
@@ -1911,6 +1916,25 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
             },
         ) => {
             left_cond == right_cond && left_then == right_then && left_else == right_else && left_origin == right_origin
+        }
+        (
+            IrTerm::IfProperty {
+                subject: left_subject,
+                property: left_property,
+                then_b: left_then,
+                else_b: left_else,
+            },
+            IrTerm::IfProperty {
+                subject: right_subject,
+                property: right_property,
+                then_b: right_then,
+                else_b: right_else,
+            },
+        ) => {
+            left_subject == right_subject
+                && left_property == right_property
+                && left_then == right_then
+                && left_else == right_else
         }
         (
             IrTerm::Call {

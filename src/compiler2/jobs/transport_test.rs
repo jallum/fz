@@ -30,6 +30,7 @@ fn one_target(world: &mut World, name: &str, surface_arity: usize, captures: usi
             activation: Some(activation),
             activation_inputs: None,
             extern_params: None,
+            extern_projects: None,
             return_ty: Some(int),
         }],
         return_ty: Some(int),
