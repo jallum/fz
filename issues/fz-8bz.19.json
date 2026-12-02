@@ -5,7 +5,9 @@
     "fz-8bz.17",
     "fz-8bz.18"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-8bz.20"
+  ],
   "created": "2026-12-02T03:09:39Z",
   "description": "The epic's signal. Commit the tree that `mix new foo` makes on Elixir 1.19.5, unchanged (.formatter.exs, .gitignore, README.md, mix.exs, lib/foo.ex, test/test_helper.exs, test/foo_test.exs). The fixture matrix runs `fz2 mix compile`, `fz2 mix run -e 'IO.inspect(Foo.hello())'` and `fz2 mix test` on it. Under ORACLE=check it compares their output to real `mix`, normalising only what fixtures.md names (seeds, timings, max_cases).\n\nAs in fz-mue, the integration branch carries this fixture from the first ticket on, and its first failure is the next ticket to work. This ticket lands the fixture on develop once it passes.\n\nDone when: the fixture passes on CI, and .agent/docs/fixtures.md documents project fixtures.",
   "id": "fz-8bz.19",
