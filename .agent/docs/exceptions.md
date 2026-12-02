@@ -1007,8 +1007,8 @@ union replacing the last.
   `pop_handler`, `deliver_handler`, `run_quantum`, `diverged`.
 - `runtime/src/handler_stack.rs` — `HandlerStack`, `Innermost`.
 - `runtime/src/ir_runtime.rs` — `fz_handler_reserve`.
-- `runtime/src/process_abi.rs` — `PROCESS_DELIVERED_OFFSET`, read by
-  `continue_after_raise`; `PROCESS_HANDLER_TOP_OFFSET` and
+- `runtime/src/process_abi.rs` — `PROCESS_UNWINDING_OFFSET`, read by
+  `continue_after_raise` (through `process_is_unwinding`); `PROCESS_HANDLER_TOP_OFFSET` and
   `PROCESS_HANDLER_END_OFFSET`, read and written by `emit_try` and
   `Prim::PopHandler`.
 - `lib/kernel.fz` — `panic/1`, `raise/1`, `raise/2`, `to_exception/1`,
