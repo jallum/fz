@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-02T03:09:31Z",
-  "description": "",
+  "description": "User direction, 2026-11-29: \"I'd like to be able to run `mix` eventually, standard shaped projects. We should look at these shortcomings as a work list of things to fix, using this goal as a guide.\"\n\n## Goal\nAn unmodified `mix new foo` project (Elixir 1.19.5's template, the version CI pins) behaves under fz as it does under Mix:\n- `fz2 mix compile` compiles it\n- `fz2 mix run -e 'IO.inspect(Foo.hello())'` prints :world\n- `fz2 mix test` runs its doctest and its test, and reports 1 doctest, 1 test, 0 failures\n\n## Signal\nThe verbatim template tree is a fixture (fz-8bz.19), checked against real Mix under ORACLE=check, as single-file fixtures are checked against Elixir today. As in fz-mue, an integration branch carries that fixture from the start, so the first failure is always the next ticket.\n\n## What the template needs (probed on develop c18d0dbf)\n- mix.exs: `use Mix.Project`, `Mix.env/0`, keyword config read back by the driver.\n- lib/foo.ex: already runs (`IO.inspect(Foo.hello())` appended prints :world on interp).\n- test/test_helper.exs: `ExUnit.start()`.\n- test/foo_test.exs: `use ExUnit.Case`, `doctest Foo`, `test \"greets the world\" do assert ... end`.\n\n## Strategy\nFix fz, not the template: every place fz cannot take the template unchanged is a child of this epic. ExUnit and Mix.Project are runtime-library modules (lib/, RuntimeModuleSource), written like Elixir's own. The `fz2 mix` driver is the CLI's project front door. It hands the compiler a source set and roots, the same front door (submit_code/submit_root) every other command uses.\n\n## Decisions the user owns (asked in the named tickets)\n- fz-8bz.1: how several files reach the CLI.\n- fz-8bz.15: what demanding every function means for a function nothing calls (which activation is compiled and checked).\n- fz-8bz.9: the stacktrace part of a failure report (fz-3ul.5 makes __STACKTRACE__ an empty list).\n\n## Not in this epic (proposed as later epics, not yet approved)\nDependencies (path, then Hex; Erlang/rebar3 deps cannot run because fz is not the BEAM), config/*.exs and Application.get_env, Logger, OTP applications (`mix new --sup`: Application, Supervisor, GenServer), a persistent _build cache, escript.build, umbrella projects.\n\nRelated: fz-b7d (a project module named like a library module breaks library code), fz-xlx (Macro.to_string/1, needed for failure reports).",
   "id": "fz-8bz",
   "labels": [],
   "priority": 2,
   "status": "open",
   "title": "A mix new project compiles, runs and tests under fz unchanged",
   "type": "epic",
-  "updated_at": "2026-12-02T03:09:31Z"
+  "updated_at": "2026-12-02T03:09:32Z"
 }
