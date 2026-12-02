@@ -40,7 +40,7 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 647,
+        runtime_demand_walks: 646,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
@@ -54,7 +54,7 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00567_fz_f98_range_map_converges.fz",
         golden: "fixtures/00567_fz_f98_range_map_converges.fz",
-        runtime_demand_walks: 132,
+        runtime_demand_walks: 130,
         mainline_runtime_demand_walks: 2971,
         mainline_runtime_demand_door: ObservationDoor::Run,
     },
@@ -2245,20 +2245,20 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             // What a program can raise is final only once every body of that program has been
             // analysed, so the bottom handler and the banner it calls settle here, with the
             // facts they read: the modules a value can name, and what each program raises.
-            ("Activation", 28),
-            ("ActivationAnalyzed", 32),
-            ("ActivationInputs", 29),
-            ("CallSiteSummary", 37),
-            ("CallSiteTargets", 37),
-            ("IncomingInputSlot", 50),
+            ("Activation", 27),
+            ("ActivationAnalyzed", 31),
+            ("ActivationInputs", 28),
+            ("CallSiteSummary", 35),
+            ("CallSiteTargets", 35),
+            ("IncomingInputSlot", 47),
             ("NameableModules", 1),
             // Each program settles what it can raise: the fixture's program, and the program of a
             // macro that raises.
             ("Raisable", 2),
-            ("ReturnType", 32),
-            ("RuntimeDemand", 20),
-            ("RuntimeDemandInput", 16),
-            ("RuntimeDemandInputs", 20),
+            ("ReturnType", 31),
+            ("RuntimeDemand", 19),
+            ("RuntimeDemandInput", 15),
+            ("RuntimeDemandInputs", 19),
         ]),
         "ordinary generic helper co-outputs publish every exact readiness transition without changing values"
     );
@@ -2371,17 +2371,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 616,
-            runtime_demand_evaluations: 63,
-            initial: 476,
-            content_caused: 138,
+            evaluations: 602,
+            runtime_demand_evaluations: 60,
+            initial: 465,
+            content_caused: 135,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 562,
+            changed_outputs: 548,
             unchanged_outputs: 54,
             already_pending: 4,
-            blocked_completions: 129,
+            blocked_completions: 126,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2402,9 +2402,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 93),
-            ("changed_revision_wake", 366),
-            ("gate_expansion", 156),
+            ("blocked_waiter_expansion", 90),
+            ("changed_revision_wake", 359),
+            ("gate_expansion", 152),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2412,7 +2412,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.already_pending),
         BTreeMap::from([
-            ("activation_published", 25),
+            ("activation_published", 24),
             ("blocked_waiter_expansion", 14),
             ("changed_revision_wake", 4),
             ("gate_expansion", 8),
@@ -2421,7 +2421,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     );
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 37)]),
+        BTreeMap::from([("changed_revision_wake", 36)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2431,7 +2431,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 35), ("standing_wait", 2)]),
+        BTreeMap::from([("gate", 34), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
@@ -2455,12 +2455,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (403, 4),
+        (395, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        408,
+        400,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();
@@ -2520,7 +2520,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         // Every settled product here is a fresh, changed generation. The
         // generic result/status boundary and each node's reach (one product per
         // function or executable a reach question touches) are among them.
-        (164, 164, 164, 0, 7, 0),
+        (160, 160, 160, 0, 7, 0),
         "{fixture}: reactive product settlement work includes ordinary helper products"
     );
     assert!(

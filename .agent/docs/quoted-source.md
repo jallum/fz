@@ -168,7 +168,13 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
   or a subject-bearing `case`, capture placeholders become direct lambdas,
   multi/guarded lambdas become one lambda whose body is a `case`, and operators
   become ordinary helper calls such as `Kernel.++`, `Kernel.--`, `Enum.member?`,
-  and `Range.new` (and `Kernel.<>` in a pattern).
+  and `Range.new` (and `Kernel.<>` in a pattern). A range whose ends, and step
+  if written, are all integer literals (plain or under a unary minus) is
+  instead the `%Range{first:, last:, step:}` struct itself, with step `1` or
+  `-1` for `first..last`, as Elixir's `..` macros build it; any other
+  `first..last` is `Range.new/2` and `first..last//step` is `Range.new/3`. A
+  literal step of `0` is a `parse/range-zero-step` diagnostic at the range,
+  raised with `QuotedSourceError::user`, for every `first..last//0`.
 - `Kernel.not/1`, `Kernel.and/2`, `Kernel.or/2` and `Kernel.in/2`, called,
   piped or captured (`&Kernel.not/1`), are the primitive operators
   themselves: `rewrite_remote_primitive` and `rewrite_primitive_capture`
@@ -387,8 +393,8 @@ old entry goes and the new one is put first).
   operator sugar.
 - `%Module{...}` source must decode as a struct literal before `%/2` is
   considered as an operator. That ordering keeps runtime structs such as
-  `%Range{}` on the struct path after `Range.new` has been introduced by source
-  sugar rewriting.
+  `%Range{}` on the struct path after `Range.new` or the `%Range{}` literal has
+  been introduced by source sugar rewriting.
 - Exact `import Mod, only: [...]` may reserve placeholder function bindings
   before `Mod` is defined, but a demanded body that calls such a binding waits
   for the provider `ModuleDefined` fact before staged expansion can continue.

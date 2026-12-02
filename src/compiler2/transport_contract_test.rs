@@ -138,7 +138,7 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // A job gated on a fact its subject already carries never starts to
 // discover that fact missing, then wake once the fact lands
 // (`Job::missing_gates`).
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 416;
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 402;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {

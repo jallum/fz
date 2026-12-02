@@ -1325,7 +1325,7 @@ const SCENARIOS: [&str; 5] = [
 
 // (reachable executables, construction wrappers) per target fixture.
 // is unchanged.
-const POPULATION_BASELINES: [(u64, u64); 3] = [(51, 0), (190, 32), (185, 38)];
+const POPULATION_BASELINES: [(u64, u64); 3] = [(50, 0), (190, 32), (184, 38)];
 
 fn target_edit_sequence(fixture: &str) -> (String, [&'static str; 3]) {
     let fixture = std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read fixture {fixture}: {error}"));
@@ -1537,7 +1537,7 @@ fn target_fixture_reports_exercise_all_five_request_scenarios() {
                 runtime_demand.runtime_demand_evaluations,
                 // Executable facts are a pure function of their declared reads, so a reached leaf
                 // edit re-derives nothing it did not change and walks exactly the edited body.
-                [[116, 0, 0, 1, 4], [468, 0, 0, 1, 4], [483, 0, 0, 1, 4]][fixture_index][scenario],
+                [[114, 0, 0, 1, 4], [468, 0, 0, 1, 4], [482, 0, 0, 1, 4]][fixture_index][scenario],
                 "{fixture} {name}: count actual body walks, not scheduler completions; all scenarios: {:?}",
                 reports
                     .iter()
@@ -1824,13 +1824,13 @@ const fn shifts(shift_wakes: u64, rebased_completions: u64) -> ShiftWork {
 const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00567_fz_f98_range_map_converges.fz",
-        activations: lifecycle(57, 57, 0),
-        callsites: lifecycle(61, 61, 0),
+        activations: lifecycle(56, 56, 0),
+        callsites: lifecycle(60, 60, 0),
         shifts: shifts(2, 8),
-        analyze_evaluations: 159,
+        analyze_evaluations: 158,
         analyze_zero_change: 6,
         // Macro readiness is a retained content dependency.
-        total_evaluations: 732,
+        total_evaluations: 725,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
@@ -1843,12 +1843,12 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
-        activations: lifecycle(223, 223, 0),
-        callsites: lifecycle(384, 384, 0),
-        shifts: shifts(44, 91),
-        analyze_evaluations: 663,
-        analyze_zero_change: 23,
-        total_evaluations: 1635,
+        activations: lifecycle(222, 222, 0),
+        callsites: lifecycle(383, 383, 0),
+        shifts: shifts(40, 66),
+        analyze_evaluations: 633,
+        analyze_zero_change: 22,
+        total_evaluations: 1596,
     },
 ];
 

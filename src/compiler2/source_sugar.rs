@@ -249,12 +249,21 @@ fn rewrite_operator(
             operator_meta(&builder, node, op)?,
             &[left, right],
         ),
-        ".." => remote_call(&builder, "Range.new", meta, &[left, right, builder.int(1)]),
+        ".." => match literal_range_of(node, sources)? {
+            Some((first, last, step)) => range_struct(&builder, meta, first, last, step),
+            None => remote_call(&builder, "Range.new", meta, &[left, right]),
+        },
         "//" => {
             let Some((first, last)) = range_parts(&args[0], sources)? else {
                 return Ok(None);
             };
-            remote_call(&builder, "Range.new", meta, &[first, last, right])
+            if literal_int(&args[1], sources)? == Some(0) {
+                return Err(zero_step_error(node.span));
+            }
+            match literal_range_of(node, sources)? {
+                Some((first, last, step)) => range_struct(&builder, meta, first, last, step),
+                None => remote_call(&builder, "Range.new", meta, &[first, last, right]),
+            }
         }
         "in" => remote_call(
             &builder,
@@ -400,9 +409,15 @@ fn literal_range(
     cursor: &QuotedSourceCursor,
     sources: &SourceMap,
 ) -> Result<Option<(i64, i64, i64)>, QuotedSourceError> {
-    let Some(node) = cursor.ast_node(sources)? else {
-        return Ok(None);
-    };
+    match cursor.ast_node(sources)? {
+        Some(node) => literal_range_of(&node, sources),
+        None => Ok(None),
+    }
+}
+
+/// [`literal_range`] of a range node already read. A literal step of zero is
+/// no literal range: it is left for the caller to refuse.
+fn literal_range_of(node: &QuotedAstNode, sources: &SourceMap) -> Result<Option<(i64, i64, i64)>, QuotedSourceError> {
     if node.head.root().value_kind() != ValueKind::ATOM || !is_list_like(&node.tail) {
         return Ok(None);
     }
@@ -415,7 +430,7 @@ fn literal_range(
             Ok(Some((first, last, if first <= last { 1 } else { -1 })))
         }
         ("//", [range, step]) => {
-            let Some(step) = literal_int(step, sources)? else {
+            let Some(step) = literal_int(step, sources)?.filter(|step| *step != 0) else {
                 return Ok(None);
             };
             let Some(inner) = range.ast_node(sources)? else {
@@ -484,6 +499,15 @@ fn integer_range_membership(
 /// can tell this call from one the user spelled out.
 fn operator_meta(builder: &QuotedSourceBuilder, node: &QuotedAstNode, op: &str) -> Result<Stored, QuotedSourceError> {
     builder.meta_put(&node.meta, META_FROM_OPERATOR_KEY, builder.atom(op))
+}
+
+/// `%Range{first: first, last: last, step: step}`, as Elixir's `..` macros build it
+/// when every part is an integer literal.
+fn range_struct(builder: &QuotedSourceBuilder, meta: Stored, first: i64, last: i64, step: i64) -> Stored {
+    let alias = ast_call(builder, builder.atom("__aliases__"), meta, &[builder.atom("Range")]);
+    let field = |name: &str, value: i64| builder.tuple(&[builder.atom(name), builder.int(value)]);
+    let fields = [field("first", first), field("last", last), field("step", step)];
+    named_call(builder, "%", meta, &[alias, named_call(builder, "%{}", meta, &fields)])
 }
 
 fn range_parts(
@@ -635,6 +659,15 @@ fn rewrite_comprehension(
         qualifiers: &qualifiers,
     };
     Ok(Some(build.finish()?))
+}
+
+/// `first..last//0`, refused as Elixir's `..//` macro refuses it, at the range.
+fn zero_step_error(span: Option<Span>) -> QuotedSourceError {
+    QuotedSourceError::user(
+        crate::diag::codes::PARSE_RANGE_ZERO_STEP,
+        span,
+        "ranges (first..last//step) expect the step to be a non-zero integer, got: 0",
+    )
 }
 
 /// A comprehension the rewrite refuses is a user error at the `for`, not an

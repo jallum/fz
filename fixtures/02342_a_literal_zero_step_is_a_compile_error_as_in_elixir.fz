@@ -1,0 +1,6 @@
+#---
+# purpose: "a range written with a literal step of zero is a compile error carrying Elixir's text"
+# expect: diagnostic
+# diagnostic.code: parse/range-zero-step
+#---
+def main(), do: Enum.to_list(1..2//0)

@@ -219,6 +219,58 @@ fn show(cursor: &crate::compiler2::QuotedSourceCursor, sources: &crate::source::
     }
 }
 
+/// A range whose ends and step are all integer literals is the `%Range{}` it
+/// names, as Elixir's `..` macros build it; `first..last` steps down when
+/// `last` is below `first`.
+#[test]
+fn a_range_of_integer_literals_is_the_range_struct() {
+    let shape = |text| rewritten_shape(text, ExpansionContext::Expression);
+    assert_eq!(shape("1..5\n"), "%(Range, %{}({:first, 1}, {:last, 5}, {:step, 1}))");
+    assert_eq!(shape("5..1\n"), "%(Range, %{}({:first, 5}, {:last, 1}, {:step, -1}))");
+    assert_eq!(shape("3..3\n"), "%(Range, %{}({:first, 3}, {:last, 3}, {:step, 1}))");
+    assert_eq!(
+        shape("-2..-5\n"),
+        "%(Range, %{}({:first, -2}, {:last, -5}, {:step, -1}))"
+    );
+    assert_eq!(
+        shape("1..10//3\n"),
+        "%(Range, %{}({:first, 1}, {:last, 10}, {:step, 3}))"
+    );
+    assert_eq!(
+        shape("10..1//-3\n"),
+        "%(Range, %{}({:first, 10}, {:last, 1}, {:step, -3}))"
+    );
+    assert_eq!(
+        shape("1..10//-1\n"),
+        "%(Range, %{}({:first, 1}, {:last, 10}, {:step, -1}))"
+    );
+}
+
+/// A range with a run-time end or step calls `Range.new`, which picks the step
+/// and checks the arguments when it runs.
+#[test]
+fn a_range_with_a_run_time_end_or_step_calls_range_new() {
+    let shape = |text| rewritten_shape(text, ExpansionContext::Expression);
+    assert_eq!(shape("a..b\n"), "Range.new(a, b)");
+    assert_eq!(shape("1..b\n"), "Range.new(1, b)");
+    assert_eq!(shape("a..5\n"), "Range.new(a, 5)");
+    assert_eq!(shape("a..b//2\n"), "Range.new(a, b, 2)");
+    assert_eq!(shape("1..5//s\n"), "Range.new(1, 5, s)");
+    assert_eq!(shape("1..b//s\n"), "Range.new(1, b, s)");
+}
+
+/// Elixir refuses a literal zero step at compile time, whatever the ends are.
+#[test]
+fn a_literal_zero_step_is_refused_as_elixir_refuses_it() {
+    for text in ["1..2//0\n", "a..b//0\n", "1..b//0\n"] {
+        assert_eq!(
+            rewrite_for(text).unwrap_err(),
+            "ranges (first..last//step) expect the step to be a non-zero integer, got: 0",
+            "{text}"
+        );
+    }
+}
+
 fn rewrite_for(text: &str) -> Result<String, String> {
     let tel = crate::telemetry::ConfiguredTelemetry::new();
     let mut sources = crate::source::SourceMap::default();
