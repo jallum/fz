@@ -469,19 +469,22 @@ mod tests {
 mod binary_demand {
     use super::*;
     use crate::compiler2::{ExecutableNeed, World};
-    use crate::telemetry::ConfiguredTelemetry;
+    use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
 
     /// The input demands of every executable of the function called `name`,
     /// after the program has settled its backend product.
     fn input_demands_of(source: &str, name: &str) -> Vec<Vec<ShapeDemand>> {
-        let tel = ConfiguredTelemetry::new();
+        settled_input_demands_of(source, name, &ConfiguredTelemetry::new())
+    }
+
+    fn settled_input_demands_of(source: &str, name: &str, tel: &ConfiguredTelemetry) -> Vec<Vec<ShapeDemand>> {
         let mut world = World::new();
         world.submit_code(Some("binary_demand.fz".to_string()), source.to_string());
         let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
         let mut sessions = crate::compiler2::pull::ProductSessions::default();
         crate::compiler2::product_drive::drive_retained_root_backend_product(
             &mut world,
-            &tel,
+            tel,
             &mut sessions,
             root,
             None,
@@ -498,6 +501,74 @@ mod binary_demand {
         let all = input_demands_of(source, name);
         assert_eq!(all.len(), 1, "one executable of {name}: {all:?}");
         all[0][index].clone()
+    }
+
+    const EVALUATOR: &str = "def eval({:num, n}), do: n\n\
+         def eval({:add, a, b}), do: eval(a) + eval(b)\n\
+         def eval({:mul, a, b}), do: eval(a) * eval(b)\n\
+         def build(0), do: {:num, 1}\n\
+         def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}\n\
+         def main(), do: eval(build(3))\n";
+
+    /// An evaluator that calls itself on two fields of its argument has no
+    /// answer that reproduces itself. Asked for three fields, a call on a
+    /// field reads that field's three as well; asked that, the two calls
+    /// together read more lanes than a tuple travels in, so the answer falls
+    /// back to three fields. The run keeps everything an evaluation has asked
+    /// of the calls to itself, so it settles on the three fields and says how
+    /// many answers left something of that out.
+    #[test]
+    fn a_function_calling_itself_on_two_fields_of_its_argument_settles_on_what_it_has_asked() {
+        let tel = ConfiguredTelemetry::new();
+        let walks = Capture::new();
+        walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
+
+        let all = settled_input_demands_of(EVALUATOR, "eval", &tel);
+
+        let three_whole_fields = ShapeDemand::TupleFields(vec![RuntimeDemand::whole(); 3]);
+        assert!(
+            all.contains(&vec![three_whole_fields]),
+            "the executable of eval/1 that calls itself on both operands asks for three whole fields: {all:?}"
+        );
+        assert!(
+            own_input_demands_kept(&walks) > 0,
+            "an evaluation answered without something the run had asked of its own calls"
+        );
+    }
+
+    /// Where every answer contains what was asked before it, keeping what was
+    /// asked changes nothing: a loop that only climbs reports no answer kept.
+    #[test]
+    fn a_function_whose_own_answers_only_climb_keeps_nothing() {
+        let tel = ConfiguredTelemetry::new();
+        let walks = Capture::new();
+        walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
+
+        let all = settled_input_demands_of(
+            "def count(<<_, rest::binary>>, n), do: count(rest, n + 1)\n\
+             def count(<<>>, n), do: n\n\
+             def main(), do: count(\"hello world\", 0)\n",
+            "count",
+            &tel,
+        );
+
+        assert_eq!(all.len(), 1, "one executable of count: {all:?}");
+        assert_eq!(all[0][0], ShapeDemand::Matched);
+        assert_eq!(own_input_demands_kept(&walks), 0);
+    }
+
+    /// How many evaluations, over every runtime-demand run, answered without
+    /// something the run had already asked of the executable's calls to
+    /// itself.
+    fn own_input_demands_kept(walks: &Capture) -> u64 {
+        walks
+            .events()
+            .iter()
+            .map(|event| match event.measurements.get("own_input_demands_kept") {
+                Some(Value::U64(kept)) => *kept,
+                other => panic!("the walk reports own_input_demands_kept, found {other:?}"),
+            })
+            .sum()
     }
 
     /// A binary that is only read from the front is matched: the consumer

@@ -1,0 +1,24 @@
+#---
+# purpose: an evaluator declared over a recursive type of tagged tuples calls itself on both operands of a node, and a tree built three levels deep evaluates to what Elixir gives
+# kind: run
+# oracle: self
+# oracle.stamp: e7233b7ca57f5203
+#---
+defmodule Main do
+  @type expr :: {:num, integer()} | {:add, expr(), expr()} | {:mul, expr(), expr()}
+
+  @spec eval(expr()) :: integer()
+  def eval({:num, n}), do: n
+  def eval({:add, a, b}), do: eval(a) + eval(b)
+  def eval({:mul, a, b}), do: eval(a) * eval(b)
+
+  @spec build(integer()) :: expr()
+  def build(0), do: {:num, 1}
+  def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}
+
+  def main() do
+    IO.inspect(eval(build(3)))
+  end
+end
+
+Main.main()
