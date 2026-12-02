@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-8bz.2"
+    "fz-8bz.2",
+    "fz-8bz.3"
   ],
   "blocks": [],
   "created": "2026-12-02T03:09:35Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "ExUnit runs a passing test module as Elixir's does",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:42Z"
+  "updated_at": "2026-12-02T03:09:43Z"
 }
