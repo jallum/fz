@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
-    "fz-8bz.14"
+    "fz-8bz.14",
+    "fz-8bz.4"
   ],
   "created": "2026-12-02T03:09:33Z",
   "description": "Evidence (develop c18d0dbf): only definitions, attributes and macro calls are accepted in a module body.\n  defmodule M do\n    name = :\"test greets\"\n    def unquote(name)(), do: :ok\n  end\nfails with macro/not-a-defmacro: \"item-level call `=(...)` is not a defmacro\".\n  defmodule M do\n    for n \u003c- [:a, :b] do\n      def unquote(n)(), do: unquote(n)\n    end\n  end\nfails the same way on `for(...)`. An unquote fragment with a literal name, `def unquote(:\"test greets\")(), do: :ok`, already works, and apply(M, :\"test greets\", []) returns :ok.\n\nWhy it matters: ExUnit.Case's `test` macro expands into module-body code. It computes the test's function name, registers the test, and defines the function under that name. Many libraries generate definitions in a `for`.\n\nPrior art to reuse: the definition-time evaluator (src/compiler2/definition_time.rs) already runs an attribute's expression while the module is defined (.agent/docs/modules.md, attributes).\n\nThis may be several steps. If it is, propose children before building.\n\nDone when: oracle fixtures cover a bound variable read by a later definition's unquote fragment, a `for` that defines functions, and an `if` at module level, on interp, run and build.",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A module body runs any code, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:41Z"
+  "updated_at": "2026-12-02T03:09:42Z"
 }

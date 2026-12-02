@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-8bz.3"
+  ],
   "blocks": [],
   "created": "2026-12-02T03:09:33Z",
   "description": "Evidence (develop c18d0dbf):\n  defmodule M do\n    Module.register_attribute(__MODULE__, :tests, accumulate: true)\n    @tests :a\n    @tests :b\n    def tests, do: @tests\n  end\nfails with \"module `Module` is not defined\", reported at `\u003cgenerated\u003e` (see fz-8bz.13). Elixir returns [:b, :a].\n\nExUnit.Case keeps its test registry in accumulated attributes and reads it back in __before_compile__.\n\nDone when: an oracle fixture covers accumulate: true (newest first, as in Elixir), put_attribute/get_attribute from code in the module body, and reading an accumulated attribute inside a def.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Module.register_attribute/3, put_attribute/3 and get_attribute/2 work in a module body, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:33Z"
+  "updated_at": "2026-12-02T03:09:42Z"
 }
