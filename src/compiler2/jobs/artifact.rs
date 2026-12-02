@@ -441,8 +441,6 @@ fn abi_executable_transport(position_layouts: TransportLayouts, symbol: Executab
     let mut return_position = None;
     let mut resume_positions = Vec::new();
     let mut return_payload_positions = Vec::new();
-    let mut entry_capture_positions = Vec::new();
-    let mut call_arg_positions = Vec::new();
     let mut value_positions = Vec::new();
     for position in position_layouts.positions() {
         if position.executable() != &symbol {
@@ -453,8 +451,7 @@ fn abi_executable_transport(position_layouts: TransportLayouts, symbol: Executab
             TransportPosition::ExecutableReturn { .. } => return_position = Some(position.clone()),
             TransportPosition::ResumePayload { .. } => resume_positions.push(position.clone()),
             TransportPosition::ReturnPayload { .. } => return_payload_positions.push(position.clone()),
-            TransportPosition::EntryCapture { .. } => entry_capture_positions.push(position.clone()),
-            TransportPosition::CallArg { .. } => call_arg_positions.push(position.clone()),
+            TransportPosition::CallArg { .. } | TransportPosition::EntryCapture { .. } => {}
             TransportPosition::Value { .. } => value_positions.push(position.clone()),
         }
     }
@@ -466,8 +463,6 @@ fn abi_executable_transport(position_layouts: TransportLayouts, symbol: Executab
         return_position,
         resume_positions,
         return_payload_positions,
-        entry_capture_positions,
-        call_arg_positions,
         value_positions,
     }
 }
