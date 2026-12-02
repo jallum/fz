@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-8bz.10"
+  ],
   "created": "2026-12-02T03:09:35Z",
   "description": "Evidence (develop c18d0dbf): `Code.string_to_quoted!(\"1 + 2\")` fails with \"module `Code` is not defined\". fz-mue.141 (Code.eval_quoted, open) adds the same module: whichever lands first creates lib/code.fz and the other extends it.\n\ndoctest turns each `iex\u003e` line into quoted code. The parser that would do it already exists: compiler2's front door parses tokens to quoted source (src/compiler2/frontdoor.rs; .agent/docs/parser-syntax.md). It needs to be callable from fz code, at run time and at definition time, with no second parser.\n\nDone when: string_to_quoted/1, /2 and the ! forms return the same AST and error tuples as Elixir (line metadata included as Elixir includes it by default). Oracle fixtures cover valid and invalid input.",
   "id": "fz-8bz.7",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Code.string_to_quoted/2 parses a string into quoted code, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:35Z"
+  "updated_at": "2026-12-02T03:09:45Z"
 }
