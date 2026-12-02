@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-8bz.2"
+  ],
   "blocks": [],
   "created": "2026-12-02T03:09:35Z",
   "description": "Goal: test/test_helper.exs (`ExUnit.start()`) and test/foo_test.exs (`use ExUnit.Case`; `test \"greets the world\" do assert Foo.hello() == :world end`) run, and print what Elixir 1.19.5 prints for a passing run:\n  Running ExUnit with seed: \u003cn\u003e, max_cases: \u003cn\u003e\n\n  .\n  Finished in \u003ct\u003e seconds (\u003ct\u003es async, \u003ct\u003es sync)\n  1 test, 0 failures\nMeasure the exact text on 1.19.5, and say how the oracle normalises the seed, max_cases and timings (.agent/docs/fixtures.md).\n\nShape: ExUnit is runtime-library source under lib/ex_unit/, registered like every other runtime module (src/modules/runtime_library.rs). It follows Elixir's ExUnit.Case design: `test` registers in an accumulated attribute and defines a function named \"test \u003cname\u003e\", and __before_compile__ defines __ex_unit__/0. Each test runs in its own process. spawn, send, receive with after, and try/rescue with Exception.message already work (develop c18d0dbf).\n\nScope: `use ExUnit.Case`, `test/2` with a string name, `test/1` (unimplemented test), `assert` on ==, pattern match (=) and truthiness, `refute`, `describe`, `setup` returning :ok or a keyword context, ExUnit.start/0. A failing assert raises ExUnit.AssertionError; its report is fz-8bz.9.\n\nDone when: oracle fixtures for each scope item pass on interp, run and build, and guides document ExUnit's coverage.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "ExUnit runs a passing test module as Elixir's does",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:35Z"
+  "updated_at": "2026-12-02T03:09:42Z"
 }
