@@ -21,6 +21,10 @@
 //! adds is not nested inside a taken one, the reopen is refused and the walk
 //! descends instead.
 //!
+//! When several recursive families occupy the slot, a fresh value extending
+//! the slot can combine families it overlaps. Scalar fields and disjoint
+//! closed recursive members keep their types.
+//!
 //! Detection is a read-only walk over interned descriptors. It builds a `Plan`
 //! (paths to fold) and interns nothing; only a non-empty plan interns, and then
 //! only the nodes on the folded paths. The common case, no clash, leaves the
@@ -284,7 +288,11 @@ impl Walk<'_> {
         let types = self.types;
         if let Some(depth) = self.returned_ancestor(olds, live) {
             let members: Vec<Ty> = olds.iter().chain(live).copied().collect();
-            let kind = self.kind(&members, &self.frames[depth].members);
+            let kind = if members.iter().any(types.outside_slot(&self.frames[depth].members)) {
+                ClashKind::Replace
+            } else {
+                ClashKind::Cycle
+            };
             self.folds.push(ClashFold {
                 path: self.path.clone(),
                 kind,
@@ -292,13 +300,13 @@ impl Walk<'_> {
             });
             return Some(Cut::Fold(kind, depth, self.frames[depth].olds.as_slice().into()));
         }
-        if let Some(members) = self.reopened_cluster(olds, live) {
+        if let Some(members) = types.reopened_cluster(olds, live) {
             self.folds.push(ClashFold {
                 path: self.path.clone(),
                 kind: ClashKind::Replace,
                 ancestor_depth: self.frames.len(),
             });
-            return Some(Cut::Reopen(members.as_slice().into()));
+            return Some(Cut::Reopen(members.into()));
         }
         let walked = |set: &[Ty]| -> Vec<Ty> {
             set.iter()
@@ -310,63 +318,63 @@ impl Walk<'_> {
         let sub = self.descend(olds, live, &po, &pn);
         (!sub.cuts.is_empty()).then_some(Cut::Below(sub))
     }
+}
 
+impl Types {
     /// The members a reopen replaces when the whole cluster they belong to is replaced.
     /// `None` when no member reopens, or when the cluster reaches beyond the take-in.
     fn reopened_cluster(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
-        let taken = self.take_in(olds, live)?;
-        self.close_under_partners(olds, live, taken)
-    }
-
-    /// The recursive olds that live mentions or outgrows, with the nested members that mention
-    /// their container, and the live members that outgrow them, with theirs.
-    fn take_in(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
-        let types = self.types;
-        if !self.no_new_head_among(olds, live) {
+        let mut families = Vec::new();
+        insert_all(
+            &mut families,
+            olds.iter().copied().filter(|o| self.is_recursive_member(o)),
+        );
+        if families.is_empty() || !self.no_new_head_among(olds, live) {
             return None;
         }
-        let reopened: Vec<Ty> = olds
-            .iter()
-            .copied()
-            .filter(|o| {
-                types.is_recursive_member(o)
-                    && live
-                        .iter()
-                        .any(|n| n != o && (types.mentions(n, o) || self.outgrows(n, o)))
-            })
-            .collect();
+        let mut outside = self.outside_slot(olds);
         let mut taken = Vec::new();
-        for o in &reopened {
-            insert_all(&mut taken, [*o]);
-            insert_all(&mut taken, self.nested_cuts(o));
-            for n in live.iter().filter(|n| *n != o && self.outgrows(n, o)) {
-                insert_all(&mut taken, [*n]);
-                insert_all(&mut taken, self.nested_cuts(n));
+        for new in live {
+            let fresh = families.len() > 1 && outside(new);
+            for old in families.iter().filter(|old| *old != new) {
+                let shares_family = self.outgrows(new, old) || (fresh && !self.is_disjoint(old, new));
+                if shares_family || self.mentions(new, old) {
+                    insert_all(&mut taken, [*old]);
+                    if shares_family && self.is_recursive_member(new) {
+                        insert_all(&mut taken, [*new]);
+                    }
+                }
             }
         }
-        (!taken.is_empty()).then_some(taken)
+        if taken.is_empty() {
+            return None;
+        }
+        for i in 0..taken.len() {
+            let nested = self.nested_cuts(&taken[i]);
+            insert_all(&mut taken, nested);
+        }
+        self.close_under_partners(olds, live, taken)
     }
 
     /// `taken` plus every recursive member of the slot that mentions a member of the set, to a
     /// fixed point. `None` when an added member is not nested inside a taken one: replacing the
     /// set would leave a partner behind, holding the old binder.
     fn close_under_partners(&self, olds: &[Ty], live: &[Ty], taken: Vec<Ty>) -> Option<Vec<Ty>> {
-        let types = self.types;
         let mut pool = Vec::new();
         for t in olds.iter().chain(live) {
-            if types.is_recursive_member(t) {
+            if self.is_recursive_member(t) {
                 insert_all(&mut pool, [*t]);
             }
-            insert_all(&mut pool, types.nested_members(t));
+            insert_all(&mut pool, self.nested_members(t));
         }
         let mut inside = taken.clone();
         for t in &taken {
-            insert_all(&mut inside, types.nested_members(t));
+            insert_all(&mut inside, self.nested_members(t));
         }
         let mut closed = taken;
         while let Some(partner) = pool
             .iter()
-            .find(|p| !closed.contains(p) && closed.iter().any(|s| types.mentions(p, s)))
+            .find(|p| !closed.contains(p) && closed.iter().any(|s| self.mentions(p, s)))
             .copied()
         {
             if !inside.contains(&partner) {
@@ -379,36 +387,35 @@ impl Walk<'_> {
 
     /// `n` is a recursive member that strictly contains `o`.
     fn outgrows(&self, n: &Ty, o: &Ty) -> bool {
-        let types = self.types;
-        types.is_recursive_member(n) && types.is_subtype(o, n) && !types.is_subtype(n, o)
+        self.is_recursive_member(n) && self.is_subtype(o, n) && !self.is_subtype(n, o)
     }
 
     /// The recursive members nested inside `x` that mention `x`.
     fn nested_cuts(&self, x: &Ty) -> Vec<Ty> {
-        let types = self.types;
-        let mut nested = types.nested_members(x);
-        nested.retain(|m| types.mentions(m, x));
+        let mut nested = self.nested_members(x);
+        nested.retain(|m| self.mentions(m, x));
         nested
     }
 
     /// Every principal functor the fresh `live` members hold is one the slot's olds hold together.
     fn no_new_head_among(&self, olds: &[Ty], live: &[Ty]) -> bool {
-        let types = self.types;
-        let own = Pf::of(types, olds);
+        let own = Pf::of(self, olds);
         let fresh: Vec<Ty> = live.iter().copied().filter(|n| !olds.contains(n)).collect();
-        Pf::of(types, &fresh).heads.iter().all(|(h, _)| own.slots(h).is_some())
+        Pf::of(self, &fresh).heads.iter().all(|(h, _)| own.slots(h).is_some())
     }
 
-    fn kind(&self, node: &[Ty], ancestor: &[Ty]) -> ClashKind {
-        let cx = self.types.ctx();
-        let union = |set: &[Ty]| {
-            set.iter()
-                .fold(Descr::none(), |acc, t| acc.union(cx, self.types.descr(t)))
-        };
-        if union(node).is_subtype(cx, &union(ancestor)) {
-            ClashKind::Cycle
-        } else {
-            ClashKind::Replace
+    /// Test each alternative against the same previous slot. Building its union
+    /// is only necessary for a value whose ordinal is new.
+    fn outside_slot<'a>(&'a self, old: &'a [Ty]) -> impl FnMut(&Ty) -> bool + 'a {
+        let cx = self.ctx();
+        let mut previous = None;
+        move |value| {
+            !old.contains(value)
+                && !self.descr(value).is_subtype(
+                    cx,
+                    previous
+                        .get_or_insert_with(|| old.iter().fold(Descr::none(), |acc, t| acc.union(cx, self.descr(t)))),
+                )
         }
     }
 }
@@ -626,19 +633,13 @@ impl Types {
                     var
                 }
                 Cut::Reopen(members) => {
-                    let me = equations.binders.len();
-                    let binder = types.mint_binder();
-                    equations.binders.push(binder);
-                    equations.bodies.push(None);
-                    equations.joined.push(types.none());
-                    let var = types.type_var(binder);
-                    let mut body = types.replace_members(child, members, var, false);
-                    for member in members.iter() {
-                        let opened = types.replace_members(*member, members, var, true);
-                        body = types.union(body, opened);
+                    if !types.descr(&child).has_constructors()
+                        || (types.is_recursive_member(&child)
+                            && members.iter().all(|member| types.is_disjoint(&child, member)))
+                    {
+                        return child;
                     }
-                    equations.bodies[me] = Some(body);
-                    var
+                    equations.reopen(types, child, members)
                 }
                 Cut::Below(sub) => types.rebuild(child, sub, ancestors, equations),
             }
@@ -697,6 +698,26 @@ struct Equations {
     binders: Vec<TypeVarId>,
     bodies: Vec<Option<Ty>>,
     joined: Vec<Ty>,
+    reopened: HashMap<(Rc<[Ty]>, Option<Ty>), Ty>,
+}
+
+impl Equations {
+    fn reopen(&mut self, types: &mut Types, child: Ty, members: &Rc<[Ty]>) -> Ty {
+        let extra = (!members.contains(&child)).then_some(child);
+        *self.reopened.entry((Rc::clone(members), extra)).or_insert_with(|| {
+            let binder = types.mint_binder();
+            let var = types.type_var(binder);
+            let mut body = extra.map_or(types.none(), |ty| types.replace_members(ty, members, var, false));
+            for member in members.iter() {
+                let opened = types.replace_members(*member, members, var, true);
+                body = types.union(body, opened);
+            }
+            self.binders.push(binder);
+            self.bodies.push(Some(body));
+            self.joined.push(types.none());
+            var
+        })
+    }
 }
 
 #[cfg(test)]

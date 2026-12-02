@@ -667,3 +667,112 @@ fn a_reopened_term_takes_its_list_partner_so_the_return_ladder_settles() {
     }
     assert!(settled_after.is_some(), "the ladder settles within six rounds");
 }
+
+#[test]
+fn a_mixed_list_between_two_returning_families_closes_under_another_list() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let trees = |t: &mut Types, leaf| {
+        t.recursive(1, |t, x| {
+            let list = t.list(x[0]);
+            vec![t.union(leaf, list)]
+        })[0]
+    };
+    let (numbers, binaries) = (trees(&mut t, int), trees(&mut t, binary));
+    let left = t.tuple(&[numbers, int]);
+    let right = t.tuple(&[binaries, binary]);
+    let stable = t.atom_lit("stable");
+    let pid = t.pid();
+    let stable_row = t.tuple(&[pid, stable]);
+    let separate = t.recursive(1, |t, x| {
+        let pair = t.tuple(&[stable, x[0]]);
+        vec![t.union(pid, pair)]
+    })[0];
+    let separate_tag = t.atom_lit("separate");
+    let separate_row = t.tuple(&[separate, separate_tag]);
+    let old = t.union(left, right);
+    let stable_rows = t.union(stable_row, separate_row);
+    let old = t.union(old, stable_rows);
+    let leaves = t.union(int, binary);
+    let mixed = t.list(leaves);
+    let marker = t.nil();
+    let fresh = t.tuple(&[mixed, marker]);
+    let distributed = t.tuple(&[leaves, marker]);
+    let finite_step = t.union(old, distributed);
+    let retained = t.clash_fold(old, finite_step).unwrap_or(finite_step);
+    assert!(
+        t.is_subtype(&retained, &finite_step),
+        "the scalar union already lies inside the old families"
+    );
+    let covered = t.union(pid, int);
+    let extra_tag = t.atom_lit("covered");
+    let covered_row = t.tuple(&[covered, extra_tag]);
+    let next = t.union(old, covered_row);
+    let next = t.union(next, fresh);
+    let folded = t
+        .clash_fold(old, next)
+        .expect("the two list families recur beside a mixed list");
+    let closure = trees(&mut t, leaves);
+    let expected = t.tuple(&[closure, marker]);
+    assert!(
+        t.is_subtype(&expected, &folded),
+        "another mixed nesting is already covered"
+    );
+    assert!(t.is_subtype(&next, &folded), "the equation covers each input row");
+    let crossed = t.tuple(&[mixed, stable]);
+    assert!(
+        t.is_disjoint(&crossed, &folded),
+        "a disjoint stable row keeps its field"
+    );
+    let tags = t.union(leaves, marker);
+    let participating = t.tuple(&[closure, tags]);
+    let unchanged = t.union(stable_rows, covered_row);
+    let bound = t.union(unchanged, participating);
+    assert!(
+        t.is_subtype(&folded, &bound),
+        "the fold stays within the mixed-tree equation"
+    );
+}
+
+#[test]
+fn an_escape_accumulator_closes_under_both_binary_tailed_pushes() {
+    let mut t = Types::new();
+    let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+    let quote = t.cons(int, empty);
+    let byte_tail = t.cons(int, binary);
+    let push = |t: &mut Types, acc| {
+        let escaped = t.cons(acc, binary);
+        let plain = t.cons(acc, byte_tail);
+        let pushed = t.union(escaped, plain);
+        t.union(quote, pushed)
+    };
+    let reachable = t.recursive(1, |t, x| vec![push(t, x[0])])[0];
+    let ends = t.union(empty, binary);
+    let elements = t.recursive(1, |t, x| {
+        let lists = t.possibly_empty_cons(x[0], ends);
+        vec![t.union(int, lists)]
+    })[0];
+    let lists = t.possibly_empty_cons(elements, ends);
+    let mut acc = quote;
+    for _ in 0..6 {
+        let next = push(&mut t, acc);
+        if t.is_subtype(&next, &acc) {
+            assert!(
+                t.is_subtype(&reachable, &acc),
+                "every reachable accumulator is admitted"
+            );
+            assert!(
+                t.is_subtype(&acc, &lists),
+                "only nested integer lists with these endings are admitted"
+            );
+            return;
+        }
+        let grown = t.union(acc, next);
+        acc = t.clash_fold(acc, grown).unwrap_or(grown);
+        assert!(
+            t.is_subtype(&grown, &acc),
+            "the accumulator contains the previous pushes"
+        );
+    }
+    panic!("the inferred accumulator must hold another legal push");
+}
