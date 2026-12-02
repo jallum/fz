@@ -633,12 +633,12 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
         }
         Innermost::Interpreter => {
             process.pop_handler();
-            process.raised = Some(Raised {
+            process.raised = Some(Box::new(Raised {
                 kind,
                 value: raised,
                 name,
                 reason,
-            });
+            }));
         }
     }
     process.counters.raises_delivered += 1;
@@ -732,12 +732,12 @@ fn uncaught(process_ptr: *mut Process, kind: RaiseKind, raised: Stored, reason: 
                 );
             }
             None => {
-                process.raised = Some(Raised {
+                process.raised = Some(Box::new(Raised {
                     kind,
                     value: raised,
                     name,
                     reason,
-                })
+                }))
             }
         }
         process.counters.raises_delivered += 1;

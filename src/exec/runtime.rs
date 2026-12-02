@@ -48,7 +48,6 @@ use fz_runtime::telemetry::{
 use fz_runtime::timer::TimerId;
 #[cfg(test)]
 use std::cell::RefCell;
-use std::ptr::null_mut;
 #[cfg(test)]
 use std::rc::Rc;
 
@@ -265,7 +264,6 @@ impl<'a, T: Telemetry + ?Sized> Runtime<'a, T> {
         // `runnable`; the scheduler resumes it via `fz_resume` on the next
         // quantum. The registry holds the child before it runs so a
         // cross-task send() during its quantum can find this pid.
-        process.next_frame = null_mut();
         let thunk = mint_entry_thunk(&mut process.heap, self.compiled.entry_thunk_addr, copied);
         process.set_runnable_closure(thunk);
         self.queue_task(process)

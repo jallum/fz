@@ -290,8 +290,6 @@ pub struct Heap {
     /// The schema each module atom was found to name. A module with no
     /// schema is asked again, since one may be registered later.
     pub(crate) module_schemas: RefCell<HashMap<u32, u32>>,
-    /// Count of GC invocations.
-    pub gc_run_count: u64,
     /// Objects in old blocks: those collections kept.
     old_objects: u64,
     /// Intrusive chain of the young off-heap

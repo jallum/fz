@@ -113,7 +113,7 @@ quanta through a self tail call beside a second process.
   boundaries, and `reduction_yields: u64`, the cumulative yields caused by
   reduction-budget exhaustion. The rest of the struct is the other
   per-process telemetry counts: `raises_delivered`, `scheduler_yields`,
-  `interpreter_yields`, `parks`, `dtors_dispatched` and the yield-continuation
+  `parks`, `dtors_dispatched` and the yield-continuation
   margins below.
 - `yield_reasons: u8` — transient reason bits for this quantum's yield report,
   cleared each dispatch/boundary. Runtime code currently raises

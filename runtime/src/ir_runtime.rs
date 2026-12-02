@@ -133,7 +133,6 @@ pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
     let counters = &p.counters;
     let scheduling = [
         ("scheduler_yields", counters.scheduler_yields as i64),
-        ("interpreter_yields", counters.interpreter_yields as i64),
         ("reductions_remaining", i64::from(p.reductions_remaining)),
         ("reductions_per_quantum", i64::from(p.reductions_per_quantum)),
         ("reductions_executed", counters.reductions_executed as i64),

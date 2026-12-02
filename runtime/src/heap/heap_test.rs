@@ -867,7 +867,6 @@ fn gc_with_null_root_recycles_arena() {
     assert_eq!(h.node.alloc_stats().total.allocs, 2);
     let mut root: *mut u8 = null_mut();
     h.collect_tagged(&mut root);
-    assert_eq!(h.gc_run_count, 1);
     assert_eq!(h.old_objects, 0, "no root → nothing copied");
     assert_eq!(h.bytes_used(), 0, "to-space is empty");
     assert!(root.is_null());
