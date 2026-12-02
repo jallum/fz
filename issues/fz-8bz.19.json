@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-8bz.1"
+    "fz-8bz.1",
+    "fz-8bz.17"
   ],
   "blocks": [],
   "created": "2026-12-02T03:09:39Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A verbatim mix new project is a fixture, checked against Mix on CI",
   "type": "task",
-  "updated_at": "2026-12-02T03:09:49Z"
+  "updated_at": "2026-12-02T03:09:50Z"
 }
