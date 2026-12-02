@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:31Z",
+  "description": "",
+  "id": "fz-8bz",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "A mix new project compiles, runs and tests under fz unchanged",
+  "type": "epic",
+  "updated_at": "2026-12-02T03:09:31Z"
+}
