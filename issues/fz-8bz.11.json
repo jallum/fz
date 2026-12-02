@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-8bz.8"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-8bz.20"
+  ],
   "created": "2026-12-02T03:09:36Z",
   "description": "What goes away: fz's own test convention. That is TEST_MACRO_PRELUDE_SOURCE and TEST_MACRO_PRELUDE_NAME (src/compiler2/cli.rs:402-412), the private run-test-root subcommand (:209, :425), the pre-expansion discover_tests, collect_tests and collect_from_macro_call scan (:524 on), and its help text (:228). The scan reads unexpanded syntax, so it cannot see a test that a macro defines, and it silently skips one it does not recognise (fz-8bz.12).\n\nWhat replaces it: `fz2 test \u003cfile\u003e` runs the file through ExUnit (fz-8bz.8), the same runner `fz2 mix test` uses (fz-8bz.18).\n\nMigrate the 5 fixtures and tests that write `test(:`, plus the mentions in .agent/docs/fixtures.md and .agent/docs/pipeline.md.\n\nDone when: no `test(:name)` convention remains in src, fixtures, tests or docs, and `fz2 test` on an ExUnit file prints what `elixir file.exs` prints.",
   "id": "fz-8bz.11",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "fz2 test is ExUnit: the test(:name) item macro and its runner are gone",
   "type": "task",
-  "updated_at": "2026-12-02T03:09:46Z"
+  "updated_at": "2026-12-02T03:09:51Z"
 }

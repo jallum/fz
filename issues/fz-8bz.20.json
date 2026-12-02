@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-8bz.11",
     "fz-8bz.19"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Guides and agent docs describe projects",
   "type": "task",
-  "updated_at": "2026-12-02T03:09:50Z"
+  "updated_at": "2026-12-02T03:09:51Z"
 }
