@@ -39,9 +39,11 @@ described in full in `.agent/docs/fact-engine.md`.
   the client names as its answerer (or none), kept in the order they were
   recorded and never indexed.
 - `groups`: `Groups<J>`, the jobs whose answers conclude together. A group forms
-  when `Scheduler::partners` finds a producer waiting on its reader, from the
+  when `Scheduler::partnership` finds a producer waiting on its reader, from the
   reader, the producer and every job on the wait path (an existing group is one
-  node on that path). It is open from formation and whenever a member is
+  node on that path). The question changes nothing: it adds what it found to a
+  `PartnerJoins`, and `Scheduler::join_partners` puts the union in one group
+  once every question of a pop has been asked. It is open from formation and whenever a member is
   enqueued, and closes when a completion leaves no member queued or waiting,
   reporting the concluded facts its members publish and a job waits on in one
   more dispatch.

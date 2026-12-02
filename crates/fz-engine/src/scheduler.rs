@@ -635,6 +635,16 @@ pub struct Scheduler<P: Publisher, F> {
     groups: RefCell<Groups<P::Run>>,
 }
 
+/// The jobs the partnerships a reader found are to put in one group.
+#[derive(Debug)]
+pub struct PartnerJoins<J>(Vec<J>);
+
+impl<J> Default for PartnerJoins<J> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
 impl<P, F> Default for Scheduler<P, F>
 where
     P: Publisher,
@@ -860,13 +870,15 @@ where
     /// reader's own, or one whose producer waits, through standing waits, on
     /// the reader. Between two members of one group that is `waits_reach`.
     /// Otherwise a wait path from the producer's group to the reader makes the
-    /// two partners, and forms a group of the reader, the producer and every
-    /// job on the path, merged with any group among them.
-    pub fn partners(&self, producer: &P::Run, reader: &P::Run) -> bool {
+    /// two partners; the jobs of that path, the producer and the reader are
+    /// added to `joins`, to be put in one group once every question the
+    /// reader asks together has been answered (`join_partners`). The query
+    /// itself changes nothing, so no answer depends on the one asked before.
+    pub fn partnership(&self, producer: &P::Run, reader: &P::Run, joins: &mut PartnerJoins<P::Run>) -> bool {
         if producer == reader {
             return true;
         }
-        let mut groups = self.groups.borrow_mut();
+        let groups = self.groups.borrow();
         match groups.group_of(producer) {
             Some(group) if Some(group) == groups.group_of(reader) => {
                 return self.deps.waits_reach(producer, reader);
@@ -878,12 +890,19 @@ where
         let Some(path) = groups.wait_path(starts, reader, |job| self.deps.waits_for(job)) else {
             return false;
         };
-        let members = path
-            .into_iter()
-            .chain([producer.clone(), reader.clone()])
-            .collect::<Vec<_>>();
-        groups.join(members);
+        joins.0.extend(path);
+        joins.0.push(producer.clone());
+        joins.0.push(reader.clone());
         true
+    }
+
+    /// Puts every job `partnership` found in one open group, merging each
+    /// group any of them already belongs to. All the questions of one reader
+    /// share the reader, so their joins are one union whatever the order.
+    pub fn join_partners(&self, joins: PartnerJoins<P::Run>) {
+        if !joins.0.is_empty() {
+            self.groups.borrow_mut().join(joins.0);
+        }
     }
 
     /// Whether `key` has concluded for a reader outside every group that
@@ -912,12 +931,13 @@ where
     /// The standing waits of `reader` that do not hold for it. A wake is
     /// deliberately weaker than this question (`dependency_is_concluded`), so
     /// whoever pops a woken job asks this before running it.
-    pub fn unheld_waits<'a>(&'a self, reader: &'a P::Run) -> impl Iterator<Item = &'a FactUse<F>> {
+    pub fn unheld_waits<'a>(&'a self, reader: &'a P::Run, joins: &mut PartnerJoins<P::Run>) -> Vec<&'a FactUse<F>> {
         self.deps
             .waits_for(reader)
             .iter()
-            .filter(move |(wait, answerer)| !self.wait_holds_for(reader, wait, *answerer))
+            .filter(|(wait, answerer)| !self.wait_holds_for(reader, wait, *answerer, joins))
             .map(|(wait, _)| wait)
+            .collect()
     }
 
     /// Whether `wait` holds for `reader`. A `Concluded` wait holds when the
@@ -925,13 +945,19 @@ where
     /// with the reader's own and is read however unfinished, or when the fact
     /// has concluded for the reader (`is_concluded_for`). Any other wait is a
     /// question the wake asked already.
-    fn wait_holds_for(&self, reader: &P::Run, wait: &FactUse<F>, answerer: Answerer<&P::Run>) -> bool {
+    fn wait_holds_for(
+        &self,
+        reader: &P::Run,
+        wait: &FactUse<F>,
+        answerer: Answerer<&P::Run>,
+        joins: &mut PartnerJoins<P::Run>,
+    ) -> bool {
         let FactUse::Concluded(key) = wait else {
             return true;
         };
         match answerer {
             Answerer::External => true,
-            Answerer::Job(producer) if self.partners(producer, reader) => true,
+            Answerer::Job(producer) if self.partnership(producer, reader, joins) => true,
             Answerer::Job(_) | Answerer::Nobody => self.is_concluded_for(reader, key),
         }
     }
@@ -2005,8 +2031,10 @@ where
 
     /// A fact that stopped being concluded no longer satisfies the `Concluded`
     /// waits on it, so a job queued on one would pop only to be parked again.
-    /// Each such job leaves the agenda by the waiter index and stays parked on
-    /// its wait; the fact's next conclusion wakes it.
+    /// Each such job leaves the agenda by the waiter index and is parked right
+    /// here on what the pop would have recorded (`retraction_waits`): the fact's
+    /// next conclusion wakes it, and its edges in the wait graph exist from the
+    /// moment the fact reopens, whichever order the agenda pops in.
     fn retract_queued_readers_of(&mut self, changes: &[FactChange<F>]) {
         for change in changes
             .iter()
@@ -2020,11 +2048,46 @@ where
                 .cloned()
                 .collect::<Vec<_>>();
             for job in queued {
-                if let Some(cause) = self.agenda.remove(&job) {
-                    self.ledger.retracted[cause.reason()] += 1;
-                }
+                let Some(cause) = self.agenda.remove(&job) else {
+                    continue;
+                };
+                self.ledger.retracted[cause.reason()] += 1;
+                let mut joins = PartnerJoins::default();
+                let waits = self.retraction_waits(&job, &mut joins);
+                self.join_partners(joins);
+                self.deps.replace_waits(job, waits);
             }
         }
+    }
+
+    /// The waits a retracted job stands on: its standing waits that no longer
+    /// hold, then the `Concluded` answers its last run read that no longer
+    /// hold for it and that one job publishes. A read of a fact nobody
+    /// publishes is no edge of the wait graph; the pop records it if it still
+    /// matters.
+    fn retraction_waits(&self, job: &P::Run, joins: &mut PartnerJoins<P::Run>) -> StandingWaits<F, P::Run> {
+        let mut waits = self
+            .deps
+            .waits_for(job)
+            .iter()
+            .filter(|(wait, answerer)| !self.wait_holds_for(job, wait, *answerer, joins))
+            .map(|(wait, answerer)| (wait.clone(), answerer.cloned()))
+            .collect::<Vec<_>>();
+        for read in self.reads(job) {
+            let FactUse::Concluded(key) = read else {
+                continue;
+            };
+            let mut publishers = self.facts.publishers(key);
+            let (Some(publisher), None) = (publishers.next(), publishers.next()) else {
+                continue;
+            };
+            let answerer = Answerer::Job(publisher.run().clone());
+            let recorded = waits.iter().any(|(wait, _)| wait == read);
+            if !recorded && !self.wait_holds_for(job, read, answerer.as_ref(), joins) {
+                waits.push((read.clone(), answerer));
+            }
+        }
+        waits.into_iter().collect()
     }
 
     /// Marks every fact this answer claims dirty and carries the resulting

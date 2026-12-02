@@ -505,20 +505,25 @@ outside the cycle that took that for conclusion would read every rung it
 happened to see, and each rung keys work of its own. A **group** names the
 jobs of one climb so that readers outside it hear one answer.
 
-- **Formation.** `Scheduler::partners(producer, reader)` is the partner
-  question `World::answer_use` asks. A job is its own partner. Otherwise the
-  two are partners when the producer waits on the reader through standing
-  waits, and the question then forms a group of the reader, the producer and
-  every job on the wait path between them (`Groups::wait_path`). Within one
+- **Formation.** `Scheduler::partnership(producer, reader, joins)` is the
+  partner question `World::answer_use` asks. A job is its own partner.
+  Otherwise the two are partners when the producer waits on the reader through
+  standing waits, and the question then adds the reader, the producer and
+  every job on the wait path between them (`Groups::wait_path`) to `joins`
+  (a `PartnerJoins`). The question is pure: it changes no group, so every
+  answer of one pop is given against the same group state, whatever order the
+  reads and waits are asked in. A pop asks all of its `Concluded` reads and
+  unheld waits, then `Scheduler::join_partners` puts the union in one group,
+  merging each group any of them already belongs to. Within one
   search, entries into the same foreign group share a reverse member iterator.
   The most recent entry reaches the remaining members first, preserving which
   path forms the group even when the search reenters it. A group that
   already holds a job of the path counts as one node, however far along the
-  path it sits: a wait on any member reaches every member. Joining merges every
-  group a joiner already belongs to. Membership is by run identity, so every
+  path it sits: a wait on any member reaches every member. Membership is by run identity, so every
   answer a job owns belongs to its group. Partner detection is asked through a
-  shared reference, so the groups sit behind a `RefCell` in the scheduler.
-- **Inside a group, nothing changes.** Between two members `partners` is
+  shared reference, and joining takes one too, so the groups sit behind a
+  `RefCell` in the scheduler.
+- **Inside a group, nothing changes.** Between two members `partnership` is
   `waits_reach` (the producer reaches the reader through waits), and a fact
   that is not a partner's is concluded for a member when it is locally
   settled. Reading every in-group answer as a partner would key a fresh
@@ -1093,7 +1098,12 @@ the agenda when the fact stops being concluded: when `dirty_claims` flips a
 fact from concluded to not, every queued job in the waiter index under
 `Concluded(fact)` is removed (`Agenda::remove`; no scan). The job stays parked
 on its wait, and the fact's next conclusion wakes it, a member of the
-producer's group included. The work ledger counts the removal as `retracted`:
+producer's group included. It is parked at that moment, not when it would have
+popped (`Scheduler::retraction_waits`): on its standing waits that no longer
+hold, then on the `Concluded` answers its last run read that no longer hold for
+it and that one job publishes. Its edges in the wait graph therefore exist from
+the moment the fact reopens, so whether a reader finds a partner does not
+depend on which queued job pops first. The work ledger counts the removal as `retracted`:
 `started = ran + reparked + retracted` once the agenda is drained.
 
 **Deadness is decided once, at the drain.** A wait is dead when its answerer is
@@ -1126,7 +1136,7 @@ name what each waits on.
 A callee's `RuntimeDemandInputs` is its answer: how much of each argument it
 needs. `World::answer_use` says how a run may use it, as an `AnswerUse`. A
 partner's answer, one whose producer is already waiting on this run
-(`Scheduler::partners`), is read `Current`, however unfinished: the two are one
+(`Scheduler::partnership`), is read `Current`, however unfinished: the two are one
 fixpoint (`AnswerUse::Partner`). Any other answer is read only once it has
 concluded for this reader (`Scheduler::is_concluded_for`; `AnswerUse::Concluded`; see *Groups*), and until then the run waits for it
 (`AnswerUse::Wait`) and the callee is unanswered. `DeriveInputDemand` asks the
@@ -1746,7 +1756,8 @@ reason in a `WorkLedger`, read as `ledger.<count>[reason]`:
   `ParkCause` (`Gate`, `Read`, `StandingWait`) instead of by the reason that
   queued the job; `parked.total() = reparked.total()`.
 - `retracted` (`Scheduler::dirty_claims`): a queued job was taken off the agenda
-  because a `Concluded` wait it was queued on stopped holding.
+  because a `Concluded` wait it was queued on stopped holding; it is parked at
+  once on the waits its pop would record.
 
 Each agenda entry carries its `StartCause` (`Requested(reason)` or
 `Woken(fact_use)`) from the request that placed it until the job is popped;
