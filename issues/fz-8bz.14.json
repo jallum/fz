@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:37Z",
+  "description": "Goal: the template's mix.exs, unchanged, is compiled. The `fz2 mix` driver calls Foo.MixProject.project/0 and application/0 through the compiler and reads the keyword lists back.\n\nEvidence (develop c18d0dbf): `use Mix.Project` fails (fz-8bz.2). `Mix` and `Mix.Project` do not exist. Everything else in the template's mix.exs (keyword lists, a defp, comments inside a list) already compiles.\n\nShape: Mix.Project is runtime-library source. The driver reads the config through an ordinary root, the same submit_code/submit_root front door the CLI uses (submit_root_from_text, src/compiler2/cli.rs:865).\n\nKeys: fz honours :app, :version, :elixirc_paths (default [\"lib\"]) and :test_paths (default [\"test\"]). A non-empty :deps is a loud error until dependencies are an epic of their own. `:elixir` (a requirement, \"~\u003e 1.19\") is checked against the Elixir version fz matches (CI pins 1.19.5). For :start_permanent and application/0's :extra_applications (the template has [:logger]), say what fz does with them and document it. Do not ignore them silently.\n\nDone when: the template's mix.exs reads back as its keyword lists. Each key's handling is tested and documented in the projects guide (fz-8bz.20).",
+  "id": "fz-8bz.14",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "mix.exs evaluates: Mix.Project and Mix.env/0 exist, and the driver reads project/0",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:37Z"
+}
