@@ -1,0 +1,55 @@
+#---
+# purpose: "a put of a present or an absent key onto a literal map, and an update of a literal struct, make a new value and leave the literal as it was written"
+# oracle: self
+# oracle.stamp: 45b6303a675aae8d
+#---
+defmodule Point do
+  defstruct x: 1, y: 2
+end
+
+defmodule Main do
+  def atoms(), do: %{a: 1, b: 2, c: 3}
+  def words(), do: %{"one" => 1, "two" => 2}
+  def numbers(), do: %{1 => :one, 3 => :three}
+  def origin(), do: %Point{}
+
+  def got() do
+    receive do
+      x -> x
+    end
+  end
+
+  def show(map), do: IO.inspect(Enum.sort(Map.to_list(map)))
+
+  def put_twice(make, present, absent) do
+    show(Map.put(make.(), present, :replaced))
+    show(Map.put(make.(), absent, :added))
+    show(make.())
+  end
+
+  def main() do
+    send(self(), :b)
+    send(self(), :d)
+    put_twice(&atoms/0, got(), got())
+
+    send(self(), "two")
+    send(self(), "three")
+    put_twice(&words/0, got(), got())
+
+    send(self(), 3)
+    send(self(), 2)
+    put_twice(&numbers/0, got(), got())
+
+    send(self(), 7)
+    point = origin()
+    moved = %{point | x: got()}
+    IO.inspect(moved)
+    IO.inspect(origin())
+
+    grown = Map.put(atoms(), :a, words())
+    show(grown)
+    show(atoms())
+  end
+end
+
+Main.main()

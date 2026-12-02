@@ -1055,13 +1055,30 @@ deduplication. An unpublished destination header records capacity and filled
 count, so each input entry writes its next slot directly. Freeze normalizes
 and compacts that same allocation, then clears construction state. A published
 map cannot be reopened for mutation. A put finds its slot with the one
-ordered search (`Heap::find_or_place`); a delete and a lookup find theirs with
-`Heap::find`. One writer (`Heap::write_flat_map`) makes every flat map that
-comes from another: it takes the source and an `Edit`, which inserts an entry
-at a slot, replaces the entry there, leaves it out, or changes nothing. The
-entries kept are copied as their stored words and kind bytes, none decoded:
-each was shared when it was first stored, so only a new entry is published.
-An edit that keeps the count copies the map whole and stores the one entry.
+ordered search (`Heap::find_or_place`, whose body is `Heap::flat_slot` in
+`runtime/src/heap/map_boundary.rs`); a delete and a lookup find theirs with
+`Heap::find`. The search has two fronts before the term comparator: an integer
+or atom key is looked for by its word and kind, and an inline binary of whole
+bytes is ordered against inline binaries by its words read big-endian, then by
+length. Any other key, or a binary beside a view or a bit string, is ordered by
+`TermComparator` (`Heap::find_or_place_stored`). One writer
+(`Heap::write_flat_map`) makes every flat map that comes from another: it takes
+the source and an `Edit`, which inserts a `StoredEntry` at a slot, replaces the
+value of the entry there, leaves an entry out, or changes nothing. The entries
+kept are copied as their stored words and kind bytes, none decoded: each was
+shared when it was first stored, so only the new key and value are published
+(`Heap::publish_stored`). A replace copies the map whole and stores the one
+value and its kind. An insert writes the kind bytes shifted by one from the
+slot on, then the keys and the values in three runs of words around the new
+key and value.
+
+`fz_map_put` receives the key and the value as stored words and kinds and
+hands them to `Heap::flat_put_stored`, which builds the `StoredEntry` without
+decoding either into a value. It takes a flat map with any key and value kind
+but a float, and leaves a trie, a struct, a float and a map already holding
+`MAP_FLAT_MAX` entries to `Heap::map_put_slot`, which uses the same search and
+the same writer. The result is always a new map, so a put onto a read-only
+literal copies it.
 `Heap::write_flat_map` is `#[inline(always)]` and lives in
 `runtime/src/heap/map_boundary.rs`, the one machine-code boundary of the map
 heap: it compiles into each caller (`map_put_slot` and the other map

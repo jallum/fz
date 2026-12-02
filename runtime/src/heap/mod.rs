@@ -77,6 +77,8 @@ mod gift;
 mod grow_only;
 mod imp;
 mod map_boundary;
+#[cfg(test)]
+mod map_boundary_test;
 mod map_entries;
 mod map_from_pairs;
 mod map_trie;
