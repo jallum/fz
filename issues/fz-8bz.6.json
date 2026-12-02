@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:34Z",
+  "description": "Evidence (develop c18d0dbf): there is no `Code` module (\"module `Code` is not defined\"). fz-mue.141 (Code.eval_quoted, open) adds the same module: whichever lands first creates lib/code.fz and the other extends it. @doc, @moduledoc and @typedoc are parsed as value attributes (src/compiler2/quoted_surface.rs:393, :864).\n\ndoctest reads a module's docs at expansion time through Code.fetch_docs/1. The docs must therefore be readable from the definition-time evaluator once the documented module is defined.\n\nDone when: Code.fetch_docs/1 returns the {:docs_v1, ...} shape Elixir returns for the parts doctest reads (moduledoc, and each function's doc and arity), at run time and at definition time, proven by oracle fixtures. Any part not yet returned is documented in the guide as missing.",
+  "id": "fz-8bz.6",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "Code.fetch_docs/1 returns a module's @moduledoc and @doc, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:34Z"
+}
