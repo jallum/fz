@@ -975,11 +975,11 @@ impl Heap {
                 self.alloc_trie(&entries)
             }
             Err(slot) => heap_object_word(
-                self.write_flat_map(addr, Edit::insert(slot, key, value)),
+                self.write_flat_map(addr, Edit::insert(slot, stored_entry_of(key, value))),
                 ValueKind::MAP,
             ),
             Ok(slot) => heap_object_word(
-                self.write_flat_map(addr, Edit::replace(slot, key, value)),
+                self.write_flat_map(addr, Edit::replace(slot, stored_entry_of(key, value))),
                 ValueKind::MAP,
             ),
         }
@@ -994,10 +994,15 @@ impl Heap {
     /// goes: one ordered search, which a put needs either way.
     pub(super) fn find_or_place(&self, addr: *const u8, key: AnyValue) -> Result<usize, usize> {
         let count = unsafe { map_count(addr) };
+        unsafe { self.flat_slot(addr as *const u64, count, key.raw(), u64::from(key.kind().tag())) }
+    }
+
+    /// The ordered search of `find_or_place`, by the term comparator.
+    pub(super) fn find_or_place_stored(&self, addr: *const u8, word: u64, kind: ValueKind) -> Result<usize, usize> {
+        let count = unsafe { map_count(addr) };
         let schemas = self.schemas.borrow();
         let comparator = TermComparator::new(&self.node, &schemas);
         let (keys, kinds) = unsafe { (map_keys_ptr(addr, count), map_tag_ptr(addr)) };
-        let (word, kind) = (key.raw(), key.kind());
         let (mut low, mut high) = (0, count);
         while low < high {
             let middle = low + (high - low) / 2;
@@ -1944,6 +1949,16 @@ impl Heap {
 impl Drop for Heap {
     fn drop(&mut self) {
         self.release_all();
+    }
+}
+
+/// The entry `key` and `value` are stored as.
+pub(super) fn stored_entry_of(key: AnyValue, value: AnyValue) -> StoredEntry {
+    assert_ne!(key.kind(), ValueKind::NULL, "unpublished map key");
+    StoredEntry {
+        tag: map_pack_tag(key.kind(), value.kind()),
+        key: key.raw(),
+        value: value.raw(),
     }
 }
 

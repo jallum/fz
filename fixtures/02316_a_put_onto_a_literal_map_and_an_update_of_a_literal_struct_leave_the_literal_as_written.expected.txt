@@ -1,0 +1,13 @@
+[a: 1, b: :replaced, c: 3]
+[a: 1, b: 2, c: 3, d: :added]
+[a: 1, b: 2, c: 3]
+[{"one", 1}, {"two", :replaced}]
+[{"one", 1}, {"three", :added}, {"two", 2}]
+[{"one", 1}, {"two", 2}]
+[{1, :one}, {3, :replaced}]
+[{1, :one}, {2, :added}, {3, :three}]
+[{1, :one}, {3, :three}]
+%Point{x: 7, y: 2}
+%Point{x: 1, y: 2}
+[a: %{"one" => 1, "two" => 2}, b: 2, c: 3]
+[a: 1, b: 2, c: 3]

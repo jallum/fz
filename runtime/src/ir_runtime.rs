@@ -2187,19 +2187,22 @@ pub extern "C" fn fz_map_put(
     value_word: u64,
     value_kind: u64,
 ) -> u64 {
+    let key = Stored {
+        word: key_word,
+        kind: key_kind,
+    };
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    };
+    if let Some(word) = unsafe { &mut *process }.heap.flat_put_stored(map_ref_word, key, value) {
+        return word;
+    }
     map_put_slot_value(
         process,
         map_ref_word,
-        Stored {
-            word: key_word,
-            kind: key_kind,
-        }
-        .value("fz_map_put key"),
-        Stored {
-            word: value_word,
-            kind: value_kind,
-        }
-        .value("fz_map_put value"),
+        key.value("fz_map_put key"),
+        value.value("fz_map_put value"),
     )
 }
 
