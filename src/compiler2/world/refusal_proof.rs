@@ -65,6 +65,12 @@ impl World {
                 diagnostics: Vec::new(),
             };
             for target in &summary.targets {
+                // A target chosen by narrowing the argument stays an
+                // alternative: the site is never doomed through it and no
+                // refusal flows along it.
+                if target.narrowed {
+                    continue;
+                }
                 let refusal = match target.callee {
                     SelectedCallee::Function(f) | SelectedCallee::ProviderBoundary(f) => {
                         rejected.get(&(&key.activation, key.callsite, f))

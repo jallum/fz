@@ -1,0 +1,28 @@
+#---
+# purpose: "a receiver known only as an integer or an atom compiles when every impl faults on its own kind, and the call raises BadMapError when it runs"
+# oracle: self
+# oracle.stamp: 5c3e1a817a00960a
+#---
+defprotocol Sz do
+  def size(value)
+end
+
+defimpl Sz, for: Integer do
+  def size(i), do: map_size(i)
+end
+
+defimpl Sz, for: Atom do
+  def size(a), do: map_size(a)
+end
+
+defmodule Main do
+  def main() do
+    try do
+      IO.inspect(Sz.size(Enum.at([1, :a], 0)))
+    rescue
+      e -> IO.inspect({e.__struct__, Exception.message(e)})
+    end
+  end
+end
+
+Main.main()

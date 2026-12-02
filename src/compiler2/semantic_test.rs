@@ -232,6 +232,7 @@ fn a_provider_boundary_is_never_the_one_owned_target() {
     let activation = ActivationKey::from_inputs(RootId::for_test(0), function, &[int], world.types_mut());
     let target = |callee| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee,
         surface_inputs: vec![int],
         activation: Some(activation.clone()),
@@ -620,6 +621,7 @@ mod tests {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(callee),
                 surface_inputs: vec![int],
                 activation: Some(activation.clone()),
@@ -634,6 +636,7 @@ mod tests {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(callee),
                 surface_inputs: vec![any],
                 activation: Some(activation),
@@ -681,6 +684,7 @@ mod tests {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(callee),
                 surface_inputs: vec![int],
                 activation: Some(callee_activation.clone()),
@@ -695,6 +699,7 @@ mod tests {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(callee),
                 surface_inputs: vec![int],
                 activation: Some(callee_activation),
@@ -757,6 +762,7 @@ mod tests {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(callee),
                 surface_inputs: vec![input],
                 activation: Some(activation),
@@ -821,6 +827,7 @@ mod tests {
             targets: vec![
                 CallTargetSummary {
                     selector: None,
+                    narrowed: false,
                     callee: SelectedCallee::Function(callee),
                     surface_inputs: vec![int],
                     activation: Some(int_activation.clone()),
@@ -831,6 +838,7 @@ mod tests {
                 },
                 CallTargetSummary {
                     selector: None,
+                    narrowed: false,
                     callee: SelectedCallee::Function(callee),
                     surface_inputs: vec![float],
                     activation: Some(float_activation.clone()),
@@ -894,6 +902,7 @@ mod tests {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(callee),
                 surface_inputs: vec![ty],
                 activation: Some(callee_activation.clone()),

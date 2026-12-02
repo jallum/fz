@@ -1099,6 +1099,7 @@ impl SupersessionFixture {
     fn naming(&self, target: &ActivationKey) -> CallSiteResolution<CallSiteSummary> {
         CallSiteResolution::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
+                narrowed: false,
                 callee: crate::compiler2::semantic::SelectedCallee::Function(target.function),
                 selector: None,
                 surface_inputs: Vec::new(),
@@ -1867,4 +1868,163 @@ fn joining_path_results_without_a_value_keeps_the_most_open_reason() {
             );
         }
     }
+}
+
+/// `Sz.size` over two impls whose bodies fault on every value of their own
+/// type, so what a call of it does is decided by what it is sent. The wide
+/// receiver is `integer | atom`, known to the compiler only as the union.
+const FAULTING_IMPLS: &str = r#"
+defprotocol Sz do
+  def size(value)
+end
+
+defimpl Sz, for: Integer do
+  def size(i), do: map_size(i)
+end
+
+defimpl Sz, for: Atom do
+  def size(a), do: map_size(a)
+end
+"#;
+
+/// `Sz.size` over two impls that answer, called once with a known integer
+/// and once with a value that is an integer or an atom.
+const ANSWERING_IMPLS: &str = r#"
+defprotocol Sz do
+  def size(value)
+end
+
+defimpl Sz, for: Integer do
+  def size(i), do: i
+end
+
+defimpl Sz, for: Atom do
+  def size(_), do: 0
+end
+
+def main(), do: {Sz.size(1), Sz.size(Enum.at([1, :a], 0))}
+"#;
+
+/// The `narrowed` bit of every target of every published call named `callee`
+/// whose receiver is `receiver`, as the public trace shows them.
+fn narrowed_bits(source: &str, callee: &str, receiver: &str) -> Vec<bool> {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(source);
+    trace
+        .events_named(&["fz", "compiler2", "callsite", "defined"])
+        .iter()
+        .filter_map(|event| event.semantic["targets"].as_array())
+        .flatten()
+        .filter(|target| target["callee"]["name"] == callee && target["inputs"][0] == receiver)
+        .map(|target| {
+            target["narrowed"]
+                .as_bool()
+                .expect("a target says whether it was narrowed")
+        })
+        .collect()
+}
+
+/// A protocol call whose receiver is wider than an impl's type reaches that
+/// impl only if the value turns out to be of its kind: the impl was chosen
+/// by narrowing the argument.
+#[test]
+fn an_impl_chosen_by_narrowing_a_wider_receiver_is_marked_narrowed() {
+    let bits = narrowed_bits(ANSWERING_IMPLS, "size", "int");
+    assert!(
+        bits.contains(&true),
+        "`int` is narrower than the `int | atom` the second call sends: {bits:?}"
+    );
+}
+
+/// A target whose input is exactly what was sent was not chosen by narrowing
+/// anything.
+#[test]
+fn a_target_whose_input_is_what_was_sent_is_not_narrowed() {
+    let bits = narrowed_bits(ANSWERING_IMPLS, "size", "int");
+    assert!(
+        bits.contains(&false),
+        "`Sz.size(1)` sends `int` to the impl for `int`: {bits:?}"
+    );
+}
+
+/// Two observations of one target say it was narrowed only if each did: one
+/// observation that sent exactly the target's input keeps it a real edge.
+#[test]
+fn two_observations_of_a_target_are_narrowed_only_when_both_are() {
+    let mut world = World::new();
+    let int = world.types_mut().int();
+    let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 1);
+    let target = |narrowed| CallTargetSummary {
+        selector: None,
+        narrowed,
+        callee: SelectedCallee::Function(callee),
+        surface_inputs: vec![int],
+        activation: None,
+        activation_inputs: None,
+        extern_params: None,
+        extern_projects: None,
+        return_ty: None,
+    };
+    for (first, second, merged) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        let mut current = vec![target(first)];
+        merge_call_targets(&mut world, &mut current, vec![target(second)]).expect("targets merge");
+        assert_eq!(current.len(), 1, "one target observed twice stays one target");
+        assert_eq!(current[0].narrowed, merged, "first {first}, second {second}");
+    }
+}
+
+/// Every impl faults on its own kind, and the receiver is only known to be
+/// one kind or the other: the call faults whichever way the value turns out,
+/// but each impl is reached only if the value is of its kind, so no impl is
+/// proof by itself. The program compiles, and the fault is the run's to
+/// raise.
+#[test]
+fn a_call_whose_only_faulting_targets_were_chosen_by_narrowing_is_not_doomed() {
+    let source = format!("{FAULTING_IMPLS}\ndef main(), do: Sz.size(Enum.at([1, :a], 0))\n");
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(&source);
+    assert!(
+        matches!(trace.outcome, DriveOutcome::Resolved),
+        "narrowed targets that fault do not refuse the program"
+    );
+}
+
+/// The same impls called with a value known to be an integer: the one target
+/// takes exactly what was sent, so its fault is a fault of the call.
+#[test]
+fn a_call_whose_faulting_target_takes_exactly_what_was_sent_is_still_doomed() {
+    let source = format!("{FAULTING_IMPLS}\ndef main(), do: Sz.size(1)\n");
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(&source);
+    assert!(
+        matches!(trace.outcome, DriveOutcome::Fatal { .. }),
+        "an un-narrowed faulting target dooms its call"
+    );
+}
+
+/// A closure call sends its arguments to the closure's own activation, so the
+/// closure takes exactly what was sent: only a protocol dispatch chooses a
+/// target by narrowing.
+#[test]
+fn a_closure_takes_exactly_what_was_sent_so_it_is_never_narrowed() {
+    let source = "def main() do\n  f = fn x -> x end\n  g = if System.argv() == [], do: f, else: fn y -> y end\n  g.(Enum.at([1, 2.5], 0))\nend\n";
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(source);
+    let closure_targets: Vec<_> = trace
+        .events_named(&["fz", "compiler2", "callsite", "defined"])
+        .iter()
+        .filter_map(|event| event.semantic["targets"].as_array())
+        .flatten()
+        .filter(|target| {
+            target["callee"]["name"]
+                .as_str()
+                .is_some_and(|name| name.contains("#lambda"))
+        })
+        .collect();
+    assert!(!closure_targets.is_empty(), "the program calls a closure");
+    assert!(
+        closure_targets.iter().all(|target| target["narrowed"] == false),
+        "{closure_targets:?}"
+    );
 }

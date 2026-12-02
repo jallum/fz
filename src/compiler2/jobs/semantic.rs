@@ -2939,6 +2939,7 @@ fn prepare_keyed_call(
         CallSiteResolution::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(function),
                 surface_inputs: input_types.clone(),
                 activation: Some(activation.clone()),
@@ -3168,14 +3169,17 @@ fn resolve_protocol_call(
             prepare_function_call(world, call.uses, caller, selected.function, &refined_inputs);
         let target_return = refine_call_return(world, observed_return, contract_return_ty);
         call_return = join_call_return(world, call_return, target_return);
-        targets.push(call_target_summary(
-            world,
-            SelectedCallee::Function(selected.function),
-            refined_inputs.clone(),
-            Some(activation.clone()),
-            Some(refined_inputs.clone()),
-            target_return.evidence(),
-        ));
+        targets.push(CallTargetSummary {
+            narrowed: narrows_an_argument(world.types(), &input_types, &refined_inputs),
+            ..call_target_summary(
+                world,
+                SelectedCallee::Function(selected.function),
+                refined_inputs.clone(),
+                Some(activation.clone()),
+                Some(refined_inputs.clone()),
+                target_return.evidence(),
+            )
+        });
         activations.push(ActivationContribution::new(activation, refined_inputs.clone()));
     }
     let return_ty = call_return.evidence();
@@ -3998,6 +4002,7 @@ fn merge_call_targets(
                 observed_target.activation_inputs.as_deref(),
             );
             current_target.return_ty = join_evidence(world, current_target.return_ty, observed_target.return_ty);
+            current_target.narrowed &= observed_target.narrowed;
             continue;
         }
         current.push(observed_target);
@@ -4041,6 +4046,15 @@ fn merge_optional_summary_input_vec(world: &mut World, current: &mut Option<Vec<
     }
 }
 
+/// Whether a target's input is strictly narrower than an argument the caller
+/// sent: the target was chosen by narrowing that argument, so nothing says the
+/// value ever reaches it.
+fn narrows_an_argument(types: &Types, sent: &[Ty], input: &[Ty]) -> bool {
+    sent.iter()
+        .zip(input)
+        .any(|(sent, input)| types.is_subtype(input, sent) && !types.is_subtype(sent, input))
+}
+
 fn refine_protocol_target_inputs(world: &mut World, input_types: &[Ty], receiver_ty: Ty, target_ty: Ty) -> Vec<Ty> {
     let mut refined = input_types.to_vec();
     if let Some(receiver) = refined.first_mut() {
@@ -4067,6 +4081,7 @@ fn call_target_summary(
     };
     CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee,
         surface_inputs,
         activation,
