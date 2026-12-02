@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:37Z",
+  "description": "Evidence (develop c18d0dbf):\n  test \"s\" do\n    1\n  end\n`fz2 test t.exs` prints \"Running 0 tests... 0 tests, 0 failures\" and succeeds. discover_tests (src/compiler2/cli.rs:524) recognises only an atom first argument and skips anything else without a word.\n\nfz-8bz.11 deletes this scanner. If fz-8bz.11 lands first, close this ticket with it and cite the deletion. Until then, a test-shaped call it cannot run is a spanned error.",
+  "id": "fz-8bz.12",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "fz2 test reports a test it cannot run instead of skipping it",
+  "type": "bug",
+  "updated_at": "2026-12-02T03:09:37Z"
+}
