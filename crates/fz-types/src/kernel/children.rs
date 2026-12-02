@@ -5,7 +5,7 @@
 //! closure captures. Every walk over interned types asks this module for them,
 //! so no walker restates which positions a descriptor has.
 
-use super::conj::Signs;
+use super::conj::{Conj, Signs};
 use super::descr::Descr;
 use super::sigs::ArrowSig;
 use super::{CallableValueKind, MapKey, Ty, is_struct_module_key};
@@ -95,6 +95,16 @@ impl Descr {
         self.map_children_of(Signs::Positive, f);
     }
 
+    /// Drop every subtracted signature that `other` does not subtract in the
+    /// same clause. `other` has this descriptor's clauses, one for one.
+    pub(super) fn keep_negatives_shared_with(&mut self, other: &Descr) {
+        keep_shared_negatives(&mut self.tuples, &other.tuples);
+        keep_shared_negatives(&mut self.lists, &other.lists);
+        keep_shared_negatives(&mut self.resources, &other.resources);
+        keep_shared_negatives(&mut self.maps, &other.maps);
+        keep_shared_negatives(&mut self.funcs, &other.funcs);
+    }
+
     fn map_children_of(&mut self, signs: Signs, f: &mut impl FnMut(Ty, ChildRole) -> Ty) {
         for sig in self.tuples.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             sig.elems.iter_mut().for_each(|ty| *ty = f(*ty, ChildRole::Value));
@@ -136,6 +146,13 @@ impl Descr {
                 lit.captures.iter_mut().for_each(|ty| *ty = f(*ty, role));
             }
         }
+    }
+}
+
+fn keep_shared_negatives<T: PartialEq>(clauses: &mut [Conj<T>], others: &[Conj<T>]) {
+    assert_eq!(clauses.len(), others.len(), "the two descriptors have the same clauses");
+    for (clause, other) in clauses.iter_mut().zip(others) {
+        clause.neg.retain(|sig| other.neg.contains(sig));
     }
 }
 
