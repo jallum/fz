@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:37Z",
+  "description": "Evidence (develop c18d0dbf): two diagnostics point at `\u003cgenerated\u003e`, not at user source.\n- \"module `Module` is not defined\" for `Module.register_attribute(__MODULE__, :tests, accumulate: true)` in a module body. The caller is a line of user source.\n- \"function `main/0` is not defined\" for a file that defines only modules, such as `defmodule A do def f, do: 1 end`, or a test file. It names main/0, while the entry is __entry__ (source_publish.rs:2126). It points at no source. Under a project, a file with no entry is normal, so this diagnostic also has to change meaning: which file or command lacks an entry.\n\nDone when: both diagnostics carry the span of the source that caused them, the missing-entry message names what the command expected, and a test asserts the spans through telemetry (fz.diag.error).",
+  "id": "fz-8bz.13",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 3,
+  "status": "open",
+  "title": "An error found in generated code points at the source that caused it",
+  "type": "bug",
+  "updated_at": "2026-12-02T03:09:37Z"
+}
