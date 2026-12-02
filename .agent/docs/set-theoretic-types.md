@@ -56,7 +56,7 @@ atoms      finite-or-cofinite set of atom names   (:ok, :error, nil, true, …)
 opaques    finite-or-cofinite set of opaque-type names   (nominal)
 vars       finite-or-cofinite set of type-variable ids
 tuples     DNF of tuple shapes (nested type per element)
-lists      DNF of list shapes  (empty flag; non-empty part: elem type + terminator type)
+lists      DNF of list shapes  (empty flag; non-empty part: head, elements, terminator, optional exact tail)
 resources  DNF of resource shapes (nested payload type)
 funcs      DNF of arrow shapes (arg types + ret type, optional closure lit)
 maps       DNF of map shapes   (nested value types)
@@ -212,14 +212,22 @@ change. An intersection built during the fold, an unsettled solver slot, or a
 cluster still being normalized takes the direct construction path. Each proof
 tests the difference for emptiness under its own recursive assumptions.
 
+A constructed list cell built by `Types::cons_cell(head, tail)` stores the
+interned tail. For a frame built from two such cells, popping twice retrieves
+the original suffix. Narrowing a union of frames by tag preserves the matching
+payload. Recursive widening follows head and tail separately. When a growing
+position reopens, nested members reached only through a field retain their
+own equations. A positive exact prefix can be summarized by
+`Types::forget_list_heads`.
+
 Then, still before the sort, the LIST NORMAL FORM (`emptiness::list_denotation`,
-`crates/fz-types/src/kernel/axis.rs`). A `ListSig` denotes `[]` (when `empty`) together with every
+`crates/fz-types/src/kernel/axis.rs`). A summary `ListSig` denotes `[]` (when `empty`) together with every
 non-empty list whose first cell lies in `head`, whose cells all lie in `elem` and
-that ends in `last` (a `ConsSig { head, elem, last }`, `head ⊆ elem`), so a list clause
+that ends in `last` (`tail == None` and `head ⊆ elem`), so a list clause
 says exactly two things: does it hold `[]`, and which non-empty lists does it
 keep. A list type carries its terminator, as in Elixir's `descr.ex`: a proper
 list ends in `[]`, so `list(T)` is `[] ∨ non_empty_list(T, [])`, and `[1 | 2]`
-ends in `2`. `Types::cons(h, t)` is the type of `[h | t]`: always non-empty,
+ends in `2`. `Types::cons(h, t)` summarizes `[h | t]`: always non-empty,
 improper when `t` may be a non-list. A list whose first cell is the whole of `elem`
 (`head == elem`, the same `Ty`) is the homogeneous list and has the id and
 canonical form it has without a head; `[1, :a]` is the only shape that keeps its
@@ -227,7 +235,7 @@ head apart. Clauses that differ only in
 `head` merge into one clause over the union of the heads. `Types::forget_list_heads`
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
-remove first cells the type holds. For one signature over
+remove first cells the type holds. For one summary signature over
 `E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
 arity two: each subtracted signature is a rectangle (its head set, its tail set),

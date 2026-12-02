@@ -267,6 +267,26 @@ impl<'a> TyCanon<'a> {
         if c.pos.is_empty() && c.neg.is_empty() {
             return "list".to_string();
         }
+        if c.has_exact_tail() {
+            return self.conj_text(
+                cx,
+                c,
+                |this, cx, sig| {
+                    if let Some(cons) = sig.cons
+                        && let Some(tail) = cons.tail
+                    {
+                        let cell = format!("cons({}, {})", this.body(cx, cons.head), this.body(cx, tail));
+                        return if sig.empty {
+                            format!("empty_list() | {cell}")
+                        } else {
+                            cell
+                        };
+                    }
+                    this.list_clause(cx, &Conj::pos_of(sig.clone()))
+                },
+                "list",
+            );
+        }
         let Some(denotation) = emptiness::list_denotation(cx, c) else {
             return "none".to_string();
         };

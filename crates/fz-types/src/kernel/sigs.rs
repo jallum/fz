@@ -5,6 +5,7 @@ use crate::ClosureTarget;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 
+use super::conj::Conj;
 use super::{CallableValueKind, MapKey, Sigma, Ty, Types};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -39,6 +40,7 @@ pub(crate) struct ListSig {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct ConsSig {
+    pub tail: Option<Ty>,
     pub head: Ty,
     pub elem: Ty,
     pub last: Ty,
@@ -53,7 +55,18 @@ pub(crate) struct ResourceSig {
 impl ConsSig {
     /// A list whose first cell is no narrower than its cells.
     pub(super) fn homogeneous(elem: Ty, last: Ty) -> Self {
-        Self { head: elem, elem, last }
+        Self {
+            tail: None,
+            head: elem,
+            elem,
+            last,
+        }
+    }
+}
+
+impl Conj<ListSig> {
+    pub(super) fn has_exact_tail(&self) -> bool {
+        self.sigs().any(|sig| sig.cons.is_some_and(|c| c.tail.is_some()))
     }
 }
 
@@ -82,14 +95,24 @@ impl ListSig {
     pub(super) fn possibly_empty_headed(head: Ty, elem: Ty, last: Ty) -> Self {
         Self {
             empty: true,
-            cons: Some(ConsSig { head, elem, last }),
+            cons: Some(ConsSig {
+                tail: None,
+                head,
+                elem,
+                last,
+            }),
         }
     }
 
     pub(super) fn non_empty_headed(head: Ty, elem: Ty, last: Ty) -> Self {
         Self {
             empty: false,
-            cons: Some(ConsSig { head, elem, last }),
+            cons: Some(ConsSig {
+                tail: None,
+                head,
+                elem,
+                last,
+            }),
         }
     }
 
@@ -356,8 +379,26 @@ pub(crate) trait MergeSig: Clone + PartialEq {
 
 impl MergeSig for ListSig {
     fn intersect_pos(types: &mut Types, a: &Self, b: &Self) -> PosMeet<Self> {
+        let empty = a.empty && b.empty;
         let cons = match (a.cons, b.cons) {
             (Some(a), Some(b)) => {
+                if a.tail.is_some() || b.tail.is_some() {
+                    let head = types.intersect(a.head, b.head);
+                    let left = types.cons_tail(a);
+                    let right = types.cons_tail(b);
+                    let tail = types.intersect(left, right);
+                    if types.is_empty(&head) || types.is_empty(&tail) {
+                        return if empty {
+                            PosMeet::Merged(ListSig::empty())
+                        } else {
+                            PosMeet::Empty
+                        };
+                    }
+                    return PosMeet::Merged(ListSig {
+                        empty,
+                        cons: Some(types.cell_sig(head, tail)),
+                    });
+                }
                 let elem = types.intersect(a.elem, b.elem);
                 let head = if a.head == a.elem && b.head == b.elem {
                     elem
@@ -368,6 +409,7 @@ impl MergeSig for ListSig {
                 let last = types.intersect(a.last, b.last);
                 let last = types.terminator(last);
                 (!types.is_empty(&head) && !types.is_empty(&elem) && !types.is_empty(&last)).then_some(ConsSig {
+                    tail: None,
                     head,
                     elem,
                     last,
@@ -375,7 +417,6 @@ impl MergeSig for ListSig {
             }
             _ => None,
         };
-        let empty = a.empty && b.empty;
         // A non-empty list needs a head in the element intersection and a
         // terminator in the terminator intersection; with neither left and
         // `[]` excluded, the merged sig denotes `∅`.
