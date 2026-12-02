@@ -17,7 +17,6 @@ use fz_runtime::failure::{
 };
 use fz_runtime::ir_runtime::{fz_receive_park_matched, fz_yield_mid_flight_report, fz_yield_slow_path_begin};
 use fz_runtime::process::YIELD_REASON_REDUCTIONS;
-use fz_runtime::process_abi::PROCESS_REDUCTIONS_REMAINING_OFFSET;
 use fz_runtime::scheduler_hooks::YIELD_PTR;
 
 fn resolve_cont_sid(env: &CodegenEnv<'_>, blk: &fz_ir::Block) -> u32 {
@@ -757,26 +756,13 @@ fn emit_back_edge_yield_check<M: cranelift_module::Module>(
     mid_flight_arg_shapes: &[MidFlightArgShape],
     native_args: &[ir::Value],
 ) {
-    let process = body.process_arg();
-    let remaining = body.b.ins().load(
-        types::I32,
-        MemFlagsData::trusted(),
-        process,
-        PROCESS_REDUCTIONS_REMAINING_OFFSET,
-    );
-    let one = body.b.ins().iconst(types::I32, 1);
-    let new_remaining = body.b.ins().isub(remaining, one);
-    body.b.ins().store(
-        MemFlagsData::trusted(),
-        new_remaining,
-        process,
-        PROCESS_REDUCTIONS_REMAINING_OFFSET,
-    );
-    let exhausted = body.b.ins().icmp_imm_s(IntCC::SignedLessThanOrEqual, new_remaining, 0);
+    let spent = super::reduction_check::spend_one_reduction(body);
     let yield_blk = body.b.create_block();
     let proceed_blk = body.b.create_block();
     let no_args: Vec<BlockArg> = Vec::new();
-    body.b.ins().brif(exhausted, yield_blk, &no_args, proceed_blk, &no_args);
+    body.b
+        .ins()
+        .brif(spent.quantum_is_spent, yield_blk, &no_args, proceed_blk, &no_args);
 
     body.b.switch_to_block(yield_blk);
     body.b.seal_block(yield_blk);
@@ -791,7 +777,7 @@ fn emit_back_edge_yield_check<M: cranelift_module::Module>(
     });
     let stub_ref = body.func_ref(fns.yield_stub);
     let mut stub_args = native_args.to_vec();
-    stub_args.push(new_remaining);
+    stub_args.push(spent.count);
     body.b.ins().return_call(stub_ref, &stub_args);
 
     body.b.switch_to_block(proceed_blk);

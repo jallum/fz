@@ -35,6 +35,14 @@ use crate::relations::{ExitOutcome, Relations};
 use crate::sched_core::MAIN_PID;
 
 pub const DEFAULT_REDUCTIONS_PER_QUANTUM: i32 = 4000;
+
+/// The count a quantum of `reductions_per_quantum` reductions starts with.
+const fn whole_quantum(reductions_per_quantum: i32) -> i32 {
+    reductions_per_quantum - 1
+}
+
+/// The count of a quantum with nothing left: the next back edge yields.
+const SPENT_QUANTUM: i32 = whole_quantum(0);
 pub const YIELD_REASON_REDUCTIONS: u8 = 1 << 0;
 pub const YIELD_REASON_EXPLICIT: u8 = 1 << 1;
 
@@ -95,8 +103,10 @@ crate::stated_layout::stated_layout! {
 /// pair of words and so must stay within a pair's reach of the process
 /// (`process_abi`), then what a process touches rarely.
 pub struct Process {
-    /// Reductions left in the current scheduler quantum. Dispatch resets this
-    /// to `reductions_per_quantum`; loop back edges and runtime work spend it.
+    /// One less than the reductions left in the current scheduler quantum, so
+    /// the back edge that spends the last one takes the count below zero and
+    /// branches on its sign bit. Dispatch sets it from `reductions_per_quantum`;
+    /// loop back edges and runtime work spend it.
     pub reductions_remaining: i32,
     /// Reductions granted to this process at each scheduler dispatch.
     pub reductions_per_quantum: i32,
@@ -1041,7 +1051,7 @@ impl Process {
         *slot_raised = None;
         *slot_stack_base = 0;
         *slot_counters = LifeCounters::default();
-        *slot_reductions_remaining = reductions_per_quantum;
+        *slot_reductions_remaining = whole_quantum(reductions_per_quantum);
         *slot_reductions_per_quantum = reductions_per_quantum;
         *slot_yield_reasons = 0;
         *slot_node = node;
@@ -1088,7 +1098,7 @@ impl Process {
             raised: None,
             stack_base: 0,
             counters: LifeCounters::default(),
-            reductions_remaining: reductions_per_quantum,
+            reductions_remaining: whole_quantum(reductions_per_quantum),
             reductions_per_quantum,
             yield_reasons: 0,
         }
@@ -1325,15 +1335,20 @@ impl Process {
         self.handlers.pop();
     }
 
+    /// The reductions left in the current quantum.
+    pub fn reductions_left(&self) -> i32 {
+        self.reductions_remaining + 1
+    }
+
     pub fn reset_reduction_budget(&mut self) {
         // Dispatch resets budget and reasons together: each quantum starts with
         // a clean slate so a reason bit cannot outlive the quantum that set it.
-        self.reductions_remaining = self.reductions_per_quantum;
+        self.reductions_remaining = whole_quantum(self.reductions_per_quantum);
         self.yield_reasons = 0;
     }
 
     pub fn finish_yield_report(&mut self, remaining_reductions: i32, reason: u8) {
-        let burned = i64::from(self.reductions_per_quantum) - i64::from(remaining_reductions);
+        let burned = i64::from(whole_quantum(self.reductions_per_quantum)) - i64::from(remaining_reductions);
         self.reductions_remaining = remaining_reductions;
         if burned > 0 {
             self.counters.reductions_executed = self.counters.reductions_executed.saturating_add(burned as u64);
@@ -1450,7 +1465,7 @@ impl Process {
     /// the receiver's quantum alone.
     fn end_quantum_when_binaries_due(&mut self) {
         if self.heap.binary_budget.is_due() {
-            self.reductions_remaining = 0;
+            self.reductions_remaining = SPENT_QUANTUM;
         }
     }
 

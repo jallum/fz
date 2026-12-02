@@ -162,7 +162,7 @@ receiver, whose heap holds the roots it reads.
 
 With the base pinned, a loop back edge spends one reduction by touching
 `reductions_remaining` directly through the register plus the ABI offset
-(`emit_back_edge_yield_check` in `src/compiler2/native_codegen/terminator.rs`).
+(`spend_one_reduction` in `src/compiler2/native_codegen/reduction_check.rs`).
 The offset is the load's and store's own, so each is one instruction at
 `p + offset`:
 
@@ -171,8 +171,13 @@ p         = get_pinned_reg.i64
 remaining = load.i32  p+PROCESS_REDUCTIONS_REMAINING_OFFSET
 remaining = remaining - 1
 store        remaining, p+PROCESS_REDUCTIONS_REMAINING_OFFSET
-brif remaining <= 0, yield, proceed
+brif remaining & sign bit, yield, proceed
 ```
+
+A quantum starts the count at one less than its grant, so the back edge that
+spends the last reduction takes the count below zero and the branch tests one
+bit of the value just stored: on aarch64 `mov; ldr; sub; str; tbnz #31`, with
+no compare.
 
 On aarch64, Cranelift lowers each `get_pinned_reg` to `mov xN, x21`, so the
 load and store address through that copy, not through `x21` itself.

@@ -133,7 +133,7 @@ pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
     let counters = &p.counters;
     let scheduling = [
         ("scheduler_yields", counters.scheduler_yields as i64),
-        ("reductions_remaining", i64::from(p.reductions_remaining)),
+        ("reductions_remaining", i64::from(p.reductions_left())),
         ("reductions_per_quantum", i64::from(p.reductions_per_quantum)),
         ("reductions_executed", counters.reductions_executed as i64),
         ("reduction_yields", counters.reduction_yields as i64),
@@ -627,8 +627,8 @@ pub extern "C" fn fz_receive_park_matched(
 
 /// Boundary-reporting mid-flight yield entry.
 ///
-/// Generated/interpreted code reports the scheduler continuation, signed
-/// reductions left in the turn, and the reason bits that caused the yield. The
+/// Generated/interpreted code reports the scheduler continuation, the signed
+/// reduction count its back edge wrote, and the reason bits that caused the yield. The
 /// scheduler knows how many reductions it granted, so it derives burned work at
 /// the boundary instead of syncing against the hot-path budget cell.
 #[unsafe(no_mangle)]

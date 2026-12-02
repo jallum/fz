@@ -442,7 +442,7 @@ edge spends one reduction and yields when the budget is gone:
 
 ```text
 reductions_remaining -= 1
-if reductions_remaining <= 0:
+if reductions_remaining < 0:
   k = closure capturing the loop roots
   fz_yield_mid_flight_report(k, remaining, YIELD_REASON_REDUCTIONS)
   return YIELD_PTR

@@ -39,6 +39,7 @@ mod place;
 mod prim;
 mod raises;
 pub(crate) mod recipe;
+mod reduction_check;
 pub(crate) mod repr;
 pub(crate) mod runtime_call;
 mod runtime_test;

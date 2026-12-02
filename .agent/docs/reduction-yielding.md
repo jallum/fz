@@ -80,7 +80,7 @@ quanta through a self tail call beside a second process.
   `young_bytes() >= collection_budget() || binary_budget.is_due()`. A process allocating a
   shared binary through `Process::alloc_bitstring`, `alloc_bitstring_with` or
   `alloc_concatenation` that reaches that budget sets `reductions_remaining` to
-  zero, so its quantum ends at the allocation and the boundary collects; an
+  the spent count, so its quantum ends at the next back edge and the boundary collects; an
   allocation made directly on a `Heap`, such as a message copy onto a receiver,
   cuts no quantum.
 - **The schedulers** (JIT `src/exec/runtime.rs` with `CompiledModule::run_quantum`
@@ -98,7 +98,8 @@ quanta through a self tail call beside a second process.
 
 `Process` carries the budget and its accounting:
 
-- `reductions_remaining: i32` — spent down by back edges during the quantum.
+- `reductions_remaining: i32` — one less than the reductions left, spent down
+  by back edges during the quantum; the edge that takes it below zero yields.
   Compiled code reads and writes this field directly at
   `PROCESS_REDUCTIONS_REMAINING_OFFSET` through the pinned `Process` base
   register (`runtime/src/process_abi.rs`; see
@@ -123,11 +124,11 @@ quanta through a self tail call beside a second process.
 
 ```text
 dispatch          reset_reduction_budget():
-                    reductions_remaining = reductions_per_quantum
+                    reductions_remaining = reductions_per_quantum - 1
                     yield_reasons = 0
 
 back edge         reductions_remaining -= 1
-                  if reductions_remaining <= 0:
+                  if reductions_remaining < 0:
                     compiled: build the zero-arg continuation closure
                     interpreter: forward resume_fn + resume_args
                     yield, reporting REDUCTIONS
@@ -254,7 +255,7 @@ continuation allocation, not a reserved heap band.
 
 The yield boundary is the source of truth, not allocation. `finish_yield_report`
 records the signed remaining budget reported by the yielding back edge, derives
-`burned = reductions_per_quantum - remaining_reductions`, and folds that into
+`burned = (reductions_per_quantum - 1) - remaining_reductions`, and folds that into
 `reductions_executed`. A signed, possibly negative `remaining_reductions` records
 how far past budget the process ran before reaching a back edge.
 
@@ -291,7 +292,7 @@ def count(n, acc), do: count(n - 1, acc + 1)
 count(5000, 0) with reductions_per_quantum = 4000:
 
   each recursion is a back edge: reductions_remaining -= 1
-  after 4000 back edges reductions_remaining hits 0
+  the 4000th back edge takes reductions_remaining below zero
     -> compiled: build the zero-arg continuation capturing (n, acc)
        interpreter: forward resume_fn + resume_args (n, acc)
     -> yield reporting REDUCTIONS

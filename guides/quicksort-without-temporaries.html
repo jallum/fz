@@ -313,7 +313,7 @@ building:</p>
 
 <pre>
 reductions_remaining -= 1
-if reductions_remaining > 0:
+if reductions_remaining >= 0:
   return_call loop(next_args)
 </pre>
 

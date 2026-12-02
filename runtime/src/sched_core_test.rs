@@ -1003,8 +1003,13 @@ fn the_quantum_ends_at_the_allocation_that_reaches_the_binary_budget() {
 
     make_dead_binary(&mut process);
     assert_eq!(
-        process.reductions_remaining, 0,
+        process.reductions_left(),
+        0,
         "the crossing allocation ended the quantum"
+    );
+    assert!(
+        process.reductions_remaining - 1 < 0,
+        "the next back edge sees the sign bit and yields"
     );
 }
 

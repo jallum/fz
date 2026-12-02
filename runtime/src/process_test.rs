@@ -70,10 +70,10 @@ fn reduction_budget_resets_and_spends() {
     process.reductions_per_quantum = 3;
     process.reset_reduction_budget();
 
-    assert_eq!(process.reductions_remaining, 3);
+    assert_eq!(process.reductions_left(), 3);
     process.finish_yield_report(-1, YIELD_REASON_REDUCTIONS);
-    assert_eq!(process.reductions_remaining, -1);
-    assert_eq!(process.counters.reductions_executed, 4);
+    assert_eq!(process.reductions_left(), 0);
+    assert_eq!(process.counters.reductions_executed, 3);
     assert_eq!(process.counters.reduction_yields, 1);
     assert_eq!(process.yield_reasons & YIELD_REASON_REDUCTIONS, YIELD_REASON_REDUCTIONS);
 }
@@ -85,9 +85,9 @@ fn finish_yield_report_charges_only_reduction_exhaustion() {
     process.reductions_per_quantum = 10;
     process.reset_reduction_budget();
 
-    process.finish_yield_report(3, YIELD_REASON_REDUCTIONS);
+    process.finish_yield_report(2, YIELD_REASON_REDUCTIONS);
 
-    assert_eq!(process.reductions_remaining, 3);
+    assert_eq!(process.reductions_left(), 3);
     assert_eq!(process.counters.reductions_executed, 7);
     assert_eq!(process.counters.reduction_yields, 1);
     assert_eq!(process.yield_reasons, YIELD_REASON_REDUCTIONS);
@@ -103,8 +103,29 @@ fn reset_reduction_budget_clears_yield_reasons() {
 
     process.reset_reduction_budget();
 
-    assert_eq!(process.reductions_remaining, 5);
+    assert_eq!(process.reductions_left(), 5);
     assert_eq!(process.yield_reasons, 0);
+}
+
+/// A back edge takes one from the count and yields when the count's sign bit
+/// is set, so the count a quantum starts with is one less than its grant: the
+/// edge that spends the last reduction is the one that goes below zero.
+#[test]
+fn the_back_edge_that_spends_the_last_reduction_takes_the_count_below_zero() {
+    let schemas = Rc::new(RefCell::new(crate::heap::SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    process.reductions_per_quantum = 3;
+    process.reset_reduction_budget();
+
+    let mut back_edges = 0;
+    while process.reductions_remaining >= 0 {
+        process.reductions_remaining -= 1;
+        back_edges += 1;
+    }
+    process.finish_yield_report(process.reductions_remaining, YIELD_REASON_REDUCTIONS);
+
+    assert_eq!(back_edges, 3, "a quantum is its grant of back edges");
+    assert_eq!(process.counters.reductions_executed, 3);
 }
 
 fn int_list(heap: &mut Heap, head: i64) -> AnyValueRef {
