@@ -1190,11 +1190,10 @@ impl World {
         publisher: &Job,
         next: Option<&ActivationInputAlternatives>,
     ) -> bool {
-        let Some(reach) = self.static_reach.get(entry.function) else {
-            return false;
-        };
-        let external = |job: &Job| !matches!(job, Job::AnalyzeActivation(key) if reach.contains(&key.function));
-        if !reach.contains(&entry.function) || !external(publisher) {
+        let reach = &self.static_reach;
+        let in_cycle = |function: FunctionId| reach.returns_to(entry.function, function);
+        let external = |job: &Job| !matches!(job, Job::AnalyzeActivation(key) if in_cycle(key.function));
+        if !in_cycle(entry.function) || !external(publisher) {
             return false;
         }
         let Some(old) = self.activation_inputs.contribution(&self.types, entry, publisher) else {
@@ -1230,11 +1229,7 @@ impl World {
                 let Some(FactKey::ActivationInputs(callee)) = output.fact() else {
                     continue;
                 };
-                if !self
-                    .static_reach
-                    .get(callee.function)
-                    .is_some_and(|reach| reach.contains(&entry.function))
-                {
+                if !self.reach_returns_to(callee.function, entry.function) {
                     continue;
                 }
                 let applied = self
@@ -2181,6 +2176,12 @@ impl World {
 
     pub(crate) fn static_reach(&self, function: FunctionId) -> Option<&std::rc::Rc<BTreeSet<FunctionId>>> {
         self.static_reach.get(function)
+    }
+
+    /// Whether `callee`'s static reach comes back to `caller`: a call from
+    /// `caller` to `callee` is then one the callee's call cycle passes through.
+    pub(crate) fn reach_returns_to(&self, callee: FunctionId, caller: FunctionId) -> bool {
+        self.static_reach.returns_to(callee, caller)
     }
 
     #[cfg(test)]

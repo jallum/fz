@@ -2901,3 +2901,23 @@ fn the_pop_gate_parks_a_job_missing_an_answer_as_read_or_standing_wait() {
         "each park site records its own cause"
     );
 }
+
+#[test]
+fn a_reach_returns_to_a_caller_it_contains_and_to_no_other() {
+    let mut world = World::new();
+    let f = super::FunctionId::from_coordinate(0);
+    let g = super::FunctionId::from_coordinate(1);
+    let h = super::FunctionId::from_coordinate(2);
+    let undefined = super::FunctionId::from_coordinate(3);
+    world.define_static_reach(f, Rc::new([f, g].into_iter().collect()));
+    world.define_static_reach(g, Rc::new([h].into_iter().collect()));
+
+    assert!(world.reach_returns_to(f, g), "g is in f's reach");
+    assert!(!world.reach_returns_to(f, h), "h is not in f's reach");
+    assert!(world.reach_returns_to(f, f), "f's reach contains f: f is recursive");
+    assert!(!world.reach_returns_to(g, g), "g's reach does not contain g");
+    assert!(
+        !world.reach_returns_to(undefined, f),
+        "no reach defined: nothing returns"
+    );
+}

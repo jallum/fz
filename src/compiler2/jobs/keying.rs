@@ -261,7 +261,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
             ..JobEffects::default()
         });
     };
-    let recursive = static_reach.contains(&function);
+    let recursive = world.reach_returns_to(function, function);
     let members = if recursive {
         cycle_members(world, function, static_reach)
     } else {

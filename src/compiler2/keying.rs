@@ -86,6 +86,14 @@ pub(crate) type StaticCalleeMap = FunctionFactMap<Vec<FunctionId>>;
 /// Each function's static reach, behind `FactKey::StaticReach`.
 pub(crate) type StaticReachMap = FunctionFactMap<std::rc::Rc<std::collections::BTreeSet<FunctionId>>>;
 
+impl StaticReachMap {
+    /// Whether `callee`'s reach comes back to `caller`. A function with no
+    /// reach recorded returns to nothing.
+    pub(crate) fn returns_to(&self, callee: FunctionId, caller: FunctionId) -> bool {
+        self.get(callee).is_some_and(|reach| reach.contains(&caller))
+    }
+}
+
 impl<T> FunctionFactMap<T>
 where
     T: Clone + PartialEq,
