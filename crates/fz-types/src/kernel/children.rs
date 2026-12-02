@@ -50,6 +50,7 @@ impl Descr {
                 let head = (cons.head != cons.elem).then_some((cons.head, ChildRole::Value));
                 head.into_iter()
                     .chain([(cons.elem, ChildRole::Value), (cons.last, ChildRole::Value)])
+                    .chain(cons.tail.map(|t| (t, ChildRole::Value)))
             });
         let resources = self
             .resources
@@ -109,6 +110,7 @@ impl Descr {
                     cons.head = cons.elem;
                 }
                 cons.last = f(cons.last, ChildRole::Value);
+                cons.tail = cons.tail.map(|t| f(t, ChildRole::Value));
             }
         }
         for sig in self.resources.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {

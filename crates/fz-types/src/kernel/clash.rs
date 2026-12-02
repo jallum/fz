@@ -85,6 +85,7 @@ impl ClashFold {
 enum Head {
     Tuple(usize, Option<String>),
     List,
+    Cell(Option<Ty>),
     Resource,
     Map(Vec<MapKey>),
 }
@@ -110,7 +111,14 @@ impl Pf {
             for conj in &d.lists {
                 for sig in &conj.pos {
                     if let Some(cons) = sig.cons {
-                        add(&mut heads, Head::List, vec![Some(cons.elem), Some(cons.last)]);
+                        match cons.tail {
+                            Some(tail) => add(
+                                &mut heads,
+                                cell_head(types, cons.head),
+                                vec![Some(cons.head), Some(tail)],
+                            ),
+                            None => add(&mut heads, Head::List, vec![Some(cons.elem), Some(cons.last)]),
+                        }
                     }
                 }
             }
@@ -148,6 +156,12 @@ fn add(heads: &mut Vec<(Head, Vec<Vec<Ty>>)>, head: Head, kids: Vec<Option<Ty>>)
     } else {
         heads.push((head, kids.into_iter().map(|k| k.into_iter().collect()).collect()));
     }
+}
+
+fn cell_head(types: &Types, head: Ty) -> Head {
+    // A leaf cannot grow a recursive constructor inside it. Its interned
+    // identity distinguishes alternative pushes with different suffix paths.
+    Head::Cell((!types.descr(&head).has_constructors()).then_some(head))
 }
 
 /// A tuple clause's heads: one per atom its first slot can be, or the single
@@ -353,7 +367,13 @@ impl Types {
             let nested = self.nested_cuts(&taken[i]);
             insert_all(&mut taken, nested);
         }
-        self.close_under_partners(olds, live, taken)
+        let mut members = self.close_under_partners(olds, live, taken)?;
+        let at_slot = |m: &Ty| olds.contains(m) || live.contains(m);
+        if members.iter().any(|m| at_slot(m) && self.has_constructed_prefix(m)) {
+            // A nested frame member can describe its suffix. Its binder still names that suffix.
+            members.retain(at_slot);
+        }
+        Some(members)
     }
 
     /// `taken` plus every recursive member of the slot that mentions a member of the set, to a
@@ -518,6 +538,11 @@ impl Types {
         if old == new || !self.descr(&old).has_constructors() || !self.descr(&new).has_constructors() {
             return None;
         }
+        // A stored tail is a constructor coordinate. Flattening it here
+        // would allow the cycle to return between the fields of one push.
+        if self.ctx().attrs(&new).has_exact_tail() {
+            return self.fold_clash(old, new);
+        }
         // A recursive type climbs along its spine, and a head kept apart there
         // is a second channel the climb never closes: the walk sees the cells
         // alone, and a recursive iterate is kept without heads, folded or not.
@@ -567,9 +592,13 @@ impl Types {
         if d.lists.len() < 2 {
             return;
         }
-        let Some(sigs) = super::axis::plain_sigs(&d.lists) else {
+        let Some(mut sigs) = super::axis::plain_sigs(&d.lists) else {
             return;
         };
+        sigs.retain(|sig| sig.cons.is_none_or(|cons| cons.tail.is_none()));
+        if sigs.len() < 2 {
+            return;
+        }
         let empty = sigs.iter().any(|sig| sig.empty);
         let mut elem = self.none();
         let mut last = self.none();
@@ -577,12 +606,13 @@ impl Types {
             elem = self.union(elem, cons.elem);
             last = self.union(last, cons.last);
         }
-        d.lists = if empty {
+        let summary = if empty {
             Descr::list_of(elem, last)
         } else {
             Descr::non_empty_list_of(elem, last)
-        }
-        .lists;
+        };
+        d.lists.retain(|clause| clause.has_exact_tail());
+        d.lists.extend(summary.lists);
     }
 
     /// `ty` with every fold in `plan` made a back edge. Each node the plan
@@ -655,9 +685,20 @@ impl Types {
         for conj in &mut d.lists {
             for sig in &mut conj.pos {
                 if let Some(cons) = &mut sig.cons {
-                    cons.elem = at(self, &[Head::List], 0, cons.elem);
+                    if let Some(previous) = cons.tail {
+                        let cell = [cell_head(self, cons.head)];
+                        let head = at(self, &cell, 0, cons.head);
+                        let tail = at(self, &cell, 1, previous);
+                        if head != cons.head || tail != previous {
+                            *cons = self.cell_sig(head, tail);
+                        }
+                        continue;
+                    }
+                    let elem = at(self, &[Head::List], 0, cons.elem);
+                    let last = at(self, &[Head::List], 1, cons.last);
+                    cons.elem = elem;
                     cons.head = cons.elem;
-                    cons.last = at(self, &[Head::List], 1, cons.last);
+                    cons.last = last;
                 }
             }
         }

@@ -410,6 +410,9 @@ pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
     if clause_holds_empty(c) {
         return false;
     }
+    if c.has_exact_tail() {
+        return super::split::list_clause_heads(cx, c).is_empty(cx);
+    }
     let Some(fragment) = positive_fragment(cx, c) else {
         return true;
     };

@@ -316,7 +316,10 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
                             (None, _) => true,
                             (Some(_), None) => false,
                             (Some(a), Some(b)) => {
-                                sub(&a.elem, &b.elem) && heads_within(a, b, sub) && sub(&a.last, &b.last)
+                                b.tail.is_none_or(|tail| a.tail.is_some_and(|ours| sub(&ours, &tail)))
+                                    && sub(&a.elem, &b.elem)
+                                    && heads_within(a, b, sub)
+                                    && sub(&a.last, &b.last)
                             }
                         }
                 }
@@ -343,6 +346,9 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
         let Some(plain) = plain_sigs(siblings.iter().copied()) else {
             return Coverage::Unproven;
         };
+        if clause.has_exact_tail() || siblings.iter().any(|s| s.has_exact_tail()) {
+            return Coverage::Unproven;
+        }
         if ours.empty && !plain.iter().any(|theirs| theirs.empty) {
             return Coverage::NotCovered;
         }
@@ -377,6 +383,9 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
     // DENOTATION. A spelling test would answer no for an `any` written some
     // other way and leave two ids for one set.
     plain_top: |cx, sigs| {
+        if sigs.iter().any(|s| s.cons.is_some_and(|c| c.tail.is_some())) {
+            return Coverage::Unproven;
+        }
         if !sigs.iter().any(|sig| sig.empty) {
             return Coverage::NotCovered;
         }
@@ -427,6 +436,7 @@ pub(super) fn list_clause_of(denotation: ListDenotation, intern: &mut dyn FnMut(
     let positive = ListSig {
         empty: holds_empty,
         cons: Some(ConsSig {
+            tail: None,
             head: head.map_or(elem, &mut *intern),
             elem,
             last: intern(last),

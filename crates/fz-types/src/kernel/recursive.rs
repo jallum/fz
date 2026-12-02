@@ -586,6 +586,7 @@ impl Types {
                 continue;
             }
             d.lists[at].pos[0].cons = Some(ConsSig {
+                tail: cons.tail,
                 head: cons.head,
                 elem,
                 last,

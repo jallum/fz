@@ -242,3 +242,76 @@ fn a_head_test_cuts_the_improper_lists_too_and_keeps_their_terminator() {
     );
     assert_eq!(t.list_terminator_type(&rest), end);
 }
+
+#[test]
+fn popping_a_constructed_frame_recovers_its_saved_cell_and_suffix() {
+    let mut types = Types::new();
+    let tag = types.atom_lit("frame");
+    let saved = types.int();
+    let suffix = types.atom_lit("end");
+    let payload = types.cons_cell(saved, suffix);
+    let frame = types.cons_cell(tag, payload);
+    assert_eq!(types.list_tail_type(&frame), payload);
+    let tail = types.list_tail_type(&frame);
+    assert_eq!(types.list_head_type(&tail), saved);
+    assert_eq!(types.list_tail_type(&tail), suffix);
+}
+
+#[test]
+fn narrowing_a_union_of_constructed_frames_keeps_the_matching_payload() {
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let int = t.int();
+    let nil = t.empty_list();
+    let int_tail = t.cons_cell(int, nil);
+    let nil_tail = t.cons_cell(nil, nil);
+    let first = t.cons_cell(a, int_tail);
+    let second = t.cons_cell(b, nil_tail);
+    let frames = t.union(first, second);
+    let any = t.any();
+    let with_a = t.cons(a, any);
+    let hit = t.intersect(frames, with_a);
+    let miss = t.difference(frames, with_a);
+    assert_eq!(t.list_tail_type(&hit), int_tail);
+    assert_eq!(t.list_tail_type(&miss), nil_tail);
+    let switched = t.cons_cell(a, nil_tail);
+    assert!(t.is_disjoint(&frames, &switched));
+    assert!(t.is_subtype(&first, &hit));
+    assert!(t.is_subtype(&hit, &first));
+}
+
+#[test]
+fn one_constructed_cell_is_not_an_arbitrary_length_list() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let int = t.int();
+    let one = t.cons_cell(int, nil);
+    let two = t.cons_cell(int, one);
+    let summary = t.non_empty_list(int);
+    assert!(t.is_disjoint(&one, &two));
+    assert!(t.is_subtype(&two, &summary));
+    let other_lengths = t.difference(summary, one);
+    assert!(t.is_subtype(&two, &other_lengths));
+    assert!(t.is_disjoint(&other_lengths, &one));
+    assert_eq!(t.forget_list_heads(&two), summary);
+}
+
+#[test]
+fn reading_a_long_constructed_spine_reuses_the_interned_suffixes() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let int = t.int();
+    let mut previous = Vec::new();
+    let mut value = nil;
+    for _ in 0..300 {
+        previous.push(value);
+        value = t.cons_cell(int, value);
+    }
+    let allocated = t.identity_inventory();
+    for expected in previous.into_iter().rev() {
+        value = t.list_tail_type(&value);
+        assert_eq!(value, expected);
+    }
+    assert_eq!(t.identity_inventory(), allocated);
+}
