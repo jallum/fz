@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-8bz.14"
+  ],
   "created": "2026-12-02T03:09:33Z",
   "description": "Evidence (develop c18d0dbf): `use` does not exist.\n  defmodule H do\n    defmacro __using__(_opts), do: quote(do: def(hi(), do: :hi))\n  end\n  defmodule M do\n    use H\n  end\n  IO.inspect(M.hi())\nfails with macro/not-a-defmacro: \"item-level call `use(...)` is not a defmacro\". `use Mix.Project` in mix.exs fails the same way. Fixture 01941 works around it by writing `require Helper` and `Helper.__using__([])` by hand.\n\nElixir's Kernel.use/2: require the module, then expand `M.__using__(opts)` where `use` stands. Opts default to [].\n\nDone when: an oracle fixture covers use with and without opts, a __using__ that itself uses another module, and a __using__ whose quote defines functions, imports and aliases. Fixture 01941 says `use Helper`. The guide's macro section documents `use`. Needed by fz-8bz.8 (use ExUnit.Case) and fz-8bz.14 (use Mix.Project).",
   "id": "fz-8bz.2",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "use M, opts expands M.__using__(opts) in place, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:33Z"
+  "updated_at": "2026-12-02T03:09:41Z"
 }

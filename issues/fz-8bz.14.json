@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-8bz.1"
+    "fz-8bz.1",
+    "fz-8bz.2"
   ],
   "blocks": [],
   "created": "2026-12-02T03:09:37Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "mix.exs evaluates: Mix.Project and Mix.env/0 exist, and the driver reads project/0",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:40Z"
+  "updated_at": "2026-12-02T03:09:41Z"
 }
