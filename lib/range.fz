@@ -4,10 +4,12 @@ defmodule Range do
   in steps of `step`.
 
   A range is a struct with three fields — `first`, `last`, and `step`
-  — built with `Range.new/3`, or with the `first..last` and
-  `first..last//step` syntax that desugars to it (`first..last` is
-  short for a `step` of `1`). Ranges are inclusive of both `first` and
-  `last`: `1..5` holds `1`, `2`, `3`, `4`, and `5`.
+  — built with `Range.new/2` or `Range.new/3`, or with the `first..last`
+  and `first..last//step` syntax that desugars to them. `first..last`
+  steps by `1` when `first <= last` and by `-1` otherwise. When every
+  part is an integer literal, the syntax is the `%Range{}` itself. A
+  literal step of `0` is a compile error. Ranges are inclusive of both
+  `first` and `last`: `1..5` holds `1`, `2`, `3`, `4`, and `5`.
 
   Ranges implement the `Enumerable` protocol, so they work with every
   function in `Enum`:
@@ -18,7 +20,7 @@ defmodule Range do
       Enum.to_list(5..1//-1)
       #=> [5, 4, 3, 2, 1]
 
-  The functions in this module beyond `new/3` are `Enumerable`
+  The functions in this module beyond `new/2` and `new/3` are `Enumerable`
   callback bodies; they are reached through `Enum`, not called
   directly.
   """
@@ -28,12 +30,43 @@ defmodule Range do
   @type t :: %Range{first: integer, last: integer, step: integer}
 
   @doc """
+  Creates a new range from `first` to `last`.
+
+  This is the function `first..last` calls when a side is not an integer
+  literal. The step is `1` when `first <= last` and `-1` otherwise.
+  Raises `ArgumentError` unless both sides are integers.
+
+  ## Examples
+
+      Range.new(1, 3)
+      #=> 1..3
+
+      Range.new(3, 1)
+      #=> 3..1//-1
+
+  """
+  @spec new(integer, integer) :: t
+  def new(first, last) when is_integer(first) and is_integer(last) do
+    if first <= last do
+      %Range{first: first, last: last, step: 1}
+    else
+      %Range{first: first, last: last, step: -1}
+    end
+  end
+
+  def new(first, last) do
+    raise ArgumentError, "ranges (first..last) expect both sides to be integers, got: #{inspect(first)}..#{inspect(last)}"
+  end
+
+  @doc """
   Creates a new range from `first` to `last`, in steps of `step`.
 
-  This is the function `first..last` and `first..last//step` desugar
-  to; `first..last` supplies `1` for `step`. A range is inclusive of
-  both `first` and `last`. If `step`'s sign doesn't match the
-  direction from `first` to `last`, the range holds no elements.
+  This is the function `first..last//step` calls when a part is not an
+  integer literal. A range is inclusive of both `first` and `last`. If
+  `step`'s sign doesn't match the direction from `first` to `last`, the
+  range holds no elements.
+  Raises `ArgumentError` unless both sides are integers and `step` is a
+  non-zero integer.
 
   ## Examples
 
@@ -45,7 +78,13 @@ defmodule Range do
 
   """
   @spec new(integer, integer, integer) :: t
-  def new(first, last, step), do: %Range{first: first, last: last, step: step}
+  def new(first, last, step) when is_integer(first) and is_integer(last) and is_integer(step) and step != 0 do
+    %Range{first: first, last: last, step: step}
+  end
+
+  def new(first, last, step) do
+    raise ArgumentError, "ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: #{inspect(first)}..#{inspect(last)}//#{inspect(step)}"
+  end
 
   @doc """
   Implements the `Enumerable.reduce/3` callback for ranges.

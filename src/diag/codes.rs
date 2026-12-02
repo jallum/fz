@@ -19,6 +19,8 @@ pub const PARSE_BITSTRING_BAD_MODIFIER: DiagCode = DiagCode("parse/bitstring-bad
 pub const PARSE_BITSTRING_BAD_SIZE: DiagCode = DiagCode("parse/bitstring-bad-size");
 pub const PARSE_CONCAT_PATTERN_OPERAND: DiagCode = DiagCode("parse/concat-pattern-operand");
 pub const PARSE_COMPREHENSION: DiagCode = DiagCode("parse/comprehension");
+/// `first..last//0`, which Elixir refuses at compile time, with Elixir's text.
+pub const PARSE_RANGE_ZERO_STEP: DiagCode = DiagCode("parse/range-zero-step");
 /// A `\xH` or `\x{H*}` escape, which Elixir reads and warns about.
 pub const PARSE_DEPRECATED_HEX_ESCAPE: DiagCode = DiagCode("parse/deprecated-hex-escape");
 /// A `try` whose sections or rescue heads Elixir would reject, with Elixir's text.

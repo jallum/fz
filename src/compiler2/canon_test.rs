@@ -415,11 +415,13 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
         ),
         (
             567, // fz_f98_range_map_converges
-            49,
+            // A literal range is the `%Range{}` struct, so no `Range.new/3`
+            // specialization stands for it.
+            48,
         ),
         (
             569, // enum_map_family
-            119,
+            118,
         ),
         (
             562, // mailbox_closure_each
@@ -447,7 +449,7 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
         ),
         (
             420, // enum_take_drop_split, over both a list and a range
-            183,
+            182,
         ),
         (
             1961, // one activation reached through two closure surfaces
