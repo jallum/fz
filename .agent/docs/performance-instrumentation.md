@@ -621,3 +621,10 @@ the compiler does not import its hasher from the engine.
 hand-written arm64 sequences over the flat map layout. `bench/maps/probes.py build` writes and
 builds them; `measure` prints instructions per iteration for each. `bench/maps/README.md` says
 what each probe does and records the figures.
+
+`bench/gc/` holds fifteen whole programs that each lean on one part of the collector, the heap
+pool or message passing: off-heap binaries that die young or survive, gifts between processes,
+rings and fan-in, list and map churn, and a loop that allocates nothing. Each prints one answer,
+the same on Elixir and on `fz2 interp`, `run` and `build`. `bench/gc/README.md` lists them with
+their answers and says how a built one is measured: cycles and page reclaims from
+`/usr/bin/time -l`, in-use bytes from the `FZ_LOG_TELEMETRY` events.
