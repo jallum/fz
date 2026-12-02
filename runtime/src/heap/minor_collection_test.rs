@@ -560,7 +560,7 @@ fn a_message_copy_counts_as_its_own_site_on_the_receiving_heap() {
     let mut receiver = Heap::new(SIZE_TABLE[0], fresh_registry());
     let big = vec![1u8; SHARED_BIN_THRESHOLD_BYTES + 1];
     let filled = sender.alloc_bitstring(&big, big.len() as u64 * 8);
-    let copy = deep_copy_slot(filled, &sender.view(), &mut receiver);
+    let copy = deep_copy_any_value(filled, &sender.view(), &mut receiver);
 
     let stats = receiver.collect_stats(&mut [copy.ref_word()]);
     assert_eq!(stats.stubs_made, counts(&[(StubSite::MessageCopy, 1)]));
@@ -702,7 +702,7 @@ fn a_send_gives_the_receiver_its_own_binref_and_both_heaps_release() {
     let (whole, witness) = witnessed_buffer(&mut sender, &bytes);
     assert_eq!(shared_refs(&witness), 2);
 
-    let copy = deep_copy_slot(whole, &sender.view(), &mut receiver);
+    let copy = deep_copy_any_value(whole, &sender.view(), &mut receiver);
     assert_eq!(
         shared_refs(&witness),
         3,
@@ -848,8 +848,8 @@ fn a_copied_view_is_shared_and_a_copied_small_bitstring_is_not() {
     let small = sender.alloc_bitstring(b"abc", 24);
     sender.mark_published_ref_aliased(small.ref_word()).expect("share");
 
-    let view_copy = deep_copy_slot(whole, &sender.view(), &mut receiver);
-    let small_copy = deep_copy_slot(small, &sender.view(), &mut receiver);
+    let view_copy = deep_copy_any_value(whole, &sender.view(), &mut receiver);
+    let small_copy = deep_copy_any_value(small, &sender.view(), &mut receiver);
     assert!(view_of(view_copy).is_shared());
     assert!(!small_bitstring_is_shared(small_copy.ref_word()));
     assert_eq!(small_bitstring_bytes(small_copy.ref_word()), b"abc");

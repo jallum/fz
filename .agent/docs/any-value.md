@@ -1055,6 +1055,12 @@ at a slot, replaces the entry there, leaves it out, or changes nothing. The
 entries kept are copied as their stored words and kind bytes, none decoded:
 each was shared when it was first stored, so only a new entry is published.
 An edit that keeps the count copies the map whole and stores the one entry.
+`Heap::write_flat_map` is `#[inline(always)]` and lives in
+`runtime/src/heap/map_boundary.rs`, the one machine-code boundary of the map
+heap: it compiles into each caller (`map_put_slot` and the other map
+operations), so the `Edit` stays in registers instead of crossing a call
+through the stack. What a machine function holds is read from the inline
+remarks of a release build (`-C remark=inline`).
 A struct that leaves its schema is first written as the entries map it
 spells, and the put or delete is then that map's. An absent deletion returns
 the original map with no allocation. GC and
@@ -1436,8 +1442,9 @@ relinked under `Rewrite` permission.
 
 Materialized language containers publish their list fields at construction:
 list-valued heads, tuple/named-struct fields, closure captures, and map keys/values.
-Map allocation, put, and freeze share `write_ordered_map_entries`; deep-copy maps
-use that same boundary. Raw `write_field_slot` remains an unpublished storage
+Map allocation, put, and freeze share `write_ordered_map_entries`. A deep copy
+copies each struct, map node and closure whole and then publishes each value it
+stores in the copy (`copy_then_fix` in `heap/deep_copy.rs`). Raw `write_field_slot` remains an unpublished storage
 operation used by internal runtime structs too; the language constructor, not
 every internal field write, owns publication. No structural runtime scan is added.
 
@@ -1493,7 +1500,7 @@ can gain a second holder:
   or value (`publish_contained_parts`; natively `CodegenFn::stored_form`,
   shaped by the stored value's type as a call argument's share is, and the
   list cell a cons places);
-- a gift copy (`deep_copy_strict_struct`).
+- a gift copy (`struct_copy_header` in `heap/deep_copy.rs`).
 
 A struct literal native code places in read-only program data
 (`define_static_struct_literal`) carries the mark from birth, so it is only
@@ -1676,7 +1683,10 @@ yield, unless it has been stored in a traced root.
 
 GC copies each reachable object as a whole unit, then follows only the payload
 slots whose object-local kind byte says `is_heap()`
-(`Tracer::scan_cells` for list heads, `trace_map`/`_struct`/`_closure`; a view's
+(`Tracer::scan_cells` for list heads; `Tracer::trace` for struct fields, map
+keys, values and child nodes, and closure captures, which it reads through
+`heap/edges.rs`'s `for_each_edge`, as the send measurement and the deep copy
+do; a continuation frame through `continuation_for_each_edge`; a view's
 `BinRef` is forwarded as the view is copied, `Tracer::finish_copy`; a resource stub holds
 no heap edge):
 

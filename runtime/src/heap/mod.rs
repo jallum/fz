@@ -71,10 +71,12 @@ mod block_pool;
 mod collected;
 mod deep_copy;
 mod destination;
+mod edges;
 mod gc;
 mod gift;
 mod grow_only;
 mod imp;
+mod map_boundary;
 mod map_entries;
 mod map_from_pairs;
 mod map_trie;
@@ -115,7 +117,7 @@ pub use self::block_pool::{SIZE_TABLE, next_block_capacity, pick_block_capacity,
 pub(crate) use self::block_pool::{binary_buffer_allocated, binary_buffer_freed, poisoned};
 pub use self::collected::{Collected, CollectedBlocks};
 pub use self::deep_copy::{
-    HeapView, deep_copy_any_value, deep_copy_any_value_ref, deep_copy_slot, deep_copy_stored, measure_deep_copy,
+    HeapView, deep_copy_any_value, deep_copy_any_value_ref, deep_copy_stored, measure_deep_copy,
 };
 pub use self::destination::{FieldDestination, Layout, OPEN_FIELD};
 pub(crate) use self::gc::forwarding::forwarded_target;
@@ -290,8 +292,6 @@ pub struct Heap {
     /// The schema each module atom was found to name. A module with no
     /// schema is asked again, since one may be registered later.
     pub(crate) module_schemas: RefCell<HashMap<u32, u32>>,
-    /// Count of GC invocations.
-    pub gc_run_count: u64,
     /// Objects in old blocks: those collections kept.
     old_objects: u64,
     /// Intrusive chain of the young off-heap

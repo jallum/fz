@@ -4128,3 +4128,36 @@ end
         );
     }
 }
+
+#[test]
+fn submitting_every_file_again_unchanged_gives_the_first_answer() {
+    // Resubmitting the module indexes it again, so it is not defined until it
+    // is defined once more, while its earlier definition is still published.
+    // The caller's expansion stops for that definition and must be run again
+    // when it comes, not wait on a fact the engine already counts as present.
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    let files = || {
+        [
+            CodeSubmission {
+                name: Some("helpers.fz".into()),
+                text: "defmodule Helpers do\n  def seven(), do: 7\nend\n".into(),
+            },
+            CodeSubmission {
+                name: Some("caller.fz".into()),
+                text: "def main(), do: Helpers.seven()\n".into(),
+            },
+        ]
+    };
+    for submission in 1..=2 {
+        for file in files() {
+            compiler.submit_code(file);
+        }
+        assert_eq!(compiler.run_root_interp(root), Ok(7), "submission {submission}");
+    }
+}

@@ -145,10 +145,12 @@ pub struct Process {
     /// installs one. The spawn/send/fault/timer/output BIFs dispatch
     /// through it, so two schedulers can be live at once.
     pub ctx: *mut ExecCtx,
-    /// Current continuation pointer. While running, the trampoline holds
-    /// this in a local; on yield/halt boundaries the Runtime swaps state
-    /// here. v1 only writes this on halt (next_frame = null).
-    pub next_frame: *mut u8,
+    /// Node-global state shared by every Process in this execution context:
+    /// the atom table and the per-fn frame-size table. Cloned (`Rc`) into each
+    /// process, so spawn is a pointer copy, not a table copy. The atom table is
+    /// shared and append-only across the context's processes — runtime atom
+    /// interning is visible to every process, like the BEAM's node-global table.
+    pub node: Rc<Node>,
     /// The one re-entry verb: a `(self)`-callable closure the scheduler
     /// resumes via the single `fz_resume` shim. It is either a continuation
     /// (halt continuation baked into its captures, from a receive hit or
@@ -167,7 +169,6 @@ pub struct Process {
     pub stack_base: usize,
     pub mailbox: Mailbox,
     pub heap: Heap,
-    pub halt_value: i64,
     /// The park record and the queue of gifts other processes made for this
     /// one, reachable only through its borrow.
     pub delivery: DeliveryCell,
@@ -176,16 +177,11 @@ pub struct Process {
     /// return leaves it empty until the scheduler's exit step settles it as
     /// `:normal` (`settle_exit_reason`). A collection forwards it.
     pub exit_reason: Option<Stored>,
-    /// Node-global state shared by every Process in this execution context:
-    /// the atom table and the per-fn frame-size table. Cloned (`Rc`) into each
-    /// process, so spawn is a pointer copy, not a table copy. The atom table is
-    /// shared and append-only across the context's processes — runtime atom
-    /// interning is visible to every process, like the BEAM's node-global table.
-    pub node: Rc<Node>,
+    pub halt_value: i64,
     /// A raise waiting for the interpreter's handler frame. Set by `fz_panic`
     /// when the innermost handler is the interpreter's; the interpreter takes
     /// it when the panicking extern returns.
-    pub raised: Option<Raised>,
+    pub raised: Option<Box<Raised>>,
     /// The monitors this process holds and the monitors on it, allocated when
     /// the first one is made. See [`Relations`].
     pub relations: Option<Box<Relations>>,
@@ -206,11 +202,6 @@ pub struct LifeCounters {
     /// increment means native code built a scheduler-owned continuation
     /// closure and returned to the scheduler through `fz_yield_mid_flight_report`.
     pub scheduler_yields: u64,
-
-    /// Cumulative interpreter back-edge GC yields. These do not allocate
-    /// scheduler continuation closures; the interpreter forwards roots
-    /// synchronously and keeps running.
-    pub interpreter_yields: u64,
 
     /// Cumulative reductions charged to this process.
     pub reductions_executed: u64,
@@ -1023,7 +1014,6 @@ impl Process {
             node: slot_node,
             pid: slot_pid,
             state: slot_state,
-            next_frame: slot_next_frame,
             runnable: slot_runnable,
             delivered: slot_delivered,
             raised: slot_raised,
@@ -1046,7 +1036,6 @@ impl Process {
         *slot_atom_name_prefixes = node.atom_name_prefixes_at();
         *slot_pid = pid;
         *slot_state = ProcessState::New;
-        *slot_next_frame = null_mut();
         *slot_runnable = None;
         *slot_delivered = None;
         *slot_raised = None;
@@ -1092,7 +1081,6 @@ impl Process {
             node,
             pid,
             state: ProcessState::New,
-            next_frame: null_mut(),
             mailbox: Mailbox::default(),
             runnable: None,
             delivered: None,

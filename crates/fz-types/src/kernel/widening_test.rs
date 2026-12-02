@@ -1,0 +1,113 @@
+//! A widening only adds values: whatever a type held, its widening holds.
+
+use super::*;
+
+fn assert_widening_holds_its_input(t: &mut Types, input: Ty, widened: Ty, what: &str) {
+    assert!(!t.is_empty(&input), "{what}: the witness holds a value");
+    assert!(
+        t.is_subtype(&input, &widened),
+        "{what}: {} is not inside its widening {}",
+        t.display(&input),
+        t.display(&widened)
+    );
+}
+
+/// `{atom, atom}` without `{:a, :a}`: a pair the subtraction leaves, such as
+/// `{:b, :b}`, is still there once the literals are widened.
+fn pairs_of_atoms_except_one_pair(t: &mut Types) -> Ty {
+    let atom = t.atom();
+    let a = t.atom_lit("a");
+    let every_pair = t.tuple(&[atom, atom]);
+    let one_pair = t.tuple(&[a, a]);
+    t.difference(every_pair, one_pair)
+}
+
+#[test]
+fn widening_literals_leaves_what_a_tuple_subtracts_as_it_was() {
+    let mut t = Types::new();
+    let input = pairs_of_atoms_except_one_pair(&mut t);
+    let widened = t.widen_literals(&input);
+    assert_widening_holds_its_input(&mut t, input, widened, "a tuple minus a literal tuple");
+}
+
+#[test]
+fn widening_literals_leaves_what_a_list_subtracts_as_it_was() {
+    let mut t = Types::new();
+    let atom = t.atom();
+    let a = t.atom_lit("a");
+    let every_list = t.list(atom);
+    let lists_of_a = t.list(a);
+    let input = t.difference(every_list, lists_of_a);
+    let widened = t.widen_literals(&input);
+    assert_widening_holds_its_input(&mut t, input, widened, "a list minus a list of one literal");
+}
+
+#[test]
+fn widening_literals_leaves_a_nested_subtraction_as_it_was() {
+    let mut t = Types::new();
+    let int = t.int();
+    let inner = pairs_of_atoms_except_one_pair(&mut t);
+    let input = t.tuple(&[int, inner]);
+    let widened = t.widen_literals(&input);
+    assert_widening_holds_its_input(&mut t, input, widened, "a tuple holding a subtraction");
+}
+
+/// `[int, binary...]`: a list of integers-or-binaries that starts with an
+/// integer.
+fn int_headed(t: &mut Types) -> Ty {
+    let int = t.int();
+    let binary = t.str_t();
+    let cells = t.union(int, binary);
+    let rest = t.list(cells);
+    t.cons(int, rest)
+}
+
+/// A function that takes only integer-headed lists does not take every list
+/// over the same cells, so its argument keeps its head.
+#[test]
+fn forgetting_list_heads_leaves_what_a_function_accepts_as_it_was() {
+    let mut t = Types::new();
+    let int = t.int();
+    let accepted = int_headed(&mut t);
+    let input = t.arrow(&[accepted], int);
+    let widened = t.forget_list_heads(&input);
+    assert_widening_holds_its_input(&mut t, input, widened, "a function over integer-headed lists");
+}
+
+#[test]
+fn forgetting_list_heads_leaves_what_a_function_returns_as_it_was() {
+    let mut t = Types::new();
+    let int = t.int();
+    let returned = int_headed(&mut t);
+    let input = t.arrow(&[int], returned);
+    assert_eq!(
+        t.forget_list_heads(&input),
+        input,
+        "a callable's surface is what it states, not a value that reached it"
+    );
+}
+
+/// Widening is for values that differ only in which atoms they name: the
+/// result names none, so it is its own widening.
+#[test]
+fn a_widened_subtraction_names_no_literal() {
+    let mut t = Types::new();
+    let atom = t.atom();
+    let input = pairs_of_atoms_except_one_pair(&mut t);
+    let widened = t.widen_literals(&input);
+    assert_eq!(widened, t.tuple(&[atom, atom]), "every pair of atoms");
+    assert!(t.is_literal_blind(&widened));
+}
+
+/// A subtraction that names no literal takes the same values before and
+/// after, so it stays.
+#[test]
+fn widening_literals_keeps_a_subtraction_that_names_no_literal() {
+    let mut t = Types::new();
+    let (atom, int) = (t.atom(), t.int());
+    let either = t.union(atom, int);
+    let every_pair = t.tuple(&[either, either]);
+    let int_pairs = t.tuple(&[int, int]);
+    let input = t.difference(every_pair, int_pairs);
+    assert_eq!(t.widen_literals(&input), input);
+}

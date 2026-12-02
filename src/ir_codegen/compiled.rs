@@ -10,7 +10,6 @@ use fz_runtime::pinned_abi::call1;
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
 use std::cell::RefCell;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 /// Compiled module: persistent JITModule + per-fn ptr table + schemas. The
@@ -82,7 +81,6 @@ impl CompiledModule {
         process.run_quantum(closure, |process, closure| {
             let _ = unsafe { call1(self.resume_addr, process as *mut Process, closure.raw_word()) };
         });
-        process.next_frame = null_mut();
     }
 }
 

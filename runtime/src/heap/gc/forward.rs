@@ -270,7 +270,7 @@ impl<'a> Tracer<'a> {
 /// `word` with its address bits replaced by `copy`'s, so a tag above the
 /// address is kept.
 #[inline(always)]
-fn naming(word: u64, copy: *mut u8) -> u64 {
+pub(in crate::heap) fn naming(word: u64, copy: *mut u8) -> u64 {
     (word & !AnyValueRefPacking::current().address_mask()) | copy as u64
 }
 
@@ -281,7 +281,7 @@ fn naming(word: u64, copy: *mut u8) -> u64 {
 /// # Safety
 /// `src` and `dst` must each span `size` bytes and must not overlap.
 #[inline(always)]
-unsafe fn copy_slots(src: *const u8, dst: *mut u8, size: usize) {
+pub(in crate::heap) unsafe fn copy_slots(src: *const u8, dst: *mut u8, size: usize) {
     unsafe {
         match size {
             16 => copy_words::<2>(src, dst),

@@ -1,0 +1,20 @@
+#---
+# purpose: an evaluator over tagged tuples calls itself on both operands of a node, and a tree built three levels deep evaluates to what Elixir gives
+# kind: run
+# oracle: self
+# oracle.stamp: 7ca41c960cda10ae
+#---
+defmodule Main do
+  def eval({:num, n}), do: n
+  def eval({:add, a, b}), do: eval(a) + eval(b)
+  def eval({:mul, a, b}), do: eval(a) * eval(b)
+
+  def build(0), do: {:num, 1}
+  def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}
+
+  def main() do
+    IO.inspect(eval(build(3)))
+  end
+end
+
+Main.main()

@@ -20,7 +20,7 @@ use super::types::Types;
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
 use fz_engine::SemanticOrd;
-use fz_engine::{Answerer, DriveOutcome, FatalError, OrderedSet, ParkCause, Scheduler, StandingWaits};
+use fz_engine::{Answerer, DriveOutcome, FatalError, OrderedSet, ParkCause, PartnerJoins, Scheduler, StandingWaits};
 use fz_engine::{ClaimShape, FactUse, Publisher};
 
 pub(crate) struct ExecutionContext<'a, T: crate::telemetry::Telemetry> {
@@ -675,7 +675,10 @@ impl UseCollector {
 
     /// Classifies `fact` through [`World::answer_use`] without recording it.
     pub(crate) fn classify(&self, world: &World, fact: FactKey) -> AnswerUse {
-        world.answer_use(&self.reader, fact)
+        let mut joins = PartnerJoins::default();
+        let answer = world.answer_use(&self.reader, fact, &mut joins);
+        world.work_graph.join_partners(joins);
+        answer
     }
 
     /// Records a read exactly as classified.
@@ -1032,11 +1035,11 @@ impl World {
     /// waited for until then. The reader's own answer counts as a partner
     /// too: a self-recursive job's first run has registered no wait yet to
     /// find.
-    pub(crate) fn answer_use(&self, reader: &Job, fact: FactKey) -> AnswerUse {
+    pub(crate) fn answer_use(&self, reader: &Job, fact: FactKey, joins: &mut PartnerJoins<Job>) -> AnswerUse {
         let key = DependencyKey::Fact(fact.clone());
         let partner = self
             .fact_producer(&fact)
-            .is_some_and(|producer| self.work_graph.partners(&producer, reader));
+            .is_some_and(|producer| self.work_graph.partnership(&producer, reader, joins));
         if partner {
             AnswerUse::Partner(FactUse::current(fact))
         } else if self.work_graph.is_concluded_for(reader, &key) {
@@ -1062,8 +1065,10 @@ impl World {
                 self.park_on_gates(job, &gates);
                 continue;
             }
-            let missing_reads = self.concluded_reads_missing(&job);
-            let mut missing = self.unheld_waits_to_park_on(&job);
+            let mut joins = PartnerJoins::default();
+            let missing_reads = self.concluded_reads_missing(&job, &mut joins);
+            let mut missing = self.unheld_waits_to_park_on(&job, &mut joins);
+            self.work_graph.join_partners(joins);
             if missing_reads.is_empty() && missing.is_empty() {
                 self.work_graph.record_run_start(&cause);
                 return Some((job, cause));
@@ -1094,7 +1099,7 @@ impl World {
 
     /// The concluded answers `job`'s last run read that are being derived
     /// again, which it would find missing.
-    fn concluded_reads_missing(&self, job: &Job) -> OrderedSet<FactUse<DependencyKey>> {
+    fn concluded_reads_missing(&self, job: &Job, joins: &mut PartnerJoins<Job>) -> OrderedSet<FactUse<DependencyKey>> {
         self.work_graph
             .reads(job)
             .filter_map(|use_| match use_ {
@@ -1102,7 +1107,7 @@ impl World {
                 _ => None,
             })
             .filter(|fact| !self.is_read_of_retired_job(fact))
-            .filter_map(|fact| match self.answer_use(job, fact) {
+            .filter_map(|fact| match self.answer_use(job, fact, joins) {
                 AnswerUse::Wait(wait) => Some(fact_dependency(wait)),
                 AnswerUse::Partner(_) | AnswerUse::Concluded(_) => None,
             })
@@ -1112,9 +1117,10 @@ impl World {
     /// The standing waits of `job` that do not hold for it: a job woken on one
     /// of several waits must not run while another is still unanswered, or it
     /// would immediately re-park on the one it was never actually given.
-    fn unheld_waits_to_park_on(&self, job: &Job) -> OrderedSet<FactUse<DependencyKey>> {
+    fn unheld_waits_to_park_on(&self, job: &Job, joins: &mut PartnerJoins<Job>) -> OrderedSet<FactUse<DependencyKey>> {
         self.work_graph
-            .unheld_waits(job)
+            .unheld_waits(job, joins)
+            .into_iter()
             .filter(|wait| match wait.fact() {
                 DependencyKey::Fact(fact) => !self.is_read_of_retired_job(fact),
                 DependencyKey::Product(_) => true,

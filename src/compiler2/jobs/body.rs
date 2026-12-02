@@ -3902,9 +3902,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         let mut updates = Vec::new();
         for (entry, step, instruction) in scan_steps(entries, &scanned) {
             match instruction {
-                LoweredStep::List {
-                    items, tail: Some(_), ..
-                } => {
+                LoweredStep::List { items, .. } => {
                     let Some(&head) = items.first().filter(|_| items.len() == 1) else {
                         continue;
                     };

@@ -113,7 +113,7 @@ quanta through a self tail call beside a second process.
   boundaries, and `reduction_yields: u64`, the cumulative yields caused by
   reduction-budget exhaustion. The rest of the struct is the other
   per-process telemetry counts: `raises_delivered`, `scheduler_yields`,
-  `interpreter_yields`, `parks`, `dtors_dispatched` and the yield-continuation
+  `parks`, `dtors_dispatched` and the yield-continuation
   margins below.
 - `yield_reasons: u8` — transient reason bits for this quantum's yield report,
   cleared each dispatch/boundary. Runtime code currently raises
@@ -185,8 +185,9 @@ A gift is measured, then copied. `measure_deep_copy` returns the bytes the
 copy will allocate: it walks the same kinds under the same ownership test and
 the same absence of sharing as `deep_copy_any_value_ref`, which keeps no record
 of what it has copied, as a send in BEAM does not: an object reached twice is
-copied twice and counted twice. Each object is the size `strict_object_size`
-states for its source. `Heap::begin_gift(measured_bytes)` sets the current tip aside and
+copied twice and counted twice. Each object is the size `object_size_of_kind`
+states for its source, and the measurement, the copy and the collector find the
+values an object holds through one enumeration, `for_each_edge`. `Heap::begin_gift(measured_bytes)` sets the current tip aside and
 installs one fresh block of `pick_block_capacity(measured_bytes)`: a pooled
 block of the measured bytes below the table, a table entry within it, and an
 exact block above it. The copy allocates through

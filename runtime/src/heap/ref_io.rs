@@ -2,17 +2,11 @@
 
 use std::ptr::{read, write};
 
-use super::schema::SchemaRegistry;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, EMPTY_LIST, Stored, ValueKind, map_count, map_key_kind, map_keys_ptr,
     map_locate, map_node_child, map_node_child_count, map_node_entry_count, map_tag_ptr, map_value_kind,
-    map_values_ptr, object_size_of_kind,
+    map_values_ptr,
 };
-
-pub(super) fn strict_object_size(kind: ValueKind, addr: *const u8, schemas: &SchemaRegistry) -> usize {
-    debug_assert!(kind.is_heap(), "an object size requires a heap kind");
-    unsafe { object_size_of_kind(kind, addr, |schema_id| schemas.get(schema_id).allocation_payload_size()) }
-}
 
 pub(super) fn write_any_value_to_storage(raw_slot: *mut u64, kind_slot: Option<*mut u8>, value: AnyValue) {
     unsafe { write(raw_slot, value.raw()) };

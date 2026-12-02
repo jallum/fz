@@ -80,7 +80,6 @@ defmodule System do
           min_yield_continuation_margin_before_bytes: non_neg_integer | :disabled,
           min_yield_continuation_margin_after_bytes: non_neg_integer | :disabled,
           scheduler_yields: non_neg_integer,
-          interpreter_yields: non_neg_integer,
           reductions_remaining: integer,
           reductions_per_quantum: integer,
           reductions_executed: non_neg_integer,

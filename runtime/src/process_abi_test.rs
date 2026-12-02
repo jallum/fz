@@ -113,3 +113,19 @@ fn the_hot_words_of_a_process_come_first() {
         128 + std::mem::size_of::<crate::mailbox::Mailbox>()
     );
 }
+
+/// A process's shell is what every parked process costs in memory, so its
+/// size only falls: a member that makes it larger is a decision someone made.
+#[test]
+fn a_process_shell_does_not_grow() {
+    assert!(
+        std::mem::size_of::<Process>() <= 1328,
+        "{}",
+        std::mem::size_of::<Process>()
+    );
+    assert!(
+        std::mem::size_of::<crate::heap::Heap>() <= 688,
+        "{}",
+        std::mem::size_of::<crate::heap::Heap>()
+    );
+}

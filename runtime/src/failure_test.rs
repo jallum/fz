@@ -310,7 +310,11 @@ fn a_panic_under_an_interpreter_handler_leaves_the_raise_for_the_interpreter_to_
             process.runnable_closure().is_none(),
             "the interpreter owns its own frames"
         );
-        let raised = process.raised.expect("the raise waits in the process");
+        let raised = process
+            .raised
+            .as_deref()
+            .copied()
+            .expect("the raise waits in the process");
         assert_eq!(raised.kind.value("kind"), atom(process, "error"));
         assert_eq!(raised.value.value("value"), value);
         assert_eq!(
@@ -658,7 +662,11 @@ fn a_raise_with_no_handler_and_no_message_prints_the_exception_as_a_value() {
 fn delivered_exception(process: &mut Process, raise: impl FnOnce(&mut Process)) -> AnyValue {
     process.push_interpreter_handler();
     raise(process);
-    let raised = process.raised.expect("the raise waits in the process");
+    let raised = process
+        .raised
+        .as_deref()
+        .copied()
+        .expect("the raise waits in the process");
     raised.value.value("exception")
 }
 
@@ -807,7 +815,11 @@ fn the_extern_raise_finds_the_receiver_among_the_modules_that_lack_the_function(
         declare_undefined_call_exceptions(process);
         fz_raise_undefined_function(process, receiver_word, receiver_kind, function, 0, modules);
 
-        let raised = process.raised.expect("the raise waits in the process");
+        let raised = process
+            .raised
+            .as_deref()
+            .copied()
+            .expect("the raise waits in the process");
         let exception = raised.value.value("exception");
         let message = exception_field(process, exception, "message").expect("message");
         assert_eq!(
@@ -833,7 +845,11 @@ fn the_extern_raise_names_a_number_receiver_by_its_word_and_kind() {
         declare_undefined_call_exceptions(process);
         fz_raise_undefined_function(process, word, kind, function, 1, modules);
 
-        let raised = process.raised.expect("the raise waits in the process");
+        let raised = process
+            .raised
+            .as_deref()
+            .copied()
+            .expect("the raise waits in the process");
         let exception = raised.value.value("exception");
         assert_eq!(exception_name(process, exception), Some(name));
     });

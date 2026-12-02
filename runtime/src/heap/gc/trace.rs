@@ -1,13 +1,10 @@
 //! Cheney tracing: scan each copied object and forward its child edges.
 
+use std::ops::ControlFlow;
+
 use super::forward::Tracer;
-use crate::any_value::{
-    ContinuationEdge, ListCons, StructName, ValueKind, closure_capture_raw_kind, closure_capture_raw_slot,
-    closure_captured_count, closure_is_continuation, continuation_for_each_edge, map_key_kind, map_keys_ptr,
-    map_node_child_count, map_node_children_ptr, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr,
-    struct_field_kind_slot, struct_field_raw_slot, struct_is_named, struct_schema_id,
-};
-use std::ptr::read;
+use crate::any_value::{ContinuationEdge, ListCons, ValueKind, closure_is_continuation, continuation_for_each_edge};
+use crate::heap::edges::for_each_edge;
 
 impl Tracer<'_> {
     /// Scan every object the collection has copied, in copy order, forwarding
@@ -21,12 +18,7 @@ impl Tracer<'_> {
                 break;
             };
             scanned += 1;
-            match copied.kind {
-                ValueKind::MAP => self.trace_map(copied.ptr),
-                ValueKind::CLOSURE => self.trace_closure(copied.ptr),
-                ValueKind::STRUCT => self.trace_struct(copied.ptr),
-                kind => unreachable!("only an object with edges is listed, not a {kind:?}"),
-            }
+            self.trace(copied.ptr, copied.kind);
         }
     }
 
@@ -51,73 +43,42 @@ impl Tracer<'_> {
         }
     }
 
+    /// Forward every value the copied object at `obj` holds.
     #[inline]
-    fn trace_struct(&mut self, obj: *mut u8) {
-        let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        let schemas = self.schemas;
-        debug_assert_eq!(
-            unsafe { struct_is_named(obj as *const u8) },
-            schemas.get(schema_id).struct_name() == StructName::Named,
-            "a struct's named bit is its schema's"
-        );
-        for (field, kind_offset) in schemas.get(schema_id).any_value_fields_with_kind_offsets() {
-            let kind_slot = unsafe { struct_field_kind_slot(obj as *const u8, kind_offset) };
-            let kind = ValueKind::new(unsafe { read(kind_slot) }).expect("struct field kind");
-            unsafe { self.forward_slot(struct_field_raw_slot(obj as *const u8, field.offset), kind) };
+    fn trace(&mut self, obj: *mut u8, kind: ValueKind) {
+        if kind == ValueKind::CLOSURE && unsafe { closure_is_continuation(obj as *const u8) } {
+            return self.trace_continuation(obj);
         }
-    }
-
-    #[inline]
-    fn trace_map(&mut self, obj: *mut u8) {
-        let count = unsafe { map_node_entry_count(obj as *const u8) };
-        let tags = unsafe { map_tag_ptr(obj as *const u8) };
-        let keys = unsafe { map_keys_ptr(obj as *const u8, count) };
-        let values = unsafe { map_values_ptr(obj as *const u8, count) };
-        for i in 0..count {
-            let tag = unsafe { read(tags.add(i)) };
-            unsafe {
-                self.forward_slot(keys.add(i), map_key_kind(tag));
-                self.forward_slot(values.add(i), map_value_kind(tag));
-            }
-        }
-        let children = unsafe { map_node_children_ptr(obj as *const u8) };
-        for i in 0..unsafe { map_node_child_count(obj as *const u8) } {
-            unsafe { self.forward_slot(children.add(i), ValueKind::MAP) };
-        }
+        let _ = unsafe {
+            // Each slot's forwarding is inlined at its load, as the scan's speed
+            // depends on it, rather than left to the optimizer's choice.
+            for_each_edge(
+                obj,
+                kind,
+                self.schemas,
+                #[inline(always)]
+                |slot, kind| {
+                    self.forward_slot(slot, kind);
+                    ControlFlow::Continue(())
+                },
+            )
+        };
     }
 
     /// Whether a copied struct or map holds anything a collection may move.
     /// One that holds only immediates is finished at its copy and never listed.
     #[inline(always)]
     pub(super) fn has_movable_edge(&self, obj: *mut u8, kind: ValueKind) -> bool {
-        if kind == ValueKind::MAP {
-            map_has_movable_edge(obj)
-        } else {
-            self.struct_has_movable_edge(obj)
-        }
-    }
-
-    #[inline(always)]
-    fn struct_has_movable_edge(&self, obj: *mut u8) -> bool {
-        let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        self.schemas
-            .get(schema_id)
-            .any_value_fields_with_kind_offsets()
-            .any(|(_, kind_offset)| {
-                let kind = unsafe { read(struct_field_kind_slot(obj as *const u8, kind_offset)) };
-                ValueKind::new(kind).expect("struct field kind").may_need_forwarding()
+        unsafe {
+            for_each_edge(obj, kind, self.schemas, |_, kind| {
+                if kind.may_need_forwarding() {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
             })
-    }
-
-    #[inline]
-    fn trace_closure(&mut self, obj: *mut u8) {
-        if unsafe { closure_is_continuation(obj as *const u8) } {
-            return self.trace_continuation(obj);
         }
-        for idx in 0..unsafe { closure_captured_count(obj as *const u8) } {
-            let (_, kind) = unsafe { closure_capture_raw_kind(obj as *const u8, idx) };
-            unsafe { self.forward_slot(closure_capture_raw_slot(obj as *const u8, idx), kind) };
-        }
+        .is_break()
     }
 
     /// A continuation frame holds ref words, which are forwarded as roots
@@ -132,16 +93,4 @@ impl Tracer<'_> {
             })
         };
     }
-}
-
-#[inline(always)]
-fn map_has_movable_edge(obj: *mut u8) -> bool {
-    if unsafe { map_node_child_count(obj as *const u8) } != 0 {
-        return true;
-    }
-    let tags = unsafe { map_tag_ptr(obj as *const u8) };
-    (0..unsafe { map_node_entry_count(obj as *const u8) }).any(|i| {
-        let tag = unsafe { read(tags.add(i)) };
-        map_key_kind(tag).may_need_forwarding() || map_value_kind(tag).may_need_forwarding()
-    })
 }
