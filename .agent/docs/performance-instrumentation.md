@@ -216,6 +216,15 @@ unknown, so arms that differ only in a value already consumed deliver the same
 scope. Doubling a chain of branches whose arms raise or call an unanalyzed
 function at most doubles every walker's count, summed over all rounds.
 
+`fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
+`root_id`, `arrow`) and the answer the run concluded with: `return_kind`
+(`value`, `unknown`, `awaited` or `never_returns`), `return_why` (the reason for
+`unknown` and `never_returns`, empty otherwise; see *What a path through the
+walk answers* in [semantic fixpoint](semantic-fixpoint.md)) and `return_withheld`
+(true when the run reached an unknown value and so publishes no `ReturnType`
+claim). The event is not in the public `--log-telemetry` stream; a test reads it
+through an in-process `Capture`.
+
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and
 carries a second measurement, `sources_inspected`: how many values runtime

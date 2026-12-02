@@ -1,7 +1,7 @@
 use crate::fast_hash::HashMap;
 use std::collections::hash_map::Entry;
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 use fz_runtime::process::AtomName;
 
 use crate::ast::{Attribute, DefinitionForm, TypeAliasDecl, TypeExprBody};
@@ -168,15 +168,15 @@ impl FunctionForm {
         let mut items = self.clause_items()?;
         items.extend(later.clause_items()?);
         Ok(FunctionForm {
-            source: self.source.interned_list_subroot(&items)?,
+            source: self.source.interned_list_subroot(&items),
             ..self.clone()
         })
     }
 
     /// The items of the definition: its one clause, or the attributes and
     /// clauses of a group.
-    fn clause_items(&self) -> Result<Vec<AnyValueRef>, QuotedSourceError> {
-        if self.source.cursor().root().tag() == fz_runtime::any_value::ValueKind::LIST {
+    fn clause_items(&self) -> Result<Vec<Stored>, QuotedSourceError> {
+        if self.source.cursor().root().value_kind() == fz_runtime::any_value::ValueKind::LIST {
             return self
                 .source
                 .cursor()
@@ -303,7 +303,7 @@ impl ClauseOrder {
 
 #[derive(Debug, Clone)]
 struct PendingFunctionGroup {
-    item_roots: Vec<AnyValueRef>,
+    item_roots: Vec<Stored>,
     kind: String,
 }
 
@@ -379,7 +379,7 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
             }));
             continue;
         };
-        if node.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+        if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
             reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
@@ -461,7 +461,7 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
                 flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
                 let mut item_roots = std::mem::take(&mut pending_function_attrs);
                 item_roots.push(quoted_item.root());
-                let grouped = source.interned_list_subroot(&item_roots)?;
+                let grouped = source.interned_list_subroot(&item_roots);
                 forms.push(build_form(grouped, sources)?);
             }
             _ => {
@@ -517,7 +517,7 @@ fn read_do_body_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Resul
 /// later.
 fn reject_dangling_function_attrs(
     source: &QuotedSourceRoot,
-    pending: &[AnyValueRef],
+    pending: &[Stored],
     sources: &SourceMap,
 ) -> Result<(), QuotedSourceError> {
     let Some(root) = pending.first() else {
@@ -549,7 +549,7 @@ fn flush_function_groups(
 ) -> Result<(), QuotedSourceError> {
     for key in order.drain(..) {
         if let Some(group) = groups.remove(&key) {
-            let grouped = source.interned_list_subroot(&group.item_roots)?;
+            let grouped = source.interned_list_subroot(&group.item_roots);
             forms.push(build_form(grouped, sources)?);
         }
     }
@@ -583,7 +583,7 @@ fn build_definition_form(
 /// one expression a `quote` runs.
 fn build_fragment_form(
     source: &QuotedSourceRoot,
-    item_roots: &[AnyValueRef],
+    item_roots: &[Stored],
     clause: &QuotedSourceCursor,
     sources: &SourceMap,
 ) -> Result<FragmentForm, QuotedSourceError> {
@@ -599,7 +599,7 @@ fn build_fragment_form(
                 span: Some(span),
                 ..QuotedSourceMetadata::default()
             };
-            source.subroot(builder.call("__block__", &meta, items)?)
+            source.subroot(builder.call("__block__", &meta, items))
         }
     };
     Ok(FragmentForm {
@@ -614,13 +614,15 @@ fn build_fragment_form(
 fn mentions_unquote(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
     use fz_runtime::any_value::ValueKind;
     let Some(node) = cursor.ast_node(sources)? else {
-        return match cursor.root().tag() {
+        return match cursor.root().value_kind() {
             ValueKind::LIST => mentions_unquote_among(cursor.list_iter(), sources),
-            ValueKind::STRUCT if cursor.tuple_arity()? == 2 => mentions_unquote_among(cursor.tuple_iter()?, sources),
+            ValueKind::STRUCT if cursor.tuple_arity() == Some(2) => {
+                mentions_unquote_among(cursor.tuple_iter()?, sources)
+            }
             _ => Ok(false),
         };
     };
-    if node.head.root().tag() == ValueKind::ATOM {
+    if node.head.root().value_kind() == ValueKind::ATOM {
         match node.head.atom_name()?.as_str() {
             "quote" => return Ok(false),
             "unquote" | "unquote_splicing" => return Ok(true),
@@ -660,7 +662,7 @@ fn fragment_head(clause: &QuotedSourceCursor, sources: &SourceMap) -> Result<Opt
         return Ok(None);
     };
     if let Some(guarded) = head.ast_node(sources)?
-        && guarded.head.root().tag() == fz_runtime::any_value::ValueKind::ATOM
+        && guarded.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM
         && guarded.head.atom_name()? == "when"
     {
         let Some(inner) = guarded.tail.list_iter().next().transpose()? else {
@@ -671,7 +673,7 @@ fn fragment_head(clause: &QuotedSourceCursor, sources: &SourceMap) -> Result<Opt
     let Some(call) = head.ast_node(sources)? else {
         return Ok(None);
     };
-    let (name, parameters) = if call.head.root().tag() == fz_runtime::any_value::ValueKind::ATOM {
+    let (name, parameters) = if call.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM {
         let name = call.head.atom_name()?;
         if name == "unquote" {
             (unquoted_atom(&call.tail)?, None)
@@ -682,7 +684,9 @@ fn fragment_head(clause: &QuotedSourceCursor, sources: &SourceMap) -> Result<Opt
         let Some(callee) = call.head.ast_node(sources)? else {
             return Ok(None);
         };
-        if callee.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM || callee.head.atom_name()? != "unquote" {
+        if callee.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM
+            || callee.head.atom_name()? != "unquote"
+        {
             return Ok(None);
         }
         (unquoted_atom(&callee.tail)?, Some(call.tail))
@@ -709,7 +713,7 @@ fn unquoted_atom(arguments: &QuotedSourceCursor) -> Result<Option<String>, Quote
     let (Some(argument), None) = (arguments.next().transpose()?, arguments.next()) else {
         return Ok(None);
     };
-    if argument.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+    if argument.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
         return Ok(None);
     }
     Ok(Some(argument.atom_name()?.to_string()))
@@ -718,7 +722,7 @@ fn unquoted_atom(arguments: &QuotedSourceCursor) -> Result<Option<String>, Quote
 fn mentions_unquote_splicing(parameters: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
     for parameter in parameters.list_iter() {
         if let Some(node) = parameter?.ast_node(sources)?
-            && node.head.root().tag() == fz_runtime::any_value::ValueKind::ATOM
+            && node.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM
             && node.head.atom_name()? == "unquote_splicing"
         {
             return Ok(true);
@@ -885,7 +889,7 @@ pub(crate) fn function_doc_attributes(
 /// list.
 pub(crate) fn is_documentation_value(value: &QuotedSourceCursor) -> Result<bool, QuotedSourceError> {
     use fz_runtime::any_value::ValueKind;
-    Ok(match value.root().tag() {
+    Ok(match value.root().value_kind() {
         ValueKind::BITSTRING | ValueKind::BINVIEW | ValueKind::LIST => true,
         ValueKind::ATOM => matches!(value.atom_name()?.as_str(), "false" | "nil"),
         _ => false,
@@ -1078,7 +1082,7 @@ fn parse_import_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<Im
     if let Some(options) = args.next().transpose()? {
         for entry in options.list_iter() {
             let entry = entry?;
-            if entry.tuple_arity()? != 2 {
+            if entry.tuple_arity() != Some(2) {
                 return Err(QuotedSourceError::new("expected keyword tuple"));
             }
             let value = entry.tuple_item(1)?;
@@ -1094,7 +1098,7 @@ fn parse_import_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<Im
 }
 
 fn import_selection(value: &QuotedSourceCursor) -> Result<ImportSelection, QuotedSourceError> {
-    if value.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+    if value.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
         return name_arity_pairs(value).map(ImportSelection::Listed);
     }
     match value.atom_name()?.as_str() {
@@ -1319,11 +1323,11 @@ fn parse_protocol_impl_form(
     let mut target = None;
     for entry in options.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             continue;
         }
         let key = entry.tuple_item(0)?;
-        if key.root().tag() != fz_runtime::any_value::ValueKind::ATOM || key.atom_name()? != "for" {
+        if key.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM || key.atom_name()? != "for" {
             continue;
         }
         target = Some(ModuleName::from_segments(parse_alias_segments(
@@ -1371,7 +1375,7 @@ pub(crate) fn read_struct_fields(
     sources: &SourceMap,
 ) -> Result<StructFields, QuotedSourceError> {
     let declared = fields.cursor();
-    if declared.root().tag() != fz_runtime::any_value::ValueKind::LIST {
+    if declared.root().value_kind() != fz_runtime::any_value::ValueKind::LIST {
         return Ok(StructFields::Computed);
     }
     let mut names = Vec::new();
@@ -1405,7 +1409,7 @@ fn parse_struct_field_default(
     span: Span,
     sources: &SourceMap,
 ) -> Result<Option<(String, LiteralTerm)>, QuotedSourceError> {
-    if field.tuple_arity()? != 2 {
+    if field.tuple_arity() != Some(2) {
         return Err(QuotedSourceError::new(
             "a defstruct field is an atom or a `name: default` entry",
         ));
@@ -1439,7 +1443,7 @@ fn name_arity_pairs(cursor: &QuotedSourceCursor) -> Result<Vec<(String, usize)>,
         .list_iter()
         .map(|pair| {
             let pair = pair?;
-            if pair.tuple_arity()? != 2 {
+            if pair.tuple_arity() != Some(2) {
                 return Err(QuotedSourceError::new("expected a `name: arity` pair"));
             }
             Ok((
@@ -1599,7 +1603,7 @@ pub(crate) fn function_head_arity(tail: &QuotedSourceCursor) -> Result<usize, Qu
 /// The name a `defmodule` gives: an alias path, or a bare atom, which is the
 /// module's own name.
 fn parse_module_name(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<ModuleName, QuotedSourceError> {
-    if cursor.root().tag() == fz_runtime::any_value::ValueKind::ATOM {
+    if cursor.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM {
         return ModuleName::from_atom_name(&cursor.atom_name()?)
             .filter(ModuleName::is_bare_atom)
             .ok_or_else(|| QuotedSourceError::new("defmodule expects a module alias or a bare atom"));
@@ -1623,7 +1627,7 @@ fn parse_alias_keyword_args(
 ) -> Result<Option<String>, QuotedSourceError> {
     for entry in cursor.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             return Err(QuotedSourceError::new("expected alias keyword tuple"));
         }
         if entry.tuple_item(0)?.atom_name()? == "as" {
@@ -1658,7 +1662,7 @@ fn extract_do_body_list_root(
     };
     for entry in kwargs.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             return Err(QuotedSourceError::new("expected keyword tuple in quoted do body"));
         }
         if entry.tuple_item(0)?.atom_name()? == "do" {
@@ -1727,7 +1731,7 @@ fn surface_span(root: &QuotedSourceRoot, sources: &SourceMap) -> Result<Span, Qu
 }
 
 fn atom_head_name(node: &QuotedAstNode) -> Result<Option<AtomName>, QuotedSourceError> {
-    if node.head.root().tag() != fz_runtime::any_value::ValueKind::ATOM {
+    if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
         return Ok(None);
     }
     node.head.atom_name().map(Some)

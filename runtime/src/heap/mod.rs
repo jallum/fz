@@ -58,8 +58,7 @@
 //! the scan; a leaf (a bitstring, BinRef or resource) and a view, whose one
 //! edge is forwarded as it is copied, never do. `scanned_objects` is the
 //! cells plus the queue's length (`copied_cells` is the cells), and
-//! `copied_objects` adds the leaves, the views and the scalar boxes the roots
-//! copied, each counted as it was made.
+//! `copied_objects` adds the leaves and the views, each counted as it was made.
 //!
 //! Forwarding marker: every heap object is 16-byte aligned, so a live
 //! pointer's low nibble is clear. A copied from-space object has the one
@@ -122,10 +121,10 @@ pub use self::destination::{FieldDestination, Layout, OPEN_FIELD};
 pub(crate) use self::gc::forwarding::forwarded_target;
 pub use self::gc::roots::{RootForwarder, Roots};
 pub use self::gift::GiftSegment;
-pub use self::imp::{closure_capture_ref, list_head_ref, list_tail_ref};
+pub use self::imp::{closure_capture_stored, list_head_stored, list_tail_stored};
 pub use self::map_from_pairs::PairListFault;
 pub use self::map_view::{MAP_BATCH_LEN, MapLayout, MapPart};
-pub use self::ref_io::{map_entries_refs, map_entry_refs, map_slot_refs};
+pub use self::ref_io::{map_entries_stored, map_entry_stored};
 pub use self::schema::{FieldDescriptor, FieldKind, NamedSchema, Schema, SchemaIdentity, SchemaRegistry, StructKey};
 pub use self::stats::{AllocStat, GcStats, Generation, HeapAllocKind, HeapAllocStats, StubCounts, StubSite};
 pub(crate) use self::struct_reading::StructReadings;
@@ -175,6 +174,10 @@ struct Tip {
     end: *mut u8,
 }
 
+/// The members are in memory in the order written here: the words compiled
+/// code reads and writes first, then what every allocation and scheduling
+/// boundary reads, then everything else.
+#[repr(C)]
 pub struct Heap {
     block_start: *mut u8,
     tip: Tip,
@@ -188,9 +191,68 @@ pub struct Heap {
     /// in place was asked for. A kept object may hold no pointer to a younger
     /// one, so the copy is the write.
     pub(crate) old_targets_copied: u64,
+    /// Binaries this heap has marked shared since it was made: each counts
+    /// once, when its mark goes from clear to set. Compiled code that marks a
+    /// binary inline adds to it at `BINARIES_SHARED_OFFSET`.
+    pub(crate) binaries_shared: u64,
     /// The tip's capacity in bytes: a `SIZE_TABLE` entry, or an exact size
     /// above the table for a block made to hold a larger object.
     block_size: usize,
+    /// The bump pointer at which the young bytes reach the collection budget:
+    /// `should_gc` is `bump_top >= collect_at`. It is the tip's start plus
+    /// `collect_room`, moved when a tip is installed, and never by compiled
+    /// code, which moves only `bump_top`.
+    collect_at: *mut u8,
+    /// The bytes the tip may take before a collection is due: the budget less
+    /// the parked bytes, set from the budget after a collection, lowered by
+    /// each park, and zero once the binary budget is due.
+    collect_room: usize,
+    /// The bytes of `young_blocks` that grafts parked since the last
+    /// collection: the received share of the young bytes.
+    received_bytes: usize,
+    /// The sum of the fill of `young_blocks`, kept as blocks are parked so
+    /// `young_bytes` is asked in constant time at every scheduling boundary.
+    parked_fill: usize,
+    /// The open gift window, if `begin_gift` has set the tip aside and
+    /// `end_gift` has not yet cut the segment.
+    gift: Option<GiftWindow>,
+    /// Blocks allocation has stopped bumping into since the last collection:
+    /// tips abandoned by `climb_tip`, single-object blocks from
+    /// `alloc_parked`, and blocks grafted from gift segments. With the tip they
+    /// are the young blocks. Each records its fill and capacity, so a
+    /// collection counts it by fill and releases it.
+    young_blocks: Vec<Block>,
+    /// The blocks the latest collection copied out of, held until its
+    /// `Collected` is dropped and empty otherwise. It and `young_blocks` swap
+    /// roles at every collection, so neither is ever freed.
+    from_blocks: Vec<Block>,
+    /// The worklist a collection's trace scans, emptied when the collection
+    /// ends and kept for the next one.
+    worklist: Vec<CopiedObject>,
+    /// The list of the blocks a collection copies cells into, emptied when the
+    /// collection ends and kept for the next one.
+    cell_blocks: Vec<Block>,
+    /// The destinations whose fields were still open when the latest
+    /// collection met them, one per running builder. The next minor
+    /// collection reads each as a root before anything else, since the field
+    /// may hold a young value by then; a major collection ignores the list. The
+    /// collector rebuilds it and the program never touches it.
+    open_holes: Vec<FieldDestination>,
+    /// Blocks a collection filled with survivors. Released by `Drop` and by a
+    /// major collection.
+    old_blocks: Vec<Block>,
+    /// Pending dtor invocations. When the off-heap sweep finds a Resource stub
+    /// whose off-heap refcount transitioned to zero, it enqueues
+    /// `(closure_bits, payload_ref)` here instead of running fz code from
+    /// inside the collection; the scheduler drains the queue before the
+    /// process next runs, after a collection and at exit.
+    pub pending_dtors: VecDeque<(u64, u64)>,
+    /// The atom-name authority for map key ordering. A process heap shares its
+    /// process's node, so every map construction and lookup uses the same atom
+    /// order as `Kernel.compare` without callers having to supply ambient
+    /// process state.
+    pub(crate) node: Rc<Node>,
+    pub(crate) schemas: Rc<RefCell<SchemaRegistry>>,
     /// The bytes in old blocks: set by a major collection to the bytes it
     /// copied, raised by a minor collection by the bytes it copied, left alone
     /// by allocation and by a graft. Zero until the first collection. `should_gc` counts the young bytes against
@@ -211,33 +273,12 @@ pub struct Heap {
     /// its first object with a header: the to-space guess. Set as each
     /// collection starts.
     to_space_first_capacity: usize,
-    /// Blocks allocation has stopped bumping into since the last collection:
-    /// tips abandoned by `climb_tip`, single-object blocks from
-    /// `alloc_parked`, and blocks grafted from gift segments. With the tip they
-    /// are the young blocks. Each records its fill and capacity, so a
-    /// collection counts it by fill and releases it.
-    young_blocks: Vec<Block>,
-    /// The blocks the latest collection copied out of, held until its
-    /// `Collected` is dropped and empty otherwise. It and `young_blocks` swap
-    /// roles at every collection, so neither is ever freed.
-    from_blocks: Vec<Block>,
     /// Where in `old_blocks` the blocks the latest collection filled begin.
     retired_from: usize,
-    /// The worklist a collection's trace scans, emptied when the collection
-    /// ends and kept for the next one.
-    worklist: Vec<CopiedObject>,
-    /// The list of the blocks a collection copies cells into, emptied when the
-    /// collection ends and kept for the next one.
-    cell_blocks: Vec<Block>,
     /// The cell region's last block, held apart from the parked blocks from
     /// the end of a collection's copy until its to-space is retired, as the
     /// tip is for the object region.
     cell_tip: Block,
-    /// Which of the latest collection's regions ended in a block with room
-    /// left. Those blocks are the last of `old_blocks`, the object region's
-    /// before the cell region's, and the next minor collection resumes copying
-    /// in them.
-    resumable: Resumable,
     /// The old blocks the latest collection resumed copying in, as they stood
     /// when it began: the object region's, then the cell region's, or
     /// `Block::EMPTY` for a region that resumed in none.
@@ -246,39 +287,6 @@ pub struct Heap {
     /// cells in old blocks: the guesses for a collection's first cell block.
     last_minor_cell_bytes: usize,
     old_cell_bytes: usize,
-    /// The destinations whose fields were still open when the latest
-    /// collection met them, one per running builder. The next minor
-    /// collection reads each as a root before anything else, since the field
-    /// may hold a young value by then; a major collection ignores the list. The
-    /// collector rebuilds it and the program never touches it.
-    open_holes: Vec<FieldDestination>,
-    /// The bump pointer at which the young bytes reach the collection budget:
-    /// `should_gc` is `bump_top >= collect_at`. It is the tip's start plus
-    /// `collect_room`, moved when a tip is installed, and never by compiled
-    /// code, which moves only `bump_top`.
-    collect_at: *mut u8,
-    /// The bytes the tip may take before a collection is due: the budget less
-    /// the parked bytes, set from the budget after a collection, lowered by
-    /// each park, and zero once the binary budget is due.
-    collect_room: usize,
-    /// The sum of the fill of `young_blocks`, kept as blocks are parked so
-    /// `young_bytes` is asked in constant time at every scheduling boundary.
-    parked_fill: usize,
-    /// The bytes of `young_blocks` that grafts parked since the last
-    /// collection: the received share of the young bytes.
-    received_bytes: usize,
-    /// Blocks a collection filled with survivors. Released by `Drop` and by a
-    /// major collection.
-    old_blocks: Vec<Block>,
-    /// The open gift window, if `begin_gift` has set the tip aside and
-    /// `end_gift` has not yet cut the segment.
-    gift: Option<GiftWindow>,
-    /// The atom-name authority for map key ordering. A process heap shares its
-    /// process's node, so every map construction and lookup uses the same atom
-    /// order as `Kernel.compare` without callers having to supply ambient
-    /// process state.
-    pub(crate) node: Rc<Node>,
-    pub(crate) schemas: Rc<RefCell<SchemaRegistry>>,
     /// The schema each module atom was found to name. A module with no
     /// schema is asked again, since one may be registered later.
     pub(crate) module_schemas: RefCell<HashMap<u32, u32>>,
@@ -286,10 +294,6 @@ pub struct Heap {
     pub gc_run_count: u64,
     /// Objects in old blocks: those collections kept.
     old_objects: u64,
-    /// Binaries this heap has marked shared since it was made: each counts
-    /// once, when its mark goes from clear to set. Compiled code that marks a
-    /// binary inline adds to it at `BINARIES_SHARED_OFFSET`.
-    pub(crate) binaries_shared: u64,
     /// Intrusive chain of the young off-heap
     /// objects: tagged head bits for a singly-linked list of the BinRefs and
     /// resource stubs allocated or received since the last collection; each entry's
@@ -312,12 +316,11 @@ pub struct Heap {
     /// BinRefs made since the last collection, by site; a collection reports
     /// them and starts the count again.
     pub binrefs_made: StubCounts,
-    /// Pending dtor invocations. When the off-heap sweep finds a Resource stub
-    /// whose off-heap refcount transitioned to zero, it enqueues
-    /// `(closure_bits, payload_ref)` here instead of running fz code from
-    /// inside the collection; the scheduler drains the queue before the
-    /// process next runs, after a collection and at exit.
-    pub pending_dtors: VecDeque<(u64, u64)>,
+    /// Which of the latest collection's regions ended in a block with room
+    /// left. Those blocks are the last of `old_blocks`, the object region's
+    /// before the cell region's, and the next minor collection resumes copying
+    /// in them.
+    resumable: Resumable,
     /// Whether the node counts memory, copied from it so that every runtime
     /// placement finds the answer with one load from the heap.
     pub(crate) counts_memory: bool,

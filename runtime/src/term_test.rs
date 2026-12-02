@@ -111,7 +111,7 @@ fn lookup_by_the_retained_dag_key_does_no_structural_walk() {
         let map = heap_value(heap.alloc_map_slots(&[(key, AnyValue::int(7))]));
         let map = AnyValueRef::from_heap_object(ValueKind::MAP, map.raw() as *const u8).unwrap();
         COMPARISON_CALLS.with(|count| count.set(0));
-        assert_eq!(heap.read_map_value(map, key).unwrap().load_int(), Ok(7));
+        assert_eq!(heap.read_map_value(map, key), Some(AnyValue::int(7)));
         COMPARISON_CALLS.with(|count| {
             assert_eq!(
                 count.get(),
@@ -328,10 +328,7 @@ fn typed_closure_and_resource_identity_survive_transport_without_comparison_allo
         "equal payloads do not merge generative resources"
     );
     let moved = roots[0];
-    assert_eq!(
-        destination.read_map_value(moved, heap_value(b)).unwrap().load_int(),
-        Ok(2)
-    );
+    assert_eq!(destination.read_map_value(moved, heap_value(b)), Some(AnyValue::int(2)));
     assert_eq!(
         destination.node.alloc_stats(),
         before,
@@ -832,13 +829,19 @@ fn a_one_word_key_is_looked_up_without_ordering_any_keys() {
         let heap = &mut pool.heap;
         let (found, orderings) = key_orderings_during(|| {
             (
-                heap.map_view_get(layout, present).map(|value| value.load_int()),
-                heap.map_view_get(layout, number).map(|value| value.load_int()),
+                heap.map_view_read(layout, Stored::of(present))
+                    .map(|value| value.value("present")),
+                heap.map_view_read(layout, Stored::of(number))
+                    .map(|value| value.value("number")),
                 heap.map_view_read(layout, Stored::of(absent)).is_some(),
                 heap.map_view_read(layout, Stored::of(AnyValue::int(99))).is_some(),
             )
         });
-        assert_eq!(found, (Some(Ok(7)), Some(Ok(-2)), false, false), "{count} keys");
+        assert_eq!(
+            found,
+            (Some(AnyValue::int(7)), Some(AnyValue::int(-2)), false, false),
+            "{count} keys"
+        );
         assert_eq!(orderings, 0, "{count} keys");
     }
 }
@@ -852,8 +855,12 @@ fn an_integer_and_an_atom_with_the_same_word_are_different_keys() {
     let twin = AnyValue::int(atom.raw() as i64);
     let map = map_of(&mut pool.heap, &[(twin, AnyValue::int(1)), (atom, AnyValue::int(2))]);
     let layout = pool.heap.map_layout(map).unwrap();
-    assert_eq!(pool.heap.map_view_get(layout, twin).unwrap().load_int(), Ok(1));
-    assert_eq!(pool.heap.map_view_get(layout, atom).unwrap().load_int(), Ok(2));
+    let read = |heap: &Heap, key| {
+        heap.map_view_read(layout, Stored::of(key))
+            .map(|value| value.value("twin"))
+    };
+    assert_eq!(read(&pool.heap, twin), Some(AnyValue::int(1)));
+    assert_eq!(read(&pool.heap, atom), Some(AnyValue::int(2)));
     let only_atom = map_of(&mut pool.heap, &[(atom, AnyValue::int(2))]);
     let layout = pool.heap.map_layout(only_atom).unwrap();
     assert!(!pool.heap.map_view_read(layout, Stored::of(twin)).is_some());

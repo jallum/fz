@@ -309,14 +309,15 @@ impl<TypeHandle> GuardCallee<TypeHandle> {
     }
 }
 
-/// An extern a guard calls. Every parameter is one of the classes all three
-/// guard evaluators can carry: an integer, a float, a reference word, or, for
-/// an `fz` extern, a `binary`, which crosses as its tagged word. A `C` extern's
-/// `binary` is a byte pointer with no length, which no evaluator carries. The
-/// return is one of those or a boolean, which the guard reads as `true` or
-/// `false`. A return of `none` is the call that fails the guard, and
-/// so is the failure a checked return declares: either way the clause does not
-/// match.
+/// An extern a guard calls. Every parameter is one of the classes both
+/// run-time guard evaluators can carry: an integer, a float, a reference word,
+/// a stored word and kind, or, for an `fz` extern, a `binary`, which crosses as
+/// its tagged word. A `C` extern's `binary` is a byte pointer with no length,
+/// which no evaluator carries. The return is one of those or a boolean, which
+/// the guard reads as `true` or `false`. A checked return cannot be a stored
+/// word and kind: its failure flag has no register beside the two words. A
+/// return of `none` is the call that fails the guard, and so is the failure a
+/// checked return declares: either way the clause does not match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GuardExtern {
     pub(crate) abi: ExternAbi,
@@ -361,6 +362,11 @@ impl GuardExtern {
                 "parameter class {param:?} is neither a number nor a reference word"
             )));
         }
+        if let ExternReturn::Checked(ExternTy::StoredValue, _) = &ret {
+            return Err(refuse(
+                "a checked `stored_value` result is two words and a failure flag, and the checked return has no register for the failure flag beside them".to_string(),
+            ));
+        }
         let carried = match &ret {
             ExternReturn::Scalar(lane) | ExternReturn::Checked(lane, _) => {
                 matches!(
@@ -369,6 +375,7 @@ impl GuardExtern {
                         | ExternTy::Opaque(_)
                         | ExternTy::F64
                         | ExternTy::Any
+                        | ExternTy::StoredValue
                         | ExternTy::Bool
                         | ExternTy::Never
                 ) || (*lane == ExternTy::Binary && abi == ExternAbi::Fz)

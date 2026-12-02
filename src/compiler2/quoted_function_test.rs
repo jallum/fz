@@ -12,9 +12,7 @@ fn grouped_function_root(source_name: &str, text: &str) -> (QuotedSourceRoot, cr
     let root = parse_quoted_program(&sources, version, &tel).expect("quoted parse");
     let items = root.cursor().list_items().expect("top-level items");
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
-    let grouped = root
-        .interned_list_subroot(&item_roots)
-        .expect("grouped function root should intern");
+    let grouped = root.interned_list_subroot(&item_roots);
     (grouped, sources)
 }
 
@@ -27,20 +25,20 @@ fn a_module_atom_is_an_exact_target_for_calls_and_function_references() {
     let module = ModuleName::parse_dotted("A.B.C").unwrap();
     let empty = QuotedSourceMetadata::default();
     let atom = builder.atom(&module.atom_name());
-    let target = builder.call(".", &empty, &[atom, builder.atom("val")]).unwrap();
-    let call = builder.call_callee(target, &empty, &[builder.int(1)]).unwrap();
+    let target = builder.call(".", &empty, &[atom, builder.atom("val")]);
+    let call = builder.call_callee(target, &empty, &[builder.int(1)]);
     let no_parens = QuotedSourceMetadata {
         no_parens: true,
         ..QuotedSourceMetadata::default()
     };
-    let named = builder.call_callee(target, &no_parens, &[]).unwrap();
-    let quotient = builder.call("/", &empty, &[named, builder.int(1)]).unwrap();
-    let reference = builder.call("&", &empty, &[quotient]).unwrap();
-    let body = builder.call("{}", &empty, &[call, reference]).unwrap();
-    let head = builder.call("probe", &empty, &[]).unwrap();
-    let keyword = builder.list(&[builder.keyword("do", body).unwrap()]).unwrap();
-    let function = builder.call("def", &empty, &[head, keyword]).unwrap();
-    let source = builder.root(builder.list(&[function]).unwrap()).unwrap();
+    let named = builder.call_callee(target, &no_parens, &[]);
+    let quotient = builder.call("/", &empty, &[named, builder.int(1)]);
+    let reference = builder.call("&", &empty, &[quotient]);
+    let body = builder.call("{}", &empty, &[call, reference]);
+    let head = builder.call("probe", &empty, &[]);
+    let keyword = builder.list(&[builder.keyword("do", body)]);
+    let function = builder.call("def", &empty, &[head, keyword]);
+    let source = builder.root(builder.list(&[function]));
     let decoded = derive_function_surface(&source, &crate::source::SourceMap::new()).unwrap();
     let Expr::Tuple(items) = &decoded.clauses[0].body.node else {
         panic!("tuple body")
@@ -325,17 +323,13 @@ fn source_less_ast_child_stays_source_less_under_a_spanned_parent() {
         span: Some(crate::source::Span::DUMMY),
         ..QuotedSourceMetadata::default()
     };
-    let head = builder.call("main", &parent_meta, &[]).expect("function head");
-    let body = builder
-        .variable(&Var::user("generated"), &generated_meta)
-        .expect("source-less generated variable");
-    let do_entry = builder.keyword("do", body).expect("do entry");
-    let options = builder.list(&[do_entry]).expect("function options");
-    let function = builder
-        .call("def", &parent_meta, &[head, options])
-        .expect("function form");
-    let items = builder.list(&[function]).expect("function list");
-    let root = builder.root(items).expect("quoted function root");
+    let head = builder.call("main", &parent_meta, &[]);
+    let body = builder.variable(&Var::user("generated"), &generated_meta);
+    let do_entry = builder.keyword("do", body);
+    let options = builder.list(&[do_entry]);
+    let function = builder.call("def", &parent_meta, &[head, options]);
+    let items = builder.list(&[function]);
+    let root = builder.root(items);
 
     let surface = derive_function_surface(&root, &sources).expect("generated child decodes");
     assert!(
@@ -369,9 +363,7 @@ fn a_decoded_token_span_retains_its_exact_source_version() {
     let root = parse_quoted_program(&source_map.borrow(), version, compiler.telemetry()).expect("quoted parse");
     let items = root.cursor().list_items().expect("top-level items");
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
-    let grouped = root
-        .interned_list_subroot(&item_roots)
-        .expect("grouped function root should intern");
+    let grouped = root.interned_list_subroot(&item_roots);
 
     let surface = derive_function_surface(&grouped, &source_map.borrow()).expect("derive function surface");
 
@@ -409,9 +401,7 @@ fn a_decoded_ast_node_meta_span_retains_its_exact_source_version() {
     let root = parse_quoted_program(&source_map.borrow(), version, compiler.telemetry()).expect("quoted parse");
     let items = root.cursor().list_items().expect("top-level items");
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
-    let grouped = root
-        .interned_list_subroot(&item_roots)
-        .expect("grouped function root should intern");
+    let grouped = root.interned_list_subroot(&item_roots);
 
     let surface = derive_function_surface(&grouped, &source_map.borrow()).expect("derive function surface");
 
@@ -722,21 +712,13 @@ fn stamped_head_shape(text: &str) -> String {
     .expect("rewrite")
     .expect("the operator is source sugar");
     let builder = root.builder();
-    let head = builder
-        .tuple(&[
-            head_node.head.root(),
-            head_node.meta.root(),
-            builder.list(&[rewritten]).expect("args"),
-        ])
-        .expect("head");
-    let def = builder
-        .tuple(&[
-            def_node.head.root(),
-            def_node.meta.root(),
-            builder.list(&[head, def_args[1].root()]).expect("def args"),
-        ])
-        .expect("def");
-    let grouped = root.interned_list_subroot(&[def]).expect("grouped");
+    let head = builder.tuple(&[head_node.head.root(), head_node.meta.root(), builder.list(&[rewritten])]);
+    let def = builder.tuple(&[
+        def_node.head.root(),
+        def_node.meta.root(),
+        builder.list(&[head, def_args[1].root()]),
+    ]);
+    let grouped = root.interned_list_subroot(&[def]);
     shape(&derive_function_surface(&grouped, &sources).expect("derive").clauses[0].params[0].node)
 }
 
@@ -986,11 +968,11 @@ fn rescue_else_and_after_decode_beside_the_body_in_any_section_order() {
 }
 
 fn decoded_var(
-    build: impl FnOnce(&super::QuotedSourceBuilder) -> fz_runtime::any_value::AnyValueRef,
+    build: impl FnOnce(&super::QuotedSourceBuilder) -> fz_runtime::any_value::Stored,
 ) -> Result<Var, super::QuotedSourceError> {
     let heap = std::rc::Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let root = builder.root(build(&builder)).expect("root");
+    let root = builder.root(build(&builder));
     let expr =
         super::quoted_function::decode_standalone_expr(&root.cursor(), None, &crate::source::SourceMap::default())?;
     match expr.node {
@@ -1026,8 +1008,7 @@ fn every_variable_identity_survives_writing_and_reading_back() {
             name: "x".to_string(),
             context,
         };
-        let read = decoded_var(|builder| builder.variable(&var, &QuotedSourceMetadata::default()).expect("write"))
-            .expect("read back");
+        let read = decoded_var(|builder| builder.variable(&var, &QuotedSourceMetadata::default())).expect("read back");
         assert_eq!(read, var, "a variable reads back as the variable written");
     }
 }
@@ -1036,9 +1017,9 @@ fn every_variable_identity_survives_writing_and_reading_back() {
 fn a_variable_built_by_hand_reads_as_elixir_names_it() {
     use crate::ast::{AtomName, VarContext, VarCounter};
     let read = decoded_var(|b| {
-        let counter = b.tuple(&[b.atom("Elixir.Main"), b.int(7)]).unwrap();
-        let meta = b.list(&[b.tuple(&[b.atom("counter"), counter]).unwrap()]).unwrap();
-        b.tuple(&[b.atom("x"), meta, b.atom("Elixir.Gen")]).unwrap()
+        let counter = b.tuple(&[b.atom("Elixir.Main"), b.int(7)]);
+        let meta = b.list(&[b.tuple(&[b.atom("counter"), counter])]);
+        b.tuple(&[b.atom("x"), meta, b.atom("Elixir.Gen")])
     })
     .expect("decodes");
     assert_eq!(
@@ -1052,7 +1033,7 @@ fn a_variable_built_by_hand_reads_as_elixir_names_it() {
         },
         "`{{:x, [counter: {{Main, 7}}], Gen}}` is Gen's x, claimed by Main's seventh expansion"
     );
-    let user = decoded_var(|b| b.tuple(&[b.atom("x"), b.list(&[]).unwrap(), b.nil()]).unwrap()).expect("decodes");
+    let user = decoded_var(|b| b.tuple(&[b.atom("x"), b.list(&[]), b.nil()])).expect("decodes");
     assert!(
         user.context.is_user(),
         "`{{:x, [], nil}}` is the variable the user writes"
@@ -1062,10 +1043,8 @@ fn a_variable_built_by_hand_reads_as_elixir_names_it() {
 #[test]
 fn a_counter_that_is_neither_an_integer_nor_a_module_pair_is_refused() {
     let error = decoded_var(|b| {
-        let meta = b
-            .list(&[b.tuple(&[b.atom("counter"), b.atom("bad")]).unwrap()])
-            .unwrap();
-        b.tuple(&[b.atom("x"), meta, b.atom("Elixir.Gen")]).unwrap()
+        let meta = b.list(&[b.tuple(&[b.atom("counter"), b.atom("bad")])]);
+        b.tuple(&[b.atom("x"), meta, b.atom("Elixir.Gen")])
     })
     .unwrap_err();
     assert!(error.to_string().contains("a variable's counter must be"), "{error}");
@@ -1092,12 +1071,8 @@ fn a_macros_caller_and_a_handlers_stacktrace_read_the_enclosing_scope_whatever_q
                 counter: None,
             },
         };
-        let read = decoded_var(|builder| {
-            builder
-                .variable(&written, &QuotedSourceMetadata::default())
-                .expect("write")
-        })
-        .expect("read back");
+        let read =
+            decoded_var(|builder| builder.variable(&written, &QuotedSourceMetadata::default())).expect("read back");
         assert_eq!(read, Var::user(name), "{name} is no quote's hygienic variable");
     }
 }
@@ -1198,7 +1173,7 @@ fn spec_head(spec_line: &str, def_line: &str) -> Result<(String, Vec<String>, St
     let root = parse_quoted_program(&sources, version, &tel).map_err(|error| format!("{error:?}"))?;
     let items = root.cursor().list_items().expect("top-level items");
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
-    let grouped = root.interned_list_subroot(&item_roots).expect("grouped function root");
+    let grouped = root.interned_list_subroot(&item_roots);
     let surface = derive_function_surface(&grouped, &sources).map_err(|error| format!("{error:?}"))?;
     let Attribute::Spec(spec) = &surface.attrs[0] else {
         panic!("expected @spec attr");

@@ -36,7 +36,7 @@ fn no_site() -> CallSite {
 
 /// The value as Elixir prints it, so a test reads the shape it expects.
 fn render(value: &QuotedSourceCursor) -> String {
-    match value.root().tag() {
+    match value.root().value_kind() {
         ValueKind::ATOM => value.atom_name().unwrap().to_string(),
         ValueKind::INT => value.int_value().unwrap().to_string(),
         ValueKind::BITSTRING | ValueKind::BINVIEW => format!("{:?}", value.utf8_binary_text().unwrap()),
@@ -64,9 +64,7 @@ fn render(value: &QuotedSourceCursor) -> String {
 fn env_field(world: &World, scope: ScopeSnapshot, context: ExpansionContext, site: &CallSite, field: &str) -> String {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let env = builder
-        .root(world.project_env_value(&builder, scope, context, site).unwrap())
-        .unwrap();
+    let env = builder.root(world.project_env_value(&builder, scope, context, site));
     render(
         &env.cursor()
             .map_value(field)

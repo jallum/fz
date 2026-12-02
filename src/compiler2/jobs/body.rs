@@ -1125,14 +1125,9 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     }
 
     fn lower_literal(&mut self, cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Quoted, FatalError> {
-        let ground = match cursor.root().tag() {
+        let ground = match cursor.root().value_kind() {
             ValueKind::INT => GroundValue::Int(cursor.int_value().map_err(|error| self.surface_error(error))?),
-            ValueKind::FLOAT => GroundValue::from_f64(
-                cursor
-                    .root()
-                    .load_float()
-                    .map_err(|error| self.surface_error(error.into()))?,
-            ),
+            ValueKind::FLOAT => GroundValue::from_f64(cursor.float_value().map_err(|error| self.surface_error(error))?),
             ValueKind::ATOM => {
                 let atom = cursor.atom_name().map_err(|error| self.surface_error(error))?;
                 match atom.as_str() {
@@ -1167,14 +1162,14 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     }
 
     fn lower_ast_node(&mut self, node: &QuotedAstNode, sources: &SourceMap) -> Result<Quoted, FatalError> {
-        if node.tail.root().tag() != ValueKind::LIST {
+        if node.tail.root().value_kind() != ValueKind::LIST {
             let name = node.head.atom_name().map_err(|error| self.surface_error(error))?;
             return self.lower_variable(node, &name);
         }
 
         let args = node.tail.list_items().map_err(|error| self.surface_error(error))?;
 
-        if node.head.root().tag() == ValueKind::ATOM {
+        if node.head.root().value_kind() == ValueKind::ATOM {
             let name = node.head.atom_name().map_err(|error| self.surface_error(error))?;
             if name == "unquote" && args.len() == 1 && self.nested_quotes == 0 {
                 return self.lower_checked_unquote().map(Quoted::Built);
@@ -1331,9 +1326,9 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     }
 
     fn is_call_named(&self, node: &QuotedAstNode, name: &str, arity: usize) -> bool {
-        node.head.root().tag() == ValueKind::ATOM
+        node.head.root().value_kind() == ValueKind::ATOM
             && node.head.atom_name().is_ok_and(|head| head == name)
-            && node.tail.root().tag() == ValueKind::LIST
+            && node.tail.root().value_kind() == ValueKind::LIST
             && node.tail.list_len().is_ok_and(|len| len == arity)
     }
 
@@ -1575,7 +1570,7 @@ fn all_constant(items: Vec<Quoted>) -> Result<Vec<LiteralTerm>, Vec<Quoted>> {
 /// A metadata value as the literal it is: an integer, an atom, or a list or
 /// tuple of those.
 fn meta_literal(cursor: &QuotedSourceCursor) -> Result<LiteralTerm, QuotedSourceError> {
-    Ok(match cursor.root().tag() {
+    Ok(match cursor.root().value_kind() {
         ValueKind::INT => GroundValue::Int(cursor.int_value()?).into(),
         ValueKind::ATOM => match cursor.atom_name()?.as_str() {
             "true" => GroundValue::Bool(true).into(),

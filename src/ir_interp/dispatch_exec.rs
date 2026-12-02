@@ -26,7 +26,7 @@ use crate::runtime_type_predicate::{
 use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, ValueKind, struct_schema_id};
 use fz_runtime::bits::{Bin, is_bitstring_like};
 use fz_runtime::ir_runtime::{
-    bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head_ref, fz_list_tail_ref, fz_map_size_of,
+    bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head, fz_list_tail, fz_map_size_of,
     fz_pinned_binary_segment_size, read_as,
 };
 use fz_runtime::process::Process;
@@ -778,29 +778,26 @@ impl<'a> Dispatch<'a> {
                 }
                 Ok(true)
             }
-            Region::MapSize(size) => {
-                self.value_property_is(word, *size, |process, ref_word| fz_map_size_of(process, ref_word))
-            }
-            Region::ByteSize(size) => self.value_property_is(word, *size, |process, ref_word| {
-                fz_bitstring_byte_size_of(process, ref_word)
-            }),
+            Region::MapSize(size) => self.value_property_is(word, *size, fz_map_size_of),
+            Region::ByteSize(size) => self.value_property_is(word, *size, fz_bitstring_byte_size_of),
             Region::Type(_) | Region::TupleArity(_) | Region::Arity(_) | Region::Guard(_) | Region::Bitstring(_) => {
                 unreachable!("a type, arity, guard or bitstring question fetches for itself and answers above")
             }
         }
     }
 
-    /// Whether the property `read` answers for `word` is `size`. The reads
-    /// answer -1 for a value that has no such property, so no size matches it.
+    /// Whether the property `read` answers for `word`, handed over as its
+    /// stored word and kind, is `size`. The reads answer -1 for a value that
+    /// has no such property, so no size matches it.
     fn value_property_is(
         &mut self,
         word: AnyValue,
         size: u32,
-        read: impl FnOnce(*mut Process, u64) -> i64,
+        read: extern "C" fn(*mut Process, u64, u64) -> i64,
     ) -> Result<bool, DispatchStop> {
         let proc = self.proc();
-        let property = required(with_value_ref(proc, word, "dispatch property", |ref_word| read(proc, ref_word)).ok())?;
-        Ok(property == i64::from(size))
+        let [stored_word, kind] = required(stored_words(proc, word).ok())?;
+        Ok(read(proc, stored_word, kind) == i64::from(size))
     }
 
     /// A bitstring question reads the subject where it is: a cursor is read
@@ -1300,13 +1297,13 @@ impl TypeTest<'_> {
         let (types, transport, program) = (self.types, self.transport, self.program);
         let callables = |code: u64| backend_callable_identity(types, transport, program, code);
         let fields = |value: RuntimeAnyValue, index: usize| {
-            interp_struct_field_ref_word(
+            interp_struct_field_stored(
                 proc,
                 value.ref_word().raw_word(),
                 (index as u32) * 8,
                 "tuple shape field",
             )
-            .and_then(|field| interp_value_from_ref_word(field, "tuple shape field"))
+            .and_then(|field| interp_value_from_stored(field, "tuple shape field"))
             .ok()
             .and_then(|value| value.value(proc).ok())
         };
@@ -1315,14 +1312,14 @@ impl TypeTest<'_> {
             Some(unsafe { fz_runtime::any_value::closure_capture_value(addr.cast_const(), index) })
         };
         let list_head = |value: RuntimeAnyValue| {
-            let head = fz_list_head_ref(value.ref_word().raw_word());
-            interp_value_from_ref_word(head, "list head")
+            let head = fz_list_head(value.ref_word().raw_word());
+            interp_value_from_stored(head, "list head")
                 .ok()
                 .and_then(|value| value.value(proc).ok())
         };
         let list_tail = |value: RuntimeAnyValue| {
-            let tail = fz_list_tail_ref(value.ref_word().raw_word());
-            interp_value_from_ref_word(tail, "list tail")
+            let tail = fz_list_tail(value.ref_word().raw_word());
+            interp_value_from_stored(tail, "list tail")
                 .ok()
                 .and_then(|value| value.value(proc).ok())
         };

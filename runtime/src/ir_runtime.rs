@@ -32,7 +32,9 @@ use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstri
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
 use crate::construction::{self, FzBsField, half_bits_to_f64};
 use crate::exec_ctx::ExecCtx;
-use crate::heap::{AllocStat, MapPart, PairListFault, StubSite, closure_capture_ref, list_head_ref, list_tail_ref};
+use crate::heap::{
+    AllocStat, MapPart, PairListFault, StubSite, closure_capture_stored, list_head_stored, list_tail_stored,
+};
 use crate::module_name::RESOURCE_PAYLOAD_FIELD;
 use crate::park::{ParkRecord, ReceiveSite};
 use crate::process::Process;
@@ -194,12 +196,6 @@ pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
         "shared_bin",
         snapshot.map(|stats| stats.shared_bin),
     );
-    alloc_stat_entries(
-        process,
-        &mut entries,
-        "scalar_box",
-        snapshot.map(|stats| stats.scalar_box),
-    );
     alloc_stat_entries(process, &mut entries, "resource", snapshot.map(|stats| stats.resource));
     alloc_stat_entries(process, &mut entries, "other", snapshot.map(|stats| stats.other));
     for (key, figure) in scheduling {
@@ -236,40 +232,6 @@ fn destination_ref_word(bits: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_type_of(ref_word: u64) -> u8 {
     any_value_ref_from_word(ref_word, "fz_type_of").tag().tag()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_unbox_int(ref_word: u64) -> i64 {
-    ref_load_int_impl(ref_word)
-}
-
-fn ref_load_int_impl(ref_word: u64) -> i64 {
-    any_value_ref_from_word(ref_word, "fz_unbox_int")
-        .load_int()
-        .expect("fz_unbox_int")
-}
-
-/// The IEEE 754 bits of the number a ref names as an f64: a float's own bits,
-/// or an integer's converted value. Nothing is allocated.
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_number_ref_float_bits(ref_word: u64) -> i64 {
-    let value = any_value_from_ref_word(ref_word, "fz_number_ref_float_bits");
-    match value.kind() {
-        ValueKind::FLOAT => value.raw() as i64,
-        ValueKind::INT => (value.raw() as i64 as f64).to_bits() as i64,
-        _ => panic!("float bit field expects Int or Float"),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_unbox_float(ref_word: u64) -> f64 {
-    ref_load_float_impl(ref_word)
-}
-
-fn ref_load_float_impl(ref_word: u64) -> f64 {
-    any_value_ref_from_word(ref_word, "fz_unbox_float")
-        .load_float()
-        .expect("fz_unbox_float")
 }
 
 #[unsafe(no_mangle)]
@@ -310,44 +272,14 @@ fn ref_load_atom_impl(ref_word: u64) -> u64 {
         .expect("fz_unbox_atom")
 }
 
-fn box_scalar_for_any(process: *mut Process, raw: u64, tag: ValueKind) -> u64 {
-    (unsafe { &mut *process })
-        .heap
-        .box_any_value_ref(AnyValue::decode_parts(raw, tag.tag()).expect("scalar value"))
-        .raw_word()
-}
-
-/// The ref that names the value stored as `word` and `kind`: a heap value's
-/// own ref, and for a number the box it needs. A matcher calls it only where a
-/// runtime helper asks for a ref, so a message that is only tested and bound
-/// is never boxed.
+/// The end of a one-word reference that was asked to name a number or a kind
+/// that spells no value. Generated code reaches it only from the cold arm of
+/// a stored pair whose kind is known at run time; a number has no one-word
+/// reference, so a pair that arrives here is a compiler fault and aborts the
+/// process loudly, naming the kind.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_stored_ref(process: *mut Process, word: u64, kind: u64) -> u64 {
-    let value = Stored { word, kind }.value("fz_stored_ref");
-    (unsafe { &mut *process }).heap.box_any_value_ref(value).raw_word()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_box_opaque_for_any(process: *mut Process, raw: u64, kind: u64) -> u64 {
-    box_scalar_for_any(process, raw, ValueKind::new(kind as u8).expect("opaque word kind"))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_unbox_opaque(ref_word: u64, kind: u64) -> u64 {
-    let kind = ValueKind::new(kind as u8).expect("opaque word kind");
-    any_value_ref_from_word(ref_word, "fz_unbox_opaque")
-        .load_opaque_word(kind)
-        .unwrap_or_else(|err| panic!("fz_unbox_opaque: {err:?}"))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_box_int_for_any(process: *mut Process, raw: i64) -> u64 {
-    box_scalar_for_any(process, raw as u64, ValueKind::INT)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_box_float_for_any(process: *mut Process, raw: f64) -> u64 {
-    box_scalar_for_any(process, raw.to_bits(), ValueKind::FLOAT)
+pub extern "C" fn fz_refuse_number_ref(word: u64, kind: u64) -> u64 {
+    panic!("a number reached a one-word reference: kind tag {kind:#x}, word {word:#x}")
 }
 
 // ===== Halt + print cluster =====
@@ -386,10 +318,11 @@ pub extern "C" fn fz_io_warn(process: *mut Process, message_ref: u64, file_ref: 
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_macro_expand(process: *mut Process, ast_ref: u64, context: i64) -> u64 {
     use crate::output::Expansion;
-    let (code, expanded) = crate::request_expansion(process, ast_ref, context);
+    let call = any_value_from_ref_word(ast_ref, "fz_macro_expand call");
+    let (code, expanded) = crate::request_expansion(process, Stored::of(call), context);
     let (call, expanded) = match code {
-        Expansion::NOT_A_MACRO_CODE => (any_value_from_ref_word(ast_ref, "fz_macro_expand call"), false),
-        Expansion::EXPANDED_CODE => (any_value_from_ref_word(expanded, "fz_macro_expand"), true),
+        Expansion::NOT_A_MACRO_CODE => (call, false),
+        Expansion::EXPANDED_CODE => (expanded.value("fz_macro_expand"), true),
         Expansion::ASKED_CODE => return AnyValueRef::atom(process_atom_id(process, "awaiting_compiler")).raw_word(),
         Expansion::NO_COMPILER_CODE => return AnyValueRef::atom(process_atom_id(process, "no_compiler")).raw_word(),
         other => panic!("fz_macro_expand: the expansion code {other} is not one of the four"),
@@ -402,11 +335,16 @@ fn tuple_ref_word(process: &mut Process, elements: &[AnyValue]) -> u64 {
     process.heap.alloc_tuple(elements).ref_word().raw_word()
 }
 
-/// Whether `value` may be spliced into quoted code by `unquote`: 1 or 0.
-/// The test is `quoted_ast::shallow_valid_ast`.
+/// Whether the value spelled by `value_word` and `value_kind` may be spliced
+/// into quoted code by `unquote`: 1 or 0. The test is
+/// `quoted_ast::shallow_valid_ast`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_shallow_valid_ast(process: *mut Process, value_ref_word: u64) -> u64 {
-    let value = any_value_ref_from_word(value_ref_word, "fz_shallow_valid_ast value");
+pub extern "C" fn fz_shallow_valid_ast(process: *mut Process, value_word: u64, value_kind: u64) -> u64 {
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    }
+    .value("fz_shallow_valid_ast value");
     u64::from(crate::quoted_ast::shallow_valid_ast(
         &(unsafe { &*process }).heap,
         value,
@@ -1126,7 +1064,7 @@ pub extern "C" fn fz_binary_to_atom(process: *mut Process, ref_word: u64) -> u64
         panic!("String.to_atom expects valid UTF-8");
     };
     let id = (unsafe { &*process }).node.intern_atom(name);
-    box_scalar_for_any(process, id as u64, ValueKind::ATOM)
+    AnyValueRef::atom(id).raw_word()
 }
 
 /// The number of BYTES that hold the bitstring starting `bit_pos` bits into
@@ -1138,15 +1076,25 @@ pub extern "C" fn fz_bitstring_byte_extent(ref_word: u64, bit_pos: u64) -> i64 {
     (bit_len - bit_pos).div_ceil(8) as i64
 }
 
+/// The kind a stored pair's kind word names, if it names one.
+fn kind_of(kind_word: u64) -> Option<ValueKind> {
+    u8::try_from(kind_word).ok().and_then(ValueKind::new)
+}
+
 /// The number of bytes that hold a bitstring, a partial last byte counted; -1
 /// for any other value, so the question "do `n` bytes hold this value" is total
-/// over what it is handed.
+/// over what it is handed. The value is its stored word and kind, and the kind
+/// answers first: only a binary's word is read as a heap address.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_bitstring_byte_size_of(_process: *mut Process, value_ref_word: u64) -> i64 {
-    if !is_bitstring_like(value_ref_word) {
+pub extern "C" fn fz_bitstring_byte_size_of(_process: *mut Process, value_word: u64, value_kind: u64) -> i64 {
+    let stored = Stored {
+        word: value_word,
+        kind: value_kind,
+    };
+    if !kind_of(value_kind).is_some_and(ValueKind::is_binary_repr) {
         return -1;
     }
-    fz_bitstring_byte_extent(value_ref_word, 0)
+    fz_bitstring_byte_extent(stored.heap_ref().raw_word(), 0)
 }
 
 /// The number of BITS in the bitstring starting `bit_pos` bits into
@@ -2009,24 +1957,26 @@ pub extern "C" fn fz_map_count(process: *mut Process, map_ref_word: u64) -> i64 
 
 /// The number of entries of a map or struct; -1 for any other value, so the
 /// question "does this value have `n` entries" is total over what it is handed.
+/// The value is its stored word and kind, and the kind answers first: only a
+/// map's or struct's word is read as a heap address.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_map_size_of(process: *mut Process, value_ref_word: u64) -> i64 {
-    let value = any_value_ref_from_word(value_ref_word, "fz_map_size_of value");
+pub extern "C" fn fz_map_size_of(process: *mut Process, value_word: u64, value_kind: u64) -> i64 {
+    if !kind_of(value_kind).is_some_and(|kind| matches!(kind, ValueKind::MAP | ValueKind::STRUCT)) {
+        return -1;
+    }
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    }
+    .heap_ref();
     let heap = &(unsafe { &*process }).heap;
     heap.map_layout(value)
         .map_or(-1, |layout| heap.map_view_count(layout) as i64)
 }
 
-/// The arity of a tuple, or `None` for any other value. Structs share the
-/// STRUCT tag with tuples, and only a tuple schema carries an arity.
+/// The arity of a tuple, or `None` for any other value.
 fn tuple_arity_of(process: *mut Process, value: AnyValueRef) -> Option<usize> {
-    let addr = value.struct_addr().ok()?;
-    let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-    let registry = (unsafe { &*process }).heap.schemas_registry();
-    match registry.borrow().get(schema_id).identity {
-        crate::heap::SchemaIdentity::Tuple(arity) => Some(arity),
-        _ => None,
-    }
+    (unsafe { &*process }).heap.tuple_arity(value)
 }
 
 /// The number of arguments a function takes. Its captures are not arguments.
@@ -2065,21 +2015,22 @@ pub extern "C" fn fz_tuple_size(process: *mut Process, tuple_ref_word: u64) -> i
     tuple_arity_of(process, value).map_or(-1, |arity| arity as i64)
 }
 
-/// The field of a tuple at a zero-based index; `nil` where the value is no
-/// tuple or the index is outside it, so the call is total over what it is
-/// handed. Callers inside the domain never see the `nil`.
+/// The field of a tuple at a zero-based index, as the word and kind the tuple
+/// stores for it, so a number is answered as itself and no ref names its slot.
+/// `nil` where the value is no tuple or the index is outside it, so the call
+/// is total over what it is handed. Callers inside the domain never see the
+/// `nil`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_tuple_elem(process: *mut Process, tuple_ref_word: u64, index: i64) -> u64 {
+pub extern "C" fn fz_tuple_elem(process: *mut Process, tuple_ref_word: u64, index: i64) -> Stored {
     let value = any_value_ref_from_word(tuple_ref_word, "fz_tuple_elem tuple");
     let in_domain = tuple_arity_of(process, value).is_some_and(|arity| usize::try_from(index).is_ok_and(|i| i < arity));
     if !in_domain {
-        return nil_atom_ref().raw_word();
+        return Stored::of(AnyValue::atom(NIL_ATOM_ID));
     }
     (unsafe { &*process })
         .heap
-        .read_struct_field_ref(value, (index as u32) * 8)
+        .read_struct_field_stored(value, (index as u32) * 8)
         .expect("fz_tuple_elem field")
-        .raw_word()
 }
 
 /// A copy of a tuple with the field at a zero-based index replaced by a
@@ -2128,8 +2079,9 @@ pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, ar
     let layout = SlotLayout::of(arity);
     let mut cursor = any_value_ref_from_word(list_ref_word, "fz_list_to_tuple list");
     for index in 0..arity {
-        let element = AnyValue::from_ref(list_head_ref(cursor).expect("fz_list_to_tuple head"))
-            .expect("fz_list_to_tuple element");
+        let element = list_head_stored(cursor)
+            .expect("fz_list_to_tuple head")
+            .value("fz_list_to_tuple element");
         unsafe {
             process
                 .heap
@@ -2141,7 +2093,7 @@ pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, ar
                 )
                 .expect("fz_list_to_tuple store");
         }
-        cursor = list_tail_ref(cursor).expect("fz_list_to_tuple tail");
+        cursor = list_tail_stored(cursor).expect("fz_list_to_tuple tail").heap_ref();
     }
     heap_ref_word(ValueKind::STRUCT, object)
 }
@@ -2151,15 +2103,20 @@ pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, ar
 /// apart from `[]`.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_list_length(list_ref_word: u64) -> FzIntegerArithmeticResult {
-    let mut cursor = any_value_ref_from_word(list_ref_word, "fz_list_length list");
+    let mut cursor =
+        AnyValue::from_ref(any_value_ref_from_word(list_ref_word, "fz_list_length list")).expect("fz_list_length list");
     let mut length = 0i64;
-    while cursor.tag() == ValueKind::LIST && !cursor.is_empty_list() {
+    while let AnyValue::HeapRef(cell) = cursor
+        && cell.tag() == ValueKind::LIST
+    {
         length += 1;
-        cursor = list_tail_ref(cursor).expect("fz_list_length tail");
+        cursor = list_tail_stored(cell)
+            .expect("fz_list_length tail")
+            .value("fz_list_length tail");
     }
     FzIntegerArithmeticResult {
         result: length,
-        failed: u64::from(!cursor.is_empty_list()),
+        failed: u64::from(cursor != AnyValue::EmptyList),
     }
 }
 
@@ -2329,16 +2286,19 @@ pub extern "C" fn fz_list_cons_stored(
 
 // Reading a list head/tail is a pure dereference of the self-describing list
 // pointer — no allocation, no heap state — so these take no process.
+/// The head of the cell `list_ref_word` names, as its stored word and kind.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_list_head_ref(list_ref_word: u64) -> u64 {
-    let list = any_value_ref_from_word(list_ref_word, "fz_list_head_ref");
-    list_head_ref(list).expect("fz_list_head_ref").raw_word()
+pub extern "C" fn fz_list_head(list_ref_word: u64) -> Stored {
+    let list = any_value_ref_from_word(list_ref_word, "fz_list_head");
+    list_head_stored(list).expect("fz_list_head")
 }
 
+/// What follows the cell `list_ref_word` names, as a stored word and kind:
+/// `[]`, the next cell, or the value the list ends in.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_list_tail_ref(list_ref_word: u64) -> u64 {
-    let list = any_value_ref_from_word(list_ref_word, "fz_list_tail_ref");
-    list_tail_ref(list).expect("fz_list_tail_ref").raw_word()
+pub extern "C" fn fz_list_tail(list_ref_word: u64) -> Stored {
+    let list = any_value_ref_from_word(list_ref_word, "fz_list_tail");
+    list_tail_stored(list).expect("fz_list_tail")
 }
 
 /// Mark the spine of the list whose first cell is at `cell_addr` shared, up
@@ -2480,28 +2440,30 @@ pub extern "C" fn fz_map_named_schema_ref(process: *mut Process, map_ref_word: u
     unsafe { &*process }.heap.named_schema(map).word()
 }
 
+/// The capture `index` of the closure `closure_ref_word` names, as its stored
+/// word and kind.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_closure_get_capture_ref(closure_ref_word: u64, index: u64) -> u64 {
+pub extern "C" fn fz_closure_get_capture(closure_ref_word: u64, index: u64) -> Stored {
     let value = AnyValueRef::from_raw_word(closure_ref_word).unwrap_or_else(|err| {
         panic!(
-            "fz_closure_get_capture_ref idx={} invalid any value ref {:#x}: {:?}",
+            "fz_closure_get_capture idx={} invalid any value ref {:#x}: {:?}",
             index, closure_ref_word, err
         )
     });
     if value.tag() != ValueKind::CLOSURE {
         panic!(
-            "fz_closure_get_capture_ref idx={} expected closure ref, got tag {:?} word={:#x}",
+            "fz_closure_get_capture idx={} expected closure ref, got tag {:?} word={:#x}",
             index,
             value.tag(),
             closure_ref_word
         );
     }
-    match closure_capture_ref(value, index as usize) {
-        Ok(capture) => capture.raw_word(),
+    match closure_capture_stored(value, index as usize) {
+        Ok(capture) => capture,
         Err(err) => {
-            let addr = value.closure_addr().expect("fz_closure_get_capture_ref closure");
+            let addr = value.closure_addr().expect("fz_closure_get_capture closure");
             panic!(
-                "fz_closure_get_capture_ref idx={} denotation={:?} captured_count={} code_ptr={:#x}: {:?}",
+                "fz_closure_get_capture idx={} denotation={:?} captured_count={} code_ptr={:#x}: {:?}",
                 index,
                 unsafe { closure_denotation(addr) },
                 unsafe { closure_captured_count(addr) },
@@ -2579,8 +2541,8 @@ pub extern "C" fn fz_closure_set_capture_atom(process: *mut Process, closure_ref
 /// etc. — e.g. matching a `:cont`/`:halt` protocol tag, or an `Enum.member?`
 /// scan against an int argument) without first proving the other side's
 /// static type — the proof `fz_value_eq_ref`'s generic path would otherwise
-/// need before it could avoid materializing the unboxed side into a heap
-/// scalar box.
+/// need before it could compare without building a reference for the
+/// unboxed side.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_value_eq_raw_const(ref_word: u64, expected_tag: u32, raw: u64) -> u64 {
     let value = any_value_ref_from_word(ref_word, "fz_value_eq_raw_const");
@@ -2751,8 +2713,8 @@ fn compare_values(process: *mut Process, a: AnyValue, b: AnyValue, mode: Numeric
 /// allocation on either side — the ordering counterpart to
 /// [`fz_value_eq_raw_const`].
 ///
-/// An `AnyValueRef` for an integer or float is a POINTER to a heap scalar box,
-/// so handing an unboxed operand to a ref-taking function forces an allocation.
+/// An integer or float has no `AnyValueRef`, so an unboxed operand cannot be
+/// handed to a ref-taking function.
 /// Comparison never needs a value's identity, only its kind and payload, so
 /// codegen passes those directly. `swap` says the unboxed side was
 /// the right-hand operand, so the caller does not have to negate the result.

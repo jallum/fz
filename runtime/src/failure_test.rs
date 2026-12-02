@@ -432,11 +432,8 @@ fn a_throw_delivers_kind_throw_and_an_exit_delivers_kind_exit() {
 }
 
 #[test]
-fn a_thrown_or_exited_number_reaches_its_handler_without_a_box() {
+fn a_thrown_or_exited_number_reaches_its_handler_as_itself() {
     with_observed_process(|process, _| {
-        let boxes = |process: &Process| process.heap.node.alloc_stats().scalar_box.allocs;
-        let before = boxes(process);
-
         let (_, value) = delivered_by(process, AnyValue::int(41), |process, word, kind| {
             fz_throw(process, word, kind)
         });
@@ -446,12 +443,6 @@ fn a_thrown_or_exited_number_reaches_its_handler_without_a_box() {
             fz_exit(process, word, kind)
         });
         assert_eq!(value, AnyValue::float(2.5));
-
-        assert_eq!(
-            boxes(process),
-            before,
-            "a number travels from the raise to the handler as a word"
-        );
     });
 }
 
@@ -492,7 +483,7 @@ fn a_reraise_continues_with_the_kind_it_was_delivered() {
     with_observed_process(|process, observed| {
         for kind in ["error", "throw", "exit"] {
             let value = atom(process, "v");
-            let kind_ref = process.heap.box_any_value_ref(atom(process, kind));
+            let kind_ref = atom(process, kind).ref_word();
             let (delivered_kind, delivered_value) = delivered_by(process, value, |process, word, kind| {
                 fz_reraise(process, kind_ref.raw_word(), word, kind, word, kind)
             });
@@ -518,7 +509,7 @@ fn a_reraise_nothing_handles_fails_the_process_like_the_original_raise() {
     with_observed_process(|process, observed| {
         let ball = pair(process, atom(process, "ball"), AnyValue::int(1));
         let Stored { word, kind } = Stored::of(ball);
-        let kind_ref = process.heap.box_any_value_ref(atom(process, "throw"));
+        let kind_ref = atom(process, "throw").ref_word();
 
         fz_reraise(process, kind_ref.raw_word(), word, kind, word, kind);
 
@@ -680,7 +671,7 @@ fn a_raised_exception_is_a_struct_of_its_module_holding_the_fields_it_was_given(
             raise_exception(process, name, &[("term", AnyValue::Int(3))], None);
         });
         let module = crate::module_name::ModuleName::from_atom_name("Elixir.CaseClauseError").expect("a module");
-        let raised = process.heap.box_any_value_ref(exception);
+        let raised = exception.ref_word();
         assert!(
             process.heap.has_struct_layout_of(raised, &module),
             "the raised value is laid out as the struct its module declares"
@@ -806,12 +797,15 @@ fn the_extern_raise_finds_the_receiver_among_the_modules_that_lack_the_function(
             let cell = process.heap.alloc_list_cons_any(module, tail);
             AnyValue::from_ref(cell).expect("a list cell")
         });
-        let word = |process: &mut Process, value| process.heap.box_any_value_ref(value).raw_word();
-        let (receiver, function) = (word(process, square), word(process, nope));
-        let modules = process.heap.box_any_value_ref(modules).raw_word();
+        let Stored {
+            word: receiver_word,
+            kind: receiver_kind,
+        } = Stored::of(square);
+        let function = nope.ref_word().raw_word();
+        let modules = modules.ref_word().raw_word();
 
         declare_undefined_call_exceptions(process);
-        fz_raise_undefined_function(process, receiver, function, 0, modules);
+        fz_raise_undefined_function(process, receiver_word, receiver_kind, function, 0, modules);
 
         let raised = process.raised.expect("the raise waits in the process");
         let exception = raised.value.value("exception");
@@ -820,6 +814,28 @@ fn the_extern_raise_finds_the_receiver_among_the_modules_that_lack_the_function(
             binary_text(message).as_deref(),
             Some("function Square.nope/0 is undefined or private")
         );
+    });
+}
+
+/// A call on a number reaches the runtime as the number's word and kind, with
+/// no box to name it, and raises the ArgumentError Elixir raises for a
+/// module that is not an atom.
+#[test]
+fn the_extern_raise_names_a_number_receiver_by_its_word_and_kind() {
+    with_observed_process(|process, _| {
+        process.push_interpreter_handler();
+        let name = atom(process, "Elixir.ArgumentError");
+        let nope = atom(process, "nope");
+        let function = nope.ref_word().raw_word();
+        let modules = AnyValueRef::empty_list().raw_word();
+        let Stored { word, kind } = Stored::of(AnyValue::Int(7));
+
+        declare_undefined_call_exceptions(process);
+        fz_raise_undefined_function(process, word, kind, function, 1, modules);
+
+        let raised = process.raised.expect("the raise waits in the process");
+        let exception = raised.value.value("exception");
+        assert_eq!(exception_name(process, exception), Some(name));
     });
 }
 
@@ -912,4 +928,36 @@ fn a_main_process_ended_by_a_signal_reports_it_and_fails_whatever_the_reason() {
             "{reason}: {lines:?}"
         );
     }
+}
+
+/// What `unquote(value)` of an invalid `value` raises, as the line an uncaught
+/// raise would print.
+fn unquote_raised(process: &mut Process, value: AnyValue) -> String {
+    let (_, exception) = delivered_by(process, value, |process, word, kind| {
+        fz_unquote_raise(process, word, kind)
+    });
+    error_line(process, exception)
+}
+
+/// Intent: `unquote` of a value that is not quoted code raises an
+/// `ArgumentError` worded as Elixir's, naming the value it was handed as a word
+/// and kind: a map, an integer and a float each print as themselves.
+#[test]
+fn an_unquoted_invalid_value_raises_argument_error_naming_it_from_its_word_and_kind() {
+    with_observed_process(|process, _| {
+        declare_undefined_call_exceptions(process);
+        let map = map(process, &[("a", AnyValue::int(1))]);
+        let tail = "\nDid you forget to escape term using Macro.escape/1?";
+        for (value, shown) in [
+            (map, "%{a: 1}"),
+            (AnyValue::int(41), "41"),
+            (AnyValue::float(2.5), "2.5"),
+        ] {
+            let line = unquote_raised(process, value);
+            assert_eq!(
+                line,
+                format!("** (ArgumentError) tried to unquote invalid AST: {shown}{tail}")
+            );
+        }
+    });
 }

@@ -88,3 +88,28 @@ fn compiled_code_reads_an_atoms_name_prefix_through_the_process_while_the_table_
     let zebra = named.iter().find(|(name, _)| *name == "zebra").expect("interned").1;
     assert_eq!(prefix(zebra), u64::from_be_bytes(*b"zebra\0\0\0"));
 }
+
+/// Intent: the words compiled code and the scheduler read on every call, send
+/// and quantum share the process's first 128 bytes, and the mailbox and the
+/// heap follow them, so a change of order is a change someone wrote.
+#[test]
+fn the_hot_words_of_a_process_come_first() {
+    use std::mem::offset_of;
+    assert_eq!(PROCESS_REDUCTIONS_REMAINING_OFFSET, 0);
+    for hot in [
+        PROCESS_COLD_ANSWER_OFFSET,
+        PROCESS_UNWINDING_OFFSET,
+        PROCESS_ATOM_KEY_HASHES_OFFSET,
+        PROCESS_ATOM_NAME_PREFIXES_OFFSET,
+        PROCESS_HANDLER_TOP_OFFSET,
+        PROCESS_HANDLER_END_OFFSET,
+        offset_of!(Process, stack_base) as i32,
+    ] {
+        assert!(hot < 128, "offset {hot} is past the hot words");
+    }
+    assert_eq!(offset_of!(Process, mailbox), 128);
+    assert_eq!(
+        PROCESS_HEAP_OFFSET as usize,
+        128 + std::mem::size_of::<crate::mailbox::Mailbox>()
+    );
+}

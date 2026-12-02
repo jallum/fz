@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
@@ -13,7 +13,7 @@ use super::identity::DeclaredCallableKind;
 use super::namespace::NamespaceSymbol;
 use super::quoted_expander::ExpansionContext;
 use super::scope::ScopeSnapshot;
-use super::source::{QuotedSourceBuilder, QuotedSourceError};
+use super::source::QuotedSourceBuilder;
 use super::world::World;
 
 /// The file `%Macro.Env{}` names when the call has no source position.
@@ -79,14 +79,14 @@ impl World {
         scope: ScopeSnapshot,
         context: ExpansionContext,
         call_site: &CallSite,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Stored {
         let (functions, macros) = self.imports_in_scope(scope);
         let mut entries = vec![(
             builder.atom("__struct__"),
             builder.atom(&macro_env_module_name().atom_name()),
         )];
         for field in MACRO_ENV_FIELDS {
-            let value = self.project_env_field(field, builder, scope, context, call_site, &functions, &macros)?;
+            let value = self.project_env_field(field, builder, scope, context, call_site, &functions, &macros);
             entries.push((builder.atom(field), value));
         }
         builder.map(&entries)
@@ -104,14 +104,14 @@ impl World {
         call_site: &CallSite,
         functions: &ImportsByModule,
         macros: &ImportsByModule,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Stored {
         match field {
             "aliases" => self.project_aliases(builder, scope),
-            "context" => Ok(context
+            "context" => context
                 .atom_name()
-                .map_or_else(|| builder.nil(), |name| builder.atom(name))),
+                .map_or_else(|| builder.nil(), |name| builder.atom(name)),
             "context_modules" => match scope.module_id() {
-                id if id.is_global() => Ok(builder.empty_list()),
+                id if id.is_global() => builder.empty_list(),
                 id => builder.list(&[self.module_atom_value(builder, id)]),
             },
             "file" => builder.utf8_binary(&call_site.file),
@@ -123,14 +123,14 @@ impl World {
                         builder.int(function_ref.arity as i64),
                     ])
                 }
-                None => Ok(builder.nil()),
+                None => builder.nil(),
             },
             "functions" => project_imports(builder, functions),
-            "lexical_tracker" => Ok(builder.nil()),
-            "line" => Ok(builder.int(i64::from(call_site.line))),
-            "macro_aliases" | "tracers" => Ok(builder.empty_list()),
+            "lexical_tracker" => builder.nil(),
+            "line" => builder.int(i64::from(call_site.line)),
+            "macro_aliases" | "tracers" => builder.empty_list(),
             "macros" => project_imports(builder, macros),
-            "module" => Ok(self.module_atom_value(builder, scope.module_id())),
+            "module" => self.module_atom_value(builder, scope.module_id()),
             "requires" => self.project_requires(builder, scope, functions, macros),
             "versioned_vars" => builder.map(&[]),
             _ => unreachable!("`{field}` is not in MACRO_ENV_FIELDS"),
@@ -140,11 +140,7 @@ impl World {
     /// `[{Short, Full}]` for each module the scope binds under a name that is
     /// not the module's own: an `alias`, or a nested module's short name. In
     /// the order they were written; a name bound again keeps its first place.
-    fn project_aliases(
-        &self,
-        builder: &QuotedSourceBuilder,
-        scope: ScopeSnapshot,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    fn project_aliases(&self, builder: &QuotedSourceBuilder, scope: ScopeSnapshot) -> Stored {
         let mut aliases: Vec<(&str, String)> = Vec::new();
         let bindings: Vec<_> = self.namespace_bindings(scope.namespace()).collect();
         for (name, symbol) in bindings.into_iter().rev() {
@@ -166,7 +162,7 @@ impl World {
         let pairs = aliases
             .iter()
             .map(|(name, full)| builder.tuple(&[builder.atom(&short_atom_name(name)), builder.atom(full)]))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Vec<_>>();
         builder.list(&pairs)
     }
 
@@ -178,7 +174,7 @@ impl World {
         scope: ScopeSnapshot,
         functions: &ImportsByModule,
         macros: &ImportsByModule,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    ) -> Stored {
         let required = self
             .required_modules(scope.namespace())
             .filter_map(|module| self.module_name(module))
@@ -227,16 +223,16 @@ fn short_atom_name(name: &str) -> String {
 }
 
 /// `[{Module, [{name, arity}]}]`.
-fn project_imports(builder: &QuotedSourceBuilder, imports: &ImportsByModule) -> Result<AnyValueRef, QuotedSourceError> {
+fn project_imports(builder: &QuotedSourceBuilder, imports: &ImportsByModule) -> Stored {
     let groups = imports
         .iter()
         .map(|(module, callables)| {
             let pairs = callables
                 .iter()
                 .map(|(name, arity)| builder.tuple(&[builder.atom(name), builder.int(*arity as i64)]))
-                .collect::<Result<Vec<_>, _>>()?;
-            builder.tuple(&[builder.atom(module), builder.list(&pairs)?])
+                .collect::<Vec<_>>();
+            builder.tuple(&[builder.atom(module), builder.list(&pairs)])
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Vec<_>>();
     builder.list(&groups)
 }

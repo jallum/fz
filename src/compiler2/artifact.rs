@@ -159,8 +159,6 @@ pub struct AbiExecutableTransport {
     pub return_position: TransportPosition,
     pub resume_positions: Vec<TransportPosition>,
     pub return_payload_positions: Vec<TransportPosition>,
-    pub entry_capture_positions: Vec<TransportPosition>,
-    pub call_arg_positions: Vec<TransportPosition>,
     pub value_positions: Vec<TransportPosition>,
 }
 
@@ -1297,8 +1295,6 @@ impl BackendExecutable {
             return_position: TransportPosition::ExecutableReturn { executable: symbol },
             resume_positions: Vec::new(),
             return_payload_positions: Vec::new(),
-            entry_capture_positions: Vec::new(),
-            call_arg_positions: Vec::new(),
             value_positions: Vec::new(),
         };
         let materialized = Rc::new(MaterializedExecutable {
@@ -1740,7 +1736,7 @@ impl AbiValueRepr {
             ValueLane::Atom => Self::RawAtom,
             ValueLane::Destination => Self::Destination,
             ValueLane::Stored => Self::Stored,
-            ValueLane::List | ValueLane::Word | ValueLane::Reference => Self::ValueRef,
+            ValueLane::List | ValueLane::Word => Self::ValueRef,
         }
     }
 }

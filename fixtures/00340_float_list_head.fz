@@ -2,10 +2,15 @@
 # purpose: a float as a list head allocates exactly one cons cell
 # count: memory
 #---
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
 def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
   xs = [3.14]
+  now = System.alloc_stats()
   dbg(xs)
-  stats = System.alloc_stats()
-  dbg(stats[:list_cons_allocs])
-  dbg(stats[:scalar_box_allocs])
+  dbg(net(now, start, idle, :list_cons_allocs))
 end

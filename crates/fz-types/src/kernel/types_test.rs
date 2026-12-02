@@ -1819,7 +1819,7 @@ macro_rules! seam_helper_conformance_tests {
             }
 
             #[test]
-            fn a_binary_or_a_pid_travels_as_a_word_and_a_reference_as_a_boxed_scalar() {
+            fn a_binary_or_a_pid_travels_as_a_word_and_a_reference_as_a_stored_pair() {
                 use crate::types::ValueLane;
                 let mut t = $ctor;
                 let binary = t.str_t();
@@ -1935,6 +1935,58 @@ macro_rules! seam_helper_conformance_tests {
                     .expect("refined field");
                 assert!(t.is_subtype(&value, &field));
                 assert!(!t.is_empty(&field));
+            }
+
+            #[test]
+            fn writing_a_key_into_any_map_guarantees_the_key() {
+                // `%{m | k => v}` on a map nobody knows anything about: the
+                // result holds `k` whatever `m` was.
+                let mut t = $ctor;
+                let map = t.map_top();
+                let value = t.int_lit(7);
+                let k = MapKey::Atom("k".to_string());
+                let written = t.refine_map_field(&map, &k, &value);
+                assert!(!t.can_miss(&written, &KeyAt::Exact(k)), "the written key is present");
+            }
+
+            #[test]
+            fn a_write_admits_the_new_value_past_an_exclusion_that_limited_the_key_by_its_domain() {
+                // `m` is any map except those whose atom keys all hold `:new`.
+                // `%{k: :old}` is such an `m`; writing `k => :new` into it gives
+                // `%{k: :new}`, so the result must admit that map.
+                let mut t = $ctor;
+                let k = MapKey::Atom("k".to_string());
+                let new = t.atom_lit("new");
+                let old = t.atom_lit("old");
+                let all_atoms_new = t.map_of_entries(&[MapTypeEntry {
+                    key: MapTypeKey::Domain(MapDomain::Atom),
+                    optional: true,
+                    value: new,
+                }]);
+                let any_map = t.map_top();
+                let m = t.difference(any_map, all_atoms_new);
+                let before = t.map_literal(&[(k.clone(), old)]);
+                assert!(t.is_subtype(&before, &m), "%{{k: :old}} is a legal input");
+                let written = t.refine_map_field(&m, &k, &new);
+                let after = t.map_literal(&[(k.clone(), new)]);
+                assert!(t.is_subtype(&after, &written), "the write of :new into %{{k: :old}} is admitted");
+            }
+
+            #[test]
+            fn a_write_keeps_an_exclusion_that_says_nothing_about_the_key() {
+                // `m` is any map without `:tag => :bad`. Writing `k` does not
+                // touch `:tag`, so the result still excludes it.
+                let mut t = $ctor;
+                let k = MapKey::Atom("k".to_string());
+                let tag = MapKey::Atom("tag".to_string());
+                let bad = t.atom_lit("bad");
+                let value = t.int_lit(7);
+                let tagged_bad = t.map(&[(tag.clone(), bad)]);
+                let any_map = t.map_top();
+                let m = t.difference(any_map, tagged_bad);
+                let written = t.refine_map_field(&m, &k, &value);
+                let bad_after = t.map_literal(&[(k, value), (tag, bad)]);
+                assert!(!t.is_subtype(&bad_after, &written), "`:tag => :bad` stays excluded");
             }
 
             #[test]

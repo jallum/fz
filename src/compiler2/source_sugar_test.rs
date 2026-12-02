@@ -11,18 +11,17 @@ fn successful_source_sugar_rewrites_are_stable_within_the_quoted_heap() {
         let heap = Rc::new(QuotedSourceHeap::new());
         let builder = heap.builder();
         let meta = QuotedSourceMetadata::default();
-        let outer = builder.call("outer", &meta, &[]).expect("outer call");
+        let outer = builder.call("outer", &meta, &[]);
         let source = match source {
             "41 |> outer()" => builder.call("|>", &meta, &[builder.int(41), outer]),
             "&outer(&1)" => {
-                let arg = builder.call("&", &meta, &[builder.int(1)]).expect("capture arg");
-                let outer = builder.call("outer", &meta, &[arg]).expect("captured outer call");
+                let arg = builder.call("&", &meta, &[builder.int(1)]);
+                let outer = builder.call("outer", &meta, &[arg]);
                 builder.call("&", &meta, &[outer])
             }
             _ => unreachable!(),
-        }
-        .expect("source sugar");
-        let root = builder.root(source).expect("quoted root");
+        };
+        let root = builder.root(source);
         let node = root
             .cursor()
             .ast_node(&sources)
@@ -47,7 +46,7 @@ fn successful_source_sugar_rewrites_are_stable_within_the_quoted_heap() {
 mod tests {
     use std::rc::Rc;
 
-    use fz_runtime::any_value::AnyValueRef;
+    use fz_runtime::any_value::Stored;
 
     use super::super::{capture_arg_index, lambda_source_sugar_shape, range_parts};
     use crate::compiler2::{QuotedSourceHeap, QuotedSourceMetadata};
@@ -57,11 +56,9 @@ mod tests {
     fn sugar_shape_probes_propagate_invalid_atom_payloads() {
         let heap = Rc::new(QuotedSourceHeap::new());
         let builder = heap.builder();
-        let unknown_atom = AnyValueRef::atom(u32::MAX);
-        let node = builder
-            .ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list())
-            .expect("builder copies the atom into its owned heap");
-        let root = builder.root(node).expect("quoted source root");
+        let unknown_atom = Stored::of(fz_runtime::any_value::AnyValue::atom(u32::MAX));
+        let node = builder.ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list());
+        let root = builder.root(node);
         let cursor = root.cursor();
         let sources = SourceMap::new();
 
@@ -86,7 +83,7 @@ fn stamp_after_rewriting(text: &str, context: ExpansionContext) -> Option<String
     let rewritten = rewrite_source_sugar(&root, operator.root(), &node, &sources, context)
         .expect("rewrite")
         .expect("operator sugar");
-    let call = root.builder().root(rewritten).expect("rewritten root");
+    let call = root.builder().root(rewritten);
     let rewritten_node = call.cursor().ast_node(&sources).expect("node").expect("call");
     rewritten_node
         .meta
@@ -120,7 +117,7 @@ fn rewritten_shape(text: &str, context: ExpansionContext) -> String {
     let rewritten = rewrite_source_sugar(&root, operator.root(), &node, &sources, context)
         .expect("rewrite")
         .expect("operator sugar");
-    let rewritten = root.builder().root(rewritten).expect("rewritten root");
+    let rewritten = root.builder().root(rewritten);
     show(&rewritten.cursor(), &sources)
 }
 
@@ -157,7 +154,7 @@ fn concatenation_in_a_pattern_stays_the_operator_call() {
 fn show(cursor: &crate::compiler2::QuotedSourceCursor, sources: &crate::source::SourceMap) -> String {
     use fz_runtime::any_value::ValueKind;
     let Some(node) = cursor.ast_node(sources).expect("node read") else {
-        return match cursor.root().tag() {
+        return match cursor.root().value_kind() {
             ValueKind::INT => cursor.int_value().expect("int").to_string(),
             ValueKind::ATOM => format!(":{}", cursor.atom_name().expect("atom")),
             ValueKind::BITSTRING | ValueKind::BINVIEW => {
@@ -202,7 +199,7 @@ fn show(cursor: &crate::compiler2::QuotedSourceCursor, sources: &crate::source::
         .map(|arg| show(arg, sources))
         .collect::<Vec<_>>()
         .join(", ");
-    if node.head.root().tag() == ValueKind::ATOM {
+    if node.head.root().value_kind() == ValueKind::ATOM {
         let head = node.head.atom_name().expect("head");
         if head == "__aliases__" {
             return args.replace(", ", ".").replace(':', "");
@@ -232,7 +229,7 @@ fn rewrite_for(text: &str) -> Result<String, String> {
     let rewritten = rewrite_source_sugar(&root, form.root(), &node, &sources, ExpansionContext::Expression)
         .map_err(|error| error.to_string())?;
     let rewritten = rewritten.expect("a for is source sugar");
-    let rewritten = root.builder().root(rewritten).expect("rewritten root");
+    let rewritten = root.builder().root(rewritten);
     Ok(show(&rewritten.cursor(), &sources))
 }
 
@@ -360,7 +357,7 @@ fn rewritten_call_shape(text: &str, in_guard: bool) -> Option<(String, usize)> {
         ExpansionContext::Expression
     };
     let rewritten = rewrite_source_sugar(&root, form.root(), &node, &sources, context).expect("rewrite")?;
-    let call = root.builder().root(rewritten).expect("rewritten root");
+    let call = root.builder().root(rewritten);
     let call = call.cursor().ast_node(&sources).expect("node").expect("call");
     Some((
         call.head.atom_name().expect("call head").to_string(),
@@ -385,4 +382,20 @@ fn a_guard_desugars_a_pipe_and_leaves_the_other_sugar() {
         Some(("is_integer".to_string(), 1))
     );
     assert_eq!(rewritten_call_shape("a ++ b", true), None);
+}
+
+/// A negated number literal is left for the decoder to fold into a negative
+/// literal, so unary minus over a bare number is not rewritten and there is
+/// nothing to remember for it.
+#[test]
+fn unary_minus_over_a_bare_number_is_not_rewritten() {
+    let sources = crate::source::SourceMap::default();
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let meta = QuotedSourceMetadata::default();
+    let negated = builder.call("-", &meta, &[builder.float(2.5)]);
+    let root = builder.root(negated);
+    let node = root.cursor().ast_node(&sources).unwrap().unwrap();
+    let rewritten = rewrite_source_sugar(&root, root.root(), &node, &sources, ExpansionContext::Expression).unwrap();
+    assert_eq!(rewritten, None);
 }

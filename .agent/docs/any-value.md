@@ -11,11 +11,12 @@ AnyValueRef = one word that says "here is a value"
 ```
 
 The word carries a 4-bit tag (what kind) and an address (where the payload is).
-An int, float or reference ref points at a boxed scalar payload word; an atom
-ref holds the atom id and a pid ref holds the pid in its address field, and
+An int, float or reference has no ref: it is carried as the word it stores and
+its kind, a `Stored` pair, and `AnyValueRef` refuses to name one. An atom ref
+holds the atom id and a pid ref holds the pid in its address field, and
 neither points at anything, as `[]` and `null` do. Atom and pid are the
-immediate kinds; int, float and reference are the boxed scalar kinds. Heap refs
-point at a heap object. A heap reference is not a separate idea — it is the
+immediate kinds; int, float and reference are the kinds without a ref. Heap
+refs point at a heap object. A heap reference is not a separate idea — it is the
 heap-object subset of `AnyValueRef`. The interpreter, REPL, JIT, and AOT paths all pass values through
 this one shape, so spawn, receive, matching, and heap reads behave the same on
 every path.
@@ -38,21 +39,21 @@ owns packing, projection, and the platform difference behind the word.
 ## The Pieces And What They Own
 
 - **`AnyValueRef`**: the public word. Owns packing/unpacking and projection.
-  `tag()` returns a `ValueKind`; `load_int`/`load_float` read the payload word a
-  ref points at; `AnyValueRef::atom(id)` is the one constructor of an atom ref
-  and `load_atom` reads the id back out of the address field; `AnyValueRef::pid(word)`
-  is the one constructor of a pid ref (a pid is a `u32`; a wider word is
-  `PidOutOfRange`) and `load_opaque_word(PID)` reads it back from the address
-  field. An immediate is never built over a slot: `from_scalar_slot` rejects
-  `ValueKind::ATOM` and `ValueKind::PID` with `ImmediateHasNoSlot`; `list_addr`/`map_addr`/`struct_addr`/… project heap refs to a
-  cleared address (each checks the tag and errors on mismatch).
+  `tag()` returns a `ValueKind` and refuses a word whose kind bits spell an
+  integer, a float or a reference with `KindHasNoRef`; `from_raw_word` calls
+  `tag()`, so no raw word becomes a ref to a number. `AnyValueRef::atom(id)` is
+  the one constructor of an atom ref and `load_atom` reads the id back out of
+  the address field; `AnyValueRef::pid(word)` is the one constructor of a pid
+  ref (a pid is a `u32`; a wider word is `PidOutOfRange`) and `load_pid` reads
+  it back from the address field. `list_addr`/`map_addr`/`struct_addr`/…
+  project heap refs to a cleared address (each checks the tag and errors on
+  mismatch).
 - **`ValueKind`**: the tag, one byte. `is_heap()` (List..Resource) and
   `is_scalar()` (Int/Float/Atom/Pid/Reference) classify it; `is_immediate()`
-  (Atom/Pid) and `is_boxed_scalar()` (Int/Float/Reference) split the scalars by
-  whether the ref word carries the value or points at a box. `is_boxed_scalar()`
-  reads `BOXED_SCALAR_KINDS`, a bit per kind, and generated code that asks
-  whether a lambda capture's ref names its own slot tests that same word;
-  `is_opaque_word()` is
+  (Atom/Pid) and `has_no_ref()` (Int/Float/Reference) split the scalars by
+  whether the ref word carries the value or no ref exists. `has_no_ref()`
+  reads `KINDS_WITHOUT_A_REF`, a bit per kind, the same word generated code
+  tests a kind against; `is_opaque_word()` is
   the pid and reference kinds, whose one word is meaningless as an integer: a
   pid is not `1`, and `self() == 1` is false. `debug::render_opaque_word`
   prints them as Elixir does: `#PID<0.N.S>` (the pid's slot and its
@@ -61,11 +62,10 @@ owns packing, projection, and the platform difference behind the word.
 - **`AnyValue`**: the by-value enum a host caller decodes a ref into —
   `Null`, `EmptyList`, `Int(i64)`, `Opaque(ValueKind, u64)` (a pid or a
   reference and its word), `Float(u64)`, `Atom(u32)`, `HeapRef(AnyValueRef)`.
-  An int, float or reference `AnyValue` has no address; `ref_word()` panics on one because
-  it needs object-local storage before it can become a ref. An atom and a pid need none:
-  `ref_word()` answers `AnyValueRef::atom(id)` or `AnyValueRef::pid(word)`.
-  `Heap::box_any_value_ref` allocates a scalar box for an int, float or
-  reference and nothing for an atom or pid. The interpreter's
+  An int, float or reference `AnyValue` has no ref; `ref_word()` panics on one,
+  and the caller holds it as a `Stored` pair instead. An atom and a pid need
+  nothing more: `ref_word()` answers `AnyValueRef::atom(id)` or
+  `AnyValueRef::pid(word)`. The interpreter's
   temporary `FnRef` view materializes, before a public boundary, the node's one
   static closure for its function (`Node::static_closure`, keyed by denotation,
   arity and `FnId`) and returns its literal ref word; the object's raw storage
@@ -92,27 +92,41 @@ Generated code handles values only through these entry points. A few examples:
 
 ```text
 fz_type_of(ref)                      -> tag byte
-fz_unbox_int / _float / _atom(ref)
+fz_unbox_atom(ref)
 fz_map_read(process, subject, key_word, key_kind, read_as) -> value word, value kind
 fz_map_count(process, map) / fz_map_to_list(process, map) / fz_map_keys(process, map) / fz_map_values(process, map)
 fz_map_delete(process, map, key_word, key_kind)     -> map ref
-fz_list_head_ref(list) / fz_list_tail_ref(list)   -- the interpreter's list reads and the compiled tail read of a terminated link; compiled patterns otherwise load the cell inline
+fz_list_head(list) / fz_list_tail(list)   -> value word, value kind: the interpreter's list reads and the compiled tail read of a terminated link; compiled patterns otherwise load the cell inline
 fz_value_eq_ref / fz_value_eq_widening_ref(process, a_word, a_kind, b_word, b_kind) -> 0 or 1
 fz_value_cmp_ref(process, a_word, a_kind, b_word, b_kind)  -> -1, 0 or 1 (two ints or two atoms: answered from the words, undecoded)
 fz_inspect(process, word, kind) / fz_inspect_with(process, word, kind, options)  -> utf8 binary
 fz_struct_store_ref(process, struct, slot_offset, kind_offset, value_word, value_kind)
 fz_closure_set_capture_ref(process, closure, index, value_word, value_kind)
+fz_closure_get_capture(closure, index)  -> value word, value kind: the interpreter's capture read
 fz_binary_part(process, binary, from, size)
 ```
 
-**Dynamic reads return refs into existing storage, not copies.**
-`fz_list_head_ref` (the interpreter's head read, mirrored by the compiled cell read,
-below), and `Heap::read_struct_field_ref` build a ref over the slot already living in the
-container. For an int or float slot the returned ref points straight at that
-payload word (`any_value_ref_from_storage`); for a heap slot it carries the
-slot's heap pointer; for an atom slot it is the atom ref of the id the slot
-holds, so no ref to an atom points into the container. A struct read as a map
-keeps one more difference: its keys and its `__struct__` module live in no slot,
+**Dynamic reads return refs into existing storage, not copies, or the stored
+word and kind.** A struct or tuple field read as a pair is
+`Heap::read_struct_field_stored` and a capture read as a pair is
+`closure_capture_stored`; no ref is built for either. A list cell's head and
+tail read as a pair are `list_head_stored` and `list_tail_stored`, and a map
+value under a key is `Heap::map_view_read`, which answers the word and kind a
+flat map, a trie node or a struct stores (a struct's `__struct__` module is the
+atom its schema names). The runtime's own readers of containers, among them the
+exception fields and the undefined-function module list in `failure.rs`, the
+segment list in `construction_failure.rs`, `shallow_valid_ast` in
+`quoted_ast.rs` and `fz_list_to_tuple` and `fz_list_length` in `ir_runtime.rs`,
+read through these and build no ref over a slot. The compiler's quoted-AST
+reads in `src/compiler2/source.rs` use the same pair readers
+(`list_head_stored`, `list_tail_stored`, `Heap::read_struct_field_stored`,
+`closure_capture_stored`, `map_entry_stored`, `map_entries_stored`); no ref
+reader of a container slot remains.
+`fz_tuple_elem` answers the stored pair, declared `:: stored_value` in
+`lib/kernel.fz` and `lib/erlang.fz`, so `elem/2` and `:erlang.element/2` build
+no box for a number field.
+A struct read as a map
+keeps one difference from a flat map: its keys and its `__struct__` module live in no slot,
 and each is an atom, so each comes back as an atom ref. `:maps.to_list`, `keys` and
 `values` (`lib/maps.fz`) are the externs `fz_map_to_list`, `fz_map_keys` and
 `fz_map_values`, which list the map in one walk (`Heap::map_list`): each entry's
@@ -134,12 +148,17 @@ terminator cell. `:maps.iterator/1`, `next/1` and `fold/3` walk through it.
 is the one home of the cell layout: the head word at `LIST_CONS_HEAD_OFFSET`,
 the link word at `LIST_CONS_LINK_OFFSET`, and the writer, cons reuse, the share
 barrier and every reader go through it. An integer or float head is the word at
-+0; any other head is that word with the kind the link holds, built as
-`list_head_ref` builds it (a boxed scalar's ref names the head word in the
-cell). A tail is the link's address under the list kind when the type proves a
-proper list, of any emptiness (`list_shape`); otherwise the link's terminator
-flag (bit 63) is tested and only a terminated link calls `fz_list_tail_ref` for
-the value the list ends in. A list parameter of an executable is born with the
++0; any other head is that word with the kind the link holds, answered in the
+lane the head's type travels in by `struct_field::answer`, as a struct field is
+(a ref carries no number, so a head read from one is the word and kind its bits spell). The
+runtime's `fz_list_head` and `fz_list_tail` answer the same word and kind as a
+`Stored` pair, for the interpreter, with no ref made for a number. A tail is
+the link's address under the list kind when the type proves a proper list, of
+any emptiness (`list_shape`); otherwise the link's terminator flag (bit 63) is
+tested and only a terminated link calls `fz_list_tail` for the value the list
+ends in. `emit_tail` joins the two paths as a word, and as a kind when the
+destination's lane needs one, and answers the tail once through
+`struct_field::answer`; a list proven proper gains no join. A list parameter of an executable is born with the
 joined input type its callers prove, not the list lane type (`any_list`) its
 layout publishes (`entry_value_tys`, used wherever an executable's inputs enter,
 including a copy inlined into its caller), so a parameter proven proper is read
@@ -325,9 +344,11 @@ A runtime function that reads a binary is handed a proven one -- its extern's
 `binary`, `bitstring`, `binary_cursor` or `c_string` parameter, checked at the
 call, or a match read the compiler emits after a kind test -- and decodes it
 there. A function whose question is whether a value is a binary
-(`fz_pinned_binary_segment_size`, `fz_bitstring_byte_size_of`, the interpreter's
+(`fz_pinned_binary_segment_size`, the interpreter's
 `read_bitstring`, the debug renderer, failure text) makes one `is_bitstring_like`
-test and then calls `Bin::of_binary`. A binary's ref word is its heap object word
+test and then calls `Bin::of_binary`. `fz_bitstring_byte_size_of` and
+`fz_map_size_of` take the value as its word and kind, so they ask the kind
+first and read no heap word for a number. A binary's ref word is its heap object word
 (`AnyValueRef::from_heap_object` packs the kind and address, and `heap_object_word`
 returns that word), so a ref-word argument is decoded as it arrives. Map keys, which
 store a kind beside the word, decode through `Bin::of_stored`. `bit_len`, `ptr` and
@@ -441,9 +462,8 @@ definition the recipe's test compares against. An int, a float or an atom the
 call site holds unboxed is handed to `fz_list_cons_stored` with a constant kind.
 
 The `*_put_ref` / `Heap::alloc_list_cons_ref` paths are for already-dynamic
-refs. They call `reject_scalar_ref_write` and panic on a scalar ref, so a
-scalar always travels the typed-write path and the representation stays
-honest.
+refs. A ref cannot name a number, so a number always travels the typed-write
+path and the representation stays honest.
 
 ### Walkthrough: read a value out of a map
 
@@ -501,29 +521,29 @@ adds `AnyRef` (an `any` ref value) and `Known { payload, kind }` (a
 compile-time-constant scalar); both report `ArgRepr::ValueRef`. Every lane has
 `abi_arity() == 1` except `Stored`, whose `abi_arity()` is 2: a call, a return, a
 continuation, a block parameter, a frame slot or a closure capture carries its
-stored word and its kind as two words, and no box is allocated to join them. The
+stored word and its kind as two words, and nothing is allocated to join them. The
 stored word is the payload a container holds: the integer, the float's bits, the
 atom id, or a heap object's address field; the kind rebuilds the ref
 (`kind << tag_shift | word`) for a heap kind.
 
-A boundary crossing allocates only for an int or float. Compiled code places
-that one-word box itself with `emit_place` and stores the payload; the runtime
-functions `fz_box_int_for_any` and `fz_box_float_for_any` are the definition the
-recipe test compares against and the interpreter's calls. An atom has no box:
-native code ors the id with the atom tag word inline (`atom_ref_word`), the
+No boundary crossing allocates for a number: an integer, a float or a
+reference crosses as its word and kind, never as a ref. An atom's ref is made
+inline: native code ors the id with the atom tag word (`atom_ref_word`), the
 interpreter calls `AnyValueRef::atom`, and neither touches the heap.
 
-Boxing happens only where a typed lane meets an `any` boundary.
-`CodegenFn::coerce_binding_to` is the one seam:
+A ref is made only where a lane that names its value meets an `any` boundary
+that takes one word. `CodegenFn::coerce_binding_to` is the one seam for raw
+lanes, and `value_as_any_ref` for refs:
 
 ```text
-RawInt   -> ValueRef : box_int_for_any   (placed in place: native_codegen/scalar_box.rs)
-RawF64   -> ValueRef : box_float_for_any (placed in place when finite)
-RawAtom  -> ValueRef : box_atom_for_any (one `or` of the id with the atom tag)
-Condition-> ValueRef : select true/false atom, then box
+RawInt/RawF64 -> ValueRef : none; a number has no ref. `number_has_no_ref` stops the compile when a
+                       live number is asked for one, and a proven-dead path traps (`after_a_refuted_proof`)
+RawAtom  -> ValueRef : one `or` of the id with the atom tag
+Condition-> ValueRef : select true/false atom
 Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word under its kind bits, inline;
-                       an int, float or reference is boxed by fz_stored_ref; any other kind is refused by it;
-                       a kind known only at run time is one mask test, the runtime call in a cold block
+                       an int, float or reference has no ref, so a known one stops the compile and a kind
+                       known only at run time is one mask test, the call in a cold block going to
+                       `fz_refuse_number_ref`, which aborts the process naming the kind and word
 Stored   -> ValueRef, the value proven a heap object : `proven_object_ref`: its kind over its word, no test
                        and no call. A reader that needs the ref itself takes this route: a tuple field
                        read that asks the header for the arity (it may hand the ref to `fz_tuple_size`),
@@ -534,15 +554,15 @@ Stored   -> address, the value proven a heap object : `proven_object_word`: the 
                        (`struct_field::schema_id`, `struct_field::is_named`) mask it to the address
 RawInt/RawF64/RawAtom -> Stored : the word and a constant kind; no box
 ValueRef -> Stored : the ref's payload and kind, read from the ref
-ValueRef -> RawInt/RawF64/RawAtom : unbox via the ref API
+ValueRef -> RawAtom : unbox the atom id via the ref API
+ValueRef -> RawInt/RawF64 : none; a ref holds no number, so the path is a refuted proof and traps
 matching lanes : pass through
 ```
 
-So `send(pid, 42)`, where `send` takes `any`, boxes 42 because it crosses into
-`any`, then passes one `ValueRef(Int)` word. Copying the bits of a
-`ValueRef(Int)` straight into a `RawInt` slot is never valid: that word is a ref,
-not the integer payload. The same coercion rule covers call arguments,
-continuation arguments, and typed closure capture slots.
+So `send(pid, 42)`, where `send` takes `any`, passes 42 as its word and the
+integer kind: two words, no ref. The interpreter refuses the same ask in
+`as_ref_word`, which answers an error naming the kind. The same coercion rule
+covers call arguments, continuation arguments, and typed closure capture slots.
 
 ## Tags And Platform Packing
 
@@ -627,7 +647,7 @@ allocates the view over it.
 The bit is set only where a literal is named: `static_object_ref`, the entry
 thunk, the child-literal payload words of a static struct (a relocation whose
 addend is the bit), and an int or float field read from a literal struct
-(`read_struct_field_ref`; a heap child keeps the bit its stored payload word
+(`read_struct_field_stored`; a heap child keeps the bit its stored payload word
 carries, and an atom field is its id, which names no object and carries no
 bit). Fresh heap allocations never set it. Anything that dereferences,
 compares identity, hashes or keys on an address reads it through
@@ -674,8 +694,8 @@ and the word returned with its address bits replaced, so a word that carries a
 tag above its address keeps it. A trace method reads (word, kind) from a slot
 and writes the returned word back; it never builds or decodes an `AnyValue`,
 and a kind is never rewritten, since forwarding never changes one.
-`forward_root` is the one root entry: a boxed scalar root copies its 16-byte
-box, and every other root forwards as its `AnyValueRef` word. `forward` is
+`forward_root` is the one root entry: every root forwards as its `AnyValueRef`
+word. `forward` is
 `#[inline(always)]` because the trace's speed depends on it inlining into each
 trace loop, and the optimizer's choice there shifts with the codegen-unit
 split.
@@ -910,8 +930,9 @@ interpreter asks `Heap::has_struct_layout_of`. Native code asks
 object's first word is the struct's header word, both tested inline before
 one branch. The read by name is the cold block.
 
-The interpreter reads the slot with `Heap::read_struct_field_ref`, the one
-runtime read of a struct or tuple field. Native code lowers the step to
+The interpreter reads the slot with `Heap::read_struct_field_stored`, which
+answers the word and kind the struct stores (`interp_struct_field` decodes the
+pair with `interp_value_from_stored`, so no ref is built for a number). Native code lowers the step to
 `Prim::StructSlot`, and a tuple's `Prim::TupleField`, and a receive's dispatch
 reads a tuple's fields, all through `struct_field::read`, which answers the lane the field's type travels in
 (`Types::value_lane`, the rule `AbiValueRepr::for_ty` is derived from). A field
@@ -920,12 +941,21 @@ byte at `SlotLayout::of(n).kind_offset(i)`:
 
 - float, integer, atom: the word, one load;
 - list: the word under the list kind;
-- a type that admits a boxed scalar (a number or a reference) beside another
-  kind (`Stored`): the word and the kind byte, with no ref built;
-- no boxed scalar (`Word`): the word under its kind byte, as for a binary, a
-  tuple, a map, a function or a pid;
-- the empty type (`Reference`): the word and kind, then the kind chooses
-  between the ref to the slot and the word under its kind.
+- a type that admits a number or a reference beside another kind (`Stored`):
+  the word and the kind byte, with no ref built;
+- no number and no reference (`Word`): the word under its kind byte, as for a
+  binary, a tuple, a map, a function or a pid; the empty type, which has no
+  value, rides here too.
+
+A closure capture is read by the same rule. The boundary shim that unpacks a
+lambda reads each capture in the repr the capture's type travels in
+(`CodegenFn::closure_capture_as_binding`): a raw lane is one load, `Stored` is
+the word and kind byte, and `ValueRef` is the word under its kind byte, which
+needs no slot because `AbiValueRepr::for_ty` gives a type that admits a number
+the `Stored` repr. `Prim::ClosureCapture` answers in the lane of its
+destination's type (`CodegenFn::closure_capture_in_lane`, through
+`struct_field::answer`), and a receive dispatch reads the capture as the pair.
+The runtime's `fz_closure_get_capture` answers the same word and kind.
 
 A list cell's head is read by the same rule. `Prim::ListHead` lowers to
 `list_cell::read_head` in the lane of the destination's type
@@ -935,6 +965,15 @@ lane) and, when the lane needs a kind, the kind in the tag bits of the cell's
 link word. The reference lane's slot is the cell itself, so a `Stored` head is
 two loads and the kind extraction, with no boxed test and no select. A receive
 dispatch's head read has no destination and reads the reference lane.
+
+A value the runtime returns as a stored word and kind answers through the same
+`struct_field::answer`: a map read (`Prim::StructField`, `Prim::StructModule`,
+`Prim::MapGet`, `Prim::MapField`) from `fz_map_read`, a terminated list tail
+(`Prim::ListTail`) from `fz_list_tail`, and a declared extern's `stored_value`
+result. Each is `fz_runtime::any_value::Stored`, built with
+`Stored::of` from the word a container stores (`AnyValue::raw`), so the lane's
+rules apply unchanged. Such a value has no slot, so `answer` is given none, and
+the reference lane carries the word and kind as they came.
 
 A tuple whose arity the type does not name reads it from the header's count
 field with one bit-field extract, decoded once per object per block; the
@@ -972,7 +1011,7 @@ stores each field:
   (`ty_is_addressed_object`) names its object by address, so it is also two
   stores in place: the reference without its kind, and the kind the reference
   carries.
-- Any other reference may be a list or a boxed scalar. Its word and kind are
+- Any other reference may be a list. Its word and kind are
   read out of it (`list_cell::stored_parts_of_ref`) and go through
   `fz_struct_store_ref`, one call that shares the spine if the value is a
   list, and writes the word at the slot and the kind byte at the offsets it
@@ -1170,14 +1209,14 @@ that differ order as unsigned integers exactly as their names order.
 
 `Heap::map_layout` answers `MapLayout::Trie` for a root. A map of more than 32
 entries is always a trie and a map of 32 or fewer is always a flat array:
-`alloc_map_slots`, `alloc_map_refs_bits`, `alloc_map_from_pairs` and the destination
+`alloc_map_slots`, `alloc_map_from_pairs` and the destination
 freeze and publish make a trie when more than 32 entries result, a put of a new
 key on a flat map of 32 entries makes one (`map_put_entry`), and a delete on a
 trie of 33 entries makes the flat array (`trie_delete`). Debug builds assert
 that no flat map is published with more than 32 entries.
 
 Entries that come in any order, with a key possibly repeated (`alloc_map_slots`,
-`alloc_map_refs_bits`, `alloc_map_from_pairs` and a build destination of more than
+`alloc_map_from_pairs` and a build destination of more than
 32 entries), all end in `runtime/src/heap/map_entries.rs`. Up to 32 entries are
 ordered in a stack array by the cheapest comparison their keys allow and written
 into one flat map; more are sorted by key hash, a repeated key being a run of equal
@@ -1325,8 +1364,8 @@ object exclusively and supply published values with no path back. Map destinatio
 accept finite terms without back-edges and publish their fields when frozen.
 Proper lists admit only a list tail or `[]`; collector tests may deliberately
 construct cycles, but never publish them to term comparison. The comparator
-allocates no visited set, temporary Process, schema copies, or scalar boxes.
-Checked float construction, ref decoding, and scalar-box ingress reject
+allocates no visited set, temporary Process, or schema copies.
+Checked float construction and ref decoding reject
 nonfinite payloads before publication. Unfinished maps, internal absence
 (`NULL`), forged nonfinite float payloads, and unregistered atoms also have no
 language comparison semantics and are rejected at comparator entry.
@@ -1621,8 +1660,7 @@ takes them off the end, copies above their tops, and joins each room back to
 its block when it retires to-space. Its first new block is then the guess less
 the room. A major copies out of every old block, so it resumes in none. A leaf (a bitstring, BinRef or resource) is finished as it is
 copied, and so is a view, whose one edge, its BinRef, is forwarded then, and a
-struct or map node holding only immediates (`Tracer::finish_copy`). `copied_objects` adds those and the scalar boxes the roots
-copied to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
+struct or map node holding only immediates (`Tracer::finish_copy`). `copied_objects` adds those to the worklist length, each counted as it was made. Blocks have an age: the tip and the blocks allocation
 has parked since the last collection, and the blocks a graft brought, are young;
 blocks a collection filled with survivors are old. A minor collection copies the
 reachable objects of the young blocks into fresh blocks, which become old, and
@@ -1648,16 +1686,16 @@ follow: only heap-shaped payload words become child roots
 ```
 
 Heap-object refs (`Map, List, Struct, Closure, Bitstring, BinView, BinRef, Resource`)
-are followed as edges. An int, float or reference ref points at a payload word, not a child
-object; a scalar payload can *look* like an address, but the kind byte is the
-authority, so scalars are never chased. When an int, float or reference ref sits in a
-durable root slot, GC copies its boxed payload (`Tracer::forward_root`, a
-small `ScalarBox` heap object) and rewrites the root to the copy — copied, not
-followed. An atom or pid ref has no payload to copy: GC and deep copy leave it as it is,
-like `null`, and a measuring pass charges it nothing. Generated code packs and
-reads a pid ref inline (`immediate_ref_word`, `address_field`); a
-reference is boxed in place by compiled code (the `fz_box_opaque_for_any` row)
-and read through `fz_unbox_opaque`.
+are followed as edges. A scalar payload can *look* like an address, but the kind byte is the
+authority, so scalars are never chased. An int, float or reference is a word
+and a kind and has no ref, so no root or edge holds one as a ref. An atom or
+pid ref has no payload to copy: GC and deep copy leave it as it is, like
+`null`, and a measuring pass charges it nothing. Generated code packs and
+reads a pid ref inline (`immediate_ref_word`, `address_field`). A reference
+crosses an extern as its word: a `ref` result is answered as the word with the
+constant reference kind in its destination's lane, and a `ref` parameter is the
+word of the binding's stored pair. Compiled code places no opaque box, and
+the interpreter's `AnyValue::Opaque` of a reference stays a word and a kind.
 
 Off-heap binaries and resources have their own atomic reference counts. A
 16-byte `BinRef` owns one edge to a `SharedBin`, and a binary view names its

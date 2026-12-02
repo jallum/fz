@@ -44,7 +44,7 @@ use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind, closure_size, c
 use crate::bits::{Bin, is_bitstring_like};
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::Innermost;
-use crate::heap::{list_head_ref, list_tail_ref};
+use crate::heap::{list_head_stored, list_tail_stored};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::module_name::ModuleName;
 use crate::park::materialize_outcome_closure;
@@ -100,18 +100,14 @@ fn shutdown_status(process: *mut Process, reason: AnyValue) -> Option<i32> {
     if fz_tuple_size(process, word) != 2 {
         return None;
     }
-    let field = |index| value_of_word(fz_tuple_elem(process, word, index));
-    if !atom_named(process, field(0)?, "shutdown") {
+    let field = |index| fz_tuple_elem(process, word, index).value("a tuple field");
+    if !atom_named(process, field(0), "shutdown") {
         return None;
     }
-    Some(match field(1)? {
+    Some(match field(1) {
         AnyValue::Int(status) => status as i32,
         _ => 0,
     })
-}
-
-fn value_of_word(word: u64) -> Option<AnyValue> {
-    AnyValue::from_ref(AnyValueRef::from_raw_word(word).ok()?).ok()
 }
 
 /// The class of an exit with `reason`: `:normal` is normal, a shutdown reason
@@ -212,8 +208,8 @@ fn pair(process: *mut Process, value: AnyValue) -> Option<(AnyValue, AnyValue)> 
     if fz_tuple_size(process, word) != 2 {
         return None;
     }
-    let field = |index| value_of_word(fz_tuple_elem(process, word, index));
-    Some((field(0)?, field(1)?))
+    let field = |index| fz_tuple_elem(process, word, index).value("a tuple field");
+    Some((field(0), field(1)))
 }
 
 /// What a process prints when it ends by an uncaught raise of `kind` and
@@ -269,8 +265,8 @@ fn exception_field(process: *mut Process, value: AnyValue, name: &str) -> Option
     let process = unsafe { process.as_mut()? };
     let key = AnyValue::atom(process.node.intern_atom(name));
     let layout = process.heap.map_layout(value)?;
-    let field = process.heap.map_view_get(layout, key)?;
-    AnyValue::from_ref(field).ok()
+    let field = process.heap.map_view_read(layout, Stored::of(key))?;
+    Some(field.value("exception_field"))
 }
 
 fn atom_named(process: *mut Process, value: AnyValue, name: &str) -> bool {
@@ -353,9 +349,12 @@ pub extern "C" fn fz_panic_reason(
 /// quoted code, worded as Elixir's `elixir_quote:unquote/1` words it.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn fz_unquote_raise(process: *mut Process, value_ref: u64) {
-    let value = AnyValue::from_ref(AnyValueRef::from_raw_word(value_ref).expect("unquote: a value ref"))
-        .expect("unquote: a value");
+pub extern "C" fn fz_unquote_raise(process: *mut Process, value_word: u64, value_kind: u64) {
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    }
+    .value("fz_unquote_raise value");
     let message = format!(
         "tried to unquote invalid AST: {}\nDid you forget to escape term using Macro.escape/1?",
         render_value(process, value)
@@ -755,7 +754,7 @@ fn pending_exception(process: *mut Process, pending: Stored) -> AnyValue {
     let AnyValue::HeapRef(pair) = pending.value("pending_exception") else {
         panic!("a pending error is a pair");
     };
-    value_of_word(fz_tuple_elem(process, pair.raw_word(), 0)).expect("a pending error's reason is a value")
+    fz_tuple_elem(process, pair.raw_word(), 0).value("a pending error's reason")
 }
 
 /// Tell the context's raise observer about a raise: its kind, the exception's
@@ -932,25 +931,34 @@ fn value_from_word(word: u64, context: &str) -> AnyValue {
         .unwrap_or_else(|error| panic!("{context}: a value ref ({error:?})"))
 }
 
-/// Raise for a call `receiver.function(..)` that reached no function.
-/// `modules_ref` lists the atoms naming a module that lacks the function.
+/// Raise for a call `receiver.function(..)` that reached no function. The
+/// receiver is any value, so it arrives as the word and kind a container
+/// stores for it: a number receiver is as good a call as an atom. `modules_ref`
+/// lists the atoms naming a module that lacks the function.
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn fz_raise_undefined_function(
     process: *mut Process,
-    receiver_ref: u64,
+    receiver_word: u64,
+    receiver_kind: u64,
     function_ref: u64,
     arity: i64,
     modules_ref: u64,
 ) {
-    let receiver = value_from_word(receiver_ref, "fz_raise_undefined_function receiver");
+    let receiver = Stored {
+        word: receiver_word,
+        kind: receiver_kind,
+    }
+    .value("fz_raise_undefined_function receiver");
     let function = value_from_word(function_ref, "fz_raise_undefined_function function");
     let mut modules = AnyValueRef::from_raw_word(modules_ref).expect("fz_raise_undefined_function: a list ref");
     let mut module_is_defined = false;
     while !module_is_defined && !modules.is_empty_list() {
-        let head = list_head_ref(modules).and_then(AnyValue::from_ref);
-        module_is_defined = head.expect("fz_raise_undefined_function: a list of atoms") == receiver;
-        modules = list_tail_ref(modules).expect("fz_raise_undefined_function: a list tail");
+        let head = list_head_stored(modules).expect("fz_raise_undefined_function: a list of atoms");
+        module_is_defined = head.value("fz_raise_undefined_function: a list of atoms") == receiver;
+        modules = list_tail_stored(modules)
+            .expect("fz_raise_undefined_function: a list tail")
+            .heap_ref();
     }
     raise_undefined_function(process, receiver, function, arity, module_is_defined);
 }

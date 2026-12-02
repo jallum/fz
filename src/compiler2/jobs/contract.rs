@@ -18,6 +18,7 @@ use crate::extern_contract::{
 use crate::function_surface::{ExternRaises, FunctionSurface};
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::ground_value::GroundValue;
+use crate::types::{Types as _, ValueLane};
 
 use super::super::body::LoweredExtern;
 use super::super::code::SourceOwner;
@@ -231,7 +232,8 @@ fn resolve_extern_wire(
         .extern_param_tokens
         .iter()
         .zip(params_ty.iter())
-        .map(|(body, ty)| extern_param_wire(world.types_mut(), body, ty, &clause.bounds, abi))
+        .enumerate()
+        .map(|(position, (body, ty))| extern_param_wire(world.types_mut(), position, body, ty, &clause.bounds, abi))
         .collect::<Result<_, _>>()
         .map_err(|message| extern_abi_error(tel, surface, format!("`{}`: {message}", surface.name)))?;
     let ret = extern_return_wire(
@@ -390,8 +392,30 @@ fn extern_wire_ty(
     ty_to_extern_ty(types, &upper_bound)
 }
 
+/// The wire class of a declared extern type. A one-word reference cannot name
+/// an integer, a float or a reference, so a type that admits one while its wire
+/// class is that one word (`any`) is refused: the declaration must say
+/// `stored_value`, which carries the value's word and kind.
+fn number_safe_wire(
+    types: &mut super::super::types::Types,
+    resolved: &super::super::types::Ty,
+    wire: ExternTy,
+    place: impl FnOnce() -> String,
+) -> Result<ExternTy, String> {
+    if wire == ExternTy::Any && types.value_lane(resolved) == ValueLane::Stored {
+        return Err(format!(
+            "{} is declared `{}`, which admits an integer, a float or a reference, but its wire class is \
+             one reference word that cannot carry a number; declare it `stored_value`",
+            place(),
+            types.display_for_diag(resolved),
+        ));
+    }
+    Ok(wire)
+}
+
 fn extern_param_wire(
     types: &mut super::super::types::Types,
+    position: usize,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
     constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
@@ -405,7 +429,8 @@ fn extern_param_wire(
     if abi == crate::fz_ir::ExternAbi::C && types.is_tuple_type(&resolved) {
         return Err("C extern aggregate arguments are unsupported; pass an opaque value reference or define an exact scalar C signature".to_string());
     }
-    Ok(extern_wire_ty(types, body, semantic_ty, constraints))
+    let wire = extern_wire_ty(types, body, semantic_ty, constraints);
+    number_safe_wire(types, &resolved, wire, || format!("parameter {}", position + 1))
 }
 
 fn extern_return_wire(
@@ -423,12 +448,9 @@ fn extern_return_wire(
     if abi == crate::fz_ir::ExternAbi::C && types.is_tuple_type(&resolved) {
         return Err("C extern aggregate results are unsupported; return an opaque value reference or define an exact scalar C signature".to_string());
     }
-    Ok(crate::fz_ir::ExternReturn::Scalar(extern_wire_ty(
-        types,
-        body,
-        semantic_ty,
-        constraints,
-    )))
+    let wire = extern_wire_ty(types, body, semantic_ty, constraints);
+    let wire = number_safe_wire(types, &resolved, wire, || "the result".to_string())?;
+    Ok(crate::fz_ir::ExternReturn::Scalar(wire))
 }
 
 fn publish_contract(

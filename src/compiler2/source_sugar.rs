@@ -3,7 +3,7 @@
 //! These rules remove syntax sugar during staged function expansion, after raw
 //! `FunctionSource` publication and before `DefineFunction` decodes the body.
 
-use fz_runtime::any_value::{AnyValueRef, ValueKind};
+use fz_runtime::any_value::{Stored, ValueKind};
 
 use super::quoted_expander::ExpansionContext;
 use super::source::{
@@ -17,11 +17,11 @@ use crate::source::{SourceMap, Span};
 /// build calls a guard may not make, and `in` has its own guard expansion.
 pub(crate) fn rewrite_source_sugar(
     owner: &QuotedSourceRoot,
-    source: AnyValueRef,
+    source: Stored,
     node: &QuotedAstNode,
     sources: &SourceMap,
     context: ExpansionContext,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let pipe_only = context == ExpansionContext::Guard;
     if let Some(rewritten) = owner.source_sugar_rewrite(source) {
         return Ok(Some(rewritten));
@@ -29,7 +29,7 @@ pub(crate) fn rewrite_source_sugar(
     if !is_list_like(&node.tail) {
         return Ok(None);
     }
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         let rewritten = rewrite_remote_primitive(owner, node, sources)?;
         if let Some(rewritten) = rewritten {
             owner.memoize_source_sugar_rewrite(source, rewritten);
@@ -42,7 +42,7 @@ pub(crate) fn rewrite_source_sugar(
         "|>" if arity == 2 => rewrite_pipe(owner, node, &node.tail.list_items()?, sources),
         _ if pipe_only => Ok(None),
         "&" if arity == 1 => rewrite_capture(owner, node, &node.tail.list_items()?[0], sources),
-        "-" if arity == 1 => rewrite_unary_minus(owner, node, &node.tail.list_items()?[0]),
+        "-" if arity == 1 => Ok(rewrite_unary_minus(owner, node, &node.tail.list_items()?[0])),
         "fn" => rewrite_lambda(owner, node, &node.tail.list_items()?, sources),
         "for" => rewrite_comprehension(owner, node, &node.tail.list_items()?, sources),
         "++" | "--" | "<>" | ".." | "//" | "in" | "not in" if arity == 2 => {
@@ -63,7 +63,7 @@ fn rewrite_remote_primitive(
     owner: &QuotedSourceRoot,
     node: &QuotedAstNode,
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let Some(head) = node.head.ast_node(sources)? else {
         return Ok(None);
     };
@@ -79,7 +79,7 @@ fn rewrite_remote_primitive(
         &name,
         node.meta.root(),
         &roots(&args),
-    )?))
+    )))
 }
 
 /// `&Kernel.not/1` and its kin capture the operator as a lambda over the
@@ -89,15 +89,15 @@ fn rewrite_primitive_capture(
     node: &QuotedAstNode,
     body: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let Some(reference) = body.ast_node(sources)? else {
         return Ok(None);
     };
-    if reference.head.root().tag() != ValueKind::ATOM || reference.head.atom_name()? != "/" {
+    if reference.head.root().value_kind() != ValueKind::ATOM || reference.head.atom_name()? != "/" {
         return Ok(None);
     }
     let parts = reference.tail.list_items()?;
-    if parts.len() != 2 || parts[1].root().tag() != ValueKind::INT {
+    if parts.len() != 2 || parts[1].root().value_kind() != ValueKind::INT {
         return Ok(None);
     }
     // `Kernel.not` written without parens is a call with no arguments.
@@ -117,15 +117,15 @@ fn rewrite_primitive_capture(
     let builder = owner.builder();
     let params = (1..=primitive_arity(&name))
         .map(|index| generated_variable(&builder, "__fz_capture_arg", index, node.span))
-        .collect::<Result<Vec<_>, _>>()?;
-    let call = named_call(&builder, &name, node.meta.root(), &params)?;
+        .collect::<Vec<_>>();
+    let call = named_call(&builder, &name, node.meta.root(), &params);
     Ok(Some(capture_lambda(
         &builder,
         params.len(),
         call,
         node.meta.root(),
         node.span,
-    )?))
+    )))
 }
 
 fn primitive_arity(name: &str) -> usize {
@@ -134,7 +134,7 @@ fn primitive_arity(name: &str) -> usize {
 
 /// `not`, `and`, `or` or `in` when `dot` is `{:., _, [Kernel, name]}`.
 fn kernel_primitive_name(dot: &QuotedAstNode, sources: &SourceMap) -> Result<Option<String>, QuotedSourceError> {
-    if dot.head.root().tag() != ValueKind::ATOM || dot.head.atom_name()? != "." || dot.tail.list_len()? != 2 {
+    if dot.head.root().value_kind() != ValueKind::ATOM || dot.head.atom_name()? != "." || dot.tail.list_len()? != 2 {
         return Ok(None);
     }
     let parts = dot.tail.list_items()?;
@@ -149,11 +149,13 @@ fn names_kernel(target: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool
     let Some(alias) = target.ast_node(sources)? else {
         return Ok(false);
     };
-    if alias.head.root().tag() != ValueKind::ATOM || alias.head.atom_name()? != "__aliases__" {
+    if alias.head.root().value_kind() != ValueKind::ATOM || alias.head.atom_name()? != "__aliases__" {
         return Ok(false);
     }
     let segments = alias.tail.list_items()?;
-    Ok(segments.len() == 1 && segments[0].root().tag() == ValueKind::ATOM && segments[0].atom_name()? == "Kernel")
+    Ok(segments.len() == 1
+        && segments[0].root().value_kind() == ValueKind::ATOM
+        && segments[0].atom_name()? == "Kernel")
 }
 
 fn rewrite_pipe(
@@ -161,7 +163,7 @@ fn rewrite_pipe(
     node: &QuotedAstNode,
     args: &[QuotedSourceCursor],
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let lhs = args[0].root();
     let rhs = &args[1];
     let Some(rhs_node) = rhs.ast_node(sources)? else {
@@ -169,7 +171,7 @@ fn rewrite_pipe(
     };
     let rhs_args = if is_list_like(&rhs_node.tail) {
         roots(&rhs_node.tail.list_items()?)
-    } else if rhs_node.tail.root().tag() == ValueKind::ATOM {
+    } else if rhs_node.tail.root().value_kind() == ValueKind::ATOM {
         // A bare name is a variable-shaped node, `{name, meta, context}`;
         // piping into it calls `name` with the piped value alone, as
         // `Macro.pipe/3` does, whether or not a variable of that name is bound.
@@ -177,7 +179,7 @@ fn rewrite_pipe(
     } else {
         return Ok(None);
     };
-    let is_case = rhs_node.head.root().tag() == ValueKind::ATOM && rhs_node.head.atom_name()? == "case";
+    let is_case = rhs_node.head.root().value_kind() == ValueKind::ATOM && rhs_node.head.atom_name()? == "case";
     if is_case {
         if rhs_args.len() != 1 {
             return Ok(None);
@@ -187,7 +189,7 @@ fn rewrite_pipe(
             rhs_node.head.root(),
             node.meta.root(),
             &[lhs, rhs_args[0]],
-        )?));
+        )));
     }
 
     let mut piped_args = Vec::with_capacity(rhs_args.len() + 1);
@@ -198,7 +200,7 @@ fn rewrite_pipe(
         rhs_node.head.root(),
         node.meta.root(),
         &piped_args,
-    )?))
+    )))
 }
 
 /// `-x` becomes `Kernel.-(x)`, a typed clause family like every BINARY
@@ -212,21 +214,12 @@ fn rewrite_pipe(
 ///
 /// A numeric LITERAL is left alone for the decoder to fold into a negative
 /// literal: `-3` should not become a call.
-fn rewrite_unary_minus(
-    owner: &QuotedSourceRoot,
-    node: &QuotedAstNode,
-    operand: &QuotedSourceCursor,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
-    if matches!(operand.root().tag(), ValueKind::INT | ValueKind::FLOAT) {
-        return Ok(None);
+fn rewrite_unary_minus(owner: &QuotedSourceRoot, node: &QuotedAstNode, operand: &QuotedSourceCursor) -> Option<Stored> {
+    if matches!(operand.root().value_kind(), ValueKind::INT | ValueKind::FLOAT) {
+        return None;
     }
     let builder = owner.builder();
-    Ok(Some(remote_call(
-        &builder,
-        "Kernel.-",
-        node.meta.root(),
-        &[operand.root()],
-    )?))
+    Some(remote_call(&builder, "Kernel.-", node.meta.root(), &[operand.root()]))
 }
 
 fn rewrite_operator(
@@ -236,7 +229,7 @@ fn rewrite_operator(
     args: &[QuotedSourceCursor],
     sources: &SourceMap,
     context: ExpansionContext,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let builder = owner.builder();
     let left = args[0].root();
     let right = args[1].root();
@@ -247,31 +240,31 @@ fn rewrite_operator(
             "Kernel.++",
             operator_meta(&builder, node, op)?,
             &[left, right],
-        )?,
-        "--" => remote_call(&builder, "Kernel.--", meta, &[left, right])?,
+        ),
+        "--" => remote_call(&builder, "Kernel.--", meta, &[left, right]),
         "<>" if context == ExpansionContext::Expression => binary_construction(owner, node, sources)?,
         "<>" => remote_call(
             &builder,
             "Kernel.<>",
             operator_meta(&builder, node, op)?,
             &[left, right],
-        )?,
-        ".." => remote_call(&builder, "Range.new", meta, &[left, right, builder.int(1)])?,
+        ),
+        ".." => remote_call(&builder, "Range.new", meta, &[left, right, builder.int(1)]),
         "//" => {
             let Some((first, last)) = range_parts(&args[0], sources)? else {
                 return Ok(None);
             };
-            remote_call(&builder, "Range.new", meta, &[first, last, right])?
+            remote_call(&builder, "Range.new", meta, &[first, last, right])
         }
         "in" => remote_call(
             &builder,
             "Enum.member?",
             operator_meta(&builder, node, op)?,
             &[right, left],
-        )?,
+        ),
         "not in" => {
-            let member = remote_call(&builder, "Enum.member?", meta, &[right, left])?;
-            named_call(&builder, "not", meta, &[member])?
+            let member = remote_call(&builder, "Enum.member?", meta, &[right, left]);
+            named_call(&builder, "not", meta, &[member])
         }
         _ => return Ok(None),
     };
@@ -286,19 +279,19 @@ fn binary_construction(
     owner: &QuotedSourceRoot,
     node: &QuotedAstNode,
     sources: &SourceMap,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     let builder = owner.builder();
     let meta = node.meta.root();
     let mut operands = Vec::new();
     collect_concatenated(&node.tail.list_items()?, sources, &mut operands)?;
     let fields = operands
         .iter()
-        .map(|operand| match operand.root().tag() {
-            ValueKind::BITSTRING | ValueKind::BINVIEW => Ok(operand.root()),
+        .map(|operand| match operand.root().value_kind() {
+            ValueKind::BITSTRING | ValueKind::BINVIEW => operand.root(),
             _ => named_call(&builder, "::", meta, &[operand.root(), builder.atom("binary")]),
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    named_call(&builder, "<<>>", meta, &fields)
+        .collect::<Vec<_>>();
+    Ok(named_call(&builder, "<<>>", meta, &fields))
 }
 
 /// The operands of a chain of `<>` written in the source, left to right: a
@@ -320,7 +313,7 @@ fn collect_concatenated(
 }
 
 fn is_written_concatenation(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
-    Ok(node.head.root().tag() == ValueKind::ATOM
+    Ok(node.head.root().value_kind() == ValueKind::ATOM
         && node.head.atom_name()? == "<>"
         && is_list_like(&node.tail)
         && node.tail.list_len()? == 2)
@@ -340,7 +333,7 @@ pub(crate) fn rewrite_guard_membership(
     left: &QuotedSourceCursor,
     right: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let builder = owner.builder();
     let meta = node.meta.root();
     let left = left.root();
@@ -350,11 +343,12 @@ pub(crate) fn rewrite_guard_membership(
         };
         let mut comparisons = Vec::with_capacity(items.len());
         for item in items {
-            comparisons.push(named_call(&builder, "===", meta, &[left, item])?);
+            comparisons.push(named_call(&builder, "===", meta, &[left, item]));
         }
-        match comparisons.into_iter().reduce(|chain, next| {
-            named_call(&builder, "or", meta, &[chain, next]).expect("a quoted call with two arguments builds")
-        }) {
+        match comparisons
+            .into_iter()
+            .reduce(|chain, next| named_call(&builder, "or", meta, &[chain, next]))
+        {
             Some(chain) => chain,
             None => builder.bool(false),
         }
@@ -362,10 +356,10 @@ pub(crate) fn rewrite_guard_membership(
         let Some((first, last, step)) = literal_range(right, sources)? else {
             return Ok(None);
         };
-        integer_range_membership(&builder, meta, left, first, last, step)?
+        integer_range_membership(&builder, meta, left, first, last, step)
     };
     Ok(Some(match op {
-        "not in" => named_call(&builder, "not", meta, &[member])?,
+        "not in" => named_call(&builder, "not", meta, &[member]),
         _ => member,
     }))
 }
@@ -375,14 +369,14 @@ pub(crate) fn rewrite_guard_membership(
 fn literal_list_items(
     list: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<Vec<AnyValueRef>>, QuotedSourceError> {
+) -> Result<Option<Vec<Stored>>, QuotedSourceError> {
     let mut items = Vec::new();
     for item in list.list_items()? {
         let Some(node) = item.ast_node(sources)? else {
             items.push(item.root());
             continue;
         };
-        let is_cons = node.head.root().tag() == ValueKind::ATOM && node.head.atom_name()? == "|";
+        let is_cons = node.head.root().value_kind() == ValueKind::ATOM && node.head.atom_name()? == "|";
         let parts = if is_cons { node.tail.list_items()? } else { Vec::new() };
         let [head, tail] = parts.as_slice() else {
             items.push(item.root());
@@ -409,7 +403,7 @@ fn literal_range(
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(None);
     };
-    if node.head.root().tag() != ValueKind::ATOM || !is_list_like(&node.tail) {
+    if node.head.root().value_kind() != ValueKind::ATOM || !is_list_like(&node.tail) {
         return Ok(None);
     }
     let args = node.tail.list_items()?;
@@ -444,17 +438,17 @@ fn literal_range(
 
 /// An integer literal, written plainly or under a unary minus.
 fn literal_int(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Option<i64>, QuotedSourceError> {
-    if cursor.root().tag() == ValueKind::INT {
+    if cursor.root().value_kind() == ValueKind::INT {
         return Ok(Some(cursor.int_value()?));
     }
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(None);
     };
-    if node.head.root().tag() != ValueKind::ATOM || node.head.atom_name()? != "-" || !is_list_like(&node.tail) {
+    if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "-" || !is_list_like(&node.tail) {
         return Ok(None);
     }
     match node.tail.list_items()?.as_slice() {
-        [operand] if operand.root().tag() == ValueKind::INT => Ok(operand.int_value()?.checked_neg()),
+        [operand] if operand.root().value_kind() == ValueKind::INT => Ok(operand.int_value()?.checked_neg()),
         _ => Ok(None),
     }
 }
@@ -462,48 +456,44 @@ fn literal_int(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Optio
 /// `left` is an integer in the range `first..last//step`.
 fn integer_range_membership(
     builder: &QuotedSourceBuilder,
-    meta: AnyValueRef,
-    left: AnyValueRef,
+    meta: Stored,
+    left: Stored,
     first: i64,
     last: i64,
     step: i64,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Stored {
     if first == last {
         return named_call(builder, "===", meta, &[left, builder.int(first)]);
     }
     let (low, high) = if step > 0 { (first, last) } else { (last, first) };
-    let is_integer = named_call(builder, "is_integer", meta, &[left])?;
-    let at_least = named_call(builder, ">=", meta, &[left, builder.int(low)])?;
-    let at_most = named_call(builder, "<=", meta, &[left, builder.int(high)])?;
-    let bounded = named_call(builder, "and", meta, &[at_least, at_most])?;
-    let within = named_call(builder, "and", meta, &[is_integer, bounded])?;
+    let is_integer = named_call(builder, "is_integer", meta, &[left]);
+    let at_least = named_call(builder, ">=", meta, &[left, builder.int(low)]);
+    let at_most = named_call(builder, "<=", meta, &[left, builder.int(high)]);
+    let bounded = named_call(builder, "and", meta, &[at_least, at_most]);
+    let within = named_call(builder, "and", meta, &[is_integer, bounded]);
     if step == 1 || step == -1 {
-        return Ok(within);
+        return within;
     }
-    let offset = named_call(builder, "-", meta, &[left, builder.int(first)])?;
-    let remainder = named_call(builder, "rem", meta, &[offset, builder.int(step)])?;
-    let on_step = named_call(builder, "===", meta, &[remainder, builder.int(0)])?;
+    let offset = named_call(builder, "-", meta, &[left, builder.int(first)]);
+    let remainder = named_call(builder, "rem", meta, &[offset, builder.int(step)]);
+    let on_step = named_call(builder, "===", meta, &[remainder, builder.int(0)]);
     named_call(builder, "and", meta, &[within, on_step])
 }
 
 /// The operator call's metadata with the operator stamped on it, so a pattern
 /// can tell this call from one the user spelled out.
-fn operator_meta(
-    builder: &QuotedSourceBuilder,
-    node: &QuotedAstNode,
-    op: &str,
-) -> Result<AnyValueRef, QuotedSourceError> {
+fn operator_meta(builder: &QuotedSourceBuilder, node: &QuotedAstNode, op: &str) -> Result<Stored, QuotedSourceError> {
     builder.meta_put(&node.meta, META_FROM_OPERATOR_KEY, builder.atom(op))
 }
 
 fn range_parts(
     cursor: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<(AnyValueRef, AnyValueRef)>, QuotedSourceError> {
+) -> Result<Option<(Stored, Stored)>, QuotedSourceError> {
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(None);
     };
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(None);
     }
     let head = node.head.atom_name()?;
@@ -522,25 +512,25 @@ fn rewrite_capture(
     node: &QuotedAstNode,
     body: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     if is_function_ref_payload(body, sources)? {
         return rewrite_primitive_capture(owner, node, body, sources);
     }
 
     let builder = owner.builder();
     let meta = node.meta.root();
-    if body.root().tag() == ValueKind::INT {
+    if body.root().value_kind() == ValueKind::INT {
         let arity = body.int_value()?;
         if arity < 1 {
             return Ok(None);
         }
-        let body = generated_variable(&builder, "__fz_capture_arg", arity as usize, node.span)?;
-        return Ok(Some(capture_lambda(&builder, arity as usize, body, meta, node.span)?));
+        let body = generated_variable(&builder, "__fz_capture_arg", arity as usize, node.span);
+        return Ok(Some(capture_lambda(&builder, arity as usize, body, meta, node.span)));
     }
 
     let arity = max_capture_arg(body, sources)?.unwrap_or(0);
     let body = replace_capture_args(&builder, body, node.span, sources)?.0;
-    Ok(Some(capture_lambda(&builder, arity, body, meta, node.span)?))
+    Ok(Some(capture_lambda(&builder, arity, body, meta, node.span)))
 }
 
 fn rewrite_lambda(
@@ -548,7 +538,7 @@ fn rewrite_lambda(
     node: &QuotedAstNode,
     clauses: &[QuotedSourceCursor],
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     if !lambda_source_sugar_shape(clauses, sources)? {
         return Ok(None);
     }
@@ -571,11 +561,11 @@ fn rewrite_lambda(
     let meta = node.meta.root();
     let lambda_params = (0..arity)
         .map(|index| generated_variable(&builder, "__fz_lambda_arg", index, node.span))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Vec<_>>();
     let subject = if arity == 1 {
         lambda_params[0]
     } else {
-        builder.tuple(&lambda_params)?
+        builder.tuple(&lambda_params)
     };
 
     let mut arms = Vec::with_capacity(decoded.len());
@@ -583,23 +573,23 @@ fn rewrite_lambda(
         let pattern = if arity == 1 {
             clause.params[0]
         } else {
-            builder.tuple(&clause.params)?
+            builder.tuple(&clause.params)
         };
         let pattern = if let Some(guard) = clause.guard {
-            named_call(&builder, "when", clause.meta, &[pattern, guard])?
+            named_call(&builder, "when", clause.meta, &[pattern, guard])
         } else {
             pattern
         };
-        let patterns = builder.list(&[pattern])?;
-        arms.push(named_call(&builder, "->", clause.meta, &[patterns, clause.body])?);
+        let patterns = builder.list(&[pattern]);
+        arms.push(named_call(&builder, "->", clause.meta, &[patterns, clause.body]));
     }
 
-    let case_body = builder.list(&arms)?;
-    let case_kw = builder.list(&[builder.keyword("do", case_body)?])?;
-    let case = named_call(&builder, "case", meta, &[subject, case_kw])?;
-    let params = builder.list(&lambda_params)?;
-    let clause = named_call(&builder, "->", meta, &[params, case])?;
-    Ok(Some(named_call(&builder, "fn", meta, &[clause])?))
+    let case_body = builder.list(&arms);
+    let case_kw = builder.list(&[builder.keyword("do", case_body)]);
+    let case = named_call(&builder, "case", meta, &[subject, case_kw]);
+    let params = builder.list(&lambda_params);
+    let clause = named_call(&builder, "->", meta, &[params, case]);
+    Ok(Some(named_call(&builder, "fn", meta, &[clause])))
 }
 
 /// `for` becomes nested `Enum.reduce` calls, one per generator, threading an
@@ -621,7 +611,7 @@ fn rewrite_comprehension(
     node: &QuotedAstNode,
     args: &[QuotedSourceCursor],
     sources: &SourceMap,
-) -> Result<Option<AnyValueRef>, QuotedSourceError> {
+) -> Result<Option<Stored>, QuotedSourceError> {
     let span = node.span;
     let qualifier_count = args.len() - args.iter().rev().take_while(|arg| is_keyword_list(arg)).count();
     let (qualifiers, option_lists) = args.split_at(qualifier_count);
@@ -654,9 +644,9 @@ fn comprehension_error(span: Option<Span>, message: impl Into<String>) -> Quoted
 }
 
 struct ComprehensionOptions {
-    body: AnyValueRef,
-    collector: Option<AnyValueRef>,
-    reduce: Option<AnyValueRef>,
+    body: Stored,
+    collector: Option<Stored>,
+    reduce: Option<Stored>,
 }
 
 impl ComprehensionOptions {
@@ -672,7 +662,7 @@ impl ComprehensionOptions {
         let mut reduce = None;
         for entry in option_lists.iter().flat_map(QuotedSourceCursor::list_iter) {
             let entry = entry?;
-            if entry.tuple_arity()? != 2 {
+            if entry.tuple_arity() != Some(2) {
                 return Err(comprehension_error(
                     span,
                     "comprehension option expects a key and a value",
@@ -715,22 +705,24 @@ impl ComprehensionOptions {
 }
 
 fn is_keyword_list(cursor: &QuotedSourceCursor) -> bool {
-    cursor.root().tag() == ValueKind::LIST
+    cursor.root().value_kind() == ValueKind::LIST
         && cursor.list_iter().all(|entry| {
             entry.is_ok_and(|entry| {
-                entry.tuple_arity().is_ok_and(|arity| arity == 2)
-                    && entry.tuple_item(0).is_ok_and(|key| key.root().tag() == ValueKind::ATOM)
+                entry.tuple_arity() == Some(2)
+                    && entry
+                        .tuple_item(0)
+                        .is_ok_and(|key| key.root().value_kind() == ValueKind::ATOM)
             })
         })
 }
 
 enum Qualifier {
     Generator {
-        pattern: AnyValueRef,
-        source: AnyValueRef,
+        pattern: Stored,
+        source: Stored,
         refutable: bool,
     },
-    Filter(AnyValueRef),
+    Filter(Stored),
 }
 
 impl Qualifier {
@@ -738,7 +730,7 @@ impl Qualifier {
         let Some(node) = cursor.ast_node(sources)? else {
             return Ok(Self::Filter(cursor.root()));
         };
-        if node.head.root().tag() != ValueKind::ATOM || !is_list_like(&node.tail) {
+        if node.head.root().value_kind() != ValueKind::ATOM || !is_list_like(&node.tail) {
             return Ok(Self::Filter(cursor.root()));
         }
         let head = node.head.atom_name()?;
@@ -774,7 +766,7 @@ impl Qualifier {
     fn holds_generator(bitstring: &QuotedAstNode, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
         for part in bitstring.tail.list_iter() {
             if let Some(node) = part?.ast_node(sources)?
-                && node.head.root().tag() == ValueKind::ATOM
+                && node.head.root().value_kind() == ValueKind::ATOM
                 && node.head.atom_name()? == "<-"
             {
                 return Ok(true);
@@ -786,104 +778,98 @@ impl Qualifier {
 
 struct ComprehensionBuild<'a> {
     builder: &'a QuotedSourceBuilder,
-    meta: AnyValueRef,
+    meta: Stored,
     span: Option<Span>,
     options: &'a ComprehensionOptions,
     qualifiers: &'a [Qualifier],
 }
 
 impl ComprehensionBuild<'_> {
-    fn finish(&self) -> Result<AnyValueRef, QuotedSourceError> {
+    fn finish(&self) -> Result<Stored, QuotedSourceError> {
         let builder = self.builder;
         if let Some(initial) = self.options.reduce {
             return self.nest(0, 0, initial);
         }
         if let Some(collector) = self.options.collector {
-            let init = self.generated("__fz_for_init", 0)?;
-            let fun = self.generated("__fz_for_fun", 0)?;
-            let collectable = remote_call(builder, "Collectable.into", self.meta, &[collector])?;
-            let bind = named_call(builder, "=", self.meta, &[builder.tuple(&[init, fun])?, collectable])?;
+            let init = self.generated("__fz_for_init", 0);
+            let fun = self.generated("__fz_for_fun", 0);
+            let collectable = remote_call(builder, "Collectable.into", self.meta, &[collector]);
+            let bind = named_call(builder, "=", self.meta, &[builder.tuple(&[init, fun]), collectable]);
             let reduced = self.nest(0, 0, init)?;
-            let collected = self.halting_on_a_raise(reduced, init, fun)?;
-            return named_call(builder, "__block__", self.meta, &[bind, collected]);
+            let collected = self.halting_on_a_raise(reduced, init, fun);
+            return Ok(named_call(builder, "__block__", self.meta, &[bind, collected]));
         }
         let reduced = self.nest(0, 0, builder.empty_list())?;
-        remote_call(builder, "Enum.reverse", self.meta, &[reduced])
+        Ok(remote_call(builder, "Enum.reverse", self.meta, &[reduced]))
     }
 
     /// The qualifiers from `index` inward, given the expression holding the
     /// accumulator at that point and the number of generators outside it.
-    fn nest(&self, index: usize, depth: usize, acc: AnyValueRef) -> Result<AnyValueRef, QuotedSourceError> {
+    fn nest(&self, index: usize, depth: usize, acc: Stored) -> Result<Stored, QuotedSourceError> {
         let builder = self.builder;
         let Some(qualifier) = self.qualifiers.get(index) else {
-            return self.step(acc);
+            return Ok(self.step(acc));
         };
         match qualifier {
             Qualifier::Filter(condition) => {
                 let step = self.nest(index + 1, depth, acc)?;
-                let branches = builder.list(&[builder.keyword("do", step)?, builder.keyword("else", acc)?])?;
-                named_call(builder, "if", self.meta, &[*condition, branches])
+                let branches = builder.list(&[builder.keyword("do", step), builder.keyword("else", acc)]);
+                Ok(named_call(builder, "if", self.meta, &[*condition, branches]))
             }
             Qualifier::Generator {
                 pattern,
                 source,
                 refutable,
             } => {
-                let inner_acc = self.generated("__fz_for_acc", depth)?;
+                let inner_acc = self.generated("__fz_for_acc", depth);
                 let step = self.nest(index + 1, depth + 1, inner_acc)?;
                 let (param, body) = if *refutable {
-                    let elem = self.generated("__fz_for_elem", depth)?;
-                    (elem, self.skipping_case(elem, *pattern, step, inner_acc)?)
+                    let elem = self.generated("__fz_for_elem", depth);
+                    (elem, self.skipping_case(elem, *pattern, step, inner_acc))
                 } else {
                     (*pattern, step)
                 };
-                let params = builder.list(&[param, inner_acc])?;
-                let clause = named_call(builder, "->", self.meta, &[params, body])?;
-                let reducer = named_call(builder, "fn", self.meta, &[clause])?;
-                remote_call(builder, "Enum.reduce", self.meta, &[*source, acc, reducer])
+                let params = builder.list(&[param, inner_acc]);
+                let clause = named_call(builder, "->", self.meta, &[params, body]);
+                let reducer = named_call(builder, "fn", self.meta, &[clause]);
+                Ok(remote_call(builder, "Enum.reduce", self.meta, &[*source, acc, reducer]))
             }
         }
     }
 
-    fn step(&self, acc: AnyValueRef) -> Result<AnyValueRef, QuotedSourceError> {
+    fn step(&self, acc: Stored) -> Stored {
         let builder = self.builder;
         let options = self.options;
         if options.reduce.is_some() {
-            let kw = builder.list(&[builder.keyword("do", options.body)?])?;
+            let kw = builder.list(&[builder.keyword("do", options.body)]);
             return named_call(builder, "case", self.meta, &[acc, kw]);
         }
         if options.collector.is_some() {
-            let fun = self.generated("__fz_for_fun", 0)?;
-            let cont = builder.tuple(&[builder.atom("cont"), options.body])?;
+            let fun = self.generated("__fz_for_fun", 0);
+            let cont = builder.tuple(&[builder.atom("cont"), options.body]);
             return self.closure_call(fun, &[acc, cont]);
         }
-        builder.list(&[named_call(builder, "|", self.meta, &[options.body, acc])?])
+        builder.list(&[named_call(builder, "|", self.meta, &[options.body, acc])])
     }
 
-    fn skipping_case(
-        &self,
-        elem: AnyValueRef,
-        pattern: AnyValueRef,
-        step: AnyValueRef,
-        acc: AnyValueRef,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    fn skipping_case(&self, elem: Stored, pattern: Stored, step: Stored, acc: Stored) -> Stored {
         let builder = self.builder;
-        let matched = named_call(builder, "->", self.meta, &[builder.list(&[pattern])?, step])?;
+        let matched = named_call(builder, "->", self.meta, &[builder.list(&[pattern]), step]);
         let wildcard = builder.variable(
             &Var {
                 name: "_".to_string(),
                 context: VarContext::user(),
             },
             &QuotedSourceMetadata::default(),
-        )?;
-        let skip = named_call(builder, "->", self.meta, &[builder.list(&[wildcard])?, acc])?;
-        let kw = builder.list(&[builder.keyword("do", builder.list(&[matched, skip])?)?])?;
+        );
+        let skip = named_call(builder, "->", self.meta, &[builder.list(&[wildcard]), acc]);
+        let kw = builder.list(&[builder.keyword("do", builder.list(&[matched, skip]))]);
         named_call(builder, "case", self.meta, &[elem, kw])
     }
 
     /// `fun.(args)`: a call whose head is the dot applied to the callee alone.
-    fn closure_call(&self, fun: AnyValueRef, args: &[AnyValueRef]) -> Result<AnyValueRef, QuotedSourceError> {
-        let callee = named_call(self.builder, ".", self.meta, &[fun])?;
+    fn closure_call(&self, fun: Stored, args: &[Stored]) -> Stored {
+        let callee = named_call(self.builder, ".", self.meta, &[fun]);
         ast_call(self.builder, callee, self.meta, args)
     }
 
@@ -891,31 +877,26 @@ impl ComprehensionBuild<'_> {
     /// collector with `:done`; a raise, throw or exit tells the collector
     /// `:halt` with the initial accumulator and then goes on with its own kind and
     /// the value it was handed.
-    fn halting_on_a_raise(
-        &self,
-        reduced: AnyValueRef,
-        init: AnyValueRef,
-        fun: AnyValueRef,
-    ) -> Result<AnyValueRef, QuotedSourceError> {
+    fn halting_on_a_raise(&self, reduced: Stored, init: Stored, fun: Stored) -> Stored {
         let builder = self.builder;
-        let kind = self.generated("__fz_for_kind", 0)?;
-        let reason = self.generated("__fz_for_reason", 0)?;
-        let acc = self.generated("__fz_for_acc", 0)?;
-        let halt = self.closure_call(fun, &[init, builder.atom("halt")])?;
-        let raise_again = named_call(builder, "__reraise__", self.meta, &[])?;
-        let halted = named_call(builder, "__block__", self.meta, &[halt, raise_again])?;
-        let caught = named_call(builder, "->", self.meta, &[builder.list(&[kind, reason])?, halted])?;
-        let done = self.closure_call(fun, &[acc, builder.atom("done")])?;
-        let finished = named_call(builder, "->", self.meta, &[builder.list(&[acc])?, done])?;
+        let kind = self.generated("__fz_for_kind", 0);
+        let reason = self.generated("__fz_for_reason", 0);
+        let acc = self.generated("__fz_for_acc", 0);
+        let halt = self.closure_call(fun, &[init, builder.atom("halt")]);
+        let raise_again = named_call(builder, "__reraise__", self.meta, &[]);
+        let halted = named_call(builder, "__block__", self.meta, &[halt, raise_again]);
+        let caught = named_call(builder, "->", self.meta, &[builder.list(&[kind, reason]), halted]);
+        let done = self.closure_call(fun, &[acc, builder.atom("done")]);
+        let finished = named_call(builder, "->", self.meta, &[builder.list(&[acc]), done]);
         let clauses = builder.list(&[
-            builder.keyword("do", reduced)?,
-            builder.keyword("catch", builder.list(&[caught])?)?,
-            builder.keyword("else", builder.list(&[finished])?)?,
-        ])?;
+            builder.keyword("do", reduced),
+            builder.keyword("catch", builder.list(&[caught])),
+            builder.keyword("else", builder.list(&[finished])),
+        ]);
         named_call(builder, "try", self.meta, &[clauses])
     }
 
-    fn generated(&self, name: &str, ordinal: usize) -> Result<AnyValueRef, QuotedSourceError> {
+    fn generated(&self, name: &str, ordinal: usize) -> Stored {
         generated_variable(self.builder, name, ordinal, self.span)
     }
 }
@@ -925,7 +906,7 @@ fn lambda_source_sugar_shape(clauses: &[QuotedSourceCursor], sources: &SourceMap
         let Some(node) = clause.ast_node(sources)? else {
             return Ok(false);
         };
-        if node.head.root().tag() != ValueKind::ATOM || node.head.atom_name()? != "->" {
+        if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "->" {
             return Ok(false);
         }
     }
@@ -933,10 +914,10 @@ fn lambda_source_sugar_shape(clauses: &[QuotedSourceCursor], sources: &SourceMap
 }
 
 struct LambdaClauseSource {
-    params: Vec<AnyValueRef>,
-    guard: Option<AnyValueRef>,
-    body: AnyValueRef,
-    meta: AnyValueRef,
+    params: Vec<Stored>,
+    guard: Option<Stored>,
+    body: Stored,
+    meta: Stored,
 }
 
 fn lambda_is_direct_clause(clauses: &[QuotedSourceCursor], sources: &SourceMap) -> Result<bool, QuotedSourceError> {
@@ -984,7 +965,7 @@ fn is_function_ref_payload(cursor: &QuotedSourceCursor, sources: &SourceMap) -> 
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(false);
     };
-    if node.head.root().tag() != ValueKind::ATOM {
+    if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(false);
     }
     Ok(node.head.atom_name()? == "/" && is_list_like(&node.tail))
@@ -1001,15 +982,15 @@ fn max_capture_arg(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<O
         }
         Ok(())
     };
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::LIST => {
             for child in cursor.list_iter() {
                 visit(&child?)?;
             }
         }
         ValueKind::STRUCT => {
-            for index in 0..cursor.tuple_arity()? {
-                visit(&cursor.tuple_item(index)?)?;
+            for item in cursor.tuple_iter()? {
+                visit(&item?)?;
             }
         }
         ValueKind::MAP => {
@@ -1028,12 +1009,12 @@ fn replace_capture_args(
     cursor: &QuotedSourceCursor,
     span: Option<Span>,
     sources: &SourceMap,
-) -> Result<(AnyValueRef, bool), QuotedSourceError> {
+) -> Result<(Stored, bool), QuotedSourceError> {
     if let Some(index) = capture_arg_index(cursor, sources)? {
-        return Ok((generated_variable(builder, "__fz_capture_arg", index, span)?, true));
+        return Ok((generated_variable(builder, "__fz_capture_arg", index, span), true));
     }
 
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::LIST => {
             let mut changed = false;
             let mut out = Vec::with_capacity(cursor.list_len()?);
@@ -1044,23 +1025,22 @@ fn replace_capture_args(
                 out.push(root);
             }
             if changed {
-                Ok((builder.list(&out)?, true))
+                Ok((builder.list(&out), true))
             } else {
                 Ok((cursor.root(), false))
             }
         }
         ValueKind::STRUCT => {
-            let arity = cursor.tuple_arity()?;
             let mut changed = false;
-            let mut out = Vec::with_capacity(arity);
-            for index in 0..arity {
-                let item = cursor.tuple_item(index)?;
+            let mut out = Vec::new();
+            for item in cursor.tuple_iter()? {
+                let item = item?;
                 let (root, item_changed) = replace_capture_args(builder, &item, span, sources)?;
                 changed |= item_changed;
                 out.push(root);
             }
             if changed {
-                Ok((builder.tuple(&out)?, true))
+                Ok((builder.tuple(&out), true))
             } else {
                 Ok((cursor.root(), false))
             }
@@ -1076,7 +1056,7 @@ fn replace_capture_args(
                 out.push((key, value));
             }
             if changed {
-                Ok((builder.map(&out)?, true))
+                Ok((builder.map(&out), true))
             } else {
                 Ok((cursor.root(), false))
             }
@@ -1089,7 +1069,7 @@ fn capture_arg_index(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(None);
     };
-    if node.head.root().tag() != ValueKind::ATOM || node.head.atom_name()? != "&" || !is_list_like(&node.tail) {
+    if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "&" || !is_list_like(&node.tail) {
         return Ok(None);
     }
     let mut args = node.tail.list_iter();
@@ -1097,7 +1077,7 @@ fn capture_arg_index(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result
         return Ok(None);
     };
     let arg = arg?;
-    if arg.root().tag() != ValueKind::INT {
+    if arg.root().value_kind() != ValueKind::INT {
         return Ok(None);
     }
     let index = arg.int_value()?;
@@ -1110,15 +1090,15 @@ fn capture_arg_index(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result
 fn capture_lambda(
     builder: &QuotedSourceBuilder,
     arity: usize,
-    body: AnyValueRef,
-    meta: AnyValueRef,
+    body: Stored,
+    meta: Stored,
     span: Option<Span>,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Stored {
     let params = (1..=arity)
         .map(|index| generated_variable(builder, "__fz_capture_arg", index, span))
-        .collect::<Result<Vec<_>, _>>()?;
-    let params = builder.list(&params)?;
-    let clause = named_call(builder, "->", meta, &[params, body])?;
+        .collect::<Vec<_>>();
+    let params = builder.list(&params);
+    let clause = named_call(builder, "->", meta, &[params, body]);
     named_call(builder, "fn", meta, &[clause])
 }
 
@@ -1130,12 +1110,7 @@ const SUGAR_CONTEXT: &str = "fz_source_sugar";
 /// The one shape a sugar-synthesised parameter or reference takes: the
 /// `ordinal`-th name in [`SUGAR_CONTEXT`], so it can never collide with a
 /// same-spelled variable the user wrote, no matter how it reads on the page.
-fn generated_variable(
-    builder: &QuotedSourceBuilder,
-    name: &str,
-    ordinal: usize,
-    span: Option<Span>,
-) -> Result<AnyValueRef, QuotedSourceError> {
+fn generated_variable(builder: &QuotedSourceBuilder, name: &str, ordinal: usize, span: Option<Span>) -> Stored {
     let var = Var {
         name: name.to_string(),
         context: VarContext::minted(SUGAR_CONTEXT, ordinal as i64),
@@ -1149,21 +1124,11 @@ fn generated_variable(
     builder.variable(&var, &meta)
 }
 
-fn named_call(
-    builder: &QuotedSourceBuilder,
-    name: &str,
-    meta: AnyValueRef,
-    args: &[AnyValueRef],
-) -> Result<AnyValueRef, QuotedSourceError> {
+fn named_call(builder: &QuotedSourceBuilder, name: &str, meta: Stored, args: &[Stored]) -> Stored {
     ast_call(builder, builder.atom(name), meta, args)
 }
 
-fn remote_call(
-    builder: &QuotedSourceBuilder,
-    name: &str,
-    meta: AnyValueRef,
-    args: &[AnyValueRef],
-) -> Result<AnyValueRef, QuotedSourceError> {
+fn remote_call(builder: &QuotedSourceBuilder, name: &str, meta: Stored, args: &[Stored]) -> Stored {
     let Some((module, function)) = name.rsplit_once('.') else {
         return named_call(builder, name, meta, args);
     };
@@ -1171,26 +1136,21 @@ fn remote_call(
         .split('.')
         .map(|segment| builder.atom(segment))
         .collect::<Vec<_>>();
-    let alias = ast_call(builder, builder.atom("__aliases__"), meta, &segments)?;
-    let callee = ast_call(builder, builder.atom("."), meta, &[alias, builder.atom(function)])?;
+    let alias = ast_call(builder, builder.atom("__aliases__"), meta, &segments);
+    let callee = ast_call(builder, builder.atom("."), meta, &[alias, builder.atom(function)]);
     ast_call(builder, callee, meta, args)
 }
 
-fn ast_call(
-    builder: &QuotedSourceBuilder,
-    head: AnyValueRef,
-    meta: AnyValueRef,
-    args: &[AnyValueRef],
-) -> Result<AnyValueRef, QuotedSourceError> {
-    builder.tuple(&[head, meta, builder.list(args)?])
+fn ast_call(builder: &QuotedSourceBuilder, head: Stored, meta: Stored, args: &[Stored]) -> Stored {
+    builder.tuple(&[head, meta, builder.list(args)])
 }
 
-fn roots(cursors: &[QuotedSourceCursor]) -> Vec<AnyValueRef> {
+fn roots(cursors: &[QuotedSourceCursor]) -> Vec<Stored> {
     cursors.iter().map(QuotedSourceCursor::root).collect()
 }
 
 fn is_list_like(cursor: &QuotedSourceCursor) -> bool {
-    cursor.root().is_empty_list() || cursor.root().tag() == ValueKind::LIST
+    cursor.root().is_empty_list() || cursor.root().value_kind() == ValueKind::LIST
 }
 
 #[cfg(test)]

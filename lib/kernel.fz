@@ -1023,9 +1023,9 @@ defmodule Kernel do
   # `unquote(value)` inside a quote is lowered to a test of `value` and, when
   # it is not quoted code, a raise of `ArgumentError`: Elixir's `quote` builds
   # a call of `:elixir_quote.unquote/1` that raises the same way.
-  extern "fz" defp fz_shallow_valid_ast(any) :: boolean
+  extern "fz" defp fz_shallow_valid_ast(stored_value) :: boolean
 
-  extern "fz" defp fz_unquote_raise(any) :: none, raises: ArgumentError
+  extern "fz" defp fz_unquote_raise(stored_value) :: none, raises: ArgumentError
 
   # Unary minus. Every binary operator is a typed clause family, so a
   # dynamically-typed operand dispatches; unary minus was lowered straight to
@@ -1826,7 +1826,7 @@ defmodule Kernel do
 
   def elem(_, _), do: arithmetic_error()
 
-  extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
+  extern "fz" defp fz_tuple_elem(tuple, integer) :: stored_value, reads: :field
 
   @doc """
   Puts `value` at the zero-based `index` in `tuple`, returning a new tuple;
@@ -1887,7 +1887,7 @@ defmodule Kernel do
       )
 
   # An improper list is not a list to `length/1`: the count fails the call.
-  extern "C" defp fz_list_length(any) :: integer,
+  extern "C" defp fz_list_length(maybe_improper_list(any, any)) :: integer,
     raises: ArgumentError,
     reason: :badarg,
     message: "errors were found at the given arguments:\n\n  * 1st argument: not a list\n"

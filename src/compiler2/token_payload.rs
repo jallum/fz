@@ -1,4 +1,4 @@
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use crate::parser::lexer::{Tok, Token};
 use crate::source::SourceMap;
@@ -8,40 +8,40 @@ use super::source::{QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError};
 pub(crate) fn encode_tokens<'a>(
     builder: &QuotedSourceBuilder,
     tokens: impl IntoIterator<Item = &'a Token>,
-) -> Result<AnyValueRef, QuotedSourceError> {
+) -> Result<Stored, QuotedSourceError> {
     let encoded = tokens
         .into_iter()
         .map(|token| encode_token(builder, token))
         .collect::<Result<Vec<_>, _>>()?;
-    builder.list(&encoded)
+    Ok(builder.list(&encoded))
 }
 
 pub(crate) fn decode_tokens(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Vec<Token>, QuotedSourceError> {
     cursor.list_iter().map(|item| decode_token(&item?, sources)).collect()
 }
 
-fn encode_token(builder: &QuotedSourceBuilder, token: &Token) -> Result<AnyValueRef, QuotedSourceError> {
+fn encode_token(builder: &QuotedSourceBuilder, token: &Token) -> Result<Stored, QuotedSourceError> {
     let (kind, payload) = encode_tok(builder, &token.tok)?;
-    builder.tuple(&[
+    Ok(builder.tuple(&[
         builder.atom(kind),
         payload,
         builder.int(token.span.start as i64),
         builder.int(token.span.end as i64),
         builder.bool(token.space_before),
         builder.int(token.span.source_version.as_u32() as i64),
-    ])
+    ]))
 }
 
-fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str, AnyValueRef), QuotedSourceError> {
+fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str, Stored), QuotedSourceError> {
     let nil = || builder.nil();
     Ok(match tok {
         Tok::Int(value) => ("int", builder.int(*value)),
         Tok::MinIntMagnitude => ("min_int_magnitude", nil()),
         Tok::Float(value) => ("float", builder.float(*value)),
-        Tok::Atom(value) => ("atom", builder.utf8_binary(value)?),
-        Tok::Ident(value) => ("ident", builder.utf8_binary(value)?),
-        Tok::Upper(value) => ("upper", builder.utf8_binary(value)?),
-        Tok::KwKey(value) => ("kw_key", builder.utf8_binary(value)?),
+        Tok::Atom(value) => ("atom", builder.utf8_binary(value)),
+        Tok::Ident(value) => ("ident", builder.utf8_binary(value)),
+        Tok::Upper(value) => ("upper", builder.utf8_binary(value)),
+        Tok::KwKey(value) => ("kw_key", builder.utf8_binary(value)),
         Tok::Sigil(_) => {
             return Err(QuotedSourceError::new(
                 "a sigil cannot appear in a type or spec attribute: it is an expression",
@@ -52,7 +52,7 @@ fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str,
                 .iter()
                 .map(|byte| builder.int(i64::from(*byte)))
                 .collect::<Vec<_>>();
-            ("binary", builder.list(&items)?)
+            ("binary", builder.list(&items))
         }
         Tok::True => ("true", nil()),
         Tok::False => ("false", nil()),
@@ -134,11 +134,8 @@ fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str,
 }
 
 pub(crate) fn decode_token(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Token, QuotedSourceError> {
-    let arity = cursor.tuple_arity()?;
-    if arity != 6 {
-        return Err(QuotedSourceError::new(format!(
-            "encoded token expects 6 fields, got {arity}"
-        )));
+    if cursor.tuple_arity() != Some(6) {
+        return Err(QuotedSourceError::new("encoded token expects a 6-tuple"));
     }
     let kind = cursor.tuple_item(0)?.atom_name()?;
     let tok = decode_tok(&kind, &cursor.tuple_item(1)?)?;
@@ -160,7 +157,7 @@ fn decode_tok(kind: &str, payload: &QuotedSourceCursor) -> Result<Tok, QuotedSou
     Ok(match kind {
         "int" => Tok::Int(payload.int_value()?),
         "min_int_magnitude" => Tok::MinIntMagnitude,
-        "float" => Tok::Float(payload.root().load_float().map_err(QuotedSourceError::from)?),
+        "float" => Tok::Float(payload.float_value()?),
         "atom" => Tok::Atom(payload.utf8_binary_text()?),
         "ident" => Tok::Ident(payload.utf8_binary_text()?),
         "upper" => Tok::Upper(payload.utf8_binary_text()?),

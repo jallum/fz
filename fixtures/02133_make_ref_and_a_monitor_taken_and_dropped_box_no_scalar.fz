@@ -1,0 +1,15 @@
+#---
+# purpose: make_ref and a monitor taken and dropped each answer a reference, and the two references differ
+# kind: run
+#---
+#
+# A reference crosses an extern as its word and its kind, so making one,
+# taking a monitor and dropping it each answer a reference. A reference equals
+# itself and differs from the other.
+def main() do
+  r = make_ref()
+  m = Process.monitor(self())
+  Process.demonitor(m)
+  dbg(r == r)
+  dbg(r == m)
+end

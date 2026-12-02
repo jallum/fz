@@ -99,17 +99,15 @@ pub enum ValueLane {
     Atom,
     /// The one word that names a field an executable fills.
     Destination,
-    /// Some value may be a boxed scalar -- a number or a reference -- and
-    /// some may not: the stored word beside its kind, so no boxed scalar is
-    /// boxed to cross a call.
+    /// Some value may be a number or a reference and some may not: the stored
+    /// word beside its kind, since a number or a reference has no ref to carry
+    /// it across a call.
     Stored,
     /// Every value is a list: a ref is the word under the list kind.
     List,
-    /// No value is a number or a boxed scalar: a ref is the word under its kind.
+    /// No value is a number or a reference: a ref is the word under its kind.
+    /// The empty type, which has no value, rides here too.
     Word,
-    /// Some value may be a boxed scalar, which a ref names by its slot. The
-    /// empty type, which has no value to name, rides here too.
-    Reference,
 }
 
 /// The type universe — owner of every type-system query.
@@ -350,7 +348,7 @@ pub trait Types {
     // ---- lanes ----------------------------------------------------------
 
     /// The lane a value of `ty` travels in. A type that is one scalar kind has
-    /// a raw lane; a type that admits a boxed scalar (a number or a reference)
+    /// a raw lane; a type that admits a number or a reference
     /// beside another kind is stored as its word and kind; every other type is
     /// a ref, in a finer lane when the type says what the ref need not decide
     /// at run time.
@@ -360,7 +358,7 @@ pub trait Types {
     /// kind and rides as a ref, which every raw lane converts to and from.
     fn value_lane(&mut self, ty: &Self::Ty) -> ValueLane {
         if self.is_empty(ty) {
-            return ValueLane::Reference;
+            return ValueLane::Word;
         }
         if self.is_floating(ty) {
             return ValueLane::Float;
@@ -376,8 +374,8 @@ pub trait Types {
         if self.is_subtype(ty, &atom) {
             return ValueLane::Atom;
         }
-        let boxed_scalars = [self.int(), self.float(), self.reference()];
-        if boxed_scalars.iter().any(|scalar| !self.is_value_disjoint(ty, scalar)) {
+        let numbers = [self.int(), self.float(), self.reference()];
+        if numbers.iter().any(|number| !self.is_value_disjoint(ty, number)) {
             return ValueLane::Stored;
         }
         let list = self.any_list();

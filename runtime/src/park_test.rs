@@ -81,12 +81,12 @@ fn shape_of(closure: AnyValueRef) -> ContinuationShape {
     unsafe { ContinuationShape::of(closure.closure_addr().expect("closure addr")) }
 }
 
-/// The int the ref word at `at` names.
-fn int_at(closure: AnyValueRef, at: usize) -> i64 {
+/// The atom id the ref word at `at` names.
+fn atom_at(closure: AnyValueRef, at: usize) -> u64 {
     AnyValueRef::from_raw_word(word_at(closure, at))
         .expect("a ref word")
-        .load_int()
-        .expect("an int ref")
+        .load_atom()
+        .expect("an atom ref")
 }
 
 /// Where a frame made by [`frame_of`] holds its pinned values: behind the
@@ -110,11 +110,6 @@ fn clause(code: usize, root_count: u32) -> ReceiveClause {
         root_count,
         argument_count: root_count,
     }
-}
-
-fn int_ref(n: i64) -> AnyValueRef {
-    let slot = Box::leak(Box::new(n as u64));
-    AnyValueRef::from_scalar_slot(ValueKind::INT, slot as *const u64).expect("int ref")
 }
 
 fn int_stored(n: i64) -> Stored {
@@ -161,7 +156,7 @@ extern "C" fn second_clause(word: u64, kind: u64, _pinned: *const Stored, out: *
 fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
     let mut process = fresh_process();
     let site = leaked_site(pinned_eq_matcher, None, 1, pinned_offset(1, 0), &[clause(0x10, 1)]);
-    let frame = frame_of(&mut process.heap, &[int_ref(7)], &[int_stored(42)], &[]);
+    let frame = frame_of(&mut process.heap, &[AnyValueRef::atom(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
 
     let mut roots = Roots::new();
@@ -204,7 +199,12 @@ fn an_outcome_closure_is_the_winning_clauses_code_over_the_frame_without_its_pin
         &[clause(0x10, 0), clause(0xbeef, 1)],
     );
     let kept = int_stored(5);
-    let frame = frame_of(&mut process.heap, &[int_ref(7)], &[kept, int_stored(42)], &[RAW]);
+    let frame = frame_of(
+        &mut process.heap,
+        &[AnyValueRef::atom(7)],
+        &[kept, int_stored(42)],
+        &[RAW],
+    );
     let park = record(site, frame);
 
     let outcome = park.outcome_closure(&mut process, 1, &[int_stored(99)]);
@@ -217,7 +217,7 @@ fn an_outcome_closure_is_the_winning_clauses_code_over_the_frame_without_its_pin
         AnyValueRef::null().raw_word(),
         "outer continuation"
     );
-    assert_eq!(int_at(outcome, 1), 7, "captured ref");
+    assert_eq!(atom_at(outcome, 1), 7, "captured ref");
     assert_eq!(
         (word_at(outcome, 2), word_at(outcome, 3)),
         (99, ValueKind::INT.tag() as u64),
@@ -270,7 +270,7 @@ fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
         pinned_offset(1, 0),
         &[clause(0x10, 1)],
     );
-    let frame = frame_of(&mut process.heap, &[int_ref(7)], &[int_stored(42)], &[]);
+    let frame = frame_of(&mut process.heap, &[AnyValueRef::atom(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
     assert!(park.has_after());
 
@@ -279,7 +279,7 @@ fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
     assert_eq!(code_of(after), 0xaf7e);
     let shape = shape_of(after);
     assert_eq!((shape.refs, shape.pairs, shape.words), (2, 0, 2));
-    assert_eq!(int_at(after, 1), 7, "capture");
+    assert_eq!(atom_at(after, 1), 7, "capture");
 }
 
 #[test]

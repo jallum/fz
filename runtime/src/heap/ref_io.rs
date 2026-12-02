@@ -4,29 +4,14 @@ use std::ptr::{read, write};
 
 use super::schema::SchemaRegistry;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefError, EMPTY_LIST, ValueKind, map_count, map_key_kind, map_keys_ptr, map_locate,
-    map_node_child, map_node_child_count, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr,
-    object_size_of_kind,
+    AnyValue, AnyValueRef, AnyValueRefError, EMPTY_LIST, Stored, ValueKind, map_count, map_key_kind, map_keys_ptr,
+    map_locate, map_node_child, map_node_child_count, map_node_entry_count, map_tag_ptr, map_value_kind,
+    map_values_ptr, object_size_of_kind,
 };
 
 pub(super) fn strict_object_size(kind: ValueKind, addr: *const u8, schemas: &SchemaRegistry) -> usize {
     debug_assert!(kind.is_heap(), "an object size requires a heap kind");
     unsafe { object_size_of_kind(kind, addr, |schema_id| schemas.get(schema_id).allocation_payload_size()) }
-}
-
-pub(super) fn any_value_ref_from_storage(
-    raw_slot: *const u64,
-    kind: ValueKind,
-) -> Result<AnyValueRef, AnyValueRefError> {
-    let raw = unsafe { read(raw_slot) };
-    match kind {
-        ValueKind::NULL => Ok(AnyValueRef::null()),
-        ValueKind::LIST if raw == 0 => Ok(AnyValueRef::empty_list()),
-        ValueKind::ATOM => Ok(AnyValueRef::atom(raw as u32)),
-        ValueKind::PID => AnyValueRef::pid(raw),
-        tag if tag.is_scalar() => AnyValueRef::from_scalar_slot(tag, raw_slot),
-        tag => AnyValueRef::from_heap_object(tag, raw as *const u8),
-    }
 }
 
 pub(super) fn write_any_value_to_storage(raw_slot: *mut u64, kind_slot: Option<*mut u8>, value: AnyValue) {
@@ -37,62 +22,55 @@ pub(super) fn write_any_value_to_storage(raw_slot: *mut u64, kind_slot: Option<*
 }
 
 /// The key and value of entry `index` of the map at `addr`, in node order, as
-/// references into the node that holds them.
+/// the words and kinds the map stores for them.
 ///
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized published Map object and
 /// `index` must be in bounds for its entry count.
-pub unsafe fn map_entry_refs(addr: *mut u8, index: usize) -> (AnyValueRef, AnyValueRef) {
+pub unsafe fn map_entry_stored(addr: *mut u8, index: usize) -> (Stored, Stored) {
     let (node, slot) = unsafe { map_locate(addr, index) };
-    unsafe { map_slot_refs(node, slot) }
+    unsafe { map_slot_stored(node, slot) }
 }
 
-/// Every entry of the map at `addr` as references, in the map's own order, in
-/// one walk: the cost of reading all of them by index grows with the depth of
-/// a trie.
+/// Every entry of the map at `addr` as stored words and kinds, in the map's
+/// own order, in one walk: the cost of reading all of them by index grows with
+/// the depth of a trie.
 ///
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized published Map object.
-pub unsafe fn map_entries_refs(addr: *mut u8) -> Vec<(AnyValueRef, AnyValueRef)> {
+pub unsafe fn map_entries_stored(addr: *mut u8) -> Vec<(Stored, Stored)> {
     let mut entries = Vec::with_capacity(unsafe { map_count(addr) });
-    unsafe { push_node_entry_refs(addr, &mut entries) };
+    unsafe { push_node_entries_stored(addr, &mut entries) };
     entries
 }
 
-unsafe fn push_node_entry_refs(node: *mut u8, entries: &mut Vec<(AnyValueRef, AnyValueRef)>) {
+unsafe fn push_node_entries_stored(node: *mut u8, entries: &mut Vec<(Stored, Stored)>) {
     for slot in 0..unsafe { map_node_entry_count(node) } {
-        entries.push(unsafe { map_slot_refs(node, slot) });
+        entries.push(unsafe { map_slot_stored(node, slot) });
     }
     for child in 0..unsafe { map_node_child_count(node) } {
-        unsafe { push_node_entry_refs(map_node_child(node, child), entries) };
+        unsafe { push_node_entries_stored(map_node_child(node, child), entries) };
     }
 }
 
-/// The key and value of entry `slot` of the node at `addr`, as references into
-/// it.
+/// The key and value of entry `slot` of the node at `addr`, as the words and
+/// kinds it stores.
 ///
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized published Map object and
 /// `slot` must be below its own entry count.
-pub unsafe fn map_slot_refs(addr: *const u8, slot: usize) -> (AnyValueRef, AnyValueRef) {
+unsafe fn map_slot_stored(addr: *const u8, slot: usize) -> (Stored, Stored) {
     let count = unsafe { map_node_entry_count(addr) };
     assert!(slot < count, "map entry index out of bounds");
     let tag = unsafe { read(map_tag_ptr(addr).add(slot)) };
     let keys = unsafe { map_keys_ptr(addr, count) };
     let values = unsafe { map_values_ptr(addr, count) };
-    let key = any_value_ref_from_storage(unsafe { keys.add(slot) }, map_key_kind(tag)).expect("map key ref");
-    let value = any_value_ref_from_storage(unsafe { values.add(slot) }, map_value_kind(tag)).expect("map value ref");
+    let key = Stored::of_parts(unsafe { read(keys.add(slot)) }, map_key_kind(tag));
+    let value = Stored::of_parts(unsafe { read(values.add(slot)) }, map_value_kind(tag));
     (key, value)
-}
-
-pub(super) fn reject_scalar_ref_write(context: &str, value: AnyValueRef) {
-    let tag = value.tag();
-    if tag.is_scalar() {
-        panic!("{context} requires a heap/sentinel ref; use the typed scalar write path");
-    }
 }
 
 pub(super) fn list_tail_bits_from_ref(value: AnyValueRef) -> Result<u64, AnyValueRefError> {

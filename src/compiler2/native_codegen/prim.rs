@@ -13,7 +13,7 @@ use super::construction::{
 };
 use super::list_cell;
 use super::map_literal::lower_make_map;
-use super::recipe::{Emitted, emit_box, emit_cell, emit_in_body, emit_slice};
+use super::recipe::{Emitted, emit_cell, emit_in_body, emit_slice};
 use super::repr::ExternLane;
 use super::runtime_test::{
     ConstructionTest, KindEvidence, RuntimeTestEmitter, emit_runtime_type_branch, emit_runtime_type_flag,
@@ -42,6 +42,7 @@ use fz_runtime::any_value::{
 use fz_runtime::bits::BINVIEW_BYTES_PTR_OFFSET;
 use fz_runtime::construction::FzBsField;
 use fz_runtime::extern_binary::{fz_binary_as_cstring, fz_binary_as_ptr};
+use fz_runtime::ir_runtime::fz_share_list_spine;
 use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
@@ -49,17 +50,15 @@ use fz_runtime::ir_runtime::{
     fz_map_read, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const, fz_value_eq_raw_const,
     fz_value_eq_ref, fz_value_eq_widening_ref,
 };
-use fz_runtime::ir_runtime::{fz_share_list_spine, fz_unbox_opaque};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use fz_runtime::reuse_site::ReuseKind;
 use std::mem::{align_of, offset_of, size_of};
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
-/// A value arriving as a stored word and its kind, answered in the
-/// representation its destination's type names: an integer, a float or an atom
-/// is the stored word itself, any other value is carried with its kind. A map
-/// read and a declared extern returning `stored_value` both answer this way.
+/// A value arriving as a stored word and its kind, answered in the lane its
+/// destination's type travels in. A map read and a declared extern returning
+/// `stored_value` both answer this way.
 fn stored_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
@@ -67,15 +66,9 @@ fn stored_out<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     dest_var: Var,
     [word, kind]: [ir::Value; 2],
 ) -> LowerOut {
-    if ty_is_int(t, value_types, dest_var) {
-        LowerOut::RawI64(word)
-    } else if ty_is_float(t, value_types, dest_var) {
-        LowerOut::RawF64(body.b.ins().bitcast(types::F64, MemFlagsData::new(), word))
-    } else if ty_is_atom(t, value_types, dest_var) {
-        LowerOut::Strict(CodegenValue::RawAtom(word))
-    } else {
-        LowerOut::Strict(CodegenValue::Stored { word, kind })
-    }
+    let lane = struct_field::lane_of(t, value_types, dest_var);
+    let field = struct_field::Loaded { word, kind: Some(kind) };
+    body.with_builder(|b| struct_field::answer(b, lane, field))
 }
 
 /// The runtime's one single-key read, answered as the value's stored word and
@@ -605,7 +598,8 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         Prim::ListTail(c) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
             let shape = list_shape(t, value_types, *c);
-            LowerOut::ValueRefWord(body.list_tail(list_ref, shape))
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            body.list_tail(list_ref, shape, lane)
         }
         Prim::MakeList(elems, tail, retention) => {
             if elems.len() == 1
@@ -966,13 +960,18 @@ pub(crate) fn bit_len_of_header(b: &mut FunctionBuilder<'_>, header: ir::Value) 
 }
 
 /// The bit length of a binary; `NOT_A_BINARY` for any other value. One test of
-/// the reference's kind against the set of kinds a binary is held in decides
-/// whether it is a binary, and the length is read the same way from either form.
-fn emit_binary_bit_len<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    source_ref: ir::Value,
-) -> ir::Value {
-    let kind = kind_field(body.b, source_ref);
+/// the value's kind against the set of kinds a binary is held in decides
+/// whether it is a binary, and the length is read the same way from either
+/// form. A value held as a raw number or atom is of a kind no binary has, so
+/// its answer is the constant.
+fn emit_binary_bit_len<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, value: CodegenValue) -> ir::Value {
+    if let Some(kind) = body.value_static_kind(value)
+        && !kind.is_binary_repr()
+    {
+        return body.b.ins().iconst(types::I64, NOT_A_BINARY);
+    }
+    let tag = body.value_type_tag(value);
+    let kind = body.b.ins().uextend(types::I64, tag);
     let is_binary = kind_is_one_of(body.b, kind, ValueKind::is_binary_repr);
     let read_b = body.b.create_block();
     let miss_b = body.b.create_block();
@@ -982,6 +981,7 @@ fn emit_binary_bit_len<M: cranelift_module::Module>(
 
     body.b.switch_to_block(read_b);
     body.b.seal_block(read_b);
+    let source_ref = body.proven_object_ref(value);
     let length = emit_proven_binary_bit_len(body.b, source_ref);
     body.b.ins().jump(join_b, &[BlockArg::Value(length)]);
 
@@ -993,6 +993,23 @@ fn emit_binary_bit_len<M: cranelift_module::Module>(
     body.b.switch_to_block(join_b);
     body.b.seal_block(join_b);
     body.b.block_params(join_b)[0]
+}
+
+/// The address a read of the subject's bytes starts from. The base is taken
+/// before the length test has said the subject is a binary, so a subject held
+/// as a raw number or atom, which the length test refuses, has no bytes to
+/// address and answers 0: no field fits its length, so nothing reads from it.
+fn emit_base_of_subject<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    value: CodegenValue,
+) -> ir::Value {
+    if let Some(kind) = body.value_static_kind(value)
+        && !kind.is_binary_repr()
+    {
+        return body.b.ins().iconst(types::I64, 0);
+    }
+    let source_ref = body.proven_object_ref(value);
+    emit_binary_base(body.b, source_ref)
 }
 
 /// The address of a binary's first byte: inline bytes follow the header, and a
@@ -1033,16 +1050,16 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
 ) -> Result<LowerOut, CodegenError> {
     Ok(match prim {
         Prim::BitstringBitLen(source) => {
-            let source_ref = body.tagged_var(var_env, source.0);
-            LowerOut::RawI64(emit_binary_bit_len(body, source_ref))
+            let source = *var_env.get(&source.0).expect("unbound bitstring source");
+            LowerOut::RawI64(emit_binary_bit_len(body, source))
         }
         Prim::BinaryBitLen(source) => {
-            let source_ref = body.tagged_var(var_env, source.0);
+            let source_ref = body.proven_object_var(var_env, source.0);
             LowerOut::RawI64(emit_proven_binary_bit_len(body.b, source_ref))
         }
         Prim::BitstringBase(source) => {
-            let source_ref = body.tagged_var(var_env, source.0);
-            LowerOut::RawI64(emit_binary_base(body.b, source_ref))
+            let source = *var_env.get(&source.0).expect("unbound bitstring source");
+            LowerOut::RawI64(emit_base_of_subject(body, source))
         }
         Prim::BitReadByteInt {
             base,
@@ -1084,13 +1101,13 @@ fn lower_bit_match_prim<M: cranelift_module::Module>(
             LowerOut::RawI64(field_next(body.b, pos, &field))
         }
         Prim::BitFieldEnd { source, pos, field } => {
-            let source_ref = body.tagged_var(var_env, source.0);
+            let source_ref = body.proven_object_var(var_env, source.0);
             let pos = body.as_raw_i64(var_env, pos.0);
             let field = operand_field(body, var_env, field);
             LowerOut::RawI64(field_end(body, source_ref, pos, &field))
         }
         Prim::BitReadField { source, pos, field } => {
-            let source_ref = body.tagged_var(var_env, source.0);
+            let source_ref = body.proven_object_var(var_env, source.0);
             let pos = body.as_raw_i64(var_env, pos.0);
             let field = operand_field(body, var_env, field);
             if field.ty.reads_as_integer() {
@@ -1128,10 +1145,7 @@ fn marshal_extern_arg<M: cranelift_module::Module>(
 ) -> Result<ir::Value, CodegenError> {
     Ok(match ty {
         ExternTy::I64 => body.as_raw_i64(var_env, var.0),
-        ExternTy::Opaque(kind) => {
-            let value_ref = body.tagged_var(var_env, var.0);
-            unbox_opaque_word(body, value_ref, kind)
-        }
+        ExternTy::Opaque(kind) => opaque_param(body, var_env, var, kind),
         // A C `int` parameter is the low half of the fz integer.
         ExternTy::I32 => {
             let word = body.as_raw_i64(var_env, var.0);
@@ -1166,48 +1180,55 @@ fn marshal_extern_arg<M: cranelift_module::Module>(
     })
 }
 
-/// A pid or reference word an extern returned, held as a value of its kind.
-fn box_extern_opaque_word<M: cranelift_module::Module>(
+/// A pid or reference word an extern returned. A pid is packed into a ref; a
+/// reference is its word with the constant reference kind, answered in its
+/// destination's lane.
+fn opaque_result<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
+    value_types: &HashMap<Var, Ty>,
+    dest_var: Var,
     raw: ir::Value,
     kind: ValueKind,
-) -> ir::Value {
-    let process = body.process_arg();
-    box_opaque_word(body, process, raw, kind)
+) -> LowerOut {
+    match kind {
+        ValueKind::PID => LowerOut::ValueRef(immediate_ref_word(body.b, raw, kind)),
+        ValueKind::REF => {
+            let kind = body.b.ins().iconst(types::I64, i64::from(kind.tag()));
+            stored_out(body, t, value_types, dest_var, [raw, kind])
+        }
+        other => unreachable!("an opaque extern lane is a pid or a reference, not {other:?}"),
+    }
 }
 
-/// The ref word of a pid or reference word. A pid is packed into the ref; a
-/// reference is boxed on the heap by the runtime.
-fn box_opaque_word<M: cranelift_module::Module>(
+/// The word a pid or reference parameter passes. A pid is read from its ref.
+/// A reference is the word of its stored pair: the entry dispatch of an extern
+/// admits only a value of the declared `ref` type, so its kind is the
+/// reference kind and is not read.
+fn opaque_param<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
-    process: ir::Value,
-    raw: ir::Value,
+    var_env: &HashMap<u32, CodegenValue>,
+    var: Var,
     kind: ValueKind,
 ) -> ir::Value {
-    if kind == ValueKind::PID {
-        return immediate_ref_word(body.b, raw, kind);
+    match kind {
+        ValueKind::PID => {
+            let value_ref = body.tagged_var(var_env, var.0);
+            address_field(body.b, value_ref)
+        }
+        ValueKind::REF => {
+            let [word, _kind] = stored_parts(body, binding_for_var(var_env, var.0));
+            word
+        }
+        other => unreachable!("an opaque extern lane is a pid or a reference, not {other:?}"),
     }
-    let kind = body.b.ins().iconst(types::I64, kind.tag() as i64);
-    emit_box(body, "fz_box_opaque_for_any", &[process, raw, kind])
 }
 
-/// The pid or reference word a ref word holds. A pid is read from the ref; a
-/// reference is read through its heap box by the runtime.
-fn unbox_opaque_word<M: cranelift_module::Module>(
+fn emit_variadic_extern_call<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
-    value_ref: ir::Value,
-    kind: ValueKind,
-) -> ir::Value {
-    if kind == ValueKind::PID {
-        return address_field(body.b, value_ref);
-    }
-    let kind = body.b.ins().iconst(types::I64, kind.tag() as i64);
-    runtime_call1!(body, fz_unbox_opaque, [value_ref, kind])
-}
-
-fn emit_variadic_extern_call<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
     env: &CodegenEnv<'_>,
+    value_types: &HashMap<Var, Ty>,
     var_env: &HashMap<u32, CodegenValue>,
     eid: ExternId,
     args: &[ExternArg],
@@ -1285,7 +1306,7 @@ fn emit_variadic_extern_call<M: cranelift_module::Module>(
     };
     match ret {
         ExternTy::I64 => Ok(LowerOut::RawI64(raw)),
-        ExternTy::Opaque(kind) => Ok(LowerOut::ValueRef(box_extern_opaque_word(body, raw, kind))),
+        ExternTy::Opaque(kind) => Ok(opaque_result(body, t, value_types, dest_var, raw, kind)),
         ExternTy::I32 => Ok(LowerOut::RawI64(body.b.ins().sextend(types::I64, raw))),
         ExternTy::Bool => Ok(LowerOut::Strict(decode_foreign_boolean_word(
             body,
@@ -1405,9 +1426,9 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::BinOp(op, a, bv) => {
             // Tagged operands are materialised lazily inside the cmp helper
             // via `tagged_get`. Typed-float fast paths read raw via
-            // `as_raw_f64` and never trigger the box round-trip; only
+            // `as_raw_f64` and never materialise a ref; only
             // tagged-path branches (int fast path, scalar Eq/Neq,
-            // dispatch fallback) pay it.
+            // dispatch fallback) pay for one.
             match op {
                 BinOp::Eq | BinOp::Neq | BinOp::Identical => {
                     lower_eq_binop(body, t, value_types, var_env, *op, *a, *bv, dest_var)
@@ -1434,7 +1455,18 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::Extern(_, eid, args) => {
             let decl = env.module.extern_by_id(*eid);
             if decl.variadic {
-                return emit_variadic_extern_call(body, env, var_env, *eid, args, dest_var, block_id, stmt_idx);
+                return emit_variadic_extern_call(
+                    body,
+                    t,
+                    env,
+                    value_types,
+                    var_env,
+                    *eid,
+                    args,
+                    dest_var,
+                    block_id,
+                    stmt_idx,
+                );
             }
             lower_extern_generic(body, t, var_env, value_types, decl, eid, args, dest_var)
         }
@@ -1511,7 +1543,10 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         Prim::MakeFnRef(_, fn_id) => lower_make_fn_ref(body, env, *fn_id),
         Prim::MakeClosure(_, fn_id, captured) => lower_make_closure(body, env, var_env, *fn_id, captured),
         Prim::RuntimeTypeTest(v, descr) => lower_runtime_type_predicate(body, env, var_env, *v, descr, dest_var),
-        Prim::ClosureCapture { closure, index } => lower_closure_capture(body, var_env, *closure, *index),
+        Prim::ClosureCapture { closure, index } => {
+            let lane = struct_field::lane_of(t, value_types, dest_var);
+            lower_closure_capture(body, var_env, *closure, *index, lane)
+        }
         Prim::Frame => Ok(LowerOut::ValueRef(
             body.cache
                 .own_continuation
@@ -1557,18 +1592,18 @@ fn active_frame_shape<M: cranelift_module::Module>(body: &CodegenFn<'_, '_, M>) 
         .expect("a body that touches a frame runs in one")
 }
 
-/// The captured value's kind byte makes every lexical slot self-describing.
+/// A capture is read in the lane its destination travels in: the kind byte
+/// beside each capture's word says what the word is.
 fn lower_closure_capture<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     var_env: &HashMap<u32, CodegenValue>,
     closure: Var,
     index: u32,
+    lane: ValueLane,
 ) -> Result<LowerOut, CodegenError> {
     let value = *var_env.get(&closure.0).expect("closure capture subject");
     let closure_ref = body.value_as_any_ref(value);
-    Ok(LowerOut::ValueRef(
-        body.closure_capture_ref_at(closure_ref, index as usize),
-    ))
+    Ok(body.closure_capture_in_lane(closure_ref, index as usize, lane))
 }
 
 /// Lower a `RuntimeTypeTest` prim.
@@ -1715,11 +1750,8 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
     }
 
     fn list_head(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
-        let list_ref = self.body.value_as_any_ref(value);
-        let LowerOut::ValueRefWord(head) = list_cell::read_head(self.body, list_ref, ValueLane::Reference) else {
-            unreachable!("the reference lane answers a ref word")
-        };
-        Ok(CodegenValue::AnyRef(head))
+        let list_ref = self.body.proven_object_ref(value);
+        Ok(list_cell::proven_cons_head(self.body, list_ref))
     }
 
     fn closure_code(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
@@ -1735,9 +1767,7 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
 
     fn closure_capture(&mut self, value: CodegenValue, index: usize) -> Result<CodegenValue, CodegenError> {
         let closure_ref = self.body.value_as_any_ref(value);
-        Ok(CodegenValue::AnyRef(
-            self.body.closure_capture_ref_at(closure_ref, index),
-        ))
+        Ok(self.body.closure_capture_stored_at(closure_ref, index))
     }
 
     fn callable_constructions(&mut self, callables: &CallableShapes) -> Result<Vec<ConstructionTest>, CodegenError> {
@@ -1768,11 +1798,7 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
 /// Negation is PER-LANE. `ineg` on a float's bits is not negation of that
 /// float -- it is two's complement applied to an IEEE-754 encoding, which lands
 /// nowhere near the answer. For one operand the codegen
-/// value's repr IS the lane.
-///
-/// Before this, `-3.0` reached `as_raw_i64` and aborted with "cannot read raw
-/// i64 from non-integer value" on `run` and `build` while `interp` answered
-/// `-3.0` (fz-5xp.33). A negative float literal is not an exotic input.
+/// value's repr IS the lane. An operand that is proven neither is refused.
 fn lower_neg<M, T>(
     body: &mut CodegenFn<'_, '_, M>,
     t: &mut T,
@@ -1793,39 +1819,14 @@ where
         let xi = body.as_raw_i64(var_env, x.0);
         return Ok(LowerOut::RawI64(body.b.ins().ineg(xi)));
     }
-    // Neither lane is provable, so ask the value at runtime.
-    //
-    // An expression never gets here -- the front door rewrites `-x` to
-    // `Kernel.-/1`, whose typed clauses dispatch (fz-5xp.38). A GUARD
-    // does: it is lowered inside the dispatch plan rather than as a call, so
-    // `when -x > 0.0` on an operand the plan has not yet narrowed reached
-    // `as_raw_i64` and aborted in `fz_unbox_int` (fz-5xp.47).
-    let value = *var_env.get(&x.0).expect("neg operand");
-    let is_int = body.value_is_tag(value, ValueKind::INT);
-    let int_blk = body.b.create_block();
-    let float_blk = body.b.create_block();
-    let join_blk = body.b.create_block();
-    body.b.append_block_param(join_blk, types::I64);
-    let no_args: Vec<BlockArg> = Vec::new();
-    body.b.ins().brif(is_int, int_blk, &no_args, float_blk, &no_args);
-
-    body.b.switch_to_block(int_blk);
-    body.b.seal_block(int_blk);
-    let raw_int = body.value_raw_int_for_checked_branch(value);
-    let negated_int = body.b.ins().ineg(raw_int);
-    let boxed_int = body.box_int_for_any(negated_int);
-    body.b.ins().jump(join_blk, &[BlockArg::Value(boxed_int)]);
-
-    body.b.switch_to_block(float_blk);
-    body.b.seal_block(float_blk);
-    let raw_float = body.value_raw_float(value);
-    let negated_float = body.b.ins().fneg(raw_float);
-    let boxed_float = body.box_float_for_any(negated_float);
-    body.b.ins().jump(join_blk, &[BlockArg::Value(boxed_float)]);
-
-    body.b.switch_to_block(join_blk);
-    body.b.seal_block(join_blk);
-    Ok(LowerOut::ValueRef(body.b.block_params(join_blk)[0]))
+    // Every negation that reaches codegen has an operand the plan proved to be
+    // an integer or a float: `-x` on anything else is a call to `Kernel.-/1`,
+    // whose typed clauses dispatch, in a body (`source_sugar`) and in a guard
+    // (`guard_call_expr`) alike. An operand of unknown kind has no lane to
+    // negate, and no one word could join the two lanes.
+    Err(CodegenError::new(format!(
+        "negation of {x:?}, which is neither an integer nor a float: `-x` is a call to `Kernel.-/1` unless its operand is proven numeric"
+    )))
 }
 
 /// Same-kind typed fast path for a binop: when the typer proves both
@@ -1880,8 +1881,8 @@ where
 ///
 /// This is what lets `==`/`!=` between an unboxed int/atom (a raw register
 /// value — a literal, a monomorphized parameter, a projected tag, etc.) and
-/// an opaque `AnyValueRef`-repr value skip materializing the unboxed side
-/// into a heap scalar box (what `tagged_var` would do) just to call the
+/// an opaque `AnyValueRef`-repr value skip building a reference for the
+/// unboxed side just to call the
 /// fully generic `fz_value_eq_ref`. Instead the runtime checks the dynamic
 /// side's actual tag against the known kind and compares raw payloads
 /// directly — `fz_value_eq_raw_const` — with no allocation on either side.
@@ -1893,7 +1894,7 @@ fn raw_scalar_vs_dynamic(
     dyn_side: Var,
 ) -> Option<(ValueKind, ir::Value, Var)> {
     let (kind, raw) = raw_scalar(var_env, raw_side)?;
-    if binding_for_var(var_env, dyn_side.0).repr() != ArgRepr::ValueRef {
+    if binding_for_var(var_env, dyn_side.0).repr() != ArgRepr::ValueRef || raw_scalar(var_env, dyn_side).is_some() {
         return None;
     }
     Some((kind, raw, dyn_side))
@@ -2236,8 +2237,8 @@ where
     }
 
     // Each side that is not held as an unboxed integer carries its own kind.
-    // Two integers are the common case, and comparing them must not box
-    // either operand, which keeps a guard like `h < p` at zero scalar boxes:
+    // Two integers are the common case, and comparing them needs no
+    // reference for either operand:
     // each kind is asked inline, one branch apiece, and the integers are
     // compared with one `icmp`.
     let av = *var_env.get(&a.0).expect("cmp lhs");
@@ -2383,7 +2384,7 @@ fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
         }
     }
     let row_args: Vec<ir::Value> = process_arg.into_iter().chain(arg_vals.iter().copied()).collect();
-    if let Some(out) = inline_scalar_extern(body, decl, ret, &row_args, dest_var)? {
+    if let Some(out) = inline_scalar_extern(body, t, value_types, decl, ret, &row_args, dest_var)? {
         return Ok(out);
     }
     let mut sig = body.jmod.make_signature();
@@ -2407,7 +2408,7 @@ fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
         // to an f64 that failed Cranelift verification.
         return Ok(match ret {
             ExternTy::I64 => LowerOut::RawI64(raw),
-            ExternTy::Opaque(kind) => LowerOut::ValueRef(box_extern_opaque_word(body, raw, kind)),
+            ExternTy::Opaque(kind) => opaque_result(body, t, value_types, dest_var, raw, kind),
             // A C `int` result fills only the low half of the return
             // register, so the fz integer is its sign extension. Reading the
             // whole register instead is what turned `open`'s -1 into
@@ -2441,8 +2442,10 @@ fn lower_extern_generic<M: cranelift_module::Module, T: Types<Ty = Ty>>(
 /// The scalar extern `decl` computed in place by its recipe, when the table
 /// has a row for its symbol. The row's answer must be the lane the declaration
 /// returns: a disagreement is an error, not a conversion.
-fn inline_scalar_extern<M: cranelift_module::Module>(
+fn inline_scalar_extern<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     body: &mut CodegenFn<'_, '_, M>,
+    t: &mut T,
+    value_types: &HashMap<Var, Ty>,
     decl: &ExternDecl,
     ret: ExternTy,
     args: &[ir::Value],
@@ -2467,7 +2470,9 @@ fn inline_scalar_extern<M: cranelift_module::Module>(
         (Emitted::Value(reference), ExternTy::Any) if body.b.func.dfg.value_type(reference) == types::I64 => {
             LowerOut::ValueRef(reference)
         }
-        (Emitted::Stored { word, kind }, ExternTy::Any) => LowerOut::Strict(CodegenValue::Stored { word, kind }),
+        (Emitted::Stored { word, kind }, ExternTy::StoredValue) => {
+            stored_out(body, t, value_types, dest_var, [word, kind])
+        }
         (Emitted::Condition(condition), ExternTy::Bool) => LowerOut::Strict(condition_value(
             body.b,
             condition,
@@ -2857,8 +2862,8 @@ fn lower_struct_slot<M: cranelift_module::Module>(
         ))],
         ValueLane::Int | ValueLane::Atom => vec![BlockArg::Value(word)],
         ValueLane::Stored => vec![BlockArg::Value(word), BlockArg::Value(kind)],
-        ValueLane::Word | ValueLane::Reference | ValueLane::List => {
-            vec![BlockArg::Value(super::fn_ctx::stored_ref_of(body, process, word, kind))]
+        ValueLane::Word | ValueLane::List => {
+            vec![BlockArg::Value(heap_ref_of_stored(body.b, word, kind))]
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     };
@@ -2875,7 +2880,7 @@ fn lower_struct_slot<M: cranelift_module::Module>(
             word: params[0],
             kind: params[1],
         }),
-        ValueLane::Word | ValueLane::Reference | ValueLane::List => LowerOut::ValueRefWord(params[0]),
+        ValueLane::Word | ValueLane::List => LowerOut::ValueRefWord(params[0]),
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     })
 }
@@ -3000,8 +3005,7 @@ fn emit_capturing_closure<M: cranelift_module::Module>(
     // the closure's arity (fz-gk4).
     let arity_v = body.b.ins().iconst(types::I32, boundary.arg_reprs.len() as i64);
     let nc_v = body.b.ins().iconst(types::I32, n_caps as i64);
-    let halt_repr = boundary.task_halt_repr.unwrap_or(ArgRepr::ValueRef);
-    let hk_v = body.b.ins().iconst(types::I32, halt_repr.halt_kind() as i64);
+    let hk_v = body.b.ins().iconst(types::I32, boundary.task_halt_kind() as i64);
     let body_addr = fn_addr(body.jmod, body_func_id, body.b);
     let cl_ptr = body.alloc_closure(boundary.denotation, arity_v, nc_v, hk_v, body_addr);
     for (i, cv) in captured.iter().enumerate() {

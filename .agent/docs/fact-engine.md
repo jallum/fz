@@ -1263,7 +1263,10 @@ additional positions it needs. Materialization publishes its map as
 `MaterializedExecutable.position_layouts`. The ABI job uses the available layouts
 to request callable owners. Once layouts and owners are ready, it groups the
 local positions by kind for `AbiReadyExecutable.transport`, preserving semantic
-order within each group.
+order within each group. To enumerate local call arguments or entry captures,
+filter `abi.transport.position_layouts.positions()` by `abi.transport.executable`
+and the `CallArg` or `EntryCapture` variant. Both layouts remain available by
+position through `layout_at`.
 Both jobs gate on
 `ExecutableFacts(E)` and `RuntimeDemand(E)`, compute the positions they own
 inline, and read another executable's position as one read of its interface

@@ -3,8 +3,8 @@ use crate::any_value::ValueKind;
 use crate::any_value::{AnyValue, AnyValueRef, Stored};
 use crate::bits::{SharedBinHandle, alloc_buffer_view};
 use crate::exec_ctx::ExecCtx;
-use crate::heap::StubSite;
 use crate::heap::{SchemaRegistry, pool_drain_for_test, pool_outstanding_blocks, pool_total_cached_blocks};
+use crate::heap::{StubSite, list_head_stored};
 use crate::park::park_test::{code_of, frame_of, leaked_site};
 use crate::park::{MatcherFn, ParkRecord, ReceiveClause, Roots};
 use crate::sync::Ordering;
@@ -122,13 +122,12 @@ extern "C" fn bind_list_twice(word: u64, kind: u64, _pinned: *const Stored, out:
 /// Matches a list of two lists and writes the first element of each as a root:
 /// two disjoint positions of the message, with the outer cells left behind.
 extern "C" fn bind_both_elements(word: u64, kind: u64, _pinned: *const Stored, out: *mut Stored) -> u32 {
-    use crate::ir_runtime::{fz_list_head_ref, fz_list_tail_ref};
-    let element = |w: u64| Stored::of_ref(AnyValueRef::from_raw_word(w).expect("ref word"));
+    use crate::ir_runtime::{fz_list_head, fz_list_tail};
     let msg = Stored { word, kind }.heap_ref().raw_word();
-    let rest = fz_list_tail_ref(msg);
+    let rest = fz_list_tail(msg).heap_ref().raw_word();
     unsafe {
-        *out = element(fz_list_head_ref(msg));
-        *out.add(1) = element(fz_list_head_ref(rest));
+        *out = fz_list_head(msg);
+        *out.add(1) = fz_list_head(rest);
     }
     1
 }
@@ -376,7 +375,7 @@ fn drain_in_queue_keeps_messages_waiting_in_arrival_order() {
     let heads: Vec<i64> = task
         .mailbox
         .messages()
-        .map(|m| task.heap.read_list_head_ref(m.heap_ref()).unwrap().load_int().unwrap())
+        .map(|m| list_head_stored(m.heap_ref()).unwrap().word as i64)
         .collect();
     assert_eq!(heads, vec![1, 2, 3]);
     for m in task.mailbox.messages() {
@@ -438,12 +437,8 @@ fn self_send_copies_the_message_into_the_mailbox_and_leaves_the_senders_heap_as_
         "the mailbox holds a copy, not the reference the sender passed"
     );
     assert_eq!(
-        task.heap
-            .read_list_head_ref(queued.heap_ref())
-            .unwrap()
-            .load_int()
-            .unwrap(),
-        7
+        list_head_stored(queued.heap_ref()).unwrap(),
+        Stored::of(AnyValue::int(7))
     );
     assert_eq!(
         task.state,

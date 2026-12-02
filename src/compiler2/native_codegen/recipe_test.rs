@@ -10,7 +10,7 @@ use fz_runtime::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, SlotLayout, TRUE_ATOM_ID, ValueKind,
     closure_addr_from_tagged, struct_size_for_payload,
 };
-use fz_runtime::any_value::{AnyValueRefPacking, ContinuationShape};
+use fz_runtime::any_value::{AnyValueRefPacking, ContinuationShape, Stored};
 use fz_runtime::bits::Bin;
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
@@ -223,7 +223,6 @@ fn free_args(parity: &Parity, input: &[u64]) -> Vec<u64> {
 /// name, and a literal-bit form of each heap kind.
 struct Words {
     all: Vec<u64>,
-    ints: Vec<u64>,
     atoms: Vec<u64>,
     structs: Vec<u64>,
     _heap: Heap,
@@ -254,10 +253,6 @@ fn binary_extent_inputs() -> Vec<Vec<u64>> {
 
 const OTHER_ATOM_ID: u32 = 7;
 
-fn int_ref(heap: &mut Heap, value: i64) -> AnyValueRef {
-    heap.box_any_value_ref(AnyValue::int(value))
-}
-
 fn words() -> Words {
     let mut heap = Heap::new(4096, Rc::new(RefCell::new(SchemaRegistry::new())));
     let pair = heap.register_schema(Schema::tuple_of_arity(2));
@@ -266,7 +261,6 @@ fn words() -> Words {
         fz_runtime::module_name::ModuleName::from_segments(vec!["Point".into()]),
         ["x".to_string()],
     ));
-    let ints: Vec<AnyValueRef> = INTEGERS.iter().map(|value| int_ref(&mut heap, *value)).collect();
     let atoms: Vec<AnyValueRef> = [TRUE_ATOM_ID, FALSE_ATOM_ID, NIL_ATOM_ID, OTHER_ATOM_ID]
         .iter()
         .map(|id| AnyValueRef::atom(*id))
@@ -278,29 +272,22 @@ fn words() -> Words {
             AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref")
         })
         .collect();
-    let floats: Vec<AnyValueRef> = [1.5, -0.0, 0.0]
-        .iter()
-        .map(|value| heap.box_any_value_ref(AnyValue::float(*value)))
-        .collect();
     let cons = heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
     let bitstring = heap.alloc_bitstring(&[1, 2, 3], 24).ref_word();
     let mut all = Vec::new();
     all.extend([AnyValueRef::null(), AnyValueRef::empty_list(), cons, bitstring]);
     all.extend([AnyValueRef::pid(5).expect("a pid ref")]);
-    all.extend(ints.iter().chain(&floats).chain(&atoms).chain(&structs));
-    let literals: Vec<AnyValueRef> = [ints[1], floats[0], cons, structs[0], bitstring]
+    all.extend(atoms.iter().chain(&structs));
+    let literals: Vec<AnyValueRef> = [cons, structs[0], bitstring]
         .iter()
         .map(|word| word.literal())
         .collect();
     all.extend(literals);
     let raw = |refs: &[AnyValueRef]| refs.iter().map(|word| word.raw_word()).collect::<Vec<_>>();
-    let mut ints_with_literal = raw(&ints);
-    ints_with_literal.push(ints[1].literal().raw_word());
     let mut structs_with_literal = raw(&structs);
     structs_with_literal.push(structs[0].literal().raw_word());
     Words {
         all: raw(&all),
-        ints: ints_with_literal,
         atoms: raw(&atoms),
         structs: structs_with_literal,
         _heap: heap,
@@ -464,9 +451,6 @@ fn proofs() -> Vec<Parity> {
         parity("fz_truthy_ref", Shape::Condition, &[Lane::Word], singles(&w.all), |a| {
             value(u64::from(fz_truthy_ref(a[0])))
         }),
-        parity("fz_unbox_int", Shape::Value, &[Lane::Word], singles(&w.ints), |a| {
-            value(fz_unbox_int(a[0]) as u64)
-        }),
         parity("fz_unbox_atom", Shape::Value, &[Lane::Word], singles(&w.atoms), |a| {
             value(fz_unbox_atom(a[0]))
         }),
@@ -579,7 +563,6 @@ fn every_row_is_proved_against_its_runtime_function() {
         .iter()
         .map(|proof| proof.symbol)
         .chain(cell_proofs().iter().map(|proof| proof.symbol))
-        .chain(box_proofs().iter().map(|proof| proof.symbol))
         .chain(BINARY_COMPARISONS.iter().map(|(symbol, ..)| *symbol))
         .chain(ATOM_ROWS.iter().map(|(symbol, ..)| *symbol))
         .chain(super::tuple_row::tuple_row_test::TUPLE_SYMBOLS)
@@ -769,13 +752,6 @@ fn ref_cases() -> Vec<CellCase> {
             }
         }));
     };
-    head("an int box", |heap| (int_ref(heap, -7), Vec::new()));
-    head("a float box", |heap| {
-        (heap.box_any_value_ref(AnyValue::float(1.5)), Vec::new())
-    });
-    head("a reference box", |heap| {
-        (heap.box_any_value_ref(AnyValue::Opaque(ValueKind::REF, 9)), Vec::new())
-    });
     head("an atom", |_| (AnyValueRef::atom(7), Vec::new()));
     head("a pid", |_| (AnyValueRef::pid(5).expect("a pid ref"), Vec::new()));
     head("null", |_| (AnyValueRef::null(), Vec::new()));
@@ -1555,193 +1531,6 @@ fn a_placed_header_leaves_the_forwarding_nibble_and_the_shared_bit_clear() {
     }
 }
 
-// Scalar box rows are proved on the one word the runtime writes, with the
-// result word: the box's address under the value's kind.
-
-/// A box row's proof: the runtime function it must agree with and the payload
-/// words it is tried on. A float payload is the float's bits.
-struct BoxProof {
-    symbol: &'static str,
-    lane: BoxLane,
-    kind: ValueKind,
-    reference: fn(*mut Process, u64) -> u64,
-    payloads: Vec<(&'static str, u64)>,
-}
-
-fn box_proofs() -> Vec<BoxProof> {
-    let ints = [
-        ("zero", 0),
-        ("one", 1),
-        ("minus one", u64::MAX),
-        ("max", i64::MAX as u64),
-        ("min", i64::MIN as u64),
-    ];
-    let floats = [
-        ("a float", 1.5f64.to_bits()),
-        ("negative zero", (-0.0f64).to_bits()),
-        ("zero", 0.0f64.to_bits()),
-        ("a subnormal", 5e-324f64.to_bits()),
-        ("the smallest normal", f64::MIN_POSITIVE.to_bits()),
-        ("the largest", f64::MAX.to_bits()),
-        ("a large negative", (-1e300f64).to_bits()),
-    ];
-    let references = [("zero", 0), ("a word", 9), ("a full word", u64::MAX)];
-    vec![
-        BoxProof {
-            symbol: "fz_box_int_for_any",
-            lane: BoxLane::Int,
-            kind: ValueKind::INT,
-            reference: |process, payload| fz_box_int_for_any(process, payload as i64),
-            payloads: ints.to_vec(),
-        },
-        BoxProof {
-            symbol: "fz_box_float_for_any",
-            lane: BoxLane::Float,
-            kind: ValueKind::FLOAT,
-            reference: |process, payload| fz_box_float_for_any(process, f64::from_bits(payload)),
-            payloads: floats.to_vec(),
-        },
-        BoxProof {
-            symbol: "fz_box_opaque_for_any",
-            lane: BoxLane::Opaque,
-            kind: ValueKind::REF,
-            reference: |process, payload| fz_box_opaque_for_any(process, payload, u64::from(ValueKind::REF.tag())),
-            payloads: references.to_vec(),
-        },
-    ]
-}
-
-/// A box row compiled to a function of the payload word, and the runtime
-/// functions its code imports.
-struct CompiledBox {
-    object: CompiledObject,
-    imports: Vec<String>,
-}
-
-fn compile_box(proof: &BoxProof) -> CompiledBox {
-    let mut backend = JitBackend::new();
-    let module = backend.module_mut();
-    let mut ctx = module.make_context();
-    let mut fbctx = FunctionBuilderContext::new();
-    let mut sig = module.make_signature();
-    sig.params = vec![ir::AbiParam::new(types::I64)];
-    sig.returns = vec![ir::AbiParam::new(types::I64)];
-    ctx.func.signature = sig.clone();
-    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
-    {
-        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
-        let entry = b.create_block();
-        b.append_block_params_for_function_params(entry);
-        b.switch_to_block(entry);
-        b.seal_block(entry);
-        let payload = b.block_params(entry)[0];
-        let mut cache = CodegenCache::default();
-        let scope = SiteScope {
-            sites: &sites,
-            function: "recipe_parity",
-        };
-        let mut body = CodegenFn::new(&mut b, module, &mut cache, scope);
-        let process = body.process_arg();
-        let reference = match proof.lane {
-            BoxLane::Int => emit_box(&mut body, proof.symbol, &[process, payload]),
-            BoxLane::Float => {
-                let float = body.b.ins().bitcast(types::F64, MemFlagsData::new(), payload);
-                emit_box(&mut body, proof.symbol, &[process, float])
-            }
-            BoxLane::Opaque => {
-                let kind = body.b.ins().iconst(types::I64, i64::from(proof.kind.tag()));
-                emit_box(&mut body, proof.symbol, &[process, payload, kind])
-            }
-        };
-        body.b.ins().return_(&[reference]);
-        b.finalize(module.target_config());
-    }
-    let id = module
-        .declare_function("recipe_parity_box", Linkage::Export, &sig)
-        .expect("declare the box function");
-    module.define_function(id, &mut ctx).expect("define the box function");
-    let (counts_id, registered) = sites.into_inner().define(module).expect("define the site counters");
-    assert_eq!(registered.len(), 1, "one placement is one site");
-    assert_eq!(allocation_site(&registered[0]).kind, HeapAllocKind::ScalarBox);
-    assert_eq!(allocation_site(&registered[0]).bytes, 16);
-    let imports = module
-        .declarations()
-        .get_functions()
-        .filter(|(_, declaration)| declaration.linkage == Linkage::Import)
-        .filter_map(|(_, declaration)| declaration.name.clone())
-        .collect();
-    module.finalize_definitions().expect("finalize the box function");
-    let code = module.get_finalized_function(id);
-    let (counts, _) = module.get_finalized_data(counts_id.expect("a counting program defines its counters"));
-    CompiledBox {
-        object: CompiledObject {
-            code,
-            counts: counts.cast(),
-            _backend: backend,
-        },
-        imports,
-    }
-}
-
-/// A box row, run on heaps over every payload and both tip states, writes the
-/// word its runtime function writes and leaves the heap as it leaves it: the
-/// ref word, the tip, the object count and every statistic.
-#[test]
-fn every_box_row_leaves_the_heap_its_runtime_function_leaves() {
-    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    for proof in box_proofs() {
-        let compiled = compile_box(&proof);
-        for &(name, payload) in &proof.payloads {
-            for tip in [Tip::Roomy, Tip::Full] {
-                let expected = run_object(tip, 1, &schemas, |process| (proof.reference)(process, payload));
-                let inline = run_object(tip, 1, &schemas, |process| unsafe {
-                    pinned_abi::call1(compiled.object.code, process, payload) as u64
-                });
-                assert_eq!(
-                    inline.tip_changed,
-                    tip == Tip::Full,
-                    "`{}` on {name} with a {tip:?} tip: the tip moved only when it had no room",
-                    proof.symbol
-                );
-                assert_eq!(
-                    inline, expected,
-                    "`{}` on {name} with a {tip:?} tip: inline against the runtime function",
-                    proof.symbol
-                );
-                assert_eq!(
-                    inline.result >> AnyValueRefPacking::current().tag_shift(),
-                    u64::from(proof.kind.tag()),
-                    "`{}` on {name}: the ref word's kind",
-                    proof.symbol
-                );
-            }
-        }
-        let counted = unsafe { *compiled.object.counts };
-        assert_eq!(
-            counted,
-            2 * proof.payloads.len() as u64,
-            "`{}` counts its site once per placement",
-            proof.symbol
-        );
-    }
-}
-
-/// A float that is not finite is not a language value, and the runtime function
-/// refuses it. The float row hands such a float to that function rather than
-/// boxing it, and the int and opaque rows have no such path.
-#[test]
-fn only_the_float_row_can_reach_the_runtime_function_for_a_value_it_refuses() {
-    for proof in box_proofs() {
-        let compiled = compile_box(&proof);
-        assert_eq!(
-            compiled.imports.iter().any(|name| name == "fz_box_float_for_any"),
-            proof.lane == BoxLane::Float,
-            "`{}`: whether its code can call fz_box_float_for_any",
-            proof.symbol
-        );
-    }
-}
-
 // List reuse rows decide between the source cell and a new one. They are
 // proved on every head kind, against a tail that is the source's, another
 // list or empty, with the source shared and not, with and without permission
@@ -1775,68 +1564,132 @@ fn reuse_world(heap: &mut Heap, shared: bool) -> ReuseWorld {
     }
 }
 
-/// A replacement head: the ref word that names it, and the objects it may
-/// have shared.
+/// A replacement head: the ref word that names it, or the word and kind of a
+/// number, which no ref names.
+#[derive(Clone, Copy)]
+enum HeadValue {
+    Ref(AnyValueRef),
+    Number(Stored),
+}
+
+impl HeadValue {
+    fn kind(self) -> ValueKind {
+        match self {
+            Self::Ref(reference) => reference.tag(),
+            Self::Number(number) => ValueKind::new(number.kind as u8).expect("a number kind"),
+        }
+    }
+
+    /// The payload word a parts call is handed.
+    fn payload(self) -> u64 {
+        match self {
+            Self::Ref(reference) => reference.storage_raw().expect("a head payload"),
+            Self::Number(number) => number.word,
+        }
+    }
+
+    /// The ref word a ref call is handed.
+    fn ref_word(self) -> u64 {
+        match self {
+            Self::Ref(reference) => reference.raw_word(),
+            Self::Number(_) => panic!("a number has no ref word"),
+        }
+    }
+}
+
+/// The calls a head can be handed to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeadLanes {
+    Both,
+    /// A literal list's payload is not a word the parts call may read.
+    RefOnly,
+    /// A number is no ref.
+    PartsOnly,
+}
+
+/// A replacement head and the objects it may have shared.
 struct ReuseHead {
     name: &'static str,
-    /// Whether a parts call can hand this head over as a payload and a kind.
-    parts: bool,
-    make: fn(&mut Heap, &ReuseWorld) -> (AnyValueRef, Vec<*const u8>),
+    lanes: HeadLanes,
+    make: fn(&mut Heap, &ReuseWorld) -> (HeadValue, Vec<*const u8>),
 }
 
 fn reuse_heads() -> Vec<ReuseHead> {
-    fn head(name: &'static str, make: fn(&mut Heap, &ReuseWorld) -> (AnyValueRef, Vec<*const u8>)) -> ReuseHead {
+    fn head(name: &'static str, make: fn(&mut Heap, &ReuseWorld) -> (HeadValue, Vec<*const u8>)) -> ReuseHead {
         ReuseHead {
             name,
-            parts: true,
+            lanes: HeadLanes::Both,
+            make,
+        }
+    }
+    fn number(name: &'static str, make: fn(&mut Heap, &ReuseWorld) -> (HeadValue, Vec<*const u8>)) -> ReuseHead {
+        ReuseHead {
+            name,
+            lanes: HeadLanes::PartsOnly,
             make,
         }
     }
     vec![
-        head("the source's own int", |heap, _| (int_ref(heap, 1), Vec::new())),
-        head("another int", |heap, _| (int_ref(heap, 2), Vec::new())),
-        head("a float", |heap, _| {
-            (heap.box_any_value_ref(AnyValue::float(1.5)), Vec::new())
+        number("the source's own int", |_, _| {
+            (HeadValue::Number(Stored::of(AnyValue::int(1))), Vec::new())
         }),
-        head("a reference box", |heap, _| {
-            (heap.box_any_value_ref(AnyValue::Opaque(ValueKind::REF, 9)), Vec::new())
+        number("another int", |_, _| {
+            (HeadValue::Number(Stored::of(AnyValue::int(2))), Vec::new())
         }),
-        head("an atom", |_, _| (AnyValueRef::atom(7), Vec::new())),
-        head("a pid", |_, _| (AnyValueRef::pid(5).expect("a pid ref"), Vec::new())),
-        head("null", |_, _| (AnyValueRef::null(), Vec::new())),
-        head("the empty list", |_, _| (AnyValueRef::empty_list(), Vec::new())),
+        number("a float", |_, _| {
+            (HeadValue::Number(Stored::of(AnyValue::float(1.5))), Vec::new())
+        }),
+        number("a reference", |_, _| {
+            (
+                HeadValue::Number(Stored::of(AnyValue::Opaque(ValueKind::REF, 9))),
+                Vec::new(),
+            )
+        }),
+        head("an atom", |_, _| (HeadValue::Ref(AnyValueRef::atom(7)), Vec::new())),
+        head("a pid", |_, _| {
+            (HeadValue::Ref(AnyValueRef::pid(5).expect("a pid ref")), Vec::new())
+        }),
+        head("null", |_, _| (HeadValue::Ref(AnyValueRef::null()), Vec::new())),
+        head("the empty list", |_, _| {
+            (HeadValue::Ref(AnyValueRef::empty_list()), Vec::new())
+        }),
         head("a bitstring", |heap, _| {
             let bitstring = heap.alloc_bitstring(&[1, 2, 3], 24).ref_word();
             let address = bitstring.bitstring_addr().expect("a bitstring") as *const u8;
-            (bitstring, vec![address])
+            (HeadValue::Ref(bitstring), vec![address])
         }),
-        head("an unshared list", |heap, _| int_list(heap, 3)),
+        head("an unshared list", |heap, _| {
+            let (list, cells) = int_list(heap, 3);
+            (HeadValue::Ref(list), cells)
+        }),
         head("a list shared from its second cell", |heap, _| {
             let (list, cells) = int_list(heap, 3);
             let second = AnyValueRef::from_heap_object(ValueKind::LIST, cells[1]).expect("a list ref");
             heap.mark_published_ref_aliased(second).expect("a shared tail");
-            (list, cells)
+            (HeadValue::Ref(list), cells)
         }),
         head("a list shared whole", |heap, _| {
             let (list, cells) = int_list(heap, 2);
             heap.mark_published_ref_aliased(list).expect("a shared list");
-            (list, cells)
+            (HeadValue::Ref(list), cells)
         }),
         head("a struct", |heap, _| {
             let pair = heap.register_schema(Schema::tuple_of_arity(2));
             let address = heap.alloc_struct(pair);
             (
-                AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref"),
+                HeadValue::Ref(AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref")),
                 vec![address as *const u8],
             )
         }),
-        head("the source cell itself", |_, world| (world.source, Vec::new())),
+        head("the source cell itself", |_, world| {
+            (HeadValue::Ref(world.source), Vec::new())
+        }),
         ReuseHead {
             name: "a literal list",
-            parts: false,
+            lanes: HeadLanes::RefOnly,
             make: |heap, _| {
                 let (list, cells) = int_list(heap, 2);
-                (list.literal(), cells)
+                (HeadValue::Ref(list.literal()), cells)
             },
         },
     ]
@@ -1878,12 +1731,8 @@ fn reuse_inputs(heap: &mut Heap, head: &ReuseHead, tail: ReuseTail, shared: bool
     all.append(&mut watched);
     ReuseInputs {
         source: world.source.raw_word(),
-        head: if parts {
-            value.storage_raw().expect("a head payload")
-        } else {
-            value.raw_word()
-        },
-        head_kind: value.tag(),
+        head: if parts { value.payload() } else { value.ref_word() },
+        head_kind: value.kind(),
         tail: tail_word,
         watched: all,
     }
@@ -2054,11 +1903,16 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
     let mut coverage = ReuseCoverage::default();
     for lane in [ReuseLane::Ref, ReuseLane::Parts] {
         let parts = lane == ReuseLane::Parts;
-        for head in reuse_heads().iter().filter(|head| head.parts || !parts) {
+        let takes = if parts {
+            HeadLanes::RefOnly
+        } else {
+            HeadLanes::PartsOnly
+        };
+        for head in reuse_heads().iter().filter(|head| head.lanes != takes) {
             let kind = {
                 let mut probe = Box::new(Process::new(schemas.clone()));
                 let world = reuse_world(&mut probe.heap, false);
-                (head.make)(&mut probe.heap, &world).0.tag()
+                (head.make)(&mut probe.heap, &world).0.kind()
             };
             for (rewrite, kind_at_run_time) in [(false, false), (true, false), (false, true), (true, true)]
                 .into_iter()
@@ -2196,7 +2050,7 @@ impl ReuseCoverage {
 #[test]
 fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let compiled = compile_reuse(ReuseLane::Ref, ValueKind::INT, true, false);
+    let compiled = compile_reuse(ReuseLane::Parts, ValueKind::INT, true, false);
     let heads = reuse_heads();
     let own_int = heads
         .iter()
@@ -2208,7 +2062,7 @@ fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
         let left = run_reuse(
             Tip::Roomy,
             &schemas,
-            |heap| reuse_inputs(heap, head, tail, shared, false),
+            |heap| reuse_inputs(heap, head, tail, shared, true),
             |process, inputs| unsafe {
                 pinned_abi::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
             },
@@ -2274,7 +2128,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
 
     let mut inline = Box::new(Process::new(schemas.clone()));
     let source = kept_source(&mut inline);
-    let tail = fz_list_tail_ref(source.raw_word());
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let answered = unsafe { pinned_abi::call3(compiled.code, &mut *inline, source.raw_word(), new_head, tail) as u64 };
     assert_ne!(answered, source.raw_word(), "the old cell is replaced");
     assert_eq!(inline.heap.old_targets_copied(), 1);
@@ -2282,7 +2136,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
 
     let mut reference = Box::new(Process::new(schemas.clone()));
     let source = kept_source(&mut reference);
-    let tail = fz_list_tail_ref(source.raw_word());
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let process: *mut Process = &mut *reference;
     let answered = fz_list_reuse_or_cons_parts(process, source.raw_word(), new_head, int_kind, tail, LIST_KIND_WORD, 1);
     assert_ne!(answered, source.raw_word(), "the runtime function replaces it too");
@@ -2291,7 +2145,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     let mut young = Box::new(Process::new(schemas));
     let (tail, _) = int_list(&mut young.heap, 2);
     let source = young.heap.alloc_list_cons_int(1, tail).expect("a source cell");
-    let tail = fz_list_tail_ref(source.raw_word());
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let answered = unsafe { pinned_abi::call3(compiled.code, &mut *young, source.raw_word(), new_head, tail) as u64 };
     assert_eq!(answered, source.raw_word(), "a young unshared cell is rewritten");
     assert_eq!(young.heap.old_targets_copied(), 0);

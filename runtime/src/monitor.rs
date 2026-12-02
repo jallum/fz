@@ -11,7 +11,7 @@
 //! monitor of a process that is gone is answered at once, with the reason
 //! `:noproc`.
 
-use crate::any_value::{AnyValue, AnyValueRef, Stored, ValueKind};
+use crate::any_value::{AnyValue, Stored, ValueKind};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::link::end_link;
 use crate::process::{PidId, Process};
@@ -181,15 +181,11 @@ fn is_down_of(process: *mut Process, message: Stored, reference: MonitorRef) -> 
     if fz_tuple_size(process, word) != DOWN_ARITY {
         return false;
     }
-    let field = |index| {
-        AnyValueRef::from_raw_word(fz_tuple_elem(process, word, index))
-            .ok()
-            .and_then(|field| AnyValue::from_ref(field).ok())
-    };
+    let field = |index| fz_tuple_elem(process, word, index).value("a :DOWN message field");
     let tag = field(0);
     let is_down =
-        matches!(tag, Some(AnyValue::Atom(id)) if unsafe { &*process }.node.atom_name(id).as_deref() == Some("DOWN"));
-    is_down && field(1) == Some(AnyValue::Opaque(ValueKind::REF, reference))
+        matches!(tag, AnyValue::Atom(id) if unsafe { &*process }.node.atom_name(id).as_deref() == Some("DOWN"));
+    is_down && field(1) == AnyValue::Opaque(ValueKind::REF, reference)
 }
 
 const DOWN_ARITY: i64 = 5;

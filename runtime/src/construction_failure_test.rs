@@ -169,3 +169,43 @@ fn the_message_counts_segments_from_one_and_reports_bits_as_binary() {
          utf16 but got: 1114112"
     );
 }
+
+/// The extern words the breach of the first segment that breaks its contract,
+/// reading each `{type, value, size, unit}` segment from the list compiled code
+/// passes it, whatever the segment's fields hold: integers, an atom, `nil`.
+#[test]
+fn the_extern_words_the_breach_of_a_segment_read_from_the_list_compiled_code_passes() {
+    use crate::any_value::ValueKind;
+    use crate::heap::{Schema, SchemaRegistry};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Box::new(Process::new(schemas));
+    let process_ptr: *mut Process = &mut *process;
+    let nil = AnyValue::atom(process.node.intern_atom("nil"));
+    let oops = AnyValue::atom(process.node.intern_atom("oops"));
+    let schema = process.heap.register_schema(Schema::tuple_of_arity(4));
+    let mut segment = |value: AnyValue| {
+        let tuple = process.heap.alloc_struct(schema);
+        for (index, field) in [AnyValue::int(0), value, nil, AnyValue::int(1)].into_iter().enumerate() {
+            unsafe { process.heap.write_field_slot(tuple, (index * 8) as u32, field) };
+        }
+        AnyValue::heap_ptr(tuple, ValueKind::STRUCT)
+    };
+    let (kept, broken) = (segment(AnyValue::int(5)), segment(oops));
+    // Folded from the tail: the list is `[kept, broken]`.
+    let segments = [broken, kept].into_iter().fold(AnyValue::EmptyList, |tail, head| {
+        AnyValue::from_ref(process.heap.alloc_list_cons_any(head, tail)).expect("a list cell")
+    });
+    let segments = segments.ref_word().raw_word();
+
+    let message = fz_construction_failure_message(process_ptr, segments);
+
+    let message = AnyValueRef::from_raw_word(message).expect("a message ref");
+    let text = unsafe { Bin::of_binary(message.raw_word()) }.bytes().to_vec();
+    assert_eq!(
+        String::from_utf8(text).expect("utf8"),
+        "construction of binary failed: segment 2 of type 'integer': expected an integer but got: :oops"
+    );
+}

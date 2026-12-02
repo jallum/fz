@@ -265,12 +265,11 @@ fn a_grafted_gift_is_young_so_a_minor_collection_copies_it_and_what_points_at_it
     let mut sum = 0;
     let mut cursor = root_of(above);
     while !cursor.is_empty_list() {
-        sum += receiver
-            .read_list_head_ref(cursor)
-            .expect("head")
-            .load_int()
-            .expect("int");
-        cursor = receiver.read_list_tail_ref(cursor).expect("tail");
+        sum += match list_head_stored(cursor).expect("head") {
+            head if head.kind == u64::from(ValueKind::INT.tag()) => head.word as i64,
+            other => panic!("an int head, found {other:?}"),
+        };
+        cursor = list_tail_stored(cursor).expect("tail").heap_ref();
     }
     assert_eq!(sum, 1 + 2 + 3);
 }
@@ -1106,8 +1105,10 @@ fn young_list(heap: &mut Heap, first: i64, len: i64) -> AnyValue {
 fn heads(mut list: AnyValueRef) -> Vec<i64> {
     let mut heads = Vec::new();
     while !list.is_empty_list() {
-        heads.push(list_head_ref(list).unwrap().load_int().unwrap());
-        list = list_tail_ref(list).unwrap();
+        let head = list_head_stored(list).unwrap();
+        assert_eq!(head.kind, u64::from(ValueKind::INT.tag()), "an int head");
+        heads.push(head.word as i64);
+        list = list_tail_stored(list).unwrap().heap_ref();
     }
     heads
 }
@@ -1154,9 +1155,12 @@ impl OpenField {
     /// The value the field holds once filled.
     fn value(&self, heap: &mut Heap, container: AnyValueRef) -> AnyValueRef {
         match self.layout {
-            Layout::ListTail => list_tail_ref(container).unwrap(),
-            Layout::StructField(_) => heap.read_struct_field_ref(container, 8).unwrap(),
-            Layout::MapValue(_) => heap.read_map_value(container, AnyValue::int(1)).unwrap(),
+            Layout::ListTail => list_tail_stored(container).unwrap().heap_ref(),
+            Layout::StructField(_) => heap.read_struct_field_stored(container, 8).unwrap().heap_ref(),
+            Layout::MapValue(_) => match heap.read_map_value(container, AnyValue::int(1)) {
+                Some(AnyValue::HeapRef(held)) => held,
+                other => panic!("the map holds a heap value under 1, found {other:?}"),
+            },
         }
     }
 }
@@ -1328,8 +1332,8 @@ fn a_collection_leaves_each_cells_shared_mark_as_it_found_it() {
     for _ in 0..3 {
         assert!(!cell_of(own_cells.heap_object_word().unwrap()).aliased());
         assert!(cell_of(published_cells.heap_object_word().unwrap()).aliased());
-        own_cells = list_tail_ref(own_cells).unwrap();
-        published_cells = list_tail_ref(published_cells).unwrap();
+        own_cells = list_tail_stored(own_cells).unwrap().heap_ref();
+        published_cells = list_tail_stored(published_cells).unwrap().heap_ref();
     }
 }
 
@@ -1356,7 +1360,7 @@ fn a_rewrite_of_an_old_unshared_cell_copies_and_the_next_minor_collection_keeps_
     let mut roots = [rewritten];
     let minor = heap.collect_stats(&mut roots);
     assert_eq!(minor.generation, Generation::Minor);
-    let head = list_head_ref(roots[0]).unwrap();
+    let head = list_head_stored(roots[0]).unwrap().heap_ref();
     assert_eq!(heads(head), [41, 40], "the new head survived the minor collection");
 }
 
@@ -1488,11 +1492,11 @@ fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
     let flat_tuple = roots[0].addr();
     assert_eq!(heap.read_field_slot(flat_tuple, 0), AnyValue::int(1));
     assert_eq!(heap.read_field_slot(flat_tuple, 8), AnyValue::int(2));
-    assert_eq!(
-        heap.read_map_value(roots[1], AnyValue::int(1)).unwrap().load_int(),
-        Ok(10)
-    );
-    let held = heap.read_struct_field_ref(roots[2], 8).expect("held list");
+    assert_eq!(heap.read_map_value(roots[1], AnyValue::int(1)), Some(AnyValue::int(10)));
+    let held = heap
+        .read_struct_field_stored(roots[2], 8)
+        .expect("held list")
+        .heap_ref();
     assert_eq!(heads(held), vec![7], "the holder names the cell's copy");
 }
 
@@ -1501,7 +1505,7 @@ fn cell_addresses(mut list: AnyValueRef) -> Vec<usize> {
     let mut addresses = Vec::new();
     while !list.is_empty_list() {
         addresses.push(list.list_addr().unwrap() as usize);
-        list = list_tail_ref(list).unwrap();
+        list = list_tail_stored(list).unwrap().heap_ref();
     }
     addresses
 }
@@ -1558,8 +1562,8 @@ fn a_tail_two_lists_share_is_copied_once_and_both_name_the_copy() {
 
     assert_eq!(stats.copied_cells, 5, "two heads and one shared tail of three");
     assert_eq!(
-        list_tail_ref(roots[0]).unwrap().list_addr(),
-        list_tail_ref(roots[1]).unwrap().list_addr(),
+        list_tail_stored(roots[0]).unwrap().heap_ref().list_addr(),
+        list_tail_stored(roots[1]).unwrap().heap_ref().list_addr(),
         "both lists continue in the one copy"
     );
     assert_eq!(heads(roots[0]), [10, 2, 1, 0]);
@@ -1593,8 +1597,8 @@ fn lists_held_as_heads_are_copied_and_scanned_across_cell_blocks() {
     assert_eq!(heap.worklist.capacity(), 0, "no cell was listed on the worklist");
     let mut cell = root_of(outer);
     for i in (0..outer_len).rev() {
-        assert_eq!(heads(list_head_ref(cell).unwrap()), [10 * i + 1, 10 * i]);
-        cell = list_tail_ref(cell).unwrap();
+        assert_eq!(heads(list_head_stored(cell).unwrap().heap_ref()), [10 * i + 1, 10 * i]);
+        cell = list_tail_stored(cell).unwrap().heap_ref();
     }
     assert!(cell.is_empty_list());
     let blocks = blocks_the_last_collection_filled(&heap);

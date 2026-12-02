@@ -604,7 +604,7 @@ impl<T: Telemetry + ?Sized> Scheduler for BackendSchedulerAdapter<T> {
 
     /// Interpret the destructor closure on `process`. A failure is recorded
     /// for `take_backend_callback_error`, which the run loop surfaces.
-    fn run_destructor(&mut self, _process: &mut Process, closure: u64, payload: u64) {
+    fn run_destructor(&mut self, _process: &mut Process, closure: u64, payload: Stored) {
         let runtime = unsafe { &mut *self.runtime };
         let ran = run_pending_dtor(
             runtime,
@@ -4267,7 +4267,7 @@ fn run_pending_dtor<T: Telemetry + ?Sized>(
     program: &BackendProgram,
     module: &Module,
     closure_bits: u64,
-    payload_ref: u64,
+    payload: Stored,
 ) -> Result<(), String> {
     let closure_ref = AnyValueRef::from_raw_word(closure_bits)
         .map_err(|err| format!("backend dtor drain: invalid closure ref {closure_bits:#x}: {err:?}"))?;
@@ -4277,7 +4277,7 @@ fn run_pending_dtor<T: Telemetry + ?Sized>(
     let closure = RuntimeAnyValue::from_ref(closure_ref)
         .map_err(|err| format!("backend dtor drain: invalid closure ref: {err:?}"))?;
     let (fn_id, captures) = unpack_pending_dtor_closure(closure)?;
-    let payload = interp_value_from_ref_word(payload_ref, "backend dtor drain payload")?;
+    let payload = interp_value_from_stored(payload, "backend dtor drain payload")?;
     let (target, args) =
         construction_wrapper_invocation(runtime, types, transport, program, module, fn_id, &captures, &[payload])?;
     run_backend_resume(

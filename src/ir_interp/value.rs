@@ -7,10 +7,7 @@ use fz_runtime::any_value::debug::render_value;
 use fz_runtime::any_value::{
     AnyValue as RuntimeAnyValue, AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind,
 };
-use fz_runtime::ir_runtime::{
-    fz_box_float_for_any, fz_box_int_for_any, fz_bs_read_binary_ref, fz_bs_read_float_ref, fz_bs_read_int_ref,
-    fz_map_read, read_as,
-};
+use fz_runtime::ir_runtime::{fz_bs_read_binary_ref, fz_bs_read_float_ref, fz_bs_read_int_ref, fz_map_read, read_as};
 use fz_runtime::process::Process;
 
 #[derive(Clone, Copy, Debug)]
@@ -116,25 +113,39 @@ impl AnyValue {
     }
 
     /// The normaliser every path that turns a runtime word into an `AnyValue`
-    /// must go through: a boxed scalar becomes its inline form here, so `Ref`
+    /// must go through: an atom or pid ref becomes its inline form here, so `Ref`
     /// only ever reaches its callers holding a heap object.
     pub(crate) fn from_any_value_ref(value: AnyValueRef) -> Result<Self, String> {
         interp_value_from_ref(value, "interpreter tagged mailbox value")
     }
 
-    /// Box this value into a heap ref word. The Int and Float arms allocate a
-    /// ScalarBox on `proc`'s heap (`proc` must be the running process);
-    /// Atom/Ref/EmptyList/Null arms are allocation-free and ignore it.
+    /// The value a stored word and kind spell, with no box made for a number.
+    pub(crate) fn from_stored(stored: Stored, context: &str) -> Result<Self, String> {
+        interp_value_from_stored(stored, context)
+    }
+
+    /// The word and kind this value is stored under, with no box made for a
+    /// number. `proc` must be the running process: a function reference
+    /// becomes a closure on its heap.
+    pub(crate) fn stored(self, proc: *mut Process) -> Result<Stored, String> {
+        self.value(proc).map(Stored::of)
+    }
+
+    /// This value as a one-word ref. A number has none, so asking for one is
+    /// an error that names the value; every other shape is made without
+    /// allocating, or, for a function reference, as the closure it becomes on
+    /// `proc`'s heap (`proc` must be the running process).
     pub(super) fn as_ref_word(self, proc: *mut Process) -> Result<u64, String> {
         match self {
             AnyValue::Null => Ok(AnyValueRef::null().raw_word()),
-            AnyValue::Int(value) => Ok(fz_box_int_for_any(proc, value)),
-            AnyValue::Opaque(kind, word) => Ok(fz_runtime::ir_runtime::fz_box_opaque_for_any(
-                proc,
-                word,
-                kind.tag() as u64,
+            AnyValue::Int(value) => Err(format!("a number reached a one-word reference: the integer {value}")),
+            AnyValue::Opaque(ValueKind::PID, word) => Ok(AnyValueRef::pid(word)
+                .map_err(|err| format!("interpreter pid ref: {err:?}"))?
+                .raw_word()),
+            AnyValue::Opaque(kind, word) => Err(format!(
+                "a number reached a one-word reference: kind {kind:?}, word {word:#x}"
             )),
-            AnyValue::Float(value) => Ok(fz_box_float_for_any(proc, value)),
+            AnyValue::Float(value) => Err(format!("a number reached a one-word reference: the float {value}")),
             AnyValue::Atom(value) => Ok(AnyValueRef::atom(value).raw_word()),
             AnyValue::EmptyList => Ok(AnyValueRef::empty_list().raw_word()),
             AnyValue::FnRef(fn_id, arity, denotation) => Ok(Self::materialize_fn_ref(proc, fn_id, arity, denotation)?
@@ -144,9 +155,9 @@ impl AnyValue {
         }
     }
 
-    /// Every `AnyValue` shape has a heap-object form: `Ref` already has one,
-    /// and every scalar shape boxes onto `proc`'s heap the same way
-    /// `as_ref_word` does. A caller that needs a ref word rather than a
+    /// The shapes with a one-word ref have a tagged `AnyValueRef`: `Ref`
+    /// already has one, and the rest are made the way `as_ref_word` makes
+    /// them. A caller that needs a ref word rather than a
     /// tagged `AnyValueRef`, such as an extern argument slot, still goes
     /// through `as_ref_word` directly.
     pub(crate) fn as_any_value_ref(self, proc: *mut Process) -> Result<AnyValueRef, String> {
@@ -314,21 +325,11 @@ pub(super) fn interp_value_from_ref(value: AnyValueRef, context: &str) -> Result
     }
     Ok(match value.tag() {
         ValueKind::NULL => AnyValue::Null,
-        ValueKind::INT => AnyValue::Int(
+        ValueKind::PID => AnyValue::Opaque(
+            ValueKind::PID,
             value
-                .load_int()
-                .map_err(|err| format!("{context}: invalid int ref {:#x}: {err:?}", value.raw_word()))?,
-        ),
-        kind if kind.is_opaque_word() => AnyValue::Opaque(
-            kind,
-            value
-                .load_opaque_word(kind)
-                .map_err(|err| format!("{context}: invalid opaque word ref {:#x}: {err:?}", value.raw_word()))?,
-        ),
-        ValueKind::FLOAT => AnyValue::Float(
-            value
-                .load_float()
-                .map_err(|err| format!("{context}: invalid float ref {:#x}: {err:?}", value.raw_word()))?,
+                .load_pid()
+                .map_err(|err| format!("{context}: invalid pid ref {:#x}: {err:?}", value.raw_word()))?,
         ),
         ValueKind::ATOM => AnyValue::Atom(
             value
@@ -344,21 +345,19 @@ pub(super) fn interp_value_from_ref(value: AnyValueRef, context: &str) -> Result
     })
 }
 
-/// The ref word of the field at byte `offset` of the struct or tuple that
-/// `struct_ref_word` names, as the process heap's `read_struct_field_ref`
-/// answers it.
-pub(super) fn interp_struct_field_ref_word(
+/// The field at byte `offset` of the struct or tuple that `struct_ref_word`
+/// names, as the word and kind the struct stores for it.
+pub(super) fn interp_struct_field_stored(
     proc: *mut Process,
     struct_ref_word: u64,
     offset: u32,
     context: &str,
-) -> Result<u64, String> {
+) -> Result<Stored, String> {
     let object = AnyValueRef::from_raw_word(struct_ref_word)
         .map_err(|err| format!("{context}: invalid any value ref {struct_ref_word:#x}: {err:?}"))?;
     unsafe { &*proc }
         .heap
-        .read_struct_field_ref(object, offset)
-        .map(AnyValueRef::raw_word)
+        .read_struct_field_stored(object, offset)
         .map_err(|err| format!("{context}: {err:?}"))
 }
 
@@ -370,9 +369,9 @@ pub(super) fn interp_struct_field(
     context: &str,
 ) -> Result<AnyValue, String> {
     with_value_ref(proc, object, context, |object_ref| {
-        interp_struct_field_ref_word(proc, object_ref, offset, context)
+        interp_struct_field_stored(proc, object_ref, offset, context)
     })?
-    .and_then(|ref_word| interp_value_from_ref_word(ref_word, context))
+    .and_then(|field| interp_value_from_stored(field, context))
 }
 
 pub(super) fn with_value_ref<T>(

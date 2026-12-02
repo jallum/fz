@@ -5,7 +5,7 @@ use fz_runtime::any_value::{
 };
 use fz_runtime::bits::Bin;
 use fz_runtime::ir_runtime::{
-    fz_closure_get_capture_ref, fz_op_eq_bb, fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_closure_get_capture, fz_op_eq_bb, fz_value_cmp_ref, fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use fz_runtime::process::Process;
 use std::ptr::null_mut;
@@ -68,9 +68,9 @@ fn boolean_operand(value: AnyValue, operator: &str) -> Result<bool, String> {
 /// are `[1] == [1.0]` and `%{a: 1} == %{a: 1.0}`.
 ///
 /// One implementation, shared by the `fz_op_eq`/`fz_op_neq` externs and by
-/// `BinOp::Eq` -- which is what a GUARD lowers to. Two unboxed numbers skip the
-/// boxing that forming a ref would cost; everything else recurses through the
-/// runtime's widening comparator.
+/// `BinOp::Eq` -- which is what a GUARD lowers to. Two numbers are compared as
+/// numbers; everything else recurses through the runtime's widening
+/// comparator.
 pub(super) fn interp_operator_eq(proc: *mut Process, a: AnyValue, b: AnyValue) -> Result<bool, String> {
     Ok(match (a, b) {
         (AnyValue::Int(left), AnyValue::Int(right)) => left == right,
@@ -167,8 +167,8 @@ pub(super) fn unpack_closure(v: RuntimeAnyValue) -> Result<(FnId, Vec<AnyValue>)
     let closure_ref = v.ref_word().raw_word();
     let captured: Vec<AnyValue> = (0..cap_count)
         .map(|i| {
-            let value = fz_closure_get_capture_ref(closure_ref, i as u64);
-            interp_value_from_ref_word(value, "call_closure capture")
+            let capture = fz_closure_get_capture(closure_ref, i as u64);
+            interp_value_from_stored(capture, "call_closure capture")
         })
         .collect::<Result<_, _>>()?;
     Ok((fn_id, captured))

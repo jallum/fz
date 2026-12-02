@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use fz_runtime::any_value::AnyValueRef;
+use fz_runtime::any_value::Stored;
 
 use super::{ExpansionClaim, first_invalid_quoted_expr, is_remote_dot_callee, stamp_expansion_counter};
 use crate::compiler2::{QuotedSourceHeap, QuotedSourceMetadata};
@@ -10,11 +10,9 @@ use crate::source::SourceMap;
 fn remote_callee_probe_propagates_an_invalid_atom_payload() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let unknown_atom = AnyValueRef::atom(u32::MAX);
-    let encoded = builder
-        .ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list())
-        .expect("builder copies the atom into its owned heap");
-    let root = builder.root(encoded).expect("quoted source root");
+    let unknown_atom = Stored::of(fz_runtime::any_value::AnyValue::atom(u32::MAX));
+    let encoded = builder.ast_node(unknown_atom, &QuotedSourceMetadata::default(), builder.empty_list());
+    let root = builder.root(encoded);
     let node = root
         .cursor()
         .ast_node(&SourceMap::new())
@@ -38,22 +36,20 @@ fn an_expansion_claims_exactly_its_modules_unclaimed_variables() {
                 counter,
             },
         };
-        builder.variable(&var, &QuotedSourceMetadata::default()).unwrap()
+        builder.variable(&var, &QuotedSourceMetadata::default())
     };
     let earlier = VarCounter::Module {
         module: AtomName::from("Elixir.Other"),
         n: 4,
     };
-    let tree = builder
-        .list(&[
-            var("x", Some("Elixir.Gen"), None),
-            var("x", Some("Elixir.Gen"), Some(earlier.clone())),
-            var("x", Some("Elixir.Other"), None),
-            var("x", None, None),
-            var("_", Some("Elixir.Gen"), None),
-        ])
-        .unwrap();
-    let root = builder.root(tree).unwrap();
+    let tree = builder.list(&[
+        var("x", Some("Elixir.Gen"), None),
+        var("x", Some("Elixir.Gen"), Some(earlier.clone())),
+        var("x", Some("Elixir.Other"), None),
+        var("x", None, None),
+        var("_", Some("Elixir.Gen"), None),
+    ]);
+    let root = builder.root(tree);
     let ours = VarCounter::Module {
         module: AtomName::from("Elixir.Main"),
         n: 2,
@@ -159,30 +155,18 @@ fn a_value_that_is_not_quoted_syntax_is_found_where_it_sits_in_the_expression() 
     let builder = heap.builder();
     let sources = SourceMap::new();
     let meta = QuotedSourceMetadata::default();
-    let map = builder.map(&[(builder.atom("a"), builder.int(1))]).unwrap();
-    let four = builder
-        .tuple(&[builder.int(1), builder.int(2), builder.int(3), builder.int(4)])
-        .unwrap();
-    let not_a_node = builder
-        .tuple(&[builder.int(1), builder.int(2), builder.int(3)])
-        .unwrap();
-    let pair = builder.tuple(&[builder.atom("ok"), builder.int(1)]).unwrap();
-    let call = |args: &[AnyValueRef]| {
-        builder
-            .ast_node(builder.atom("f"), &meta, builder.list(args).unwrap())
-            .unwrap()
-    };
+    let map = builder.map(&[(builder.atom("a"), builder.int(1))]);
+    let four = builder.tuple(&[builder.int(1), builder.int(2), builder.int(3), builder.int(4)]);
+    let not_a_node = builder.tuple(&[builder.int(1), builder.int(2), builder.int(3)]);
+    let pair = builder.tuple(&[builder.atom("ok"), builder.int(1)]);
+    let call = |args: &[Stored]| builder.ast_node(builder.atom("f"), &meta, builder.list(args));
 
-    for valid in [
-        call(&[pair, builder.int(2)]),
-        builder.list(&[pair]).unwrap(),
-        builder.nil(),
-    ] {
-        let root = builder.root(valid).unwrap();
+    for valid in [call(&[pair, builder.int(2)]), builder.list(&[pair]), builder.nil()] {
+        let root = builder.root(valid);
         assert!(first_invalid_quoted_expr(&root.cursor(), &sources).unwrap().is_none());
     }
     for invalid in [map, four, not_a_node] {
-        let root = builder.root(call(&[builder.int(0), pair, invalid])).unwrap();
+        let root = builder.root(call(&[builder.int(0), pair, invalid]));
         let found = first_invalid_quoted_expr(&root.cursor(), &sources)
             .unwrap()
             .expect("the invalid argument is found");
@@ -192,4 +176,71 @@ fn a_value_that_is_not_quoted_syntax_is_found_where_it_sits_in_the_expression() 
             "the report names the offending value, not the call around it"
         );
     }
+}
+
+#[test]
+fn a_struct_is_not_quoted_syntax_whatever_its_shape_or_where_it_sits() {
+    use crate::compiler2::source_test::named_struct;
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let sources = SourceMap::new();
+    let meta = QuotedSourceMetadata::default();
+    let int = |n| builder.int(n);
+    let pair_shaped = named_struct(&heap, "S", &[("a", int(1)), ("b", int(2))]);
+    let call_shaped = named_struct(
+        &heap,
+        "S3",
+        &[
+            ("a", builder.atom("hd")),
+            ("b", builder.empty_list()),
+            ("c", builder.list(&[builder.list(&[int(1)])])),
+        ],
+    );
+    let in_list = builder.list(&[pair_shaped]);
+    let in_tuple = builder.tuple(&[builder.atom("ok"), pair_shaped]);
+    let in_call = builder.ast_node(builder.atom("f"), &meta, builder.list(&[int(0), pair_shaped]));
+
+    for (invalid, wanted) in [
+        (pair_shaped, pair_shaped),
+        (call_shaped, call_shaped),
+        (in_list, pair_shaped),
+        (in_tuple, pair_shaped),
+        (in_call, pair_shaped),
+    ] {
+        let root = builder.root(invalid);
+        let found = first_invalid_quoted_expr(&root.cursor(), &sources)
+            .unwrap()
+            .expect("a struct is refused");
+        assert_eq!(found.root(), wanted, "the report names the struct");
+    }
+}
+
+#[test]
+fn a_define_call_may_carry_its_env_struct_while_every_other_struct_is_refused() {
+    use crate::compiler2::source_test::named_struct;
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let sources = SourceMap::new();
+    let meta = QuotedSourceMetadata::default();
+    let env = named_struct(&heap, "Env", &[("line", builder.int(1))]);
+    let callee = builder.call_callee(
+        builder.atom("."),
+        &meta,
+        &[builder.alias(&meta, &["Fz", "Compiler"]), builder.atom("define")],
+    );
+    let define = |env| builder.call_callee(callee, &meta, &[builder.atom("name"), env]);
+
+    let root = builder.root(define(env));
+    assert!(
+        first_invalid_quoted_expr(&root.cursor(), &sources).unwrap().is_none(),
+        "the env argument of Fz.Compiler.define is the compiler's own value"
+    );
+    let root = builder.root(define(builder.int(1)));
+    assert!(first_invalid_quoted_expr(&root.cursor(), &sources).unwrap().is_none());
+    let other = builder.call_callee(builder.atom("g"), &meta, &[builder.atom("name"), env]);
+    let root = builder.root(other);
+    let found = first_invalid_quoted_expr(&root.cursor(), &sources)
+        .unwrap()
+        .expect("refused elsewhere");
+    assert_eq!(found.root(), env);
 }

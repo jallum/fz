@@ -229,9 +229,9 @@ is a put of that key on the trie itself.</p>
 
 <p>Mailboxes, parked selective receive pins, matcher inputs, matcher outputs,
 and scheduler handoff values use <code>AnyValueRef</code>. Heap-object refs
-point at heap objects and are traced by object layout. Integer and float refs
-point at boxed scalar payloads and have no children. Atom refs carry their id
-and have no children. Sentinels have no children.</p>
+point at heap objects and are traced by object layout. An integer, a float or a
+reference has no ref: it is carried as its word and kind. Atom refs carry their
+id and have no children. Sentinels have no children.</p>
 
 <p>There is deliberately no generic persistent word-plus-kind carrier. Anything
 that survives scheduler or GC boundaries is either a <code>AnyValueRef</code>
@@ -618,8 +618,8 @@ the formula above at every question.</p>
 
 <p>Compiled yield telemetry still samples the margin before and after the
 reduction-yield slow path, so
-<code>max_yield_continuation_bytes</code> includes the continuation closure,
-scalar boxes, and materialized continuation state observed while yielding.</p>
+<code>max_yield_continuation_bytes</code> includes the continuation closure
+and the materialized continuation state observed while yielding.</p>
 
 <h3>The back-edge check</h3>
 
@@ -935,8 +935,8 @@ The destructor is a literal closure that captures nothing, held by the shared
 off-heap Resource, so it lives outside every heap and nothing about it is
 forwarded or searched for. Each stub is visited once, by the sweep, which queues
 <code>(destructor, payload)</code> on <code>heap.pending_dtors</code> for the
-resource whose last reference it dropped; the payload is the raw integer, boxed
-on the process heap only when the scheduler dispatches the destructor. A process
+resource whose last reference it dropped; the payload is the raw integer, handed
+to the destructor as a word and an integer kind when the scheduler dispatches it, with no box made. A process
 that halts takes the same sweep without a collection:
 <code>Heap::release_resources_at_exit</code> decides every stub on every chain
 with nothing live and copies nothing. <code>Heap::drop</code> releases
@@ -981,9 +981,8 @@ the sender as the allocating process. It then opens a <a href="#the-gift-window"
 window</a> on its own heap and deep-copies what the receiver will keep: the
 values the winning clause bound on a hit, the whole message on a miss. A hit
 that binds nothing opens no window and gifts an empty segment. Heap
-objects are copied by layout, a list spine cell by cell; scalar boxes are
-copied as scalar boxes and are not scanned as child pointers; an atom ref
-crosses as it is. The segment is
+objects are copied by layout, a list spine cell by cell; a number crosses as
+its word and kind and holds no block; an atom ref crosses as it is. The segment is
 queued on the receiver's <code>in_queue</code> with its payload, and a hit makes
 the receiver runnable.</p>
 
@@ -1284,7 +1283,7 @@ keys use the pattern <code>:K_allocs</code> and <code>:K_bytes</code>, where
 <code>K</code> is one of <code>list_cons</code>, <code>struct</code>,
 <code>closure</code>, <code>continuation</code>, <code>map</code>,
 <code>bitstring</code>, <code>binview</code>, <code>binref</code>, <code>shared_bin</code>,
-<code>scalar_box</code>, <code>resource</code>, or <code>other</code>. Heap
+<code>resource</code>, or <code>other</code>. Heap
 object bytes are 16-byte aligned request sizes. The <code>closure</code> row
 counts closures a program makes; the <code>continuation</code> row counts the
 frames native code builds for calls that return to a caller, and the

@@ -1,17 +1,42 @@
 use std::rc::Rc;
 
-use fz_runtime::any_value::{ValueKind, map_count, map_values_ptr};
+use fz_runtime::any_value::{AnyValueRef, Stored, ValueKind, map_count, map_keys_ptr};
+use fz_runtime::heap::Schema;
 
 use super::source::{
     META_FROM_OPERATOR_KEY, META_SPAN_KEY, META_SPAN_LENGTH_KEY, META_SPAN_START_KEY, META_SPAN_VERSION_KEY,
 };
 use super::{
-    Horizon, QuotedSourceCursor, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot, parse_quoted_program,
+    Horizon, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot,
+    parse_quoted_program,
 };
 use crate::ast::Var;
 use crate::modules::runtime_library;
 use crate::source::{SourceVersion, Span};
 use crate::telemetry::ConfiguredTelemetry;
+
+/// A heap struct `%module{field: value, ..}` whose fields are `fields`: the
+/// STRUCT-tagged value a macro returns when it forgets to escape a struct.
+pub(super) fn named_struct(heap: &Rc<QuotedSourceHeap>, module: &str, fields: &[(&str, Stored)]) -> Stored {
+    heap.lend_process(|mut process| {
+        let schema = Schema::named_struct(
+            fz_runtime::module_name::ModuleName::from_segments(vec![module.into()]),
+            fields.iter().map(|(name, _)| name.to_string()),
+        );
+        let schema_id = process.heap.register_schema(schema);
+        let ptr = process.heap.alloc_struct(schema_id);
+        for (index, (_, value)) in fields.iter().enumerate() {
+            unsafe {
+                process
+                    .heap
+                    .write_field_slot(ptr, (index * 8) as u32, value.value("a struct field"))
+            };
+        }
+        let value = AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).expect("struct value");
+        (process, Ok::<_, QuotedSourceError>(Stored::of_ref(value)))
+    })
+    .expect("struct allocated")
+}
 
 /// Every atom name and UTF-8 binary payload reachable in a quoted graph, in
 /// traversal order. Tests use this to assert a parse carried specific forms
@@ -24,7 +49,7 @@ pub(super) fn quoted_tokens(root: &QuotedSourceRoot) -> Vec<String> {
 }
 
 fn collect_tokens(cursor: &QuotedSourceCursor, tokens: &mut Vec<String>) {
-    match cursor.root().tag() {
+    match cursor.root().value_kind() {
         ValueKind::ATOM => tokens.push(cursor.atom_name().expect("atom name").to_string()),
         ValueKind::LIST => {
             for item in cursor.list_items().expect("list items") {
@@ -86,37 +111,29 @@ fn meta(_source_name: &str, line: u32) -> QuotedSourceMetadata {
 fn encoded_ast_with_span(start: i64, length: i64, source_version: i64) -> QuotedSourceRoot {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let span = builder
-        .map(&[
-            (builder.atom(META_SPAN_START_KEY), builder.int(start)),
-            (builder.atom(META_SPAN_LENGTH_KEY), builder.int(length)),
-            (builder.atom(META_SPAN_VERSION_KEY), builder.int(source_version)),
-        ])
-        .expect("encoded span map");
-    let meta = builder
-        .keyword_list(&[(builder.atom(META_SPAN_KEY), span)])
-        .expect("encoded metadata");
-    let node = builder
-        .tuple(&[builder.atom("node"), meta, builder.nil()])
-        .expect("encoded AST node");
-    builder.root(node).expect("encoded AST root")
+    let span = builder.map(&[
+        (builder.atom(META_SPAN_START_KEY), builder.int(start)),
+        (builder.atom(META_SPAN_LENGTH_KEY), builder.int(length)),
+        (builder.atom(META_SPAN_VERSION_KEY), builder.int(source_version)),
+    ]);
+    let meta = builder.keyword_list(&[(builder.atom(META_SPAN_KEY), span)]);
+    let node = builder.tuple(&[builder.atom("node"), meta, builder.nil()]);
+    builder.root(node)
 }
 
 fn encoded_token(start: i64, end: i64, source_version: i64) -> QuotedSourceRoot {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let token = builder
-        .tuple(&[
-            builder.atom("ident"),
-            builder.utf8_binary("integer").expect("token payload"),
-            builder.int(start),
-            builder.int(end),
-            builder.bool(false),
-            builder.int(source_version),
-        ])
-        .expect("encoded token");
-    let tokens = builder.list(&[token]).expect("encoded token list");
-    builder.root(tokens).expect("encoded token root")
+    let token = builder.tuple(&[
+        builder.atom("ident"),
+        builder.utf8_binary("integer"),
+        builder.int(start),
+        builder.int(end),
+        builder.bool(false),
+        builder.int(source_version),
+    ]);
+    let tokens = builder.list(&[token]);
+    builder.root(tokens)
 }
 
 #[test]
@@ -147,11 +164,9 @@ fn quoted_span_decoder_rejects_overflow_and_explicit_absence() {
 fn absent_quoted_span_metadata_is_not_malformed() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let meta = builder.list(&[]).expect("empty metadata");
-    let node = builder
-        .tuple(&[builder.atom("node"), meta, builder.nil()])
-        .expect("source-less AST node");
-    let root = builder.root(node).expect("source-less AST root");
+    let meta = builder.list(&[]);
+    let node = builder.tuple(&[builder.atom("node"), meta, builder.nil()]);
+    let root = builder.root(node);
     assert_eq!(
         root.cursor()
             .ast_node(&crate::source::SourceMap::default())
@@ -180,16 +195,14 @@ fn build_simple_def(source_name: &str, line: u32, literal: i64) -> QuotedSourceR
     let var_meta = meta(source_name, line + 2);
     let body_meta = meta(source_name, line + 3);
 
-    let x = builder.variable(&Var::user("x"), &var_meta).expect("x var");
-    let head = builder.call("foo", &head_meta, &[x]).expect("foo head");
-    let body = builder
-        .call("+", &body_meta, &[x, builder.int(literal)])
-        .expect("body expression");
-    let do_kw = builder.keyword("do", body).expect("do keyword");
-    let kw = builder.list(&[do_kw]).expect("keyword list");
-    let def = builder.call("def", &fn_meta, &[head, kw]).expect("def form");
+    let x = builder.variable(&Var::user("x"), &var_meta);
+    let head = builder.call("foo", &head_meta, &[x]);
+    let body = builder.call("+", &body_meta, &[x, builder.int(literal)]);
+    let do_kw = builder.keyword("do", body);
+    let kw = builder.list(&[do_kw]);
+    let def = builder.call("def", &fn_meta, &[head, kw]);
 
-    builder.root(def).expect("quoted source root")
+    builder.root(def)
 }
 
 #[test]
@@ -232,75 +245,42 @@ fn worked_surface_examples_fit_in_one_quoted_source_model() {
     let builder = heap.builder();
     let meta = meta("surface.fz", 5);
 
-    let x = builder.variable(&Var::user("x"), &meta).expect("x var");
-    let inc_head = builder.call("inc", &meta, &[x]).expect("inc head");
-    let inc_body = builder.call("+", &meta, &[x, builder.int(1)]).expect("inc body");
-    let inc_kw = builder
-        .list(&[builder.keyword("do", inc_body).expect("inc do")])
-        .expect("inc kw");
-    let defmacro_inc = builder
-        .call("defmacro", &meta, &[inc_head, inc_kw])
-        .expect("defmacro inc");
+    let x = builder.variable(&Var::user("x"), &meta);
+    let inc_head = builder.call("inc", &meta, &[x]);
+    let inc_body = builder.call("+", &meta, &[x, builder.int(1)]);
+    let inc_kw = builder.list(&[builder.keyword("do", inc_body)]);
+    let defmacro_inc = builder.call("defmacro", &meta, &[inc_head, inc_kw]);
 
-    let helpers_alias = builder.alias(&meta, &["Helpers"]).expect("Helpers alias");
-    let module_body = builder
-        .list(&[builder.call("double", &meta, &[builder.int(1)]).expect("double body")])
-        .expect("module body");
-    let defmodule_helpers = builder
-        .call(
-            "defmodule",
-            &meta,
-            &[
-                helpers_alias,
-                builder
-                    .list(&[builder.keyword("do", module_body).expect("module do")])
-                    .expect("module kw"),
-            ],
-        )
-        .expect("defmodule");
+    let helpers_alias = builder.alias(&meta, &["Helpers"]);
+    let module_body = builder.list(&[builder.call("double", &meta, &[builder.int(1)])]);
+    let defmodule_helpers = builder.call(
+        "defmodule",
+        &meta,
+        &[helpers_alias, builder.list(&[builder.keyword("do", module_body)])],
+    );
 
-    let import_helpers = builder
-        .call(
-            "import",
-            &meta,
-            &[
-                builder.alias(&meta, &["Helpers"]).expect("import alias"),
-                builder
-                    .list(&[builder
-                        .keyword(
-                            "only",
-                            builder
-                                .list(&[builder
-                                    .tuple(&[builder.atom("twice"), builder.int(1)])
-                                    .expect("only entry")])
-                                .expect("only list"),
-                        )
-                        .expect("only keyword")])
-                    .expect("import kw"),
-            ],
-        )
-        .expect("import");
+    let import_helpers = builder.call(
+        "import",
+        &meta,
+        &[
+            builder.alias(&meta, &["Helpers"]),
+            builder.list(&[builder.keyword(
+                "only",
+                builder.list(&[builder.tuple(&[builder.atom("twice"), builder.int(1)])]),
+            )]),
+        ],
+    );
 
-    let test_call = builder
-        .call(
-            "test",
-            &meta,
-            &[
-                builder.atom("name"),
-                builder
-                    .list(&[builder.keyword("do", builder.int(42)).expect("test do")])
-                    .expect("test kw"),
-            ],
-        )
-        .expect("test form");
+    let test_call = builder.call(
+        "test",
+        &meta,
+        &[
+            builder.atom("name"),
+            builder.list(&[builder.keyword("do", builder.int(42))]),
+        ],
+    );
 
-    let root = builder
-        .root(
-            builder
-                .list(&[defmacro_inc, defmodule_helpers, import_helpers, test_call])
-                .expect("surface list"),
-        )
-        .expect("surface root");
+    let root = builder.root(builder.list(&[defmacro_inc, defmodule_helpers, import_helpers, test_call]));
 
     // One quoted-source graph should carry macro defs, module defs, imports,
     // and item-level macro surfaces.
@@ -314,15 +294,9 @@ fn build_bulk_ast_list(last: i64) -> QuotedSourceRoot {
     let mut items = Vec::new();
     for n in 0..64 {
         let value = if n == 63 { last } else { n };
-        items.push(
-            builder
-                .call("dbg", &node_meta, &[builder.int(value)])
-                .expect("bulk dbg call"),
-        );
+        items.push(builder.call("dbg", &node_meta, &[builder.int(value)]));
     }
-    builder
-        .root(builder.list(&items).expect("bulk root list"))
-        .expect("bulk root")
+    builder.root(builder.list(&items))
 }
 
 // Equality with an independently built copy can only hold if the walk visits
@@ -374,18 +348,10 @@ fn build_bitstring_heavy_list(last_payload: &str) -> QuotedSourceRoot {
     let mut items = Vec::new();
     for n in 0..48 {
         let text = if n == 47 { last_payload } else { payload.as_str() };
-        let node = builder
-            .call(
-                "@spec",
-                &node_meta,
-                &[builder.utf8_binary(text).expect("payload binary")],
-            )
-            .expect("bitstring-heavy node");
+        let node = builder.call("@spec", &node_meta, &[builder.utf8_binary(text)]);
         items.push(node);
     }
-    builder
-        .root(builder.list(&items).expect("bitstring-heavy root list"))
-        .expect("bitstring-heavy root")
+    builder.root(builder.list(&items))
 }
 
 #[test]
@@ -412,9 +378,7 @@ fn semantic_walk_ignores_padding_bits_of_a_partial_last_byte() {
     let root = |bytes: &[u8]| {
         let heap = Rc::new(QuotedSourceHeap::new());
         let builder = heap.builder();
-        builder
-            .root(builder.bitstring(bytes, 11).expect("11-bit binary"))
-            .expect("bitstring root")
+        builder.root(builder.bitstring(bytes, 11))
     };
     let clean = root(&[0xff, 0b1010_0000]);
     let padded = root(&[0xff, 0b1011_1111]);
@@ -455,17 +419,15 @@ fn semantic_map_keys_ignore_metadata_that_changes_runtime_order() {
         let builder = heap.builder();
         let entries = ["a", "b"].into_iter().enumerate().map(|(index, name)| {
             let position = if reverse_spans { 1 - index } else { index } as u32;
-            let metadata = builder
-                .meta(&QuotedSourceMetadata {
-                    span: Some(Span::new(version, position, position + 1)),
-                    ..Default::default()
-                })
-                .unwrap();
-            let key = builder.tuple(&[metadata, builder.atom(name)]).unwrap();
+            let metadata = builder.meta(&QuotedSourceMetadata {
+                span: Some(Span::new(version, position, position + 1)),
+                ..Default::default()
+            });
+            let key = builder.tuple(&[metadata, builder.atom(name)]);
             (key, builder.int(index as i64))
         });
-        let map = builder.map(&entries.collect::<Vec<_>>()).unwrap();
-        builder.root(map).unwrap()
+        let map = builder.map(&entries.collect::<Vec<_>>());
+        builder.root(map)
     }
     let left = graph(false);
     let right = graph(true);
@@ -532,25 +494,23 @@ fn a_lent_process_is_returned_to_the_heap() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let result: Result<(), ()> = heap.lend_process(|process| (process, Ok(())));
     assert!(result.is_ok());
-    assert_eq!(heap.builder().int(7).tag(), ValueKind::INT);
+    assert_eq!(heap.builder().int(7).value_kind(), ValueKind::INT);
 }
 
 /// A map lookup answers from the entries up to its match. An entry the heap
-/// holds malformed after the match is not read by that lookup, and is still
-/// reported by a lookup that reaches it and by a full entry read.
+/// holds malformed after the match (an atom key no node interned) is not read
+/// by that lookup, and is reported by a lookup that reaches it.
 #[test]
 fn map_value_reads_entries_only_up_to_the_match() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let payload = builder.utf8_binary("payload").unwrap();
-    let map = builder
-        .map(&[
-            (builder.atom("a"), payload),
-            (builder.atom("b"), payload),
-            (builder.atom("c"), payload),
-        ])
-        .unwrap();
-    let root = builder.root(map).unwrap();
+    let payload = builder.utf8_binary("payload");
+    let map = builder.map(&[
+        (builder.atom("a"), payload),
+        (builder.atom("b"), payload),
+        (builder.atom("c"), payload),
+    ]);
+    let root = builder.root(map);
     let cursor = root.cursor();
     let position = |name: &str| {
         cursor
@@ -562,20 +522,18 @@ fn map_value_reads_entries_only_up_to_the_match() {
     };
     let (first, last) = ("a", "c");
     assert!(position(first) < position(last), "entries are read in map order");
-    let addr = map.map_addr().unwrap();
+    let addr = map.heap_ref().map_addr().unwrap();
     unsafe {
         let count = map_count(addr as *const u8);
-        let values = map_values_ptr(addr as *const u8, count);
-        values.add(position(last)).write(0);
+        let keys = map_keys_ptr(addr as *const u8, count);
+        keys.add(position(last)).write(0xFFFF_FFF0);
     }
 
-    let reads = |read: &dyn Fn()| std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).is_err();
     assert!(cursor.map_value(first).unwrap().is_some());
     assert!(
-        reads(&|| drop(cursor.map_value(last))),
+        cursor.map_value(last).is_err(),
         "a lookup that reaches the entry reads it"
     );
-    assert!(reads(&|| drop(cursor.map_entries())), "a full read reads it");
 }
 
 #[test]
@@ -583,10 +541,8 @@ fn list_and_tuple_iterators_read_the_items_the_vec_accessors_collect() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let numbers = [3, 1, 4, 1, 5].map(|n| builder.int(n));
-    let list = builder.root(builder.list(&numbers).expect("list")).expect("list root");
-    let tuple = builder
-        .root(builder.tuple(&numbers).expect("tuple"))
-        .expect("tuple root");
+    let list = builder.root(builder.list(&numbers));
+    let tuple = builder.root(builder.tuple(&numbers));
     let ints = |items: Vec<QuotedSourceCursor>| -> Vec<i64> {
         items.iter().map(|item| item.int_value().expect("int")).collect()
     };
@@ -611,7 +567,7 @@ fn list_and_tuple_iterators_read_the_items_the_vec_accessors_collect() {
         ints(streamed_tuple),
         ints(tuple.cursor().tuple_items().expect("tuple_items"))
     );
-    assert_eq!(tuple.cursor().tuple_arity().expect("arity"), 5);
+    assert_eq!(tuple.cursor().tuple_arity(), Some(5));
     assert_eq!(
         list.cursor().list_len().expect("list_len"),
         list.cursor().list_items().expect("list_items").len()
@@ -624,7 +580,7 @@ fn list_pair_answers_only_for_two_items_and_call_args_is_empty_for_a_bare_name()
     let builder = heap.builder();
     let items = |count: i64| {
         let numbers = (0..count).map(|n| builder.int(n)).collect::<Vec<_>>();
-        builder.root(builder.list(&numbers).expect("list")).expect("list root")
+        builder.root(builder.list(&numbers))
     };
 
     for count in 0..4 {
@@ -634,7 +590,7 @@ fn list_pair_answers_only_for_two_items_and_call_args_is_empty_for_a_bare_name()
     let (first, second) = items(2).cursor().list_pair().expect("list_pair").expect("two items");
     assert_eq!((first.int_value().unwrap(), second.int_value().unwrap()), (0, 1));
 
-    let bare_name_context = builder.root(builder.int(7)).expect("int root");
+    let bare_name_context = builder.root(builder.int(7));
     assert_eq!(bare_name_context.cursor().call_args().count(), 0);
     assert_eq!(items(3).cursor().call_args().count(), 3);
 }
@@ -643,7 +599,7 @@ fn list_pair_answers_only_for_two_items_and_call_args_is_empty_for_a_bare_name()
 fn list_iterator_reports_a_non_list_once_and_stops() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let not_a_list = builder.root(builder.int(7)).expect("int root");
+    let not_a_list = builder.root(builder.int(7));
 
     let mut items = not_a_list.cursor().list_iter();
 
@@ -663,16 +619,14 @@ fn wide_map_root(count: i64, span: i64, last_value: i64) -> QuotedSourceRoot {
             (builder.atom(&format!("k{index:02}")), builder.int(value))
         })
         .collect();
-    let meta = builder
-        .keyword_list(&[(builder.atom(META_SPAN_KEY), builder.int(span))])
-        .expect("metadata");
+    let meta = builder.keyword_list(&[(builder.atom(META_SPAN_KEY), builder.int(span))]);
     entries.push((builder.atom("meta"), meta));
-    let map = builder.map(&entries).expect("wide map");
+    let map = builder.map(&entries);
     assert!(
-        unsafe { fz_runtime::any_value::map_header_is_trie(map.map_addr().expect("map") as *const u8) },
+        unsafe { fz_runtime::any_value::map_header_is_trie(map.heap_ref().map_addr().expect("map") as *const u8) },
         "the map under test is a trie"
     );
-    builder.root(map).expect("wide map root")
+    builder.root(map)
 }
 
 #[test]
@@ -714,14 +668,12 @@ fn metadata_is_a_keyword_list_in_the_order_the_builder_writes_it() {
     let builder = heap.builder();
     let mut sources = crate::source::SourceMap::new();
     let version = sources.add_code(Some("keyword-meta.fz"), "abc");
-    let meta = builder
-        .meta(&QuotedSourceMetadata {
-            span: Some(Span::new(version, 0, 2)),
-            counter: Some(crate::ast::VarCounter::Integer(3)),
-            ..Default::default()
-        })
-        .unwrap();
-    let root = builder.root(meta).unwrap();
+    let meta = builder.meta(&QuotedSourceMetadata {
+        span: Some(Span::new(version, 0, 2)),
+        counter: Some(crate::ast::VarCounter::Integer(3)),
+        ..Default::default()
+    });
+    let root = builder.root(meta);
     let keys: Vec<String> = root
         .cursor()
         .meta_entries()
@@ -730,9 +682,7 @@ fn metadata_is_a_keyword_list_in_the_order_the_builder_writes_it() {
         .map(|(key, _)| key.atom_name().unwrap().to_string())
         .collect();
     assert_eq!(keys, [META_SPAN_KEY, super::source::META_COUNTER_KEY]);
-    let nothing = builder
-        .root(builder.meta(&QuotedSourceMetadata::default()).unwrap())
-        .unwrap();
+    let nothing = builder.root(builder.meta(&QuotedSourceMetadata::default()));
     assert!(
         nothing.cursor().root().is_empty_list(),
         "no metadata is `[]`, as in Elixir"
@@ -743,12 +693,10 @@ fn metadata_is_a_keyword_list_in_the_order_the_builder_writes_it() {
 fn meta_put_replaces_the_key_and_puts_it_first_as_keyword_put_does() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let meta = builder
-        .keyword_list(&[(builder.atom("a"), builder.int(1)), (builder.atom("b"), builder.int(2))])
-        .unwrap();
-    let meta = builder.root(meta).unwrap();
+    let meta = builder.keyword_list(&[(builder.atom("a"), builder.int(1)), (builder.atom("b"), builder.int(2))]);
+    let meta = builder.root(meta);
     let put = builder.meta_put(&meta.cursor(), "b", builder.int(3)).unwrap();
-    let put = builder.root(put).unwrap();
+    let put = builder.root(put);
     let entries: Vec<(String, i64)> = put
         .cursor()
         .meta_entries()
@@ -765,11 +713,11 @@ fn meta_put_replaces_the_key_and_puts_it_first_as_keyword_put_does() {
 fn metadata_that_is_not_a_keyword_list_is_refused_not_read_as_empty() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let map = builder.map(&[]).unwrap();
-    let not_a_pair = builder.list(&[builder.atom("a")]).unwrap();
+    let map = builder.map(&[]);
+    let not_a_pair = builder.list(&[builder.atom("a")]);
     for meta in [map, not_a_pair] {
-        let node = builder.tuple(&[builder.atom("node"), meta, builder.nil()]).unwrap();
-        let root = builder.root(node).unwrap();
+        let node = builder.tuple(&[builder.atom("node"), meta, builder.nil()]);
+        let root = builder.root(node);
         let error = root
             .cursor()
             .ast_node(&crate::source::SourceMap::default())
@@ -778,7 +726,7 @@ fn metadata_that_is_not_a_keyword_list_is_refused_not_read_as_empty() {
             error.to_string().contains("quoted metadata must be a keyword list"),
             "{error}"
         );
-        assert!(builder.root(meta).unwrap().cursor().var_counter().is_err());
+        assert!(builder.root(meta).cursor().var_counter().is_err());
     }
 }
 
@@ -786,10 +734,10 @@ fn metadata_that_is_not_a_keyword_list_is_refused_not_read_as_empty() {
 fn a_metadata_lookup_reads_entries_up_to_the_one_it_asks_for() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
-    let pair = |key: &str, value: i64| builder.tuple(&[builder.atom(key), builder.int(value)]).unwrap();
+    let pair = |key: &str, value: i64| builder.tuple(&[builder.atom(key), builder.int(value)]);
     let stray = builder.atom("stray");
-    let meta = builder.list(&[pair("a", 1), stray, pair("b", 2)]).unwrap();
-    let meta = builder.root(meta).unwrap();
+    let meta = builder.list(&[pair("a", 1), stray, pair("b", 2)]);
+    let meta = builder.root(meta);
     assert_eq!(
         meta.cursor().meta_value("a").unwrap().unwrap().int_value(),
         Ok(1),
@@ -812,16 +760,12 @@ fn two_nodes_that_differ_only_in_span_are_equal_and_in_another_entry_are_not() {
     let mut sources = crate::source::SourceMap::new();
     let version = sources.add_code(Some("keyword-meta-eq.fz"), "abcdef");
     let node = |start: u32, counter: i64| {
-        let meta = builder
-            .meta(&QuotedSourceMetadata {
-                span: Some(Span::new(version, start, start + 1)),
-                counter: Some(crate::ast::VarCounter::Integer(counter)),
-                ..Default::default()
-            })
-            .unwrap();
-        builder
-            .root(builder.tuple(&[builder.atom("x"), meta, builder.nil()]).unwrap())
-            .unwrap()
+        let meta = builder.meta(&QuotedSourceMetadata {
+            span: Some(Span::new(version, start, start + 1)),
+            counter: Some(crate::ast::VarCounter::Integer(counter)),
+            ..Default::default()
+        });
+        builder.root(builder.tuple(&[builder.atom("x"), meta, builder.nil()]))
     };
     assert!(
         node(0, 1).semantically_eq(&node(4, 1), Horizon::Full),
@@ -838,8 +782,8 @@ fn two_nodes_that_differ_only_in_span_are_equal_and_in_another_entry_are_not() {
 fn import_meta(entries: &[(&str, bool)]) -> QuotedSourceCursor {
     let root = parse_src("imports.fz", "1\n");
     let builder = root.builder();
-    let pair = |arity: i64, module: &str| builder.tuple(&[builder.int(arity), builder.atom(module)]).unwrap();
-    let imports = builder.list(&[pair(1, "Kernel"), pair(2, "String")]).unwrap();
+    let pair = |arity: i64, module: &str| builder.tuple(&[builder.int(arity), builder.atom(module)]);
+    let imports = builder.list(&[pair(1, "Kernel"), pair(2, "String")]);
     let mut meta = Vec::new();
     for &(key, present) in entries {
         if present {
@@ -848,10 +792,10 @@ fn import_meta(entries: &[(&str, bool)]) -> QuotedSourceCursor {
             } else {
                 builder.atom("Main")
             };
-            meta.push(builder.tuple(&[builder.atom(key), value]).unwrap());
+            meta.push(builder.tuple(&[builder.atom(key), value]));
         }
     }
-    root.interned_list_subroot(&meta).unwrap().cursor()
+    root.interned_list_subroot(&meta).cursor()
 }
 
 #[test]
@@ -870,4 +814,125 @@ fn a_call_is_imported_from_the_module_listing_its_arity_when_context_is_present(
 fn imports_without_a_context_name_no_import() {
     assert_eq!(import_meta(&[("imports", true)]).imported_from(1).unwrap(), None);
     assert_eq!(import_meta(&[("context", true)]).imported_from(1).unwrap(), None);
+}
+
+#[test]
+fn a_struct_is_not_a_tuple_to_the_cursor_though_both_carry_the_struct_tag() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let two_fields = named_struct(&heap, "S", &[("a", builder.int(1)), ("b", builder.int(2))]);
+    let tuple = builder.tuple(&[builder.int(1), builder.int(2)]);
+    let list = builder.list(&[builder.int(1)]);
+
+    assert_eq!(
+        two_fields.value_kind(),
+        tuple.value_kind(),
+        "the two share one heap kind"
+    );
+    assert_eq!(heap.cursor(tuple).tuple_arity(), Some(2));
+    assert_eq!(heap.cursor(two_fields).tuple_arity(), None);
+    assert_eq!(
+        heap.cursor(list).tuple_arity(),
+        None,
+        "a value that is no heap struct is no tuple"
+    );
+    assert_eq!(heap.cursor(builder.int(1)).tuple_arity(), None, "a number is no tuple");
+    assert!(heap.cursor(two_fields).tuple_items().is_err());
+}
+
+/// Bytes the quoted-source heap has written so far.
+fn heap_bytes(heap: &Rc<QuotedSourceHeap>) -> usize {
+    heap.lend_process::<_, ()>(|process| {
+        let bytes = process.heap.bytes_used();
+        (process, Ok(bytes))
+    })
+    .expect("the heap's process is not lent")
+}
+
+/// A number is its word and its kind: building one writes nothing to the
+/// quoted-source heap.
+#[test]
+fn building_a_number_writes_nothing_to_the_source_heap() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let before = heap_bytes(&heap);
+    let numbers = [builder.int(7), builder.int(-1), builder.float(2.5), builder.float(-0.0)];
+    let atoms = [builder.atom("a"), builder.bool(true), builder.nil()];
+    assert_eq!(heap_bytes(&heap), before, "{numbers:?} {atoms:?} are built in place");
+}
+
+/// A list, a tuple and a map of numbers hold the numbers in their own cells and
+/// slots; reading them back gives the same numbers and writes nothing.
+#[test]
+fn numbers_in_a_list_a_tuple_and_a_map_read_back_as_the_numbers_they_are() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let list = builder.list(&[builder.int(1), builder.float(2.5)]);
+    let tuple = builder.tuple(&[builder.float(-3.5), builder.int(4)]);
+    let map = builder.map(&[(builder.atom("k"), builder.float(0.25))]);
+
+    let before = heap_bytes(&heap);
+    let items = heap.cursor(list).list_items().unwrap();
+    assert_eq!(items[0].int_value().unwrap(), 1);
+    assert_eq!(items[1].float_value().unwrap(), 2.5);
+    let fields = heap.cursor(tuple).tuple_items().unwrap();
+    assert_eq!(fields[0].float_value().unwrap(), -3.5);
+    assert_eq!(fields[1].int_value().unwrap(), 4);
+    assert_eq!(
+        heap.cursor(map).map_value("k").unwrap().unwrap().float_value().unwrap(),
+        0.25
+    );
+    assert_eq!(heap_bytes(&heap), before, "reading a number places no box");
+}
+
+/// A list of numbers built twice is one list: the interning key is each
+/// element's word and kind, and two equal numbers have the same pair, so the
+/// second build finds the first.
+#[test]
+fn a_list_of_equal_numbers_is_interned_once() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let first = builder.interned_list(&[builder.int(1), builder.float(2.5)]);
+    let again = builder.interned_list(&[builder.int(1), builder.float(2.5)]);
+    let other = builder.interned_list(&[builder.int(1), builder.float(2.75)]);
+    assert_eq!(first, again);
+    assert_ne!(first, other);
+}
+
+/// An integer and a float of the same bits are different roots: the kind is
+/// part of the identity, so a root never reads as the other kind's number.
+#[test]
+fn equal_words_of_different_kinds_are_different_roots() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let int = builder.root(builder.int(0));
+    let float = builder.root(builder.float(0.0));
+    assert_ne!(int, float);
+}
+
+/// Two roots of the same number on one heap are equal and hash alike, because a
+/// bare number carries no span or metadata for them to differ in.
+#[test]
+fn two_roots_of_the_same_number_are_one_key() {
+    use crate::fast_hash::RandomState;
+    use std::hash::BuildHasher;
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let a = builder.root(builder.float(1.5));
+    let b = builder.root(builder.float(1.5));
+    assert_eq!(a, b);
+    let state = RandomState::default();
+    assert_eq!(state.hash_one(&a), state.hash_one(&b));
+}
+
+/// Equal numbers on different heaps are different keys: the heap is part of the
+/// key, so a memo entry never answers for another heap's root.
+#[test]
+fn the_same_number_on_two_heaps_is_two_keys() {
+    let a = Rc::new(QuotedSourceHeap::new());
+    let b = Rc::new(QuotedSourceHeap::new());
+    let root_a = a.builder().root(a.builder().int(5));
+    let root_b = b.builder().root(b.builder().int(5));
+    assert_ne!(root_a, root_b);
+    assert!(root_a.semantically_eq(&root_b, Horizon::Full));
 }

@@ -1017,7 +1017,7 @@ fn claims_over_paths(verdicts: &[bool]) -> usize {
                 diagnostic: violation(),
             });
         }
-        Ok(None)
+        Ok(PathResult::NO_PATH)
     })
     .expect("a claim does not stop the walk");
     walk.claims.selected.len()
@@ -1054,7 +1054,7 @@ fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_
     let verdict = analyze_paths(&mut world, &mut walk, paths, |_, _, _| {
         seen += 1;
         if seen == 1 {
-            Ok(None)
+            Ok(PathResult::NO_PATH)
         } else {
             Err(WalkStop::failed(violation()))
         }
@@ -1374,7 +1374,7 @@ fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
 /// clause for everything else. `raises_otherwise/2` raises there;
 /// `answers_otherwise/2` answers a binary.
 const FORWARDING_READERS: &str = r#"
-extern "C" defp read_field(any, integer) :: any, reads: :field
+extern "C" defp read_field(stored_value, integer) :: stored_value, reads: :field
 
 @spec pair() :: {integer, binary}
 def pair(), do: {1, "a"}
@@ -1662,4 +1662,208 @@ fn waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks() {
         next_reads <= first_reads,
         "once callbacks share an input row, the next missing body should cost no extra reads: {reads:?}"
     );
+}
+
+/// What one `fz.compiler2.semantic.walk` event says about the walk's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WalkAnswer {
+    function_id: u64,
+    kind: String,
+    why: String,
+    withheld: bool,
+}
+
+/// A drive of one program: where it ended and every walk answer it published,
+/// in order, read from the production telemetry event.
+struct WalkRun {
+    world: World,
+    resolved: bool,
+    answers: Vec<WalkAnswer>,
+}
+
+fn run_walk(source: &str) -> WalkRun {
+    let tel = ConfiguredTelemetry::new();
+    let capture = crate::telemetry::Capture::new();
+    capture.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
+    let mut world = World::new();
+    world.submit_code(Some("walk_answers.fz".to_string()), source.to_string());
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let resolved = matches!(ExecutionContext::new(&mut world, &tel).drive(), DriveOutcome::Resolved);
+    let text = |event: &crate::telemetry::capture::OwnedEvent, key: &str| match event.metadata.get(key) {
+        Some(crate::telemetry::Value::Str(text)) => text.to_string(),
+        other => panic!("walk event carries a string {key}, not {other:?}"),
+    };
+    let answers = capture
+        .events()
+        .iter()
+        .map(|event| WalkAnswer {
+            function_id: match event.metadata.get("function_id") {
+                Some(crate::telemetry::Value::U64(id)) => *id,
+                other => panic!("walk event carries a function_id, not {other:?}"),
+            },
+            kind: text(event, "return_kind"),
+            why: text(event, "return_why"),
+            withheld: matches!(
+                event.metadata.get("return_withheld"),
+                Some(crate::telemetry::Value::Bool(true))
+            ),
+        })
+        .collect();
+    WalkRun {
+        world,
+        resolved,
+        answers,
+    }
+}
+
+/// A program that settles, and the answers its walks published.
+fn walk_answers(source: &str) -> (World, Vec<WalkAnswer>) {
+    let run = run_walk(source);
+    assert!(run.resolved, "the program settles");
+    (run.world, run.answers)
+}
+
+/// The answer the walk concluded with for `function`: its last event.
+fn last_answer(answers: &[WalkAnswer], function: FunctionId) -> &WalkAnswer {
+    answers
+        .iter()
+        .rev()
+        .find(|answer| answer.function_id == u64::from(function.as_u32()))
+        .unwrap_or_else(|| panic!("the walk of {function:?} publishes an answer"))
+}
+
+/// A body that returns a value answers `value`, with no reason attached.
+#[test]
+fn a_function_that_returns_a_value_publishes_value() {
+    let (mut world, answers) = walk_answers("def one(), do: 1\ndef main(), do: one()\n");
+    let one = world.reference_function(ModuleId::GLOBAL, "one", 0);
+
+    let answer = last_answer(&answers, one);
+    assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("value", ""));
+    assert!(!answer.withheld, "a settled walk publishes its return");
+}
+
+/// `spin/1` only calls itself, so nothing ever returns from it; `g/1` calls it
+/// first and so can never reach `h/0`. The walk of `g/1` says why it has no
+/// value: the callee it called concluded without one.
+#[test]
+fn a_function_whose_only_call_never_returns_publishes_never_returns_with_the_callees_reason() {
+    let (mut world, answers) = walk_answers(
+        "def spin(x), do: spin(x)\ndef h(), do: :reached\ndef g(x) do\n  spin(x)\n  h()\nend\ndef main(), do: g(0)\n",
+    );
+    let g = world.reference_function(ModuleId::GLOBAL, "g", 1);
+
+    let answer = last_answer(&answers, g);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("never_returns", "callee_never_returns"),
+        "a call that never returns ends the path that made it, and says so"
+    );
+}
+
+/// A function that calls itself reads its own return while it is still
+/// climbing, and has no value to read: the walk says it is unknown, not that it
+/// never returns, because the climb has not concluded.
+#[test]
+fn a_function_that_reads_its_own_unanswered_return_publishes_unknown_partner_read() {
+    let (mut world, answers) = walk_answers("def spin(x), do: spin(x)\ndef main(), do: spin(0)\n");
+    let spin = world.reference_function(ModuleId::GLOBAL, "spin", 1);
+
+    let answer = last_answer(&answers, spin);
+    assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("unknown", "partner_read"));
+}
+
+/// An extern has no body to walk; only its declared contract can answer for
+/// it. A call whose arguments the contract refuses (a float in a variadic
+/// position) gives the contract no row to apply to, so nothing witnesses the
+/// extern's return.
+#[test]
+fn an_extern_whose_contract_applies_to_no_row_publishes_unknown_extern_without_contract() {
+    let run = run_walk(
+        "extern \"C\" defp libc::printf(c_string, ...) :: c_int\ndef main() do libc::printf(\"%f\", 1.5) end\n",
+    );
+
+    assert!(!run.resolved, "the refused call leaves the program unsettled");
+    assert_eq!(
+        run.answers
+            .iter()
+            .filter(|answer| answer.kind == "unknown" && answer.why == "extern_without_contract")
+            .count(),
+        1,
+        "the extern's one activation answers unknown for want of a contract row: {:#?}",
+        run.answers
+    );
+}
+
+fn ty_union(world: &mut World, a: Ty, b: Ty) -> Ty {
+    world.types_mut().union(a, b)
+}
+
+/// A value is the only answer a join keeps: it unions with another value and
+/// outlasts every answer that has none.
+#[test]
+fn joining_path_results_keeps_values_and_unions_them() {
+    let mut world = World::new();
+    let a = world.types_mut().atom_lit("a");
+    let b = world.types_mut().atom_lit("b");
+    let union = ty_union(&mut world, a, b);
+    let valueless = [
+        PathResult::Awaited,
+        PathResult::Unknown(UnknownWhy::PartnerRead),
+        PathResult::NO_PATH,
+    ];
+
+    assert_eq!(
+        join_path_results(&mut world, PathResult::Value(a), PathResult::Value(b)),
+        PathResult::Value(union),
+        "two values join by union"
+    );
+    assert_eq!(
+        join_path_results(&mut world, PathResult::Value(a), PathResult::Value(a)),
+        PathResult::Value(a),
+        "a value joined with itself is itself"
+    );
+    for other in valueless {
+        assert_eq!(
+            join_path_results(&mut world, PathResult::Value(a), other),
+            PathResult::Value(a),
+            "{other:?} contributes no value"
+        );
+        assert_eq!(
+            join_path_results(&mut world, other, PathResult::Value(a)),
+            PathResult::Value(a),
+            "{other:?} contributes no value, whichever side it is on"
+        );
+    }
+}
+
+/// With no value on either side the join keeps the reason that leaves the most
+/// open: a wait that will wake the run beats an unknown that may still answer,
+/// which beats a path that provably does not return. Within one kind the
+/// later-declared reason wins. The join is symmetric.
+#[test]
+fn joining_path_results_without_a_value_keeps_the_most_open_reason() {
+    let mut world = World::new();
+    let ordered = [
+        PathResult::NeverReturns(NoReturnWhy::NoPath),
+        PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        PathResult::Unknown(UnknownWhy::ClauseInputShort),
+        PathResult::Unknown(UnknownWhy::ExternWithoutContract),
+        PathResult::Awaited,
+    ];
+
+    for (weaker_at, weaker) in ordered.iter().enumerate() {
+        for stronger in &ordered[weaker_at..] {
+            assert_eq!(
+                join_path_results(&mut world, *weaker, *stronger),
+                *stronger,
+                "{stronger:?} outranks {weaker:?}"
+            );
+            assert_eq!(
+                join_path_results(&mut world, *stronger, *weaker),
+                *stronger,
+                "{stronger:?} outranks {weaker:?}, whichever side it is on"
+            );
+        }
+    }
 }

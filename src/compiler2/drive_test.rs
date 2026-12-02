@@ -7,7 +7,7 @@ use super::drive_harness::{
     latest_entry_dispatch, latest_guard_dispatch, lowered_body, metadata_str, module_function_id, module_id,
     module_indexed_ids, module_name, named_module_id, presence, try_module_function_id,
 };
-use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootSubmission, RunFailure};
+use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootId, RootSubmission, RunFailure};
 use crate::compiler2::artifact::{BackendCallableReturn, BackendEntry, BackendReturnFlow, BackendTail, CallEdge};
 use crate::compiler2::artifact::{NativeBodyOrigin, NativeCallableBoundaryId, NativeEntryAbi, NativeProgram};
 use crate::compiler2::body::OutcomeEdge;
@@ -35,6 +35,7 @@ use crate::telemetry::sink::NullTelemetry;
 use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
 use fz_engine::DriveOutcome;
 use fz_engine::FactUse;
+use fz_runtime::any_value::ValueKind;
 use fz_runtime::counting::Counting;
 use fz_runtime::failure::RaiseKind;
 use std::cell::{Cell, RefCell};
@@ -5449,6 +5450,48 @@ fn compiler2_root_source_publication_is_once_per_code_fact() {
     );
 }
 
+/// A macro that returns a bare number answers with the number's word and kind:
+/// the run places nothing on the quoted-source heap for it, neither for the
+/// integer nor for the float.
+#[test]
+fn a_macro_returning_a_bare_number_places_no_box_on_the_source_heap() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+
+    let mut compiler = Compiler2::new(tel);
+    let source_owner = compiler.submit_code(CodeSubmission {
+        name: Some("macro_numbers.fz".to_string()),
+        text: "defmacro five(), do: 5\n\ndefmacro half(), do: 0.5\n".to_string(),
+    });
+    assert!(compiler.demand(Job::ScopeCode(source_owner)));
+    assert_resolved(compiler.drive(), "scoping should publish the macro source");
+
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let caller = builder.map(&[]);
+    let carrier_root = builder.list(&[caller]);
+    let carrier = builder.root(carrier_root);
+
+    for (name, expected_kind) in [("five", ValueKind::INT), ("half", ValueKind::FLOAT)] {
+        let macro_id = function_id(&functions, name, 0);
+        let before = heap.lend_process::<_, ()>(|p| {
+            let bytes = p.heap.bytes_used();
+            (p, Ok(bytes))
+        });
+        let answer = compiler
+            .run_macro_on_source(macro_id, &carrier, caller, &[])
+            .expect("macro should run over the source heap")
+            .root;
+        let after = heap.lend_process::<_, ()>(|p| {
+            let bytes = p.heap.bytes_used();
+            (p, Ok(bytes))
+        });
+        assert_eq!(answer.root().value_kind(), expected_kind, "{name} answers its number");
+        assert_eq!(before, after, "{name} answers without placing a box on the source heap");
+    }
+}
+
 #[test]
 fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
     let tel = ConfiguredTelemetry::new();
@@ -5471,9 +5514,9 @@ fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let arg = builder.int(41);
-    let caller = builder.map(&[]).expect("caller env map");
-    let carrier_root = builder.list(&[caller, arg]).expect("carrier source root");
-    let carrier = builder.root(carrier_root).expect("carrier source");
+    let caller = builder.map(&[]);
+    let carrier_root = builder.list(&[caller, arg]);
+    let carrier = builder.root(carrier_root);
 
     let expanded = compiler
         .run_macro_on_source(inc, &carrier, caller, &[arg])
@@ -5523,20 +5566,14 @@ fn compiler2_macro_executable_runs_quote_unquote_on_the_source_heap() {
     );
 
     let forward_define = function_id(&functions, "forward_define", 1);
-    let forwarded_source = builder
-        .call(
-            "def",
-            &QuotedSourceMetadata::default(),
-            &[
-                builder
-                    .call("answer", &QuotedSourceMetadata::default(), &[])
-                    .expect("head"),
-                builder
-                    .list(&[builder.keyword("do", builder.int(42)).expect("do keyword")])
-                    .expect("kw list"),
-            ],
-        )
-        .expect("forwarded function source");
+    let forwarded_source = builder.call(
+        "def",
+        &QuotedSourceMetadata::default(),
+        &[
+            builder.call("answer", &QuotedSourceMetadata::default(), &[]),
+            builder.list(&[builder.keyword("do", builder.int(42))]),
+        ],
+    );
     let forwarded = compiler
         .run_macro_on_source(forward_define, &carrier, caller, &[forwarded_source])
         .expect("macro should return a quoted compiler-service call")
@@ -5587,10 +5624,9 @@ def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
     let long_doc_source = parse_quoted_program(&source_map.borrow(), long_doc_version, compiler.telemetry())
         .expect("long-doc quoted parse");
     let long_doc_items = long_doc_source.cursor().list_items().expect("long-doc items");
-    let long_doc_group = long_doc_source
-        .interned_list_subroot(&long_doc_items.iter().map(|item| item.root()).collect::<Vec<_>>())
-        .expect("long-doc grouped function root");
-    let long_doc_caller = long_doc_group.builder().map(&[]).expect("long-doc caller env map");
+    let long_doc_group =
+        long_doc_source.interned_list_subroot(&long_doc_items.iter().map(|item| item.root()).collect::<Vec<_>>());
+    let long_doc_caller = long_doc_group.builder().map(&[]);
     let forwarded_long_doc = compiler
         .run_macro_on_source(
             forward_define,
@@ -5635,7 +5671,7 @@ end
         parse_quoted_program(&source_map.borrow(), module_version, compiler.telemetry()).expect("module quoted parse");
     let module_items = module_source.cursor().list_items().expect("module items");
     assert_eq!(module_items.len(), 1, "test module should have one top-level form");
-    let module_caller = module_source.builder().map(&[]).expect("module caller env map");
+    let module_caller = module_source.builder().map(&[]);
     let forwarded_module = compiler
         .run_macro_on_source(forward_define, &module_source, module_caller, &[module_items[0].root()])
         .expect("macro should forward a whole module source node")
@@ -5651,9 +5687,7 @@ end
         module_items[0].root(),
         "unquote(source) should preserve whole defmodule source nodes by identity too",
     );
-    let forwarded_module_root = module_source
-        .interned_list_subroot(&[forwarded_module_args[0].root()])
-        .expect("wrap forwarded module form as a top-level source list");
+    let forwarded_module_root = module_source.interned_list_subroot(&[forwarded_module_args[0].root()]);
     let forwarded_module_surface =
         crate::compiler2::quoted_surface::read_scope_surface(&forwarded_module_root, &source_map.borrow())
             .expect("forwarded whole-module source should still read as scope surface");
@@ -5663,10 +5697,7 @@ end
         .expect("forwarded module surface should contain one form")
     {
         crate::compiler2::quoted_surface::ScopeForm::MacroCall(macro_call) => {
-            let compiler_fragment_root = macro_call
-                .source
-                .interned_list_subroot(&[macro_call.source.root()])
-                .expect("wrap forwarded compiler fragment as a grouped source list");
+            let compiler_fragment_root = macro_call.source.interned_list_subroot(&[macro_call.source.root()]);
             let compiler_fragment = crate::compiler2::quoted_surface::read_compiler_fragment_surface(
                 &compiler_fragment_root,
                 &source_map.borrow(),
@@ -9108,7 +9139,7 @@ const QSORT_SOURCE: &str = "defmodule Q do\n\
 fn compiler2_native_partition_step_reads_its_cells_without_a_runtime_call() {
     let clif = lowered_clif_of(QSORT_SOURCE, "partition");
     let declared = declared_functions(&clif);
-    for runtime in ["fz_list_head_ref", "fz_list_tail_ref"] {
+    for runtime in ["fz_list_head", "fz_list_tail"] {
         assert!(!declared.contains(&runtime), "{runtime} is not called:\n{clif}");
     }
     let terminator = format!("= {}", fz_runtime::any_value::LIST_LINK_TERMINATOR_MASK as i64);
@@ -9224,7 +9255,7 @@ fn compiler2_native_tail_of_a_proper_list_handed_to_a_copied_callee_needs_no_ter
         "a proper list's link carries no terminator flag to test:\n{clif}"
     );
     assert!(
-        !declared_functions(&clif).contains(&"fz_list_tail_ref"),
+        !declared_functions(&clif).contains(&"fz_list_tail"),
         "no call reads the tail:\n{clif}"
     );
 }
@@ -9247,7 +9278,7 @@ fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a
         "a head that may be an atom keeps the runtime compare:\n{clif}"
     );
     assert!(
-        !declared.contains(&"fz_list_head_ref"),
+        !declared.contains(&"fz_list_head"),
         "the head is read from the cell, not from the runtime:\n{clif}"
     );
     let entered_by = condition_guarding_call(&clif, "fz_value_cmp_cold");
@@ -9264,7 +9295,8 @@ fn compiler2_native_compare_of_an_unproven_head_reaches_the_runtime_only_after_a
 
 /// A declared extern that reads a field of its tuple and answers
 /// `stored_value`: the read's type is the tuple's field type.
-const STORED_FIELD_EXTERN: &str = "extern \"C\" defp _test_stored_field(any, integer) :: stored_value, reads: :field\n";
+const STORED_FIELD_EXTERN: &str =
+    "extern \"C\" defp _test_stored_field(stored_value, integer) :: stored_value, reads: :field\n";
 
 /// The values `function`'s call answers, and the line of the call.
 fn results_of_call_to<'a>(clif: &'a str, function: &str) -> (Vec<&'a str>, &'a str) {
@@ -9301,6 +9333,134 @@ fn compiler2_native_stored_value_result_read_as_an_integer_is_its_word() {
         !declared_functions(&clif).iter().any(|name| name.contains("unbox")),
         "no unbox of {word}:\n{clif}"
     );
+}
+
+/// Read at a type the plan proves to be a list, the word a declared extern
+/// answers as `stored_value` is the list's ref once its list tag is set. The
+/// pair is not carried to the use, so the runtime is not asked to turn it into
+/// a ref.
+#[test]
+fn compiler2_native_stored_value_result_read_as_a_list_is_its_ref_word() {
+    let source =
+        format!("{STORED_FIELD_EXTERN}def main(), do: IO.inspect(length(_test_stored_field({{[1, 2], [3]}}, 0)))\n");
+    let clif = lowered_clif_of(&source, "main");
+    let declared = declared_functions(&clif);
+    assert!(declared.contains(&"fz_list_length"), "the list is measured:\n{clif}");
+    assert!(
+        !declared.contains(&"fz_refuse_number_ref"),
+        "the stored pair is not sent to the runtime to be made a ref:\n{clif}"
+    );
+}
+
+/// Read at a type the plan proves to be a float, the integer word a declared
+/// extern answers as `stored_value` is reinterpreted as a float exactly once.
+#[test]
+fn compiler2_native_stored_value_result_read_as_a_float_is_bitcast_once() {
+    let source = format!("{STORED_FIELD_EXTERN}def main(), do: _test_stored_field({{1.5, 2.5}}, 0) + 1.0\n");
+    let clif = lowered_clif_of(&source, "main");
+    let (results, _) = results_of_call_to(&clif, "_test_stored_field");
+    let word = results[0];
+    let bitcasts = clif
+        .lines()
+        .filter(|line| line.contains(" = bitcast.f64 ") && line.trim_end().ends_with(word))
+        .count();
+    assert_eq!(bitcasts, 1, "the word {word} is bitcast once:\n{clif}");
+}
+
+/// What `source` dbg-prints when run through `run`.
+fn dbg_of_run(source: &str, run: impl FnOnce(&mut Compiler2<ConfiguredTelemetry>, RootId)) -> String {
+    let dbg = DbgCapture::new();
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.set_output(dbg.sink());
+    compiler.submit_code(CodeSubmission {
+        name: Some("dbg_of_run.fz".to_string()),
+        text: source.to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    run(&mut compiler, root);
+    dbg.lines().join("\n")
+}
+
+/// A guard that calls a runtime extern declared `:: stored_value`, with every
+/// way a guard consumes the answer: compared with `==` and `<`, asked its type,
+/// and combined with `and`, `or` and `not`. The lists hold an integer, a float
+/// and an atom built at run time, so the head's kind is unknown to the guard.
+const GUARD_STORED_RESULT_SOURCE: &str = "extern \"C\" defp fz_list_head(list) :: stored_value\n\
+     defmodule P do\n\
+     \x20 def classify(l) when fz_list_head(l) == 7, do: :seven\n\
+     \x20 def classify(l) when is_float(fz_list_head(l)) and fz_list_head(l) < 2.0, do: :small_float\n\
+     \x20 def classify(l) when not is_integer(fz_list_head(l)) or fz_list_head(l) > 100, do: :other_kind\n\
+     \x20 def classify(_l), do: :integer\n\
+     end\n\
+     def main() do\n\
+     \x20 n = length(System.argv()) + 7\n\
+     \x20 a = P.classify([n])\n\
+     \x20 b = P.classify([n * 0.1])\n\
+     \x20 c = P.classify([if(n > 0, do: :atom, else: :never)])\n\
+     \x20 d = P.classify([n + 1])\n\
+     \x20 e = P.classify([n + 1000])\n\
+     \x20 dbg({a, b, c, d, e})\n\
+     end\n";
+
+/// A guard calling an extern that answers `stored_value` carries the answer as
+/// a word and a kind: natively, comparing it, asking its type and combining the
+/// results answer as Elixir does.
+#[test]
+fn compiler2_native_a_guard_carries_a_stored_value_result() {
+    let counts = dbg_of_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}");
+}
+
+/// The interpreter's guard evaluator reads the same extern's answer as a word
+/// and a kind.
+#[test]
+fn compiler2_interp_a_guard_carries_a_stored_value_result() {
+    let counts = dbg_of_run(GUARD_STORED_RESULT_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(counts, "{:seven, :small_float, :other_kind, :integer, :other_kind}");
+}
+
+/// A quote that unquotes an integer and a float computed at run time, bare and
+/// inside a call.
+const UNQUOTE_NUMBERS_SOURCE: &str = "def splice(value), do: quote(do: unquote(value))\n\
+     def in_call(value), do: quote(do: foo(unquote(value)))\n\
+     def main() do\n\
+     \x20 n = length(System.argv()) + 1\n\
+     \x20 integer = n * 3\n\
+     \x20 float = n * 2.5\n\
+     \x20 a = splice(integer)\n\
+     \x20 b = splice(float)\n\
+     \x20 c = in_call(integer)\n\
+     \x20 d = in_call(float)\n\
+     \x20 dbg({a, b, c, d})\n\
+     end\n";
+
+/// `unquote` of a number checks it as a word and kind: natively, an integer and
+/// a float are spliced into quoted code.
+#[test]
+fn compiler2_native_unquoting_a_number_splices_it() {
+    let counts = dbg_of_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}");
+}
+
+/// The interpreter hands the unquote check the same word and kind, so an
+/// integer and a float are spliced into quoted code.
+#[test]
+fn compiler2_interp_unquoting_a_number_splices_it() {
+    let counts = dbg_of_run(UNQUOTE_NUMBERS_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}");
 }
 
 /// Read at `any`, the same two results stay a word and a kind, and nothing
@@ -9366,7 +9526,7 @@ fn compiler2_native_partition_step_over_proven_integers_calls_no_runtime_functio
     let clif = lowered_clif_of(source, "partition");
     let declared = declared_functions(&clif);
     for runtime in [
-        "fz_list_head_ref",
+        "fz_list_head",
         "fz_value_cmp_raw_const",
         "fz_value_cmp_ref",
         "fz_value_cmp_cold",
@@ -9438,9 +9598,49 @@ fn compiler2_native_tail_of_a_list_that_may_be_improper_tests_the_terminator_fla
             .any(|line| line.contains(" = band") && line.ends_with(&flag)),
         "the link's terminator flag is tested inline:\n{clif}"
     );
+    let (results, _) = results_of_call_to(&clif, "fz_list_tail");
+    assert_eq!(
+        results.len(),
+        2,
+        "the improper tail is read by the runtime as a word and a kind:\n{clif}"
+    );
+}
+
+/// The runtime's tail read answers a word and a kind, as a stored value does,
+/// so a number a list ends in is never named by a slot. A tail that may be a
+/// list or a number is the pair itself: the inline path of a link that is not
+/// terminated supplies the next cell's address with the list kind, the runtime
+/// supplies the value the list ends in, and both reach one join.
+#[test]
+fn compiler2_native_tail_that_may_end_a_list_in_a_number_flows_as_a_word_and_a_kind() {
+    let source = "defmodule P do\n\
+         \x20 def rest([_ | t]), do: t\n\
+         end\n\
+         def main() do\n\
+         \x20 list = if String.to_atom(\"a\") == :a, do: [1 | 2], else: [1, 2]\n\
+         \x20 IO.inspect(P.rest(list))\n\
+         end\n";
+    let clif = lowered_clif_of(source, "main");
+    let (results, _) = results_of_call_to(&clif, "fz_list_tail");
+    assert_eq!(results.len(), 2, "the call answers a word and a kind:\n{clif}");
+    let supplied_by_call = format!("({}, {})", results[0], results[1]);
+    let join = clif
+        .lines()
+        .find(|line| line.trim_start().starts_with("jump ") && line.contains(&supplied_by_call))
+        .and_then(|line| line.trim_start().strip_prefix("jump ")?.split('(').next())
+        .unwrap_or_else(|| panic!("the call's two results go to a join:\n{clif}"));
+    let inline_kind = clif
+        .lines()
+        .filter(|line| line.trim_start().starts_with(&format!("jump {join}(")) && !line.contains(&supplied_by_call))
+        .find_map(|line| line.split(", ").nth(1)?.split(')').next())
+        .unwrap_or_else(|| panic!("the inline path also supplies a word and a kind to {join}:\n{clif}"));
+    let list_kind = format!(
+        "{inline_kind} = iconst.i64 {}",
+        fz_runtime::any_value::ValueKind::LIST.tag()
+    );
     assert!(
-        declared_functions(&clif).contains(&"fz_list_tail_ref"),
-        "the improper tail is read by the runtime:\n{clif}"
+        clif.lines().any(|line| line.trim() == list_kind),
+        "the inline tail is under the list kind ({list_kind}):\n{clif}"
     );
 }
 
@@ -19958,6 +20158,46 @@ fn compiler2_arithmetic_edges_raise_through_declared_externs_at_interp_and_force
         compiled.run(forced_c.telemetry(), program.entry),
         42,
         "the forced native C calls must raise at the same edges as interpreter calls",
+    );
+}
+
+/// Intent: a tuple field read answers the number the tuple holds, an integer
+/// or a float, whether `Kernel.elem/2` or `:erlang.element/2` reads it, on the
+/// interpreter and on native code alike: `1 + round(1.5 * 2)` is 4 only if
+/// each read hands its caller the field's own word and kind.
+#[test]
+fn compiler2_tuple_field_reads_answer_integers_and_floats_at_interp_and_native() {
+    let source = concat!(
+        "def main() do\n",
+        "  n = String.length(\"a\")\n",
+        "  elem({n, :a}, 0) + round(:erlang.element(1, {n * 1.5, :a}) * 2)\n",
+        "end\n",
+    );
+
+    let mut interp = Compiler2::new(ConfiguredTelemetry::new());
+    interp.submit_code(CodeSubmission {
+        name: Some("tuple_field_reads_interp.fz".to_string()),
+        text: source.to_string(),
+    });
+    let interp_root = main_root(&mut interp);
+    assert_eq!(interp.run_root_interp(interp_root), Ok(4), "the interpreter's reads");
+
+    let native_tel = ConfiguredTelemetry::new();
+    let native = NativeProgramCapture::new();
+    native.install(&native_tel);
+    let mut compiler = Compiler2::new(native_tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("tuple_field_reads_native.fz".to_string()),
+        text: source.to_string(),
+    });
+    let native_root = main_root(&mut compiler);
+    settle_native_product(&mut compiler, native_root);
+    let program = native.last(native_root).program;
+    let compiled = jit_compile_native_program(&mut compiler, &program);
+    assert_eq!(
+        compiled.run(compiler.telemetry(), program.entry),
+        4,
+        "native code's reads"
     );
 }
 

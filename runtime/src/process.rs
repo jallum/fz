@@ -79,6 +79,7 @@ pub struct Collection {
     pub boundary: CollectionBoundary,
 }
 
+crate::stated_layout::stated_layout! {
 /// Per-task runtime state. One Process per fz-level task; the scheduler hands
 /// each running task's `*mut Process` to FFI fns explicitly — compiled code via
 /// the pinned register, the interpreter as a threaded parameter — so there is
@@ -87,37 +88,45 @@ pub struct Collection {
 /// A task is owned by exactly one worker at a time (scheduler invariant,
 /// .19.1). FFI functions do not yield, so its explicit process pointer stays
 /// valid for the duration of each call.
+///
+/// The members are in memory in the order written here. First come the words
+/// compiled code and the scheduler read on every call, send and quantum, then
+/// the mailbox, then the heap, whose tip a compiled allocation loads as one
+/// pair of words and so must stay within a pair's reach of the process
+/// (`process_abi`), then what a process touches rarely.
 pub struct Process {
-    /// The park record and the queue of gifts other processes made for this
-    /// one, reachable only through its borrow. Declared before `heap` so a
-    /// process dropped with gifts still queued returns their storage first.
-    pub delivery: DeliveryCell,
-    pub heap: Heap,
-    /// Execution-context dispatch table for this task: scheduler services and
-    /// output context, reached explicitly by BIFs instead of through
-    /// thread-local singletons. Set by the owning scheduler (JIT
-    /// `Runtime`, interpreter, or AOT shim) at each quantum entry; the pointee
-    /// outlives any FFI call made under this process. Null until a scheduler
-    /// installs one. The spawn/send/fault/timer/output BIFs dispatch
-    /// through it, so two schedulers can be live at once.
-    pub ctx: *mut ExecCtx,
-    pub halt_value: i64,
+    /// Reductions left in the current scheduler quantum. Dispatch resets this
+    /// to `reductions_per_quantum`; loop back edges and runtime work spend it.
+    pub reductions_remaining: i32,
+    /// Reductions granted to this process at each scheduler dispatch.
+    pub reductions_per_quantum: i32,
     /// What the function behind the last cold entry answered
     /// (`crate::cold_entry`). The entry writes it and the compiled code that
     /// called the entry reads it straight after, so it holds nothing between
     /// calls and a collection does not look at it.
     pub cold_answer: u64,
+    /// The node's word that holds where the atom key hashes begin, which
+    /// compiled code reads to hash an atom key without a call.
+    pub atom_key_hashes: *const *const u64,
+    /// The node's word that holds where the atom name prefixes begin, which
+    /// compiled code reads to order two atoms without a call.
+    pub atom_name_prefixes: *const *const u64,
+    /// The handlers a raise can reach, innermost on top. See [`HandlerStack`].
+    pub handlers: HandlerStack,
+    pub pid: PidId,
     /// Whether the code running must unwind to the quantum entry: the process
     /// ended, or a raise delivered a handler. Compiled code reads only this
     /// word after a call that may raise; it is `has_ended() ||
     /// delivered.is_some()`, kept so by `end_with`, `deliver_handler` and
     /// `run_quantum`.
     pub unwinding: bool,
-    /// Why the process ended, once something ended it other than its function
-    /// returning: the value Elixir gives an exit signal as its reason. A
-    /// return leaves it empty until the scheduler's exit step settles it as
-    /// `:normal` (`settle_exit_reason`). A collection forwards it.
-    pub exit_reason: Option<Stored>,
+    pub state: ProcessState,
+    /// Compact reason bits pending for the next scheduler boundary. A yielding
+    /// back edge sets the reduction bit, and the boundary consumes it via
+    /// `finish_yield_report` and `end_quantum`. Collection timing is
+    /// decided by the heap, not here: collection has no authority to force a
+    /// scheduler yield. See `YIELD_REASON_*`.
+    pub yield_reasons: u8,
     /// Which kind of ending `exit_reason` is, as the exit event names it.
     pub exit_class: ExitClass,
     /// Whether `exit_reason` is an error's reason the process has not yet
@@ -128,31 +137,18 @@ pub struct Process {
     /// `{:EXIT, from, reason}` instead of ending it (`Process.flag(:trap_exit, _)`).
     /// `:kill` ends it either way.
     pub trap_exit: bool,
-    /// The monitors this process holds and the monitors on it, allocated when
-    /// the first one is made. See [`Relations`].
-    pub relations: Option<Box<Relations>>,
-    /// Node-global state shared by every Process in this execution context:
-    /// the atom table and the per-fn frame-size table. Cloned (`Rc`) into each
-    /// process, so spawn is a pointer copy, not a table copy. The atom table is
-    /// shared and append-only across the context's processes — runtime atom
-    /// interning is visible to every process, like the BEAM's node-global table.
-    pub node: Rc<Node>,
-    /// The node's word that holds where the atom key hashes begin, which
-    /// compiled code reads to hash an atom key without a call.
-    pub atom_key_hashes: *const *const u64,
-    /// The node's word that holds where the atom name prefixes begin, which
-    /// compiled code reads to order two atoms without a call.
-    pub atom_name_prefixes: *const *const u64,
-    // Scheduler-level fields. Populated when a Process is
-    // owned by a Runtime; the standalone `make_process()` path
-    // leaves these at defaults.
-    pub pid: PidId,
-    pub state: ProcessState,
+    /// Execution-context dispatch table for this task: scheduler services and
+    /// output context, reached explicitly by BIFs instead of through
+    /// thread-local singletons. Set by the owning scheduler (JIT
+    /// `Runtime`, interpreter, or AOT shim) at each quantum entry; the pointee
+    /// outlives any FFI call made under this process. Null until a scheduler
+    /// installs one. The spawn/send/fault/timer/output BIFs dispatch
+    /// through it, so two schedulers can be live at once.
+    pub ctx: *mut ExecCtx,
     /// Current continuation pointer. While running, the trampoline holds
     /// this in a local; on yield/halt boundaries the Runtime swaps state
     /// here. v1 only writes this on halt (next_frame = null).
     pub next_frame: *mut u8,
-    pub mailbox: Mailbox,
     /// The one re-entry verb: a `(self)`-callable closure the scheduler
     /// resumes via the single `fz_resume` shim. It is either a continuation
     /// (halt continuation baked into its captures, from a receive hit or
@@ -166,29 +162,36 @@ pub struct Process {
     /// quantum is unwinding to its entry; `run_quantum` resumes it before the
     /// quantum ends.
     pub delivered: Option<ClosureRef>,
-    /// The handlers a raise can reach, innermost on top. See [`HandlerStack`].
-    pub handlers: HandlerStack,
+    /// The machine-stack address at which the running quantum began; 0 when no
+    /// quantum is running. A raise measures its depth against it.
+    pub stack_base: usize,
+    pub mailbox: Mailbox,
+    pub heap: Heap,
+    pub halt_value: i64,
+    /// The park record and the queue of gifts other processes made for this
+    /// one, reachable only through its borrow.
+    pub delivery: DeliveryCell,
+    /// Why the process ended, once something ended it other than its function
+    /// returning: the value Elixir gives an exit signal as its reason. A
+    /// return leaves it empty until the scheduler's exit step settles it as
+    /// `:normal` (`settle_exit_reason`). A collection forwards it.
+    pub exit_reason: Option<Stored>,
+    /// Node-global state shared by every Process in this execution context:
+    /// the atom table and the per-fn frame-size table. Cloned (`Rc`) into each
+    /// process, so spawn is a pointer copy, not a table copy. The atom table is
+    /// shared and append-only across the context's processes — runtime atom
+    /// interning is visible to every process, like the BEAM's node-global table.
+    pub node: Rc<Node>,
     /// A raise waiting for the interpreter's handler frame. Set by `fz_panic`
     /// when the innermost handler is the interpreter's; the interpreter takes
     /// it when the panicking extern returns.
     pub raised: Option<Raised>,
-    /// The machine-stack address at which the running quantum began; 0 when no
-    /// quantum is running. A raise measures its depth against it.
-    pub stack_base: usize,
+    /// The monitors this process holds and the monitors on it, allocated when
+    /// the first one is made. See [`Relations`].
+    pub relations: Option<Box<Relations>>,
     /// What this life has counted about itself. See [`LifeCounters`].
     pub counters: LifeCounters,
-
-    /// Reductions left in the current scheduler quantum. Dispatch resets this
-    /// to `reductions_per_quantum`; loop back edges and runtime work spend it.
-    pub reductions_remaining: i32,
-    /// Reductions granted to this process at each scheduler dispatch.
-    pub reductions_per_quantum: i32,
-    /// Compact reason bits pending for the next scheduler boundary. A yielding
-    /// back edge sets the reduction bit, and the boundary consumes it via
-    /// `finish_yield_report` and `end_quantum`. Collection timing is
-    /// decided by the heap, not here: collection has no authority to force a
-    /// scheduler yield. See `YIELD_REASON_*`.
-    pub yield_reasons: u8,
+}
 }
 
 /// What one life of a process counts about itself, for its exit event and
@@ -227,7 +230,7 @@ pub struct LifeCounters {
     pub pending_yield_continuation_margin_before_bytes: u64,
 
     /// Largest scheduler continuation allocation window observed at a
-    /// mid-flight yield. This includes the closure, scalar capture boxes, and
+    /// mid-flight yield. This includes the closure and the
     /// materialized continuation state when the compiled slow path provides a
     /// begin sample.
     pub max_yield_continuation_bytes: u64,

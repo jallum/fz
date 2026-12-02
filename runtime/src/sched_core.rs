@@ -19,7 +19,7 @@
 //! [`end_quantum`] records. The first halt is the program's end, with its
 //! status, and [`next_runnable`] hands out nothing after it.
 
-use crate::any_value::{AnyValue, Stored};
+use crate::any_value::{Stored, ValueKind};
 use crate::clock::Clock;
 use crate::heap::Collected;
 use crate::loop_boundary;
@@ -190,11 +190,12 @@ pub trait Scheduler {
     fn retire(&mut self, process: &mut Process);
 
     /// Run the destructor closure `closure` of a freed resource on `process`
-    /// with the boxed `payload`, both value-ref words. Only a driver can run
+    /// with `payload`, the resource's integer as a word and its kind; the
+    /// closure is a value-ref word. Only a driver can run
     /// fz code: compiled drivers enter the drain shim through the pinned
     /// register, the interpreter interprets the closure. The call returns when
     /// the destructor has finished.
-    fn run_destructor(&mut self, process: &mut Process, closure: u64, payload: u64);
+    fn run_destructor(&mut self, process: &mut Process, closure: u64, payload: Stored);
 
     /// Collect `process`'s heap. A driver that holds heap values of `process`
     /// outside it, across the boundary, passes them as the `transient` roots
@@ -257,7 +258,7 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
 /// overwrite the process's own continuation, so that is a fault.
 pub fn drain_destructors<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     while let Some((closure, payload)) = process.heap.pending_dtors.pop_front() {
-        let payload = process.heap.box_any_value_ref(AnyValue::int(payload as i64)).raw_word();
+        let payload = Stored::of_parts(payload, ValueKind::INT);
         let continuation = process.runnable_closure();
         process.reset_reduction_budget();
         scheduler.run_destructor(process, closure, payload);

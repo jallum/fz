@@ -187,3 +187,106 @@ fn a_binary_length_read_is_a_shift_left_and_a_shift_right() {
         .collect();
     assert_eq!(opcodes, [ir::Opcode::Ishl, ir::Opcode::Ushr]);
 }
+
+/// Compiles a one-argument function whose body `lower` builds from the argument
+/// held as a raw integer, runs it on `argument` and answers the word it returns.
+fn run_on_raw_int(
+    argument: i64,
+    lower: impl FnOnce(&mut CodegenFn<'_, '_, JitModuleOf>, ir::Value) -> ir::Value,
+) -> i64 {
+    use crate::ir_codegen::backend::{Backend, JitBackend};
+    use cranelift_module::Module as _;
+    use fz_runtime::pinned_abi;
+    use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
+    use std::{cell::RefCell, rc::Rc};
+    let mut backend = JitBackend::new();
+    let module = backend.module_mut();
+    let mut ctx = module.make_context();
+    let mut fbctx = cranelift_frontend::FunctionBuilderContext::new();
+    let mut sig = module.make_signature();
+    sig.params = vec![ir::AbiParam::new(types::I64)];
+    sig.returns = vec![ir::AbiParam::new(types::I64)];
+    ctx.func.signature = sig.clone();
+    let sites = RefCell::new(SiteTable::declare(module, Counting::MEMORY).expect("declare the site counters"));
+    {
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let argument = b.block_params(entry)[0];
+        let mut cache = CodegenCache::default();
+        let scope = SiteScope {
+            sites: &sites,
+            function: "constant_compare",
+        };
+        let mut body = CodegenFn::new(&mut b, module, &mut cache, scope);
+        let result = lower(&mut body, argument);
+        body.b.ins().return_(&[result]);
+        b.seal_all_blocks();
+        b.finalize(module.target_config());
+    }
+    let id = module
+        .declare_function("constant_compare", cranelift_module::Linkage::Export, &sig)
+        .expect("declare the function");
+    module.define_function(id, &mut ctx).expect("define the function");
+    sites.into_inner().define(module).expect("define the site counters");
+    module.finalize_definitions().expect("finalize the function");
+    let code = module.get_finalized_function(id);
+    let schemas = Rc::new(RefCell::new(fz_runtime::heap::SchemaRegistry::new()));
+    let mut process = Process::with_node(Rc::new(Node::empty()), schemas, 0, DEFAULT_REDUCTIONS_PER_QUANTUM);
+    unsafe { pinned_abi::call1(code, &mut process, argument as u64) }
+}
+
+type JitModuleOf = <crate::ir_codegen::backend::JitBackend as crate::ir_codegen::backend::Backend>::Module;
+
+/// A constant whose type was never recorded is an integer all the same: it
+/// compares with a raw integer as that integer held raw does, for every
+/// comparison, with the constant on either side. The comparison asks for no
+/// one-word reference of an integer, which has none.
+#[test]
+fn an_integer_constant_of_no_recorded_type_compares_as_the_raw_integer_it_is() {
+    let ops = [
+        BinOp::Eq,
+        BinOp::Neq,
+        BinOp::Identical,
+        BinOp::Lt,
+        BinOp::Le,
+        BinOp::Gt,
+        BinOp::Ge,
+    ];
+    let constant = 2;
+    for op in ops {
+        for constant_on_right in [true, false] {
+            for argument in [1, 2, 3] {
+                let compare = |typed: bool| {
+                    run_on_raw_int(argument, |body, raw| {
+                        let raw_constant = body.b.ins().iconst(types::I64, constant);
+                        let constant_value = if typed {
+                            CodegenValue::RawInt(raw_constant)
+                        } else {
+                            CodegenValue::known(raw_constant, ValueKind::INT)
+                        };
+                        let (left, right) = if constant_on_right { (0, 1) } else { (1, 0) };
+                        let var_env = HashMap::from_iter([(left, CodegenValue::RawInt(raw)), (right, constant_value)]);
+                        let mut types = crate::compiler2::types::Types::new();
+                        let value_types = HashMap::default();
+                        let (a, b) = (Var(left), Var(right));
+                        let out = match op {
+                            BinOp::Eq | BinOp::Neq | BinOp::Identical => {
+                                lower_eq_binop(body, &mut types, &value_types, &var_env, op, a, b, Var(2))
+                            }
+                            _ => lower_cmp_binop(body, &mut types, &value_types, &var_env, op, a, b, Var(2)),
+                        }
+                        .expect("a comparison of two integers lowers");
+                        out.value()
+                    })
+                };
+                assert_eq!(
+                    compare(false),
+                    compare(true),
+                    "{op:?} on {argument} and the constant {constant}, constant on the right: {constant_on_right}"
+                );
+            }
+        }
+    }
+}

@@ -34,7 +34,7 @@ use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
-use fz_runtime::pinned_abi::call2;
+use fz_runtime::pinned_abi::call3;
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::Disposition;
 use fz_runtime::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
@@ -372,9 +372,17 @@ impl<T: Telemetry + ?Sized> Scheduler for Runtime<'_, T> {
     /// this process: the destructor is real fz code and its closure BIFs
     /// (alloc_closure, ...) read the process from the pinned
     /// register, like every other scheduler-facing entry.
-    fn run_destructor(&mut self, process: &mut Process, closure: u64, payload: u64) {
+    fn run_destructor(&mut self, process: &mut Process, closure: u64, payload: Stored) {
         let process: *mut Process = process;
-        let _ = unsafe { call2(self.compiled.drain_dtor_entry_addr, process, closure, payload) };
+        let _ = unsafe {
+            call3(
+                self.compiled.drain_dtor_entry_addr,
+                process,
+                closure,
+                payload.word,
+                payload.kind,
+            )
+        };
     }
 }
 

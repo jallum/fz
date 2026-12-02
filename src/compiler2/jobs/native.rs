@@ -4035,8 +4035,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     }
 
     /// The constant that is `value`. Its known type travels with it: a later
-    /// comparison against a raw atom or int then takes the fast path that
-    /// needs no boxed scalar.
+    /// comparison against a raw atom or int then takes the fast path.
     fn ground_var(&mut self, ctx: &mut NativeFnCtx, value: &GroundValue) -> Var {
         let (prim, ty) = match value {
             GroundValue::Int(value) => (Const::Int(*value), self.world.types_mut().int()),
@@ -4582,8 +4581,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     }
 
     /// Whether the property `reader` answers for the subject is `size`. The
-    /// reader is a runtime function that answers -1 for a value with no such
-    /// property, so it is asked of any value, and no size matches that answer.
+    /// reader is a runtime function that takes the subject as its word and
+    /// kind and answers -1 for a value with no such property, so it is asked of
+    /// any value without boxing a number, and no size matches that answer.
     fn lower_property_is(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -4597,21 +4597,22 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let reader = GuardExtern::new(
             ExternAbi::Fz,
             reader,
-            &[ExternTy::Any],
+            &[ExternTy::StoredValue],
             ExternReturn::Scalar(ExternTy::I64),
             false,
         )
-        .expect("a property reader takes one reference word and answers an integer");
+        .expect("a property reader takes one stored word and kind and answers an integer");
         let extern_id = self.guard_extern_id(&reader);
         let callsite = ctx.fresh_callsite();
         let (property, _) = ctx.emit_let(Prim::Extern(
             callsite,
             extern_id,
-            vec![ExternArg::fixed(subject, ExternTy::Any)],
+            vec![ExternArg::fixed(subject, ExternTy::StoredValue)],
         ));
         let int = self.world.types_mut().int();
         ctx.record_value_type(property, int);
         let (expected, _) = ctx.emit_let(Prim::Const(Const::Int(i64::from(size))));
+        ctx.record_value_type(expected, int);
         let (is_size, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, property, expected));
         Ok(is_size)
     }

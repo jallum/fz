@@ -129,8 +129,8 @@ impl ExternLane for ExternTy {
 }
 
 /// The form a block parameter arrives in. A parameter only branches read
-/// (`VarUses::branch_only`) arrives as the raw condition; a parameter the native body
-/// does not name travels as a value reference.
+/// (`VarUses::branch_only`) arrives as the raw condition; every other parameter
+/// arrives in the repr the native body recorded for it.
 pub(crate) fn block_param_repr(
     native_body: &crate::compiler2::NativeBody,
     branch_only: &crate::ir_dce::VarMarks,
@@ -144,7 +144,7 @@ pub(crate) fn block_param_repr(
         .get(param)
         .copied()
         .map(arg_repr_from_compiler2)
-        .unwrap_or(ArgRepr::ValueRef)
+        .expect("every block parameter the native body names has a recorded repr")
 }
 
 pub(crate) fn arg_repr_from_compiler2(repr: crate::compiler2::AbiValueRepr) -> ArgRepr {

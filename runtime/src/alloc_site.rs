@@ -41,8 +41,6 @@ pub enum RuntimeAllocSite {
     InlineBitstring,
     BinView,
     BinRef,
-    ScalarBox,
-    ScalarBoxCopy,
     Resource,
     Other,
     /// An off-heap binary buffer, counted with the bytes of the buffer.
@@ -50,7 +48,7 @@ pub enum RuntimeAllocSite {
 }
 
 impl RuntimeAllocSite {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 16] = [
         Self::ListConsValue,
         Self::ListConsStorage,
         Self::ListConsCopy,
@@ -64,8 +62,6 @@ impl RuntimeAllocSite {
         Self::InlineBitstring,
         Self::BinView,
         Self::BinRef,
-        Self::ScalarBox,
-        Self::ScalarBoxCopy,
         Self::Resource,
         Self::Other,
         Self::SharedBin,
@@ -81,7 +77,6 @@ impl RuntimeAllocSite {
             Self::InlineBitstring => HeapAllocKind::Bitstring,
             Self::BinView => HeapAllocKind::BinView,
             Self::BinRef => HeapAllocKind::BinRef,
-            Self::ScalarBox | Self::ScalarBoxCopy => HeapAllocKind::ScalarBox,
             Self::Resource => HeapAllocKind::Resource,
             Self::Other => HeapAllocKind::Other,
             Self::SharedBin => HeapAllocKind::SharedBin,
@@ -104,8 +99,6 @@ impl RuntimeAllocSite {
             Self::InlineBitstring => "runtime::alloc_inline_bitstring",
             Self::BinView => "runtime::alloc_view",
             Self::BinRef => "runtime::alloc_binref",
-            Self::ScalarBox => "runtime::box_any_value_ref",
-            Self::ScalarBoxCopy => "runtime::deep_copy_any_value_ref",
             Self::Resource => "runtime::alloc_resource",
             Self::Other => "runtime::alloc",
             Self::SharedBin => "runtime::alloc_shared_bin",

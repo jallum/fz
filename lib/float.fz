@@ -61,5 +61,5 @@ defmodule Float do
   defp parsed([float, rest]), do: {float, rest}
   defp parsed(_none), do: :error
 
-  extern "fz" defp fz_float_parse(binary) :: any
+  extern "fz" defp fz_float_parse(binary) :: list
 end

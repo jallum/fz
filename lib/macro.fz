@@ -476,7 +476,7 @@ defmodule Macro do
   defp answered(:no_compiler),
     do: raise(RuntimeError, "Macro.expand of a macro call needs the compiler, which only a running macro can ask")
 
-  extern "fz" defp fz_macro_expand(any, integer) :: {any, boolean} | :awaiting_compiler | :no_compiler
+  extern "fz" defp fz_macro_expand(tuple, integer) :: {any, boolean} | :awaiting_compiler | :no_compiler
 
   @spec alias_receiver([any], map) :: atom | [any]
   defp alias_receiver([:Elixir | rest], _env), do: concat(rest)

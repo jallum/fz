@@ -1595,7 +1595,7 @@ fn definition_target_from_macro_output(
 ) -> Option<(String, SourceVersion)> {
     let define = output.cursor().ast_node(sources).ok()??;
     let source = define.tail.list_items().ok()?.into_iter().next()?;
-    let clause = if source.root().tag() == fz_runtime::any_value::ValueKind::LIST {
+    let clause = if source.root().value_kind() == fz_runtime::any_value::ValueKind::LIST {
         source.list_items().ok()?.into_iter().find(|item| {
             item.ast_node(sources)
                 .ok()

@@ -1,0 +1,5 @@
+[{1, 2.5}, {2, 2.5}, {2, 0.5}]
+[{1, 2.5}, {2, 2.5}, {2, 0.5}]
+[:int_is_one, :float_above_two, :neither]
+[:int_is_one, :float_above_two, :neither]
+12

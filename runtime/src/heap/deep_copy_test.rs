@@ -283,11 +283,9 @@ fn an_inline_bitstring_measures_its_padded_size() {
 }
 
 #[test]
-fn a_number_measures_nothing_because_the_copy_allocates_no_box_for_it() {
+fn a_number_measures_nothing_because_it_crosses_as_its_word_and_kind() {
     let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let slot = Box::leak(Box::new(42u64));
-    let int = AnyValueRef::from_scalar_slot(ValueKind::INT, slot as *const u64).expect("int ref");
-    let number = [Stored::of_ref(int)];
+    let number = [Stored::of(AnyValue::int(42))];
     assert_eq!(measure_deep_copy(&number, &sender.view()), 0);
     let (segment, copied) = gift_copy(&mut sender, &number);
     assert_eq!(segment.block_count(), 0, "a number needs no block");
@@ -376,9 +374,9 @@ fn a_pid_ref_measures_nothing_and_crosses_as_it_is() {
 
 #[test]
 fn deep_copying_a_pid_ref_to_another_heap_allocates_nothing() {
-    let mut source = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let source = Heap::new(SIZE_TABLE[0], fresh_registry());
     let mut destination = Heap::new(SIZE_TABLE[0], fresh_registry());
-    let pid = source.box_any_value_ref(AnyValue::Opaque(ValueKind::PID, 7));
+    let pid = AnyValue::Opaque(ValueKind::PID, 7).ref_word();
     let before = destination.node.alloc_stats();
 
     let copy = deep_copy_any_value_ref(pid, &source.view(), &mut destination);

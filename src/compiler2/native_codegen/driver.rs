@@ -117,7 +117,7 @@ fn define_zero_capture_closures<M: cranelift_module::Module>(
         let body_fid = *callable_boundary_fn_ids
             .get(&boundary_id)
             .expect("zero-cap closure boundary must have a callable-boundary FuncId");
-        let halt_kind = boundary.task_halt_repr.unwrap_or(ArgRepr::ValueRef).halt_kind();
+        let halt_kind = boundary.task_halt_kind();
         let arity = boundary.arg_reprs.len() as u32;
         let data_id = define_static_closure(
             m,
@@ -390,11 +390,12 @@ fn emit_main_trampoline<M: cranelift_module::Module>(
 
 /// The scheduler holds the drain entry's address in an `extern "C"` fn pointer
 /// and calls it once per pending dtor at task exit, so the target names the
-/// convention. Sig: `(closure:i64, payload_ref:i64) -> i64`.
+/// convention. Sig: `(closure:i64, payload_word:i64, payload_kind:i64) -> i64`.
 fn drain_dtor_entry_signature<M: cranelift_module::Module>(m: &mut M) -> Signature {
     let mut sig = m.make_signature();
     sig.params.push(AbiParam::new(types::I64)); // closure
-    sig.params.push(AbiParam::new(types::I64)); // payload_ref
+    sig.params.push(AbiParam::new(types::I64)); // payload word
+    sig.params.push(AbiParam::new(types::I64)); // payload kind
     sig.returns.push(AbiParam::new(types::I64));
     sig
 }
@@ -403,7 +404,7 @@ fn drain_dtor_entry_signature<M: cranelift_module::Module>(m: &mut M) -> Signatu
 /// resource dtor closure with its payload. Picks a
 /// Strict halt-cont, reads the body addr through
 /// the closure ABI, and Tail-CC indirect-calls
-/// `(payload_ref, closure, halt_cl)`. Result is discarded by the caller.
+/// `(payload_word, payload_kind, closure, halt_cl)`. Result is discarded by the caller.
 fn emit_drain_dtor_entry<M: cranelift_module::Module>(
     m: &mut M,
     fbctx: &mut FunctionBuilderContext,
@@ -417,7 +418,8 @@ fn emit_drain_dtor_entry<M: cranelift_module::Module>(
         b.switch_to_block(entry);
         b.seal_block(entry);
         let closure = b.block_params(entry)[0];
-        let payload_ref = b.block_params(entry)[1];
+        let payload_word = b.block_params(entry)[1];
+        let payload_kind = b.block_params(entry)[2];
         let mut shim_cache = CodegenCache::default();
         let mut cg = CodegenFn::new(
             b,
@@ -431,7 +433,6 @@ fn emit_drain_dtor_entry<M: cranelift_module::Module>(
         // The wrapper hands back a stored word and kind; the dtor return is
         // discarded, and the Stored halt-cont takes both.
         let halt_cl = cg.halt_cont_ref(locals, ArgRepr::Stored);
-        let [payload_word, payload_kind] = super::list_cell::stored_parts_of_ref(cg.b, payload_ref);
         let code = cg.closure_code_ref(closure);
         // Closure-target body sig: `(args..., self, cont) tail -> i64`.
         // The seam takes each arg as a stored word and its kind.

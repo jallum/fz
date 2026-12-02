@@ -514,16 +514,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
     /// `__ENV__` is the env at the position the name is read, so it is
     /// projected from the scope the expansion has reached, and `__MODULE__`
     /// is the module's atom.
-    fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot) -> Result<Option<QuotedSourceRoot>, FatalError> {
+    fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot) -> Option<QuotedSourceRoot> {
         match name {
-            "__ENV__" => self.env_at(scope).map(Some),
-            "__MODULE__" => Ok(Some(
+            "__ENV__" => Some(self.env_at(scope)),
+            "__MODULE__" => Some(
                 self.declared.subroot(
                     self.world
                         .module_atom_value(&self.declared.builder(), self.current_module),
                 ),
-            )),
-            _ => Ok(None),
+            ),
+            _ => None,
         }
     }
 
@@ -621,20 +621,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
 
     /// The env of the scope a body has reached, as a splice: the definition's
     /// env, with the aliases, imports and requires in force at that point.
-    fn env_at(&mut self, scope: ScopeSnapshot) -> Result<QuotedSourceRoot, FatalError> {
+    fn env_at(&mut self, scope: ScopeSnapshot) -> QuotedSourceRoot {
         if let Some(env) = self.envs.get(&scope.namespace()) {
-            return Ok(env.clone());
+            return env.clone();
         }
         let builder = self.declared.builder();
         let env = self
             .world
-            .project_env_value(&builder, scope, ExpansionContext::Expression, &self.definition_site)
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry, format!("__ENV__ projection failed: {error}"))
-            })?;
+            .project_env_value(&builder, scope, ExpansionContext::Expression, &self.definition_site);
         let env = self.declared.subroot(env);
         self.envs.insert(scope.namespace(), env.clone());
-        Ok(env)
+        env
     }
 
     fn expand(mut self, source: &FunctionSource) -> Result<FunctionSourceExpansion, FatalError> {
@@ -715,12 +712,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         if !changed {
             return Ok(ExpandedRoot::Complete(source));
         }
-        let root = source.builder().list(&expanded).map_err(|error| {
-            emit_internal_surface_error(
-                self.telemetry,
-                format!("grouped function source rebuild failed: {error}"),
-            )
-        })?;
+        let root = source.builder().list(&expanded);
         Ok(ExpandedRoot::Complete(source.subroot(root)))
     }
 
@@ -799,12 +791,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
                     if body == tuple[1].root() {
                         expanded_kw.push(kw.root());
                     } else {
-                        let rebuilt = owner.builder().tuple(&[tuple[0].root(), body]).map_err(|error| {
-                            emit_internal_surface_error(
-                                self.telemetry,
-                                format!("function clause keyword rebuild failed: {error}"),
-                            )
-                        })?;
+                        let rebuilt = owner.builder().tuple(&[tuple[0].root(), body]);
                         expanded_kw.push(rebuilt);
                         changed = true;
                     }
@@ -816,27 +803,12 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             return Ok(ExpandedValue::Complete(cursor.root()));
         }
 
-        let kw_root = owner.builder().list(&expanded_kw).map_err(|error| {
-            emit_internal_surface_error(
-                self.telemetry,
-                format!("function clause keyword list rebuild failed: {error}"),
-            )
-        })?;
+        let kw_root = owner.builder().list(&expanded_kw);
         let mut expanded_args = args.iter().map(QuotedSourceCursor::root).collect::<Vec<_>>();
         expanded_args[0] = expanded_head;
         expanded_args[1] = kw_root;
-        let tail = owner.builder().list(&expanded_args).map_err(|error| {
-            emit_internal_surface_error(
-                self.telemetry,
-                format!("function clause arg list rebuild failed: {error}"),
-            )
-        })?;
-        let rebuilt = owner
-            .builder()
-            .tuple(&[node.head.root(), node.meta.root(), tail])
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry, format!("function clause rebuild failed: {error}"))
-            })?;
+        let tail = owner.builder().list(&expanded_args);
+        let rebuilt = owner.builder().tuple(&[node.head.root(), node.meta.root(), tail]);
         Ok(ExpandedValue::Complete(rebuilt))
     }
 
@@ -875,7 +847,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         if expanded_signature == signature.root() && expanded_guard == guard.root() {
             return Ok(ExpandedValue::Complete(head.root()));
         }
-        self.rebuild_head_node(owner, &node, &[expanded_signature, expanded_guard])
+        Ok(self.rebuild_head_node(owner, &node, &[expanded_signature, expanded_guard]))
     }
 
     fn expand_signature(
@@ -911,23 +883,18 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         if expanded.iter().copied().eq(params.iter().map(QuotedSourceCursor::root)) {
             return Ok(ExpandedValue::Complete(signature.root()));
         }
-        self.rebuild_head_node(owner, &node, &expanded)
+        Ok(self.rebuild_head_node(owner, &node, &expanded))
     }
 
     fn rebuild_head_node(
         &self,
         owner: &QuotedSourceRoot,
         node: &QuotedAstNode,
-        tail: &[fz_runtime::any_value::AnyValueRef],
-    ) -> Result<ExpandedValue, FatalError> {
+        tail: &[fz_runtime::any_value::Stored],
+    ) -> ExpandedValue {
         let builder = owner.builder();
-        builder
-            .list(tail)
-            .and_then(|tail| builder.tuple(&[node.head.root(), node.meta.root(), tail]))
-            .map(ExpandedValue::Complete)
-            .map_err(|error| {
-                emit_internal_surface_error(self.telemetry, format!("function clause head rebuild failed: {error}"))
-            })
+        let tail = builder.list(tail);
+        ExpandedValue::Complete(builder.tuple(&[node.head.root(), node.meta.root(), tail]))
     }
 
     fn blocked_effects(&self, mut effects: JobEffects) -> JobEffects {

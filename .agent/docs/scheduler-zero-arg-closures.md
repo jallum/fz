@@ -268,7 +268,7 @@ exposes it, `wake_expired(pid, timer)` says how an expired timer wakes that
 path's process (`fire_after_timer` for JIT and AOT; the interpreter queues the
 parked receive's `after` entry), `observe(event)` receives every runtime event the core reports (see
 [runtime telemetry](runtime-telemetry.md)), and
-`run_destructor(process, closure, payload)` runs one resource destructor closure
+`run_destructor(process, closure, payload)` (the payload a `Stored` word and kind) runs one resource destructor closure
 as fz code (see [`end_quantum`](#the-step-after-a-quantum)), and
 `retire(process)` frees what the scheduler holds for a process that has exited
 (see [The process table](#the-process-table)).
@@ -358,13 +358,13 @@ raw `u64`, so the queue holds no heap word and nothing is forwarded for it.
 `GcStats::stub_visits` counts the chain links the one sweep followed; it is not
 published on `fz.runtime.gc`.
 
-`end_quantum` then drains `pending_dtors` oldest first, boxing each payload as
-an integer on the process heap just before calling
-`Scheduler::run_destructor` for each and counting it in
+`end_quantum` then drains `pending_dtors` oldest first, handing each payload as
+an integer's word and `ValueKind::INT` to
+`Scheduler::run_destructor` (no box is made for it) and counting it in
 `Process::dtors_dispatched`. A destructor runs to completion under a fresh
 reduction budget; one that yielded would overwrite the process's own
 continuation and is a fault. The JIT enters `fz_drain_dtor_entry` through
-`pinned_abi::call2`, the AOT scheduler does the same through the address
+`pinned_abi::call3`, the AOT scheduler does the same through the address
 `fz_aot_set_drain_dtor_entry` registered, and the interpreter interprets the
 closure. It returns the `Disposition` (`Requeue`, `Parked`, `Exited`) the driver acts on,
 and reports what it did through `Scheduler::observe`: the `Collection` it
@@ -689,7 +689,7 @@ handler slot (a raise's handler, resumed inside the quantum that raised it, see
 - `cargo test --test fixture_matrix enum_reduce_suspend` — a runtime-value suspend
   (`Enumerable.reduce` returning `{:suspended, acc, fn () -> … end}`) stays a real
   heap closure across all four paths, never optimized away. Every path pins
-  `closure_allocs = 1` (`closure_bytes = 48`) and `scalar_box_allocs = 0`.
+  `closure_allocs = 1` (`closure_bytes = 48`).
 - `cargo test --test fixture_matrix receive_selective_refs` — selective receive
   with `^`-pinned matchers and an `after` timeout resumes through the closure entry
   across all four paths.
@@ -728,7 +728,7 @@ handler slot (a raise's handler, resumed inside the quantum that raised it, see
   pool census back at its starting value.
 - `cargo test --test fixture_matrix a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_path`
   — fixture 00911, on `run` and `interp`: a 20000-element list passed for four
-  rounds; every message is a hit gifting 320016 bytes in one block. Both
+  rounds; every message is a hit gifting 320000 bytes in one block. Both
   fixtures run on all three paths for output parity.
 - `cargo test --test fixture_matrix spawn_with_captures` — a spawned task is
   resumed as an entry thunk through `fz_resume`, the same verb a continuation

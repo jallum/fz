@@ -619,14 +619,15 @@ a node's metadata is always part of a constant.
   - splices `unquote(e)` by taking the next already-decoded splice in walk
     order and lowering it with the same `lower_expr` any other expression
     goes through, exactly as if `e` had been written at that position
-    directly, then tests it with the extern `fz_shallow_valid_ast`
+    directly, then tests it with the extern `fz_shallow_valid_ast(stored_value)`
     (`runtime/src/quoted_ast.rs`, a port of `elixir_quote.erl`'s
     `shallow_valid_ast`: a proper list, a pair, or a `{call, meta, args}` node,
     read one level deep, where a struct, a map and a reference are refused). An
     `If` on the answer keeps the value, and its false edge calls the extern
-    `fz_unquote_raise(value) :: none` (`runtime/src/failure.rs`), which raises
+    `fz_unquote_raise(stored_value) :: none` (`runtime/src/failure.rs`), which raises
     `ArgumentError` with Elixir's message, "tried to unquote invalid AST: ...
-    Did you forget to escape term using Macro.escape/1?". Both externs are
+    Did you forget to escape term using Macro.escape/1?". Both externs take the
+    value as a word and kind, so a number is checked unboxed. Both are
     private to `Kernel` and are referenced by `World::reference_function`, so a
     macro that unquotes analyses two externs and no wrapper function. The raise
     is declared `raises: ArgumentError`, which registers that struct for the
@@ -735,11 +736,12 @@ It:
    `[__CALLER__, arg1, arg2, ...]`
 3. borrows the quoted source heap's process with `source.lend_process(...)`
 4. runs `ir_interp::run_backend_entry_on_process(...)`
-5. boxes the return onto that same process with `AnyValue::as_any_value_ref(...)` —
-   a heap ref already has this form, and a bare literal (a number, an atom, a
-   string, or a 2-tuple) gets one the same way a scalar argument does, so a
-   macro body may end in `quote do: ...` or in a literal outright
-6. wraps that boxed word back into `QuotedSourceRoot` with `source.subroot(root)`
+5. turns the return into a `Stored` with `AnyValue::stored(...)` — a heap value
+   keeps its pointer and a bare literal (a number, an atom, a string, or a
+   2-tuple) is its word under its kind, so a macro body may end in
+   `quote do: ...` or in a literal outright, and a number places nothing on the
+   source heap
+6. wraps that `Stored` back into `QuotedSourceRoot` with `source.subroot(root)`
 
 The returned root is therefore still rooted in the same quoted-source heap as
 the input carrier root.
@@ -775,13 +777,20 @@ Before anything is stamped, `first_invalid_quoted_expr`
 (`src/compiler2/quoted_expander.rs`) checks the macro's result against
 Elixir's grammar: atoms, numbers, binaries, lists, two-tuples and call nodes
 `{head, meta, args}`. The first part that is not one (a map, a function, a
-PID, a tuple of another size, a three-tuple whose metadata is not a list) is
-refused as `macro/invalid-quoted-expr` at the call, with Elixir's text
+PID, a struct, a tuple of another size, a three-tuple whose metadata is not a
+list) is refused as `macro/invalid-quoted-expr` at the call, with Elixir's text
 `invalid quoted expression: <inspect>` and a note `expanding macro: M.f/N`.
 Three compiler-embedded values are exempt: the environment argument of
 `Fz.Compiler.define`, the details map of an `extern` form and lexer tokens
 (`decode_token`). Elixir warns for a PID
 instead of refusing; fz refuses it with the rest.
+
+A struct carries the same heap tag as a tuple, so the check does not ask
+the tag. `QuotedSourceCursor::tuple_arity` answers `Some(arity)` only for a
+value whose schema identity is `SchemaIdentity::Tuple`, and `None` for a
+struct or any other value; every quoted reader asks it in place of the tag and
+a field count. A struct with two fields is therefore not a pair, and one shaped
+`{atom, list, list}` is not a call node.
 
 ### Where expanded code is reported
 

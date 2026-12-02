@@ -19,35 +19,27 @@ fn meta() -> QuotedSourceMetadata {
 fn function_form(
     builder: &QuotedSourceBuilder,
     name: &str,
-    body: fz_runtime::any_value::AnyValueRef,
-) -> fz_runtime::any_value::AnyValueRef {
-    let head = builder.call(name, &meta(), &[]).expect("function head");
-    let do_kw = builder.keyword("do", body).expect("do keyword");
-    let kw = builder.list(&[do_kw]).expect("function keyword list");
-    builder.call("def", &meta(), &[head, kw]).expect("function form")
+    body: fz_runtime::any_value::Stored,
+) -> fz_runtime::any_value::Stored {
+    let head = builder.call(name, &meta(), &[]);
+    let do_kw = builder.keyword("do", body);
+    let kw = builder.list(&[do_kw]);
+    builder.call("def", &meta(), &[head, kw])
 }
 
 fn compiler_define_form(
     builder: &QuotedSourceBuilder,
-    source: fz_runtime::any_value::AnyValueRef,
-    env: fz_runtime::any_value::AnyValueRef,
-) -> fz_runtime::any_value::AnyValueRef {
-    let compiler = builder.alias(&meta(), &["Fz", "Compiler"]).expect("Fz.Compiler alias");
-    let callee_tail = builder
-        .list(&[compiler, builder.atom("define")])
-        .expect("compiler callee tail");
-    let callee = builder
-        .ast_node(builder.atom("."), &meta(), callee_tail)
-        .expect("compiler define callee");
-    builder
-        .call_callee(callee, &meta(), &[source, env])
-        .expect("compiler define call")
+    source: fz_runtime::any_value::Stored,
+    env: fz_runtime::any_value::Stored,
+) -> fz_runtime::any_value::Stored {
+    let compiler = builder.alias(&meta(), &["Fz", "Compiler"]);
+    let callee_tail = builder.list(&[compiler, builder.atom("define")]);
+    let callee = builder.ast_node(builder.atom("."), &meta(), callee_tail);
+    builder.call_callee(callee, &meta(), &[source, env])
 }
 
-fn root_list(builder: &QuotedSourceBuilder, items: &[fz_runtime::any_value::AnyValueRef]) -> QuotedSourceRoot {
-    builder
-        .root(builder.list(items).expect("quoted root list"))
-        .expect("quoted source root")
+fn root_list(builder: &QuotedSourceBuilder, items: &[fz_runtime::any_value::Stored]) -> QuotedSourceRoot {
+    builder.root(builder.list(items))
 }
 
 #[derive(Clone)]
@@ -107,7 +99,6 @@ fn grouped_function_root(
     let items = root.cursor().list_items().expect("top-level items");
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
     root.interned_list_subroot(&item_roots)
-        .expect("grouped function root should intern")
 }
 
 #[test]
@@ -122,8 +113,8 @@ fn compiler_service_define_publishes_function_source_and_threads_namespace_forwa
     let builder = heap.builder();
 
     let foo = function_form(&builder, "foo", builder.int(41));
-    let service = compiler_define_form(&builder, foo, builder.map(&[]).expect("__ENV__"));
-    let bar_body = builder.call("foo", &meta(), &[]).expect("bar calls foo");
+    let service = compiler_define_form(&builder, foo, builder.map(&[]));
+    let bar_body = builder.call("foo", &meta(), &[]);
     let bar = function_form(&builder, "bar", bar_body);
     let root = root_list(&builder, &[service, bar]);
     let publication = publish_compiler_fragment_scope(&mut world, &tel, code, &root);
@@ -168,7 +159,7 @@ fn compiler_service_define_and_direct_source_publish_identical_raw_function_fact
     let heap = Rc::new(QuotedSourceHeap::new());
     let builder = heap.builder();
     let foo = function_form(&builder, "foo", builder.int(41));
-    let env = builder.map(&[]).expect("__ENV__");
+    let env = builder.map(&[]);
 
     let mut direct_world = World::new();
     let direct_code = direct_world.submit_code(Some("direct.fz".to_string()), String::new());
@@ -239,7 +230,7 @@ fn compiler_service_define_groups_single_function_source_before_define_function(
     let builder = heap.builder();
 
     let foo = function_form(&builder, "foo", builder.int(42));
-    let service = compiler_define_form(&builder, foo, builder.map(&[]).expect("__ENV__"));
+    let service = compiler_define_form(&builder, foo, builder.map(&[]));
     let root = root_list(&builder, &[service]);
     let publication = publish_compiler_fragment_scope(&mut world, &tel, code, &root);
     assert!(matches!(publication, ScopePublication::Complete { .. }));
@@ -277,9 +268,7 @@ def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
         &mut direct_world,
         &tel,
         direct_code,
-        &grouped
-            .interned_list_subroot(&grouped_item_roots)
-            .expect("direct grouped root"),
+        &grouped.interned_list_subroot(&grouped_item_roots),
     );
     assert!(matches!(direct_publication, ScopePublication::Complete { .. }));
     let direct_id = direct_world.reference_function(ModuleId::GLOBAL, "subtract", 2);
@@ -297,21 +286,13 @@ def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
     let service_grouped = grouped_function_root(&service_world, service_code, &tel);
     let builder = service_grouped.builder();
     let site = crate::compiler2::env_projection::CallSite::locate(None, &service_world.source_map().borrow());
-    let env = service_world
-        .project_env_value(
-            &builder,
-            ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default()),
-            crate::compiler2::quoted_expander::ExpansionContext::Expression,
-            &site,
-        )
-        .expect("__CALLER__ projection");
-    let service_root = builder
-        .root(
-            builder
-                .list(&[compiler_define_form(&builder, service_grouped.root(), env)])
-                .expect("service root list"),
-        )
-        .expect("service quoted root");
+    let env = service_world.project_env_value(
+        &builder,
+        ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default()),
+        crate::compiler2::quoted_expander::ExpansionContext::Expression,
+        &site,
+    );
+    let service_root = builder.root(builder.list(&[compiler_define_form(&builder, service_grouped.root(), env)]));
     let service_publication = publish_compiler_fragment_scope(&mut service_world, &tel, service_code, &service_root);
     assert!(matches!(service_publication, ScopePublication::Complete { .. }));
     let service_id = service_world.reference_function(ModuleId::GLOBAL, "subtract", 2);
@@ -337,7 +318,7 @@ fn compiler_service_define_inside_a_function_body_has_no_source_publication_auth
     let builder = heap.builder();
 
     let sneaky = function_form(&builder, "sneaky", builder.int(42));
-    let body_service = compiler_define_form(&builder, sneaky, builder.map(&[]).expect("__ENV__"));
+    let body_service = compiler_define_form(&builder, sneaky, builder.map(&[]));
     let main = function_form(&builder, "main", body_service);
     let root = root_list(&builder, &[main]);
     let publication = publish_compiler_fragment_scope(&mut world, &tel, code, &root);

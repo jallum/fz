@@ -61,9 +61,13 @@ not interchangeable, though — see the register banks below.
 **An fz extern's answer is one scalar or one value reference, declared as the
 type it is.** `fz_system_argv() :: [binary]`, `fz_tuple_put(tuple, integer, stored_value) ::
 tuple` and `fz_binary_part(binary, integer, integer) :: binary` all answer one word
-that the caller reads at the declared type; `any` is for a word whose type the
-declaration cannot name. `stored_value` is the exception: it answers two words, a value's
-word and its kind, so a number of unknown type returns without a box. A tuple return is refused only for the `C` ABI, whose
+that the caller reads at the declared type. `stored_value` is the exception: it answers two words, a value's
+word and its kind, so a number of unknown type returns as itself. A parameter or
+result declared `any`, or any other type that admits an integer, a float or a
+reference beside another kind, has the one-word `any` wire and is refused with
+`lower/unsupported` (`number_safe_wire`, `compiler2/jobs/contract.rs`), because
+that word cannot carry a number; the declaration says `stored_value`.
+Fixtures 02139 (a parameter) and 02320 (a result) pin the refusal. A tuple return is refused only for the `C` ABI, whose
 function cannot return an aggregate. A runtime helper builds a tuple with
 `Heap::alloc_tuple` and answers its one ref word. A helper that can fail
 answers the failure as a value of its declared union.
@@ -85,10 +89,11 @@ while the compiler has not answered, and `:no_compiler` when the process has no
 `ExecCtx.expand` hook, which only the interpreter's macro runs install. See "A macro body asks the compiler"
 in [`macro-expansion`](macro-expansion.md).
 
-`fz_shallow_valid_ast(any)` answers whether a value may be spliced into quoted
-code, and `fz_unquote_raise(any) :: none` raises the `ArgumentError` Elixir
+`fz_shallow_valid_ast(stored_value)` answers whether a value may be spliced into
+quoted code, and `fz_unquote_raise(stored_value) :: none` raises the `ArgumentError` Elixir
 words when it may not (`runtime/src/failure.rs`, beside `fz_panic`). Lowering
-calls both directly. See `QuoteLowerer` in [`macro-expansion`](macro-expansion.md)
+calls both directly, handing each the value's word and kind, so an integer or a
+float is checked and spliced as its word and kind. See `QuoteLowerer` in [`macro-expansion`](macro-expansion.md)
 and "An `fz` extern that raises" below.
 
 Both doors read the same property from the same declaration
@@ -358,8 +363,8 @@ A row answers in one of four shapes (`Emitted`) and no others:
 
 - `Value`: one word or float, in the lane the function returns.
 - `Stored`: a value as the pair a container holds, its raw word and its kind
-  (`CodegenValue::Stored`), for a function that answers `any` and reads the value
-  out of a field it does not own, so no reference is built for the caller to
+  (`CodegenValue::Stored`), for a function that answers `stored_value` and reads
+  the value out of a field it does not own, so no reference is built for the caller to
   decode again. `fz_tuple_elem` answers it.
 - `Condition`: an `I8` the next branch uses directly. It is a
   `CodegenValue::Condition` when every use of the variable is a branch
@@ -490,7 +495,7 @@ function at indices -1 to 9000 over tuples of 0 to 4 fields and of 8189 to 8192,
 named structs and values that are no tuple.
 
 A row that allocates is the other kind of row (`Emit::Cell`, `Emit::Reuse`, `Emit::Struct`,
-`Emit::Closure`, `Emit::Box`): it takes the
+`Emit::Closure`): it takes the
 process as its first argument, as the runtime function does, and writes the
 object itself. Asking `emit_inline` for one panics; a call site asks
 `emit_cell(body, symbol, args)`, which registers the allocation site in the
@@ -551,16 +556,13 @@ that builds the object stores the fields or captures and their kind bytes. The
 runtime writes nothing: compiled code places a continuation frame the same
 way, through the same `emit_closure`.
 
-A scalar box is placed the same way. `fz_box_int_for_any`,
-`fz_box_float_for_any` and `fz_box_opaque_for_any` (a reference's word; a pid
-is packed into its ref and has no box) are rows, and a call site asks
-`emit_box(body, symbol, args)`. `native_codegen/scalar_box.rs` places one
-16-byte slot, counted as a `ScalarBox`, stores the one payload word and answers
-the box's address under the value's kind; the slot's second word is padding the
-runtime leaves unwritten too. A float whose exponent bits are all ones (a NaN
-or an infinity, which a foreign function can return) is not a language value:
-the row sends it to `fz_box_float_for_any`, which raises, so the refusal is the
-runtime's on every path.
+A number has no row of this kind: an integer, a float or a reference has no
+ref, so it crosses every boundary as its word and kind (`stored_value`), and
+nothing places a box for it. A float whose exponent bits are all ones (a NaN or
+an infinity, which a foreign function can return) is not a language value: the
+runtime refuses it where the pair is read as one (`AnyValue::float` asserts the
+float is finite), so a NaN a C function returns panics when it is printed, put
+in a list or sent, and arithmetic on it raises `ArithmeticError`.
 
 A binary field is a row too. `fz_bs_slice_ref(process, source, pos, bit_len)` takes a window the
 caller has proved lies inside the source and answers what `Heap::slice` makes of it; a call site asks
@@ -584,8 +586,8 @@ bit operations `fz_op_band_ii`, `fz_op_bor_ii`, `fz_op_bxor_ii`, `fz_op_bnot_i`,
 result needs more than 64 bits fails; the recipe is a branch-free select between
 the left and right shift), the
 `fz_op_*_ff` comparisons, `fz_op_neg_f`, `fz_op_abs_f`, the list-cell,
-list-reuse, struct, closure, scalar-box and binary-slice allocations above, and the helpers
-`fz_type_of`, `fz_truthy_ref`, `fz_unbox_int`, `fz_unbox_atom`,
+list-reuse, struct, closure and binary-slice allocations above, and the helpers
+`fz_type_of`, `fz_truthy_ref`, `fz_unbox_atom`,
 `fz_struct_schema_id_ref` and `fz_value_eq_raw_const` (an atom or integer
 constant kind only; another kind keeps the call). The Rust function stays the
 definition and the interpreter keeps calling it. To add an intrinsic, add one
@@ -618,8 +620,14 @@ target names its convention just as it does for an imported helper.
 I64       proven i64                       F64    proven f64
 I32       C `int`: the low 32 bits of an integer register, read as signed
 Bool      C `uint64_t`: false=0, true=any nonzero word (never an atom id or C _Bool)
-Opaque    a pid or a reference: one word in an integer register, held as a
-          value of its own kind (`ValueKind::PID` or `ValueKind::REF`)
+Opaque    a pid or a reference: one word in an integer register. A pid is
+          packed into its ref. A reference is the word of a stored pair with
+          the constant kind `ValueKind::REF`: a result is answered in its
+          destination's lane (`stored_out`, the one answerer of
+          `struct_field::answer`), and a parameter is the word of the
+          binding's `stored_parts`, read without building a ref. A call
+          whose argument is outside the declared `ref` is refused by the
+          extern's entry dispatch, so the parameter's kind is not read.
 Any       one opaque fz value word         Unit   maps to 0 on return
 Binary    under "C": *const u8 to the bytes, no NUL guarantee (caller passes
           length). Under "fz": the tagged value ref.
@@ -642,17 +650,24 @@ without a box: a C function returning `fz_runtime::any_value::Stored`
 AArch64 and rax:rdx on x86-64. A call's signature takes its result lanes from
 `ExternLane::return_lanes`, which is `param_lanes` for a result that carries a
 value, so a `stored_value` has two `I64` returns whether it crosses as a
-parameter or comes back. Natively the two results are answered by `stored_out`
-(`native_codegen/prim.rs`), the function that answers a map read too: a
-destination the plan types as an integer, a float or an atom gets the word
-alone, and any other destination gets the word and the kind, with no select and
-no unbox between them. The interpreter calls through `dispatch_fn_returning_stored` and
+parameter or comes back. Natively the two results are answered by `struct_field::answer`
+(`native_codegen/struct_field.rs`), the one function that answers a struct or
+tuple field, a list head and a map read too, in the lane the destination's type
+travels in (`Types::value_lane`): an integer or an atom gets the word alone, a
+float gets the word reinterpreted as an `F64`, a list gets the word under the
+list tag, a type that admits a number beside another kind gets the word and the
+kind, and any other type gets the ref `heap_ref_of_stored` builds. A result has no slot, so the empty type, the
+one that would name a slot, carries the word and the kind. The interpreter calls through `dispatch_fn_returning_stored` and
 decodes the pair with `interp_value_from_stored`, so no ref word is built and a
 number is not boxed. The contract is the same as the parameter's: the type
-checker sees `any`. Three doors stay closed to it: a guard extern's result
-(`GuardExtern::new` carries only a number, a boolean or a reference word), a
-variadic extern's result on every path (the generated variadic call carries
-one result word), and `binary_cursor`, which is a parameter only.
+checker sees `any`. Two doors stay closed to it: a variadic extern's result on
+every path (the generated variadic call carries one result word), and
+`binary_cursor`, which is a parameter only. A guard extern may answer it plain;
+a checked (`raises:`) `stored_value` result is refused by `GuardExtern::new`,
+because the checked return's failure flag has no register beside the two words.
+A guard carries the answer as a word and a kind: natively it is the same
+`stored_out` binding a body call gets, and the interpreter decodes it with
+`interp_value_from_stored`.
 `two_integer_returns_read_the_word_and_kind_a_c_function_answers` runs a
 two-`I64`-return call under the host's convention (AAPCS64 locally, SysV
 x86-64 in CI), and the `compiler2_native_stored_value_result_*` tests pin the
@@ -847,7 +862,7 @@ An `extern "fz"` that always raises one exception declares it without a
 message, because the runtime words the message from its argument:
 
 ```fz
-extern "fz" defp fz_unquote_raise(any) :: none, raises: ArgumentError
+extern "fz" defp fz_unquote_raise(stored_value) :: none, raises: ArgumentError
 ```
 
 - `parse_extern_raises` takes `message:` only for a `C` extern; an `fz` extern
@@ -886,7 +901,7 @@ a dispatch question (see [pattern matching](pattern-matching.md#projection-quest
 An extern whose result is part of the tuple or map it is given says which part:
 
 ```fz
-extern "fz" defp fz_tuple_elem(tuple, integer) :: any, reads: :field
+extern "fz" defp fz_tuple_elem(tuple, integer) :: stored_value, reads: :field
 extern "fz" defp fz_map_keys(map) :: [any], reads: :keys
 ```
 
@@ -901,7 +916,8 @@ with the declared return:
 - `:field` is the union of the tuple argument's fields
   (`Types::tuple_any_field_type`, the union of `tuple_field_type` over every
   arity the type admits), or `any` when the argument constrains no tuple, so
-  the declared `:: any` is only the physical lane. `lib/kernel.fz` marks
+  the declared `:: stored_value` is only the physical lane (the type checker
+  sees `any`). `lib/kernel.fz` marks
   `fz_tuple_elem`, which `Kernel.elem/2` calls once its guard has passed;
   `lib/erlang.fz` declares its own, which `:erlang.element/2` calls with
   `index - 1`.

@@ -1,7 +1,7 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefPacking, EMPTY_LIST_BITS, SlotLayout, ValueKind, heap_object_word,
-    lambda_size_for_count, list_addr_from_tagged, map_count, map_entry, struct_is_shared,
+    AnyValue, AnyValueRef, EMPTY_LIST_BITS, SlotLayout, ValueKind, heap_object_word, lambda_size_for_count,
+    list_addr_from_tagged, map_count, map_entry, struct_is_shared,
 };
 use crate::bits::{BINVIEW_BYTES, Bin};
 use crate::exec_ctx::Argv;
@@ -579,16 +579,10 @@ fn fz_brand_bitstring_as_utf8_is_identity() {
 }
 
 #[test]
-fn ref_projection_helpers_load_scalar_payloads() {
-    let int_slot = -42_i64 as u64;
-    let float_slot = 3.5_f64.to_bits();
-    let int_ref = AnyValueRef::from_scalar_slot(ValueKind::INT, &int_slot).expect("int ref");
-    let float_ref = AnyValueRef::from_scalar_slot(ValueKind::FLOAT, &float_slot).expect("float ref");
+fn ref_projection_helpers_read_an_atom_ref_by_kind_and_id() {
     let atom_ref = AnyValueRef::atom(17);
 
-    assert_eq!(fz_type_of(int_ref.raw_word()), ValueKind::INT.tag());
-    assert_eq!(fz_unbox_int(int_ref.raw_word()), -42);
-    assert_eq!(fz_unbox_float(float_ref.raw_word()), 3.5);
+    assert_eq!(fz_type_of(atom_ref.raw_word()), ValueKind::ATOM.tag());
     assert_eq!(fz_unbox_atom(atom_ref.raw_word()), 17);
 }
 
@@ -642,10 +636,9 @@ fn a_put_of_an_integer_or_a_float_allocates_only_the_map() {
     });
 }
 
-/// Every comparison entry answers for a pair given as two (word, kind) pairs,
-/// and none boxes an operand.
+/// Every comparison entry answers for a pair given as two (word, kind) pairs.
 #[test]
-fn a_comparison_takes_each_operand_as_word_and_kind_and_boxes_nothing() {
+fn a_comparison_takes_each_operand_as_word_and_kind() {
     with_process(|process| {
         let atom = AnyValue::atom(process.node.intern_atom("a"));
         let other_atom = AnyValue::atom(process.node.intern_atom("b"));
@@ -878,7 +871,7 @@ fn the_word_answers_agree_with_the_comparator_over_random_ints_and_atoms() {
 }
 
 #[test]
-fn inspect_takes_its_value_as_word_and_kind_and_boxes_nothing() {
+fn inspect_takes_its_value_as_word_and_kind() {
     with_process(|process| {
         let options = AnyValueRef::empty_list().raw_word();
         for (value, text) in [
@@ -887,10 +880,8 @@ fn inspect_takes_its_value_as_word_and_kind_and_boxes_nothing() {
             (AnyValue::atom(NIL_ATOM_ID), "nil"),
         ] {
             let [word, kind] = stored(value);
-            let before = process.heap.node.alloc_stats();
             let plain = fz_inspect(process, word, kind);
             let limited = fz_inspect_with(process, word, kind, options);
-            let after = process.heap.node.alloc_stats();
             for rendered in [plain, limited] {
                 let rendered = any_value_from_ref_word(rendered, "inspect");
                 assert_eq!(
@@ -899,10 +890,6 @@ fn inspect_takes_its_value_as_word_and_kind_and_boxes_nothing() {
                     "{value:?}"
                 );
             }
-            assert_eq!(
-                after.scalar_box.allocs, before.scalar_box.allocs,
-                "{value:?} crosses as its word, unboxed"
-            );
         }
     });
 }
@@ -956,10 +943,7 @@ fn a_struct_field_and_a_closure_capture_take_their_value_as_word_and_kind_and_bo
             "the struct field reads back {value:?}"
         );
         assert_eq!(
-            any_value_from_ref_word(
-                fz_closure_get_capture_ref(closure_ref.raw_word(), index as u64),
-                "capture"
-            ),
+            fz_closure_get_capture(closure_ref.raw_word(), index as u64).value("capture"),
             value,
             "the capture reads back {value:?}"
         );
@@ -968,7 +952,7 @@ fn a_struct_field_and_a_closure_capture_take_their_value_as_word_and_kind_and_bo
 }
 
 #[test]
-fn a_lookup_takes_its_key_as_word_and_kind_and_boxes_nothing() {
+fn a_lookup_takes_its_key_as_word_and_kind() {
     with_process(|process| {
         let found = AnyValue::atom(process.node.intern_atom("found"));
         let [found_word, found_kind] = stored(found);
@@ -1143,44 +1127,33 @@ fn list_tail_word(bits: u64) -> u64 {
     list_addr_from_tagged(bits).expect("list addr") as u64
 }
 
+/// Intent: a retention site handed a head and a tail it read from a cell by
+/// their stored words keeps that cell when neither changed, and allocates or
+/// rewrites by permission when the head did.
 #[test]
-fn list_retention_decodes_a_dynamic_head_ref_once() {
-    let reuse = |process: &mut Process, source: u64, head_ref: u64, tail: u64, permission: u64| {
-        let head = any_value_ref_from_word(head_ref, "head");
-        let tail = Stored::of(AnyValue::from_ref(any_value_ref_from_word(tail, "tail")).expect("tail value"));
-        fz_list_reuse_or_cons_parts(
-            process,
-            source,
-            head.storage_raw().expect("list head storage"),
-            u64::from(head.tag().tag()),
-            tail.word,
-            tail.kind,
-            permission,
-        )
+fn list_retention_reuses_the_cell_a_stored_head_and_tail_were_read_from() {
+    let reuse = |process: &mut Process, source: u64, head: Stored, tail: Stored, permission: u64| {
+        fz_list_reuse_or_cons_parts(process, source, head.word, head.kind, tail.word, tail.kind, permission)
     };
     with_process(|process| {
         let source = process.heap.alloc_list_cons_slot(AnyValue::int(42), EMPTY_LIST_BITS);
         let source_ref = list_ref_from_bits(source);
-        let head_ref = fz_list_head_ref(source_ref.raw_word());
-        let tail_ref = fz_list_tail_ref(source_ref.raw_word());
+        let head = fz_list_head(source_ref.raw_word());
+        let tail = fz_list_tail(source_ref.raw_word());
         process
             .heap
             .mark_published_ref_aliased(source_ref)
             .expect("share source");
-        let result = reuse(process, source_ref.raw_word(), head_ref, tail_ref, 0);
-        assert_eq!(
-            result,
-            source_ref.raw_word(),
-            "unchanged shared cell survives a dynamic head"
-        );
+        let result = reuse(process, source_ref.raw_word(), head, tail, 0);
+        assert_eq!(result, source_ref.raw_word(), "unchanged shared cell survives");
         let other = process.heap.alloc_list_cons_slot(AnyValue::int(7), EMPTY_LIST_BITS);
-        let changed_head = fz_list_head_ref(list_ref_from_bits(other).raw_word());
-        let result = reuse(process, source_ref.raw_word(), changed_head, tail_ref, 1);
+        let changed_head = fz_list_head(list_ref_from_bits(other).raw_word());
+        let result = reuse(process, source_ref.raw_word(), changed_head, tail, 1);
         assert_ne!(result, source_ref.raw_word(), "shared changed source allocates");
         for permission in [0, 1] {
             let source = process.heap.alloc_list_cons_slot(AnyValue::int(42), EMPTY_LIST_BITS);
             let source = list_ref_from_bits(source).raw_word();
-            let result = reuse(process, source, changed_head, tail_ref, permission);
+            let result = reuse(process, source, changed_head, tail, permission);
             assert_eq!(
                 result == source,
                 permission == 1,
@@ -1274,8 +1247,8 @@ fn a_struct_update_rewrites_its_base_only_when_permitted_and_unshared() {
     let copy = AnyValueRef::from_raw_word(copied).expect("copy ref");
     assert!(!is_shared(copy), "the copy is fresh, so the next update may rewrite it");
     assert_eq!(
-        process.heap.read_struct_field_ref(copy, 8).and_then(|y| y.load_int()),
-        Ok(4),
+        process.heap.read_struct_field_stored(copy, 8),
+        Ok(Stored::of(AnyValue::int(4))),
         "the copy keeps the fields the update does not replace"
     );
 }
@@ -1359,10 +1332,10 @@ fn an_update_of_an_old_unshared_struct_copies_and_the_next_minor_collection_keep
     );
     let mut roots = [AnyValueRef::from_raw_word(updated).expect("copy ref")];
     process.collect_stats(&mut roots);
-    let field = process.heap.read_struct_field_ref(roots[0], 0).expect("field");
+    let field = process.heap.read_struct_field_stored(roots[0], 0).expect("field");
     assert_eq!(
-        list_head_ref(field).and_then(|head| head.load_int()),
-        Ok(9),
+        list_head_stored(field.heap_ref()).map(|head| head.value("head")),
+        Ok(AnyValue::int(9)),
         "the stored list survived the minor collection"
     );
 }
@@ -1401,27 +1374,65 @@ fn tuple_primitives_answer_for_every_value_they_are_handed() {
     let process_ptr: *mut Process = &mut *process;
     let tuple = tuple_ref(&mut process, pair, &[AnyValue::int(7), AnyValue::int(8)]);
     let record = tuple_ref(&mut process, named, &[AnyValue::int(1), AnyValue::int(2)]);
-    let integer = process.heap.box_any_value_ref(AnyValue::int(5));
+    let an_atom = AnyValueRef::atom(5);
 
     assert_eq!(fz_tuple_size(process_ptr, tuple.raw_word()), 2);
     assert_eq!(fz_tuple_size(process_ptr, record.raw_word()), -1);
-    assert_eq!(fz_tuple_size(process_ptr, integer.raw_word()), -1);
+    assert_eq!(fz_tuple_size(process_ptr, an_atom.raw_word()), -1);
 
-    let second = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, tuple.raw_word(), 1)).expect("element ref");
-    assert_eq!(second.load_int(), Ok(8));
+    assert_eq!(
+        fz_tuple_elem(process_ptr, tuple.raw_word(), 1),
+        Stored::of(AnyValue::int(8))
+    );
     for outside in [
         (tuple.raw_word(), 2),
         (tuple.raw_word(), -1),
         (record.raw_word(), 0),
-        (integer.raw_word(), 0),
+        (an_atom.raw_word(), 0),
     ] {
-        let answer = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, outside.0, outside.1)).expect("nil ref");
         assert_eq!(
-            answer.raw_word(),
-            nil_atom_ref().raw_word(),
+            fz_tuple_elem(process_ptr, outside.0, outside.1),
+            Stored::of(AnyValue::nil_atom()),
             "outside the tuple the answer is nil"
         );
     }
+}
+
+/// Intent: a tuple field is answered as the word and kind the tuple stores, so
+/// an integer, a float, an atom and a list each come back as themselves and no
+/// ref names a slot; an index outside the tuple, or a subject that is no tuple,
+/// answers nil's stored form.
+#[test]
+fn tuple_elem_answers_each_field_as_its_stored_word_and_kind() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Box::new(Process::new(schemas));
+    let four = process.heap.register_schema(Schema::tuple_of_arity(4));
+    let process_ptr: *mut Process = &mut *process;
+    let list = process
+        .heap
+        .alloc_list_cons_int(1, AnyValueRef::empty_list())
+        .expect("list");
+    let fields = [
+        AnyValue::int(1),
+        AnyValue::float(2.5),
+        AnyValue::atom(NIL_ATOM_ID),
+        AnyValue::from_ref(list).expect("list value"),
+    ];
+    let tuple = tuple_ref(&mut process, four, &fields);
+
+    for (index, field) in fields.iter().enumerate() {
+        assert_eq!(
+            fz_tuple_elem(process_ptr, tuple.raw_word(), index as i64),
+            Stored::of(*field),
+            "field {index}"
+        );
+    }
+
+    let nil = Stored::of(AnyValue::nil_atom());
+    let an_atom = AnyValueRef::atom(5);
+    assert_eq!(fz_tuple_elem(process_ptr, tuple.raw_word(), 4), nil);
+    assert_eq!(fz_tuple_elem(process_ptr, tuple.raw_word(), -1), nil);
+    assert_eq!(fz_tuple_elem(process_ptr, an_atom.raw_word(), 0), nil);
 }
 
 #[test]
@@ -1438,8 +1449,10 @@ fn list_to_tuple_builds_a_tuple_of_the_given_arity_in_list_order() {
 
     assert_eq!(fz_tuple_size(process_ptr, tuple), 3);
     for index in 0..3 {
-        let element = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, tuple, index)).expect("element ref");
-        assert_eq!(element.load_int(), Ok(index + 1));
+        assert_eq!(
+            fz_tuple_elem(process_ptr, tuple, index),
+            Stored::of(AnyValue::int(index + 1))
+        );
     }
 
     let empty = fz_list_to_tuple(process_ptr, AnyValueRef::empty_list().raw_word(), 0);
@@ -1470,16 +1483,18 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
     .expect("tuple ref");
     assert_ne!(replaced.raw_word(), tuple.raw_word(), "the update is a copy");
     assert_eq!(fz_tuple_size(process_ptr, replaced.raw_word()), 2);
-    let read = |tuple: AnyValueRef, index| {
-        AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, tuple.raw_word(), index)).expect("element")
-    };
-    assert_eq!(read(replaced, 0).load_int(), Ok(7), "the other field is kept");
+    let read = |tuple: AnyValueRef, index| fz_tuple_elem(process_ptr, tuple.raw_word(), index);
     assert_eq!(
-        read(replaced, 1).raw_word(),
-        list.raw_word(),
-        "the list is stored and readable"
+        read(replaced, 0),
+        Stored::of(AnyValue::int(7)),
+        "the other field is kept"
     );
-    assert_eq!(read(tuple, 1).load_int(), Ok(8), "the original keeps its field");
+    assert_eq!(read(replaced, 1), list_value, "the list is stored and readable");
+    assert_eq!(
+        read(tuple, 1),
+        Stored::of(AnyValue::int(8)),
+        "the original keeps its field"
+    );
 
     let again = AnyValueRef::from_raw_word(fz_tuple_put(
         process_ptr,
@@ -1489,10 +1504,10 @@ fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
         integer.kind,
     ))
     .expect("tuple ref");
-    assert_eq!(read(again, 0).load_int(), Ok(5));
-    assert_eq!(read(replaced, 0).load_int(), Ok(7));
+    assert_eq!(read(again, 0), Stored::of(AnyValue::int(5)));
+    assert_eq!(read(replaced, 0), Stored::of(AnyValue::int(7)));
 
-    let not_a_tuple = process.heap.box_any_value_ref(AnyValue::int(5));
+    let not_a_tuple = AnyValueRef::atom(5);
     for outside in [
         (tuple.raw_word(), 2),
         (tuple.raw_word(), -1),
@@ -1522,8 +1537,8 @@ fn list_length_counts_a_proper_list_and_refuses_every_other_value() {
             FzIntegerArithmeticResult { result: 3, failed: 0 }
         );
 
-        let integer = process.heap.box_any_value_ref(AnyValue::int(5));
-        assert_eq!(fz_list_length(integer.raw_word()).failed, 1);
+        let an_atom = AnyValueRef::atom(5);
+        assert_eq!(fz_list_length(an_atom.raw_word()).failed, 1);
     });
 }
 
@@ -1616,8 +1631,10 @@ fn list_of_binaries(mut word: u64) -> Vec<Vec<u8>> {
         if list.is_empty_list() {
             return out;
         }
-        out.push(binary_bytes(list_head_ref(list).expect("head").raw_word()));
-        word = list_tail_ref(list).expect("tail").raw_word();
+        out.push(binary_bytes(
+            list_head_stored(list).expect("head").heap_ref().raw_word(),
+        ));
+        word = list_tail_stored(list).expect("tail").heap_ref().raw_word();
     }
 }
 
@@ -2257,17 +2274,16 @@ fn a_named_function_reports_its_module_name_and_arity_and_a_lambda_reports_nothi
         let named = closure(process, named_id, 2);
         let answer = fz_function_name(process_ptr, named);
         assert_eq!(fz_tuple_size(process_ptr, answer), 3, "a named function is a 3-tuple");
-        let field = |index| AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, answer, index)).unwrap();
-        let atom = |process: &Process, value: AnyValueRef| {
-            process
-                .node
-                .atom_name(value.load_atom().unwrap() as u32)
-                .unwrap()
-                .to_string()
+        let field = |index| fz_tuple_elem(process_ptr, answer, index).value("a function name field");
+        let atom = |process: &Process, value: AnyValue| {
+            let AnyValue::Atom(id) = value else {
+                panic!("{value:?} is no atom")
+            };
+            process.node.atom_name(id).unwrap().to_string()
         };
         assert_eq!(atom(process, field(0)), "Elixir.Shop.Cart");
         assert_eq!(atom(process, field(1)), "total");
-        assert_eq!(field(2).load_int(), Ok(2));
+        assert_eq!(field(2), AnyValue::int(2));
 
         for (id, arity) in [(lambda_id, 1), (top_level_id, 0)] {
             let unnamed = closure(process, id, arity);
@@ -2306,12 +2322,14 @@ fn unescaping_answers_the_binary_or_an_error_tuple_that_carries_the_message() {
 
         let answer = ask(process, b"\\xZ");
         assert_eq!(fz_tuple_size(process_ptr, answer), 2);
-        let tag = AnyValueRef::from_raw_word(fz_tuple_elem(process_ptr, answer, 0)).unwrap();
-        assert_eq!(
-            process.node.atom_name(tag.load_atom().unwrap() as u32).unwrap(),
-            "error"
-        );
-        assert!(binary_text(fz_tuple_elem(process_ptr, answer, 1)).contains("\\x"));
+        let AnyValue::Atom(tag) = fz_tuple_elem(process_ptr, answer, 0).value("the error tag") else {
+            panic!("the tag is an atom")
+        };
+        assert_eq!(process.node.atom_name(tag).unwrap(), "error");
+        let AnyValue::HeapRef(message) = fz_tuple_elem(process_ptr, answer, 1).value("the error message") else {
+            panic!("the message is a binary")
+        };
+        assert!(binary_text(message.raw_word()).contains("\\x"));
     });
 }
 
@@ -2319,10 +2337,15 @@ fn unescaping_answers_the_binary_or_an_error_tuple_that_carries_the_message() {
 /// names.
 struct ScriptedCompiler {
     code: u64,
-    expanded: u64,
+    expanded: Stored,
 }
 
-unsafe extern "C" fn scripted_expand(script: *const (), _ast: u64, _expansion_context: i64, answered: *mut u64) -> u64 {
+unsafe extern "C" fn scripted_expand(
+    script: *const (),
+    _ast: Stored,
+    _expansion_context: i64,
+    answered: *mut Stored,
+) -> u64 {
     let script = unsafe { &*(script as *const ScriptedCompiler) };
     unsafe { *answered = script.expanded };
     script.code
@@ -2360,7 +2383,7 @@ fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler
         let answer_with = |process: &mut Process, code: u64| {
             let script = ScriptedCompiler {
                 code,
-                expanded: expansion,
+                expanded: Stored::of_ref(AnyValueRef::from_raw_word(expansion).unwrap()),
             };
             let mut ctx = ExecCtx {
                 output_context: &script as *const ScriptedCompiler as *const (),
@@ -2377,23 +2400,52 @@ fn a_macro_expansion_answers_a_pair_with_its_flag_or_an_atom_naming_the_compiler
             assert_eq!(fz_tuple_size(process as *const Process as *mut Process, answer), 2);
             fz_tuple_elem(process as *const Process as *mut Process, answer, 1)
         };
+        let field_of = |answer: u64, index| fz_tuple_elem(process_ptr, answer, index);
+        let stored_ref = |word: u64| Stored::of(AnyValue::from_ref(AnyValueRef::from_raw_word(word).unwrap()).unwrap());
         let unexpanded = answer_with(process, Expansion::NOT_A_MACRO_CODE);
         assert_eq!(
-            fz_tuple_elem(process_ptr, unexpanded, 0),
-            call,
+            field_of(unexpanded, 0),
+            stored_ref(call),
             "a call that is no macro comes back as received"
         );
-        assert_eq!(flag(process, unexpanded), AnyValueRef::atom(FALSE_ATOM_ID).raw_word());
+        assert_eq!(flag(process, unexpanded), Stored::of(AnyValue::atom(FALSE_ATOM_ID)));
 
         let expanded = answer_with(process, Expansion::EXPANDED_CODE);
-        assert_eq!(fz_tuple_elem(process_ptr, expanded, 0), expansion);
+        assert_eq!(field_of(expanded, 0), stored_ref(expansion));
         assert_eq!(
             flag(process, expanded),
-            AnyValueRef::atom(crate::any_value::TRUE_ATOM_ID).raw_word()
+            Stored::of(AnyValue::atom(crate::any_value::TRUE_ATOM_ID))
         );
 
         let asked = answer_with(process, Expansion::ASKED_CODE);
         assert_eq!(atom_name(process, asked), "awaiting_compiler");
+    });
+}
+
+/// Intent: a macro call the compiler expands to a bare number comes back from
+/// `fz_macro_expand` as that number in the answer tuple.
+#[test]
+fn a_macro_expansion_to_a_bare_number_answers_the_number() {
+    use crate::exec_ctx::ExecCtx;
+    use crate::output::Expansion;
+
+    with_process(|process| {
+        let process_ptr = process as *mut Process;
+        let script = ScriptedCompiler {
+            code: Expansion::EXPANDED_CODE,
+            expanded: Stored::of(AnyValue::float(2.5)),
+        };
+        let mut ctx = ExecCtx {
+            output_context: &script as *const ScriptedCompiler as *const (),
+            expand: Some(scripted_expand),
+            ..ExecCtx::empty()
+        };
+        process.ctx = &mut ctx;
+        let call = AnyValueRef::atom(7).raw_word();
+        let answer = fz_macro_expand(process_ptr, call, 0);
+        process.ctx = std::ptr::null_mut();
+
+        assert_eq!(fz_tuple_elem(process_ptr, answer, 0), Stored::of(AnyValue::float(2.5)));
     });
 }
 
@@ -2588,50 +2640,14 @@ fn a_field_read_of_a_resource_names_the_payload_field() {
 #[should_panic(expected = "expected a map, a struct or a resource")]
 fn reading_a_key_of_a_value_that_is_not_a_map_panics() {
     with_process(|process| {
-        let integer = process.heap.box_any_value_ref(AnyValue::int(5)).raw_word();
+        let an_atom = AnyValueRef::atom(5).raw_word();
         let [key, kind] = stored(atom(process, "key"));
-        map_read_impl(process, integer, key, kind, read_as::GET);
+        map_read_impl(process, an_atom, key, kind, read_as::GET);
     });
 }
 
-/// Compiled code makes the ref of a kind that `packs_into_ref` itself, as its
-/// payload under its kind bits; the runtime must answer the same word, or the
-/// two spellings of one value would differ.
-#[test]
-fn fz_stored_ref_of_a_packing_kind_is_the_payload_under_its_kind_bits() {
-    let packing = AnyValueRefPacking::current();
-    let words = [
-        (ValueKind::NULL, 0),
-        (ValueKind::LIST, 0),
-        (ValueKind::LIST, 0x1000),
-        (ValueKind::MAP, 0x1000),
-        (ValueKind::STRUCT, 0x1000),
-        (ValueKind::CLOSURE, 0x1000),
-        (ValueKind::BITSTRING, 0x1000),
-        (ValueKind::BINVIEW, 0x1000),
-        (ValueKind::RESOURCE, 0x1000),
-        (ValueKind::PID, 7),
-        (ValueKind::ATOM, 5),
-    ];
-    let spelled: Vec<ValueKind> = words.iter().map(|(kind, _)| *kind).collect();
-    for tag in 0..=u8::MAX {
-        if let Some(kind) = ValueKind::new(tag) {
-            assert_eq!(kind.packs_into_ref(), spelled.contains(&kind), "{kind:?}");
-        }
-    }
-    with_process(|process| {
-        for (kind, word) in words {
-            let packed = (word & packing.payload_mask()) | u64::from(kind.tag()) << packing.tag_shift();
-            let made = fz_stored_ref(process, word, u64::from(kind.tag()));
-            assert_eq!(made, packed, "{kind:?}");
-        }
-    });
-}
-
-/// A kind that names no value is refused where `fz_stored_ref` reads the pair
-/// (the extern function itself aborts on the panic, which no test can catch).
-/// Compiled code sends every kind that does not pack there, so a corrupt kind
-/// is a loud failure, never a ref.
+/// A kind that names no value is refused where a stored pair is read as a
+/// value, so a corrupt kind is a loud failure, never a ref.
 #[test]
 #[should_panic(expected = "a destination is not a value")]
 fn a_stored_pair_of_a_destination_spells_no_value() {
@@ -2639,7 +2655,7 @@ fn a_stored_pair_of_a_destination_spells_no_value() {
         word: 0,
         kind: u64::from(ValueKind::DESTINATION.tag()),
     }
-    .value("fz_stored_ref");
+    .value("a stored pair");
 }
 
 /// The kind code no kind owns spells no value either.
@@ -2650,7 +2666,7 @@ fn a_stored_pair_of_the_unassigned_kind_spells_no_value() {
         word: 0,
         kind: crate::any_value::TAG_UNASSIGNED,
     }
-    .value("fz_stored_ref");
+    .value("a stored pair");
 }
 
 /// A boolean parameter is a whole word: any nonzero word, not only 1, sets the
@@ -2666,4 +2682,159 @@ fn trap_exit_reads_its_boolean_word_whole() {
         assert_eq!(fz_process_flag_trap_exit(process_ptr, 0), 1);
         assert!(!unsafe { &*process_ptr }.trap_exit);
     });
+}
+
+/// What `fz_map_size_of` and `fz_bitstring_byte_size_of` answer for `value`
+/// given as its stored word and kind.
+fn size_answers(process: &mut Process, value: AnyValue) -> (i64, i64) {
+    let [word, kind] = stored(value);
+    let process: *mut Process = process;
+    (
+        fz_map_size_of(process, word, kind),
+        fz_bitstring_byte_size_of(process, word, kind),
+    )
+}
+
+/// Intent: the size readers are total over the pair they are handed. A number,
+/// an atom or a list is no map and no bitstring, so both answer -1.
+#[test]
+fn the_size_readers_answer_minus_one_for_a_value_of_another_kind() {
+    with_process(|process| {
+        let allocations = |process: &Process| process.heap.node.alloc_stats().total.allocs;
+        let list = AnyValue::from_ref(process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList))
+            .expect("a list value");
+        let before = allocations(process);
+        let subjects = [
+            AnyValue::int(7),
+            AnyValue::int(-1),
+            AnyValue::float(1.5),
+            AnyValue::atom(3),
+            AnyValue::EmptyList,
+            list,
+        ];
+        for subject in subjects {
+            assert_eq!(size_answers(process, subject), (-1, -1), "{subject:?}");
+        }
+        assert_eq!(
+            allocations(process),
+            before,
+            "asking a value its size allocates nothing"
+        );
+    });
+}
+
+/// Intent: a map answers its entry count and no byte size, and a binary answers
+/// its byte count (a partial last byte counted, a shared view included) and no
+/// entry count.
+#[test]
+fn the_size_readers_answer_the_size_of_a_map_and_of_a_binary() {
+    with_process(|process| {
+        let one = process.node.intern_atom("one");
+        let two = process.node.intern_atom("two");
+        let one_key = process.heap.alloc_map_slots(&[(AnyValue::atom(one), AnyValue::int(1))]);
+        let two_keys = process.heap.alloc_map_slots(&[
+            (AnyValue::atom(one), AnyValue::int(1)),
+            (AnyValue::atom(two), AnyValue::int(2)),
+        ]);
+        let map_value = |bits: u64| {
+            let addr = crate::any_value::map_addr_from_tagged(bits).expect("a map word");
+            AnyValue::from_ref(AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref")).expect("a map")
+        };
+        assert_eq!(size_answers(process, map_value(one_key)), (1, -1));
+        assert_eq!(size_answers(process, map_value(two_keys)), (2, -1));
+
+        let inline = alloc_binary(process, b"ab");
+        let nine_bits = process.heap.alloc_bitstring(&[0xff, 0x80], 9).ref_word();
+        let shared = alloc_binary(process, &[3u8; 200]);
+        for (word, bytes) in [(inline, 2), (nine_bits.raw_word(), 2), (shared, 200)] {
+            let value = AnyValue::from_ref(any_value_ref_from_word(word, "a binary")).expect("a binary value");
+            assert_eq!(size_answers(process, value), (-1, bytes));
+        }
+    });
+}
+
+/// The cell holding `head` in front of `tail`, as a ref word.
+fn cell_word(process: &mut Process, head: AnyValue, tail: AnyValue) -> u64 {
+    process.heap.alloc_list_cons_any(head, tail).raw_word()
+}
+
+/// Intent: a list read answers the head and tail as the word and kind a
+/// container stores them as, whatever their kind, so a number is never named
+/// by a slot.
+#[test]
+fn a_list_read_answers_the_stored_word_and_kind_of_each_end() {
+    with_process(|process| {
+        let inner = process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
+        let inner = AnyValue::from_ref(inner).expect("a list value");
+        let cases = [
+            ("an improper integer pair", AnyValue::int(1), AnyValue::int(2)),
+            ("a float", AnyValue::float(1.5), AnyValue::EmptyList),
+            ("atoms", AnyValue::atom(7), AnyValue::EmptyList),
+            ("a list in a list", inner, AnyValue::EmptyList),
+        ];
+        for (name, head, tail) in cases {
+            let cell = cell_word(process, head, tail);
+            assert_eq!(fz_list_head(cell), Stored::of(head), "the head of {name}");
+            assert_eq!(fz_list_tail(cell), Stored::of(tail), "the tail of {name}");
+        }
+    });
+}
+
+/// Intent: the tail of a proper list is the next cell's word under the list
+/// kind, and the end of the list is the empty list's stored form.
+#[test]
+fn a_proper_tail_is_the_next_cell_under_the_list_kind() {
+    with_process(|process| {
+        let last = process.heap.alloc_list_cons_any(AnyValue::int(2), AnyValue::EmptyList);
+        let first = cell_word(
+            process,
+            AnyValue::int(1),
+            AnyValue::from_ref(last).expect("a list value"),
+        );
+        let rest = fz_list_tail(first);
+        assert_eq!(rest, Stored::of_ref(last));
+        assert_eq!(rest.kind, u64::from(ValueKind::LIST.tag()));
+        assert_eq!(fz_list_tail(last.raw_word()), Stored::of(AnyValue::EmptyList));
+        assert_eq!(fz_list_tail(last.raw_word()).word, 0);
+    });
+}
+
+/// Intent: `fz_shallow_valid_ast` judges a value from the word and kind it is
+/// handed: an integer, a float, an atom, a list and a pair are quoted code, a
+/// map is not.
+#[test]
+fn shallow_valid_ast_judges_a_value_from_its_word_and_kind() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Box::new(Process::new(schemas));
+    let pair = process.heap.register_schema(Schema::tuple_of_arity(2));
+    let process_ptr: *mut Process = &mut *process;
+    let tuple = tuple_ref(&mut process, pair, &[AnyValue::atom(3), AnyValue::int(8)]);
+    let list = process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
+    let list = AnyValue::from_ref(list).expect("list value");
+    let map = {
+        let bits = process.heap.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
+        let addr = crate::any_value::map_addr_from_tagged(bits).expect("map addr");
+        AnyValueRef::from_heap_object(ValueKind::MAP, addr).expect("map ref")
+    };
+    let allocations_before = process.heap.node.alloc_stats().total.allocs;
+    let judged = |value: AnyValue| {
+        let Stored { word, kind } = Stored::of(value);
+        fz_shallow_valid_ast(process_ptr, word, kind)
+    };
+
+    assert_eq!(judged(AnyValue::int(41)), 1, "an integer");
+    assert_eq!(judged(AnyValue::float(2.5)), 1, "a float");
+    assert_eq!(judged(AnyValue::atom(3)), 1, "an atom");
+    assert_eq!(judged(list), 1, "a list");
+    assert_eq!(judged(AnyValue::from_ref(tuple).expect("tuple value")), 1, "a pair");
+    assert_eq!(
+        judged(AnyValue::from_ref(map).expect("map value")),
+        0,
+        "a map is not quoted code"
+    );
+    assert_eq!(
+        process.heap.node.alloc_stats().total.allocs,
+        allocations_before,
+        "judging a value allocates nothing"
+    );
 }

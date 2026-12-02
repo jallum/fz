@@ -1,5 +1,6 @@
 use super::*;
 use crate::compiler2::native_codegen::runtime_call::runtime_func_ref;
+use crate::types::ValueLane;
 use cranelift_jit::JITModule;
 use cranelift_module::default_libcall_names;
 use cranelift_object::{ObjectBuilder, ObjectModule};
@@ -129,7 +130,7 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
     use cranelift_codegen::isa::CallConv;
     let mut module = executable_module();
     let mut signature = Signature::new(CallConv::SystemV);
-    signature.params.extend([ir::AbiParam::new(types::I64); 3]);
+    signature.params.extend([ir::AbiParam::new(types::I64); 2]);
     signature.returns.push(ir::AbiParam::new(types::I64));
     let mut func = Function::with_name_signature(UserFuncName::default(), signature);
     let mut fbctx = FunctionBuilderContext::new();
@@ -137,7 +138,7 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
     let entry = b.create_block();
     b.append_block_params_for_function_params(entry);
     b.switch_to_block(entry);
-    let [process, word, arriving_kind] = [0, 1, 2].map(|at| b.block_params(entry)[at]);
+    let [word, arriving_kind] = [0, 1].map(|at| b.block_params(entry)[at]);
     let kind = match known {
         Some(kind) => b.ins().iconst(types::I64, i64::from(kind.tag())),
         None => arriving_kind,
@@ -150,13 +151,13 @@ fn stored_ref_clif(known: Option<ValueKind>) -> String {
         function: "test",
     };
     let mut body = CodegenFn::new(&mut b, &mut module, &mut cache, scope);
-    let made = stored_ref_of(&mut body, process, word, kind);
+    let made = stored_ref_of(&mut body, word, kind);
     body.b.ins().return_(&[made]);
     body.b.func.display().to_string()
 }
 
 /// Whether each call of `clif` sits in a block marked cold. The function
-/// calls nothing but the runtime's `fz_stored_ref`.
+/// calls nothing but the runtime's `fz_refuse_number_ref`.
 fn stored_ref_call_blocks(clif: &str) -> Vec<bool> {
     let mut cold = false;
     let mut found = Vec::new();
@@ -192,33 +193,26 @@ fn a_ref_of_a_stored_pair_of_a_known_packing_kind_calls_nothing_and_branches_now
     }
 }
 
-/// A stored pair whose kind is known to be a number needs a box, so the runtime
-/// makes it, in straight-line code.
+/// A stored pair whose kind is known when compiling to be a number, a
+/// destination or the unassigned code has no one-word reference: asking for
+/// one is a compiler fault, refused while compiling.
 #[test]
-fn a_ref_of_a_stored_pair_of_a_known_number_kind_calls_the_runtime_without_a_branch() {
-    for kind in [ValueKind::INT, ValueKind::FLOAT, ValueKind::REF] {
-        let clif = stored_ref_clif(Some(kind));
-        assert_eq!(stored_ref_call_blocks(&clif), [false], "{kind:?}:\n{clif}");
-        assert!(!clif.contains("brif"), "{kind:?} takes no branch:\n{clif}");
-    }
-}
-
-/// A kind that names no value is never packed: a destination or the unassigned
-/// kind code goes to the runtime, which refuses it.
-#[test]
-fn a_ref_of_a_stored_pair_of_a_known_kind_without_a_value_is_left_to_the_runtime() {
+fn a_ref_of_a_stored_pair_of_a_known_kind_that_does_not_pack_is_refused_while_compiling() {
     for kind in [
+        ValueKind::INT,
+        ValueKind::FLOAT,
+        ValueKind::REF,
         ValueKind::DESTINATION,
         ValueKind::new(0xC).expect("the unassigned kind code"),
     ] {
-        let clif = stored_ref_clif(Some(kind));
-        assert_eq!(stored_ref_call_blocks(&clif), [false], "{kind:?}:\n{clif}");
+        let refused = std::panic::catch_unwind(|| stored_ref_clif(Some(kind)));
+        assert!(refused.is_err(), "{kind:?} has no one-word reference");
     }
 }
 
 /// A stored pair whose kind arrives at run time is tested against one mask of
 /// the kinds that pack: a hit is the word under its kind bits, a miss goes to
-/// the one runtime call, in a cold block.
+/// the one runtime abort, in a cold block.
 #[test]
 fn a_ref_of_a_stored_pair_of_an_unknown_kind_branches_once_to_a_cold_runtime_call() {
     let clif = stored_ref_clif(None);
@@ -294,21 +288,21 @@ fn an_x86_64_function_saves_its_frame_pointer() {
     assert_eq!(code[0], 0x55, "the function begins with `push rbp`: {code:02x?}");
 }
 
-/// The CLIF of reading capture `index` of a lambda as a ref word.
-fn lambda_capture_ref_clif() -> String {
+/// The CLIF of a function of one parameter, a lambda's ref word, that returns
+/// what `read` emits from it.
+fn lambda_capture_clif(read: impl FnOnce(&mut CodegenFn<'_, '_, ObjectModule>, ir::Value) -> Vec<ir::Value>) -> String {
     use cranelift_codegen::ir::{Function, Signature, UserFuncName};
     use cranelift_codegen::isa::CallConv;
     let mut module = executable_module();
     let mut signature = Signature::new(CallConv::SystemV);
-    signature.params.extend([ir::AbiParam::new(types::I64); 2]);
-    signature.returns.push(ir::AbiParam::new(types::I64));
+    signature.params.push(ir::AbiParam::new(types::I64));
     let mut func = Function::with_name_signature(UserFuncName::default(), signature);
     let mut fbctx = FunctionBuilderContext::new();
     let mut b = FunctionBuilder::new(&mut func, &mut fbctx);
     let entry = b.create_block();
     b.append_block_params_for_function_params(entry);
     b.switch_to_block(entry);
-    let [closure_ref, index] = [0, 1].map(|at| b.block_params(entry)[at]);
+    let closure_ref = b.block_params(entry)[0];
     let mut cache = CodegenCache::default();
     let sites =
         std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
@@ -317,31 +311,64 @@ fn lambda_capture_ref_clif() -> String {
         function: "test",
     };
     let mut body = CodegenFn::new(&mut b, &mut module, &mut cache, scope);
-    let made = body.closure_capture_ref(closure_ref, index);
-    body.b.ins().return_(&[made]);
+    let values = read(&mut body, closure_ref);
+    for value in &values {
+        let ty = body.b.func.dfg.value_type(*value);
+        body.b.func.signature.returns.push(ir::AbiParam::new(ty));
+    }
+    body.b.ins().return_(&values);
     body.b.func.display().to_string()
 }
 
-/// A lambda capture read as a ref points at its own slot only when its kind
-/// is a boxed scalar, and the test is the runtime's own set of those kinds: a
-/// destination or the unassigned kind code is never taken for a slot address.
+/// A capture whose type travels as a ref admits no number, so its ref is its
+/// word under its kind: no kind is tested for a slot to name, and nothing
+/// selects between a slot address and the word.
 #[test]
-fn a_lambda_capture_names_its_slot_only_for_the_runtimes_boxed_scalar_kinds() {
-    let clif = lambda_capture_ref_clif();
-    let boxed: u64 = (0..=u8::MAX)
-        .filter_map(ValueKind::new)
-        .filter(|kind| kind.is_boxed_scalar())
-        .fold(0, |mask, kind| mask | 1 << kind.tag());
-    assert_eq!(boxed, u64::from(fz_runtime::any_value::BOXED_SCALAR_KINDS));
-    for kind in [
-        ValueKind::DESTINATION,
-        ValueKind::new(0xC).expect("the unassigned kind code"),
-    ] {
-        assert_eq!(boxed >> kind.tag() & 1, 0, "{kind:?} names no slot");
-    }
+fn a_lambda_capture_that_travels_as_a_ref_is_its_word_under_its_kind() {
+    let clif = lambda_capture_clif(|body, closure_ref| {
+        vec![
+            body.closure_capture_as_binding(closure_ref, 1, ArgRepr::ValueRef)
+                .value(),
+        ]
+    });
+    assert_eq!(ops(&clif, "select"), 0, "no slot address is chosen for a ref:\n{clif}");
+    assert_eq!(ops(&clif, "uload8.i64"), 1, "the kind byte is read once:\n{clif}");
+    let shift = format!("= {}", AnyValueRefPacking::current().tag_shift());
     assert!(
-        clif.contains(&format!("iconst.i64 {boxed:#x}")),
-        "the kinds that name a slot are one mask:\n{clif}"
+        clif.lines()
+            .any(|line| line.contains(" = ishl ") && line.ends_with(&shift)),
+        "the kind is moved into the tag field:\n{clif}"
     );
-    assert_eq!(ops(&clif, "icmp_imm"), 0, "no kind range is tested:\n{clif}");
+}
+
+/// A capture that may be a number is answered as the word its slot holds and
+/// the kind byte beside it, both loaded in place.
+#[test]
+fn a_lambda_capture_that_may_be_a_number_is_its_word_and_its_kind() {
+    let clif = lambda_capture_clif(|body, closure_ref| {
+        let LowerOut::Strict(CodegenValue::Stored { word, kind }) =
+            body.closure_capture_in_lane(closure_ref, 0, ValueLane::Stored)
+        else {
+            panic!("the stored lane answers a pair")
+        };
+        vec![word, kind]
+    });
+    assert_eq!(
+        ops(&clif, "select"),
+        0,
+        "nothing chooses between word and slot:\n{clif}"
+    );
+    assert_eq!(ops(&clif, "bor"), 0, "no ref is built:\n{clif}");
+    assert_eq!(ops(&clif, "uload8.i64"), 1, "the kind byte is read:\n{clif}");
+}
+
+/// A capture a plan proves to be a float is one float load of its slot: the
+/// kind byte is never read.
+#[test]
+fn a_lambda_capture_that_is_a_float_is_one_float_load() {
+    let clif = lambda_capture_clif(|body, closure_ref| {
+        vec![body.closure_capture_in_lane(closure_ref, 0, ValueLane::Float).value()]
+    });
+    assert_eq!(ops(&clif, "load.f64"), 1, "the slot is read as a float:\n{clif}");
+    assert_eq!(ops(&clif, "uload8.i64"), 0, "the kind byte is not read:\n{clif}");
 }
