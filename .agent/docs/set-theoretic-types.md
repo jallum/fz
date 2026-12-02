@@ -1012,16 +1012,16 @@ has to stop where it started.
 - **Questions.** `Descr::is_empty`, `is_subtype` and `is_disjoint` keep one
   table of questions (`Recursion::questions`) once any recursive type exists
   and only for descriptors whose children reach one (`TyAttrs::recursive`).
-  An entry is `Open` while its question is being decided: arriving back at it
-  assumes it holds, and records how far out the walk reached. When a question
-  closes it becomes `Decided` unless its walk arrived back at a question
-  opened outside it; a question that leaned on an outer assumption is removed,
-  because its answer is only true while that assumption stands. A `Decided`
-  entry answers the same question for the rest of the root question, and the
-  table is emptied when the root question closes, so no answer outlives it.
-  Under `cfg(test)` the table counts the questions asked and can check every
-  `Decided` answer against the question decided again with nothing kept and
-  nothing assumed.
+  A borrowed structural key looks up a root-local slot. A miss stores the key
+  once. Closing uses the slot directly. Returning to an open question assumes it holds.
+  A frame records which open questions its answer used, including assumptions
+  inherited from a cached answer. For example, if B used A, a second request
+  for B can reuse either verdict while A is open. If A closes false, B must
+  be decided again. If A closes true using C, B now depends on C.
+  Each conditional slot waits on its deepest assumption, which closes first.
+  Discharging the last assumption makes the answer decided for the rest of
+  the root. Closing the root clears every slot. Kernel tests compare root
+  verdicts with a walk that keeps nothing and recheck decided hits in isolation.
 - **Constructions.** A set operation on a recursive operand, and the interning
   of a descriptor that reaches one, run through `Types::recursive_operation`:
   each construction reserves a binder name. A re-entry gets the interned

@@ -38,13 +38,12 @@
 //! Emptiness and containment walk children, and below a recursive type a walk
 //! can come back to a question it is already deciding. Such a question is
 //! assumed to hold (`Recursion::assume`): a counterexample is a finite value,
-//! so it is found at finite depth without the assumption. A question being
-//! decided is an assumption; a question decided is a fact only if the walk
-//! that decided it never came back to a question opened outside it. Such an
-//! answer used no assumption, so it is the answer of the type itself and
-//! stands until the root question finishes. An answer that did come back to
-//! an outer question is dropped when its own question closes, so an
-//! assumption never outlives the question it served.
+//! so it is found at finite depth without the assumption.
+//! A completed answer of either verdict can be reused while the questions
+//! it assumed are open. It waits on the deepest of them. If that question
+//! closes true, the answer inherits its remaining assumptions. If it closes
+//! false, the answer expires. An answer with no assumptions stands until
+//! the root question finishes.
 //!
 //! A set operation on recursive operands can likewise arrive back at itself.
 //! The operation in flight answers its own re-entry with a fresh binder, and
@@ -60,6 +59,7 @@
 use crate::ClosureTarget;
 use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::hash::BuildHasher;
 
 use crate::fast_hash::{HashMap, HashSet};
 
@@ -154,31 +154,57 @@ pub(super) enum Mapper {
     ),
 }
 
-/// What is known of a question: it is being decided, or it was decided without
-/// leaning on any question still being decided.
 enum Standing {
-    /// Being decided, at this depth of the stack of open questions.
+    /// Re-entry assumes this frame holds.
     Open(usize),
-    /// Decided without arriving back at a question opened outside it.
+    /// The answer holds throughout this root proof.
     Decided(bool),
+    /// Reuse carries these outstanding assumptions into the caller.
+    Conditional(bool, Assumptions),
+}
+
+/// Open depths in increasing order. The deepest assumption settles first.
+#[derive(Default)]
+struct Assumptions(Vec<usize>);
+
+impl Assumptions {
+    fn include(&mut self, depth: usize) {
+        if let Err(index) = self.0.binary_search(&depth) {
+            self.0.insert(index, depth);
+        }
+    }
+
+    fn inherit(&mut self, other: &Self) {
+        for &depth in &other.0 {
+            self.include(depth);
+        }
+    }
+}
+
+#[derive(Default)]
+struct ProofFrame {
+    assumptions: Assumptions,
+    /// Answers waiting on this frame as their deepest open assumption.
+    dependents: Vec<QuestionId>,
 }
 
 /// The questions asked since the root question began.
+#[derive(Default)]
 struct Questions {
-    standing: HashMap<Question, Standing>,
-    /// How many questions are open.
-    open: usize,
-    /// The shallowest open question the walk since the innermost open question
-    /// began arrived back at.
-    shallowest_return: usize,
+    keys: hashbrown::HashTable<QuestionId>,
+    hasher: crate::fast_hash::RandomState,
+    entries: Vec<QuestionEntry>,
+    frames: Vec<ProofFrame>,
     /// How many questions have been asked, answered or not.
     #[cfg(test)]
     asked: u64,
+    #[cfg(test)]
+    owned_keys: usize,
     /// Whether decided answers are not kept: the questions of a fresh decision
     /// that checks a kept answer.
     #[cfg(test)]
     forgetful: bool,
-    /// Whether every kept answer is checked against a fresh decision.
+    /// Whether every unconditional cache hit is checked against a fresh decision.
     #[cfg(test)]
     checking: bool,
     /// How many kept answers were checked, and how many of those differed.
@@ -186,67 +212,95 @@ struct Questions {
     checked: (u64, u64),
 }
 
-impl Default for Questions {
-    fn default() -> Self {
-        Self {
-            standing: HashMap::default(),
-            open: 0,
-            shallowest_return: usize::MAX,
-            #[cfg(test)]
-            asked: 0,
-            #[cfg(test)]
-            forgetful: false,
-            #[cfg(test)]
-            checking: false,
-            #[cfg(test)]
-            checked: (0, 0),
-        }
-    }
-}
-
 impl Questions {
-    /// The answer `question` already has: assumed while it is open, kept once
-    /// decided. An open question that is returned to records how far out the
-    /// walk reached.
-    fn answer(&mut self, question: &Question) -> Option<Reply> {
+    /// Reuse a standing answer or open the question at its root-local slot.
+    /// A caller inherits the outstanding assumptions of the answer it uses.
+    fn ask(&mut self, question: Question<&Descr>) -> Reply {
         #[cfg(test)]
         {
             self.asked += 1;
         }
-        match self.standing.get(question)? {
-            Standing::Open(depth) => {
-                self.shallowest_return = self.shallowest_return.min(*depth);
-                Some(Reply::Assumed)
+        let hash = self.hasher.hash_one(question);
+        let entries = &mut self.entries;
+        let slot = self.keys.entry(
+            hash,
+            |id| entries[id.0].key.borrowed() == question,
+            |id| entries[id.0].hash,
+        );
+        let id = *slot
+            .or_insert_with(|| {
+                #[cfg(test)]
+                {
+                    self.owned_keys += 1;
+                }
+                let id = QuestionId(entries.len());
+                entries.push(QuestionEntry {
+                    hash,
+                    key: Question::from(&question),
+                    standing: None,
+                });
+                id
+            })
+            .get();
+        match &self.entries[id.0].standing {
+            Some(Standing::Open(depth)) => {
+                self.frames.last_mut().unwrap().assumptions.include(*depth);
+                Reply::Assumed
             }
-            Standing::Decided(verdict) => Some(Reply::Kept(*verdict)),
+            Some(Standing::Conditional(verdict, assumptions)) => {
+                self.frames.last_mut().unwrap().assumptions.inherit(assumptions);
+                Reply::Conditional(*verdict)
+            }
+            Some(Standing::Decided(verdict)) => Reply::Kept(*verdict),
+            None => {
+                self.entries[id.0].standing = Some(Standing::Open(self.frames.len()));
+                self.frames.push(ProofFrame::default());
+                Reply::Begin(id)
+            }
         }
     }
 
-    /// Begin deciding `question`; returns its depth and the outer walk's
-    /// reach, to hand back to [`close`](Self::close).
-    fn open(&mut self, question: &Question) -> (usize, usize) {
-        let depth = self.open;
-        self.open += 1;
-        self.standing.insert(question.clone(), Standing::Open(depth));
-        (depth, std::mem::replace(&mut self.shallowest_return, usize::MAX))
-    }
-
-    /// Finish deciding `question`. The answer is kept unless the walk arrived
-    /// back at a question opened outside it, and every kept answer goes with
-    /// the root question.
-    fn close(&mut self, question: Question, verdict: bool, (depth, outer): (usize, usize)) {
-        let reached = std::mem::replace(&mut self.shallowest_return, outer);
-        self.open -= 1;
-        if depth == 0 {
-            self.standing.clear();
-        } else if reached < depth {
-            self.shallowest_return = outer.min(reached);
-            self.standing.remove(&question);
-        } else if self.forgetful() {
-            self.standing.remove(&question);
+    fn close(&mut self, id: QuestionId, verdict: bool) {
+        let ProofFrame {
+            mut assumptions,
+            dependents,
+        } = self.frames.pop().unwrap();
+        let depth = self.frames.len();
+        let Some(parent) = self.frames.last_mut() else {
+            self.keys.clear();
+            self.entries.clear();
+            return;
+        };
+        if assumptions.0.last() == Some(&depth) {
+            assumptions.0.pop();
+        }
+        parent.assumptions.inherit(&assumptions);
+        for waiting in dependents {
+            let Some(Standing::Conditional(answer, mut pending)) = self.entries[waiting.0].standing.take() else {
+                unreachable!("only conditional answers wait on a frame");
+            };
+            if verdict {
+                debug_assert_eq!(pending.0.last(), Some(&depth));
+                pending.0.pop();
+                pending.inherit(&assumptions);
+                self.keep(waiting, answer, pending);
+            }
+        }
+        if self.forgetful() {
+            self.entries[id.0].standing = None;
         } else {
-            self.standing.insert(question, Standing::Decided(verdict));
+            self.keep(id, verdict, assumptions);
         }
+    }
+
+    fn keep(&mut self, id: QuestionId, verdict: bool, assumptions: Assumptions) {
+        self.entries[id.0].standing = Some(match assumptions.0.last() {
+            Some(&depth) => {
+                self.frames[depth].dependents.push(id);
+                Standing::Conditional(verdict, assumptions)
+            }
+            None => Standing::Decided(verdict),
+        });
     }
 
     fn forgetful(&self) -> bool {
@@ -257,20 +311,53 @@ impl Questions {
     }
 }
 
-/// How an asked question was already answered.
+/// What the proof does with a question at this point in the walk.
 enum Reply {
     /// It is open: the walk came back to it, so it holds by assumption.
     Assumed,
-    /// It was decided earlier in this root question without any assumption.
+    /// Its proof has no outstanding assumptions.
     Kept(bool),
+    /// The caller inherited the assumptions supporting this answer.
+    Conditional(bool),
+    /// Decide the question and close this slot with the result.
+    Begin(QuestionId),
 }
 
-/// A question emptiness or containment can arrive back at.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(super) enum Question {
-    Empty(Descr),
-    Subtype(Descr, Descr),
-    Disjoint(Descr, Descr),
+struct QuestionEntry {
+    hash: u64,
+    key: Question<Descr>,
+    standing: Option<Standing>,
+}
+
+#[derive(Clone, Copy)]
+struct QuestionId(usize);
+
+/// A structural question, borrowed for lookup and owned once per root proof.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Question<D> {
+    Empty(D),
+    Subtype(D, D),
+    Disjoint(D, D),
+}
+
+impl Question<Descr> {
+    fn borrowed(&self) -> Question<&Descr> {
+        match self {
+            Self::Empty(a) => Question::Empty(a),
+            Self::Subtype(a, b) => Question::Subtype(a, b),
+            Self::Disjoint(a, b) => Question::Disjoint(a, b),
+        }
+    }
+}
+
+impl From<&Question<&Descr>> for Question<Descr> {
+    fn from(question: &Question<&Descr>) -> Self {
+        match *question {
+            Question::Empty(a) => Self::Empty(a.clone()),
+            Question::Subtype(a, b) => Self::Subtype(a.clone(), b.clone()),
+            Question::Disjoint(a, b) => Self::Disjoint(a.clone(), b.clone()),
+        }
+    }
 }
 
 impl Recursion {
@@ -291,23 +378,24 @@ impl Recursion {
 
     /// Decide `question`, assuming it holds wherever deciding it arrives back
     /// at it.
-    pub(super) fn assume(&self, question: Question, decide: impl FnOnce() -> bool) -> bool {
-        let reply = self.questions.borrow_mut().answer(&question);
+    pub(super) fn assume(&self, question: Question<&Descr>, decide: impl FnOnce() -> bool) -> bool {
+        let reply = self.questions.borrow_mut().ask(question);
         match reply {
-            Some(Reply::Assumed) => return true,
-            Some(Reply::Kept(verdict)) => {
+            Reply::Assumed => true,
+            Reply::Conditional(verdict) => verdict,
+            Reply::Kept(verdict) => {
                 #[cfg(test)]
                 if self.questions.borrow().checking {
                     return self.confirmed(question, verdict, decide);
                 }
-                return verdict;
+                verdict
             }
-            None => {}
+            Reply::Begin(id) => {
+                let verdict = decide();
+                self.questions.borrow_mut().close(id, verdict);
+                verdict
+            }
         }
-        let began = self.questions.borrow_mut().open(&question);
-        let verdict = decide();
-        self.questions.borrow_mut().close(question, verdict, began);
-        verdict
     }
 }
 
@@ -315,7 +403,7 @@ impl Recursion {
 impl Recursion {
     /// A kept answer, once decided again with nothing kept and nothing
     /// assumed, and whether the two agree. Returns the kept answer.
-    fn confirmed(&self, question: Question, kept: bool, decide: impl FnOnce() -> bool) -> bool {
+    fn confirmed(&self, question: Question<&Descr>, kept: bool, decide: impl FnOnce() -> bool) -> bool {
         let fresh = Questions {
             forgetful: true,
             ..Questions::default()
@@ -330,7 +418,7 @@ impl Recursion {
         kept
     }
 
-    /// From now on, every kept answer is decided again with nothing kept and
+    /// From now on, every unconditional hit is decided again with nothing kept and
     /// nothing assumed, and the two compared.
     pub(super) fn check_kept_answers(&self) {
         self.questions.borrow_mut().checking = true;
