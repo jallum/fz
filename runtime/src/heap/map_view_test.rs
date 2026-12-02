@@ -1,5 +1,7 @@
 use super::*;
-use crate::any_value::{EMPTY_LIST, list_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot};
+use crate::any_value::{
+    EMPTY_LIST, list_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_is_shared,
+};
 use crate::counting::Counting;
 use crate::heap::{NamedSchema, Schema, SchemaRegistry};
 use crate::module_name::ModuleName;
@@ -536,6 +538,27 @@ fn a_put_a_replace_and_a_delete_store_what_a_bulk_build_stores() {
                 count + 1
             );
         }
+    }
+}
+
+/// Intent: an entry a flat map newly stores, whether it is added or replaces
+/// one, is published as it is stored: the struct it holds is marked shared.
+#[test]
+fn a_put_into_a_flat_map_shares_the_struct_it_stores_whether_it_adds_or_replaces() {
+    let mut f = fixture();
+    let (added, replaced) = (f.point(1, 2), f.point(3, 4));
+    let key = f.atom("a");
+    let map = f.plain(&[("b", 1)]);
+    let layout = f.heap.expect_map_layout(map, "test");
+    let with_added = f
+        .heap
+        .map_view_put(layout, key, AnyValue::from_ref(added).expect("struct value"));
+    let layout = f.heap.expect_map_layout(with_added, "test");
+    f.heap
+        .map_view_put(layout, key, AnyValue::from_ref(replaced).expect("struct value"));
+    for stored in [added, replaced] {
+        let shared = unsafe { struct_is_shared(stored.struct_addr().expect("struct addr")) };
+        assert!(shared, "a struct a put stores is shared");
     }
 }
 

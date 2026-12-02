@@ -1055,6 +1055,12 @@ at a slot, replaces the entry there, leaves it out, or changes nothing. The
 entries kept are copied as their stored words and kind bytes, none decoded:
 each was shared when it was first stored, so only a new entry is published.
 An edit that keeps the count copies the map whole and stores the one entry.
+`Heap::write_flat_map` is `#[inline(always)]` and lives in
+`runtime/src/heap/map_boundary.rs`, the one machine-code boundary of the map
+heap: it compiles into each caller (`map_put_slot` and the other map
+operations), so the `Edit` stays in registers instead of crossing a call
+through the stack. What a machine function holds is read from the inline
+remarks of a release build (`-C remark=inline`).
 A struct that leaves its schema is first written as the entries map it
 spells, and the put or delete is then that map's. An absent deletion returns
 the original map with no allocation. GC and
