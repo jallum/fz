@@ -74,7 +74,7 @@ fn copied_shared_bin_is_freed_only_when_the_last_heap_releases_it() {
     let mut destination = Heap::new(SIZE_TABLE[0], fresh_registry());
     let handle_bits = handle.bytes_len() as u64 * 8;
     let pb = alloc_buffer_view(&mut source, handle, handle_bits, StubSite::FilledBuffer);
-    crate::heap::deep_copy_slot(
+    crate::heap::deep_copy_any_value(
         AnyValue::heap_ptr(pb.as_raw(), ValueKind::BINVIEW),
         &source.view(),
         &mut destination,

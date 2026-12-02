@@ -1144,22 +1144,6 @@ pub unsafe fn closure_may_hold_heap(addr: *const u8) -> bool {
     })
 }
 
-/// The raw word and kind tag of capture `idx`, read without decoding it.
-///
-/// # Safety
-///
-/// `addr` must point to the start of an initialized strict Closure object and
-/// `idx` must be in-bounds for its captured-count prefix.
-#[inline(always)]
-pub unsafe fn closure_capture_word_tag(addr: *const u8, idx: usize) -> (u64, u8) {
-    unsafe {
-        (
-            ptr::read(closure_capture_raw_slot(addr, idx)),
-            ptr::read(closure_capture_kind_slot(addr, idx)),
-        )
-    }
-}
-
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized strict Closure object and

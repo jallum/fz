@@ -36,8 +36,8 @@
 //! the off-heap chain pins the stub for as long as its owning heap is alive.
 //!
 //! Ownership boundaries — points where the runtime *does* need to
-//! retain — are exactly those where `Heap::deep_copy_slot` runs:
-//!   * `send/2` from one process to another (handled at heap.rs:1308).
+//! retain — are exactly those where the deep copy (`heap/deep_copy.rs`) runs:
+//!   * `send/2` from one process to another.
 //!   * `spawn/1` capturing a resource into the child's heap.
 //!
 //! Both go through `ResourceHandle::retain_from_raw` + `alloc_resource`

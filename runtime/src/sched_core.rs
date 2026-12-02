@@ -256,6 +256,10 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
 /// Run every queued destructor on `process`, oldest first. A destructor runs
 /// to completion with a full reduction budget; one that yielded would
 /// overwrite the process's own continuation, so that is a fault.
+///
+/// Inlined into `end_quantum`, which runs after every quantum and nearly
+/// always finds the queue empty, so that test costs no call.
+#[inline(always)]
 pub fn drain_destructors<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     while let Some((closure, payload)) = process.heap.pending_dtors.pop_front() {
         let payload = Stored::of_parts(payload, ValueKind::INT);

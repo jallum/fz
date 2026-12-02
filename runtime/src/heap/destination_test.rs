@@ -268,7 +268,7 @@ fn a_tuple_with_an_open_field_is_refused_by_hash() {
 }
 
 #[test]
-#[should_panic(expected = "heap value ref: NullAddress")]
+#[should_panic(expected = "an open field is not a value to copy")]
 fn a_tuple_with_an_open_field_is_refused_by_a_send() {
     let (mut sender, pair) = heap_with_pair();
     let (object, _) = pair_with_open_second(&mut sender, pair);
@@ -278,7 +278,7 @@ fn a_tuple_with_an_open_field_is_refused_by_a_send() {
 }
 
 #[test]
-#[should_panic(expected = "heap value ref: NullAddress")]
+#[should_panic(expected = "an open field is not a value to copy")]
 fn a_map_with_an_open_value_is_refused_by_a_send() {
     let mut sender = Heap::new(SIZE_TABLE[0], fresh_registry());
     let (node, _) = map_with_open_value(&mut sender);
