@@ -2017,16 +2017,9 @@ pub extern "C" fn fz_map_size_of(process: *mut Process, value_ref_word: u64) -> 
         .map_or(-1, |layout| heap.map_view_count(layout) as i64)
 }
 
-/// The arity of a tuple, or `None` for any other value. Structs share the
-/// STRUCT tag with tuples, and only a tuple schema carries an arity.
+/// The arity of a tuple, or `None` for any other value.
 fn tuple_arity_of(process: *mut Process, value: AnyValueRef) -> Option<usize> {
-    let addr = value.struct_addr().ok()?;
-    let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-    let registry = (unsafe { &*process }).heap.schemas_registry();
-    match registry.borrow().get(schema_id).identity {
-        crate::heap::SchemaIdentity::Tuple(arity) => Some(arity),
-        _ => None,
-    }
+    (unsafe { &*process }).heap.tuple_arity(value)
 }
 
 /// The number of arguments a function takes. Its captures are not arguments.

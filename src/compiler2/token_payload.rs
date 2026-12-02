@@ -134,11 +134,8 @@ fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str,
 }
 
 pub(crate) fn decode_token(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Token, QuotedSourceError> {
-    let arity = cursor.tuple_arity()?;
-    if arity != 6 {
-        return Err(QuotedSourceError::new(format!(
-            "encoded token expects 6 fields, got {arity}"
-        )));
+    if cursor.tuple_arity() != Some(6) {
+        return Err(QuotedSourceError::new("encoded token expects a 6-tuple"));
     }
     let kind = cursor.tuple_item(0)?.atom_name()?;
     let tok = decode_tok(&kind, &cursor.tuple_item(1)?)?;

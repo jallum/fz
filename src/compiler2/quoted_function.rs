@@ -858,8 +858,9 @@ pub(super) fn decode_pattern(
         }
         fz_runtime::any_value::ValueKind::LIST => decode_list_pattern(cursor, span, sources),
         fz_runtime::any_value::ValueKind::STRUCT => {
-            let elems = (0..cursor.tuple_arity()?)
-                .map(|index| decode_pattern(&cursor.tuple_item(index)?, Some(span), sources))
+            let elems = cursor
+                .tuple_iter()?
+                .map(|item| decode_pattern(&item?, Some(span), sources))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Spanned::new(Pattern::Tuple(elems), span))
         }
@@ -2144,7 +2145,7 @@ fn decode_keyword_entries(cursor: &QuotedSourceCursor) -> Result<Vec<(String, Qu
     let mut out = Vec::new();
     for entry in cursor.list_iter() {
         let entry = entry?;
-        if entry.tuple_arity()? != 2 {
+        if entry.tuple_arity() != Some(2) {
             return Err(QuotedSourceError::new("quoted keyword entry expects a 2-tuple"));
         }
         out.push((entry.tuple_item(0)?.atom_name()?.to_string(), entry.tuple_item(1)?));

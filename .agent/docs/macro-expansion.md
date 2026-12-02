@@ -775,13 +775,20 @@ Before anything is stamped, `first_invalid_quoted_expr`
 (`src/compiler2/quoted_expander.rs`) checks the macro's result against
 Elixir's grammar: atoms, numbers, binaries, lists, two-tuples and call nodes
 `{head, meta, args}`. The first part that is not one (a map, a function, a
-PID, a tuple of another size, a three-tuple whose metadata is not a list) is
-refused as `macro/invalid-quoted-expr` at the call, with Elixir's text
+PID, a struct, a tuple of another size, a three-tuple whose metadata is not a
+list) is refused as `macro/invalid-quoted-expr` at the call, with Elixir's text
 `invalid quoted expression: <inspect>` and a note `expanding macro: M.f/N`.
 Three compiler-embedded values are exempt: the environment argument of
 `Fz.Compiler.define`, the details map of an `extern` form and lexer tokens
 (`decode_token`). Elixir warns for a PID
 instead of refusing; fz refuses it with the rest.
+
+A struct carries the same heap tag as a tuple, so the check does not ask
+the tag. `QuotedSourceCursor::tuple_arity` answers `Some(arity)` only for a
+value whose schema identity is `SchemaIdentity::Tuple`, and `None` for a
+struct or any other value; every quoted reader asks it in place of the tag and
+a field count. A struct with two fields is therefore not a pair, and one shaped
+`{atom, list, list}` is not a call node.
 
 ### Where expanded code is reported
 

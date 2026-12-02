@@ -672,7 +672,7 @@ impl ComprehensionOptions {
         let mut reduce = None;
         for entry in option_lists.iter().flat_map(QuotedSourceCursor::list_iter) {
             let entry = entry?;
-            if entry.tuple_arity()? != 2 {
+            if entry.tuple_arity() != Some(2) {
                 return Err(comprehension_error(
                     span,
                     "comprehension option expects a key and a value",
@@ -718,7 +718,7 @@ fn is_keyword_list(cursor: &QuotedSourceCursor) -> bool {
     cursor.root().tag() == ValueKind::LIST
         && cursor.list_iter().all(|entry| {
             entry.is_ok_and(|entry| {
-                entry.tuple_arity().is_ok_and(|arity| arity == 2)
+                entry.tuple_arity() == Some(2)
                     && entry.tuple_item(0).is_ok_and(|key| key.root().tag() == ValueKind::ATOM)
             })
         })
@@ -1008,8 +1008,8 @@ fn max_capture_arg(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<O
             }
         }
         ValueKind::STRUCT => {
-            for index in 0..cursor.tuple_arity()? {
-                visit(&cursor.tuple_item(index)?)?;
+            for item in cursor.tuple_iter()? {
+                visit(&item?)?;
             }
         }
         ValueKind::MAP => {
@@ -1050,11 +1050,10 @@ fn replace_capture_args(
             }
         }
         ValueKind::STRUCT => {
-            let arity = cursor.tuple_arity()?;
             let mut changed = false;
-            let mut out = Vec::with_capacity(arity);
-            for index in 0..arity {
-                let item = cursor.tuple_item(index)?;
+            let mut out = Vec::new();
+            for item in cursor.tuple_iter()? {
+                let item = item?;
                 let (root, item_changed) = replace_capture_args(builder, &item, span, sources)?;
                 changed |= item_changed;
                 out.push(root);

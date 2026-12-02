@@ -1,0 +1,20 @@
+#---
+# purpose: "A macro that returns a struct is refused, as a struct is a value that must be escaped to enter the syntax"
+# expect: diagnostic
+# diagnostic.code: macro/invalid-quoted-expr
+#---
+defmodule Point do
+  defstruct [:x, :y]
+end
+
+defmodule Macros do
+  defmacro bad, do: %Point{x: 1, y: 2}
+end
+
+defmodule Main do
+  require Macros
+
+  def main(), do: Macros.bad()
+end
+
+Main.main()

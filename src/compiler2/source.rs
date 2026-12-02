@@ -658,7 +658,7 @@ impl QuotedSourceCursor {
         }
         for import in imports.list_iter() {
             let import = import?;
-            if import.root().tag() != ValueKind::STRUCT || import.tuple_arity()? != 2 {
+            if import.tuple_arity() != Some(2) {
                 continue;
             }
             let (listed, module) = (import.tuple_item(0)?, import.tuple_item(1)?);
@@ -798,29 +798,20 @@ impl QuotedSourceCursor {
     /// The fields of a quoted tuple in order, each read when the iterator
     /// reaches it.
     pub fn tuple_iter(&self) -> Result<impl Iterator<Item = Result<Self, QuotedSourceError>> + '_, QuotedSourceError> {
-        Ok((0..self.tuple_arity()?).map(|index| self.tuple_item(index)))
+        let arity = self.tuple_arity().ok_or_else(|| self.not_a_tuple())?;
+        Ok((0..arity).map(|index| self.tuple_item(index)))
     }
 
-    /// The number of fields of a quoted tuple, once every field is known to
-    /// hold a value this reader can follow.
-    pub(crate) fn tuple_arity(&self) -> Result<usize, QuotedSourceError> {
-        let addr = self.root.struct_addr().map_err(QuotedSourceError::from)?;
-        let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        let proc = self.heap.process();
-        let schema_handle = proc.heap.schemas_registry();
-        let schema_registry = schema_handle.borrow();
-        let schema = schema_registry.get(schema_id);
-        if schema
-            .fields
-            .iter()
-            .any(|field| field.kind != fz_runtime::heap::FieldKind::AnyValue)
-        {
-            return Err(QuotedSourceError::new(format!(
-                "quoted source tuple cannot read raw field in schema {}",
-                schema.identity.display_name()
-            )));
-        }
-        Ok(schema.fields.len())
+    /// The number of fields when this value is a tuple, and `None` for
+    /// anything else. A struct carries the same heap tag as a tuple but is not
+    /// one, so this is the one question every quoted reader asks before it
+    /// reads a value as a tuple.
+    pub(crate) fn tuple_arity(&self) -> Option<usize> {
+        self.heap.process().heap.tuple_arity(self.root)
+    }
+
+    fn not_a_tuple(&self) -> QuotedSourceError {
+        QuotedSourceError::new(format!("quoted source expected a tuple, found {:?}", self.root.tag()))
     }
 
     pub(crate) fn tuple_item(&self, index: usize) -> Result<Self, QuotedSourceError> {
@@ -884,7 +875,7 @@ impl QuotedSourceCursor {
         }
         Ok(self.list_iter().map(move |entry| {
             let entry = entry?;
-            if entry.root.tag() != ValueKind::STRUCT || entry.tuple_arity()? != 2 {
+            if entry.tuple_arity() != Some(2) {
                 return Err(malformed());
             }
             let key = entry.tuple_item(0)?;
@@ -921,7 +912,7 @@ impl QuotedSourceCursor {
     }
 
     fn ast_node_parts(&self) -> Result<Option<[Self; 3]>, QuotedSourceError> {
-        if self.root.tag() != ValueKind::STRUCT || self.tuple_arity()? != 3 {
+        if self.tuple_arity() != Some(3) {
             return Ok(None);
         }
         Ok(Some([self.tuple_item(0)?, self.tuple_item(1)?, self.tuple_item(2)?]))
@@ -1224,6 +1215,6 @@ fn well_known_atom_names() -> &'static [AtomName; 3] {
     NAMES.get_or_init(|| [NIL_ATOM, TRUE_ATOM, FALSE_ATOM].map(AtomName::from))
 }
 
-fn any_value_from_ref(value: AnyValueRef) -> Result<AnyValue, QuotedSourceError> {
+pub(super) fn any_value_from_ref(value: AnyValueRef) -> Result<AnyValue, QuotedSourceError> {
     AnyValue::from_ref(value).map_err(QuotedSourceError::from)
 }
