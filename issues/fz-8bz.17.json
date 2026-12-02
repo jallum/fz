@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:39Z",
+  "description": "Goal: `fz2 mix run -e 'IO.inspect(Foo.hello())'` prints :world after the compile lines. `fz2 mix run script.exs` runs a script against the project.\n\nToday a file of top-level expressions already runs as the entry __entry__ (src/compiler2/source_publish.rs:2126, :2153; `IO.inspect(1+1)` alone prints 2 on develop c18d0dbf). `-e` is the same thing with its text as a source named as Mix names it (nofile).\n\nDone when: both forms match Mix's output (fixtures), and program arguments reach System.argv() as Mix passes them.",
+  "id": "fz-8bz.17",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "fz2 mix run runs code against a compiled project",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:39Z"
+}
