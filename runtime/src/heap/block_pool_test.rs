@@ -86,7 +86,11 @@ fn every_pooled_capacity_has_its_own_class_and_names_its_capacity_back() {
         assert_eq!(class, expected);
         assert_eq!(class_capacity(class), *capacity);
     }
-    assert_eq!(capacities.len(), CLASSES);
+    assert_eq!(
+        capacities.len(),
+        REGION_CLASS,
+        "the class after them is the region chunks', which no capacity names"
+    );
     assert_eq!(pooled_class(SIZE_TABLE[0] + 16), None, "between table entries");
 }
 
@@ -264,7 +268,7 @@ fn a_pooled_span_is_one_mark_through_every_reuse_and_age() {
     start();
     // Every pooled capacity is a span of its own for good: reused at any age,
     // its table bytes stay equal, which a debug build asserts at every make.
-    for class in 0..CLASSES {
+    for class in 0..REGION_CLASS {
         let capacity = class_capacity(class);
         if capacity > SIZE_TABLE[14] {
             continue;
@@ -408,6 +412,254 @@ fn the_footprint_counts_logical_capacities_through_a_scripted_sequence() {
     );
     pool_free(a, small);
     pool_free(b, table);
+    assert_eq!(pool_outstanding_blocks(), outstanding);
+    pool_drain_for_test();
+}
+
+const CHUNK: usize = crate::region::REGION_CHUNK_BYTES;
+
+#[test]
+fn a_region_chunk_handed_out_adds_its_size_to_in_use_and_returning_it_moves_that_size_to_idle() {
+    start();
+    let p = region_chunk_take(CHUNK);
+    let held = pool_footprint();
+    region_chunk_give(p, CHUNK);
+    let after = pool_footprint();
+    assert_eq!(after.in_use_bytes, held.in_use_bytes - CHUNK);
+    assert_eq!(after.idle_bytes, held.idle_bytes + CHUNK);
+    pool_drain_for_test();
+}
+
+#[test]
+fn taking_a_chunk_raises_in_use_by_its_size_and_the_peak_keeps_what_was_handed_out() {
+    let before = start();
+    let chunks: Vec<*mut u8> = (0..3 * REGION_BATCH_CHUNKS).map(|_| region_chunk_take(CHUNK)).collect();
+    let held = pool_footprint();
+    assert_eq!(held.in_use_bytes, before.in_use_bytes + chunks.len() * CHUNK);
+    assert!(
+        held.peak_in_use_bytes >= held.in_use_bytes,
+        "the peak includes the chunks handed out"
+    );
+    for p in chunks {
+        region_chunk_give(p, CHUNK);
+    }
+    let after = pool_footprint();
+    assert_eq!(after.in_use_bytes, before.in_use_bytes);
+    assert_eq!(
+        after.peak_in_use_bytes,
+        held.peak_in_use_bytes.max(before.peak_in_use_bytes)
+    );
+    assert_eq!(
+        after.idle_bytes - before.idle_bytes,
+        pool_total_cached_blocks() * CHUNK,
+        "every resting chunk is idle bytes"
+    );
+    pool_drain_for_test();
+}
+
+#[test]
+fn every_chunk_of_the_pool_is_aligned_in_the_range_and_a_region_chunk_where_a_heap_block_is_not() {
+    start();
+    let chunks: Vec<*mut u8> = (0..3 * REGION_BATCH_CHUNKS + 1)
+        .map(|_| region_chunk_take(CHUNK))
+        .collect();
+    let block = pool_alloc(1024, Age::Young);
+    for &p in &chunks {
+        assert!((p as usize).is_multiple_of(CHUNK));
+        assert!(range().contains(p));
+        assert!(range().in_region_chunk(p) && range().in_region_chunk(unsafe { p.add(CHUNK - 1) }));
+        assert!(!range().is_young(p));
+    }
+    assert!(!range().in_region_chunk(block));
+    assert!(range().is_young(block));
+    pool_free(block, 1024);
+    for p in chunks {
+        region_chunk_give(p, CHUNK);
+    }
+    pool_drain_for_test();
+}
+
+#[test]
+fn a_returned_chunk_is_the_next_one_handed_out() {
+    start();
+    let p = region_chunk_take(CHUNK);
+    region_chunk_give(p, CHUNK);
+    assert_eq!(region_chunk_take(CHUNK), p);
+    region_chunk_give(p, CHUNK);
+    pool_drain_for_test();
+}
+
+#[test]
+fn every_chunk_a_thread_exits_with_is_found_again_through_the_spill_list() {
+    // The pools of this test spill to a list of their own, so no other test's
+    // pool traffic can add chunks to it or take chunks from it. Whole batches
+    // are handed out, so no chunk of a batch is left unhanded.
+    static OWN_SPILL: SpillList = SpillList::new();
+    let mut made: Vec<usize> = std::thread::spawn(|| {
+        let mut exiting = BlockPool::new(&OWN_SPILL);
+        let chunks: Vec<*mut u8> = (0..2 * REGION_BATCH_CHUNKS)
+            .map(|_| exiting.alloc_region_chunk(CHUNK))
+            .collect();
+        for &p in &chunks {
+            exiting.free_region_chunk(p, CHUNK);
+        }
+        drop(exiting);
+        chunks.into_iter().map(|p| p as usize).collect()
+    })
+    .join()
+    .unwrap();
+    let mut finder = BlockPool::new(&OWN_SPILL);
+    let mut taken: Vec<usize> = (0..made.len())
+        .map(|_| finder.alloc_region_chunk(CHUNK) as usize)
+        .collect();
+    made.sort_unstable();
+    taken.sort_unstable();
+    assert_eq!(taken, made, "the exited thread's chunks come back, chunk for chunk");
+    for p in taken {
+        finder.free_region_chunk(p as *mut u8, CHUNK);
+    }
+}
+
+/// A range of its own for a pool to claim batches from, so a test sees every
+/// span the claims skip. It lives for the process, as the real range does.
+fn own_range() -> &'static Reservation {
+    use std::sync::atomic::AtomicUsize;
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let range = Reservation::reserve(64 << 20, 0x1800_0000_0000 + (n << 34), 0x5800_0000_0000 + (n << 30))
+        .expect("a range of the test's own can be reserved");
+    Box::leak(Box::new(range))
+}
+
+/// Where the pools over a range of the test's own spill: its blocks are not in
+/// the global range, so no other pool may find them.
+static PRIVATE_SPILL: SpillList = SpillList::new();
+
+/// Claims granules from `range` until its bump is `misalignment` bytes past a
+/// window boundary.
+fn bump_to(range: &Reservation, misalignment: usize) {
+    while range.claimed_bytes() % CHUNK != misalignment {
+        range.claim(GRANULE);
+    }
+}
+
+/// Intent: a batch claimed where the bump is 224 bytes short of a window leaves
+/// a 224-byte padding, the span of the 192-byte class, and that padding rests
+/// on the class's free list instead of the free spans.
+#[test]
+fn a_batch_whose_padding_is_a_class_span_rests_it_on_that_classs_free_list() {
+    let range = own_range();
+    bump_to(range, CHUNK - 224);
+    let mut pool = BlockPool::new(&PRIVATE_SPILL);
+    let class = pooled_class(192).unwrap();
+    assert_eq!(span_len(192), 224);
+    let idle = pool.idle_bytes;
+
+    let base = pool.claim_chunk_batch_in(range);
+
+    assert_eq!(range.free_span_bytes(), 0, "the padding never reached the free spans");
+    assert_eq!(pool.free_lists[class], vec![unsafe { base.sub(224) }]);
+    assert_eq!(
+        pool.idle_bytes - idle,
+        (REGION_BATCH_CHUNKS - 1) * CHUNK + 192,
+        "the padding is idle by capacity, as a block freed to the class is"
+    );
+    assert_eq!(pool.outstanding, 0);
+    assert_eq!(pool.block_bytes, 0, "the padding was never handed out");
+}
+
+/// Intent: padding of 256 bytes is the span of the 224-byte class (the
+/// smallest capacity with that span).
+#[test]
+fn a_256_byte_padding_rests_in_the_224_byte_class() {
+    let range = own_range();
+    bump_to(range, CHUNK - 256);
+    let mut pool = BlockPool::new(&PRIVATE_SPILL);
+    let base = pool.claim_chunk_batch_in(range);
+    assert_eq!(span_len(224), 256);
+    assert_eq!(range.free_span_bytes(), 0);
+    assert_eq!(
+        pool.free_lists[pooled_class(224).unwrap()],
+        vec![unsafe { base.sub(256) }]
+    );
+}
+
+/// Intent: a batch at an aligned bump skips nothing, so nothing rests anywhere
+/// but the region class.
+#[test]
+fn a_batch_at_an_aligned_bump_rests_no_padding() {
+    let range = own_range();
+    bump_to(range, 0);
+    let mut pool = BlockPool::new(&PRIVATE_SPILL);
+    pool.claim_chunk_batch_in(range);
+    assert_eq!(range.free_span_bytes(), 0);
+    let resting: usize = pool.free_lists.iter().map(Vec::len).sum();
+    assert_eq!(resting, REGION_BATCH_CHUNKS - 1);
+}
+
+/// Intent: padding that is no class's span keeps the old path, the free
+/// spans; a window of 512 never skips so many bytes, so the pool is handed one.
+#[test]
+fn a_padding_that_is_no_class_span_joins_the_free_spans() {
+    let range = own_range();
+    let len = 2048;
+    assert_eq!(padding_class(len), None, "{len} is no class's span");
+    let p = range.claim(len);
+    let mut pool = BlockPool::new(&PRIVATE_SPILL);
+    pool.rest_padding(range, p, len);
+    assert_eq!(range.free_span_bytes(), len);
+    assert_eq!(pool.free_lists.iter().map(Vec::len).sum::<usize>(), 0);
+}
+
+/// Intent: padding of no bytes is nothing to rest or list.
+#[test]
+fn no_padding_rests_nowhere() {
+    let range = own_range();
+    let mut pool = BlockPool::new(&PRIVATE_SPILL);
+    pool.rest_padding(range, range.claim(GRANULE), 0);
+    assert_eq!(range.free_span_bytes(), 0);
+    assert_eq!(pool.idle_bytes, 0);
+}
+
+/// Intent: the padding is handed out by the next take of its class at the
+/// address the claim skipped, and not by the other classes.
+#[test]
+fn the_next_take_of_the_padding_class_is_the_padding() {
+    let range = own_range();
+    bump_to(range, CHUNK - 224);
+    let mut pool = BlockPool::new(&PRIVATE_SPILL);
+    let base = pool.claim_chunk_batch_in(range);
+    let class = pooled_class(192).unwrap();
+    assert_eq!(pool.take_idle(class, 192), Some(unsafe { base.sub(224) }));
+    assert_eq!(pool.take_idle(class, 192), None);
+}
+
+/// Intent: padding rested in the global range's pool is allocated like any
+/// block of its class, at either age, and giving every block back leaves the
+/// bytes in use where they began.
+#[test]
+fn a_rested_padding_block_is_allocated_and_freed_like_any_block_of_its_class() {
+    const CAPACITY: usize = 192;
+    let before = start();
+    let outstanding = pool_outstanding_blocks();
+    let span = span_len(CAPACITY);
+    let fresh = range().claim(span);
+    let class = pooled_class(CAPACITY).unwrap();
+    BLOCK_POOL.with(|pool| pool.borrow_mut().rest_fresh_block(range(), fresh, class));
+    assert_eq!(pool_footprint().idle_bytes, before.idle_bytes + CAPACITY);
+
+    let young = pool_alloc(CAPACITY, Age::Young);
+    assert_eq!(young, fresh, "the padding block is the next of its class");
+    assert!(every_granule_is_young(young, CAPACITY));
+    assert_eq!(pool_footprint().idle_bytes, before.idle_bytes);
+    pool_free(young, CAPACITY);
+    let old = pool_alloc(CAPACITY, Age::Old);
+    assert_eq!(old, fresh);
+    assert!(no_granule_is_young(old, CAPACITY));
+    assert!(!range().in_region_chunk(old));
+    pool_free(old, CAPACITY);
+
+    assert_eq!(pool_footprint().in_use_bytes, before.in_use_bytes);
     assert_eq!(pool_outstanding_blocks(), outstanding);
     pool_drain_for_test();
 }

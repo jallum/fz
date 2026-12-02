@@ -148,10 +148,6 @@ impl FrameShape {
         Self::new(Self::held_of_lanes(&frame.lanes))
     }
 
-    pub(crate) fn counts(&self) -> ContinuationShape {
-        self.counts
-    }
-
     pub(crate) fn size(&self) -> usize {
         self.counts.size()
     }

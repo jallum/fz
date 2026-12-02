@@ -150,7 +150,7 @@ fn park_on(process: &mut Process, capture: AnyValueRef, pinned: AnyValueRef) {
         root_count: 0,
         argument_count: 0,
     };
-    let frame = frame_of(&mut process.heap, &[capture], &[Stored::of_ref(pinned)], &[]);
+    let frame = frame_of(&mut process.region, &[capture], &[Stored::of_ref(pinned)], &[]);
     process.delivery.borrow_mut().install_park(ParkRecord {
         site: leaked_site(pinned_head_matcher, None, 1, pinned_offset(1, 0), &[clause]),
         frame,
@@ -166,8 +166,7 @@ fn frame_capture(frame: AnyValueRef) -> AnyValueRef {
 }
 
 /// A collection moves everything the process holds into its heap: the
-/// runnable closure, the parked receive's frame with its capture and
-/// pinned value and the caller's transient values; the mailbox is no root. Each is
+/// runnable closure, the capture and pinned value of the parked receive's frame (which stays in its region) and the caller's transient values; the mailbox is no root. Each is
 /// forwarded and still reads as it did, so the parked receive still matches.
 #[test]
 fn collect_forwards_every_root_a_parked_process_holds() {
@@ -195,7 +194,10 @@ fn collect_forwards_every_root_a_parked_process_holds() {
 
     let delivery = process.delivery.borrow_mut();
     let park = delivery.park().expect("still parked");
-    assert_ne!(park.frame, before.1, "frame moved");
+    assert_eq!(
+        park.frame, before.1,
+        "the parked frame is a frame of the region and stays where it is"
+    );
     assert_ne!(process.runnable_closure(), Some(before.2), "runnable closure moved");
     assert_eq!(
         process.mailbox.front().unwrap().heap_ref().list_addr().unwrap(),
@@ -224,8 +226,8 @@ fn collect_forwards_every_root_a_parked_process_holds() {
         "the moved pinned value still matches"
     );
     assert_eq!(
-        stats.copied_objects, 6,
-        "each of the three roots moved with what it holds, and the mailbox's message was not copied"
+        stats.copied_objects, 5,
+        "the runnable closure, the frame's capture and pinned value and the transient value moved; the frame itself and the mailbox's message were not copied"
     );
 }
 
@@ -307,8 +309,8 @@ fn collect_roots_only_what_the_process_holds() {
     park_on(&mut process, body_capture, pinned);
     let parked = process.collect_stats(&mut []);
     assert_eq!(
-        parked.copied_objects, 3,
-        "the frame, its capture and its pinned value move; the runnable closure is already kept"
+        parked.copied_objects, 2,
+        "the frame's capture and its pinned value move; the frame stays and the runnable closure is already kept"
     );
 }
 
@@ -598,4 +600,192 @@ fn a_dropped_process_gives_back_a_queued_gift_and_an_unread_message() {
         );
     }
     assert_eq!(crate::heap::pool_outstanding_blocks(), pooled_before);
+}
+
+/// A frame of the process's region holding `list` as its second ref, behind an
+/// outer continuation `outer`, and an int pair after them.
+fn region_frame(process: &mut Process, outer: AnyValueRef, list: AnyValueRef) -> *mut u8 {
+    let shape = ContinuationShape {
+        words: 4,
+        refs: 2,
+        pairs: 1,
+    };
+    let frame = process.region.push(shape.size());
+    unsafe {
+        (frame as *mut u64).write(shape.header_word(0));
+        continuation_word_slot(frame, 0).write(outer.raw_word());
+        continuation_word_slot(frame, 1).write(list.raw_word());
+        continuation_word_slot(frame, 2).write(AnyValue::int(7).raw());
+        continuation_word_slot(frame, 3).write(ValueKind::INT.tag() as u64);
+    }
+    frame
+}
+
+fn frame_ref(frame: *mut u8) -> AnyValueRef {
+    AnyValueRef::from_heap_object(ValueKind::CLOSURE, frame).expect("a frame ref")
+}
+
+fn frame_slot(frame: *mut u8, word: usize) -> u64 {
+    unsafe { continuation_word_slot(frame, word).read() }
+}
+
+/// Intent: a frame of the region is a root that is walked, not an object that
+/// is moved. The slots of every live frame are forwarded where they are, the
+/// frame stays at its address, and a chain of frames through slot 0 is left
+/// alone.
+#[test]
+fn a_collection_forwards_the_slots_of_live_region_frames_and_moves_no_frame() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    let low = int_list(&mut process.heap, 11);
+    let high = int_list(&mut process.heap, 22);
+    let lower_frame = region_frame(&mut process, empty_list_ref(), low);
+    let upper_frame = region_frame(&mut process, frame_ref(lower_frame), high);
+    let old_low = frame_slot(lower_frame, 1);
+    let old_high = frame_slot(upper_frame, 1);
+
+    drop(process.collect(&mut [] as &mut [AnyValueRef; 0]));
+
+    for (frame, old, head) in [(lower_frame, old_low, 11), (upper_frame, old_high, 22)] {
+        assert_ne!(frame_slot(frame, 1), old, "the list the frame holds moved");
+        assert_eq!(
+            list_head(AnyValueRef::from_raw_word(frame_slot(frame, 1)).unwrap()),
+            head
+        );
+        assert_eq!(
+            frame_slot(frame, 2),
+            AnyValue::int(7).raw(),
+            "a scalar pair is left as it is"
+        );
+    }
+    assert_eq!(
+        frame_slot(upper_frame, 0),
+        frame_ref(lower_frame).raw_word(),
+        "a frame's outer continuation is a frame of the region and does not move"
+    );
+    assert!(process.region.contains(lower_frame as u64) && process.region.contains(upper_frame as u64));
+}
+
+/// Intent: a major collection that finds a frame in a chunk lying in the heap
+/// range neither moves nor scans it as an object: the frame keeps its address
+/// and its header, and its slots are forwarded in place.
+#[test]
+fn a_major_collection_forwards_the_slots_of_a_region_frame_whose_chunk_is_in_the_heap_range() {
+    use crate::heap::{Generation, arena::range};
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    let bits = (0..4000).fold(EMPTY_LIST, |tail, head| {
+        process.heap.alloc_list_cons_slot(AnyValue::int(head), tail)
+    });
+    let list = AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(bits).expect("list addr"))
+        .expect("list ref");
+    let frame = region_frame(&mut process, empty_list_ref(), list);
+    assert!(
+        range().in_region_chunk(frame),
+        "the frame's chunk is a region chunk of the range"
+    );
+    let header = unsafe { (frame as *const u64).read() };
+    let old = frame_slot(frame, 1);
+
+    drop(process.collect(&mut [] as &mut [AnyValueRef; 0]));
+    let before_major = frame_slot(frame, 1);
+    let stats = process.collect_stats(&mut [] as &mut [AnyValueRef; 0]);
+
+    assert_eq!(stats.generation, Generation::Major);
+    assert_ne!(before_major, old, "the first collection moved the list");
+    assert_ne!(
+        frame_slot(frame, 1),
+        before_major,
+        "the major collection moved it again"
+    );
+    assert_eq!(
+        list_head(AnyValueRef::from_raw_word(frame_slot(frame, 1)).unwrap()),
+        3999
+    );
+    assert_eq!(
+        unsafe { (frame as *const u64).read() },
+        header,
+        "the frame is not an object: nothing overwrote its header"
+    );
+    assert!(process.region.contains(frame as u64));
+}
+
+/// Intent: a frame above the top is dead and its words are not read, so a
+/// collection leaves what they name alone.
+#[test]
+fn a_collection_does_not_read_a_frame_above_the_regions_top() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    let live = int_list(&mut process.heap, 1);
+    let dead = int_list(&mut process.heap, 2);
+    let live_frame = region_frame(&mut process, empty_list_ref(), live);
+    let dead_frame = region_frame(&mut process, frame_ref(live_frame), dead);
+    process.region.release(dead_frame);
+    let stale = frame_slot(dead_frame, 1);
+
+    drop(process.collect(&mut [] as &mut [AnyValueRef; 0]));
+
+    assert_eq!(frame_slot(dead_frame, 1), stale, "a dead frame's slot is not rewritten");
+    assert_ne!(frame_slot(live_frame, 1), live.raw_word());
+}
+
+/// Intent: a heap frame whose outer continuation is a region frame keeps that
+/// reference through a collection, and a region frame whose outer continuation
+/// is a heap frame sees it forwarded: the two kinds point at each other.
+#[test]
+fn heap_frames_and_region_frames_point_at_each_other_through_slot_zero() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    let list = int_list(&mut process.heap, 5);
+    let heap_frame = closure_capturing(&mut process, list);
+    let region_one = region_frame(&mut process, heap_frame, list);
+    // A heap frame that names the region frame as its outer continuation.
+    let body = closure_capturing(&mut process, frame_ref(region_one));
+    process.runnable = Some(super::ClosureRef::new(body));
+    let before = frame_slot(region_one, 0);
+
+    drop(process.collect(&mut [] as &mut [AnyValueRef; 0]));
+
+    let body_after = process.runnable.expect("still runnable").as_ref();
+    assert_eq!(
+        frame_slot(body_after.closure_addr().unwrap(), 0),
+        frame_ref(region_one).raw_word(),
+        "the heap frame still names the region frame"
+    );
+    assert_ne!(
+        frame_slot(region_one, 0),
+        before,
+        "the region frame's heap outer continuation was forwarded"
+    );
+}
+
+fn empty_list_ref() -> AnyValueRef {
+    AnyValueRef::from_raw_word(EMPTY_LIST).expect("the empty list is a ref")
+}
+
+/// Intent: the bytes of a process's live region frames weigh on its collection
+/// budget as the bytes of those frames did when they were heap objects: a
+/// process holding N live region bytes after a collection waits for N more
+/// young bytes before the next one, and the collection reports them live.
+#[test]
+fn the_collection_budget_after_a_collection_includes_the_live_region_bytes() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    let list = int_list(&mut process.heap, 1);
+    let mut outer = empty_list_ref();
+    for _ in 0..1500 {
+        outer = frame_ref(region_frame(&mut process, outer, list));
+    }
+    let region_bytes = process.region.live_bytes() as u64;
+    assert!(region_bytes > 8 * 4096, "the region outweighs the budget floor");
+
+    let first = *process.collect(&mut [] as &mut [AnyValueRef; 0]).stats();
+    assert!(first.live_bytes >= region_bytes, "the region's frames are live bytes");
+    let second = *process.collect(&mut [] as &mut [AnyValueRef; 0]).stats();
+
+    assert!(
+        second.young_budget >= region_bytes,
+        "the budget {} is at least the region's {region_bytes} bytes",
+        second.young_budget
+    );
 }

@@ -106,8 +106,10 @@ receive:
 A process with a park has therefore already searched its whole mailbox, so
 a sender tests only its own message.
 
-When a message matches, `materialize_outcome_closure` turns the winning clause
-template into a runnable zero-arg closure. The template env is
+When a message matches, `ParkRecord::outcome_closure` turns the winning clause
+template into a runnable zero-arg frame, which `materialize_outcome_frame` pushes
+onto the process's continuation region in the parked frame's place (see
+"The continuation region" below). The template env is
 `[outer_cont, cap0, …]`; the outcome env splices the clause's arguments in
 after the outer continuation: `[outer_cont, arg0, …, cap0, …]`. The matcher
 writes the clause's *roots*, the outermost argument subjects reached through
@@ -415,17 +417,20 @@ handlers are dropped), frees the slot with the next generation, and puts the
 shell on the one idle-shell list (`free_shells`). The shell keeps the buffers it
 grew, emptied: the gift queue, the mailbox and the handler stack. `spawn` takes
 the oldest free slot and the newest idle shell. When the list is empty the
-table refills it with a chunk of shells (8, doubling to 256, one allocation
-each), so a spawn pays for a shell's memory a chunk at a time and a process
-spawned after warm-up makes no allocation of its own. A chunk's shells are
-uninitialized until a spawn carves one. `Process::with_node` builds a process
+table refills it with a slab (8 shells, doubling to 256, one allocation each),
+so a spawn pays for a shell's memory a slab at a time and a process spawned
+after warm-up makes no allocation of its own. A slab holds its shells in an
+array, then, from the next `REGION_CHUNK_BYTES` boundary, one continuation
+region chunk for each shell: the chunk is the region's first, so a process's
+first frame costs no allocation either. A slab's shells are uninitialized
+until a spawn carves one. `Process::with_node` builds a process
 and `Process::reuse` resets a shell in place; both name every field, so a new
 field fails the build until both set it. `Process::new` and `Heap::new`, each
 on a node of its own that counts memory, exist only for tests: they build under
 `cfg(test)` or fz-runtime's `test-support` feature, which fz's dev-dependency
 turns on. `ProcTable::take` returns only a lent
 process; a spawned process is retired, not taken. The program's end drops the
-live processes and the carved idle shells, then frees the chunks.
+live processes and the carved idle shells, then frees the slabs.
 
 A process's gift queue (`DeliveryCell`'s `in_queue`) and mailbox queue are
 `SlotQueue`s (`runtime/src/slot_queue.rs`): the oldest entry sits inline and
@@ -516,7 +521,8 @@ before the call.
 Slots are read by inline loads (`load_slot`: one load for a ref or raw word,
 two for a pair, converted to the representation the code wants), and a
 continuation is delivered with `return_call` / `return_call_indirect`, so a chain
-of pending continuations lives on the heap rather than the native stack.
+of pending continuations lives in the process's continuation region rather than
+the native stack.
 
 A continuation function is compiled for one frame shape, so every slot's offset
 and the frame's size are constants of the code: a read takes no count from the
@@ -529,19 +535,112 @@ an argument the runtime delivers is a pair, a capture keeps the class it had.
 
 A continuation is resumed at most once (the rule is written on
 `fz_ir::Cont`). At entry a continuation function reads every slot and its
-outer continuation into registers, then `release_resumed_frame` gives the frame
-back when it ends at `heap.bump_top`: `bump_top` returns to the frame's start.
-No ref names a slot of a frame (a ref word is held whole, and a pair or raw word
-read as a ref is boxed), so a frame is dead once its slots are read. The
-end-at-`bump_top` test is block-relative
-without an extra compare because no heap block's end is another block's start
-(every span carries slack past its capacity, `heap/arena.rs`). The site's count keeps
-the allocation; a frame under a newer object stays until the
-next collection. The mid-flight yield continuation body releases its frame the
-same way before it calls the callee. The back-edge yield stores a raw int, float
-or atom straight into the frame's raw word, and the body reads that word bare.
-Only a capture whose type is an integer, a float or an atom is raw
+outer continuation into registers, then `release_resumed_frame` stores the
+frame's address into the region's top (`region_top = F`), which drops the frame
+and every frame made after it. No ref names a slot of a frame (a ref word is
+held whole, and a pair or raw word read as a ref is boxed), so a frame is dead
+once its slots are read. The mid-flight yield continuation body releases its
+frame the same way before it calls the callee. The back-edge yield stores a raw
+int, float or atom straight into the frame's raw word, and the body reads that
+word bare. Only a capture whose type is an integer, a float or an atom is raw
 (`AbiValueRepr::for_ty`); an `any` or `int | float` capture is a `ValueRef`.
+
+### The continuation region
+
+A pending call's frame is pushed onto the process's own continuation region
+(`runtime/src/region.rs`, `Process::region`), not the heap. The region is a list
+of chunks, each `REGION_CHUNK_BYTES` (512 bytes) long and aligned to that size, filled
+in order. A chunk starts with a 48-byte header that links it to its neighbours,
+holds where its frames end and holds the region's ledger (chunk count, windows
+held, and the peaks), and the frames follow it. The process holds only `top`, a
+single word: the chunk it lies in is `top` with its low bits cleared. `top`, the end of the newest live frame, is the word of the process at
+`PROCESS_REGION_TOP_OFFSET`. A push (`native_codegen/region.rs`) loads `top`,
+adds the frame's size and tests whether the two addresses lie in the same
+`REGION_CHUNK_BYTES` window with one exclusive-or and shift; if they do, it stores
+the new top, and if not it calls the cold entry `fz_region_room`, which moves
+`top` to the start of the next chunk (a chunk already held, else a new one) and
+answers the address. The room test reads nothing but the pointer. A frame always
+ends at least 16 bytes before its window's end, so a frame never ends on the next
+window's first byte, and a frame wider than a window gets a chunk of its own,
+rounded up to a whole number of windows with 16 bytes to spare (the widest frame, 8191 words, takes 66,048 bytes). A window past the first of such a chunk is not a
+chunk start, so the `top` after its frame stands in the chunk's last 8 bytes, an
+address that is 8 modulo 16 (no frame ends there), and the chunk writes its own
+address into that word; the next push finds `top` past its window and the runtime
+reads the chunk from the word.
+
+A process starts on the first chunk of its slab (`Region::on_embedded_chunk`):
+its header is marked `embedded`, so the region never frees it and its first
+frame costs no allocation. A region built without a shell of a table (`Region::new`)
+has `REGION_EMPTY_TOP`, which fails the room test for every size, and takes its
+first chunk from the block pool at its first push. A frame wider than the first
+chunk's window takes an oversize chunk after the first chunk, which stays
+the first of the list. A chunk left behind
+by a release stays linked, so crossing the same boundary again allocates nothing.
+At the end of a quantum the region keeps the chunk its top is in and the next one
+and returns the rest (`Region::trim`); a process shell that ends its life keeps its
+first chunk (`Region::retire`), as a heap keeps a block, with `top` at the start of its frames, so
+the next life on the shell pushes its first frame without an allocation.
+
+Frames are released newest first, so the frame an entry releases is always the
+newest live one; a raise abandons the frames made since its `try` and a release
+below them drops those too. The region holds the compiled pending-call frames, a
+mid-flight yield's frame (an ordinary region frame held in `Process::runnable`), a
+receive's parked frame, the frame a receive's outcome or `after` resumes in, and
+the frame a raise delivers to its handler. The heap keeps the frames the region
+cannot hold: a shared body frame (every continuation of its body writes it in
+place and none releases it), the entry thunk's frame, the main process's inner
+frame and the static halt continuations. A frame's slot 0 may name a frame of
+either kind, so a chain of pending calls runs through both.
+
+The runtime builds the frames it makes with `materialize_outcome_frame`. A
+receive's outcome takes the parked frame's place: the parked frame is the
+newest frame of its process's region, so the runtime releases it and pushes
+the outcome (the clause's arguments, then the frame's kept pairs, then its
+raws) at the same address, moving the raws first, then the kept pairs, then
+writing the arguments, so no word is read after it is overwritten. A raise's
+handler frame is built from the handler record's image: when the record's
+outer continuation is a frame of the region, the raise first releases everything
+above that frame, and the handler's frame is built there; otherwise nothing says
+how much of the region the raise abandoned and the handler's frame goes on top.
+
+Every chunk but a process's first is a block of the heap's block pool and lies in
+the heap's range: a one-window chunk is of the pool's region class (batches of
+`REGION_BATCH_CHUNKS` chunks claimed aligned to `REGION_CHUNK_BYTES`, kept on the
+thread's free list and, at thread exit, the spill list), and an oversize chunk is
+an aligned exact span. A region that crosses a chunk boundary calls the system
+allocator only when the free list's own storage grows. The age table marks the
+span of every chunk `REGION`. The bytes a batch's claim skips to reach its
+alignment are fresh and unmarked; when their length is the span of a pooled class
+(always, for a 512-byte window) they rest on that class's free list as an idle
+block, counted in `idle_bytes` by the class's capacity, with no lock and no span
+list entry, and any other length joins the span list. The class is not trimmed: a chunk is smaller than
+a page, so idle chunks keep their pages.
+
+The chunks are counted in the memory figures: `in_use_bytes` and
+`peak_in_use_bytes` of the block pool include every chunk a region holds, in
+`block_bytes` when a region takes it and in `idle_bytes` when it rests in the
+pool (`embedded_chunk_allocated` and `embedded_chunk_freed` count a shell's own
+first chunk), whether its frames are live or it is retained for the next push.
+
+A collection never moves a region frame. `Process::collect` walks the frames of
+every chunk, from each chunk's base to where the pushes of that chunk ended and
+below `top` in the newest, with `continuation_for_each_edge`, forwarding each slot
+in place. A region pointer is a third class to the forwarders: untagged, as a heap
+pointer is, but in a chunk the age table marks `REGION` (or, for a process's
+first chunk, outside the heap range). The trace of data never meets one, so
+`FromSpace::moves` asks only the literal bit and the age table, and a minor
+collection leaves a chunk because it is not young; the roots and the
+slots of a frame, which may hold one, ask the heap range and, in a major
+collection, the region mark first (`Tracer::forward_root`, `forward_frame_slot`). A debug build checks that every pointer the
+collector classifies is a literal, in a heap block, or in a chunk of some region,
+and that no heap data object's edge points into a chunk. A frame does not count
+toward the heap's young bytes, so a program's collections follow what its data
+holds. Deep copy still refuses a frame.
+
+The region's figures are on the `process_exited` event: `region_peak_chunks`,
+`region_peak_bytes` and `region_live_bytes` (frames still held at the exit: zero
+for a process that returned through every frame). `continuation_allocs` and
+`continuation_bytes` count the frames compiled code builds.
 
 ### Shared body frames
 
@@ -576,8 +675,8 @@ reports the root and its slot count. A header never states counts other than
 the ones it was given: `ContinuationShape::header_word` refuses a shape past them.
 
 A body frame is never released at a resume: later members still read it, so the
-entry harness skips `release_resumed_frame` (the pop, and the poison under
-`poison_dead_frames`) for every continuation that runs in one. A collection
+entry harness skips `release_resumed_frame` (the store to the region's top, and the
+poison under `poison_dead_frames`) for every continuation that runs in one. A collection
 reclaims the frame once the chain is done. The poison fixtures include two long
 bodies (01253, 01255) so a release of a shared frame fails loudly.
 
@@ -593,16 +692,16 @@ and the `process_exited` event reports it as `old_targets_copied`. A clear overw
 a dead slot with nil in the form the slot holds a value, so the frame does not
 keep the value reachable and every slot always holds a value the collector reads.
 
-The `poison_dead_frames` cargo feature builds a compiler that poisons a
-releasable frame (null code pointer, every slot word
-`0xDEAD000000000008`) instead of giving it back, and
-`FZ_POISON_LATE_OUTER_READ` makes it read the outer continuation after the
-release. `cargo test --features poison_dead_frames --test poison_dead_frames`
+The `poison_dead_frames` cargo feature builds a compiler whose release goes
+through the runtime (`fz_region_release_poisoning`), which fills the released
+frame and everything above it with `0xDEAD000000000008` before it stores the
+top, and `FZ_POISON_LATE_OUTER_READ` makes it read the outer continuation after
+the release. `cargo test --features poison_dead_frames --test poison_dead_frames`
 runs the native paths of representative fixtures under poison and checks that
 the late read fails. CI runs that command as its own pull-request step
 (`.github/workflows/ci.yml`); the workspace step and the coverage run do not
-pass `--all-features`, because the feature replaces the pop with poison and so
-changes the heap pins of every other test. The local gate does not run it.
+pass `--all-features`, because the feature replaces the one-store release with a
+runtime call. The local gate does not run it.
 
 ## Spawn: a fresh task is still just a closure
 

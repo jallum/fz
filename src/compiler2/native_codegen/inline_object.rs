@@ -12,10 +12,11 @@
 //! struct's were never zeroed.
 //!
 //! A continuation frame is a closure, so it is placed here too, under its own
-//! statistics kind.
+//! statistics kind: on the heap when a body frame, else pushed onto the region.
 
 use super::closure_head::write_closure_head;
 use super::place::emit_place;
+use super::region::emit_region_push;
 use super::*;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_module::FuncId;
@@ -72,6 +73,22 @@ pub(super) fn emit_closure<M: cranelift_module::Module>(
     code: FuncId,
 ) -> Placed {
     let address = emit_place(body, kind, size);
+    write_closure_head(body, address, header, code);
+    Placed {
+        address,
+        reference: body.heap_ref_word_from_addr(address, ValueKind::CLOSURE),
+    }
+}
+
+/// Push a continuation frame of `size` bytes onto the process's region and
+/// write its `header` word and the address of `code`.
+pub(super) fn emit_region_closure<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    header: u64,
+    size: usize,
+    code: FuncId,
+) -> Placed {
+    let address = emit_region_push(body, size);
     write_closure_head(body, address, header, code);
     Placed {
         address,

@@ -17,7 +17,22 @@
 //! grows the same way, from its own hint. A chunk that lands anywhere else is a
 //! panic naming the reserved size and the bytes claimed; there is no fallback.
 //!
-//! No block's end is another block's start: every span runs 16 to 32 bytes
+//! The byte holds a second mark, `REGION`, on bit 1: the granule is in a chunk
+//! of a continuation region. A region chunk is `REGION_CHUNK_BYTES` long and
+//! aligned to its size, so a span of chunks is claimed with `claim_aligned`,
+//! which gives the bytes it skips to the free spans, or leaves them to the
+//! caller (`claim_aligned_skipping`), which the pool uses to rest them as an idle block. Nothing but a chunk
+//! shares a granule with a chunk: a span of chunks starts and ends on a window
+//! boundary, which is a granule boundary, and has no slack after it, so the
+//! address one past a chunk's last byte may be the first byte of a heap block.
+//! A chunk never reads young (bit 0 stays clear), so a minor collection and the
+//! writers that update an object in place treat it as not theirs; a major
+//! collection asks `Reservation::region_at`, the same shift, load and bit test
+//! as `young_at`, where a word may name a frame. A batch of one-window chunks
+//! is a pooled span marked once for good, free or in use; a longer chunk is an
+//! exact span, marked when it is made and cleared when it is released.
+//!
+//! No heap block's end is another block's start: every span runs 16 to 32 bytes
 //! past its block's capacity (`span_len`), and the next span begins after that
 //! slack. The address one past a block's last byte therefore never lies in
 //! another block, and "this frame ends at the bump pointer", which frame
@@ -43,10 +58,10 @@
 //! therefore reads as it was last made, which a debug build's `in_block` cannot
 //! tell from a live block.
 //!
-//! A debug build also records `OLD` under an old block, so that a check can
-//! tell a block from the absence of one (`in_block`); that byte is never read
-//! as youth, because youth is bit 0 and `OLD` leaves it clear. In a release
-//! build `OLD` is zero.
+//! A debug build also records `OLD` under an old block, on bit 2, so that a
+//! check can tell a block from the absence of one (`in_block`); that byte is
+//! never read as youth, because youth is bit 0 and `OLD` leaves it clear. In a
+//! release build `OLD` is zero.
 //!
 //! The table answers "kept" for every writer. A collection copies what it keeps
 //! into old blocks, and a minor collection never looks inside an old object, so
@@ -55,8 +70,9 @@
 //! copies an old object instead (`Reservation::young_at`; compiled code reads
 //! the same byte through `Reservation::age_bias`).
 //!
-//! Off-heap binaries, resources and static literals are the system
-//! allocator's and lie outside the range.
+//! Off-heap binaries, resources, static literals and the first chunk of each
+//! process (which lies in its shell's allocation) are the system allocator's
+//! and lie outside the range.
 
 use std::collections::BTreeMap;
 use std::ptr::write_bytes;
@@ -90,10 +106,15 @@ pub(crate) enum Age {
 /// so asking it is one bit test.
 const YOUNG: u8 = 1;
 
+/// The table byte under a region chunk's granules. Bit 1 says the granule is
+/// in a chunk of a continuation region; bit 0 is clear, so a chunk never reads
+/// young.
+const REGION: u8 = 2;
+
 /// The table byte under an old block's granules, in a debug build. Its bit 0
 /// is clear: an old block never reads young.
 #[cfg(debug_assertions)]
-const OLD: u8 = 2;
+const OLD: u8 = 4;
 
 /// The size of a chunk the process asks for first, and the least it settles
 /// for when the system refuses. The kernel's work to set up and tear down a
@@ -284,11 +305,26 @@ impl Reservation {
         self.biased
     }
 
+    /// Whether `p` lies in a chunk of a continuation region, given the range's
+    /// `age_bias`: one shift, one byte load and one bit test, as `young_at`.
+    /// `p` must lie in the range, as `young_at` requires.
+    #[inline(always)]
+    pub(crate) fn region_at(age_bias: usize, p: *const u8) -> bool {
+        let byte = unsafe { &*(age_bias.wrapping_add(p as usize >> GRANULE_SHIFT) as *const AtomicU8) };
+        byte.load(Ordering::Relaxed) & REGION != 0
+    }
+
+    /// Whether `p` lies in the range and in a region chunk.
+    #[cfg(any(test, debug_assertions))]
+    pub(crate) fn in_region_chunk(&self, p: *const u8) -> bool {
+        self.contains(p) && Self::region_at(self.biased, p)
+    }
+
     /// Whether `p` lies in a block, young or old: for a debug check that the
-    /// literal bit and the address agree.
+    /// literal bit and the address agree. A region chunk is not a block.
     #[cfg(debug_assertions)]
     pub(super) fn in_block(&self, p: *const u8) -> bool {
-        self.contains(p) && self.table_byte(p) != 0
+        self.contains(p) && self.table_byte(p) & (YOUNG | OLD) != 0
     }
 
     #[inline]
@@ -347,6 +383,18 @@ impl Reservation {
         }
     }
 
+    /// Record that the span at `p` is memory of region chunks: its table bytes
+    /// are `REGION` from now until a released exact span clears them. They read
+    /// zero before, which holds for a fresh claim and for a span from the span
+    /// list. A pooled batch keeps the mark for good, free or in use: a pooled
+    /// span is one class at one address for its life, and nothing reads the age
+    /// of a free chunk.
+    pub(super) fn marked_region(&self, p: *mut u8, span: usize) {
+        debug_assert_eq!(self.table_byte(p), 0, "a span of chunks starts unmarked");
+        self.debug_assert_one_mark(p, span);
+        self.write(p, span, REGION);
+    }
+
     /// Debug: every table byte under the span is the same as the first. This
     /// is what lets one byte decide for the whole of a pooled span, and what
     /// leaves the first granule's byte enough for an exact span.
@@ -397,6 +445,61 @@ impl Reservation {
         (self.base + offset) as *mut u8
     }
 
+    /// A fresh span of `span` bytes from the bump whose address is a multiple of
+    /// `align`. The bytes skipped to reach the alignment join the free spans, so
+    /// that a later exact block can use them.
+    pub(super) fn claim_aligned(&self, span: usize, align: usize) -> *mut u8 {
+        let (p, skipped) = self.claim_aligned_skipping(span, align);
+        // SAFETY: the skipped bytes lie just before the span at `p`, in the range.
+        self.give_skipped(unsafe { p.sub(skipped) }, skipped);
+        p
+    }
+
+    /// `claim_aligned` that leaves the bytes it skipped to the caller: the
+    /// span at `p`, and how many bytes just before it the bump passed over.
+    /// Those bytes are fresh, unmarked and unshared. The span and its start are
+    /// whole granules (`align` is a multiple of the granule), so no granule
+    /// holds the end of one claim and the start of the next.
+    pub(super) fn claim_aligned_skipping(&self, span: usize, align: usize) -> (*mut u8, usize) {
+        debug_assert!(span != 0 && span.is_multiple_of(GRANULE));
+        debug_assert!(align.is_power_of_two() && align.is_multiple_of(GRANULE));
+        let start_of = |claimed: usize| (self.base + claimed).next_multiple_of(align) - self.base;
+        let (claimed, offset) = loop {
+            let reserved = self.reserved.load(Ordering::Acquire);
+            let claimed = self
+                .claimed
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |claimed| {
+                    start_of(claimed).checked_add(span).filter(|&end| end <= reserved)
+                });
+            match claimed {
+                Ok(claimed) => break (claimed, start_of(claimed)),
+                Err(claimed) => self.grow(start_of(claimed).saturating_add(span)),
+            }
+        };
+        self.commit_to(offset + span);
+        ((self.base + offset) as *mut u8, offset - claimed)
+    }
+
+    /// Add the `len` bytes a claim skipped, which start at `start`, to the
+    /// free spans.
+    pub(super) fn give_skipped(&self, start: *mut u8, len: usize) {
+        if len > 0 {
+            self.spans.lock().unwrap().give(start as usize, len);
+        }
+    }
+
+    /// Debug: the span at `p` is whole granules from the range's base and
+    /// nothing has marked it, which is how the bump leaves it. A pooled span
+    /// made from it reads as a block never made.
+    pub(super) fn debug_assert_fresh(&self, p: *mut u8, span: usize) {
+        debug_assert!(
+            (p as usize - self.base).is_multiple_of(GRANULE),
+            "{p:p} is not on a granule of the range"
+        );
+        self.debug_assert_one_mark(p, span);
+        debug_assert_eq!(self.table_byte(p), 0, "a span from the bump is unmarked");
+    }
+
     /// Reserve chunks, each at exactly the end of the last, until the range
     /// reaches `end` bytes from the base; the table grows with it. Another
     /// thread may have grown it already.
@@ -439,6 +542,15 @@ impl Reservation {
         match reused {
             Some(addr) => addr as *mut u8,
             None => self.claim(span),
+        }
+    }
+
+    /// `take_span` for a span whose address is a multiple of `align`.
+    pub(super) fn take_span_aligned(&self, span: usize, align: usize) -> *mut u8 {
+        let reused = self.spans.lock().unwrap().take_aligned(span, align);
+        match reused {
+            Some(addr) => addr as *mut u8,
+            None => self.claim_aligned(span, align),
         }
     }
 
@@ -622,6 +734,28 @@ impl FreeSpans {
             self.by_addr.insert(addr + span, len - span);
         }
         Some(addr)
+    }
+
+    /// The start of `span` bytes cut from the smallest free span that holds an
+    /// `align`-aligned run of them, lowest address first among equals; the
+    /// bytes before the run and after it stay free.
+    fn take_aligned(&mut self, span: usize, align: usize) -> Option<usize> {
+        let aligned = |addr: usize| addr.next_multiple_of(align);
+        let (&addr, &len) = self
+            .by_addr
+            .iter()
+            .filter(|&(&addr, &len)| aligned(addr) + span <= addr + len)
+            .min_by_key(|&(&addr, &len)| (len, addr))?;
+        let start = aligned(addr);
+        self.by_addr.remove(&addr);
+        if start > addr {
+            self.by_addr.insert(addr, start - addr);
+        }
+        let end = start + span;
+        if addr + len > end {
+            self.by_addr.insert(end, addr + len - end);
+        }
+        Some(start)
     }
 
     /// Add the span `[addr, addr + len)`, joined to the free spans on either

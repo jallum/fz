@@ -107,6 +107,7 @@ fn the_hot_words_of_a_process_come_first() {
     ] {
         assert!(hot < 128, "offset {hot} is past the hot words");
     }
+    const { assert!(PROCESS_REGION_TOP_OFFSET < 128, "the region's top word is a hot word") };
     assert_eq!(offset_of!(Process, mailbox), 128);
     assert_eq!(
         PROCESS_HEAP_OFFSET as usize,
@@ -119,7 +120,7 @@ fn the_hot_words_of_a_process_come_first() {
 #[test]
 fn a_process_shell_does_not_grow() {
     assert!(
-        std::mem::size_of::<Process>() <= 1328,
+        std::mem::size_of::<Process>() <= 1336,
         "{}",
         std::mem::size_of::<Process>()
     );
@@ -128,4 +129,21 @@ fn a_process_shell_does_not_grow() {
         "{}",
         std::mem::size_of::<crate::heap::Heap>()
     );
+}
+
+/// Compiled code reaches the region's top through the process register, so the
+/// offset it bakes in is the field's own, and the word is the region's first.
+#[test]
+fn the_regions_top_is_a_word_of_the_process_at_a_baked_offset() {
+    use std::mem::offset_of;
+    assert_eq!(
+        PROCESS_REGION_TOP_OFFSET as usize,
+        offset_of!(Process, region) + offset_of!(crate::region::Region, top)
+    );
+    assert_eq!(
+        offset_of!(crate::region::Region, top),
+        0,
+        "the top is the region's first word"
+    );
+    assert_eq!(PROCESS_REGION_TOP_OFFSET % 8, 0);
 }
