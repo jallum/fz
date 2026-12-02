@@ -7,6 +7,7 @@ use super::block_pool::{
 use super::collected::{Collected, CollectedBlocks};
 use super::gc::roots::{RootForwarder, Roots};
 use super::gc::{FromSpace, Tracer};
+use super::map_boundary::Edit;
 use super::map_view::destination_layout;
 use super::ref_io::ptr_in_ranges;
 use super::ref_io::{list_tail_bits_from_ref, write_any_value_to_storage};
@@ -973,70 +974,20 @@ impl Heap {
                 entries.insert(index, (key, value));
                 self.alloc_trie(&entries)
             }
-            Err(slot) => self.flat_map_bits(addr, Edit::insert(slot, key, value)),
-            Ok(slot) => self.flat_map_bits(addr, Edit::replace(slot, key, value)),
+            Err(slot) => heap_object_word(
+                self.write_flat_map(addr, Edit::insert(slot, key, value)),
+                ValueKind::MAP,
+            ),
+            Ok(slot) => heap_object_word(
+                self.write_flat_map(addr, Edit::replace(slot, key, value)),
+                ValueKind::MAP,
+            ),
         }
     }
 
     /// The flat map at `addr` without the entry at `slot`.
     pub(super) fn flat_map_without_slot(&mut self, addr: *const u8, slot: usize) -> u64 {
-        self.flat_map_bits(addr, Edit::skip(slot))
-    }
-
-    fn flat_map_bits(&mut self, source: *const u8, edit: Edit) -> u64 {
-        heap_object_word(self.write_flat_map(source, edit), ValueKind::MAP)
-    }
-
-    /// A flat map of the entries of the flat map at `source`, changed by
-    /// `edit`. An edit that keeps the count copies the map whole; one that
-    /// changes it copies each array around the slot. The entries kept were
-    /// shared when they were first stored, so only a new entry is published.
-    fn write_flat_map(&mut self, source: *const u8, edit: Edit) -> *mut u8 {
-        let count = unsafe { map_count(source) };
-        let puts = usize::from(edit.puts.is_some());
-        let new_count = count - edit.drops + puts;
-        debug_assert!(
-            new_count <= MAP_FLAT_MAX,
-            "a flat map holds at most {MAP_FLAT_MAX} entries"
-        );
-        let put = edit.puts.map(|(key, value)| self.publish_entry(key, value));
-        let size = map_size_for_count(new_count);
-        let p = self.alloc_at(RuntimeAllocSite::FlatMap, size);
-        unsafe {
-            let to = StoredEntries::of(p, new_count);
-            if new_count == count {
-                copy_nonoverlapping(source, p, size);
-            } else {
-                let from = StoredEntries::of(source as *mut u8, count);
-                let kept = Kept {
-                    before: edit.at,
-                    from: edit.at + edit.drops,
-                    to: edit.at + puts,
-                    after: count - edit.at - edit.drops,
-                };
-                write(p as *mut u64, map_header_word(new_count));
-                to.clear_kind_padding(new_count);
-                kept.copy(from.tags, to.tags);
-                kept.copy(from.keys, to.keys);
-                kept.copy(from.values, to.values);
-            }
-            if let Some(entry) = put {
-                to.write(edit.at, entry);
-            }
-        }
-        p
-    }
-
-    /// Publish what a new entry holds, and answer the entry as it is stored.
-    fn publish_entry(&mut self, key: AnyValue, value: AnyValue) -> StoredEntry {
-        assert_ne!(key.kind(), ValueKind::NULL, "unpublished map key");
-        self.publish_contained_parts(key.raw(), key.kind());
-        self.publish_contained_parts(value.raw(), value.kind());
-        StoredEntry {
-            tag: map_pack_tag(key.kind(), value.kind()),
-            key: key.raw(),
-            value: value.raw(),
-        }
+        heap_object_word(self.write_flat_map(addr, Edit::skip(slot)), ValueKind::MAP)
     }
 
     /// Where `key` is in the flat map at `addr`, or where a new entry for it
@@ -1998,10 +1949,10 @@ impl Drop for Heap {
 
 /// One entry as it is stored: its kind tag, key word and value word.
 #[derive(Clone, Copy)]
-struct StoredEntry {
-    tag: u8,
-    key: u64,
-    value: u64,
+pub(super) struct StoredEntry {
+    pub(super) tag: u8,
+    pub(super) key: u64,
+    pub(super) value: u64,
 }
 
 /// The word and kind of a key that is the same key exactly when its stored
@@ -2055,10 +2006,10 @@ unsafe fn slot_of_word_key(addr: *const u8, count: usize, word: u64, kind: Value
 
 /// The kind tags, keys and values of a flat map's entries, read and written
 /// as stored.
-struct StoredEntries {
-    tags: *mut u8,
-    keys: *mut u64,
-    values: *mut u64,
+pub(super) struct StoredEntries {
+    pub(super) tags: *mut u8,
+    pub(super) keys: *mut u64,
+    pub(super) values: *mut u64,
 }
 
 impl StoredEntries {
@@ -2066,7 +2017,7 @@ impl StoredEntries {
     ///
     /// `node` must be a map or a map destination laid out for `capacity`
     /// entries.
-    unsafe fn of(node: *mut u8, capacity: usize) -> Self {
+    pub(super) unsafe fn of(node: *mut u8, capacity: usize) -> Self {
         unsafe {
             Self {
                 tags: map_tag_ptr(node),
@@ -2082,7 +2033,7 @@ impl StoredEntries {
     /// # Safety
     ///
     /// The arrays must be laid out for `count` entries, none written yet.
-    unsafe fn clear_kind_padding(&self, count: usize) {
+    pub(super) unsafe fn clear_kind_padding(&self, count: usize) {
         if count > 0 {
             unsafe { write(self.keys.sub(1), 0) };
         }
@@ -2111,7 +2062,7 @@ impl StoredEntries {
     /// # Safety
     ///
     /// Entry `i` must be in bounds.
-    unsafe fn write(&self, i: usize, entry: StoredEntry) {
+    pub(super) unsafe fn write(&self, i: usize, entry: StoredEntry) {
         unsafe {
             write(self.tags.add(i), entry.tag);
             write(self.keys.add(i), entry.key);
@@ -2130,74 +2081,6 @@ impl StoredEntries {
             let tag = self.tags.add(to);
             write(tag, map_pack_tag(map_key_kind(read(tag)), map_value_kind(from.tag)));
             write(self.values.add(to), from.value);
-        }
-    }
-}
-
-/// The entries an edit keeps: `before` of them from the front of the source,
-/// and `after` of them from slot `from` of the source to slot `to`.
-struct Kept {
-    before: usize,
-    from: usize,
-    to: usize,
-    after: usize,
-}
-
-impl Kept {
-    /// Copy the kept items of one of a flat map's arrays.
-    ///
-    /// # Safety
-    ///
-    /// `source` must hold `from + after` items and `dest` have room for
-    /// `to + after`, and the two must not overlap.
-    unsafe fn copy<T: Copy>(&self, source: *const T, dest: *mut T) {
-        unsafe {
-            copy_nonoverlapping(source, dest, self.before);
-            copy_nonoverlapping(source.add(self.from), dest.add(self.to), self.after);
-        }
-    }
-}
-
-/// What a flat map's writer changes as it copies: at slot `at` of the
-/// source it leaves out `drops` entries (none or one) and writes `puts`.
-struct Edit {
-    at: usize,
-    drops: usize,
-    puts: Option<(AnyValue, AnyValue)>,
-}
-
-impl Edit {
-    /// Every entry is copied.
-    const NONE: Self = Self {
-        at: 0,
-        drops: 0,
-        puts: None,
-    };
-
-    /// A new entry goes in ahead of the entry at `at`.
-    fn insert(at: usize, key: AnyValue, value: AnyValue) -> Self {
-        Self {
-            at,
-            drops: 0,
-            puts: Some((key, value)),
-        }
-    }
-
-    /// The entry at `at` gives way to a new one.
-    fn replace(at: usize, key: AnyValue, value: AnyValue) -> Self {
-        Self {
-            at,
-            drops: 1,
-            puts: Some((key, value)),
-        }
-    }
-
-    /// The entry at `at` is left out.
-    fn skip(at: usize) -> Self {
-        Self {
-            at,
-            drops: 1,
-            puts: None,
         }
     }
 }
