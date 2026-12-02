@@ -46,6 +46,42 @@ test (`process_abi_test.rs`) asserting the constant equals the field's real byte
 offset (`field_addr - base_addr`) in a live `Process`. Only fields exported by
 this module are fair game for direct CLIF access.
 
+### The layout is the declaration
+
+`Process` and `Heap` are laid out in the order their members are declared
+(`repr(C)`), so an offset changes only when someone moves a member. `Process`
+is declared through `stated_layout!` (`runtime/src/stated_layout.rs`); `Heap`
+is plain `repr(C)`.
+
+The order of `Process`: the words compiled code and the scheduler read on
+every call, send and quantum (the reduction budget, `cold_answer`, the atom
+tables, the handler stack, `pid`, `unwinding` and the other one-byte members,
+`ctx`, `next_frame`, `runnable`, `delivered`, `stack_base`) fill the first 128
+bytes; the mailbox follows, then the heap, then what a process touches rarely.
+`Heap` begins with the members compiled code reaches (`block_start`, the tip,
+`age_bias`, `old_targets_copied`, `binaries_shared`).
+
+Two rules come from what an aarch64 instruction can encode, and the build
+fails when either is broken:
+
+| aarch64 access   | Offsets it encodes           |
+|------------------|------------------------------|
+| one word         | multiples of 8 up to 32,760  |
+| a pair of words  | multiples of 8 up to 504     |
+| a 16-byte pair   | multiples of 16 up to 1,008  |
+| one 16-byte load | multiples of 16 up to 65,520 |
+
+- A member of `Process` of 16 bytes or more starts on a multiple of 16
+  (`stated_layout!` checks each member). Such a member is moved two words at a
+  time; off a multiple of 16 the move needs its address computed first.
+- The heap's tip lies within 504 bytes of the process (`process_abi.rs`). A
+  compiled allocation loads its top and end as one pair of words
+  (`native_codegen/place.rs`).
+
+No member's drop depends on another's: a queued gift and an unread message
+each own their block and their off-heap chain, so a process dropped with either
+gives everything back whatever the order (`process_test.rs`).
+
 Every one of these offsets is an input to the runtime's layout fingerprint
 (`runtime/src/layout_fingerprint.rs`). An AOT program carries the fingerprint of
 the runtime it was compiled against and refuses to start against a runtime
