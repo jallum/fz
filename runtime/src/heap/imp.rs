@@ -131,6 +131,7 @@ impl Heap {
             old_targets_copied: 0,
             block_size,
             live_baseline: 0,
+            outside_baseline_slots: 0,
             old_after_last_major: 0,
             last_minor_copied_bytes: 0,
             overflow_step: SIZE_TABLE[0],
@@ -239,7 +240,13 @@ impl Heap {
     /// 1.04, 1.13 and 1.15 times the cycles, the extra being back-end stalls
     /// that grow with the young generation's size.
     fn young_budget(&self) -> usize {
-        self.live_baseline.min(SIZE_TABLE[SIZE_TABLE.len() - 1])
+        self.live_total().min(SIZE_TABLE[SIZE_TABLE.len() - 1])
+    }
+
+    /// The bytes the last collection left live: the old heap bytes and the
+    /// frames the holder keeps outside the heap.
+    fn live_total(&self) -> usize {
+        self.live_baseline + self.outside_baseline_slots as usize * 16
     }
 
     /// Bump-only allocator. Rounds `size` up to 16 and advances `bump_top`.
@@ -1522,7 +1529,7 @@ impl Heap {
     /// half the smallest tip, so a heap with nothing old is always minor.
     pub(super) fn next_generation(&self) -> Generation {
         let reference = self.old_after_last_major.max(SIZE_TABLE[0] / 2);
-        if self.live_baseline > MAJOR_GROWTH_FACTOR * reference {
+        if self.live_total() > MAJOR_GROWTH_FACTOR * reference {
             Generation::Major
         } else {
             Generation::Minor
@@ -1595,6 +1602,7 @@ impl Heap {
             "the old bytes are the fill of the old blocks"
         );
         let generation = self.next_generation();
+        let outside_bytes = roots.live_bytes_outside_heap();
         let from_space = FromSpace::of(generation);
         let (guess, cell_share) = match generation {
             Generation::Major => (self.live_baseline, self.old_cell_bytes),
@@ -1648,12 +1656,13 @@ impl Heap {
         self.binary_budget.after_collection(generation, survivor_binary_bytes);
 
         self.retire_to_space_as_old();
+        self.outside_baseline_slots = u32::try_from(outside_bytes / 16).unwrap_or(u32::MAX);
         match generation {
             Generation::Major => {
                 self.old_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline = stats.copied_bytes as usize;
                 self.old_objects = copied.kept();
-                self.old_after_last_major = self.live_baseline;
+                self.old_after_last_major = self.live_total();
             }
             Generation::Minor => {
                 self.old_cell_bytes += copied.cells as usize * 16;
@@ -1665,7 +1674,7 @@ impl Heap {
         }
         self.install_fresh_tip();
         stats.live_objects = self.old_objects;
-        stats.live_bytes = self.live_baseline as u64;
+        stats.live_bytes = self.live_total() as u64;
         stats.blocks_after = self.old_blocks.len() as u64;
         Collected::new(self, stats)
     }

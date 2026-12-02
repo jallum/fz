@@ -6,10 +6,11 @@
 #
 # Each loop receives a thousand queued `:a` messages. The program prints, per
 # loop, the continuations built beyond the ones reduction yields build (one per
-# yield) and the closures built: one frame and one outcome closure per receive,
-# and one continuation for the call that enters the loop.
+# yield) and the closures built: one frame per receive, and one continuation
+# for the call that enters the loop. The outcome a receive resumes in is made
+# by the runtime in the parked frame's place and is no closure.
 # The last loop finds its mailbox empty and takes its `after 0` body, which is
-# also one frame and one closure.
+# also one frame.
 defmodule R do
   def fill(_me, 0), do: :ok
   def fill(me, n) do

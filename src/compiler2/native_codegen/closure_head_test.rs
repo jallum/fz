@@ -1,5 +1,5 @@
 use super::super::clif::fn_addr;
-use super::super::closure::{place_cont_closure, push_handler_record};
+use super::super::closure::{FrameHome, place_cont_closure, push_handler_record};
 use super::super::{ArgRepr, CodeHome, CodegenCache, FrameShape, SiteScope, SiteTable, host_isa_for};
 use super::*;
 use cranelift_codegen::ir::AbiParam;
@@ -101,13 +101,15 @@ fn assert_heads_copied(code: &str, heads: usize) {
 }
 
 /// A continuation frame takes its header and resume address from one
-/// read-only head.
+/// read-only head, wherever it is placed.
 #[test]
 fn a_frame_copies_its_head_in_one_load_and_one_store() {
-    let code = machine_code(|body, resume| {
-        place_cont_closure(body, &FrameShape::resume([ArgRepr::ValueRef; 2]), resume);
-    });
-    assert_heads_copied(&code, 1);
+    for home in [FrameHome::Heap, FrameHome::Region] {
+        let code = machine_code(|body, resume| {
+            place_cont_closure(body, home, &FrameShape::resume([ArgRepr::ValueRef; 2]), resume);
+        });
+        assert_heads_copied(&code, 1);
+    }
 }
 
 /// A closure's code address reaches its head as the function it names, so

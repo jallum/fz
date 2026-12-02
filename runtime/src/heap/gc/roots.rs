@@ -37,7 +37,7 @@ impl<'t, 'a> RootForwarder<'t, 'a> {
     /// # Safety
     /// `slot` is a readable, writable word holding a value of kind `kind`.
     pub unsafe fn forward_slot(&mut self, slot: *mut u64, kind: ValueKind) {
-        unsafe { self.tracer.forward_slot(slot, kind) };
+        unsafe { self.tracer.forward_frame_slot(slot, kind) };
     }
 }
 
@@ -46,6 +46,13 @@ impl<'t, 'a> RootForwarder<'t, 'a> {
 /// order, and no list of them is made.
 pub trait Roots {
     fn forward_into(&mut self, forwarder: &mut RootForwarder<'_, '_>);
+
+    /// The bytes of live frames the roots hold outside the heap. A collection
+    /// walks them and moves none, and they count with the heap's live bytes
+    /// toward the next budget.
+    fn live_bytes_outside_heap(&self) -> usize {
+        0
+    }
 }
 
 impl Roots for [AnyValueRef] {

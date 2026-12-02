@@ -1,0 +1,28 @@
+#---
+# purpose: a loop that raises from three calls deep and rescues the raise a hundred thousand times abandons each attempt's pending frames at the raise, so its continuation region never holds more than one chunk
+# kind: run
+#---
+#
+# Each attempt makes three non-tail calls that wait for the one below, then
+# raises. The delivered handler's frame takes the place of the frames the
+# raise abandoned, so the region's top ends each attempt where it began. The
+# program prints the number of raises rescued; the test
+# `a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it`
+# reads the region's peak off the process's exit.
+defmodule Q do
+  def deeper(0), do: raise(ArgumentError, "bad")
+  def deeper(depth), do: 1 + deeper(depth - 1)
+
+  def attempt() do
+    deeper(3)
+  rescue
+    _e in ArgumentError -> 1
+  end
+
+  def loop(0, acc), do: acc
+  def loop(n, acc), do: loop(n - 1, acc + attempt())
+end
+
+def main() do
+  dbg(Q.loop(100_000, 0))
+end

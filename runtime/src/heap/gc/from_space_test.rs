@@ -101,3 +101,53 @@ fn a_literal_moves_in_no_collection() {
     assert!(!FromSpace::of(Generation::Minor).moves(&heap, p, true));
     assert!(!FromSpace::of(Generation::Major).moves(&heap, p, true));
 }
+
+/// Intent: a pointer into a process's continuation region is a third class.
+/// It is untagged, as a heap pointer is, and lies in the heap range, where the
+/// table marks its chunk as a region chunk: it never reads young, so a minor
+/// collection leaves it, and a major collection that reaches it by an edge a
+/// frame may hold refuses it.
+#[test]
+fn a_pointer_into_a_region_chunk_lies_in_the_range_and_is_kept_by_a_major_collection() {
+    let heap = heap_with_old_and_many_young_blocks();
+    let mut region = crate::region::Region::new();
+    let frame = region.push(32);
+    let heap_object = heap.young_ranges().next().unwrap().0;
+    let minor = FromSpace::of(Generation::Minor);
+    let major = FromSpace::of(Generation::Major);
+    assert!(
+        !Reservation::young_at(range().age_bias(), frame),
+        "a chunk never reads young"
+    );
+    assert!(
+        !minor.moves(&heap, frame, false),
+        "a minor collection leaves what is not young"
+    );
+    assert!(major.keeps_frame(frame));
+    assert!(!major.keeps_frame(heap_object), "a heap object is not a frame");
+    assert!(
+        !minor.keeps_frame(frame),
+        "a frame is never young, so a minor asks nothing more"
+    );
+}
+
+/// Intent: a debug build refuses an untagged pointer that is in no block of
+/// the heap and no chunk of a region, and a tagged one that is in a chunk.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "an untagged heap pointer")]
+fn an_untagged_pointer_in_no_block_and_no_chunk_is_refused() {
+    let heap = heap_with_old_and_many_young_blocks();
+    let stray = Box::new([0u64; 2]);
+    FromSpace::of(Generation::Major).moves(&heap, stray.as_ptr() as *mut u8, false);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "tagged literal but lies in a region chunk")]
+fn a_literal_that_lies_in_a_region_chunk_is_refused() {
+    let heap = heap_with_old_and_many_young_blocks();
+    let mut region = crate::region::Region::new();
+    let frame = region.push(32);
+    FromSpace::of(Generation::Major).moves(&heap, frame, true);
+}

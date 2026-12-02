@@ -24,13 +24,14 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::any_value::{AnyValue, AnyValueRef, ContinuationEdge};
+use crate::any_value::{AnyValue, AnyValueRef, ContinuationEdge, continuation_for_each_edge};
 use crate::delivery::DeliveryCell;
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::HandlerStack;
 use crate::heap::{Collected, Heap, RootForwarder, Roots, SchemaRegistry};
 use crate::mailbox::Mailbox;
 use crate::park::ParkRecord;
+use crate::region::Region;
 use crate::relations::{ExitOutcome, Relations};
 use crate::sched_core::MAIN_PID;
 
@@ -158,15 +159,12 @@ pub struct Process {
     /// entry closure; the thunk supplies the halt continuation and enters it
     /// on first resume). `None` means no work is queued.
     pub runnable: Option<ClosureRef>,
-    /// The compiled handler a raise just delivered: the materialized handler
-    /// template, applied to `(kind, value, name)`. Unlike `runnable`, which
-    /// means "queued for the scheduler", this slot is only ever filled while a
-    /// quantum is unwinding to its entry; `run_quantum` resumes it before the
-    /// quantum ends.
-    pub delivered: Option<ClosureRef>,
     /// The machine-stack address at which the running quantum began; 0 when no
     /// quantum is running. A raise measures its depth against it.
     pub stack_base: usize,
+    /// The frames of this process's pending calls, which compiled code pushes
+    /// and pops through the region's `top` word. See [`Region`].
+    pub region: Region,
     pub mailbox: Mailbox,
     pub heap: Heap,
     /// The park record and the queue of gifts other processes made for this
@@ -187,6 +185,13 @@ pub struct Process {
     pub relations: Option<Box<Relations>>,
     /// What this life has counted about itself. See [`LifeCounters`].
     pub counters: LifeCounters,
+    /// The compiled handler a raise just delivered: the materialized handler
+    /// template, applied to `(kind, value, name)`. Unlike `runnable`, which
+    /// means "queued for the scheduler", this slot is only ever filled while a
+    /// quantum is unwinding to its entry; `run_quantum` resumes it before the
+    /// quantum ends.
+    pub delivered: Option<ClosureRef>,
+
 }
 }
 
@@ -304,6 +309,7 @@ struct ProcessRoots<'a, T: Roots + ?Sized> {
     park_frame: Option<&'a mut AnyValueRef>,
     delivered: &'a mut Option<ClosureRef>,
     handlers: &'a mut HandlerStack,
+    region: &'a Region,
     exit_reason: &'a mut Option<Stored>,
     transient: &'a mut T,
 }
@@ -323,11 +329,24 @@ impl<T: Roots + ?Sized> Roots for ProcessRoots<'_, T> {
             ContinuationEdge::Ref(slot) => unsafe { forwarder.forward_ref_word(slot) },
             ContinuationEdge::Pair(slot, kind) => unsafe { forwarder.forward_slot(slot, kind) },
         });
+        // SAFETY: the region's live extents hold whole frames, which compiled code and the runtime wrote in full.
+        unsafe {
+            self.region.for_each_frame(|frame| {
+                continuation_for_each_edge(frame, |edge| match edge {
+                    ContinuationEdge::Ref(slot) => forwarder.forward_ref_word(slot),
+                    ContinuationEdge::Pair(slot, kind) => forwarder.forward_slot(slot, kind),
+                })
+            })
+        };
         if let Some(stored) = self.exit_reason {
             let kind = ValueKind::new(stored.kind as u8).expect("an exit reason is a value");
             unsafe { forwarder.forward_slot(&mut stored.word, kind) };
         }
         self.transient.forward_into(forwarder);
+    }
+
+    fn live_bytes_outside_heap(&self) -> usize {
+        self.region.live_bytes()
     }
 }
 
@@ -1018,6 +1037,7 @@ impl Process {
             delivered: slot_delivered,
             raised: slot_raised,
             stack_base: slot_stack_base,
+            region: _,
             counters: slot_counters,
             reductions_remaining: slot_reductions_remaining,
             reductions_per_quantum: slot_reductions_per_quantum,
@@ -1057,6 +1077,7 @@ impl Process {
         self.mailbox.clear();
         self.handlers.clear();
         self.relations = None;
+        self.region.retire();
         self.heap.release_all();
     }
 
@@ -1087,6 +1108,7 @@ impl Process {
             handlers: HandlerStack::default(),
             raised: None,
             stack_base: 0,
+            region: Region::new(),
             counters: LifeCounters::default(),
             reductions_remaining: reductions_per_quantum,
             reductions_per_quantum,
@@ -1364,7 +1386,8 @@ impl Process {
     /// Collect this process's heap. The roots are everything the process
     /// holds into its heap, forwarded where they live: the runnable closure, the
     /// park record's frame, a delivered handler, the values the compiled
-    /// handlers of the `try` bodies the process is inside capture and the
+    /// handlers of the `try` bodies the process is inside capture, the slots of
+    /// every live frame of its continuation region (which no collection moves) and the
     /// caller's `transient` values. The mailbox is not a root: its messages wait
     /// in gift segments outside the heap. Each holds its forwarded value on
     /// return, and the statistics are in the returned collection.
@@ -1383,6 +1406,7 @@ impl Process {
             park_frame: delivery.park_mut().map(|park| &mut park.frame),
             delivered: &mut self.delivered,
             handlers: &mut self.handlers,
+            region: &self.region,
             exit_reason: &mut self.exit_reason,
             transient,
         };
