@@ -1470,7 +1470,7 @@ The compiler bakes `fz_runtime::layout_fingerprint::RUNTIME_LAYOUT_FINGERPRINT`
 into every AOT program, and the program's C `main` calls `fz_aot_check_layout`
 with it before any other runtime call. The fingerprint is a hash over every size
 and offset of the runtime that compiled code depends on: the `process_abi.rs`
-offsets, `heap::INLINE_ALLOC_LAYOUT` and `AGE_GRANULE_SHIFT`, the sizes of
+offsets, `heap::INLINE_ALLOC_LAYOUT` and `AGE_GRANULE_SHIFT`, `region::REGION_CHUNK_SHIFT`, the sizes of
 `Process` and `Heap`, and the sizes and field offsets of `ListCons`, `Stored`,
 `FzBsField`, `ReceiveSite` and `ReceiveClause`. A program linked with an archive
 whose fingerprint differs prints both fingerprints and the runtime's source

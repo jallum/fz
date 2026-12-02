@@ -531,11 +531,12 @@ matcher reads. Everything else about the receive &mdash; the matcher and
 each clause's code &mdash; is a constant the compiler emits once.</p>
 
 <p>When the matcher hits, the runtime builds the winning clause's
-closure from the frame, with the plucked bindings in the middle:</p>
+frame from the receive's frame, in the receive frame's place in the process's
+continuation region, with the plucked bindings in the middle:</p>
 
 <pre>outcome  env: [outer_cont, arg0, arg1, ..., cap0, cap1, ...]</pre>
 
-<p>That outcome closure is what the receiver actually resumes through.
+<p>That outcome frame is what the receiver actually resumes through.
 If the pattern bound <code>n</code>, the outcome closure captures
 <code>n</code>. If a wildcard clause matched, there may be no
 message parts to carry at all.</p>

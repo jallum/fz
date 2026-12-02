@@ -114,7 +114,10 @@ pub(crate) use self::block_pool::UNWRITTEN_BYTE;
 pub use self::block_pool::pool_drain_for_test;
 pub use self::block_pool::{Footprint, pool_footprint, pool_outstanding_blocks, pool_total_cached_blocks};
 pub use self::block_pool::{SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity};
-pub(crate) use self::block_pool::{binary_buffer_allocated, binary_buffer_freed, poisoned};
+pub(crate) use self::block_pool::{
+    binary_buffer_allocated, binary_buffer_freed, embedded_chunk_allocated, embedded_chunk_freed, poisoned,
+    region_chunk_give, region_chunk_take,
+};
 pub use self::collected::{Collected, CollectedBlocks};
 pub use self::deep_copy::{
     HeapView, deep_copy_any_value, deep_copy_any_value_ref, deep_copy_stored, measure_deep_copy,
@@ -324,4 +327,9 @@ pub struct Heap {
     /// Whether the node counts memory, copied from it so that every runtime
     /// placement finds the answer with one load from the heap.
     pub(crate) counts_memory: bool,
+    /// The bytes of live frames the holder kept outside the heap at the last
+    /// collection, which the collection walked and did not move. They weigh
+    /// with the old bytes on the budget and on the choice of generation, as
+    /// the same frames did when they were heap objects.
+    outside_baseline_slots: u32,
 }

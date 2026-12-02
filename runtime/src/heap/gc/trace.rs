@@ -18,6 +18,10 @@ impl Tracer<'_> {
                 break;
             };
             scanned += 1;
+            #[cfg(debug_assertions)]
+            {
+                self.data_scan = !(copied.kind == ValueKind::CLOSURE && unsafe { closure_is_continuation(copied.ptr) });
+            }
             self.trace(copied.ptr, copied.kind);
         }
     }
@@ -28,6 +32,10 @@ impl Tracer<'_> {
     /// since forwarding it can copy more cells.
     #[inline(always)]
     fn scan_cells(&mut self) {
+        #[cfg(debug_assertions)]
+        {
+            self.data_scan = true;
+        }
         'runs: while let Some((mut scan, limit)) = self.cells.unscanned_run() {
             while scan != limit {
                 let cons = unsafe { &mut *(scan as *mut ListCons) };
@@ -89,7 +97,7 @@ impl Tracer<'_> {
         unsafe {
             continuation_for_each_edge(obj as *const u8, |edge| match edge {
                 ContinuationEdge::Ref(slot) => self.forward_ref_word(slot),
-                ContinuationEdge::Pair(slot, kind) => self.forward_slot(slot, kind),
+                ContinuationEdge::Pair(slot, kind) => self.forward_frame_slot(slot, kind),
             })
         };
     }

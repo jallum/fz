@@ -95,6 +95,14 @@ process marked shared (see [any-value](any-value.md), "Shared Lists, Structs
 And Binaries"). `binaries_shared` and `old_targets_copied` are memory counters:
 a program that does not count memory (see [Counting](#counting)) writes the
 string `"disabled"` for both, not a zero.
+`write_line` renders the process's continuation region after them, always,
+because the region counts as it goes: `region_peak_chunks` and
+`region_peak_bytes` (the most chunks and bytes the region held at once in this
+life) and `region_live_bytes` (the bytes of frames still live at the exit, zero
+for a process that returned through every frame it pushed). A process that never
+pushed a frame reports zero for all three. `continuation_allocs` and
+`continuation_bytes` of the allocation statistics count the frames compiled code
+builds, wherever they are placed.
 `old_targets_copied` counts the
 writes in place that found their target in an old block and went to a copy: a
 list cell, a struct or a body frame a collection had kept
@@ -565,7 +573,10 @@ major collection's from-space is every block (`Heap::next_generation`):
   had returned (pooled and exact blocks, heaps and gift segments) plus the bytes
   of every off-heap binary block not yet freed (`bits::shared_bin_alloc_with`
   adds the whole block, header + capacity + 1; `shared_bin_destructor_heap`
-  subtracts it); idle bytes are
+  subtracts it) and the bytes of every chunk a process's continuation region holds
+  (a pooled chunk is a block like any other; a shell's first chunk counts through
+  `embedded_chunk_allocated` and `embedded_chunk_freed`; live or retained alike);
+  idle bytes are
   the capacity of the blocks resting in the pool's free lists. The pool owns
   the counters (`Footprint` in `runtime/src/heap/block_pool.rs`), so the
   runtime reads one authority. `Footprint.peak_in_use_bytes`, rendered on

@@ -234,6 +234,7 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
         scheduler.observe(RuntimeEvent::Gc(collection, collected.stats(), collected.heap()));
     }
     process.clear_yield_reasons();
+    process.region.trim();
     if disposition == Disposition::Exited {
         process.state = ProcessState::Exited;
         process.settle_exit_reason();

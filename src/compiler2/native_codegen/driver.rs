@@ -698,7 +698,7 @@ fn emit_mid_flight_cont_bodies<M: cranelift_module::Module>(
                 let binding = cg.load_slot(&shape, address, i, repr);
                 arg_shape.replay_from_capture(&mut cg, binding, &mut args);
             }
-            release_resumed_frame(&mut cg, self_bits, &shape);
+            release_resumed_frame(&mut cg, self_bits);
             let mut callee_sig = Signature::new(CallConv::Tail);
             for arg_shape in arg_shapes {
                 arg_shape.push_param(&mut callee_sig);
