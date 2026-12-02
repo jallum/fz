@@ -163,11 +163,10 @@ impl NeedContext<'_> {
     pub(super) fn in_call_cycle(&self, callsite: CallSiteId) -> bool {
         self.callsites.get(&callsite).is_some_and(|summary| {
             summary.targets.iter().all(|target| {
-                target.activation.as_ref().is_some_and(|activation| {
-                    self.world
-                        .static_reach(activation.function)
-                        .is_some_and(|reach| reach.contains(&self.caller))
-                })
+                target
+                    .activation
+                    .as_ref()
+                    .is_some_and(|activation| self.world.reach_returns_to(activation.function, self.caller))
             })
         })
     }

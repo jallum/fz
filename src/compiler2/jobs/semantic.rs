@@ -3904,9 +3904,7 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     if !world.types().any_carries_constructors(arg_types) {
         return Vec::new();
     }
-    let in_cycle = world
-        .static_reach(function)
-        .is_some_and(|reach| reach.contains(&caller.function));
+    let in_cycle = world.reach_returns_to(function, caller.function);
     let mask = if in_cycle {
         world.body_keying(function).map_or(0, |keying| keying.cycle_supplied)
     } else {
