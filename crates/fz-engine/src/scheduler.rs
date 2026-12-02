@@ -1018,6 +1018,17 @@ where
         self.ledger.ran[cause.reason()] += 1;
     }
 
+    /// A run that failed changed nothing, so `job` goes back on the agenda
+    /// under the cause that queued it and the next drive runs it again. Its
+    /// failed run is counted as `ran`, so the entry it places is counted as
+    /// `started` under that cause's reason, and the ledger's identities hold.
+    pub fn return_failed_run(&mut self, (job, cause): PoppedJob<P, F>) {
+        let reason = cause.reason();
+        if self.agenda.enqueue(job, || cause) {
+            self.ledger.started[reason] += 1;
+        }
+    }
+
     /// Charges a popped job's cause as parked again, and `park` as why: the
     /// job was popped, found not runnable, and waits without running.
     pub fn record_reparked(&mut self, cause: &StartCause<P::Reason, F>, park: ParkCause) {

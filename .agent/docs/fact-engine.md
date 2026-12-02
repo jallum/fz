@@ -798,6 +798,10 @@ it like any other waiter. After an edit this lets callees answer before their ca
 An answer whose producer is retired (a job on a lambda its owner no longer
 mints; `World::is_orphaned`, see macro-expansion.md) will never be published
 again, so it does not hold a reader back: the reader runs and finds it gone.
+A job whose run fails changed nothing, so it goes back on the agenda under the
+cause that queued it (`Scheduler::return_failed_run`): the drive stops with the
+failure, and the next drive runs the job again. It never stays blocked on waits
+an earlier run left, which may be met by the time anything looks.
 
 **Retirement.** A job whose ground is gone concludes without running its body
 (`jobs::run`, `retire_ungrounded`). There are two grounds: a job on an orphaned

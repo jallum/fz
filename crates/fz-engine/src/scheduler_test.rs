@@ -3688,6 +3688,27 @@ fn a_started_job_either_runs_or_is_reparked_under_its_starting_reason() {
     assert_eq!(scheduler.work_start_tally(), ledger.ran);
 }
 
+/// A job whose run failed changed nothing: it goes back on the agenda under
+/// the cause that queued it, so the next drive runs it again, and its new
+/// entry is counted as started so `started = ran` still holds once it runs.
+#[test]
+fn a_job_whose_run_failed_is_queued_again_under_the_cause_that_queued_it() {
+    let mut scheduler = TestScheduler::new();
+    assert!(scheduler.enqueue(1, WorkStart::Client(TestReason::Seeded)));
+    let popped = scheduler.pop().unwrap();
+    scheduler.record_run_start(&popped.1);
+    scheduler.return_failed_run(popped);
+
+    assert!(scheduler.is_queued(&1), "the failed job is pending, not lost");
+    let (job, cause) = scheduler.pop().unwrap();
+    assert_eq!((job, cause.reason()), (1, WorkStart::Client(TestReason::Seeded)));
+    scheduler.record_run_start(&cause);
+
+    let ledger = scheduler.work_ledger();
+    let seeded = WorkStart::Client(TestReason::Seeded);
+    assert_eq!((ledger.started[seeded], ledger.ran[seeded]), (2, 2));
+}
+
 /// A park is tallied under why the pop gate parked the job, apart from the
 /// reason that queued it, and the two tallies count the same parks.
 #[test]
