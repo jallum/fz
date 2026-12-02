@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-8bz.3"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-8bz.8"
+  ],
   "created": "2026-12-02T03:09:34Z",
   "description": "Evidence (develop c18d0dbf): @before_compile is silently ignored.\n  defmodule Hook do\n    defmacro __before_compile__(_env), do: quote(do: def(extra(), do: :added))\n  end\n  defmodule M do\n    @before_compile Hook\n  end\n  IO.inspect(M.extra())\nfails with \"module `M` does not export `extra/0`\". `@before_compile M2`, naming a module that does not exist, raises no diagnostic at all. Elixir expands M2.__before_compile__(env) at the end of the body and reports an undefined module.\n\nExUnit.Case defines __ex_unit__/0 from its @before_compile hook.\n\nDone when: the hook's quote joins the module (oracle fixture). An unknown hook module is a spanned error. An attribute fz reads but does not honour is a diagnostic, not silence.",
   "id": "fz-8bz.5",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "@before_compile runs its hook before the module closes",
   "type": "bug",
-  "updated_at": "2026-12-02T03:09:42Z"
+  "updated_at": "2026-12-02T03:09:44Z"
 }
