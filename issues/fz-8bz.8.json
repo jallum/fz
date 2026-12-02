@@ -8,6 +8,7 @@
   ],
   "blocks": [
     "fz-8bz.10",
+    "fz-8bz.11",
     "fz-8bz.9"
   ],
   "created": "2026-12-02T03:09:35Z",
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "ExUnit runs a passing test module as Elixir's does",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:45Z"
+  "updated_at": "2026-12-02T03:09:46Z"
 }
