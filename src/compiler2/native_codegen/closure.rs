@@ -1,13 +1,13 @@
 use super::closure_head::write_closure_head;
-use super::inline_object::{Placed, emit_closure};
+use super::inline_object::{Placed, emit_closure, emit_region_closure};
+use super::region::emit_region_release;
 use super::*;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_module::FuncId;
-use fz_runtime::any_value::{CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET};
 use fz_runtime::handler_stack::handler_record_bytes;
-use fz_runtime::heap::{HeapAllocKind, INLINE_ALLOC_LAYOUT};
+use fz_runtime::heap::HeapAllocKind;
 use fz_runtime::ir_runtime::fz_handler_reserve;
-use fz_runtime::process_abi::{PROCESS_HANDLER_END_OFFSET, PROCESS_HANDLER_TOP_OFFSET, PROCESS_HEAP_OFFSET};
+use fz_runtime::process_abi::{PROCESS_HANDLER_END_OFFSET, PROCESS_HANDLER_TOP_OFFSET};
 
 /// Build a cont closure and answer its ref word: placed by `emit_place`, with
 /// its header, code address, and every slot stored in place by inline code.
@@ -18,12 +18,13 @@ use fz_runtime::process_abi::{PROCESS_HANDLER_END_OFFSET, PROCESS_HANDLER_TOP_OF
 /// a body frame fills later, and start nil.
 pub(crate) fn build_cont_closure<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
+    home: FrameHome,
     outer_cont: ir::Value,
     cont_fid: FuncId,
     shape: &FrameShape,
     cap_bindings: &[ClosureCapture],
 ) -> ir::Value {
-    let placed = place_cont_closure(body, shape, cont_fid);
+    let placed = place_cont_closure(body, home, shape, cont_fid);
     fill_cont_slots(body, placed.address, shape, outer_cont, cap_bindings);
     placed.reference
 }
@@ -124,57 +125,57 @@ fn fill_cont_slots<M: cranelift_module::Module>(
     }
 }
 
+/// Where a continuation frame lives while its call is pending.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FrameHome {
+    /// The process's continuation region: the frame is resumed once, in
+    /// last-in-first-out order, and released with one store.
+    Region,
+    /// The heap: a body frame, which every continuation of its body reads and
+    /// writes in place and which is never released at a resume.
+    Heap,
+}
+
 /// Place an unfilled continuation closure of `shape` that resumes in `code`:
 /// the header and code address are written, the slots are not.
 pub(super) fn place_cont_closure<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
+    home: FrameHome,
     shape: &FrameShape,
     code: FuncId,
 ) -> Placed {
-    emit_closure(
-        body,
-        HeapAllocKind::Continuation,
-        shape.header_word(),
-        shape.size(),
-        code,
-    )
+    match home {
+        FrameHome::Region => emit_region_closure(body, shape.header_word(), shape.size(), code),
+        FrameHome::Heap => emit_closure(
+            body,
+            HeapAllocKind::Continuation,
+            shape.header_word(),
+            shape.size(),
+            code,
+        ),
+    }
 }
 
-/// Gives back the bytes of a frame that has been resumed.
+/// Gives back a frame of the region that has been resumed.
 ///
-/// A continuation is resumed at most once, so a frame that has been read is
-/// dead. Collections run only at quantum end, so no collection sees the dead
-/// frame between its reads and the release; a runnable process and a park
-/// record take their continuation out of their own storage when they resume
-/// it; and a try handler captures the outer continuation and is popped before
-/// that continuation resumes. No ref names a slot of a frame: a frame holds
-/// each ref word whole, and a pair or raw word read as a ref is boxed.
-///
-/// The dead frame is given back to the heap when it is the newest object. The
-/// heap's object count falls with the frame; the allocation statistics count
-/// allocations and keep it. Every slot is read into registers before this runs.
-pub(crate) fn release_resumed_frame<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    frame: ir::Value,
-    shape: &FrameShape,
-) {
-    let flags = MemFlagsData::trusted();
+/// A continuation is resumed at most once, and frames are resumed in the order
+/// the region holds them, newest first, so the frame that has been read is the
+/// newest. The release is one store of its address into the region's top,
+/// which drops it and anything made after it (the frames a raise abandoned).
+/// Collections run only at quantum end, so none sees the dead frame between its
+/// reads and the release; a runnable process and a park record take their
+/// continuation out of their own storage when they resume it; and a try handler
+/// captures the outer continuation and is popped before that continuation
+/// resumes. No ref names a slot of a frame: a frame holds each ref word whole,
+/// and a pair or raw word read as a ref is boxed. Every slot is read into
+/// registers before this runs.
+pub(crate) fn release_resumed_frame<M: cranelift_module::Module>(body: &mut CodegenFn<'_, '_, M>, frame: ir::Value) {
     let address = address_value(body.b, frame);
-    if POISON_DEAD_FRAMES {
-        poison_dead_frame(body, address, shape);
-        return;
-    }
-    let end = body.b.ins().iadd_imm_s(address, shape.size() as i64);
-    let heap = PROCESS_HEAP_OFFSET + INLINE_ALLOC_LAYOUT.bump_top as i32;
-    let process = body.process_arg();
-    let top = body.b.ins().load(types::I64, flags, process, heap);
-    let at_tip = body.b.ins().icmp(IntCC::Equal, end, top);
-    let new_top = body.b.ins().select(at_tip, address, top);
-    body.b.ins().store(flags, new_top, process, heap);
+    emit_region_release(body, address);
 }
 
 /// The `poison_dead_frames` test feature builds a compiler whose released
-/// frames are poisoned instead of given back; production builds pop.
+/// frames are poisoned as well as given back.
 pub(crate) const POISON_DEAD_FRAMES: bool = cfg!(feature = "poison_dead_frames");
 
 /// The positive control of the poison test: a poisoned build that is asked to
@@ -182,24 +183,3 @@ pub(crate) const POISON_DEAD_FRAMES: bool = cfg!(feature = "poison_dead_frames")
 pub(crate) fn outer_cont_read_after_release() -> bool {
     POISON_DEAD_FRAMES && std::env::var_os("FZ_POISON_LATE_OUTER_READ").is_some()
 }
-
-/// Marks a released frame dead instead of giving it back, so that a read after
-/// the resume fails loudly: a null code pointer and, in every slot word, a raw
-/// word no address can mean.
-fn poison_dead_frame<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    address: ir::Value,
-    shape: &FrameShape,
-) {
-    let flags = MemFlagsData::trusted();
-    let null = body.b.ins().iconst(types::I64, 0);
-    body.b.ins().store(flags, null, address, CLOSURE_CODE_OFFSET);
-    let dead_word = body.b.ins().iconst(types::I64, DEAD_FRAME_WORD as i64);
-    for word in 0..shape.counts().words {
-        body.b
-            .ins()
-            .store(flags, dead_word, address, CLOSURE_CAPTURES_OFFSET + (word * 8) as i32);
-    }
-}
-
-const DEAD_FRAME_WORD: u64 = 0xDEAD_0000_0000_0008;

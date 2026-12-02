@@ -452,7 +452,7 @@ pub fn reach_receive(task: &mut Process, mut park: ParkRecord) -> ReceiveStep {
         return ReceiveStep::Continue(park.outcome_closure(task, clause_idx, &roots[..root_count]));
     }
     match park.after_deadline_ms {
-        Some(0) => ReceiveStep::Continue(park.after_closure(&mut task.heap)),
+        Some(0) => ReceiveStep::Continue(park.after_closure(&mut task.region)),
         after_ms => {
             park.after_timer_id = after_ms.and_then(|ms| timer_schedule(task, task.pid, ms));
             delivery.install_park(park);
@@ -479,7 +479,7 @@ pub fn fire_after_timer(task: &mut Process, id: TimerId) -> bool {
     }
     let park = delivery.take_park().expect("checked above");
     drop(delivery);
-    let after = park.after_closure(&mut task.heap);
+    let after = park.after_closure(&mut task.region);
     task.set_runnable_closure(after);
     true
 }

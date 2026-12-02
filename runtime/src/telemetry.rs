@@ -466,7 +466,10 @@ fn write_process_exited(out: &mut String, process: &Process) {
     write_figure(out, process.heap.old_targets_copied(), counted);
     write!(
         out,
-        ",\"halt_value\":{},\"exit\":\"{}\"}}",
+        ",\"region_peak_chunks\":{},\"region_peak_bytes\":{},\"region_live_bytes\":{},\"halt_value\":{},\"exit\":\"{}\"}}",
+        process.region.peak_chunks(),
+        process.region.peak_bytes(),
+        process.region.live_bytes(),
         process.halt_value,
         process.exit_class.name()
     )

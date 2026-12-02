@@ -61,7 +61,7 @@ fn record_of(task: &mut Process, matcher: MatcherFn, root_count: u32, timer: Opt
     };
     ParkRecord {
         site: leaked_site(matcher, Some(AFTER_CODE), 0, 0, &[clause]),
-        frame: frame_of(&mut task.heap, &[], &[], &[]),
+        frame: frame_of(&mut task.region, &[], &[], &[]),
         after_deadline_ms: timer.map(|_| 0),
         after_timer_id: timer,
     }

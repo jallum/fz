@@ -242,6 +242,7 @@ fn end_live_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proc
         scheduler.observe(RuntimeEvent::Gc(collection, collected.stats(), collected.heap()));
     }
     process.clear_yield_reasons();
+    process.region.trim();
     drain_destructors(scheduler, process);
 }
 
@@ -258,6 +259,7 @@ fn end_live_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proc
 #[inline(never)]
 fn end_exited<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     process.clear_yield_reasons();
+    process.region.trim();
     process.state = ProcessState::Exited;
     process.settle_exit_reason();
     // What the end does to other processes (monitors) is sent while the
