@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:38Z",
+  "description": "Goal: in the template's directory, `fz2 mix compile` reads mix.exs (fz-8bz.14), compiles every .ex under :elixirc_paths as one source set (fz-8bz.1) with every function demanded (fz-8bz.15), and prints Mix's lines for a first compile (\"Compiling 1 file (.ex)\", \"Generated foo app\"; measure them on 1.19.5). Errors and warnings print with Mix's exit status.\n\nShape: `mix` becomes a command beside run/build/interp/test in src/compiler2/cli.rs, with `compile` as its first task. Nothing persists between invocations: there is no _build cache (later epic). Document whatever that changes in what Mix prints.\n\nDone when: the template compiles, a project with a compile error fails the way Mix fails (fixtures), and the help text and guides describe `fz2 mix`.",
+  "id": "fz-8bz.16",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "fz2 mix compile compiles a project as mix compile does",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:38Z"
+}
