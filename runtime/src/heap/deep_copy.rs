@@ -5,27 +5,24 @@
 //! in debug builds, its address ranges), so a sender that copies into a gift window on its own heap
 //! holds one `&mut Heap` and no second reference to the same heap.
 
-use smallvec::SmallVec;
 use std::cell::RefCell;
-use std::ptr::{copy_nonoverlapping, read, write};
+use std::ops::ControlFlow;
+use std::ptr::{read, write};
 use std::rc::Rc;
-use std::slice::from_raw_parts;
 
 use super::Heap;
+use super::edges::{for_each_edge, has_edges};
+use super::gc::forward::{copy_slots, naming};
 #[cfg(debug_assertions)]
 use super::ref_io::ptr_in_ranges;
-use super::ref_io::strict_object_size;
-use super::schema::{FieldKind, SchemaRegistry};
+use super::schema::SchemaRegistry;
 use super::stats::StubSite;
+use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValue, ListCons, ListLink, ListTail, ValueKind, bitstring_bit_len, bitstring_bytes_ptr,
-    closure_addr_from_tagged, closure_arity, closure_capture_set, closure_capture_value, closure_capture_word_tag,
-    closure_captured_count, closure_fn_ptr, closure_halt_kind, closure_is_continuation, closure_may_hold_heap,
-    heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_node_child,
-    map_node_child_count, map_node_entry_count, map_slot, share_struct, struct_field_kind_slot, struct_field_raw_slot,
-    struct_schema_id,
+    AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListLink, ListTail, STRUCT_HEADER_SHARED_MASK, Stored,
+    ValueKind, bitstring_bit_len, bitstring_header_word, closure_is_continuation, closure_may_hold_heap,
+    object_size_of_kind, struct_schema_id,
 };
-use crate::any_value::{AnyValueRef, AnyValueRefPacking, Stored};
 use crate::bits::{BINREF_BYTES, BinView, SharedBinHandle, alloc_binref, alloc_view, shared_bin_freeze};
 use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
 
@@ -71,17 +68,6 @@ impl HeapView {
         #[cfg(not(debug_assertions))]
         let _ = (p, literal);
     }
-
-    fn read_field_slot(&self, obj: *mut u8, field_offset: u32) -> AnyValue {
-        let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        let schema = self.schemas.borrow();
-        let kind_offset = schema.get(schema_id).value_field_kind_offset(field_offset);
-        unsafe {
-            let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
-            let kind = read(struct_field_kind_slot(obj as *const u8, kind_offset));
-            AnyValue::decode_parts(raw, kind).expect("struct field kind")
-        }
-    }
 }
 
 impl Heap {
@@ -119,9 +105,9 @@ struct CopyMeasure<'a> {
 }
 
 impl CopyMeasure<'_> {
-    /// Count the value a container stores as `word` of kind `tag`. A list or a
-    /// closure is walked from its raw words, with no value decoded along the
-    /// way; an inline slot, a literal and the empty list cost a test.
+    /// Count the value a container stores as `word` of kind `tag`, walked from
+    /// its raw words with no value decoded along the way; an inline slot, a
+    /// literal and the empty list cost a test.
     #[inline(always)]
     fn word(&mut self, word: u64, tag: u8) {
         if !ValueKind::tag_is_heap(tag) {
@@ -135,66 +121,37 @@ impl CopyMeasure<'_> {
         self.src_heap.assert_classified(addr, false);
         if tag == ValueKind::LIST.tag() {
             self.list(addr);
-        } else if tag == ValueKind::CLOSURE.tag() {
-            self.closure(addr);
         } else {
-            let kind = ValueKind::new(tag).expect("a heap kind");
-            self.object(addr, AnyValue::heap_ptr(addr, kind));
+            self.object(addr, ValueKind::new(tag).expect("a heap kind"));
         }
     }
 
-    fn value(&mut self, src: AnyValue) {
-        self.word(src.raw(), src.kind().tag());
-    }
-
-    /// A closure is its header and captures, and what its heap captures hold.
-    fn closure(&mut self, sp: *mut u8) {
-        assert!(
-            !unsafe { closure_is_continuation(sp as *const u8) },
-            "a continuation frame is never part of a copied term"
-        );
-        let count = unsafe { closure_captured_count(sp as *const u8) };
-        self.bytes += lambda_size_for_count(count);
-        if !unsafe { closure_may_hold_heap(sp as *const u8) } {
-            return;
-        }
-        for i in 0..count {
-            let (word, tag) = unsafe { closure_capture_word_tag(sp as *const u8, i) };
-            self.word(word, tag);
-        }
-    }
-
-    /// Count the object at `sp` and what it holds.
-    fn object(&mut self, sp: *mut u8, src: AnyValue) {
-        self.bytes += strict_object_size(src.kind(), sp, &self.src_heap.schemas.borrow());
-        if src.kind() == ValueKind::BINVIEW {
-            // Each copied view arrives with a BinRef of its own.
-            self.bytes += BINREF_BYTES;
-        }
-        self.children(sp, src.kind());
-    }
-
-    fn children(&mut self, sp: *mut u8, kind: ValueKind) {
+    /// Count the object of `kind` at `sp` and what its values reach.
+    fn object(&mut self, sp: *mut u8, kind: ValueKind) {
+        let src_heap = self.src_heap;
+        let schemas = src_heap.schemas.borrow();
+        self.bytes += unsafe { object_size(kind, sp, &schemas) };
         match kind {
-            ValueKind::MAP => {
-                for i in 0..unsafe { map_node_entry_count(sp as *const u8) } {
-                    let (key, value) = unsafe { map_slot(sp as *const u8, i) };
-                    self.value(key);
-                    self.value(value);
-                }
-                for i in 0..unsafe { map_node_child_count(sp as *const u8) } {
-                    let child = unsafe { map_node_child(sp as *const u8, i) };
-                    self.value(AnyValue::heap_ptr(child, ValueKind::MAP));
-                }
-            }
-            ValueKind::STRUCT => {
-                let schema_id = unsafe { struct_schema_id(sp as *const u8) };
-                let registry = self.src_heap.schemas.borrow();
-                for (field, _) in registry.get(schema_id).any_value_fields_with_kind_offsets() {
-                    self.value(self.src_heap.read_field_slot(sp, field.offset));
+            // Each copied view arrives with a BinRef of its own.
+            ValueKind::BINVIEW => self.bytes += BINREF_BYTES,
+            ValueKind::CLOSURE => {
+                assert!(
+                    !unsafe { closure_is_continuation(sp as *const u8) },
+                    "a continuation frame is never part of a copied term"
+                );
+                if !unsafe { closure_may_hold_heap(sp as *const u8) } {
+                    return;
                 }
             }
             _ => {}
+        }
+        if has_edges(kind) {
+            let _ = unsafe {
+                for_each_edge(sp, kind, &schemas, |slot, kind| {
+                    self.word(read(slot), kind.tag());
+                    ControlFlow::Continue(())
+                })
+            };
         }
     }
 
@@ -235,34 +192,6 @@ pub fn deep_copy_any_value_ref(value: AnyValueRef, src_heap: &HeapView, dst_heap
     }
 }
 
-/// A copy of the map node at `sp` in `dst_heap`, with its entries and children
-/// copied. The copy has the node's header, so a trie node
-/// keeps its bitmaps and a flat map its count.
-fn deep_copy_map_node(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> u64 {
-    let node = sp as *const u8;
-    let mut copy = |value: AnyValue| {
-        if value.kind().is_heap() {
-            deep_copy_any_value(value, src_heap, dst_heap)
-        } else {
-            value
-        }
-    };
-    let entries: SmallVec<[(AnyValue, AnyValue); 8]> = (0..unsafe { map_node_entry_count(node) })
-        .map(|slot| {
-            let (key, value) = unsafe { map_slot(node, slot) };
-            (copy(key), copy(value))
-        })
-        .collect();
-    let children: SmallVec<[*mut u8; 8]> = (0..unsafe { map_node_child_count(node) })
-        .map(|index| {
-            let child = AnyValue::heap_ptr(unsafe { map_node_child(node, index) }, ValueKind::MAP);
-            copy(child).heap_addr().expect("a copied child node")
-        })
-        .collect();
-    let header = unsafe { std::ptr::read(node as *const u64) };
-    heap_object_word(dst_heap.alloc_map_node(header, &entries, &children), ValueKind::MAP)
-}
-
 /// The copy of `value` in `dst_heap`, as the pair a container stores. What
 /// `measure_deep_copy` counts is what this allocates.
 pub fn deep_copy_stored(value: Stored, src_heap: &HeapView, dst_heap: &mut Heap) -> Stored {
@@ -276,61 +205,137 @@ pub fn deep_copy_any_value(src: AnyValue, src_heap: &HeapView, dst_heap: &mut He
     if sp.is_null() || src_heap.shares(src) {
         return src;
     }
+    AnyValue::heap_ptr(copy_object(src.kind(), sp, src_heap, dst_heap), src.kind())
+}
 
-    match src.kind() {
-        ValueKind::MAP => {
-            let new_bits = deep_copy_map_node(sp, src_heap, dst_heap);
-            let new_p = map_addr_from_tagged(new_bits).expect("new map ptr");
-            AnyValue::heap_ptr(new_p, ValueKind::MAP)
-        }
-        ValueKind::LIST => deep_copy_list(sp, src_heap, dst_heap),
-        ValueKind::CLOSURE => deep_copy_strict_closure(sp, src_heap, dst_heap),
-        ValueKind::STRUCT => deep_copy_strict_struct(sp, src_heap, dst_heap),
-        ValueKind::BITSTRING => {
-            let bit_len = unsafe { bitstring_bit_len(sp as *const u8) };
-            let bytes_len = (bit_len as usize).div_ceil(8);
-            let bytes = unsafe { from_raw_parts(bitstring_bytes_ptr(sp as *const u8), bytes_len) };
-            // The copy classifies itself: an inline bitstring stays inline
-            // because it is under the threshold by construction, but nothing
-            // here has to know that.
-            dst_heap.alloc_bitstring(bytes, bit_len)
-        }
-        ValueKind::BINVIEW => {
-            let src_view = unsafe { BinView::from_raw(sp) };
-            // The copy belongs to another heap, possibly another process: from
-            // here on no one may append into the buffer both of them view.
-            unsafe { shared_bin_freeze(src_view.shared_raw()) };
-            // The destination heap holds its own reference to the buffer, one
-            // BinRef for each view copied, and the copy views the same window
-            // of the same bytes.
-            let handle = unsafe { SharedBinHandle::retain_from_raw(src_view.shared_raw()) };
-            dst_heap.record_binary_received(unsafe { (*src_view.shared_raw()).capacity() });
-            let binref = alloc_binref(dst_heap, handle, StubSite::MessageCopy);
-            let new_p = alloc_view(
-                dst_heap,
-                binref,
-                src_view.bytes_ptr(),
-                src_view.bit_len(),
-                StubSite::MessageCopy,
-            )
-            .as_raw();
-            AnyValue::heap_ptr(new_p, ValueKind::BINVIEW)
-        }
-        ValueKind::RESOURCE => {
-            let src_rs = unsafe { ResourceStub::from_raw(sp) };
-            let handle = unsafe { ResourceHandle::retain_from_raw(src_rs.shared_raw()) };
-            let new_p = alloc_resource(dst_heap, handle).as_raw();
-            AnyValue::heap_ptr(new_p, ValueKind::RESOURCE)
-        }
-        _ => src,
+/// The word that names the copy of what `word`, of `kind`, names: `word`
+/// itself for an immediate, the empty list or a literal, and otherwise `word`
+/// with the copy's address. Any other heap kind with no address is a field a
+/// destination has not yet filled, which no send may carry.
+fn copy_word(word: u64, kind: ValueKind, src_heap: &HeapView, dst_heap: &mut Heap) -> u64 {
+    if !kind.is_heap() {
+        return word;
     }
+    const PACKING: AnyValueRefPacking = AnyValueRefPacking::current();
+    let addr = (word & PACKING.address_mask()) as *mut u8;
+    if addr.is_null() {
+        assert_eq!(kind, ValueKind::LIST, "an open field is not a value to copy");
+        return word;
+    }
+    let literal = PACKING.is_literal(word);
+    src_heap.assert_classified(addr, literal);
+    if literal {
+        return word;
+    }
+    naming(word, copy_object(kind, addr, src_heap, dst_heap))
+}
+
+/// The copy in `dst_heap` of the object of `kind` at `sp` and of everything it
+/// holds.
+fn copy_object(kind: ValueKind, sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> *mut u8 {
+    match kind {
+        ValueKind::LIST => deep_copy_list(sp, src_heap, dst_heap),
+        ValueKind::STRUCT | ValueKind::MAP | ValueKind::CLOSURE | ValueKind::BITSTRING => {
+            copy_then_fix(kind, sp, src_heap, dst_heap)
+        }
+        ValueKind::BINVIEW => copy_view(sp, dst_heap),
+        ValueKind::RESOURCE => copy_resource(sp, dst_heap),
+        kind => unreachable!("a {kind:?} is never a value a copy reaches"),
+    }
+}
+
+/// Copy the object of `kind` at `sp` whole, as the collector does, then make
+/// it the destination's own: a fresh header where the source's carries a
+/// shared mark, and each value it holds replaced by that value's copy, which
+/// is published as a constructor publishes what it stores.
+fn copy_then_fix(kind: ValueKind, sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> *mut u8 {
+    let schemas = src_heap.schemas.borrow();
+    let size = unsafe { object_size(kind, sp, &schemas) };
+    let dp = dst_heap.alloc_at(copy_site(kind), size);
+    unsafe { copy_slots(sp, dp, size) };
+    match kind {
+        ValueKind::STRUCT => unsafe { write(dp as *mut u64, struct_copy_header(sp, &schemas, dst_heap)) },
+        ValueKind::BITSTRING => unsafe { write(dp as *mut u64, bitstring_header_word(bitstring_bit_len(sp))) },
+        ValueKind::CLOSURE => assert!(
+            !unsafe { closure_is_continuation(sp as *const u8) },
+            "a continuation frame is never part of a copied term"
+        ),
+        _ => {}
+    }
+    if has_edges(kind) {
+        let _ = unsafe {
+            for_each_edge(dp, kind, &schemas, |slot, kind| {
+                let copied = copy_word(read(slot), kind, src_heap, dst_heap);
+                write(slot, copied);
+                dst_heap.publish_contained_parts(copied, kind);
+                ControlFlow::Continue(())
+            })
+        };
+    }
+    dp
+}
+
+/// Where the copy of an object of `kind` is counted: at its constructor's
+/// site, as if it had been built.
+fn copy_site(kind: ValueKind) -> RuntimeAllocSite {
+    match kind {
+        ValueKind::STRUCT => RuntimeAllocSite::Struct,
+        ValueKind::MAP => RuntimeAllocSite::MapNode,
+        ValueKind::CLOSURE => RuntimeAllocSite::Closure,
+        ValueKind::BITSTRING => RuntimeAllocSite::InlineBitstring,
+        kind => unreachable!("a {kind:?} is not copied whole"),
+    }
+}
+
+/// The first word of the copy of the struct at `sp`: its schema's header,
+/// which carries no shared mark, marked shared when the copy goes into a gift
+/// window, since a message is never written in place.
+unsafe fn struct_copy_header(sp: *mut u8, schemas: &SchemaRegistry, dst_heap: &Heap) -> u64 {
+    let header = schemas.struct_header(unsafe { struct_schema_id(sp as *const u8) });
+    if dst_heap.gift_window_is_open() {
+        header | STRUCT_HEADER_SHARED_MASK
+    } else {
+        header
+    }
+}
+
+/// The bytes the object of `kind` at `sp` occupies, and its copy with it.
+unsafe fn object_size(kind: ValueKind, sp: *mut u8, schemas: &SchemaRegistry) -> usize {
+    unsafe { object_size_of_kind(kind, sp, |schema_id| schemas.get(schema_id).allocation_payload_size()) }
+}
+
+/// A view of the same window of the same buffer, through a BinRef of the
+/// destination's own.
+fn copy_view(sp: *mut u8, dst_heap: &mut Heap) -> *mut u8 {
+    let src_view = unsafe { BinView::from_raw(sp) };
+    // The copy belongs to another heap, possibly another process: from
+    // here on no one may append into the buffer both of them view.
+    unsafe { shared_bin_freeze(src_view.shared_raw()) };
+    let handle = unsafe { SharedBinHandle::retain_from_raw(src_view.shared_raw()) };
+    dst_heap.record_binary_received(unsafe { (*src_view.shared_raw()).capacity() });
+    let binref = alloc_binref(dst_heap, handle, StubSite::MessageCopy);
+    alloc_view(
+        dst_heap,
+        binref,
+        src_view.bytes_ptr(),
+        src_view.bit_len(),
+        StubSite::MessageCopy,
+    )
+    .as_raw()
+}
+
+/// A stub of the destination's own holding a reference to the same resource.
+fn copy_resource(sp: *mut u8, dst_heap: &mut Heap) -> *mut u8 {
+    let src_rs = unsafe { ResourceStub::from_raw(sp) };
+    let handle = unsafe { ResourceHandle::retain_from_raw(src_rs.shared_raw()) };
+    alloc_resource(dst_heap, handle).as_raw()
 }
 
 /// Copy a list cell by cell along its spine, so a long list costs stack for
 /// its deepest head, not for its length. A terminator cell is the last cell
 /// of the spine: it is copied like any cell, and its copy is linked behind the
 /// same flag.
-fn deep_copy_list(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyValue {
+fn deep_copy_list(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> *mut u8 {
     let first = copy_list_cell(sp, src_heap, dst_heap);
     let mut prev = first;
     let mut src_link = unsafe { &*(sp as *const ListCons) }.link();
@@ -340,8 +345,8 @@ fn deep_copy_list(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyV
             break;
         }
         let next = copy_list_cell(next_addr as *mut u8, src_heap, dst_heap);
-        let link = ListLink::to_addr(next.0 as u64, prev.1.kind()).with_terminator_of(src_link);
-        write_list_cell(dst_heap, prev.0, prev.1, link);
+        let link = ListLink::to_addr(next.addr as u64, prev.head_kind).with_terminator_of(src_link);
+        write_list_cell(dst_heap, prev, link);
         prev = next;
         src_link = unsafe { &*(next_addr as *const ListCons) }.link();
     }
@@ -350,98 +355,38 @@ fn deep_copy_list(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyV
         ListTail::Hole,
         "a list whose tail is a hole is not a value to copy"
     );
-    write_list_cell(dst_heap, prev.0, prev.1, ListLink::to_addr(0, prev.1.kind()));
-    AnyValue::heap_ptr(first.0, ValueKind::LIST)
+    write_list_cell(dst_heap, prev, ListLink::to_addr(0, prev.head_kind));
+    first.addr
+}
+
+/// A copied cell whose link is not yet written.
+#[derive(Clone, Copy)]
+struct CopiedCell {
+    addr: *mut u8,
+    head: u64,
+    head_kind: ValueKind,
 }
 
 /// Allocate the copy of one cell and copy its head.
-/// The cell is written by `write_list_cell` once the caller knows it.
-fn copy_list_cell(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> (*mut u8, AnyValue) {
+/// The cell is written by `write_list_cell` once the caller knows its link.
+fn copy_list_cell(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> CopiedCell {
     let bits = dst_heap.alloc_copied_list_cell();
-    let dp = list_addr_from_tagged(bits).expect("new list ptr");
+    let addr = crate::any_value::list_addr_from_tagged(bits).expect("new list ptr");
     let cons = unsafe { &*(sp as *const ListCons) };
-    let new_head = if cons.head_kind().is_heap() {
-        deep_copy_any_value(cons.head_value(), src_heap, dst_heap)
-    } else {
-        cons.head_value()
-    };
-    dst_heap.publish_contained_parts(new_head.raw(), new_head.kind());
-    (dp, new_head)
+    let head_kind = cons.head_kind();
+    let head = copy_word(cons.head, head_kind, src_heap, dst_heap);
+    dst_heap.publish_contained_parts(head, head_kind);
+    CopiedCell { addr, head, head_kind }
 }
 
-/// Write the finished cell at `dp`. A cell copied into a gift window is shared
-/// from birth: a message's cells are never rewritten in place.
-fn write_list_cell(dst_heap: &Heap, dp: *mut u8, head: AnyValue, link: ListLink) {
-    let mut cons = ListCons::with_link(head.raw(), link);
+/// Write the finished cell. A cell copied into a gift window is shared from
+/// birth: a message's cells are never rewritten in place.
+fn write_list_cell(dst_heap: &Heap, cell: CopiedCell, link: ListLink) {
+    let mut cons = ListCons::with_link(cell.head, link);
     if dst_heap.gift_window_is_open() {
         cons.mark_aliased();
     }
     unsafe {
-        write(dp as *mut ListCons, cons);
+        write(cell.addr as *mut ListCons, cons);
     }
-}
-
-fn deep_copy_strict_closure(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyValue {
-    assert!(
-        !unsafe { closure_is_continuation(sp as *const u8) },
-        "a continuation frame is never part of a copied term"
-    );
-    let captured_count = unsafe { closure_captured_count(sp as *const u8) };
-    let halt_kind = unsafe { closure_halt_kind(sp as *const u8) };
-    let fn_ptr = unsafe { closure_fn_ptr(sp as *const u8) };
-    let arity = unsafe { closure_arity(sp as *const u8) };
-    let denotation = unsafe { crate::any_value::closure_denotation(sp) };
-    let new_bits = dst_heap.alloc_closure_slots(denotation, arity, captured_count, halt_kind);
-    let dp = closure_addr_from_tagged(new_bits).expect("new closure ptr");
-    unsafe { write(dp.add(8) as *mut u64, fn_ptr) };
-    for i in 0..captured_count {
-        let cv = unsafe { closure_capture_value(sp as *const u8, i) };
-        let copied = if cv.kind().is_heap() {
-            deep_copy_any_value(cv, src_heap, dst_heap)
-        } else {
-            cv
-        };
-        dst_heap.publish_contained_parts(copied.raw(), copied.kind());
-        unsafe { closure_capture_set(dp as *const u8, i, copied) };
-    }
-    AnyValue::heap_ptr(dp, ValueKind::CLOSURE)
-}
-
-fn deep_copy_strict_struct(sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyValue {
-    let schema_id = unsafe { struct_schema_id(sp as *const u8) };
-    let dp = dst_heap.alloc_struct(schema_id);
-    // A struct copied into a gift window is shared from birth: a message is
-    // never written in place.
-    if dst_heap.gift_window_is_open() {
-        unsafe { share_struct(dp) };
-    }
-    let registry = src_heap.schemas.borrow();
-    let schema = registry.get(schema_id);
-    for (f, _) in schema.any_value_fields_with_kind_offsets() {
-        let child = src_heap.read_field_slot(sp, f.offset);
-        let copied = if child.kind().is_heap() {
-            deep_copy_any_value(child, src_heap, dst_heap)
-        } else {
-            child
-        };
-        dst_heap.publish_contained_parts(copied.raw(), copied.kind());
-        unsafe { dst_heap.write_field_slot(dp, f.offset, copied) };
-    }
-    for f in &schema.fields {
-        match f.kind {
-            FieldKind::AnyValue => {}
-            FieldKind::RawF64 | FieldKind::RawI64 | FieldKind::RawBytes(_) => unsafe {
-                let width = match f.kind {
-                    FieldKind::RawBytes(n) => n as usize,
-                    _ => 8,
-                };
-                copy_nonoverlapping(sp.add(8 + f.offset as usize), dp.add(8 + f.offset as usize), width);
-            },
-        }
-    }
-    AnyValue::heap_ptr(dp, ValueKind::STRUCT)
-}
-
-pub fn deep_copy_slot(src: AnyValue, src_heap: &HeapView, dst_heap: &mut Heap) -> AnyValue {
-    deep_copy_any_value(src, src_heap, dst_heap)
 }

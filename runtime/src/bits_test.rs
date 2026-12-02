@@ -513,7 +513,7 @@ fn a_deep_copy_of_a_middle_slice_keeps_its_length() {
     let mut source = Heap::new(SIZE_TABLE[0], fresh_registry());
     let mut destination = Heap::new(SIZE_TABLE[0], fresh_registry());
     let middle = window_of_new_buffer(&mut source, handle, 70, 100 * 8, StubSite::FilledBuffer);
-    let copied = crate::heap::deep_copy_slot(
+    let copied = crate::heap::deep_copy_any_value(
         AnyValue::heap_ptr(middle.as_raw(), ValueKind::BINVIEW),
         &source.view(),
         &mut destination,
@@ -616,7 +616,7 @@ fn a_buffer_that_crossed_to_another_heap_is_never_appended_to() {
     let mut source = Heap::new(SIZE_TABLE[0], fresh_registry());
     let mut destination = Heap::new(SIZE_TABLE[0], fresh_registry());
     let first = first_view(&mut source);
-    let copied = crate::heap::deep_copy_slot(as_value(first), &source.view(), &mut destination);
+    let copied = crate::heap::deep_copy_any_value(as_value(first), &source.view(), &mut destination);
     assert_eq!(unsafe { (*first.shared_raw()).spare() }, 0);
     let second = concat(&mut source, as_value(first), b"cd");
     assert_ne!(
@@ -707,7 +707,7 @@ fn a_message_copy_never_writes_into_a_buffer_with_no_room() {
     let mut receiver = Heap::new(SIZE_TABLE[0], fresh_registry());
     let handle = unsafe { SharedBinHandle::retain_from_raw(baked) };
     let literal = alloc_buffer_view(&mut sender, handle, 100 * 8, StubSite::StaticLiteral);
-    let copied = crate::heap::deep_copy_slot(as_value(literal), &sender.view(), &mut receiver);
+    let copied = crate::heap::deep_copy_any_value(as_value(literal), &sender.view(), &mut receiver);
     assert_eq!(
         unsafe { (*baked).room },
         0,

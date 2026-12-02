@@ -508,7 +508,10 @@ roots, inside one, and the segment waits on the receiver's
 where it waits again until a receive takes the message and grafts it.</p>
 
 <p>The sender measures first. <code>measure_deep_copy</code> walks the value
-set the way the copy will and returns the bytes it will allocate. A send
+set the way the copy will and returns the bytes it will allocate. Both find the
+values a struct, a map node or a closure holds through the collector's own
+enumeration, <code>for_each_edge</code>, and the copy, like the collector, takes
+each object whole and then replaces each value in it with that value's copy. A send
 copies without preserving sharing, as BEAM's does: a subterm the message
 reaches twice is copied twice and counted twice. <code>Heap::begin_gift</code> takes that figure, sets the
 current tip aside and installs one block of the smallest capacity that holds it
