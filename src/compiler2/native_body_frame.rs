@@ -460,7 +460,9 @@ fn carried_values(function: &FnIr) -> HashMap<Var, Var> {
     for block in &function.blocks {
         match &block.terminator {
             Term::Goto(target, args) => jumps.entry(*target).or_default().push(args),
-            Term::If { then_b, else_b, .. } => entered_otherwise.extend([*then_b, *else_b]),
+            Term::If { then_b, else_b, .. } | Term::IfProperty { then_b, else_b, .. } => {
+                entered_otherwise.extend([*then_b, *else_b])
+            }
             Term::Try { body, .. } => {
                 entered_otherwise.insert(*body);
             }

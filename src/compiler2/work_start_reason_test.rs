@@ -235,7 +235,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job gated on a fact its subject already carries never starts to
         // discover that fact missing, then wake once the fact lands
         // (`Job::missing_gates`).
-        (2640, 15, 31, 191),
+        (2597, 15, 31, 190),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -251,12 +251,12 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // then wakes those same consumers through the retained product dependency.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1204,
+        1169,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        447,
+        445,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -270,12 +270,12 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job still standing on an unmet wait is started by the waiter path
         // once its last wait is met, so that wake carries the cause that met
         // it: the whole-input-vector wake after fn 206 concludes.
-        (427, 429, [23, 190, 19, 197, 0]),
+        (426, 428, [24, 189, 19, 196, 0]),
         "every demand completion and ordinary helper wake retains its precise cause",
     );
     assert_eq!(
         demanded_formula_keys.len(),
-        228,
+        227,
         "the demand frontier retains every ordinary generic helper key",
     );
     assert_eq!(
@@ -296,7 +296,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // way there.
     assert_eq!(
         analyzed_activations.len(),
-        663,
+        633,
         "the fixture's total AnalyzeActivation completions, repeats included",
     );
     let frontier_analyses = analyzed_activations.iter().cloned().collect::<HashSet<_>>();
@@ -309,7 +309,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // naming a new function.
     assert_eq!(
         frontier_analyses.len(),
-        223,
+        222,
         "the demand frontier's distinct activations, deduplicated across repeats",
     );
 

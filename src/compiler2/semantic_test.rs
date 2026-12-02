@@ -3,6 +3,7 @@ use super::super::identity::{ActivationKey, RootId};
 use super::super::semantic::{
     CallSiteSummary, CallTargetSummary, CallableDemand, RuntimeDemand, SelectedCallee, ShapeDemand, TUPLE_LANE_BUDGET,
 };
+use crate::dispatch_matrix::ProjectedProperty;
 
 /// A consumer states a tuple demand field by field, and two consumers of
 /// one tuple rarely read the same fields. `TupleFields` is a prefix: a body
@@ -82,6 +83,25 @@ fn field_demands_that_join_past_the_lane_budget_join_to_the_whole_value() {
 
     assert_eq!(front.join(&back).shape, ShapeDemand::Whole);
     assert_eq!(back.join(&front).shape, ShapeDemand::Whole);
+}
+
+/// A value that one consumer reads only for its map size stays a
+/// property-only demand against a consumer that reads nothing, and against
+/// another reader of the same property. Any other reader needs the value
+/// itself, so the join is the whole value, whichever side the property is on.
+#[test]
+fn a_projected_property_demand_joins_to_itself_or_to_the_whole_value() {
+    let size = RuntimeDemand::projected(ProjectedProperty::MapSize);
+    let arity = RuntimeDemand::projected(ProjectedProperty::FunctionArity);
+    let fields = RuntimeDemand::tuple_fields(vec![RuntimeDemand::whole()]);
+
+    assert_eq!(size.join(&RuntimeDemand::ignore()).shape, size.shape);
+    assert_eq!(RuntimeDemand::ignore().join(&size).shape, size.shape);
+    assert_eq!(size.join(&size).shape, size.shape);
+    for other in [RuntimeDemand::whole(), arity, fields] {
+        assert_eq!(size.join(&other).shape, ShapeDemand::Whole);
+        assert_eq!(other.join(&size).shape, ShapeDemand::Whole);
+    }
 }
 
 /// A clause that hands a value back unchanged uses it whole, and another
@@ -217,6 +237,7 @@ fn a_provider_boundary_is_never_the_one_owned_target() {
         activation: Some(activation.clone()),
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let summary = |callee| CallSiteSummary {
@@ -604,6 +625,7 @@ mod tests {
                 activation: Some(activation.clone()),
                 activation_inputs: Some(vec![int]),
                 extern_params: None,
+                extern_projects: None,
                 return_ty: Some(int),
             }],
             return_ty: Some(int),
@@ -617,6 +639,7 @@ mod tests {
                 activation: Some(activation),
                 activation_inputs: Some(vec![any]),
                 extern_params: None,
+                extern_projects: None,
                 return_ty: Some(atom),
             }],
             return_ty: Some(atom),
@@ -663,6 +686,7 @@ mod tests {
                 activation: Some(callee_activation.clone()),
                 activation_inputs: Some(vec![int]),
                 extern_params: None,
+                extern_projects: None,
                 return_ty: Some(int),
             }],
             return_ty: Some(int),
@@ -676,6 +700,7 @@ mod tests {
                 activation: Some(callee_activation),
                 activation_inputs: Some(vec![int]),
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             }],
             return_ty: None,
@@ -737,6 +762,7 @@ mod tests {
                 activation: Some(activation),
                 activation_inputs: Some(vec![input]),
                 extern_params: None,
+                extern_projects: None,
                 return_ty: Some(input),
             }],
             return_ty: Some(input),
@@ -800,6 +826,7 @@ mod tests {
                     activation: Some(int_activation.clone()),
                     activation_inputs: Some(vec![int]),
                     extern_params: None,
+                    extern_projects: None,
                     return_ty: Some(int),
                 },
                 CallTargetSummary {
@@ -809,6 +836,7 @@ mod tests {
                     activation: Some(float_activation.clone()),
                     activation_inputs: Some(vec![float]),
                     extern_params: None,
+                    extern_projects: None,
                     return_ty: Some(float),
                 },
             ],
@@ -871,6 +899,7 @@ mod tests {
                 activation: Some(callee_activation.clone()),
                 activation_inputs: Some(vec![ty]),
                 extern_params: None,
+                extern_projects: None,
                 return_ty: Some(ty),
             }],
             return_ty: Some(ty),

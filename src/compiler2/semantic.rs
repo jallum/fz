@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::rc::Rc;
 
+use crate::dispatch_matrix::ProjectedProperty;
 use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan};
 
 use super::body::{CallSiteId, ControlEntryId, ValueId};
@@ -109,6 +110,9 @@ pub struct CallTargetSummary {
     /// The wire type of each fixed positional input an extern body consumes;
     /// absent for ordinary executables and provider boundaries.
     pub extern_params: Option<Vec<crate::fz_ir::ExternTy>>,
+    /// The one property an extern reads of its argument, when it declares
+    /// `projects:`; absent for every other target.
+    pub extern_projects: Option<ProjectedProperty>,
     /// `None` means the callee has produced no return evidence yet — an
     /// honest snapshot mid-ascent. Settledness guarantees resolution before
     /// consumers read; at the fixpoint a still-`None` return *is* the empty
@@ -435,12 +439,20 @@ fn extend_missing<T: Ord + Clone>(set: &mut BTreeSet<T>, other: &BTreeSet<T>) {
 /// of `Matched` with a tuple reading keeps `Matched`: the two lanes of a
 /// cursor exist only for a type that is a binary, and the tuple reading is
 /// then about a value this one is not.
+///
+/// `Projected` says that the consumer reads one property of the value and
+/// nothing else: the call of an extern that declares `projects:`. The value
+/// travels whole wherever it is delivered; only a decision that has already
+/// read the property for its own question can hand the property on and leave
+/// the value out. Two different properties, or a property and anything but
+/// `Ignore`, join to `Whole`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum ShapeDemand {
     #[default]
     Ignore,
     Whole,
     Matched,
+    Projected(ProjectedProperty),
     TupleFields(Vec<RuntimeDemand>),
 }
 
@@ -461,7 +473,13 @@ impl ShapeDemand {
     /// Whether the consumer reads the value's own representation, by holding
     /// it or by matching it: a callable read this way has escaped.
     pub fn reads_the_value(&self) -> bool {
-        matches!(self, Self::Whole | Self::Matched)
+        matches!(self, Self::Whole | Self::Matched | Self::Projected(_))
+    }
+
+    /// Whether the value is delivered as one value, as a consumer that holds
+    /// it needs it.
+    pub(crate) fn travels_whole(&self) -> bool {
+        matches!(self, Self::Whole | Self::Projected(_))
     }
 
     /// This demand read against a tuple of `arity` fields: one demand per
@@ -476,7 +494,7 @@ impl ShapeDemand {
     pub fn field_prefix(&self, arity: usize) -> Option<Vec<RuntimeDemand>> {
         let mut fields = match self {
             Self::TupleFields(fields) => fields.clone(),
-            Self::Whole | Self::Matched => vec![RuntimeDemand::whole(); arity],
+            Self::Whole | Self::Matched | Self::Projected(_) => vec![RuntimeDemand::whole(); arity],
             Self::Ignore => return None,
         };
         fields.resize_with(arity, RuntimeDemand::ignore);
@@ -509,7 +527,7 @@ impl ShapeDemand {
     fn lanes(&self) -> usize {
         match self {
             Self::Ignore => 0,
-            Self::Whole => 1,
+            Self::Whole | Self::Projected(_) => 1,
             // A cursor: the source binary and a position.
             Self::Matched => 2,
             Self::TupleFields(fields) => fields
@@ -527,8 +545,10 @@ impl ShapeDemand {
     fn join_assign_in_lanes(&mut self, other: &Self, lanes: usize) {
         let every_lane_whole = || Self::TupleFields(vec![RuntimeDemand::whole(); lanes]);
         match (&*self, other) {
-            (Self::Whole, Self::TupleFields(_)) => *self = every_lane_whole(),
-            (Self::TupleFields(_), Self::Whole) => return self.join_assign(&every_lane_whole()),
+            (Self::Whole | Self::Projected(_), Self::TupleFields(_)) => *self = every_lane_whole(),
+            (Self::TupleFields(_), Self::Whole | Self::Projected(_)) => {
+                return self.join_assign(&every_lane_whole());
+            }
             _ => {}
         }
         self.join_assign(other);
@@ -542,6 +562,8 @@ impl ShapeDemand {
             (Self::Whole, _) => {}
             (Self::Ignore, _) => *self = other.clone().normalized(),
             (_, Self::Whole) => *self = Self::Whole,
+            (Self::Projected(left), Self::Projected(right)) if left == right => {}
+            (Self::Projected(_), _) | (_, Self::Projected(_)) => *self = Self::Whole,
             (Self::TupleFields(left), Self::TupleFields(right)) => {
                 left.resize_with(left.len().max(right.len()), RuntimeDemand::ignore);
                 for (left, right) in left.iter_mut().zip(right) {
@@ -584,6 +606,26 @@ impl RuntimeDemand {
     pub fn whole() -> Self {
         Self {
             shape: ShapeDemand::Whole,
+            callable: CallableDemand::default(),
+        }
+    }
+
+    /// This demand as a caller or a dispatch sees it. The property an extern
+    /// reads of a clause's parameter is known only to the clause that applies
+    /// the extern; anything that hands the value on, to a function or to a
+    /// dispatch, hands it whole.
+    pub fn handed_on(mut self) -> Self {
+        if matches!(self.shape, ShapeDemand::Projected(_)) {
+            self.shape = ShapeDemand::Whole;
+        }
+        self
+    }
+
+    /// One property of the value, which an extern that declares `projects:`
+    /// reads, and nothing else of it.
+    pub fn projected(property: ProjectedProperty) -> Self {
+        Self {
+            shape: ShapeDemand::Projected(property),
             callable: CallableDemand::default(),
         }
     }

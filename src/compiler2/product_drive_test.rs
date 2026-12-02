@@ -1119,13 +1119,11 @@ fn reconciliation_failure_retries_pending_work_attributed_to_each_request_alone(
     assert_eq!(finished.borrow()[cold_events], (Some(root), 0, failed_delta));
     assert_ne!(failed_delta, WorkStartTally::default());
 
-    // `main`'s own job is still queued, parked on its still-missing gate: the
-    // third request pops it again, finds the gate unmet exactly as before,
-    // and re-demands the gate's producer -- one `gate_expansion` start that
-    // reaches the same pending `IndexCode`, which runs and fails again. A
-    // failing job never completes, so its run is only visible through the
-    // job span itself, not through `work_graph applied` (which fires on
-    // completion).
+    // The failed `IndexCode` went back on the agenda under the cause that
+    // first queued it, the file's submission: the third request runs it
+    // again, under that same cause, and it fails again. A failing job never
+    // completes, so its run is only visible through the job span itself, not
+    // through `work_graph applied` (which fires on completion).
     let started = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Job>::new()));
     let observed_started = std::rc::Rc::clone(&started);
     compiler
@@ -1152,9 +1150,9 @@ fn reconciliation_failure_retries_pending_work_attributed_to_each_request_alone(
         (
             Some(root),
             0,
-            WorkStartTally::of(&[(WorkStartReason::GateExpansion.into(), 1)])
+            WorkStartTally::of(&[(WorkStartReason::Ignition.into(), 1)])
         ),
-        "the third request's only fresh demand is re-parking main's job on its still-missing gate"
+        "the third request's only run is the failed IndexCode, still under its submission's cause"
     );
 }
 
@@ -4160,4 +4158,42 @@ fn submitting_every_file_again_unchanged_gives_the_first_answer() {
         }
         assert_eq!(compiler.run_root_interp(root), Ok(7), "submission {submission}");
     }
+}
+#[test]
+fn a_job_whose_run_failed_runs_again_on_the_next_request_instead_of_sleeping() {
+    // A macro defined at top level in one file and used in another fails to
+    // lower the caller. The kept compiler must fail the same way on every
+    // request: the failed job is pending, never left asleep on waits its
+    // earlier run recorded.
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    let files = [
+        ("macro.fz", "defmacro plus_one(x) do\n  quote do: unquote(x) + 1\nend\n"),
+        ("caller.fz", "def main(), do: plus_one(41)\n"),
+    ];
+    let mut submit_and_run = || {
+        for (name, text) in files {
+            compiler.submit_code(CodeSubmission {
+                name: Some(name.into()),
+                text: text.into(),
+            });
+        }
+        compiler.run_root_interp(root)
+    };
+    let first = submit_and_run();
+    assert!(
+        format!("{first:?}").contains("LowerFunction(FunctionId(0))"),
+        "the first request fails lowering main: {first:?}"
+    );
+    let second = submit_and_run();
+    assert!(
+        format!("{second:?}").contains("LowerFunction(FunctionId(0))"),
+        "the second request runs the failed lowering again and fails on it: {second:?}"
+    );
+    assert_eq!(submit_and_run(), second, "every later request gives the second's error");
 }

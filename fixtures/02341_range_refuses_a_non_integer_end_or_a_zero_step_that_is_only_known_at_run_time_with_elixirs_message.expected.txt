@@ -1,0 +1,12 @@
+"ranges (first..last) expect both sides to be integers, got: 1.5..3"
+"ranges (first..last) expect both sides to be integers, got: 1..:x"
+"ranges (first..last) expect both sides to be integers, got: 1.5..3"
+"ranges (first..last) expect both sides to be integers, got: 1..:x"
+"ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: 1..3//0"
+"ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: 1.5..3//1"
+"ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: 1..3//1.5"
+"ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: 1..3//0"
+"ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: 1..:x//2"
+"ranges (first..last//step) expect both sides to be integers and the step to be a non-zero integer, got: 1.5..3//1.5"
+1..3//2
+1..3//2

@@ -172,6 +172,7 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
                 activation: None,
                 activation_inputs: None,
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             },
             CallTargetSummary {
@@ -181,6 +182,7 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
                 activation: None,
                 activation_inputs: None,
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             },
         ],
@@ -254,6 +256,7 @@ fn single_target_summary_stays_direct() {
             activation: None,
             activation_inputs: None,
             extern_params: None,
+            extern_projects: None,
             return_ty: None,
         }],
         return_ty: None,
@@ -284,6 +287,7 @@ fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let summary = |last_resort| CallSiteSummary {
@@ -363,6 +367,7 @@ fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
 
@@ -410,6 +415,7 @@ fn a_wider_domain_on_another_function_is_no_stand_in() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let summary = CallSiteSummary {
@@ -463,6 +469,7 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(narrow_map);
@@ -524,6 +531,7 @@ fn a_narrower_arm_on_a_separating_axis_survives_and_is_seated_first() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(int);
@@ -598,6 +606,7 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(narrow_list);
@@ -693,6 +702,7 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(two, narrow_map, atom_a);
@@ -777,6 +787,7 @@ fn a_closure_literal_tells_two_indistinguishable_states_apart() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let summary = CallSiteSummary {
@@ -849,6 +860,7 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
 
@@ -909,6 +921,7 @@ fn a_nested_callables_captures_are_a_question() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
 
@@ -967,6 +980,7 @@ fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let summary = CallSiteSummary {
@@ -1019,6 +1033,7 @@ fn a_narrower_arm_the_runtime_can_still_recognize_stays() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let summary = CallSiteSummary {
@@ -1098,6 +1113,7 @@ fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(halt_false, empty);
@@ -1167,6 +1183,7 @@ fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let bools_arm = target(bool_list, all_one);
@@ -1234,6 +1251,7 @@ fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let atoms_arm = target(atom_list, either);
@@ -1484,6 +1502,7 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let tails_arm = target(tail_atom, tail_list);
@@ -1606,6 +1625,7 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let (arm_a, arm_b, arm_c) = (target(a), target(b), target(c));
@@ -1697,6 +1717,7 @@ fn two_arms_that_say_the_same_thing_are_one_group_and_never_a_tie() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let arms = [
@@ -1785,6 +1806,7 @@ fn an_untested_position_is_not_a_separation() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(ok, carved);
@@ -1899,6 +1921,7 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let arms = [target(bool_list), target(mixed_list), target(int_list)];
@@ -1993,6 +2016,7 @@ fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let narrow = target(int_list);
@@ -2057,6 +2081,7 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let ints = target(first_fn, over_int);
@@ -2108,6 +2133,7 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
                 activation: None,
                 activation_inputs: None,
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             },
             CallTargetSummary {
@@ -2117,6 +2143,7 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
                 activation: None,
                 activation_inputs: None,
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             },
         ],
@@ -2160,6 +2187,7 @@ fn a_call_on_a_module_value_is_chosen_by_the_module_ahead_of_its_arguments() {
             activation: None,
             activation_inputs: None,
             extern_params: None,
+            extern_projects: None,
             return_ty: None,
         }
     };
@@ -2220,6 +2248,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let miss = |selector| CallTargetSummary {
@@ -2233,6 +2262,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: Some(none),
     };
 
@@ -2679,6 +2709,7 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let arrived = vec![target(alpha), target(beta), target(gamma)];
@@ -2783,6 +2814,7 @@ fn no_setting_asks_for_anything_but_the_settled_order() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let targets = vec![target(int), target(atom)];
@@ -2912,6 +2944,7 @@ fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     // arrival [P, Q, R]
@@ -3054,6 +3087,7 @@ fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let seated = |world: &mut World, arrival: &[CallTargetSummary]| {
@@ -3122,6 +3156,7 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
         activation: None,
         activation_inputs: None,
         extern_params: None,
+        extern_projects: None,
         return_ty: None,
     };
     let arrived = vec![target(alpha), target(beta), target(gamma)];

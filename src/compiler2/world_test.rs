@@ -2307,6 +2307,7 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
             activation: None,
             activation_inputs: None,
             extern_params: None,
+            extern_projects: None,
             return_ty: None,
         }],
         return_ty: None,

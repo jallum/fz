@@ -1,0 +1,40 @@
+#---
+# purpose: "Range.new/2, Range.new/3, first..last and first..last//step raise ArgumentError with Elixir's message for a non-integer end or a zero step known only at run time"
+# oracle: self
+# oracle.stamp: 857daca6315d83e9
+#---
+defmodule Main do
+  def pick(list, index), do: Enum.at(list, index)
+
+  def attempt(build) do
+    try do
+      build.()
+    rescue
+      error in ArgumentError -> error.message
+    end
+  end
+
+  def main() do
+    float = pick([1, 1.5], 1)
+    atom = pick([1, :x], 1)
+    zero = pick([1, 0], 1)
+    two = pick([0, 2], 1)
+
+    IO.inspect(attempt(fn -> Range.new(float, 3) end))
+    IO.inspect(attempt(fn -> Range.new(1, atom) end))
+    IO.inspect(attempt(fn -> float..3 end))
+    IO.inspect(attempt(fn -> 1..atom end))
+
+    IO.inspect(attempt(fn -> Range.new(1, 3, zero) end))
+    IO.inspect(attempt(fn -> Range.new(float, 3, 1) end))
+    IO.inspect(attempt(fn -> Range.new(1, 3, float) end))
+    IO.inspect(attempt(fn -> 1..3//zero end))
+    IO.inspect(attempt(fn -> 1..atom//2 end))
+    IO.inspect(attempt(fn -> float..3//float end))
+
+    IO.inspect(attempt(fn -> Range.new(1, 3, two) end))
+    IO.inspect(attempt(fn -> 1..3//two end))
+  end
+end
+
+Main.main()

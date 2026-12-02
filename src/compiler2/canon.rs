@@ -636,6 +636,7 @@ impl ProgramCanon<'_> {
             ShapeDemand::Ignore => "ignore".to_string(),
             ShapeDemand::Whole => "whole".to_string(),
             ShapeDemand::Matched => "matched".to_string(),
+            ShapeDemand::Projected(property) => format!("projected({property:?})"),
             ShapeDemand::TupleFields(fields) => {
                 let fields: Vec<String> = fields.iter().map(|field| self.demand(field)).collect();
                 format!("fields({})", fields.join(", "))

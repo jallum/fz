@@ -1,0 +1,27 @@
+#---
+# purpose: "map_size of a map that a user clause passes on to a function that asks its size: the clause holds the map, not its count"
+# oracle: self
+# oracle.stamp: 8d52ffc4ec702b6c
+#---
+defmodule M do
+  def size(m) when is_map(m), do: map_size(m)
+  def size(_), do: -1
+end
+
+defmodule Main do
+  def got() do
+    receive do
+      x -> x
+    end
+  end
+  def main() do
+    send(self(), %{a: 1, b: 2})
+    send(self(), {1, 2})
+    send(self(), :x)
+    IO.inspect(M.size(got()))
+    IO.inspect(M.size(got()))
+    IO.inspect(M.size(got()))
+  end
+end
+
+Main.main()

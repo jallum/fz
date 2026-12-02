@@ -170,7 +170,7 @@ pub(crate) enum Region<TypeHandle> {
 /// result compared with a constant is the matrix question of that property.
 /// The set is closed, and each member says what the question is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum ProjectedProperty {
+pub enum ProjectedProperty {
     /// The number of arguments a function takes.
     FunctionArity,
     /// The number of fields of a tuple.

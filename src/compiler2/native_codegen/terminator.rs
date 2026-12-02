@@ -1,9 +1,11 @@
 //! Terminator emission for fz IR blocks.
 
+use super::map_count::emit_entry_count_branch;
 use super::static_object::ReceiveClauseLayout;
 use super::*;
 use crate::compiler2::artifact::{BodyFrame, FrameRole};
 use crate::compiler2::{NativeBody, NativeEntryAbi};
+use crate::dispatch_matrix::ProjectedProperty;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{
     self as fz_ir, BlockId, Cont, DirectCallTarget, EmitSlot, FnId, FnIr, ReceiveAfter, ReceiveClause, Term, Var,
@@ -257,6 +259,12 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
         Term::If {
             cond, then_b, else_b, ..
         } => emit_if(body, var_env, block_map, caller_fn_id, blk.id, cond, then_b, else_b),
+        Term::IfProperty {
+            subject,
+            property,
+            then_b,
+            else_b,
+        } => edges.emit_property_branch(body, var_env, subject, *property, then_b, else_b),
         Term::Raise { value, reason } => emit_raise(body, var_env, *value, *reason),
         Term::Reraise { kind, value, reason } => emit_reraise(body, var_env, *kind, *value, *reason),
         Term::RaiseUndefined {
@@ -394,6 +402,48 @@ impl GotoEdges<'_> {
         }
         let arg_vals: Vec<BlockArg> = arg_vals.into_iter().map(BlockArg::Value).collect();
         body.b.ins().jump(successor, &arg_vals);
+        Ok(())
+    }
+}
+
+impl GotoEdges<'_> {
+    /// `Term::IfProperty`: the subject's header is read once, and a subject
+    /// without the property branches to `else_b` from wherever the read finds it
+    /// out. The property goes to the one parameter of `then_b`, which holds it as
+    /// the integer it is. Only `MapSize` has a reader.
+    fn emit_property_branch<M: cranelift_module::Module>(
+        &self,
+        body: &mut CodegenFn<'_, '_, M>,
+        var_env: &HashMap<u32, CodegenValue>,
+        subject: &Var,
+        property: ProjectedProperty,
+        then_b: &BlockId,
+        else_b: &BlockId,
+    ) -> Result<(), CodegenError> {
+        let fn_name = format!("{}#{}", self.f.name, self.f.id.0);
+        if property != ProjectedProperty::MapSize {
+            return Err(CodegenError::new(format!(
+                "{fn_name} branches on {property:?}, which no reader serves"
+            )));
+        }
+        let (Some(&matched), Some(&unmatched)) = (self.block_map.get(&then_b.0), self.block_map.get(&else_b.0)) else {
+            return Err(CodegenError::new(format!(
+                "{fn_name} branches on {property:?} into {then_b:?} and {else_b:?}, and one of them is not reachable"
+            )));
+        };
+        let &[count] = self.f.block(*then_b).params.as_slice() else {
+            return Err(CodegenError::new(format!(
+                "{fn_name} block {then_b:?} does not take exactly the {property:?}"
+            )));
+        };
+        let repr = block_param_repr(self.native_body, &body.cache.uses.branch_only, &count);
+        if repr != ArgRepr::RawInt {
+            return Err(CodegenError::new(format!(
+                "{fn_name} block {then_b:?} takes its {property:?} as {repr:?}, not a raw integer"
+            )));
+        }
+        let subject = *var_env.get(&subject.0).expect("unbound property subject");
+        emit_entry_count_branch(body, subject, matched, unmatched);
         Ok(())
     }
 }

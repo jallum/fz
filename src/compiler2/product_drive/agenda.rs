@@ -166,6 +166,7 @@ fn run_job<T: RawSpanTelemetry, E: ProductDriveError>(
         Ok(effects) => effects,
         Err(error) => {
             span.exception();
+            context.world.work_graph.return_failed_run((job.clone(), cause));
             if let Some((task, _)) = selection.as_ref() {
                 if child {
                     return Err(Stop::Dependency(task.address(), error));

@@ -1,0 +1,2 @@
+# Range gains Range.new/2, one more def in a loaded module; a literal range no longer calls Range.new/3; accepted by the user 2026-12-02
+derivations +1

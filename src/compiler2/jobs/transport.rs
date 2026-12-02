@@ -646,7 +646,7 @@ fn demand_contains_callable(demand: &RuntimeDemand) -> bool {
     demand.is_callable()
         || match &demand.shape {
             ShapeDemand::TupleFields(fields) => fields.iter().any(demand_contains_callable),
-            ShapeDemand::Ignore | ShapeDemand::Whole | ShapeDemand::Matched => false,
+            ShapeDemand::Ignore | ShapeDemand::Whole | ShapeDemand::Matched | ShapeDemand::Projected(_) => false,
         }
 }
 
@@ -2350,7 +2350,7 @@ fn layout_from_demand(
         ShapeDemand::Ignore => {
             return RecipeLayout::Exact(TransportLayout::structural(world.intern_shape(ShapeDescr::Nothing)));
         }
-        ShapeDemand::Whole | ShapeDemand::Matched | ShapeDemand::TupleFields(_) => {
+        ShapeDemand::Whole | ShapeDemand::Matched | ShapeDemand::Projected(_) | ShapeDemand::TupleFields(_) => {
             let Some(field_tys) = decomposed_field_tys(world, ty, demand) else {
                 return RecipeLayout::Exact(TransportLayout::structural(value_lane_shape(world, ty)));
             };
@@ -2491,7 +2491,7 @@ fn decomposed_field_tys(world: &mut World, ty: Ty, demand: &RuntimeDemand) -> Op
     let Some(fields) = exact_tuple_field_tys(world, ty) else {
         return lane_union_field_tys(world, ty, demand);
     };
-    if matches!(demand.shape, ShapeDemand::Whole | ShapeDemand::Matched)
+    if (demand.shape.travels_whole() || demand.shape == ShapeDemand::Matched)
         && !demand.is_callable()
         && !fits_lane_budget(world, &fields)
     {
@@ -2520,7 +2520,7 @@ fn laned_field_tys(world: &mut World, ty: Ty) -> Option<Vec<Ty>> {
 /// Whether `demand` asks for a value as it stands, without reading into it or
 /// calling it.
 fn read_whole_from_its_cell(demand: &RuntimeDemand) -> bool {
-    matches!(demand.shape, ShapeDemand::Whole) && !demand.is_callable()
+    demand.shape.travels_whole() && !demand.is_callable()
 }
 
 /// Whether a value of type `ty` is an exact tuple that `demand` asks to travel

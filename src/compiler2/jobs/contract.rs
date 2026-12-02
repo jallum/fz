@@ -261,6 +261,7 @@ fn resolve_extern_wire(
         variadic: surface.variadic,
         ret,
         raises,
+        projects: surface.extern_projects,
     })
 }
 

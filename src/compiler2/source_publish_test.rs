@@ -629,7 +629,7 @@ def main() do
   end
   list = [1, 2] ++ [3] -- [1]
   text = "foo" <> "bar"
-  range = 1..5//2
+  range = length(list)..5//2
   1 |> case do
     1 -> {add.(20, 22), classify.(0), list, text, range}
   end

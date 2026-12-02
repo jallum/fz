@@ -794,6 +794,43 @@ fn a_one_cell_push_and_a_two_cell_push_return_to_the_stack_at_different_depths()
     assert!(t.is_subtype(&next, &folded));
 }
 
+/// Growing the empty accumulator's stack cannot put an empty stack beside
+/// an accumulator that already holds a value.
+#[test]
+fn growing_one_callers_stack_preserves_the_other_callers_frame() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let array = t.atom_lit("array");
+    let int = t.int();
+    let values = t.non_empty_list(int);
+    let outer = frame(&mut t, array, nil, nil);
+    let parent = t.union(nil, outer);
+    let matched = t.difference(parent, nil);
+    let next_stack = frame(&mut t, array, nil, parent);
+    let first = t.tuple(&[nil, parent]);
+    let other = t.tuple(&[values, matched]);
+    let prior = t.union(first, other);
+    let incoming = t.tuple(&[nil, next_stack]);
+    let impossible = t.tuple(&[values, nil]);
+    assert!(t.is_disjoint(&prior, &impossible));
+    assert!(t.is_disjoint(&incoming, &impossible));
+
+    let folded = t
+        .clash_fold_join(prior, incoming)
+        .expect("the stack grows by one frame");
+    assert!(t.is_subtype(&prior, &folded) && t.is_subtype(&incoming, &folded));
+    assert!(
+        t.is_disjoint(&folded, &impossible),
+        "the other caller still has a frame"
+    );
+    let another_frame = frame(&mut t, array, nil, next_stack);
+    let another_push = t.tuple(&[nil, another_frame]);
+    assert!(
+        t.is_subtype(&another_push, &folded),
+        "the growing caller can push again"
+    );
+}
+
 #[test]
 fn a_nonempty_stack_preserves_its_shortest_frame_as_it_grows() {
     let mut t = Types::new();
