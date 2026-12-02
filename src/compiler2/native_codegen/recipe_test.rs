@@ -2151,6 +2151,143 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     assert_eq!(young.heap.old_targets_copied(), 0);
 }
 
+/// A source cell that already holds the row's words is the answer, with
+/// nothing written, however it is held: shared, or old because a collection
+/// kept it. The hit is counted and no old target is.
+#[test]
+fn a_source_that_already_holds_the_row_is_kept_whether_it_is_shared_or_old() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let compiled = compile_reuse(ReuseLane::Parts, ValueKind::INT, true, false);
+    let own_head = 1u64;
+
+    let mut shared = Box::new(Process::new(schemas.clone()));
+    let (tail, _) = int_list(&mut shared.heap, 2);
+    let source = shared
+        .heap
+        .alloc_list_cons_int(own_head as i64, tail)
+        .expect("a source cell");
+    shared.heap.mark_published_ref_aliased(source).expect("a shared source");
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
+    let before = words_at(list_address(source));
+    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *shared, source.raw_word(), own_head, tail) as u64 };
+    assert_eq!(answered, source.raw_word(), "a shared cell that holds the row is kept");
+    assert_eq!(words_at(list_address(source)), before, "nothing is written to it");
+    assert_eq!(site_reuses(&compiled), (1, 0), "one hit");
+    assert_eq!(shared.heap.old_targets_copied(), 0);
+
+    let mut old = Box::new(Process::new(schemas));
+    let (tail, _) = int_list(&mut old.heap, 2);
+    let mut roots = [old
+        .heap
+        .alloc_list_cons_int(own_head as i64, tail)
+        .expect("a source cell")];
+    drop(old.heap.collect(&mut roots));
+    let source = roots[0];
+    let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
+    let before = words_at(list_address(source));
+    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *old, source.raw_word(), own_head, tail) as u64 };
+    assert_eq!(answered, source.raw_word(), "an old cell that holds the row is kept");
+    assert_eq!(words_at(list_address(source)), before, "nothing is written to it");
+    assert_eq!(site_reuses(&compiled), (2, 0), "a second hit, and no miss");
+    assert_eq!(
+        old.heap.old_targets_copied(),
+        0,
+        "an old cell that is kept is not copied"
+    );
+}
+
+/// A cell holding a head of a marked kind shared it when the head went in, so
+/// rebuilding the cell from its own head and tail, which a row that may rewrite
+/// shares before it compares, leaves the head's mark as it was and answers the
+/// same cell, as the runtime function does.
+#[test]
+fn a_cell_rebuilt_from_its_own_marked_head_and_tail_keeps_the_marks_it_had() {
+    type Make = fn(&mut Heap) -> (AnyValueRef, Vec<*const u8>);
+    let heads: [(&str, Make); 3] = [
+        ("a list", |heap| int_list(heap, 2)),
+        ("a struct", |heap| {
+            let pair = heap.register_schema(Schema::tuple_of_arity(2));
+            let address = heap.alloc_struct(pair);
+            (
+                AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref"),
+                vec![address as *const u8],
+            )
+        }),
+        ("a bitstring", |heap| {
+            let bitstring = heap.alloc_bitstring(&[1, 2, 3], 24).ref_word();
+            let address = bitstring.bitstring_addr().expect("a bitstring") as *const u8;
+            (bitstring, vec![address])
+        }),
+    ];
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    for lane in [ReuseLane::Ref, ReuseLane::Parts] {
+        let parts = lane == ReuseLane::Parts;
+        for (name, make) in heads {
+            let build = |heap: &mut Heap| {
+                let (head, mut watched) = make(heap);
+                let (tail, cells) = int_list(heap, 2);
+                let source = heap.alloc_list_cons_ref(head, tail).expect("a source cell");
+                let head = HeadValue::Ref(head);
+                watched.insert(0, list_address(source));
+                watched.extend(cells);
+                ReuseInputs {
+                    source: source.raw_word(),
+                    head: if parts { head.payload() } else { head.ref_word() },
+                    head_kind: head.kind(),
+                    tail: tail.storage_raw().expect("a list tail address"),
+                    watched,
+                }
+            };
+            let kind = make(&mut Process::new(schemas.clone()).heap).0.tag();
+            let compiled = compile_reuse(lane, kind, true, false);
+            let expected = run_reuse(
+                Tip::Roomy,
+                &schemas,
+                build,
+                |process, inputs| {
+                    let head = if parts {
+                        inputs.head
+                    } else {
+                        let head = AnyValueRef::from_raw_word(inputs.head).expect("a head ref");
+                        head.storage_raw().expect("a head payload")
+                    };
+                    let kind = u64::from(inputs.head_kind.tag());
+                    fz_list_reuse_or_cons_parts(process, inputs.source, head, kind, inputs.tail, LIST_KIND_WORD, 1)
+                },
+                |_| (0, 0),
+            );
+            let held = std::cell::RefCell::new(Vec::new());
+            let inline = run_reuse(
+                Tip::Roomy,
+                &schemas,
+                build,
+                |process, inputs| unsafe {
+                    let tip = tip_of(&*process);
+                    *held.borrow_mut() = inputs
+                        .watched
+                        .iter()
+                        .map(|object| words_at(*object).map(|word| rebased(word, [tip, tip])))
+                        .collect();
+                    pinned_abi::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
+                },
+                |_| reuses_since(&compiled, (0, 0)),
+            );
+            assert!(!inline.fresh, "{lane:?} {name}: the cell is kept");
+            assert_eq!(inline.retention, (1, 1), "{lane:?} {name}: one attempt, one hit");
+            assert_eq!(
+                inline.words,
+                *held.borrow(),
+                "{lane:?} {name}: every mark stands as it was"
+            );
+            let inline = ReuseLeft {
+                retention: (0, 0),
+                ..inline
+            };
+            assert_eq!(inline, expected, "{lane:?} {name}: inline against the runtime function");
+        }
+    }
+}
+
 // Binary comparison rows answer a condition, and call the runtime function only
 // to read the bytes of two different objects. They are proved on binaries of
 // every form and relation the rows distinguish.

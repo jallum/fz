@@ -525,13 +525,16 @@ A list cell rebuilt from the cell it replaces is decided in place too.
 the tail's word and kind)
 and the same function applied to a head given as a ref word (decoded by
 `storage_raw` and `tag`; `REUSE_REF_HEAD`) are rows, and a call site asks `emit_reuse(body, symbol, args)`;
-`native_codegen/list_reuse.rs` writes them in the runtime function's order. The
-row owns one reuse site, and each outcome bumps one of its two counters. A cell whose head
-word, head kind and tail already are the new ones is the answer and counts a
-hit, with nothing written. Otherwise the head is shared, then a cell the
-construction may rewrite (a constant the call site passes) whose alias bit is
-clear and which is young is rewritten in place and counts a hit, and any other is replaced by a
-new cell placed through `emit_place` and written by `list_cell.rs`, and counts a miss. The alias
+`native_codegen/list_reuse.rs` writes them to answer the cell the runtime function answers. The
+row owns one reuse site, and each outcome bumps one of its two counters. A cell the
+construction may rewrite is tested before it is compared: the head is shared, then a cell
+whose alias bit is clear and which is young is rewritten in place and counts a hit. A cell
+whose alias bit is set, and an old cell, are compared with the new head word, head kind and
+tail instead: one that already holds them is the answer and counts a hit with nothing written;
+any other is replaced by a new cell placed through `emit_place` and written by `list_cell.rs`,
+and counts a miss (an old one also counts an old target copied). A construction that may not
+rewrite compares first: a cell that already holds the words is the answer and counts a hit, and
+otherwise the head is shared and a new cell is placed. The alias
 bit is read after the head is shared, because a head that is the source cell
 itself marks it. A head's kind is a constant when the call site knows it and a
 value read at run time when it does not (a number beside another kind): the row
