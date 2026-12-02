@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-8bz.10",
     "fz-8bz.16",
     "fz-8bz.8"
   ],
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "fz2 mix test runs a project's tests as mix test does",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:48Z"
+  "updated_at": "2026-12-02T03:09:49Z"
 }
