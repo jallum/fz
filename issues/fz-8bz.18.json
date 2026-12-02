@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:39Z",
+  "description": "Goal: in the template's directory, `fz2 mix test` compiles the project, runs test/test_helper.exs, then every test/**/*_test.exs, through ExUnit (fz-8bz.8, fz-8bz.10), and prints Mix's report: 1 doctest, 1 test, 0 failures.\n\nMix compiles test files as scripts after the project, not as part of the app (.exs). Mirror that order and that split.\n\nDone when: the template's tests pass, a failing test fails with Mix's exit status, and `fz2 mix test path/to/file_test.exs` runs only that file (fixtures).",
+  "id": "fz-8bz.18",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "fz2 mix test runs a project's tests as mix test does",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:39Z"
+}
