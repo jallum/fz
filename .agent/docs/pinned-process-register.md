@@ -56,7 +56,7 @@ is plain `repr(C)`.
 The order of `Process`: the words compiled code and the scheduler read on
 every call, send and quantum (the reduction budget, `cold_answer`, the atom
 tables, the handler stack, `pid`, `unwinding` and the other one-byte members,
-`ctx`, `next_frame`, `runnable`, `delivered`, `stack_base`) fill the first 128
+`ctx`, `node`, `runnable`, `delivered`, `stack_base`) fill the first 128
 bytes; the mailbox follows, then the heap, then what a process touches rarely.
 `Heap` begins with the members compiled code reaches (`block_start`, the tip,
 `age_bias`, `old_targets_copied`, `binaries_shared`).

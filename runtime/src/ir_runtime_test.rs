@@ -246,6 +246,33 @@ fn range_equality_comes_from_struct_fields() {
     });
 }
 
+/// The stats map reports only what the runtime counts: a key no code ever
+/// wrote would read as a measurement of zero.
+#[test]
+fn system_alloc_stats_reports_no_figure_nothing_counts() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut proc_owned = Process::new(schemas);
+    let process = &mut proc_owned;
+
+    let stats_ref = fz_system_alloc_stats(process);
+    let map_addr = AnyValueRef::from_raw_word(stats_ref)
+        .expect("stats map ref")
+        .map_addr()
+        .expect("stats map addr") as *const u8;
+    let names: Vec<String> = (0..unsafe { map_count(map_addr) })
+        .map(|i| unsafe { map_entry(map_addr, i) }.0)
+        .map(|key| {
+            process
+                .node
+                .atom_name(key.raw() as u32)
+                .expect("stats key name")
+                .to_string()
+        })
+        .collect();
+    assert!(names.iter().any(|name| name == "scheduler_yields"), "{names:?}");
+    assert!(!names.iter().any(|name| name == "interpreter_yields"), "{names:?}");
+}
+
 #[test]
 fn system_alloc_stats_returns_pre_materialization_snapshot() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
@@ -258,7 +285,6 @@ fn system_alloc_stats_returns_pre_materialization_snapshot() {
     assert_eq!(map_int_value_by_atom_name(process, stats_ref, "list_cons_allocs"), 1);
     assert_eq!(map_int_value_by_atom_name(process, stats_ref, "map_allocs"), 0);
     assert_eq!(map_int_value_by_atom_name(process, stats_ref, "scheduler_yields"), 0);
-    assert_eq!(map_int_value_by_atom_name(process, stats_ref, "interpreter_yields"), 0);
     assert_eq!(
         map_int_value_by_atom_name(process, stats_ref, "reductions_remaining"),
         DEFAULT_REDUCTIONS_PER_QUANTUM as i64

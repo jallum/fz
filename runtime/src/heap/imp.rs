@@ -156,7 +156,6 @@ impl Heap {
             node,
             schemas,
             module_schemas: Default::default(),
-            gc_run_count: 0,
             old_objects: 0,
             binaries_shared: 0,
             off_heap_head: 0,
@@ -1807,7 +1806,6 @@ impl Heap {
             }
         }
         self.install_fresh_tip();
-        self.gc_run_count += 1;
         stats.live_objects = self.old_objects;
         stats.live_bytes = self.live_baseline as u64;
         stats.blocks_after = self.old_blocks.len() as u64;
