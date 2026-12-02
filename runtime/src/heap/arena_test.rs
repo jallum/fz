@@ -159,6 +159,120 @@ fn two_blocks_never_share_a_granule() {
     }
 }
 
+/// Intent: a claim at an alignment is aligned, and the bytes skipped to reach
+/// the alignment are a free span that a later take can use, not lost.
+#[test]
+fn an_aligned_claim_is_aligned_and_the_padding_it_skips_is_recoverable() {
+    let range = small_range();
+    range.claim(3 * GRANULE);
+    let claimed = range.claimed_bytes();
+    let free = range.free_span_bytes();
+
+    let p = range.claim_aligned(4 * 512, 512);
+    assert!((p as usize).is_multiple_of(512));
+    let padding = range.claimed_bytes() - claimed - 4 * 512;
+    assert!(padding > 0 && padding < 512, "the claim started misaligned");
+    assert_eq!(
+        range.free_span_bytes() - free,
+        padding,
+        "the padding is on the free list"
+    );
+    assert_eq!(
+        range.take_span(padding),
+        unsafe { p.sub(padding) },
+        "the padding is the span just before the claim"
+    );
+}
+
+/// Intent: a claim that leaves its padding to the caller reports exactly the
+/// bytes before the span, and puts none of them on the free spans.
+#[test]
+fn a_claim_that_keeps_its_padding_reports_the_bytes_before_the_span_and_lists_none() {
+    let range = small_range();
+    range.claim(3 * GRANULE);
+    let claimed = range.claimed_bytes();
+    let free = range.free_span_bytes();
+
+    let (p, skipped) = range.claim_aligned_skipping(512, 512);
+    assert!((p as usize).is_multiple_of(512));
+    assert_eq!(range.claimed_bytes() - claimed, skipped + 512);
+    assert!(skipped > 0 && skipped < 512, "the claim started misaligned");
+    assert_eq!(range.free_span_bytes(), free, "the caller owns the padding");
+    range.debug_assert_fresh(unsafe { p.sub(skipped) }, skipped);
+}
+
+/// Intent: a claim that is aligned already skips nothing.
+#[test]
+fn an_aligned_claim_at_an_aligned_bump_skips_no_bytes() {
+    let range = small_range();
+    range.claim_aligned(512, 512);
+    let claimed = range.claimed_bytes();
+    let free = range.free_span_bytes();
+    range.claim_aligned(512, 512);
+    assert_eq!(range.claimed_bytes() - claimed, 512);
+    assert_eq!(range.free_span_bytes(), free);
+}
+
+/// Intent: a span marked as a region chunk reads as one and never reads young,
+/// the span beside it does not, and a debug build does not take it for a block.
+#[test]
+fn a_region_span_reads_as_a_region_chunk_and_never_young() {
+    let range = small_range();
+    let before = range.claim(GRANULE);
+    let p = range.claim_aligned(3 * 512, 512);
+    let after = range.claim(GRANULE);
+    range.marked_region(p, 3 * 512);
+    for offset in [0, 512, 3 * 512 - 1] {
+        let at = unsafe { p.add(offset) };
+        assert!(range.in_region_chunk(at));
+        assert!(Reservation::region_at(range.age_bias(), at));
+        assert!(!range.is_young(at));
+        #[cfg(debug_assertions)]
+        assert!(!range.in_block(at), "a chunk is not a block");
+    }
+    assert!(!range.in_region_chunk(before) && !range.in_region_chunk(after));
+}
+
+/// Intent: an exact span taken for a region chunk is aligned, and its mark is
+/// cleared when it is released, as the youth of an exact block is.
+#[test]
+fn an_exact_region_span_is_aligned_and_unmarked_when_released() {
+    let range = small_range();
+    range.claim(GRANULE);
+    let p = range.take_span_aligned(2 * 512, 512);
+    assert!((p as usize).is_multiple_of(512));
+    range.marked_region(p, 2 * 512);
+    assert!(range.in_region_chunk(p));
+    range.released_exact(p, 2 * 512);
+    range.give_span(p, 2 * 512);
+    assert!(!range.in_region_chunk(p) && !range.in_region_chunk(unsafe { p.add(2 * 512 - 1) }));
+}
+
+/// Intent: an aligned take cuts its span out of a free span that holds an
+/// aligned run and leaves the bytes on either side free.
+#[test]
+fn an_aligned_take_from_the_free_spans_leaves_the_rest_free() {
+    let range = small_range();
+    let whole = range.claim_aligned(8 * 512, 512);
+    range.claim(GRANULE);
+    let start = unsafe { whole.add(GRANULE) };
+    range.give_span(start, 8 * 512 - GRANULE);
+    let free = range.free_span_bytes();
+
+    let p = range.take_span_aligned(2 * 512, 512);
+    assert_eq!(
+        p,
+        unsafe { whole.add(512) },
+        "the first aligned run inside the free span"
+    );
+    assert_eq!(range.free_span_bytes(), free - 2 * 512);
+    assert_eq!(
+        range.take_span(512 - GRANULE),
+        start,
+        "the bytes before the run stay free"
+    );
+}
+
 #[test]
 fn an_address_outside_the_range_is_not_contained() {
     let range = small_range();

@@ -1,5 +1,5 @@
 #---
-# purpose: "the README's quicksort sample: sorting allocates only the input list's cells, no tuples and no closures, and one heap frame per call that returns to a caller"
+# purpose: "the README's quicksort sample: sorting allocates only the input list's cells, no tuples and no closures, and one continuation frame per call that returns to a caller"
 # count: memory
 #---
 #

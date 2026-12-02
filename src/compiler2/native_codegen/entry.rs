@@ -208,11 +208,11 @@ fn harness_cont_fn<M: ClModule>(
         return (read_outer(body), self_val);
     }
     if outer_cont_read_after_release() {
-        release_resumed_frame(body, self_val, shape);
+        release_resumed_frame(body, self_val);
         return (read_outer(body), self_val);
     }
     let outer_cont = read_outer(body);
-    release_resumed_frame(body, self_val, shape);
+    release_resumed_frame(body, self_val);
     (outer_cont, self_val)
 }
 

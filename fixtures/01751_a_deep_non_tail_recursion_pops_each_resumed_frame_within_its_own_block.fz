@@ -1,16 +1,17 @@
 #---
-# purpose: a non-tail recursion thousands of frames deep returns its sum, and its resumed frames pop the young heap without moving the bump pointer below a block's start, so the run is clean under telemetry
+# purpose: a non-tail recursion thousands of frames deep returns its sum through frames that cross continuation-region chunk boundaries, and every frame is released as it resumes, so the process ends with an empty region
 # kind: run
 # oracle: self
-# oracle.stamp: b4ba0237d480758c
+# oracle.stamp: 0724f90121524d6f
 # count: memory
 #---
 #
-# Each call's frame is allocated on the young heap and popped when it resumes.
-# A frame that ends one block while the next block begins empty must not look
-# like the newest allocation. The sum is 4504500; the telemetry run that
-# `a_resumed_frame_never_pops_across_a_block_boundary` makes on every path is
-# where an underflow of the young byte count would be fatal.
+# Each call's frame is pushed onto the process's continuation region and
+# released when it resumes. Three thousand frames fill more than one chunk, so
+# a frame that ends one chunk's window must not look like it fits the window
+# the next begins. The sum is 4504500; the telemetry run that
+# `a_deep_non_tail_recursion_returns_through_every_frame_of_its_region` makes
+# on every path reads the region's peak and its live bytes at exit.
 defmodule P do
   def down(0, _, _), do: 0
   def down(n, v1, v0), do: down(n - 1, v1, v0) + (n + v1 + v0)

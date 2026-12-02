@@ -63,8 +63,9 @@ is plain `repr(C)`.
 The order of `Process`: the words compiled code and the scheduler read on
 every call, send and quantum (the reduction budget, `cold_answer`, the atom
 tables, the handler stack, `pid`, `unwinding` and the other one-byte members,
-`ctx`, `node`, `runnable`, `delivered`, `stack_base`) fill the first 128
-bytes; the mailbox follows, then the heap, then what a process touches rarely.
+`ctx`, `node`, `runnable`, `delivered`, `stack_base`, and the continuation
+region, whose first word `top` compiled code pushes and releases frames through)
+fill the first 144 bytes; the mailbox follows, then the heap, then what a process touches rarely.
 `Heap` begins with the members compiled code reaches (`block_start`, the tip,
 `age_bias`, `old_targets_copied`, `binaries_shared`).
 
@@ -84,6 +85,10 @@ fails when either is broken:
 - The heap's tip lies within 504 bytes of the process (`process_abi.rs`). A
   compiled allocation loads its top and end as one pair of words
   (`native_codegen/place.rs`).
+- The region's `top` is one word of the process (`PROCESS_REGION_TOP_OFFSET`).
+  A frame's push loads it and stores it back, and a frame's release is one store
+  of the frame's address into it (`native_codegen/region.rs`); neither copies the
+  process register.
 
 No member's drop depends on another's: a queued gift and an unread message
 each own their block and their off-heap chain, so a process dropped with either

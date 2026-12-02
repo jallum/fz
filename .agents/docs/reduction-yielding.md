@@ -262,8 +262,10 @@ how far past budget the process ran before reaching a back edge.
 `needs_boundary_gc()` is true when `heap.should_gc()` holds. When it fires,
 `Process::collect` runs `Heap::collect` over the process's roots, forwarded where
 they live (`ProcessRoots`, a `Roots`): the runnable continuation closure; the park
-record's frame; a delivered handler; the handler captures; and any transient
-values the caller passes as a `Roots`. No list of roots is built; each slot holds
+record's frame; a delivered handler; the handler captures; the slots of every
+live frame of the process's continuation region (the region's frames are
+walked where they are and never move); and any transient values the caller
+passes as a `Roots`. No list of roots is built; each slot holds
 its forwarded value when the collection returns, and the statistics are in
 the `Collected` that `Heap::collect` returns, which owns them. The decision is made at scheduler-quantum
 boundaries, never per back edge. Gifts waiting in the delivery in-queue and
