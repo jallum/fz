@@ -1336,6 +1336,7 @@ fn one_integer_wire() -> crate::compiler2::body::LoweredExtern {
         variadic: false,
         ret: crate::fz_ir::ExternReturn::scalar(crate::fz_ir::ExternTy::I64),
         raises: None,
+        projects: None,
     }
 }
 
@@ -1395,6 +1396,7 @@ fn make_resource_contract(types: &mut Types) -> FunctionContract {
         variadic: false,
         ret: crate::fz_ir::ExternReturn::scalar(crate::fz_ir::ExternTy::Any),
         raises: None,
+        projects: None,
     };
     FunctionContract::from_resolved(types, vec![resolved]).with_extern_wire(wire)
 }

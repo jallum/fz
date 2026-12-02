@@ -102,6 +102,7 @@ mod stored_return {
             variadic: true,
             ret: ExternReturn::Scalar(ExternTy::StoredValue),
             raises: None,
+            projects: None,
         };
         let refused = call_variadic_extern(&mut runtime, &signature, Some(&[ExternTy::I64]), &[AnyValue::Int(1)])
             .expect_err("a variadic call has one result word");

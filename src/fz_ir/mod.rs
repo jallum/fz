@@ -1161,6 +1161,16 @@ pub enum Term {
         else_b: BlockId,
         origin: BranchOrigin,
     },
+    /// Branches on whether `subject` has `property` -- a map or a named struct
+    /// has a `MapSize` -- and hands that property to `then_b`, whose one
+    /// parameter receives it. A subject without it goes to `else_b`. The test
+    /// and the read are one load of the subject's header.
+    IfProperty {
+        subject: Var,
+        property: crate::dispatch_matrix::ProjectedProperty,
+        then_b: BlockId,
+        else_b: BlockId,
+    },
     Call {
         ident: CallsiteIdent,
         callee: DirectCallTarget,
@@ -1982,6 +1992,12 @@ impl fmt::Display for Term {
             Term::If {
                 cond, then_b, else_b, ..
             } => write!(f, "if {} then {} else {}", cond, then_b, else_b),
+            Term::IfProperty {
+                subject,
+                property,
+                then_b,
+                else_b,
+            } => write!(f, "if_property {subject} {property:?} then {then_b} else {else_b}"),
             Term::Call {
                 callee,
                 args,

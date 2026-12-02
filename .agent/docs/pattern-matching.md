@@ -394,6 +394,17 @@ the caller's constant arity. The set of properties is `ProjectedProperty`:
 | `map_size` | `Region::MapSize(n)` | a map or struct of `n` entries |
 | `byte_size` | `Region::ByteSize(n)` | a bitstring that `n` bytes hold, a partial last byte counted |
 
+A test that reads a property is also an answer to a clause that asks it. When
+an executable's entry dispatch tests a subject's type and the matched edge
+selects a clause whose parameter has the demand `Projected(MapSize)`, and on the
+values the subject can be the type test and "has a map size" admit the same
+values, native lowering lowers the test as one `Term::IfProperty`: the matched
+block takes the count as a parameter, the off-domain edge goes to the other arm,
+and the clause is entered with the count in place of the input's lanes
+(`Provenance::Property`, so `fold_map_count` answers the clause's `fz_map_count`
+with that variable). Only `map_size` is served this way; the other properties
+and a clause entry parameter that is `Projected` are delivered whole.
+
 Every other comparison stays the residue it was. The run-time test reads the
 property in place on all three paths: `Arity` is a `RuntimeTypePredicate` that
 admits callables of that argument count, and `MapSize` and `ByteSize` call the

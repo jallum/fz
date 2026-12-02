@@ -1,0 +1,35 @@
+#---
+# purpose: "several clauses of one function, some counting a map and some not, are each entered with what they read"
+# oracle: self
+# oracle.stamp: 3766ba46ef6c8991
+#---
+defmodule M do
+  def f(:a, m) when is_map(m), do: map_size(m)
+  def f(:b, m) when is_list(m), do: length(m)
+  def f(_, m) when is_map(m), do: map_size(m) + 100
+  def f(_, _), do: -1
+end
+
+defmodule Main do
+  def got() do
+    receive do
+      x -> x
+    end
+  end
+  def main() do
+    send(self(), %{a: 1})
+    send(self(), :a)
+    send(self(), %{a: 1, b: 2})
+    send(self(), :c)
+    send(self(), [1, 2])
+    send(self(), :b)
+    send(self(), {1})
+    send(self(), :a)
+    m1 = got(); t1 = got(); IO.inspect(M.f(t1, m1))
+    m2 = got(); t2 = got(); IO.inspect(M.f(t2, m2))
+    m3 = got(); t3 = got(); IO.inspect(M.f(t3, m3))
+    m4 = got(); t4 = got(); IO.inspect(M.f(t4, m4))
+  end
+end
+
+Main.main()

@@ -1,0 +1,37 @@
+#---
+# purpose: "a clause that asks a map for its size and also returns or catches around the map is entered with the map"
+# oracle: self
+# oracle.stamp: 8d4512cab1dc4dd0
+#---
+defmodule M do
+  def f(m) when is_map(m), do: {map_size(m), m}
+  def f(x), do: {:no, x}
+  def g(m) when is_map(m) do
+    try do
+      map_size(m)
+    rescue
+      _ -> :caught
+    end
+  end
+  def g(_), do: :other
+end
+
+defmodule Main do
+  def got() do
+    receive do
+      x -> x
+    end
+  end
+  def main() do
+    send(self(), %{a: 1})
+    send(self(), {1})
+    send(self(), %{a: 1, b: 2})
+    send(self(), 7)
+    IO.inspect(M.f(got()))
+    IO.inspect(M.f(got()))
+    IO.inspect(M.g(got()))
+    IO.inspect(M.g(got()))
+  end
+end
+
+Main.main()

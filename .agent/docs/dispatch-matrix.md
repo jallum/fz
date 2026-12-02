@@ -789,6 +789,22 @@ list-bearing clause was written first, and a literal argument hid it entirely:
 the argument's own type settles the clause at compile time, so a
 literal-argument probe reports no defect at all.
 
+### A test that reads a property
+
+A type test can be the read of a property. `DispatchState` carries the
+`PropertyRead`s of the executable (one per clause parameter whose runtime demand
+is `Projected`) and, per input, the property values the tests walked so far have
+read (`properties`; `meet` keeps only a value both arrivals agree on).
+`property_read_by_test` accepts a `Region::Type` test when its matched edge
+goes to an outcome that reads the property of this input, and `tested ∩ held`
+lies within the property's domain and the domain within `tested`.
+`lower_property_test` then emits `Term::IfProperty { subject, property, then_b,
+else_b }`: `then_b` takes the property as its one integer parameter. A clause
+entry is made once, so every arrival serves the same inputs (`clause_entry_block`
+refuses a disagreeing arrival as an incomplete native program). A served input is
+bound in `ValueEnv::served`, not as a value: only the extern that reads the
+property takes it (`call_lanes`), and any other read of it is an internal error.
+
 ## Seating
 
 Which arm is tested first is therefore not read off arrival alone.

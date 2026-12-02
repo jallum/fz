@@ -471,7 +471,11 @@ field is `STRUCT_HEADER_ASK_SCHEMA` and an unpublished destination
 (`MAP_DESTINATION_FLAG`) reach the cold block that calls `fz_map_count`. `recipe_test` proves the row against the function over flat maps
 of every size class, tries, a collision node at the root, a destination, named
 structs (shared, and past each header field), and each with the literal bit. The hand-written arm64 for it is the
-`map_size` target in `tools/floor` (6 instructions on the flat path, 7 on the struct path). A call
+`map_size` target in `tools/floor` (6 instructions on the flat path, 7 on the struct path).
+`emit_map_count` and the entry dispatch's `Term::IfProperty` share one emitter,
+`emit_entry_count`: the kind test is the range `TAG_MAP..=TAG_STRUCT`, the header
+is loaded once, and a value off the domain branches to the arm that did not
+match. A call
 whose map or struct this function made does not reach the row: it is the
 constant `fold_map_count` gives (the `map_size_const` target, which is the
 empty loop), see [the map literal](any-value.md).
@@ -895,9 +899,19 @@ extern "fz" defp fz_function_arity(fun) :: integer, projects: :arity
 quoted extern map as `projects`, and `decode_extern_fn` carries it on
 `FunctionSurface::extern_projects` and then on `GuardExtern::projects`.
 `lib/kernel.fz` marks `fz_function_arity`, `fz_tuple_size`, `fz_map_count` and
-`fz_bitstring_byte_extent`. The declaration changes no code: it lets a guard
-that compares the extern's result with an integer constant ask the property as
-a dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
+`fz_bitstring_byte_extent`. The declaration drives two things. A guard that
+compares the extern's result with an integer constant asks the property as a
+dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
+And where the extern is applied to a clause parameter, `extern_param_demand`
+records `ShapeDemand::Projected(property)` for it: the parameter's `projects:`
+property is read. `Projected` joins with itself to itself and with any other
+demand to `Whole`, and transport delivers a `Projected` value whole, so only a
+dispatch decision ever drops the value. The property is the demand of the clause
+that applies the extern and no one else's: `RuntimeDemand::handed_on` turns it
+to `Whole` wherever a parameter's demand leaves its clause (the executable's
+input demands that callers read, and the inputs of an inline dispatch), so a
+value passed to a function, even one that only counts it, travels whole. `fold_map_count` finds the count
+extern by `signature.projects`, not by name.
 
 ### A call whose result is read from its argument
 

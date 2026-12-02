@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
-use crate::dispatch_matrix::OutcomeId;
 use crate::dispatch_matrix::pattern::LastResort;
+use crate::dispatch_matrix::{OutcomeId, ProjectedProperty};
 use crate::function_surface::ExternReads;
 use crate::ground_value::GroundValue;
 use crate::literal_term::LiteralTerm;
@@ -2944,6 +2944,7 @@ fn prepare_keyed_call(
                 activation: Some(activation.clone()),
                 activation_inputs: Some(input_types.clone()),
                 extern_params: callee_extern_params(world, function),
+                extern_projects: callee_extern_projects(world, function),
                 return_ty,
             }],
             return_ty,
@@ -4060,6 +4061,10 @@ fn call_target_summary(
         SelectedCallee::Function(function) => callee_extern_params(world, function),
         SelectedCallee::ProviderBoundary(_) | SelectedCallee::Undefined(_) => None,
     };
+    let extern_projects = match callee {
+        SelectedCallee::Function(function) => callee_extern_projects(world, function),
+        SelectedCallee::ProviderBoundary(_) | SelectedCallee::Undefined(_) => None,
+    };
     CallTargetSummary {
         selector: None,
         callee,
@@ -4067,12 +4072,17 @@ fn call_target_summary(
         activation,
         activation_inputs,
         extern_params,
+        extern_projects,
         return_ty,
     }
 }
 
 fn callee_extern_params(world: &World, function: FunctionId) -> Option<Vec<crate::fz_ir::ExternTy>> {
     world.extern_wire(function).map(|signature| signature.params)
+}
+
+fn callee_extern_projects(world: &World, function: FunctionId) -> Option<ProjectedProperty> {
+    world.extern_wire(function).and_then(|signature| signature.projects)
 }
 
 fn value_ty(values: &SemanticValues, value: ValueId) -> Option<Ty> {

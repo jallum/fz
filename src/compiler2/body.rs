@@ -115,6 +115,9 @@ pub struct LoweredExtern {
     /// runtime, which words the message itself. A `C` extern's failure is in
     /// `ret` instead.
     pub raises: Option<String>,
+    /// The one property of its argument the extern reads, when it declares
+    /// `projects:`.
+    pub projects: Option<crate::dispatch_matrix::ProjectedProperty>,
 }
 
 /// The size a construction field writes. Only a pattern sizes a field by the

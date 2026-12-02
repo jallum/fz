@@ -793,6 +793,7 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
                 activation: None,
                 activation_inputs: None,
                 extern_params: None,
+                extern_projects: None,
                 return_ty: None,
             }],
             return_ty: None,

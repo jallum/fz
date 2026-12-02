@@ -1,0 +1,29 @@
+#---
+# purpose: "a map handed through nested user functions that each ask its size is a map at every call, and the one counting clause alone is given the count"
+# oracle: self
+# oracle.stamp: 3e2b9672b7c9c624
+#---
+defmodule M do
+  def count(m), do: map_size(m)
+  def twice(m), do: count(m) + count(m)
+  def size(m) when is_map(m), do: twice(m)
+  def size(_), do: -1
+  def loop(0, _m, s), do: s
+  def loop(n, m, s), do: loop(n - 1, m, s + size(m))
+end
+
+defmodule Main do
+  def got() do
+    receive do
+      x -> x
+    end
+  end
+  def main() do
+    send(self(), %{a: 1, b: 2})
+    send(self(), [1])
+    IO.inspect(M.loop(3, got(), 0))
+    IO.inspect(M.loop(3, got(), 0))
+  end
+end
+
+Main.main()
