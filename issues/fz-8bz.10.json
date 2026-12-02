@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:36Z",
+  "description": "Goal: `doctest Foo` in foo_test.exs makes one test per iex\u003e example in Foo's @doc. The template's example (`iex\u003e Foo.hello()` / `:world`) passes, and the summary counts it: 1 doctest, 1 test, 0 failures.\n\nShape: ExUnit.DocTest as in Elixir. It reads docs with Code.fetch_docs/1 (fz-8bz.6), parses each example with Code.string_to_quoted (fz-8bz.7), and defines tests through ExUnit.Case's registry (fz-8bz.8).\n\nDone when: oracle fixtures cover a single-line example, a multi-line example (`...\u003e`), an expected value that is a pattern of output, and a failing doctest's report.",
+  "id": "fz-8bz.10",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "doctest runs a module's iex\u003e examples, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:36Z"
+}
