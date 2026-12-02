@@ -27,7 +27,7 @@ pub use ordered_set::OrderedSet;
 pub use ordered_worklist::OrderedWorklist;
 pub use scheduler::{
     Admission, AppliedStep, ClientReason, CompletionEffects, DerivationEffects, DriveOutcome, ExternalDependencyStates,
-    FatalError, NoExternalDependencyStates, ParkCause, ParkTally, Scheduler, StartCause, Wake, WorkLedger, WorkStart,
-    WorkStartTally,
+    FatalError, NoExternalDependencyStates, ParkCause, ParkTally, PartnerJoins, Scheduler, StartCause, Wake,
+    WorkLedger, WorkStart, WorkStartTally,
 };
 pub use waits::{Answerer, StandingWaits};

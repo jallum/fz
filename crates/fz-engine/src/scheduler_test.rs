@@ -3,7 +3,7 @@ use crate::fast_hash::HashSet;
 use super::{Agenda, AppliedStep, ClientReason, DependencyIndex, FactUse, Scheduler, Wake};
 use crate::facts::{ClaimShape, SemanticOrd};
 use crate::scheduler::FactChangeQueue;
-use crate::scheduler::{Admission, ParkCause, StartCause, WorkStart};
+use crate::scheduler::{Admission, ParkCause, PartnerJoins, StartCause, WorkStart};
 use crate::scheduler::{CompletionEffects, DerivationEffects};
 use crate::waits::{Answerer, StandingWaits};
 
@@ -3117,14 +3117,24 @@ fn a_reader_the_producer_waits_on_is_its_partner_and_forms_a_group_with_the_wait
     block_on(&mut scheduler, 2, &[("c", Some(3))]);
 
     assert!(
-        scheduler.partners(&1, &3),
+        {
+            let mut joins = PartnerJoins::default();
+            let partner = scheduler.partnership(&1, &3, &mut joins);
+            scheduler.join_partners(joins);
+            partner
+        },
         "1 waits, through 2, on the job that now reads its answer"
     );
     for job in [1, 2, 3] {
         assert!(grouped(&scheduler, 1, job), "job {job} is on the wait path");
     }
     assert!(
-        !scheduler.partners(&3, &1),
+        !{
+            let mut joins = PartnerJoins::default();
+            let partner = scheduler.partnership(&3, &1, &mut joins);
+            scheduler.join_partners(joins);
+            partner
+        },
         "a wait runs from waiter to producer, never back; no path means no partnership"
     );
     assert!(!grouped(&scheduler, 1, 4));
@@ -3133,7 +3143,12 @@ fn a_reader_the_producer_waits_on_is_its_partner_and_forms_a_group_with_the_wait
 #[test]
 fn a_job_is_its_own_partner_and_forms_no_group() {
     let scheduler = TestScheduler::new();
-    assert!(scheduler.partners(&1, &1));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&1, &1, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
     assert!(!grouped(&scheduler, 1, 1), "a lone job has no group to belong to");
 }
 
@@ -3147,7 +3162,12 @@ fn an_existing_group_is_one_node_anywhere_along_the_wait_path() {
     block_on(&mut scheduler, 1, &[("b", Some(2))]);
     block_on(&mut scheduler, 3, &[("d", Some(4))]);
 
-    assert!(scheduler.partners(&1, &4));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&1, &4, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
     for job in [1, 2, 3, 4] {
         assert!(grouped(&scheduler, 1, job), "job {job} joined the one group");
     }
@@ -3167,22 +3187,45 @@ fn joining_merges_every_group_a_joiner_already_belongs_to() {
 #[test]
 fn between_two_members_of_a_group_partnership_is_still_the_wait_path() {
     let mut scheduler = climbing_pair();
-    assert!(scheduler.partners(&1, &2), "2 reads the answer of 1, which waits on 2");
+    assert!(
+        {
+            let mut joins = PartnerJoins::default();
+            let partner = scheduler.partnership(&1, &2, &mut joins);
+            scheduler.join_partners(joins);
+            partner
+        },
+        "2 reads the answer of 1, which waits on 2"
+    );
     assert!(grouped(&scheduler, 1, 2));
 
     assert!(
-        !scheduler.partners(&2, &1),
+        !{
+            let mut joins = PartnerJoins::default();
+            let partner = scheduler.partnership(&2, &1, &mut joins);
+            scheduler.join_partners(joins);
+            partner
+        },
         "inside a group a read is a partner's only when the producer waits on the reader"
     );
     block_on(&mut scheduler, 2, &[("a", Some(1))]);
-    assert!(scheduler.partners(&2, &1));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&2, &1, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
 }
 
 /// Jobs 1 and 2 climb together and job 2 has published "x"; job 1 still
 /// waits, so the group is open.
 fn open_group_with_a_settled_fact() -> TestScheduler {
     let mut scheduler = climbing_pair();
-    assert!(scheduler.partners(&1, &2));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&1, &2, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
     complete(
         &mut scheduler,
         2,
@@ -3203,7 +3246,12 @@ fn open_group_with_a_settled_fact() -> TestScheduler {
 fn a_read_that_joins_a_parked_job_to_the_group_of_its_concluded_wait_wakes_it() {
     let mut scheduler = TestScheduler::new();
     block_on(&mut scheduler, 1, &[("b", Some(2)), ("n", Some(7))]);
-    assert!(scheduler.partners(&1, &2));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&1, &2, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
     complete(
         &mut scheduler,
         2,
@@ -3229,7 +3277,12 @@ fn a_read_that_joins_a_parked_job_to_the_group_of_its_concluded_wait_wakes_it() 
     );
 
     assert!(
-        scheduler.partners(&9, &7),
+        {
+            let mut joins = PartnerJoins::default();
+            let partner = scheduler.partnership(&9, &7, &mut joins);
+            scheduler.join_partners(joins);
+            partner
+        },
         "7 reads 9's answer, and 9 waits on the group that waits on 7"
     );
     assert!(grouped(&scheduler, 1, 9));
@@ -3263,7 +3316,12 @@ fn a_read_that_joins_a_parked_job_to_the_group_of_its_concluded_wait_wakes_it() 
 fn a_join_wakes_no_moved_job_whose_other_wait_is_still_unanswered() {
     let mut scheduler = TestScheduler::new();
     block_on(&mut scheduler, 1, &[("b", Some(2)), ("n", Some(7))]);
-    assert!(scheduler.partners(&1, &2));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&1, &2, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
     complete(
         &mut scheduler,
         2,
@@ -3288,7 +3346,12 @@ fn a_join_wakes_no_moved_job_whose_other_wait_is_still_unanswered() {
         ),
         &TestOrder,
     );
-    assert!(scheduler.partners(&9, &7));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&9, &7, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
 
     let step = complete(
         &mut scheduler,
@@ -3341,22 +3404,23 @@ fn a_standing_wait_holds_for_a_member_of_the_open_group_and_not_for_a_reader_out
         )
     };
     scheduler.complete_ordered(&9, waits_on_x(9, Answerer::Job(2)), &TestOrder);
+    let mut joins = PartnerJoins::default();
     assert_eq!(
-        scheduler.unheld_waits(&9).collect::<Vec<_>>(),
+        scheduler.unheld_waits(&9, &mut joins),
         vec![&FactUse::concluded("x")],
         "outside the open group, 9 must wait for the group to close"
     );
 
     scheduler.complete_ordered(&1, waits_on_x(1, Answerer::Job(2)), &TestOrder);
     assert_eq!(
-        scheduler.unheld_waits(&1).count(),
+        scheduler.unheld_waits(&1, &mut PartnerJoins::default()).len(),
         0,
         "inside the group the wait asks only that the fact be locally settled"
     );
 
     scheduler.complete_ordered(&8, waits_on_x(8, Answerer::External), &TestOrder);
     assert_eq!(
-        scheduler.unheld_waits(&8).count(),
+        scheduler.unheld_waits(&8, &mut PartnerJoins::default()).len(),
         0,
         "an external owner answers by moving the fact; the wake asked already"
     );
@@ -4343,7 +4407,12 @@ fn a_partner_reader_taken_off_the_agenda_is_woken_when_its_producer_concludes_ag
         waits_answered_by(reader, [current("reader_answer")]),
         &["answer"],
     );
-    assert!(scheduler.partners(&producer, &reader));
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&producer, &reader, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
     complete_with(
         &mut scheduler,
         producer,
@@ -4605,4 +4674,207 @@ fn one_wait_set_becoming_ready_requests_one_run_in_linear_work() {
             );
         }
     }
+}
+
+/// Completes `job` as a run that read `reads`, stood on `waits` and published
+/// `outputs` as changed.
+fn complete_reading(
+    scheduler: &mut TestScheduler,
+    job: u32,
+    reads: impl IntoIterator<Item = FactUse<&'static str>>,
+    waits: StandingWaits<&'static str, u32>,
+    outputs: &[&'static str],
+) -> TestStep {
+    scheduler.complete_ordered(
+        &job,
+        CompletionEffects::single(
+            job,
+            reads.into_iter().collect(),
+            waits,
+            outputs.to_vec(),
+            outputs.to_vec(),
+        ),
+        &TestOrder,
+    )
+}
+
+/// What the driver does when it pops `job`: a `Concluded` read of an answer
+/// one job publishes, that is neither its partner's nor concluded for it,
+/// parks the job on that answer instead of running it, and so does a standing
+/// wait that no longer holds. Answers whether `job` ran.
+fn pop_gate(scheduler: &mut TestScheduler, job: u32) -> bool {
+    let mut joins = PartnerJoins::default();
+    let mut waits = Vec::new();
+    for (wait, answerer) in scheduler.waits_for(&job).iter() {
+        if !scheduler.wait_holds_for(&job, wait, answerer, &mut joins) {
+            let owned = match answerer {
+                Answerer::Job(producer) => Answerer::Job(*producer),
+                Answerer::External => Answerer::External,
+                Answerer::Nobody => Answerer::Nobody,
+            };
+            waits.push((wait.clone(), owned));
+        }
+    }
+    for read in scheduler.reads(&job) {
+        let FactUse::Concluded(key) = read else {
+            continue;
+        };
+        let Some(producer) = scheduler.facts.publishers(key).next().copied() else {
+            continue;
+        };
+        if !scheduler.wait_holds_for(&job, read, Answerer::Job(&producer), &mut joins) {
+            waits.push((read.clone(), Answerer::Job(producer)));
+        }
+    }
+    scheduler.join_partners(joins);
+    if waits.is_empty() {
+        return true;
+    }
+    scheduler.wait_without_running(job, waits.into_iter().collect());
+    false
+}
+
+/// Runs `body` once under every pop order the engine can enumerate: fifo,
+/// lifo and eight seeded draws when the `pop_order` feature is on, fifo alone
+/// otherwise. `body` gets the order's name for its failure message.
+fn under_each_pop_order(body: impl Fn(&str)) {
+    #[cfg(feature = "pop_order")]
+    {
+        use crate::pop_order::{PopOrder, with};
+        with(PopOrder::Fifo, || body("fifo"));
+        with(PopOrder::Lifo, || body("lifo"));
+        for seed in 1..=8 {
+            with(PopOrder::Seeded(seed), || body(&format!("seeded {seed}")));
+        }
+    }
+    #[cfg(not(feature = "pop_order"))]
+    body("fifo");
+}
+
+/// A reader reads the answer of a producer whose wait chain reaches back to
+/// the reader only through another job's read: that job (`closer`) is queued
+/// on a wait whose fact reopens, so it leaves the agenda before it can pop.
+/// Whether the reader's read is its partner's must not depend on which of
+/// the queued jobs pops first.
+///
+/// `reader` (1) read `producer` (2)'s answer; `producer` waits on `closer` (3)'s
+/// answer; `closer` read `reader`'s answer and waits on `slow` (4)'s, which
+/// reopens while `closer` is queued. The cycle `producer -> closer -> reader`
+/// closes only on the edge `closer -> reader`, which a retracted closer has
+/// recorded only if the engine parked it when it left the agenda.
+#[test]
+fn a_reader_finds_its_partner_whichever_job_pops_first_after_a_retraction() {
+    let (reader, producer, closer, slow, writer) = (1_u32, 2_u32, 3_u32, 4_u32, 9_u32);
+    under_each_pop_order(|order| {
+        let mut scheduler = TestScheduler::new();
+        complete_reading(
+            &mut scheduler,
+            producer,
+            [],
+            waits_answered_by(closer, [FactUse::concluded("closer_answer")]),
+            &["producer_answer"],
+        );
+        complete_reading(
+            &mut scheduler,
+            closer,
+            [FactUse::concluded("reader_answer")],
+            waits_answered_by(slow, [FactUse::concluded("slow_answer")]),
+            &["closer_answer"],
+        );
+        complete_reading(
+            &mut scheduler,
+            reader,
+            [FactUse::concluded("producer_answer"), current("reader_input")],
+            StandingWaits::default(),
+            &["reader_answer"],
+        );
+        complete_reading(
+            &mut scheduler,
+            slow,
+            [current("input")],
+            StandingWaits::default(),
+            &["slow_answer"],
+        );
+        assert!(
+            scheduler.is_queued(&closer),
+            "{order}: the slow answer wakes the closer"
+        );
+
+        publish_changed(&mut scheduler, writer, "reader_input");
+        assert!(
+            scheduler.is_queued(&reader),
+            "{order}: the reader derives its answer again"
+        );
+        publish_changed(&mut scheduler, writer, "input");
+        assert!(
+            !scheduler.is_queued(&closer),
+            "{order}: the reopened answer retracts the closer"
+        );
+
+        let mut found = None;
+        while let Some(job) = popped_job(&mut scheduler) {
+            if job == reader {
+                found = Some({
+                    let mut joins = PartnerJoins::default();
+                    let partner = scheduler.partnership(&producer, &reader, &mut joins);
+                    scheduler.join_partners(joins);
+                    partner
+                });
+            }
+            if job == slow {
+                complete_reading(
+                    &mut scheduler,
+                    slow,
+                    [current("input")],
+                    StandingWaits::default(),
+                    &["slow_answer"],
+                );
+            } else {
+                pop_gate(&mut scheduler, job);
+            }
+        }
+        assert_eq!(
+            found,
+            Some(true),
+            "{order}: the reader's read of the producer must be its partner's"
+        );
+    });
+}
+
+/// Reader 9 is asked about producer 1 (which waits on 2, a member of the open
+/// group {2, 3}, which waits on 9) and about producer 3 (a member of that
+/// group). What 9 is told, and the group it ends in, are a function of the
+/// waits, whichever question comes first.
+fn partnership_in_order(first: u32, second: u32) -> ((bool, bool), [bool; 3]) {
+    let mut scheduler = TestScheduler::new();
+    block_on(&mut scheduler, 2, &[("q", Some(3)), ("r", Some(9))]);
+    assert!(
+        {
+            let mut joins = PartnerJoins::default();
+            let partner = scheduler.partnership(&2, &3, &mut joins);
+            scheduler.join_partners(joins);
+            partner
+        },
+        "3 reads the answer of 2, which waits on 3"
+    );
+    block_on(&mut scheduler, 1, &[("n", Some(2))]);
+    let mut joins = PartnerJoins::default();
+    let first_answer = scheduler.partnership(&first, &9, &mut joins);
+    let second_answer = scheduler.partnership(&second, &9, &mut joins);
+    scheduler.join_partners(joins);
+    let answers = if first == 1 {
+        (first_answer, second_answer)
+    } else {
+        (second_answer, first_answer)
+    };
+    (answers, [1, 2, 3].map(|job| grouped(&scheduler, job, 9)))
+}
+
+#[test]
+fn what_a_reader_is_told_about_two_producers_does_not_depend_on_which_it_asks_first() {
+    assert_eq!(
+        partnership_in_order(1, 3),
+        partnership_in_order(3, 1),
+        "(partner of 1, partner of 3) and who is grouped with 9, whichever is asked first"
+    );
 }

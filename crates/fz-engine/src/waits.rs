@@ -15,6 +15,16 @@ pub enum Answerer<J> {
     Nobody,
 }
 
+impl<J: Clone> Answerer<&J> {
+    pub fn cloned(self) -> Answerer<J> {
+        match self {
+            Self::Job(job) => Answerer::Job(job.clone()),
+            Self::External => Answerer::External,
+            Self::Nobody => Answerer::Nobody,
+        }
+    }
+}
+
 impl<J> Answerer<J> {
     pub fn as_ref(&self) -> Answerer<&J> {
         match self {
