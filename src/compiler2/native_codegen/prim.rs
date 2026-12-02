@@ -602,22 +602,18 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             body.list_tail(list_ref, shape, lane)
         }
         Prim::MakeList(elems, tail, retention) => {
-            if elems.len() == 1
-                && let Some(tail_var) = tail
-                && let Some(retention) = retention
-            {
-                let tail = list_tail_bits_for_var(body, t, value_types, var_env, *tail_var);
-                let reused = emit_list_retention_or_alloc(body, var_env, elems[0], tail, *retention);
-                if let Some(reused) = reused {
-                    return Ok(LowerOut::ValueRef(reused));
-                }
-            }
-            // Default tail of a list-literal is the empty list (`[]`),
+            // A list-literal with no tail ends in the empty list (`[]`),
             // NOT the nil atom value — distinct runtime bit patterns.
-            let mut acc = match tail {
+            let tail = match tail {
                 Some(tail_var) => list_tail_bits_for_var(body, t, value_types, var_env, *tail_var),
                 None => ListTailBits::Empty,
             };
+            if let ([head], Some(retention)) = (elems.as_slice(), retention)
+                && let Some(reused) = emit_list_retention_or_alloc(body, var_env, *head, tail, *retention)
+            {
+                return Ok(LowerOut::ValueRef(reused));
+            }
+            let mut acc = tail;
             for e in elems.iter().rev() {
                 let cons = emit_list_cons_bif(body, var_env, *e, expected_runtime_value_kind(t, value_types, *e), acc);
                 acc = ListTailBits::NonEmptyValueRef(cons);

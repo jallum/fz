@@ -660,6 +660,8 @@ out of the receiver's copy of it. Misses and timeouts expose no
 outcome arguments.
 
 A one-cons `List` construction may carry `ListRetention { source, permission }`.
+A construction is one-cons when it has one item, whatever its tail: `[h]` and `[h | []]` are the same
+list, and a construction with no tail ends in the empty list on every backend.
 The source is an ordinary traced physical operand through entries, captures,
 and `Prim::MakeList`, not a head-to-source capability map. A source that is
 the decision's own input is that input value, captured by the arm like any
