@@ -11,6 +11,7 @@ use super::sigs::{ArrowSig, ClosureLit, ListSig, MapField, MapSig, ResourceSig, 
 use super::{BuiltinOpaque, MapKey, Ty, TyCtx, TypeVarId};
 use crate::finite_set::FiniteSet;
 use fz_runtime::module_name::ModuleName;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum OpaqueTag {
@@ -351,24 +352,32 @@ impl Descr {
     /// so callers can retain their existing `Ty` without rebuilding and
     /// re-interning this descriptor.
     ///
-    /// What a clause excludes about `key` described the value the key held
-    /// before, so an exclusion naming the key goes; one naming only other
-    /// keys still holds of the map that results.
-    pub(super) fn refine_map_field(&self, key: &MapKey, vt: Ty) -> Option<Descr> {
+    /// A clause with no positive signature is every map; after the write it
+    /// is every map that holds `key`. What a clause excludes about `key`
+    /// described the value the key held before, so an exclusion that limits
+    /// `key`, by naming it or through its kind's domain, goes; one that
+    /// leaves `key` unconstrained still holds of the map that results.
+    /// `any` is the caller's interned `any`.
+    pub(super) fn refine_map_field(&self, key: &MapKey, vt: Ty, any: Ty) -> Option<Descr> {
         let refined = MapField::required(vt);
+        let limits_key = |sig: &MapSig| sig.field_at(key) != MapField::optional(any);
         let changed = self.maps.iter().any(|clause| {
-            clause.pos.iter().any(|sig| sig.fields.get(key) != Some(&refined))
-                || clause.neg.iter().any(|sig| sig.fields.contains_key(key))
+            clause.pos.is_empty()
+                || clause.pos.iter().any(|sig| sig.fields.get(key) != Some(&refined))
+                || clause.neg.iter().any(limits_key)
         });
         if !changed {
             return None;
         }
         let mut out = self.clone();
         for clause in &mut out.maps {
+            if clause.pos.is_empty() {
+                clause.pos.push(MapSig::open(BTreeMap::new(), any));
+            }
             for sig in &mut clause.pos {
                 sig.fields.insert(key.clone(), refined);
             }
-            clause.neg.retain(|sig| !sig.fields.contains_key(key));
+            clause.neg.retain(|sig| !limits_key(sig));
         }
         Some(out)
     }

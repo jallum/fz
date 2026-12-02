@@ -916,6 +916,16 @@ read, bind `any`. The reader composes `nil`: a pattern and a function head take
 its keys when none of them `can_miss`. `Types::map_slot_ty` answers a different
 question, the slot a contract names, and is unchanged.
 
+A map update's literal key is written by `Types::refine_map_field(map, key,
+value)`: every map of the result holds `key => value`. A clause with no
+positive signature is every map, and the write makes it every map that holds
+`key`. An exclusion that limits `key`, by naming it or through the domain of
+its kind, described the value `key` held before, so it goes; an exclusion that
+leaves `key` unconstrained still holds of the result. Writing `k => :new` into
+"any map but those whose atom keys all hold `:new`" admits `%{k: :new}`, and
+writing `k` into "any map but those holding `tag: :bad`" still excludes
+`tag: :bad`.
+
 `Types::map_entries(map)` answers the enumerating question, "what can this map
 hold": one `(key type, value type)` per slot. Each field a map names is a slot
 (an atom key's type is that atom, an integer key's is `int`; an optional field

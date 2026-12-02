@@ -2504,7 +2504,7 @@ impl Types {
     }
 
     pub fn refine_map_field(&mut self, a: &Ty, key: &MapKey, v: &Ty) -> Ty {
-        let Some(d) = self.descr(a).refine_map_field(key, *v) else {
+        let Some(d) = self.descr(a).refine_map_field(key, *v, self.core.any) else {
             return self.unchanged(*a);
         };
         self.intern(d)
