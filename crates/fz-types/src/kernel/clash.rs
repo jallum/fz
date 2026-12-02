@@ -38,6 +38,9 @@
 //! below a slot records the children the walk entered. Applying it only there
 //! preserves the same slot in alternatives whose children stayed put. Summary
 //! lists share the element and terminator slots across their alternatives.
+//! A nested back edge that would promote its child into the enclosing equation
+//! needs a witness in that particular alternative. An older sibling can hold
+//! the child even when it occurs only as a suffix of the alternative being rebuilt.
 
 use std::rc::Rc;
 
@@ -642,13 +645,13 @@ impl Types {
 
     /// The binder of the equation for `ty` rebuilt by `plan`, under the
     /// equations of the rebuilt nodes above it, outermost first.
-    fn rebuild(&mut self, ty: Ty, plan: &Plan, ancestors: &mut Vec<usize>, equations: &mut Equations) -> Ty {
+    fn rebuild(&mut self, ty: Ty, plan: &Plan, ancestors: &mut Vec<(usize, Ty)>, equations: &mut Equations) -> Ty {
         let me = equations.binders.len();
         let binder = self.mint_binder();
         equations.binders.push(binder);
         equations.bodies.push(None);
         equations.joined.push(self.none());
-        ancestors.push(me);
+        ancestors.push((me, ty));
         let mut d = self.descr(&ty).clone();
         let mut at = |types: &mut Types, heads: &[Head], i: usize, child: Ty| -> Ty {
             let Some(cut) = plan
@@ -661,9 +664,13 @@ impl Types {
             };
             match cut {
                 Cut::Fold(_, depth, olds) => {
+                    let (ancestor, target) = ancestors[*depth];
                     let inside =
                         types.descr(&child).has_constructors() && olds.iter().any(|o| types.is_subtype(&child, o));
-                    let ancestor = ancestors[*depth];
+                    // The root owns the whole iterate. A nested equation owns one alternative.
+                    if inside && *depth != 0 && !types.is_subtype(&child, &target) {
+                        return child;
+                    }
                     let var = types.type_var(equations.binders[ancestor]);
                     if !inside {
                         return types.union(child, var);
