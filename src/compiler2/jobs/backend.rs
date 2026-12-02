@@ -849,7 +849,7 @@ fn lower_backend_entry(
     let capture_positions = lowerer.capture_positions_for_entry(abi, entry);
     Ok(BackendEntry {
         span: entry.span,
-        origin: lower_entry_origin(abi, entry_index, entry),
+        origin: lower_entry_origin(abi, entry_index, entry, &lowerer.return_endpoints),
         params: entry.params.clone(),
         captures: backend_entry_captures(lowerer.world, abi, &entry.captures, &capture_positions)?,
         physical_captures: entry.physical_captures.clone(),
@@ -1396,31 +1396,21 @@ fn shared_argument_callees(executable: &AbiReadyExecutable) -> Vec<ExecutableKey
     callees
 }
 
-fn lower_entry_origin(executable: &AbiReadyExecutable, entry_index: usize, entry: &LoweredEntry) -> BackendEntryOrigin {
+fn lower_entry_origin(
+    executable: &AbiReadyExecutable,
+    entry_index: usize,
+    entry: &LoweredEntry,
+    endpoints: &ReturnEndpoints<'_>,
+) -> BackendEntryOrigin {
     let entry_id = executable
         .materialized
         .original_entry_id(ControlEntryId::from_u32(entry_index as u32));
     if let ControlEntryOrigin::DeliveredResume { value } = entry.origin {
-        if let Some(position) = executable
-            .transport
-            .resume_positions
-            .iter()
-            .find(|position| {
-                matches!(
-                    position,
-                    super::super::transport::TransportPosition::ResumePayload {
-                        entry: resume_entry,
-                        ..
-                    } if *resume_entry == entry_id
-                )
-            })
-            .cloned()
-        {
-            let layout = executable
-                .return_endpoints
-                .iter()
-                .find_map(|(candidate, layout)| (candidate == &position).then(|| layout.clone()))
-                .expect("resume ABI owns its return endpoint");
+        let position = TransportPosition::ResumePayload {
+            executable: executable.transport.executable.clone(),
+            entry: entry_id,
+        };
+        if let Some(layout) = endpoints.layout(&position).cloned() {
             return BackendEntryOrigin::DeliveredResume { value, layout };
         }
         if matches!(entry.tail, LoweredTail::Unreachable) {

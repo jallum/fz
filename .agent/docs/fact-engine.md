@@ -1430,7 +1430,9 @@ prerequisites named by return endpoints and construction members/captures, then
 lowers one complete body and creates wrappers only for positioned owners whose
 `construction` is present. Direct-only owners retain their layout and direct
 callable facts with no construction, so lowering does not rejoin boundary
-publications to recover first-class eligibility.
+publications to recover first-class eligibility. A delivered resume looks up its layout in
+the same return-endpoint index that lowering uses for calls. Its key pairs the
+local executable with the entry ID from before body pruning.
 
 ### Absence, omission, and ABI width
 
