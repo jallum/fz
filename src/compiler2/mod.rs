@@ -177,6 +177,8 @@ mod input_demand_answers_test;
 #[cfg(test)]
 mod kernel_imports_test;
 #[cfg(test)]
+mod list_reuse_test;
+#[cfg(test)]
 mod map_entry_types_test;
 #[cfg(test)]
 mod map_value_lookup_test;

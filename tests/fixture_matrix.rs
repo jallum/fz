@@ -3776,7 +3776,7 @@ fn enum_sort_constant_sorter_erased_under_return_demand_specs() {
     assert_fixture_output_contains(
         "fixtures/01460_enum_sort.fz",
         "expected.txt",
-        &["{22, 352, 0, 0, 0, 0}"],
+        &["{11, 176, 0, 0, 0, 0}"],
     );
 
     let readme = fs::read_to_string("fixtures/01460_enum_sort.fz").expect("read enum_sort README");
@@ -3795,10 +3795,10 @@ fn enum_sort_constant_sorter_erased_under_return_demand_specs() {
     assert_eq!(
         stats,
         ListRetentionTelemetryStats {
-            construction_count: 4,
+            construction_count: 5,
             physical_capture_count: 4,
-            runtime_attempted_count: 48,
-            runtime_reused_count: 48,
+            runtime_attempted_count: 59,
+            runtime_reused_count: 59,
         },
         "enum_sort pins retaining constructions, actual physical captures, and runtime reuse",
     );

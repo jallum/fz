@@ -8,7 +8,7 @@
 # native paths hold it as program data and allocate no map, and the
 # interpreter builds it once, the one 64-byte map, classified as Map, not
 # Other. The families stay fixed: map `0/0` native and `1/64` on the
-# interpreter, list cons `15/240`, struct `3/96`. An atom ref carries
+# interpreter, list cons `12/192`, struct `3/96`. An atom ref carries
 # its id and allocates nothing, and the integer `Kernel.compare/2` answers
 # reaches `dbg/1` as a word and its kind.
 #

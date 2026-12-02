@@ -1,0 +1,54 @@
+#---
+# purpose: a one-element list written without a tail rewrites the cell its head was matched from, exactly as `[h | []]` does, and allocates when the source is still wanted, the head is another value, or the cell is shared
+# kind: run
+# count: memory
+#---
+#
+# `only` takes a cell apart and builds a one-element list from its head, so
+# the cell it took apart is the cell it builds: `[h]` and `[h | []]` are the
+# same list and rewrite the same cell. `forward` builds the same list as an
+# argument of a call. Each case prints its result and the list cells the call
+# allocated, which the first three keep at zero.
+#
+# Three cases allocate one cell. `bump` builds its head from `h + 1`, which is
+# not the head the cell held. `keep` returns the list it matched, so the cell
+# is still wanted. `shared` is handed a list its caller reads afterwards, so
+# the cell is held by two owners when the call runs.
+defmodule P do
+  def mk(0), do: []
+  def mk(n), do: [n | mk(n - 1)]
+
+  def only([h | _]), do: [h]
+  def only_empty_tail([h | _]), do: [h | []]
+  def forward([h | _]), do: pair([h], 1)
+  def bump([h | _]), do: [h + 1]
+  def keep(xs) do
+    [h | _] = xs
+    {[h], xs}
+  end
+
+  def pair(list, n), do: {list, n}
+
+  def cells(call) do
+    l = mk(2)
+    a = System.alloc_stats()
+    r = call.(l)
+    b = System.alloc_stats()
+    {r, b[:list_cons_allocs] - a[:list_cons_allocs]}
+  end
+
+  def shared() do
+    l = mk(2)
+    a = System.alloc_stats()
+    r = only(l)
+    b = System.alloc_stats()
+    {r, l, b[:list_cons_allocs] - a[:list_cons_allocs]}
+  end
+end
+
+dbg(P.cells(&P.only/1))
+dbg(P.cells(&P.only_empty_tail/1))
+dbg(P.cells(&P.forward/1))
+dbg(P.cells(&P.bump/1))
+dbg(P.cells(&P.keep/1))
+dbg(P.shared())
