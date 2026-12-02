@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:35Z",
+  "description": "Goal: a failing assert prints ExUnit's report: the test name and module, `Assertion with == failed`, `code:`, `left:` and `right:`, and the summary line with failures counted.\n\nBlocked by fz-xlx: `code:` renders the assertion with Macro.to_string/1, which raises a named not-supported RuntimeError today (fz-mue.52).\n\nDecision before starting (user): the stacktrace lines. fz-3ul.5 makes __STACKTRACE__ an empty list, so fz cannot print Elixir's stacktrace lines. Either the oracle leaves the stacktrace out of the comparison, or this ticket waits for a stacktrace epic.\n\nDone when: oracle fixtures cover failing ==, match and truthy asserts, and a raise inside a test.",
+  "id": "fz-8bz.9",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "An ExUnit failure reports as Elixir's does",
+  "type": "feature",
+  "updated_at": "2026-12-02T03:09:35Z"
+}
