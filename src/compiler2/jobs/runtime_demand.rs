@@ -247,8 +247,15 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let mut loaded_target_demands = ordered_peers.into_iter().collect::<HashSet<_>>();
     let mut callable_target_reads = HashSet::default();
     let mut runtime_demand_evaluations = 0;
+    let mut own_input_demands_kept = 0;
     let (mut derived, plans, unresolved_construction_targets) = loop {
-        let derived = derive_up_before_down(world.types(), &mut input, calls_itself, &mut runtime_demand_evaluations);
+        let derived = derive_up_before_down(
+            world.types(),
+            &mut input,
+            calls_itself,
+            &mut runtime_demand_evaluations,
+            &mut own_input_demands_kept,
+        );
         let (plans, requested, unresolved) =
             plan_callable_flows(world, &input, &derived.callable_flows, &derived.demand);
         callable_target_reads.extend(requested);
@@ -395,6 +402,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         executable.activation.function,
         derived_entries_walked,
         input.facts.sources_inspected.get(),
+        own_input_demands_kept,
     );
     let inputs_changed = if blocked {
         world.extend_runtime_demand_inputs(executable.clone(), demand.input_demands.clone())
@@ -473,26 +481,63 @@ impl CalleeAnswers {
 }
 
 /// Derives the executable's answers, its own input demands first. A call to
-/// itself reads the answer this run is deriving, starting from `ignore` and
-/// climbing until it no longer moves; only then is the demand it sends down
-/// computed, from that stable answer.
+/// itself reads what this run has asked of such calls so far: nothing before
+/// the first answer, and after it the join of every answer. The run stops at
+/// the first answer that asks nothing more. What it sends down is what that
+/// last evaluation computed, and the input demands it publishes are what was
+/// asked, so a caller hands over exactly what the body was derived against.
+///
+/// What was asked is kept, not replaced by the newest answer, because an
+/// answer need not contain the one before it. A reading of more lanes than
+/// [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`] is answered `Whole`, so
+/// asking a call to itself for more can be answered with less, and two
+/// answers can then follow each other without end. What was asked only
+/// climbs, and demands held within the budget have no endless climb.
+/// `own_input_demands_kept` counts the answers that left out something
+/// already asked.
+///
+/// What was asked lives in `input` and so spans the whole run. When the
+/// run's inputs grow -- a callee's answer is loaded, a construction target is
+/// resolved -- and the derivation is entered again, it starts from what was
+/// asked under the earlier inputs.
 fn derive_up_before_down(
     types: &Types,
     input: &mut RuntimeDemandFormulaInput<'_>,
     calls_itself: bool,
     evaluations: &mut u64,
+    own_input_demands_kept: &mut u64,
 ) -> DerivedExecutableDemand {
     loop {
         *evaluations += 1;
-        let derived = derive_executable_runtime_demand(types, input);
-        if !calls_itself || input.current.target_inputs.get(input.member) == Some(&derived.demand.input_demands) {
+        let mut derived = derive_executable_runtime_demand(types, input);
+        if !calls_itself {
             return derived;
         }
-        input
-            .current
-            .target_inputs
-            .insert(input.member.clone(), derived.demand.input_demands.clone());
+        let answered = &mut derived.demand.input_demands;
+        let first_answer = !input.current.target_inputs.contains_key(input.member);
+        let asked = input.current.target_inputs.entry(input.member.clone()).or_default();
+        let settled = !ask_more(asked, answered) && !first_answer;
+        if asked != answered {
+            *own_input_demands_kept += 1;
+            if settled {
+                answered.clone_from(asked);
+            }
+        }
+        if settled {
+            return derived;
+        }
     }
+}
+
+/// Joins one answer into what has been asked, and says whether that asks
+/// more than before.
+fn ask_more(asked: &mut Vec<RuntimeDemand>, answered: &[RuntimeDemand]) -> bool {
+    asked.resize_with(asked.len().max(answered.len()), RuntimeDemand::ignore);
+    let mut asks_more = false;
+    for (asked, answered) in asked.iter_mut().zip(answered) {
+        asks_more |= asked.widen_by(answered);
+    }
+    asks_more
 }
 
 /// What the demand sent to each callee stands on. How much of a callee's
@@ -1148,10 +1193,23 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// body contains rather than with the number of paths that reach them.
 /// `sources_inspected` counts the steps and tails examined to find where a
 /// value comes from or whether it is called: one per value asked.
-fn emit_runtime_demand_walk(tel: &impl Telemetry, function: FunctionId, entries_walked: u64, sources_inspected: u64) {
+/// `own_input_demands_kept` counts the evaluations whose answer for the
+/// executable's own inputs left out something the run had already asked of
+/// its calls to itself.
+fn emit_runtime_demand_walk(
+    tel: &impl Telemetry,
+    function: FunctionId,
+    entries_walked: u64,
+    sources_inspected: u64,
+    own_input_demands_kept: u64,
+) {
     tel.dispatch(
         &["fz", "compiler2", "runtime_demand", "walk"],
-        &crate::measurements! { entries_walked: entries_walked, sources_inspected: sources_inspected },
+        &crate::measurements! {
+            entries_walked: entries_walked,
+            sources_inspected: sources_inspected,
+            own_input_demands_kept: own_input_demands_kept,
+        },
         &crate::metadata! { function_id: u64::from(function.as_u32()) },
     );
 }

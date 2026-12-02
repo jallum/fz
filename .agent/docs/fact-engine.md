@@ -1157,7 +1157,24 @@ same question of its callees' `InputDemand` (see type-specialization.md). An una
   follow (*Waiting extends, concluding replaces*). A re-derivation that waits
   never takes back what its readers already have.
 - A call to itself is answered within the run (`derive_up_before_down`), so it
-  is not a read.
+  is not a read. The call reads what the run has asked of such calls so far:
+  nothing before the first evaluation's answer, then the join of every answer.
+  The run stops at the first answer that asks nothing more, publishes what was
+  asked as its input demands, and sends down what that last evaluation
+  computed, so a caller hands over what the body was derived against. What was
+  asked is kept, not replaced by the newest answer, because an answer need not
+  contain the one before it: a reading of more than `TUPLE_LANE_BUDGET` lanes is
+  answered `Whole` (see pipeline.md), so asking for more can be answered with
+  less. In `eval({:add, a, b}), do: eval(a) + eval(b)`, asked for three fields
+  the body reads each operand's three fields too, and asked that, the two
+  operands together pass the budget and the answer is three fields again. What
+  was asked only climbs, and no climb of demands held within the budget is
+  endless. It spans the whole run: when the run's inputs grow (a callee's
+  answer is loaded, a construction target is resolved) and the derivation is
+  entered again, it starts from what was asked under the earlier inputs. It
+  starts empty in every run, since a run never reads its own executable's
+  standing answer (`CalleeAnswers::read`). `fz.compiler2.runtime_demand.walk`
+  counts the answers that left something out (`own_input_demands_kept`).
 
 On the chain `main -> f -> g -> h` that is two runs per caller and one for the
 leaf, with no shift wake, and every demand fact settles as it is published

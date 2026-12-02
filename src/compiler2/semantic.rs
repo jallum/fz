@@ -654,7 +654,7 @@ impl RuntimeDemand {
 
     /// [`Self::join_assign`], answering whether this demand became a different
     /// one.
-    fn widen_by(&mut self, other: &Self) -> bool {
+    pub(crate) fn widen_by(&mut self, other: &Self) -> bool {
         let joined = self.join(other);
         let changed = joined != *self;
         if changed {
