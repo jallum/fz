@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T03:09:40Z",
+  "description": "Each ticket updates the docs it touches. This one writes the whole picture once everything else works.\n- guides/projects.html (new): what a project is to fz, `fz2 mix compile|run|test`, the mix.exs keys fz honours and what it does with the others, and what is not supported yet (deps, config, OTP applications, _build cache), each stated as fact.\n- guides/modules.html: modules across files.\n- .agent/docs/modules.md and .agent/docs/pipeline.md: the source set and whole-set demand.\n- .agent/docs.md: index entries.\n\nDone when: every claim is grounded in the code, with no stale `test(:name)` text.",
+  "id": "fz-8bz.20",
+  "labels": [],
+  "parent": "fz-8bz",
+  "priority": 2,
+  "status": "open",
+  "title": "Guides and agent docs describe projects",
+  "type": "task",
+  "updated_at": "2026-12-02T03:09:40Z"
+}
