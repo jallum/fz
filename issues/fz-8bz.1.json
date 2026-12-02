@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
-    "fz-8bz.14"
+    "fz-8bz.14",
+    "fz-8bz.15"
   ],
   "created": "2026-12-02T03:09:32Z",
   "description": "Evidence (develop c18d0dbf): the compiler takes many sources, but the CLI and the fixture matrix take one.\n- Compiler2::submit_code accepts any number of codes, and modules are identities on reference (Placeholder until defined; .agent/docs/modules.md). drive_test.rs covers two codes: the duplicate global function test (~3502) and fixtures 00575/00576 (~26526).\n- The CLI reads exactly one path: parse_source_options (src/compiler2/cli.rs:704) and parse_build_options (:739) stop at the first path, and submit_root_from_path (:846) submits that one file and the entry root.\n- The fixture matrix runs one file per fixture (.agent/docs/fixtures.md).\n\nDecision before starting (user): how several files reach the CLI. Options:\n(a) a list of paths, with program arguments after `--`. This changes today's contract that `--` is an ordinary argument and that every token after the path is the program's.\n(b) a directory, with every source under it compiled as one program.\n(c) only through `fz2 mix` (fz-8bz.16). The fixture matrix then needs a project-shaped fixture before this epic has any end-to-end multi-file signal.\n\nDone when: an oracle fixture of two or more files, whose modules call each other in both directions, matches Elixir on interp, run and build. Two files that define the same module are an error that names both files, worded as Elixir 1.19.5 words it (measure that). Every diagnostic names the file it came from. guides/modules.html and .agent/docs/fixtures.md describe multi-file programs.",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A program is several source files, compiled as one",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:40Z"
+  "updated_at": "2026-12-02T03:09:46Z"
 }

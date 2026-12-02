@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-8bz.1"
+  ],
   "blocks": [],
   "created": "2026-12-02T03:09:38Z",
   "description": "Why: `mix compile` compiles and checks every function in the project, including functions nothing calls yet. fz compiles only what a root demands (.agent/docs/pipeline.md, \"Identity first, work on demand\"). A project with no entry point therefore compiles nothing, and an error in an uncalled function is never seen.\n\nDecision before starting (user): what compiling a function nothing calls means. Each activation is specialized by its input types (.agent/docs/type-specialization.md), so which activation is checked: the @spec domain where there is one, and term() otherwise? Measure what that costs on a real module (for example lib/enum.fz) and present the numbers with the options.\n\nDone when: a root, or a set of roots, demands every def in a source set, and an error inside an uncalled function is reported (oracle fixture with an expected stderr). pipeline.md documents the new demand.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A compile can demand every function a source set defines",
   "type": "feature",
-  "updated_at": "2026-12-02T03:09:38Z"
+  "updated_at": "2026-12-02T03:09:46Z"
 }
