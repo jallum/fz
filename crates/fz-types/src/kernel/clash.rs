@@ -34,7 +34,10 @@
 //! enters only the other members of a node. Growth is judged on those members
 //! too, and a recursive member does not absorb a neighbour: tuple
 //! slots gather the members of every rectangle, so a finite tree lying within
-//! a recursive tree from another rectangle has still grown in its own.
+//! a recursive tree from another rectangle has still grown in its own. A plan
+//! below a slot records the children the walk entered. Applying it only there
+//! preserves the same slot in alternatives whose children stayed put. Summary
+//! lists share the element and terminator slots across their alternatives.
 
 use std::rc::Rc;
 
@@ -198,7 +201,12 @@ enum Cut {
     /// The slot holds a recursive cluster that a live member has outgrown: the
     /// slot becomes an equation of its own, taking every member's body in.
     Reopen(Rc<[Ty]>),
-    Below(Rc<Plan>),
+    Below(Rc<Descent>),
+}
+
+struct Descent {
+    children: Vec<Ty>,
+    plan: Plan,
 }
 
 /// Paths to fold, keyed by (head, slot). Empty means no clash.
@@ -223,7 +231,7 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn descend(&mut self, olds: &[Ty], news: &[Ty], po: &Pf, pn: &Pf) -> Rc<Plan> {
+    fn descend(&mut self, olds: &[Ty], news: &[Ty], po: &Pf, pn: &Pf) -> Plan {
         let members: Vec<Ty> = olds.iter().chain(news).copied().collect();
         self.frames.push(Frame {
             members,
@@ -241,7 +249,7 @@ impl Walk<'_> {
             }
         }
         self.frames.pop();
-        Rc::new(plan)
+        plan
     }
 
     fn slot(&mut self, os: &[Ty], ns: &[Ty]) -> Option<Cut> {
@@ -328,9 +336,10 @@ impl Walk<'_> {
                 .filter(|ty| !types.is_recursive_member(ty))
                 .collect()
         };
-        let (po, pn) = (Pf::of(types, &walked(olds)), Pf::of(types, &walked(live)));
-        let sub = self.descend(olds, live, &po, &pn);
-        (!sub.cuts.is_empty()).then_some(Cut::Below(sub))
+        let children = walked(live);
+        let (po, pn) = (Pf::of(types, &walked(olds)), Pf::of(types, &children));
+        let plan = self.descend(olds, live, &po, &pn);
+        (!plan.cuts.is_empty()).then(|| Cut::Below(Rc::new(Descent { children, plan })))
     }
 }
 
@@ -671,7 +680,10 @@ impl Types {
                     }
                     equations.reopen(types, child, members)
                 }
-                Cut::Below(sub) => types.rebuild(child, sub, ancestors, equations),
+                Cut::Below(descent) if heads.contains(&Head::List) || descent.children.contains(&child) => {
+                    types.rebuild(child, &descent.plan, ancestors, equations)
+                }
+                Cut::Below(_) => child,
             }
         };
         for conj in &mut d.tuples {
