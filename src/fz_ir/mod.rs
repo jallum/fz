@@ -1107,8 +1107,9 @@ impl Stmt {
 /// end, never between a resume's reads and its release; a runnable process and
 /// a park record take their continuation out of their own storage when they
 /// resume it; and a try handler captures the outer continuation and is popped
-/// before that continuation resumes. Native code gives the frame back to the
-/// heap at entry when it is the newest object (`release_resumed_frame`).
+/// before that continuation resumes. Native code releases the frame at entry with one
+/// store of its address into the process's region top, which drops it and every
+/// frame made after it (`release_resumed_frame`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cont {
     pub fn_id: FnId,

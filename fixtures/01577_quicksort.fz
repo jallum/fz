@@ -47,11 +47,10 @@
 # - `struct_allocs = 0`
 # - `struct_bytes = 0`
 # - `closure_allocs = 0` and `closure_bytes = 0`
-# - `continuation_allocs = 39` and `continuation_bytes = 2240` on the native
+# - `continuation_allocs = 39` and `continuation_bytes = 1792` on the native
 #   paths, 0 on the interpreter: every pending call to a function that needs
-#   a frame of its own builds a heap frame that
-#   is counted when allocated; a frame that resumes as the newest object is
-#   given back, any other stays until the next collection
+#   a frame of its own pushes a frame onto the process's continuation region,
+#   counted when pushed; the resume releases it
 # - `map_allocs = 0`
 # - `map_bytes = 0`
 # - `heap_bytes = 176`
