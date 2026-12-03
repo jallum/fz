@@ -369,3 +369,29 @@ fn a_multi_element_paren_without_an_arrow_is_an_error() {
 fn trailing_tokens_are_rejected() {
     assert!(parse_type_expr(&lex("integer integer")).is_err());
 }
+
+/// `__MODULE__` is written where a struct record names its module; the
+/// parser keeps it as the first segment, as it keeps any name, and
+/// resolution says which module it is.
+#[test]
+fn a_struct_record_may_name_its_module_as_the_enclosing_module() {
+    assert_eq!(
+        parse("%__MODULE__{items: [integer]}"),
+        TypeExpr::StructRecord {
+            module: vec!["__MODULE__".to_string()],
+            span: Span::DUMMY,
+            fields: vec![(
+                "items".to_string(),
+                TypeExpr::List(Box::new(name(&["integer"], vec![])))
+            )],
+        }
+    );
+    assert_eq!(
+        parse("%__MODULE__.Inner{}"),
+        TypeExpr::StructRecord {
+            module: vec!["__MODULE__".to_string(), "Inner".to_string()],
+            span: Span::DUMMY,
+            fields: vec![],
+        }
+    );
+}

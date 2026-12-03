@@ -213,3 +213,32 @@ fn an_env_lists_aliases_in_the_order_written_and_leaves_out_a_modules_own_name()
         "a name bound again keeps its first place and takes its latest module"
     );
 }
+
+/// `__MODULE__` is how a scope names its own module; Elixir's env lists no
+/// alias for it.
+#[test]
+fn an_env_lists_no_alias_for_the_enclosing_modules_own_binding() {
+    let mut world = World::new();
+    let app = module(&mut world, "App.Tools");
+    let prelude = world.prelude_head();
+    let code = world.submit_code(Some("tools.fz".to_string()), String::new());
+    world.index_module_body(
+        app,
+        code,
+        ModuleId::GLOBAL,
+        crate::compiler2::QuotedSourceRoot::empty(),
+        Span::DUMMY,
+        crate::compiler2::quoted_surface::ScopeSurface {
+            attrs: Vec::new(),
+            forms: Vec::new(),
+            ungrouped: Vec::new(),
+        },
+    );
+    world.scope_module(app, prelude);
+    let (_, scope) = world.module_scope(app).expect("the module is scoped");
+
+    assert_eq!(
+        env_field(&world, scope, ExpansionContext::Expression, &no_site(), "aliases"),
+        "[]"
+    );
+}

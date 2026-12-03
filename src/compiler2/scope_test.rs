@@ -101,7 +101,22 @@ fn compiler2_module_scope_returns_a_scope_snapshot_not_just_a_namespace() {
 
     let (_source, scope) = world.module_scope(module).expect("scoped module snapshot");
     assert_eq!(scope.module_id(), module);
-    assert_eq!(scope.namespace(), namespace);
+    assert_eq!(
+        world.resolve_module_name(
+            scope.namespace(),
+            &crate::modules::identity::ModuleName::parse_dotted("Parent").unwrap()
+        ),
+        parent,
+        "the body sees what the enclosing namespace binds"
+    );
+    assert_eq!(
+        world.resolve_module_name(
+            scope.namespace(),
+            &crate::modules::identity::ModuleName::parse_dotted("__MODULE__").unwrap()
+        ),
+        module,
+        "and `__MODULE__` names the module itself"
+    );
     assert_eq!(scope.function_id(), None);
 }
 

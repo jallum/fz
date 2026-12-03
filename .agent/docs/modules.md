@@ -131,7 +131,19 @@ the prefix of a dotted type (`Geo.Pt.t`). The rule is Elixir's:
   that way. `Enum.count(x)` needs no alias, and a root `defmodule Geo.Pt` is
   reached by `Geo.Pt.f()` though nothing binds `Geo`.
 
-The module a name is written inside adds nothing: inside `defmodule Geo.Pt`,
+`__MODULE__` is the one exception to "adds nothing", and it is a binding like
+any other: `World::scope_module` scopes a module (a `defmodule`, a
+`defprotocol` or the module a `defimpl` defines) with `__MODULE__` bound to
+itself (`namespace::ENCLOSING_MODULE`). A written module name that starts
+with it, `%__MODULE__{}` or `__MODULE__.Inner.t()` in a type, therefore walks
+the same first-segment rule, with no case of its own in type resolution. The
+type parser reads `__MODULE__` as a first segment where a struct record
+names its module. Inside a `defimpl` the enclosing module is the impl module
+`Protocol.Target`, as in Elixir. `__ENV__.aliases` does not list the binding.
+Outside any module nothing binds it, so the name is the unknown root module
+`__MODULE__`.
+
+The module a name is written inside adds nothing else: inside `defmodule Geo.Pt`,
 `Pt` alone is the root module `Pt`, as in Elixir. A qualifier is therefore
 always a module, defined or not. One nothing defines is reported when the wait
 on its definition goes unanswered (`resolve/unknown-module`), not at

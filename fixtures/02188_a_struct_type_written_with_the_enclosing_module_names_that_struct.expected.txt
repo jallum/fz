@@ -1,0 +1,2 @@
+%Bag{items: [1, 2, 3]}
+%Bag.Cursor{at: 0}

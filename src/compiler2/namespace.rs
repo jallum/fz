@@ -18,6 +18,11 @@ impl BindingId {
 
 pub type Namespace = BindingId;
 
+/// The name a module's scope binds to the module itself, so `__MODULE__` in
+/// a written module name (`%__MODULE__{}`, `__MODULE__.Inner.t()`) resolves as
+/// any other first segment does.
+pub const ENCLOSING_MODULE: &str = "__MODULE__";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum NamespaceSymbol {
     Module(ModuleId),

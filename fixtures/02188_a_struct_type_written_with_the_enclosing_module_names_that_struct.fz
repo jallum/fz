@@ -1,0 +1,37 @@
+#---
+# purpose: "%__MODULE__{} in a type names the struct of the module it is written in, in @type, @spec and a nested module, and the program runs"
+# oracle: self
+# oracle.stamp: a5db706cd5570b93
+#---
+defmodule Bag do
+  defstruct items: []
+
+  @type t :: %__MODULE__{items: [integer]}
+
+  defmodule Cursor do
+    defstruct at: 0
+    @type t :: %__MODULE__{at: integer}
+
+    @spec start() :: t()
+    def start(), do: %__MODULE__{}
+  end
+
+  @spec new([integer]) :: __MODULE__.t()
+  def new(items), do: %__MODULE__{items: items}
+
+  @spec cursor() :: __MODULE__.Cursor.t()
+  def cursor(), do: Cursor.start()
+
+  @spec push(%__MODULE__{items: [integer]}, integer) :: %__MODULE__{items: [integer]}
+  def push(%__MODULE__{items: items}, item), do: %__MODULE__{items: [item | items]}
+end
+
+defmodule Main do
+  def main() do
+    bag = Bag.push(Bag.new([2, 3]), 1)
+    IO.inspect(bag)
+    IO.inspect(Bag.cursor())
+  end
+end
+
+Main.main()

@@ -18,6 +18,7 @@
 //! `parse_type_def_body` is consumed by scoping (fz-rh2.12.1); the reference
 //! walk (fz-rh2.12.12) and resolver (fz-rh2.12.3) consume the rest.
 
+use super::namespace::ENCLOSING_MODULE;
 use crate::parser::lexer::{Tok, Token};
 use crate::source::Span;
 
@@ -480,6 +481,10 @@ impl<'a> TypeExprParser<'a> {
     fn parse_module_path(&mut self) -> Result<Vec<String>, TypeExprError> {
         let mut segments = match self.peek() {
             Tok::Upper(name) => {
+                self.bump();
+                vec![name.clone()]
+            }
+            Tok::Ident(name) if name == ENCLOSING_MODULE => {
                 self.bump();
                 vec![name.clone()]
             }
