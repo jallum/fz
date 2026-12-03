@@ -7,9 +7,15 @@
   "id": "fz-sc8.390",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "From: Callables. #1350 (fz-mue.132, ecb0383c8) does not change w3. Measured with its debug fz2: interp -\u003e error[spec/violation] at w3.fz:10:12 (call to ap/2 violates its @spec for ((int, int -\u003e int) closure, int)), exit 1; run and build -\u003e error[artifact/incomplete-semantic-plan] 'native attempted to materialize direct-only callable CallableId(1)', exit 1, no spec/violation printed. Elixir 1.19.4: BadArityError at run time. So the three paths disagree on a compile-time verdict: interp reports the proven spec violation, native stops on an internal error first. Same internal error as the closure-literal case (f = fn a -\u003e a end; f.(1, 2)) seen during .132. Not folded into .132; investigating the native side separately.",
+      "timestamp": "2026-12-03T23:11:05Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A two-argument function passed where a spec wants one argument is refused the same way on run as on interp",
   "type": "bug",
-  "updated_at": "2026-12-03T23:10:45Z"
+  "updated_at": "2026-12-03T23:11:05Z"
 }
