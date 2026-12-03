@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T22:17:58Z",
+  "description": "From Bugs and Cleanup (2026-12-03). tools/floor/targets and bench/maps/floor hard-code their own kind-at-56 layout instead of deriving it from the runtime, so they drift whenever the runtime layout changes; it happened in #1201 and in fz-9x7.88.3. Duplicate search (bw list --all, 'floor'): no match (fz-afu.23, fz-rs7.7, fz-9e2.32 are different). Done when: the floor harnesses take the kind position and mask from the one runtime definition (no literal copy), and a layout change in the runtime moves them with no edit; shown by changing the position in a probe and running the harnesses. Land after fz-9x7.88.3 (#1349) and .4 (#1347) so the layout is settled.",
+  "id": "fz-9x7.88.6",
+  "labels": [],
+  "parent": "fz-9x7.88",
+  "priority": 3,
+  "status": "open",
+  "title": "The floor harnesses read the runtime's kind-bit layout instead of hard-coding their own",
+  "type": "bug",
+  "updated_at": "2026-12-03T22:17:58Z"
+}
