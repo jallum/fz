@@ -157,7 +157,10 @@ answer "none", read from the module so an edit that adds the type re-runs the
 job. Expansion uses it for the module of a remote call: a module submitted
 again is indexed again and is not defined until it is defined once more, while
 its earlier `ModuleDefined` is still published, so the expansion reads that
-fact and runs again when the module's new definition moves it.
+fact and runs again when the module's new definition moves it. The new
+definition comes because `DefineModule` reads its module's `ModuleIndexed`:
+indexing the module again moves that fact, which wakes `DefineModule` to
+define the module from the new text.
 
 A job must record `reads` unconditionally for every fact its conclusion
 consulted, including a fact that was absent at read time. A read gated on
@@ -953,6 +956,12 @@ demands its output, exactly as before gates existed.
 file's `CodeScoped` for a top-level module, its parent's `ModuleDefined` for a
 nested one. A module nothing has indexed yet has no gate; its first run asks
 for its source (registering a runtime module's file) and waits for the index.
+A run that defines the module reads `ModuleIndexed`, the index its definition
+stands on, so a later index of the module defines it again. A module written in
+a file's text is indexed by that file's `IndexCode` alone; `ScopeCode` indexes
+only the modules a macro's expansion makes. A module defined by reading an
+index that a still-waiting `ScopeCode` also claimed would wait on that scope,
+and the scope waits on the module's definition.
 
 `AnalyzeActivation`'s gate is its function's `FunctionDefined`, its
 `EntryDispatch`, and -- for a non-extern, the only kind that gets one -- its

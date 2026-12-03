@@ -1000,17 +1000,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     fn apply_compiler_service(
         &mut self,
         service: &CompilerServiceForm,
-        origin: ClauseOrigin,
+        context: &FragmentPublicationContext,
     ) -> Result<Option<JobEffects>, FatalError> {
         match service.service {
-            CompilerService::Define => self.apply_compiler_define(service, origin),
+            CompilerService::Define => self.apply_compiler_define(service, context),
         }
     }
 
     fn apply_compiler_define(
         &mut self,
         service: &CompilerServiceForm,
-        origin: ClauseOrigin,
+        outer: &FragmentPublicationContext,
     ) -> Result<Option<JobEffects>, FatalError> {
         let source_map = self.world.source_map();
         let surface = read_compiler_fragment_root(
@@ -1049,7 +1049,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 ),
             ));
         }
-        let context = FragmentPublicationContext::compiler_define(self.current_module, origin);
+        let context = FragmentPublicationContext {
+            discovery: outer.discovery,
+            ..FragmentPublicationContext::compiler_define(self.current_module, outer.origin)
+        };
         self.apply_surface_fragment(&surface, &context)
     }
 
@@ -1139,9 +1142,19 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         } else {
             ClauseOrigin::Written
         };
+        let indexed = matches!(
+            reserved_source_definition(&macro_call.source, &source_map.borrow())
+                .map_err(|error| emit_surface_read_error(self.telemetry, "item macro call read failed", &error))?,
+            Some(ReservedSourceDefinition::Module { .. } | ReservedSourceDefinition::Protocol { .. })
+        );
         let context = FragmentPublicationContext {
             functions_are_new,
             origin,
+            discovery: if indexed {
+                FragmentDiscovery::AlreadyIndexed
+            } else {
+                FragmentDiscovery::DiscoverNestedModules
+            },
             ..FragmentPublicationContext::expanded_fragment(self.current_module)
         };
         self.apply_surface_fragment(&surface, &context)
@@ -1241,7 +1254,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     ) -> Result<Option<JobEffects>, FatalError> {
         match form {
             ScopeForm::Alias(_) | ScopeForm::Import(_) | ScopeForm::Require(_) => self.apply_directive(form),
-            ScopeForm::CompilerService(service) => self.apply_compiler_service(service, context.origin),
+            ScopeForm::CompilerService(service) => self.apply_compiler_service(service, context),
             ScopeForm::Overridable(overridable) => {
                 self.mark_overridable(overridable)?;
                 Ok(None)

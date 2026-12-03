@@ -4272,3 +4272,72 @@ fn an_edit_and_its_revert_each_move_the_facts_they_change() {
         );
     }
 }
+
+fn helpers_module(seven: &str, twice: &str) -> CodeSubmission {
+    CodeSubmission {
+        name: Some("helpers.fz".into()),
+        text: format!("defmodule Helpers do\n  def seven(), do: {seven}\n  def twice(x), do: {twice}\nend\n"),
+    }
+}
+
+fn helpers_caller() -> CodeSubmission {
+    CodeSubmission {
+        name: Some("caller.fz".into()),
+        text: "def main(), do: Helpers.twice(Helpers.seven())\n".into(),
+    }
+}
+
+/// What a compiler answers for `main` and the backend program it compiled it
+/// to, written without the compiler's own ids so two compilers compare.
+fn answer_and_program(
+    compiler: &mut Compiler2<ConfiguredTelemetry>,
+    root: RootId,
+) -> (Result<i64, RunFailure>, String) {
+    let answer = compiler.run_root_interp(root);
+    let program = compiler.retained_backend_program(root);
+    (
+        answer,
+        super::super::canon::canon_backend_program(compiler.world(), &program),
+    )
+}
+
+#[test]
+fn a_kept_compiler_that_has_run_sees_an_edit_to_a_modules_function() {
+    // Submitting the module's file again indexes the module again. Its
+    // definition read that index, so it is defined again from the new text,
+    // and the kept compiler ends where a fresh one starts.
+    for (seven, twice, expected) in [("8", "x + x", 16), ("7", "x * 3", 21)] {
+        let mut kept = Compiler2::new(ConfiguredTelemetry::new());
+        let kept_root = main_root(&mut kept);
+        kept.submit_code(helpers_module("7", "x + x"));
+        kept.submit_code(helpers_caller());
+        assert_eq!(kept.run_root_interp(kept_root), Ok(14));
+        kept.submit_code(helpers_module(seven, twice));
+
+        let mut fresh = Compiler2::new(ConfiguredTelemetry::new());
+        let fresh_root = main_root(&mut fresh);
+        fresh.submit_code(helpers_module(seven, twice));
+        fresh.submit_code(helpers_caller());
+
+        let edit = format!("seven() = {seven}, twice(x) = {twice}");
+        let (kept_answer, kept_program) = answer_and_program(&mut kept, kept_root);
+        let (fresh_answer, fresh_program) = answer_and_program(&mut fresh, fresh_root);
+        assert_eq!(fresh_answer, Ok(expected), "{edit}: fresh");
+        assert_eq!(kept_answer, fresh_answer, "{edit}: kept answer");
+        assert_eq!(kept_program, fresh_program, "{edit}: kept backend program");
+    }
+}
+
+#[test]
+fn a_kept_compiler_sees_a_modules_edit_reverted() {
+    // Text seen before is the source entry it was, so the reverted module's
+    // definition is written where the first one was. It still replaces the
+    // edit, because it was submitted after it.
+    let mut kept = Compiler2::new(ConfiguredTelemetry::new());
+    let root = main_root(&mut kept);
+    kept.submit_code(helpers_caller());
+    for (seven, expected) in [("7", 14), ("8", 16), ("7", 14)] {
+        kept.submit_code(helpers_module(seven, "x + x"));
+        assert_eq!(kept.run_root_interp(root), Ok(expected), "seven() returns {seven}");
+    }
+}

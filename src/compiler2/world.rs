@@ -1565,7 +1565,7 @@ impl World {
         span: Span,
         surface: super::quoted_surface::ScopeSurface,
     ) -> bool {
-        if !self.keeps_definition(id, span) {
+        if !self.keeps_definition(id, owner, span) {
             return false;
         }
         self.source_declarations.note_module(owner, id);
@@ -1581,7 +1581,7 @@ impl World {
         span: Span,
         surface: super::quoted_surface::ScopeSurface,
     ) -> bool {
-        if !self.keeps_definition(id, span) {
+        if !self.keeps_definition(id, owner, span) {
             return false;
         }
         self.source_declarations.note_module(owner, id);
@@ -1597,7 +1597,7 @@ impl World {
         span: Span,
         impl_source: super::identity::ProtocolImplSource,
     ) -> bool {
-        if !self.keeps_definition(id, span) {
+        if !self.keeps_definition(id, owner, span) {
             return false;
         }
         self.source_declarations.note_module(owner, id);
@@ -1609,8 +1609,13 @@ impl World {
     /// A module name is its atom, so a second definition of it replaces the
     /// first, as Elixir's does: the later one in source order is kept, and
     /// the compile warns where it is written.
-    fn keeps_definition(&mut self, id: ModuleId, span: Span) -> bool {
-        let Some(kept) = self.modules.get(id).source().map(|source| source.span) else {
+    /// Whether a definition of `id` written at `span` in `owner` replaces the
+    /// one already indexed. The later definition is kept: the one submitted
+    /// later, and within one submission the one written further down. Text
+    /// submitted before is the source entry it was, so a span alone does not
+    /// say which definition is later; the owner, one per submission, does.
+    fn keeps_definition(&mut self, id: ModuleId, owner: SourceOwner, span: Span) -> bool {
+        let Some((kept_owner, kept)) = self.modules.get(id).source().map(|source| (source.owner, source.span)) else {
             return true;
         };
         if kept == span || kept.is_dummy() || span.is_dummy() {
@@ -1621,7 +1626,7 @@ impl World {
             kept.max(span),
             &name,
         ));
-        span > kept
+        (owner, span) > (kept_owner, kept)
     }
 
     pub fn scope_module(&mut self, id: ModuleId, base_namespace: Namespace) {

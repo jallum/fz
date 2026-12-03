@@ -197,7 +197,9 @@ pub(super) fn define_module_gates(world: &World, module_id: ModuleId) -> Option<
 /// job's start gate (`define_module_gates`) once the module is indexed. A
 /// module with no source yet waits on whatever fact would bring one. When
 /// ready, it scopes the module body and publishes `ModuleDefined` and
-/// `ModuleInterface`.
+/// `ModuleInterface`. The definition stands on the module's index, so it
+/// reads `ModuleIndexed`: a file submitted again indexes its modules again,
+/// and each is defined again from the new text.
 pub(super) fn define_module(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
@@ -253,7 +255,7 @@ pub(super) fn define_module(
                     changed.push(FactKey::ModuleInterface(module_id));
                 }
                 Ok(JobEffects {
-                    reads: current_uses(reads),
+                    reads: current_uses(reads.into_iter().chain([FactKey::ModuleIndexed(module_id)])),
                     product_reads,
                     derivations,
                     outputs,

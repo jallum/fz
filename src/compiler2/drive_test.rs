@@ -21746,7 +21746,7 @@ fn entry_dispatch_blocks_on_the_exact_struct_or_type_fact_its_heads_name() {
 }
 
 #[test]
-fn compiler2_scope_code_discovers_nested_modules_through_definition_macros() {
+fn compiler2_nested_modules_are_indexed_once_and_defined_on_demand() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -21785,7 +21785,7 @@ fn compiler2_scope_code_discovers_nested_modules_through_definition_macros() {
     );
     assert_resolved(
         compiler.drive(),
-        "second drive should expand root definition macros and discover nested modules from compiler fragments",
+        "second drive should expand the root definition macros",
     );
 
     let scoped_outputs = outputs
@@ -21793,8 +21793,8 @@ fn compiler2_scope_code_discovers_nested_modules_through_definition_macros() {
         .expect("ScopeCode job effects");
     assert_eq!(
         module_indexed_ids(&scoped_outputs).len(),
-        3,
-        "root scope should revisit each nested module fragment after definition-macro expansion",
+        0,
+        "a written module is indexed by its file's index alone: expanding its definition macro in the root scope does not index it again",
     );
 
     assert_eq!(
@@ -21819,7 +21819,7 @@ fn compiler2_scope_code_discovers_nested_modules_through_definition_macros() {
     });
     assert_resolved(
         compiler.drive(),
-        "demanding a nested runtime entry should walk the parent chain and index nested modules from compiler-defined fragments",
+        "demanding a nested runtime entry should walk the parent chain and define each nested module",
     );
 
     let mut defined_modules = modules.defined_names();
@@ -21854,14 +21854,6 @@ fn compiler2_scope_code_discovers_nested_modules_through_definition_macros() {
         "generic capture should not durable-copy synthesized module definition metadata"
     );
 
-    assert_eq!(
-        scoped_outputs
-            .iter()
-            .filter(|(fact, _)| matches!(fact, FactKey::ModuleIndexed(_)))
-            .count(),
-        3,
-        "scope-time discovery should surface one module-indexed fact per nested compiler-defined fragment"
-    );
     assert_eq!(
         scoped_outputs
             .iter()
