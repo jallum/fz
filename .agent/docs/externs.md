@@ -289,7 +289,9 @@ A helper that compiled code reaches only from a cold block can be a cold
 entry.
 
 - In the runtime, `cold_entry!` (`runtime/src/cold_entry.rs`) defines the
-  exported symbol as a short assembly function, one per architecture. It saves
+  exported symbol as a short assembly function, one per architecture; the
+  assembly of each lives in its processor's file under `runtime/src/target`
+  and `target::host_cold_entry` selects the host's. It saves
   every register the C convention lets a function overwrite (aarch64: `x0` to
   `x17` and `v0` to `v31`; x86-64: the nine caller-saved general registers and
   `xmm0` to `xmm15`), calls the Rust function, and restores them. A target

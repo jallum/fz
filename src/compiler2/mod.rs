@@ -57,6 +57,7 @@ mod source_diagnostics;
 mod source_publish;
 mod source_sugar;
 mod structdef;
+pub(crate) mod target;
 mod token_payload;
 pub mod transport;
 #[cfg(test)]

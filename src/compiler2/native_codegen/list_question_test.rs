@@ -1,8 +1,8 @@
 use super::*;
+use crate::compiler2::target::{Host, Target};
 use cranelift_codegen::ir::{Function, Signature, UserFuncName};
 use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::FunctionBuilderContext;
-use fz_runtime::any_value::AnyValueRefPacking;
 
 /// The CLIF of asking `question` of a value of two `i64` words, held as a ref
 /// in the first or as a stored pair.
@@ -64,7 +64,7 @@ fn a_ref_not_proven_a_list_is_a_cons_only_when_its_kind_is_list_too() {
     let clif = asked_of(true, ListQuestion::Cons, ListEvidence::Unproven);
     assert_eq!(ops(&clif, "ushr"), 1, "the kind is read once:\n{clif}");
     assert_eq!(ops(&clif, "icmp ne"), 1, "{clif}");
-    let literal_clear = usize::from(AnyValueRefPacking::current().literal_bit_above_kind());
+    let literal_clear = usize::from(Host::LITERAL_SHIFT > Host::TAG_SHIFT);
     assert_eq!(
         ops(&clif, "band"),
         1 + literal_clear,

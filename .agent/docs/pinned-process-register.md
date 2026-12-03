@@ -31,6 +31,13 @@ chosen here:
 - x64: `r15`
 - aarch64: `x21`
 
+Each processor's `target::Target::PINNED_REGISTER` (`runtime/src/target`) names
+the register its assembly installs the process in. The test in
+`src/compiler2/target/pinned_register_test.rs` JIT-compiles a function that
+returns `get_pinned_reg`, calls it through `target::call1` with a known
+pointer and asserts the pointer comes back, and that the compiled code reads
+the register the target names.
+
 ## Process ABI surface
 
 Codegen depends on a small, explicit offset contract — never on the whole Rust
@@ -102,8 +109,9 @@ take the process as their leading argument; `call1_p` / `call_p` prepend
 `process_arg()` to the BIF's args. (Halt-cont bodies read `get_pinned_reg`
 directly for the same purpose.)
 
-Installing the register is the host's job. The Rust-side wrappers in
-`runtime/src/pinned_abi.rs` — `call1`, `call2` and `call4` — save the host's pinned
+Installing the register is the host's job. The Rust-side wrappers
+`call1` to `call4` (`runtime/src/target`, whose assembly lives in each
+processor's file) save the host's pinned
 register, install the `Process*` the scheduler is dispatching, call the generated
 entry, then restore the host's register before returning to Rust:
 
@@ -127,7 +135,7 @@ survives ordinary runtime-helper calls made from within generated code.
 ## Entry coverage
 
 The scheduler reaches generated fz code through exactly two C→Tail-CC shims,
-each entered through a `pinned_abi` wrapper so the register is set before
+each entered through a `target::call*` wrapper so the register is set before
 control transfers. The host holds their addresses in `extern "C"` fn pointers,
 so both are built with `Module::make_signature` — the convention the target
 names for C:
@@ -150,12 +158,12 @@ IR function (`NativeEntryAbi::Matcher`) compiled with the
 `Module::make_signature` convention (`receive_matcher_signature`) that returns
 to its caller, and it reads its process from the pinned register. `ParkRecord::try_match`
 (`runtime/src/park.rs`) is its one call site and the one user of
-`pinned_abi::call4`. The process installed is the one running the match: the
+`target::call4`. The process installed is the one running the match: the
 sender inside `fz_send`, the receiver in its own mailbox scan.
 
 A clause's projector is the fourth, and is the same kind of thing: an IR
 function (`NativeEntryAbi::Projector`, `receive_projector_signature`) that
-`ParkRecord::outcome_closure` enters through `pinned_abi::call2` under the
+`ParkRecord::outcome_closure` enters through `target::call2` under the
 receiver, whose heap holds the roots it reads.
 
 ## Back-edge spending

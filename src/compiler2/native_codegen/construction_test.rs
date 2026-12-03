@@ -16,8 +16,8 @@ use fz_runtime::bits::Bin;
 use fz_runtime::construction::{self, FzBsField};
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SchemaRegistry};
-use fz_runtime::pinned_abi;
 use fz_runtime::process::Process;
+use fz_runtime::target;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -401,7 +401,7 @@ fn the_inline_construction_makes_what_the_runtime_builder_makes() {
             });
             let inline = run(tip, case, |process, fields| {
                 let values: Vec<u64> = fields.iter().map(|f| f.value).collect();
-                unsafe { pinned_abi::call1(compiled.code, process, values.as_ptr() as u64) as u64 }
+                unsafe { target::call1(compiled.code, process, values.as_ptr() as u64) as u64 }
             });
             assert_eq!(
                 inline, expected,

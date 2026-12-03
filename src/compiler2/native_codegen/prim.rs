@@ -21,6 +21,7 @@ use super::runtime_test::{
 use super::struct_field::{self, FieldAt, FieldCount, KindsAt};
 use super::*;
 use crate::ast::BitType;
+use crate::compiler2::target::{CodeTarget, Host};
 use crate::fast_hash::HashMap;
 use crate::fz_ir::{
     BinOp, BitFieldIr, BitMatchField, BitSizeIr, BlockId, Const, ExternArg, ExternDecl, ExternId, ExternMarshalSite,
@@ -54,7 +55,7 @@ use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
 use fz_runtime::reuse_site::ReuseKind;
 use std::mem::{align_of, offset_of, size_of};
-use target_lexicon::{Architecture, OperatingSystem, Triple};
+use target_lexicon::Triple;
 
 /// A value arriving as a stored word and its kind, answered in the lane its
 /// destination's type travels in. A map read and a declared extern returning
@@ -2714,35 +2715,7 @@ pub(super) fn c_pair_return_types(triple: &Triple, fields: [ExternTy; 2]) -> Res
             "{field:?} is not a scalar C pair field; a pair field is integer, float, or boolean"
         )));
     }
-    let natural = |field: ExternTy| field.lane().unwrap_or(types::I64);
-    match triple.architecture {
-        Architecture::X86_64 | Architecture::X86_64h
-            if matches!(
-                triple.operating_system,
-                OperatingSystem::Linux | OperatingSystem::Darwin(_)
-            ) =>
-        {
-            Ok(fields.map(natural))
-        }
-        Architecture::Aarch64(_)
-            if matches!(
-                triple.operating_system,
-                OperatingSystem::Linux | OperatingSystem::Darwin(_)
-            ) =>
-        {
-            if fields == [ExternTy::F64, ExternTy::F64] {
-                Ok([types::F64, types::F64])
-            } else {
-                Ok([types::I64, types::I64])
-            }
-        }
-        Architecture::X86_64 | Architecture::X86_64h | Architecture::Aarch64(_) => Err(CodegenError::new(format!(
-            "C scalar-pair returns are unsupported on target {triple}; only Linux and Darwin x86_64 SysV or AArch64 are verified"
-        ))),
-        ref architecture => Err(CodegenError::new(format!(
-            "C scalar-pair returns are unsupported on target architecture {architecture}"
-        ))),
-    }
+    Host::c_pair_return_types(triple, fields)
 }
 
 fn decode_pair_result<M: cranelift_module::Module>(

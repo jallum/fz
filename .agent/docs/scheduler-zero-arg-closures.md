@@ -364,7 +364,7 @@ an integer's word and `ValueKind::INT` to
 `Process::dtors_dispatched`. A destructor runs to completion under a fresh
 reduction budget; one that yielded would overwrite the process's own
 continuation and is a fault. The JIT enters `fz_drain_dtor_entry` through
-`pinned_abi::call3`, the AOT scheduler does the same through the address
+`target::call3`, the AOT scheduler does the same through the address
 `fz_aot_set_drain_dtor_entry` registered, and the interpreter interprets the
 closure. It returns the `Disposition` (`Requeue`, `Parked`, `Exited`) the driver acts on,
 and reports what it did through `Scheduler::observe`: the `Collection` it

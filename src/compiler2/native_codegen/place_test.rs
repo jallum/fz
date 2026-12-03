@@ -4,15 +4,16 @@
 //! and run on a process whose node holds the module's sites.
 
 use super::*;
+use crate::compiler2::target::{Aarch64, X86_64};
 use crate::ir_codegen::backend::{Backend, JitBackend};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{DataId, FuncId, Linkage, Module, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::{AllocStat, HeapAllocStats, INLINE_ALLOC_LAYOUT, SchemaRegistry};
-use fz_runtime::pinned_abi;
 use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
 use fz_runtime::site_table::{Site, SiteTable as RuntimeSiteTable};
+use fz_runtime::target;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -159,7 +160,11 @@ fn compiled_for(triple: &str, counting: Counting, answer: Answer) -> Defined {
     let triple: target_lexicon::Triple = triple.parse().expect("a target triple");
     let isa = cranelift_codegen::isa::lookup(triple.clone())
         .expect("the target is compiled into the test build")
-        .finish(isa_flags(CodeHome::Executable, triple.architecture))
+        .finish(if triple.to_string().starts_with("aarch64") {
+            isa_flags::<Aarch64>(CodeHome::Executable)
+        } else {
+            isa_flags::<X86_64>(CodeHome::Executable)
+        })
         .expect("the target's ISA");
     let object = ObjectBuilder::new(isa, "place_test", default_libcall_names()).expect("an object builder");
     let mut module = ObjectModule::new(object);
@@ -268,7 +273,7 @@ fn one_inline_placement_is_one_count_at_its_site_and_one_in_the_total() {
                 },
             );
 
-            unsafe { pinned_abi::call1(code, &mut process, 0) };
+            unsafe { target::call1(code, &mut process, 0) };
 
             let sites = process.node.alloc_site_counts();
             let compiled: Vec<_> = sites.iter().filter(|site| site.function == FUNCTION).collect();
@@ -304,7 +309,7 @@ fn a_refused_claim_leaves_the_tip_where_it_was() {
     let (room, top) = (tip_room(&process), tip_top(&process));
     assert!(room < size, "the tip cannot hold the object");
 
-    unsafe { pinned_abi::call1(code, &mut process, 0) };
+    unsafe { target::call1(code, &mut process, 0) };
 
     assert_eq!(
         (tip_room(&process), tip_top(&process)),

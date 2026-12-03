@@ -1,58 +1,5 @@
 use super::*;
 use fz_runtime::counting::Counting;
-use std::str::FromStr;
-
-fn classify(target: &str, fields: [ExternTy; 2]) -> Result<[ir::Type; 2], CodegenError> {
-    c_pair_return_types(&Triple::from_str(target).expect("valid target triple"), fields)
-}
-
-#[test]
-fn x86_64_uses_each_field_natural_return_bank_on_linux_and_darwin() {
-    for target in ["x86_64-unknown-linux-gnu", "x86_64-apple-darwin"] {
-        assert_eq!(
-            classify(target, [ExternTy::I64, ExternTy::Bool]).unwrap(),
-            [types::I64, types::I64]
-        );
-        assert_eq!(
-            classify(target, [ExternTy::I64, ExternTy::F64]).unwrap(),
-            [types::I64, types::F64]
-        );
-        assert_eq!(
-            classify(target, [ExternTy::F64, ExternTy::Bool]).unwrap(),
-            [types::F64, types::I64]
-        );
-        assert_eq!(
-            classify(target, [ExternTy::F64, ExternTy::F64]).unwrap(),
-            [types::F64, types::F64]
-        );
-    }
-}
-
-#[test]
-fn aarch64_only_uses_float_banks_for_a_float_hfa() {
-    for target in ["aarch64-unknown-linux-gnu", "aarch64-apple-darwin"] {
-        assert_eq!(
-            classify(target, [ExternTy::F64, ExternTy::F64]).unwrap(),
-            [types::F64, types::F64]
-        );
-        assert_eq!(
-            classify(target, [ExternTy::I64, ExternTy::F64]).unwrap(),
-            [types::I64, types::I64]
-        );
-        assert_eq!(
-            classify(target, [ExternTy::F64, ExternTy::Bool]).unwrap(),
-            [types::I64, types::I64]
-        );
-    }
-}
-
-#[test]
-fn unsupported_target_abi_is_refused_before_emitting_a_call() {
-    assert!(classify("x86_64-pc-windows-msvc", [ExternTy::I64, ExternTy::F64]).is_err());
-    assert!(classify("x86_64-unknown-freebsd", [ExternTy::I64, ExternTy::F64]).is_err());
-    assert!(classify("aarch64-pc-windows-msvc", [ExternTy::F64, ExternTy::I64]).is_err());
-    assert!(classify("riscv64gc-unknown-linux-gnu", [ExternTy::I64, ExternTy::I64]).is_err());
-}
 
 /// Runs `read` against a lone variable bound to `value`, inside a function
 /// that exists only to give the reader a builder.
@@ -196,8 +143,8 @@ fn run_on_raw_int(
 ) -> i64 {
     use crate::ir_codegen::backend::{Backend, JitBackend};
     use cranelift_module::Module as _;
-    use fz_runtime::pinned_abi;
     use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
+    use fz_runtime::target;
     use std::{cell::RefCell, rc::Rc};
     let mut backend = JitBackend::new();
     let module = backend.module_mut();
@@ -234,7 +181,7 @@ fn run_on_raw_int(
     let code = module.get_finalized_function(id);
     let schemas = Rc::new(RefCell::new(fz_runtime::heap::SchemaRegistry::new()));
     let mut process = Process::with_node(Rc::new(Node::empty()), schemas, 0, DEFAULT_REDUCTIONS_PER_QUANTUM);
-    unsafe { pinned_abi::call1(code, &mut process, argument as u64) }
+    unsafe { target::call1(code, &mut process, argument as u64) }
 }
 
 type JitModuleOf = <crate::ir_codegen::backend::JitBackend as crate::ir_codegen::backend::Backend>::Module;
