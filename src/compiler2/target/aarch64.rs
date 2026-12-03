@@ -40,10 +40,6 @@ impl CodeTarget for Aarch64 {
         mask_to_address::<Self>(b, ref_word)
     }
 
-    fn tag_fresh_address(b: &mut FunctionBuilder<'_>, address: ir::Value, tag_word: i64) -> ir::Value {
-        b.ins().bor_imm_u(address, tag_word)
-    }
-
     /// A pair of two floats comes back in the float bank, any other pair in
     /// the integer bank.
     fn c_pair_return_types(triple: &Triple, fields: [ExternTy; 2]) -> Result<[ir::Type; 2], CodegenError> {

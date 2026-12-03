@@ -1,13 +1,13 @@
 //! What the code generator knows about the processor it emits for.
 //!
 //! [`CodeTarget`] is the one interface: the CLIF that reads a ref word's kind,
-//! turns it into a pointer to read through or an address to count with, and
-//! tags a fresh object's address, the frame-pointer setting, how C returns
-//! a pair and places variadic arguments, and how many lanes of a tuple travel
-//! field by field. Each processor implements it in its own file, on the type
-//! the runtime's own `Target` names for it, so the term-word layout is one
-//! fact the code generator and the runtime share. The host's implementation is
-//! [`Host`]; the runtime chooses it.
+//! turns it into a pointer to read through or an address to count with, the
+//! frame-pointer setting, how C returns a pair and places variadic arguments,
+//! and how many lanes of a tuple travel field by field. Each processor
+//! implements it in its own file, on the type the runtime's own `Target` names
+//! for it, so the term-word layout is one fact the code generator and the
+//! runtime share. The host's implementation is [`Host`]; the runtime chooses
+//! it.
 //!
 //! Nothing outside this tree and the runtime's asks which processor it is.
 
@@ -56,9 +56,6 @@ pub(crate) trait CodeTarget: Target {
     fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value;
 
     /// The address of a freshly placed object under the kind word `tag_word`,
-    /// as a ref word.
-    fn tag_fresh_address(b: &mut FunctionBuilder<'_>, address: ir::Value, tag_word: i64) -> ir::Value;
-
     /// The lanes a C function returns the two scalar fields of a pair in, on
     /// `triple`, or why this target does not return a pair.
     fn c_pair_return_types(triple: &Triple, fields: [ExternTy; 2]) -> Result<[ir::Type; 2], CodegenError>;

@@ -1,8 +1,7 @@
 //! The 64-bit x86 target.
 //!
-//! The hardware faults on a non-canonical address, so the kind bits are
-//! cleared from an address before it is tagged and the literal bit, above the
-//! kind, is dropped before the kind is read.
+//! The literal bit sits above the kind, so it is dropped before the kind is
+//! read.
 
 use super::{CodeTarget, Target, X86_64, mask_to_address};
 use crate::compiler2::native_codegen::ExternLane;
@@ -33,13 +32,6 @@ impl CodeTarget for X86_64 {
 
     fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
         mask_to_address::<Self>(b, ref_word)
-    }
-
-    fn tag_fresh_address(b: &mut FunctionBuilder<'_>, address: ir::Value, tag_word: i64) -> ir::Value {
-        let clear_shift = i64::from(64 - Self::TAG_SHIFT);
-        let shifted = b.ins().ishl_imm_u(address, clear_shift);
-        let cleared = b.ins().ushr_imm_u(shifted, clear_shift);
-        b.ins().bor_imm_u(cleared, tag_word)
     }
 
     /// System V returns each field in its own natural bank.
