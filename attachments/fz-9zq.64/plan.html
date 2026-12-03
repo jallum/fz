@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where does the marked frame go? · fz-9zq.64</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#202e2b;font:17px/1.55 "Source Sans 3",system-ui,sans-serif}main{max-width:910px;margin:auto;padding:48px 26px 80px}header{border-bottom:2px solid #263e37;padding-bottom:20px}small,label,th{font-weight:650}small{color:#346451}h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;line-height:1.15}h1{font-size:clamp(38px,7vw,69px);letter-spacing:-.045em;margin:.28em 0}h2{font-size:32px;margin:1.4em 0 .4em}h3{font-size:21px;margin:0}p{max-width:76ch}code,pre,output{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.89em}pre{overflow:auto;padding:18px;background:#173c33;color:#faf8f2;border-radius:5px}select{font:inherit;background:white;color:inherit;border:1px solid #71877d;border-radius:4px;padding:5px;margin:6px}figure{margin:12px 0;background:#e6efe8;padding:20px;border-radius:6px}.flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px}.flow div{background:white;border:1px solid #a5bbac;padding:12px}.flow code{display:block;margin-top:5px;overflow-wrap:anywhere}output{font-weight:bold}figcaption{margin-top:15px}.step{border-top:1px solid #bbcac1;padding:17px 0}.step p{margin:.4em 0 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #cad1c8}a{color:#175744}@media(max-width:570px){main{padding:24px 16px}.flow{grid-template-columns:1fr}.arrow{transform:rotate(90deg);justify-self:start}td,th{padding:5px}}@media print{main{padding:0}figure,.step{break-inside:avoid}}
+</style>
+<main><header><small>Fz type system · fz-9zq.64 · develop <code>e98335018</code></small>
+<h1>Where does the marked frame go?</h1><p>One call pops a two-cell frame. The next returns. Yet on the baseline, JSON observed eleven increasingly large return publications before the compiler hit its drive limit. The plan is to find the first type that admits a call the program cannot make.</p></header>
+<h2>Follow the two calls</h2>
+<pre>def continue(acc, [], value), do: {value, acc}
+def continue(acc, [:array, old | stack], value),
+  do: continue(old, stack, [value | acc])
+def continue(acc, [key | stack], value),
+  do: continue([{key, value} | acc], stack, 1)</pre>
+<label for="example">Entry example</label> <select id="example"><option>Marked frame</option><option>Legal key</option><option>Empty saved value · e4</option><option>Distinct saved atom · e5</option></select>
+<figure aria-live="polite"><div class="flow"><div><b>Entry</b><code id="entry">continue([], [:array, :ok], 1)</code></div><span class="arrow" aria-hidden="true">→</span><div><b>Recursive call</b><code id="next">continue(:ok, [], [1])</code></div></div><figcaption><span id="why">The marked-frame clause consumes both cells. The empty-stack clause returns </span><output id="answer">{[1], :ok}</output>.</figcaption></figure>
+<p>These are concrete traces and Elixir answers. Select the legal key to see why pruning the fallback globally would break the program. JSON reported that e4 compiles on the baseline while e5 hits the limit. The saved value is the only source change between those two controls.</p>
+<h2>The smallest question</h2><p>Does the type built for <code>[:array, :ok]</code> also admit <code>[:array]</code>? That shorter list has the right marker but no saved value. It misses the two-cell pattern and reaches the key clause. A “yes” at construction would explain how the impossible path first becomes available. That prediction still needs a test.</p>
+<h2>Find the first divergent boundary</h2>
+<section class="step"><h3>Construct the literal</h3><p>Build it through <code>list_ty → cells_ty</code> in <code>src/compiler2/jobs/semantic.rs</code>. Compare it with two kernel <code>cons_cell</code> nodes, which retain their actual tails. The current producer uses <code>cons</code>, which summarizes the tail. Check membership of the shorter list and equality of the two successive tails with <code>[:ok]</code> and <code>[]</code>.</p></section>
+<section class="step"><h3>Carry it into the activation</h3><p>If construction passes, repeat those checks before and after <code>forget_list_heads_the_key_forgot</code> and <code>fold_clashes_against_standing_row</code> in <code>src/compiler2/world.rs</code>. Record the caller and the interned type at each point. A shared activation can legitimately receive a key from another caller.</p></section>
+<section class="step"><h3>Subtract the matched clauses and project the pop</h3><p>For the marked entry, subtracting the empty and marked-frame patterns should leave an empty remainder. Check the projections through <code>project_subject</code> in <code>src/compiler2/dispatch_reachability.rs</code>. The recursive call must carry the saved atom, empty stack and singleton list together. Run the legal-key control through the same path.</p></section>
+<section class="step"><h3>Inspect the return only if the calls are right</h3><p>If the correct calls still produce a growing return, compare the incoming evidence with the first changed publication for that activation. Use membership checks and type identities before rendering full types. JSON measured 62 MB for the eleventh publication event alone.</p></section>
+<h2>From evidence to a fix</h2><p>Write a failing test at the first boundary that gives the wrong answer. If it is the producer, try the existing exact-cell representation there. If normalization discarded a precise suffix, test the distinction between activation identity and evidence read by its body. If exact input reached dispatch, isolate subtraction or projection. Replay the downstream checks after each correction.</p>
+<h2>What closes the ticket?</h2>
+<table><thead><tr><th>Check</th><th>Required evidence</th></tr></thead><tbody>
+<tr><td>Reduced program</td><td>A fixture prints <code>{[1], :ok}</code> in interpreter, JIT and executed AOT with the existing limits. Keep the legal-key control.</td></tr>
+<tr><td>Larger programs</td><td>Replay <code>array_frames.fz</code> and archived <code>01860</code> on the baseline and candidate. Compare the first divergence before attributing either outcome to .64. Check <code>01972</code> against its goldens.</td></tr>
+<tr><td>Work performed</td><td>Compare reached recursive edges, return publications by activation and available recursive proof counters. For a constructor change, measure interning on a long flat literal: the current producer bounds the number of list types it builds. Run the workspace and its existing performance and precision pins.</td></tr>
+</tbody></table></main>
+<script>
+const traces = [
+  ['continue([], [:array, :ok], 1)', 'continue(:ok, [], [1])', '{[1], :ok}'],
+  ['continue([], [:key], 7)', 'continue([{:key, 7}], [], 1)', '{1, [key: 7]}'],
+  ['continue([], [:array, []], 1)', 'continue([], [], [1])', '{[1], []}'],
+  ['continue([], [:array, :x], 1)', 'continue(:x, [], [1])', '{[1], :x}']
+];
+const example = document.querySelector('#example');
+function showTrace() {
+  const [entry, next, answer] = traces[example.selectedIndex];
+  for (const [id, value] of Object.entries({entry, next, answer})) document.getElementById(id).textContent = value;
+  document.querySelector('#why').textContent = example.selectedIndex === 1
+    ? 'The key clause saves the pair and consumes one cell. The empty-stack clause returns '
+    : 'The marked-frame clause consumes both cells. The empty-stack clause returns ';
+}
+example.addEventListener('change', showTrace);
+showTrace();
+</script></html>
