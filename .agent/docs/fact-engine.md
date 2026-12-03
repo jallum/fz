@@ -819,8 +819,10 @@ activation has no input types (no rows, and a key that leaves a slot to its
 cycle), because there is nothing to derive from until a caller claims it
 again. An unclaimed executable whose key states its inputs still runs. The
 completion goes through `World::complete_job` like any other, with
-`JobEffects::retired` set: the job's standing claims and reads are re-listed, a
-claim on a callee it no longer feeds leaves
+`JobEffects::retired` set. A retired runtime-demand job withdraws both demand
+answers and keeps a read of its activation so a new caller can wake it.
+Readers can recompute against their current callees. A retired activation
+analysis re-lists its standing claims and reads. A claim on a callee it no longer feeds leaves
 (`JobEffects::withdrawn_activations`), and the callee, unclaimed in turn, is
 retired when its wake arrives. A retirement is neither a derivation nor a read
 served to a body: `JobCompletion::derivations` and `reads_handed` are 0 and
@@ -1200,6 +1202,20 @@ same question of its callees' `InputDemand` (see type-specialization.md). An una
   starts empty in every run, since a run never reads its own executable's
   standing answer (`CalleeAnswers::read`). `fz.compiler2.runtime_demand.walk`
   counts the answers that left something out (`own_input_demands_kept`).
+
+When different executable keys recur through each other, an unblocked member of an
+open group joins its standing input demand into its conclusion. The input-demand
+fact and the full runtime-demand fact publish that same vector. This lets two
+specializations of one source function settle even when one alternates between
+reading tuple fields and passing the whole value at the lane limit.
+
+Stored input answers carry their code submission. If any member has an older
+answer when a member runs, the group retracts its input and full demand answers
+and resets the contributions its members made to each other's return demand.
+The job reports the changed ground in its completion. Other publishers of a
+retracted non-cumulative fact follow the usual scheduler admission and wait
+rules. Readers can then discover a smaller answer from edited code. A group
+that gains an older member through a merge can restart again in that submission.
 
 On the chain `main -> f -> g -> h` that is two runs per caller and one for the
 leaf, with no shift wake, and every demand fact settles as it is published

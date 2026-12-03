@@ -79,6 +79,19 @@ impl<J: Clone + Eq + Hash> Groups<J> {
             .map_or_else(|| std::slice::from_ref(job), |group| group.members.as_slice())
     }
 
+    pub(crate) fn open_members(&self, job: &J) -> Option<&[J]> {
+        if self.open.is_empty() {
+            return None;
+        }
+        let group = self.of.get(job).filter(|id| self.open.contains(id))?;
+        Some(self.members(group))
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn member_sets(&self) -> impl Iterator<Item = &[J]> {
+        self.groups.values().map(|group| group.members.as_slice())
+    }
+
     /// Whether `job` belongs to a group that is still open.
     pub(crate) fn is_in_open_group(&self, job: &J) -> bool {
         !self.open.is_empty() && self.of.get(job).is_some_and(|id| self.open.contains(id))

@@ -15,14 +15,16 @@ described in full in `.agent/docs/fact-engine.md`.
 - `scheduler`: `Scheduler<P, F>`, the agenda plus fact table plus dependency
   index. `complete_ordered` records one job run (`CompletionEffects`) and
   returns an `AppliedStep` (changed facts, fact movements, `Wake`s, standing
-  waits). `settle_quiescent_ordered` settles the facts it is given once nothing can
+  waits). `complete_with_ground_shifts` also reports retracted values. Other
+  publishers of a shifted replacing fact derive it again through the normal
+  wake path when their waits are met. `settle_quiescent_ordered` settles the facts it is given once nothing can
   still move them. `start_dead_waiters_ordered` is the drain's one decision
   about deadness: it starts each blocked, unqueued job whose ground moved and
   that stands on a dead wait. `unheld_waits` answers which of a popped job's
   standing waits do not hold for it. `assert_no_ready_job_is_asleep`,
   `assert_no_blocked_job_stands_on_an_unstarted_producer` and
   `assert_every_blocked_job_is_waited` are the debug checks of what a drain
-  leaves.
+  leaves. A dirty claim always has a queued or blocked publisher.
   `DriveOutcome`, `FatalError`, `WorkStart` and `WorkStartTally` are the
   vocabulary a drive loop reports in. The engine originates one work-start
   reason itself, `WorkStart::ChangedRevisionWake` (a wake); every other
@@ -46,7 +48,9 @@ described in full in `.agent/docs/fact-engine.md`.
   once every question of a pop has been asked. It is open from formation and whenever a member is
   enqueued, and closes when a completion leaves no member queued or waiting,
   reporting the concluded facts its members publish and a job waits on in one
-  more dispatch.
+  more dispatch. `Scheduler::open_group_members(job)` exposes the current
+  membership of an open group. In debug builds `Scheduler::assert_group_members`
+  checks a client invariant against each group at a drain.
   `Scheduler::is_concluded_for(reader, fact)` asks local settledness of a member
   of the publisher's group; `Scheduler::is_concluded(fact)` asks, of any other
   reader, local settledness and every publisher's group closed.

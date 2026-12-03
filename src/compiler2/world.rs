@@ -222,7 +222,7 @@ pub struct World {
     /// add one.
     runtime_demand_type_projections: HashMap<Ty, std::rc::Rc<RuntimeDemandTypeProjection>>,
     runtime_demands: HashMap<ExecutableKey, std::rc::Rc<ExecutableRuntimeDemand>>,
-    runtime_demand_inputs: HashMap<ExecutableKey, Vec<RuntimeDemand>>,
+    runtime_demand_inputs: HashMap<ExecutableKey, StampedRuntimeDemandInputs>,
     runtime_demand_input_contributions: RuntimeDemandInputMap<Job>,
     incoming_input_contributions: ContributionMap<InputSlot, Job, IncomingInputSources>,
     roots: RootMap,
@@ -304,6 +304,20 @@ struct RecursiveReset {
     shifts: Vec<DependencyKey>,
     refolds: u64,
     returns: usize,
+}
+
+#[derive(Debug, Clone)]
+struct StampedRuntimeDemandInputs {
+    demands: Vec<RuntimeDemand>,
+    submission: Option<SourceOwner>,
+}
+
+#[derive(Default)]
+pub(crate) struct DemandGroupRun {
+    pub(crate) shifts: Vec<DependencyKey>,
+    pub(crate) members: usize,
+    pub(crate) answers_cleared: usize,
+    pub(crate) asks_reset: usize,
 }
 
 pub(crate) struct JobCompletion {
@@ -774,6 +788,12 @@ impl World {
         // and a rebased conclusion, which replaces. Non-semantic publishers
         // use normal replacement so source/root changes can withdraw
         // genuinely stale external contributions.
+        if effects.retired
+            && let Job::DeriveRuntimeDemand(key) = &job
+        {
+            self.runtime_demand_inputs.remove(key);
+            self.runtime_demands.remove(key);
+        }
         let rebased = self.work_graph.rebased(&job);
         // The work graph is the single source of truth for each publisher's
         // prior output frontier (it tracks every job's facts under the identical
@@ -806,7 +826,10 @@ impl World {
         } else {
             HashSet::default()
         };
-        let mut recursive_reset = RecursiveReset::default();
+        let mut recursive_reset = RecursiveReset {
+            shifts: effects.ground_shifts,
+            ..RecursiveReset::default()
+        };
         let ContributionReplace {
             output_keys: activation_input_outputs,
             changed_keys: activation_input_changed,
@@ -1427,7 +1450,67 @@ impl World {
 
     pub(crate) fn runtime_demand_inputs(&self, key: &ExecutableKey) -> Option<&[RuntimeDemand]> {
         self.fact_revision(&FactKey::RuntimeDemandInputs(key.clone()))?;
-        self.runtime_demand_inputs.get(key).map(Vec::as_slice)
+        self.runtime_demand_inputs
+            .get(key)
+            .map(|answer| answer.demands.as_slice())
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn assert_demand_groups_share_a_submission(&self) {
+        self.work_graph.assert_group_members(|members| {
+            let mut stamps = members.iter().filter_map(|member| match member {
+                Job::DeriveRuntimeDemand(key) => self.runtime_demand_inputs.get(key).map(|answer| answer.submission),
+                _ => None,
+            });
+            let first = stamps.next();
+            stamps.all(|stamp| Some(stamp) == first)
+        });
+    }
+
+    /// Restart an open runtime-demand group when one of its standing answers
+    /// predates the current source submission. The scheduler owns membership;
+    /// World owns the answer and contribution stores.
+    pub(crate) fn restart_stale_demand_group(&mut self, member: &ExecutableKey) -> Option<DemandGroupRun> {
+        let job = Job::DeriveRuntimeDemand(member.clone());
+        let members = self.work_graph.open_group_members(&job)?;
+        let inputs = members.iter().filter_map(|job| match job {
+            Job::DeriveRuntimeDemand(key) => Some(key),
+            _ => None,
+        });
+        let current = self.activations.current_submission();
+        let mut run = DemandGroupRun {
+            members: members.len(),
+            ..Default::default()
+        };
+        if inputs.clone().any(|key| {
+            self.runtime_demand_inputs
+                .get(key)
+                .is_some_and(|answer| answer.submission != current)
+        }) {
+            for key in inputs {
+                if self.runtime_demand_inputs.remove(key).is_some() {
+                    run.answers_cleared += 1;
+                    run.shifts
+                        .push(DependencyKey::Fact(FactKey::RuntimeDemandInputs(key.clone())));
+                }
+                if self.runtime_demands.remove(key).is_some() {
+                    run.shifts
+                        .push(DependencyKey::Fact(FactKey::RuntimeDemand(key.clone())));
+                }
+                for publisher in members.iter() {
+                    if self
+                        .runtime_demand_input_contributions
+                        .reset_contribution(&mut self.types, key, publisher)
+                        .moved
+                    {
+                        run.asks_reset += 1;
+                        run.shifts
+                            .push(DependencyKey::Fact(FactKey::RuntimeDemandInput(key.clone())));
+                    }
+                }
+            }
+        }
+        Some(run)
     }
 
     pub(crate) fn runtime_demand_input(&self, key: &ExecutableKey) -> Option<&TargetDemandContribution> {
@@ -4407,7 +4490,21 @@ impl World {
     /// Records a concluded answer to how much of each input an executable
     /// needs, replacing the one standing; whether it changed.
     pub(crate) fn conclude_runtime_demand_inputs(&mut self, key: ExecutableKey, inputs: Vec<RuntimeDemand>) -> bool {
-        define_changed(&mut self.runtime_demand_inputs, key, inputs)
+        let answer = StampedRuntimeDemandInputs {
+            demands: inputs,
+            submission: self.activations.current_submission(),
+        };
+        match self.runtime_demand_inputs.get_mut(&key) {
+            Some(previous) => {
+                let changed = previous.demands != answer.demands;
+                *previous = answer;
+                changed
+            }
+            None => {
+                self.runtime_demand_inputs.insert(key, answer);
+                true
+            }
+        }
     }
 
     /// Joins a waiting run's answer into the one standing; whether it changed.

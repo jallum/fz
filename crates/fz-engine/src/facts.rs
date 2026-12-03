@@ -378,6 +378,13 @@ where
         }
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn dirty_claims(&self) -> impl Iterator<Item = (&F, &P)> {
+        self.slots
+            .iter()
+            .flat_map(|(key, slot)| slot.dirty_publishers.iter().map(move |publisher| (key, publisher)))
+    }
+
     pub fn keys(&self) -> impl Iterator<Item = &F> {
         self.slots.keys()
     }
@@ -601,12 +608,17 @@ where
         FactReplace { changed, output_keys }
     }
 
-    pub(crate) fn shift_value(&mut self, key: &F) -> FactChange<F> {
-        assert!(key.is_cumulative(), "only cumulative evidence can restart its ascent");
+    /// Records a value retraction while its publishers' claims still stand.
+    /// A replacing fact's other publishers are rebased by the scheduler and
+    /// admitted to derive it again when ready.
+    pub(crate) fn shift_value(&mut self, key: &F) -> FactChange<F>
+    where
+        F: std::fmt::Debug,
+    {
         let slot = self
             .slots
             .get_mut(key)
-            .expect("reset evidence must have a standing claim");
+            .unwrap_or_else(|| panic!("reset evidence must have a standing claim: {key:?}"));
         let old = slot.revision();
         slot.revision += 1;
         let movement = Some(ContentMovement::Shift);
@@ -621,6 +633,17 @@ where
             concluded_movement: slot.movement_for_concluded_readers(movement),
             key: key.clone(),
         }
+    }
+
+    /// Keep this movement for the next conclusion because the wave restarts
+    /// at least one of the fact's publishers.
+    pub(crate) fn withhold_conclusion(&mut self, change: &mut FactChange<F>) {
+        let slot = self
+            .slots
+            .get_mut(&change.key)
+            .expect("a restarted publisher claims the fact");
+        slot.unheard_by_concluded = join_movements(slot.unheard_by_concluded, change.concluded_movement.take());
+        change.new_concluded = false;
     }
 
     /// Records whether `publisher` — a claimant of `key` — is itself reading a

@@ -1,0 +1,22 @@
+#---
+# purpose: an evaluator and two helpers that call each other on the operands of a node evaluate a tree built three levels deep to what Elixir gives
+# kind: run
+# oracle: self
+# oracle.stamp: 0d41e52a20cb34ef
+#---
+defmodule Main do
+  def eval({:num, n}), do: n
+  def eval({:add, a, b}), do: add(a, b)
+  def eval({:mul, a, b}), do: mul(a, b)
+  def add(a, b), do: eval(a) + eval(b)
+  def mul(a, b), do: eval(a) * eval(b)
+
+  def build(0), do: {:num, 1}
+  def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}
+
+  def main() do
+    IO.inspect(eval(build(3)))
+  end
+end
+
+Main.main()

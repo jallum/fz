@@ -214,6 +214,18 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     };
     let missing = world.types_missing_runtime_demand_projection(joined_inputs);
     project_missing_runtime_demand_types(world, missing);
+    let group = world.restart_stale_demand_group(executable);
+    if let Some(restart) = group.as_ref().filter(|run| run.answers_cleared > 0) {
+        tel.dispatch(
+            &["fz", "compiler2", "runtime_demand", "restart"],
+            &crate::measurements! {
+                members: restart.members,
+                answers_cleared: restart.answers_cleared,
+                asks_reset: restart.asks_reset,
+            },
+            &crate::metadata! { function_id: u64::from(executable.activation.function.as_u32()) },
+        );
+    }
     let executable_fact = FactKey::ExecutableFacts(executable.clone());
     let facts = Rc::clone(
         world
@@ -367,7 +379,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             evaluations.push(evaluation);
         }
     });
-    let demand = derived.demand;
+    let mut demand = derived.demand;
     let (waits, provisional_contributions) =
         callees_in_answer_order(waits, &answers.unanswered, first_sends, lower_bound_sends);
     let blocked = !waits.is_empty();
@@ -407,12 +419,18 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         &reads,
         runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
     );
+    let standing_demands_kept = group.is_some()
+        && !blocked
+        && world
+            .runtime_demand_inputs(executable)
+            .is_some_and(|standing| ask_more(&mut demand.input_demands, standing));
     emit_runtime_demand_walk(
         tel,
         executable.activation.function,
         derived_entries_walked,
         input.facts.sources_inspected.get(),
         own_input_demands_kept,
+        standing_demands_kept,
     );
     let inputs_changed = if blocked {
         world.extend_runtime_demand_inputs(executable.clone(), demand.input_demands.clone())
@@ -436,6 +454,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         )
     };
     Ok(JobEffects {
+        ground_shifts: group.map(|run| run.shifts).unwrap_or_default(),
         runtime_demand_evaluations,
         send_reads,
         reads,
@@ -1212,14 +1231,19 @@ fn emit_runtime_demand_walk(
     entries_walked: u64,
     sources_inspected: u64,
     own_input_demands_kept: u64,
+    standing_demands_kept: bool,
 ) {
+    let mut measurements = crate::measurements! {
+        entries_walked: entries_walked,
+        sources_inspected: sources_inspected,
+        own_input_demands_kept: own_input_demands_kept,
+    };
+    if standing_demands_kept {
+        measurements.0.push(("standing_demands_kept", 1_u64.into()));
+    }
     tel.dispatch(
         &["fz", "compiler2", "runtime_demand", "walk"],
-        &crate::measurements! {
-            entries_walked: entries_walked,
-            sources_inspected: sources_inspected,
-            own_input_demands_kept: own_input_demands_kept,
-        },
+        &measurements,
         &crate::metadata! { function_id: u64::from(function.as_u32()) },
     );
 }

@@ -827,6 +827,8 @@ pub(crate) struct JobDerivation {
 /// and contributions.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct JobEffects {
+    /// Non-cumulative facts retracted while restarting a stale demand group.
+    pub(crate) ground_shifts: Vec<DependencyKey>,
     /// Actual RuntimeDemand body walks; prerequisite-only returns perform none.
     pub(crate) runtime_demand_evaluations: u64,
     /// The answers this run reached on the way to its own conclusion.
@@ -1130,8 +1132,13 @@ impl World {
     }
 
     /// A retired job concludes empty and will publish nothing, so a reader
-    /// whose concluded read names its product has nothing to wait for.
+    /// need not wait for an answer it required before the job lost its ground.
     fn is_read_of_retired_job(&self, fact: &FactKey) -> bool {
+        if let FactKey::RuntimeDemand(key) | FactKey::RuntimeDemandInputs(key) = fact
+            && self.activation_input_types(&key.activation).is_none()
+        {
+            return true;
+        }
         self.fact_producer(fact)
             .and_then(|producer| producer.subject_function(self))
             .is_some_and(|function| self.is_orphaned(function))
@@ -1317,6 +1324,8 @@ impl World {
 
     /// A silent drain leaves no blocked job with every wait met.
     pub(crate) fn assert_drain_aftermath(&self, sessions: Option<&super::pull::ProductSessions>) {
+        #[cfg(debug_assertions)]
+        self.assert_demand_groups_share_a_submission();
         self.work_graph.assert_no_blocked_job_stands_on_an_unstarted_producer();
         match sessions {
             Some(sessions) => self.work_graph.assert_no_ready_job_is_asleep(sessions),

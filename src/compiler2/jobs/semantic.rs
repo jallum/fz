@@ -445,6 +445,15 @@ pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &Activation
     if world.has_fact(&activation_fact) {
         return None;
     }
+    if matches!(job, Job::DeriveRuntimeDemand(_)) {
+        // A retired demand has no answer for transport. Its activation read
+        // wakes it if a caller supplies this key again.
+        return Some(JobEffects {
+            reads: current_uses([activation_fact]),
+            retired: true,
+            ..JobEffects::default()
+        });
+    }
     let (outputs, standing_reads) = world.standing_claims_and_reads(job);
     // Order is immaterial: JobEffects.reads lands in the ledger's read SET.
     let mut reads: Vec<_> = standing_reads.into_iter().collect();
