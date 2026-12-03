@@ -1,18 +1,18 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [
     "fz-sc8.378",
     "fz-tjq"
   ],
   "blocks": [],
   "created": "2026-11-30T19:12:06Z",
-  "description": "Proposed by Binary Handling on the projection decision page https://claude.ai/artifact/W18gHB9ENZ2v69qiEGrUz3 (Q3); the user's \"proceed\" is relayed by BH, unverified by Coordinator. value_at, held_by_maps, map_entries and read_map read through a disjoint per-key split, and map_line_empty gets non-overlapping pieces, so a map read ignores no subtraction. Sits after fz-tjq (the write overlay, owner GC): same area, the write fix lands first. Searched bw list --all for value_at, map_line_empty, held_by_maps: no duplicate. Owner: Binary Handling, after fz-sc8.378.",
+  "description": "Proposed by Binary Handling on the projection decision page https://claude.ai/artifact/W18gHB9ENZ2v69qiEGrUz3 (Q3); the user's \"proceed\" is relayed by BH, unverified by Coordinator. value_at, held_by_maps, map_entries and read_map read through a disjoint per-key split, and map_line_empty gets non-overlapping pieces, so a map read ignores no subtraction. Sits after fz-tjq (the write overlay, owner GC): same area, the write fix lands first. Searched bw list --all for value_at, map_line_empty, held_by_maps: no duplicate. Owner: Binary Handling, after fz-sc8.378.\n\n2026-12-03 STARTED (Binary Handling; Coordinator approved a paper-first start, both blockers closed). Worktree /Users/j5n/Workspace/naf51, branch fz-naf.5.1 on develop 78c2e0db1. Paper: /Users/j5n/Workspace/fz-probes/naf51/paper.md (reading of the seven map readers, the first-principles answer, hand answers W1-W7, hypotheses H176-H182 written before any run). Direction on paper: a map clause is a product over its named keys with coordinate (type, may-be-absent), read through the one split walk that tuples and lists use (split.rs); a negative whose domains do not cover the line's is dropped for projection as it is for emptiness; a kind of key holds the positive meet. Round 1 (red oracle on unchanged develop) is running; nothing built yet.",
   "id": "fz-naf.5.1",
   "labels": [],
   "parent": "fz-naf.5",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A map's field reads respect subtracted map shapes",
   "type": "task",
-  "updated_at": "2026-11-30T19:12:09Z"
+  "updated_at": "2026-12-03T22:20:09Z"
 }
