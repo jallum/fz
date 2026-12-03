@@ -8,23 +8,22 @@ use super::collected::{Collected, CollectedBlocks};
 use super::gc::roots::{RootForwarder, Roots};
 use super::gc::{FromSpace, Tracer};
 use super::map_boundary::Edit;
-use super::map_view::destination_layout;
 use super::ref_io::ptr_in_ranges;
 use super::ref_io::{list_tail_bits_from_ref, write_any_value_to_storage};
 use super::schema::{Schema, SchemaRegistry};
 use super::stats::{GcStats, Generation, StubCounts, StubSite};
-use super::{BinaryBudget, Heap, MapLayout, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
+use super::{BinaryBudget, Heap, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
-    MAP_HEADER_FIELD_SHIFT, MapDestinationKind, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
-    STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
-    closure_addr_from_tagged, closure_capture_raw_kind, closure_capture_set, closure_capture_value,
-    closure_captured_field, closure_header_word, closure_header_write, heap_object_word, lambda_size_for_count,
-    list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word, map_destination_state,
-    map_entry, map_header_word, map_key, map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag,
-    map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind, map_values_ptr, share_bitstring, share_struct,
-    struct_field_kind_slot, struct_field_raw_slot, struct_schema_id, struct_size_for_payload,
+    MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout,
+    Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged,
+    closure_capture_raw_kind, closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word,
+    closure_header_write, heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged,
+    map_count, map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key,
+    map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr,
+    map_value_kind, map_values_ptr, share_bitstring, share_struct, struct_field_kind_slot, struct_field_raw_slot,
+    struct_schema_id, struct_size_for_payload,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -744,125 +743,46 @@ impl Heap {
     pub fn alloc_map_destination(&mut self, extra: usize) -> u64 {
         let p = self.alloc_at(RuntimeAllocSite::MapDestination, map_size_for_count(extra));
         unsafe {
-            write(
-                p as *mut u64,
-                map_destination_header_word(extra, 0, MapDestinationKind::Build),
-            );
+            write(p as *mut u64, map_destination_header_word(extra, 0));
             write_bytes(map_tag_ptr(p), 0, map_tag_bytes_len(extra));
         }
         heap_object_word(p, ValueKind::MAP)
     }
 
-    /// A destination holding `base`'s entries, whose puts may only replace
-    /// them. A struct's destination is a copy of the struct, so replacing its
-    /// fields keeps it that struct. A trie is its own destination: each put
-    /// copies one path of it and leaves the map it was given as it was.
-    pub fn alloc_map_update(&mut self, base: AnyValueRef) -> u64 {
-        match self.expect_map_layout(base, "map update base") {
-            MapLayout::Struct { object, schema_id } => self.alloc_struct_update(object, schema_id),
-            MapLayout::Trie(root) => heap_object_word(root, ValueKind::MAP),
-            entries @ MapLayout::Entries(_) => self.alloc_entries_update(entries),
-        }
-    }
-
-    /// An unpublished entries destination holding the entries of `base`, in
-    /// key order: a flat map is copied as it is, a struct is read in key order.
-    pub(super) fn alloc_entries_update(&mut self, base: MapLayout) -> u64 {
-        let count = self.map_view_count(base);
-        let p = match base {
-            MapLayout::Entries(base) => self.write_flat_map(base, Edit::NONE),
-            MapLayout::Struct { .. } => {
-                let entries = self.map_view_entries(base);
-                map_addr_from_tagged(self.alloc_ordered_map_entries(entries.into_iter())).expect("new map")
-            }
-            MapLayout::Trie(_) => unreachable!("a trie is its own update destination"),
-        };
-        let header = map_destination_header_word(count, count, MapDestinationKind::Update);
-        unsafe { write(p as *mut u64, header) };
-        heap_object_word(p, ValueKind::MAP)
-    }
-
-    /// Store `key` and `value` in an exclusively owned, unpublished map
-    /// destination, and answer the destination the next put or the freeze
-    /// continues with. A build destination appends. An update destination
-    /// replaces the value under `key`; when it has no such key the update has
-    /// missed and there is no destination to continue with, which is `0`.
+    /// Store `key` and `value` in the next free slot of an exclusively
+    /// owned, unpublished map destination.
     ///
     /// # Safety
     /// `key` and `value` must be finite immutable terms. Neither may reach this
     /// or any other unfinished destination. Freezing publishes the stored fields.
-    pub unsafe fn map_destination_put(&mut self, dest_bits: u64, key: AnyValue, value: AnyValue) -> u64 {
+    pub unsafe fn map_destination_put(&mut self, dest_bits: u64, key: AnyValue, value: AnyValue) {
         assert_ne!(key.kind(), ValueKind::NULL, "unpublished map key");
-        match destination_layout(dest_bits) {
-            None => 0,
-            Some(MapLayout::Struct { object, schema_id }) => self.struct_update_put(object, schema_id, key, value),
-            Some(MapLayout::Entries(dest)) if unsafe { self.entries_destination_put(dest, key, value) } => dest_bits,
-            Some(MapLayout::Entries(_)) => 0,
-            Some(MapLayout::Trie(root)) => match self.find(root, key) {
-                Some(_) => self.trie_put(root, key, value),
-                None => 0,
-            },
-        }
-    }
-
-    /// Store one entry in the entries destination at `dest`: a build takes
-    /// its next free slot, an update the slot already holding `key`. False
-    /// when an update has no such key, and nothing is stored.
-    unsafe fn entries_destination_put(&mut self, dest: *mut u8, key: AnyValue, value: AnyValue) -> bool {
+        let dest = map_addr_from_tagged(dest_bits).expect("a map destination");
         self.assert_written_object_is_young(dest);
-        let (count, filled, kind) = unsafe { map_destination_state(dest) };
-        let slot = match kind {
-            MapDestinationKind::Build => {
-                assert!(filled < count, "map destination has no free entry slot");
-                filled
-            }
-            MapDestinationKind::Update => match self.find_or_place(dest, key) {
-                Ok(index) => index,
-                Err(_) => return false,
-            },
-        };
+        let (count, filled) = unsafe { map_destination_state(dest) };
+        assert!(filled < count, "map destination has no free entry slot");
         unsafe {
-            write(map_tag_ptr(dest).add(slot), map_pack_tag(key.kind(), value.kind()));
-            write_any_value_to_storage(map_keys_ptr(dest, count).add(slot), None, key);
-            write_any_value_to_storage(map_values_ptr(dest, count).add(slot), None, value);
-            if kind == MapDestinationKind::Build {
-                write(dest as *mut u64, map_destination_header_word(count, filled + 1, kind));
-            }
+            write(map_tag_ptr(dest).add(filled), map_pack_tag(key.kind(), value.kind()));
+            write_any_value_to_storage(map_keys_ptr(dest, count).add(filled), None, key);
+            write_any_value_to_storage(map_values_ptr(dest, count).add(filled), None, value);
+            write(dest as *mut u64, map_destination_header_word(count, filled + 1));
         }
-        true
     }
 
-    /// Publish a destination. An update that missed a key has no destination
-    /// left and answers `None`: `%{map | k: v}` with no `k` in `map` makes no
-    /// map, and its caller raises `KeyError`. An update's puts only replace,
-    /// so its entries are already in key order and it publishes in place; a
-    /// struct's destination is the finished struct and a trie's is the trie the
-    /// puts made. A destination that holds more than `MAP_FLAT_MAX` entries
-    /// once published becomes a trie.
-    pub fn map_destination_freeze(&mut self, dest_bits: u64) -> Option<AnyValueRef> {
-        let dest = match destination_layout(dest_bits)? {
-            MapLayout::Struct { object, .. } => return Some(object),
-            MapLayout::Entries(dest) => dest,
-            MapLayout::Trie(root) => return Some(map_bits_ref(heap_object_word(root, ValueKind::MAP))),
-        };
-        let (capacity, filled, kind) = unsafe { map_destination_state(dest) };
-        match kind {
-            MapDestinationKind::Build if filled > MAP_FLAT_MAX => {
-                let entries: Vec<_> = (0..filled).map(|i| unsafe { map_entry(dest, i) }).collect();
-                return Some(map_bits_ref(self.alloc_map_unordered(entries.into_iter())));
-            }
-            MapDestinationKind::Build => {
-                let count = self.normalize_destination_entries(dest, capacity, filled);
-                self.compact_destination_entries(dest, capacity, count);
-                self.publish_entries_in_place(dest, count);
-            }
-            MapDestinationKind::Update if filled > MAP_FLAT_MAX => {
-                let entries: Vec<_> = (0..filled).map(|i| unsafe { map_entry(dest, i) }).collect();
-                return Some(map_bits_ref(self.alloc_bulk_map_entries(&entries)));
-            }
-            MapDestinationKind::Update => self.publish_entries_in_place(dest, filled),
+    /// Publish a destination: its entries sorted by key, the last value of a
+    /// repeated key kept. One that holds more than `MAP_FLAT_MAX` entries
+    /// becomes a trie.
+    pub fn map_destination_freeze(&mut self, dest_bits: u64) -> AnyValueRef {
+        let dest = map_addr_from_tagged(dest_bits).expect("a map destination");
+        let (capacity, filled) = unsafe { map_destination_state(dest) };
+        if filled > MAP_FLAT_MAX {
+            let entries: Vec<_> = (0..filled).map(|i| unsafe { map_entry(dest, i) }).collect();
+            return map_bits_ref(self.alloc_map_unordered(entries.into_iter()));
         }
-        Some(entries_map_ref(dest))
+        let count = self.normalize_destination_entries(dest, capacity, filled);
+        self.compact_destination_entries(dest, capacity, count);
+        self.publish_entries_in_place(dest, count);
+        entries_map_ref(dest)
     }
 
     /// Publish a build destination whose entries were put in key order with
@@ -870,7 +790,7 @@ impl Heap {
     /// keys are all literal atoms. Nothing is sorted or moved.
     pub fn map_destination_publish(&mut self, dest_bits: u64) -> AnyValueRef {
         let dest = map_addr_from_tagged(dest_bits).expect("a map destination");
-        let (_, filled, _) = unsafe { map_destination_state(dest) };
+        let (_, filled) = unsafe { map_destination_state(dest) };
         debug_assert!(
             self.entries_are_in_key_order(dest, filled),
             "a map published in place must already be in key order"
@@ -927,10 +847,7 @@ impl Heap {
             write_bytes(map_tag_ptr(dest).add(count), 0, map_tag_bytes_len(count) - count);
             copy(map_keys_ptr(dest, capacity), map_keys_ptr(dest, count), count);
             copy(map_values_ptr(dest, capacity), map_values_ptr(dest, count), count);
-            write(
-                dest as *mut u64,
-                map_destination_header_word(count, count, MapDestinationKind::Build),
-            );
+            write(dest as *mut u64, map_destination_header_word(count, count));
         }
     }
 

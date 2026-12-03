@@ -748,22 +748,19 @@ pub enum Prim {
         entries: Vec<(Var, Var)>,
         in_key_order: bool,
     },
-    /// Allocate an unpublished map destination holding a copy of `base`,
-    /// whose puts may only replace its keys: `%{base | k: v}`. A destination
-    /// is threaded: each put takes one and answers the one the next put or
-    /// the freeze takes, so nothing else can hold it.
-    DestMapBeginUpdate(Var),
-    /// Replace one key's value in an unpublished map destination and answer
-    /// the destination to continue with. A key the base lacks leaves none,
-    /// and the freeze answers the miss.
-    DestMapPut {
+    /// The map `%{base | k: v}` stores into: a copy of `base`, or `base`
+    /// itself when a store into it copies. An update's map is threaded: each
+    /// store takes one and answers the one the next store takes, so nothing
+    /// else can hold it, and the last store's answer is the update's result.
+    MapUpdateCopy(Var),
+    /// Replace one key's value in an update's map and answer the map to
+    /// continue with. A key the base lacks answers the miss, and so does
+    /// every store after it.
+    MapUpdateStore {
         map: Var,
         key: Var,
         value: Var,
     },
-    /// Publish an update's destination as the immutable map, or the miss when
-    /// a put named a key its base lacks.
-    DestMapFreeze(Var),
     /// `base`, which the types say is a `module` struct of `arity` fields,
     /// with each of `stores` replacing a field. In the struct layout each
     /// value is stored in its slot, of `base` itself when `rewrite` permits
@@ -781,7 +778,7 @@ pub enum Prim {
     /// Matcher-only map lookup. Returns a private miss sentinel if absent so
     /// present `nil` remains distinguishable from absence.
     MatcherMapGet(Var, Var),
-    /// True when a `MatcherMapGet` or `DestMapFreeze` result is the private
+    /// True when a `MatcherMapGet` or `MapUpdateStore` result is the private
     /// miss sentinel: the key is absent, or an update named a key its base
     /// lacks.
     IsMapMiss(Var),
@@ -998,16 +995,13 @@ impl Prim {
                     used(*value);
                 }
             }
-            Prim::DestMapBeginUpdate(base) => {
+            Prim::MapUpdateCopy(base) => {
                 used(*base);
             }
-            Prim::DestMapPut { map, key, value } => {
+            Prim::MapUpdateStore { map, key, value } => {
                 used(*map);
                 used(*key);
                 used(*value);
-            }
-            Prim::DestMapFreeze(map) => {
-                used(*map);
             }
             Prim::StructWith { base, stores, .. } => {
                 used(*base);
@@ -1911,9 +1905,10 @@ impl fmt::Display for Prim {
                 }
                 write!(f, "{})", if *in_key_order { "; in key order" } else { "" })
             }
-            Prim::DestMapBeginUpdate(base) => write!(f, "dest_map_begin_update({})", base),
-            Prim::DestMapPut { map, key, value } => write!(f, "dest_map_put({}, key={}, value={})", map, key, value),
-            Prim::DestMapFreeze(map) => write!(f, "dest_map_freeze({})", map),
+            Prim::MapUpdateCopy(base) => write!(f, "map_update_copy({})", base),
+            Prim::MapUpdateStore { map, key, value } => {
+                write!(f, "map_update_store({}, key={}, value={})", map, key, value)
+            }
             Prim::StructWith { base, stores, .. } => {
                 write!(f, "struct_with({}", base)?;
                 for store in stores {

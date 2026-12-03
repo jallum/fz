@@ -9921,6 +9921,54 @@ fn compiler2_native_map_size_of_a_struct_parameter_calls_the_runtime_only_in_a_c
 /// kind: the dispatch of `Kernel.map_size` asks "is it a map or a struct" by
 /// reading the count, and the clause that wanted the count is handed it, so
 /// the loop neither tests the kind again nor reads the header a second time.
+/// An update stores into the copy it has just made, which is sound only
+/// while nothing else runs between the copy and the last store. So every key
+/// and value is made first, the ones written as literals in the update
+/// included, and from the copy to the last store the function calls the
+/// store and nothing else.
+#[test]
+fn compiler2_native_map_update_makes_its_values_before_its_copy() {
+    let clif = lowered_clif_of(
+        "defmodule P do\n\
+         \x20 def step(m, n) do\n\
+         \x20   %{m | a: {n, \"a binary too long to be held in a word\"}, b: [n, n], c: 1.5}\n\
+         \x20 end\n\
+         end\n\
+         def main() do\n\
+         \x20 send(self(), %{a: 1, b: 2, c: 3})\n\
+         \x20 m = receive do\n\
+         \x20   x -> x\n\
+         \x20 end\n\
+         \x20 P.step(m, map_size(m))\n\
+         end\n",
+        "step",
+    );
+    let named = |name: &str| {
+        clif.lines()
+            .find_map(|line| line.strip_prefix("; ")?.strip_suffix(&format!(" = {name}")))
+            .unwrap_or_else(|| panic!("the function calls {name}:\n{clif}"))
+            .to_owned()
+    };
+    let (copy, store) = (named("fz_map_update_copy"), named("fz_map_update_store"));
+    let calls: Vec<&str> = clif
+        .lines()
+        .filter_map(|line| line.split("call ").nth(1)?.split('(').next())
+        .collect();
+    let copied = calls
+        .iter()
+        .position(|callee| *callee == copy)
+        .expect("the map is copied");
+    let last_store = calls
+        .iter()
+        .rposition(|callee| *callee == store)
+        .expect("a value is stored");
+    assert_eq!(
+        calls[copied + 1..=last_store],
+        [store.as_str(); 3],
+        "from the copy to the last store, only the three stores are called:\n{clif}"
+    );
+}
+
 #[test]
 fn compiler2_native_map_size_of_an_untyped_value_tests_its_kind_once() {
     let clif = lowered_clif_of(

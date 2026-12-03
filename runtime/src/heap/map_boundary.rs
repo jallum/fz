@@ -59,9 +59,7 @@ impl Heap {
         unsafe {
             copy_words(map, to, size / 8);
             write(to, map_header_word(count));
-            let tag = (to.add(1) as *mut u8).add(slot);
-            write(tag, (read(tag) & !VALUE_KIND_BITS) | (entry.tag & VALUE_KIND_BITS));
-            write(to.add(1 + count.div_ceil(8) + count + slot), entry.value);
+            store_value(to, count, slot, entry.value, entry.tag);
         }
         to as *mut u8
     }
@@ -147,6 +145,23 @@ impl Heap {
 /// The bits of an entry's kind byte that hold its value's kind; the key's kind
 /// is above them.
 const VALUE_KIND_BITS: u8 = 0xf;
+
+/// Stores the value `word`, whose kind is the low bits of `tag`, in slot
+/// `slot` of the flat map of `count` entries at `map`. The key and its kind
+/// stay.
+///
+/// # Safety
+///
+/// `map` must be a flat map of `count` entries that nothing else reads while
+/// this writes, and `slot` one of its slots.
+#[inline(always)]
+pub(super) unsafe fn store_value(map: *mut u64, count: usize, slot: usize, word: u64, tag: u8) {
+    unsafe {
+        let kinds = (map.add(1) as *mut u8).add(slot);
+        write(kinds, (read(kinds) & !VALUE_KIND_BITS) | (tag & VALUE_KIND_BITS));
+        write(map.add(1 + count.div_ceil(8) + count + slot), word);
+    }
+}
 
 /// Writes the kind bytes at `from`, `kind_words` words of them, to `to` with
 /// `tag` put in at byte `slot` and every later byte moved up by one. The
@@ -321,25 +336,16 @@ unsafe fn inline_binary_order(entry: *const u64, key: *const u64, key_len: u64) 
     entry_len.cmp(&key_len)
 }
 
-/// The word a container stores for `stored`, or `None` for a kind this path
-/// leaves to the general one.
+/// The word a container stores for `stored`: a heap value's address, an
+/// atom's id, and for every other kind the word as it stands.
 #[inline(always)]
-fn stored_word(stored: Stored) -> Option<u64> {
+pub(super) fn stored_word(stored: Stored) -> u64 {
     match stored.kind {
-        INT => Some(stored.word),
-        ATOM => Some(stored.word & ATOM_WORD_MASK),
-        NULL => Some(0),
-        FLOAT => None,
-        kind => {
-            let kind = u8::try_from(kind).ok().and_then(ValueKind::new)?;
-            if kind.is_heap() {
-                Some(stored.word & AnyValueRefPacking::current().payload_mask())
-            } else if kind.is_opaque_word() {
-                Some(stored.word)
-            } else {
-                None
-            }
-        }
+        INT | FLOAT => stored.word,
+        ATOM => stored.word & ATOM_WORD_MASK,
+        NULL => 0,
+        _ if stored.value_kind().is_heap() => stored.word & AnyValueRefPacking::current().payload_mask(),
+        _ => stored.word,
     }
 }
 
@@ -395,14 +401,14 @@ impl Heap {
     /// The flat map `map_word` names with `key` bound to `value`: a new map,
     /// so a read-only literal is copied and never written. `None` leaves the
     /// put to [`Heap::map_put_slot`]: a trie, a struct, a map that would
-    /// outgrow the flat layout, a float.
+    /// outgrow the flat layout.
     #[inline(always)]
     pub(crate) fn flat_put_stored(&mut self, map_word: u64, key: Stored, value: Stored) -> Option<u64> {
         if key.kind == NULL || heap_kind_from_tagged(map_word) != Some(ValueKind::MAP) {
             return None;
         }
-        let key_word = stored_word(key)?;
-        let value_word = stored_word(value)?;
+        let key_word = stored_word(key);
+        let value_word = stored_word(value);
         debug_assert_eq!(key_word, key.value("flat put key").raw());
         debug_assert_eq!(value_word, value.value("flat put value").raw());
         let map = heap_word_addr(map_word) as *const u64;

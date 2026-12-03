@@ -53,7 +53,7 @@ fn a_stored_put_makes_the_map_its_entries_build() {
             }
         };
         let mut entries = Vec::new();
-        for _ in 0..next(&mut seed) % 36 {
+        for _ in 0..next(&mut seed) % 48 {
             entries.push((key_of(&mut heap, &mut seed), AnyValue::int(round)));
         }
         let base = map_ref(heap.alloc_map_slots(&entries));
@@ -75,18 +75,17 @@ fn a_stored_put_makes_the_map_its_entries_build() {
 
         let put = heap.flat_put_stored(base.raw_word(), Stored::of(key), Stored::of(value));
 
-        let float = matches!(key, AnyValue::Float(_)) || matches!(value, AnyValue::Float(_));
         let outgrows = built_count > MAP_FLAT_MAX;
         let Some(word) = put else {
             assert!(
-                float || outgrows || base_count > MAP_FLAT_MAX,
+                outgrows || base_count > MAP_FLAT_MAX,
                 "round {round}: a put of {key:?} => {value:?} into {base_count} entries was declined"
             );
             declined += 1;
             continue;
         };
         assert!(
-            !float && !outgrows,
+            !outgrows,
             "round {round}: a put of {key:?} => {value:?} into {base_count} entries was taken"
         );
         if built_count == base_count {
@@ -111,7 +110,7 @@ fn a_stored_put_makes_the_map_its_entries_build() {
         );
     }
     assert!(
-        replaced > 3_000 && inserted > 3_000 && declined > 500,
+        replaced > 3_000 && inserted > 3_000 && declined > 100,
         "every outcome is exercised: {replaced} replaced, {inserted} inserted, {declined} declined"
     );
 }

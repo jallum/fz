@@ -627,8 +627,7 @@ impl Heap {
         entries_ref(self.alloc_bulk_map_entries(&entries))
     }
 
-    /// The struct `object` copied into an unpublished destination of its own
-    /// layout.
+    /// A copy of the struct `object` for an update to store into.
     pub(super) fn alloc_struct_update(&mut self, object: AnyValueRef, schema_id: u32) -> u64 {
         let layout = self.node.struct_readings().layout(schema_id);
         heap_object_word(
@@ -637,12 +636,12 @@ impl Heap {
         )
     }
 
-    /// Replace the value under `key` in the unpublished struct `object`, and
-    /// answer the destination to continue with. A field is stored in its
-    /// slot. The module is not stored anywhere: naming the struct's own keeps
-    /// the struct, and naming another moves the entries to an entries
-    /// destination that holds it. A key the struct lacks is the miss, `0`.
-    pub(super) fn struct_update_put(
+    /// Replace the value under `key` in the struct `object`, an update's
+    /// copy, and answer the map the next store takes. A field is stored in
+    /// its slot. The module is not stored anywhere: naming the struct's own
+    /// keeps the struct, and naming another makes a map of the struct's
+    /// entries that holds it. A key the struct lacks is the miss, `0`.
+    pub(super) fn struct_update_store(
         &mut self,
         object: AnyValueRef,
         schema_id: u32,
@@ -660,13 +659,13 @@ impl Heap {
             }
             KeySlot::Module(module) if value == module => heap_object_word(addr, ValueKind::STRUCT),
             KeySlot::Module(_) => {
-                let entries = self.alloc_entries_update(MapLayout::Struct { object, schema_id });
-                unsafe { self.map_destination_put(entries, key, value) }
+                let entries = self.struct_as_entries(MapLayout::Struct { object, schema_id });
+                unsafe { self.map_update_store(entries.raw_word(), Stored::of(key), Stored::of(value)) }
             }
         }
     }
 
-    /// Store `value` in a field of the unpublished struct at `addr`. A list
+    /// Store `value` in a field of the struct at `addr`, an update's copy. A list
     /// becomes shared, since the struct now holds it too.
     fn store_field(&mut self, addr: *mut u8, offset: u32, value: AnyValue) {
         self.assert_written_object_is_young(addr);
@@ -744,11 +743,10 @@ fn struct_addr(object: AnyValueRef) -> *mut u8 {
     object.struct_addr().expect("a struct layout holds a struct")
 }
 
-/// The layout of the destination `bits` names: an unpublished entries
-/// destination, a struct's copy, or the trie an update of a trie continues
-/// with. `None` for `0`, which is what an update that missed a key is left
-/// with.
-pub(super) fn destination_layout(bits: u64) -> Option<MapLayout> {
+/// The layout of the map an update stores into: a flat map's copy, a
+/// struct's copy, or the trie an update of a trie continues with. `None` for
+/// `0`, which is what an update that missed a key is left with.
+pub(super) fn update_layout(bits: u64) -> Option<MapLayout> {
     if bits == 0 {
         return None;
     }
@@ -759,9 +757,9 @@ pub(super) fn destination_layout(bits: u64) -> Option<MapLayout> {
             MapLayout::Entries(addr)
         });
     }
-    let addr = struct_addr_from_tagged(bits).expect("a map destination is a map or a struct");
+    let addr = struct_addr_from_tagged(bits).expect("an update stores into a map or a struct");
     Some(MapLayout::Struct {
-        object: AnyValueRef::from_heap_object(ValueKind::STRUCT, addr).expect("struct destination"),
+        object: AnyValueRef::from_heap_object(ValueKind::STRUCT, addr).expect("struct copy"),
         schema_id: unsafe { struct_schema_id(addr as *const u8) },
     })
 }

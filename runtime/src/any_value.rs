@@ -2002,32 +2002,6 @@ const MAP_DESTINATION_FIELD_MASK: u64 = (1 << MAP_DESTINATION_FIELD_BITS) - 1;
 
 /// The header bit of a map destination that is still being filled.
 pub const MAP_DESTINATION_FLAG: u64 = 1 << 63;
-/// Marks a destination that updates existing keys only (`%{map | k: v}`), as
-/// opposed to one that builds a map from the keys it is given.
-const MAP_UPDATE_FLAG: u64 = 1 << 62;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MapDestinationKind {
-    Build,
-    Update,
-}
-
-impl MapDestinationKind {
-    fn flags(self) -> u64 {
-        match self {
-            Self::Build => 0,
-            Self::Update => MAP_UPDATE_FLAG,
-        }
-    }
-
-    fn of_header(header: u64) -> Self {
-        if header & MAP_UPDATE_FLAG == 0 {
-            Self::Build
-        } else {
-            Self::Update
-        }
-    }
-}
-
 /// A published flat map's first word: the entry count above four clear bits.
 /// A live map's low nibble is clear; only a forwarding marker sets it. Bits 62
 /// and 63 stay clear: they name a trie node and a destination.
@@ -2040,33 +2014,30 @@ pub fn map_header_word(count: usize) -> u64 {
     (count as u64) << MAP_HEADER_FIELD_SHIFT
 }
 
-/// An unpublished map destination's first word: the destination flag, its
-/// kind, the capacity above four clear bits, and the number of entries filled
-/// so far.
+/// An unpublished map destination's first word: the destination flag, the
+/// capacity above four clear bits, and the number of entries filled so far.
 #[inline]
-pub fn map_destination_header_word(capacity: usize, filled: usize, kind: MapDestinationKind) -> u64 {
+pub fn map_destination_header_word(capacity: usize, filled: usize) -> u64 {
     assert!(
         (capacity as u64) <= MAP_DESTINATION_FIELD_MASK && filled <= capacity,
         "map destination capacity"
     );
     MAP_DESTINATION_FLAG
-        | kind.flags()
         | ((filled as u64) << MAP_DESTINATION_FILLED_SHIFT)
         | ((capacity as u64) << MAP_HEADER_FIELD_SHIFT)
 }
 
-/// `(capacity, filled, kind)` of an unpublished map destination.
+/// `(capacity, filled)` of an unpublished map destination.
 ///
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized strict Map object.
-pub unsafe fn map_destination_state(addr: *const u8) -> (usize, usize, MapDestinationKind) {
+pub unsafe fn map_destination_state(addr: *const u8) -> (usize, usize) {
     let header = unsafe { ptr::read(addr as *const u64) };
     assert_ne!(header & MAP_DESTINATION_FLAG, 0, "map is already published");
     (
         ((header >> MAP_HEADER_FIELD_SHIFT) & MAP_DESTINATION_FIELD_MASK) as usize,
         ((header >> MAP_DESTINATION_FILLED_SHIFT) & MAP_DESTINATION_FIELD_MASK) as usize,
-        MapDestinationKind::of_header(header),
     )
 }
 

@@ -431,11 +431,11 @@ fn put_replaces_or_adds_and_delete_removes_in_a_trie() {
 fn a_destination_of_more_than_the_flat_limit_publishes_as_a_trie() {
     let mut heap = heap();
     let entries = shuffled_entries(60);
-    let mut dest = heap.alloc_map_destination(entries.len());
+    let dest = heap.alloc_map_destination(entries.len());
     for &(key, value) in &entries {
-        dest = unsafe { heap.map_destination_put(dest, key, value) };
+        unsafe { heap.map_destination_put(dest, key, value) };
     }
-    let map = heap.map_destination_freeze(dest).expect("a build freezes");
+    let map = heap.map_destination_freeze(dest);
     assert!(unsafe { map_header_is_trie(root_addr(map)) });
     assert_holds_model(&mut heap, map, &model_of(&entries));
 }
@@ -737,25 +737,27 @@ fn a_put_into_a_large_trie_allocates_the_nodes_of_one_path_whatever_its_size() {
 }
 
 #[test]
-fn an_update_destination_over_a_trie_replaces_along_a_path_and_misses_an_absent_key() {
+fn an_update_of_a_trie_replaces_along_a_path_and_misses_an_absent_key() {
     let mut heap = heap();
     let entries = shuffled_entries(5000);
     let map = map_ref(heap.alloc_map_slots(&entries));
     let mut model = model_of(&entries);
     let (bytes, allocs) = (map_bytes_allocated(&heap), map_allocs(&heap));
-    let mut dest = heap.alloc_map_update(map);
-    dest = unsafe { heap.map_destination_put(dest, AnyValue::int(10), AnyValue::int(-10)) };
-    dest = unsafe { heap.map_destination_put(dest, AnyValue::int(4000), AnyValue::int(-4000)) };
+    let store = |heap: &mut Heap, map, key, value| unsafe {
+        heap.map_update_store(map, Stored::of(AnyValue::int(key)), Stored::of(AnyValue::int(value)))
+    };
+    let mut updated = heap.map_update_copy(map);
+    updated = store(&mut heap, updated, 10, -10);
+    updated = store(&mut heap, updated, 4000, -4000);
     model.insert(10, -10);
     model.insert(4000, -4000);
-    let updated = heap.map_destination_freeze(dest).expect("an update that hit freezes");
-    assert_holds_model(&mut heap, updated, &model);
+    assert_holds_model(&mut heap, map_ref(updated), &model);
     assert!(map_bytes_allocated(&heap) - bytes < 2 * 3000, "two paths, not the map");
     assert!(map_allocs(&heap) - allocs <= 2 * 9);
     assert_eq!(contents(&heap, map), model_of(&entries), "the base is untouched");
 
-    let miss = heap.alloc_map_update(map);
-    let miss = unsafe { heap.map_destination_put(miss, AnyValue::int(99_999), AnyValue::int(1)) };
+    let miss = heap.map_update_copy(map);
+    let miss = store(&mut heap, miss, 99_999, 1);
     assert_eq!(miss, 0, "a key the base lacks is the miss");
-    assert!(heap.map_destination_freeze(miss).is_none());
+    assert_eq!(store(&mut heap, miss, 10, 1), 0, "and every later store passes it on");
 }
