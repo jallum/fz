@@ -1223,8 +1223,12 @@ impl World {
     /// publisher's evidence -- a caller's call edge -- and re-minting them from
     /// the arrow would both fabricate the caller's contribution and undo the
     /// caller's own withdrawal of the key, so no retraction could ever stick.
+    ///
+    /// A seated key is a caller's discovery by construction: only a call
+    /// between members of a cycle seats a key, and its arrow cannot state the
+    /// slots its cycle supplies. The seed is never its producer.
     fn seed_activation_producer(&self, activation: &ActivationKey) -> Option<Job> {
-        (!self.has_fact(&FactKey::ActivationInputs(activation.clone())))
+        (activation.seat.is_none() && !self.has_fact(&FactKey::ActivationInputs(activation.clone())))
             .then(|| Job::SeedActivation(activation.clone()))
     }
 

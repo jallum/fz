@@ -427,7 +427,9 @@ pub(in crate::compiler2) fn callees_awaiting_their_module(
         .collect()
 }
 
-/// The conclusion of an activation nothing claims, or `None` when it is claimed.
+/// The conclusion of `job`, a job on an activation nothing claims, or `None`
+/// when the activation is claimed. The job is the activation's analysis or the
+/// runtime-demand derivation of one of its executables.
 ///
 /// Nothing claims it when no caller has reached it yet or every caller has
 /// withdrawn it. That is an answer, not a block: a wait here would have no
@@ -438,12 +440,12 @@ pub(in crate::compiler2) fn callees_awaiting_their_module(
 /// the parked cone stays exactly as final as its ground -- never settled from
 /// amnesia. The `Activation` read wakes the job on a first or later claim.
 /// What the activation contributed to its callees leaves with it.
-pub(super) fn retire_unclaimed(world: &World, activation: &ActivationKey) -> Option<JobEffects> {
+pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &ActivationKey) -> Option<JobEffects> {
     let activation_fact = FactKey::Activation(activation.clone());
     if world.has_fact(&activation_fact) {
         return None;
     }
-    let (outputs, standing_reads) = world.standing_claims_and_reads(&Job::AnalyzeActivation(activation.clone()));
+    let (outputs, standing_reads) = world.standing_claims_and_reads(job);
     // Order is immaterial: JobEffects.reads lands in the ledger's read SET.
     let mut reads: Vec<_> = standing_reads.into_iter().collect();
     reads.extend(current_uses([activation_fact]));
