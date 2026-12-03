@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T23:43:51Z",
+  "description": "From Elixir Parity (2026-12-03), split out of fz-5bq.18 (evidence parked there by the Coordinator). Duplicate search (bw list --all: whole-copy, function copy, union_enum, copy that only faults): none. Fault: a specialised copy of a function whose only body is a fault is reached by a call whose argument union might not send that value, and the program is refused although Elixir runs it. Witnesses: union_enum.fz (def src(0), do: [%{a: 1}]; def src(_), do: %{b: 2}; Enum.reduce(src(0), 0, fn m, a -\u003e a + map_size(m) end): fz map_size/1 refused ({any, any}); Elixir 1; still refused after R7 per telemetry: the map member is sent exactly to the Map impl, narrowed false), v1, lit1 (rows in /Users/j5n/Workspace/fz-parity-shelf/5bq17/). Rule: a proven fault is a compile error; a copy that is only reachable on a path the value does not take is not proven. Done when: union_enum.fz, v1 and lit1 print Elixir's answer on interp, run and build as fixtures, or each is split with its mechanism measured. Owner: Elixir Parity; sequenced after fz-5bq.18/.20/.22 builds.",
+  "id": "fz-5bq.24",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "A function copy that only faults, reached by a call that might not send that value, is not a compile error",
+  "type": "bug",
+  "updated_at": "2026-12-03T23:43:51Z"
+}
