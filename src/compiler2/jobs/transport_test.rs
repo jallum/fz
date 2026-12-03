@@ -12,6 +12,7 @@ use crate::compiler2::transport::{
     CallableDescr, LaneDescr, ShapeDescr, TransportCarrier, TransportClass, TransportPosition,
 };
 use crate::compiler2::{ActivationKey, FunctionId, Ty, World};
+use crate::fz_ir::CalleeCheck;
 
 /// A target that takes `captures` values beyond the arity its source was
 /// written with, and a callsite summary naming exactly that target.
@@ -71,7 +72,13 @@ fn a_callable_holding_the_targets_captures_calls_it_directly() {
     let (function, summary) = one_target(&mut world, "adds", 1, 1);
     let callee = callable_layout(&mut world, Some(function), 1);
 
-    let form = closure_call_form(&mut world, callee, Some(&summary), ExecutableNeed::Value);
+    let form = closure_call_form(
+        &mut world,
+        callee,
+        Some(&summary),
+        ExecutableNeed::Value,
+        CalleeCheck::Proven,
+    );
 
     let ClosureCallForm::Direct {
         edge: ClosureCallEdge::Direct { target, capture_count },
@@ -96,7 +103,13 @@ fn a_capture_free_target_is_called_directly_with_no_captures() {
     let (function, summary) = one_target(&mut world, "plain", 1, 0);
     let callee = callable_layout(&mut world, Some(function), 0);
 
-    let form = closure_call_form(&mut world, callee, Some(&summary), ExecutableNeed::Value);
+    let form = closure_call_form(
+        &mut world,
+        callee,
+        Some(&summary),
+        ExecutableNeed::Value,
+        CalleeCheck::Proven,
+    );
 
     assert!(
         matches!(
@@ -127,9 +140,15 @@ fn a_value_ref_carrier_calls_through_the_seam_even_with_one_named_target() {
     let mut callee = callable_layout(&mut world, Some(function), 1);
     callee.carrier = TransportCarrier::ValueRef(lane);
 
-    let form = closure_call_form(&mut world, callee, Some(&summary), ExecutableNeed::Value);
+    let form = closure_call_form(
+        &mut world,
+        callee,
+        Some(&summary),
+        ExecutableNeed::Value,
+        CalleeCheck::Proven,
+    );
 
-    assert!(matches!(form, ClosureCallForm::Seam));
+    assert!(matches!(form, ClosureCallForm::Seam { .. }));
 }
 
 /// A bare lane holding a fun is the same word by another spelling: a callable
@@ -143,9 +162,9 @@ fn a_bare_fun_lane_calls_through_the_seam() {
     };
     let callee = lane_layout(&mut world, fun);
 
-    let form = closure_call_form(&mut world, callee, None, ExecutableNeed::Value);
+    let form = closure_call_form(&mut world, callee, None, ExecutableNeed::Value, CalleeCheck::Proven);
 
-    assert!(matches!(form, ClosureCallForm::Seam));
+    assert!(matches!(form, ClosureCallForm::Seam { .. }));
 }
 
 /// No word to call through and no evidence that anything could be called: the
@@ -160,6 +179,7 @@ fn a_callee_with_neither_a_word_nor_evidence_is_a_dead_call() {
         TransportLayout::structural(nothing),
         None,
         ExecutableNeed::Value,
+        CalleeCheck::Proven,
     );
 
     assert!(matches!(form, ClosureCallForm::Dead));
@@ -179,7 +199,13 @@ fn a_callee_supplying_neither_captures_nor_a_word_is_a_contradiction() {
     let (_function, summary) = one_target(&mut world, "needs_capture", 1, 1);
     let callee = callable_layout(&mut world, None, 0);
 
-    let _ = closure_call_form(&mut world, callee, Some(&summary), ExecutableNeed::Value);
+    let _ = closure_call_form(
+        &mut world,
+        callee,
+        Some(&summary),
+        ExecutableNeed::Value,
+        CalleeCheck::Proven,
+    );
 }
 
 #[cfg(test)]

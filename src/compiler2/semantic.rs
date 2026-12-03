@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan};
+use crate::fz_ir::CalleeCheck;
 
 use super::body::{CallSiteId, ControlEntryId, ValueId};
 use super::dispatch_reachability::ReachedEdges;
@@ -239,6 +240,32 @@ impl CallTargetSummary {
         self.activation
             .clone()
             .map(|activation| ExecutableKey { activation, need })
+    }
+}
+
+/// What a call of `arg_count` arguments through a value of type `callee` has
+/// to test at run time. Only closures the analysis has observed prove an
+/// arity: a declared arrow is what a `@spec` claims of a value, not what the
+/// value is, so a callee that is only that is a function of unproven arity.
+/// A callee no value inhabits is never called. The clauses are the callee's
+/// own, not the ones a declared arrow beside them refines: a value that may be
+/// the arrow's is no closure the analysis has seen.
+pub fn callee_check(types: &Types, callee: Ty, arg_count: usize) -> CalleeCheck {
+    if types.is_empty(&callee) {
+        return CalleeCheck::Proven;
+    }
+    if !types.holds_only_functions(&callee) {
+        return CalleeCheck::KindAndArity;
+    }
+    match types.callable_clauses(&callee) {
+        Some(clauses)
+            if clauses
+                .iter()
+                .all(|clause| clause.closure.is_some() && clause.args.len() == arg_count) =>
+        {
+            CalleeCheck::Proven
+        }
+        _ => CalleeCheck::Arity,
     }
 }
 

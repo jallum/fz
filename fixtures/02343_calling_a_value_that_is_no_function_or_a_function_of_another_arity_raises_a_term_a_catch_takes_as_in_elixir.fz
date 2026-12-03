@@ -1,0 +1,65 @@
+#---
+# purpose: "a call through a value that is no function raises {:badfun, value}, and a call of a function with another number of arguments raises {:badarity, {function, args}}, as Elixir does, in tail and non-tail position, and the program carries on"
+# oracle: self
+# oracle.stamp: ec3ea3745ce2d4a4
+#---
+defmodule Main do
+  def arrive(value) do
+    send(self(), value)
+
+    receive do
+      message -> message
+    end
+  end
+
+  def attempt(call) do
+    try do
+      {:returned, call.()}
+    catch
+      :error, {:badfun, value} -> {:badfun, value}
+      :error, {:badarity, {_function, args}} -> {:badarity, args}
+    end
+  end
+
+  def tail_one(f, a), do: f.(a)
+  def tail_two(f, a, b), do: f.(a, b)
+
+  def one(f, a) do
+    result = f.(a)
+    {:answered, result}
+  end
+
+  def two(f, a, b) do
+    result = f.(a, b)
+    {:answered, result}
+  end
+
+  def take(x, _f) when is_binary(x), do: x
+  def take(_x, f), do: f.(1, %{})
+
+  def go(x), do: take(x, fn a -> [a] end)
+
+  def main() do
+    IO.inspect(attempt(fn -> tail_one(arrive(12), "12") end))
+    IO.inspect(attempt(fn -> one(arrive(12), "12") end))
+
+    IO.inspect(attempt(fn -> tail_one(arrive(:bad), 1) end))
+    IO.inspect(attempt(fn -> one(arrive(:bad), 1) end))
+
+    IO.inspect(attempt(fn -> tail_two(arrive(fn a -> a end), 1, 2) end))
+    IO.inspect(attempt(fn -> two(arrive(fn a -> a end), 1, 2) end))
+    IO.inspect(attempt(fn -> tail_one(arrive(fn a, b -> {a, b} end), :only) end))
+    IO.inspect(attempt(fn -> one(arrive(fn a, b -> {a, b} end), :only) end))
+
+    IO.inspect(attempt(fn -> Enum.map(arrive([1, 2]), :bad) end))
+
+    f = elem({:a, 1}, 1)
+    IO.inspect(attempt(fn -> f.("12") end))
+    IO.inspect(attempt(fn -> go(:b) end))
+
+    IO.inspect(attempt(fn -> tail_one(arrive(fn a -> a end), :fine) end))
+    IO.inspect(:continued)
+  end
+end
+
+Main.main()

@@ -24,7 +24,8 @@ use super::super::artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, BackendBody, BackendCallArg, BackendClause, BackendConstructionCapture,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
     BackendEntryOrigin, BackendExecutable, BackendOpen, BackendProgram, BackendReturnFlow, BackendStep, BackendTail,
-    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, DirectCallEdge, DispatchCallArm,
+    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge,
+    DispatchCallArm,
 };
 use super::super::body::{
     CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
@@ -1538,11 +1539,18 @@ fn collect_tail_atoms(world: &mut World, tail: &BackendTail, names: &mut Executa
         }
         BackendTail::Dispatch { dispatch, .. } => collect_dispatch_atoms(world, &dispatch.plan, names),
         BackendTail::Receive(receive) => collect_dispatch_atoms(world, &receive.dispatch, names),
-        BackendTail::Value { .. }
-        | BackendTail::Unreachable
-        | BackendTail::ClosureCall { .. }
-        | BackendTail::If { .. }
-        | BackendTail::Try { .. } => {}
+        BackendTail::ClosureCall { edge, .. } => collect_bad_call_atoms(edge, names),
+        BackendTail::Value { .. } | BackendTail::Unreachable | BackendTail::If { .. } | BackendTail::Try { .. } => {}
+    }
+}
+
+/// A call through a value that is not proven to be a function of the call's
+/// arity raises `ErlangError` when it is not. A dead call is never made.
+fn collect_bad_call_atoms(edge: &ClosureCallEdge, names: &mut ExecutableNames) {
+    if let ClosureCallEdge::Seam { check } = edge
+        && check.can_fail()
+    {
+        names.raises(["Elixir.ErlangError"]);
     }
 }
 

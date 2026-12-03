@@ -703,6 +703,11 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
     pub(crate) fn closure_code_ref(&mut self, closure_ref: ir::Value) -> ir::Value {
         let address = access_pointer(self.b, closure_ref);
+        self.closure_code_at(address)
+    }
+
+    /// The code address of the closure object at `address`.
+    pub(crate) fn closure_code_at(&mut self, address: ir::Value) -> ir::Value {
         self.b
             .ins()
             .load(types::I64, MemFlagsData::trusted(), address, CLOSURE_CODE_OFFSET)

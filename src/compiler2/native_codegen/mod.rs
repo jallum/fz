@@ -19,6 +19,9 @@ mod binary_compare;
 mod binary_slice;
 mod bit_match;
 mod bitstring_literal;
+#[cfg(test)]
+mod body_test_support;
+mod callee_check;
 mod clif;
 pub(crate) mod closure;
 mod closure_head;

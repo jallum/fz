@@ -1146,6 +1146,30 @@ pub enum BranchOrigin {
     ClauseDispatch,
 }
 
+/// What a call through a value has to test at run time before it enters the
+/// value's code. The compiler decides it once, from the type of the callee and
+/// the count of arguments, and every stage that cares reads that answer: what
+/// the activation can raise, whether the `ErlangError` struct is registered,
+/// and the tests the call emits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CalleeCheck {
+    /// Every value the callee can be is a closure of exactly the call's
+    /// arity: nothing is tested and the call cannot fail.
+    Proven,
+    /// The callee is a function, but the type does not say it has the call's
+    /// arity: its arity is tested.
+    Arity,
+    /// The callee may be any value: its kind and then its arity are tested.
+    KindAndArity,
+}
+
+impl CalleeCheck {
+    /// Whether the call can raise a bad call at run time.
+    pub fn can_fail(self) -> bool {
+        self != Self::Proven
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Term {
     Goto(BlockId, Vec<Var>),
@@ -1198,11 +1222,13 @@ pub enum Term {
         closure: Var,
         args: Vec<Var>,
         continuation: Cont,
+        check: CalleeCheck,
     },
     TailCallClosure {
         ident: CallsiteIdent,
         closure: Var,
         args: Vec<Var>,
+        check: CalleeCheck,
     },
     Return(Var),
     /// Native/codegen-facing return whose payload is already split into the

@@ -210,7 +210,9 @@ fn the_seam_tripwire_refuses_a_lane_mismatch_and_passes_agreement() {
                     value: ValueId::from_u32(2),
                     callsite: CallSiteId::from_u32(0),
                     callee,
-                    edge: crate::compiler2::artifact::ClosureCallEdge::Seam,
+                    edge: crate::compiler2::artifact::ClosureCallEdge::Seam {
+                        check: crate::fz_ir::CalleeCheck::Proven,
+                    },
                     args: vec![BackendCallArg {
                         value: ValueId::from_u32(3),
                         ownership: crate::fz_ir::OwnershipMode::Share,

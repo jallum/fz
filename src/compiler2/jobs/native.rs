@@ -2382,7 +2382,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     // A seam call goes through the callee value's own boundary,
                     // and a dead call reaches nothing: both lower to the
                     // indirect term below, whose return flow says which.
-                    ClosureCallEdge::Seam | ClosureCallEdge::Dead => None,
+                    ClosureCallEdge::Seam { .. } | ClosureCallEdge::Dead => None,
                 };
                 if let Some((target, call_args)) = direct_call {
                     let callee = DirectCallTarget::Local(self.referenced_fn(target));
@@ -2423,6 +2423,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                                 closure,
                                 args: call_args,
                                 continuation,
+                                check: edge.callee_check(),
                             });
                             Ok(())
                         }
@@ -2442,6 +2443,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                                 closure,
                                 args: call_args,
                                 continuation,
+                                check: edge.callee_check(),
                             });
                             Ok(())
                         }
@@ -2453,6 +2455,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                                 ident: CallsiteIdent::from_source(Span::DUMMY),
                                 closure,
                                 args: call_args,
+                                check: edge.callee_check(),
                             });
                             Ok(())
                         }

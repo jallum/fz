@@ -4738,8 +4738,16 @@ impl Types {
         })
     }
 
-    pub fn callable_clauses(&mut self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
+    pub fn callable_clauses(&self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
         callable_clauses(self.ctx(), self.descr(a))
+    }
+
+    /// Whether every value of `a` is a function: nothing of it is outside the
+    /// function axis.
+    pub fn holds_only_functions(&self, a: &Ty) -> bool {
+        let mut outside_functions = self.descr(a).clone();
+        outside_functions.funcs.clear();
+        outside_functions.is_empty(self.ctx())
     }
 
     pub fn callable_value_clauses(&mut self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {

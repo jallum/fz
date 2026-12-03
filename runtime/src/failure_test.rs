@@ -855,6 +855,127 @@ fn the_extern_raise_names_a_number_receiver_by_its_word_and_kind() {
     });
 }
 
+fn declare_erlang_error(process: &Process) {
+    declare(process, "Elixir.ErlangError", &["original", "reason"]);
+}
+
+fn tuple_parts(process: &mut Process, value: AnyValue) -> Vec<AnyValue> {
+    let AnyValue::HeapRef(tuple) = value else {
+        panic!("a tuple, not {value:?}");
+    };
+    (0..fz_tuple_size(process, tuple.raw_word()))
+        .map(|index| fz_tuple_elem(process, tuple.raw_word(), index).value("a tuple element"))
+        .collect()
+}
+
+fn list_items(process: &mut Process, mut list: AnyValueRef) -> Vec<AnyValue> {
+    let mut items = Vec::new();
+    while !list.is_empty_list() {
+        items.push(list_head_stored(list).expect("a head").value("a list head"));
+        list = list_tail_stored(list).expect("a tail").heap_ref();
+    }
+    let _ = process;
+    items
+}
+
+fn the_call_raise(process: &mut Process, callee: AnyValue, args: &[AnyValue]) -> (AnyValue, AnyValue) {
+    declare_erlang_error(process);
+    process.push_interpreter_handler();
+    raise_bad_call(process, callee, args);
+    let raised = process.raised.take().expect("the raise waits in the process");
+    (raised.value.value("exception"), raised.reason.value("reason"))
+}
+
+/// A call through a value that is no function raises the Erlang reason
+/// `{:badfun, value}` in an `ErlangError`, which holds it as `original` and
+/// which `catch :error` sees as the reason itself.
+#[test]
+fn a_call_through_a_value_that_is_no_function_raises_badfun_holding_the_value() {
+    with_observed_process(|process, _| {
+        let name = atom(process, "Elixir.ErlangError");
+        let badfun = atom(process, "badfun");
+        for callee in [
+            AnyValue::Int(12),
+            atom(process, "bad"),
+            AnyValue::Float(1.5f64.to_bits()),
+        ] {
+            let (exception, reason) = the_call_raise(process, callee, &[AnyValue::Int(1)]);
+            assert_eq!(exception_name(process, exception), Some(name));
+            let original = exception_field(process, exception, "original").expect("original");
+            assert_eq!(
+                original, reason,
+                "the reason a catch sees is the one the exception holds"
+            );
+            assert_eq!(tuple_parts(process, reason), [badfun, callee]);
+        }
+    });
+}
+
+/// A call through a function that takes another number of arguments raises
+/// `{:badarity, {function, args}}`, the arguments in the order they were given.
+#[test]
+fn a_call_through_a_function_of_another_arity_raises_badarity_holding_the_function_and_its_arguments() {
+    with_observed_process(|process, _| {
+        let badarity = atom(process, "badarity");
+        let bits = process
+            .heap
+            .alloc_closure(crate::any_value::ClosureDenotationId::user(0), 1, 0, 0, 0, &[]);
+        let function =
+            AnyValue::from_ref(AnyValueRef::from_raw_word(bits).expect("a closure ref")).expect("a function");
+        let args = [AnyValue::Int(1), atom(process, "x"), AnyValue::Float(2.5f64.to_bits())];
+
+        let (_, reason) = the_call_raise(process, function, &args);
+
+        let [tag, payload] = tuple_parts(process, reason)[..] else {
+            panic!("a pair");
+        };
+        assert_eq!(tag, badarity);
+        let [held, listed] = tuple_parts(process, payload)[..] else {
+            panic!("a pair");
+        };
+        assert_eq!(held, function);
+        let AnyValue::HeapRef(listed) = listed else {
+            panic!("a list");
+        };
+        assert_eq!(list_items(process, listed), args);
+    });
+}
+
+/// A function called with no arguments that takes one is a bad arity with an
+/// empty list of them.
+#[test]
+fn a_function_called_with_no_arguments_raises_badarity_with_the_empty_list() {
+    with_observed_process(|process, _| {
+        let bits = process
+            .heap
+            .alloc_closure(crate::any_value::ClosureDenotationId::user(0), 1, 0, 0, 0, &[]);
+        let function =
+            AnyValue::from_ref(AnyValueRef::from_raw_word(bits).expect("a closure ref")).expect("a function");
+        let (_, reason) = the_call_raise(process, function, &[]);
+        let payload = tuple_parts(process, reason)[1];
+        assert_eq!(tuple_parts(process, payload)[1], AnyValue::EmptyList);
+    });
+}
+
+/// Compiled code hands the runtime the callee as a word and a kind, and the
+/// arguments as an array of the same pairs, so no number is boxed to be named.
+#[test]
+fn the_extern_raise_reads_the_callee_and_the_arguments_as_words_and_kinds() {
+    with_observed_process(|process, _| {
+        declare_erlang_error(process);
+        process.push_interpreter_handler();
+        let badfun = atom(process, "badfun");
+        let args = [Stored::of(AnyValue::Int(7)), Stored::of(atom(process, "y"))];
+        let Stored { word, kind } = Stored::of(AnyValue::Int(12));
+
+        fz_raise_bad_call(process, word, kind, args.as_ptr(), args.len() as u64);
+
+        let raised = process.raised.take().expect("the raise waits in the process");
+        let reason = raised.reason.value("reason");
+        assert_eq!(tuple_parts(process, reason), [badfun, AnyValue::Int(12)]);
+    });
+}
+
 extern "C" fn recording_halt(scheduler: *mut (), status: i32) {
     unsafe { &mut *(scheduler as *mut Vec<i32>) }.push(status);
 }

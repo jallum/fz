@@ -1,0 +1,13 @@
+{:badfun, 12}
+{:badfun, 12}
+{:badfun, :bad}
+{:badfun, :bad}
+{:badarity, [1, 2]}
+{:badarity, [1, 2]}
+{:badarity, [:only]}
+{:badarity, [:only]}
+{:badfun, :bad}
+{:badfun, 1}
+{:badarity, [1, %{}]}
+{:returned, :fine}
+:continued

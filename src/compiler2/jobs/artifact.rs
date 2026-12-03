@@ -36,6 +36,7 @@ use super::super::pull::{
 #[cfg(test)]
 use super::super::semantic::CallSiteKey;
 use super::super::semantic::ExecutableRuntimeDemand;
+use super::super::semantic::callee_check;
 use super::super::semantic::{ActivationAnalysis, CallSiteSummary, CallTargetSummary, SelectedCallee};
 #[cfg(test)]
 use super::super::transport::ShapeDescr;
@@ -43,6 +44,7 @@ use super::super::transport::{ExecutableSymbol, TransportPosition};
 use super::super::types::{Ty, Types};
 use super::super::world::World;
 use super::transport::{ClosureCallForm, closure_call_form, whole_value_layout};
+use crate::fz_ir::CalleeCheck;
 use fz_engine::FactUse;
 use fz_engine::FatalError;
 use fz_engine::SemanticOrd;
@@ -838,14 +840,15 @@ fn materialize_call_edges(
                 value,
                 callsite,
                 callee,
+                args,
                 dest,
-                ..
             } => {
                 let callee_position = TransportPosition::Value {
                     executable: ExecutableSymbol::new(executable),
                     value: *callee,
                 };
                 let callee_layout = require_transport_layout(tel, root_id, transport_plan, &callee_position)?;
+                let check = callee_check_at(world, analysis, *callee, args.len());
                 let edge = materialize_closure_call_edge(
                     world,
                     tel,
@@ -855,6 +858,7 @@ fn materialize_call_edges(
                     analysis,
                     summaries,
                     callee_layout,
+                    check,
                     callsite_needs.get(callsite).copied().unwrap_or(ExecutableNeed::Value),
                     *callsite,
                     *value,
@@ -970,6 +974,17 @@ fn materialize_direct_call_edge(
     }))
 }
 
+/// What the call of `callee` with `arg_count` arguments tests, from the type
+/// the analysis settled for the callee: the answer the walk reached.
+fn callee_check_at(world: &World, analysis: &ActivationAnalysis, callee: ValueId, arg_count: usize) -> CalleeCheck {
+    let callee_ty = analysis
+        .value_types
+        .get(&callee)
+        .copied()
+        .expect("a closure call's callee has a settled type");
+    callee_check(world.types(), callee_ty, arg_count)
+}
+
 fn materialize_closure_call_edge(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
@@ -979,6 +994,7 @@ fn materialize_closure_call_edge(
     analysis: &ActivationAnalysis,
     summaries: &HashMap<CallSiteId, CallSiteSummary>,
     callee_layout: TransportLayout,
+    check: CalleeCheck,
     need: ExecutableNeed,
     callsite: CallSiteId,
     result_value: ValueId,
@@ -992,7 +1008,7 @@ fn materialize_closure_call_edge(
     // holds, and if not, is what it holds a word the seam can open? The form
     // travels with the edge, so native lowering, the interpreter and the
     // boxed-apply contract all emit what this one answer promised.
-    match closure_call_form(world, callee_layout, summary, need) {
+    match closure_call_form(world, callee_layout, summary, need, check) {
         // Nothing can be called here, so this call really never happens. Lower
         // it as the dead call it is — every `ClosureCall` tail needs a return
         // flow, and `NoReturn` is the name for one that never returns. Emitting
@@ -1014,7 +1030,7 @@ fn materialize_closure_call_edge(
         // ever named and none ever will be: "no targets" there is UNKNOWN, not
         // `none` (fz-kdt.130). It is also where a lambda goes when the tuple
         // carrying it is used whole beside being taken apart.
-        ClosureCallForm::Seam => {
+        ClosureCallForm::Seam { check } => {
             let return_ty =
                 public_indirect_return_ty(world, tel, root_id, analysis, summary, callsite, result_value, body)?;
             let return_flow = if world.types().is_empty(&return_ty) {
@@ -1034,7 +1050,7 @@ fn materialize_closure_call_edge(
                 )?
             };
             Ok(MaterializedCallEdge::Closure {
-                form: ClosureCallEdge::Seam,
+                form: ClosureCallEdge::Seam { check },
                 target: CallEdge::Indirect(return_flow),
                 return_ty,
             })

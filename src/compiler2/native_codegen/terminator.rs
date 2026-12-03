@@ -1,5 +1,6 @@
 //! Terminator emission for fz IR blocks.
 
+use super::callee_check::{CheckedCallee, checked_callee};
 use super::map_count::emit_entry_count_branch;
 use super::static_object::ReceiveClauseLayout;
 use super::*;
@@ -7,6 +8,7 @@ use crate::compiler2::artifact::{BodyFrame, FrameRole};
 use crate::compiler2::{NativeBody, NativeEntryAbi};
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::fast_hash::HashMap;
+use crate::fz_ir::CalleeCheck;
 use crate::fz_ir::{
     self as fz_ir, BlockId, Cont, DirectCallTarget, EmitSlot, FnId, FnIr, ReceiveAfter, ReceiveClause, Term, Var,
 };
@@ -296,12 +298,14 @@ pub(crate) fn emit_terminator<M: cranelift_module::Module>(
             closure,
             args,
             continuation,
-        } => emit_call_closure(body, env, var_env, blk, cont(), closure, args, continuation),
+            check,
+        } => emit_call_closure(body, env, var_env, blk, cont(), closure, args, continuation, *check),
         Term::TailCallClosure {
             closure,
             args,
             ident: _,
-        } => emit_tail_call_closure(body, var_env, cont(), closure, args),
+            check,
+        } => emit_tail_call_closure(body, var_env, cont(), closure, args, *check),
         Term::ReceiveAnswer { clause, values } => emit_receive_answer(body, var_env, *clause, values),
         Term::ReceiveMatched {
             matcher,
@@ -935,35 +939,14 @@ fn emit_call_closure<M: cranelift_module::Module>(
     closure: &Var,
     args: &[Var],
     continuation: &Cont,
+    check: CalleeCheck,
 ) -> Result<(), CodegenError> {
-    // Closure invocation is opaque to the caller: read code_ptr
-    // through the runtime ABI and call it with args, self, and cont.
-    let closure_binding = *var_env.get(&closure.0).expect("unbound callclosure closure");
-    let cl_val = body.value_as_any_ref(closure_binding);
+    let Some(callee) = checked_callee(body, var_env, closure, args, check)? else {
+        return Ok(());
+    };
     let cont_sid = resolve_cont_sid(env, blk);
     let cf = hand_continuation_on(body, env, var_env, cont_param, cont_sid, &continuation.captured);
-    // Load body address from the closure and
-    // Tail-CC indirect-call with closure-target sig
-    // `(args..., self, cont) -> i64 tail` (all-ValueRef params).
-    // The cont is a heap object, so the call tail-calls (TCO via
-    // return_call_indirect).
-    let body_fp = body.closure_code_ref(cl_val);
-    let mut sig = Signature::new(CallConv::Tail);
-    for _ in args {
-        push_repr_param(&mut sig, ArgRepr::Stored);
-    }
-    sig.params.push(AbiParam::new(types::I64)); // self
-    sig.params.push(AbiParam::new(types::I64)); // cont
-    sig.returns.push(AbiParam::new(types::I64));
-    let sig_ref = body.b.func.import_signature(sig);
-    let mut indirect_args: Vec<ir::Value> = Vec::with_capacity(args.len() * 2 + 2);
-    for arg in args {
-        let binding = *var_env.get(&arg.0).expect("unbound callclosure arg");
-        body.push_binding_as_abi_arg(&mut indirect_args, binding, ArgRepr::Stored);
-    }
-    indirect_args.push(cl_val);
-    indirect_args.push(cf);
-    body.b.ins().return_call_indirect(sig_ref, body_fp, &indirect_args);
+    tail_call_through(body, var_env, &callee, args, cf);
     Ok(())
 }
 
@@ -973,14 +956,26 @@ fn emit_tail_call_closure<M: cranelift_module::Module>(
     cont_param: ir::Value,
     closure: &Var,
     args: &[Var],
+    check: CalleeCheck,
 ) -> Result<(), CodegenError> {
-    // Tail-CC indirect-call through the closure code ptr with the
-    // caller's own cont (TCO via return_call_indirect). Closure-
-    // target sig `(args..., self, cont) -> i64 tail`.
-    let closure_binding = *var_env.get(&closure.0).expect("unbound tailcallclosure closure");
-    let cl_val = body.value_as_any_ref(closure_binding);
+    let Some(callee) = checked_callee(body, var_env, closure, args, check)? else {
+        return Ok(());
+    };
+    tail_call_through(body, var_env, &callee, args, cont_param);
+    Ok(())
+}
 
-    let body_fp = body.closure_code_ref(cl_val);
+/// Tail-call the code of a checked callee through the closure-target
+/// signature `(args..., self, cont) -> i64 tail`, every parameter a stored
+/// pair or a reference word. The continuation is a heap object, so the call is
+/// a tail call (`return_call_indirect`) and the callee returns to `cont`.
+fn tail_call_through<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    var_env: &HashMap<u32, CodegenValue>,
+    callee: &CheckedCallee,
+    args: &[Var],
+    cont: ir::Value,
+) {
     let mut sig = Signature::new(CallConv::Tail);
     for _ in args {
         push_repr_param(&mut sig, ArgRepr::Stored);
@@ -991,13 +986,12 @@ fn emit_tail_call_closure<M: cranelift_module::Module>(
     let sig_ref = body.b.func.import_signature(sig);
     let mut indirect_args: Vec<ir::Value> = Vec::with_capacity(args.len() * 2 + 2);
     for arg in args {
-        let binding = *var_env.get(&arg.0).expect("unbound tailcallclosure arg");
+        let binding = *var_env.get(&arg.0).expect("unbound closure call arg");
         body.push_binding_as_abi_arg(&mut indirect_args, binding, ArgRepr::Stored);
     }
-    indirect_args.push(cl_val);
-    indirect_args.push(cont_param);
-    body.b.ins().return_call_indirect(sig_ref, body_fp, &indirect_args);
-    Ok(())
+    indirect_args.push(callee.reference);
+    indirect_args.push(cont);
+    body.b.ins().return_call_indirect(sig_ref, callee.code, &indirect_args);
 }
 
 // Selective-receive park-site CLIF.

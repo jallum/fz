@@ -2,7 +2,7 @@
 
 A raise takes one route on every execution path: `raise` in
 `runtime/src/failure.rs`, entered through `fz_panic`, `fz_throw`, `fz_exit`,
-`fz_reraise` or `fz_raise_undefined_function`. This doc covers
+`fz_reraise`, `fz_raise_undefined_function` or `fz_raise_bad_call`. This doc covers
 that route end to end: the primitive and the three kinds of raise, the handler
 stack a `try` pushes, how a raise reaches the nearest handler on each path,
 what `try` with `rescue` and `catch` lowers to, what the compiler knows a
@@ -441,11 +441,65 @@ Known deviations from Elixir, shown in fixture `01914`:
 - `%KeyError{}` raised by `Map.fetch!` carries `{:badkey, key}`; Elixir's
   `map.key` gives `{:badkey, key, map}`.
 - `:badfun`, `:badarity` and `:system_limit` normalise to `ErlangError`: the
-  library has no `BadFunctionError`, `BadArityError` or `SystemLimitError`.
+  library has no `BadFunctionError`, `BadArityError` or `SystemLimitError`. A
+  `rescue` of a bad call sees `%ErlangError{original: {:badfun, value}}`, and
+  a `catch :error` sees the reason Elixir's does (see "A call through a value
+  that is no function").
 - A user re-raise `:erlang.raise(kind, reason, __STACKTRACE__)` raises the
   normalised reason. fz carries no stacktrace, so `FunctionClauseError` loses
   its `module`, `function` and `arity` and `KeyError` its `term`, which Elixir
   restores from the stacktrace.
+
+## A call through a value that is no function
+
+One fact decides whether a call through a value can fail this way:
+`CalleeCheck` (`fz_ir`), computed once per call by `compiler2::semantic::callee_check`
+from the callee's type and recorded on the call (`ClosureCallEdge::Seam { check }`,
+`Term::CallClosure { check }`). Raisability, struct registration and codegen
+all read that one value:
+
+| `CalleeCheck` | the callee's type | what a call tests |
+| --- | --- | --- |
+| `Proven` | only closures of exactly the call's arity (observed closures, not declared arrows), or empty | nothing |
+| `Arity` | only functions, of an arity not proven to be the call's | the arity |
+| `KindAndArity` | anything else, including `any` | the kind, then the arity |
+
+A `Proven` callee needs no test, no raisable `ErlangError` and no struct
+registration, even when it is reached through a seam. Only a call whose check
+`can_fail` makes `raises_of` add `Elixir.ErlangError` to what an activation
+raises (`calls_a_value_that_can_fail`) and makes the backend register the struct
+(`collect_bad_call_atoms`). A callee that is one target but whose check can fail
+is not lowered as a direct call (`closure_call_form`): the runtime-demand pass
+marks it opaque so it keeps a public word to test. A `Dead` edge (no target has
+the call's arity) lowers to the indirect call with a `Proven` check, publishes no
+word, registers nothing and raises nothing: native lowering refuses it and the
+interpreter stops with a `judge_call` contradiction, both as compiler errors.
+Codegen asserts that the held value is consistent with the check and reports a
+compiler error when it is not.
+
+| callee | raises (`kind` `:error`) |
+| --- | --- |
+| anything that is no closure | `{:badfun, callee}` |
+| a closure whose arity is not the count of arguments | `{:badarity, {callee, args}}`, `args` in call order |
+
+Both are `ErlangError` with `original` set to that term and the term as the
+reason, so `catch :error, {:badfun, v}` and `catch :error, {:badarity, {f,
+args}}` bind what Elixir's do and an uncaught one prints
+`** (ErlangError) Erlang error: {:badfun, 12}`.
+
+Native codegen (`native_codegen/callee_check.rs`, `checked_callee`) emits the
+test once for the tail and non-tail terminators, as the check says: `Proven`
+emits none; `Arity` reads the header's bits from `CLOSURE_LAYOUT_ARITY_SHIFT`;
+`KindAndArity` tests the closure kind first. A callee held as a number, an atom
+or a known non-closure kind raises with no load. A failed test branches to a
+cold block that calls `fz_raise_bad_call` and ends as any raise does
+(`continue_after_raise`). The interpreter makes the same test before it selects
+a construction member (`ir_interp::backend::raise_bad_call`) and calls
+`failure::raise_bad_call`.
+
+The paths that call a function value from the runtime rather than from
+compiled code (a spawn of a non-closure, a scheduler thunk) do not make this
+test.
 
 ## A built-in function's bad argument
 
@@ -991,7 +1045,8 @@ union replacing the last.
 - `runtime/src/failure.rs` — `RaiseKind`, `EXCEPTION_FIELD`, `failure_line`,
   `exit_status`, `fz_panic`, `fz_throw`, `fz_exit`, `fz_end_uncaught`, `fz_register_fallback_handler`, `reraise`,
   `fz_reraise`, `raise_exception`, `raise_undefined_function`,
-  `fz_raise_undefined_function`, `STDERR_FAULT_HOOK`.
+  `fz_raise_undefined_function`, `raise_bad_call`, `fz_raise_bad_call`,
+  `STDERR_FAULT_HOOK`.
 - `lib/exception.fz` — `Exception.message/1`, `__uncaught__/1`,
   `__normalize__/1`, `__format_message_with_term__/2`; `lib/exceptions/` — the built-in exception
   modules.
@@ -1025,6 +1080,8 @@ union replacing the last.
 - `src/compiler2/jobs/native.rs` — `raise_last_resort` (emits `Term::Raise` and `Term::Reraise`),
   `raise_undefined_function` (emits `Term::RaiseUndefined`).
 - `src/compiler2/native_codegen/terminator.rs` — `emit_try`, `emit_raise`, `emit_raise_undefined`.
+- `src/compiler2/native_codegen/callee_check.rs` — `checked_callee`, the kind
+  and arity test of a call through a value.
 - `src/compiler2/native_codegen/prim.rs` — `continue_after_raise`,
   `Prim::PopHandler`.
 - `src/ir_interp/backend.rs` — `after_panic`, `raise_last_resort`,
