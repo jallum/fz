@@ -2025,6 +2025,22 @@ macro_rules! seam_helper_conformance_tests {
             }
 
             #[test]
+            fn a_type_that_may_be_an_atom_or_something_else_is_not_that_atom() {
+                let mut t = $ctor;
+                let a = t.atom_lit("a");
+                let int = t.int();
+                let binary = t.str_t();
+                let float = t.float();
+                for other in [int, binary, float] {
+                    let mixed = t.union(other, a);
+                    assert_eq!(t.as_atom_singleton(&mixed), None);
+                    assert!(t.as_map_key(&mixed).is_none());
+                    assert!(!t.is_singleton_lit(&mixed));
+                }
+                assert_eq!(t.as_atom_singleton(&a).as_deref(), Some("a"));
+            }
+
+            #[test]
             fn as_map_key_recognizes_atom_singletons_only() {
                 // Int keys ride the lowering as values (LoweredMapKey); the
                 // lattice holds no numeric singletons to project.

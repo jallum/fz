@@ -1182,3 +1182,30 @@ fn a_pinned_atom_key_a_struct_type_requires_can_still_miss() {
 
     assert!(pinned_key_can_miss(&mut types, input, key));
 }
+
+/// A key that may be the atom or something else is not the atom: the map
+/// below holds the atom `a` and the integer 3, and a pinned key of `int | :a`
+/// may be 1, which it lacks.
+#[test]
+fn a_pinned_key_that_may_be_an_atom_or_an_integer_can_miss_a_map_holding_the_atom() {
+    let mut types = Types::new();
+    let (int, atom_a) = (types.int(), types.atom_lit("a"));
+    let key = types.union(int, atom_a);
+    let literal = types.map(&[(MapKey::Atom("a".to_string()), int), (MapKey::Int(3), int)]);
+    let plain = types.plain_map();
+    let input = types.intersect(literal, plain);
+
+    assert!(pinned_key_can_miss(&mut types, input, key));
+}
+
+#[test]
+fn a_pinned_key_that_may_be_an_atom_or_a_binary_can_miss_a_map_holding_the_atom() {
+    let mut types = Types::new();
+    let (int, binary, atom_a) = (types.int(), types.str_t(), types.atom_lit("a"));
+    let key = types.union(binary, atom_a);
+    let literal = types.map(&[(MapKey::Atom("a".to_string()), int), (MapKey::Int(3), int)]);
+    let plain = types.plain_map();
+    let input = types.intersect(literal, plain);
+
+    assert!(pinned_key_can_miss(&mut types, input, key));
+}

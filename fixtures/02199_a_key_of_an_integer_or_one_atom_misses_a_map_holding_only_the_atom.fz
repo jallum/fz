@@ -1,0 +1,27 @@
+#---
+# purpose: "A key that is an integer or one atom, here the integer, is absent from a map holding only the atom: a pinned read, Map.get, Map.fetch and Map.has_key? say so, Map.put adds it, Map.delete changes nothing, and a map update raises KeyError for it"
+# kind: run
+# oracle: self
+# oracle.stamp: 1a45fed510c72a6a
+#---
+defmodule M do
+  def key(n) when n > 0, do: :a
+  def key(_), do: 1
+
+  def read(m, k) do
+    case m do
+      %{^k => v} -> {:hit, v}
+      _ -> :miss
+    end
+  end
+end
+
+k = M.key(length(System.argv()))
+only_a = %{:a => :old_a}
+IO.inspect(M.read(only_a, k))
+IO.inspect(Map.get(only_a, k, :none))
+IO.inspect(Map.fetch(only_a, k))
+IO.inspect(Map.has_key?(only_a, k))
+IO.inspect(Map.put(only_a, k, :new))
+IO.inspect(Map.delete(only_a, k))
+IO.inspect(try do %{only_a | k => :new} rescue e in KeyError -> e.key end)
