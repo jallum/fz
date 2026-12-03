@@ -52,7 +52,7 @@ use super::module_interface::{
     InterfaceCallableKind, InterfaceExpectation, InterfaceRequester, ModuleInterface, ModuleReferenceExpectation,
     ModuleReferenceExpectationMap, ReferencingCall,
 };
-use super::namespace::{Namespace, NamespaceStore, NamespaceSymbol};
+use super::namespace::{ENCLOSING_MODULE, Namespace, NamespaceStore, NamespaceSymbol};
 use super::protocol::{
     ProtocolCallback, ProtocolCallbackImpl, ProtocolCallbackMap, ProtocolDispatch, ProtocolDispatchArm,
     ProtocolDispatchMap, ProtocolImpl, ProtocolImplKey, ProtocolImplMap, ProtocolImplProviderMap,
@@ -1731,8 +1731,13 @@ impl World {
         (owner, span) > (kept_owner, kept)
     }
 
-    pub fn scope_module(&mut self, id: ModuleId, base_namespace: Namespace) {
-        self.modules.scope(id, base_namespace);
+    /// Scopes `id` as declared in `enclosing`: its body sees what `enclosing`
+    /// binds, and `__MODULE__` names the module itself. This is the one place
+    /// a module's own name enters its scope, so every position that writes a
+    /// module name resolves `__MODULE__` through `resolve_module_name`.
+    pub fn scope_module(&mut self, id: ModuleId, enclosing: Namespace) {
+        let base = self.bind_namespace(enclosing, ENCLOSING_MODULE, NamespaceSymbol::Module(id));
+        self.modules.scope(id, base);
     }
 
     pub fn reference_function(

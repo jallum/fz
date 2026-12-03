@@ -14,6 +14,7 @@ use crate::telemetry::RawSpanTelemetry;
 use fz_runtime::any_value::Stored;
 use fz_runtime::failure::RaiseKind;
 
+use super::namespace::ENCLOSING_MODULE;
 use super::token_payload;
 use super::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
 
@@ -140,8 +141,6 @@ enum StructBinder {
     Underscore,
     Pinned(String),
 }
-
-const ENCLOSING_MODULE: &str = "__MODULE__";
 
 struct BlockEnd {
     body: Stored,

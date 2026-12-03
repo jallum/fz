@@ -624,3 +624,117 @@ fn terminated_list_names_resolve_to_lists_ending_in_their_terminator() {
     );
     assert!(resolve(&tel, &mut world, "nonempty_maybe_improper_list()").is_ok());
 }
+
+/// A world that has scoped `source`, with the namespace the module named by
+/// `dotted` writes its types in.
+fn scoped(source: &str, dotted: &[&str]) -> (World, Namespace) {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let code = world.submit_code(Some("enclosing.fz".to_string()), source.to_string());
+    assert!(matches!(
+        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
+        fz_engine::DriveOutcome::Resolved
+    ));
+    assert!(world.demand(super::Job::ScopeCode(code)));
+    assert!(matches!(
+        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
+        fz_engine::DriveOutcome::Resolved
+    ));
+    let module_named = |world: &mut World, segments: &[&str]| {
+        let name =
+            crate::modules::identity::ModuleName::from_segments(segments.iter().map(|s| s.to_string()).collect());
+        world.reference_module(name)
+    };
+    // A nested module is scoped when the walk of the module around it reaches it.
+    let outermost = module_named(&mut world, &dotted[..1]);
+    if world.module_scope(outermost).is_some() {
+        assert!(world.demand(super::Job::DefineModule(outermost)));
+        assert!(matches!(
+            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
+            fz_engine::DriveOutcome::Resolved
+        ));
+    }
+    let module = module_named(&mut world, dotted);
+    let (_, scope) = world.module_scope(module).expect("the module is scoped");
+    (world, scope.namespace())
+}
+
+fn resolve_in(world: &mut World, namespace: Namespace, src: &str) -> Ty {
+    let tel = ConfiguredTelemetry::new();
+    let mut sources = crate::source::SourceMap::default();
+    let version = sources.add_code(Some("<test>"), src);
+    let tokens = Lexer::with_source_version_and_name(src, version, "<test>")
+        .tokenize(&tel)
+        .expect("fragment lexes");
+    let expr = parse_type_expr(&tokens).expect("parses");
+    world.resolve_type_expr(namespace, &expr).expect("resolves")
+}
+
+const BAG: &str = "defmodule Bag do\n  defstruct items: []\nend\n";
+
+/// `%__MODULE__{}` in a type is the struct the type is written in, so it is
+/// the same type as the module spelled out.
+#[test]
+fn a_struct_type_written_with_the_enclosing_module_is_that_modules_struct_type() {
+    let (mut world, namespace) = scoped(BAG, &["Bag"]);
+    let enclosing = resolve_in(&mut world, namespace, "%__MODULE__{items: [integer]}");
+    let spelled = resolve_in(&mut world, namespace, "%Bag{items: [integer]}");
+    assert_eq!(enclosing, spelled);
+}
+
+/// A nested module's `__MODULE__` is the nested module, not the one around it.
+#[test]
+fn a_nested_modules_enclosing_module_is_the_nested_module() {
+    let source = "defmodule Outer do\n  defstruct a: 1\n  defmodule Inner do\n    defstruct n: 0\n  end\nend\n";
+    let (mut world, inner) = scoped(source, &["Outer", "Inner"]);
+    let enclosing = resolve_in(&mut world, inner, "%__MODULE__{n: integer}");
+    let spelled = resolve_in(&mut world, inner, "%Outer.Inner{n: integer}");
+    assert_eq!(enclosing, spelled);
+    let outer_struct = resolve_in(&mut world, inner, "%Outer{a: integer}");
+    assert_ne!(enclosing, outer_struct);
+}
+
+/// `__MODULE__.Inner` is a child of the enclosing module, as in a value.
+#[test]
+fn the_enclosing_module_names_its_children_in_a_struct_type() {
+    let source = "defmodule Outer do\n  defmodule Inner do\n    defstruct n: 0\n  end\nend\n";
+    let (mut world, outer) = scoped(source, &["Outer"]);
+    let child = resolve_in(&mut world, outer, "%__MODULE__.Inner{n: integer}");
+    let spelled = resolve_in(&mut world, outer, "%Outer.Inner{n: integer}");
+    assert_eq!(child, spelled);
+}
+
+/// A type named through the enclosing module is a type of that module.
+#[test]
+fn a_remote_type_through_the_enclosing_module_names_a_type_of_that_module() {
+    use super::TypeName;
+    let (mut world, namespace) = scoped(BAG, &["Bag"]);
+    let bag = world.reference_module(crate::modules::identity::ModuleName::from_segments(vec!["Bag".into()]));
+    let named = world.reference_type(namespace, &["__MODULE__".to_string(), "t".to_string()], 0);
+    assert_eq!(
+        named,
+        Some(TypeName {
+            module: bag,
+            name: "t".to_string(),
+            arity: 0
+        })
+    );
+}
+
+/// A protocol implementation is its own module, named by protocol and
+/// target: that is what `__MODULE__` is inside it.
+#[test]
+fn an_implementations_enclosing_module_is_the_implementation_module() {
+    let source = "defprotocol Sz do\n  def size(x)\nend\ndefmodule Bag do\n  defstruct items: []\nend\n\
+                  defimpl Sz, for: Bag do\n  def size(b), do: length(b.items)\nend\n";
+    let (mut world, namespace) = scoped(source, &["Sz", "Bag"]);
+    let implementation = world.reference_module(crate::modules::identity::ModuleName::from_segments(vec![
+        "Sz".into(),
+        "Bag".into(),
+    ]));
+    let resolved = world.resolve_module_name(
+        namespace,
+        &crate::modules::identity::ModuleName::from_segments(vec!["__MODULE__".into()]),
+    );
+    assert_eq!(resolved, implementation);
+}

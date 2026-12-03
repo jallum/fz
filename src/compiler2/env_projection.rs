@@ -10,7 +10,7 @@ use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
 
 use super::identity::DeclaredCallableKind;
-use super::namespace::NamespaceSymbol;
+use super::namespace::{ENCLOSING_MODULE, NamespaceSymbol};
 use super::quoted_expander::ExpansionContext;
 use super::scope::ScopeSnapshot;
 use super::source::QuotedSourceBuilder;
@@ -138,7 +138,8 @@ impl World {
     }
 
     /// `[{Short, Full}]` for each module the scope binds under a name that is
-    /// not the module's own: an `alias`, or a nested module's short name. In
+    /// not the module's own: an `alias`, or a nested module's short name. The
+    /// `__MODULE__` binding names the scope's own module and is no alias. In
     /// the order they were written; a name bound again keeps its first place.
     fn project_aliases(&self, builder: &QuotedSourceBuilder, scope: ScopeSnapshot) -> Stored {
         let mut aliases: Vec<(&str, String)> = Vec::new();
@@ -147,6 +148,9 @@ impl World {
             let NamespaceSymbol::Module(module) = symbol else {
                 continue;
             };
+            if name == ENCLOSING_MODULE {
+                continue;
+            }
             let Some(module_name) = self.module_name(*module) else {
                 continue;
             };
