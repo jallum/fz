@@ -10,9 +10,15 @@
   "id": "fz-mue.155",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Re-bench on develop 78c2e0db1 (JSON, 2026-12-03; ssh bench, MallocMaxMagazines=1, 9 rounds per fz arm, same -o path, every exit 0, identical stdout). a = e0d648554's lib/json.fz change reverted (Map.put per key), b = develop, c = byte copy of b (noise arm). Per 30-key object, slope between 1,000 and 5,000 objects: a 18,991 cycles / 123,829 instructions; b 16,866 / 113,223 (-11.2% cycles, -8.6% instructions); c 16,755 / 113,221; Elixir 1.19.4 40,881 / 231,870. 5,000 objects, median cycles (range): a 101.51M (100.11-103.15), b 91.11M (90.27-93.61), c 90.81M (90.27-94.82): ranges of a and b do not overlap. 1,000 objects: a 25.55M (25.38-29.52), b 23.65M (23.33-25.48): ranges overlap, so that row alone is unknown. Noise arm c against b: +0.63% and -0.32% cycles. An unrelated VM used about half a core on the host during the run. The earlier figure on base 933cc6f48 was -10.9% cycles. Raw output: /Users/j5n/Workspace/fz-otp-json/probes/mue155/rebench/.",
+      "timestamp": "2026-12-03T23:25:03Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A decoded JSON object is built as OTP builds it: the first of a repeated key wins, in one map build",
   "type": "bug",
-  "updated_at": "2026-12-01T02:54:11Z"
+  "updated_at": "2026-12-03T23:25:03Z"
 }
