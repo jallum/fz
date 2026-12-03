@@ -95,7 +95,6 @@ impl Summary {
 }
 
 /// The slots `scratch` holds, all of which are written.
-#[inline(always)]
 pub(super) unsafe fn written(scratch: &mut [MaybeUninit<Slot>]) -> &mut [Slot] {
     unsafe { &mut *(scratch as *mut [MaybeUninit<Slot>] as *mut [Slot]) }
 }

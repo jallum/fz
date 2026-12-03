@@ -318,7 +318,6 @@ impl Heap {
     /// tip one capacity step up and lands in it. Nothing is written into the
     /// object, and the allocation is not counted: the caller counts it.
     #[cold]
-    #[inline(never)]
     pub fn room(&mut self, size: usize) -> *mut u8 {
         debug_assert!(
             size >= 16 && size.is_multiple_of(16),
@@ -401,7 +400,6 @@ impl Heap {
     /// first, in the block the guess sized; else in an overflow block, or
     /// parked alone above the overflow step.
     #[cold]
-    #[inline(never)]
     fn overflow_to_space(&mut self, size: usize) -> *mut u8 {
         if self.block_start.is_null() {
             return self.first_to_space(size);

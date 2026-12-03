@@ -12,10 +12,9 @@ impl Tracer<'_> {
     /// like any cell, its layout kept. A destination whose field is still
     /// open is written down for the next minor collection.
     ///
-    /// Not inlined into the trace loops: a slot of this kind is rare, and the
+    /// Cold, so kept out of the trace loops: a slot of this kind is rare, and the
     /// loops stay as they are for every other kind.
     #[cold]
-    #[inline(never)]
     pub(super) fn forward_destination(&mut self, word: u64) -> u64 {
         let dest = FieldDestination::from_word(word);
         let cell = self.forward(dest.cell_addr() as u64, dest.layout().cell_kind());

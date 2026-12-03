@@ -118,7 +118,6 @@ impl ValueKind {
     }
 
     /// Whether `tag` names a heap kind.
-    #[inline(always)]
     pub const fn tag_is_heap(tag: u8) -> bool {
         Self(tag).is_heap()
     }
@@ -686,7 +685,6 @@ impl Stored {
 
     /// Whether this is an integer or an atom key, a map's one-word keys: the
     /// word alone, beside the kind, says which key it is.
-    #[inline(always)]
     pub fn is_word_key(self) -> bool {
         self.kind == u64::from(ValueKind::INT.tag()) || self.kind == u64::from(ValueKind::ATOM.tag())
     }
@@ -1402,7 +1400,6 @@ impl ListLink {
     }
 
     /// The kind tag of the head, read without checking it names a kind.
-    #[inline(always)]
     pub fn head_tag(self) -> u8 {
         ((self.0 & LIST_LINK_KIND_MASK) >> LIST_LINK_KIND_SHIFT) as u8
     }
@@ -1454,7 +1451,6 @@ impl ListLink {
 
     /// This link ending the way `other` does: behind the terminator flag when
     /// `other` is, so a copy of a cell keeps what its original's tail was.
-    #[inline(always)]
     pub fn with_terminator_of(self, other: Self) -> Self {
         Self(self.0 | (other.0 & LIST_LINK_TERMINATOR_MASK))
     }
@@ -1493,7 +1489,6 @@ impl ListCons {
         self.link().head_kind()
     }
 
-    #[inline(always)]
     pub fn head_tag(&self) -> u8 {
         self.link().head_tag()
     }
@@ -1577,7 +1572,6 @@ impl ListCons {
         self.link = link.raw();
     }
 
-    #[inline(always)]
     pub fn link(&self) -> ListLink {
         ListLink::from_raw(self.link)
     }
@@ -2076,13 +2070,11 @@ pub fn map_pack_tag(key: ValueKind, value: ValueKind) -> u8 {
 }
 
 /// The key's kind tag in a map entry's tag byte.
-#[inline(always)]
 pub const fn map_key_tag(tag_byte: u8) -> u8 {
     tag_byte >> 4
 }
 
 /// The value's kind tag in a map entry's tag byte.
-#[inline(always)]
 pub const fn map_value_tag(tag_byte: u8) -> u8 {
     tag_byte & KIND_FIELD_MASK as u8
 }
