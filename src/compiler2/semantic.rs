@@ -1528,6 +1528,10 @@ impl ActivationMap {
         self.submission = Some(owner);
     }
 
+    pub fn current_submission(&self) -> Option<SourceOwner> {
+        self.submission
+    }
+
     pub fn retained_from_prior_submission(&self, key: &ActivationKey) -> bool {
         self.get(key)
             .is_some_and(|slot| slot.first_submission != self.submission)

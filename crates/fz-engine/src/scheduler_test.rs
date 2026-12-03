@@ -1213,6 +1213,119 @@ fn compiler2_scheduler_cumulative_ascent_wakes_without_rebasing() {
     );
 }
 
+#[test]
+fn a_replacing_ground_shift_rebases_and_starts_the_other_publisher() {
+    let mut scheduler = TestScheduler::new();
+    publish_changed(&mut scheduler, 1, "shared");
+    publish_changed(&mut scheduler, 2, "shared");
+
+    let before = scheduler.facts().revision(&"shared").unwrap();
+    let step = shift_shared(&mut scheduler);
+    assert_eq!(scheduler.facts().revision(&"shared"), Some(before + 1));
+    assert!(scheduler.rebased(&1), "the other publisher must derive its claim again");
+    let wakes = wakes_for(&step, 1);
+    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes[0].cause, current("shared"));
+    assert_eq!(wakes[0].admission, Admission::Started);
+    assert!(wakes[0].shift);
+    assert_eq!(popped_job(&mut scheduler), Some(1));
+    publish_changed(&mut scheduler, 1, "shared");
+    assert_eq!(popped_job(&mut scheduler), None);
+    assert!(scheduler.facts().is_settled(&"shared"));
+}
+
+#[test]
+fn a_replacing_ground_shift_reaches_concluded_and_settled_readers_after_other_publishers_run() {
+    for completing_publisher_starts_dirty in [false, true] {
+        let mut scheduler = TestScheduler::new();
+        publish_changed(&mut scheduler, 1, "shared");
+        complete(
+            &mut scheduler,
+            2,
+            HashSet::from_iter([current("ground")]),
+            HashSet::default(),
+            vec!["shared"],
+            vec!["shared"],
+        );
+        complete(
+            &mut scheduler,
+            3,
+            HashSet::from_iter([FactUse::concluded("shared")]),
+            HashSet::default(),
+            Vec::new(),
+            Vec::new(),
+        );
+
+        if completing_publisher_starts_dirty {
+            publish_changed(&mut scheduler, 4, "ground");
+            assert_eq!(popped_job(&mut scheduler), Some(2));
+            complete_waiting(&mut scheduler, 5, "old ground", external_waits([settled("shared")]));
+        }
+
+        let step = shift_shared(&mut scheduler);
+        assert!(
+            wakes_for(&step, 3).is_empty(),
+            "another publisher is still deriving the shared answer"
+        );
+        assert!(wakes_for(&step, 5).is_empty(), "there is no transient settled answer");
+        assert_eq!(popped_job(&mut scheduler), Some(1));
+
+        let step = complete(
+            &mut scheduler,
+            1,
+            HashSet::default(),
+            HashSet::default(),
+            vec!["shared"],
+            Vec::new(),
+        );
+        let wakes = wakes_for(&step, 3);
+        assert_eq!(wakes.len(), 1);
+        assert_eq!(wakes[0].cause, FactUse::concluded("shared"));
+        assert!(wakes[0].shift);
+        assert_eq!(popped_job(&mut scheduler), Some(3));
+        if completing_publisher_starts_dirty {
+            assert_eq!(wakes_for(&step, 5)[0].cause, settled("shared"));
+            assert_eq!(popped_job(&mut scheduler), Some(5));
+        }
+    }
+}
+
+#[test]
+fn a_replacing_ground_shift_rebases_a_blocked_publisher_until_its_wait_is_met() {
+    let mut scheduler = TestScheduler::new();
+    publish_changed(&mut scheduler, 1, "shared");
+    publish_changed(&mut scheduler, 2, "shared");
+    complete_waiting(&mut scheduler, 1, "old ground", external_waits([current("ready")]));
+
+    let step = shift_shared(&mut scheduler);
+    assert!(scheduler.rebased(&1), "a blocked publisher still loses its ground");
+    assert!(wakes_for(&step, 1).is_empty(), "the unrelated wait still holds");
+    assert_eq!(popped_job(&mut scheduler), None);
+    scheduler.assert_no_ready_job_is_asleep(&crate::scheduler::NoExternalDependencyStates);
+
+    let step = publish_changed(&mut scheduler, 3, "ready");
+    assert_eq!(wakes_for(&step, 1)[0].cause, current("ready"));
+    assert_eq!(popped_job(&mut scheduler), Some(1));
+    publish_changed(&mut scheduler, 1, "shared");
+    assert!(scheduler.facts().is_settled(&"shared"));
+}
+
+fn shift_shared(scheduler: &mut TestScheduler) -> TestStep {
+    scheduler.complete_with_ground_shifts(
+        vec!["shared"],
+        &2,
+        CompletionEffects::single(
+            2,
+            HashSet::default(),
+            StandingWaits::default(),
+            vec!["shared"],
+            vec!["shared"],
+        ),
+        &crate::scheduler::NoExternalDependencyStates,
+        &TestOrder,
+    )
+}
+
 fn scheduler_with_cumulative_reader_and_two_publishers(
     surviving_publication_changed: bool,
 ) -> (TestScheduler, u32, u32) {
@@ -3429,6 +3542,15 @@ fn a_standing_wait_holds_for_a_member_of_the_open_group_and_not_for_a_reader_out
 #[test]
 fn a_group_closes_when_a_completion_leaves_no_member_queued_or_waiting() {
     let mut scheduler = open_group_with_a_settled_fact();
+    {
+        let members = scheduler.open_group_members(&1).expect("the group is still open");
+        assert_eq!(
+            members.iter().copied().collect::<HashSet<_>>(),
+            HashSet::from_iter([1, 2])
+        );
+        assert!(scheduler.open_group_members(&9).is_none());
+    }
+
     // Job 1 is still waiting on "b": publishing something else does not close.
     assert!(!scheduler.is_concluded(&"x"));
 
@@ -3458,6 +3580,10 @@ fn a_group_closes_when_a_completion_leaves_no_member_queued_or_waiting() {
         "the last member to conclude closes the group"
     );
     assert!(scheduler.is_concluded_for(&9, &"x"));
+    assert!(scheduler.open_group_members(&1).is_none(), "the member's group closed");
+    #[cfg(debug_assertions)]
+    scheduler
+        .assert_group_members(|members| members.iter().copied().collect::<HashSet<_>>() == HashSet::from_iter([1, 2]));
 }
 
 #[test]

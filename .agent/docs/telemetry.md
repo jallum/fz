@@ -855,6 +855,12 @@ ABI, callable-boundary, and closure-call correctness belong to the published
 not emit parallel events that reconstruct those facts from codegen locals.
 Tests inspect the owning artifact or execute it instead.
 
+A source edit can restart a runtime-demand group. The in-process event
+`fz.compiler2.runtime_demand.restart` identifies the triggering function and
+counts group members, input answers cleared, and internal contribution resets
+that changed a callee’s aggregate demand. The walk event reports
+`standing_demands_kept` when a group member retains part of its previous answer.
+
 ## Telemetry In Tests
 
 The bus is the test seam for "did the compiler make the decision I expected?"

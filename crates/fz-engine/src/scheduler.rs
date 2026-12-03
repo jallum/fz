@@ -1,5 +1,5 @@
 use crate::fast_hash::{HashMap, HashSet};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::fmt::Debug;
@@ -438,6 +438,21 @@ pub struct AppliedStep<J, F> {
     pub publishers_checked: usize,
 }
 
+enum DependentMovement<'a, J> {
+    Ascent,
+    Shift,
+    RestartedBy(&'a J),
+}
+
+impl<J> From<ContentMovement> for DependentMovement<'_, J> {
+    fn from(movement: ContentMovement) -> Self {
+        match movement {
+            ContentMovement::Ascent => Self::Ascent,
+            ContentMovement::Shift => Self::Shift,
+        }
+    }
+}
+
 /// What draining a wave of fact changes produced: the wakes it caused, in wake
 /// order, and the movements it published.
 type DispatchedWave<J, F> = (Vec<Wake<J, F>>, Vec<FactMovement<F>>);
@@ -629,9 +644,8 @@ pub struct Scheduler<P: Publisher, F> {
     /// and `WorkLedger`.
     ledger: WorkLedger<P::Reason>,
     /// The groups of jobs that conclude together (see `groups`). Partner
-    /// detection is a question asked through a shared reference, and forming
-    /// the group is its answer's side effect, so the groups sit behind a
-    /// `RefCell`; no borrow outlives a method of this scheduler.
+    /// detection and joining are separate operations through a shared
+    /// reference, so the groups sit behind a `RefCell`.
     groups: RefCell<Groups<P::Run>>,
 }
 
@@ -742,7 +756,7 @@ where
                 self.propagate_quiet_wave(vec![change.key.clone()], change.new_settled, &mut pending, ctx);
             }
         }
-        let (wakes, movements) = self.dispatch_changes(pending, external, ctx);
+        let (wakes, movements) = self.dispatch_changes(pending, None, external, ctx);
         AppliedStep {
             changed: changes,
             movements,
@@ -902,6 +916,20 @@ where
     pub fn join_partners(&self, joins: PartnerJoins<P::Run>) {
         if !joins.0.is_empty() {
             self.groups.borrow_mut().join(joins.0);
+        }
+    }
+
+    /// The members of the open group containing `job`, if it belongs to one.
+    /// Release the borrow before joining partners.
+    pub fn open_group_members(&self, job: &P::Run) -> Option<Ref<'_, [P::Run]>> {
+        Ref::filter_map(self.groups.borrow(), |groups| groups.open_members(job)).ok()
+    }
+
+    /// Checks a client invariant on each group, including closed groups.
+    #[cfg(debug_assertions)]
+    pub fn assert_group_members(&self, predicate: impl Fn(&[P::Run]) -> bool) {
+        for members in self.groups.borrow().member_sets() {
+            assert!(predicate(members), "client invariant failed for group {members:?}");
         }
     }
 
@@ -1082,9 +1110,9 @@ where
         self.complete_with_ground_shifts(Vec::new(), job, effects, external, ctx)
     }
 
-    /// Complete a run that also reset cumulative evidence derived around a cycle.
-    /// Those values have moved even where their other publishers still stand.
-    /// Notify their readers in the same wave as the conclusion.
+    /// Complete a run that also retracted values derived around a cycle
+    /// (see `FactTable::shift_value`). Notify their readers in the same wave
+    /// as the conclusion.
     pub fn complete_with_ground_shifts<Ctx>(
         &mut self,
         mut shifts: Vec<F>,
@@ -1227,12 +1255,13 @@ where
         pending_changes.extend(changed.iter().cloned());
         let flips = self.quiet_flips(&touched, quiet_before);
         self.propagate_quiet_flips(flips, &mut pending_changes, ctx);
-        let (dispatched, mut movements) = self.dispatch_changes(pending_changes, external, ctx);
+        let ground_shifts = (!shifts.is_empty()).then_some((shifts.as_slice(), job));
+        let (dispatched, mut movements) = self.dispatch_changes(pending_changes, ground_shifts, external, ctx);
         let mut wakes = moved_wakes;
         wakes.extend(dispatched);
         let released = self.close_group_if_idle(job, ctx);
         if !released.is_empty() {
-            let (more_wakes, more_movements) = self.dispatch_changes(released, external, ctx);
+            let (more_wakes, more_movements) = self.dispatch_changes(released, None, external, ctx);
             wakes.extend(more_wakes);
             movements.extend(more_movements);
         }
@@ -1298,6 +1327,7 @@ where
     fn dispatch_changes<Ctx>(
         &mut self,
         changes: Vec<FactChange<F>>,
+        ground_shifts: Option<(&[F], &P::Run)>,
         external: &impl ExternalDependencyStates<F>,
         ctx: &Ctx,
     ) -> DispatchedWave<P::Run, F>
@@ -1318,14 +1348,28 @@ where
         }
         // Dependents can append more movements while this wave drains, so the
         // typed minimum is selected again at every pop.
-        while let Some(change) = pending_changes.pop() {
-            let content_shift = change
-                .content_movement()
-                .map(|movement| movement == ContentMovement::Shift);
-            if let Some(shift) = content_shift {
+        while let Some(mut change) = pending_changes.pop() {
+            let restarting = ground_shifts.and_then(|(keys, completing)| {
+                (!change.key.is_cumulative()
+                    && keys.binary_search_by(|key| key.semantic_cmp(&change.key, ctx)).is_ok()
+                    && self
+                        .facts
+                        .publishers(&change.key)
+                        .any(|publisher| publisher.run() != completing))
+                .then_some(completing)
+            });
+            // A publisher can complete on the shifted revision before the
+            // shift reaches dispatch. Hold that conclusion as well.
+            if restarting.is_some() && change.new_concluded {
+                self.facts.withhold_conclusion(&mut change);
+            }
+
+            let content = change.content_movement();
+            if let Some(movement) = content {
+                let restarting = restarting.filter(|_| movement == ContentMovement::Shift);
                 self.enqueue_dependents(
                     FactUse::current(change.key.clone()),
-                    shift,
+                    restarting.map_or_else(|| movement.into(), DependentMovement::RestartedBy),
                     &mut pending_changes,
                     &mut wakes,
                     external,
@@ -1347,7 +1391,7 @@ where
             if let Some(movement) = change.concluded_movement() {
                 self.enqueue_dependents(
                     FactUse::concluded(change.key.clone()),
-                    movement == ContentMovement::Shift,
+                    movement.into(),
                     &mut pending_changes,
                     &mut wakes,
                     external,
@@ -1364,16 +1408,18 @@ where
                     ctx,
                 );
             }
-            if let Some(shift) = content_shift {
+            if let Some(movement) = content {
                 self.enqueue_dependents(
                     FactUse::settled(change.key.clone()),
-                    shift,
+                    movement.into(),
                     &mut pending_changes,
                     &mut wakes,
                     external,
                     ctx,
                 );
-            } else if change.readiness_changed() {
+            } else if restarting.is_none() && change.readiness_changed() {
+                // The shift checks these waiters after reopening its publishers.
+                // A completion on the same revision cannot settle them first.
                 self.wake_satisfied_waiters(
                     FactUse::settled(change.key.clone()),
                     &mut pending_changes,
@@ -1452,7 +1498,7 @@ where
                 self.settle_quiescent_fact(fact, &mut changes, &mut publishers_checked, external, ctx);
             }
         }
-        let (wakes, movements) = self.dispatch_changes(changes.clone(), external, ctx);
+        let (wakes, movements) = self.dispatch_changes(changes.clone(), None, external, ctx);
         AppliedStep {
             changed: changes,
             movements,
@@ -1717,7 +1763,7 @@ where
     fn enqueue_dependents<Ctx>(
         &mut self,
         fact_use: FactUse<F>,
-        shift: bool,
+        movement: DependentMovement<'_, P::Run>,
         pending_changes: &mut impl Extend<FactChange<F>>,
         wakes: &mut Vec<Wake<P::Run, F>>,
         external: &impl ExternalDependencyStates<F>,
@@ -1726,8 +1772,21 @@ where
         P: SemanticOrd<Ctx>,
         P::Run: SemanticOrd<Ctx>,
     {
-        let subscribers = self.deps.subscribers(&fact_use, ctx);
+        let mut subscribers = self.deps.subscribers(&fact_use, ctx);
+        // Retracting a replacing value invalidates every other claim on it.
+        // Their publishers use the same admission path as readers.
+        if let DependentMovement::RestartedBy(completing) = movement {
+            subscribers.extend(
+                self.facts
+                    .publishers(fact_use.fact())
+                    .filter(|publisher| publisher.run() != completing)
+                    .cloned(),
+            );
+            subscribers.sort_by(|left, right| left.semantic_cmp(right, ctx));
+            subscribers.dedup();
+        }
         if !subscribers.is_empty() {
+            let shift = !matches!(movement, DependentMovement::Ascent);
             for job in self.reopen_subscribers(subscribers, shift, pending_changes, ctx) {
                 if self.is_ready(&job, external) {
                     self.enqueue_step(job, &fact_use, shift, wakes);
@@ -1837,8 +1896,9 @@ where
 
     /// What a silent drain leaves must be at rest. A job that is blocked and
     /// not queued must have a wait still unmet: one with every wait met was
-    /// never woken, and nothing will ever wake it. Examines the blocked jobs
-    /// only, and only in debug builds.
+    /// never woken, and nothing will ever wake it. A dirty claim must also
+    /// have a queued or blocked publisher. Both checks run only in debug
+    /// builds.
     pub fn assert_no_ready_job_is_asleep(&self, external: &impl ExternalDependencyStates<F>) {
         debug_assert!(
             self.deps
@@ -1852,6 +1912,15 @@ where
                 .map(|job| (job, self.deps.waits_for(job).iter().collect::<Vec<_>>()))
                 .collect::<Vec<_>>()
         );
+
+        #[cfg(debug_assertions)]
+        for (key, publisher) in self.facts.dirty_claims() {
+            let job = publisher.run();
+            debug_assert!(
+                self.agenda.contains(job) || self.deps.blocked(job),
+                "dirty fact {key:?} has a publisher neither queued nor blocked: {publisher:?}"
+            );
+        }
     }
 
     /// A blocked job's wait never stands on a producer that has never run and

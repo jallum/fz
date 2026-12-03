@@ -174,3 +174,15 @@ fn compiler2_fact_table_rejects_changed_facts_without_ownership() {
     let mut facts = TestFacts::new();
     facts.replace_outputs(&1_u32, &OrderedSet::default(), vec!["activation"], vec!["other"], false);
 }
+
+#[test]
+fn shifting_a_replacing_fact_moves_its_value_and_keeps_the_claims() {
+    let mut facts = TestFacts::new();
+    facts.replace_outputs(&1, &OrderedSet::default(), vec!["shared"], vec!["shared"], false);
+    facts.replace_outputs(&2, &OrderedSet::default(), vec!["shared"], Vec::new(), false);
+    let before = facts.revision(&"shared").unwrap();
+    let movement = facts.shift_value(&"shared");
+    assert_eq!(movement.content_movement(), Some(ContentMovement::Shift));
+    assert_eq!(facts.revision(&"shared"), Some(before + 1));
+    assert_eq!(facts.publishers(&"shared").count(), 2);
+}

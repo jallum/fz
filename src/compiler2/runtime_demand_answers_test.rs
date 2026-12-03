@@ -36,10 +36,7 @@ use std::rc::Rc;
 use super::drive::DependencyKey;
 use super::identity::RootId;
 use super::world::{JobCompletion, World};
-use super::{
-    CodeSubmission, Compiler2, ExecutableNeed, FactKey, Job, JobRetirement, RetirementGround, RootSubmission,
-    RunFailure,
-};
+use super::{CodeSubmission, Compiler2, ExecutableNeed, FactKey, Job, JobRetirement, RetirementGround, RootSubmission};
 use crate::telemetry::ConfiguredTelemetry;
 use fz_engine::AppliedStep;
 
@@ -48,6 +45,7 @@ struct DemandWork {
     runs: usize,
     shift_wakes: usize,
     settled_at_drain: Vec<String>,
+    held_conclusions: usize,
 }
 
 fn is_runtime_demand_fact(fact: &DependencyKey) -> bool {
@@ -69,6 +67,8 @@ fn count_shift_wakes(work: &mut DemandWork, step: &AppliedStep<Job, DependencyKe
 
 fn runtime_demand_work(source: &str, expected: i64) -> DemandWork {
     let tel = ConfiguredTelemetry::new();
+    let walks = crate::telemetry::Capture::new();
+    walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
     let work: Rc<RefCell<DemandWork>> = Rc::default();
     let observed = Rc::clone(&work);
     tel.attach_raw_event2::<World, JobCompletion, _>(
@@ -111,6 +111,11 @@ fn runtime_demand_work(source: &str, expected: i64) -> DemandWork {
         .run_root_interp(root)
         .expect("the program should compile and run");
     assert_eq!(result, expected);
+    work.borrow_mut().held_conclusions = walks
+        .events()
+        .iter()
+        .filter(|event| event.measurements.get("standing_demands_kept").is_some())
+        .count();
     std::mem::take(&mut *work.borrow_mut())
 }
 
@@ -205,9 +210,6 @@ fn a_self_call_sends_demand_down_from_its_own_answer() {
     assert_eq!((work.runs, work.shift_wakes), (15, 0));
 }
 
-// A kept compiler that is given an edited source ends on the answers a fresh compiler gives the
-// same source.
-
 /// A compiler fed the program's arguments, with its output discarded, and the
 /// root `main` a user's code would run.
 fn compiler_for_edits() -> (Compiler2<ConfiguredTelemetry>, RootId) {
@@ -235,13 +237,15 @@ fn runtime_demand_answers(compiler: &Compiler2<ConfiguredTelemetry>, root: RootI
         .filter_map(|executable| {
             let name = world.function_ref(executable.key.activation.function).display_name();
             (watched.is_empty() || watched.contains(&name.as_ref())).then(|| {
-                format!(
-                    "{name}: inputs {:?}, fact {:?}",
+                let demand = world
+                    .runtime_demand(&executable.key)
+                    .expect("the executable has a settled demand");
+                assert_eq!(
                     world.runtime_demand_inputs(&executable.key),
-                    world
-                        .runtime_demand(&executable.key)
-                        .map(|demand| &demand.input_demands)
-                )
+                    Some(demand.input_demands.as_slice()),
+                    "{name}'s two facts must publish the same inputs",
+                );
+                super::canon::canon_runtime_demand_fact(world, &executable.key, demand)
             })
         })
         .collect();
@@ -249,37 +253,53 @@ fn runtime_demand_answers(compiler: &Compiler2<ConfiguredTelemetry>, root: RootI
     answers
 }
 
-/// Submits each source in turn to one kept compiler, and to a fresh compiler
-/// given only that source. After every submission the two must agree on the
-/// program's result and, when it ran, on the runtime-demand answers of the
-/// watched functions. Returns the kept compiler's results.
-fn assert_kept_ends_on_fresh(watched: &[&str], sources: &[&str]) -> Vec<Result<i64, RunFailure>> {
+/// Check each edit against a fresh compiler, including both published facts for
+/// every watched executable. Unchanged text and cold builds should never restart a group.
+fn assert_edits_end_on_fresh(watched: &[&str], programs: &[impl AsRef<str>], expected: &[i64]) {
+    assert_eq!(programs.len(), expected.len());
     let (mut kept, kept_root) = compiler_for_edits();
-    let mut results = Vec::new();
-    for (step, source) in sources.iter().enumerate() {
+    let restarts = crate::telemetry::Capture::new();
+    restarts.install(kept.telemetry(), &["fz", "compiler2", "runtime_demand", "restart"]);
+    let mut previous = None;
+    for (step, (source, &value)) in programs.iter().map(AsRef::as_ref).zip(expected).enumerate() {
+        let before = restarts.events().len();
         let submission = || CodeSubmission {
             name: Some("program.fz".into()),
-            text: (*source).into(),
+            text: source.into(),
         };
         let (mut fresh, fresh_root) = compiler_for_edits();
         fresh.submit_code(submission());
         kept.submit_code(submission());
-        let fresh_result = fresh.run_root_interp(fresh_root);
-        let kept_result = kept.run_root_interp(kept_root);
         assert_eq!(
-            kept_result, fresh_result,
-            "step {step}: the kept result is the fresh result"
+            fresh.run_root_interp(fresh_root),
+            Ok(value),
+            "fresh build at step {step}"
         );
-        if fresh_result.is_ok() {
+        assert_eq!(
+            kept.run_root_interp(kept_root),
+            Ok(value),
+            "retained build at step {step}"
+        );
+        assert_eq!(
+            runtime_demand_answers(&kept, kept_root, watched),
+            runtime_demand_answers(&fresh, fresh_root, watched),
+            "settled demand after edit step {step}",
+        );
+        if previous.is_none() || previous == Some(source) {
             assert_eq!(
-                runtime_demand_answers(&kept, kept_root, watched),
-                runtime_demand_answers(&fresh, fresh_root, watched),
-                "step {step}: the kept runtime demand answers are the fresh ones"
+                restarts.events().len(),
+                before,
+                "only changed source can restart a demand group"
             );
         }
-        results.push(kept_result);
+        previous = Some(source);
     }
-    results
+    if programs.windows(2).any(|pair| pair[0].as_ref() != pair[1].as_ref()) {
+        assert!(
+            !restarts.events().is_empty(),
+            "the edited group must discard stale answers"
+        );
+    }
 }
 
 /// `main` runs `a` on a three-field tuple and reports which body of `b` ran
@@ -290,17 +310,86 @@ const B_SENDS_WHOLE_AND_CALLS_A: &str = "def b(t, n) do\n  send(self(), t)\n  a(
 const B_SENDS_FIELD_AND_CALLS_A: &str = "def b(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  a(t, n)\nend\n";
 const B_SENDS_WHOLE_AND_STOPS: &str = "def b(t, _n) do\n  send(self(), t)\n  t\nend\n";
 const B_SENDS_FIELD_AND_STOPS: &str = "def b(t, _n) do\n  {x, _, _} = t\n  send(self(), x)\n  t\nend\n";
+const B_CALLS_C_AND_A: &str = "def b(t, n) do\n  c(t)\n  a(t, n)\nend\n";
+const C_SENDS_WHOLE: &str = "def c(t) do\n  send(self(), t)\n  1\nend\n";
+const C_SENDS_FIELD: &str = "def c(t) do\n  {x, _, _} = t\n  send(self(), x)\n  1\nend\n";
 
-/// Runs the programs as one edit sequence, and expects each step's result.
-fn assert_edits_end_on_fresh(watched: &[&str], programs: &[String], expected: &[i64]) {
-    let sources: Vec<&str> = programs.iter().map(String::as_str).collect();
-    let results = assert_kept_ends_on_fresh(watched, &sources);
-    let expected: Vec<Result<i64, RunFailure>> = expected.iter().copied().map(Ok).collect();
-    assert_eq!(results, expected, "each step's results");
+/// The same edit in free functions and in a named module exercises both source scopes.
+fn check_cycle_edits(bodies: &[String], expected: &[i64]) {
+    let free = bodies
+        .iter()
+        .map(|body| format!("{WHICH_B_RAN}{body}"))
+        .collect::<Vec<_>>();
+    assert_edits_end_on_fresh(&[], &free, expected);
+    let caller = WHICH_B_RAN.replace("= a(", "= M.a(");
+    let modules = bodies
+        .iter()
+        .map(|body| format!("{caller}defmodule M do\n{body}end\n"))
+        .collect::<Vec<_>>();
+    assert_edits_end_on_fresh(&[], &modules, expected);
 }
 
-const A_BASE_AND_B: &str = "def a(t, 0), do: t\ndef a(t, n), do: b(t, n - 1)\n";
-const B_WHOLE_THEN_A: &str = "def b(t, n) do\n  send(self(), t)\n  a(t, n)\nend\n";
+#[test]
+fn a_cycle_member_can_ask_for_less_after_an_edit() {
+    let programs = [
+        B_SENDS_WHOLE_AND_CALLS_A,
+        B_SENDS_FIELD_AND_CALLS_A,
+        B_SENDS_WHOLE_AND_CALLS_A,
+        B_SENDS_FIELD_AND_CALLS_A,
+    ]
+    .map(|b| format!("{A_CALLS_B}{b}"));
+    check_cycle_edits(&programs, &[3, 7, 3, 7]);
+}
+
+#[test]
+fn editing_an_outside_callee_can_lower_the_cycles_demand() {
+    let programs = [C_SENDS_WHOLE, C_SENDS_FIELD, C_SENDS_WHOLE, C_SENDS_FIELD]
+        .map(|c| format!("{A_CALLS_B}{B_CALLS_C_AND_A}{c}"));
+    check_cycle_edits(&programs, &[3, 7, 3, 7]);
+}
+
+#[test]
+fn breaking_and_reclosing_a_cycle_rederives_its_inputs() {
+    let programs = [
+        B_SENDS_WHOLE_AND_CALLS_A,
+        B_SENDS_FIELD_AND_STOPS,
+        B_SENDS_WHOLE_AND_CALLS_A,
+        B_SENDS_WHOLE_AND_STOPS,
+        B_SENDS_FIELD_AND_CALLS_A,
+    ]
+    .map(|b| format!("{A_CALLS_B}{b}"));
+    check_cycle_edits(&programs, &[3, 7, 3, 3, 7]);
+}
+
+#[test]
+fn the_same_text_submitted_again_ends_on_a_fresh_compilers_answer() {
+    // The fixture's `main` answers a tuple, whose handle differs between
+    // compilers. This `main` answers a number that says whether the decoders
+    // agree, and leaves the fixture's functions as they are.
+    let fixture = include_str!("../../fixtures/01291_nested_recursive_decoders_conclude_together.fz");
+    let source = fixture.replace("def main()", "def main_tuple()")
+        + "def main() do\n  case main_tuple() do\n    {true, _, _} -> 1\n    _ -> 0\n  end\nend\n";
+    assert_edits_end_on_fresh(&[], &[&source, &source, &source], &[1, 1, 1]);
+}
+
+const B_THEN_C_AND_A: &str = "def b(t, n) do\n  c(t, n)\n  a(t, n)\nend\n";
+const C_STOPS_SENDING_WHOLE: &str = "def c(t, _n) do\n  send(self(), t)\n  1\nend\n";
+const C_READS_FIELD_THEN_A: &str = "def c(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  a(t, n)\nend\n";
+const C_WHOLE_THEN_A: &str = "def c(t, n) do\n  send(self(), t)\n  a(t, n)\nend\n";
+/// `main` runs `a` on a three-field tuple and reports which body sent first.
+const MAIN_A: &str = "def main() do\n  [p, q] = System.argv()\n  n = length([p, q])\n  {_, _, _} = a({p, q, p}, n)\n  receive do\n    {_, _, _} -> 3\n    _ -> 7\n  end\nend\n";
+
+#[test]
+fn an_edit_that_brings_an_outside_function_into_a_cycle_ends_on_a_fresh_compilers_answer() {
+    let program = |c: &str| format!("{MAIN_A}{A_CALLS_B}{B_THEN_C_AND_A}{c}");
+    let programs = [
+        program(C_STOPS_SENDING_WHOLE),
+        program(C_READS_FIELD_THEN_A),
+        program(C_STOPS_SENDING_WHOLE),
+        program(C_WHOLE_THEN_A),
+    ];
+    assert_edits_end_on_fresh(&["a", "b", "c"], &programs, &[3, 7, 3, 3]);
+}
 
 /// `main` runs `e` and then `a` on a three-field tuple, and reports which
 /// body sent first.
@@ -314,8 +403,8 @@ const F_WHOLE_THEN_A: &str = "def f(t, n) do\n  send(self(), t)\n  a(t, n)\nend\
 
 #[test]
 fn an_edit_that_joins_a_cycle_through_a_later_callee_ends_on_a_fresh_compilers_answer() {
-    let apart = format!("{MAIN_E_THEN_A}{A_BASE_AND_B}{B_WHOLE_THEN_A}{E_WHOLE_THEN_F}{F_STOPS_SENDING_WHOLE}");
-    let program = |e: &str, f: &str| format!("{MAIN_E_THEN_A}{A_BASE_AND_B}{B_THEN_E_AND_A}{e}{f}");
+    let apart = format!("{MAIN_E_THEN_A}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_A}{E_WHOLE_THEN_F}{F_STOPS_SENDING_WHOLE}");
+    let program = |e: &str, f: &str| format!("{MAIN_E_THEN_A}{A_CALLS_B}{B_THEN_E_AND_A}{e}{f}");
     let programs = [
         apart.clone(),
         program(E_WHOLE_THEN_F, F_FIELD_THEN_A),
@@ -323,6 +412,29 @@ fn an_edit_that_joins_a_cycle_through_a_later_callee_ends_on_a_fresh_compilers_a
         program(E_FIELD_THEN_F, F_WHOLE_THEN_A),
     ];
     assert_edits_end_on_fresh(&["a", "b", "e", "f"], &programs, &[3, 3, 3, 7]);
+}
+
+#[test]
+fn two_specializations_count_three_leaves_without_a_demand_storm() {
+    let work = runtime_demand_work(
+        "def main(), do: leaves(tree(1))
+
+def leaves({:node, left, right}), do: leaves(left) + leaves(right)
+def leaves(_leaf), do: 1
+
+def tree(0), do: :leaf
+def tree(_), do: {:node, :leaf, {:node, tree(0), tree(0)}}",
+        3,
+    );
+    assert!(
+        work.held_conclusions > 0,
+        "the recursive group retained a standing input demand"
+    );
+    assert!(
+        work.runs <= 41,
+        "counting three leaves ran {} runtime-demand jobs",
+        work.runs
+    );
 }
 
 /// The cycle `a`, `b` is broken and closed again while the kept compiler
