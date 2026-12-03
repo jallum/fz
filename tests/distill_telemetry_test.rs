@@ -56,6 +56,12 @@ const EXPECTED: &str = concat!(
     "/tests/distill_telemetry/main_returns_one.expected.txt"
 );
 
+/// `fz2 interp --log-telemetry` of `def main(), do: 0` with the drive limit set to zero.
+const DRIVE_TIMED_OUT_TRACE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/distill_telemetry/drive_timed_out.jsonl"
+);
+
 const TIED_TRACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/distill_telemetry/tied_rows.jsonl");
 const TIED_EXPECTED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -181,13 +187,25 @@ struct CompileSpend {
     derivations: u64,
     /// Every read those derivations handed the World, counted per derivation.
     reads_handed: u64,
-    /// `elapsed_ns` of each `drive` span, in drive order: the wall time the drive took.
-    drive_elapsed_ns: Vec<u64>,
+    /// How each `drive` span stopped, in drive order.
+    drive_stops: Vec<DriveStop>,
+    /// The limit a `drive.timed_out` event carried, in milliseconds.
+    drive_limit_ms: Option<u64>,
+}
+
+/// A `drive` span's stop: the wall time the drive took and how it ended.
+#[derive(Debug, PartialEq, Eq)]
+struct DriveStop {
+    elapsed_ns: u64,
+    status: String,
+    jobs_ran: Option<u64>,
+    pending_jobs: Option<u64>,
 }
 
 const REQUESTED_LINE: &str = r#"{"name":["fz","compiler2","pull","product","requested"]"#;
 const APPLIED_LINE: &str = r#"{"name":["fz","compiler2","work_graph","applied"]"#;
 const DRIVE_FINISHED_LINE: &str = r#"{"name":["fz","compiler2","pull","drive","finished"]"#;
+const DRIVE_TIMED_OUT_LINE: &str = r#"{"name":["fz","compiler2","drive","timed_out"]"#;
 const DRIVE_SPAN_STOP_PREFIX: &str = r#"{"name":["fz","compiler2","drive"],"#;
 
 fn read_compile_spend(trace: &Path) -> CompileSpend {
@@ -197,7 +215,8 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
         drives: Vec::new(),
         derivations: 0,
         reads_handed: 0,
-        drive_elapsed_ns: Vec::new(),
+        drive_stops: Vec::new(),
+        drive_limit_ms: None,
     };
     for line in lines.lines() {
         let line = line.expect("telemetry line is UTF-8");
@@ -211,10 +230,21 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
             spend.drives.push(requests);
         } else if line.starts_with(DRIVE_SPAN_STOP_PREFIX) && line.contains(r#""kind":"span_stop""#) {
             let event: serde_json::Value = serde_json::from_str(&line).expect("drive span event is JSON");
-            let elapsed = event["elapsed_ns"]
-                .as_u64()
-                .expect("a drive span stop carries elapsed_ns");
-            spend.drive_elapsed_ns.push(elapsed);
+            let outcome = &event["metadata"]["outcome"];
+            spend.drive_stops.push(DriveStop {
+                elapsed_ns: event["elapsed_ns"]
+                    .as_u64()
+                    .expect("a drive span stop carries elapsed_ns"),
+                status: outcome["status"]
+                    .as_str()
+                    .expect("a drive span stop carries its outcome status")
+                    .to_string(),
+                jobs_ran: outcome["jobs_ran"].as_u64(),
+                pending_jobs: outcome["pending_jobs"].as_u64(),
+            });
+        } else if line.starts_with(DRIVE_TIMED_OUT_LINE) {
+            let event: serde_json::Value = serde_json::from_str(&line).expect("timed_out event is JSON");
+            spend.drive_limit_ms = event["metadata"]["timeout"]["timeout_ms"].as_u64();
         } else if line.starts_with(APPLIED_LINE) {
             let event: serde_json::Value = serde_json::from_str(&line).expect("applied event is JSON");
             let completion = &event["metadata"]["completion"];
@@ -232,16 +262,28 @@ const DRIVE_TIME_REPORT: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/distiller
 
 /// The line the job summary shows for a compile's drive: the wall time it took,
 /// beside the work it did, so a slow runner and a heavier compile read differently.
+/// A drive that hit its wall-clock limit reports that too, with the limit and the
+/// jobs it had run and left, since that is the run whose time is most wanted.
 fn drive_time_report(spend: &CompileSpend) -> String {
-    let [elapsed_ns] = spend.drive_elapsed_ns[..] else {
-        panic!("one drive span stops per compile, got {:?}", spend.drive_elapsed_ns)
+    let [stop] = &spend.drive_stops[..] else {
+        panic!(
+            "one drive span stops per compile, got {} stops",
+            spend.drive_stops.len()
+        )
     };
+    let work = format!(
+        "{} requests, {} derivations, {} reads handed",
+        spend.requests, spend.derivations, spend.reads_handed
+    );
+    let seconds = stop.elapsed_ns as f64 / 1e9;
+    if stop.status != "timed_out" {
+        return format!("- the distiller's compile (`fz2 interp`): drive wall time {seconds:.2} s; {work}\n");
+    }
+    let limit_ms = spend.drive_limit_ms.expect("a timed-out drive records its limit");
+    let jobs_ran = stop.jobs_ran.expect("a timed-out drive records the jobs it ran");
+    let pending = stop.pending_jobs.expect("a timed-out drive records the jobs it left");
     format!(
-        "- the distiller's compile (`fz2 interp`): drive wall time {:.2} s; {} requests, {} derivations, {} reads handed\n",
-        elapsed_ns as f64 / 1e9,
-        spend.requests,
-        spend.derivations,
-        spend.reads_handed
+        "- the distiller's compile (`fz2 interp`): drive TIMED OUT at {seconds:.2} s of its {limit_ms} ms limit; {jobs_ran} jobs ran, {pending} pending; {work}\n"
     )
 }
 
@@ -355,9 +397,11 @@ fn the_distiller_compiles_inside_its_ceilings() {
         .args(["interp", SCRIPT, TRACE])
         .output()
         .expect("invoke fz2 interp with telemetry");
-    let stdout = stdout_of_success(output, "fz2 interp --log-telemetry");
+    // The report is written before the run's success is judged: a compile that
+    // hit its drive limit is the run whose time is most wanted.
     let spend = read_compile_spend(trace);
     write(DRIVE_TIME_REPORT, drive_time_report(&spend)).expect("write the drive time report");
+    let stdout = stdout_of_success(output, "fz2 interp --log-telemetry");
     assert_prints_expected(&stdout, "fz2 interp --log-telemetry");
 
     assert_eq!(
@@ -432,12 +476,24 @@ fn the_drive_time_report_reads_the_drive_span_of_a_trace() {
         concat!(
             r#"{"name":["fz","compiler2","drive"],"time_ns":10,"kind":"span_start","span_id":1,"parent_span_id":0,"measurements":{},"metadata":{}}"#, "\n",
             r#"{"name":["fz","compiler2","pull","product","requested"],"time_ns":20,"kind":"event","span_id":0,"parent_span_id":0,"measurements":{},"metadata":{}}"#, "\n",
-            r#"{"name":["fz","compiler2","drive"],"time_ns":12500000030,"kind":"span_stop","span_id":1,"parent_span_id":0,"elapsed_ns":12500000020,"measurements":{"elapsed_ns":12500000020},"metadata":{}}"#, "\n",
+            r#"{"name":["fz","compiler2","drive"],"time_ns":12500000030,"kind":"span_stop","span_id":1,"parent_span_id":0,"elapsed_ns":12500000020,"measurements":{"elapsed_ns":12500000020},"metadata":{"outcome":{"opaque_type":"fz_engine::scheduler::DriveOutcome","status":"resolved"}}}"#, "\n",
         ),
     )
     .expect("write a trace");
     assert_eq!(
         drive_time_report(&read_compile_spend(&trace)),
         "- the distiller's compile (`fz2 interp`): drive wall time 12.50 s; 1 requests, 0 derivations, 0 reads handed\n"
+    );
+}
+
+/// A compile that stops at its drive limit still reports its drive: the trace is a
+/// real `fz2 interp` run whose limit was set to zero, so the span stops `timed_out`.
+#[test]
+fn the_drive_time_report_says_when_the_drive_hit_its_limit() {
+    let spend = read_compile_spend(Path::new(DRIVE_TIMED_OUT_TRACE));
+    let report = drive_time_report(&spend);
+    assert!(
+        report.starts_with("- the distiller's compile (`fz2 interp`): drive TIMED OUT at 0.00 s of its 0 ms limit; 0 jobs ran, 2 pending;"),
+        "the report names the stop, the limit and the jobs: {report}"
     );
 }
