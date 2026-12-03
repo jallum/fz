@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-03T23:51:39Z",
-  "description": "From Callables (fz-sc8.390 investigation), 2026-12-03. Duplicate search (bw list --all: held diagnostic, standing refusal, pre-empt, quiescence): none. Fault: on run, a spec/violation refusal is held and only printed at agenda quiescence; a failed native pull (artifact/incomplete-semantic-plan) exits first, so the user sees an internal error and not the proven fault the interp path reports. General, not callable-specific. Witness: w3 (/Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq22/probes/w3.fz): interp spec/violation, run incomplete-semantic-plan. Area: src/compiler2/product_drive/agenda.rs and world.rs report_standing_refusals. Rule: a proven fault is a compile error, the same on every path. Done when: w3 prints the same spec/violation refusal on run and build as on interp (or the native pull no longer fails because fz-sc8.390 removes the failure), shown by a test where a held diagnostic and a native lowering failure coexist. Owner: fz-engine (Callables may take it with fz-engine's OK; fixture 02345 reserved). Intends-to-touch first to fz-engine and the Coordinator.",
+  "description": "From Callables (fz-sc8.390 investigation), 2026-12-03. Duplicate search (bw list --all: held diagnostic, standing refusal, pre-empt, quiescence): none. Fault: on run, a spec/violation refusal is held and only printed at agenda quiescence; a failed native pull (artifact/incomplete-semantic-plan) exits first, so the user sees an internal error and not the proven fault the interp path reports. General, not callable-specific. Witness: w3 (/Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq22/probes/w3.fz): interp spec/violation, run incomplete-semantic-plan. Area: src/compiler2/product_drive/agenda.rs and world.rs report_standing_refusals. Rule: a proven fault is a compile error, the same on every path. Done when: w3 prints the same spec/violation refusal on run and build as on interp (or the native pull no longer fails because fz-sc8.390 removes the failure), shown by a test where a held diagnostic and a native lowering failure coexist. Owner: fz-engine (Callables may take it with fz-engine's OK; fixture 02345 reserved). Intends-to-touch first to fz-engine and the Coordinator.\n\n2026-12-03 fz-engine: Callables may take this ticket (already in that code); fz-engine reviews (report_standing_refusals and product_drive/agenda.rs are engine-side). If Callables declines, it queues behind fz-t93.61 for fz-engine. Owner: Callables, after fz-sc8.390.",
   "id": "fz-sc8.391",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A native lowering failure exits before the held diagnostic is printed",
   "type": "bug",
-  "updated_at": "2026-12-03T23:51:39Z"
+  "updated_at": "2026-12-03T23:52:12Z"
 }
