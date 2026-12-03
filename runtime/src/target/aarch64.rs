@@ -2,20 +2,27 @@
 //!
 //! A ref word is `address | kind << 56 | literal bit`. The hardware's Top Byte
 //! Ignore hides bits 63..56, which hold the kind, so a word that still carries
-//! its kind loads through. The literal bit sits just below the kind, at bit 55,
-//! where the hardware does not ignore it: a step that skips the address mask
-//! faults on a developer's machine as it does on CI.
+//! its kind loads through. The literal bit sits at bit 61, above the kind and
+//! the list link's alias bit, so the hardware ignores it too: a word naming
+//! read-only program data loads through as it is, and reading the kind drops
+//! the bit.
 //!
 //! The process pointer lives in `x21`, the register Cranelift pins.
 
 use super::Target;
+use crate::any_value::KIND_FIELD_MASK;
 
 pub struct Aarch64;
 
 impl Target for Aarch64 {
     const TAG_SHIFT: u8 = 56;
-    const LITERAL_SHIFT: u8 = 55;
+    const LITERAL_SHIFT: u8 = 61;
     const PINNED_REGISTER: &'static str = "x21";
+
+    /// The four kind bits: one bit-field extract.
+    fn kind_field(word: u64) -> u64 {
+        (word >> Self::TAG_SHIFT) & KIND_FIELD_MASK
+    }
 }
 
 /// The wrappers that enter generated code with the process in the pinned

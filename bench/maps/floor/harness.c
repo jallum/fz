@@ -194,7 +194,7 @@ static int entries_of(const uint8_t *m, Entry *out) {
 #define LIST_KIND 1ull
 #define STRUCT_KIND 3ull
 #define PAIR_HEADER 0x0000002a00000000ull
-static const uint64_t *cell_at(uint64_t word) { return (const uint64_t *)(word & 0x007ffffffffffff0ull); }
+static const uint64_t *cell_at(uint64_t word) { return (const uint64_t *)(word & 0x00fffffffffffff0ull); }
 static void check_list(uint64_t list, const Entry *e, int n, int mode) {
     if (n == 0) { if (list != 8) fail("empty walk"); return; }
     if (list >> 56 != LIST_KIND) fail("list word");
@@ -210,7 +210,7 @@ static void check_list(uint64_t list, const Entry *e, int n, int mode) {
         uint64_t kind = mode == 0 ? e[i].kkind : mode == 1 ? e[i].vkind : STRUCT_KIND;
         uint64_t link = cell[1];
         if (link >> 56 != kind) fail("tail kind");
-        if (i == n - 1) { if ((link & 0x007fffffffffffffull) != 0) fail("last tail"); }
+        if (i == n - 1) { if ((link & 0x00ffffffffffffffull) != 0) fail("last tail"); }
         else cell = cell_at(link);
     }
 }

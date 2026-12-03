@@ -22,9 +22,9 @@ use fz_runtime::any_value::AnyValueRefPacking;
 pub(crate) use fz_runtime::target::{Aarch64, Host, Target, X86_64};
 use target_lexicon::Triple;
 
-/// `ref_word` with everything above and below its address dropped: the one
-/// sequence both address doors emit until a processor reads through a pointer
-/// that still carries its kind.
+/// `ref_word` with everything above its address dropped: the sequence every
+/// number made of an address is, and the pointer a processor that faults on
+/// non-canonical addresses reads through.
 fn mask_to_address<T: Target>(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
     b.ins()
         .band_imm_u(ref_word, AnyValueRefPacking::for_target::<T>().address_mask() as i64)
@@ -45,8 +45,9 @@ pub(crate) trait CodeTarget: Target {
     fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value;
 
     /// The pointer a `load` or `store` reads or writes through, for a ref
-    /// word. Its only uses are as the base of a load or store, possibly plus
-    /// an offset within the object.
+    /// word: the word itself where the hardware ignores its kind and literal
+    /// bit, the address alone where it faults on them. Its only uses are as
+    /// the base of a load or store, possibly plus an offset within the object.
     fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value;
 
     /// The address a ref word names, as a number: the object's address or the

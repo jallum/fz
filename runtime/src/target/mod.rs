@@ -22,6 +22,9 @@ pub trait Target {
     const TAG_SHIFT: u8;
     /// The bit that says a ref word's address names read-only program data.
     const LITERAL_SHIFT: u8;
+    /// The kind field of a ref word, in the low bits, with the literal bit
+    /// dropped.
+    fn kind_field(word: u64) -> u64;
     /// The register Cranelift pins to the current `Process*`, which the
     /// assembly that enters generated code installs the process in.
     const PINNED_REGISTER: &'static str;

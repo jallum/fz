@@ -4,7 +4,9 @@
 use super::{Aarch64, CodeTarget, X86_64};
 use crate::fz_ir::ExternTy;
 use cranelift_codegen::ir::{self, Function, InstBuilder, Signature, UserFuncName, types};
-use cranelift_codegen::isa::CallConv;
+use cranelift_codegen::isa::{self, CallConv};
+use cranelift_codegen::settings::{self, Configurable};
+use cranelift_codegen::{Context, control::ControlPlane};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use std::str::FromStr;
 use target_lexicon::Triple;
@@ -98,8 +100,8 @@ fn other_targets_pass_variadic_arguments_like_ordinary_ones() {
     );
 }
 
-/// The CLIF of one function of a ref word that applies `emit`.
-fn clif_of(emit: impl FnOnce(&mut FunctionBuilder<'_>, ir::Value) -> ir::Value) -> String {
+/// The CLIF function of a ref word that applies `emit`.
+fn function_of(emit: impl FnOnce(&mut FunctionBuilder<'_>, ir::Value) -> ir::Value) -> Function {
     let mut signature = Signature::new(CallConv::SystemV);
     signature.params.push(ir::AbiParam::new(types::I64));
     signature.returns.push(ir::AbiParam::new(types::I64));
@@ -112,22 +114,75 @@ fn clif_of(emit: impl FnOnce(&mut FunctionBuilder<'_>, ir::Value) -> ir::Value) 
     let word = b.block_params(entry)[0];
     let answer = emit(&mut b, word);
     b.ins().return_(&[answer]);
-    b.func.display().to_string()
+    func
+}
+
+/// The CLIF of one function of a ref word that applies `emit`.
+fn clif_of(emit: impl FnOnce(&mut FunctionBuilder<'_>, ir::Value) -> ir::Value) -> String {
+    function_of(emit).display().to_string()
+}
+
+/// The instructions `target` compiles the function of a ref word that applies
+/// `emit` to, as the optimizing compiler produces them.
+fn machine_code_of(target: &str, emit: impl FnOnce(&mut FunctionBuilder<'_>, ir::Value) -> ir::Value) -> Vec<String> {
+    let mut flags = settings::builder();
+    flags.set("opt_level", "speed").unwrap();
+    let isa = isa::lookup(triple(target))
+        .expect("a compiler for the target")
+        .finish(settings::Flags::new(flags))
+        .expect("an isa");
+    let mut context = Context::for_function(function_of(emit));
+    context.set_disasm(true);
+    context
+        .compile(&*isa, &mut ControlPlane::default())
+        .expect("the function compiles");
+    let listing = context
+        .compiled_code()
+        .and_then(|code| code.vcode.clone())
+        .expect("a listing");
+    listing
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('$') && !line.ends_with(':') && !line.starts_with('/'))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn has(clif: &str, op: &str) -> bool {
     clif.contains(&format!(" = {op} "))
 }
 
-/// On aarch64 the shift that brings the kind down discards the literal bit
-/// below it: the kind is one shift. On x86-64 the bit sits above the kind, so
-/// it is cleared first.
+/// The literal bit sits above the kind on both processors, so reading the kind
+/// drops it. On aarch64 the field is four bits wide at bit 56, and a shift up
+/// and a shift down compile to one bit-field extract (`ubfx x0, x0, #56, #4`,
+/// which the compiler lists by its encoding, `ubfm`).
 #[test]
-fn the_kind_of_a_ref_word_is_read_with_the_literal_bit_dropped_where_it_sits_above() {
-    let aarch64 = clif_of(Aarch64::kind_field);
-    assert!(has(&aarch64, "ushr") && !has(&aarch64, "band"), "{aarch64}");
+fn the_kind_of_a_ref_word_is_read_with_the_literal_bit_dropped() {
+    let aarch64 = machine_code_of("aarch64-unknown-linux-gnu", Aarch64::kind_field);
+    assert_eq!(
+        aarch64
+            .iter()
+            .filter(|line| !line.starts_with("ret"))
+            .collect::<Vec<_>>(),
+        ["ubfm x0, x0, #56, #59"],
+        "{aarch64:#?}"
+    );
     let x86_64 = clif_of(X86_64::kind_field);
     assert!(has(&x86_64, "band") && has(&x86_64, "ushr"), "{x86_64}");
+}
+
+/// A processor whose hardware ignores the top byte loads through a ref word as
+/// it is; one that faults on a non-canonical address loads through the address
+/// alone. A number made of an address is the address alone on both.
+#[test]
+fn only_x86_64_clears_a_ref_word_before_reading_through_it() {
+    let aarch64 = machine_code_of("aarch64-unknown-linux-gnu", Aarch64::access_pointer);
+    assert_eq!(aarch64, ["ret"], "the word is the pointer");
+    let x86_64 = clif_of(X86_64::access_pointer);
+    assert!(has(&x86_64, "band"), "{x86_64}");
+    for clif in [clif_of(Aarch64::address_value), clif_of(X86_64::address_value)] {
+        assert!(has(&clif, "band"), "{clif}");
+    }
 }
 
 /// A fresh address is already below the kind bits on aarch64, whose hardware

@@ -15,6 +15,12 @@ impl Target for X86_64 {
     const TAG_SHIFT: u8 = 57;
     const LITERAL_SHIFT: u8 = 62;
     const PINNED_REGISTER: &'static str = "r15";
+
+    /// Everything above the kind but the literal bit, so the literal bit is
+    /// cleared before the shift.
+    fn kind_field(word: u64) -> u64 {
+        (word & !(1 << Self::LITERAL_SHIFT)) >> Self::TAG_SHIFT
+    }
 }
 
 /// The wrappers that enter generated code with the process in the pinned

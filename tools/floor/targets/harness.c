@@ -9,7 +9,7 @@ typedef struct { uint64_t hp, hlimit; uint32_t reds, pad; uint64_t arena, mbox_h
 typedef struct { uint64_t refcount; uint8_t *bytes; uint64_t bytes_len; void *destructor; uint64_t room; } SharedBin;
 typedef uint64_t T(uint64_t, Proc *, uint64_t, uint64_t);
 T t_empty, t_byte_size, t_byte_size_today, t_eq, t_ctor_byte, t_ctor_segments, t_slice, t_append, t_through_call, t_eq_wide, t_interp, t_match_tail, t_concat, t_match_sum, t_send_self, t_map_size, t_map_size_const;
-#define ADDR 0x007fffffffffffffull
+#define ADDR 0x00ffffffffffffffull
 static uint64_t *obj(size_t bytes) { void *p; if (posix_memalign(&p, 16, (bytes + 15) & ~15ull)) abort(); memset(p, 0xAA, (bytes + 15) & ~15ull); return p; }
 static uint64_t mk_inline(const uint8_t *b, size_t n) { uint64_t *o = obj(8 + n); o[0] = (uint64_t)n << 7; memcpy(o + 1, b, n); return (5ull << 56) | (uint64_t)o; }
 static uint64_t mk_view_on(SharedBin *sb, uint8_t *first, size_t n) {
@@ -20,8 +20,8 @@ static SharedBin *mk_buf(const uint8_t *b, size_t n, size_t room) { SharedBin *s
 static uint64_t mk_view(const uint8_t *b, size_t n) { SharedBin *sb = mk_buf(b, n, n); return mk_view_on(sb, sb->bytes, n); }
 static uint64_t mk_today_view(const uint8_t *b, size_t n) { uint64_t *v = obj(32); v[0] = 0; v[1] = (uint64_t)b; v[2] = (uint64_t)n << 3; return (6ull << 56) | (uint64_t)v; }
 static size_t len_of(uint64_t w) { return ((uint64_t *)(w & ADDR))[0] >> 7; }
-// A map reference is [kind 2][literal bit 55][address]; a struct's kind is 3. Only the first word of the object matters here.
-static uint64_t mk_map_ref(uint64_t kind, uint64_t header, int literal) { uint64_t *o = obj(16); o[0] = header; return (kind << 56) | (literal ? 1ull << 55 : 0) | (uint64_t)o; }
+// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3. Only the first word of the object matters here.
+static uint64_t mk_map_ref(uint64_t kind, uint64_t header, int literal) { uint64_t *o = obj(16); o[0] = header; return (kind << 56) | (literal ? 1ull << 61 : 0) | (uint64_t)o; }
 static const uint8_t *bytes_of(uint64_t w) { uint64_t *o = (uint64_t *)(w & ADDR); return (w >> 57) & 1 ? (const uint8_t *)o[1] : (const uint8_t *)(o + 1); }
 static Proc proc(size_t arena) { Proc p; p.arena = (uint64_t)obj(arena); p.hp = p.arena; p.hlimit = p.arena + arena; p.reds = 4000; p.pad = 0; p.mbox_head = p.mbox_tail = 0; return p; }
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); exit(1); } } while (0)
