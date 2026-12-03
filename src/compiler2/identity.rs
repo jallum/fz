@@ -312,7 +312,7 @@ pub struct ModuleSource {
     pub parent: ModuleId,
     pub source: QuotedSourceRoot,
     /// Where the definition is written. Two definitions of one module name
-    /// are told apart by it, and the later one in source order is kept.
+    /// are told apart by it and by their owner, and the later one is kept.
     pub span: Span,
     pub kind: ModuleSourceKind,
 }
