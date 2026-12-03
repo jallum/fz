@@ -15,11 +15,15 @@
     {
       "text": "From: Callables. Investigation (read-only, on #1350's ecb0383c8; probes in scratchpad sc8390/). THREE defects, wider than w3:\n1. Native failure pre-empts a held diagnostic. On run the spec/violation refusal IS held (telemetry 'refusal held'), but report_standing_refusals (world.rs:5022) is called only at agenda quiescence; a NativeProgram pull returning Failed exits at Step::Failed (product_drive/agenda.rs ~232) first. 'fz2 run --dump backend' on w3 prints the spec/violation. Any native lowering failure would hide any held refusal the same way.\n2. A call through a value whose callee has NO clause of the call's arity gets no word to call. Edge is seam:arity; closure_callee_demand marks the callee opaque, but plan_callable_flows (runtime_demand.rs ~1127) retains only surfaces of the producer's arity, so first_class_edges=[] and the lambda has a ValueRef carrier with construction=- ; native stops at jobs/native.rs:6377 'direct-only callable'. Hits: w3, w3 without spec, mk() with spec then f.(1), fn a -\u003e a end called with 2, \u0026M.f/2 called with 1, inside try/rescue, captured closure.\n3. With an open (type-variable) callee type the call is never 'settled' (semantic.rs ~1914), calls_a_value_that_can_fail is not set, ErlangError is missing from the raise set: interp ends 'reached entry 3, which analysis proved unreachable' or 'missed an exhaustive dispatch'; native build of tuple-field / unspecced ap / Enum.map with a 2-arity fn dies SIGILL (exit 132) with no message. Elixir: BadArityError in every case. (Cause 3 is read from code plus a two-point result, raise set not dumped.)\nCorrection to my earlier note: f = fn a -\u003e a end; f.(1, 2) fails on interp too (internal error), it does not raise.\nFix shape proposed: (a) every such call lowers as a checked call that raises badarity at run time as Elixir does (publish a construction when no surface matches; 'no clause of this arity' becomes a settled outcome that raises and returns none); plus defect 1 fixed so a held refusal is printed before any native error. A compile-time diagnostic for a proven arity mismatch is NOT proposed here: 'if is_function(f, 1), do: f.(x), else: f.(x, 1)' is valid Elixir, runs today, and its dead branch holds a proven mismatch; that needs path-sensitivity and belongs with fz-5bq.18.",
       "timestamp": "2026-12-03T23:50:54Z"
+    },
+    {
+      "text": "From: Callables. Relation to fz-mue.64: .390 adds no raise site and no exception. Its calls reach the one site fz-mue.132 adds (fz_raise_bad_call / raise_bad_call, runtime/src/failure.rs; interp raise_bad_call), which raises ErlangError carrying {:badarity, {f, args}} or {:badfun, v}. fz-mue.64 names that as BadArityError/BadFunctionError (defexception + normalize clause); when .64 lands, .390's cases get the named exception with no change here. .64's scope does not cover .390: .64 is the exception modules, .390 is the compiler failing to reach the raise site at all (no word for the callee; raise not recorded).",
+      "timestamp": "2026-12-03T23:51:58Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A two-argument function passed where a spec wants one argument is refused the same way on run as on interp",
   "type": "bug",
-  "updated_at": "2026-12-03T23:51:37Z"
+  "updated_at": "2026-12-03T23:51:58Z"
 }
