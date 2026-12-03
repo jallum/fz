@@ -763,7 +763,7 @@ A continuation frame (a closure whose denotation is `ClosureDenotationId::INTERN
 holds each slot as the code that builds it holds the value. The collector
 forwards the `refs` words as roots, forwards each of the `pairs` by its kind
 word, and never reads the raw words; `ContinuationShape` and
-`continuation_for_each_edge` in `runtime/src/any_value.rs` are the one
+`continuation_for_each_edge` (in `runtime/src/any_value/value_boundary.rs`) are the one
 description of the layout, and `closure_size` sizes either kind of closure
 from its header.
 
@@ -1711,7 +1711,7 @@ GC copies each reachable object as a whole unit, then follows only the payload
 slots whose object-local kind byte says `is_heap()`
 (`Tracer::scan_cells` for list heads; `Tracer::trace` for struct fields, map
 keys, values and child nodes, and closure captures, which it reads through
-`heap/edges.rs`'s `for_each_edge`, as the send measurement and the deep copy
+`heap/edges_boundary.rs`'s `for_each_edge`, as the send measurement and the deep copy
 do; a continuation frame through `continuation_for_each_edge`; a view's
 `BinRef` is forwarded as the view is copied, `Tracer::finish_copy`; a resource stub holds
 no heap edge):

@@ -20,7 +20,7 @@
 use super::super::Heap;
 use super::super::arena::{Age, GRANULE_SHIFT, REGION, Reservation, YOUNG, range};
 use super::super::block_pool::{Block, next_block_capacity, pool_alloc};
-use super::super::edges::for_each_edge;
+use super::super::edges_boundary::for_each_edge;
 use super::CopiedObject;
 use super::cells::CellSpace;
 use super::forward::Tracer;

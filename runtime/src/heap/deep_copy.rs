@@ -11,7 +11,7 @@ use std::ptr::{read, write};
 use std::rc::Rc;
 
 use super::Heap;
-use super::edges::{for_each_edge, has_edges};
+use super::edges_boundary::{for_each_edge, has_edges};
 use super::gc::gc_boundary::{copy_slots, naming};
 #[cfg(debug_assertions)]
 use super::ref_io::ptr_in_ranges;

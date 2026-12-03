@@ -583,21 +583,6 @@ impl AnyValue {
         })
     }
 
-    #[inline(always)]
-    pub fn decode_parts(raw: u64, kind_tag: u8) -> Option<Self> {
-        let kind = ValueKind::new(kind_tag)?;
-        Some(match kind {
-            ValueKind::NULL => Self::Null,
-            ValueKind::INT => Self::Int(raw as i64),
-            kind if kind.is_opaque_word() => Self::Opaque(kind, raw),
-            ValueKind::FLOAT => Self::float(f64::from_bits(raw)),
-            ValueKind::ATOM => Self::Atom(raw as u32),
-            ValueKind::LIST if raw == 0 => Self::EmptyList,
-            kind if kind.is_heap() => Self::heap_ptr(raw as *mut u8, kind),
-            _ => refuse_kind_without_value(kind),
-        })
-    }
-
     pub fn decode_tagged_heap_bits(bits: u64) -> Option<Self> {
         let kind = heap_kind_from_tagged(bits)?;
         let addr = (bits & AnyValueRefPacking::current().payload_mask()) as *mut u8;
@@ -605,21 +590,6 @@ impl AnyValue {
             return Some(Self::EmptyList);
         }
         Some(Self::heap_ptr(addr, kind))
-    }
-
-    /// The payload word of a value: a scalar's bits, or a heap object's
-    /// address with its literal bit. Containers store this word.
-    /// Inlined into every container store, so a scalar entry pays no call.
-    #[inline(always)]
-    pub fn raw(self) -> u64 {
-        match self {
-            Self::Null | Self::EmptyList => 0,
-            Self::Int(value) => value as u64,
-            Self::Opaque(_, word) => word,
-            Self::Float(bits) => bits,
-            Self::Atom(atom_id) => atom_id as u64,
-            Self::HeapRef(value) => value.storage_raw().expect("heap ref raw"),
-        }
     }
 
     pub fn kind(self) -> ValueKind {
@@ -704,37 +674,6 @@ impl Stored {
     #[inline(always)]
     pub fn is_word_key(self) -> bool {
         self.kind == u64::from(ValueKind::INT.tag()) || self.kind == u64::from(ValueKind::ATOM.tag())
-    }
-
-    #[inline(always)]
-    pub fn of_parts(word: u64, kind: ValueKind) -> Self {
-        Self {
-            word,
-            kind: u64::from(kind.tag()),
-        }
-    }
-
-    #[inline(always)]
-    pub fn of(value: AnyValue) -> Self {
-        Self {
-            word: value.raw(),
-            kind: u64::from(value.kind().tag()),
-        }
-    }
-
-    /// The value the two words spell. A kind that names no kind is a broken
-    /// caller, refused with `context` in the panic. The decode stays inline,
-    /// so it folds into the entry that called it; only the panic is out of
-    /// line.
-    #[inline(always)]
-    pub fn value(self, context: &str) -> AnyValue {
-        match u8::try_from(self.kind)
-            .ok()
-            .and_then(|kind| AnyValue::decode_parts(self.word, kind))
-        {
-            Some(value) => value,
-            None => self.spells_no_value(context),
-        }
     }
 
     /// The pair a ref spells.
@@ -993,29 +932,6 @@ pub enum ContinuationEdge {
     Pair(*mut u64, ValueKind),
 }
 
-/// Hand `each` every ref word and every stored pair of the continuation at
-/// `addr`. Raw words are not visited.
-///
-/// # Safety
-///
-/// `addr` must point to an initialized continuation whose pairs hold valid kinds.
-#[inline(always)]
-pub unsafe fn continuation_for_each_edge(addr: *const u8, mut each: impl FnMut(ContinuationEdge)) {
-    let shape = unsafe { ContinuationShape::of(addr) };
-    for word in 0..shape.refs {
-        each(ContinuationEdge::Ref(unsafe { continuation_word_slot(addr, word) }));
-    }
-    for pair in 0..shape.pairs {
-        let at = shape.refs + 2 * pair;
-        let kind = unsafe { ptr::read(continuation_word_slot(addr, at + 1)) };
-        let kind = ValueKind::new(kind as u8).expect("continuation pair kind");
-        each(ContinuationEdge::Pair(
-            unsafe { continuation_word_slot(addr, at) },
-            kind,
-        ));
-    }
-}
-
 #[inline]
 pub fn closure_addr_from_tagged(bits: u64) -> Option<*mut u8> {
     addr_of_kind(bits, ValueKind::CLOSURE)
@@ -1123,27 +1039,6 @@ pub unsafe fn closure_capture_kind_slot(addr: *const u8, idx: usize) -> *mut u8 
     unsafe { addr.add(CLOSURE_CAPTURES_OFFSET as usize + count * 8 + idx) as *mut u8 }
 }
 
-/// Whether any capture of the closure at `addr` may hold a heap value, read
-/// eight kind bytes at a time. `false` is exact: every capture is inline. `true`
-/// means look at each capture, since padding bytes are not promised to be zero.
-///
-/// # Safety
-///
-/// `addr` must point to the start of an initialized strict Closure object.
-#[inline(always)]
-pub unsafe fn closure_may_hold_heap(addr: *const u8) -> bool {
-    // A heap tag is 1..=8; with 7 added, only a heap tag sets bit 3 and leaves bit 4 clear.
-    const ADD_7: u64 = 0x0707_0707_0707_0707;
-    const BIT_3: u64 = 0x0808_0808_0808_0808;
-    let count = unsafe { closure_captured_count(addr) };
-    let kinds = unsafe { addr.add(CLOSURE_CAPTURES_OFFSET as usize + count * 8) };
-    (0..count.div_ceil(8)).any(|chunk| {
-        let word = unsafe { ptr::read_unaligned(kinds.add(chunk * 8) as *const u64) };
-        let sum = word.wrapping_add(ADD_7);
-        sum & !(sum >> 1) & BIT_3 != 0
-    })
-}
-
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized strict Closure object and
@@ -1232,34 +1127,6 @@ pub fn object_size_with_struct_payload(heap_word: u64, struct_payload_size: impl
     let kind = heap_kind_from_tagged(heap_word).expect("object_size requires a heap object word");
     let addr = heap_word_addr(heap_word) as *const u8;
     unsafe { object_size_of_kind(kind, addr, struct_payload_size) }
-}
-
-/// The size of the heap object of `kind` at `addr`. Fixed-size kinds answer
-/// with a constant; only a map, struct, closure or bitstring reads its header.
-///
-/// # Safety
-///
-/// `addr` must point to an initialized object of `kind`, and `kind` must be a
-/// heap kind.
-#[inline(always)]
-pub unsafe fn object_size_of_kind(
-    kind: ValueKind,
-    addr: *const u8,
-    mut struct_payload_size: impl FnMut(u32) -> usize,
-) -> usize {
-    unsafe {
-        match kind {
-            ValueKind::LIST => size_of_list(addr),
-            ValueKind::MAP => size_of_map(addr),
-            ValueKind::STRUCT => size_of_struct(addr, &mut struct_payload_size),
-            ValueKind::CLOSURE => size_of_closure(addr),
-            ValueKind::BITSTRING => size_of_bitstring(addr),
-            ValueKind::BINVIEW => size_of_binview(addr),
-            ValueKind::BINREF => size_of_binref(addr),
-            ValueKind::RESOURCE => size_of_resource(addr),
-            _ => unreachable!("object_size_of_kind requires a heap kind"),
-        }
-    }
 }
 
 unsafe fn size_of_list(_addr: *const u8) -> usize {
@@ -1427,26 +1294,6 @@ impl ListLink {
         ValueKind::new(tag).expect("list head kind tag")
     }
 
-    /// What follows this cell.
-    #[inline(always)]
-    pub fn tail(self) -> ListTail {
-        let addr = self.tail_cell_addr();
-        match (self.0 & LIST_LINK_TERMINATOR_MASK != 0, addr) {
-            (false, _) => ListTail::Proper(addr),
-            (true, 0) => ListTail::Hole,
-            (true, _) => ListTail::Terminator(addr),
-        }
-    }
-
-    /// The address of the next 16-byte cell, whether it is the next cell of
-    /// the list or its terminator cell; 0 for `[]` and for a hole. The
-    /// collector, a deep copy and the sharing walk follow this edge, since
-    /// each treats both kinds of cell alike.
-    #[inline(always)]
-    pub fn tail_cell_addr(self) -> u64 {
-        self.0 & LIST_LINK_ADDR_MASK
-    }
-
     pub fn aliased(self) -> bool {
         self.0 & LIST_LINK_ALIAS_MASK != 0
     }
@@ -1513,11 +1360,6 @@ impl ListCons {
         self.link().head_tag()
     }
 
-    #[inline(always)]
-    pub fn tail(&self) -> ListTail {
-        self.link().tail()
-    }
-
     pub fn tail_cell_addr(&self) -> u64 {
         self.link().tail_cell_addr()
     }
@@ -1565,14 +1407,6 @@ impl ListCons {
     /// Relocate the same logical tail in a collector-owned graph.
     pub(crate) fn relocate_tail_for_gc(&mut self, tail_addr: u64) {
         self.link = self.link().with_tail_addr(tail_addr).raw();
-    }
-
-    /// Point this cell, whose link is `link`, at the tail cell `tail_addr`,
-    /// keeping the link's metadata. The collector's spine copy holds the link
-    /// it read, so it is not read again.
-    #[inline(always)]
-    pub(crate) fn relink_for_gc(&mut self, link: ListLink, tail_addr: u64) {
-        self.link = link.with_tail_addr(tail_addr).raw();
     }
 
     /// Close this cell's open tail with `link`. The cell's shared mark
@@ -1994,6 +1828,10 @@ pub fn resource_addr_from_tagged(bits: u64) -> Option<*mut u8> {
 
 mod map_node;
 pub use self::map_node::*;
+mod value_boundary;
+pub use self::value_boundary::{
+    closure_may_hold_heap, continuation_for_each_edge, map_key_in_arrays, object_size_of_kind,
+};
 
 pub const MAP_HEADER_FIELD_SHIFT: u32 = 4;
 const MAP_DESTINATION_FIELD_BITS: u32 = 28;
@@ -2152,19 +1990,6 @@ pub fn map_value_kind(tag_byte: u8) -> ValueKind {
 pub unsafe fn map_entry(addr: *const u8, index: usize) -> (AnyValue, AnyValue) {
     let (node, slot) = unsafe { map_locate(addr, index) };
     unsafe { map_slot(node, slot) }
-}
-
-/// The key in slot `index` of a map's key and kind arrays, decoded without
-/// touching the value half of the entry.
-///
-/// # Safety
-///
-/// `keys` and `kinds` must be the key and tag arrays of an initialized strict
-/// Map object (`map_keys_ptr`, `map_tag_ptr`), and `index` must be in bounds.
-#[inline(always)]
-pub unsafe fn map_key_in_arrays(keys: *const u64, kinds: *const u8, index: usize) -> AnyValue {
-    let (raw, tag) = unsafe { (ptr::read(keys.add(index)), ptr::read(kinds.add(index))) };
-    AnyValue::decode_parts(raw, map_key_kind(tag).tag()).expect("map key value")
 }
 
 /// The key of entry `index`; a flat map's is decoded without its value.

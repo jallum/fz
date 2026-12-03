@@ -269,19 +269,7 @@ pub unsafe fn map_slot_raw_kinds(addr: *const u8, slot: usize) -> (u64, ValueKin
     )
 }
 
-/// Entry `slot` of the node at `addr`, as values.
-///
-/// # Safety
-///
-/// As `map_slot_raw_kinds`.
-#[inline(always)]
-pub unsafe fn map_slot(addr: *const u8, slot: usize) -> (AnyValue, AnyValue) {
-    let (key, key_kind, value, value_kind) = unsafe { map_slot_raw_kinds(addr, slot) };
-    (
-        AnyValue::decode_parts(key, key_kind.tag()).expect("map key value"),
-        AnyValue::decode_parts(value, value_kind.tag()).expect("map entry value"),
-    )
-}
+pub use super::value_boundary::map_slot;
 
 /// Visit every entry of the map at `addr` in node order: a flat map in key
 /// order, a trie node's own entries before each of its children's.

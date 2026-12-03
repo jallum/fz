@@ -71,7 +71,7 @@ mod block_pool;
 mod collected;
 mod deep_copy;
 mod destination;
-mod edges;
+mod edges_boundary;
 mod gc;
 mod gift;
 mod grow_only;

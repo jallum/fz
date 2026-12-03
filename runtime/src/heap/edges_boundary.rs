@@ -8,6 +8,8 @@
 //! A continuation frame is not listed here: only the collector meets one, and
 //! it reads the frame through `continuation_for_each_edge`. A list cell's one
 //! value is its head, which each walker reads along its own spine loop.
+//!
+//! This is where a walker's per-kind edge loop ends in machine code.
 
 use std::ops::ControlFlow;
 use std::ptr::read;
@@ -110,5 +112,5 @@ unsafe fn closure_edges(
 }
 
 #[cfg(test)]
-#[path = "edges_test.rs"]
-mod edges_test;
+#[path = "edges_boundary_test.rs"]
+mod edges_boundary_test;
