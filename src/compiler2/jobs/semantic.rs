@@ -6,6 +6,7 @@
 
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, hash_map::Entry};
 use std::rc::Rc;
 
@@ -2893,6 +2894,11 @@ fn plan_direct_call(
             CallReturn::awaited(call.uses),
         )));
     };
+    let input_types = if shape == CalleeShape::Activation {
+        refine_inspected_list_literals(world, caller, function, Cow::Owned(input_types), call).into_owned()
+    } else {
+        input_types
+    };
     let caller_owner = world.function_definition(caller.function).0.owner;
     let (input_types, applied_contract) =
         refine_function_call_surface(world, function, input_types, caller_owner, call_span, Some(call));
@@ -3123,7 +3129,7 @@ fn resolve_protocol_call(
         // yet ready may still have its keying facts settled for the row this
         // call holds, asked here rather than waited for a second run.
         for (selected, overlap) in &matches {
-            let held = refine_protocol_target_inputs(world, &input_types, receiver_ty, *overlap);
+            let held = refine_protocol_target_inputs(world, &input_types, *overlap);
             let _ = world.require_call_key_facts(caller.root, selected.function, &held, call.uses);
         }
         return Ok((
@@ -3137,12 +3143,27 @@ fn resolve_protocol_call(
     // resolving one target here seeds its activation and demands its body,
     // side effects a later target's missing keying facts cannot strand.
     let mut keyed = true;
-    for (selected, overlap) in &matches {
-        let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, *overlap);
-        let caller_owner = world.function_definition(caller.function).0.owner;
-        let (refined_inputs, _) =
-            refine_function_call_surface(world, selected.function, refined_inputs, caller_owner, call_span, None);
-        keyed &= world.require_call_key_facts(caller.root, selected.function, &refined_inputs, call.uses);
+    let mut planned = Vec::with_capacity(matches.len());
+    let mut pending_claims = WalkClaims::default();
+    let caller_owner = world.function_definition(caller.function).0.owner;
+    for (selected, overlap) in matches {
+        let sent = refine_inspected_list_literals(world, caller, selected.function, Cow::Borrowed(&input_types), call);
+        let refined = refine_protocol_target_inputs(world, &sent, overlap);
+        let (refined, contract) = refine_function_call_surface(
+            world,
+            selected.function,
+            refined,
+            caller_owner,
+            call_span,
+            Some(&mut CallResolution {
+                site: call.site,
+                uses: call.uses,
+                claims: &mut pending_claims,
+            }),
+        );
+        keyed &= world.require_call_key_facts(caller.root, selected.function, &refined, call.uses);
+        let narrowed = narrows_an_argument(world.types(), &sent, &refined);
+        planned.push((selected.function, refined, applied_contract_return(contract), narrowed));
     }
     if !keyed {
         return Ok((
@@ -3157,41 +3178,25 @@ fn resolve_protocol_call(
     let mut targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
-    for (selected, overlap) in matches {
-        let refined_inputs = refine_protocol_target_inputs(world, &input_types, receiver_ty, overlap);
-        let caller_owner = world.function_definition(caller.function).0.owner;
-        let (refined_inputs, applied_contract) = refine_function_call_surface(
-            world,
-            selected.function,
-            refined_inputs,
-            caller_owner,
-            call_span,
-            Some(call),
-        );
-        let contract_return_ty = applied_contract_return(applied_contract);
-        if !world.require_call_key_facts(caller.root, selected.function, &refined_inputs, call.uses) {
-            return Ok((
-                CallSiteResolution::Unresolved,
-                Vec::new(),
-                CallReturn::awaited(call.uses),
-            ));
-        }
-        let (activation, observed_return) =
-            prepare_function_call(world, call.uses, caller, selected.function, &refined_inputs);
+    for claim in pending_claims.into_diagnostics() {
+        call.claims.push(claim);
+    }
+    for (function, refined_inputs, contract_return_ty, narrowed) in planned {
+        let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &refined_inputs);
         let target_return = refine_call_return(world, observed_return, contract_return_ty);
         call_return = join_call_return(world, call_return, target_return);
         targets.push(CallTargetSummary {
-            narrowed: narrows_an_argument(world.types(), &input_types, &refined_inputs),
+            narrowed,
             ..call_target_summary(
                 world,
-                SelectedCallee::Function(selected.function),
+                SelectedCallee::Function(function),
                 refined_inputs.clone(),
                 Some(activation.clone()),
                 Some(refined_inputs.clone()),
                 target_return.evidence(),
             )
         });
-        activations.push(ActivationContribution::new(activation, refined_inputs.clone()));
+        activations.push(ActivationContribution::new(activation, refined_inputs));
     }
     let return_ty = call_return.evidence();
     Ok((
@@ -4061,10 +4066,10 @@ fn narrows_an_argument(types: &Types, sent: &[Ty], input: &[Ty]) -> bool {
         .any(|(sent, input)| types.is_subtype(input, sent) && !types.is_subtype(sent, input))
 }
 
-fn refine_protocol_target_inputs(world: &mut World, input_types: &[Ty], receiver_ty: Ty, target_ty: Ty) -> Vec<Ty> {
+fn refine_protocol_target_inputs(world: &mut World, input_types: &[Ty], target_ty: Ty) -> Vec<Ty> {
     let mut refined = input_types.to_vec();
     if let Some(receiver) = refined.first_mut() {
-        *receiver = world.types_mut().intersect(receiver_ty, target_ty);
+        *receiver = world.types_mut().intersect(*receiver, target_ty);
     }
     refined
 }
@@ -4154,6 +4159,67 @@ fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
             world.types_mut().map_literal_of_entries(&written)
         }
     }
+}
+
+/// A clause that looks past a list head can distinguish a literal frame from
+/// a shorter list with the same elements. Materialize the prefix it inspects.
+fn refine_inspected_list_literals<'a>(
+    world: &mut World,
+    caller: &ActivationKey,
+    function: FunctionId,
+    mut inputs: Cow<'a, [Ty]>,
+    call: &mut CallResolution,
+) -> Cow<'a, [Ty]> {
+    if !matches!(world.function_body_shape(function), BodyShape::Clauses) {
+        return inputs;
+    }
+    let body = world.lowered_body(caller.function);
+    let Some(args) = body.call_args(call.site) else {
+        return inputs;
+    };
+    let literal_items = |arg: &CallArg| match body.value_definition(arg.value) {
+        Some(LoweredStep::Const {
+            literal: LiteralTerm::List(items),
+            ..
+        }) if !items.is_empty() => Some(items),
+        _ => None,
+    };
+    if !args.iter().any(|arg| literal_items(arg).is_some()) {
+        return inputs;
+    }
+    call.uses.read(FactKey::EntryDispatch(function));
+    let plan = world.entry_dispatch(function);
+    let mode = body
+        .call_input_mode(call.site)
+        .expect("a call with positional arguments has an input mode");
+    let Some(first_arg) = mode.semantic_index(inputs.len(), args.len(), 0) else {
+        return inputs;
+    };
+    for &(slot, depth) in plan.inspected_list_prefixes() {
+        if let Some(items) = slot
+            .checked_sub(first_arg)
+            .and_then(|i| args.get(i))
+            .and_then(literal_items)
+        {
+            let positional = literal_prefix_ty(world, items, depth, inputs[slot]);
+            inputs.to_mut()[slot] = positional;
+        }
+    }
+    inputs
+}
+
+fn literal_prefix_ty(world: &mut World, items: &[LiteralTerm], depth: usize, summary: Ty) -> Ty {
+    let prefix = &items[..depth.min(items.len())];
+    let rest = if prefix.len() == items.len() {
+        world.types_mut().empty_list()
+    } else {
+        let elements = world.types_mut().list_element_type(&summary);
+        world.types_mut().non_empty_list(elements)
+    };
+    prefix.iter().rev().fold(rest, |tail, item| {
+        let head = literal_term_ty(world, item);
+        world.types_mut().cons_cell(head, tail)
+    })
 }
 
 fn literal_ty(world: &mut World, literal: &GroundValue) -> Ty {

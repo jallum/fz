@@ -10321,13 +10321,13 @@ fn compiler2_native_put_loop_over_a_proven_map_asks_no_kind_question() {
 /// kind MAP branches from the one compare straight to the put: the answer is
 /// never joined into a flag that the consumer would test again.
 #[test]
-fn compiler2_native_is_map_guard_of_an_unknown_value_reads_no_schema_id() {
-    let source = "defmodule P do\n\
-         \x20 def pick([_, h | _]), do: h\n\
+fn compiler2_native_is_map_guard_of_an_unknown_runtime_input_reads_no_schema_id() {
+    let source = "extern \"C\" defp fz_list_head(list) :: stored_value\n\
+         defmodule P do\n\
          \x20 def loop(m, 0), do: m\n\
          \x20 def loop(m, n), do: loop(Map.put(m, n, n), n - 1)\n\
          end\n\
-         def main(), do: P.loop(P.pick([0, %{a: 1}, 7, :x]), 10)\n";
+         def main(), do: P.loop(fz_list_head([1]), 10)\n";
     let clif = lowered_clif_of(source, "loop");
     let map_kind = "iconst.i64 2\n";
     let struct_kind = "iconst.i64 3\n";
@@ -24114,6 +24114,25 @@ fn compiler2_string_constant_dispatch_keeps_the_miss_arm_reachable() {
     );
 }
 
+#[test]
+fn compiler2_array_frame_pop_positive_control_reaches_the_key_arm() {
+    let source = r#"
+defmodule D do
+  def continue(acc, [], value), do: {value, acc}
+  def continue(acc, [:array, old | stack], value), do: continue(old, stack, [value | acc])
+  def continue(acc, [key | stack], value), do: continue([{key, value} | acc], stack, 1)
+end
+
+def main(), do: dbg(D.continue([], [:key], 7))
+"#;
+    let output = dbg_of_run(source, |compiler, root| {
+        compiler
+            .run_root_interp(root)
+            .expect("the array-frame positive control should run");
+    });
+    assert_eq!(output, "{1, [key: 7]}", "the generic key arm must be reached");
+}
+
 /// Reachability is a SET — clauses union across the correlated input rows an
 /// activation collects — so which row arrived first is schedule, not meaning.
 /// Here the schedule is upside down on purpose: the outer call supplies a
@@ -24238,7 +24257,7 @@ def main(), do: classify(choose())
 }
 
 #[test]
-fn compiler2_dispatch_reachability_keeps_list_positions_and_unknown_tests_conservative() {
+fn compiler2_dispatch_uses_literal_positions_and_keeps_unknown_guards_reachable() {
     let list_positions = reachable_clauses_for_source(
         "list_position_dispatch.fz",
         r#"
@@ -24252,8 +24271,8 @@ def main(), do: classify([true, false])
     );
     assert_eq!(
         list_positions,
-        vec![0, 1],
-        "one observed head must not globally narrow later positions of a homogeneous list type",
+        vec![1],
+        "a literal prefix proves that the narrow two-cell arm misses on its second cell",
     );
 
     let guarded = reachable_clauses_for_source(

@@ -51,10 +51,18 @@ List head/tail observations are positional. A `ListSig` keeps the type of the
 first cell (`head`) apart from the type of every cell (`elem`), so the head
 projection reads `Types::list_head_type`. Head, tail and terminator reads all go
 through the one split of the (head, tail) pair, so each is exact after
-subtractions; the second cell and beyond share `elem`. The calculator may select an already-correlated list alternative
+subtractions. Summarized tails share `elem`. A constructed cell retains its tail type by identity. The calculator may select an already-correlated list alternative
 whose projected head is proved inside or outside a region, but an ambiguous
 head never narrows the whole list element type. Thus observing one head cannot
 silently constrain a later element.
+
+A function entry pattern such as `[:array, saved | rest]` inspects two cells.
+The entry dispatch plan records the deepest suffix shape test per input. For a
+literal list passed at a call, analysis constructs those cells in order and
+uses the existing element summary for the unread remainder. A literal ending
+at the second cell therefore binds `rest` to `[]`. The positional evidence
+survives publication to a shared activation. An entry that tests only the
+first cell uses the ordinary list summary.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`
 walks the clause bodies once, threading a `ValueMap<Ty>` of the values seen so far, and

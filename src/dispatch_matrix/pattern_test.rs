@@ -859,6 +859,38 @@ fn list_pattern(items: Vec<Pattern>, tail: Option<Pattern>) -> Pattern {
     Pattern::List(items.into_iter().map(sp).collect(), tail.map(|tail| Box::new(sp(tail))))
 }
 
+#[test]
+fn a_plan_caches_the_deepest_list_prefix_and_shares_it_when_trimmed() {
+    let helpers = Helpers::new();
+    let plan = helpers.plan_of_rows(vec![
+        PatternRow {
+            patterns: vec![sp(list_pattern(
+                vec![Pattern::Var(Var::user("head"))],
+                Some(list_pattern(vec![], None)),
+            ))],
+            preconditions: Vec::new(),
+            guard: None,
+            body_id: 0,
+        },
+        PatternRow {
+            patterns: vec![sp(list_pattern(
+                vec![Pattern::Var(Var::user("head"))],
+                Some(list_pattern(vec![Pattern::Var(Var::user("nested"))], None)),
+            ))],
+            preconditions: Vec::new(),
+            guard: None,
+            body_id: 1,
+        },
+    ]);
+
+    assert_eq!(plan.inspected_list_prefixes(), &[(0, 2)]);
+
+    let trimmed = plan
+        .trimmed(&|_| crate::dispatch_matrix::LiveEdges::Match, &|_| false, &|_| false)
+        .expect("the narrowed plan retains a list question");
+    assert_eq!(trimmed.inspected_list_prefixes(), plan.inspected_list_prefixes());
+}
+
 /// `[_, head | tail]` binds a cell and the head and tail inside it. The cell is
 /// the one root; the head and the tail are read out of it, so a receiver that
 /// copies the cell holds the head and tail of its own copy.

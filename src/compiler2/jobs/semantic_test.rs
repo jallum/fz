@@ -2063,3 +2063,43 @@ fn a_closure_takes_exactly_what_was_sent_so_it_is_never_narrowed() {
         "{closure_targets:?}"
     );
 }
+
+#[test]
+fn a_literal_frame_keeps_its_saved_cell_and_ends_after_the_pop() {
+    let mut world = World::new();
+    let atom = |name: &str| LiteralTerm::from(GroundValue::Atom(name.to_owned()));
+    let items = vec![atom("array"), atom("ok")];
+    let summary = literal_term_ty(&mut world, &LiteralTerm::List(items.clone()));
+    let frame = literal_prefix_ty(&mut world, &items, 2, summary);
+    let t = world.types_mut();
+    let nil = t.empty_list();
+    let tag = t.atom_lit("array");
+    let short = t.cons_cell(tag, nil);
+    assert!(t.is_disjoint(&frame, &short), "the marked literal has a saved cell");
+    let payload = t.list_tail_type(&frame);
+    assert_eq!(t.list_head_type(&payload), t.atom_lit("ok"));
+    assert_eq!(t.list_tail_type(&payload), nil);
+}
+
+#[test]
+fn a_pattern_reading_two_cells_does_the_same_work_for_any_longer_literal() {
+    fn refine(len: usize) -> (usize, usize) {
+        let mut world = World::new();
+        let atom = LiteralTerm::from(GroundValue::Atom("x".into()));
+        let items = vec![atom; len];
+        let x = world.types_mut().atom_lit("x");
+        let summary = world.types_mut().non_empty_list(x);
+        let before = world.types().interning_work_stats();
+        let input = literal_prefix_ty(&mut world, &items, 2, summary);
+        let after = world.types().interning_work_stats();
+        let types = world.types_mut();
+        let second = types.list_tail_type(&input);
+        let rest = types.list_tail_type(&second);
+        assert_eq!(rest, summary, "the remaining literal cells are present");
+        (
+            after.inserted - before.inserted,
+            after.raw_index_probes - before.raw_index_probes,
+        )
+    }
+    assert_eq!(refine(3), refine(1024));
+}
