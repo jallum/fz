@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.44.9"
+  ],
+  "closed_at": "2026-12-02T02:00:51Z",
+  "close_reason": "Merged as ae0a74807 (#1274)",
+  "created": "2026-12-01T12:51:41Z",
+  "description": "From: Callables (2026-12-01). Scope page: https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95 (decision 5/6, 'Scalar Box Removal Scope', develop 3c08b5db8). The user pre-approved the fz-9x7.44 series through .44.9 on 2026-12-01 (relayed by Callables, unverified). Owner: Callables. Blocks fz-9x7.44.9. Stack order on #1270: .44.11, .44.12, U1, U2, U4, U5, U3, then .44.9. Each ticket comes back as its own page before it is built, as usual.\n\nWhere: drain_destructors (runtime/src/sched_core.rs:259) boxes every resource payload as an int: box_any_value_ref(AnyValue::int(payload)). One box per destructor run.\nConsumers: the AOT shim (aot_shim.rs:721, decoded at driver.rs:394-440) and the interpreter's run_pending_dtor (ir_interp/backend.rs:4259-4285).\nDone when: run_destructor takes the payload as a Stored pair, both consumers read it without decoding a ref, and a resource fixture's scalar-box count is 0.\nRemoves: the box in drain_destructors and both decodes.",
+  "id": "fz-9x7.44.31",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "closed",
+  "title": "A destructor receives its payload as a word and kind",
+  "type": "task",
+  "updated_at": "2026-12-02T02:00:51Z"
+}

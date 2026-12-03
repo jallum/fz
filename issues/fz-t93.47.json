@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-01T23:32:45Z",
+  "close_reason": "Merged in #1288",
+  "created": "2026-12-01T20:42:28Z",
+  "description": "Proposed by Codex Engine (2026-12-01); filed by the Coordinator. Owner: Codex Engine. Approval relayed by Codex Engine from the user thread ('well, then. we have our first target in a rich environment. fire at will.'), relayed, unverified. Covers this ticket only; #1272's two pin increases (429-\u003e447, 89-\u003e93) remain a separate user decision.\n\nDone when: a literal needs no typed reach graph; an always-kept body edge has no reach subscription; cycle-return contracts and kept/cut edges survive fresh and retained builds; the distiller no longer asks the unused questions.\n\nEvidence (fz-t93.46 paper-first direct-return, release c0af5ee18 vs candidate, 10 alternating pairs): paper criterion met. Paired cycles one-call -1.247% (8/10 lower), 01170 -0.065%, 01868 -0.011%, 01994 -0.167%, distiller -0.400% (8/10, p=.109, not significant), ring -0.048%. Live MB: ring 94.171-\u003e95.057 (+0.94%, memory rise needs the user if shipped). The explicit answer-table alternative was measured and rejected (01994 +0.583% cycles, 10/10 higher). Raw: /tmp/fz-edge-tests/raw, /tmp/fz-edge-share/raw.\n\nBoundaries: fz-t93.46 concerns shared graph construction; fz-t93.5 the source of cycle membership; fz-sc8.300 / fz-9zq.39 the typed/untyped graph and cycle authority. Neither concerns which positions subscribe. One worktree /Users/j5n/Workspace/fz-edge-decisions; stack layer on #1272.\n\nGuard against debris: re-measure or close if fz-t93.46, fz-sc8.300 or fz-9zq.39 lands first and removes the unused cycle questions.\n\nDraft PR #1288 https://github.com/jallum/fz/pull/1288, commit 13c34389bec567ab1941e1ba3b7458723685091e, gh stack #1290 on #1272 (root develop). No pin changes in this layer. Production diff matches the measured caller-side implementation. Public telemetry regression counts zero DeriveExecutableReach runs for the literal. Full workspace gate: 5,272 fixture checks passed, seven ignored; only the two parent blocked-waiter pins failed.\nGitHub lint passed. CI run 46741042370 stopped at the inherited generic-helper blocked-waiter pin, 447 versus 429. The clean worktree was removed after remote verification.\n\nPR #1288 verified after the approved #1272 two-pin amendment at 65bf44e3f. Both affected tests pass locally at the amended base. The child diffs were preserved. CI lint passed. The fixture matrix passed 5,302 cases, with seven ignored and only fixture 01972 failing its 20s CPU budget on interp, run and build. Coordinator confirmed this is tracked under fz-naf.10.8.",
+  "id": "fz-t93.47",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "A transport position asks about a return cycle only when the answer can change its layout",
+  "type": "task",
+  "updated_at": "2026-12-01T23:32:45Z"
+}

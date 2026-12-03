@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T22:31:07Z",
+  "description": "On develop e7872c53b, run interp on the attached encoder-only reduction of 01860. The line for [[a: 1], [b: 2]] reports {:ok, \"[]\"}; Elixir and line 779 of the archived 01860.expected.txt both report iodata encoding two objects. The rest of stdout matches. The .61 family candidate gives byte-identical stdout to develop. Done when a reduced source matches Elixir and the corpus reports both objects.",
+  "id": "fz-mue.156",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "OTP custom encoder returns an empty array for two nested keyword lists in the encoder corpus",
+  "type": "bug",
+  "updated_at": "2026-12-01T22:31:07Z"
+}

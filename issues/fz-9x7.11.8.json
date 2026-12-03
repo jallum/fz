@@ -4,14 +4,16 @@
     "fz-9x7.11.6"
   ],
   "blocks": [],
+  "closed_at": "2026-12-02T14:25:23Z",
+  "close_reason": "Merged as #1312 (2efcb763f); bench round 2 recorded in the description.",
   "created": "2026-11-18T23:59:20Z",
-  "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step C6 of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC.",
+  "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step C6 of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC.\n\n2026-12-02: GC started this ticket (C6) on paper; plan page with the user, nothing built until approved: https://claude.ai/artifact/4vjQ7tjuwJthu3Qyrg34PU . Shape: one for_each_edge(obj, kind, schemas, visit) per kind (struct, map node, closure) in a new heap/edges.rs, used by the collector (trace_* and has_movable_edge), measure_deep_copy, and the deep copy (copy whole, then fix values, as the collector does). Removed: the duplicated per-kind loops, deep_copy_map_node's two SmallVecs, struct copy's raw-field loop, HeapView::read_field_slot, strict_object_size, and deep_copy_slot (tests only). Prediction held in scratch: msg and reqrep instructions 1.000; fanin 0.97-0.995; everything else within +-0.35%. Files: runtime/src/heap/deep_copy.rs, gc/trace.rs, ref_io.rs, mod.rs (one re-export), new edges.rs, tests; no kernel or descr files. Landing C6 first means .11.9 (C7) changes one struct arm instead of four. Overlap to watch: fz-9x7.43 (Callables) adds a collector walk over region frames, and fz-sc8.327 (Optimize) touches Heap members.\n\n2026-12-02 (relayed via GC, unverified): user said \"One edge approved.\" on plan page https://claude.ai/artifact/4vjQ7tjuwJthu3Qyrg34PU. GC building in worktree fz-9x7-11-8 from develop b085eb450. Bench slot requested when green.\n\n2026-12-02: built after the user's approval (verbatim: \"One edge approved.\"). Draft PR #1312, commit 56061a4e9. Files beyond the plan's list: runtime/src/sched_core.rs (#[inline(always)] on drain_destructors, restoring develop's inlining after the new module shifted it; ring had risen +0.43% instructions / +3.4% cycles in bench round 1), and any_value.rs (closure_capture_word_tag removed). Round 1 also found has_movable_edge reading every entry of a trie node; fixed by listing a map node's children first (maps +0.45% -\u003e +0.04%). Bench round 2 vs develop b085eb450: fanin 0.847/0.875, reqrep 0.768/0.864, msg 0.924/0.946 (instructions/cycles), distiller within 0.2%, no instruction rise above 0.04%, mean in-use at most +0.5%. Prediction miss: msg/reqrep were held at 1.000 on the premise that only cells are copied; their messages are tuples.",
   "id": "fz-9x7.11.8",
   "labels": [],
   "parent": "fz-9x7.11",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "One edge enumeration per kind is shared with deep_copy",
   "type": "task",
-  "updated_at": "2026-11-18T23:59:27Z"
+  "updated_at": "2026-12-02T14:25:23Z"
 }

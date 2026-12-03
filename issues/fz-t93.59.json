@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-sc8.387"
+  ],
+  "blocks": [],
+  "created": "2026-12-03T01:28:41Z",
+  "description": "From fz-engine (2026-12-02), measured in Binary Handling's fz-sc8.387 round F (paper fz-probes/s386/paper.md 15w; realization reference fz-probes/s387e/ruleES/probe15ES4.diff; scheduler.rs read-path witness ~877-897). Why a ticket: it is the piece that makes rule E's termination argument whole. Without it Half A(2) ('every runtime-demand read cycle is a group') is unproven and Codex Engine's two-publisher counterexample (A=!B, B=A, two concluded u32 publishers) shows the engine can oscillate outside any group. Round F: v4 fires in 276 corpus fixtures, moves no answer vs v3, nothing fails to end without it in the corpus, saves 346 applied jobs on the corpus, 5 on the distiller (14,759 vs 14,764), 19 on the same-text test. It changes an engine rule, so the engine/semantics split goes to the user with the fz-sc8.387 page. Blocked on the user's fz-sc8.387 rule choice. Owner: fz-engine. Done when: the counterexample is a failing scheduler test and is grouped under every pop order; corpus answers do not move (0 rc/stdout differences); the distiller is benched (5 jobs fewer: slot request with predictions first); the user has ruled. Duplicate search (read-path, oscillat, two-publisher): none. Coordinator: P2.",
+  "id": "fz-t93.59",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "A read that closes a cycle of reads joins its jobs in one group",
+  "type": "task",
+  "updated_at": "2026-12-03T01:28:45Z"
+}

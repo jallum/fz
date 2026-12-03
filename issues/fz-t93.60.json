@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-03T12:33:42Z",
+  "created": "2026-12-03T01:36:49Z",
+  "description": "From fz-engine (2026-12-02), found writing fz-t93.58's tests; on develop 62a35dc68; not fixed. A kept compiler returns the OLD answer after an edit inside a defmodule once the program has run. Repro: helpers.fz = 'defmodule Helpers do def seven(), do: 7; def twice(x), do: x + x end'; caller.fz = 'def main(), do: Helpers.twice(Helpers.seven())'. Run (14). Resubmit helpers.fz with seven returning 8, or twice as x * 3, and run again: still 14; fresh compiles give 16 and 21. Holds whether caller.fz is resubmitted or not, in either order, and after retire_root_products, so the stale part is the World, not a kept product. If the edit comes before the first run the answer is right. On 46461b46a (before fz-t93.53 / 52f6faaaf) the same steps stop the engine with 'a completion waits on a Current fact that is already met', so fz-t93.53's needing_current change turned a stop into a wrong answer: the expansion reads the still-published old ModuleDefined. Edits to top-level defs are seen (which is why fz-t93.58's tests use one top-level file). Consequence: fz-sc8.387's edit scenarios never exercised a module edit with an unchanged caller after a run; the rule choice is unaffected for the scenarios measured but this class is unmeasured. Owner: fz-engine. Done when: a test (the repro above) shows kept = fresh for both edits (interp, run, build keys) and fails on today's develop; then re-run the fz-sc8.387 edit scenarios with a module edit and report. Duplicate search (defmodule, module edit, stale, ModuleDefined, kept compiler): none open. Coordinator: P1 (wrong answer).",
+  "id": "fz-t93.60",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 1,
+  "status": "closed",
+  "title": "An edit to a module's function is seen by a kept compiler that has already run",
+  "type": "bug",
+  "updated_at": "2026-12-03T12:33:42Z"
+}

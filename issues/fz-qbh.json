@@ -13,11 +13,15 @@
     {
       "text": "Witness from Elixir Parity (fz-mue.9, 2026-11-25): '[cp | _] = :unicode_util.cp(rest); Integer.to_string(cp)' is refused with spec/violation '(int | binary); the declared domain is (int)'. cp/1 returns [C, T | R], so the merged element type is int | binary; under the decided rule it is dynamic(int | binary) and admitted on overlap, but dynamic(T) is not built, so develop checks it strictly. Repros: fz-otp-json/probes/mue9/ cp_head_is_int.fz (only :unicode_util.cp), mixed_head.fz (12 lines, no lib: pick/1 returns [1, 2] or [\u003c\u003c1\u003e\u003e]; hd + Integer.to_string refused), improper_head.fz ([1 | r] with a binary tail types its head correctly). #791's table lists fz-qbh at rows 8 and 9; now blocks fz-mue. Proposal page /Users/j5n/Workspace/fz-qbh.html (2026-11-14) awaits the user.",
       "timestamp": "2026-11-25T20:33:21Z"
+    },
+    {
+      "text": "2026-12-02 (JSON), re-measured on develop 62a35dc68: the Done-when witness cp_head_is_int.fz prints 123 on interp, run and build. improper_head.fz prints 1. mixed_head.fz is still refused at compile time (Elixir prints 1): the cause is three unguarded library wrappers, not the admission rule; filed as fz-mue.159. The wrong exception for an unknown-type value is fz-mue.154 (shelved). What stays here: the user's open question on a partly-outside warning, still waiting on fz-sc8.353.",
+      "timestamp": "2026-12-02T23:02:02Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A call's admission keeps what fz can prove: externs fit whole, functions refuse on proof",
   "type": "bug",
-  "updated_at": "2026-11-29T22:18:59Z"
+  "updated_at": "2026-12-02T23:02:02Z"
 }

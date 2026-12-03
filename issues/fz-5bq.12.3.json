@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T01:30:50Z",
+  "close_reason": "Merged as b7b7afccb (#1295)",
+  "created": "2026-12-01T21:54:08Z",
+  "description": "Proposed by Elixir Parity (2026-12-01); filed by the Coordinator. Owner: Elixir Parity. Approval ('push the step 1 change as its own PR and we can evaluate what remains') relayed by Elixir Parity from the user, relayed, unverified. Sibling of fz-5bq.12.1; it does not close fz-5bq.17, which stays an open P1.\n\nProblem: the walk in src/compiler2/jobs/semantic.rs returns Option\u003cTy\u003e, where Rust None means three different things (no evidence yet, awaiting another job, does not return), and CallReturn::Bottom merges the last two.\n\nChange: replace them in the walk with PathResult { Unknown(why), Awaited, NeverReturns(why), Value(Ty) } and split CallReturn::Bottom into Unknown(why) and NeverReturns(why). Stored facts keep Option\u003cTy\u003e at the boundary (a later ticket). Adds return_kind/return_why to the fz.compiler2.semantic.walk telemetry event. Touches no lib file.\n\nEvidence (no behaviour change): measured on 6947ae436: lib 2616, fixture matrix 5269, CLI 57, distiller telemetry 8 green; no fixture, pin or golden edits; identical traces on five programs.\n\nDone when: the walk names its four results; CallReturn::Bottom is split; the telemetry event carries return_kind/return_why; behaviour and traces are unchanged. fz-5bq.17 data (seven experiments, no rule chosen) is at https://claude.ai/artifact/BVaWcctkDv8tyzaMwyDTgr; nothing lands for .17 until the user decides.\n\nBoundaries (board searched, no duplicate): fz-5bq.12.1 (single-target or all-faulting call skipped by its caller), fz-5bq.17, fz-fzm epic.",
+  "id": "fz-5bq.12.3",
+  "labels": [],
+  "parent": "fz-5bq.12",
+  "priority": 2,
+  "status": "closed",
+  "title": "The semantic walk names its results: unknown, awaited, never returns, or a value",
+  "type": "task",
+  "updated_at": "2026-12-02T01:30:50Z"
+}

@@ -1,0 +1,21 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-9x7.44.34"
+  ],
+  "blocks": [
+    "fz-9x7.44.9"
+  ],
+  "closed_at": "2026-12-02T02:00:54Z",
+  "close_reason": "Merged as 78c43cd1f (#1274)",
+  "created": "2026-12-01T13:38:34Z",
+  "description": "From: Callables (2026-12-01), split out of fz-9x7.44.12 (relayed by Callables, unverified; the user's pre-approval of the .44 series through .44.9 is also relayed). Owner: Callables. Blocked by fz-9x7.44.34 (guards carry a word and kind); blocks fz-9x7.44.9.\n\nWhy: declaring fz_tuple_elem's result :: stored_value breaks every guard that calls elem/2, because GuardExtern::new refuses a stored_value return (26 matrix failures in the trial). Trial patch: /Users/j5n/Workspace/fz-9x7.44.12-tuple-elem.patch.\nDone when: fz_tuple_elem returns Stored on all three paths; its two lib extern lines (lib/erlang.fz, lib/kernel.fz) read :: stored_value (steward: Elixir Parity has no objection and wants the PR number); its runtime-internal callers take the pair; a number field read through elem/2 and :erlang.element/2 is covered on interp, run and build, including in a guard.\n\n2026-12-01: Callables reports the user answered \"proceed\" after Callables reported the .44.34 scope growth and the .44.35 split as waiting; Callables treats both as acknowledged (relayed, unverified by the Coordinator).\n\nPR #1281 (draft, stacked on #1280, head 03896bab4). Two facts from Callables, 2026-12-01 (relayed): (1) the scalar-box count was already 0 on all three paths before the change; this removes a slot-naming ref, not a measured allocation. (2) It fixes a transport rule: an extern RETURN declared stored_value that holds a tuple or callable must cross as one reference word. The rule named only any, so a closure returned as stored_value was called with garbage captures (fixture 01232 caught it). stored_value returns have been declarable on develop since #1238, so such a declared extern is wrong on develop until #1281 lands. The Coordinator grepped lib/ for ':: stored_value': none exists, so nothing is miscompiled today. No separate ticket: the fix is in #1281.",
+  "id": "fz-9x7.44.35",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "closed",
+  "title": "The tuple element entry answers a stored word and its kind",
+  "type": "task",
+  "updated_at": "2026-12-02T02:00:54Z"
+}

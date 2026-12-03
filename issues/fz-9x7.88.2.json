@@ -1,0 +1,20 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-9x7.88.1"
+  ],
+  "blocks": [
+    "fz-9x7.88.3",
+    "fz-9x7.88.5"
+  ],
+  "created": "2026-12-03T14:33:40Z",
+  "description": "Plan page: https://claude.ai/artifact/V18GsTNQBN7RhiCWiuo9NN. User approval of the plan relayed by Bugs and Cleanup 2026-12-03 (\"1. Yes. 2. Yes. 3. Yes.\"), relayed, unverified: (1) step 3 may undo #1201's crash-on-Mac net once step 2 makes the mask impossible to skip; (2) the assembly (pinned_abi.rs, cold_entry.rs) moves under target/aarch64 and target/x86_64 and the scan test has no exceptions; (3) a proof plus green Intel CI is enough for step 4. Owner: Bugs and Cleanup.\n\nAfter .1. 'Pointer to read through' and 'address as a number' become separate interface functions. All 40 address_field sites plus the bypasses (prim.rs Fill, deep_copy.rs, gc/forward.rs) go through them, and the runtime goes through heap_word_addr. Meets fz-sc8.347's unmet done-when. Gate: identical machine code. No bench.",
+  "id": "fz-9x7.88.2",
+  "labels": [],
+  "parent": "fz-9x7.88",
+  "priority": 2,
+  "status": "in_progress",
+  "title": "An address to read through and an address as a number each have one door",
+  "type": "task",
+  "updated_at": "2026-12-03T17:43:11Z"
+}

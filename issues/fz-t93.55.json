@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T22:44:27Z",
+  "close_reason": "Merged in #1316; delivered resume lowers through the existing return-endpoint index",
+  "created": "2026-12-02T16:07:02Z",
+  "description": "From Codex Engine (proposal 1796185733, follow-up 1796225527; user 'proceed' relayed via Codex Engine, unverified). At b085eb450 lower_entry_origin (src/compiler2/jobs/backend.rs) scans resume_positions by original entry ID, clones the found key, then scans ABI return_endpoints; ReturnEndpoints in the same BackendLowerer already indexes that local key. Reuse it; preserve original entry IDs, the unreachable fallback and the live missing-layout diagnostic. Measured: a minimal literal's generated __entry__/0 e2 accounts for one resume and 3 list visits; identity calls 4/8: 206/606 list visits for 19/27 delivered entries; distiller 3,510 + 9,819 = 13,329 list visits for 1,230 delivered entries, candidate does 1,230 indexed lookups. Ten paired native builds match code, backend, work counts, ordered requests. No CPU claim, no public API change. Report: /Users/j5n/Workspace/fz-resume-endpoint-lookup.html. Duplicate search (lower_entry_origin, return-endpoint, resume, delivered): none. Done when: ten controls retain native output and telemetry on the current base; each delivered resume uses one lookup in the existing index. Owner: Codex Engine. Coordinator: P2 under fz-t93.\n\nhttps://github.com/jallum/fz/pull/1316 at e6840cd71745f8801e427cacd0e486e8478bad7a. Ten paired programs match output and telemetry; 13,329 list visits replaced by 1,230 lookups on the distiller. The local workspace suite passed 10,036 tests (9 ignored). The poison-frame tests, focused transport tests, Python tests, temporary-file check, documentation build, formatting, and Clippy passed.",
+  "id": "fz-t93.55",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "Lower a delivered resume through the existing return-endpoint index",
+  "type": "task",
+  "updated_at": "2026-12-02T22:44:27Z"
+}

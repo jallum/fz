@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T22:22:11Z",
+  "description": "Proposed by Bugs and Cleanup (2026-12-02), evidence from Make Distiller Fast; filed by the Coordinator. Owner: GC (design page and bench; codegen charge sites coordinate with Optimize, who last touched the emitter in fz-9e2.29). Duplicate search (open and closed: non-tail, never collects, body recurs, reduction, yield, deep recursion, starv): none; adjacent: fz-wje (interpreter charge), fz-yh5.4 and fz-9x7.35 (continuations, not budget), fz-9e2.29 (cost of the back-edge check).\n\nEvidence (Make Distiller Fast, develop 4945d07d6, --count memory and FZ_LOG_TELEMETRY): def depth(0, acc), do: length(acc); def depth(k, acc), do: 1 + depth(k - 1, [{k, k} | acc]), repeated n times by a tail loop, gives reduction_yields=0 and bytes_used growing linearly: 80 MB at n=200, 160 MB at n=400. At depth 50,000 with a 16-tuple per level it reaches 666 MB at n=64 and the process never collects.\n\nCause (from docs and code, not yet proven by experiment): only tail back edges spend the budget (.agent/docs/reduction-yielding.md:16-20; DEFAULT_REDUCTIONS_PER_QUANTUM 4000), and collection runs only at a quantum boundary (sched_core.rs end_quantum, needs_boundary_gc). A non-tail self-call in an SCC is not a back edge, so a body-recursive process neither yields (other processes starve) nor collects (memory grows with garbage). BEAM charges every call, so the same program runs in bounded memory there.\n\nNot yet done: an Elixir side-by-side memory figure; a multi-process starvation repro. The fix touches codegen charge sites (terminator.rs emit_back_edge_yield_check) and costs cycles on every non-tail recursive call.\n\nDone when: the depth program above holds bounded memory and yields on interp, run and build; a starvation repro shows other processes scheduled during a deep body recursion; cycles judged on ssh bench against an identical-binary noise arm with any rise to the user first; the design page comes before code (paper-first).",
+  "id": "fz-9x7.87",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A non-tail recursive call spends a reduction, so deep body recursion yields and collects as on BEAM",
+  "type": "bug",
+  "updated_at": "2026-12-02T22:22:11Z"
+}

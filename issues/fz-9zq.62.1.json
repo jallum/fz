@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T22:44:28Z",
+  "close_reason": "Merged in #1317; the nested fold preserves the unchanged frame; archived 01860 convergence stays on fz-9zq.62",
+  "created": "2026-12-02T22:31:29Z",
+  "description": "Owner: Codex Types. The growing_one_callers_stack_preserves_the_other_callers_frame regression on 52f6faaaf admits a populated accumulator with an empty stack. The nested plan rebuilds a child it never inspected. Done when both inputs and the next legal push remain covered, the impossible pair is excluded, shared summary-list widening is preserved, 01972 matches in all modes and the workspace gate passes. Archived 01860 convergence remains on the parent.\n\nDraft PR #1317 against develop, verified remote head 3a53ecec787dc11c73a9707bc3c3b0ada2f3f3f5. Local full workspace: 10038 passed, 8 ignored, including 5347 active matrix cells. 01972 interpreter, JIT and executed AOT match the golden.",
+  "id": "fz-9zq.62.1",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "closed",
+  "title": "An exact stack fold preserves the unchanged frame of another caller",
+  "type": "bug",
+  "updated_at": "2026-12-02T22:44:28Z"
+}

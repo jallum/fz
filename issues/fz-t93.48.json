@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-01T23:32:46Z",
+  "close_reason": "Merged in #1291",
+  "created": "2026-12-01T20:59:42Z",
+  "description": "Proposed by Codex Engine (2026-12-01); filed by the Coordinator. Owner: Codex Engine. Approval ('proceed', following Engine's one-call proof, counts and deletion recommendation) relayed by Codex Engine from the user, relayed, unverified. Covers this ticket only; #1272's two pin increases (429-\u003e447, 89-\u003e93) remain a separate user decision.\n\nProblem: body_transport_positions calls required_call_edge_transport_positions (also used legitimately by materialization), then discards interfaces and duplicates. Distiller: 3,284 body enumerations yielded 9,989 call-edge candidates, 5,288 interfaces filtered, 4,701 already covered locally, zero unique. One-call: nine candidates across enumerations, six interfaces, three duplicates. A scratch deletion (-9/+1) omits that traversal and the compensating ownership filter in the body only.\n\nPreserve: materialization's cross-interface reads, closure callee value, arguments, return/resume and capture positions.\n\nDone when: local position sets, native text, boxed closure output and scheduling controls agree; record churn avoided; benchmark separately for any throughput claim (none is made here).\n\nBoundaries (board searched): fz-s1a is lookup; fz-t93.47 is return-cycle reach subscription; fz-9x7.11.8 is the collector's edge enumeration. Raw: /tmp/fz-next-inventory. Worktree: a draft stack layer on #1288.\n\nGuard against debris: re-measure or close if fz-t93.47 or another landing removes body_transport_positions' discarded traversal.\n\nDraft https://github.com/jallum/fz/pull/1291 at 3d41b0535, stacked on #1288. Eight parent/candidate pairs linked to the same runtime archive match on native text, backend dumps, jobs and reads. Boxed closure stdout matches. Local workspace 9846 passed, 2 inherited failures (447/429, 93/89), 9 ignored. CI lint green, CI test stops at 447/429 as on #1288. No pins changed. Whole-build throughput unmeasured.\n\nPR #1291 verified after the approved #1272 two-pin amendment at f28c5f789. Both affected tests pass locally at the amended base. The child diffs were preserved. CI lint passed. The fixture matrix passed 5,302 cases, with seven ignored and only fixture 01972 failing its 20s CPU budget on interp, run and build. Coordinator confirmed this is tracked under fz-naf.10.8.",
+  "id": "fz-t93.48",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "A body enumerates only the transport positions it owns",
+  "type": "task",
+  "updated_at": "2026-12-01T23:32:46Z"
+}

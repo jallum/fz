@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-9x7.43"
+  ],
+  "blocks": [],
+  "created": "2026-12-02T03:52:54Z",
+  "description": "Follow-up to fz-9x7.43, proposed by Callables from the region probes; Callables reports the user said yes with fz-9x7.43's approval (relayed, unverified). Design page: https://claude.ai/artifact/MNxrRtGHd2iXfVhX9y7y3w . Scope: after fz-9x7.43 lands the region (pending-call, yield, receive and handler frames, one-store release, collector walk), body frames also live in the region and are written in place. Deletes frame_young_or_copy and fz_frame_for_write. Body, entry and main frames stay on the heap under fz-9x7.43. Probe facts from fz-9x7.43 (develop 2eec031e0, counts only): last-in-first-out holds over 3,566,743 frames (matrix run) with body frames, receive, raise and yield included; no data object or lambda can hold a frame. Done when: no body frame is allocated or copied on the heap on the three paths; frame_young_or_copy and fz_frame_for_write are gone; no pin rises; cycles measured on the bench at 4, 16 and 64 KiB chunks, any rise to the user. Owner: Callables. Searched bw list --all for body frame, frame_young, region: no duplicate. Blocked by fz-9x7.43.",
+  "id": "fz-9x7.86",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "Body frames live in the region and are written in place",
+  "type": "task",
+  "updated_at": "2026-12-02T03:52:56Z"
+}

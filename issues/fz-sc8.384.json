@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-sc8.327"
+  ],
+  "closed_at": "2026-12-02T01:07:02Z",
+  "close_reason": "Merged as c3ed9569d (#1273)",
+  "created": "2026-12-01T12:13:55Z",
+  "description": "From: Optimize (2026-12-01). The user answered the process-layout proposal with \"Proceed\" (relayed, unverified): https://claude.ai/artifact/Bz4NhdgxvkH3F9kUHaHGp7. Recommended options taken: arm L3; drop order settled by a test first; build on develop.\n\nDone when:\n- Process and Heap are repr(C) in a stated order. Process goes through a stated_layout! macro that fails the build when a member moved two words at a time is off a multiple of 16.\n- A const check holds the allocation tip within one ldp of the process base.\n- The delivery-before-heap drop order is settled by a test: comment deleted, or an explicit Drop if the test shows it matters.\n- Docs carry the layout rule and the aarch64 reach table.\n\nFiles: runtime/src/process.rs (Process struct), runtime/src/heap/mod.rs (Heap field list), runtime/src/process_abi.rs (+ its test), .agent/docs/externs.md, .agent/docs/pipeline.md.\n\nMeasurements were taken on abf7f3ade; #1231 merged since. Re-measure the static prediction on develop before building. Bench GO requested from the Coordinator when the PR is up.\n\nCoordination: fz-sc8.327 (Optimize) also reshapes the Process struct (warm/cold/telemetry classes). Both touch runtime/src/process.rs; whichever lands second rebases. Parent is fz-sc8, not fz-nml.9.5: that parent has no open children and blocks fz-fzm, so a new child would extend that block.",
+  "id": "fz-sc8.384",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "closed",
+  "title": "A process's layout is written down, hot words first",
+  "type": "task",
+  "updated_at": "2026-12-02T01:07:02Z"
+}

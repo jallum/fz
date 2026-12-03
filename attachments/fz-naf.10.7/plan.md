@@ -1,0 +1,1 @@
+Borrowed proof lookup against one root-local key per slot. Re-entry and kept hits own no new key; close uses the slot, and a discarded answer must be decided again. Measure exact output, cycles and allocator live bytes on 01972.

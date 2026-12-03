@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T00:06:27Z",
+  "description": "Stacked on fz-sc8.263 PR 1 (Optimize). The update destination protocol (MapDestinationKind, fz_map_dest_begin_update, per-key put, publish) goes away; an update is one copy (fz_map_update_copy) and one store per entry (fz_map_update_store), no freeze. Fixture 02317 on three paths; runtime tests 1,087 green. Id assigned by the Coordinator at Optimize's proposal (2026-12-02); user approval of fz-sc8.263 relayed earlier (2026-11-25 on the parent).",
+  "id": "fz-sc8.263.1",
+  "labels": [],
+  "parent": "fz-sc8.263",
+  "priority": 2,
+  "status": "open",
+  "title": "An update of a map is one copy and one store per key",
+  "type": "task",
+  "updated_at": "2026-12-03T00:06:27Z"
+}

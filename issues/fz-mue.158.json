@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T02:27:15Z",
+  "description": "Proposed by Elixir Parity (2026-12-02); filed by the Coordinator. Owner: Elixir Parity. Duplicate search (open and closed: range, pattern, post-resolution, %Range): none; adjacent fz-mue.157 (Range.new/2 and the .. rewrite; separate change), fz-mue.148 (struct pattern with a variable module).\n\nEvidence (same on develop 2eec031e0 and on the fz-mue.157 prototype arm): IO.inspect(case 1..3 do a..b -\u003e {a, b} end) prints, in fz, error[internal/post-resolution-leftover]: quoted function decode failed: invalid any value ref: ExpectedTag { expected: ValueKind(15), found: ValueKind(3) }; Elixir 1.19.4 prints {1, 3}. An internal error leaks to the user instead of a match or a diagnostic.\n\nDone when: first..last and first..last//step patterns match as in Elixir on interp, run and build, with an oracle fixture; no internal error escapes for any range pattern. Sequence after fz-mue.157 only if both touch the same lib/range.fz or source_sugar.rs lines; tell the Coordinator.",
+  "id": "fz-mue.158",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A range pattern a..b matches a range, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-02T02:27:15Z"
+}

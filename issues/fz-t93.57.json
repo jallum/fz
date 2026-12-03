@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T23:34:47Z",
+  "description": "Proposed by Codex Engine (inbox 1796251689; user asked to proceed with the cycle report, relayed via Codex Engine, unverified); filed by the Coordinator. Owner: Codex Engine. Duplicate search (open and closed: forward, solve_forwarded, retained, cycle): none; distinct from fz-sc8.387 / fz-t93.54 (runtime demand) and from fz-t93.43.\n\nReduced reproducer (develop 4945d07d6; report ~/Workspace/fz-settled-cycle-review.html, evidence fz-settled-cycle-evidence.tar.gz): def walk({:leaf,n}), do: n; def walk({:node,x}), do: next(x); def next(_x), do: 1; def main(), do: walk({:node,{:node,{:leaf,7}}}). Compile once (result 1), then replace only next/1 with def next(x), do: walk(x). A fresh edited build returns 7; the retained compiler crosses callee depth 10 in DeriveInputDemand (earlier run: sampled footprint 34.8G before stopping), with cached callee reads classified Concluded and both jobs already in the SAME scheduler group. Cause (Codex Engine): each forwarding graph holds only one direction of the cycle, so solve_forwarded_demand's local widening never sees the return edge.\n\nControls: on an already-answered callee in the same group, keep the subscription but visit its body in the forwarding graph: retained returns 7 at callee depth 1; but walking every cached same-group callee body fails 2 of 5 focused input-demand tests on extra reads and raises distiller reads 120,538 -\u003e 120,752 (14,764 applied jobs; native text and backend equal). A guarded form (a wait partner reads its callee body instead of its prior InputDemand) matches fresh values and demand facts across 2 and 3 members. Atom base-clause control passes unmodified. Walking only actual partner reads still hits depth 10.\n\nDone when: the retained chain-to-cycle edit returns 7 like fresh with no cold-read regression and no arbitrary depth cap; the focused input-demand tests pass; distiller reads do not rise (any rise goes to the user); a fixture or driver test pins the reduced reproducer. Not a depth limit.",
+  "id": "fz-t93.57",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A retained compiler whose chain becomes a cycle by an edit overruns the forwarding-demand solve; fresh returns the answer",
+  "type": "bug",
+  "updated_at": "2026-12-02T23:34:47Z"
+}

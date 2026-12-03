@@ -2,14 +2,16 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-02T01:07:01Z",
+  "close_reason": "Merged as 0e4c1ef3e (#1271)",
   "created": "2026-11-25T19:30:58Z",
-  "description": "Proposed by Bugs and Cleanup from the fz-sc8.22.5 research; user approved proposing (relayed by B\u0026C, 2026-11-25). On develop, 'defmacro m(), do: %S{a: 1, b: 2}' expands to {1, 2}; Elixir rejects it as an invalid quoted expression. The deep quoted-code check takes a two-field struct for a pair because tuple_arity() counts struct fields (structs share the STRUCT tag with tuples). Done when: a struct returned from a macro is refused as Elixir refuses it, pinned by a fixture.",
+  "description": "Proposed by Bugs and Cleanup from the fz-sc8.22.5 research; user approved proposing (relayed by B\u0026C, 2026-11-25). Plan: /Users/j5n/Workspace/fz-sc8.272.html. Evidence: fz-probes/s272 (facts.md, probes; Elixir 1.19.4).\n\nA struct returned from a macro is not quoted code. Elixir raises CompileError \"invalid quoted expression: %S{...}\". fz on develop 7e723d9b0, on all three paths:\n- defmacro m(), do: %S{a: 1, b: 2} expands to {1, 2}.\n- The same struct nested in a list or tuple is accepted: [{1, 2}] and {:ok, {1, 2}}.\n- A 3-field struct shaped {atom, list, list} runs as a call: %S3{a: :hd, b: [], c: [[1]]} calls hd([1]) and prints 1.\n- 1-field and other 3-field structs are refused, but only because their arity matches no case.\n\nCause: structs share the STRUCT tag with tuples. QuotedSourceCursor::tuple_arity (src/compiler2/source.rs:806) returns any heap struct's field count without checking SchemaIdentity::Tuple. first_invalid_quoted_expr (quoted_expander.rs:2747) then reads arity 2 as a pair and arity 3 as a call node. All 25 callers of the cursor method expect a tuple.\n\nFix: the cursor answers tuple-or-not (Option\u003carity\u003e) from SchemaIdentity::Tuple, and every quoted reader asks it in place of tag == STRUCT plus a field count. The macro-result check reports a non-tuple heap object as macro/invalid-quoted-expr.\n\nDone when:\n- A struct is refused as quoted code: returned directly, nested in a list or tuple, and call-shaped. Fixtures cover each on all three paths.\n- A test pins that Fz.Compiler.define's Macro.Env argument, which is a struct, is still skipped by the check. fz-sc8.274 removes that skip.\n- No pin rises.\n\nPlan: https://claude.ai/artifact/3zhhe9PkohXGgqD8UcMAGR. Plan approval relayed by Bugs and Cleanup (2026-12-01), unverified. Branch fz-sc8.272/struct-is-not-quoted (e7872c53b).",
   "id": "fz-sc8.272",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A struct is not quoted code",
   "type": "bug",
-  "updated_at": "2026-11-25T19:32:37Z"
+  "updated_at": "2026-12-02T01:07:01Z"
 }

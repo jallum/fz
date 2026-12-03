@@ -1,0 +1,18 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.88.2",
+    "fz-9x7.88.4"
+  ],
+  "created": "2026-12-03T14:33:39Z",
+  "description": "Plan page: https://claude.ai/artifact/V18GsTNQBN7RhiCWiuo9NN. User approval of the plan relayed by Bugs and Cleanup 2026-12-03 (\"1. Yes. 2. Yes. 3. Yes.\"), relayed, unverified: (1) step 3 may undo #1201's crash-on-Mac net once step 2 makes the mask impossible to skip; (2) the assembly (pinned_abi.rs, cold_entry.rs) moves under target/aarch64 and target/x86_64 and the scan test has no exceptions; (3) a proof plus green Intel CI is enough for step 4. Owner: Bugs and Cleanup.\n\nEvery existing processor question moves into the target module: TaggedRefArch and the packing table, kind_field and heap_ref_word_from_addr CLIF, the frame-pointer flag, c_pair_return_types, the variadic padding, TUPLE_LANE_BUDGET, the process register, and the asm modules. Adds a scan test (no target_arch, architecture match or raw address mask outside target) and a check that the asm register matches Cranelift's pinned one. Gate: function-by-function identical machine code for staticlib and fz2 on arm64 and on x86 via the local docker build. No bench.",
+  "id": "fz-9x7.88.1",
+  "labels": [],
+  "parent": "fz-9x7.88",
+  "priority": 2,
+  "status": "in_progress",
+  "title": "A target module has one interface with an Aarch64 and an X86_64 implementation",
+  "type": "task",
+  "updated_at": "2026-12-03T17:43:12Z"
+}

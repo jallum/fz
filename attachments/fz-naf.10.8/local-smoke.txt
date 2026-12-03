@@ -1,0 +1,3 @@
+Apple M4 Pro, 26.5, 14 logical CPUs, loadavg (67.5146484375, 44.205078125, 27.3310546875): [('build', 3333.720542), ('interp', 4041.037334), ('interp', 3335.297292), ('build', 2728.730083), ('build', 2825.588125), ('interp', 2352.365125), ('interp', 977.094166), ('build', 1043.149708), ('build', 1108.069958), ('interp', 1024.244292)]
+build: median 2728.7 ms, range 1043.1–3333.7 ms
+interp: median 2352.4 ms, range 977.1–4041.0 ms

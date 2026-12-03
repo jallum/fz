@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-9zq.39.2"
+  ],
+  "blocks": [],
+  "closed_at": "2026-12-03T15:31:24Z",
+  "created": "2026-12-02T22:52:38Z",
+  "description": "Proposed by Binary Handling; filed by the Coordinator. Owner: Binary Handling. Child of fz-9zq.39 (mechanism paper https://claude.ai/artifact/XdPXHrZ7PtNfQTyuwz2U38; key rule https://claude.ai/artifact/K2qzmcBSF9K3csSpKfNn1J; paper fz-probes/zq39/m/paper.md). User go to build fz-9zq.39: BH states the user told them directly 'proceed to pr with fz-9zq.39' (unverified by the Coordinator); BH's reading that the go also covers narrowing done-when and releasing fz-9zq.35/.37 is NOT recorded as approved; the Coordinator holds the re-link until the user confirms. One ticket = one commit = one PR, stacked; cycles-first bench against the exact base where the commit changes code paths.\n\nCommit 3 of 3, blocked by commit 2. Supplied slots in the seat; the placeholder any removed; every reader routed through the seat; agent docs updated in the same commit. Done when: the fz-9zq.39 witnesses pass and match Elixir on interp, run and build; no count pin rises (any rise to the user); docs state the one definition of cycle-fed.\n\nBuilt 2026-12-02 (Binary Handling): draft PR #1332, stacked on #1323 (stack #1324).\n- Gate: workspace 10073 passed, 0 failed, 9 ignored; matrix 5368/0. One trace pin changed text (cycle_entry in tests/fz2_cli.rs); no fixture expectation, no work-count pin.\n- Before/after against .39.2 (fz-probes/zq39/b3/meas/): 0 exit or stdout differences on 1763 corpus fixtures; runtime demand, boxing totals, distiller counts equal; 78-program table unchanged; 233 dumps differ in key text only.\n- Order alone moves: 8 dumps list the same executables in another order; 12 executables' text differs at equal size with data, const and output identical.\n- Predictions graded in fz-probes/zq39/m/paper.md section 10 (P4 refuted as written: byte-equality fails by order; P3 stronger than predicted: demand equal everywhere).",
+  "id": "fz-9zq.39.3",
+  "labels": [],
+  "parent": "fz-9zq.39",
+  "priority": 1,
+  "status": "closed",
+  "title": "Supplied slots live in the seat, the placeholder any is gone, and every reader reads the seat",
+  "type": "task",
+  "updated_at": "2026-12-03T15:31:24Z"
+}

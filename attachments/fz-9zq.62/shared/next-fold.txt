@@ -1,0 +1,2 @@
+MINIMAL prior {bitstring, [], [:array | μt. [[] | μu. [:array | t] | [binary | [:object | [[] | []]]]]] & not([]) | [binary | [:object | [[] | []]]]}
+MINIMAL offered {bitstring, [{binary, int}], [binary | [:object | [[] | [:array | [[] | []]]]]]} forbidden {bitstring, [{binary, int} | []], [:array | [[] | []]]}

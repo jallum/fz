@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-01T23:32:48Z",
+  "close_reason": "Merged in #1297",
+  "created": "2026-12-01T22:51:05Z",
+  "description": "Proposed by Codex Engine (2026-12-01); filed by the Coordinator. Owner: Codex Engine. Selection ('Both changes -- remove the public transport field and avoid all 12,136 position clones') relayed by Codex Engine from the user, relayed, unverified. Covers this ticket only.\n\nProblem: two stages build categorized transport position lists before the ABI consumes them. Distiller: 1,733 ABI inventories, 511 wait on callable owners and discard 9,336 cloned positions; materialization builds 1,222 inventories / 2,800 clones only to supply the plain layout map. Classifying only on successful ABI publication: 2,955 -\u003e 1,222 inventories, 12,136 clones removed. Five builds preserve native text, backend, jobs, reads and ordered requests; 152 transport tests pass for the combined design. No speed claim. Evidence: /Users/j5n/Workspace/fz-abi-position-lists.html.\n\nChange: MaterializedExecutable.transport (public field) becomes position_layouts; classification is deferred until ABI publication.\n\nDone when: native text, backend, jobs, reads and ordered requests unchanged; the 152 transport tests pass; inventories 2,955 -\u003e 1,222 and 12,136 clones removed on the distiller; benchmark separately for any throughput claim.\n\nBoundaries (board searched): fz-t93.50 (ABI producer reuses carried layouts; the layer below), fz-t93.49 (borrow until publication), fz-t93.7.3 / .7.6 (derived-fact design; leave their interfaces untouched). Draft layer on #1293.\n\nGuard against debris: re-measure or close if fz-t93.7.6 or .7.3 lands first and removes the per-stage lists.\n\nDraft https://github.com/jallum/fz/pull/1297 at d8bdc21ef on #1293. Final parent and candidate on five inputs produced identical native text, backend dumps, jobs, reads handed and ordered request metadata. Independent observers verified 2955 -\u003e 1222 lists, 12136 position clones avoided. Local workspace 9850 passed, zero failed, nine ignored; 153 transport tests and both poison tests passed. No pin changes or throughput claim.\nGitHub lint and test passed on d8bdc21ef, run https://github.com/jallum/fz/actions/runs/46765165060. Clean worktree and build artifacts removed after remote verification.",
+  "id": "fz-t93.51",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "Transport positions are classified only when the ABI is published",
+  "type": "task",
+  "updated_at": "2026-12-01T23:32:48Z"
+}

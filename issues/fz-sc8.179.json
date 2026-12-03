@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-14T01:55:41Z",
-  "description": "The named struct-update form is refused by the parser: `%Pt{base | x: 1}` and `%Pt{p | y: 2}` fail with `expected =\u003e, got Bar`. `%{p | y: 2}` works. In Elixir the named form also asserts that the base is a %Pt{}: a compile-time error when the base is proven not a Pt, else a runtime BadStructError, as in Elixir.\n\nWitness (Optimize, 2026-11-28, building fz-nml.32 #1092): `%Point{same | x: 99}` refused the same way; its fixture 01713 uses `%{same | x: 99}` instead.\n\nDone when: the named form parses and behaves as in Elixir on interp, run and build (fixture, golden from Elixir), including the mismatch case (proven at compile time -\u003e diagnostic; unproven -\u003e Elixir's BadStructError).",
+  "description": "The named struct-update form is refused by the parser: `%Pt{base | x: 1}` and `%Pt{p | y: 2}` fail with `expected =\u003e, got Bar`. `%{p | y: 2}` works. In Elixir the named form also asserts that the base is a %Pt{}: a compile-time error when the base is proven not a Pt, else a runtime BadStructError, as in Elixir.\n\nWitness (Optimize, 2026-11-28, building fz-nml.32 #1092): `%Point{same | x: 99}` refused the same way; its fixture 01713 uses `%{same | x: 99}` instead.\n\nDone when: the named form parses and behaves as in Elixir on interp, run and build (fixture, golden from Elixir), including the mismatch case (proven at compile time -\u003e diagnostic; unproven -\u003e Elixir's BadStructError).\n\n2026-12-02 (Optimize, found again on develop 62a35dc68 while writing fixture 02316 for fz-sc8.263): `%Point{p | x: 1}` is still a parse error (\"expected `=\u003e`, got Bar\" at the bar) where Elixir accepts it; `%{p | x: 1}` works. Expected: the named form parses and checks the base is that struct, as in Elixir. Fixture 02316 uses the `%{p | ...}` spelling, which is also valid Elixir, so nothing is hidden. Duplicate of this ticket; no new ticket filed.",
   "id": "fz-sc8.179",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A struct update may name its struct: %Pt{base | x: 1}, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T20:32:59Z"
+  "updated_at": "2026-12-02T23:10:05Z"
 }

@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T23:52:46Z",
+  "description": "Proposed by Callables (2026-12-02, from fz-sc8.317 Part 2 diagnosis item d); filed by the Coordinator. Owner: Elixir Parity (lib spec rules). Duplicate search (open and closed: spec, met with, body's type): none; adjacent fz-5bq.15 (a body proven disjoint from its @spec result is a compile error), fz-mue.101.\n\nEvidence: a function spec'd %{binary =\u003e integer} whose body is a typable union (e.g. the JSON.decode! result after fz-sc8.317 Part 2) settles to int | not(%{__struct__}) and Map.to_list gives [{any, any}]: the typable body replaces the spec's type rather than meeting it. Repro spec_vs_body.fz (Callables' scratchpad float-tuple/repro/) behaves the same on develop with any union-typed body. Lib test map_entry_types_test::a_map_whose_body_the_compiler_cannot_type_takes_the_types_its_spec_declares uses JSON.decode!(\"{}\") as its untypable body, which becomes typable; the test needs a different opaque body, and that test change waits for this ticket or a ruling.\n\nDone when: the repro's result is the meet of body and spec on interp, run and build; map_entry_types_test passes unchanged or with an opaque body the ticket names; no pin rises (any rise goes to the user). Needs a page first: the rule touches every spec'd function (the Lib spec rules: the Elixir/OTP spec is the floor).",
+  "id": "fz-5bq.19",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A function's result is its body's type met with its @spec, not the body's type replacing it",
+  "type": "bug",
+  "updated_at": "2026-12-02T23:52:46Z"
+}

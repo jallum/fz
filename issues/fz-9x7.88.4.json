@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-9x7.88.1"
+  ],
+  "blocks": [
+    "fz-9x7.88.5"
+  ],
+  "created": "2026-12-03T14:33:42Z",
+  "description": "Plan page: https://claude.ai/artifact/V18GsTNQBN7RhiCWiuo9NN. User approval of the plan relayed by Bugs and Cleanup 2026-12-03 (\"1. Yes. 2. Yes. 3. Yes.\"), relayed, unverified: (1) step 3 may undo #1201's crash-on-Mac net once step 2 makes the mask impossible to skip; (2) the assembly (pinned_abi.rs, cold_entry.rs) moves under target/aarch64 and target/x86_64 and the scan test has no exceptions; (3) a proof plus green Intel CI is enough for step 4. Owner: Bugs and Cleanup.\n\nAfter .1. Prove whether a fresh pointer's 7-bit clear is needed; delete it if not, and add a debug assertion. Gate: arm identical, Intel CI green.",
+  "id": "fz-9x7.88.4",
+  "labels": [],
+  "parent": "fz-9x7.88",
+  "priority": 2,
+  "status": "in_progress",
+  "title": "On x86 the 7-bit clear of a fresh pointer is proven needed or deleted",
+  "type": "task",
+  "updated_at": "2026-12-03T17:43:10Z"
+}

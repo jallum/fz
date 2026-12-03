@@ -1,0 +1,21 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.44.35",
+    "fz-9x7.44.37",
+    "fz-9x7.44.9"
+  ],
+  "closed_at": "2026-12-02T02:00:53Z",
+  "close_reason": "Merged as c4e0a5590 (#1274)",
+  "created": "2026-12-01T12:51:44Z",
+  "description": "From: Callables (2026-12-01). Scope page: https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95 (decision 5/6, 'Scalar Box Removal Scope', develop 3c08b5db8). The user pre-approved the fz-9x7.44 series through .44.9 on 2026-12-01 (relayed by Callables, unverified). Owner: Callables. Blocks fz-9x7.44.9. Stack order on #1270: .44.11, .44.12, U1, U2, U4, U5, U3, then .44.9. Each ticket comes back as its own page before it is built, as usual.\n\nTwo native paths, both reached only from guards:\n1. Size tests: map_size(x) == n and byte_size(x) == n lower to fz_map_size_of and fz_bitstring_byte_size_of through a guard extern whose only parameter is an any ref (jobs/native.rs:4587-4617). An integer subject takes fz_stored_ref's cold path and is boxed before the call answers -1. Probe f(x) when map_size(x)==1 / byte_size(x)==2 on 42, 43, %{a: 1}, \"ab\": Elixir, interp and run all print [:other, :other, :one, :two]; scalar boxes interp 0, run 2.\n2. Negation: a dynamic negate (prim.rs:1808-1820) boxes both the int and the float result.\nDone when: both answer without a box. Fixture: the probe as a three-path fixture with 0 scalar boxes.\nRemoves: the any-ref property-reader extern and the two box_*_for_any calls in the negate.\n\nScope growth proposed 2026-12-01 by Callables (relayed, unverified; user approval not yet seen for the growth): guards carry a word and kind. Covers guard extern params and returns as well as the size tests and negate above. Reason: declaring fz_tuple_elem's result :: stored_value breaks every guard that calls elem/2, because GuardExtern::new refuses a stored_value return (26 matrix failures in the trial; patch /Users/j5n/Workspace/fz-9x7.44.12-tuple-elem.patch). fz_tuple_elem's Stored return lands right after this and closes fz-9x7.44.12.\n\nCorrection 2026-12-01: fz_tuple_elem's Stored return is its own ticket, fz-9x7.44.35 (blocked by this ticket), not part of fz-9x7.44.12.\n\n2026-12-01: Callables reports the user answered \"proceed\" after Callables reported the .44.34 scope growth and the .44.35 split as waiting; Callables treats both as acknowledged (relayed, unverified by the Coordinator). Design note: https://claude.ai/artifact/HwcdJ8Du8cFP3rZAKNZLjU. Leaves guard externs with any parameters in lib/ untouched and returns a census of them. Building on top of #1279.",
+  "id": "fz-9x7.44.34",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "closed",
+  "title": "A guard on a value of unknown kind boxes no number",
+  "type": "task",
+  "updated_at": "2026-12-02T02:00:53Z"
+}

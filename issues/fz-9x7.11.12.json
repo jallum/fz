@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.11.9"
+  ],
+  "created": "2026-12-02T22:30:35Z",
+  "description": "Proposed by GC; filed by the Coordinator. Owner: GC. User approval (relayed via GC, unverified), on the Struct Layout Fold page https://claude.ai/artifact/Ep3m5Ce999VS2Pz6aqApYo: \"approved; we'll need to rebench, focusing on cycles.\" Chain under fz-9x7.11: step 1, then step 2 (fz-9x7.11.9 reshaped), then step 3. Each its own commit and PR, benched against its exact base, cycles first. Duplicate search (open and closed: SlotLayout, FieldKind, FieldDescriptor, schema, Tuples carry, header): none; adjacent fz-9x7.11.9, fz-sc8.192.20 (merged).\n\nWhy: every production schema is SlotLayout; raw FieldKinds, SchemaIdentity::Internal and the header's words field are built only by tests.\nRemoves: FieldDescriptor, FieldKind (raw kinds only tests build), Schema.size, value_field_count, allocation_payload_size, value_field_kind_offset, any_value_fields_with_kind_offsets, SchemaIdentity::Internal, and the raw-field refusal at source.rs:1097. Heap field reads and writes take an index.\nIntends to touch: runtime/src/heap/{schema,imp,edges,destination,struct_reading,map_view,deep_copy}.rs, term.rs, quoted_ast.rs, any_value.rs (renderers), ir_runtime.rs (fz_tuple_elem), failure.rs, src/compiler2/source.rs, src/ir_interp/{value,backend}.rs, tests. Not heap/mod.rs or closure.rs. Overlap: Bugs and Cleanup's fz-9x7.82 step 3 moves attributes in heap/edges.rs; whichever lands second rebases.\nDone when: cargo test --workspace and fixtures green; a cycles-first bench round against the exact base shows no workload rising.",
+  "id": "fz-9x7.11.12",
+  "labels": [],
+  "parent": "fz-9x7.11",
+  "priority": 2,
+  "status": "open",
+  "title": "Struct fields are read by index from SlotLayout; a schema is its identity and field names",
+  "type": "task",
+  "updated_at": "2026-12-02T22:30:41Z"
+}

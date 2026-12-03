@@ -2,14 +2,16 @@
   "assignee": "Bugs and Cleanup",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-01T04:30:53Z",
+  "close_reason": "Merged in #1267 (7e723d9b0)",
   "created": "2026-11-25T18:45:12Z",
-  "description": "Proposed by Bugs and Cleanup; user approved 2026-11-25 (relayed). Evidence: '@spec not(boolean) :: boolean' does not parse in lib/kernel.fz: the spec parser rejects the keyword not as a function name. Hit by the fz-sc8.264 prototype. Acceptance: @spec accepts every operator-named function Elixir accepts, on all three paths.",
+  "description": "Proposed by Bugs and Cleanup; user approved 2026-11-25 (relayed). Evidence: '@spec not(boolean) :: boolean' does not parse in lib/kernel.fz: the spec parser rejects the keyword not as a function name. Hit by the fz-sc8.264 prototype. Acceptance: @spec accepts every operator-named function Elixir accepts, on all three paths.\n\nPlan (2026-12-01): https://claude.ai/artifact/6nSiM9ng4LH6g9MpdZXQT1 - folds the four hand-kept operator-spelling tables (operator_token_name, frontdoor operator_name, infix_bp names, lexer) into one lexer table; ~10 missing spellings. Plan approval relayed by Bugs and Cleanup, unverified. Branch fz-sc8.267/spec-operator-names. =~ is a separate proposal held for the user.",
   "id": "fz-sc8.267",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "@spec accepts an operator-named function",
   "type": "bug",
-  "updated_at": "2026-11-25T18:45:14Z"
+  "updated_at": "2026-12-01T04:30:53Z"
 }

@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T15:52:36Z",
+  "close_reason": "Merged as #1313 (52f6faaaf): resubmitting every file unchanged gives the first answer; test fails on parent at scheduler.rs:1051.",
+  "created": "2026-12-02T15:21:24Z",
+  "description": "From Binary Handling (fz-sc8.387 round), on develop 46461b46a. A compiler kept across a second submission: submit both source files again, unchanged, and the engine stops at scheduler.rs:1051: 'a completion waits on a Current fact that is already met (job ExpandFunctionSource(FunctionId(0)), wait Current(Fact(ModuleDefined(ModuleId(64)))))'. Reproduction: /Users/j5n/Workspace/fz-probes/s387/repro_test.rs.txt (case both-files-again; append to src/compiler2/product_drive_test.rs); output /Users/j5n/Workspace/fz-probes/s387/out/repro/both-files-again.txt. Not checked: which shipped command resubmits (callers outside tests: cli.rs, telemetry/public_trace.rs). Related, closed: fz-9zq.57 (a job whose standing wait is already met is woken). Owner: fz-engine (squarely engine code). Done when: resubmitting unchanged files returns the same result as the first submission; a test fails on today's develop; the assertion is explained (what made the wait already met). Coordinator: P2; found while doing something else.\n\n2026-12-02 (fz-engine, measured on develop 46461b46a): cause. Resubmitting helpers.fz re-indexes module W so ModuleState goes back to Indexed; World::module_defined_revision reads that state and returns None, but the ModuleDefined(W) fact from the first run is still in the store. The expander (quoted_expander.rs ~1691) resolving W.a parks on Current(ModuleDefined(W)), which the engine sees as already met: debug stops at the assertion, release would never wake it. Fix: JobEffects::needing_current(world, ModuleDefined(M)) in place of bare wait_on_current there (waits when absent, reads when present, so a redefinition re-runs the expansion). The reproduction returns Ok(3) on both submissions, same demand rows; the other three repro cases unchanged. Files: src/compiler2/quoted_expander.rs, src/compiler2/product_drive_test.rs. Branch fz-t93.53, worktree ../fz-t93-53.",
+  "id": "fz-t93.53",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "[BUG] Submitting every file of a retained compiler a second time stops the engine",
+  "type": "bug",
+  "updated_at": "2026-12-02T15:52:36Z"
+}

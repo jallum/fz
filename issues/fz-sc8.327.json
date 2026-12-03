@@ -1,17 +1,20 @@
 {
   "assignee": "Optimize",
   "blocked_by": [
-    "fz-sc8.310"
+    "fz-sc8.310",
+    "fz-sc8.384"
   ],
   "blocks": [],
+  "closed_at": "2026-12-02T03:18:28Z",
+  "close_reason": "Done by #1304 (merged e4d55302d): a process's shell drops the members nothing reads. The +3 instructions per reused life was accepted by the user (relayed: \"+3 accepted.\"). No children.",
   "created": "2026-11-29T00:47:33Z",
-  "description": "From: Optimize (2026-11-28). Follow-up to fz-sc8.310; the user approved it (decision 3 of https://claude.ai/artifact/XD9qerFxPr6RcqPFGpb8qB).\n\nWhy: after fz-sc8.310, Process is 1328 B. Only 271 B of it are read or written on every spawn, park, wake and exit. The rest is used rarely or never:\n\n| Class | Bytes |\n|---|---|\n| Warm (used when a message arrives) | 336 |\n| Telemetry | 201 |\n| Cold | 329 |\n| Collection-only scratch | 168 |\n| Derivable | 16 |\n\nCensus: sc8.310 spike, section 9.4, and the page above.\n\nDone when:\n- The telemetry, cold and collection-scratch fields sit behind at most one lazily made pointer, or are not stored at all. That includes the derivable atom tables (read through `node`) and `raised` (used only by the interpreter).\n- A page first measures what the first message, the first try and the first GC then pay.\n- The census table is in the commit.\n- The fz-sc8.310 malloc guard still holds for a plain spawn, park and wake.",
+  "description": "From: Optimize (2026-11-28). Follow-up to fz-sc8.310; the user approved it (decision 3 of https://claude.ai/artifact/XD9qerFxPr6RcqPFGpb8qB).\n\nWhy: after fz-sc8.310, Process is 1328 B. Only 271 B of it are read or written on every spawn, park, wake and exit. The rest is used rarely or never:\n\n| Class | Bytes |\n|---|---|\n| Warm (used when a message arrives) | 336 |\n| Telemetry | 201 |\n| Cold | 329 |\n| Collection-only scratch | 168 |\n| Derivable | 16 |\n\nCensus: sc8.310 spike, section 9.4, and the page above.\n\nDone when:\n- The dead members are removed (next_frame, gc_run_count, interpreter_yields) and `raised` is boxed (Process 1,416 -\u003e 1,328 B in the probe); the derivable atom tables (read through `node`) are not stored. The never-written interpreter_yields key leaves the System stats map with the member.\n- The page (https://claude.ai/artifact/7cNVbVwhfmh4KMVknkn9r2) measured what the first message, the first try and the first GC pay; the lazily made collection-state box is NOT built as measured (a child that collects once pays +565 instr; pairping +2.05 instr/message), so the earlier 'at most one lazily made pointer' clause is dropped.\n- The census table is in the commit.\n- The fz-sc8.310 malloc guard still holds for a plain spawn, park and wake.\n\n2026-12-02: the user ruled, in Optimize's session, verbatim \"Process shell proposal accepted.\" (relayed by Optimize, unverified by the Coordinator): (1) land the dead-member removal as this ticket's PR; (2) remove interpreter_yields from the System stats map; (3) do not build the lazy collection box. Done-when above amended accordingly; census table and the fz-sc8.310 malloc guard stay. Intends to touch (Optimize): runtime/src/process.rs, runtime/src/heap/mod.rs and imp.rs (gc_run_count), runtime/src/failure.rs, runtime/src/ir_runtime.rs, lib/system.fz (stats key), src/exec/runtime.rs, src/ir_codegen/compiled.rs, process_abi tests, .agent/docs/pinned-process-register.md. Order: this ticket first, then fz-9e2.29.\n\n2026-12-02: Bench (N1 53e079827 vs N0 2eec031e0, 20 paired rounds). Cycles per unit: 150k-alive spawn 1810.6 -\u003e -40.4 (-2.23%, p=0.004); child that collects once 23,856 -\u003e -164 (-0.69%, p=0.0001); reused life 701.9 -\u003e +2.2 (+0.31%, p=0.68); pairping 512.1 -\u003e +1.0 (+0.20%, p=0.20); selfping 266.2 -\u003e -0.7 (-0.27%, p=0.12); distiller compile 3.884e9 -\u003e +0.007% (p=0.96). Instructions: alive -80.5, firstgc -83.0, life +3.03 (p\u003c0.001, real), pairping +0.07, selfping 0, compile -0.008%. The two nominal cycle rises are inside noise. The +3 instructions per reused life is real; cause unproven (consistent with clearing the now-boxed raise slot at reuse: a load, test and store where it was one store). Optimize opens a draft PR and puts the rise before the user; it does not go to merge on the owner's word.\n\n2026-12-02: Optimize relays the user's ruling on #1304, verbatim: \"+3 accepted.\" (relayed, unverified). The +3 instructions per reused life stands; the PR stays as benched (53e079827), draft until the user marks it ready.",
   "id": "fz-sc8.327",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A parked process's shell holds only what park and resume read",
   "type": "task",
-  "updated_at": "2026-11-29T00:47:36Z"
+  "updated_at": "2026-12-02T03:18:28Z"
 }

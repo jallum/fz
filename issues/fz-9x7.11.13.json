@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [
+    "fz-9x7.11.9"
+  ],
+  "blocks": [],
+  "created": "2026-12-02T22:30:36Z",
+  "description": "Proposed by GC; filed by the Coordinator. Owner: GC. User approval (relayed via GC, unverified), on the Struct Layout Fold page https://claude.ai/artifact/Ep3m5Ce999VS2Pz6aqApYo: \"approved; we'll need to rebench, focusing on cycles.\" Chain under fz-9x7.11: step 1, then step 2 (fz-9x7.11.9 reshaped), then step 3. Each its own commit and PR, benched against its exact base, cycles first. Duplicate search (open and closed: SlotLayout, FieldKind, FieldDescriptor, schema, Tuples carry, header): none; adjacent fz-9x7.11.9, fz-sc8.192.20 (merged).\n\nRemoves: per-arity tuple schemas, driver registration, the AOT re-registration, tuple_schema_ids. Blocked by step 2 (fz-9x7.11.9).\nDone when: tests and fixtures green; cycles-first bench against the exact base shows no workload rising.",
+  "id": "fz-9x7.11.13",
+  "labels": [],
+  "parent": "fz-9x7.11",
+  "priority": 2,
+  "status": "open",
+  "title": "Tuples carry no schema",
+  "type": "task",
+  "updated_at": "2026-12-02T22:30:43Z"
+}

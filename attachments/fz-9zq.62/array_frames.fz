@@ -1,0 +1,22 @@
+defmodule Decoder do
+  def value(<<"1", rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+  def value(<<"[", rest::bits>>, acc, stack), do: value(rest, [], [:array, acc | stack])
+
+  def array_push(<<"]", rest::bits>>, acc0, stack0, value) do
+    acc = [value | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, acc)
+  end
+
+  def read_key(<<"\"", rest::bits>>, acc, stack), do: value(rest, acc, ["k" | stack])
+
+  def continue(rest, acc, stack0, value) do
+    case stack0 do
+      [] -> {value, acc, rest}
+      [:array | _] -> array_push(rest, acc, stack0, value)
+      [key | stack] -> read_key(rest, [{key, value} | acc], stack)
+    end
+  end
+end
+
+IO.inspect(Decoder.value("[1]", :ok, []))

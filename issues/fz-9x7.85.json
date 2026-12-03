@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.12"
+  ],
+  "closed_at": "2026-12-02T02:57:24Z",
+  "close_reason": "Done by #1303 (merged): the collector's bench workloads live in bench/gc. The user decided \"Skip mimalloc.\" (relayed), so the follow-up needs no further work. No children.",
+  "created": "2026-12-02T02:08:40Z",
+  "description": "Proposed by GC (2026-12-02); filed by the Coordinator. Owner: GC. Duplicate search (open and closed: workload, bench/gc, collector bench): none. Folded in: the mimalloc follow-up from fz-9x7.22's 2026-11-17 comments (re-run VM vs V0 after fz-9x7.25 and fz-9x7.33; if little of the 14-24% remains, fz needed fewer malloc calls, not a different malloc).\n\nWhy: every GC round since 2026-11-17 measured these 15 workload programs: survive, quantum, deadbin, deadbinlive, giftbin, fanin, ring, reqrep, msg, enum, qsort, json, maps, spin, trickle. Their sources are not in the repo, in any session scratch, in ~/Workspace, or on bench (bench holds only compiled .bin arms: 9x7-22/b-*, 9x7-11r4/b-*, m.tgz, and run scripts calling $w.bin). Only tools/distill-telemetry.exs, GC's pingpong and giftbin survive. So no GC round can be reproduced, and ring could not be re-counted for fz-9x7.41.6. The fz-9x7.12 rule (dist-full page reclaims -50%, no workload's instructions rising) needs the same programs.\n\nWhat: write the programs into a tracked directory (bench/gc/ beside bench/maps/), each with its run line and arguments; output checked against Elixir's. Done when: every program builds and runs on interp, run and build with Elixir-identical output; bench/gc/README states the run lines; one round of the mimalloc follow-up (VM vs V0 at develop; cycles first, in-use from telemetry, page reclaims on the side) is reported on a decision page to the user. Must land before fz-9x7.12 and the fz-9x7.11.x re-tests that need these programs.\n\nUpdate (GC, 2026-12-02): the original sources are recoverable, not lost. The BEAM comparison modules on bench (~/Workspace/fz/beam/ebin/Elixir.G_*.beam) carry Elixir debug info; GC decompiled all 15 to source. On Elixir 1.19 all 15 print exactly the hand-worked answer; survive, json and msg equal the old fz arms' recorded outputs ({204800000, 200000}, 6100, 1000000), so the old figures stay comparable. One deviation: ring's process function was named node and needed import Kernel, except: [node: 1] (dropped by decompiling), so it is renamed relay; behaviour identical. Work: branch fz-9x7.85, worktree fz-9x7-40p, develop 2eec031e0.\n\n2026-12-02: GC reports the user decided the mimalloc follow-up: \"Skip mimalloc.\" (relayed, unverified). Compiled programs keep the system allocator; decision page https://claude.ai/artifact/2onvrUgQqMHYnMbcxsom9k. exp/9x7-22-mimalloc and its worktree deleted (never pushed). Done-when is met except the merge of draft #1303; close this ticket after it merges.",
+  "id": "fz-9x7.85",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "closed",
+  "title": "The collector's bench workloads live in the repo",
+  "type": "task",
+  "updated_at": "2026-12-02T02:57:24Z"
+}

@@ -1,0 +1,23 @@
+defmodule Steps do
+  def continue(<<_, rest::bits>>, {x}), do: continue(rest, {next(x)})
+  def continue(<<>>, {x}), do: x
+  defp next(:a0), do: :a1
+  defp next(:a1), do: :a2
+  defp next(:a2), do: :a3
+  defp next(:a3), do: :a4
+  defp next(:a4), do: :a5
+  defp next(:a5), do: :a6
+  defp next(:a6), do: :a7
+  defp next(:a7), do: :a8
+  defp next(:a8), do: :a9
+  defp next(:a9), do: :a10
+  defp next(:a10), do: :a11
+  defp next(:a11), do: :a12
+  defp next(:a12), do: :a13
+  defp next(:a13), do: :a14
+  defp next(:a14), do: :a15
+  defp next(:a15), do: :a16
+  defp next(:a16), do: :a17
+  defp next(:a17), do: :a17
+end
+IO.inspect(Steps.continue("abcdefghijk", {:a0}))

@@ -1,0 +1,11 @@
+defmodule Pack do
+  def pair(true), do: {[], [:object]}
+  def pair(false), do: {[1], [:array]}
+  def push(pair) do
+    {acc, stack} = pair
+    [:frame, acc | stack]
+  end
+  def classify([:frame, [_ | _], :object]), do: :impossible
+  def classify(_), do: :valid
+end
+IO.inspect(Pack.classify(Pack.push(Pack.pair(System.argv() == []))))

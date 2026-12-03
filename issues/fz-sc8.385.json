@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T02:00:47Z",
+  "close_reason": "Merged as bff62f0aa (#1302)",
+  "created": "2026-12-01T12:35:24Z",
+  "description": "From: Optimize (2026-12-01), verified by the Coordinator on develop e7872c53b: .agent/docs/exceptions.md:1010 names PROCESS_DELIVERED_OFFSET in runtime/src/process_abi.rs; grep finds that name nowhere in .agent or runtime. Fix: say what the file actually exposes, or drop the line. Re-measure or close: fz-sc8.384 (#1273) reshapes process_abi.rs; if it adds or renames the constant, check this line against it and close if it is already true.",
+  "id": "fz-sc8.385",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "closed",
+  "title": "exceptions.md names a runtime constant that does not exist",
+  "type": "bug",
+  "updated_at": "2026-12-02T02:00:47Z"
+}

@@ -1,0 +1,647 @@
+diff --git a/crates/fz-engine/src/fast_hash.rs b/crates/fz-engine/src/fast_hash.rs
+index c7d111a70..eff25c0a4 100644
+--- a/crates/fz-engine/src/fast_hash.rs
++++ b/crates/fz-engine/src/fast_hash.rs
+@@ -3,7 +3,7 @@
+ 
+ #![allow(clippy::disallowed_types)]
+ 
+-pub(crate) use foldhash::fast::RandomState;
++pub use foldhash::fast::FixedState as RandomState;
+ 
+ pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;
+ pub(crate) type HashSet<T> = std::collections::HashSet<T, RandomState>;
+diff --git a/crates/fz-engine/src/lib.rs b/crates/fz-engine/src/lib.rs
+index a33cd23b2..5da3f2580 100644
+--- a/crates/fz-engine/src/lib.rs
++++ b/crates/fz-engine/src/lib.rs
+@@ -13,7 +13,7 @@ mod ordered_worklist;
+ mod scheduler;
+ mod waits;
+ 
+-mod fast_hash;
++pub mod fast_hash;
+ 
+ pub use agenda::Agenda;
+ #[cfg(feature = "pop_order")]
+diff --git a/crates/fz-types/src/fast_hash.rs b/crates/fz-types/src/fast_hash.rs
+index 841f7cfe5..a79edb98b 100644
+--- a/crates/fz-types/src/fast_hash.rs
++++ b/crates/fz-types/src/fast_hash.rs
+@@ -1,6 +1,6 @@
+ #![allow(clippy::disallowed_types)]
+ 
+-pub use foldhash::fast::RandomState;
++pub use foldhash::fast::FixedState as RandomState;
+ 
+ pub type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;
+ pub type HashSet<T> = std::collections::HashSet<T, RandomState>;
+diff --git a/crates/fz-types/src/kernel/clash.rs b/crates/fz-types/src/kernel/clash.rs
+index 1c73afeea..cbddcdac7 100644
+--- a/crates/fz-types/src/kernel/clash.rs
++++ b/crates/fz-types/src/kernel/clash.rs
+@@ -39,6 +39,26 @@ use super::descr::Descr;
+ use super::{Ty, TypeVarId, Types, is_struct_module_key};
+ use crate::fast_hash::{HashMap, HashSet};
+ 
++/// P61 switch: FZ_P61 unset = off, "count" = detect and log only, "merge" = detect and merge.
++fn p61_mode() -> u8 {
++    static F: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
++    *F.get_or_init(|| match std::env::var("FZ_P61").as_deref() {
++        Ok("count") => 1,
++        Ok("merge") => 2,
++        _ => 0,
++    })
++}
++
++fn p61_log(line: String) {
++    use std::io::Write;
++    let Ok(path) = std::env::var("FZ_P61_LOG") else { return };
++    let fx = std::env::args().find(|a| a.ends_with(".fz")).unwrap_or_default();
++    let line: String = line.chars().take(1500).collect();
++    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
++        let _ = writeln!(f, "{fx}\t{line}");
++    }
++}
++
+ /// Whether the folded node's values lie inside the ancestor's.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum ClashKind {
+@@ -292,7 +312,16 @@ impl Walk<'_> {
+             });
+             return Some(Cut::Fold(kind, depth, self.frames[depth].olds.as_slice().into()));
+         }
+-        if let Some(members) = self.reopened_cluster(olds, live) {
++        let merge = match p61_mode() {
++            0 => None,
++            _ => self.merge_candidate(olds, live),
++        };
++        if merge.is_some() {
++            let show = |v: &[Ty]| v.iter().map(|t| types.display(t)).collect::<Vec<_>>().join(" ;; ");
++            p61_log(format!("FIRES olds={} live={} | OLDS {} | LIVE {}", olds.len(), live.len(), show(olds), show(live)));
++        }
++        let merge = if p61_mode() == 2 { merge } else { None };
++        if let Some(members) = merge.or_else(|| self.reopened_cluster(olds, live)) {
+             self.folds.push(ClashFold {
+                 path: self.path.clone(),
+                 kind: ClashKind::Replace,
+@@ -311,6 +340,29 @@ impl Walk<'_> {
+         (!sub.cuts.is_empty()).then_some(Cut::Below(sub))
+     }
+ 
++    /// P61: a slot holding several separate recursive members, with a live child inside none of
++    /// them: every recursive member of the slot (and those nested in them) becomes one cluster.
++    /// Reads only `olds`, `live` and the types: no frame, no standing row.
++    fn merge_candidate(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
++        let types = self.types;
++        let recs: Vec<Ty> = olds.iter().copied().filter(|o| types.is_recursive_member(o)).collect();
++        if recs.len() < 2 || !self.no_new_head_among(olds, live) {
++            return None;
++        }
++        let rung_in_none = live
++            .iter()
++            .any(|n| recs.iter().all(|o| !types.is_subtype(n, o)));
++        if !rung_in_none {
++            return None;
++        }
++        let mut taken = Vec::new();
++        for m in recs.iter().chain(live.iter().filter(|n| types.is_recursive_member(n))) {
++            insert_all(&mut taken, [*m]);
++            insert_all(&mut taken, self.nested_cuts(m));
++        }
++        self.close_under_partners(olds, live, taken)
++    }
++
+     /// The members a reopen replaces when the whole cluster they belong to is replaced.
+     /// `None` when no member reopens, or when the cluster reaches beyond the take-in.
+     fn reopened_cluster(&self, olds: &[Ty], live: &[Ty]) -> Option<Vec<Ty>> {
+@@ -464,6 +516,27 @@ impl Types {
+         false
+     }
+ 
++    /// The one equation's right-hand side that replaces `members`: `child` with the members
++    /// read as `var`, joined with each member's own body (its binder renamed to `var`).
++    pub(super) fn cluster_body(&mut self, child: Ty, members: &[Ty], var: Ty) -> Ty {
++        let mut body = self.replace_members(child, members, var, false);
++        for member in members {
++            let opened = self.replace_members(*member, members, var, true);
++            body = self.union(body, opened);
++        }
++        body
++    }
++
++    /// The one recursive equation that holds every value `members` hold: each member's binder
++    /// renamed to one binder, the bodies joined. A pure type operation: it reads no fold state.
++    pub fn merge_cluster(&mut self, members: &[Ty]) -> Ty {
++        let binder = self.mint_binder();
++        let var = self.type_var(binder);
++        let none = self.none();
++        let body = self.cluster_body(none, members, var);
++        self.solve_equations(&[binder], &[body])[0]
++    }
++
+     /// `ty` with every occurrence of `members` replaced by `var`; `open` keeps `ty`'s own top node.
+     pub(super) fn replace_members(&mut self, ty: Ty, members: &[Ty], var: Ty, open: bool) -> Ty {
+         if !open && members.contains(&ty) {
+@@ -632,10 +705,9 @@ impl Types {
+                     equations.bodies.push(None);
+                     equations.joined.push(types.none());
+                     let var = types.type_var(binder);
+-                    let mut body = types.replace_members(child, members, var, false);
+-                    for member in members.iter() {
+-                        let opened = types.replace_members(*member, members, var, true);
+-                        body = types.union(body, opened);
++                    let body = types.cluster_body(child, members, var);
++                    if p61_mode() == 2 {
++                        p61_log(format!("REOPEN members={} BODY {}", members.len(), types.display(&body)));
+                     }
+                     equations.bodies[me] = Some(body);
+                     var
+diff --git a/crates/fz-types/src/kernel/clash_test.rs b/crates/fz-types/src/kernel/clash_test.rs
+index 45b41d308..1c3d713d9 100644
+--- a/crates/fz-types/src/kernel/clash_test.rs
++++ b/crates/fz-types/src/kernel/clash_test.rs
+@@ -667,3 +667,50 @@ fn a_reopened_term_takes_its_list_partner_so_the_return_ladder_settles() {
+     }
+     assert!(settled_after.is_some(), "the ladder settles within six rounds");
+ }
++
++/// Three separate recursive families (a tuple spine, a list tower, a leaf family) hold a slot. The
++/// rung `int | {binary, A} | [A]` is built from two of them and lies in none of them nor in
++/// their union; the merged equation holds it. The price: the merged type also admits what no
++/// family held, `{binary, :array}`.
++#[test]
++fn merging_separate_recursive_families_into_one_equation_holds_the_rung_none_of_them_does() {
++    let mut t = Types::new();
++    let (int, binary, array) = (t.int(), t.bitstring(), t.atom_lit("array"));
++    let a = t.recursive(1, |t, me| {
++        let pair = t.tuple(&[binary, me[0]]);
++        let ints = t.list(int);
++        let some = t.union(int, pair);
++        vec![t.union(some, ints)]
++    })[0];
++    let b = t.recursive(1, |t, me| {
++        let deeper = t.list(me[0]);
++        vec![t.union(int, deeper)]
++    })[0];
++    let c = t.recursive(1, |t, me| {
++        let deeper = t.list(me[0]);
++        let leaves = t.union(int, array);
++        vec![t.union(leaves, deeper)]
++    })[0];
++    let union = {
++        let ab = t.union(a, b);
++        t.union(ab, c)
++    };
++    let rung = {
++        let pair = t.tuple(&[binary, a]);
++        let nested = t.list(a);
++        let some = t.union(int, pair);
++        t.union(some, nested)
++    };
++    assert!(!t.is_subtype(&rung, &union), "{} is in no family nor their union", t.display(&rung));
++
++    let merged = t.merge_cluster(&[a, b, c]);
++    assert!(t.nested_members(&merged).is_empty(), "{} is one equation", t.display(&merged));
++    for family in [a, b, c] {
++        assert!(t.is_subtype(&family, &merged), "{} holds {}", t.display(&merged), t.display(&family));
++    }
++    assert!(t.is_subtype(&rung, &merged), "{} holds the rung", t.display(&merged));
++
++    let stray = t.tuple(&[binary, array]);
++    assert!(!t.is_subtype(&stray, &union), "no family held {{binary, :array}}");
++    assert!(t.is_subtype(&stray, &merged), "the merged equation admits it: the precision price");
++}
+diff --git a/crates/fz-types/src/kernel/descr.rs b/crates/fz-types/src/kernel/descr.rs
+index f71a892d4..2d43e9758 100644
+--- a/crates/fz-types/src/kernel/descr.rs
++++ b/crates/fz-types/src/kernel/descr.rs
+@@ -787,8 +787,7 @@ impl Descr {
+         if !cx.reaches_recursion(self) {
+             return self.is_empty_walked(cx);
+         }
+-        cx.recursion
+-            .assume(Question::Empty(self.clone()), || self.is_empty_walked(cx))
++        cx.recursion.assume(Question::Empty(self), || self.is_empty_walked(cx))
+     }
+ 
+     fn is_empty_walked(&self, cx: TyCtx<'_>) -> bool {
+@@ -816,9 +815,8 @@ impl Descr {
+         if !(cx.reaches_recursion(self) || cx.reaches_recursion(other)) {
+             return self.is_subtype_walked(cx, other);
+         }
+-        cx.recursion.assume(Question::Subtype(self.clone(), other.clone()), || {
+-            self.is_subtype_walked(cx, other)
+-        })
++        cx.recursion
++            .assume(Question::Subtype(self, other), || self.is_subtype_walked(cx, other))
+     }
+ 
+     fn is_subtype_walked(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
+@@ -848,9 +846,7 @@ impl Descr {
+             return self.is_disjoint_walked(cx, other);
+         }
+         cx.recursion
+-            .assume(Question::Disjoint(self.clone(), other.clone()), || {
+-                self.is_disjoint_walked(cx, other)
+-            })
++            .assume(Question::Disjoint(self, other), || self.is_disjoint_walked(cx, other))
+     }
+ 
+     fn is_disjoint_walked(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
+diff --git a/crates/fz-types/src/kernel/mod.rs b/crates/fz-types/src/kernel/mod.rs
+index c913842b3..41495df1a 100644
+--- a/crates/fz-types/src/kernel/mod.rs
++++ b/crates/fz-types/src/kernel/mod.rs
+@@ -3304,6 +3304,10 @@ impl Types {
+     }
+ 
+     pub fn union(&mut self, a: Ty, b: Ty) -> Ty {
++        fn p61_ii() -> bool {
++            static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++            *F.get_or_init(|| std::env::var("FZ_P61_II").is_ok_and(|v| v == "1"))
++        }
+         if a == b {
+             return self.unchanged(a);
+         }
+@@ -3313,6 +3317,14 @@ impl Types {
+         if b == self.core.none {
+             return a;
+         }
++        if p61_ii() {
++            if self.is_subtype(&b, &a) {
++                return self.unchanged(a);
++            }
++            if self.is_subtype(&a, &b) {
++                return self.unchanged(b);
++            }
++        }
+         let key = if a <= b {
+             BinaryTypeOperation::Union(a, b)
+         } else {
+diff --git a/crates/fz-types/src/kernel/recursive.rs b/crates/fz-types/src/kernel/recursive.rs
+index 033b4bf5d..a33495055 100644
+--- a/crates/fz-types/src/kernel/recursive.rs
++++ b/crates/fz-types/src/kernel/recursive.rs
+@@ -60,6 +60,7 @@
+ use crate::ClosureTarget;
+ use std::cell::RefCell;
+ use std::cmp::Ordering;
++use std::hash::BuildHasher;
+ 
+ use crate::fast_hash::{HashMap, HashSet};
+ 
+@@ -152,23 +153,46 @@ pub(super) enum Mapper {
+     ),
+ }
+ 
+-/// What is known of a question: it is being decided, or it was decided without
+-/// leaning on any question still being decided.
+ enum Standing {
+-    /// Being decided, at this depth of the stack of open questions.
+     Open(usize),
+-    /// Decided without arriving back at a question opened outside it.
+     Decided(bool),
++    Conditional(bool, Assumptions),
++}
++
++/// Open depths in increasing order. The deepest assumption settles first.
++#[derive(Default)]
++struct Assumptions(Vec<usize>);
++
++impl Assumptions {
++    fn include(&mut self, depth: usize) {
++        if let Err(index) = self.0.binary_search(&depth) {
++            self.0.insert(index, depth);
++        }
++    }
++
++    fn inherit(&mut self, other: &Self) {
++        for &depth in &other.0 {
++            self.include(depth);
++        }
++    }
++}
++
++#[derive(Default)]
++struct ProofFrame {
++    assumptions: Assumptions,
++    /// Answers waiting on this frame as their deepest open assumption.
++    dependents: Vec<QuestionId>,
+ }
+ 
+ /// The questions asked since the root question began.
++#[derive(Default)]
+ struct Questions {
+-    standing: HashMap<Question, Standing>,
+-    /// How many questions are open.
+-    open: usize,
+-    /// The shallowest open question the walk since the innermost open question
+-    /// began arrived back at.
+-    shallowest_return: usize,
++    opens: usize,
++    requests: usize,
++    keys: hashbrown::HashTable<QuestionId>,
++    hasher: crate::fast_hash::RandomState,
++    entries: Vec<QuestionEntry>,
++    frames: Vec<ProofFrame>,
+     /// How many questions have been asked, answered or not.
+     #[cfg(test)]
+     asked: u64,
+@@ -184,69 +208,97 @@ struct Questions {
+     checked: (u64, u64),
+ }
+ 
+-impl Default for Questions {
+-    fn default() -> Self {
+-        Self {
+-            standing: HashMap::default(),
+-            open: 0,
+-            shallowest_return: usize::MAX,
+-            #[cfg(test)]
+-            asked: 0,
+-            #[cfg(test)]
+-            forgetful: false,
+-            #[cfg(test)]
+-            checking: false,
+-            #[cfg(test)]
+-            checked: (0, 0),
+-        }
+-    }
+-}
+-
+ impl Questions {
+-    /// The answer `question` already has: assumed while it is open, kept once
+-    /// decided. An open question that is returned to records how far out the
+-    /// walk reached.
+-    fn answer(&mut self, question: &Question) -> Option<Reply> {
++    /// Reuse a standing answer or open the question at its root-local slot.
++    /// Returning to an open question records how far out the walk reached.
++    fn ask(&mut self, question: Question<&Descr>) -> Reply {
+         #[cfg(test)]
+         {
+             self.asked += 1;
+         }
+-        match self.standing.get(question)? {
+-            Standing::Open(depth) => {
+-                self.shallowest_return = self.shallowest_return.min(*depth);
+-                Some(Reply::Assumed)
++        self.requests += 1;
++        let hash = self.hasher.hash_one(question);
++        let entries = &mut self.entries;
++        let slot = self.keys.entry(
++            hash,
++            |id| entries[id.0].key.borrowed() == question,
++            |id| entries[id.0].hash,
++        );
++        let id = *slot
++            .or_insert_with(|| {
++                let id = QuestionId(entries.len());
++                entries.push(QuestionEntry {
++                    hash,
++                    key: Question::from(&question),
++                    standing: None,
++                });
++                id
++            })
++            .get();
++        match &self.entries[id.0].standing {
++            Some(Standing::Open(depth)) => {
++                self.frames.last_mut().unwrap().assumptions.include(*depth);
++                Reply::Assumed
++            }
++            Some(Standing::Conditional(verdict, assumptions)) => {
++                self.frames.last_mut().unwrap().assumptions.inherit(assumptions);
++                Reply::Conditional(*verdict)
++            }
++            Some(Standing::Decided(verdict)) => Reply::Kept(*verdict),
++            None => {
++                self.entries[id.0].standing = Some(Standing::Open(self.frames.len()));
++                self.opens += 1;
++                self.frames.push(ProofFrame::default());
++                Reply::Begin(id)
+             }
+-            Standing::Decided(verdict) => Some(Reply::Kept(*verdict)),
+         }
+     }
+ 
+-    /// Begin deciding `question`; returns its depth and the outer walk's
+-    /// reach, to hand back to [`close`](Self::close).
+-    fn open(&mut self, question: &Question) -> (usize, usize) {
+-        let depth = self.open;
+-        self.open += 1;
+-        self.standing.insert(question.clone(), Standing::Open(depth));
+-        (depth, std::mem::replace(&mut self.shallowest_return, usize::MAX))
+-    }
+-
+-    /// Finish deciding `question`. The answer is kept unless the walk arrived
+-    /// back at a question opened outside it, and every kept answer goes with
+-    /// the root question.
+-    fn close(&mut self, question: Question, verdict: bool, (depth, outer): (usize, usize)) {
+-        let reached = std::mem::replace(&mut self.shallowest_return, outer);
+-        self.open -= 1;
+-        if depth == 0 {
+-            self.standing.clear();
+-        } else if reached < depth {
+-            self.shallowest_return = outer.min(reached);
+-            self.standing.remove(&question);
+-        } else if self.forgetful() {
+-            self.standing.remove(&question);
++    fn close(&mut self, id: QuestionId, verdict: bool) {
++        let ProofFrame {
++            mut assumptions,
++            dependents,
++        } = self.frames.pop().unwrap();
++        let depth = self.frames.len();
++        let Some(parent) = self.frames.last_mut() else {
++            if self.opens >= 100 { eprintln!("PROOF slots={} opens={} requests={}", self.entries.len(), self.opens, self.requests); }
++            self.opens = 0; self.requests = 0;
++            self.keys.clear();
++            self.entries.clear();
++            return;
++        };
++        if assumptions.0.last() == Some(&depth) {
++            assumptions.0.pop();
++        }
++        parent.assumptions.inherit(&assumptions);
++        for waiting in dependents {
++            let Some(Standing::Conditional(answer, mut pending)) = self.entries[waiting.0].standing.take() else {
++                unreachable!("only conditional answers wait on a frame");
++            };
++            if verdict {
++                debug_assert_eq!(pending.0.last(), Some(&depth));
++                pending.0.pop();
++                pending.inherit(&assumptions);
++                self.keep(waiting, answer, pending);
++            }
++        }
++        if self.forgetful() {
++            self.entries[id.0].standing = None;
+         } else {
+-            self.standing.insert(question, Standing::Decided(verdict));
++            self.keep(id, verdict, assumptions);
+         }
+     }
+ 
++    fn keep(&mut self, id: QuestionId, verdict: bool, assumptions: Assumptions) {
++        self.entries[id.0].standing = Some(match assumptions.0.last() {
++            Some(&depth) => {
++                self.frames[depth].dependents.push(id);
++                Standing::Conditional(verdict, assumptions)
++            }
++            None => Standing::Decided(verdict),
++        });
++    }
++
+     fn forgetful(&self) -> bool {
+         #[cfg(test)]
+         return self.forgetful;
+@@ -255,20 +307,58 @@ impl Questions {
+     }
+ }
+ 
+-/// How an asked question was already answered.
++/// What the proof does with a question at this point in the walk.
+ enum Reply {
+     /// It is open: the walk came back to it, so it holds by assumption.
+     Assumed,
+     /// It was decided earlier in this root question without any assumption.
+     Kept(bool),
++    Conditional(bool),
++    Begin(QuestionId),
++}
++
++struct QuestionEntry {
++    hash: u64,
++    key: Question<Descr>,
++    standing: Option<Standing>,
+ }
+ 
+-/// A question emptiness or containment can arrive back at.
+-#[derive(Clone, PartialEq, Eq, Hash)]
+-pub(super) enum Question {
+-    Empty(Descr),
+-    Subtype(Descr, Descr),
+-    Disjoint(Descr, Descr),
++#[derive(Clone, Copy)]
++struct QuestionId(usize);
++
++/// A structural question, borrowed for lookup and owned once per root proof.
++#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++pub(super) enum Question<D> {
++    Empty(D),
++    Subtype(D, D),
++    Disjoint(D, D),
++}
++
++impl Question<Descr> {
++    fn borrowed(&self) -> Question<&Descr> {
++        match self {
++            Self::Empty(a) => Question::Empty(a),
++            Self::Subtype(a, b) => Question::Subtype(a, b),
++            Self::Disjoint(a, b) => Question::Disjoint(a, b),
++        }
++    }
++}
++
++#[cfg(test)]
++thread_local! {
++    static KEY_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
++impl From<&Question<&Descr>> for Question<Descr> {
++    fn from(question: &Question<&Descr>) -> Self {
++        #[cfg(test)]
++        KEY_COPIES.set(KEY_COPIES.get() + 1);
++        match *question {
++            Question::Empty(a) => Self::Empty(a.clone()),
++            Question::Subtype(a, b) => Self::Subtype(a.clone(), b.clone()),
++            Question::Disjoint(a, b) => Self::Disjoint(a.clone(), b.clone()),
++        }
++    }
+ }
+ 
+ impl Recursion {
+@@ -289,23 +379,24 @@ impl Recursion {
+ 
+     /// Decide `question`, assuming it holds wherever deciding it arrives back
+     /// at it.
+-    pub(super) fn assume(&self, question: Question, decide: impl FnOnce() -> bool) -> bool {
+-        let reply = self.questions.borrow_mut().answer(&question);
++    pub(super) fn assume(&self, question: Question<&Descr>, decide: impl FnOnce() -> bool) -> bool {
++        let reply = self.questions.borrow_mut().ask(question);
+         match reply {
+-            Some(Reply::Assumed) => return true,
+-            Some(Reply::Kept(verdict)) => {
++            Reply::Assumed => true,
++            Reply::Conditional(verdict) => verdict,
++            Reply::Kept(verdict) => {
+                 #[cfg(test)]
+                 if self.questions.borrow().checking {
+                     return self.confirmed(question, verdict, decide);
+                 }
+-                return verdict;
++                verdict
++            }
++            Reply::Begin(id) => {
++                let verdict = decide();
++                self.questions.borrow_mut().close(id, verdict);
++                verdict
+             }
+-            None => {}
+         }
+-        let began = self.questions.borrow_mut().open(&question);
+-        let verdict = decide();
+-        self.questions.borrow_mut().close(question, verdict, began);
+-        verdict
+     }
+ }
+ 
+@@ -313,7 +404,7 @@ impl Recursion {
+ impl Recursion {
+     /// A kept answer, once decided again with nothing kept and nothing
+     /// assumed, and whether the two agree. Returns the kept answer.
+-    fn confirmed(&self, question: Question, kept: bool, decide: impl FnOnce() -> bool) -> bool {
++    fn confirmed(&self, question: Question<&Descr>, kept: bool, decide: impl FnOnce() -> bool) -> bool {
+         let fresh = Questions {
+             forgetful: true,
+             ..Questions::default()
+diff --git a/src/compiler2/cli.rs b/src/compiler2/cli.rs
+index 4fad964ec..e3d607c6b 100644
+--- a/src/compiler2/cli.rs
++++ b/src/compiler2/cli.rs
+@@ -27,7 +27,7 @@ use super::{CodeSubmission, Compiler2, ExecutableNeed, RootId, RootSubmission, R
+ // Keep the frontdoor drive budget aligned with the slowest fixture path budget;
+ // larger Enum protocol frontiers can legitimately take more than five seconds
+ // to close before native/backend blockers are observable.
+-const FZ2_COMPILER_DRIVE_TIMEOUT: Duration = Duration::from_secs(15);
++const FZ2_COMPILER_DRIVE_TIMEOUT: Duration = Duration::from_secs(300);
+ 
+ pub fn run() {
+     let CommandLine {
+diff --git a/src/compiler2/semantic.rs b/src/compiler2/semantic.rs
+index b6265f241..e79620fb9 100644
+--- a/src/compiler2/semantic.rs
++++ b/src/compiler2/semantic.rs
+@@ -1523,7 +1523,7 @@ impl ActivationMap {
+             Some(previous) => types.clash_fold(previous, joined).unwrap_or(joined),
+             None => joined,
+         };
+-        if slot.ascents > RETURN_ASCENT_BOUND {
++        if slot.ascents > std::env::var("FZ_ROUND_BOUND").ok().and_then(|v| v.parse().ok()).unwrap_or(RETURN_ASCENT_BOUND) {
+             return Err(ReturnDiverged { reached: joined });
+         }
+         let changed = Some(joined) != slot.return_ty;
+diff --git a/src/fast_hash.rs b/src/fast_hash.rs
+index 319aa2d8d..29b3cad53 100644
+--- a/src/fast_hash.rs
++++ b/src/fast_hash.rs
+@@ -7,7 +7,7 @@
+ 
+ #![allow(clippy::disallowed_types)]
+ 
+-pub use foldhash::fast::RandomState;
++pub use fz_engine::fast_hash::RandomState;
+ 
+ pub type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;
+ pub type HashSet<T> = std::collections::HashSet<T, RandomState>;

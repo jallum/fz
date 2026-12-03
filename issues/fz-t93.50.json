@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-01T23:32:47Z",
+  "close_reason": "Merged in #1293",
+  "created": "2026-12-01T21:39:47Z",
+  "description": "Proposed by Codex Engine (2026-12-01); filed by the Coordinator. Owner: Codex Engine. Approval ('proceed.', after the ABI layout reuse proposal) relayed by Codex Engine from the user, relayed, unverified. Covers this ticket only; #1272's pin increases (429-\u003e447, 89-\u003e93) remain a separate user decision; none proposed here.\n\nProblem: MaterializedExecutable carries its settled positioned layouts, yet the ABI producer reads the facts for them again. Literal control: 16 -\u003e 12 direct ABI layout-fact reads. Distiller reuses 5,978 held answers and direct calls fall 5,158 -\u003e 3,736 (1,422 fewer). All six native text/backend hashes, jobs, reads handed and ABI attempts match; six retained edit tests and 95 transport contract tests pass. No whole-build speed claim. Evidence: /Users/j5n/Workspace/fz-abi-layout-reads.html.\n\nDesign: reuse carried layouts, read only missing positions, preserve semantic order.\n\nDone when: the ABI producer reads facts only for positions the executable does not carry; native text/backend hashes, jobs, reads and ABI attempts are unchanged; retained edit and transport contract tests pass; record reads avoided; benchmark separately for any throughput claim.\n\nBoundaries (board searched): fz-t93.7.6 (An ABI is a derived fact; blocked by fz-t93.7.3) and fz-t93.7.3 (a materialized executable is a derived fact) are in-progress design work in the same area; scope any shared change with their owner before building. fz-t93.49 (borrow until publication) is the parent layer. Draft stack layer on #1292.\n\nGuard against debris: re-measure or close if fz-t93.7.6 lands first and removes the re-read.\n\nDraft https://github.com/jallum/fz/pull/1293 at 8e26e3387 on #1292. Six paired uninstrumented native builds matched for backend dump, text, ABI evaluations, applied jobs and reads handed. Production observer reproduced the 1,422 avoided direct fact reads on the distiller. New dependency regression red on parent, green on candidate. Local workspace results were 9,847 passed, two inherited failures and nine ignored. All 5,272 enabled fixture cases passed. Format, Clippy, documentation, Python tests, temp cleanup and both dead-frame poison tests passed. Cargo audit reported the existing allowed warning for yanked clipboard-win 5.4.1. CI lint passed. CI test stopped at the parent’s 447/429 activation-frontier pin. The local no-fail-fast run also reproduced the parent’s 93/89 CLI pin. No pins moved.\n\nPR #1293 verified after the approved #1272 two-pin amendment at f379ee384. Both affected tests pass locally at the amended base. The child diffs were preserved. CI lint passed. The fixture matrix passed 5,302 cases, with seven ignored and only fixture 01972 failing its 20s CPU budget on interp, run and build. Coordinator confirmed this is tracked under fz-naf.10.8.",
+  "id": "fz-t93.50",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "The ABI producer reuses the layouts a materialized executable carries",
+  "type": "task",
+  "updated_at": "2026-12-01T23:32:47Z"
+}

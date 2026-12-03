@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-01T04:30:51Z",
+  "close_reason": "Merged via #1265 (5734adfe4 on develop)",
   "created": "2026-12-01T03:15:53Z",
   "description": "Proposed by Codex Engine (2026-12-01); filed by the Coordinator. Owner: Codex Engine. Checked open and closed refold and first-contribution tickets and open PRs: fz-t93.21 handles unchanged contributions; fz-t93.34 covers three broader scaling families. This case is isolated to V::EXACT and a previously absent publisher during conclude_exact, including the authoritative empty set.\n\nEvidence: profile on #1262 at 512 escaping closures: 474/1147 main-thread samples in incoming source conclude_exact. A local probe counted 2,095 refolds, all insertions, revisiting 267,348 contributor entries.\n\nDone when: a real first publication has zero refolds; replacement and retraction remain exact; paired native cycles and full outputs are measured. fz-t93.34's other scaling acceptance stays with the parent.\n\nTouches: compiler2/semantic.rs, incoming_inputs_test.rs (worktree fz-input-refolds).\n\nDraft https://github.com/jallum/fz/pull/1265 at 72d6a0a4d on #1262 (1fda958a8), stack #1266. Regression fails on baseline (one refold) and passes on current. Cold distiller, 01868 and 128-closure job-kind/read/derivation sequences match. All three native benchmark programs matched golden output. Whole native cycles fell 33.13% on fixture 01868 and 39.98% on 512 escaping closures, lower in every pair. The distiller was 0.19% higher in paired cycles (9 of 24 lower, p=.307) with 0.04% fewer instructions. The cycle difference on the distiller is inconclusive. The PR remains a draft.\n\n| Compilation | Counter | Baseline median | Candidate median | Paired change | Pairs lower | p |\n|---|---|---|---|---|---|---|\n| Distiller | cycles | 3,978,371,368 | 3,985,791,078 | +0.19% | 9/24 | 0.307 |\n| Distiller | instructions | 15,872,104,158 | 15,864,856,836 | -0.04% | 23/24 | 2.98e-06 |\n| Fixture 01868 | cycles | 4,779,877,083 | 3,194,762,569 | -33.13% | 24/24 | 1.19e-07 |\n| Fixture 01868 | instructions | 26,059,038,901 | 15,021,481,631 | -42.36% | 24/24 | 1.19e-07 |\n| 512 closures | cycles | 4,152,525,552 | 2,501,489,726 | -39.98% | 24/24 | 1.19e-07 |\n| 512 closures | instructions | 23,443,421,022 | 11,395,320,036 | -51.37% | 24/24 | 1.19e-07 |\n\nReport ../fz-engine-arc.html#first-source; raw counts embedded.\n\nDirect cumulative run (develop a2b12f8e4 vs 72d6a0a4d, both PRs together); native outputs matched, lock released.\n| Compilation | Counter | Baseline median | Candidate median | Paired change | Pairs lower | p |\n|---|---|---|---|---|---|---|\n| distill | cycles | 3,972,721,974 | 3,974,553,830 | +0.07% | 11/24 | 0.839 |\n| distill | instructions | 15,874,719,572 | 15,861,249,126 | -0.08% | 23/24 | 2.98e-06 |\n| cycle | cycles | 4,779,028,828 | 3,194,090,864 | -33.18% | 24/24 | 1.19e-07 |\n| cycle | instructions | 26,053,330,938 | 15,017,667,613 | -42.36% | 24/24 | 1.19e-07 |\n| large | cycles | 4,152,939,550 | 2,485,042,038 | -40.04% | 24/24 | 1.19e-07 |\n| large | instructions | 23,434,507,814 | 11,396,828,447 | -51.35% | 24/24 | 1.19e-07 |\n\n\nFinal local gate: 9,804 workspace tests passed, nine ignored; both poison-frame tests passed. Remote commit verified and the clean worktree removed.",
   "id": "fz-t93.34.1",
   "labels": [],
   "parent": "fz-t93.34",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A first publisher of exact incoming sources extends the slot without refolding its other publishers",
   "type": "task",
-  "updated_at": "2026-12-01T03:35:30Z"
+  "updated_at": "2026-12-01T04:30:51Z"
 }

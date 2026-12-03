@@ -1,0 +1,24 @@
+diff --git a/src/compiler2/jobs/semantic.rs b/src/compiler2/jobs/semantic.rs
+index 430f6a559..4369bc41c 100644
+--- a/src/compiler2/jobs/semantic.rs
++++ b/src/compiler2/jobs/semantic.rs
+@@ -634,6 +634,19 @@ fn walk_activation(
+         }
+     }
+ 
++    let caller = world.function_ref(activation.function);
++    if matches!(caller.display_name().as_ref(), "array_push" | "object_push")
++        && world.module_name(caller.module).is_some_and(|m| m.to_string() == "J")
++    {
++        for call in &mut analysis_calls {
++            for target in &mut call.activations {
++                if target.inputs.len() == 4 && world.function_ref(target.key.function).display_name() == "continue" {
++                    let tag = world.types_mut().atom_lit("array");
++                    target.inputs[1] = world.types_mut().difference(target.inputs[1], tag);
++                }
++            }
++        }
++    }
+     analysis_calls = coalesce_call_emissions(world, analysis_calls)?;
+ 
+     // Read before the loop below overwrites each callsite's stored targets.

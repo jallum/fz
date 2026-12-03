@@ -1,0 +1,20 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.44.38",
+    "fz-9x7.44.9"
+  ],
+  "closed_at": "2026-12-02T02:00:55Z",
+  "close_reason": "Merged as ea55c7007 (#1274)",
+  "created": "2026-12-01T12:51:42Z",
+  "description": "From: Callables (2026-12-01). Scope page: https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95 (decision 5/6, 'Scalar Box Removal Scope', develop 3c08b5db8). The user pre-approved the fz-9x7.44 series through .44.9 on 2026-12-01 (relayed by Callables, unverified). Owner: Callables. Blocks fz-9x7.44.9. Stack order on #1270: .44.11, .44.12, U1, U2, U4, U5, U3, then .44.9. Each ticket comes back as its own page before it is built, as usual.\n\nSTUB. Gets its own design page first (largest of the set). Where: QuotedSourceBuilder::int and float (src/compiler2/source.rs:263-272) box on the compiler's process heap, because every AST handle is an AnyValueRef. About 250 mentions across source.rs, frontdoor.rs, source_sugar.rs, source_publish.rs, quoted_expander.rs and quote_imports.rs.\nDone when: a handle carries a number without a box. The shape is decided on its own page before any build.\n\nDesign page 2026-12-01 (Callables): https://claude.ai/artifact/UF4N96UqyNvi21WdR5LERi. Quoted-source handles become Stored pairs; cursor, builder, macro boundary and expand hook in one commit. Callables proceeds unless the user objects (relayed).",
+  "id": "fz-9x7.44.32",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "closed",
+  "title": "Numbers in a quoted AST are not boxed",
+  "type": "task",
+  "updated_at": "2026-12-02T02:00:55Z"
+}

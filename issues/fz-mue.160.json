@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-02T23:39:38Z",
+  "description": "Proposed by Elixir Parity (2026-12-02); filed by the Coordinator. Owner: Elixir Parity; queued behind the fz-mue.159 and #791-path focus rule. Duplicate search (open and closed: Access.get, Access): none; fz-mue.125 and fz-mue.142 are about refusals, not the missing arity.\n\nEvidence: Access.get(m, \"a\") fails resolve/unknown-import: module Access does not export get/2. Elixir has get(container, key, default \\\\ nil). Done when Access.get/2 and /3 behave as in Elixir 1.19 on interp, run and build with an oracle fixture. Lib @spec change: intends-to-touch to the Coordinator first.",
+  "id": "fz-mue.160",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] Access.get/2 is defined, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-02T23:39:38Z"
+}

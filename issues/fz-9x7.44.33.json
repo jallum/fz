@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.44.9"
+  ],
+  "closed_at": "2026-12-02T02:00:52Z",
+  "close_reason": "Merged as 9c35cff82 (#1274)",
+  "created": "2026-12-01T12:51:43Z",
+  "description": "From: Callables (2026-12-01). Scope page: https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95 (decision 5/6, 'Scalar Box Removal Scope', develop 3c08b5db8). The user pre-approved the fz-9x7.44 series through .44.9 on 2026-12-01 (relayed by Callables, unverified). Owner: Callables. Blocks fz-9x7.44.9. Stack order on #1270: .44.11, .44.12, U1, U2, U4, U5, U3, then .44.9. Each ticket comes back as its own page before it is built, as usual.\n\nFolds in fz-9x7.44.10 (its entries no longer exist; the one remaining ref-answering read is map_view_get, heap/map_view.rs:549, called from failure.rs:272).\nWhere: runtime code that reads a container through a slot ref (from_scalar_slot): monitor.rs:185; failure.rs:272 and :951; construction_failure.rs:227; ir_runtime.rs:2138, 2151, 2165; quoted_ast.rs:22, 74; and map_view_get.\nDone when: each reads Stored, and none of them names from_scalar_slot.\nRemoves: the runtime-internal callers of any_value_ref_from_storage, map_slot_refs and map_entry_refs.",
+  "id": "fz-9x7.44.33",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "closed",
+  "title": "The runtime reads its own slots as word and kind",
+  "type": "task",
+  "updated_at": "2026-12-02T02:00:52Z"
+}

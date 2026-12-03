@@ -1,0 +1,27 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T01:30:49Z",
+  "close_reason": "Merged as 812065a90 (#1294)",
+  "created": "2026-12-01T22:03:08Z",
+  "description": "Start from root-local slots. A repeated question under the same open assumptions should take one derivation. Pin discharge, invalidation and inheritance against fresh proofs, isolate the historical 01860 assertion across the four controlled arms, and keep type widening independent.\n\nReview verification (61837e50b). Exhaustive oracle for all 125,000 ordered 3-variable binary AND/OR systems, with constants. All three roots match the greatest fixed point with and without keeping answers (750,000 checks). A deliberately broken false-assumption invalidation fails on A=B or B, B=A and false, C=B or A. Distiller: 12 alternating AOT compile pairs on the reserved bench vs e7872c53b, each output checked against the golden. Paired median cycles -0.111% (7/12 lower), instructions -0.041% (11/12 lower). Raw: /Users/j5n/Workspace/fz-probes/naf10-1294-distiller/raw/results.tsv. Prior hosted gate and full local matrix have only the three 01972 timeouts. #1296 separately passes those and all 5,305 active matrix cases. #1294 carries held #1268 and can supersede it.",
+  "id": "fz-naf.10.9",
+  "labels": [],
+  "parent": "fz-naf.10",
+  "comments": [
+    {
+      "text": "Isolated 01860 at historical commit 71de72135 with a common fixed hash state, bound 64, and the same source. Original proof without .61, provisional alone and provisional plus .61 produced the identical cluster-invariant diagnostic. .61 alone timed out at the 150s external cutoff. Tracked independently as fz-9zq.63. On the branching ten-question control, #1268 actually performed 1,023 derivations / 1,535 asks; the candidate performs 10 / 20. With 140 questions it performs 140 / 280. These are kernel work counts.",
+      "timestamp": "2026-12-01T22:11:29Z"
+    },
+    {
+      "text": "Draft PR #1294 at 457e974d9, against develop e7872c53b. The archived 01972 replay with this proof table and widening disabled had a completed root with 58,798 distinct slots, 60,483 derivations and 1,151,125 requests before the 60-second cutoff. With .61 enabled its stdout matched the golden. Reproduction patch attached. See fz-9zq.63 for the independent 01860 invariant.",
+      "timestamp": "2026-12-01T22:13:45Z"
+    }
+  ],
+  "priority": 1,
+  "status": "closed",
+  "title": "Reuse recursive proof answers while their assumptions hold",
+  "type": "bug",
+  "updated_at": "2026-12-02T01:30:49Z"
+}

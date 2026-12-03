@@ -4,14 +4,16 @@
     "fz-sc8.351.2"
   ],
   "blocks": [],
+  "closed_at": "2026-12-02T02:55:46Z",
+  "close_reason": "Done by #1269 (merged c18d0dbf8): widen_literals drops literal-naming subtractions; forget_list_heads forgets heads in values only; widening_test.rs asserts input is inside output across negative sigs and arrow arguments; red first (four failures on e7872c53b). No children. The blocker fz-sc8.351.2 was sequencing only and stays open.",
   "created": "2026-11-30T20:00:35Z",
   "description": "Two latent hazards found by Binary Handling's builder while landing fz-sc8.351.1 (#1209); neither is shown reachable yet.\n1. widen_literals maps children through NEGATIVE sigs too: the polarity flaw fz-sc8.351.1 fixed in forget_list_heads (new Descr::map_positive_children). Widening a subtrahend can drop admitted values.\n2. forget_list_heads widens arrow ARGUMENTS. Arrows are contravariant there, so widening a domain shrinks the arrow type and the result may no longer contain the input. Reasoned, not tested.\nDone when: a public clash_fold / widening witness asserts input is a subtype of output across negative sigs and arrow arguments; red first if either is reachable, otherwise the witness is the pin and the ticket closes with the proof. Searched bw list --all for widen_literals, widening, contravariance, forget_list_heads: no duplicate. Owner: Binary Handling, after fz-sc8.351.2 (#1209) lands.",
   "id": "fz-sc8.381",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Widening keeps its input inside its output: negative sigs and arrow arguments",
   "type": "task",
-  "updated_at": "2026-11-30T20:00:36Z"
+  "updated_at": "2026-12-02T02:55:46Z"
 }

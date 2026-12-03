@@ -9,6 +9,14 @@
     "fz-9x7.44.15",
     "fz-9x7.44.17",
     "fz-9x7.44.18",
+    "fz-9x7.44.30",
+    "fz-9x7.44.31",
+    "fz-9x7.44.32",
+    "fz-9x7.44.33",
+    "fz-9x7.44.34",
+    "fz-9x7.44.35",
+    "fz-9x7.44.37",
+    "fz-9x7.44.38",
     "fz-9x7.44.8"
   ],
   "blocks": [
@@ -16,13 +24,19 @@
     "fz-9x7.43"
   ],
   "created": "2026-11-20T19:54:50Z",
-  "description": "User approved page \"Scalars without addresses\" (https://claude.ai/artifact/6jYdi5cw1d27CZC85xkJih, From: Callables) on 2026-11-20, relayed by Callables. Owner: Callables. S3: the page's removal ledger in one change: ScalarBox, box_*_for_any, the collector's scalar-root copy, the read-through store, I4 (#811), is_boxed_scalar, both deep-copy arms, docs. The 17 scalar_box_allocs fixtures switch to allocation counts. Closes fz-9x7.41.6.",
+  "description": "User approved page \"Scalars without addresses\" (https://claude.ai/artifact/6jYdi5cw1d27CZC85xkJih, From: Callables) on 2026-11-20, relayed by Callables. Owner: Callables. S3: the page's removal ledger in one change: ScalarBox, box_*_for_any, the collector's scalar-root copy, the read-through store, I4 (#811), is_boxed_scalar, both deep-copy arms, docs. The 17 scalar_box_allocs fixtures switch to allocation counts. Closes fz-9x7.41.6.\n\nRescoped 2026-12-01 (From: Callables; page https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95; the user's pre-approval of the .44 series through .44.9 is relayed by Callables, unverified): fz-9x7.44.13 and .44.14 fold into this ticket. They have no producers left, only consumer arms: this change deletes the number arms of fz_value_eq_raw_const, fz_value_cmp_raw_const and fz_halt_implicit_ref. fz-9x7.44.10 folds into fz-9x7.44.33 (U4) and .44.15 into .44.11 and .44.12. New blockers: fz-9x7.44.30 (U1), .31 (U2), .32 (U3, stub with its own page), .33 (U4), .34 (U5). This change also deletes the unused externs fz_shallow_valid_ast (kernel.fz:1026) and fz_unquote_raise (kernel.fz:1028), 0 callers, and their runtime symbols if nothing else uses them.\n\nCORRECTION 2026-12-01 (Callables; verified by the Coordinator with grep): the earlier note that this ticket deletes the externs fz_shallow_valid_ast and fz_unquote_raise is WRONG. src/compiler2/jobs/body.rs:1381-1382 references both by name for every checked unquote. They stay; they are converted to stored_value by fz-9x7.44.37. This ticket must not delete them.\n\n2026-12-02: c8 (Map.put of one of 4 keys) +20 instr/step (773.52 -\u003e 793.54, +2.6%) first appears at this commit (MDF bisect, c8bisect2); located mechanism: ValueKind::has_no_ref() guard in tag() (any_value.rs) on every ref's kind field, in write_flat_map/find_or_place/map_put_slot/share. Details and numbers in fz-sc8.263's description. Goes to the user per the rise rule; fz-sc8.263 owns the put path.",
   "id": "fz-9x7.44.9",
   "labels": [],
   "parent": "fz-9x7.44",
+  "comments": [
+    {
+      "text": "Callables, on the c8 +20 instr/step rise (read of 2eec031e0, not yet measured): the test sits in AnyValueRefPacking::tag (runtime/src/any_value.rs:335-341), which AnyValueRef::tag() (:397) calls on every READ of an existing ref's kind, so every map entry visit pays it. The invariant it guards is established at CONSTRUCTION, not at read: pack/from_heap_object/atom/pid can only build non-number kinds; from_raw_word (:356) checks; compiled code cannot hand a number word as a ref (static case = number_has_no_ref compiler panic, dynamic case = fz_refuse_number_ref, declarations = number_safe_wire refusal); the interpreter's as_ref_word errs. Candidate fix: from_raw_word keeps the full check (construction); the reader does the kind decode only and keeps has_no_ref as a debug_assert, so tests and debug builds stay loud and release pays nothing per read. Open point to prove before building: refs that arrive as repr(transparent) extern arguments are never passed through from_raw_word, so in release the three producers above become the only guard; a probe must show each still fires (fixtures 02139, 02320 and the fz_refuse_number_ref fixture). Acceptance would be c8 back to 773.52 with no other pin moved. Needs a ticket and a bench slot; not started.",
+      "timestamp": "2026-12-02T02:23:35Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "No value is the address of a number",
   "type": "task",
-  "updated_at": "2026-11-25T22:37:29Z"
+  "updated_at": "2026-12-02T02:23:35Z"
 }

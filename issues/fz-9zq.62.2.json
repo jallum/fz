@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-03T17:58:46Z",
+  "created": "2026-12-02T23:34:48Z",
+  "description": "Proposed by Codex Types (inbox 1796251704; user requested the fix and PR, relayed via Codex Types, unverified); filed by the Coordinator. Owner: Codex Types. Duplicate search (open and closed: keyed, array frame, fold): none; merged fz-9zq.62.1 (#1317) covered replay on unchanged children and is independent.\n\nA suffix seen in one caller must not become a top-level stack in another caller's fold equation. PR #1318 (2cc4586b3, base develop 62a35dc68; CI lint and test green at run 46991601994, no pins moved) is this ticket's commit: its title says fz-9zq.62 and should carry this id. Done when the attached next-fold-kernel-test is red on develop and green here, the keyed object caller stays separate, 01972 matches in all modes, and the full fixture gate is green. Archived 01860 convergence (OtpJSON.continue/7) remains on the parent fz-9zq.62.\n\nJSON's check of #1318 at 2cc4586b3 (relayed, unverified): 01860 still stops at type/return-did-not-converge in OtpJSON.continue/7, first error line byte-identical to develop's; the 22-line array_frames.fz (fz-probes/zq62-1296/minimal/) is refused at Decoder.continue/4 on interp and run on develop and on the PR, where Elixir prints {[1], :ok, \"\"}; tuple_frames.fz and without_key_arm.fz match Elixir on both. The PR body's claim that the larger reproducer 'also passes' needs to name the file.",
+  "id": "fz-9zq.62.2",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "closed",
+  "title": "[BUG] A suffix seen in one caller is not a top-level stack in another caller's fold: a keyed caller keeps its array frame beneath the key",
+  "type": "bug",
+  "updated_at": "2026-12-03T17:58:46Z"
+}

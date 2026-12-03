@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9zq.62"
+  ],
+  "created": "2026-12-03T20:51:30Z",
+  "description": "From: JSON (reduction of fixture 01860 / array_frames.fz, at the user's request, 2026-12-03).\n\nFault: this program compiles in Elixir and prints {[1], :ok}. On develop e98335018, fz run, interp and build all stop with \"compiler2 root 0 exceeded 15000 ms drive limit after 83 jobs with 1 pending\".\n\n    defmodule D do\n      def continue(acc, [], value), do: {value, acc}\n      def continue(acc, [:array, old | stack], value), do: continue(old, stack, [value | acc])\n      def continue(acc, [key | stack], value), do: continue([{key, value} | acc], stack, 1)\n    end\n\n    IO.inspect(D.continue([], [:array, :ok], 1))\n\nMeasured: --log-telemetry shows continue/3's return type published 11 times, each larger: the return_type/defined event is 431, 698, 1177, 1335, 7262, 10884, 28489, 41432, 445109, 1024093, then 62303728 bytes. It never repeats and never folds; the limit stops it at about 16 s. The log for this 5-line program is 123 MB.\n\nSame failure on the build of 62a35dc68 + #1318, so the fz-9zq.39.x merges did not cause it.\n\nEach of these single changes makes it print Elixir's answer in 1-4 s (files in the probe directory):\n- the saved value under the marker is not a second atom: [:array, 0], [:array, \"x\"], [:array, :array] or [:array, []] in place of [:array, :ok] (e1-e4). [:array, :x] still fails (e5).\n- the marker is an integer: 0 in place of :array (d3).\n- the third clause stores only the key or only the value: [key | acc] or [value | acc] (c1, c3), or drops acc: {key, value} (d1).\n- the second clause does not both restore old and wrap the value with acc: continue(old, stack, value), continue(acc, stack, [value | acc]), continue(old, stack, [value]), continue(old, stack, {value, acc}) (c4, c5, c6, d4).\n- the initial stack is [] (d2), or the third clause is removed (b5).\nStill failing: passing value through in the third clause (c2), a 3-tuple {key, value, acc} (c7).\n\nRelated, not the same symptom: the 22-line array_frames.fz on fz-9zq.62 stops at type/return-did-not-converge after 16 rounds. A 7-line variant between the two (a3.fz) ran one job for 222 s before the 15 s limit reported, so the limit is not checked inside the growing step.\n\nDone when: the program above prints {[1], :ok} on interp, run and build, as a fixture, and array_frames.fz and 01860 are re-measured against the fix.\n\nEvidence: /Users/j5n/Workspace/fz-otp-json/probes/zq62-min/ (continue_grows.fz is the program above; a*, b*, c*, d*, e* are the variants).\n\nProposed owner: Codex Types (owns fz-9zq.62).",
+  "id": "fz-9zq.64",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A function that pops a marked frame and pairs key with value compiles to Elixir's answer instead of growing its return type without end",
+  "type": "bug",
+  "updated_at": "2026-12-03T20:51:32Z"
+}

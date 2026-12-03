@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-03T12:33:41Z",
+  "created": "2026-12-03T00:33:20Z",
+  "description": "From fz-engine (paper_E.md section 11), found answering why rule E restarts 12 groups on unchanged text (fz-sc8.387 round D: +110 kept jobs over 274 resubmitted sources). SourceMap::add_code (src/source/source_map.rs:77-85) mints a new SourceVersion per submission, equal bytes included. Every Span and CallSiteId in a lowered body carries it, so each ExecutableFacts compares unequal and its revision rises, and downstream re-runs. Measured on 01291: all 9 functions republish each step; the only difference is the version (apart from HashMap print order). The engine is correct: revisions move only on content change. Fix direction: add_code returns the standing version when the name and bytes equal that name's latest code. Related, unmeasured: an edit shifts the spans of later functions in the same file, so their facts move too; a second ticket only if the edit scenarios show it. Interacts with fz-sc8.387 (rule choice pending the user) and fz-t93.54; do not land before the rule decision unless it is proven independent. Owner: fz-engine. Done when: a test fails on today's develop and passes after: an equal resubmission applies no ExecutableFacts job with changed=true. Duplicate search (SourceVersion, resubmit, same text, equal text): none. Coordinator: P2.",
+  "id": "fz-t93.58",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "Submitting a file's unchanged text again moves none of its facts",
+  "type": "bug",
+  "updated_at": "2026-12-03T12:33:41Z"
+}

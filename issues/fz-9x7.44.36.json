@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-01T14:41:53Z",
+  "description": "From: Callables (2026-12-01), filed by the Coordinator. Owner: Callables (proposed; not blocking the .44 stack). Found while building fz-9x7.44.34 (#1280).\n\nWrong answer, build only: at 828f8fc16 (the #1279 tip), a build binary answers :neither for 'def classify(x) when map_size(x) == 1' on a one-key map built at run time, while run and interp answer correctly. Repro program: fixture 02135 in #1280 (draft, stacked on #1279).\nMechanism as far as known: the size test compared the reader's raw integer answer with a constant that had no recorded type, so the comparison boxed the constant. Why that compare is wrong only in a built binary is NOT explained. #1280 types the constant, which removes the symptom; the underlying AOT fault (an Identical of a raw integer against an untyped boxed constant) may still be reachable elsewhere. Not reproduced on develop itself (Callables).\n\nDone when: the cause is explained (why only in a built binary), a test fails without the fix on an untyped constant independent of the size test, and an untyped boxed constant compared with a raw integer is either impossible by construction or refused loudly at compile time. Re-measure or close: after #1280 lands, if the fault cannot be reached without an untyped constant, record the proof and close; do not close on the symptom disappearing.\n\nSame family: guard-callable externs with any parameters in lib/ still box numbers (fz_macro_expand, fz_list_length, fz_make_resource; fz_shallow_valid_ast and fz_unquote_raise are deleted by fz-9x7.44.9); Callables folds those into .44.9's census.\n\nCorrection 2026-12-01: fz_shallow_valid_ast and fz_unquote_raise are NOT deleted by fz-9x7.44.9 (referenced at src/compiler2/jobs/body.rs:1381-1382); fz-9x7.44.37 converts them to stored_value. Owner Callables confirmed: takes this ticket after the stack.",
+  "id": "fz-9x7.44.36",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A built binary answers :neither for a map_size guard on a one-key map",
+  "type": "bug",
+  "updated_at": "2026-12-01T14:47:33Z"
+}

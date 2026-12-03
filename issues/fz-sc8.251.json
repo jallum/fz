@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-18T05:17:21Z",
-  "description": "User ruling 2026-11-18 (relayed by Make Distiller Fast, verbatim: \"delegate the map building, slicing, struct field work to the Optimize agent\"). Builder: Optimize. Source: MDF distiller profile at develop 2eff1dec2 (bench, sample 1 ms for 2 s from 0.4 s in, 1,498 samples of a 2.84 s run, inclusive shares, one run; raw: bench distill-hunt/prof.j.base.txt).\n\nfz_struct_get_field_ref = 3.4% (51), from JSON object_key / object_value / array_item: a struct field read through a call that re-validates the word. With a known slot it is a load at the field's offset. A recipe row (fz_struct_get_field_ref(word, slot)) in the recipe table (fz-sc8.213, #727), same shape as fz_struct_schema_id_ref.\n\nNot in scope: the wider recipe-row follow-up (float arithmetic, integer division, remaining word readers), which awaits the user.",
+  "description": "User ruling 2026-11-18 (relayed by Make Distiller Fast, verbatim: \"delegate the map building, slicing, struct field work to the Optimize agent\"). Builder: Optimize. Source: MDF distiller profile at develop 2eff1dec2 (bench, sample 1 ms for 2 s from 0.4 s in, 1,498 samples of a 2.84 s run, inclusive shares, one run; raw: bench distill-hunt/prof.j.base.txt).\n\nfz_struct_get_field_ref = 3.4% (51), from JSON object_key / object_value / array_item: a struct field read through a call that re-validates the word. With a known slot it is a load at the field's offset. A recipe row (fz_struct_get_field_ref(word, slot)) in the recipe table (fz-sc8.213, #727), same shape as fz_struct_schema_id_ref.\n\nNot in scope: the wider recipe-row follow-up (float arithmetic, integer division, remaining word readers), which awaits the user.\n\n2026-12-02 (Coordinator, from Binary Handling's fz-sc8.387 disassembly and Callables' reading; develop 46461b46a): witness. In the 253-node evaluator (fz-probes/s387/asm/13b.base.dis, 145 occurrences, e.g. 0x1938-0x1948 and 0x198c-0x19a0) a struct field read loads the slot word, re-reads the header for the key count (ldr; ubfx #6,#13; cmp #0x1fff), loads the field's kind byte from behind the slots, joins word and kind (orr ..., lsl #56) and masks the tag off again at the next instruction. For a field whose type proves it a struct the kind-byte load, the join and the mask do nothing. Candidate done-when addition: a field whose type proves its kind is read as one load, with no kind-byte load, no header re-read for the count, and no join. Bench: the evaluator is 3,987 cycles per walk against BEAM 1,512 and hand arm64 848 (fz-probes/s387/bench/results.txt). Optimize owns; the one-header-load-per-tuple fold is the same family. Input to GC's raw-field study (fz-9x7.11.9).",
   "id": "fz-sc8.251",
   "labels": [],
   "parent": "fz-sc8",
@@ -21,5 +21,5 @@
   "status": "open",
   "title": "A struct field read at a known slot is one load",
   "type": "task",
-  "updated_at": "2026-11-18T19:16:19Z"
+  "updated_at": "2026-12-02T15:25:12Z"
 }

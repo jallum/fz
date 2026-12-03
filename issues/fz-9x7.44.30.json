@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [
+    "fz-9x7.44.9"
+  ],
+  "closed_at": "2026-12-02T02:00:50Z",
+  "close_reason": "Merged as 314c3e45a (#1274)",
+  "created": "2026-12-01T12:51:41Z",
+  "description": "From: Callables (2026-12-01). Scope page: https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95 (decision 5/6, 'Scalar Box Removal Scope', develop 3c08b5db8). The user pre-approved the fz-9x7.44 series through .44.9 on 2026-12-01 (relayed by Callables, unverified). Owner: Callables. Blocks fz-9x7.44.9. Stack order on #1270: .44.11, .44.12, U1, U2, U4, U5, U3, then .44.9. Each ticket comes back as its own page before it is built, as usual.\n\nWhere: an ExternTy::Opaque(REF) result is boxed by box_opaque_word (native_codegen/prim.rs:1166-1190, called at :1278 and :2399). A REF parameter goes through fz_stored_ref, then fz_unbox_opaque (prim.rs:1128).\nReached by: fz_make_ref() :: ref (kernel.fz:886), fz_process_monitor :: ref (process.fz:40), fz_process_demonitor(ref) and fz_process_flush_down(ref) (process.fz:88-89). The interpreter already passes it unboxed (extern_call.rs:33-38).\nDone when: a REF result and a REF parameter cross as the word and the REF kind on native, with zero scalar boxes on make_ref and monitor/demonitor on all three paths.\nRemoves: box_opaque_word, fz_box_opaque_for_any's native caller, and the fz_unbox_opaque round trip.",
+  "id": "fz-9x7.44.30",
+  "labels": [],
+  "parent": "fz-9x7.44",
+  "priority": 1,
+  "status": "closed",
+  "title": "A reference crosses the extern boundary as its word and kind",
+  "type": "task",
+  "updated_at": "2026-12-02T02:00:50Z"
+}

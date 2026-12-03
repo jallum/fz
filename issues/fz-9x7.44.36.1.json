@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-03T12:33:42Z",
+  "created": "2026-12-03T01:07:58Z",
+  "description": "From Callables (2026-12-02), found by Make Distiller Fast's pc19 table: 2eec031e0 (fz-9x7.44.36) raised the distiller's run instructions +1.03% (+243M of 23.7G; cycles unknown). Cause measured by a per-function diff of the distiller built before/after (same source, byte-identical runtime archive): 53 of 5,682 functions changed, net +1,078 static instructions; call sites to fz_value_eq_ref went 0 -\u003e 88, all one shape: the matcher's map-key-present test (IsMapMiss, a raw atom) compared with the constant false. 2eec031e0 made raw_scalar_vs_dynamic decline when the other side is also raw, intending a word-and-kind compare, but that arm needs a Stored operand and a Known constant is not one, so a raw-vs-raw pair fell through to the generic helper call. Before: bl fz_map_read; cbz x1, miss. After: spill, csel, bl fz_value_eq_ref, test, reload. Every %{\"k\" =\u003e v} pattern pays it once per key per match. Not a boxing or compile-work change: allocations identical (59,911,502 allocs, 2,333,248,229 bytes, 1,329,666 reuses), output identical on a 101,384-record stream, compile jobs 14,764 and spans 18,591 in both. Dynamic call count not measured (inference). Fix: in lower_eq_binop (src/compiler2/native_codegen/prim.rs) a pair of two raw scalars is decided statically from the kinds: same kind = one word compare; different kinds with no numeric coercion = constant false. 2eec031e0's correctness behaviour stays (its tests and fixture 02321). Owner: Callables; branch fz-9x7.44.36-raw-pair in ../fz-sc8-317 from develop 62a35dc68. Done when: fz_value_eq_ref call sites in the built distiller are back to 0, the function diff against the pre-regression binary is near zero, a test fails on today's develop, and an instruction re-measure on the bench (slot request, predictions first) shows run instructions back within noise of the pre-2eec031e0 distiller; no cycle claim without a slot. Fixture numbers: check .agent/docs/fixtures.md. Coordinator: P2.",
+  "id": "fz-9x7.44.36.1",
+  "labels": [],
+  "parent": "fz-9x7.44.36",
+  "priority": 2,
+  "status": "closed",
+  "title": "A compare of two raw scalars is decided from their kinds, not by a runtime helper call",
+  "type": "bug",
+  "updated_at": "2026-12-03T12:33:42Z"
+}

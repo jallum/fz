@@ -5,14 +5,16 @@
     "fz-sc8.327",
     "fz-sc8.328"
   ],
+  "closed_at": "2026-12-02T01:38:42Z",
+  "close_reason": "Merged as 60e5ea950 (#1115): malloc-count guard a_fresh_spawn_park_wake_allocates_nothing_of_its_own pins 37 shared-growth allocations; bench cycles -44%/-46%/-12%; no pin or ceiling moves",
   "created": "2026-11-28T20:19:06Z",
   "description": "From: Callables (2026-11-28), from its review of fz-sc8.192.21. Spawn frugality goal: every malloc on a fresh spawn must be necessary.\n\n## Why\nfz-sc8.279 made an exited process's shell reusable, so a reused shell does no malloc. A NEW shell (none on the free list) still does 4:\n- Box\u003cProcess\u003e, 1256 B\n- VecDeque\u003cGift\u003e, 800 B\n- VecDeque\u003cWaiting\u003e, 256 B\n- HandlerStack, 512 B\nNo board ticket covers the first-spawn path (checked fz-sc8.279/.280/.281).\n\n## What\nPaper first: a new shell is one allocation (Process with its buffers inline or in one block), or zero (carved from a shell arena that grows by chunks). Measure both on a spawn-heavy fixture against BEAM's spawn.\n\n## Done when\n- A new shell does at most one malloc (or none, from an arena), pinned by a malloc-count test.\n- Spawn instructions measured on ssh bench, base vs change, no rise.\n- No pin rises.",
   "id": "fz-sc8.310",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A new process shell allocates once",
   "type": "task",
-  "updated_at": "2026-11-29T00:47:39Z"
+  "updated_at": "2026-12-02T01:38:42Z"
 }

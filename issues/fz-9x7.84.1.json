@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T03:18:29Z",
+  "close_reason": "Done by #1308 (merged a190a0dd7): a list written without a tail reuses the cell its head was matched from; fixture 02322. The user merged the PR, whose body led with the retention-telemetry pin rise. No children.",
+  "created": "2026-12-02T02:20:06Z",
+  "description": "Split from fz-9x7.84 by the Coordinator (Callables' probe, 2026-12-02, develop 2eec031e0). Owner: Callables. Duplicate search: none own it (fz-9x7.45.13, fz-9x7.44.23, fz-9x7.69, fz-sc8.312 do not).\n\nEvidence: in construct_entry_captures (src/compiler2/jobs/body.rs:3905-3910) a cons is a reuse candidate only with an explicit tail (tail: Some(_)). def f([h | _]), do: [h] allocates 1 cell; [h | []] reuses (0 cells). Public/private and literal/runtime caller make no difference. A throwaway change (accept a missing tail and treat it as empty in native_codegen/prim.rs:605-608) made [h] and g([h], 1) reuse on run, build and interp with the same proof as today (nothing retains or later uses the source; run-time unshared-and-young test).\n\nDone when: [h] and g([h], t) reuse the matched cell wherever [h | []] does, on interp, run and build; a fixture pins the reuse counters; proof unchanged; no pin rises; cycles lead the verdict.\n\n2026-12-02: Started by Callables: one builder in Callables' worktree on branch fz-9x7.84.1 off develop 590939ea8, fixture 02322.\n\n2026-12-02: Draft PR #1308 (commit 9aea22abd on develop c18d0dbf8), CI running. Local: fmt and clippy clean, workspace 10014 passed, 0 failed, 9 ignored. [h] and g([h], t) reuse the matched cell on interp, run and build (1 cell to 0); the proof is unchanged; no lib/ change; fixture 02322. Pins lowered: 01460 Enum.sort list cells 22 -\u003e 11 (352 -\u003e 176 B); 01538 list cells 15 -\u003e 12 (240 -\u003e 192 B). One pin ROSE and needs the user's yes: the Enum.sort retention-telemetry pin in tests/fixture_matrix.rs (construction_count 4 -\u003e 5; runtime attempted/reused 48 -\u003e 59). Mechanism: it counts reuses, and the 11 extra reuses are the 11 cells the allocation pin fell by. The builder changed it in the commit against Callables' brief; the PR body leads with that. Awaiting the user on the pin rise.\n\n2026-12-02: Callables relays the user's ruling on the retention-telemetry pin rise, verbatim: \"Reuse rise isn't a bad thing. Ya?\" (relayed, unverified). Callables reads it as covering counters where more is better and a matching allocation fall is shown, not misses, bytes, cycles or ceilings. #1308 merged as a190a0dd7.",
+  "id": "fz-9x7.84.1",
+  "labels": [],
+  "parent": "fz-9x7.84",
+  "priority": 2,
+  "status": "closed",
+  "title": "A cons written without a tail is a reuse candidate: [h] reuses the matched cell",
+  "type": "bug",
+  "updated_at": "2026-12-02T03:32:46Z"
+}

@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T01:30:51Z",
+  "close_reason": "Merged as 9806a35cc (#1298)",
+  "created": "2026-12-02T00:08:11Z",
+  "description": "Extract the opt-in positional kernel and tests from held #1276 on develop. Signal: two pops recover a saved suffix, narrowing/subtraction preserve tag-payload correlation, recursive pushes converge, and compiler entry points keep their present behavior. Draft #1298, head 2f7f9c38a, base cd7b962c6. All 624 type tests pass. Workspace and hosted gates tracked on PR.\n\nThe full local workspace gate on 2f7f9c38a finished with 9,920 passed, 3 failed and 8 ignored. The only failures were the three 01972 CPU timeouts, all independently reproduced with the matrix harness on clean cd7b962c6. Hosted lint passed.\n\nAfter #1296 merged, rebased #1298 to 388dc32fb on 2765da495. Restored both suites; the positional guard follows .61 family selection. Fresh gates passed. Local workspace 9,925 passed, 8 ignored, zero failures. Hosted lint and tests passed on 388dc32fb. Verified remote head and removed the clean worktree and build artifacts.",
+  "id": "fz-naf.10.8.1",
+  "labels": [],
+  "parent": "fz-naf.10.8",
+  "priority": 2,
+  "status": "closed",
+  "title": "Exact constructed cells preserve their suffix through kernel operations",
+  "type": "task",
+  "updated_at": "2026-12-02T01:30:51Z"
+}

@@ -6,14 +6,16 @@
   "blocks": [
     "fz-9x7.44.9"
   ],
+  "closed_at": "2026-12-01T12:52:00Z",
+  "close_reason": "Folded into fz-9x7.44.11 and .44.12: the list and tuple entries are theirs; the map reads are already pairs. Scope page https://claude.ai/artifact/5N3zcerUEW6Sb19scMod95; relayed by Callables, unverified.",
   "created": "2026-11-20T20:47:51Z",
   "description": "User re-sequenced fz-9x7.44 on 2026-11-20 (page https://claude.ai/artifact/6jYdi5cw1d27CZC85xkJih, S2b). Owner: Callables.\n\nWhat: a library extern whose declared result may be a number returns it as its stored word and its kind (the stored_value lane), on the native and interpreter paths, so the result is never boxed. The lowering keys on whether the declared result type can be a number, not on the spelling any. A result that cannot be a number keeps the one-ref lane, which is already exact.\n\nScope (re-scoped 2026-11-28 from JSON's audit, /Users/j5n/Workspace/fz-otp-json/probes/any-audit/AUDIT.md): the externs whose result may truly be a number:\n- fz_list_head_ref (hd);\n- fz_list_tail_ref (tl, an improper tail);\n- fz_tuple_elem (elem), on the interpreter path only. On run and build its recipe row (native_codegen/tuple_row.rs) already answers the field's word and kind inline; the interpreter and the cold path still call the runtime function, which answers a ref;\n- the map value reads.\nThe others leave this set because their declared types narrow to a non-number type. Those are fz-sc8.314 (map_to_list, keys, values, map_next_batch; JSON) and the Bugs and Cleanup tickets for file_read_line, tuple_put, list_to_tuple, system_argv, brand_bitstring_as_utf8, float_parse, unescape_string, macro_expand and function_name. hd, tl and elem each get a ticket that carries the element or field type; the lowering of each stays here.\n\nDone when: each extern in scope answers word plus kind on all three paths, with no box_any_value_ref after it, and a fixture per extern pins zero scalar boxes.",
   "id": "fz-9x7.44.15",
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A library extern's any results lower to a stored word and its kind",
   "type": "task",
-  "updated_at": "2026-11-29T03:54:36Z"
+  "updated_at": "2026-12-01T12:52:00Z"
 }

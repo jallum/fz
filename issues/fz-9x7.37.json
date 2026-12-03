@@ -2,6 +2,8 @@
   "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-02T02:06:22Z",
+  "close_reason": "Goal met on develop 2eec031e0 (GC measurement): .37.1-.37.4 closed (one per-site counter word, heap_alloc_stats a sum over sites); fz-9x7.76 (#1197) made memory counters opt-in: SiteTable::count_alloc emits nothing without --count memory (site_table.rs), CLI default Counting::NONE (src/compiler2/cli.rs:427). Fixture 00570 via otool: default build has no .fz_site_counts symbol and relay's receive body is 35 instructions; --count memory adds 5 instructions per site (40). Option (a) summing per region would only shrink diagnostic builds; not built.",
   "created": "2026-11-18T04:08:43Z",
   "description": "Approved by the user 2026-11-17 (relayed by JSON) from the JSON machine-code study (fz vs BEAM JIT, lldb single-step traces). Study files: /private/tmp/claude-501/-Users-j5n-Workspace-fz/ebbfffd8-2561-4da7-bcda-f9a316d00a1e/scratchpad/jsonasm/.\n\nEvidence: 15 of ~25 instructions in an inline allocation are five read-modify-writes to process stat offsets (0x160, 0x170, 0x178, 0x1b0, 0x1b8; runtime/src/heap/mod.rs:108-111: total.allocs, total.bytes, continuation.allocs, continuation.bytes, ...), on every continuation and every box. Source: place_cont_closure and the alloc path in src/compiler2/native_codegen/closure.rs.\n\nConstraints (GC, from origin/develop): the reader is fz_process_heap_alloc_stats (runtime/src/ir_runtime.rs:108); 56 fixtures pin *_allocs counts (e.g. 01592 list_cons_allocs == 0), so counts stay exact. Deriving from bump distance per block, or counting on the refill path, gives bytes but not per-object or per-kind counts, so neither keeps the counts exact. fz-9x7.16's in_use/idle figures come from the block pool (pool_footprint / Footprint), not HeapAllocStats, and are unaffected.\n\nOptions that keep counts exact: (a) the compiler sums each straight-line region's allocations by kind and size and emits one add per counter per region instead of per object; (b) the stats become test-only (needs a user ruling on what production observes).\n\nMeasurement first: how many inline allocations share a region on msg and enum. Then a page (GC offers review).",
   "id": "fz-9x7.37",
@@ -26,8 +28,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Allocation statistics leave the inline allocation path",
   "type": "task",
-  "updated_at": "2026-11-24T22:21:28Z"
+  "updated_at": "2026-12-02T02:06:22Z"
 }

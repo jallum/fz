@@ -1,0 +1,17 @@
+{
+  "assignee": "Jason Allum",
+  "blocked_by": [],
+  "blocks": [],
+  "closed_at": "2026-12-02T00:56:50Z",
+  "close_reason": "Merged as 6bd6dc08e (#1299)",
+  "created": "2026-12-02T00:36:10Z",
+  "description": "Source: Codex Engine proposal 1796171754, filed by the Coordinator (a removal of unread state, within role).\n\nAbiExecutableTransport.call_arg_positions and .entry_capture_positions are populated but no in-tree code reads either to consume an argument or capture; both positions remain in position_layouts. On develop cd7b962c6: one direct identity call copies one key; literal and returned identity closure copy zero. Distiller: 4,474 argument keys + 2,563 entry capture keys = 7,037 position clones into 1,545 nonempty lists. Scratch deletion +1/-10 preserved native text, backend, work counts and ordered product requests across six builds; 153 transport tests passed and all workspace test targets compile. Develop 2765da495 has the same two affected files and no new field references. Report: /Users/j5n/Workspace/fz-unused-abi-position-lists.html.\n\nBoth fields are public Rust API (compatibility decision: in-tree readers none). No throughput claim; bar is byte-identical output and the counts above. Re-measure at the exact base before landing.\n\nEngine reports the user said to proceed with the two-field public API change (relayed, unverified).\n\nPR #1299 (cd026f743) reproduced 7,037 avoided clones on parent 2765da495, with six paired builds matching code and telemetry. No pins changed. The local Rust workspace suite passed 9,912 tests (9 ignored). All 153 focused transport tests, the poison-dead-frames test target, temp cleanup, and the three Python tests passed. Documentation built. The audit reported the existing allowed clipboard-win advisory. [CI lint and test passed](https://github.com/jallum/fz/actions/runs/46780909671).",
+  "id": "fz-t93.52",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "closed",
+  "title": "AbiExecutableTransport drops call_arg_positions and entry_capture_positions: nothing reads them",
+  "type": "task",
+  "updated_at": "2026-12-02T01:01:07Z"
+}

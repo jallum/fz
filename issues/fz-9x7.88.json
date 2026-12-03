@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T14:18:57Z",
+  "description": "\nFrom: Bugs and Cleanup, relayed user direction (unverified): the user wants platform-specific sequences (CLIF emission, constants) pushed behind interfaces with per-architecture implementations. Example: the pointer address mask is needed on x86-64 and not on aarch64 with top-byte-ignore. Owner: Bugs and Cleanup.\n\nFirst step: a census of every target-dependent site (AnyValueRefPacking, the JIT emitter, cfg(target_arch), target-specific constants), then a plan page for the user. No code before the plan is approved. Replaces the dropped boundary-file reading of fz-9x7.82.\n\n\nCensus starting points (closed related work, from Bugs and Cleanup's board search): fz-sc8.347 (a term word becomes an address only through heap_word_addr; probably where the pointer mask already lives), fz-3ul.8 (handler template stored by heap address on every architecture), fz-gl6.4 (literal tag bits), fz-2un (JIT data references beyond 2 GB).",
+  "id": "fz-9x7.88",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "Code that differs by target architecture sits behind one interface with an implementation per architecture",
+  "type": "task",
+  "updated_at": "2026-12-03T14:19:12Z"
+}

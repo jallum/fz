@@ -6,14 +6,16 @@
   "blocks": [
     "fz-9x7.44.9"
   ],
+  "closed_at": "2026-12-02T02:00:49Z",
+  "close_reason": "Merged as c4dbcc00e (#1274)",
   "created": "2026-11-20T20:47:44Z",
   "description": "User re-sequenced fz-9x7.44 on 2026-11-20 (relayed by Callables; page https://claude.ai/artifact/6jYdi5cw1d27CZC85xkJih, S2b). Converts this family's results to stored_value on native and interpreter paths, after generated code carries a pair (fz-9x7.44.8) and runtime entries can answer one (fz-9x7.44.1). Owner: Callables. Scope: list heads (list_head_ref, list_head_int_ref, list_head_float_ref).",
   "id": "fz-9x7.44.11",
   "labels": [],
   "parent": "fz-9x7.44",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "List runtime entries answer a stored word and its kind",
   "type": "task",
-  "updated_at": "2026-11-20T20:47:45Z"
+  "updated_at": "2026-12-02T02:00:49Z"
 }
