@@ -1101,3 +1101,46 @@ fn an_escape_accumulator_closes_under_both_binary_tailed_pushes() {
     }
     panic!("the inferred accumulator must hold another legal push");
 }
+
+#[test]
+fn widening_a_keyed_object_call_cannot_give_it_an_array_parent() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let key = t.str_t();
+    let array = t.atom_lit("array");
+    let value = t.int();
+    let array_frame = t.cons_cell(array, nil);
+    let parents = t.union(nil, array_frame);
+    let first_key = t.cons_cell(key, nil);
+    let stacks = t.union(parents, first_key);
+    let prior = t.tuple(&[nil, stacks]);
+    let nested_key = t.cons_cell(key, parents);
+    let offered = t.tuple(&[value, nested_key]);
+    let observed = t.union(prior, offered);
+    let widened = t.clash_fold_join(prior, offered).unwrap_or(observed);
+    let forbidden = t.tuple(&[value, array_frame]);
+    assert!(t.is_disjoint(&observed, &forbidden));
+    assert!(t.is_disjoint(&widened, &forbidden), "{}", t.display(&widened));
+    assert!(t.is_equivalent(&widened, &observed));
+}
+
+#[test]
+fn one_callers_stack_closes_over_repeated_pushes() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let key = t.str_t();
+    let value = t.int();
+    let one = t.cons_cell(key, nil);
+    let parents = t.union(nil, one);
+    let before = t.tuple(&[value, parents]);
+    let next = t.cons_cell(key, parents);
+    let offered = t.tuple(&[value, next]);
+    let observed = t.union(before, offered);
+    let result = t.clash_fold_join(before, offered).unwrap_or(observed);
+    let stack = t.recursive(1, |t, vars| {
+        let pushed = t.cons_cell(key, vars[0]);
+        vec![t.union(nil, pushed)]
+    })[0];
+    let expected = t.tuple(&[value, stack]);
+    assert!(t.is_equivalent(&result, &expected), "{}", t.display(&result));
+}

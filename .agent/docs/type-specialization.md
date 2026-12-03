@@ -561,7 +561,11 @@ and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
 - When the walk descends into growing children of a slot, it records which
   children it visited. A sibling alternative can hold a shorter stack in the
   same tuple field. That stack keeps its type when a deeper field of the
-  growing alternative folds. Homogeneous list summaries share their slots
+  growing alternative folds. A nested equation can absorb a child as a back
+  edge when the child also belongs to the concrete alternative being rebuilt.
+  For example, an array frame seen under a key can stay there even when a
+  different caller accepts that array frame at the top of its stack.
+  Homogeneous list summaries share their slots
   across alternatives as described below.
 - When a list element folds, the walk has compared one element slot across all
   positive list alternatives. The rebuilt equation shares that slot across
