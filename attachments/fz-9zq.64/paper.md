@@ -17,4 +17,4 @@ Use JSON's e4 (empty saved value) and e5 (distinct saved atom) as a passing and 
 
 ## Completion
 
-The source becomes a fixture matching Elixir in the interpreter, JIT and executed AOT. Replay array_frames.fz and archived 01860 on the same base and candidate with the existing limits. Record outcomes separately. Use the first divergence in each program to decide whether .64 actually blocks .62.
+The source becomes a fixture matching Elixir in the interpreter, JIT and executed AOT. Use develop e98335018, the merge of #1318, as the baseline for both replays. JSON reproduced .64 on this exact commit. Compare array_frames.fz and archived 01860 there and with only the .64 change, using the existing limits. Record outcomes separately. Use the first divergence in each program to decide whether .64 actually blocks .62.
