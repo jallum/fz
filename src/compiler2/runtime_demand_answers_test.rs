@@ -34,8 +34,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::drive::DependencyKey;
+use super::identity::RootId;
 use super::world::{JobCompletion, World};
-use super::{CodeSubmission, ExecutableNeed, FactKey, Job, RootSubmission};
+use super::{
+    CodeSubmission, Compiler2, ExecutableNeed, FactKey, Job, JobRetirement, RetirementGround, RootSubmission,
+    RunFailure,
+};
 use crate::telemetry::ConfiguredTelemetry;
 use fz_engine::AppliedStep;
 
@@ -92,7 +96,7 @@ fn runtime_demand_work(source: &str, expected: i64) -> DemandWork {
         },
     );
 
-    let mut compiler = super::Compiler2::new(tel);
+    let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
         name: Some("runtime_demand_answers.fz".to_string()),
         text: source.to_string(),
@@ -199,4 +203,182 @@ fn a_self_call_sends_demand_down_from_its_own_answer() {
     // `declares_message?` three times, which is keyed at an unknown tail as well as a proper one.
     // A program run by `fz2` defines the struct for the banner.
     assert_eq!((work.runs, work.shift_wakes), (15, 0));
+}
+
+// A kept compiler that is given an edited source ends on the answers a fresh compiler gives the
+// same source.
+
+/// A compiler fed the program's arguments, with its output discarded, and the
+/// root `main` a user's code would run.
+fn compiler_for_edits() -> (Compiler2<ConfiguredTelemetry>, RootId) {
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.set_output(Box::new(fz_runtime::output::NullOutput));
+    compiler.set_program_args(fz_runtime::exec_ctx::Argv::new(vec![b"ab".to_vec(), b"cd".to_vec()]));
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    (compiler, root)
+}
+
+/// What a settled program holds for each watched function: the stored inputs
+/// answer and the runtime demand fact of every executable, in a stable order.
+/// An empty `watched` watches every function.
+fn runtime_demand_answers(compiler: &Compiler2<ConfiguredTelemetry>, root: RootId, watched: &[&str]) -> Vec<String> {
+    let program = compiler.retained_backend_program(root);
+    let world = compiler.world();
+    let mut answers: Vec<String> = program
+        .executables()
+        .iter()
+        .filter_map(|executable| {
+            let name = world.function_ref(executable.key.activation.function).display_name();
+            (watched.is_empty() || watched.contains(&name.as_ref())).then(|| {
+                format!(
+                    "{name}: inputs {:?}, fact {:?}",
+                    world.runtime_demand_inputs(&executable.key),
+                    world
+                        .runtime_demand(&executable.key)
+                        .map(|demand| &demand.input_demands)
+                )
+            })
+        })
+        .collect();
+    answers.sort();
+    answers
+}
+
+/// Submits each source in turn to one kept compiler, and to a fresh compiler
+/// given only that source. After every submission the two must agree on the
+/// program's result and, when it ran, on the runtime-demand answers of the
+/// watched functions. Returns the kept compiler's results.
+fn assert_kept_ends_on_fresh(watched: &[&str], sources: &[&str]) -> Vec<Result<i64, RunFailure>> {
+    let (mut kept, kept_root) = compiler_for_edits();
+    let mut results = Vec::new();
+    for (step, source) in sources.iter().enumerate() {
+        let submission = || CodeSubmission {
+            name: Some("program.fz".into()),
+            text: (*source).into(),
+        };
+        let (mut fresh, fresh_root) = compiler_for_edits();
+        fresh.submit_code(submission());
+        kept.submit_code(submission());
+        let fresh_result = fresh.run_root_interp(fresh_root);
+        let kept_result = kept.run_root_interp(kept_root);
+        assert_eq!(
+            kept_result, fresh_result,
+            "step {step}: the kept result is the fresh result"
+        );
+        if fresh_result.is_ok() {
+            assert_eq!(
+                runtime_demand_answers(&kept, kept_root, watched),
+                runtime_demand_answers(&fresh, fresh_root, watched),
+                "step {step}: the kept runtime demand answers are the fresh ones"
+            );
+        }
+        results.push(kept_result);
+    }
+    results
+}
+
+/// `main` runs `a` on a three-field tuple and reports which body of `b` ran
+/// first: `b` sends the tuple whole (3) or only its first field (7).
+const WHICH_B_RAN: &str = "def main() do\n  [p, q] = System.argv()\n  n = length([p, q])\n  {x, _, _} = a({p, q, p}, n)\n  send(self(), x)\n  receive do\n    {_, _, _} -> 3\n    _ -> 7\n  end\nend\n";
+const A_CALLS_B: &str = "def a(t, 0), do: t\ndef a(t, n), do: b(t, n - 1)\n";
+const B_SENDS_WHOLE_AND_CALLS_A: &str = "def b(t, n) do\n  send(self(), t)\n  a(t, n)\nend\n";
+const B_SENDS_FIELD_AND_CALLS_A: &str = "def b(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  a(t, n)\nend\n";
+const B_SENDS_WHOLE_AND_STOPS: &str = "def b(t, _n) do\n  send(self(), t)\n  t\nend\n";
+const B_SENDS_FIELD_AND_STOPS: &str = "def b(t, _n) do\n  {x, _, _} = t\n  send(self(), x)\n  t\nend\n";
+
+/// Runs the programs as one edit sequence, and expects each step's result.
+fn assert_edits_end_on_fresh(watched: &[&str], programs: &[String], expected: &[i64]) {
+    let sources: Vec<&str> = programs.iter().map(String::as_str).collect();
+    let results = assert_kept_ends_on_fresh(watched, &sources);
+    let expected: Vec<Result<i64, RunFailure>> = expected.iter().copied().map(Ok).collect();
+    assert_eq!(results, expected, "each step's results");
+}
+
+const A_BASE_AND_B: &str = "def a(t, 0), do: t\ndef a(t, n), do: b(t, n - 1)\n";
+const B_WHOLE_THEN_A: &str = "def b(t, n) do\n  send(self(), t)\n  a(t, n)\nend\n";
+
+/// `main` runs `e` and then `a` on a three-field tuple, and reports which
+/// body sent first.
+const MAIN_E_THEN_A: &str = "def main() do\n  [p, q] = System.argv()\n  n = length([p, q])\n  e({p, q, p}, n)\n  {_, _, _} = a({p, q, p}, n)\n  receive do\n    {_, _, _} -> 3\n    _ -> 7\n  end\nend\n";
+const B_THEN_E_AND_A: &str = "def b(t, n) do\n  send(self(), t)\n  e(t, n)\n  a(t, n)\nend\n";
+const E_WHOLE_THEN_F: &str = "def e(t, n) do\n  send(self(), t)\n  f(t, n)\nend\n";
+const E_FIELD_THEN_F: &str = "def e(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  f(t, n)\nend\n";
+const F_STOPS_SENDING_WHOLE: &str = "def f(t, _n) do\n  send(self(), t)\n  t\nend\n";
+const F_FIELD_THEN_A: &str = "def f(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  a(t, n)\nend\n";
+const F_WHOLE_THEN_A: &str = "def f(t, n) do\n  send(self(), t)\n  a(t, n)\nend\n";
+
+#[test]
+fn an_edit_that_joins_a_cycle_through_a_later_callee_ends_on_a_fresh_compilers_answer() {
+    let apart = format!("{MAIN_E_THEN_A}{A_BASE_AND_B}{B_WHOLE_THEN_A}{E_WHOLE_THEN_F}{F_STOPS_SENDING_WHOLE}");
+    let program = |e: &str, f: &str| format!("{MAIN_E_THEN_A}{A_BASE_AND_B}{B_THEN_E_AND_A}{e}{f}");
+    let programs = [
+        apart.clone(),
+        program(E_WHOLE_THEN_F, F_FIELD_THEN_A),
+        apart,
+        program(E_FIELD_THEN_F, F_WHOLE_THEN_A),
+    ];
+    assert_edits_end_on_fresh(&["a", "b", "e", "f"], &programs, &[3, 3, 3, 7]);
+}
+
+/// The cycle `a`, `b` is broken and closed again while the kept compiler
+/// still holds `b` as it was outside the cycle. `b`'s call mints a key for
+/// `a` that sits in a cycle entered at `b`, and then `a` withdraws that `b`:
+/// nothing claims the minted key, and its runtime demand has no input rows to
+/// compute from. That job retires, and the seed job, which can state no row
+/// for a key a cycle supplies, is never given such a key.
+#[test]
+fn a_cycle_key_nothing_claims_retires_its_runtime_demand_and_is_never_seeded() {
+    let (mut compiler, root) = compiler_for_edits();
+    let retired_cycle_demands = Rc::new(RefCell::new(0));
+    let seated_seeds = Rc::new(RefCell::new(0));
+    let counted = Rc::clone(&retired_cycle_demands);
+    compiler.telemetry().attach_raw_event2::<World, JobRetirement, _>(
+        &["fz", "compiler2", "job", "retired"],
+        move |_, _, _, _, retirement| {
+            if let Job::DeriveRuntimeDemand(executable) = &retirement.job
+                && executable.activation.seat.is_some()
+                && matches!(retirement.ground, RetirementGround::UnclaimedActivation)
+            {
+                *counted.borrow_mut() += 1;
+            }
+        },
+    );
+    let counted = Rc::clone(&seated_seeds);
+    compiler.telemetry().attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| {
+            if matches!(&completion.job, Job::SeedActivation(key) if key.seat.is_some()) {
+                *counted.borrow_mut() += 1;
+            }
+        },
+    );
+    let program = |b: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{b}");
+    let sources = [
+        program(B_SENDS_WHOLE_AND_CALLS_A),
+        program(B_SENDS_FIELD_AND_STOPS),
+        program(B_SENDS_WHOLE_AND_CALLS_A),
+        program(B_SENDS_WHOLE_AND_STOPS),
+        program(B_SENDS_FIELD_AND_CALLS_A),
+    ];
+    let results: Vec<_> = sources
+        .into_iter()
+        .map(|text| {
+            compiler.submit_code(CodeSubmission {
+                name: Some("program.fz".into()),
+                text,
+            });
+            compiler.run_root_interp(root)
+        })
+        .collect();
+    assert_eq!(results, [Ok(3), Ok(7), Ok(3), Ok(3), Ok(7)]);
+    assert!(
+        *retired_cycle_demands.borrow() >= 1,
+        "the runtime demand of a cycle key nothing claims retires"
+    );
+    assert_eq!(*seated_seeds.borrow(), 0, "no seed job runs for a key a cycle supplies");
 }

@@ -204,6 +204,8 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             ..JobEffects::default()
         });
     }
+    // Reached only for a claimed activation whose rows have not arrived: its
+    // claimer publishes them.
     let Some(joined_inputs) = world.activation_input_types(&executable.activation) else {
         return Ok(JobEffects {
             waits: settled_uses(vec![FactKey::ActivationInputs(executable.activation.clone())]),

@@ -128,14 +128,29 @@ fn retire_orphan(world: &mut World, job: &Job) -> Option<(RetirementGround, JobE
     ))
 }
 
-/// An activation analysis no caller claims: the read of its `Activation`
+/// A job on an activation no caller claims: the read of its `Activation`
 /// wakes it on a first or later claim.
+///
+/// The activation's analysis always retires. The runtime-demand job of one of
+/// its executables retires only when the activation has no input types, which
+/// is the case of no rows and a key that leaves a slot to its cycle: there is
+/// nothing to derive from until a caller claims the activation again. An
+/// unclaimed executable whose key states its inputs still runs, and returns to
+/// bottom when its last owner retracts.
 fn retire_unclaimed(world: &World, job: &Job) -> Option<(RetirementGround, JobEffects)> {
-    let Job::AnalyzeActivation(activation) = job else {
-        return None;
+    let activation = match job {
+        Job::AnalyzeActivation(activation) => activation,
+        Job::DeriveRuntimeDemand(executable) if has_no_input_types(world, &executable.activation) => {
+            &executable.activation
+        }
+        _ => return None,
     };
-    let effects = semantic::retire_unclaimed(world, activation)?;
+    let effects = semantic::retire_unclaimed(world, job, activation)?;
     Some((RetirementGround::UnclaimedActivation, effects))
+}
+
+fn has_no_input_types(world: &World, activation: &super::ActivationKey) -> bool {
+    world.activation_input_types(activation).is_none()
 }
 
 impl Job {

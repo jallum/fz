@@ -727,8 +727,9 @@ key that addresses the result: `FunctionId`, `ModuleId`, `RootId`, `TypeName`,
 parked without running, its queue cause and its park cause (see "Job start and
 repark causes" below). `[fz,compiler2,job,retired]` carries a `JobRetirement` (the
 retired job and its ground: an orphaned generated function with its owner, or
-an unclaimed activation), once for each job that concludes without running its
-body; the `reason` metadata is `orphaned_lambda` or `unclaimed_activation`. The
+an unclaimed activation, whose retired job is its `AnalyzeActivation` or the
+`DeriveRuntimeDemand` of one of its executables), once for each job that
+concludes without running its body; the `reason` metadata is `orphaned_lambda` or `unclaimed_activation`. The
 completion of a retired job reports `derivations` 0, `reads_handed` 0 and
 `retired` true. `[fz,compiler2,activation_inputs,withdrawal_refused]` carries
 the publisher job and the callee whose withdrawal the guard refused. A

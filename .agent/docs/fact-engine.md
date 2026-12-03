@@ -107,8 +107,9 @@ through the same runtime condition a demanding caller would otherwise inspect
 itself, so the map still names exactly one producer for the fact's current
 ground. That condition may also name NO producer: `Activation`/
 `ActivationInputs` map to `Job::SeedActivation` only while nothing else
-supplies the activation's inputs (`World::seed_activation_producer`), because
-a key a caller discovered is that caller's to publish and to withdraw. A fact
+supplies the activation's inputs and the key has no seat
+(`World::seed_activation_producer`), because a key a caller discovered is that
+caller's to publish and to withdraw. A fact
 whose producer publishes it only as a co-output of a broader
 job's conclusion (`ModuleIndexed`, `ProtocolDispatch`,
 `ProtocolImplProviders`, `Executable`) has
@@ -487,7 +488,10 @@ from the key's own arrow, which is the truth only there.
 
 `World::seed_activation_producer` (`drive.rs`) is where the map states this:
 `SeedActivation` answers a demand for `Activation(k)`/`ActivationInputs(k)`
-only while `ActivationInputs(k)` has no publisher. Once something else
+only while `ActivationInputs(k)` has no publisher and `k` has no seat. A seated
+key is a caller's discovery by construction (only a call between members of a
+cycle seats a key), and its arrow leaves the slots its cycle supplies
+unstated, so the seed is never offered it. Once something else
 supplies them, seeding could only overwrite another publisher's evidence with
 a reconstruction -- and, because the reconstruction is unconditional, undo
 that publisher's own withdrawal of the key, so no retraction of a
@@ -808,8 +812,13 @@ an earlier run left, which may be met by the time anything looks.
 
 **Retirement.** A job whose ground is gone concludes without running its body
 (`jobs::run`, `retire_ungrounded`). There are two grounds: a job on an orphaned
-generated lambda, and an `AnalyzeActivation` whose `Activation` fact no caller
-claims. The completion goes through `World::complete_job` like any other, with
+generated lambda, and an activation no caller claims (its `Activation` fact is
+absent). The unclaimed activation's `AnalyzeActivation` always retires; the
+`DeriveRuntimeDemand` job of one of its executables retires when the
+activation has no input types (no rows, and a key that leaves a slot to its
+cycle), because there is nothing to derive from until a caller claims it
+again. An unclaimed executable whose key states its inputs still runs. The
+completion goes through `World::complete_job` like any other, with
 `JobEffects::retired` set: the job's standing claims and reads are re-listed, a
 claim on a callee it no longer feeds leaves
 (`JobEffects::withdrawn_activations`), and the callee, unclaimed in turn, is

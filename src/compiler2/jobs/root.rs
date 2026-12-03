@@ -122,9 +122,11 @@ pub(super) fn seed_root(
 /// The input row is RECONSTRUCTED from the key's own arrow, which is the truth
 /// only for such a key: nothing else ever described it. That is why
 /// `World::seed_activation_producer` routes a demand here only while
-/// `ActivationInputs` has no publisher — for an activation some caller
-/// discovered, this reconstruction would fabricate that caller's evidence and
-/// undo the caller's own withdrawal of the key (fz-kdt.69.1).
+/// `ActivationInputs` has no publisher and the key has no seat — for an
+/// activation some caller discovered, this reconstruction would fabricate that
+/// caller's evidence and undo the caller's own withdrawal of the key
+/// (fz-kdt.69.1). A key with no seat states every one of its inputs; a seated
+/// key leaves the slots its cycle supplies unstated.
 ///
 /// This concludes (no waits), so `Activation` and `ActivationInputs` settle and
 /// any consumer walking the runtime-demand frontier reaches the executable as an
@@ -153,7 +155,7 @@ pub(super) fn seed_activation(
             activation.clone(),
             activation
                 .type_inputs(world.types())
-                .expect("a root activation has no caller, so no cycle supplies a slot of its key")
+                .expect("the seed is only offered a key with no seat, and such a key states every input")
                 .to_vec()
                 .into(),
         )],

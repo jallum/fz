@@ -417,7 +417,9 @@ different activation than the publisher's previous resolved edge, so the old
 key loses the publisher's row (`superseded_activations`); an activation
 nothing calls any more (`Activation` unclaimed) is retired
 (`semantic::retire_unclaimed`, [`fact-engine`](fact-engine.md)): its job
-concludes without running the analysis and withdraws every row it published,
+concludes without running the analysis and withdraws every row it published
+(the runtime-demand job of its executables retires too when the activation has
+no input types),
 which cascades down the callees it fed, each retired in turn; and a rebased conclusion, from any publisher (`AnalyzeActivation`,
 `SeedRoot`, `SeedActivation`), replaces its rows rather than joining them, as
 every other publisher's does
@@ -794,9 +796,9 @@ the basis for the remaining type-system tickets.
   activations the runtime-demand frontier minted from a callable surface which
   no analysis walked and no caller claimed. It reconstructs the input row from
   the key's own arrow, so `World::demand_fact_producer` routes a demand to it
-  only while `ActivationInputs(a)` has no publisher
-  (`World::seed_activation_producer`). A key a caller discovered is the
-  caller's to publish and to withdraw.
+  only while `ActivationInputs(a)` has no publisher and the key has no seat
+  (`World::seed_activation_producer`). A key a caller discovered, and any
+  seated key, is the caller's to publish and to withdraw.
 - `AnalyzeActivation(a)` owns `ActivationAnalyzed(a)`, `ReturnType(a)`,
   `CallSiteTargets(...)`, `CallSiteSummary(...)`, and any callee demand facts it
   publishes; it publishes an edge for every callsite it reaches, so an omitted
