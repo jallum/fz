@@ -344,7 +344,7 @@ pub(super) fn stored_word(stored: Stored) -> u64 {
         INT | FLOAT => stored.word,
         ATOM => stored.word & ATOM_WORD_MASK,
         NULL => 0,
-        _ if stored.value_kind().is_heap() => stored.word & AnyValueRefPacking::current().payload_mask(),
+        _ if stored.value_kind().is_heap() => AnyValueRefPacking::current().payload(stored.word),
         _ => stored.word,
     }
 }
