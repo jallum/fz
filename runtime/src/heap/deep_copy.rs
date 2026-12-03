@@ -21,7 +21,7 @@ use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListLink, ListTail, STRUCT_HEADER_SHARED_MASK, Stored,
     ValueKind, bitstring_bit_len, bitstring_header_word, closure_is_continuation, closure_may_hold_heap,
-    object_size_of_kind, struct_schema_id,
+    heap_word_addr, object_size_of_kind, struct_schema_id,
 };
 use crate::bits::{BINREF_BYTES, BinView, SharedBinHandle, alloc_binref, alloc_view, shared_bin_freeze};
 use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
@@ -114,7 +114,7 @@ impl CopyMeasure<'_> {
             return;
         }
         const PACKING: AnyValueRefPacking = AnyValueRefPacking::current();
-        let addr = (word & PACKING.address_mask()) as *mut u8;
+        let addr = heap_word_addr(word);
         if addr.is_null() || PACKING.is_literal(word) {
             return;
         }
@@ -217,7 +217,7 @@ fn copy_word(word: u64, kind: ValueKind, src_heap: &HeapView, dst_heap: &mut Hea
         return word;
     }
     const PACKING: AnyValueRefPacking = AnyValueRefPacking::current();
-    let addr = (word & PACKING.address_mask()) as *mut u8;
+    let addr = heap_word_addr(word);
     if addr.is_null() {
         assert_eq!(kind, ValueKind::LIST, "an open field is not a value to copy");
         return word;

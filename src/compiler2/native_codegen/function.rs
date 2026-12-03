@@ -214,6 +214,8 @@ pub(crate) fn compile_fn<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
     if loops {
         b.seal_block(entry_cl);
     }
+    #[cfg(test)]
+    super::access_pointer_audit::assert_only_dereferenced(b.func);
     b.finalize(jmod.target_config());
     Ok(())
 }

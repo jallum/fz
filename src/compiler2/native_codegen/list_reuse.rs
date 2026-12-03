@@ -47,8 +47,8 @@
 
 use super::clif::kind_is_one_of;
 use super::list_cell::{
-    Head, HeadKind, assert_tail_is_list, cell_address, decode, link_is_shared, link_word, links_agree_but_for_sharing,
-    load_head, load_link, place_cell, store_cell,
+    Head, HeadKind, assert_tail_is_list, decode, link_is_shared, link_word, links_agree_but_for_sharing, load_head,
+    load_link, place_cell, store_cell,
 };
 use super::recipe::constant_of;
 use super::*;
@@ -108,7 +108,7 @@ pub(super) fn emit_list_reuse<M: cranelift_module::Module>(
     let counters = body.reuse_site(ReuseKind::List);
 
     let replacement = head.decode(body);
-    let source_address = cell_address(body.b, source);
+    let source_address = address_value(body.b, source);
     let link = link_word(body, &replacement, tail);
     let cell = SourceCell {
         source,

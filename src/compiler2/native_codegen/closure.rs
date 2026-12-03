@@ -159,7 +159,7 @@ pub(crate) fn release_resumed_frame<M: cranelift_module::Module>(
     shape: &FrameShape,
 ) {
     let flags = MemFlagsData::trusted();
-    let address = address_field(body.b, frame);
+    let address = address_value(body.b, frame);
     if POISON_DEAD_FRAMES {
         poison_dead_frame(body, address, shape);
         return;

@@ -22,7 +22,7 @@ impl<M: Module> CodegenFn<'_, '_, M> {
     /// Points the frame at `code`, the continuation that next runs in it. The
     /// code address is no heap reference, so the write is safe in an old frame.
     pub(super) fn frame_resume_at(&mut self, frame: ir::Value, code: ir::Value) {
-        let address = address_field(self.b, frame);
+        let address = access_pointer(self.b, frame);
         self.b
             .ins()
             .store(MemFlagsData::trusted(), code, address, CLOSURE_CODE_OFFSET);
@@ -36,7 +36,7 @@ impl<M: Module> CodegenFn<'_, '_, M> {
         slot: u32,
         lane: FrameLane,
     ) -> CodegenValue {
-        let address = address_field(self.b, frame);
+        let address = access_pointer(self.b, frame);
         self.load_slot(shape, address, slot as usize, lane_repr(lane))
     }
 
@@ -50,7 +50,7 @@ impl<M: Module> CodegenFn<'_, '_, M> {
         capture: ClosureCapture,
     ) -> ir::Value {
         let frame = self.frame_young_or_copy(frame);
-        let address = address_field(self.b, frame);
+        let address = access_pointer(self.b, frame);
         self.store_slot(shape, address, slot as usize, capture);
         frame
     }
@@ -59,7 +59,7 @@ impl<M: Module> CodegenFn<'_, '_, M> {
     /// reachable through the frame, and answers the frame to use from here on.
     pub(super) fn frame_clear(&mut self, frame: ir::Value, shape: &FrameShape, slot: u32) -> ir::Value {
         let frame = self.frame_young_or_copy(frame);
-        let address = address_field(self.b, frame);
+        let address = access_pointer(self.b, frame);
         self.store_nil_slot(shape, address, slot as usize);
         frame
     }
@@ -82,7 +82,7 @@ impl<M: Module> CodegenFn<'_, '_, M> {
 
         self.b.switch_to_block(age);
         self.b.seal_block(age);
-        let address = address_field(self.b, frame);
+        let address = address_value(self.b, frame);
         let young = self.emit_is_young(address);
         self.b.ins().brif(young, keep, &[], copy, &[]);
 

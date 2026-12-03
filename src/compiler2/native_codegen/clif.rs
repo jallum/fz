@@ -133,6 +133,8 @@ pub(crate) fn emit_fn_body_listed<M: Module>(
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, fbctx);
         body(module, &mut b);
+        #[cfg(test)]
+        super::access_pointer_audit::assert_only_dereferenced(b.func);
         b.finalize(module.target_config());
     }
     if let Some(listing) = listing {
@@ -192,12 +194,24 @@ pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir
     Host::kind_field(b, ref_word)
 }
 
-/// The address field of a ref word: the object it names, or the payload of an
-/// atom or pid. Kind and literal bit are dropped. The single reading of a
-/// word's address.
-pub(crate) fn address_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    b.ins()
-        .band_imm_u(ref_word, AnyValueRefPacking::current().address_mask() as i64)
+/// The pointer to read or write through for a ref word: the base of a `load`
+/// or `store`, possibly plus an offset within the object, constant or
+/// computed. It is never compared, hashed, stored or passed on; a use of that
+/// kind takes [`address_value`]. The target emits it.
+pub(crate) fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+    let pointer = Host::access_pointer(b, ref_word);
+    #[cfg(test)]
+    super::access_pointer_audit::mark(b, pointer);
+    pointer
+}
+
+/// The address a ref word names, as a number: the object's address, or the
+/// payload of an atom or pid. Kind and literal bit are dropped. The reading
+/// for a comparison with a heap range or another address, a hash, an argument
+/// of a runtime or C call, a stored raw address, arithmetic and a frame slot.
+/// The target emits it.
+pub(crate) fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+    Host::address_value(b, ref_word)
 }
 
 /// The address field of a ref word together with its literal bit: the stored
@@ -286,7 +300,7 @@ impl WordKeyFind {
 
         b.switch_to_block(header_blk);
         b.seal_block(header_blk);
-        let map = address_field(b, map_ref);
+        let map = access_pointer(b, map_ref);
         let header = b.ins().load(types::I64, flags, map, 0);
         let not_flat = b.ins().band_imm_u(header, MAP_NOT_FLAT_MASK as i64);
         b.ins().brif(not_flat, trie_blk, &[], scan_blk, &[]);

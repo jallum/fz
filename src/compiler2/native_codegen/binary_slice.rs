@@ -130,7 +130,7 @@ fn whole_bytes_from_a_boundary(
 /// of an inline bitstring is its first bytes or padding, inside the object.
 pub(super) fn bytes_address(b: &mut FunctionBuilder<'_>, source: ir::Value) -> ir::Value {
     const _: () = assert!(BITSTRING_BYTES_OFFSET == BINVIEW_BYTES_PTR_OFFSET);
-    let object = address_field(b, source);
+    let object = address_value(b, source);
     let is_view = b.ins().band_imm_u(source, view_word_bit() as i64);
     let viewed = b.ins().load(
         types::I64,

@@ -1,7 +1,8 @@
 //! What the code generator knows about the processor it emits for.
 //!
-//! [`CodeTarget`] is the one interface: the CLIF that reads a ref word's kind
-//! and tags a fresh object's address, the frame-pointer setting, how C returns
+//! [`CodeTarget`] is the one interface: the CLIF that reads a ref word's kind,
+//! turns it into a pointer to read through or an address to count with, and
+//! tags a fresh object's address, the frame-pointer setting, how C returns
 //! a pair and places variadic arguments, and how many lanes of a tuple travel
 //! field by field. Each processor implements it in its own file, on the type
 //! the runtime's own `Target` names for it, so the term-word layout is one
@@ -15,10 +16,19 @@ mod x86_64;
 
 use crate::fz_ir::ExternTy;
 use crate::ir_codegen::CodegenError;
-use cranelift_codegen::ir;
+use cranelift_codegen::ir::{self, InstBuilder};
 use cranelift_frontend::FunctionBuilder;
+use fz_runtime::any_value::AnyValueRefPacking;
 pub(crate) use fz_runtime::target::{Aarch64, Host, Target, X86_64};
 use target_lexicon::Triple;
+
+/// `ref_word` with everything above and below its address dropped: the one
+/// sequence both address doors emit until a processor reads through a pointer
+/// that still carries its kind.
+fn mask_to_address<T: Target>(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+    b.ins()
+        .band_imm_u(ref_word, AnyValueRefPacking::for_target::<T>().address_mask() as i64)
+}
 
 /// A processor's answers to the questions the code generator asks of it.
 pub(crate) trait CodeTarget: Target {
@@ -33,6 +43,16 @@ pub(crate) trait CodeTarget: Target {
     /// The kind of a ref word, in the low bits of an `I64`: the kind field
     /// with the literal bit dropped.
     fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value;
+
+    /// The pointer a `load` or `store` reads or writes through, for a ref
+    /// word. Its only uses are as the base of a load or store, possibly plus
+    /// an offset within the object.
+    fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value;
+
+    /// The address a ref word names, as a number: the object's address or the
+    /// payload of an atom or pid, with the kind and literal bit dropped. For
+    /// every use that is not the base of a load or store.
+    fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value;
 
     /// The address of a freshly placed object under the kind word `tag_word`,
     /// as a ref word.

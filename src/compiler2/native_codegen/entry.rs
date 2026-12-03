@@ -197,7 +197,7 @@ fn harness_cont_fn<M: ClModule>(
         var_env.insert(p.0, take_param_binding(params, &mut param_cursor, repr));
     }
     let self_val = params[param_cursor];
-    let address = address_field(body.b, self_val);
+    let address = access_pointer(body.b, self_val);
     for (i, p) in entry_blk.params.iter().enumerate().skip(extras_count) {
         let slot = 1 + i - extras_count;
         let binding = body.load_slot(shape, address, slot, my_param_reprs[i]);

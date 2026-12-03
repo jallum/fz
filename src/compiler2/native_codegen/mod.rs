@@ -11,6 +11,8 @@ pub(crate) use crate::compiler2::Ty;
 use crate::telemetry::RawSpanTelemetry;
 pub(crate) use crate::types::{ClosureTypes, LiteralTypes, RenderTypes, Types};
 
+#[cfg(test)]
+mod access_pointer_audit;
 mod answer;
 mod atom_compare;
 mod binary_compare;
