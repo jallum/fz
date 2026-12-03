@@ -1,4 +1,5 @@
 use super::*;
+use crate::target::{Host, Target};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A small range of its own, so a test owns every span it sees. Each gets
@@ -332,4 +333,18 @@ fn a_freed_span_gives_its_pages_back_and_a_reused_one_can_be_written_again() {
 #[test]
 fn the_granule_is_a_power_of_two_a_block_alignment_divides() {
     assert!(GRANULE >= 16 && GRANULE.is_power_of_two());
+}
+
+#[test]
+fn the_process_range_lies_below_the_kind_field() {
+    let range = range();
+    let end = range.base + range.reserved.load(Ordering::Relaxed);
+    assert!(end as u64 <= 1u64 << Host::TAG_SHIFT, "{end:#x}");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "compiled code tags a fresh address with OR alone")]
+fn a_range_reaching_the_kind_field_is_refused() {
+    assert_range_ends_below_the_kind_field((1usize << Host::TAG_SHIFT) + 1);
 }

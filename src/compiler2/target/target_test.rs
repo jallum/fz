@@ -185,19 +185,6 @@ fn only_x86_64_clears_a_ref_word_before_reading_through_it() {
     }
 }
 
-/// A fresh address is already below the kind bits on aarch64, whose hardware
-/// ignores them; x86-64 clears the high bits first.
-#[test]
-fn a_fresh_address_is_cleared_before_tagging_only_on_x86_64() {
-    let aarch64 = clif_of(|b, word| Aarch64::tag_fresh_address(b, word, 1 << 56));
-    assert!(has(&aarch64, "bor") && !has(&aarch64, "ishl"), "{aarch64}");
-    let x86_64 = clif_of(|b, word| X86_64::tag_fresh_address(b, word, 1 << 57));
-    assert!(
-        has(&x86_64, "ishl") && has(&x86_64, "ushr") && has(&x86_64, "bor"),
-        "{x86_64}"
-    );
-}
-
 /// The tuple-width budget is the same count on both processors.
 #[test]
 fn the_tuple_lane_budget_is_eight_on_both_processors() {

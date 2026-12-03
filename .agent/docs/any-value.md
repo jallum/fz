@@ -596,18 +596,19 @@ x86_64 (canonical):   tagged = address | (tag << 57)
 `fz_type_of` returns the same semantic tag on both, so callers never see the
 difference.
 
-An atom ref is the tag word or'd with the id, on both archs. The id names no
-address, so the x86_64 clearing sequence below is never applied to it: only a
-fresh stack or heap pointer needs its high bits cleared.
+An atom ref is the tag word or'd with the id, on both archs. A pointer ref is
+the same: compiled code tags an address by OR-ing the kind word over it, on
+every target, because no address has a bit in the kind field. The heap lives
+in one reserved range whose end the runtime asserts (debug builds) lies below
+`1 << TAG_SHIFT` when it reserves or grows the range, and program data lies in
+the image, far below it. The word OR-ed over is a bare address, or a stored
+payload (address plus literal bit, which sits outside the kind field).
 
-Compiler-emitted pointer refs follow the same split. The code generator's
-`CodeTarget` (`src/compiler2/target`) emits the sequence for each processor:
-`tag_fresh_address` tags a fresh stack/heap pointer, and `kind_field` reads a
-ref word's kind. On arm64/TBI a fresh pointer is tagged by OR-ing the top-byte
-tag word directly, with no address-mask clear. On x86_64 canonical refs the high
-bits are cleared with `ishl_imm` then `ushr_imm` before OR-ing the tag word.
-`heap_ref_word_from_addr` (`native_codegen/fn_ctx.rs`) and `kind_field`
-(`native_codegen/clif.rs`) call the host's implementation. Keeping codegen on
+The code generator's `CodeTarget` (`src/compiler2/target`) emits what differs
+per processor: `kind_field` reads a ref word's kind (x86_64 drops the literal
+bit above the kind first). `heap_ref_word_from_addr`
+(`native_codegen/fn_ctx.rs`) tags an address, and `kind_field`
+(`native_codegen/clif.rs`) calls the host's implementation. Keeping codegen on
 `AnyValueRefPacking` and `CodeTarget` rather than a hardcoded mask is what keeps
 compiler2 CLIF dumps aligned with the runtime packing model.
 

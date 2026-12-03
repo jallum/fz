@@ -10,7 +10,6 @@ use super::list_cell::{self, ListShape};
 use super::recipe::{constant_of, emit_object};
 use super::type_pred::{AdmittedKinds, ShareClass};
 use super::*;
-use crate::compiler2::target::{CodeTarget, Host};
 use crate::fast_hash::HashMap;
 use crate::fz_ir::Var;
 use crate::types::ValueLane;
@@ -1139,10 +1138,15 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         }
     }
 
+    /// The ref word for the object at `ptr`, of heap kind `kind`: the kind
+    /// word OR-ed over `ptr`. `ptr` has no bits in the kind field: a bare
+    /// address, or a stored payload (address plus literal bit). Every heap and
+    /// program-data address is below the kind field (the runtime asserts it
+    /// where it reserves heap address space), so no target clears first.
     pub(crate) fn heap_ref_word_from_addr(&mut self, ptr: ir::Value, kind: ValueKind) -> ir::Value {
         assert!(kind.is_heap(), "heap_ref_word_from_addr requires a heap kind");
         let tag_word = ((kind.tag() as u64) << AnyValueRefPacking::current().tag_shift()) as i64;
-        Host::tag_fresh_address(self.b, ptr, tag_word)
+        self.b.ins().bor_imm_u(ptr, tag_word)
     }
 
     /// The ref of a value the code reaching here has proven is a heap object.

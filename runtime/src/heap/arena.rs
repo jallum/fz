@@ -152,6 +152,20 @@ unsafe impl Sync for Reservation {}
 
 static RANGE: OnceLock<Reservation> = OnceLock::new();
 
+/// Compiled code tags a heap address with OR alone, so no address in the range
+/// may have a bit in the kind field or above it: the range ends below
+/// `1 << TAG_SHIFT`.
+#[cfg(debug_assertions)]
+fn assert_range_ends_below_the_kind_field(end: usize) {
+    use crate::target::{Host, Target};
+    assert!(
+        (end as u64) <= 1u64 << Host::TAG_SHIFT,
+        "heap range ends at {end:#x}, past 1 << {}: compiled code tags a fresh address with OR alone, \
+         so every heap address must lie below the kind field",
+        Host::TAG_SHIFT
+    );
+}
+
 /// The process's range, reserved on first use.
 pub(crate) fn range() -> &'static Reservation {
     RANGE.get_or_init(Reservation::reserve_largest)
@@ -181,6 +195,8 @@ impl Reservation {
     pub(super) fn reserve(chunk: usize, range_hint: usize, table_hint: usize) -> Result<Reservation, std::io::Error> {
         assert!(chunk.is_multiple_of(COMMIT_CHUNK), "a chunk is whole commit chunks");
         let base = map_inaccessible(range_hint, chunk, false)?;
+        #[cfg(debug_assertions)]
+        assert_range_ends_below_the_kind_field(base + chunk);
         let table = match map_inaccessible(table_hint, chunk >> GRANULE_SHIFT, false) {
             Ok(table) => table,
             Err(error) => {
@@ -382,6 +398,8 @@ impl Reservation {
                 reserved,
                 claimed,
             );
+            #[cfg(debug_assertions)]
+            assert_range_ends_below_the_kind_field(self.base + reserved + self.chunk);
             self.reserved.store(reserved + self.chunk, Ordering::Release);
         }
     }
