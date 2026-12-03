@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-03T00:06:28Z",
-  "description": "Found by Optimize's fz-sc8.263.1 fixture; reproduced on develop 62a35dc68. m = %{:a =\u003e 1, 3 =\u003e 3}; %{m | 1 =\u003e 1, :a =\u003e 2} (or the two entries the other way) prints '** (FunctionClauseError) no function clause matching in Map.first_missing_key/2'. %{m | 1 =\u003e 1} and %{m | :zz =\u003e 1, :a =\u003e 2} raise KeyError correctly. Elixir raises KeyError. Owner: Elixir Parity (map-adjacent: send JSON and the Coordinator 'intends to touch' first). Done when: all three raise KeyError on all three paths, with a fixture.",
+  "description": "Found by Optimize's fz-sc8.263.1 fixture; reproduced on develop 62a35dc68. m = %{:a =\u003e 1, 3 =\u003e 3}; %{m | 1 =\u003e 1, :a =\u003e 2} (or the two entries the other way) prints '** (FunctionClauseError) no function clause matching in Map.first_missing_key/2'. %{m | 1 =\u003e 1} and %{m | :zz =\u003e 1, :a =\u003e 2} raise KeyError correctly. Elixir raises KeyError. Owner: Elixir Parity (map-adjacent: send JSON and the Coordinator 'intends to touch' first). Done when: all three raise KeyError on all three paths, with a fixture.\n\n2026-12-03 (Elixir Parity, investigated on 62a35dc68, nothing built; evidence /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq21/): not lib/map.fz; the compiler's dispatch reachability gives a WRONG ANSWER in user code. A `case map do %{^key =\u003e _} -\u003e ...; _ -\u003e ... end` where key's type is exactly ONE atom plus non-atoms (int | :a, binary | :a, float | :a) has its miss arm trimmed as unreachable: map_value_key (src/compiler2/dispatch_reachability.rs:590-594) calls types.as_atom_singleton(\u0026key) (crates/fz-types/src/kernel/descr.rs:273-277), which says 'the atoms axis has exactly one value' and ignores the other axes, so int | :a reads as :a; target_of builds %{:a =\u003e any}, every %{:a =\u003e int, 3 =\u003e int} meets it, and the miss edge is judged dead. Lib-free: r1.fz (user first_missing, keys [1, :a]) Elixir 1, fz FunctionClauseError on run and interp; r14.fz counts keys present: Elixir 1, fz 2 on run, interp and build. Fix (not built): a pinned key is an atom key only when its whole type is that one atom; audit the other as_atom_singleton / as_map_key readers (native.rs:5966, kernel/mod.rs:940, types/mod.rs:315, not audited). Guard-matrix rule applies (dispatch_reachability.rs); map-adjacent: JSON gets intends-to-touch first. Owner: Elixir Parity (Coordinator, 2026-12-03). Done when: r1 and r14 and the ticket's k1/k2 match Elixir on interp, run and build as fixtures; the other readers are audited and listed.",
   "id": "fz-5bq.21",
   "labels": [],
   "parent": "fz-5bq",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
-  "title": "Map update with two literal keys of different kinds, one missing, raises FunctionClauseError in Map.first_missing_key/2 instead of KeyError",
+  "title": "A pinned map key whose type is one atom or something else keeps the miss arm of its match",
   "type": "bug",
-  "updated_at": "2026-12-03T00:06:28Z"
+  "updated_at": "2026-12-03T22:28:28Z"
 }
