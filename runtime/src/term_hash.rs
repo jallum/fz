@@ -33,6 +33,7 @@ use crate::bits::Bin;
 use crate::heap::{SchemaIdentity, SchemaRegistry};
 use crate::process::Node;
 use crate::resource::ResourceStub;
+use crate::term::term_boundary::{combine, finalize};
 use crate::term::{Category, MapTerm, TermComparator, address, field_value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -46,7 +47,6 @@ const SHARED_WALK_BUDGET: u32 = 256;
 pub const SALT_INT: u64 = 0x9e37_79b9_7f4a_7c15;
 const SALT_ATOM: u64 = 0xc2b2_ae3d_27d4_eb4f;
 const SALT_FLOAT: u64 = 0x1656_67b1_9e37_79f9;
-const SALT_WORD: u64 = 0x2545_f491_4f6c_dd1d;
 const SALT_TUPLE: u64 = 0x7001_e5a1_7000_0001;
 const SALT_LIST: u64 = 0x1157_0000_0000_0001;
 const SALT_MAP: u64 = 0x3a90_0000_0000_0001;
@@ -58,22 +58,6 @@ const MULTIPLIER_B: u64 = 0x4cf5_ad43_2745_937f;
 /// The shift and the two multipliers of `finalize`.
 pub const FINALIZE_SHIFT: u32 = 33;
 pub const FINALIZE_MULTIPLIERS: [u64; 2] = [0xff51_afd7_ed55_8ccd, 0xc4ce_b9fe_1a85_ec53];
-
-/// MurmurHash3's 64-bit finalizer: a bijection with full avalanche.
-#[inline(always)]
-fn finalize(mut x: u64) -> u64 {
-    for multiplier in FINALIZE_MULTIPLIERS {
-        x ^= x >> FINALIZE_SHIFT;
-        x = x.wrapping_mul(multiplier);
-    }
-    x ^ (x >> FINALIZE_SHIFT)
-}
-
-/// Fold `next` into the running hash, so the order of the parts matters.
-#[inline(always)]
-fn combine(hash: u64, next: u64) -> u64 {
-    finalize(hash.rotate_left(27).wrapping_mul(5).wrapping_add(next ^ SALT_WORD))
-}
 
 /// A hash of `bytes`, eight at a time, in the manner of MurmurHash3's body.
 fn bytes_hash(bytes: &[u8], seed: u64) -> u64 {

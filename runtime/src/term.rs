@@ -47,34 +47,6 @@ fn assert_language_value(value: AnyValue) {
     }
 }
 
-/// The order of two scalars of one kind from their stored words alone:
-/// integers as integers, atoms by name. Any other pair is `None`: a float,
-/// whose order the numeric mode decides, a heap value, or two kinds. The mode
-/// never matters for the pairs this answers, so no decode, registry or mode is
-/// needed to ask.
-#[inline(always)]
-pub(crate) fn stored_scalar_order(node: &Node, a: Stored, b: Stored) -> Option<Ordering> {
-    if a.kind != b.kind {
-        return None;
-    }
-    if a.kind == u64::from(ValueKind::INT.tag()) {
-        return Some((a.word as i64).cmp(&(b.word as i64)));
-    }
-    if a.kind == u64::from(ValueKind::ATOM.tag()) {
-        return Some(node.cmp_atom_ids(a.word as u32, b.word as u32));
-    }
-    None
-}
-
-/// Whether two scalars of one kind are equal, from their stored words alone:
-/// integers and atoms by word. `None` for any other pair, as
-/// [`stored_scalar_order`].
-#[inline(always)]
-pub(crate) fn stored_scalar_equal(a: Stored, b: Stored) -> Option<bool> {
-    let scalar = |kind: ValueKind| a.kind == u64::from(kind.tag()) && b.kind == a.kind;
-    (scalar(ValueKind::INT) || scalar(ValueKind::ATOM)).then_some(a.word == b.word)
-}
-
 pub struct TermComparator<'a> {
     node: &'a Node,
     schemas: &'a SchemaRegistry,
@@ -93,33 +65,6 @@ impl<'a> TermComparator<'a> {
         assert_language_value(a);
         assert_language_value(b);
         self.order(a, b, mode)
-    }
-
-    /// The strict term order of two map keys, each given as the word and
-    /// kind a map stores. An identical word is the same key, integers order
-    /// as integers, atoms by name and binaries by their bits, all without a
-    /// value being rebuilt; any other pair is ordered as the terms they are.
-    #[inline(always)]
-    pub fn key_order(&self, a: u64, a_kind: ValueKind, b: u64, b_kind: ValueKind) -> Ordering {
-        #[cfg(test)]
-        tests::COMPARISON_CALLS.with(|count| count.set(count.get() + 1));
-        self.stored_key_order(a, a_kind, b, b_kind)
-    }
-
-    #[inline(always)]
-    fn stored_key_order(&self, a: u64, a_kind: ValueKind, b: u64, b_kind: ValueKind) -> Ordering {
-        // A float and a map are told apart from what is not a language
-        // value before they are called equal.
-        if a_kind == b_kind && a == b && !matches!(a_kind, ValueKind::FLOAT | ValueKind::MAP | ValueKind::NULL) {
-            return Ordering::Equal;
-        }
-        if let Some(order) = stored_scalar_order(self.node, Stored::of_parts(a, a_kind), Stored::of_parts(b, b_kind)) {
-            return order;
-        }
-        if a_kind.is_binary_repr() && b_kind.is_binary_repr() {
-            return unsafe { Bin::of_stored(a, a_kind).cmp(&Bin::of_stored(b, b_kind)) };
-        }
-        self.decoded_key_order(a, a_kind, b, b_kind)
     }
 
     /// The order of two stored keys the words and kinds do not settle by
@@ -539,19 +484,6 @@ fn is_bitstring(value: AnyValue) -> bool {
     matches!(value.kind(), ValueKind::BITSTRING | ValueKind::BINVIEW)
 }
 
-/// The order of two values of one simple kind, which needs neither the
-/// category lookup nor the mode: two scalars by their words, two bitstrings by
-/// their bits. A float is excluded because the mode decides how it orders.
-#[inline(always)]
-fn same_simple_kind_cmp(node: &Node, a: AnyValue, b: AnyValue) -> Option<Ordering> {
-    stored_scalar_order(node, Stored::of(a), Stored::of(b)).or_else(|| match (a, b) {
-        (AnyValue::HeapRef(_), AnyValue::HeapRef(_)) if is_bitstring(a) && is_bitstring(b) => {
-            Some(bin_of(a).cmp(&bin_of(b)))
-        }
-        _ => None,
-    })
-}
-
 /// Whether two values of one simple kind are equal, when their kinds settle
 /// it: scalars by word, bitstrings by bits, identical float bits, pids and
 /// references by kind and word.
@@ -587,6 +519,10 @@ fn kind_category(kind: ValueKind) -> Option<Category> {
 fn bin_of(value: AnyValue) -> Bin {
     unsafe { Bin::of_stored(value.raw(), value.kind()) }
 }
+
+pub(crate) mod term_boundary;
+use self::term_boundary::same_simple_kind_cmp;
+pub(crate) use self::term_boundary::{stored_scalar_equal, stored_scalar_order};
 
 #[cfg(test)]
 #[path = "term_test.rs"]

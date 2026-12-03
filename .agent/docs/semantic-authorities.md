@@ -92,7 +92,7 @@ after its entry asserts.
 
 **Two integers or two atoms are answered from their stored words** by one
 pair of functions, `stored_scalar_order` and `stored_scalar_equal`
-(`runtime/src/term.rs`, beside `stored_key_order`). Integers order as `i64`,
+(`runtime/src/term/term_boundary.rs`, beside `stored_key_order`). Integers order as `i64`,
 atoms by `Node::cmp_atom_ids` (one id is equal to itself, any two others
 order by name), and equality is word equality; the numeric mode never
 matters for these pairs, and any other pair (a float, a heap value, two

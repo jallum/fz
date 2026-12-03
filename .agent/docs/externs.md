@@ -168,7 +168,7 @@ value as a float. All of them are total, so each also keeps a trailing
 `Kernel.compare/2`, whose `fz_value_cmp_ref` answers by the total term order.
 All five answer two integers or two atoms from the stored words they are given,
 without decoding either (`stored_scalar_order`/`stored_scalar_equal`,
-`runtime/src/term.rs`); any other pair is the `TermComparator`'s.
+`runtime/src/term/term_boundary.rs`, re-exported by `term.rs`); any other pair is the `TermComparator`'s.
 Each of these takes both operands as `stored_value`, so a number of a kind the
 compiler cannot see crosses without a box.
 Each of the eight also carries a `binary`/`binary` clause, after its numeric
