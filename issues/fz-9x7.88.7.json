@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T22:39:45Z",
+  "description": "Found by the Coordinator from CI, 2026-12-03. Semantic merge conflict on develop 78c2e0db1: #1327/#1328 (small-map put) added runtime/src/heap/map_boundary.rs:347 '_ if stored.value_kind().is_heap() =\u003e stored.word \u0026 AnyValueRefPacking::current().payload_mask()' while #1340/#1342 (fz-9x7.88.1/.2) added tests/target_scan_test.rs no_step_reads_a_term_words_address_except_through_a_door, which bans raw mask reads of a term word. Each passed CI on its own base. Evidence: the test job on #1320 (run 47215220321), #1347 (47214554812) and #1349 (47215704946) fails only this test (2 passed, 1 failed, panicked at tests/target_scan_test.rs:148); the same line is in all three bases. Blocks every open PR's CI until fixed, so it goes first. Done when: map_boundary.rs reads that address through the target module's access_pointer door (not a raw mask), the scan test passes on develop, and no PR's CI turns red from it. Owner: Bugs and Cleanup (owns the door and the scan test). Do not weaken the scan test.",
+  "id": "fz-9x7.88.7",
+  "labels": [],
+  "parent": "fz-9x7.88",
+  "priority": 0,
+  "status": "open",
+  "title": "develop's scan test fails: map_boundary.rs reads a term word's mask outside the doors",
+  "type": "bug",
+  "updated_at": "2026-12-03T22:39:45Z"
+}
