@@ -1340,18 +1340,16 @@ impl World {
         next
     }
 
-    /// A column whose key keeps no list's first cell apart from its cells
-    /// carries no first cell apart either: the activation's body reads only
-    /// what its key tells apart, and a first cell the key cannot tell from
-    /// the cells would otherwise specialise the body's first iteration into
-    /// activations of its own before the evidence merges.
+    /// A summarized list takes its head precision from the key. A constructed
+    /// prefix carries positional evidence for a clause (such as a saved value
+    /// in a frame's second cell), which the body needs even at a shared key.
     fn forget_list_heads_the_key_forgot(&mut self, activation: &ActivationKey, columns: &mut [Ty]) {
         for (slot, column) in columns.iter_mut().enumerate() {
             let forgets = match activation.slot(&self.types, slot) {
                 KeySlot::Type(key) => self.types.forget_list_heads(&key) == key,
                 KeySlot::Supplied => true,
             };
-            if forgets {
+            if forgets && !self.types.has_constructed_prefix(column) {
                 *column = self.types.forget_list_heads(column);
             }
         }

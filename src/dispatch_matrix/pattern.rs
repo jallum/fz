@@ -46,6 +46,9 @@ pub(crate) struct PatternDispatchPlan<TypeHandle> {
     /// graph as built. Narrowing may later drop the question that proved it,
     /// because the input's type already answers it; the proof still holds.
     proven_tuple_arities: Vec<Option<u32>>,
+    /// Sparse `(input ordinal, cell depth)` pairs for list-tail tests.
+    /// Narrowed plans retain the original plan's evidence.
+    inspected_list_prefixes: Option<Rc<[(usize, usize)]>>,
 }
 
 impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
@@ -99,6 +102,11 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
     /// What this plan reads of each of its inputs, one slot per declared input.
     pub(crate) fn input_demand(&self) -> &[DispatchDemand] {
         &self.graph.input_demand
+    }
+
+    /// Sparse `(input ordinal, cell depth)` pairs computed from the original plan.
+    pub(crate) fn inspected_list_prefixes(&self) -> &[(usize, usize)] {
+        self.inspected_list_prefixes.as_deref().unwrap_or_default()
     }
 
     /// Whether deciding a clause reads this input at all. A caller is free to
@@ -173,8 +181,57 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
             prepared_keys: self.prepared_keys.clone(),
             last_resort: self.last_resort.clone(),
             proven_tuple_arities: self.proven_tuple_arities.clone(),
+            inspected_list_prefixes: self.inspected_list_prefixes.clone(),
         })
     }
+}
+
+fn inspected_list_prefixes<TypeHandle>(graph: &DispatchGraph<TypeHandle>, input_count: usize) -> Vec<(usize, usize)> {
+    let mut tests = graph
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let super::DispatchNode::Test { predicate, .. } = node else {
+                return None;
+            };
+            let super::Region::List(shape) = predicate.region else {
+                return None;
+            };
+            let super::SubjectSource::Projection(projection) = &graph.subject(predicate.subject)?.source else {
+                return None;
+            };
+            (projection.kind == ProjectionKind::ListTail).then_some((predicate.subject, shape))
+        })
+        .peekable();
+    if tests.peek().is_none() {
+        return Vec::new();
+    }
+
+    // The matrix appends a projection after its source. A single forward
+    // pass finds each subject's distance along the tail of a root input.
+    let mut paths: Vec<Option<(usize, usize)>> = Vec::with_capacity(graph.subjects.len());
+    for subject in &graph.subjects {
+        let path = match &subject.source {
+            super::SubjectSource::Input { ordinal } => Some((*ordinal as usize, 0)),
+            super::SubjectSource::Projection(p) if p.kind == ProjectionKind::ListTail => {
+                paths[p.source.0 as usize].map(|(slot, depth)| (slot, depth + 1))
+            }
+            _ => None,
+        };
+        paths.push(path);
+    }
+    let mut prefix_by_input = vec![0; input_count];
+    for (subject, shape) in tests {
+        if let Some((slot, tails)) = paths[subject.0 as usize] {
+            prefix_by_input[slot] = prefix_by_input[slot].max(tails + usize::from(shape == super::ListRegion::Cons));
+        }
+    }
+
+    prefix_by_input
+        .into_iter()
+        .enumerate()
+        .filter(|(_, depth)| *depth > 0)
+        .collect()
 }
 
 /// A name a pattern reaches for but does not bind. Its value was bound before
@@ -1120,6 +1177,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         let proven_tuple_arities = (0..self.input_count)
             .map(|ordinal| graph.proven_input_arity(ordinal as u32))
             .collect();
+        let prefixes = inspected_list_prefixes(&graph, self.input_count);
         let plan = PatternDispatchPlan {
             graph,
             #[cfg(test)]
@@ -1131,6 +1189,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             prepared_keys: self.prepared_keys,
             last_resort: self.last_resort,
             proven_tuple_arities,
+            inspected_list_prefixes: (!prefixes.is_empty()).then(|| prefixes.into()),
         };
         Ok((plan, facts.filter(GuardFacts::is_portable)))
     }

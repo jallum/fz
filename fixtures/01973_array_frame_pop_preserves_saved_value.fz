@@ -1,0 +1,13 @@
+#---
+# purpose: "Popping an array frame preserves its saved value"
+# kind: run
+# oracle: self
+# oracle.stamp: 642b8d1612617c69
+#---
+defmodule D do
+  def continue(acc, [], value), do: {value, acc}
+  def continue(acc, [:array, old | stack], value), do: continue(old, stack, [value | acc])
+  def continue(acc, [key | stack], value), do: continue([{key, value} | acc], stack, 1)
+end
+
+IO.inspect(D.continue([], [:array, :ok], 1))
