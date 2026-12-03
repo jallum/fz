@@ -5,7 +5,7 @@
   "closed_at": "2026-11-30T02:25:40Z",
   "close_reason": "Folded into fz-sc8.355 (one piece of work: behaviour and means). #1188 closed unmerged.",
   "created": "2026-11-30T02:12:07Z",
-  "description": "Owner: Elixir Parity. Proposed by Elixir Parity from the if-as-dispatch spike (page https://claude.ai/artifact/3Xh3fZC6N66V12P8V9XYji; prototype /Users/j5n/Workspace/fz-parity-shelf/sc8.355-proto/if_dispatch2.patch). Member of fz-fzm. Board duplicate search found none. Blocked by the guard-comparison ticket (fz-sc8.365) and the shared-body ticket (fz-sc8.366). This is the removal ticket for #1188's scaffolding if #1188 merges first.\nScope: fuse a comparison that feeds a branch into one test (Term::If did; the prototype takes 2 icmps); rewrite the six test programs that use 'if true' as an opaque join; fix the bitstring test's 'first dispatch' selection; make the blind-escape census count two-row if plans.\nEvidence: with gaps A and B open the prototype puts the distiller reads 28 over the ceiling and leaves 12 lib reds.\nDone when: LoweredTail::If and the analysis-only branch test are gone, no pin rises, and gates are green.",
+  "description": "Owner: Elixir Parity. Proposed by Elixir Parity from the if-as-dispatch spike (page https://claude.ai/artifact/3Xh3fZC6N66V12P8V9XYji; prototype /Users/j5n/Workspace/fz-parity-shelf/sc8.355-proto/if_dispatch2.patch). Member of fz-fzm. Board duplicate search found none. Blocked by the guard-comparison ticket (fz-sc8.365) and the shared-body ticket (fz-sc8.366). This is the removal ticket for #1188's scaffolding if #1188 merges first.\nScope: fuse a comparison that feeds a branch into one test (Term::If did; the prototype takes 2 icmps); rewrite the six test programs that use 'if true' as an opaque join; fix the bitstring test's 'first dispatch' selection; make the blind-escape census count two-row if plans.\nEvidence: with gaps A and B open the prototype puts the distiller reads 28 over the ceiling and leaves 12 lib reds.\nDone when: LoweredTail::If and the analysis-only branch test are gone, no pin rises, and gates are green.\n\n2026-12-03 (Coordinator): reopened. Elixir Parity found the work is NOT on develop 78c2e0db1: LoweredTail::If is still a variant, built at src/compiler2/jobs/body.rs:4116 (from ExprStep::If :4090) and read in body.rs:265, callsite_needs.rs:399, executable_facts.rs:586/1144, fixture_facts.rs:177, jobs/artifact.rs:610; no commit names fz-sc8.367. The ticket was closed without the change landing (no close reason recorded; likely with the fz-fzm shelving). The done-when is false today. It stays open as shelved with fz-fzm; fz-sc8.355 is the parent of the dead-arm case `if false, do: M.size(:none)` (probes q1, h12b).",
   "id": "fz-sc8.367",
   "labels": [],
   "parent": "fz-sc8",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "An if lowers through the decision matrix; LoweredTail::If and the if's analysis-only branch test are deleted",
   "type": "task",
-  "updated_at": "2026-12-03T23:10:34Z"
+  "updated_at": "2026-12-03T23:10:45Z"
 }
