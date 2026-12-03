@@ -52,7 +52,10 @@ fn construction_target_is_exact_memoized_and_read_without_formula_minting() {
         .callable_construction_target(&key)
         .expect("the exact construction target should be published")
         .clone();
-    let target_inputs = target.activation.inputs(world.types());
+    let target_inputs = target
+        .activation
+        .type_inputs(world.types())
+        .expect("a key no cycle seats states every type");
     assert_eq!(target_inputs.len(), key.surface.inputs.len() + 1);
     assert_eq!(
         &target_inputs[1..],
@@ -211,7 +214,10 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
     assert_ne!(replacement, &original);
     assert!(world.fact_revision(&target_fact) > revision);
     assert_eq!(
-        &replacement.activation.inputs(world.types())[1..],
+        &replacement
+            .activation
+            .type_inputs(world.types())
+            .expect("a key no cycle seats states every type")[1..],
         key.surface.inputs.as_slice(),
     );
 }
@@ -352,7 +358,10 @@ fn late_independent_surface_waits_for_only_its_exact_construction_prerequisites(
     let target = world
         .callable_construction_target(&late)
         .expect("the late surface should have its own exact target");
-    let inputs = target.activation.inputs(world.types());
+    let inputs = target
+        .activation
+        .type_inputs(world.types())
+        .expect("a key no cycle seats states every type");
     assert_eq!(&inputs[inputs.len() - late_surface.inputs.len()..], late_surface.inputs);
     assert!(
         world.callable_construction_target(&existing).is_some(),

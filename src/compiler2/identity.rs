@@ -105,7 +105,7 @@ pub struct ActivationKey {
     /// The dispatch identity is the params (input) side; the result slot is the
     /// addressed result variable `r0` — "return not yet known", an unknown to be
     /// resolved, NOT `none()` (⊥). `none`, like `any`, must be EARNED, never a
-    /// fallback for an unknown (fz-f98.14.10.1). Read the inputs via `inputs`.
+    /// fallback for an unknown (fz-f98.14.10.1). Read a slot via `slot`.
     pub arrow: Ty,
     /// The place this activation holds in a call cycle another activation
     /// entered; none when it is not in such a cycle.
@@ -117,10 +117,49 @@ pub struct ActivationKey {
 pub struct CycleSeat {
     /// The activation that entered the cycle.
     pub entry: (FunctionId, Ty),
+    /// The input slots the cycle supplies. The key holds no type there.
+    pub supplied: SuppliedSlots,
+}
+
+/// A set of input slots, as a bit mask over slot indexes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SuppliedSlots(u64);
+
+impl SuppliedSlots {
+    pub fn from_slots(slots: impl IntoIterator<Item = usize>) -> Self {
+        Self(slots.into_iter().fold(0, |mask, slot| {
+            assert!(
+                slot < u64::BITS as usize,
+                "slot {slot} is past the last a slot set can hold"
+            );
+            mask | (1 << slot)
+        }))
+    }
+
+    pub fn contains(self, slot: usize) -> bool {
+        slot < u64::BITS as usize && self.0 & (1 << slot) != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn bits(self) -> u64 {
+        self.0
+    }
+}
+
+/// What an activation key says about one input slot: a type, or that the
+/// activation's call cycle supplies the slot, so the key holds nothing about
+/// it. The joined input rows say what the slot carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySlot {
+    Type(Ty),
+    Supplied,
 }
 
 /// Orders the seats in call cycles: none first, then by the entering
-/// activation's function and arrow.
+/// activation's function and arrow, then by the slots the cycle supplies.
 pub(crate) fn cmp_cycle_seat(types: &Types, a: Option<CycleSeat>, b: Option<CycleSeat>) -> std::cmp::Ordering {
     match (a, b) {
         (None, None) => std::cmp::Ordering::Equal,
@@ -128,7 +167,9 @@ pub(crate) fn cmp_cycle_seat(types: &Types, a: Option<CycleSeat>, b: Option<Cycl
         (Some(_), None) => std::cmp::Ordering::Greater,
         (Some(a), Some(b)) => {
             let ((f, x), (g, y)) = (a.entry, b.entry);
-            f.cmp(&g).then_with(|| types.cmp_activation_ty(x, y))
+            f.cmp(&g)
+                .then_with(|| types.cmp_activation_ty(x, y))
+                .then_with(|| a.supplied.cmp(&b.supplied))
         }
     }
 }
@@ -156,16 +197,43 @@ impl ActivationKey {
         }
     }
 
-    /// The canonical input vector — the params side of `arrow`. This is the
-    /// dispatch identity that every consumer reads; the field is an arrow only
-    /// to keep the key in the single arrow type language.
-    pub fn inputs<'t>(&self, types: &'t super::types::Types) -> &'t [Ty] {
-        types.arrow_params(&self.arrow)
+    /// This key holding `seat`: the arrow keeps the slot's address variable,
+    /// "not yet known", at each slot the seat supplies, and never a type. The
+    /// only way to set a seat, so the seat and the arrow cannot disagree.
+    pub fn seated(self, seat: CycleSeat, types: &mut super::types::Types) -> Self {
+        let params = (0..types.arrow_arity(&self.arrow))
+            .map(|slot| {
+                if seat.supplied.contains(slot) {
+                    types.param_alpha(slot)
+                } else {
+                    types.arrow_param(&self.arrow, slot)
+                }
+            })
+            .collect();
+        let result = types.result_alpha();
+        let arrow = types.arrow_owned(params, result);
+        Self {
+            arrow,
+            seat: Some(seat),
+            ..self
+        }
     }
 
-    /// The input at `slot`, read without cloning the param vector.
-    pub fn input(&self, types: &super::types::Types, slot: usize) -> Ty {
-        types.arrow_param(&self.arrow, slot)
+    /// What the key says about the input at `slot`.
+    pub fn slot(&self, types: &super::types::Types, slot: usize) -> KeySlot {
+        match self.seat {
+            Some(seat) if seat.supplied.contains(slot) => KeySlot::Supplied,
+            _ => KeySlot::Type(types.arrow_param(&self.arrow, slot)),
+        }
+    }
+
+    /// The input types when the key states a type at every slot; `None` when
+    /// a cycle supplies one.
+    pub fn type_inputs<'t>(&self, types: &'t super::types::Types) -> Option<&'t [Ty]> {
+        match self.seat {
+            Some(seat) if !seat.supplied.is_empty() => None,
+            _ => Some(types.arrow_params(&self.arrow)),
+        }
     }
 
     /// Input arity without cloning the param vector.

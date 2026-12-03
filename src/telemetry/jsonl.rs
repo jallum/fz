@@ -2173,12 +2173,14 @@ fn write_activation_key(out: &mut String, key: &crate::compiler2::ActivationKey)
     write_seat(out, key.seat);
 }
 
-/// The activation that entered the cycle an activation runs inside, as a
-/// nested identity: two activations that differ only in their seat are two
-/// activations in the stream, as they are in the engine.
+/// The activation that entered the cycle an activation runs inside, and the
+/// input slots the cycle supplies, as a nested identity: two activations that
+/// differ only in their seat are two activations in the stream, as they are
+/// in the engine.
 fn write_seat(out: &mut String, seat: Option<crate::compiler2::CycleSeat>) {
     let Some(crate::compiler2::CycleSeat {
         entry: (function, arrow),
+        supplied,
     }) = seat
     else {
         return;
@@ -2189,6 +2191,8 @@ fn write_seat(out: &mut String, seat: Option<crate::compiler2::CycleSeat>) {
     push_u64(out, function.as_u32() as u64);
     out.push_str(",\"arrow\":");
     push_u64(out, arrow.as_u32() as u64);
+    out.push_str(",\"supplied\":");
+    push_u64(out, supplied.bits());
     out.push('}');
 }
 

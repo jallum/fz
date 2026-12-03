@@ -2489,13 +2489,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
                 2,
             ),
             // `reduce_step` is a member of the cycle `reduce_cont` enters: its accumulator slot
-            // is keyed `any` and its identity names the entering activation.
+            // is supplied by the cycle, so its key holds an address variable there, and its identity names the entering activation and the supplied slots.
             (
                 serde_json::json!({
-                    "arrow": "fp[F] (int, int, int, any, any, a5) -> r0",
+                    "arrow": "fp[F] (int, int, int, a3, a4, a5) -> r0",
                     "cycle_entry": {
                         "arrow": "fp[F] (int, int, int, int, int, a5) -> r0",
                         "function_id": "Range.reduce_cont/6",
+                        "supplied": 24,
                     },
                     "function_id": "Range.reduce_step/6",
                     "kind": "executable_effects",

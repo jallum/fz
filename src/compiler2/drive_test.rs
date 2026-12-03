@@ -7422,7 +7422,11 @@ fn compiler2_native_program_keeps_grounded_predicates_distinct_without_boxed_cap
     assert_eq!(
         reducers
             .iter()
-            .map(|entry| entry.key.activation.inputs(types)[0])
+            .map(|entry| entry
+                .key
+                .activation
+                .type_inputs(types)
+                .expect("a key no cycle seats states every type")[0])
             .collect::<HashSet<_>>()
             .len(),
         2,
@@ -13801,7 +13805,9 @@ fn escaping_destructor_keys_its_activation_at_the_grounded_boundary_surface() {
         panic!("the destructor lambda should lower to a top-level executable body");
     };
     assert_eq!(
-        key.activation.inputs(compiler.types_for_test()),
+        key.activation
+            .type_inputs(compiler.types_for_test())
+            .expect("a key no cycle seats states every type"),
         vec![int_ty],
         "the escaping destructor keys its activation at the grounded payload type carried by make_resource's boundary surface, not its own (t) template",
     );
@@ -14574,7 +14580,12 @@ fn compiler2_a_forwarded_lambdas_capture_layout_is_the_static_key() {
     let mut keys_by_function: BTreeMap<FunctionId, BTreeSet<Ty>> = BTreeMap::new();
     for executable in program.executables() {
         let activation = &executable.key.activation;
-        let Some(first) = activation.inputs(types).first().copied() else {
+        let Some(first) = activation
+            .type_inputs(types)
+            .expect("a key no cycle seats states every type")
+            .first()
+            .copied()
+        else {
             continue;
         };
         keys_by_function.entry(activation.function).or_default().insert(first);
@@ -17053,7 +17064,11 @@ fn compiler2_quicksort_root_closes_with_a_finite_recursive_frontier() {
         .filter(|activation| activation.function == partition_id)
         .cloned()
         .collect::<Vec<_>>();
-    partition_activations.sort_by_key(|activation| activation.inputs(types));
+    partition_activations.sort_by_key(|activation| {
+        activation
+            .type_inputs(types)
+            .expect("a key no cycle seats states every type")
+    });
     // Both qsort activations call partition with the same canonical
     // (pivot, rest) — hd/tl of a non-empty and a general list coincide — so
     // ONE partition activation is the tight answer. The historical second
@@ -17070,7 +17085,9 @@ fn compiler2_quicksort_root_closes_with_a_finite_recursive_frontier() {
             .all(|activation| activation.input_len(types) == 4),
         "partition/4 should stay keyed on its four inputs"
     );
-    let partition_inputs = partition_activations[0].inputs(types);
+    let partition_inputs = partition_activations[0]
+        .type_inputs(types)
+        .expect("a key no cycle seats states every type");
     // Both recursive accumulator slots are supplied by the recursion and
     // returned, so each column is the outside caller's seed, the literal `[]`:
     // the self calls' `list(int)` states join the activation's evidence and
@@ -23922,7 +23939,8 @@ fn compiler2_quicksort_converges_identically_on_every_schedule() {
                 (
                     world.function_ref(activation.function).display_name(),
                     activation
-                        .inputs(world.types())
+                        .type_inputs(world.types())
+                        .expect("a key no cycle seats states every type")
                         .iter()
                         .map(|ty| world.types().display(ty))
                         .collect::<Vec<_>>(),
@@ -25027,10 +25045,11 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
         let mut columns_by_function: HashMap<crate::compiler2::FunctionId, Vec<Vec<String>>> = HashMap::default();
         for executable in program.executables() {
             let activation = &executable.key.activation;
-            let columns = activation
-                .inputs(types)
-                .iter()
-                .map(|input| canonical_type_body(&canon.render(types, *input)))
+            let columns = (0..activation.input_len(types))
+                .map(|slot| match activation.slot(types, slot) {
+                    crate::compiler2::KeySlot::Type(input) => canonical_type_body(&canon.render(types, input)),
+                    crate::compiler2::KeySlot::Supplied => "<cycle>".to_string(),
+                })
                 .collect::<Vec<_>>();
             let seen = columns_by_function.entry(activation.function).or_default();
             if !seen.contains(&columns) {
@@ -25670,21 +25689,24 @@ fn compiler2_two_seeds_of_a_directly_returned_accumulator_key_their_users_apart(
         "each caller's heads reach their own tell/1 activation: {:?}",
         tellers
             .iter()
-            .map(|key| types.display(&key.inputs(types)[0]))
+            .map(|key| types.display(&key.type_inputs(types).expect("a key no cycle seats states every type")[0]))
             .collect::<Vec<_>>(),
     );
     for expected in [&int_or_atom, &int_or_binary] {
         assert_eq!(
             tellers
                 .iter()
-                .filter(|key| types.is_equivalent(&key.inputs(types)[0], expected))
+                .filter(|key| types.is_equivalent(
+                    &key.type_inputs(types).expect("a key no cycle seats states every type")[0],
+                    expected
+                ))
                 .count(),
             1,
             "exactly one tell/1 activation sees {}: got {:?}",
             types.display(expected),
             tellers
                 .iter()
-                .map(|key| types.display(&key.inputs(types)[0]))
+                .map(|key| types.display(&key.type_inputs(types).expect("a key no cycle seats states every type")[0]))
                 .collect::<Vec<_>>(),
         );
     }
@@ -27331,7 +27353,10 @@ fn compiler2_a_stream_over_any_enumerable_keeps_its_activations_finite() {
 
     let types = compiler.world_mut().types_mut();
     for key in activations.values().flatten() {
-        for input in key.inputs(types).to_vec() {
+        for slot in 0..key.input_len(types) {
+            let crate::compiler2::KeySlot::Type(input) = key.slot(types, slot) else {
+                continue;
+            };
             assert_eq!(
                 types.fold_self_nested_closures(&input),
                 input,
@@ -28262,5 +28287,57 @@ fn a_type_added_to_a_defined_module_by_an_edit_is_derived_by_the_job_that_found_
     assert!(
         compiler.world().has_fact(&FactKey::TypeDefined(t)),
         "the derivation read ModuleDefined(M), so M's new declaration re-ran it"
+    );
+}
+
+/// The member a call cycle enters holds no type at the slots the cycle
+/// supplies: with rows it reads the joined rows, and a key no caller has
+/// contributed to has no type to give there, where it used to give `any`.
+#[test]
+fn a_cycle_member_takes_its_supplied_input_types_from_its_rows_and_has_none_without_them() {
+    let mut settled = Drive::fixture(1350).settle();
+    let root = settled.root();
+    let step_fn = settled.function("step", 3);
+    let step = settled
+        .compiler_mut()
+        .product_executable_inventory(root)
+        .expect("the program settles")
+        .into_iter()
+        .find(|executable| executable.activation.function == step_fn)
+        .expect("step/3 is compiled");
+    let key = step.activation.clone();
+    let supplied = key.seat.expect("step/3 is a member the entry calls").supplied;
+    let world = settled.compiler_mut().world_mut();
+
+    assert!(!supplied.is_empty(), "the cycle supplies a slot of step/3");
+    let joined = world
+        .activation_inputs_joined(&key)
+        .expect("the entry's call contributes a row to the member")
+        .to_vec();
+    assert_eq!(
+        world.activation_input_types(&key),
+        Some(&joined[..]),
+        "with rows, the member's input types are its joined rows"
+    );
+    let inputs = world
+        .runtime_demand_inputs(&step)
+        .expect("the member's runtime demand is computed from its rows");
+    assert_eq!(inputs.len(), joined.len());
+
+    let unfed = ActivationKey {
+        root: RootId::for_test(u32::MAX),
+        ..key
+    };
+    assert_eq!(
+        world.activation_input_types(&unfed),
+        None,
+        "a slot the cycle supplies, with no rows, has no type: the key's column is not one"
+    );
+    let int = world.types_mut().int();
+    let plain = world.activation_key(root, step_fn, &[int, int, int]);
+    assert_eq!(
+        world.activation_input_types(&plain),
+        Some(&[int, int, int][..]),
+        "a key that states a type at every slot answers with its columns when it has no rows"
     );
 }

@@ -204,7 +204,13 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             ..JobEffects::default()
         });
     }
-    let missing = world.types_missing_runtime_demand_projection(world.activation_input_types(&executable.activation));
+    let Some(joined_inputs) = world.activation_input_types(&executable.activation) else {
+        return Ok(JobEffects {
+            waits: settled_uses(vec![FactKey::ActivationInputs(executable.activation.clone())]),
+            ..JobEffects::default()
+        });
+    };
+    let missing = world.types_missing_runtime_demand_projection(joined_inputs);
     project_missing_runtime_demand_types(world, missing);
     let executable_fact = FactKey::ExecutableFacts(executable.clone());
     let facts = Rc::clone(
@@ -234,7 +240,9 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     }
     let own_return_demand = own_return_demand(world, executable);
     uses.read(FactKey::ActivationInputs(executable.activation.clone()));
-    let joined_inputs = world.activation_input_types(&executable.activation);
+    let joined_inputs = world
+        .activation_input_types(&executable.activation)
+        .expect("the activation's input rows were found above");
     let mut calls_itself = ordered_peers.contains(executable);
     let mut input = RuntimeDemandFormulaInput::new(
         executable,
@@ -1229,9 +1237,11 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
     let mut call_return_demands = HashMap::default();
 
     if let Some(signature) = facts.extern_wire {
-        out.input_demands = executable
+        let key_inputs = executable
             .activation
-            .inputs(types)
+            .type_inputs(types)
+            .expect("an extern is never a call cycle's member, so its key states every type");
+        out.input_demands = key_inputs
             .iter()
             .enumerate()
             .map(|(index, ty)| {
@@ -1242,7 +1252,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
                     .unwrap_or_else(|| facts.boundary_demand(*ty))
             })
             .collect();
-        read_input_demands_against(facts, &mut out.input_demands, executable.activation.inputs(types));
+        read_input_demands_against(facts, &mut out.input_demands, key_inputs);
         return DerivedExecutableDemand {
             demand: out,
             call_return_demands,

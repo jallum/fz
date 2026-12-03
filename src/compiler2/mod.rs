@@ -102,8 +102,8 @@ pub use drive::{DependencyKey, FactKey, Job, ProductAddress, WorkGraph};
 pub use frontdoor::{FrontDoorError, parse_quoted_program};
 pub use identity::{
     ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, FunctionBody, FunctionId, FunctionMap, FunctionRef,
-    FunctionSource, FunctionState, ModuleId, ModuleMap, ModuleSource, ModuleSourceKind, ModuleState, NotedTypeDecl,
-    RootEntry, RootId, RootKind, RootMap, TypeName,
+    FunctionSource, FunctionState, KeySlot, ModuleId, ModuleMap, ModuleSource, ModuleSourceKind, ModuleState,
+    NotedTypeDecl, RootEntry, RootId, RootKind, RootMap, SuppliedSlots, TypeName,
 };
 pub(crate) use keying::InputDemand;
 pub use module_interface::{

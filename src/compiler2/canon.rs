@@ -61,7 +61,7 @@ use super::body::{
     LoweredBitFieldSpec, LoweredBitSize, LoweredExtern, OutcomeArgument, OutcomeEdge, ReceiveAfter, ValueId,
 };
 use super::contract::ContractArrow;
-use super::identity::{ActivationKey, ExecutableKey, FunctionId};
+use super::identity::{ActivationKey, ExecutableKey, FunctionId, KeySlot};
 use super::semantic::{
     CallableDemand, CallableFlowEdge, CallableFlowFact, CallableSurface, CallableTarget, ExecutableRuntimeDemand,
     RuntimeDemand, ShapeDemand,
@@ -414,10 +414,11 @@ impl<'a> ProgramCanon<'a> {
     }
 
     fn activation_key(&mut self, activation: &ActivationKey) -> String {
-        let inputs: Vec<String> = activation
-            .inputs(self.world.types())
-            .iter()
-            .map(|ty| self.ty(*ty))
+        let inputs: Vec<String> = (0..activation.input_len(self.world.types()))
+            .map(|slot| match activation.slot(self.world.types(), slot) {
+                KeySlot::Type(ty) => self.ty(ty),
+                KeySlot::Supplied => "<cycle>".to_string(),
+            })
             .collect();
         format!(
             "{}[{}]",

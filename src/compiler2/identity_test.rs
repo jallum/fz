@@ -726,11 +726,13 @@ fn compiler2_activation_key_input_reads_the_slot_the_input_vector_holds() {
 
     let key = ActivationKey::from_inputs(root, function, &[int, float], &mut types);
 
-    let row = key.inputs(&types);
+    let row = key
+        .type_inputs(&types)
+        .expect("a key without a seat states a type at every slot");
     assert_eq!(row, vec![int, float]);
     assert_eq!(key.input_len(&types), row.len());
     for (slot, expected) in row.iter().enumerate() {
-        assert_eq!(key.input(&types, slot), *expected);
+        assert_eq!(key.slot(&types, slot), super::super::identity::KeySlot::Type(*expected));
     }
 }
 
@@ -807,7 +809,7 @@ mod reconcile_test {
 
 #[test]
 fn activations_order_by_their_entry_after_their_function_and_arrow() {
-    use super::super::identity::{ActivationKey, CycleSeat};
+    use super::super::identity::{ActivationKey, CycleSeat, SuppliedSlots};
     use super::super::types::Types;
     use fz_engine::SemanticOrd;
     use std::cmp::Ordering;
@@ -825,10 +827,21 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
         arrow,
         seat,
     };
+    let none = SuppliedSlots::default();
 
     let own = key(None);
-    let from_first = key(Some(CycleSeat { entry: (first, arrow) }));
-    let from_second = key(Some(CycleSeat { entry: (second, arrow) }));
+    let from_first = key(Some(CycleSeat {
+        entry: (first, arrow),
+        supplied: none,
+    }));
+    let from_second = key(Some(CycleSeat {
+        entry: (second, arrow),
+        supplied: none,
+    }));
+    let from_first_supplying = key(Some(CycleSeat {
+        entry: (first, arrow),
+        supplied: SuppliedSlots::from_slots([0]),
+    }));
 
     assert_eq!(own.semantic_cmp(&own, &types), Ordering::Equal);
     assert_eq!(own.semantic_cmp(&from_first, &types), Ordering::Less);
@@ -837,6 +850,52 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
         from_first.semantic_cmp(&from_second, &types),
         first.cmp(&second),
         "two entries order as their functions do"
+    );
+    assert_eq!(
+        from_first.semantic_cmp(&from_first_supplying, &types),
+        Ordering::Less,
+        "one entry with different supplied slots is two seats, ordered by the slots"
+    );
+}
+
+#[test]
+fn a_seated_key_reads_a_supplied_slot_as_supplied_and_a_kept_slot_as_its_type() {
+    use super::super::identity::{ActivationKey, CycleSeat, KeySlot, SuppliedSlots};
+    use super::super::types::Types;
+
+    let mut types = Types::new();
+    let int = types.int();
+    let float = types.float();
+    let mut functions = FunctionMap::new();
+    let go = functions.reference(ModuleId::GLOBAL, None, "go", 2);
+    let entry = functions.reference(ModuleId::GLOBAL, None, "entry", 2);
+    let entry_arrow = types.arrow(&[int, float], int);
+    let root = super::super::RootId::for_test(0);
+    let plain = ActivationKey::from_inputs(root, go, &[int, float], &mut types);
+    let seat = CycleSeat {
+        entry: (entry, entry_arrow),
+        supplied: SuppliedSlots::from_slots([1]),
+    };
+
+    let seated = plain.clone().seated(seat, &mut types);
+
+    assert_eq!(
+        seated.slot(&types, 0),
+        KeySlot::Type(int),
+        "a kept slot states its type"
+    );
+    assert_eq!(seated.slot(&types, 1), KeySlot::Supplied, "the cycle supplies slot 1");
+    assert_eq!(
+        seated.type_inputs(&types),
+        None,
+        "a key with a supplied slot has no row of types"
+    );
+    assert_eq!(plain.type_inputs(&types), Some(&[int, float][..]));
+    let alpha = types.param_alpha(1);
+    assert_eq!(
+        types.arrow_params(&seated.arrow)[1],
+        alpha,
+        "the arrow keeps the slot's address variable where the cycle supplies it, never a type"
     );
 }
 

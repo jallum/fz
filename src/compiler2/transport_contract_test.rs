@@ -1500,7 +1500,13 @@ end
             world
                 .activation_inputs_joined(&executable.activation)
                 .map(<[_]>::to_vec)
-                .unwrap_or_else(|| executable.activation.inputs(world.types()).to_vec())
+                .unwrap_or_else(|| {
+                    executable
+                        .activation
+                        .type_inputs(world.types())
+                        .expect("a key no cycle seats states every type")
+                        .to_vec()
+                })
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -2074,7 +2080,10 @@ end
                     .find(|(executable, _)| {
                         executable.need == resolution.need
                             && executable.activation.function == resolution.activation.function
-                            && executable.activation.inputs(world.types())
+                            && executable
+                                .activation
+                                .type_inputs(world.types())
+                                .expect("a key no cycle seats states every type")
                                 == world.types().arrow_params(&resolution.activation.arrow)
                     })
                     .map(|(_, demand)| demand.return_demand.clone());
@@ -3118,7 +3127,10 @@ def main(), do: make()
     );
     assert!(
         reducer_executables.iter().all(|executable| {
-            let inputs = executable.activation.inputs(world.types());
+            let inputs = executable
+                .activation
+                .type_inputs(world.types())
+                .expect("a key no cycle seats states every type");
             inputs[0] == inputs[1]
         }),
         "the settled demand closure should hold canonical reducer activations, not type-template inputs: {reducer_executables:?}"
@@ -3139,7 +3151,10 @@ def main(), do: make()
                 flow.direct_surfaces.iter().any(|surface| surface.inputs.len() == 2)
                     && !flow.resolutions.is_empty()
                     && flow.resolutions.iter().all(|resolution| {
-                        let inputs = resolution.activation.inputs(world.types());
+                        let inputs = resolution
+                            .activation
+                            .type_inputs(world.types())
+                            .expect("a key no cycle seats states every type");
                         inputs.len() == 2 && inputs[0] == inputs[1]
                     })
             })

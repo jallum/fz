@@ -1053,7 +1053,7 @@ fn materialize_closure_call_edge(
                 dest,
                 original_entry_ids,
                 body,
-                target,
+                *target,
             )?;
             Ok(MaterializedCallEdge::Closure {
                 form: edge,

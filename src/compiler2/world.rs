@@ -39,10 +39,10 @@ use super::drive::{DependencyKey, emit_job_diagnostic, fact_dependency};
 use super::drive::{ExecutionContext, FactKey, Job, JobEffects, UseCollector, WorkGraph};
 use super::env_projection::{self, CallSite};
 use super::identity::{
-    ActivationKey, DeclaredCallableKind, ExecutableKey, ExecutableNeed, ExpandedFunctionSourceMap, FunctionBody,
-    FunctionId, FunctionMap, FunctionRef, FunctionSource, ModuleId, ModuleMap, ModuleSourceKind, ModuleState,
-    NameableModules, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap, SourceDeclarationMap,
-    SourceDeclarations, TypeDeclMap, TypeName, TypeRefMap,
+    ActivationKey, CycleSeat, DeclaredCallableKind, ExecutableKey, ExecutableNeed, ExpandedFunctionSourceMap,
+    FunctionBody, FunctionId, FunctionMap, FunctionRef, FunctionSource, KeySlot, ModuleId, ModuleMap, ModuleSourceKind,
+    ModuleState, NameableModules, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
+    SourceDeclarationMap, SourceDeclarations, TypeDeclMap, TypeName, TypeRefMap,
 };
 use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot};
 use super::keying::{BodyKeying, BodyKeyingMap, InputDemand, InputDemandMap, StaticCalleeMap, StaticReachMap};
@@ -1088,6 +1088,28 @@ impl World {
         self.canonical_activation_key(root, function, inputs)
     }
 
+    /// The key of a call to a member of a call cycle, holding `seat`. The key
+    /// is minted from the inputs it holds: at a slot the seat supplies the
+    /// minter is given `any`, which it keeps as it is, so the argument there
+    /// takes no part in the key, and the seat then leaves the slot's address
+    /// variable in that place.
+    pub(crate) fn seated_activation_key(
+        &mut self,
+        root: RootId,
+        function: FunctionId,
+        inputs: &[Ty],
+        seat: CycleSeat,
+    ) -> ActivationKey {
+        let any = self.types.any();
+        let held: Vec<Ty> = inputs
+            .iter()
+            .enumerate()
+            .map(|(slot, input)| if seat.supplied.contains(slot) { any } else { *input })
+            .collect();
+        self.canonical_activation_key(root, function, &held)
+            .seated(seat, &mut self.types)
+    }
+
     /// The correlated body-input evidence of an activation, once its fact
     /// exists: the canonical antichain of publisher rows. Semantic analysis
     /// reads THIS — each row is analyzed independently, never a column mix.
@@ -1108,10 +1130,11 @@ impl World {
 
     /// The types an activation's inputs carry: the joined evidence its callers
     /// published, or, for an activation with no input rows, the columns of its
-    /// key.
-    pub(crate) fn activation_input_types<'a>(&'a self, key: &'a ActivationKey) -> &'a [Ty] {
+    /// key. `None` when there are no rows and the key's cycle supplies a slot:
+    /// that slot has no type to give.
+    pub(crate) fn activation_input_types<'a>(&'a self, key: &'a ActivationKey) -> Option<&'a [Ty]> {
         self.activation_inputs_joined(key)
-            .unwrap_or_else(|| key.inputs(&self.types))
+            .or_else(|| key.type_inputs(&self.types))
     }
 
     pub fn activation_analysis(&self, key: &ActivationKey) -> Option<&ActivationAnalysis> {
@@ -1300,9 +1323,12 @@ impl World {
     /// the cells would otherwise specialise the body's first iteration into
     /// activations of its own before the evidence merges.
     fn forget_list_heads_the_key_forgot(&mut self, activation: &ActivationKey, columns: &mut [Ty]) {
-        let keyed = self.types.arrow_params(&activation.arrow).to_vec();
-        for (column, key) in columns.iter_mut().zip(keyed) {
-            if self.types.forget_list_heads(&key) == key {
+        for (slot, column) in columns.iter_mut().enumerate() {
+            let forgets = match activation.slot(&self.types, slot) {
+                KeySlot::Type(key) => self.types.forget_list_heads(&key) == key,
+                KeySlot::Supplied => true,
+            };
+            if forgets {
                 *column = self.types.forget_list_heads(column);
             }
         }
@@ -3212,9 +3238,9 @@ impl World {
     }
 
     fn key_probes_as_itself(&mut self, key: &super::identity::ActivationKey) -> bool {
-        (0..key.input_len(&self.types)).all(|slot| {
-            let input = key.input(&self.types, slot);
-            self.types.probe_keys_as_itself(&input, slot)
+        (0..key.input_len(&self.types)).all(|slot| match key.slot(&self.types, slot) {
+            KeySlot::Type(input) => self.types.probe_keys_as_itself(&input, slot),
+            KeySlot::Supplied => unreachable!("a key is probed before it takes its seat"),
         })
     }
 
