@@ -290,3 +290,116 @@ fn an_integer_constant_of_no_recorded_type_compares_as_the_raw_integer_it_is() {
         }
     }
 }
+
+/// How a raw scalar of a given kind is held: as a constant of no recorded
+/// type (`Known`) or as the unboxed lane value (`Raw`).
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    KnownInt,
+    KnownAtom,
+    RawInt,
+    RawAtom,
+}
+
+const HELD: [Held; 4] = [Held::KnownInt, Held::KnownAtom, Held::RawInt, Held::RawAtom];
+
+impl Held {
+    fn kind(self) -> ValueKind {
+        match self {
+            Held::KnownInt | Held::RawInt => ValueKind::INT,
+            Held::KnownAtom | Held::RawAtom => ValueKind::ATOM,
+        }
+    }
+
+    fn bind(self, word: ir::Value) -> CodegenValue {
+        match self {
+            Held::KnownInt => CodegenValue::known(word, ValueKind::INT),
+            Held::KnownAtom => CodegenValue::known(word, ValueKind::ATOM),
+            Held::RawInt => CodegenValue::RawInt(word),
+            Held::RawAtom => CodegenValue::RawAtom(word),
+        }
+    }
+}
+
+const EQUALITIES: [BinOp; 3] = [BinOp::Eq, BinOp::Neq, BinOp::Identical];
+
+fn lowers_equality_of(
+    body: &mut CodegenFn<'_, '_, impl cranelift_module::Module>,
+    op: BinOp,
+    (left, left_word): (Held, ir::Value),
+    (right, right_word): (Held, ir::Value),
+) -> LowerOut {
+    let var_env = HashMap::from_iter([(0, left.bind(left_word)), (1, right.bind(right_word))]);
+    let mut types = crate::compiler2::types::Types::new();
+    lower_eq_binop(
+        body,
+        &mut types,
+        &HashMap::default(),
+        &var_env,
+        op,
+        Var(0),
+        Var(1),
+        Var(2),
+    )
+    .expect("an equality of two raw scalars lowers")
+}
+
+/// Two raw scalars are decided where they are held: the words are compared, or
+/// the kinds already say they differ. Neither asks the runtime, whichever way
+/// each scalar is held and whichever equality is asked.
+#[test]
+fn an_equality_of_two_raw_scalars_calls_no_runtime_function() {
+    for left in HELD {
+        for right in HELD {
+            for op in EQUALITIES {
+                read_var_as(
+                    |b| CodegenValue::RawInt(b.ins().iconst(types::I64, 0)),
+                    |body, _| {
+                        let (l, r) = (body.b.ins().iconst(types::I64, 3), body.b.ins().iconst(types::I64, 3));
+                        lowers_equality_of(body, op, (left, l), (right, r));
+                        let func = &body.b.func;
+                        let calls = func
+                            .layout
+                            .blocks()
+                            .flat_map(|block| func.layout.block_insts(block))
+                            .filter(|inst| func.dfg.insts[*inst].opcode().is_call())
+                            .count();
+                        assert_eq!(calls, 0, "{op:?} of {left:?} and {right:?} calls the runtime");
+                    },
+                );
+            }
+        }
+    }
+}
+
+/// Two raw scalars are equal exactly when their kinds and words are: `1` is
+/// not `:a` however the atom's word compares, under `==` and `===` alike; `!=`
+/// answers the opposite.
+#[test]
+fn an_equality_of_two_raw_scalars_is_equal_when_kind_and_word_are() {
+    let (true_word, false_word) = (TRUE_ATOM_ID as i64, FALSE_ATOM_ID as i64);
+    for left in HELD {
+        for right in HELD {
+            for op in EQUALITIES {
+                for (left_word, right_word) in [(3, 3), (3, 4)] {
+                    let equal = left.kind() == right.kind() && left_word == right_word;
+                    let wanted = if matches!(op, BinOp::Eq | BinOp::Identical) {
+                        equal
+                    } else {
+                        !equal
+                    };
+                    let answer = run_on_raw_int(0, |body, _| {
+                        let l = body.b.ins().iconst(types::I64, left_word);
+                        let r = body.b.ins().iconst(types::I64, right_word);
+                        lowers_equality_of(body, op, (left, l), (right, r)).value()
+                    });
+                    assert_eq!(
+                        answer,
+                        if wanted { true_word } else { false_word },
+                        "{op:?} of {left:?} {left_word} and {right:?} {right_word}"
+                    );
+                }
+            }
+        }
+    }
+}

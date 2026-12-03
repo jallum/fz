@@ -138,3 +138,42 @@ fn the_rare_ordering_call_clobbers_no_register() {
         signatures[0]
     );
 }
+
+const MAP_KEY_PATTERN: &str = r#"defmodule Main do
+  def f(%{"k" => v}), do: v
+  def f(_), do: 0
+
+  def main() do
+    [a] = System.argv()
+    IO.inspect(f(%{a => 7}))
+  end
+end
+Main.main()
+"#;
+
+/// Whether a map holds a key is the kind its read answers: a miss is a
+/// branch on that word. The test is not a call to the runtime's value
+/// equality, which would compare two scalars the compiler already knows.
+#[test]
+fn a_map_pattern_key_is_tested_without_asking_the_runtime_for_equality() {
+    let source = ScratchPath::new("branching_test_map_key", ".fz");
+    let clif = ScratchPath::new("branching_test_map_key", ".clif");
+    write(&source, MAP_KEY_PATTERN).expect("write the program");
+    let ran = Command::new(FZ2_BIN)
+        .arg("run")
+        .arg("--dump")
+        .arg(format!("clif={}", clif.display()))
+        .arg(&*source)
+        .arg("k")
+        .output()
+        .expect("run fz2");
+    assert!(
+        ran.status.success(),
+        "fz2 run failed: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "7");
+    let dump = read_to_string(&clif).expect("the clif dump");
+    let calls: Vec<_> = dump.lines().filter(|line| line.contains("fz_value_eq_ref")).collect();
+    assert!(calls.is_empty(), "the program asks the runtime for equality: {calls:?}");
+}
