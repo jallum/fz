@@ -1079,10 +1079,12 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
         root: RootId::for_test(0),
         function: FunctionId::from_coordinate(1),
         arrow,
-        entry: None,
+        seat: None,
     };
     let entered = ActivationKey {
-        entry: Some((FunctionId::from_coordinate(2), arrow)),
+        seat: Some(crate::compiler2::CycleSeat {
+            entry: (FunctionId::from_coordinate(2), arrow),
+        }),
         ..own
     };
 

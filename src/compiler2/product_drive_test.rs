@@ -3085,7 +3085,7 @@ mod wait_frame_tests {
                 activation: ActivationSymbol {
                     function: crate::compiler2::identity::test_function(types, id),
                     arrow,
-                    entry: None,
+                    seat: None,
                 },
                 need: crate::compiler2::identity::ExecutableNeed::Value,
             },
@@ -3517,7 +3517,7 @@ mod wait_frame_tests {
                 activation: ActivationSymbol {
                     function: crate::compiler2::identity::test_function(&mut types, 91),
                     arrow,
-                    entry: None,
+                    seat: None,
                 },
                 need: crate::compiler2::identity::ExecutableNeed::Value,
             },

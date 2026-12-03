@@ -2170,14 +2170,17 @@ fn write_activation_key(out: &mut String, key: &crate::compiler2::ActivationKey)
     write_root_id(out, key.root);
     write_function_id(out, key.function);
     write_arrow(out, key.arrow);
-    write_entry(out, key.entry);
+    write_seat(out, key.seat);
 }
 
 /// The activation that entered the cycle an activation runs inside, as a
-/// nested identity: two activations that differ only in their entry are two
+/// nested identity: two activations that differ only in their seat are two
 /// activations in the stream, as they are in the engine.
-fn write_entry(out: &mut String, entry: Option<(crate::compiler2::FunctionId, crate::compiler2::Ty)>) {
-    let Some((function, arrow)) = entry else {
+fn write_seat(out: &mut String, seat: Option<crate::compiler2::CycleSeat>) {
+    let Some(crate::compiler2::CycleSeat {
+        entry: (function, arrow),
+    }) = seat
+    else {
         return;
     };
     note_named_function(function);
@@ -2336,7 +2339,7 @@ fn transport_position_kind(position: &crate::compiler2::transport::TransportPosi
 fn write_activation_symbol(out: &mut String, symbol: &crate::compiler2::transport::ActivationSymbol) {
     write_function_id(out, symbol.function);
     write_arrow(out, symbol.arrow);
-    write_entry(out, symbol.entry);
+    write_seat(out, symbol.seat);
 }
 
 fn write_executable_symbol(out: &mut String, symbol: &crate::compiler2::transport::ExecutableSymbol) {

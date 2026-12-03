@@ -807,7 +807,7 @@ mod reconcile_test {
 
 #[test]
 fn activations_order_by_their_entry_after_their_function_and_arrow() {
-    use super::super::identity::ActivationKey;
+    use super::super::identity::{ActivationKey, CycleSeat};
     use super::super::types::Types;
     use fz_engine::SemanticOrd;
     use std::cmp::Ordering;
@@ -819,16 +819,16 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
     let go = functions.reference(ModuleId::GLOBAL, None, "go", 1);
     let first = functions.reference(ModuleId::GLOBAL, None, "first", 1);
     let second = functions.reference(ModuleId::GLOBAL, None, "second", 1);
-    let key = |entry| ActivationKey {
+    let key = |seat| ActivationKey {
         root: super::super::RootId::for_test(0),
         function: go,
         arrow,
-        entry,
+        seat,
     };
 
     let own = key(None);
-    let from_first = key(Some((first, arrow)));
-    let from_second = key(Some((second, arrow)));
+    let from_first = key(Some(CycleSeat { entry: (first, arrow) }));
+    let from_second = key(Some(CycleSeat { entry: (second, arrow) }));
 
     assert_eq!(own.semantic_cmp(&own, &types), Ordering::Equal);
     assert_eq!(own.semantic_cmp(&from_first, &types), Ordering::Less);
@@ -838,4 +838,27 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
         first.cmp(&second),
         "two entries order as their functions do"
     );
+}
+
+#[test]
+fn a_key_minted_from_inputs_holds_no_seat_in_a_cycle() {
+    use super::super::ExecutableNeed;
+    use super::super::identity::{ActivationKey, FunctionMap, ModuleId, RootEntry, RootKind, RootMap};
+    use super::super::types::Types;
+
+    let mut types = Types::new();
+    let int = types.int();
+    let mut functions = FunctionMap::new();
+    let function = functions.reference(ModuleId::GLOBAL, None, "main", 0);
+    let mut roots = RootMap::new();
+    let root = roots.define(RootEntry {
+        function,
+        input: vec![int],
+        need: ExecutableNeed::Value,
+        kind: RootKind::Runtime,
+    });
+
+    let key = ActivationKey::from_inputs(root, function, &[int], &mut types);
+
+    assert_eq!(key.seat, None, "an activation nobody entered holds no seat");
 }

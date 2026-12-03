@@ -9,6 +9,7 @@ use crate::fast_hash::HashMap;
 use std::sync::Arc;
 
 use super::super::Compiler2;
+use super::super::CycleSeat;
 use super::super::canon::{canon_backend_program, function_label};
 use super::super::drive_harness::Drive;
 use super::super::dump::DumpStage;
@@ -45,12 +46,19 @@ fn equivalent(types: &Types, left: Ty, right: Ty) -> bool {
     types.is_subtype(&left, &right) && types.is_subtype(&right, &left)
 }
 
-/// Two activations entered the same cycle when neither has an entry, or both
-/// name the same function entered at equivalent inputs.
-fn equivalent_entries(types: &Types, left: Option<(FunctionId, Ty)>, right: Option<(FunctionId, Ty)>) -> bool {
+/// Two activations sit in the same cycle when neither has a seat, or both
+/// seats name the same entry function entered at equivalent inputs.
+fn equivalent_seats(types: &Types, left: Option<CycleSeat>, right: Option<CycleSeat>) -> bool {
     match (left, right) {
         (None, None) => true,
-        (Some((left_function, left_arrow)), Some((right_function, right_arrow))) => {
+        (
+            Some(CycleSeat {
+                entry: (left_function, left_arrow),
+            }),
+            Some(CycleSeat {
+                entry: (right_function, right_arrow),
+            }),
+        ) => {
             let (left_inputs, right_inputs) = (types.arrow_params(&left_arrow), types.arrow_params(&right_arrow));
             left_function == right_function
                 && left_inputs.len() == right_inputs.len()
@@ -78,7 +86,7 @@ fn equivalent_executable_keys(
             if left_key.activation.root != right_key.activation.root
                 || left_key.activation.function != right_key.activation.function
                 || left_key.need != right_key.need
-                || !equivalent_entries(types, left_key.activation.entry, right_key.activation.entry)
+                || !equivalent_seats(types, left_key.activation.seat, right_key.activation.seat)
             {
                 continue;
             }

@@ -753,7 +753,7 @@ fn exact_demand_resolution_symbols<'a>(
             .filter(|resolution| {
                 resolution.activation.function == target.activation.function
                     && resolution.activation.arrow == target.activation.arrow
-                    && resolution.activation.entry == target.activation.entry
+                    && resolution.activation.seat == target.activation.seat
             })
         {
             if !resolutions.contains(&resolution) {
@@ -2239,7 +2239,7 @@ pub(super) fn executable_key_for_transport_position(root: RootId, position: &Tra
             root,
             function: symbol.activation.function,
             arrow: symbol.activation.arrow,
-            entry: symbol.activation.entry,
+            seat: symbol.activation.seat,
         },
         need: symbol.need,
     }

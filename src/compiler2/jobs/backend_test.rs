@@ -63,7 +63,7 @@ fn resolve_return_flow_rejects_divergence_contradictions() {
             activation: ActivationSymbol {
                 function: FunctionId::from_coordinate(1),
                 arrow,
-                entry: None,
+                seat: None,
             },
             need: ExecutableNeed::Value,
         },
@@ -119,7 +119,7 @@ fn a_delivery_into_a_function_that_never_returns_resolves_from_its_payload_posit
         activation: ActivationSymbol {
             function: FunctionId::from_coordinate(1),
             arrow,
-            entry: None,
+            seat: None,
         },
         need: ExecutableNeed::Value,
     };
@@ -183,7 +183,7 @@ fn the_seam_tripwire_refuses_a_lane_mismatch_and_passes_agreement() {
                 root: RootId::for_test(0),
                 function: FunctionId::from_coordinate(0),
                 arrow: int,
-                entry: None,
+                seat: None,
             },
             need: ExecutableNeed::Value,
         };

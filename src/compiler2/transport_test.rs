@@ -10,7 +10,7 @@ use super::transport::{
     TransportCarrier, TransportClass, TransportInterners, TransportLayout, TransportPosition, TransportStore,
 };
 use super::types::Types;
-use super::{ActivationKey, ExecutableKey, ExecutableNeed, RootId};
+use super::{ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, RootId};
 use fz_engine::SemanticOrd;
 
 const ORDERING_METHODS: [&str; 9] = [
@@ -242,7 +242,7 @@ fn transport_descriptors_share_across_root_positions() {
         activation: ActivationSymbol {
             function: add,
             arrow: add_arrow,
-            entry: None,
+            seat: None,
         },
         need: ExecutableNeed::Value,
     };
@@ -492,12 +492,14 @@ fn an_activation_symbol_is_identified_by_its_function_arrow_and_entry_alone() {
     let entered = ActivationSymbol {
         function: add,
         arrow,
-        entry: Some((enter, entry_arrow)),
+        seat: Some(CycleSeat {
+            entry: (enter, entry_arrow),
+        }),
     };
     let own = ActivationSymbol {
         function: add,
         arrow,
-        entry: None,
+        seat: None,
     };
 
     assert_eq!(
@@ -514,7 +516,7 @@ fn an_activation_symbol_is_identified_by_its_function_arrow_and_entry_alone() {
         ActivationSymbol {
             function: add,
             arrow,
-            entry: None
+            seat: None
         }
     );
 }
@@ -537,7 +539,7 @@ fn an_activation_symbol_built_from_a_key_is_exactly_the_keys_function_and_arrow(
         ActivationSymbol {
             function: key.activation.function,
             arrow: key.activation.arrow,
-            entry: None,
+            seat: None,
         }
     );
     assert_eq!(symbol.need, key.need);
@@ -552,7 +554,9 @@ fn an_activation_symbol_built_from_a_key_keeps_the_entry_of_the_cycle_the_key_ru
     let enter = functions.reference(ModuleId::GLOBAL, None, "enter", 1);
     let entry_arrow = types.arrow(&[int], int);
     let mut activation = ActivationKey::from_inputs(RootId::for_test(0), function, &[int, int], &mut types);
-    activation.entry = Some((enter, entry_arrow));
+    activation.seat = Some(CycleSeat {
+        entry: (enter, entry_arrow),
+    });
     let key = ExecutableKey {
         activation,
         need: ExecutableNeed::Value,
@@ -560,7 +564,12 @@ fn an_activation_symbol_built_from_a_key_keeps_the_entry_of_the_cycle_the_key_ru
 
     let symbol = ExecutableSymbol::new(&key);
 
-    assert_eq!(symbol.activation.entry, Some((enter, entry_arrow)));
+    assert_eq!(
+        symbol.activation.seat,
+        Some(CycleSeat {
+            entry: (enter, entry_arrow)
+        })
+    );
 }
 
 /// The cursor a matched rest travels in is the one every binary field reads
