@@ -104,12 +104,12 @@ pub(crate) enum Age {
 
 /// The table byte under a young block's granules. Youth is bit 0 of the byte,
 /// so asking it is one bit test.
-const YOUNG: u8 = 1;
+pub(super) const YOUNG: u8 = 1;
 
 /// The table byte under a region chunk's granules. Bit 1 says the granule is
 /// in a chunk of a continuation region; bit 0 is clear, so a chunk never reads
 /// young.
-const REGION: u8 = 2;
+pub(super) const REGION: u8 = 2;
 
 /// The table byte under an old block's granules, in a debug build. Its bit 0
 /// is clear: an old block never reads young.
@@ -250,34 +250,11 @@ impl Reservation {
         Self::young_at(self.biased, p)
     }
 
-    /// Whether `p` lies in a young block, given the range's `age_bias`: one
-    /// shift, one byte load and one bit test. The one question the collector,
-    /// the writers that update an object in place and the debug asserts ask of
-    /// age, from the bias their heap holds, so it reaches no global; compiled
-    /// code emits the same three steps. `p` must lie in the range: a heap
-    /// object, never a literal (whose address word carries the literal bit)
-    /// and never the system allocator's, or the load reads past the table.
-    /// The caller's literal bit is the bounds check.
-    #[inline(always)]
-    pub(crate) fn young_at(age_bias: usize, p: *const u8) -> bool {
-        let byte = unsafe { &*(age_bias.wrapping_add(p as usize >> GRANULE_SHIFT) as *const AtomicU8) };
-        byte.load(Ordering::Relaxed) & YOUNG != 0
-    }
-
     /// The biased table address a heap hands to compiled code: its byte at
     /// `(address >> GRANULE_SHIFT) + age_bias` has bit 0 set when the address
     /// is young.
     pub(crate) fn age_bias(&self) -> usize {
         self.biased
-    }
-
-    /// Whether `p` lies in a chunk of a continuation region, given the range's
-    /// `age_bias`: one shift, one byte load and one bit test, as `young_at`.
-    /// `p` must lie in the range, as `young_at` requires.
-    #[inline(always)]
-    pub(crate) fn region_at(age_bias: usize, p: *const u8) -> bool {
-        let byte = unsafe { &*(age_bias.wrapping_add(p as usize >> GRANULE_SHIFT) as *const AtomicU8) };
-        byte.load(Ordering::Relaxed) & REGION != 0
     }
 
     /// Whether `p` lies in the range and in a region chunk.

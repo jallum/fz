@@ -716,7 +716,15 @@ and a kind is never rewritten, since forwarding never changes one.
 word. `forward` is
 `#[inline(always)]` because the trace's speed depends on it inlining into each
 trace loop, and the optimizer's choice there shifts with the codegen-unit
-split.
+split. It lives in `runtime/src/heap/gc/gc_boundary.rs`, with every other
+inlining attribute of the collector (forwarding and copying, the cell region's
+bump and scan window, the from-space questions, the age table's `young_at` and
+`region_at`) and the cold paths `Heap::room`, `Heap::overflow_to_space`,
+`CellSpace::bump_new_block` and `Tracer::forward_destination`. They pay only
+together, so nothing outside that module marks one; what a machine function
+holds is read from a release build's disassembly. The continuation region's
+`push_fits` and `Region::release` are the same in
+`runtime/src/region_boundary.rs`.
 
 A copy is sized by its kind, inline (`object_size_of_kind`): a constant for a
 cell, a view, a `BinRef` and a resource, the schema for a struct, and the header

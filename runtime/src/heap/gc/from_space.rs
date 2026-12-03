@@ -1,7 +1,7 @@
 //! What a collection takes as from-space, and the one question it asks of it.
 
 use super::super::Heap;
-use super::super::arena::{Reservation, range};
+use super::super::arena::range;
 use crate::heap::Generation;
 
 /// What a collection knows about from-space.
@@ -30,8 +30,8 @@ use crate::heap::Generation;
 /// to-space.
 #[derive(Clone, Copy)]
 pub(in super::super) struct FromSpace {
-    age_bias: usize,
-    minor: bool,
+    pub(super) age_bias: usize,
+    pub(super) minor: bool,
 }
 
 impl FromSpace {
@@ -43,32 +43,6 @@ impl FromSpace {
         }
     }
 
-    /// Whether the collection moves the object at `p`, whose literal bit is
-    /// `literal`: untagged and, for a minor collection, young. An edge of a
-    /// data object is a literal or a heap pointer, so this asks nothing more;
-    /// a word that may name a frame of a region asks [`FromSpace::in_heap`] first.
-    #[inline(always)]
-    pub(in super::super) fn moves(&self, heap: &Heap, p: *mut u8, literal: bool) -> bool {
-        self.assert_classified(heap, p, literal);
-        !literal && (!self.minor || Reservation::young_at(self.age_bias, p))
-    }
-
-    /// Whether a major collection must leave the untagged pointer `p`, which
-    /// lies in the heap range, where it is because it names a frame of a
-    /// region. A minor collection never asks: a frame is not young, so `moves`
-    /// refuses it.
-    #[inline(always)]
-    pub(in super::super) fn keeps_frame(&self, p: *mut u8) -> bool {
-        !self.minor && Reservation::region_at(self.age_bias, p)
-    }
-
-    /// Whether `p` lies in the heap's range, which a literal and a process's
-    /// first chunk do not.
-    #[inline(always)]
-    pub(in super::super) fn in_heap(&self, p: *mut u8) -> bool {
-        range().contains(p)
-    }
-
     /// Whether `p`, untagged, lies in a block of the heap range.
     #[cfg(debug_assertions)]
     pub(in super::super) fn in_heap_block(&self, p: *const u8) -> bool {
@@ -76,7 +50,7 @@ impl FromSpace {
     }
 
     #[inline]
-    fn assert_classified(&self, heap: &Heap, p: *mut u8, literal: bool) {
+    pub(super) fn assert_classified(&self, heap: &Heap, p: *mut u8, literal: bool) {
         #[cfg(debug_assertions)]
         {
             use super::super::ref_io::ptr_in_ranges;

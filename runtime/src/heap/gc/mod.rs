@@ -6,6 +6,7 @@ mod cells;
 pub(super) mod forward;
 pub(super) mod forwarding;
 mod from_space;
+pub(super) mod gc_boundary;
 mod holes;
 pub(super) mod roots;
 pub(super) mod trace;

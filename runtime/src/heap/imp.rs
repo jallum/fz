@@ -318,33 +318,8 @@ impl Heap {
         }
     }
 
-    /// The slow half of `bump`, which compiled code calls when its inline bump
-    /// finds the tip full: place `size` bytes (a multiple of 16) beyond the
-    /// full tip and answer where they start. An object larger than the
-    /// capacity one step above the tip is parked alone in a block sized for it
-    /// and the tip is unchanged; any other object abandons the tip for a fresh
-    /// tip one capacity step up and lands in it. Nothing is written into the
-    /// object, and the allocation is not counted: the caller counts it.
-    #[cold]
-    #[inline(never)]
-    pub fn room(&mut self, size: usize) -> *mut u8 {
-        debug_assert!(
-            size >= 16 && size.is_multiple_of(16),
-            "placements are whole 16-byte slots"
-        );
-        debug_assert!(
-            unsafe { self.tip.top.add(size) } > self.tip.end,
-            "room is asked for only when the tip is full"
-        );
-        if self.parks_alone(size) {
-            return self.alloc_parked(size, Age::Young);
-        }
-        self.climb_tip();
-        self.take_from_tip(size)
-    }
-
     /// Advance `bump_top` over `size` bytes the tip has room for.
-    fn take_from_tip(&mut self, size: usize) -> *mut u8 {
+    pub(super) fn take_from_tip(&mut self, size: usize) -> *mut u8 {
         let p = self.tip.top;
         self.tip.top = unsafe { p.add(size) };
         p
@@ -353,7 +328,7 @@ impl Heap {
     /// Whether an object of `size` bytes is huge: larger than the capacity one
     /// step above the tip. Such an object gets a block of its own beside the
     /// tip; anything smaller moves the tip up a step and lands in it.
-    fn parks_alone(&self, size: usize) -> bool {
+    pub(super) fn parks_alone(&self, size: usize) -> bool {
         size > next_block_capacity(self.block_size)
     }
 
@@ -363,7 +338,7 @@ impl Heap {
     ///
     /// A gift window never reaches this: its copy allocates exactly the
     /// measured bytes into a block of that size, and the object is part of them.
-    fn alloc_parked(&mut self, size: usize, age: Age) -> *mut u8 {
+    pub(super) fn alloc_parked(&mut self, size: usize, age: Age) -> *mut u8 {
         assert!(
             self.gift.is_none(),
             "a huge object was allocated inside a gift window: the measure and the copy disagree"
@@ -379,7 +354,7 @@ impl Heap {
     }
 
     /// Park the tip and install a fresh tip one capacity step above it.
-    fn climb_tip(&mut self) {
+    pub(super) fn climb_tip(&mut self) {
         self.park_tip_and_install(next_block_capacity(self.block_size), Age::Young);
     }
 
@@ -405,28 +380,10 @@ impl Heap {
         }
     }
 
-    /// Place a copy that does not fit the to-space block: the collection's
-    /// first, in the block the guess sized; else in an overflow block, or
-    /// parked alone above the overflow step.
-    #[cold]
-    #[inline(never)]
-    fn overflow_to_space(&mut self, size: usize) -> *mut u8 {
-        if self.block_start.is_null() {
-            return self.first_to_space(size);
-        }
-        if size > self.overflow_step {
-            self.alloc_parked(size, Age::Old)
-        } else {
-            self.park_tip_and_install(self.overflow_step, Age::Old);
-            self.overflow_step = next_block_capacity(self.overflow_step);
-            self.take_from_tip(size)
-        }
-    }
-
     /// Place the collection's first copied object: in the to-space block the
     /// guess sized, taken now, or parked alone when the object is larger than
     /// the guess. A collection that copies nothing into to-space takes no block.
-    fn first_to_space(&mut self, size: usize) -> *mut u8 {
+    pub(super) fn first_to_space(&mut self, size: usize) -> *mut u8 {
         if size > self.to_space_first_capacity {
             return self.alloc_parked(size, Age::Old);
         }
@@ -440,7 +397,7 @@ impl Heap {
     }
 
     /// Park the tip and install an empty tip of `capacity` and `age`.
-    fn park_tip_and_install(&mut self, capacity: usize, age: Age) {
+    pub(super) fn park_tip_and_install(&mut self, capacity: usize, age: Age) {
         self.park(self.current_block());
         let start = pool_alloc(capacity, age);
         self.install_block(Block {

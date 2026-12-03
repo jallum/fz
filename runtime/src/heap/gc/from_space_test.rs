@@ -4,6 +4,7 @@
 use super::*;
 use crate::any_value::AnyValueRef;
 use crate::any_value::{AnyValue, EMPTY_LIST, heap_kind_from_tagged};
+use crate::heap::arena::Reservation;
 use crate::heap::ref_io::ptr_in_ranges;
 use crate::heap::{GiftSegment, SIZE_TABLE, SchemaRegistry};
 use std::cell::RefCell;

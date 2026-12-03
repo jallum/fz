@@ -51,6 +51,7 @@
 //! as roots ([`Region::for_each_frame`]) and forwards their slots in place.
 
 use crate::any_value::closure_size;
+use crate::region_boundary::push_fits;
 
 /// The log of a chunk's size. Compiled code and the runtime share this one
 /// constant: the window test of a push is a shift by it.
@@ -69,13 +70,6 @@ const OVERSIZE_TOP_RESIDUE: u64 = 8;
 
 /// What a poisoned frame holds in every word: no ref, kind or code address.
 pub const DEAD_FRAME_WORD: u64 = 0xDEAD_0000_0000_0008;
-
-/// Whether a push of `size` bytes from `top` ends in `top`'s window, as the
-/// compiled push tests it.
-#[inline(always)]
-pub fn push_fits(top: u64, size: usize) -> bool {
-    (top ^ top.wrapping_add(size as u64)) >> REGION_CHUNK_SHIFT == 0
-}
 
 /// The size of the chunk a frame of `size` bytes is placed in: whole windows
 /// that hold the header, the frame and 16 bytes to spare, so that `top` stays
@@ -493,18 +487,6 @@ impl Region {
         chunk
     }
 
-    /// Give back `frame` and every frame made after it: the one store of a
-    /// resume. A frame that is not one this region holds, or that lies above
-    /// `top`, was never pushed and cannot be resumed.
-    #[inline(always)]
-    pub fn release(&mut self, frame: *mut u8) {
-        debug_assert!(
-            self.holds_live(frame as u64),
-            "{frame:p} is not a live frame of this region"
-        );
-        self.top = frame as u64;
-    }
-
     /// Drop every frame made after `frame`, which stays live: a raise delivered
     /// to a handler whose outer continuation is `frame` abandons the frames
     /// between them.
@@ -550,7 +532,7 @@ impl Region {
     }
 
     /// Whether `address` is at or below `top` and inside the region.
-    fn holds_live(&self, address: u64) -> bool {
+    pub(crate) fn holds_live(&self, address: u64) -> bool {
         if self.top == REGION_EMPTY_TOP {
             return false;
         }

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use super::Heap;
 use super::edges::{for_each_edge, has_edges};
-use super::gc::forward::{copy_slots, naming};
+use super::gc::gc_boundary::{copy_slots, naming};
 #[cfg(debug_assertions)]
 use super::ref_io::ptr_in_ranges;
 use super::schema::SchemaRegistry;

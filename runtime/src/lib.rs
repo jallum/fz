@@ -44,6 +44,7 @@ pub mod process;
 pub mod process_abi;
 pub mod quoted_ast;
 pub mod region;
+mod region_boundary;
 pub mod relations;
 pub mod resource;
 pub mod reuse_site;
