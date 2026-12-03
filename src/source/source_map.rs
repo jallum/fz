@@ -74,14 +74,25 @@ impl SourceMap {
         Self { codes: Vec::new() }
     }
 
+    /// The version of this exact name and text: the entry already holding
+    /// them, or a new one. Submitting text that is already here therefore
+    /// lowers to the same spans, and every fact built from them compares
+    /// equal to the one already published.
     pub fn add_code<N>(&mut self, name: Option<N>, bytes: impl Into<Arc<str>>) -> SourceVersion
     where
         N: Into<String>,
     {
-        let id = SourceVersion::from_index(self.codes.len());
         let name = name.map(Into::into).map(Arc::<str>::from);
-        self.codes.push(Code::new(name, bytes.into()));
-        id
+        let bytes = bytes.into();
+        if let Some(index) = self
+            .codes
+            .iter()
+            .position(|code| code.name == name && code.bytes == bytes)
+        {
+            return SourceVersion::from_index(index);
+        }
+        self.codes.push(Code::new(name, bytes));
+        SourceVersion::from_index(self.codes.len() - 1)
     }
 
     pub fn code(&self, id: SourceVersion) -> &Code {

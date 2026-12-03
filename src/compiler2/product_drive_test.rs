@@ -4197,3 +4197,78 @@ fn a_job_whose_run_failed_runs_again_on_the_next_request_instead_of_sleeping() {
     );
     assert_eq!(submit_and_run(), second, "every later request gives the second's error");
 }
+
+/// Counts each published `ExecutableFacts` whose revision rose: every such
+/// move re-runs the jobs that read it.
+fn count_executable_facts_moves(tel: &ConfiguredTelemetry) -> std::rc::Rc<std::cell::RefCell<usize>> {
+    let moved: std::rc::Rc<std::cell::RefCell<usize>> = std::rc::Rc::default();
+    let observed = std::rc::Rc::clone(&moved);
+    tel.attach_raw_event2::<World, super::super::world::JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _world, completion| {
+            *observed.borrow_mut() += completion
+                .step
+                .changed
+                .iter()
+                .filter(|change| matches!(change.key.fact(), Some(FactKey::ExecutableFacts(_))))
+                .filter(|change| change.old_revision.is_some() && change.old_revision != change.new_revision)
+                .count();
+        },
+    );
+    moved
+}
+
+fn one_file(seven: &str) -> CodeSubmission {
+    CodeSubmission {
+        name: Some("main.fz".into()),
+        text: format!("def seven(), do: {seven}\ndef twice(x), do: x + x\ndef main(), do: twice(seven())\n"),
+    }
+}
+
+fn main_root(compiler: &mut Compiler2<ConfiguredTelemetry>) -> RootId {
+    compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    })
+}
+
+#[test]
+fn submitting_unchanged_text_again_moves_no_executable_facts() {
+    // Equal name and text are one source entry, so every span in the
+    // resubmitted file is the span it was, each executable's facts compare
+    // equal to the ones already published, and nothing that read them runs
+    // again.
+    let tel = ConfiguredTelemetry::new();
+    let moved = count_executable_facts_moves(&tel);
+    let mut compiler = Compiler2::new(tel);
+    let root = main_root(&mut compiler);
+    compiler.submit_code(one_file("7"));
+    assert_eq!(compiler.run_root_interp(root), Ok(14));
+    *moved.borrow_mut() = 0;
+    compiler.submit_code(one_file("7"));
+    assert_eq!(compiler.run_root_interp(root), Ok(14));
+    assert_eq!(*moved.borrow(), 0, "unchanged text moved an executable's facts");
+}
+
+#[test]
+fn an_edit_and_its_revert_each_move_the_facts_they_change() {
+    // The revert's text is one already seen, so it gets that entry's version
+    // back; its facts still move, because they differ from the edit's.
+    let tel = ConfiguredTelemetry::new();
+    let moved = count_executable_facts_moves(&tel);
+    let mut compiler = Compiler2::new(tel);
+    let root = main_root(&mut compiler);
+    compiler.submit_code(one_file("7"));
+    assert_eq!(compiler.run_root_interp(root), Ok(14));
+    for (seven, expected) in [("8", 16), ("7", 14)] {
+        *moved.borrow_mut() = 0;
+        compiler.submit_code(one_file(seven));
+        assert_eq!(compiler.run_root_interp(root), Ok(expected), "seven() returns {seven}");
+        assert!(
+            *moved.borrow() > 0,
+            "changing seven() to {seven} moved no executable's facts"
+        );
+    }
+}
