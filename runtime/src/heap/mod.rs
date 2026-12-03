@@ -82,6 +82,9 @@ mod map_boundary_test;
 mod map_entries;
 mod map_from_pairs;
 mod map_trie;
+mod map_update;
+#[cfg(test)]
+mod map_update_test;
 mod map_view;
 mod ref_io;
 mod schema;

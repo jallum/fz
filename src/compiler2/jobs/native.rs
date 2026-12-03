@@ -1953,18 +1953,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     entries,
                 } => {
                     let base = self.env_runtime_var(ctx, executable, env, *base);
-                    let (mut map, _) = ctx.emit_let(Prim::DestMapBeginUpdate(base));
-                    for (key, item) in entries {
-                        let key = self.env_runtime_var(ctx, executable, env, *key);
-                        let value = self.env_runtime_var(ctx, executable, env, *item);
-                        map = ctx.emit_map_put(map, key, value);
+                    let stores: Vec<(Var, Var)> = entries
+                        .iter()
+                        .map(|(key, item)| {
+                            (
+                                self.env_runtime_var(ctx, executable, env, *key),
+                                self.env_runtime_var(ctx, executable, env, *item),
+                            )
+                        })
+                        .collect();
+                    let (mut map, _) = ctx.emit_let(Prim::MapUpdateCopy(base));
+                    for (key, value) in stores {
+                        (map, _) = ctx.emit_let(Prim::MapUpdateStore { map, key, value });
                     }
-                    let (var, _) = ctx.emit_let(Prim::DestMapFreeze(map));
-                    let (missed, _) = ctx.emit_let(Prim::IsMapMiss(var));
-                    let (false_v, _) = ctx.emit_let(Prim::Const(Const::False));
-                    let (ok_var, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, missed, false_v));
+                    let (missed, _) = ctx.emit_let(Prim::IsMapMiss(map));
+                    let (ok_var, _) = ctx.emit_let(Prim::UnOp(IrUnOp::Not, missed));
                     self.bind_runtime_value(ctx, executable, env, *ok, ok_var);
-                    self.bind_runtime_value(ctx, executable, env, *value, var);
+                    self.bind_runtime_value(ctx, executable, env, *value, map);
                 }
                 BackendStep::StructUpdate {
                     value,
@@ -7764,12 +7769,6 @@ impl NativeFnCtx {
 
     fn fresh_callsite(&self) -> CallsiteIdent {
         CallsiteIdent::from_source(Span::DUMMY)
-    }
-
-    /// Put one entry in the map destination `map`; the answer is the
-    /// destination the next put or the freeze takes.
-    fn emit_map_put(&mut self, map: Var, key: Var, value: Var) -> Var {
-        self.emit_let(Prim::DestMapPut { map, key, value }).0
     }
 
     /// A `Var` has one type for its whole life. Recording a second, different

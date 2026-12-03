@@ -1,0 +1,91 @@
+{1.5, 0}
+{3, 0}
+{:a, [1, 2]}
+{[5], 0}
+{"b", 0}
+--
+{1.5, 4}
+{3, 3}
+{:a, [1, 2]}
+{[5], [1, 2]}
+{"b", 2}
+--
+{1.5, 0}
+{3, 0}
+{:a, "a binary of more than fifteen bytes"}
+{[5], 0}
+{"b", "a binary of more than fifteen bytes"}
+--
+{1.5, 4}
+{3, 3}
+{:a, 1}
+{[5], "a binary of more than fifteen bytes"}
+{"b", "a binary of more than fifteen bytes"}
+--
+{1.5, 0}
+{3, %{k: :v}}
+{:a, %{k: :v}}
+{[5], 0}
+{"b", 0}
+--
+{1.5, 4}
+{3, %{k: :v}}
+{:a, 1}
+{[5], %{k: :v}}
+{"b", 2}
+--
+{1.5, %Point{x: 1, y: 2}}
+{3, 0}
+{:a, %Point{x: 1, y: 2}}
+{[5], 0}
+{"b", 0}
+--
+{1.5, %Point{x: 1, y: 2}}
+{3, 3}
+{:a, 1}
+{[5], %Point{x: 1, y: 2}}
+{"b", 2}
+--
+{1.5, 0}
+{3, 0}
+{:a, 2.5}
+{[5], 2.5}
+{"b", 0}
+--
+{1.5, 4}
+{3, 3}
+{:a, 1}
+{[5], 2.5}
+{"b", 2}
+--
+{1.5, 0}
+{3, 0}
+{:a, 0}
+{[5], 0}
+{"b", 0}
+--
+{1.5, 4}
+{3, 3}
+{:a, 1}
+{[5], 5}
+{"b", 2}
+--
+{[:seventeen], "forty", 1, 40}
+{17, 40}
+%Point{x: "x", y: ~c"\t"}
+%Point{x: 1, y: 2}
+{:key_error, :missing}
+{:key_error, :missing}
+{:key_error, :nowhere}
+{:key_error, 41}
+{:key_error, :missing}
+{:key_error, :z}
+{:raised, "no value"}
+{1.5, 0}
+{3, 0}
+{:a, 0}
+{[5], 0}
+{"b", 0}
+--
+1
+%Point{x: 1, y: 2}

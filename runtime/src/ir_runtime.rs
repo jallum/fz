@@ -206,21 +206,21 @@ pub extern "C" fn fz_system_alloc_stats(process: *mut Process) -> u64 {
     map_ref_word_from_bits((unsafe { &mut *process }).heap.alloc_map_slots(&entries))
 }
 
-/// The heap bits of the unpublished destination a reference names. The null
-/// reference is `0`: an update that has missed a key has no destination.
+/// The heap bits of the map an update stores into, as a reference names it.
+/// The null reference is `0`: an update that has missed a key has no map.
 #[inline]
-fn destination_bits_from_ref_word(word: u64, context: &str) -> u64 {
+fn update_bits_from_ref_word(word: u64, context: &str) -> u64 {
     let dest = any_value_ref_from_word(word, context);
     match dest.tag() {
         ValueKind::NULL => 0,
         ValueKind::MAP | ValueKind::STRUCT => dest.raw_word(),
-        other => panic!("{context}: {other:?} is no map destination"),
+        other => panic!("{context}: {other:?} is no map an update stores into"),
     }
 }
 
-/// The reference to the destination `bits` names, null for `0`. A heap
-/// object's bits are its reference word.
-fn destination_ref_word(bits: u64) -> u64 {
+/// The reference to the map `bits` names, null for `0`. A heap object's bits
+/// are its reference word.
+fn update_ref_word(bits: u64) -> u64 {
     if bits == 0 {
         AnyValueRef::null().raw_word()
     } else {
@@ -1786,17 +1786,42 @@ pub extern "C" fn fz_map_dest_begin(process: *mut Process, extra: u32) -> u64 {
     map_ref_word_from_bits((unsafe { &mut *process }).heap.alloc_map_destination(extra as usize))
 }
 
-/// A destination for `%{base | k: v, ...}`: `base`'s entries, which the puts
-/// replace. A struct's destination is a copy of the struct.
+/// The map `%{base | k: v, ...}` stores into: a copy of a flat map or of a
+/// struct, and a trie as it is.
 #[unsafe(no_mangle)]
-pub extern "C" fn fz_map_dest_begin_update(process: *mut Process, base_ref_word: u64) -> u64 {
-    let base = any_value_ref_from_word(base_ref_word, "fz_map_dest_begin_update base");
-    destination_ref_word((unsafe { &mut *process }).heap.alloc_map_update(base))
+pub extern "C" fn fz_map_update_copy(process: *mut Process, base_ref_word: u64) -> u64 {
+    let base = any_value_ref_from_word(base_ref_word, "fz_map_update_copy base");
+    (unsafe { &mut *process }).heap.map_update_copy(base)
 }
 
-/// Store one entry and answer the destination to continue with: the null
-/// reference once an update has named a key its base lacks. The key and the
-/// value each arrive as their stored word and kind.
+/// Replace the value under one key of an update's map and answer the map the
+/// next store takes, which after the last store is the update's result. The
+/// null reference once a store has named a key the base lacks; the caller
+/// tests the result for it and raises `KeyError`. The key and the value each
+/// arrive as their stored word and kind.
+#[unsafe(no_mangle)]
+pub extern "C" fn fz_map_update_store(
+    process: *mut Process,
+    map_ref_word: u64,
+    key_word: u64,
+    key_kind: u64,
+    value_word: u64,
+    value_kind: u64,
+) -> u64 {
+    let map = update_bits_from_ref_word(map_ref_word, "fz_map_update_store map");
+    let key = Stored {
+        word: key_word,
+        kind: key_kind,
+    };
+    let value = Stored {
+        word: value_word,
+        kind: value_kind,
+    };
+    update_ref_word(unsafe { (*process).heap.map_update_store(map, key, value) })
+}
+
+/// Store one entry in a map destination and answer the destination. The key
+/// and the value each arrive as their stored word and kind.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_map_dest_put(
     process: *mut Process,
@@ -1806,7 +1831,6 @@ pub extern "C" fn fz_map_dest_put(
     value_word: u64,
     value_kind: u64,
 ) -> u64 {
-    let dest_bits = destination_bits_from_ref_word(dest_ref_word, "fz_map_dest_put dest");
     let key = Stored {
         word: key_word,
         kind: key_kind,
@@ -1817,18 +1841,16 @@ pub extern "C" fn fz_map_dest_put(
         kind: value_kind,
     }
     .value("fz_map_dest_put value");
-    destination_ref_word(unsafe { (*process).heap.map_destination_put(dest_bits, key, value) })
+    unsafe { (*process).heap.map_destination_put(dest_ref_word, key, value) };
+    dest_ref_word
 }
 
-/// The published map, or the null reference when an update named a key its
-/// base lacks; the caller tests for it and raises `KeyError`.
+/// The published map of a destination.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_map_dest_freeze(process: *mut Process, dest_ref_word: u64) -> u64 {
-    let dest_bits = destination_bits_from_ref_word(dest_ref_word, "fz_map_dest_freeze dest");
     (unsafe { &mut *process })
         .heap
-        .map_destination_freeze(dest_bits)
-        .unwrap_or_else(AnyValueRef::null)
+        .map_destination_freeze(dest_ref_word)
         .raw_word()
 }
 
@@ -1836,10 +1858,9 @@ pub extern "C" fn fz_map_dest_freeze(process: *mut Process, dest_ref_word: u64) 
 /// key order with no key repeated.
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_map_dest_publish(process: *mut Process, dest_ref_word: u64) -> u64 {
-    let dest_bits = destination_bits_from_ref_word(dest_ref_word, "fz_map_dest_publish dest");
     (unsafe { &mut *process })
         .heap
-        .map_destination_publish(dest_bits)
+        .map_destination_publish(dest_ref_word)
         .raw_word()
 }
 

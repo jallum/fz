@@ -1074,8 +1074,8 @@ key and value.
 
 `fz_map_put` receives the key and the value as stored words and kinds and
 hands them to `Heap::flat_put_stored`, which builds the `StoredEntry` without
-decoding either into a value. It takes a flat map with any key and value kind
-but a float, and leaves a trie, a struct, a float and a map already holding
+decoding either into a value. It takes a flat map with any key and value kind,
+and leaves a trie, a struct and a map already holding
 `MAP_FLAT_MAX` entries to `Heap::map_put_slot`, which uses the same search and
 the same writer. The result is always a new map, so a put onto a read-only
 literal copies it.
@@ -1267,9 +1267,9 @@ keeps its entries in key order for the same reason. Deleting an absent key
 returns the map it was given and allocates nothing. Nodes are allocated
 bottom-up and each is complete before the next allocation; allocation never
 collects (collection runs between quanta), and no old node is written. An
-update `%{m | k: v}` of a trie uses the trie as its own destination:
-`alloc_map_update` answers the root, each put of an existing key is a
-`trie_put`, a put of an absent key is the miss, and freeze answers the trie.
+update `%{m | k: v}` of a trie stores into the trie it was given:
+`map_update_copy` answers the root, each store of an existing key is a
+`trie_put`, and a store of an absent key is the miss.
 Enumeration (`map_view_entries`, `Enum`, `Map.to_list`, `for`,
 `inspect`) is node order: a node's entries in slot order, then each child's. It
 is a function of the hashes, so anything that needs key order sorts the entries. Entry `i` of a trie (`map_view_entry`) skips
@@ -1351,26 +1351,39 @@ the schema, or a deletion, changes the key set, so the answer is published in
 the entries layout with `__struct__` an ordinary key, exactly the map Elixir
 makes (`Map.delete(p, :x)` is `%{__struct__: Pt, y: 2}`).
 
-`%{m | k: v}` uses an update destination (`Heap::alloc_map_update`): an
-unpublished copy of `m` in `m`'s own layout, whose puts may only replace what
-it holds. The destination is threaded through its puts.
-`Heap::map_destination_put` stores one entry and answers the destination the
-next put or the freeze continues with, and `Prim::DestMapPut` is that value in
-the IR, so the puts of one update form a chain and nothing else holds the
-destination.
+`%{m | k: v}` is one copy and one store per entry
+(`runtime/src/heap/map_update.rs`). `Heap::map_update_copy` answers the map
+the update stores into, and `Heap::map_update_store` replaces one value in it
+and answers the map the next store takes; the last store's answer is the
+result, and nothing freezes. `Prim::MapUpdateCopy` and `Prim::MapUpdateStore`
+are those two in the IR, so the stores of one update form a chain and nothing
+else holds the map until the last has answered. The runtime entries are
+`fz_map_update_copy` and `fz_map_update_store`, which takes the key and the
+value as stored words and kinds.
 
-- An entries base is copied slot for slot. A put finds its key by the map's
-  binary search and replaces the value, so the copy stays in key order and
-  freeze publishes it in place, with no sort.
-- A struct base is copied by `Heap::copy_struct`. A put of a field stores it
-  in the copy's slot, and freeze answers the copy, so updating a struct keeps
-  it one. `__struct__` lives in no slot: a put of the struct's own module
-  changes nothing, and a put of any other module moves the copy's entries to
-  an entries destination that holds the new module as an ordinary key.
-- A put naming a key the base lacks has no destination to continue with and
-  answers `0`. Every later put passes `0` on, and freeze answers `None`, which
-  `fz_map_dest_freeze` returns as the null ref, the same miss sentinel a map
-  pattern's lookup answers.
+- A flat base is copied whole by `Heap::write_flat_map`, published header
+  included. A store finds its key with the put's search (`Heap::flat_slot`),
+  publishes the value and stores its word and kind nibble in the slot
+  (`store_value`), so the copy stays in key order. Neither the key nor the
+  value is decoded.
+- A struct base is copied by `Heap::copy_struct`. A store of a field writes
+  the copy's slot, so updating a struct keeps it one. `__struct__` lives in no
+  slot: a store of the struct's own module changes nothing, and a store of any
+  other module makes a map of the copy's entries that holds the new module as
+  an ordinary key, and the later stores go into that map.
+- A trie base is answered as it is, and each store is a `trie_put`.
+- A store naming a key the base lacks answers `0`, and every later store
+  passes `0` on. The entry returns it as the null ref, the same miss sentinel
+  a map pattern's lookup answers; compiled code tests the last store's answer
+  (`Prim::IsMapMiss`) and raises `KeyError`.
+
+A store writes a map that is published from its first word, which is sound
+because no collection runs between the copy and the last store: compiled code
+makes every value before it asks for the copy and asks for nothing else until
+the last store, and the interpreter reads and publishes every value before
+the copy (`interp_map_update`). A collection promotes the young objects it
+keeps, and a store into a promoted object is refused in a debug build
+(`Heap::assert_written_object_is_young`).
 
 Where the types say which struct the base is (`Types::sole_struct`) and every
 key is a literal atom naming one of its fields, the update needs no
@@ -1385,8 +1398,8 @@ stores alone. Otherwise `fz_struct_copy` copies the base. For example,
 when nothing else holds `p`, and one copy and that store when something may.
 Native code makes the choice inline; the interpreter calls
 `fz_struct_reuse_or_copy`. The step asks the layout question a slot read asks.
-A base in the entries layout takes the update destination, each store's key
-put with its value.
+A base in the entries layout takes the update's copy, each store's key
+stored with its value.
 
 Published language values are finite immutable DAGs. Low-level struct and closure
 writes are unsafe construction operations whose caller must own the unpublished

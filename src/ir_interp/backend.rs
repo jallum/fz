@@ -37,9 +37,9 @@ use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV, timer_cancel, timer_schedule}
 use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::heap::{Collected, FieldDestination, Schema};
 use fz_runtime::ir_runtime::{
-    fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_begin_update,
-    fz_map_dest_freeze, fz_map_dest_publish, fz_map_dest_put, fz_mark_published_ref_aliased, fz_struct_reuse_or_copy,
-    fz_struct_store_ref, fz_tuple_size, read_as,
+    fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_freeze,
+    fz_map_dest_publish, fz_map_dest_put, fz_map_update_copy, fz_map_update_store, fz_mark_published_ref_aliased,
+    fz_struct_reuse_or_copy, fz_struct_store_ref, fz_tuple_size, read_as,
 };
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
@@ -3926,7 +3926,8 @@ fn encode_direct_callable_captures(
 }
 
 /// `base` with each of `entries` replacing a key it has, or the miss when it
-/// lacks one.
+/// lacks one. Every value is read and published before the copy is made, so
+/// nothing is allocated between the copy and the last store into it.
 fn interp_map_update(
     transport: &TransportStore,
     proc: *mut Process,
@@ -3934,15 +3935,29 @@ fn interp_map_update(
     base: AnyValue,
     entries: impl Iterator<Item = (ValueId, ValueId)>,
 ) -> Result<AnyValue, String> {
-    let mut dest = with_value_ref(proc, base, "backend map update base", |base_ref| {
-        fz_map_dest_begin_update(proc, base_ref)
+    const CONTEXT: &str = "backend map update";
+    let stores = entries
+        .map(|(key, item)| {
+            let key = env_get(transport, proc, env, key)?;
+            let item = publish_runtime_value(proc, env_get(transport, proc, env, item)?)?;
+            Ok((stored_in(proc, key, CONTEXT)?, stored_in(proc, item, CONTEXT)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut map = with_value_ref(proc, base, "backend map update base", |base_ref| {
+        fz_map_update_copy(proc, base_ref)
     })?;
-    for (key, item) in entries {
-        let key = env_get(transport, proc, env, key)?;
-        let item = publish_runtime_value(proc, env_get(transport, proc, env, item)?)?;
-        dest = interp_map_dest_put(proc, dest, key, item, "backend map update")?;
+    for (key, item) in stores {
+        map = fz_map_update_store(proc, map, key.word, key.kind, item.word, item.kind);
     }
-    interp_value_from_ref_word(fz_map_dest_freeze(proc, dest), "backend map update")
+    interp_value_from_ref_word(map, CONTEXT)
+}
+
+/// `value` as the word and kind a container stores.
+fn stored_in(proc: *mut Process, value: AnyValue, context: &str) -> Result<Stored, String> {
+    value
+        .value(proc)
+        .map(Stored::of)
+        .map_err(|err| format!("{context}: {err}"))
 }
 
 /// Put one entry in the map destination `dest`; the answer is the

@@ -289,7 +289,7 @@ append BIF.</p>
 
 <p><strong>Map construction:</strong></p>
 
-<p>Maps are immutable values. A map literal or update is lowered through an
+<p>Maps are immutable values. A map literal is lowered through an
 unpublished process-local destination, linear put operations, and a freeze that
 publishes the immutable map:</p>
 
@@ -310,19 +310,20 @@ known only when the program runs has its kind read from its reference.
 <code>fz_map_put</code>. Dynamic map reads still return
 <code>AnyValueRef</code>s when the caller needs an <code>any</code>.</p>
 
-<p>An update, <code>%{m | k: v}</code>, starts from a copy of <code>m</code>
-instead of empty storage, and its puts may only replace keys <code>m</code>
-already has:</p>
+<p>An update, <code>%{m | k: v}</code>, is one copy of <code>m</code> and one
+store per entry. Every value is made first; then the copy is made and each
+store replaces the value under a key <code>m</code> already has:</p>
 
 <pre>
-  dest = fz_map_dest_begin_update(m)       <span class="note">// m's entries, unpublished</span>
-  _    = fz_map_dest_put(dest, k, v)       <span class="note">// replaces, or notes a missing key</span>
-  out  = fz_map_dest_freeze(dest)          <span class="note">// the map, or the miss sentinel</span>
+  out = fz_map_update_copy(m)              <span class="note">// m's entries, in a map of its own</span>
+  out = fz_map_update_store(out, k, v)     <span class="note">// replaces, or answers the miss sentinel</span>
 </pre>
 
-<p>When a key was missing, freeze answers the miss sentinel instead of a map,
-and the program raises <code>KeyError</code> as Elixir does. A struct updated
-this way stays the same struct.</p>
+<p>Nothing else can reach the copy until the last store has answered, so the
+stores write it where it stands and there is nothing to freeze. When a key
+was missing, the store answers the miss sentinel instead of a map, and the
+program raises <code>KeyError</code> as Elixir does. A struct updated this way
+stays the same struct.</p>
 
 <p>When the compiler knows which struct the base is and every key names one of
 its fields, the update skips the destination and writes the replaced fields

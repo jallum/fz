@@ -47,9 +47,9 @@ use fz_runtime::ir_runtime::fz_share_list_spine;
 use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
-    fz_list_cons_stored, fz_map_dest_begin_update, fz_map_dest_freeze, fz_map_dest_put, fz_map_named_schema_ref,
-    fz_map_read, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const, fz_value_eq_raw_const,
-    fz_value_eq_ref, fz_value_eq_widening_ref,
+    fz_list_cons_stored, fz_map_dest_put, fz_map_named_schema_ref, fz_map_read, fz_map_update_copy,
+    fz_map_update_store, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const,
+    fz_value_eq_raw_const, fz_value_eq_ref, fz_value_eq_widening_ref,
 };
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 use fz_runtime::process_abi::PROCESS_UNWINDING_OFFSET;
@@ -212,6 +212,24 @@ pub(super) fn emit_map_destination_put<M: cranelift_module::Module>(
     runtime_call1!(
         body,
         fz_map_dest_put,
+        [process, map_bits, key_word, key_kind, value_word, value_kind]
+    )
+}
+
+/// Replace the value under `key` in the update's map `map_bits`; the answer
+/// is the map the next store takes, null once a key is missing.
+fn emit_map_update_store<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    map_bits: ir::Value,
+    key: CodegenValue,
+    value: CodegenValue,
+) -> ir::Value {
+    let [key_word, key_kind] = stored_parts(body, key);
+    let [value_word, value_kind] = stored_parts(body, value);
+    let process = body.process_arg();
+    runtime_call1!(
+        body,
+        fz_map_update_store,
         [process, map_bits, key_word, key_kind, value_word, value_kind]
     )
 }
@@ -767,16 +785,16 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         Prim::MakeMap { entries, in_key_order } => {
             return lower_make_map(body, t, env, var_env, dest_var, entries, *in_key_order);
         }
-        Prim::DestMapBeginUpdate(base) => {
+        Prim::MapUpdateCopy(base) => {
             let process = body.process_arg();
             let base_bits = body.any_ref_for_var(var_env, base.0);
-            LowerOut::ValueRef(runtime_call1!(body, fz_map_dest_begin_update, [process, base_bits]))
+            LowerOut::ValueRef(runtime_call1!(body, fz_map_update_copy, [process, base_bits]))
         }
-        Prim::DestMapPut { map, key, value } => {
+        Prim::MapUpdateStore { map, key, value } => {
             let map_bits = body.any_ref_for_var(var_env, map.0);
             let key = binding_for_var(var_env, key.0);
             let value = binding_for_var(var_env, value.0);
-            LowerOut::ValueRef(emit_map_destination_put(body, map_bits, key, value))
+            LowerOut::ValueRef(emit_map_update_store(body, map_bits, key, value))
         }
         Prim::StructWith {
             base,
@@ -814,27 +832,20 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             body.b.seal_block(keyed_blk);
             body.b.set_cold_block(keyed_blk);
             let process = body.process_arg();
-            let mut map = runtime_call1!(body, fz_map_dest_begin_update, [process, base_ref]);
+            let mut map = runtime_call1!(body, fz_map_update_copy, [process, base_ref]);
             for store in stores {
-                map = emit_map_destination_put(
+                map = emit_map_update_store(
                     body,
                     map,
                     binding_for_var(var_env, store.key.0),
                     binding_for_var(var_env, store.value.0),
                 );
             }
-            let process = body.process_arg();
-            let updated = runtime_call1!(body, fz_map_dest_freeze, [process, map]);
-            body.b.ins().jump(join_blk, &[BlockArg::Value(updated)]);
+            body.b.ins().jump(join_blk, &[BlockArg::Value(map)]);
 
             body.b.switch_to_block(join_blk);
             body.b.seal_block(join_blk);
             LowerOut::ValueRef(body.b.block_params(join_blk)[0])
-        }
-        Prim::DestMapFreeze(map) => {
-            let map_bits = body.any_ref_for_var(var_env, map.0);
-            let process = body.process_arg();
-            LowerOut::ValueRef(runtime_call1!(body, fz_map_dest_freeze, [process, map_bits]))
         }
         Prim::MapGet(m, k) => {
             let read = emit_map_get(body, t, env, var_env, *m, *k);
@@ -1515,9 +1526,8 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         | Prim::MakeBitstring(..)
         | Prim::ConstBitstring(..)
         | Prim::MakeMap { .. }
-        | Prim::DestMapBeginUpdate(..)
-        | Prim::DestMapPut { .. }
-        | Prim::DestMapFreeze(..)
+        | Prim::MapUpdateCopy(..)
+        | Prim::MapUpdateStore { .. }
         | Prim::StructWith { .. }
         | Prim::MapGet(..)
         | Prim::MapField(..)

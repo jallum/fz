@@ -1,10 +1,10 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, CLOSURE_FLAGS_CAPTURED_MASK, ClosureDenotationId, EMPTY_LIST_BITS, MapDestinationKind,
-    StructName, bitstring_bit_len, bitstring_bytes_ptr, bitstring_header_word, closure_capture_set,
-    closure_capture_value, closure_denotation, closure_header_word, heap_object_word, list_addr_from_tagged,
-    map_collision_header_word, map_count, map_destination_header_word, map_header_word, map_trie_header_word,
-    struct_addr_from_tagged, struct_header_word, struct_schema_id,
+    AnyValue, AnyValueRef, CLOSURE_FLAGS_CAPTURED_MASK, ClosureDenotationId, EMPTY_LIST_BITS, StructName,
+    bitstring_bit_len, bitstring_bytes_ptr, bitstring_header_word, closure_capture_set, closure_capture_value,
+    closure_denotation, closure_header_word, heap_object_word, list_addr_from_tagged, map_collision_header_word,
+    map_count, map_destination_header_word, map_header_word, map_trie_header_word, struct_addr_from_tagged,
+    struct_header_word, struct_schema_id,
 };
 use crate::bits::{SharedBinHandle, alloc_buffer_view};
 use crate::heap::SHARED_BIN_THRESHOLD_BYTES;
@@ -133,13 +133,11 @@ fn live_headers_of_every_kind_have_a_clear_low_nibble() {
         );
     }
     for (capacity, filled) in [(0usize, 0usize), (1, 1), (8, 8), (15, 3), (4096, 4095)] {
-        for kind in [MapDestinationKind::Build, MapDestinationKind::Update] {
-            assert_eq!(
-                map_destination_header_word(capacity, filled, kind) & LOW_NIBBLE,
-                0,
-                "map destination {filled}/{capacity} {kind:?}"
-            );
-        }
+        assert_eq!(
+            map_destination_header_word(capacity, filled) & LOW_NIBBLE,
+            0,
+            "map destination {filled}/{capacity}"
+        );
     }
     for (denotation, captured, halt, arity) in [
         (0, 0, 0, 0),

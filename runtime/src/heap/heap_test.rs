@@ -63,7 +63,7 @@ fn map_publication_shares_list_keys_and_values() {
                 unsafe {
                     heap.map_destination_put(destination, heap_root(key), heap_root(value));
                 }
-                heap.map_destination_freeze(destination).expect("a build publishes");
+                heap.map_destination_freeze(destination);
             }
         }
         for source in [key, value] {
@@ -89,7 +89,7 @@ fn map_freeze_keeps_one_allocation_and_gc_preserves_structural_lookup() {
         heap.map_destination_put(dest, heap_root(b), AnyValue::int(3));
     }
     assert_eq!(
-        heap.map_destination_freeze(dest).expect("a build publishes").raw_word(),
+        heap.map_destination_freeze(dest).raw_word(),
         AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(dest).unwrap())
             .unwrap()
             .raw_word(),
@@ -3463,7 +3463,7 @@ fn a_destination_filled_in_key_order_publishes_the_bytes_a_sorted_one_does() {
     for (key, value) in [entries[2], entries[0], entries[1]] {
         unsafe { h.map_destination_put(sorted, key, value) };
     }
-    let sorted = h.map_destination_freeze(sorted).expect("a build publishes");
+    let sorted = h.map_destination_freeze(sorted);
 
     let ordered = h.alloc_map_destination(3);
     for (key, value) in entries {
@@ -3496,7 +3496,7 @@ fn a_destination_with_a_repeated_key_publishes_the_map_its_last_values_make() {
     for (key, value) in puts {
         unsafe { h.map_destination_put(built, key, value) };
     }
-    let built = h.map_destination_freeze(built).expect("a build publishes");
+    let built = h.map_destination_freeze(built);
     let built = built.map_addr().expect("map");
     let expected = map_addr_from_tagged(h.alloc_map_slots(&puts)).expect("map");
 

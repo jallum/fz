@@ -1,0 +1,80 @@
+#---
+# purpose: "an update with keys known only at run time replaces values in a small map, a large map, a struct and a literal map, leaves its base as it was, raises KeyError for a key the base lacks wherever it stands, and makes nothing when a value raises"
+# oracle: self
+# oracle.stamp: b7a4e9b288b9296b
+#---
+defmodule Point do
+  defstruct x: 1, y: 2
+end
+
+defmodule Main do
+  def got() do
+    receive do
+      x -> x
+    end
+  end
+
+  def show(map) do
+    Enum.each(Enum.sort(Map.to_list(map)), fn entry -> IO.inspect(entry) end)
+    IO.puts("--")
+  end
+
+  def literal(), do: %{:a => 1, "b" => 2, 3 => 3, 1.5 => 4, [5] => 5}
+
+  def built(keys), do: Map.new(keys, fn key -> {key, 0} end)
+
+  def large(), do: Map.new(1..40, fn i -> {i, i} end)
+
+  def replace(map, k1, v1, k2, v2), do: %{map | k1 => v1, k2 => v2}
+
+  def attempt(thunk) do
+    show(thunk.())
+  rescue
+    e in KeyError -> IO.inspect({:key_error, e.key})
+    e in RuntimeError -> IO.inspect({:raised, e.message})
+  end
+
+  def values(), do: [[1, 2], "a binary of more than fifteen bytes", %{k: :v}, %Point{}, 2.5, :atom, 7]
+
+  def main() do
+    send(self(), [:a, "b", 3, 1.5, [5]])
+    keys = got()
+    small = built(keys)
+
+    Enum.each(Enum.zip(keys, values()), fn {key, value} ->
+      show(replace(small, key, value, :a, value))
+      show(replace(literal(), key, value, [5], value))
+    end)
+
+    show(small)
+    show(literal())
+
+    wide = large()
+    send(self(), 17)
+    send(self(), 40)
+    grown = replace(wide, got(), [:seventeen], got(), "forty")
+    IO.inspect({Map.fetch!(grown, 17), Map.fetch!(grown, 40), Map.fetch!(grown, 1), map_size(grown)})
+    IO.inspect({Map.fetch!(wide, 17), Map.fetch!(wide, 40)})
+
+    point = %Point{}
+    send(self(), [9])
+    moved = %{point | y: got(), x: "x"}
+    IO.inspect(moved)
+    IO.inspect(point)
+
+    send(self(), :missing)
+    missing = got()
+    attempt(fn -> replace(small, missing, 1, :a, 2) end)
+    attempt(fn -> replace(small, :a, 1, missing, 2) end)
+    attempt(fn -> replace(literal(), :nowhere, 1, :a, 2) end)
+    attempt(fn -> replace(wide, 41, 1, 1, 2) end)
+    attempt(fn -> replace(wide, 1, 1, missing, 2) end)
+    attempt(fn -> replace(point, :x, 1, :z, 2) end)
+    attempt(fn -> replace(small, :a, raise("no value"), "b", 2) end)
+    show(small)
+    IO.inspect(Map.fetch!(wide, 1))
+    IO.inspect(point)
+  end
+end
+
+Main.main()
