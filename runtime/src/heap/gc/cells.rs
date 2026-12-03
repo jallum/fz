@@ -80,7 +80,6 @@ impl CellSpace {
     }
 
     #[cold]
-    #[inline(never)]
     pub(super) fn bump_new_block(&mut self) -> *mut u8 {
         let capacity = if let Some(last) = self.blocks.last_mut() {
             last.top = self.cursor;

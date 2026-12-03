@@ -621,7 +621,6 @@ impl Heap {
 
     /// The entries of a struct that is leaving its schema, as the map of
     /// them that is not a struct: `__struct__` is a key like the rest.
-    #[inline(never)]
     fn struct_as_entries(&mut self, layout: MapLayout) -> AnyValueRef {
         let entries = self.map_view_entries(layout);
         entries_ref(self.alloc_bulk_map_entries(&entries))

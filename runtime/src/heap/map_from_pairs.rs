@@ -50,7 +50,6 @@ impl PairShape {
     }
 
     /// The pair the list head `(word, kind)` names, if it is one.
-    #[inline(always)]
     unsafe fn pair_at(self, word: u64, kind: ValueKind) -> Option<*const u8> {
         let pair = heap_word_addr(word);
         (kind == ValueKind::STRUCT && !pair.is_null() && unsafe { struct_schema_id(pair) } == self.schema_id)

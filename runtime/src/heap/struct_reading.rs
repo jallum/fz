@@ -221,7 +221,6 @@ impl StructReadings {
 }
 
 #[cold]
-#[inline(never)]
 fn missing(id: u32) -> ! {
     panic!(
         "struct schema {id} has no reading: register it with `Heap::register_schema`, or read it with `Node::read_struct_schemas`"

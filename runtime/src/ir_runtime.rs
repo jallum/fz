@@ -1897,7 +1897,6 @@ fn invalid_subject(word: u64) -> ! {
 /// anything else is a defect in the caller, since typed code tests for a map
 /// before it reads one.
 #[cold]
-#[inline(never)]
 fn read_other(process: &Process, subject: AnyValueRef, key_word: u64, read_as: u64) -> Stored {
     match subject.tag() {
         ValueKind::RESOURCE => read_resource(process, subject, key_word, read_as),
