@@ -1909,6 +1909,27 @@ fn raw_scalar(var_env: &HashMap<u32, CodegenValue>, var: Var) -> Option<(ValueKi
     }
 }
 
+/// The answer of `==` or `===` (`is_eq`) or their negations between two
+/// unboxed ints or atoms. An int and an atom are never the same value, so
+/// differing kinds decide it with no code; the same kind compares the words.
+/// Floats are not raw scalars: `==` widens them and `===` tells signed zeros
+/// apart, so a word compare would be wrong for them.
+fn raw_scalars_equal<M: cranelift_module::Module>(
+    body: &mut CodegenFn<'_, '_, M>,
+    dest_var: Var,
+    is_eq: bool,
+    (a_kind, a_raw): (ValueKind, ir::Value),
+    (b_kind, b_raw): (ValueKind, ir::Value),
+) -> LowerOut {
+    let flag = if a_kind == b_kind {
+        let cc = if is_eq { IntCC::Equal } else { IntCC::NotEqual };
+        body.b.ins().icmp(cc, a_raw, b_raw)
+    } else {
+        body.b.ins().iconst(types::I8, i64::from(!is_eq))
+    };
+    body.answer(dest_var, flag)
+}
+
 /// If `raw_side` is an unboxed int or atom and `stored_side` is held as the
 /// word and kind a container stores, the kind and raw word of `raw_side`
 /// alongside the word and kind of `stored_side`. An int or an atom is its
@@ -2039,6 +2060,14 @@ where
         let bvp = body.value_raw_atom(binding_for_var(var_env, bv.0));
         let same_raw = body.b.ins().icmp(int_cc, avp, bvp);
         Ok(body.answer(dest_var, same_raw))
+    } else if let Some(((a_kind, a_raw), (b_kind, b_raw))) = raw_scalar(var_env, a).zip(raw_scalar(var_env, bv)) {
+        Ok(raw_scalars_equal(
+            body,
+            dest_var,
+            is_eq,
+            (a_kind, a_raw),
+            (b_kind, b_raw),
+        ))
     } else if let Some((kind, raw, word, stored_kind)) = raw_scalar_vs_stored(var_env, a, bv)
         .or_else(|| raw_scalar_vs_stored(var_env, bv, a))
         // Under `==` an unboxed int may equal a stored float, which the
