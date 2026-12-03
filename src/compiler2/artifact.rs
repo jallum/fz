@@ -33,8 +33,8 @@ use super::body::{
 use super::identity::{ExecutableKey, FieldRecipe, FunctionId};
 use super::semantic::{ExecutableRuntimeDemand, UndefinedFunction};
 use super::transport::{
-    BoundaryId, CallableConstructionOwner, CallableId, ExecutableSymbol, ShapeId, TransportCarrier, TransportLayout,
-    TransportPosition,
+    BoundaryId, CallableConstructionOwner, CallableId, ExecutableSymbol, LaneId, ShapeDescr, ShapeId, TransportCarrier,
+    TransportLayout, TransportPosition,
 };
 use super::types::Ty;
 
@@ -1744,6 +1744,76 @@ impl AbiValueRepr {
             ValueLane::List | ValueLane::Word => Self::ValueRef,
         }
     }
+}
+
+/// Whether a value laid out as `from` is, lane for lane, already a value laid
+/// out as `to`: the same carrier, the same tree of tuples and unions (field
+/// counts, variant tags and arities), and the same repr in every lane. A
+/// lane's type does not matter, only the form its value travels in; so a
+/// callee whose return type is narrower than its caller's, and travels in the
+/// same lanes, returns its value as the caller's without moving a word.
+///
+/// A callable shape is its function and captures, which a lane cannot
+/// restate, so two callable shapes agree only when they are the same shape.
+pub(crate) fn same_physical_layout(
+    world: &mut super::world::World,
+    from: TransportLayout,
+    to: TransportLayout,
+) -> bool {
+    match (from.carrier, to.carrier) {
+        (TransportCarrier::ValueRef(from), TransportCarrier::ValueRef(to)) => same_lane_repr(world, from, to),
+        (TransportCarrier::Absent, TransportCarrier::Absent) => {
+            same_physical_shape(world, from.structural, to.structural)
+        }
+        (TransportCarrier::ValueRef(_), TransportCarrier::Absent)
+        | (TransportCarrier::Absent, TransportCarrier::ValueRef(_)) => false,
+    }
+}
+
+fn same_physical_shape(world: &mut super::world::World, from: ShapeId, to: ShapeId) -> bool {
+    if from == to {
+        return true;
+    }
+    match (world.shape(from).clone(), world.shape(to).clone()) {
+        (ShapeDescr::Nothing, ShapeDescr::Nothing) => true,
+        (ShapeDescr::Lane(from), ShapeDescr::Lane(to)) => same_lane_repr(world, from, to),
+        (
+            ShapeDescr::Cursor {
+                source: from_source,
+                position: from_position,
+            },
+            ShapeDescr::Cursor {
+                source: to_source,
+                position: to_position,
+            },
+        ) => same_lane_repr(world, from_source, to_source) && same_lane_repr(world, from_position, to_position),
+        (ShapeDescr::Tuple(from), ShapeDescr::Tuple(to)) => same_physical_fields(world, &from, &to),
+        (
+            ShapeDescr::Union {
+                fields: from_fields,
+                variants: from_variants,
+            },
+            ShapeDescr::Union {
+                fields: to_fields,
+                variants: to_variants,
+            },
+        ) => from_variants == to_variants && same_physical_fields(world, &from_fields, &to_fields),
+        _ => false,
+    }
+}
+
+fn same_physical_fields(world: &mut super::world::World, from: &[TransportLayout], to: &[TransportLayout]) -> bool {
+    from.len() == to.len()
+        && from
+            .iter()
+            .zip(to)
+            .all(|(from, to)| same_physical_layout(world, *from, *to))
+}
+
+fn same_lane_repr(world: &mut super::world::World, from: LaneId, to: LaneId) -> bool {
+    let from = world.lane(from).ty;
+    let to = world.lane(to).ty;
+    AbiValueRepr::for_ty(world, from) == AbiValueRepr::for_ty(world, to)
 }
 
 /// Which parameters of an executable it only reads. Bit `i` is parameter `i`;

@@ -6,7 +6,7 @@ use crate::compiler2::artifact::{
     BackendCallableReturn, BackendExecutable, BackendProgram, BackendReturnLayout, BackendSemanticInputLayout,
     BackendValueLayout, EffectSummary, NativeBody, NativeBodyOrigin, NativeCallableBoundary, NativeCallableBoundaryId,
     NativeConstructionMember, NativeEntryAbi, NativeExecutableEntry, NativeProgram, TransportLayouts,
-    indirect_callee_only_vars,
+    indirect_callee_only_vars, same_physical_layout,
 };
 use crate::compiler2::pull::TransportCarrier;
 use crate::compiler2::transport::{
@@ -705,4 +705,181 @@ fn a_var_forwarded_to_a_block_param_also_used_as_a_value_is_not_callee_only() {
     let opaque = indirect_callee_only_vars(&function);
     assert!(!opaque.contains(&callee), "the parameter is used as a value");
     assert!(!opaque.contains(&forwarded), "so what is forwarded to it is typed");
+}
+
+/// Two layouts that differ only in the types their lanes are named for are the
+/// same physical layout; any difference in the tree of tuples and unions, in
+/// the carrier, or in what a lane travels as, is a different one.
+mod physical_layout_equality {
+    use super::super::{LaneVariant, World};
+    use super::{LaneDescr, ShapeDescr, TransportCarrier, TransportClass, TransportLayout, same_physical_layout};
+    use crate::compiler2::types::Ty;
+
+    fn lane_of(world: &mut World, ty: Ty) -> TransportLayout {
+        let lane = world.intern_lane(LaneDescr {
+            ty,
+            class: TransportClass::Value,
+        });
+        TransportLayout::structural(world.intern_shape(ShapeDescr::Lane(lane)))
+    }
+
+    fn tuple_of(world: &mut World, fields: &[TransportLayout]) -> TransportLayout {
+        TransportLayout::structural(world.intern_shape(ShapeDescr::Tuple(fields.into())))
+    }
+
+    fn union_of(world: &mut World, variants: &[(&str, usize)], fields: &[TransportLayout]) -> TransportLayout {
+        let variants = variants
+            .iter()
+            .map(|(tag, arity)| LaneVariant {
+                tag: (*tag).to_string(),
+                arity: *arity,
+            })
+            .collect();
+        TransportLayout::structural(world.intern_shape(ShapeDescr::Union {
+            fields: fields.into(),
+            variants,
+        }))
+    }
+
+    struct Tys {
+        ok: Ty,
+        ok_or_error: Ty,
+        binary: Ty,
+        binary_or_tuple: Ty,
+        int: Ty,
+        float: Ty,
+    }
+
+    fn tys(world: &mut World) -> Tys {
+        let types = world.types_mut();
+        let (ok, error, binary, int, float) = (
+            types.atom_lit("ok"),
+            types.atom_lit("error"),
+            types.str_t(),
+            types.int(),
+            types.float(),
+        );
+        let pair = types.tuple(&[int, int]);
+        Tys {
+            ok,
+            ok_or_error: types.union(ok, error),
+            binary,
+            binary_or_tuple: types.union(binary, pair),
+            int,
+            float,
+        }
+    }
+
+    #[test]
+    fn layouts_whose_lanes_differ_only_in_type_are_the_same() {
+        let mut world = World::new();
+        let t = tys(&mut world);
+        let narrow = {
+            let (tag, body) = (lane_of(&mut world, t.ok), lane_of(&mut world, t.binary));
+            tuple_of(&mut world, &[tag, body])
+        };
+        let wide = {
+            let (tag, body) = (
+                lane_of(&mut world, t.ok_or_error),
+                lane_of(&mut world, t.binary_or_tuple),
+            );
+            tuple_of(&mut world, &[tag, body])
+        };
+        assert_ne!(narrow, wide, "the interned shapes are different identities");
+        assert!(same_physical_layout(&mut world, narrow, wide));
+        assert!(same_physical_layout(&mut world, wide, narrow));
+
+        let variants = [("ok", 2), ("error", 1)];
+        let narrow_union = {
+            let (tag, field) = (lane_of(&mut world, t.ok), lane_of(&mut world, t.binary));
+            union_of(&mut world, &variants, &[tag, field])
+        };
+        let wide_union = {
+            let (tag, field) = (
+                lane_of(&mut world, t.ok_or_error),
+                lane_of(&mut world, t.binary_or_tuple),
+            );
+            union_of(&mut world, &variants, &[tag, field])
+        };
+        assert!(same_physical_layout(&mut world, narrow_union, wide_union));
+
+        let carried = |world: &mut World, ty| {
+            let lane = world.intern_lane(LaneDescr {
+                ty,
+                class: TransportClass::Value,
+            });
+            TransportLayout {
+                structural: narrow.structural,
+                carrier: TransportCarrier::ValueRef(lane),
+            }
+        };
+        let (narrow_carried, wide_carried) = (carried(&mut world, t.binary), carried(&mut world, t.binary_or_tuple));
+        assert!(same_physical_layout(&mut world, narrow_carried, wide_carried));
+    }
+
+    #[test]
+    fn layouts_that_travel_differently_are_different() {
+        let mut world = World::new();
+        let t = tys(&mut world);
+        let (tag, body, number, real) = (
+            lane_of(&mut world, t.ok),
+            lane_of(&mut world, t.binary),
+            lane_of(&mut world, t.int),
+            lane_of(&mut world, t.float),
+        );
+        let base = tuple_of(&mut world, &[tag, body]);
+
+        let other_repr = tuple_of(&mut world, &[tag, number]);
+        assert!(
+            !same_physical_layout(&mut world, base, other_repr),
+            "a boxed lane against a raw int"
+        );
+        let (ints, floats) = (tuple_of(&mut world, &[number]), tuple_of(&mut world, &[real]));
+        assert!(
+            !same_physical_layout(&mut world, ints, floats),
+            "a raw int against a raw float"
+        );
+
+        let longer = tuple_of(&mut world, &[tag, body, body]);
+        assert!(!same_physical_layout(&mut world, base, longer), "a field more");
+
+        let carried = TransportLayout {
+            structural: base.structural,
+            carrier: TransportCarrier::ValueRef(world.intern_lane(LaneDescr {
+                ty: t.binary,
+                class: TransportClass::Value,
+            })),
+        };
+        assert!(
+            !same_physical_layout(&mut world, base, carried),
+            "lanes against one boxed word"
+        );
+
+        let nothing = TransportLayout::structural(world.intern_shape(ShapeDescr::Nothing));
+        assert!(
+            !same_physical_layout(&mut world, nothing, tag),
+            "no lanes against a lane"
+        );
+
+        let union = |world: &mut World, variants: &[(&str, usize)]| union_of(world, variants, &[tag, body]);
+        let (ok_error, error_ok, ok_only, ok_wider) = (
+            union(&mut world, &[("ok", 2), ("error", 1)]),
+            union(&mut world, &[("error", 1), ("ok", 2)]),
+            union(&mut world, &[("ok", 2)]),
+            union(&mut world, &[("ok", 3), ("error", 1)]),
+        );
+        assert!(
+            !same_physical_layout(&mut world, ok_error, error_ok),
+            "the same variants in another order"
+        );
+        assert!(!same_physical_layout(&mut world, ok_error, ok_only), "a variant fewer");
+        assert!(
+            !same_physical_layout(&mut world, ok_error, ok_wider),
+            "a variant of another arity"
+        );
+        assert!(
+            !same_physical_layout(&mut world, ok_error, base),
+            "a union against a tuple of its fields"
+        );
+    }
 }

@@ -746,9 +746,9 @@ own arms saw: the cut runs one way round a recursion cycle, so its members do
 not all read each other, and only a form each derives from its own type and
 demand is the same on every view of one calling convention. That is what makes a
 recursive call a TAIL call, since `CallReturnFlow` asks the callee return, the
-caller return and the caller's `ReturnPayload` to name one layout; deriving them
-apart cost about a quarter of the runtime of a 30,000-element
-`Enum.split_while`. Evaluation therefore reads no scheduler state and no
+caller return and the caller's `ReturnPayload` to name one physical layout (see
+below); deriving them apart cost about a quarter of the runtime of a
+30,000-element `Enum.split_while`. Evaluation therefore reads no scheduler state and no
 product group, and the published layouts do not move under a re-ordered pull.
 Evaluating a recipe reports every unready child it can name in that round: a
 tuple or alternatives recipe collects all of its unready children into one
@@ -823,7 +823,23 @@ from that value. `diverges` is a fact of the executable's own return alone:
 (and a construction member's `target_return`), while
 `AbiReadyExecutable::return_endpoints` hold plain `BackendValueLayout`s for the
 payload and resume positions, which exist only because a callee returned.
-`resolve_return_flow` asks whether a source position is a diverging executable
+Whether a call in return position is a tail call is decided once, where the
+call edge is minted (`call_return_flow` in `jobs/artifact.rs`): the flow is
+`Tail` when the call is not public and `same_physical_layout`
+(`compiler2/artifact.rs`) holds between the callee's return and the caller's
+return, and between the callee's return and the call's `ReturnPayload`;
+otherwise it is `Continue`, whose continuation decodes the callee's lanes and
+re-encodes them in the caller's layout. Two layouts are the same physical layout
+when they have the same carrier kind, the same tree of tuples and unions (field
+counts, variant tags and arities, in order) and the same `AbiValueRepr` in every
+lane. A lane's type is not compared, so a callee whose return type is narrower
+than its caller's, and travels in the same lanes, returns without a
+continuation (fixture 02327 pins that its allocations equal those of a callee
+whose return type is the caller's). Callable shapes agree only when they are the same shape. Native
+codegen reads only the reprs of the callee's and the caller's returns when it
+emits a tail call. `resolve_return_flow` does not decide again: for a `Tail` it
+refuses unless the reprs, the carrier kind and `ReturnEndpoints::diverges` agree,
+and for any flow it asks whether a source position is a diverging executable
 return (`ReturnEndpoints::diverges`). A refusal is a `ReturnFlowRefusal` naming
 the check, the position and the flow; `lower_backend_tail` reports it
 through `incomplete_backend_program` as a diagnostic, and `lower_backend_entry`

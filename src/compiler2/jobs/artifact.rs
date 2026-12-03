@@ -19,6 +19,7 @@ use super::super::artifact::{
     BackendSemanticInputLayout, BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget,
     ClosureCallEdge, DirectCallEdge, DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary,
     MaterializedCallEdge, MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts,
+    same_physical_layout,
 };
 use super::super::body::{
     CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
@@ -1020,6 +1021,7 @@ fn materialize_closure_call_edge(
                 CallReturnFlow::NoReturn { local_source: None }
             } else {
                 call_return_flow(
+                    world,
                     tel,
                     root_id,
                     transport_plan,
@@ -1195,6 +1197,7 @@ fn lower_materialized_call_target(
         exact_no_return_flow(&callee)
     } else {
         call_return_flow(
+            world,
             tel,
             root_id,
             transport_plan,
@@ -1217,6 +1220,7 @@ fn lower_materialized_call_target(
 }
 
 fn call_return_flow(
+    world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     transport_plan: &TransportLayouts,
@@ -1284,7 +1288,10 @@ fn call_return_flow(
             let source_layout = require_transport_layout(tel, root_id, transport_plan, &source)?;
             let caller_layout = require_transport_layout(tel, root_id, transport_plan, &caller_return)?;
             let payload_layout = require_transport_layout(tel, root_id, transport_plan, &payload)?;
-            if !public_callable && source_layout == caller_layout && source_layout == payload_layout {
+            if !public_callable
+                && same_physical_layout(world, source_layout, caller_layout)
+                && same_physical_layout(world, source_layout, payload_layout)
+            {
                 return Ok(CallReturnFlow::Tail {
                     source,
                     payload,

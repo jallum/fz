@@ -571,18 +571,20 @@ def main(), do: pick(3)
     // `x > 0` is an extern the entry calls itself, so the entry that resumes
     // after it is a block of the entry's function. e3 is the join both `if`
     // arms deliver to; the `case` arm and the join only that arm delivers to
-    // follow it. All of `pick` is one function.
+    // follow it. Both `dbg` calls are tail calls, so `pick` keeps no frame: its
+    // whole body is one machine function, and the unsuffixed function is the
+    // entry that calls it.
     assert_eq!(
         pick,
-        BTreeSet::from([""]),
-        "pick lowers to one function holding its join and its arms: {names:?}"
+        BTreeSet::from(["", "machine"]),
+        "pick lowers to its entry and one machine function holding its join and its arms: {names:?}"
     );
     let pick_fn = program
         .module
         .fns
         .iter()
-        .find(|function| function.name.starts_with("pick__"))
-        .expect("pick lowers to a function");
+        .find(|function| function.name.starts_with("pick__") && function.name.ends_with("__machine"))
+        .expect("pick lowers to a machine function");
     let predecessors = |target: crate::fz_ir::BlockId| {
         pick_fn
             .blocks

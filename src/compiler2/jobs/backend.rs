@@ -649,16 +649,26 @@ fn resolve_return_flow(
             payload,
             caller_return,
         } => {
-            if layout(source)? == layout(payload)?
-                && layout(source)? == layout(caller_return)?
-                && endpoints.diverges(source) == endpoints.diverges(caller_return)
+            // The artifact decided this call is a tail call because the callee's
+            // return is physically the caller's. Here that is only read back:
+            // the lanes must agree in repr and the divergence in kind, or the
+            // artifact and the backend disagree and the build stops.
+            let (source_layout, caller_layout) = (layout(source)?, layout(caller_return)?);
+            if source_layout.reprs != caller_layout.reprs
+                || source_layout.carrier.is_value_ref() != caller_layout.carrier.is_value_ref()
             {
-                BackendReturnFlow::Tail
-            } else {
-                BackendReturnFlow::Continue {
-                    source: Box::new(layout(source)?.clone()),
-                }
+                return Err(refuse("a tail call's return lanes are not its caller's", caller_return));
             }
+            if layout(payload)?.reprs != source_layout.reprs {
+                return Err(refuse("a tail call's payload lanes are not its callee's", payload));
+            }
+            if endpoints.diverges(source) != endpoints.diverges(caller_return) {
+                return Err(refuse(
+                    "a tail call whose divergence is not its caller's",
+                    caller_return,
+                ));
+            }
+            BackendReturnFlow::Tail
         }
         super::super::artifact::CallReturnFlow::Continue { source, .. } => BackendReturnFlow::Continue {
             source: Box::new(layout(source)?.clone()),
