@@ -5426,10 +5426,7 @@ fn conj_struct(cx: TyCtx<'_>, conj: &Conj<MapSig>) -> Option<ModuleName> {
 /// module's atom.
 pub(super) fn sig_struct(cx: TyCtx<'_>, sig: &MapSig) -> Option<ModuleName> {
     let module = cx.descr(&sig.fields.get(&struct_module_key()).filter(|field| !field.optional)?.ty);
-    let name = module.as_atom_singleton()?;
-    (*module == Descr::atom_lit(name.to_string()))
-        .then(|| ModuleName::from_atom_name(name))
-        .flatten()
+    ModuleName::from_atom_name(module.as_atom_singleton()?)
 }
 
 /// A pattern that names a module binds only through a witness naming the

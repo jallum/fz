@@ -1,0 +1,21 @@
+#---
+# purpose: "A map update naming an integer key the map lacks and an atom key it holds raises KeyError for the integer, whichever key is written first"
+# expect: abort
+# oracle: self
+# oracle.stamp: dff39ce00c7a4a35
+#---
+defmodule Main do
+  def main() do
+    m = %{:a => 1, 3 => 3}
+
+    try do
+      IO.inspect(%{m | :a => 2, 1 => 1})
+    rescue
+      e in KeyError -> IO.puts(Exception.message(e))
+    end
+
+    IO.inspect(%{m | 1 => 1, :a => 2})
+  end
+end
+
+Main.main()

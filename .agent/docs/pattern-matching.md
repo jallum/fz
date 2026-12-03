@@ -109,6 +109,9 @@ that is a plain map holding that key as a required field answer the question
 the value's type carries no `nil` and the code no test for it. A struct type's
 required field is not such a proof, since a struct that lost the field is still
 of the type.
+A pinned key typed as one atom or something else (`int | :a`) is not that atom:
+`as_atom_singleton` answers only for a type that is exactly the atom, so the
+key is read by its type and the miss edge stays.
 A question about a literal atom key of a subject typed as one known struct is
 not asked of the map at all: `key_read` (`docs/any-value.md`) answers it as
 `Prim::StructKeyHeld` and `Prim::StructSlot`.

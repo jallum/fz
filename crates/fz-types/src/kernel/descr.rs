@@ -269,10 +269,14 @@ impl Descr {
         d
     }
 
+    /// The atom this type is exactly: its atoms axis holds one name and no
+    /// other axis holds anything, so `int | :a` is not `:a`.
     pub(super) fn as_atom_singleton(&self) -> Option<&str> {
-        (!self.atoms.cofinite && self.atoms.values.len() == 1)
-            .then(|| self.atoms.values.iter().next().map(String::as_str))
-            .flatten()
+        if self.atoms.cofinite || self.atoms.values.len() != 1 {
+            return None;
+        }
+        let name = self.atoms.values.iter().next()?;
+        (*self == Self::atom_lit(name.as_str())).then_some(name.as_str())
     }
 
     pub(super) fn atom_literals(&self) -> Option<Vec<String>> {
