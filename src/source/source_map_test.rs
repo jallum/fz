@@ -20,6 +20,23 @@ fn each_immutable_version_resolves_its_exact_source() {
 }
 
 #[test]
+fn equal_name_and_text_are_one_version() {
+    let mut sm = SourceMap::new();
+    let first = sm.add_code(Some("a".to_string()), "one".to_string());
+    let edit = sm.add_code(Some("a".to_string()), "two".to_string());
+    let revert = sm.add_code(Some("a".to_string()), "one".to_string());
+    let other_name = sm.add_code(Some("b".to_string()), "one".to_string());
+    let unnamed = sm.add_code::<String>(None, "one".to_string());
+    let unnamed_again = sm.add_code::<String>(None, "one".to_string());
+    assert_eq!(revert, first, "text already here keeps its version");
+    assert_ne!(edit, first);
+    assert_ne!(other_name, first, "the name is part of the entry");
+    assert_ne!(unnamed, first);
+    assert_eq!(unnamed_again, unnamed);
+    assert_eq!(sm.code_count(), 4);
+}
+
+#[test]
 fn unnamed_code_has_no_display_name() {
     let mut sm = SourceMap::new();
     let id = sm.add_code::<String>(None, "body".to_string());

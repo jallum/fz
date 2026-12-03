@@ -10,10 +10,17 @@ runtime modules reserve their owners before their source is demanded. A
 reserved owner has no source version yet.
 
 `SourceVersion` identifies one exact immutable name/text entry in `SourceMap`.
+Equal name and text are one entry: `SourceMap::add_code` returns the version
+already holding them, so submitting text that is already there (unchanged, or
+an edit reverted) gives every span the version it had before. Owners stay
+distinct per submission; only the version is shared. That makes each lowered
+body, and every fact built from its spans, compare equal to the one already
+published, so an unchanged file moves none of its facts.
 `CodeMap` holds the owner state and its optional version, but does not copy the
-name or text. Materializing a reserved owner creates the `SourceMap` entry and
-records that version in the same owner slot. The current ingestion API creates
-each ordinary owner and version together; source replacement is not exposed.
+name or text. Materializing a reserved owner adds its text to `SourceMap` and
+records the resulting version in the same owner slot. The current ingestion API
+creates each ordinary owner together with its version; source replacement is
+not exposed.
 The front door receives that map and version and reads the registered name/text
 directly, so callers cannot pair a version with different source bytes.
 
