@@ -11,7 +11,7 @@ use std::ptr;
 /// Width of a kind field: the high bits of a ref word, a list link, and each
 /// half of a map entry's kind byte.
 pub const TAG_BITS: u64 = 4;
-const KIND_FIELD_MASK: u64 = (1 << TAG_BITS) - 1;
+pub(crate) const KIND_FIELD_MASK: u64 = (1 << TAG_BITS) - 1;
 /// Zero-init memory and typed-List end-of-list sentinel.
 pub const TAG_NULL: u64 = 0x0;
 /// Heap cons cell.
@@ -212,14 +212,13 @@ pub enum AnyValueRefError {
 /// A ref word is `address | kind << tag_shift | literal bit`. The kind field is
 /// `TAG_BITS` wide.
 ///
-/// The shifts come from the processor's [`Target`]: the
-/// host's for `current()`, either one for a test that compares layouts. The
-/// literal bit sits where the hardware does not ignore it, so a word that still
-/// carries it faults when it is dereferenced. Where the hardware ignores the
-/// kind bits it sits just below the kind and the address mask is the bits under
-/// it; where the hardware faults on a non-canonical address it sits above the
-/// kind. A step that skips the address mask therefore fails on a developer's
-/// machine as it does on CI.
+/// The shifts come from the processor's [`Target`]: the host's for `current()`,
+/// either one for a test that compares layouts. The literal bit sits above the
+/// kind on both, and the address mask is the bits below the kind. Where the
+/// hardware faults on a non-canonical address (x86-64) a word is masked before
+/// it is dereferenced; where it ignores the top byte (aarch64) a word that
+/// still carries its kind and literal bit loads through, and only a number
+/// made of one is masked.
 ///
 /// The literal bit lives in the ADDRESS: a payload word that stores an object's
 /// address (a struct field, closure capture, map key or value, list head) has
@@ -240,6 +239,12 @@ pub struct AnyValueRefPacking {
 impl AnyValueRefPacking {
     /// The layout `T` gives a ref word.
     pub const fn for_target<T: Target>() -> Self {
+        const {
+            assert!(
+                T::LITERAL_SHIFT > T::TAG_SHIFT + TAG_BITS as u8,
+                "the literal bit lies above the kind field"
+            )
+        };
         Self::new(T::TAG_SHIFT, T::LITERAL_SHIFT)
     }
 
@@ -249,15 +254,10 @@ impl AnyValueRefPacking {
     }
 
     const fn new(tag_shift: u8, literal_shift: u8) -> Self {
-        let address_bits = if tag_shift < literal_shift {
-            tag_shift
-        } else {
-            literal_shift
-        };
         Self {
             tag_shift,
             literal_shift,
-            address_mask: (1u64 << address_bits) - 1,
+            address_mask: (1u64 << tag_shift) - 1,
         }
     }
 
@@ -309,15 +309,8 @@ impl AnyValueRefPacking {
         }
     }
 
-    /// The kind field of `word`, in the low bits, with the literal bit dropped
-    /// where it sits above the kind. Below the kind, the shift that brings the
-    /// kind down discards it.
-    pub const fn kind_field(self, word: u64) -> u64 {
-        (word & !self.literal_bit()) >> self.tag_shift
-    }
-
     pub fn tag(self, value: AnyValueRef) -> Result<ValueKind, AnyValueRefError> {
-        let field = self.kind_field(value.word) as u8;
+        let field = Host::kind_field(value.word) as u8;
         let kind = ValueKind::new(field).ok_or(AnyValueRefError::UnknownTag(field))?;
         if kind.has_no_ref() {
             return Err(AnyValueRefError::KindHasNoRef(kind));

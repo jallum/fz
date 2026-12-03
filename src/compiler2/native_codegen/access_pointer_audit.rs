@@ -8,15 +8,25 @@
 //! the pointer as a number, which is `address_value`'s.
 
 use crate::fast_hash::HashSet;
-use cranelift_codegen::ir::{self, InstructionData, Opcode, ValueLabel, ValueLabelAssignments};
+use cranelift_codegen::ir::{self, InstBuilder, InstructionData, Opcode, ValueLabel, ValueLabelAssignments};
 use cranelift_frontend::FunctionBuilder;
 
 const POINTER_LABEL: u32 = 0xACCE55;
 
-/// Marks `pointer` as one `access_pointer` made.
-pub(super) fn mark(b: &mut FunctionBuilder<'_>, pointer: ir::Value) {
+/// Marks `pointer`, the answer to `access_pointer` of `ref_word`, and answers
+/// the value to dereference. A target whose hardware loads through a ref word
+/// as it is answers the word itself, which the function also uses as a number;
+/// the audit follows a value of its own, an add of nothing that the optimizer
+/// removes.
+pub(super) fn mark(b: &mut FunctionBuilder<'_>, ref_word: ir::Value, pointer: ir::Value) -> ir::Value {
+    let pointer = if pointer == ref_word {
+        b.ins().iadd_imm_s(pointer, 0)
+    } else {
+        pointer
+    };
     b.func.dfg.collect_debug_info();
     b.set_val_label(pointer, ValueLabel::from_u32(POINTER_LABEL));
+    pointer
 }
 
 /// Panics, naming each instruction, if `func` uses a marked pointer as

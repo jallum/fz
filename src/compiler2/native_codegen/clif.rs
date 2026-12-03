@@ -201,7 +201,7 @@ pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir
 pub(crate) fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
     let pointer = Host::access_pointer(b, ref_word);
     #[cfg(test)]
-    super::access_pointer_audit::mark(b, pointer);
+    let pointer = super::access_pointer_audit::mark(b, ref_word, pointer);
     pointer
 }
 

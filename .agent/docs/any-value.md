@@ -617,19 +617,25 @@ A *literal* is an object the program carries in read-only data rather than on a
 heap: a static struct (`.fz_static_struct_*`), a static map (`.fz_static_map_*`), a static closure, a halt
 continuation, a short binary literal. Every reference to a literal has one bit
 set in its address word, owned by `AnyValueRefPacking` (`literal_bit`,
-`is_literal`, `raw_address`, `payload_mask`): bit 55 on arm64, just below the
-kind field, and bit 62 on x86_64, above it. The position is chosen so the
-hardware does not ignore it. arm64's Top Byte Ignore hides bits 63..56, which
-hold the kind, so bit 55 stays part of the address and a word that still carries
-it faults when dereferenced; on x86_64 bit 62 is non-canonical and faults the
-same way. A dereference that skips the address mask therefore fails on both
-architectures, not only on x86_64. The bit sits in the
-*address* word, so the same position holds in the ref word, a struct field or
+`is_literal`, `raw_address`, `payload_mask`): bit 61 on arm64 and bit 62 on
+x86_64, above the kind field on both. arm64's Top Byte Ignore hides bits 63..56
+on a load or store, so a ref word that still carries its kind loads through, and
+so does one that carries the literal bit at 61: generated code dereferences an
+arm64 ref word as it is (`CodeTarget::access_pointer` answers the word). x86_64
+faults on a non-canonical address, so it clears everything above the address
+first. Every use of an address as a number, on both, drops the kind and the
+literal bit (`address_value`, `heap_word_addr`, `raw_address`). The bit sits in
+the *address* word, so the same position holds in the ref word, a struct field or
 closure capture payload, a map key or value payload, a list head payload and a
 list link's tail. `ValueKind`, kind bytes and the map key/value kind byte are
-unchanged, and `AnyValueRef::tag()` ignores the bit: on arm64 the shift that
-brings the kind down discards it, and on x86_64 `AnyValueRefPacking::kind_field`
-and `CodeTarget::kind_field` clear it first.
+unchanged, and `AnyValueRef::tag()` ignores the bit: `Target::kind_field` (runtime)
+and `CodeTarget::kind_field` (generated code) drop it: on arm64 the four kind
+bits are extracted (`ubfx x, x, #56, #4`), on x86_64 the bit is cleared before
+the shift. On arm64 a list link's bits are, from the low end: the
+address (0..55), the kind (56..59), the alias bit (60), the literal bit (61) and
+the terminator flag (63). A ref word read as a number on arm64 is not caught by
+a fault, so `access_pointer_audit.rs` and `tests/target_scan_test.rs` hold the
+line: a pointer from `access_pointer` is only ever loaded or stored through.
 
 The empty list never carries the bit: a literal is marked only on a non-null
 address, and `[]` is the null address. So `AnyValueRef::empty_list().raw_word()`

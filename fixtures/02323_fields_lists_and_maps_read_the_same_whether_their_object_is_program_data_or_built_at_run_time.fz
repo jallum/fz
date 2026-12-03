@@ -1,0 +1,49 @@
+#---
+# purpose: "a tuple, a list and a map read the same through a reference to program data as through one to an object built at run time, including a literal that holds a list and a map, so a load through a reference that still carries its kind and literal bit is checked on every path"
+# oracle: self
+# oracle.stamp: 037d84e782204a3d
+#---
+#
+# `opaque` hides where a value came from, so each read below is made through
+# the reference the value travels in: a literal's carries the bit that says
+# its object is read-only program data, a run-time value's does not.
+defmodule Main do
+  def opaque(term), do: Enum.at([term], 0)
+
+  def fields(tuple), do: {elem(tuple, 0), elem(tuple, 1), elem(tuple, 2)}
+
+  def matched({a, b, c}), do: [c, b, a]
+
+  def first_two([a, b | _]), do: {a, b}
+
+  def entries(map), do: {map_size(map), Map.get(map, :a), Map.get(map, :c, :none), map[:b], Enum.sort(Map.keys(map))}
+
+  def sorted(map), do: Enum.sort(Map.to_list(map))
+
+  def main() do
+    n = opaque(1)
+
+    literal_tuple = opaque({1, :two, "three"})
+    heap_tuple = {n, :two, Integer.to_string(n + 2)}
+    IO.inspect({fields(literal_tuple), fields(heap_tuple)})
+    IO.inspect({matched(literal_tuple), matched(heap_tuple), tuple_size(literal_tuple), tuple_size(heap_tuple)})
+
+    literal_list = opaque([10, 20, 30])
+    heap_list = Enum.map([n, n + 1, n + 2], &(&1 * 10))
+    IO.inspect({hd(literal_list), tl(literal_list), length(literal_list), first_two(literal_list)})
+    IO.inspect({hd(heap_list), tl(heap_list), length(heap_list), first_two(heap_list)})
+    IO.inspect({Enum.sum(literal_list), Enum.sum(heap_list), literal_list == heap_list})
+
+    literal_map = opaque(%{a: 1, b: 2})
+    heap_map = Map.put(Map.put(%{}, :a, n), :b, n + 1)
+    IO.inspect({entries(literal_map), entries(heap_map), literal_map == heap_map})
+    IO.inspect({sorted(Map.put(literal_map, :c, 3)), sorted(Map.delete(literal_map, :a)), Enum.sort(Map.values(literal_map))})
+
+    nested = opaque({[1, 2], %{k: :v}, {:inner, [3]}})
+    {list, map, {tag, [last]}} = nested
+    IO.inspect({hd(list), map.k, tag, last})
+    IO.inspect({length(elem(nested, 0)), map_size(elem(nested, 1)), elem(elem(nested, 2), 1)})
+  end
+end
+
+Main.main()

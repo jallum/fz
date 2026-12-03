@@ -428,8 +428,9 @@ step with the runtime. A helper with a row in the inline recipe table
 `access_pointer`, `address_value` and `payload_field`
 (`native_codegen/clif.rs`; the first three are emitted by `CodeTarget`,
 `src/compiler2/target`): the kind of a word with the literal bit dropped, the
-pointer a load or store goes through, the address as a number, and the address
-with the literal bit. A result of `access_pointer` is only the base of a load
+pointer a load or store goes through (the word itself on arm64, whose hardware
+ignores the kind and literal bits; the masked address on x86_64), the address as
+a number, and the address with the literal bit. A result of `access_pointer` is only the base of a load
 or store, with or without an offset added; every other use of an address
 (comparison, hash, call argument, stored word, arithmetic, frame slot) takes
 `address_value`. Test builds check this on every function the code generator

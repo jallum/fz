@@ -164,7 +164,7 @@ mod aarch64 {
     #[test]
     fn a_float_int_or_atom_field_is_one_load() {
         for lane in [ValueLane::Float, ValueLane::Int, ValueLane::Atom] {
-            assert_eq!(instructions(&known(1, lane).machine), ["and", "ldr"], "{lane:?}");
+            assert_eq!(instructions(&known(1, lane).machine), ["ldr"], "{lane:?}");
         }
     }
 
@@ -172,7 +172,7 @@ mod aarch64 {
     /// read, since the type says every value is a list.
     #[test]
     fn a_list_field_is_one_load_and_the_list_tag() {
-        assert_eq!(instructions(&known(1, ValueLane::List).machine), ["and", "ldr", "orr"]);
+        assert_eq!(instructions(&known(1, ValueLane::List).machine), ["ldr", "orr"]);
     }
 
     /// Intent: a field that may be a number beside another kind is its word and
@@ -180,7 +180,7 @@ mod aarch64 {
     #[test]
     fn a_stored_field_is_its_word_and_its_kind_byte() {
         let emitted = known(1, ValueLane::Stored);
-        assert_eq!(instructions(&emitted.machine), ["and", "ldr", "ldrb"]);
+        assert_eq!(instructions(&emitted.machine), ["ldr", "ldrb"]);
         assert_eq!(count(&emitted.clif, "select"), 0, "{}", emitted.clif);
     }
 
@@ -188,10 +188,7 @@ mod aarch64 {
     /// with the kind joined to the word, which is the ref it stands for.
     #[test]
     fn a_field_that_cannot_be_a_number_is_two_loads_and_a_join() {
-        assert_eq!(
-            instructions(&known(1, ValueLane::Word).machine),
-            ["and", "ldr", "ldrb", "orr"]
-        );
+        assert_eq!(instructions(&known(1, ValueLane::Word).machine), ["ldr", "ldrb", "orr"]);
     }
 
     /// Intent: a tuple whose arity the type does not name reads its arity from
@@ -200,10 +197,7 @@ mod aarch64 {
     #[test]
     fn a_tuple_of_unknown_arity_reads_its_arity_from_the_header() {
         let emitted = emit(&[by_header(1, ValueLane::Stored)]);
-        assert_eq!(
-            instructions(&emitted.machine),
-            ["and", "ldr", "ldr", "ubfm", "add", "ldrb"]
-        );
+        assert_eq!(instructions(&emitted.machine), ["ldr", "ldr", "ubfm", "add", "ldrb"]);
         assert_eq!(count(&emitted.clif, "call"), 0, "{}", emitted.clif);
     }
 
@@ -214,7 +208,7 @@ mod aarch64 {
         let emitted = emit(&[by_header(1, ValueLane::Stored), by_header(2, ValueLane::Word)]);
         assert_eq!(
             instructions(&emitted.machine),
-            ["and", "ldr", "ldr", "ubfm", "add", "ldrb", "ldr", "ldrb", "orr"]
+            ["ldr", "ldr", "ubfm", "add", "ldrb", "ldr", "ldrb", "orr"]
         );
     }
 }

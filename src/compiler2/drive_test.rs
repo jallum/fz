@@ -10374,6 +10374,18 @@ fn compiler2_native_is_map_guard_of_an_unknown_runtime_input_reads_no_schema_id(
     );
 }
 
+/// Whether `line` of a function's CLIF is the shift that brings a ref word's
+/// kind down: a right shift by the kind's position, or, where the kind is
+/// found by shifting the bits above it away first, by the width left of it.
+fn is_kind_read(line: &str) -> bool {
+    use fz_runtime::any_value::{AnyValueRefPacking, TAG_BITS};
+    let shifts = [
+        u64::from(AnyValueRefPacking::current().tag_shift()),
+        u64::BITS as u64 - TAG_BITS,
+    ];
+    line.contains(" = ushr ") && shifts.iter().any(|shift| line.ends_with(&format!("= {shift}")))
+}
+
 /// A test that admits a value on its kind alone across several kinds reads the
 /// kind once and tests it against one mask: `is_binary` of an unknown value
 /// admits a bitstring and a view of one, and asks no compare apiece. A hit goes
@@ -10386,11 +10398,7 @@ fn compiler2_native_is_binary_of_an_unknown_value_tests_one_kind_mask() {
          end\n\
          def main(), do: Enum.map([\"ab\", :x], &P.tag/1)\n";
     let clif = lowered_clif_of(source, "tag");
-    let kind_shift = format!("= {}", fz_runtime::any_value::AnyValueRefPacking::current().tag_shift());
-    let kind_reads = clif
-        .lines()
-        .filter(|line| line.contains(" = ushr ") && line.ends_with(&kind_shift))
-        .count();
+    let kind_reads = clif.lines().filter(|line| is_kind_read(line)).count();
     let mask: u64 = fz_runtime::any_value::ValueKind::BINARY_REPRS
         .iter()
         .fold(0, |mask, kind| mask | 1 << kind.tag());
@@ -10419,11 +10427,7 @@ fn compiler2_native_is_binary_of_a_stored_value_tests_the_kind_it_travels_with()
          end\n\
          def main(), do: Enum.map([\"ab\", 7], &P.tag/1)\n";
     let clif = lowered_clif_of(source, "tag");
-    let kind_shift = format!("= {}", fz_runtime::any_value::AnyValueRefPacking::current().tag_shift());
-    let kind_reads = clif
-        .lines()
-        .filter(|line| line.contains(" = ushr ") && line.ends_with(&kind_shift))
-        .count();
+    let kind_reads = clif.lines().filter(|line| is_kind_read(line)).count();
     let mask: u64 = fz_runtime::any_value::ValueKind::BINARY_REPRS
         .iter()
         .fold(0, |mask, kind| mask | 1 << kind.tag());
@@ -10448,7 +10452,6 @@ fn compiler2_native_is_binary_of_a_stored_value_tests_the_kind_it_travels_with()
 /// not a MAP goes on to ask whether it is a struct.
 #[test]
 fn compiler2_native_map_update_reads_the_kind_only_of_an_unproven_base() {
-    let kind_shift = format!("= {}", fz_runtime::any_value::AnyValueRefPacking::current().tag_shift());
     let proven = lowered_clif_of(
         "defmodule P do\n\
          \x20 def upd(v), do: %{v | a: 1}\n\
@@ -10472,10 +10475,7 @@ fn compiler2_native_map_update_reads_the_kind_only_of_an_unproven_base() {
         .iter()
         .position(|line| line.trim_start().starts_with("brif "))
         .unwrap_or_else(|| panic!("an unproven base is branched on:\n{unproven}"));
-    let kind_reads_before_branch = lines[..first_branch]
-        .iter()
-        .filter(|line| line.contains(" = ushr ") && line.ends_with(&kind_shift))
-        .count();
+    let kind_reads_before_branch = lines[..first_branch].iter().filter(|line| is_kind_read(line)).count();
     assert_eq!(
         kind_reads_before_branch, 1,
         "an unproven base is asked its kind once before the first branch:\n{unproven}"
@@ -10671,16 +10671,12 @@ fn compiler2_native_a_byte_scanner_reads_its_byte_once() {
 /// and whether that branch compares the kind with MAP. A base that travels as
 /// a word and a kind word needs no shift.
 fn kind_tests_before_first_branch(clif: &str) -> (usize, bool) {
-    let kind_shift = format!("= {}", fz_runtime::any_value::AnyValueRefPacking::current().tag_shift());
     let lines: Vec<&str> = clif.lines().collect();
     let first_branch = lines
         .iter()
         .position(|line| line.trim_start().starts_with("brif "))
         .unwrap_or_else(|| panic!("an unproven base is branched on:\n{clif}"));
-    let kind_reads = lines[..first_branch]
-        .iter()
-        .filter(|line| line.contains(" = ushr ") && line.ends_with(&kind_shift))
-        .count();
+    let kind_reads = lines[..first_branch].iter().filter(|line| is_kind_read(line)).count();
     let against_map = lines[first_branch - 1].contains(" = icmp eq ") && lines[first_branch - 1].ends_with("= 2");
     (kind_reads, against_map)
 }

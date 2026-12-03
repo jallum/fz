@@ -1,14 +1,16 @@
 //! The 64-bit Arm target.
 //!
-//! The hardware ignores the kind bits of an address (Top Byte Ignore), so a
-//! fresh object's address is tagged as it is, and the literal bit sits below
-//! the kind, where the shift that brings the kind down discards it.
+//! The hardware ignores the top byte of an address (Top Byte Ignore), which
+//! holds the kind and the literal bit, so a ref word is dereferenced as it is
+//! and a fresh object's address is tagged as it is. The literal bit sits above
+//! the kind, so the kind is the four bits at the kind's shift.
 
 use super::{Aarch64, CodeTarget, Target, mask_to_address};
 use crate::fz_ir::ExternTy;
 use crate::ir_codegen::CodegenError;
 use cranelift_codegen::ir::{self, InstBuilder, types};
 use cranelift_frontend::FunctionBuilder;
+use fz_runtime::any_value::TAG_BITS;
 use target_lexicon::{OperatingSystem, Triple};
 
 /// The integer registers AArch64 passes arguments in: x0 through x7.
@@ -21,12 +23,17 @@ impl CodeTarget for Aarch64 {
     /// its own instructions.
     const FRAME_RECORD_IN_EVERY_FUNCTION: bool = false;
 
+    /// A shift up that clears the bits above the kind, the literal bit
+    /// among them, and a shift down: one bit-field extract.
     fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-        b.ins().ushr_imm_u(ref_word, i64::from(Self::TAG_SHIFT))
+        let above = b
+            .ins()
+            .ishl_imm_u(ref_word, i64::from(64 - Self::TAG_SHIFT - TAG_BITS as u8));
+        b.ins().ushr_imm_u(above, i64::from(64 - TAG_BITS as u8))
     }
 
-    fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-        mask_to_address::<Self>(b, ref_word)
+    fn access_pointer(_b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+        ref_word
     }
 
     fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
