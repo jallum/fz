@@ -14,6 +14,8 @@
 //!
 //! # The rule per target
 //!
+//! The padding each target asks for is `CodeTarget::variadic_integer_padding`.
+//!
 //! With variadic arguments restricted to integer and pointer values:
 //!
 //! * **x86-64 SysV** and **Linux AArch64** place variadic arguments exactly
@@ -49,13 +51,10 @@
 //! rustc's own Cranelift backend:
 //! <https://github.com/rust-lang/rustc_codegen_cranelift/pull/1500>.
 
+use crate::compiler2::target::{CodeTarget, Host};
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, Signature, types};
 use cranelift_codegen::isa::TargetIsa;
 use cranelift_frontend::FunctionBuilder;
-use target_lexicon::{Architecture, OperatingSystem, Triple};
-
-/// The integer registers AArch64 passes arguments in: x0 through x7.
-const AARCH64_INTEGER_ARG_REGISTERS: usize = 8;
 
 /// Emit a call to the C variadic function at `callee_addr`.
 ///
@@ -72,12 +71,12 @@ pub(crate) fn emit_variadic_c_call(
     ret: Option<ir::Type>,
 ) -> Option<ir::Value> {
     let mut sig = Signature::new(isa.default_call_conv());
-    let mut args = Vec::with_capacity(fixed.len() + variadic.len() + AARCH64_INTEGER_ARG_REGISTERS);
+    let mut args = Vec::with_capacity(fixed.len() + variadic.len());
     for (value, lane) in fixed {
         sig.params.push(AbiParam::new(*lane));
         args.push(*value);
     }
-    let padding = integer_register_padding(isa.triple(), fixed);
+    let padding = Host::variadic_integer_padding(isa.triple(), fixed);
     if padding > 0 {
         let unused = b.ins().iconst(types::I64, 0);
         for _ in 0..padding {
@@ -94,27 +93,3 @@ pub(crate) fn emit_variadic_c_call(
     let call = b.ins().call_indirect(sig_ref, callee_addr, &args);
     ret.map(|_| b.inst_results(call)[0])
 }
-
-/// How many parameters have to be added after the fixed prefix so that the
-/// variadic values land where the target expects to find them.
-fn integer_register_padding(triple: &Triple, fixed: &[(ir::Value, ir::Type)]) -> usize {
-    if !passes_variadic_arguments_on_the_stack(triple) {
-        return 0;
-    }
-    let integer_params = fixed.iter().filter(|(_, lane)| *lane != types::F64).count();
-    AARCH64_INTEGER_ARG_REGISTERS.saturating_sub(integer_params)
-}
-
-/// Apple's AArch64 platforms pass every variadic argument on the stack.
-/// Everywhere else a variadic argument is passed like an ordinary one.
-fn passes_variadic_arguments_on_the_stack(triple: &Triple) -> bool {
-    matches!(triple.architecture, Architecture::Aarch64(_))
-        && matches!(
-            triple.operating_system,
-            OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)
-        )
-}
-
-#[cfg(test)]
-#[path = "variadic_test.rs"]
-mod variadic_test;

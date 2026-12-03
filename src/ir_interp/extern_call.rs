@@ -558,7 +558,7 @@ macro_rules! dispatch_shapes {
     }};
 }
 
-#[cfg(not(all(unix, any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(not(unix))]
 compile_error!(
     "the interpreter's extern call assigns integer and float registers independently, as SysV x86-64 and AAPCS64 do"
 );

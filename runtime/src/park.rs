@@ -9,8 +9,8 @@ use crate::any_value::{
     closure_flags_halt_kind, continuation_word_slot,
 };
 use crate::heap::Heap;
-use crate::pinned_abi::{call2, call4};
 use crate::process::Process;
+use crate::target::{call2, call4};
 use crate::timer::TimerId;
 use smallvec::SmallVec;
 use std::ptr::{read, write};
@@ -40,7 +40,7 @@ pub type Roots = SmallVec<[Stored; 8]>;
 ///
 /// The process the match runs under is not a parameter: a matcher reads it
 /// from the pinned register, as all compiled code does, so it is entered
-/// through `pinned_abi::call4`.
+/// through `target::call4`.
 ///
 /// Return: `k = 0` on miss; `k > 0` is the 1-based clause index the
 /// site's clauses index into via `clause = clauses[k-1]`.
@@ -54,7 +54,7 @@ pub type MatcherFn = extern "C" fn(msg_word: u64, msg_kind: u64, pinned: *const 
 ///
 /// The roots are values in the heap of the process the projector runs under,
 /// which it reads from the pinned register, so it is entered through
-/// `pinned_abi::call2`. A projector follows list heads, list tails, tuple
+/// `target::call2`. A projector follows list heads, list tails, tuple
 /// fields and struct fields and nothing else, so it allocates nothing.
 ///
 /// Return: the 1-based index of the clause the projector belongs to.

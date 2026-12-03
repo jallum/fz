@@ -35,7 +35,6 @@ use crate::link::{link_hook, unlink_hook};
 use crate::loop_boundary;
 use crate::monitor::{demonitor_hook, monitor_hook};
 use crate::output::{OutputSink as _, STDOUT_OUTPUT};
-use crate::pinned_abi::{call1, call3};
 use crate::proc_table::ProcTable;
 use crate::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Disposition, Node, Process, ProcessState};
 use crate::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
@@ -43,6 +42,7 @@ use crate::sched_core::{
     MAIN_PID, Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
 use crate::site_table::{SiteTable, decode_sites};
+use crate::target::{call1, call3};
 use crate::telemetry::{RunEnded, RuntimeEvent, report_sites, write_line};
 use crate::timer::TimerId;
 use std::cell::RefCell;

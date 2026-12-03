@@ -1448,22 +1448,20 @@ fn float_ingress_rejects_nonfinite_payloads_before_publication() {
 
 use crate::heap::{Heap, Schema, SchemaRegistry};
 use crate::resource::{ResourceHandle, alloc_resource};
+use crate::target::{Aarch64, X86_64};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 #[test]
 fn packing_strategy_uses_platform_specific_tag_shift() {
-    assert_eq!(AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi).tag_shift(), 56);
+    assert_eq!(AnyValueRefPacking::for_target::<Aarch64>().tag_shift(), 56);
+    assert_eq!(AnyValueRefPacking::for_target::<X86_64>().tag_shift(), 57);
     assert_eq!(
-        AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57).tag_shift(),
-        57
-    );
-    assert_eq!(
-        AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi).address_mask(),
+        AnyValueRefPacking::for_target::<Aarch64>().address_mask(),
         (1u64 << 55) - 1
     );
     assert_eq!(
-        AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57).address_mask(),
+        AnyValueRefPacking::for_target::<X86_64>().address_mask(),
         (1u64 << 57) - 1
     );
 }
@@ -1473,8 +1471,8 @@ const USER_ADDRESS_BITS: u32 = 48;
 
 #[test]
 fn the_literal_bit_lies_outside_the_bits_the_hardware_ignores() {
-    let arm64 = AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi);
-    let x86 = AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57);
+    let arm64 = AnyValueRefPacking::for_target::<Aarch64>();
+    let x86 = AnyValueRefPacking::for_target::<X86_64>();
 
     // Top Byte Ignore hides bits 63..56, which is everything at and above the
     // kind field, so the literal bit has to sit below it to fault.
@@ -1495,8 +1493,8 @@ fn the_literal_bit_lies_outside_the_bits_the_hardware_ignores() {
 fn a_literal_word_reads_as_the_kind_it_names() {
     let address = 0x1234_5678usize;
     for packing in [
-        AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi),
-        AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57),
+        AnyValueRefPacking::for_target::<Aarch64>(),
+        AnyValueRefPacking::for_target::<X86_64>(),
     ] {
         let value = packing.pack(ValueKind::MAP, address);
         let literal = AnyValueRef {
@@ -1511,8 +1509,8 @@ fn a_literal_word_reads_as_the_kind_it_names() {
 fn packing_extracts_same_semantic_tag_on_supported_arches() {
     let address = 0x1234_5678usize;
     for packing in [
-        AnyValueRefPacking::for_arch(TaggedRefArch::Arm64Tbi),
-        AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57),
+        AnyValueRefPacking::for_target::<Aarch64>(),
+        AnyValueRefPacking::for_target::<X86_64>(),
     ] {
         let value = packing.pack(ValueKind::MAP, address);
         assert_eq!(packing.tag(value), Ok(ValueKind::MAP));
@@ -1549,7 +1547,7 @@ fn empty_list_is_null_address_list_ref() {
 
 #[test]
 fn x86_packing_preserves_wide_canonical_user_addresses() {
-    let packing = AnyValueRefPacking::for_arch(TaggedRefArch::X86_64Canonical57);
+    let packing = AnyValueRefPacking::for_target::<X86_64>();
     let address = 0x00ab_cdef_1234_5000usize;
     let value = packing.pack(ValueKind::MAP, address);
 

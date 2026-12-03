@@ -15,10 +15,10 @@ use fz_runtime::bits::Bin;
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
 use fz_runtime::ir_runtime::*;
-use fz_runtime::pinned_abi;
 use fz_runtime::process::Process;
 use fz_runtime::reuse_site::ReuseKind;
 use fz_runtime::site_table::Site;
+use fz_runtime::target;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -1031,9 +1031,9 @@ fn every_allocation_row_leaves_the_heap_its_runtime_function_leaves() {
                 let inline = run_cell(case, tip, &schemas, |process, inputs| unsafe {
                     let answer = match proof.head_kind {
                         HeadKindArg::InARegister => {
-                            pinned_abi::call3(compiled.code, process, inputs.head, inputs.head_kind, inputs.tail)
+                            target::call3(compiled.code, process, inputs.head, inputs.head_kind, inputs.tail)
                         }
-                        _ => pinned_abi::call2(compiled.code, process, inputs.head, inputs.tail),
+                        _ => target::call2(compiled.code, process, inputs.head, inputs.tail),
                     };
                     answer as u64
                 });
@@ -1472,7 +1472,7 @@ fn every_object_row_leaves_the_heap_its_heap_method_leaves() {
                     place_in_runtime(case.object, &schemas.borrow(), compiled.code, process)
                 });
                 let inline = run_object(tip, defined, &schemas, |process| unsafe {
-                    pinned_abi::call1(compiled.code, process, 0) as u64
+                    target::call1(compiled.code, process, 0) as u64
                 });
                 if size <= 512 {
                     assert_eq!(
@@ -1509,7 +1509,7 @@ fn a_placed_header_leaves_the_forwarding_nibble_and_the_shared_bit_clear() {
         for case in &proof.cases {
             let compiled = compile_object(case, &schemas);
             let left = run_object(Tip::Roomy, 1, &schemas, |process| unsafe {
-                pinned_abi::call1(compiled.code, process, 0) as u64
+                target::call1(compiled.code, process, 0) as u64
             });
             assert_eq!(
                 left.words[0] & 0xf,
@@ -1955,7 +1955,7 @@ fn every_list_reuse_row_leaves_the_heap_its_runtime_function_leaves() {
                                 &schemas,
                                 build,
                                 |process, inputs| unsafe {
-                                    pinned_abi::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail)
+                                    target::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail)
                                         as u64
                                 },
                                 |_| reuses_since(&compiled, before),
@@ -2064,7 +2064,7 @@ fn one_inline_reuse_raises_exactly_its_sites_hit_or_miss() {
             &schemas,
             |heap| reuse_inputs(heap, head, tail, shared, true),
             |process, inputs| unsafe {
-                pinned_abi::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
+                target::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
             },
             |_| (0, 0),
         );
@@ -2101,7 +2101,7 @@ fn a_source_that_is_its_own_new_head_is_replaced_not_rewritten() {
         &schemas,
         |heap| reuse_inputs(heap, head, ReuseTail::Same, false, false),
         |process, inputs| unsafe {
-            pinned_abi::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
+            target::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
         },
         |_| reuses_since(&compiled, (0, 0)),
     );
@@ -2129,7 +2129,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     let mut inline = Box::new(Process::new(schemas.clone()));
     let source = kept_source(&mut inline);
     let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
-    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *inline, source.raw_word(), new_head, tail) as u64 };
+    let answered = unsafe { target::call3(compiled.code, &mut *inline, source.raw_word(), new_head, tail) as u64 };
     assert_ne!(answered, source.raw_word(), "the old cell is replaced");
     assert_eq!(inline.heap.old_targets_copied(), 1);
     assert_eq!(site_reuses(&compiled), (0, 1), "a miss, no hit");
@@ -2146,7 +2146,7 @@ fn an_old_unshared_source_is_replaced_and_counted_as_an_old_target() {
     let (tail, _) = int_list(&mut young.heap, 2);
     let source = young.heap.alloc_list_cons_int(1, tail).expect("a source cell");
     let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
-    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *young, source.raw_word(), new_head, tail) as u64 };
+    let answered = unsafe { target::call3(compiled.code, &mut *young, source.raw_word(), new_head, tail) as u64 };
     assert_eq!(answered, source.raw_word(), "a young unshared cell is rewritten");
     assert_eq!(young.heap.old_targets_copied(), 0);
 }
@@ -2169,7 +2169,7 @@ fn a_source_that_already_holds_the_row_is_kept_whether_it_is_shared_or_old() {
     shared.heap.mark_published_ref_aliased(source).expect("a shared source");
     let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let before = words_at(list_address(source));
-    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *shared, source.raw_word(), own_head, tail) as u64 };
+    let answered = unsafe { target::call3(compiled.code, &mut *shared, source.raw_word(), own_head, tail) as u64 };
     assert_eq!(answered, source.raw_word(), "a shared cell that holds the row is kept");
     assert_eq!(words_at(list_address(source)), before, "nothing is written to it");
     assert_eq!(site_reuses(&compiled), (1, 0), "one hit");
@@ -2185,7 +2185,7 @@ fn a_source_that_already_holds_the_row_is_kept_whether_it_is_shared_or_old() {
     let source = roots[0];
     let tail = fz_list_tail(source.raw_word()).heap_ref().raw_word();
     let before = words_at(list_address(source));
-    let answered = unsafe { pinned_abi::call3(compiled.code, &mut *old, source.raw_word(), own_head, tail) as u64 };
+    let answered = unsafe { target::call3(compiled.code, &mut *old, source.raw_word(), own_head, tail) as u64 };
     assert_eq!(answered, source.raw_word(), "an old cell that holds the row is kept");
     assert_eq!(words_at(list_address(source)), before, "nothing is written to it");
     assert_eq!(site_reuses(&compiled), (2, 0), "a second hit, and no miss");
@@ -2268,7 +2268,7 @@ fn a_cell_rebuilt_from_its_own_marked_head_and_tail_keeps_the_marks_it_had() {
                         .iter()
                         .map(|object| words_at(*object).map(|word| rebased(word, [tip, tip])))
                         .collect();
-                    pinned_abi::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
+                    target::call3(compiled.code, process, inputs.source, inputs.head, inputs.tail) as u64
                 },
                 |_| reuses_since(&compiled, (0, 0)),
             );
@@ -2640,7 +2640,7 @@ fn the_map_count_row_answers_what_the_runtime_function_answers() {
     let compiled = compile_row(MAP_COUNT_SYMBOL, Operands::Map);
     for (name, word) in &words {
         assert_eq!(
-            unsafe { pinned_abi::call1(compiled.code as *const u8, process, *word) } as u64,
+            unsafe { target::call1(compiled.code as *const u8, process, *word) } as u64,
             fz_map_count(process, *word) as u64,
             "`{MAP_COUNT_SYMBOL}` on {name}"
         );
@@ -2740,7 +2740,7 @@ fn the_map_count_row_reads_a_structs_count_from_its_header() {
         .struct_addr()
         .expect("a struct") as *mut u64;
     let header = unsafe { *addr };
-    let row = || unsafe { pinned_abi::call1(compiled.code as *const u8, process, word) };
+    let row = || unsafe { target::call1(compiled.code as *const u8, process, word) };
     for count in [0u64, 1, 77, STRUCT_HEADER_ASK_SCHEMA - 1] {
         unsafe { *addr = header & !field | count << STRUCT_HEADER_KEY_COUNT_SHIFT };
         assert_eq!(row() as u64, count, "a header that holds {count}");
@@ -3154,9 +3154,9 @@ fn compile_slice(constant_len: Option<u64>) -> CompiledSlice {
 fn call_slice(compiled: &CompiledSlice, constant: bool, process: *mut Process, source: u64, case: SliceCase) -> u64 {
     unsafe {
         if constant {
-            pinned_abi::call2(compiled.code, process, source, case.pos) as u64
+            target::call2(compiled.code, process, source, case.pos) as u64
         } else {
-            pinned_abi::call3(compiled.code, process, source, case.pos, case.bit_len) as u64
+            target::call3(compiled.code, process, source, case.pos, case.bit_len) as u64
         }
     }
 }

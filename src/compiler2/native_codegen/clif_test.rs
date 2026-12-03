@@ -1,5 +1,6 @@
 use super::*;
 use crate::compiler2::native_codegen::runtime_call::runtime_func_ref;
+use crate::compiler2::target::{Aarch64, X86_64};
 use crate::types::ValueLane;
 use cranelift_jit::JITModule;
 use cranelift_module::default_libcall_names;
@@ -244,7 +245,11 @@ fn code_of_a_function_that_calls_nothing(triple: &str) -> Vec<u8> {
     let triple: target_lexicon::Triple = triple.parse().expect("a target triple");
     let isa = cranelift_codegen::isa::lookup(triple.clone())
         .expect("the target is compiled into the test build")
-        .finish(isa_flags(CodeHome::Executable, triple.architecture))
+        .finish(if triple.to_string().starts_with("aarch64") {
+            isa_flags::<Aarch64>(CodeHome::Executable)
+        } else {
+            isa_flags::<X86_64>(CodeHome::Executable)
+        })
         .expect("the target's ISA");
     let mut func = ir::Function::with_name_signature(
         ir::UserFuncName::default(),

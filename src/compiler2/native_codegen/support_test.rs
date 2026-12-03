@@ -17,8 +17,8 @@ use cranelift_module::{Linkage, Module};
 use fz_runtime::any_value::{AnyValueRefPacking, MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SHARED_MASK};
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::SchemaRegistry;
-use fz_runtime::pinned_abi;
 use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
+use fz_runtime::target;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -60,7 +60,7 @@ fn run(word: u64, build: impl FnOnce(&mut CodegenFn<'_, '_, JitModuleOf>, ir::Va
     let code = module.get_finalized_function(id);
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let mut process = Process::with_node(Rc::new(Node::empty()), schemas, 0, DEFAULT_REDUCTIONS_PER_QUANTUM);
-    unsafe { pinned_abi::call1(code, &mut process, word) }
+    unsafe { target::call1(code, &mut process, word) }
 }
 
 type JitModuleOf = <JitBackend as Backend>::Module;

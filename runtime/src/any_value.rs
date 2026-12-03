@@ -4,6 +4,7 @@
 //! Containers may store payload words plus object-local kind bytes, but this
 //! module does not expose a reusable `{value, kind}` carrier.
 
+use crate::target::{Host, Target};
 use std::mem;
 use std::ptr;
 
@@ -209,34 +210,17 @@ pub enum AnyValueRefError {
     PidOutOfRange(u64),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaggedRefArch {
-    Arm64Tbi,
-    X86_64Canonical57,
-}
-
-impl TaggedRefArch {
-    pub const fn current() -> Self {
-        #[cfg(target_arch = "aarch64")]
-        {
-            Self::Arm64Tbi
-        }
-        #[cfg(target_arch = "x86_64")]
-        {
-            Self::X86_64Canonical57
-        }
-    }
-}
-
 /// A ref word is `address | kind << tag_shift | literal bit`. The kind field is
 /// `TAG_BITS` wide.
 ///
-/// The literal bit sits where the hardware does not ignore it, so a word that
-/// still carries it faults when it is dereferenced. arm64's Top Byte Ignore
-/// hides bits 63..56, the kind, so the bit is just below the kind (bit 55) and
-/// the address mask is the 55 bits under it. x86_64 faults on non-canonical
-/// addresses, so the bit is above the kind (bit 62). A step that skips the
-/// address mask therefore fails on a developer's machine as it does on CI.
+/// The shifts come from the processor's [`Target`]: the
+/// host's for `current()`, either one for a test that compares layouts. The
+/// literal bit sits where the hardware does not ignore it, so a word that still
+/// carries it faults when it is dereferenced. Where the hardware ignores the
+/// kind bits it sits just below the kind and the address mask is the bits under
+/// it; where the hardware faults on a non-canonical address it sits above the
+/// kind. A step that skips the address mask therefore fails on a developer's
+/// machine as it does on CI.
 ///
 /// The literal bit lives in the ADDRESS: a payload word that stores an object's
 /// address (a struct field, closure capture, map key or value, list head) has
@@ -255,15 +239,14 @@ pub struct AnyValueRefPacking {
 }
 
 impl AnyValueRefPacking {
-    pub const fn for_arch(arch: TaggedRefArch) -> Self {
-        match arch {
-            TaggedRefArch::Arm64Tbi => Self::new(56, 55),
-            TaggedRefArch::X86_64Canonical57 => Self::new(57, 62),
-        }
+    /// The layout `T` gives a ref word.
+    pub const fn for_target<T: Target>() -> Self {
+        Self::new(T::TAG_SHIFT, T::LITERAL_SHIFT)
     }
 
+    /// The layout of the processor this build runs on.
     pub const fn current() -> Self {
-        Self::for_arch(TaggedRefArch::current())
+        Self::for_target::<Host>()
     }
 
     const fn new(tag_shift: u8, literal_shift: u8) -> Self {
@@ -315,21 +298,11 @@ impl AnyValueRefPacking {
         }
     }
 
-    /// Whether the literal bit sits above the kind field, so reading the kind
-    /// must drop it. Below the kind, the shift that brings the kind down
-    /// already discards it.
-    pub const fn literal_bit_above_kind(self) -> bool {
-        self.literal_shift > self.tag_shift
-    }
-
-    /// The kind field of `word`, in the low bits.
+    /// The kind field of `word`, in the low bits, with the literal bit dropped
+    /// where it sits above the kind. Below the kind, the shift that brings the
+    /// kind down discards it.
     pub const fn kind_field(self, word: u64) -> u64 {
-        let word = if self.literal_bit_above_kind() {
-            word & !self.literal_bit()
-        } else {
-            word
-        };
-        word >> self.tag_shift
+        (word & !self.literal_bit()) >> self.tag_shift
     }
 
     pub fn tag(self, value: AnyValueRef) -> Result<ValueKind, AnyValueRefError> {

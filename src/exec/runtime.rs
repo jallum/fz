@@ -34,13 +34,13 @@ use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::monitor::{demonitor_hook, monitor_hook};
 use fz_runtime::output::{OUTPUT_HOOK, OutputContext, OutputSink, STDOUT_OUTPUT, WARN_HOOK};
-use fz_runtime::pinned_abi::call3;
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::Disposition;
 use fz_runtime::sched::{deliver_in_queue, fire_after_timer, mint_entry_thunk, mint_main_inner, spawn_copying_closure};
 use fz_runtime::sched_core::{
     Scheduler, SchedulingCore, end_quantum, halt_hook, next_runnable, timer_cancel_hook, timer_schedule_hook,
 };
+use fz_runtime::target::call3;
 use fz_runtime::telemetry::{
     ALLOC_SITE, EXECUTION_READY, GC, PROCESS_EXITED, RAISE, REUSE_SITE, RUN_ENDED, Raise, RaiseRecord, RunEnded,
     RuntimeEvent, SCHEDULER_SLEPT, SEND_PROBE, SIGNAL, TIMER_ARMED, TIMER_CANCELLED, TIMER_FIRED, report_sites,
@@ -366,7 +366,7 @@ impl<T: Telemetry + ?Sized> Scheduler for Runtime<'_, T> {
         self.tasks.retire(process.pid);
     }
 
-    /// Enter the destructor through `pinned_abi` so the pinned register holds
+    /// Enter the destructor through `target::call3` so the pinned register holds
     /// this process: the destructor is real fz code and its closure BIFs
     /// (alloc_closure, ...) read the process from the pinned
     /// register, like every other scheduler-facing entry.

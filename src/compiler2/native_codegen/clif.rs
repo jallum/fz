@@ -1,6 +1,7 @@
 //! Low-level Cranelift helpers shared by codegen modules.
 
 use super::*;
+use crate::compiler2::target::{CodeTarget, Host};
 use crate::source::Span;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, Signature, SourceLoc, condcodes::IntCC, types};
 use cranelift_codegen::isa::TargetIsa;
@@ -16,7 +17,6 @@ use fz_runtime::any_value::{
 use fz_runtime::process_abi::PROCESS_ATOM_KEY_HASHES_OFFSET;
 use fz_runtime::term_hash::{FINALIZE_MULTIPLIERS, FINALIZE_SHIFT, SALT_INT};
 use std::sync::Arc;
-use target_lexicon::Architecture;
 
 /// Where compiled code runs, which decides how it reaches the functions it
 /// imports: the runtime's helpers, externs, and Cranelift's own library calls.
@@ -36,24 +36,11 @@ pub(crate) enum CodeHome {
 /// Build the host ISA for code that runs in `home`.
 pub(crate) fn host_isa_for(home: CodeHome) -> Arc<dyn TargetIsa> {
     let isa_builder = builder().expect("host ISA");
-    let flags = isa_flags(home, isa_builder.triple().architecture);
-    isa_builder.finish(flags).expect("isa finish")
+    isa_builder.finish(isa_flags::<Host>(home)).expect("isa finish")
 }
 
-/// Whether every function saves the frame pointer, even one that makes no
-/// call that returns to it. Cranelift's x86-64 tail call is written against a
-/// saved frame pointer and asserts the setting, and that backend saves one in
-/// every function either way. Elsewhere a function that only computes, or
-/// that ends in a tail call, is its own instructions.
-fn frame_record_in_every_function(architecture: Architecture) -> &'static str {
-    match architecture {
-        Architecture::X86_64 => "true",
-        _ => "false",
-    }
-}
-
-/// The shared settings every ISA fz compiles for is built with.
-pub(crate) fn isa_flags(home: CodeHome, architecture: Architecture) -> Flags {
+/// The settings every ISA fz compiles for is built with, for target `T`.
+pub(crate) fn isa_flags<T: CodeTarget>(home: CodeHome) -> Flags {
     let linked_with_imports = match home {
         CodeHome::ThisProcess => "false",
         CodeHome::Executable => "true",
@@ -63,7 +50,14 @@ pub(crate) fn isa_flags(home: CodeHome, architecture: Architecture) -> Flags {
     flag_builder.set("is_pic", linked_with_imports).unwrap();
     flag_builder.set("use_colocated_libcalls", linked_with_imports).unwrap();
     flag_builder
-        .set("preserve_frame_pointers", frame_record_in_every_function(architecture))
+        .set(
+            "preserve_frame_pointers",
+            if T::FRAME_RECORD_IN_EVERY_FUNCTION {
+                "true"
+            } else {
+                "false"
+            },
+        )
         .unwrap();
     flag_builder.set("enable_pinned_reg", "true").unwrap();
     // A machine function returns every lane of its result in the return
@@ -192,17 +186,10 @@ pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, ki
 }
 
 /// The kind of a ref word, in the low bits of an `I64`: the kind field with
-/// the literal bit dropped. The single reading of a word's kind; the literal
-/// bit is cleared only where it sits above the kind, since below it the shift
-/// discards it.
+/// the literal bit dropped. The single reading of a word's kind; the target
+/// emits the sequence.
 pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    let packing = AnyValueRefPacking::current();
-    let word = if packing.literal_bit_above_kind() {
-        b.ins().band_imm_u(ref_word, !packing.literal_bit() as i64)
-    } else {
-        ref_word
-    };
-    b.ins().ushr_imm_u(word, packing.tag_shift() as i64)
+    Host::kind_field(b, ref_word)
 }
 
 /// The address field of a ref word: the object it names, or the payload of an

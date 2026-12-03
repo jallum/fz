@@ -6,9 +6,9 @@ use crate::fz_ir::FnId;
 use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
 use fz_runtime::heap::SchemaRegistry;
-use fz_runtime::pinned_abi::call1;
 use fz_runtime::proc_table::ProcTable;
 use fz_runtime::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
+use fz_runtime::target::call1;
 use std::cell::RefCell;
 use std::rc::Rc;
 

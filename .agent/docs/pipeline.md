@@ -576,7 +576,7 @@ per executable, where each entry lives (`EntryFns::for_executable` in
   (`runtime_call.rs`, `cold_entry_call!`). A function that makes
   no call that returns to it (it only computes, or it ends in a tail call) has
   no frame record on aarch64: `isa_flags` sets `preserve_frame_pointers` only
-  for x86-64 (`frame_record_in_every_function`), whose tail call is written
+  for x86-64 (`CodeTarget::FRAME_RECORD_IN_EVERY_FUNCTION`), whose tail call is written
   against a saved frame pointer and whose backend saves one in every function
   either way. The call builds no continuation
   and names no continuation function, and the resume entry is reached by a

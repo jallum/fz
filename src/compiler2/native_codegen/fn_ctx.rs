@@ -10,6 +10,7 @@ use super::list_cell::{self, ListShape};
 use super::recipe::{constant_of, emit_object};
 use super::type_pred::{AdmittedKinds, ShareClass};
 use super::*;
+use crate::compiler2::target::{CodeTarget, Host};
 use crate::fast_hash::HashMap;
 use crate::fz_ir::Var;
 use crate::types::ValueLane;
@@ -19,7 +20,7 @@ use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
     AnyValueRef, AnyValueRefPacking, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET,
     CLOSURE_FLAGS_CAPTURED_MASK, CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT,
-    STRUCT_HEADER_SHARED_MASK, SlotLayout, StructName, TaggedRefArch, ValueKind, map_header_word, map_size_for_count,
+    STRUCT_HEADER_SHARED_MASK, SlotLayout, StructName, ValueKind, map_header_word, map_size_for_count,
     struct_header_word,
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
@@ -1140,16 +1141,8 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
     pub(crate) fn heap_ref_word_from_addr(&mut self, ptr: ir::Value, kind: ValueKind) -> ir::Value {
         assert!(kind.is_heap(), "heap_ref_word_from_addr requires a heap kind");
-        let ptr_payload = match TaggedRefArch::current() {
-            TaggedRefArch::Arm64Tbi => ptr,
-            TaggedRefArch::X86_64Canonical57 => {
-                let clear_shift = i64::from(64 - AnyValueRefPacking::current().tag_shift());
-                let shifted = self.b.ins().ishl_imm_u(ptr, clear_shift);
-                self.b.ins().ushr_imm_u(shifted, clear_shift)
-            }
-        };
         let tag_word = ((kind.tag() as u64) << AnyValueRefPacking::current().tag_shift()) as i64;
-        self.b.ins().bor_imm_u(ptr_payload, tag_word)
+        Host::tag_fresh_address(self.b, ptr, tag_word)
     }
 
     /// The ref of a value the code reaching here has proven is a heap object.

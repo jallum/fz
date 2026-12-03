@@ -4,6 +4,7 @@
 //! shapes, reachable callsites, settled return types, and runtime demand.
 
 use super::SourceOwner;
+use super::target::{CodeTarget, Host};
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
 use std::cmp::Ordering;
@@ -459,11 +460,11 @@ pub enum ShapeDemand {
 /// The most lanes a tuple travels in field by field. A wider one travels as one
 /// reference to the built tuple.
 ///
-/// Fields ride in argument registers while there are registers for them, and
-/// the targets' calling conventions have eight (aarch64) and six (x86-64) for
-/// integers. Past that a field is a stack slot, which is memory as the tuple's
-/// own box is, and each one is a parameter the code generator places.
-pub(crate) const TUPLE_LANE_BUDGET: usize = 8;
+/// Fields ride in argument registers while there are registers for them. Past
+/// that a field is a stack slot, which is memory as the tuple's own box is, and
+/// each one is a parameter the code generator places. The count is the
+/// target's: [`CodeTarget::TUPLE_LANE_BUDGET`].
+pub(crate) const TUPLE_LANE_BUDGET: usize = Host::TUPLE_LANE_BUDGET;
 
 impl ShapeDemand {
     pub fn is_ignore(&self) -> bool {

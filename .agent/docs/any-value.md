@@ -581,7 +581,12 @@ null address (`AnyValueRef::empty_list`). Object storage also uses an
 page 0, distinct from `nil`), but that sentinel is internal list-tail
 plumbing, not the public tagged-pointer form of `[]`.
 
-The *bits* that hold the tag are per-arch, owned by `AnyValueRefPacking`:
+The *bits* that hold the tag are per-arch. Each processor's `Target`
+(`runtime/src/target/aarch64.rs`, `runtime/src/target/x86_64.rs`) names the tag
+shift and the literal shift, and `AnyValueRefPacking` derives its masks from
+them: `AnyValueRefPacking::current()` reads the host's `target::Host`, and
+`AnyValueRefPacking::for_target::<Aarch64>()` or `::<X86_64>()` reads either
+layout on any host.
 
 ```text
 arm64 (TBI):          tagged = address | (tag << 56)
@@ -595,13 +600,15 @@ An atom ref is the tag word or'd with the id, on both archs. The id names no
 address, so the x86_64 clearing sequence below is never applied to it: only a
 fresh stack or heap pointer needs its high bits cleared.
 
-Compiler-emitted pointer refs follow the same split, in
-`src/compiler2/native_codegen/closure.rs` and
-`src/compiler2/native_codegen/fn_ctx.rs`. On arm64/TBI a fresh
-stack/heap pointer is tagged by OR-ing the top-byte tag word directly, with no
-address-mask clear. On x86_64 canonical refs the high bits are cleared with
-`ishl_imm` then `ushr_imm` before OR-ing the tag word. Keeping codegen on
-`AnyValueRefPacking` rather than a hardcoded mask is what keeps
+Compiler-emitted pointer refs follow the same split. The code generator's
+`CodeTarget` (`src/compiler2/target`) emits the sequence for each processor:
+`tag_fresh_address` tags a fresh stack/heap pointer, and `kind_field` reads a
+ref word's kind. On arm64/TBI a fresh pointer is tagged by OR-ing the top-byte
+tag word directly, with no address-mask clear. On x86_64 canonical refs the high
+bits are cleared with `ishl_imm` then `ushr_imm` before OR-ing the tag word.
+`heap_ref_word_from_addr` (`native_codegen/fn_ctx.rs`) and `kind_field`
+(`native_codegen/clif.rs`) call the host's implementation. Keeping codegen on
+`AnyValueRefPacking` and `CodeTarget` rather than a hardcoded mask is what keeps
 compiler2 CLIF dumps aligned with the runtime packing model.
 
 ## The literal bit
@@ -622,7 +629,7 @@ closure capture payload, a map key or value payload, a list head payload and a
 list link's tail. `ValueKind`, kind bytes and the map key/value kind byte are
 unchanged, and `AnyValueRef::tag()` ignores the bit: on arm64 the shift that
 brings the kind down discards it, and on x86_64 `AnyValueRefPacking::kind_field`
-clears it first (`literal_bit_above_kind`).
+and `CodeTarget::kind_field` clear it first.
 
 The empty list never carries the bit: a literal is marked only on a non-null
 address, and `[]` is the null address. So `AnyValueRef::empty_list().raw_word()`
