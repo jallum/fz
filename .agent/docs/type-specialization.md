@@ -300,7 +300,7 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
 - Otherwise the call keys the slots the callee's cycle supplies from the cycle's
   ENTRY, when the caller runs inside the callee's cycle (the callee reaches the
   caller back). The entry is the activation that entered the cycle, carried on
-  every other member's key as `ActivationKey::entry`. A call back to the entry's
+  every other member's key as the `entry` of its `ActivationKey::seat`. A call back to the entry's
   function keeps the entry's own column at each supplied slot; a call to
   another member keys each supplied slot as `any` and carries the entry. The
   type the call hands over is not dropped: the argument joins the activation's

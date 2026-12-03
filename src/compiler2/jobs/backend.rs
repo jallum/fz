@@ -486,7 +486,7 @@ pub(crate) fn executable_key_for_symbol(root: RootId, symbol: &ExecutableSymbol)
             root,
             function: symbol.activation.function,
             arrow: symbol.activation.arrow,
-            entry: symbol.activation.entry,
+            seat: symbol.activation.seat,
         },
         need: symbol.need,
     }

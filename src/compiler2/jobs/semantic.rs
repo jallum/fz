@@ -26,7 +26,7 @@ use super::super::body::{
 use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
-use super::super::identity::{ActivationKey, FunctionId, ModuleId, Raised};
+use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
@@ -3875,7 +3875,7 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
     if supplied.is_empty() {
         return world.activation_key(caller.root, function, &key_types);
     }
-    let entry = caller.entry.unwrap_or((caller.function, caller.arrow));
+    let entry = caller.seat.map_or((caller.function, caller.arrow), |seat| seat.entry);
     if function == entry.0 {
         let own = world.types().arrow_params(&entry.1).to_vec();
         for slot in supplied {
@@ -3892,7 +3892,7 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
         }
     }
     let mut key = world.activation_key(caller.root, function, &key_types);
-    key.entry = Some(entry);
+    key.seat = Some(CycleSeat { entry });
     key
 }
 

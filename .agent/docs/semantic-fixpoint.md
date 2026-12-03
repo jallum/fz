@@ -15,10 +15,11 @@ fact stands between local semantic settlement and the requesting product.
 
 ## What an activation is today
 
-An **activation** is `ActivationKey { root, function, arrow: Ty, entry }`: one
+An **activation** is `ActivationKey { root, function, arrow: Ty, seat }`: one
 function specialized for one root at one canonical input shape, and, when it
-runs inside a call cycle it did not enter itself, the activation that entered
-that cycle (`entry: Option<(FunctionId, Ty)>`). The canonical
+runs inside a call cycle it did not enter itself, its seat in that cycle
+(`seat: Option<CycleSeat>`, whose `entry: (FunctionId, Ty)` is the activation
+that entered the cycle). The canonical
 inputs are the parameter side of an interned arrow type (`arrow_params`); the
 result side is the addressed result var `r0` — "return not yet known", an
 unknown to resolve, never a `none()` fallback. Read the inputs with

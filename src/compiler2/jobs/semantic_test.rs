@@ -940,17 +940,17 @@ fn a_cycle_is_compiled_as_one_activation_per_member_and_the_non_entry_member_nam
         "the entry's calls back into it stay on its own key: {cont:?}"
     );
     assert_eq!(
-        cont[0].activation.entry, None,
+        cont[0].activation.seat, None,
         "an entry activation is not entered by another"
     );
     assert_eq!(step.len(), 1, "the member the entry calls is one activation: {step:?}");
     assert_eq!(
-        step[0].activation.entry.map(|(function, _)| function),
+        step[0].activation.seat.map(|seat| seat.entry.0),
         Some(entry),
         "the member the entry calls carries the activation that entered the cycle"
     );
     assert_eq!(
-        step[0].activation.entry.map(|(_, arrow)| arrow),
+        step[0].activation.seat.map(|seat| seat.entry.1),
         Some(cont[0].activation.arrow)
     );
 }
@@ -960,7 +960,7 @@ fn two_entries_into_one_cycle_keep_their_activations_apart() {
     let mut settled = crate::compiler2::drive_harness::Drive::fixture(1348).settle();
 
     let steps = executables_of(&mut settled, "reduce_step", 6);
-    let entries: HashSet<_> = steps.iter().map(|step| step.activation.entry).collect();
+    let entries: HashSet<_> = steps.iter().map(|step| step.activation.seat).collect();
 
     assert!(
         steps.len() > 1 && entries.len() == steps.len(),

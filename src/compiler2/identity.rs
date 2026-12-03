@@ -107,23 +107,29 @@ pub struct ActivationKey {
     /// resolved, NOT `none()` (⊥). `none`, like `any`, must be EARNED, never a
     /// fallback for an unknown (fz-f98.14.10.1). Read the inputs via `inputs`.
     pub arrow: Ty,
-    /// The activation that entered the call cycle this one runs inside, when
-    /// it is not that activation itself.
-    pub entry: Option<(FunctionId, Ty)>,
+    /// The place this activation holds in a call cycle another activation
+    /// entered; none when it is not in such a cycle.
+    pub seat: Option<CycleSeat>,
 }
 
-/// Orders the activations that entered a call cycle: none first, then by
-/// function and arrow.
-pub(crate) fn cmp_activation_entry(
-    types: &Types,
-    a: Option<(FunctionId, Ty)>,
-    b: Option<(FunctionId, Ty)>,
-) -> std::cmp::Ordering {
+/// The place an activation holds in a call cycle another activation entered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CycleSeat {
+    /// The activation that entered the cycle.
+    pub entry: (FunctionId, Ty),
+}
+
+/// Orders the seats in call cycles: none first, then by the entering
+/// activation's function and arrow.
+pub(crate) fn cmp_cycle_seat(types: &Types, a: Option<CycleSeat>, b: Option<CycleSeat>) -> std::cmp::Ordering {
     match (a, b) {
         (None, None) => std::cmp::Ordering::Equal,
         (None, Some(_)) => std::cmp::Ordering::Less,
         (Some(_), None) => std::cmp::Ordering::Greater,
-        (Some((f, x)), Some((g, y))) => f.cmp(&g).then_with(|| types.cmp_activation_ty(x, y)),
+        (Some(a), Some(b)) => {
+            let ((f, x), (g, y)) = (a.entry, b.entry);
+            f.cmp(&g).then_with(|| types.cmp_activation_ty(x, y))
+        }
     }
 }
 
@@ -146,7 +152,7 @@ impl ActivationKey {
             root,
             function,
             arrow,
-            entry: None,
+            seat: None,
         }
     }
 

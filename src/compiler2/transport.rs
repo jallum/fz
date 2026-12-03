@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use super::body::{CallSiteId, ControlEntryId, ValueId};
-use super::identity::{ExecutableKey, ExecutableNeed, FunctionId, cmp_activation_entry};
+use super::identity::{CycleSeat, ExecutableKey, ExecutableNeed, FunctionId, cmp_cycle_seat};
 use super::types::{LaneVariant, Ty, Types};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use fz_engine::SemanticOrd;
@@ -230,7 +230,7 @@ pub struct LaneDescr {
 pub struct ActivationSymbol {
     pub function: FunctionId,
     pub arrow: Ty,
-    pub entry: Option<(FunctionId, Ty)>,
+    pub seat: Option<CycleSeat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -245,7 +245,7 @@ impl ExecutableSymbol {
             activation: ActivationSymbol {
                 function: key.activation.function,
                 arrow: key.activation.arrow,
-                entry: key.activation.entry,
+                seat: key.activation.seat,
             },
             need: key.need,
         }
@@ -257,7 +257,7 @@ impl SemanticOrd<Types> for ExecutableSymbol {
         types
             .cmp_function(self.activation.function.into(), other.activation.function.into())
             .then_with(|| types.cmp_activation_ty(self.activation.arrow, other.activation.arrow))
-            .then_with(|| cmp_activation_entry(types, self.activation.entry, other.activation.entry))
+            .then_with(|| cmp_cycle_seat(types, self.activation.seat, other.activation.seat))
             .then_with(|| self.need.cmp(&other.need))
     }
 }

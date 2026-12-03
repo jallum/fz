@@ -16,7 +16,7 @@ use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan};
 
 use super::body::{CallSiteId, ControlEntryId, ValueId};
 use super::dispatch_reachability::ReachedEdges;
-use super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, cmp_activation_entry};
+use super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, cmp_cycle_seat};
 use super::map_base::{MapReach, join_reach_rows};
 use super::types::{Ty, Types};
 use fz_engine::SemanticOrd;
@@ -1065,7 +1065,7 @@ impl SemanticOrd<Types> for ActivationKey {
             .cmp(&other.root)
             .then_with(|| types.cmp_function(self.function.into(), other.function.into()))
             .then_with(|| types.cmp_activation_ty(self.arrow, other.arrow))
-            .then_with(|| cmp_activation_entry(types, self.entry, other.entry))
+            .then_with(|| cmp_cycle_seat(types, self.seat, other.seat))
     }
 }
 
