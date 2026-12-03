@@ -6,8 +6,8 @@
 use crate::any_value::{
     AnyValue, ListCons, ListTail, MAP_DESTINATION_FLAG, SlotLayout, Stored, ValueKind, closure_capture_value,
     closure_captured_count, closure_denotation, map_count, map_entries, map_entry, map_header_is_collision,
-    map_header_is_trie, map_key, map_node_child, map_node_child_count, map_node_entry_count, map_slot,
-    struct_schema_id,
+    map_header_is_trie, map_key, map_node_child, map_node_child_count, map_node_entry_count, map_slot, struct_layout,
+    struct_schema_id, tuple_arity,
 };
 use crate::bits::Bin;
 use crate::heap::{Schema, SchemaIdentity, SchemaRegistry, StructKey};
@@ -218,18 +218,13 @@ impl<'a> TermComparator<'a> {
     }
 
     fn tuple_cmp(&self, a: *const u8, b: *const u8, mode: NumericMode) -> Ordering {
-        let schema = self.schemas.get(unsafe { struct_schema_id(a) });
-        let other = self.schemas.get(unsafe { struct_schema_id(b) });
-        let (SchemaIdentity::Tuple(arity), SchemaIdentity::Tuple(other_arity)) = (&schema.identity, &other.identity)
-        else {
-            panic!("a struct ordered as a tuple has a tuple schema");
-        };
-        let size = arity.cmp(other_arity);
+        let (arity, other_arity) = unsafe { (tuple_arity(a), tuple_arity(b)) };
+        let size = arity.cmp(&other_arity);
         if size != Ordering::Equal || a == b {
             return size;
         }
-        for index in 0..*arity {
-            let order = self.order(field_value(schema, a, index), field_value(schema, b, index), mode);
+        for index in 0..arity {
+            let order = self.order(field_value(a, index), field_value(b, index), mode);
             if order != Ordering::Equal {
                 return order;
             }
@@ -253,7 +248,7 @@ impl<'a> TermComparator<'a> {
         ) = (a, b)
             && std::ptr::eq(schema, other_schema)
         {
-            return self.fields_cmp(schema, keys, object, other, mode);
+            return self.fields_cmp(keys, object, other, mode);
         }
         let size = self.map_count(a).cmp(&self.map_count(b));
         if size != Ordering::Equal {
@@ -341,19 +336,12 @@ impl<'a> TermComparator<'a> {
         }
     }
 
-    fn fields_cmp(
-        &self,
-        schema: &Schema,
-        keys: &[StructKey],
-        a: *const u8,
-        b: *const u8,
-        mode: NumericMode,
-    ) -> Ordering {
+    fn fields_cmp(&self, keys: &[StructKey], a: *const u8, b: *const u8, mode: NumericMode) -> Ordering {
         for key in keys {
             let StructKey::Field(index) = *key else {
                 continue;
             };
-            let order = self.order(field_value(schema, a, index), field_value(schema, b, index), mode);
+            let order = self.order(field_value(a, index), field_value(b, index), mode);
             if order != Ordering::Equal {
                 return order;
             }
@@ -386,7 +374,7 @@ impl<'a> TermComparator<'a> {
                     SchemaIdentity::Named(module) => self.atom(&module.atom_name()),
                     other => panic!("schema {} has no module", other.display_name()),
                 },
-                StructKey::Field(field) => field_value(schema, object, field),
+                StructKey::Field(field) => field_value(object, field),
             },
         }
     }
@@ -476,12 +464,12 @@ struct KeyOrder<'a> {
     sorted: Option<Vec<(AnyValue, AnyValue)>>,
 }
 
-/// The value in field `index` of a tuple or struct of `schema`.
-pub(crate) fn field_value(schema: &Schema, object: *const u8, index: usize) -> AnyValue {
+/// The value in field `index` of the tuple or struct at `object`.
+pub(crate) fn field_value(object: *const u8, index: usize) -> AnyValue {
     unsafe {
         AnyValue::decode_parts(
             read(object.add(SlotLayout::slot_offset(index)).cast()),
-            read(object.add(schema.layout().kind_offset(index))),
+            read(object.add(struct_layout(object).kind_offset(index))),
         )
     }
     .expect("published field")

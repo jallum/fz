@@ -3,16 +3,14 @@
 
 use super::*;
 use crate::any_value::AnyValueRefPacking;
-use crate::heap::{Generation, SIZE_TABLE};
+use crate::heap::{Generation, SIZE_TABLE, SchemaRegistry};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 fn with_tracer(check: impl FnOnce(&mut Tracer)) {
-    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let mut heap = Heap::new(SIZE_TABLE[0], schemas.clone());
+    let mut heap = Heap::new(SIZE_TABLE[0], Rc::new(RefCell::new(SchemaRegistry::new())));
     let from_space = FromSpace::of(Generation::Major);
-    let schemas = schemas.borrow();
-    check(&mut Tracer::new(from_space, &mut heap, &schemas, 0, None));
+    check(&mut Tracer::new(from_space, &mut heap, 0, None));
 }
 
 #[test]

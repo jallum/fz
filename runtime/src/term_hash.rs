@@ -27,10 +27,10 @@
 
 use crate::any_value::{
     AnyValue, ListCons, ListTail, ValueKind, closure_capture_value, closure_captured_count, closure_denotation,
-    map_for_each_entry, struct_schema_id,
+    map_for_each_entry, tuple_arity,
 };
 use crate::bits::Bin;
-use crate::heap::{SchemaIdentity, SchemaRegistry};
+use crate::heap::SchemaRegistry;
 use crate::process::Node;
 use crate::resource::ResourceStub;
 use crate::term::{Category, MapTerm, TermComparator, address, field_value};
@@ -138,7 +138,6 @@ struct Walk {
 pub struct TermHasher<'a> {
     comparator: TermComparator<'a>,
     node: &'a Node,
-    schemas: &'a SchemaRegistry,
 }
 
 impl<'a> TermHasher<'a> {
@@ -146,7 +145,6 @@ impl<'a> TermHasher<'a> {
         Self {
             comparator: TermComparator::new(node, schemas),
             node,
-            schemas,
         }
     }
 
@@ -208,12 +206,9 @@ impl<'a> TermHasher<'a> {
     }
 
     fn hash_tuple(&self, object: *const u8, walk: &Walk) -> u64 {
-        let schema = self.schemas.get(unsafe { struct_schema_id(object) });
-        let &SchemaIdentity::Tuple(arity) = &schema.identity else {
-            panic!("a struct hashed as a tuple has a tuple schema");
-        };
+        let arity = unsafe { tuple_arity(object) };
         (0..arity).fold(finalize(arity as u64 ^ SALT_TUPLE), |hash, index| {
-            combine(hash, self.hash_in(field_value(schema, object, index), walk))
+            combine(hash, self.hash_in(field_value(object, index), walk))
         })
     }
 

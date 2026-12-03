@@ -5,7 +5,7 @@
 use super::*;
 use cranelift_frontend::FunctionBuilderContext;
 use cranelift_module::{Module as _, default_libcall_names};
-use fz_runtime::any_value::STRUCT_HEADER_FIELD_BITS;
+use fz_runtime::any_value::STRUCT_HEADER_COUNT_BITS;
 use fz_runtime::counting::Counting;
 
 /// One field read of the object the function is given.
@@ -119,7 +119,7 @@ fn a_tuple_header_is_decoded_once_however_many_fields_are_read() {
     ];
     let clif = emit(&reads).clif;
     let extracts = clif
-        .matches(&format!("iconst.i64 {}\n", u64::BITS - STRUCT_HEADER_FIELD_BITS))
+        .matches(&format!("iconst.i64 {}\n", u64::BITS - STRUCT_HEADER_COUNT_BITS))
         .count();
     assert_eq!(extracts, 1, "{clif}");
 }
@@ -159,21 +159,6 @@ mod aarch64 {
         }])
     }
 
-    /// How many runtime calls lie in blocks marked cold.
-    fn cold_calls(clif: &str) -> usize {
-        clif.split("\n\n")
-            .filter(|block| {
-                block
-                    .trim_start()
-                    .lines()
-                    .next()
-                    .is_some_and(|head| head.contains(" cold"))
-            })
-            .flat_map(str::lines)
-            .filter(|line| line.contains(" = call "))
-            .count()
-    }
-
     /// Intent: a field of a type that is one scalar kind is the word at its slot
     /// and nothing else: the object's address and one load.
     #[test]
@@ -210,74 +195,26 @@ mod aarch64 {
     }
 
     /// Intent: a tuple whose arity the type does not name reads its arity from
-    /// the header with one bit-field extract, takes the cold block only for the
-    /// header's all-ones sentinel, and finds the kind byte after the arity.
+    /// the header with one bit-field extract, which always holds it, and finds
+    /// the kind byte after the arity: no branch and no call.
     #[test]
     fn a_tuple_of_unknown_arity_reads_its_arity_from_the_header() {
         let emitted = emit(&[by_header(1, ValueLane::Stored)]);
         assert_eq!(
             instructions(&emitted.machine),
-            [
-                "and", "ldr", "ubfm", "movz", "subs", "b.eq", "and", "ldr", "add", "ldrb"
-            ]
+            ["and", "ldr", "ldr", "ubfm", "add", "ldrb"]
         );
-        assert_eq!(count(&emitted.clif, "call"), 1, "only the cold read:\n{}", emitted.clif);
-        assert_eq!(
-            cold_calls(&emitted.clif),
-            1,
-            "the one call is in a cold block:\n{}",
-            emitted.clif
-        );
-    }
-
-    /// Intent: a tuple too large for the header's count field is read in the
-    /// cold block as the hot path reads it: the schema answers only the arity
-    /// (`fz_tuple_size`), and the word and the kind byte are loaded in place
-    /// after it, so the runtime reads no field.
-    #[test]
-    fn an_oversized_tuple_is_read_in_place_after_the_schema_names_its_arity() {
-        let emitted = emit(&[by_header(1, ValueLane::Stored)]);
-        let cold: String = emitted
-            .clif
-            .split("\n\n")
-            .filter(|block| block.contains(" cold"))
-            .collect();
-        assert_eq!(
-            cold.matches(" = call ").count(),
-            1,
-            "the schema's arity is the one ask:\n{}",
-            emitted.clif
-        );
-        assert_eq!(
-            cold.matches("load.i64").count(),
-            1,
-            "the word is loaded in place:\n{}",
-            emitted.clif
-        );
-        assert_eq!(
-            cold.matches("uload8.i64").count(),
-            1,
-            "the kind byte is loaded in place:\n{}",
-            emitted.clif
-        );
-        assert!(
-            emitted.machine.contains("bl "),
-            "the cold block calls the runtime once:\n{}",
-            emitted.machine
-        );
+        assert_eq!(count(&emitted.clif, "call"), 0, "{}", emitted.clif);
     }
 
     /// Intent: the header is loaded and its arity extracted once for an object:
-    /// the second field of it asks only whether the arity is the sentinel.
+    /// the second field of it is its own two loads and nothing more.
     #[test]
     fn a_second_field_of_the_same_tuple_reuses_the_decoded_arity() {
         let emitted = emit(&[by_header(1, ValueLane::Stored), by_header(2, ValueLane::Word)]);
         assert_eq!(
             instructions(&emitted.machine),
-            [
-                "and", "ldr", "ubfm", "movz", "subs", "b.eq", "and", "ldr", "add", "ldrb", "subs", "b.eq", "and",
-                "ldr", "add", "ldrb", "orr"
-            ]
+            ["and", "ldr", "ldr", "ubfm", "add", "ldrb", "ldr", "ldrb", "orr"]
         );
     }
 }

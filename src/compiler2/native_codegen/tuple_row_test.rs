@@ -149,18 +149,23 @@ fn world() -> (*mut Process, Vec<(&'static str, u64)>, Vec<Stored>) {
     (process, words, values)
 }
 
-/// Arities either side of the one the header cannot hold (`STRUCT_HEADER_ASK_SCHEMA`).
+/// Arities either side of 8191, the widest the header's count held before it
+/// took every bit below the schema id.
 const LARGE_ARITIES: [usize; 4] = [8189, 8190, 8191, 8192];
 
 const INDICES: [i64; 14] = [-1, 0, 1, 2, 3, 4, 5, 8188, 8189, 8190, 8191, 8192, 8193, 9000];
 
 /// Intent: the size row answers the arity of a tuple and -1 for every other
-/// value, as the runtime function does, and asks the runtime only for a value the header cannot answer for.
+/// value, as the runtime function does, from the header alone.
 #[test]
 fn the_size_row_answers_what_the_runtime_function_answers() {
     let (process, words, _) = world();
     let compiled = compile("fz_tuple_size", 2);
-    assert_eq!(compiled.imports, ["fz_tuple_size"], "only the cold ask");
+    assert!(
+        compiled.imports.is_empty(),
+        "the header answers: {:?}",
+        compiled.imports
+    );
     for (name, word) in words {
         let inline = compiled.call(process, [word, 0, 0, 0])[0];
         assert_eq!(inline as i64, fz_tuple_size(process, word), "size of {name}");
@@ -173,7 +178,11 @@ fn the_size_row_answers_what_the_runtime_function_answers() {
 fn the_elem_row_answers_what_the_runtime_function_answers() {
     let (process, words, _) = world();
     let compiled = compile("fz_tuple_elem", 3);
-    assert_eq!(compiled.imports, ["fz_tuple_size"], "only the cold ask");
+    assert!(
+        compiled.imports.is_empty(),
+        "the header answers: {:?}",
+        compiled.imports
+    );
     for (name, word) in words {
         for index in INDICES {
             assert_eq!(
@@ -197,7 +206,7 @@ fn the_put_row_makes_what_the_runtime_function_makes() {
     let compiled = compile("fz_tuple_put", 5);
     assert_eq!(
         compiled.imports,
-        ["fz_tuple_size", "fz_struct_copy", "fz_share_list_spine"],
+        ["fz_struct_copy", "fz_share_list_spine"],
         "a copy, and the walk that shares a list value"
     );
     for (name, word) in words {

@@ -20,10 +20,10 @@ fn heap() -> Heap {
 }
 
 /// Every slot `for_each_edge` hands over for the object, with its kind.
-fn edges(heap: &Heap, obj: *mut u8, kind: ValueKind) -> Vec<(*mut u64, ValueKind)> {
+fn edges(obj: *mut u8, kind: ValueKind) -> Vec<(*mut u64, ValueKind)> {
     let mut seen = Vec::new();
     let flow = unsafe {
-        for_each_edge(obj, kind, &heap.schemas.borrow(), |slot, kind| {
+        for_each_edge(obj, kind, |slot, kind| {
             seen.push((slot, kind));
             ControlFlow::Continue(())
         })
@@ -55,7 +55,7 @@ fn a_struct_names_each_field_with_its_kind() {
     }
     let slot = |index| unsafe { obj.add(SlotLayout::slot_offset(index)) }.cast::<u64>();
     assert_eq!(
-        edges(&heap, obj, ValueKind::STRUCT),
+        edges(obj, ValueKind::STRUCT),
         vec![
             (slot(0), ValueKind::INT),
             (slot(1), ValueKind::LIST),
@@ -72,7 +72,7 @@ fn a_flat_map_names_each_key_and_value_in_entry_order() {
     let bits = heap.alloc_map_slots(&[(AnyValue::int(1), AnyValue::int(2)), (AnyValue::int(3), list)]);
     let map = map_addr_from_tagged(bits).expect("map addr");
     let (keys, values) = unsafe { (map_keys_ptr(map, 2), map_values_ptr(map, 2)) };
-    assert_eq!(edges(&heap, map, ValueKind::MAP), unsafe {
+    assert_eq!(edges(map, ValueKind::MAP), unsafe {
         vec![
             (keys, ValueKind::INT),
             (values, ValueKind::INT),
@@ -93,7 +93,7 @@ fn a_trie_node_names_its_children_then_its_entries() {
     let root = map_addr_from_tagged(heap.alloc_map_slots(&entries)).expect("map addr");
     let (count, children) = unsafe { (map_node_entry_count(root), map_node_child_count(root)) };
     assert!(children > 0, "a map this large is a trie whose root has children");
-    let seen = edges(&heap, root, ValueKind::MAP);
+    let seen = edges(root, ValueKind::MAP);
     assert_eq!(seen.len(), 2 * count + children);
     let child_slots = unsafe { map_node_children_ptr(root) };
     let expected_children: Vec<_> = (0..children)
@@ -109,7 +109,7 @@ fn a_closure_names_each_capture() {
     let list = int_list(&mut heap);
     let bits = heap.alloc_closure(ClosureDenotationId::user(0), 1, 2, 0, 0x7777, &[AnyValue::int(5), list]);
     let closure = closure_addr_from_tagged(bits).expect("closure addr");
-    assert_eq!(edges(&heap, closure, ValueKind::CLOSURE), unsafe {
+    assert_eq!(edges(closure, ValueKind::CLOSURE), unsafe {
         vec![
             (closure_capture_raw_slot(closure, 0), ValueKind::INT),
             (closure_capture_raw_slot(closure, 1), ValueKind::LIST),
@@ -134,7 +134,7 @@ fn a_break_ends_the_enumeration() {
     let closure = closure_addr_from_tagged(bits).expect("closure addr");
     let mut visits = 0;
     let flow = unsafe {
-        for_each_edge(closure, ValueKind::CLOSURE, &heap.schemas.borrow(), |_, kind| {
+        for_each_edge(closure, ValueKind::CLOSURE, |_, kind| {
             visits += 1;
             if kind.may_need_forwarding() {
                 ControlFlow::Break(())

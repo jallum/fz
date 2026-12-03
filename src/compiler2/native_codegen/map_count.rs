@@ -7,11 +7,11 @@
 //! to be tested. A published flat map's count is `MAP_FLAT_COUNT_SHIFT` up, with
 //! the bits of `MAP_NOT_FLAT_MASK` clear, and a trie's root carries the total
 //! below it at `MAP_TOTAL_SHIFT`, under the trie and collision bits. A struct's
-//! first word holds the entry count it answers as a map in a field of
-//! `STRUCT_HEADER_FIELD_BITS` bits at `STRUCT_HEADER_KEY_COUNT_SHIFT`, and its
-//! named bit says whether it answers as a map at all. An unpublished destination
-//! answers its capacity, and a struct whose field says `STRUCT_HEADER_ASK_SCHEMA`
-//! has its schema answer; both call the runtime function in a cold block.
+//! first word holds its field count in `STRUCT_HEADER_COUNT_BITS` bits at
+//! `STRUCT_HEADER_COUNT_SHIFT`, and its named bit says whether it answers as a map
+//! at all; a named struct answers one entry more than its fields, its
+//! `__struct__` key (`struct_map_key_count`). An unpublished destination answers
+//! its capacity, by calling the runtime function in a cold block.
 //!
 //! A value of unknown type is tested for the domain once: the kinds of a map and
 //! of a struct are adjacent, so one unsigned range test of the kind, made before
@@ -21,13 +21,13 @@
 //! it is loaded before that bit is tested.
 
 use super::clif::{access_pointer, kind_field, payload_field, ref_under_kind};
+use super::struct_field::header_count;
 use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
     AnyValueRefPacking, MAP_COLLISION_FLAG, MAP_DESTINATION_FLAG, MAP_FLAT_COUNT_SHIFT, MAP_NOT_FLAT_MASK,
-    MAP_TOTAL_SHIFT, MAP_TRIE_FLAG, STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_KEY_COUNT_SHIFT,
-    STRUCT_HEADER_NAMED_MASK, TAG_MAP, TAG_STRUCT,
+    MAP_TOTAL_SHIFT, MAP_TRIE_FLAG, STRUCT_HEADER_NAMED_MASK, TAG_MAP, TAG_STRUCT, named_struct_key_count,
 };
 use fz_runtime::ir_runtime::fz_map_count;
 
@@ -172,12 +172,9 @@ fn emit_entry_count<B: RuntimeCaller>(body: &mut B, held: Held, off_domain: OffD
             b.switch_to_block(struct_count);
             b.seal_block(struct_count);
         }
-        let shifted = b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_KEY_COUNT_SHIFT));
-        let keys = b.ins().band_imm_u(shifted, STRUCT_HEADER_ASK_SCHEMA as i64);
-        // The sentinel is all ones, so one more than it is the first value to set the bit above the field.
-        let next = b.ins().iadd_imm_u(keys, 1);
-        let asks_schema = b.ins().band_imm_u(next, 1 << STRUCT_HEADER_FIELD_BITS);
-        b.ins().brif(asks_schema, cold, &[], done, &[BlockArg::Value(keys)]);
+        let fields = header_count(b, header);
+        let keys = b.ins().iadd_imm_u(fields, named_struct_key_count(0) as i64);
+        b.ins().jump(done, &[BlockArg::Value(keys)]);
 
         b.switch_to_block(flat_block);
         b.seal_block(flat_block);

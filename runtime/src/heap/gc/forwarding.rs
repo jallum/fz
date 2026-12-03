@@ -8,11 +8,9 @@
 //! collector that copies an object overwrites that word with the new address
 //! plus a non-zero nibble, so "low nibble set" is the whole test.
 //!
-//! A Struct's header word keeps that nibble clear above two counts of its schema
-//! that a copy carries verbatim: bits 6 to 18 hold the entry count of the struct
-//! read as a map and bits 19 to 31 its allocated size in 8-byte words, header
-//! included, each all ones when it does not fit or the schema must answer
-//! (`struct_map_keys_of_header`, `struct_words_of_header`).
+//! A Struct's header word keeps that nibble clear below its field count, which
+//! a copy carries verbatim and which places every field and sizes the object
+//! (`struct_field_count`, `struct_layout_of_header`).
 
 use crate::any_value::ValueKind;
 use std::ptr::{read, write};

@@ -1,5 +1,5 @@
 use super::schema::{Schema, SchemaIdentity, SchemaRegistry};
-use crate::any_value::{struct_map_keys_of_header, struct_words_of_header};
+use crate::any_value::{STRUCT_HEADER_SCHEMA_SHIFT, struct_layout_of_header, struct_map_key_count};
 use crate::module_name::ModuleName;
 
 #[test]
@@ -36,11 +36,11 @@ fn named(name: &str, fields: usize) -> Schema {
     )
 }
 
-/// A registry's header for each schema says what the schema says: the key count
-/// a map read of a struct answers (a tuple's arity in the same field) and the words it is allocated, or "ask the schema"
-/// where the value does not fit its field or the struct is not a map.
+/// A registry's header for each schema says what the schema says, at every
+/// width: where its fields lie, the entries a map read of it answers (a
+/// tuple's arity), and its schema id.
 #[test]
-fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() {
+fn every_registered_schemas_header_answers_what_the_schema_answers() {
     let mut registry = SchemaRegistry::new();
     for arity in [0, 1, 2, 3, 7, 8, 9, 200, 4000, 8190, 8191, 8192, 9000] {
         registry.tuple(arity);
@@ -53,22 +53,17 @@ fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() 
         let schema = registry.get(id);
         let header = registry.struct_header(id);
         let name = schema.identity.display_name();
-        let words = schema.layout().size() / 8;
-        assert_eq!(
-            struct_words_of_header(header),
-            (words < 8191).then_some(words),
-            "{name}: words"
-        );
+        assert_eq!(struct_layout_of_header(header), schema.layout(), "{name}: layout");
         let entries = match schema.identity {
-            SchemaIdentity::Named(_) => registry.map_keys(id).map(<[_]>::len),
-            SchemaIdentity::Tuple(arity) => Some(arity),
+            SchemaIdentity::Named(_) => registry.map_keys(id).map(<[_]>::len).expect("a named struct has keys"),
+            SchemaIdentity::Tuple(arity) => arity,
         };
         assert_eq!(
-            struct_map_keys_of_header(header),
-            entries.filter(|entries| *entries < 8191),
+            struct_map_key_count(header),
+            entries,
             "{name}: map keys of a struct, arity of a tuple"
         );
-        assert_eq!(header >> 32, u64::from(id), "{name}: schema id");
+        assert_eq!(header >> STRUCT_HEADER_SCHEMA_SHIFT, u64::from(id), "{name}: schema id");
         assert_eq!(header & 0xF, 0, "{name}: the forwarding nibble is clear");
     }
 }

@@ -11,11 +11,10 @@
 use std::ops::ControlFlow;
 use std::ptr::read;
 
-use super::schema::SchemaRegistry;
 use crate::any_value::{
-    SlotLayout, StructName, ValueKind, closure_capture_kind_slot, closure_capture_raw_slot, closure_captured_count,
+    SlotLayout, ValueKind, closure_capture_kind_slot, closure_capture_raw_slot, closure_captured_count,
     closure_is_continuation, map_key_kind, map_keys_ptr, map_node_child_count, map_node_children_ptr,
-    map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_is_named, struct_schema_id,
+    map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_layout,
 };
 
 /// Hand `visit` every value slot of the object of `kind` at `obj`, with the
@@ -29,17 +28,16 @@ use crate::any_value::{
 ///
 /// # Safety
 /// `obj` is an initialized struct, map node or closure (not a continuation
-/// frame) of `kind`, and a struct's schema is in `schemas`.
+/// frame) of `kind`.
 #[inline(always)]
 pub(super) unsafe fn for_each_edge(
     obj: *mut u8,
     kind: ValueKind,
-    schemas: &SchemaRegistry,
     mut visit: impl FnMut(*mut u64, ValueKind) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
     unsafe {
         match kind {
-            ValueKind::STRUCT => struct_edges(obj, schemas, &mut visit),
+            ValueKind::STRUCT => struct_edges(obj, &mut visit),
             ValueKind::MAP => map_edges(obj, &mut visit),
             ValueKind::CLOSURE => closure_edges(obj, &mut visit),
             kind => unreachable!("a {kind:?} has no values of its own to enumerate"),
@@ -56,16 +54,9 @@ pub(super) fn has_edges(kind: ValueKind) -> bool {
 #[inline(always)]
 unsafe fn struct_edges(
     obj: *mut u8,
-    schemas: &SchemaRegistry,
     visit: &mut impl FnMut(*mut u64, ValueKind) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
-    let schema = schemas.get(unsafe { struct_schema_id(obj) });
-    debug_assert_eq!(
-        unsafe { struct_is_named(obj) },
-        schema.struct_name() == StructName::Named,
-        "a struct's named bit is its schema's"
-    );
-    let layout = schema.layout();
+    let layout = unsafe { struct_layout(obj) };
     for index in 0..layout.fields() {
         let kind = ValueKind::new(unsafe { read(obj.add(layout.kind_offset(index))) }).expect("struct field kind");
         visit(unsafe { obj.add(SlotLayout::slot_offset(index)).cast() }, kind)?;

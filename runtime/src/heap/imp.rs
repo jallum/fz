@@ -16,13 +16,14 @@ use super::{BinaryBudget, Heap, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
-    MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout,
-    Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged,
-    closure_capture_raw_kind, closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word,
-    closure_header_write, heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged,
-    map_count, map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key,
-    map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr,
-    map_value_kind, map_values_ptr, share_bitstring, share_struct, struct_schema_id,
+    MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
+    STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
+    closure_addr_from_tagged, closure_capture_raw_kind, closure_capture_set, closure_capture_value,
+    closure_captured_field, closure_header_word, closure_header_write, heap_object_word, lambda_size_for_count,
+    list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word, map_destination_state,
+    map_entry, map_header_word, map_key, map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag,
+    map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind, map_values_ptr, share_bitstring, share_struct,
+    struct_field_count, struct_layout, struct_layout_of_header,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -465,8 +466,8 @@ impl Heap {
     }
 
     pub fn alloc_struct(&mut self, schema_id: u32) -> *mut u8 {
-        let size = self.schemas.borrow().get(schema_id).layout().size();
         let header = self.schemas.borrow().struct_header(schema_id);
+        let size = struct_layout_of_header(header).size();
         let p = self.alloc_struct_unwritten(header, size);
         unsafe { write_bytes(p.add(STRUCT_PAYLOAD_OFFSET), 0, size - STRUCT_PAYLOAD_OFFSET) };
         p
@@ -504,11 +505,7 @@ impl Heap {
             self.schemas.borrow().struct_header(schema_id),
             "the header is the schema's"
         );
-        debug_assert_eq!(
-            size,
-            self.schemas.borrow().get(schema_id).layout().size(),
-            "the size is the schema's"
-        );
+        debug_assert_eq!(size, struct_layout_of_header(header).size(), "the size is the header's");
         let p = self.alloc_at(RuntimeAllocSite::Struct, size);
         unsafe { write(p as *mut u64, header) };
         p
@@ -1426,8 +1423,7 @@ impl Heap {
     /// Where the struct at `addr` keeps its fields, checked to hold a field
     /// at `index`.
     fn struct_layout(&self, addr: *const u8, index: usize) -> SlotLayout {
-        let schema_id = unsafe { struct_schema_id(addr) };
-        let layout = self.schemas.borrow().get(schema_id).layout();
+        let layout = unsafe { struct_layout(addr) };
         assert!(
             index < layout.fields(),
             "struct of {} fields has no field {index}",
@@ -1446,15 +1442,12 @@ impl Heap {
         id
     }
 
-    /// The arity of a tuple, or `None` for any other value. Structs share the
-    /// STRUCT tag with tuples, and only a tuple schema carries an arity.
+    /// The arity of a tuple, or `None` for any other value: a named struct
+    /// shares the STRUCT tag and says so in its header.
     pub fn tuple_arity(&self, value: AnyValueRef) -> Option<usize> {
         let addr = value.struct_addr().ok()?;
-        let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        match self.schemas.borrow().get(schema_id).identity {
-            super::schema::SchemaIdentity::Tuple(arity) => Some(arity),
-            _ => None,
-        }
+        let header = unsafe { read(addr as *const u64) };
+        (header & STRUCT_HEADER_NAMED_MASK == 0).then(|| struct_field_count(header))
     }
 
     /// Borrow the SchemaRegistry handle. Used by render paths that need to
@@ -1618,10 +1611,7 @@ impl Heap {
         self.to_space_first_capacity = to_capacity;
         self.install_block(object_room.unwrap_or(Block::EMPTY));
         stats.to_space_guess_bytes = to_capacity as u64;
-        let schemas_handle = self.schemas.clone();
-
-        let schemas = schemas_handle.borrow();
-        let mut tracer = Tracer::new(from_space, self, &schemas, cell_guess, cell_room);
+        let mut tracer = Tracer::new(from_space, self, cell_guess, cell_room);
         tracer.read_open_holes(generation);
         roots.forward_into(&mut RootForwarder::new(&mut tracer));
         tracer.scan();
@@ -1633,7 +1623,6 @@ impl Heap {
         stats.copied_cells = copied.cells;
         stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
-        drop(schemas);
 
         // The off-heap sweep walks the intrusive chain of the from-space: survivors
         // are rewritten to their to-space copies and move to the old chain, and

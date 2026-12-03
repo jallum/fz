@@ -1,7 +1,7 @@
 //! What each struct schema names (a tuple arity, or a module and its field
 //! names) and the per-process registry of them.
 
-use crate::any_value::{SlotLayout, StructName, struct_header_word, struct_map_key_count};
+use crate::any_value::{SlotLayout, StructName, named_struct_key_count, struct_header_word};
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -34,7 +34,7 @@ pub struct Schema {
 impl Schema {
     /// The first word of a struct of this schema, registered as `id`.
     fn struct_header(&self, id: u32) -> u64 {
-        struct_header_word(id, self.struct_name(), self.field_count(), self.layout().size())
+        struct_header_word(id, self.struct_name(), self.field_count())
     }
 
     pub const RANGE_NAME: &str = "Range";
@@ -153,7 +153,7 @@ impl Schema {
             .chain((0..self.field_count()).map(StructKey::Field))
             .collect();
         keys.sort_by(|a, b| name(a).cmp(name(b)));
-        debug_assert_eq!(keys.len(), struct_map_key_count(self.field_count()));
+        debug_assert_eq!(keys.len(), named_struct_key_count(self.field_count()));
         Some(keys)
     }
 }

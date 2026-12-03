@@ -55,7 +55,6 @@ impl Tracer<'_> {
             for_each_edge(
                 obj,
                 kind,
-                self.schemas,
                 #[inline(always)]
                 |slot, kind| {
                     self.forward_slot(slot, kind);
@@ -70,7 +69,7 @@ impl Tracer<'_> {
     #[inline(always)]
     pub(super) fn has_movable_edge(&self, obj: *mut u8, kind: ValueKind) -> bool {
         unsafe {
-            for_each_edge(obj, kind, self.schemas, |_, kind| {
+            for_each_edge(obj, kind, |_, kind| {
                 if kind.may_need_forwarding() {
                     ControlFlow::Break(())
                 } else {

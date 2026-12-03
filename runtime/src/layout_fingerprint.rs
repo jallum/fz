@@ -7,7 +7,9 @@
 //! whose layout is not the one it was compiled for.
 
 use crate::any_value::{
-    CLOSURE_CAPTURES_OFFSET, CONTINUATION_COUNT_BITS, LIST_CONS_HEAD_OFFSET, LIST_CONS_LINK_OFFSET, ListCons, Stored,
+    CLOSURE_CAPTURES_OFFSET, CONTINUATION_COUNT_BITS, LIST_CONS_HEAD_OFFSET, LIST_CONS_LINK_OFFSET, ListCons,
+    STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT,
+    STRUCT_HEADER_SHARED_MASK, Stored,
 };
 use crate::construction::FzBsField;
 use crate::heap::{AGE_GRANULE_SHIFT, Heap, INLINE_ALLOC_LAYOUT};
@@ -60,24 +62,40 @@ const BAKED_LAYOUT: &[usize] = &[
     offset_of!(ReceiveClause, argument_count),
 ];
 
+/// The bit layout of a struct's header word, which compiled code reads in
+/// place: where the schema id and the field count sit, and the shared and
+/// named bits.
+const STRUCT_HEADER_LAYOUT: &[usize] = &[
+    STRUCT_HEADER_SCHEMA_SHIFT as usize,
+    STRUCT_HEADER_COUNT_SHIFT as usize,
+    STRUCT_HEADER_COUNT_BITS as usize,
+    STRUCT_HEADER_SHARED_MASK as usize,
+    STRUCT_HEADER_NAMED_MASK as usize,
+];
+
 /// The fingerprint of this runtime's layout. The compiler bakes it into every
 /// AOT program, and the program's first act is to compare it with the
 /// fingerprint of the runtime it is linked with.
-pub const RUNTIME_LAYOUT_FINGERPRINT: u64 = fingerprint(BAKED_LAYOUT);
+pub const RUNTIME_LAYOUT_FINGERPRINT: u64 = fingerprint(&[BAKED_LAYOUT, STRUCT_HEADER_LAYOUT]);
 
-/// FNV-1a over each value's eight little-endian bytes, in order.
-const fn fingerprint(layout: &[usize]) -> u64 {
+/// FNV-1a over each value's eight little-endian bytes, part by part, in order.
+const fn fingerprint(parts: &[&[usize]]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut index = 0;
-    while index < layout.len() {
-        let bytes = (layout[index] as u64).to_le_bytes();
-        let mut byte = 0;
-        while byte < bytes.len() {
-            hash ^= bytes[byte] as u64;
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            byte += 1;
+    let mut part = 0;
+    while part < parts.len() {
+        let layout = parts[part];
+        let mut index = 0;
+        while index < layout.len() {
+            let bytes = (layout[index] as u64).to_le_bytes();
+            let mut byte = 0;
+            while byte < bytes.len() {
+                hash ^= bytes[byte] as u64;
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+                byte += 1;
+            }
+            index += 1;
         }
-        index += 1;
+        part += 1;
     }
     hash
 }

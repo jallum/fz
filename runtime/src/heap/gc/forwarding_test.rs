@@ -1,10 +1,10 @@
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, CLOSURE_FLAGS_CAPTURED_MASK, ClosureDenotationId, EMPTY_LIST_BITS, StructName,
-    bitstring_bit_len, bitstring_bytes_ptr, bitstring_header_word, closure_capture_set, closure_capture_value,
-    closure_denotation, closure_header_word, heap_object_word, list_addr_from_tagged, map_collision_header_word,
-    map_count, map_destination_header_word, map_header_word, map_trie_header_word, struct_addr_from_tagged,
-    struct_header_word, struct_schema_id,
+    AnyValue, AnyValueRef, CLOSURE_FLAGS_CAPTURED_MASK, ClosureDenotationId, EMPTY_LIST_BITS, STRUCT_SCHEMA_ID_LIMIT,
+    StructName, bitstring_bit_len, bitstring_bytes_ptr, bitstring_header_word, closure_capture_set,
+    closure_capture_value, closure_denotation, closure_header_word, heap_object_word, list_addr_from_tagged,
+    map_collision_header_word, map_count, map_destination_header_word, map_header_word, map_trie_header_word,
+    struct_addr_from_tagged, struct_header_word, struct_schema_id,
 };
 use crate::bits::{SharedBinHandle, alloc_buffer_view};
 use crate::heap::SHARED_BIN_THRESHOLD_BYTES;
@@ -96,10 +96,10 @@ fn the_predicate_reads_only_the_kinds_marker_word() {
 
 #[test]
 fn live_headers_of_every_kind_have_a_clear_low_nibble() {
-    for schema_id in [0, 1, 8, 24, 40, u32::MAX] {
+    for schema_id in [0, 1, 8, 24, 40, STRUCT_SCHEMA_ID_LIMIT - 1] {
         for name in [StructName::Named, StructName::Anonymous] {
             assert_eq!(
-                struct_header_word(schema_id, name, 3, 64) & LOW_NIBBLE,
+                struct_header_word(schema_id, name, 3) & LOW_NIBBLE,
                 0,
                 "struct schema {schema_id} {name:?}"
             );

@@ -136,7 +136,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             .icmp_imm_s(IntCC::Equal, kind, ValueKind::STRUCT.tag() as i64);
         let object = access_pointer(self.b, value_ref);
         let header = self.b.ins().load(types::I64, MemFlagsData::new(), object, 0);
-        let schema = self.b.ins().ushr_imm_u(header, STRUCT_HEADER_SCHEMA_SHIFT);
+        let schema = self.b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_SCHEMA_SHIFT));
         let is_schema = self.b.ins().icmp_imm_s(IntCC::Equal, schema, i64::from(schema_id));
         self.b.ins().band(is_struct, is_schema)
     }
@@ -414,10 +414,10 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// since nothing may read the object until then.
     pub(crate) fn alloc_struct(&mut self, schema_id: u32, name: StructName, fields: usize) -> NewStruct {
         let layout = SlotLayout::of(fields);
-        let schema = self.b.ins().iconst(
-            types::I64,
-            struct_header_word(schema_id, name, fields, layout.size()) as i64,
-        );
+        let schema = self
+            .b
+            .ins()
+            .iconst(types::I64, struct_header_word(schema_id, name, fields) as i64);
         let size = self.b.ins().iconst(types::I32, layout.size() as i64);
         let process = self.process_arg();
         let placed = emit_object(self, "Heap::alloc_struct_unwritten", &[process, schema, size]);

@@ -4,7 +4,8 @@
 //! and its kind byte at `SlotLayout::of(n).kind_offset(i)`, so a field is at
 //! most two loads once the field count is known. The count is a fact of the
 //! schema: a named struct's comes from its declaration, a tuple's from its
-//! arity, which the type proves or the header holds (`struct_header_word`).
+//! arity, which the type proves or the header holds (`struct_header_word`):
+//! every count fits its field, so the header always answers.
 //!
 //! What the read answers is the lane the field's type travels in: a raw word
 //! for a type of one scalar kind, the stored word and kind for a type that
@@ -19,20 +20,19 @@
 //! and kind, or are handed them, and answer through it.
 
 use super::clif::{access_pointer, word_at};
-use super::runtime_call::{RuntimeCaller, runtime_call1};
+use super::runtime_call::RuntimeCaller;
 use super::value::heap_ref_of_stored;
 use super::*;
 use crate::compiler2::Ty;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::Var;
 use crate::types::{Types, ValueLane};
-use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
+use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    AnyValueRefPacking, STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_KEY_COUNT_SHIFT,
-    STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, SlotLayout, ValueKind,
+    AnyValueRefPacking, STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT, STRUCT_HEADER_NAMED_MASK,
+    STRUCT_HEADER_SCHEMA_SHIFT, SlotLayout, ValueKind,
 };
-use fz_runtime::ir_runtime::fz_tuple_size;
 
 /// How many fields the struct being read has, as far as compiling knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,17 +62,12 @@ pub(super) fn lane_of<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, T
 }
 
 /// What a body must offer to read a struct or tuple field in place: the
-/// process the runtime is asked with, and the header counts it has decoded.
+/// header counts it has decoded.
 pub(super) trait FieldReader: RuntimeCaller {
-    fn process(&mut self) -> ir::Value;
     fn header_counts(&mut self) -> &mut HashMap<(ir::Block, ir::Value), ir::Value>;
 }
 
 impl<M: cranelift_module::Module> FieldReader for CodegenFn<'_, '_, M> {
-    fn process(&mut self) -> ir::Value {
-        self.process_arg()
-    }
-
     fn header_counts(&mut self) -> &mut HashMap<(ir::Block, ir::Value), ir::Value> {
         &mut self.cache.header_counts
     }
@@ -183,7 +178,7 @@ fn as_float(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
 pub(super) fn schema_id(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
     let address = access_pointer(b, object);
     let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-    let schema = b.ins().ushr_imm_u(header, STRUCT_HEADER_SCHEMA_SHIFT);
+    let schema = b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_SCHEMA_SHIFT));
     b.ins().ireduce(types::I32, schema)
 }
 
@@ -196,16 +191,16 @@ pub(super) fn is_named(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Va
     b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)
 }
 
-/// The count field of a struct header, which is the arity of a tuple: the
-/// bits above it shifted out and the bits below it shifted away, which the
-/// target does in one bit-field extract.
+/// The field count of a struct header, which is the arity of a tuple: the
+/// schema id above it shifted out and the bits below it shifted away, which
+/// the target does in one bit-field extract.
 pub(super) fn header_count(b: &mut FunctionBuilder<'_>, header: ir::Value) -> ir::Value {
     let field_at_top = b.ins().ishl_imm_u(header, i64::from(HEADER_BITS_ABOVE_COUNT));
     b.ins().ushr_imm_u(field_at_top, i64::from(HEADER_COUNT_RIGHT_SHIFT))
 }
 
-const HEADER_COUNT_RIGHT_SHIFT: u32 = u64::BITS - STRUCT_HEADER_FIELD_BITS;
-const HEADER_BITS_ABOVE_COUNT: u32 = HEADER_COUNT_RIGHT_SHIFT - STRUCT_HEADER_KEY_COUNT_SHIFT;
+const HEADER_COUNT_RIGHT_SHIFT: u32 = u64::BITS - STRUCT_HEADER_COUNT_BITS;
+const HEADER_BITS_ABOVE_COUNT: u32 = HEADER_COUNT_RIGHT_SHIFT - STRUCT_HEADER_COUNT_SHIFT;
 
 /// The header count of the struct `object_ref` names, decoded once per block:
 /// a second field of the same object in the block reuses the first's.
@@ -223,74 +218,15 @@ fn decoded_count<C: FieldReader>(body: &mut C, object_ref: ir::Value) -> ir::Val
     count
 }
 
-/// A tuple whose arity its type does not name: the header's count field
-/// holds it, unless the arity is too large for the field, when the schema
-/// answers it (`fz_tuple_size`) in a cold block. Either way the field is then
-/// read in place: its kind byte lies after as many words as the arity counts.
+/// A tuple whose arity its type does not name: the header's count holds it,
+/// and the field is read in place, its kind byte after as many words as the
+/// arity counts.
 fn read_by_header<C: FieldReader>(body: &mut C, object_ref: ir::Value, index: usize, lane: ValueLane) -> LowerOut {
-    let stored = lane == ValueLane::Stored;
-    let [inline, cold, done] = body.with_builder(|b| {
-        let blocks: [ir::Block; 3] = std::array::from_fn(|_| b.create_block());
-        b.append_block_param(blocks[2], types::I64);
-        if stored {
-            b.append_block_param(blocks[2], types::I64);
-        }
-        blocks
-    });
     let arity = decoded_count(body, object_ref);
     body.with_builder(|b| {
-        let asks_schema = b.ins().icmp_imm_u(IntCC::Equal, arity, STRUCT_HEADER_ASK_SCHEMA as i64);
-        b.ins().brif(asks_schema, cold, &[], inline, &[]);
-        b.switch_to_block(inline);
-        b.seal_block(inline);
-        let args = read_after(b, object_ref, arity, index, lane);
-        b.ins().jump(done, &args);
-        b.switch_to_block(cold);
-        b.seal_block(cold);
-        b.set_cold_block(cold);
-    });
-    let process = body.process();
-    let schema_arity = runtime_call1!(body, fz_tuple_size, [process, object_ref]);
-    body.with_builder(|b| {
-        let first_answer_block = b.func.dfg.num_blocks();
-        let args = read_after(b, object_ref, schema_arity, index, lane);
-        for block in first_answer_block..b.func.dfg.num_blocks() {
-            b.set_cold_block(ir::Block::from_u32(block as u32));
-        }
-        b.ins().jump(done, &args);
-        b.switch_to_block(done);
-        b.seal_block(done);
-    });
-    let done_block = body.with_builder(|b| b.current_block().expect("the join is current"));
-    body.header_counts().insert((done_block, object_ref), arity);
-    body.with_builder(|b| {
-        let params = b.block_params(done);
-        if stored {
-            LowerOut::Strict(CodegenValue::Stored {
-                word: params[0],
-                kind: params[1],
-            })
-        } else {
-            LowerOut::ValueRefWord(params[0])
-        }
+        let field = load(b, object_ref, KindsAt::After(arity), FieldAt::Const(index), lane);
+        answer(b, lane, field)
     })
-}
-
-/// The field at `index` of the struct whose kind bytes follow `arity` words,
-/// as the block arguments of a join: the stored word and kind, or the ref.
-fn read_after(
-    b: &mut FunctionBuilder<'_>,
-    object_ref: ir::Value,
-    arity: ir::Value,
-    index: usize,
-    lane: ValueLane,
-) -> Vec<BlockArg> {
-    let field = load(b, object_ref, KindsAt::After(arity), FieldAt::Const(index), lane);
-    match answer(b, lane, field) {
-        LowerOut::Strict(CodegenValue::Stored { word, kind }) => vec![BlockArg::Value(word), BlockArg::Value(kind)],
-        LowerOut::ValueRefWord(word) => vec![BlockArg::Value(word)],
-        _ => unreachable!("a header read answers a stored value or a ref word"),
-    }
 }
 
 /// The stored word and kind of a field of a struct whose kind bytes lie at

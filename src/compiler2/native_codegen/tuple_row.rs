@@ -1,10 +1,8 @@
 //! The tuple primitives, computed in place.
 //!
-//! A tuple's first word holds its arity in the field a named struct keeps its
-//! map key count in (`STRUCT_HEADER_KEY_COUNT_SHIFT`, `struct_header_word`).
-//! The field is all ones (`STRUCT_HEADER_ASK_SCHEMA`) for a tuple too large
-//! for it, and a named struct is told by its named bit; both ask the runtime
-//! function in a cold block. With the arity a field's raw word and its kind
+//! A struct's first word holds its field count, a tuple's arity
+//! (`struct_header_word`), and a named struct is told by its named bit. With
+//! the arity a field's raw word and its kind
 //! byte lie at fixed distances from the object's start (`SlotLayout`), so:
 //!
 //! - `fz_tuple_size` is the arity itself (-1 for any other value);
@@ -22,55 +20,36 @@ use super::struct_field::{FieldAt, KindsAt, header_count, load_stored};
 use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
-use fz_runtime::any_value::{
-    AnyValueRef, NIL_ATOM_ID, STRUCT_HEADER_FIELD_BITS, STRUCT_HEADER_NAMED_MASK, SlotLayout, ValueKind,
-};
-use fz_runtime::ir_runtime::{fz_struct_copy, fz_tuple_size};
+use fz_runtime::any_value::{AnyValueRef, NIL_ATOM_ID, STRUCT_HEADER_NAMED_MASK, SlotLayout, ValueKind};
+use fz_runtime::ir_runtime::fz_struct_copy;
 use fz_runtime::reuse_site::ReuseKind;
 
 /// The arity of the tuple `word` names, or -1 when it names anything else.
-/// The header answers when its field holds an arity; a named struct and a
-/// tuple too large for the field ask `fz_tuple_size` in a cold block.
-fn arity_of<M: cranelift_module::Module>(
-    body: &mut CodegenFn<'_, '_, M>,
-    process: ir::Value,
-    word: ir::Value,
-) -> ir::Value {
-    let [read, cold, done] = std::array::from_fn(|_| body.b.create_block());
-    body.b.append_block_param(done, types::I64);
-    let kind = kind_field(body.b, word);
-    let is_struct = body
-        .b
+/// A struct's header holds its field count, and its named bit tells a named
+/// struct, which is no tuple.
+fn arity_of(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    let [read, done] = std::array::from_fn(|_| b.create_block());
+    b.append_block_param(done, types::I64);
+    let kind = kind_field(b, word);
+    let is_struct = b
         .ins()
         .icmp_imm_s(IntCC::Equal, kind, i64::from(ValueKind::STRUCT.tag()));
-    let not_a_tuple = body.b.ins().iconst(types::I64, -1);
-    body.b
-        .ins()
+    let not_a_tuple = b.ins().iconst(types::I64, -1);
+    b.ins()
         .brif(is_struct, read, &[], done, &[BlockArg::Value(not_a_tuple)]);
 
-    body.b.switch_to_block(read);
-    body.b.seal_block(read);
-    let address = access_pointer(body.b, word);
-    let header = body.b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-    let arity = header_count(body.b, header);
-    // All ones plus one is the first value to set the bit above the field.
-    let next = body.b.ins().iadd_imm_u(arity, 1);
-    let asks_schema = body.b.ins().band_imm_u(next, 1 << STRUCT_HEADER_FIELD_BITS);
-    let named = body.b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
-    let header_cannot_say = body.b.ins().bor(asks_schema, named);
-    body.b
-        .ins()
-        .brif(header_cannot_say, cold, &[], done, &[BlockArg::Value(arity)]);
+    b.switch_to_block(read);
+    b.seal_block(read);
+    let address = access_pointer(b, word);
+    let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
+    let fields = header_count(b, header);
+    let named = b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
+    let arity = b.ins().select(named, not_a_tuple, fields);
+    b.ins().jump(done, &[BlockArg::Value(arity)]);
 
-    body.b.switch_to_block(cold);
-    body.b.seal_block(cold);
-    body.b.set_cold_block(cold);
-    let asked = runtime_call1!(body, fz_tuple_size, [process, word]);
-    body.b.ins().jump(done, &[BlockArg::Value(asked)]);
-
-    body.b.switch_to_block(done);
-    body.b.seal_block(done);
-    body.b.block_params(done)[0]
+    b.switch_to_block(done);
+    b.seal_block(done);
+    b.block_params(done)[0]
 }
 
 /// Whether `index` lies inside a tuple of `arity` fields; false for the -1 of
@@ -86,10 +65,10 @@ pub(super) fn emit_tuple_size<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     args: &[ir::Value],
 ) -> Emitted {
-    let &[process, word] = args else {
+    let &[_process, word] = args else {
         panic!("`fz_tuple_size` takes 2 arguments, got {}", args.len());
     };
-    Emitted::Value(arity_of(body, process, word))
+    Emitted::Value(arity_of(body.b, word))
 }
 
 /// `fz_tuple_elem(process, word, index)`, answered as the field's stored
@@ -98,14 +77,14 @@ pub(super) fn emit_tuple_elem<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     args: &[ir::Value],
 ) -> Emitted {
-    let &[process, word, index] = args else {
+    let &[_process, word, index] = args else {
         panic!("`fz_tuple_elem` takes 3 arguments, got {}", args.len());
     };
     let read = body.b.create_block();
     let done = body.b.create_block();
     body.b.append_block_param(done, types::I64);
     body.b.append_block_param(done, types::I64);
-    let arity = arity_of(body, process, word);
+    let arity = arity_of(body.b, word);
     let b = &mut *body.b;
     let inside = in_tuple(b, index, arity);
     let nil = b.ins().iconst(types::I64, i64::from(NIL_ATOM_ID));
@@ -140,7 +119,7 @@ pub(super) fn emit_tuple_put<M: cranelift_module::Module>(
     let copy = body.b.create_block();
     let done = body.b.create_block();
     body.b.append_block_param(done, types::I64);
-    let arity = arity_of(body, process, word);
+    let arity = arity_of(body.b, word);
     let inside = in_tuple(body.b, index, arity);
     let nil = body
         .b

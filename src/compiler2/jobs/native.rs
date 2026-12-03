@@ -39,7 +39,7 @@ use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
 use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
-use fz_runtime::any_value::{ValueKind, struct_map_key_count};
+use fz_runtime::any_value::{ValueKind, named_struct_key_count};
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 
 use super::super::artifact::{
@@ -7725,7 +7725,7 @@ impl NativeFnCtx {
                 in_key_order: true,
             } => Some(Provenance::OrderedMap(entries.clone())),
             Prim::MakeStruct { fields, .. } => Some(Provenance::Struct {
-                map_keys: struct_map_key_count(fields.len()),
+                map_keys: named_struct_key_count(fields.len()),
             }),
             // The fields it stores are the keys the base already has.
             Prim::StructWith { base, .. } => self

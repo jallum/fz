@@ -3,7 +3,6 @@
 
 use super::super::Heap;
 use super::super::block_pool::Block;
-use super::super::schema::SchemaRegistry;
 use super::cells::CellSpace;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
 use super::{CopiedCounts, CopiedObject, FromSpace};
@@ -18,7 +17,6 @@ use std::ptr::{copy_nonoverlapping, read, write};
 pub(in super::super) struct Tracer<'a> {
     pub(super) from_space: FromSpace,
     pub(super) heap: &'a mut Heap,
-    pub(super) schemas: &'a SchemaRegistry,
     pub(super) worklist: Vec<CopiedObject>,
     pub(super) cells: CellSpace,
     leaves: u64,
@@ -28,7 +26,6 @@ impl<'a> Tracer<'a> {
     pub(in super::super) fn new(
         from_space: FromSpace,
         heap: &'a mut Heap,
-        schemas: &'a SchemaRegistry,
         cell_guess: usize,
         cell_room: Option<Block>,
     ) -> Self {
@@ -37,7 +34,6 @@ impl<'a> Tracer<'a> {
         Self {
             from_space,
             heap,
-            schemas,
             worklist,
             cells,
             leaves: 0,
@@ -160,8 +156,7 @@ impl<'a> Tracer<'a> {
         if kind == ValueKind::LIST {
             return self.copy_spine(p);
         }
-        let schemas = self.schemas;
-        let size = unsafe { object_size_of_kind(kind, p, |schema_id| schemas.get(schema_id).layout().size()) };
+        let size = unsafe { object_size_of_kind(kind, p) };
         let copy = self.copy_to_space(p, size);
         write_forwarding_marker(p, kind, copy);
         self.finish_copy(copy, kind);

@@ -546,7 +546,7 @@ Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word
                        `fz_refuse_number_ref`, which aborts the process naming the kind and word
 Stored   -> ValueRef, the value proven a heap object : `proven_object_ref`: its kind over its word, no test
                        and no call. A reader that needs the ref itself takes this route: a tuple field
-                       read that asks the header for the arity (it may hand the ref to `fz_tuple_size`),
+                       read that asks the header for the arity,
                        and a map's named-schema test
 Stored   -> address, the value proven a heap object : `proven_object_word`: the stored word as it stands,
                        which holds the address and the literal bit. No ref is built. A tuple field read
@@ -692,7 +692,7 @@ to-space. Compiled code reads the same table through the heap's biased table
 address after its own literal check, because a frame can be a literal outside the
 range; `fz_frame_for_write` only copies.
 
-One `Tracer` (from-space, heap, schemas, the heap's worklist of copied objects) is
+One `Tracer` (from-space, heap, the heap's worklist of copied objects) is
 the collection's context, and `Tracer::forward(word, kind)` is its one
 forwarding primitive. The pair is a stored word (address and literal bit) and
 its kind. A non-heap kind, a null address and an object `moves` rejects come
@@ -771,8 +771,8 @@ Every header word keeps its low nibble clear, because the low nibble belongs to
 the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below). Little-endian:
 
 ```text
-Struct:    (schema_id << 32) | words << 19 | map keys << 6 | named bit (bit 5) | shared mark (bit 4)
-           words, map keys: 13 bits each, all ones = ask the schema
+Struct:    (schema_id << 40) | fields << 6 | named bit (bit 5) | shared mark (bit 4)
+           schema_id: 24 bits; fields: 34 bits, always the struct's own count
 Closure:   (denotation << 32) | (flags << 4) | (arity << 20)   arity < 4096
            (a continuation frame's arity field holds refs | pairs << 6)
 Bitstring: bit_len << 4 | shared mark (BINARY_SHARED_MASK)
@@ -838,23 +838,21 @@ maps that name no module. `named_structs` is the set of modules a map may
 name. The test for every map (`RuntimeTypePredicate::map_kind`) sets `maps`
 and admits every module.
 
-A struct's header word also holds two counts of its schema, written once at
-birth by `struct_header_word` and copied verbatim. Bits 6 to 18 hold the entry
-count of a named struct read as a map, what `map_size` answers: its fields and
-the `__struct__` key (`struct_map_key_count`); for a tuple (a struct without the
-named bit) they hold its arity, so the tuple primitives read it from the header
-they already load. Bits 19 to 31 hold the object's allocated size in 8-byte
-words, header included and rounded to the 16-byte slot, as
-`SlotLayout::size` places it. A field that does not fit below all ones
-(`STRUCT_HEADER_ASK_SCHEMA`, 8191) holds all ones, a tuple of 8191 fields or
-more among them: the reader asks the schema. `struct_map_keys_of_header` and
-`struct_words_of_header` answer each field or `None`, and the shifts are
-`STRUCT_HEADER_KEY_COUNT_SHIFT` and `STRUCT_HEADER_SIZE_SHIFT`, which generated
-code shares. The count field means a map's keys only where the named bit is set, so a
-reader of a map's count tests that bit (`map_size` of a value proved a map or
-struct) or the schema (`fz_map_size_of`) first. A tuple and an `Internal` schema
-are both anonymous, so the header cannot tell them apart: an `Internal` schema
-must never be a runtime value that a tuple row reads.
+A struct's header word also holds its field count, written once at birth by
+`struct_header_word` and copied verbatim. Bits 6 to 39
+(`STRUCT_HEADER_COUNT_SHIFT`, `STRUCT_HEADER_COUNT_BITS`) hold it, and the
+schema id sits above it in bits 40 to 63 (`STRUCT_HEADER_SCHEMA_SHIFT`; every id
+is below `STRUCT_SCHEMA_ID_LIMIT`). The count says where everything in the
+object lies (`struct_layout_of_header` is `SlotLayout::of` of it), so the
+collector, the send measurement and the copy size and walk a struct from the
+word they already hold and never ask the schema registry. A tuple's count is
+its arity. 34 bits count more fields than any struct that can be allocated, and
+more than BEAM's tuple limit of 16,777,215, so the count always fits and no
+reader has a fallback; `struct_header_word` refuses a count or a schema id that
+does not fit its field. A named struct read as a map answers one entry more
+than its fields, its `__struct__` key: `struct_map_key_count(header)` adds it
+where the named bit is set (`named_struct_key_count` is the same rule for a
+field count the compiler holds).
 
 A value of kind `STRUCT` is asked by its header. Its named bit (bit 5 of the
 header word, `STRUCT_HEADER_NAMED_MASK`) says its schema is a named struct's, so
@@ -862,8 +860,7 @@ header word, `STRUCT_HEADER_NAMED_MASK`) says its schema is a named struct's, so
 bit repeats `Schema::struct_name`, is written by every constructor
 (`struct_header_word` takes a `StructName` beside the schema id, and
 `SchemaRegistry::struct_header` answers the runtime's own) and never changes,
-so a copy or a collection keeps it; the collector asserts it agrees with the
-schema table. Only a question about particular names or arities compares
+so a copy or a collection keeps it. Only a question about particular names or arities compares
 schema ids. A value of kind `MAP` is asked by `Heap::named_schema`: it passes the `maps` axis where it names no
 module and the `named_structs` axis where the module it names is admitted, so
 a struct grown by a put of a new key still passes its struct's test. The
@@ -983,9 +980,8 @@ rules apply unchanged. Such a value has no slot, so `answer` is given none, and
 the reference lane carries the word and kind as they came.
 
 A tuple whose arity the type does not name reads it from the header's count
-field with one bit-field extract, decoded once per object per block; the
-all-ones sentinel (a tuple of 8191 or more fields) asks the schema for the arity
-(`fz_tuple_size`) in a cold block, and the field is then read in place after it. A named struct in the entries layout
+field with one bit-field extract, decoded once per object per block, and the
+field is then read in place after it. A named struct in the entries layout
 keeps the read by name. A dispatch that passes a tuple-arity test holds the subject, on that
 edge, as a new variable of the tuple type the test proved (`Prim::Proven`, which is the same
 value in the same form and emits nothing), so the field reads that follow name the arity and
@@ -1004,7 +1000,7 @@ place a field by it.
 Compiled code builds one in `build_struct`. When every field is a constant
 the object is read-only program data. Otherwise `CodegenFn::alloc_struct`
 places the object with `emit_place` (the one inline bump) and writes its header
-word itself, the schema id in the high half, the size and key count, and the named bit (`emit_struct`,
+word itself, the schema id, the field count and the named bit (`emit_struct`,
 `native_codegen/inline_object.rs`; the row is `Heap::alloc_struct_unwritten`
 in the recipe table, which takes the header word and the size as constants).
 The size is the layout's, a constant. The runtime is
@@ -1499,7 +1495,7 @@ sender holds. The alias bit remains one-way within a heap.
 
 A struct's shared mark is bit 4 of its header word
 (`STRUCT_HEADER_SHARED_MASK`) and its named bit is bit 5
-(`STRUCT_HEADER_NAMED_MASK`). The schema id sits in the high 32 bits
+(`STRUCT_HEADER_NAMED_MASK`). The schema id sits in the high 24 bits
 (`STRUCT_HEADER_SCHEMA_SHIFT`) and the low nibble is the forwarding marker, so
 neither a schema read nor the collector notices the mark. `Heap::share` is the
 one setter for both kinds: a list marks its spine, a struct its header. Native
