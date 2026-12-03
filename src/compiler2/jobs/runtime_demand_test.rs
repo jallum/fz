@@ -160,6 +160,7 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
     let int = types.int();
     let mut target = |function: u32, module: &str| CallTargetSummary {
         selector: Some(types.atom_lit(module)),
+        narrowed: false,
         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
         surface_inputs: vec![int],
         activation: None,
@@ -207,6 +208,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
     let (any, int, atom, float) = (types.any(), types.int(), types.atom(), types.float());
     let target = |function: u32, second: crate::compiler2::types::Ty| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
         surface_inputs: vec![int, second],
         activation: None,

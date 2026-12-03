@@ -1,0 +1,14 @@
+#---
+# purpose: "a decoded list of maps reduces as maps in a program that also builds a range at run time"
+# oracle: self
+# oracle.stamp: b6ab1462b752cb49
+#---
+defmodule Main do
+  def main() do
+    _range = Enum.to_list(Range.new(1, 2))
+    list = JSON.decode!(~s([{"a":1}]))
+    IO.puts(Enum.reduce(list, 0, fn m, a -> a + map_size(m) end))
+  end
+end
+
+Main.main()

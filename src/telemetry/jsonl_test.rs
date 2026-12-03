@@ -788,6 +788,7 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
             last_resort: None,
             targets: vec![CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::ProviderBoundary(caller),
                 surface_inputs: Vec::new(),
                 activation: None,

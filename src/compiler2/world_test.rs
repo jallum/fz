@@ -2304,6 +2304,7 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
         last_resort: None,
         targets: vec![super::CallTargetSummary {
             selector: None,
+            narrowed: false,
             callee: super::SelectedCallee::ProviderBoundary(callee),
             surface_inputs: Vec::new(),
             activation: None,

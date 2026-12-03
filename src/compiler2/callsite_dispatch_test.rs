@@ -167,6 +167,7 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
         targets: vec![
             CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(list_impl),
                 surface_inputs: vec![proper_list],
                 activation: None,
@@ -177,6 +178,7 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
             },
             CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(range_impl),
                 surface_inputs: vec![range],
                 activation: None,
@@ -251,6 +253,7 @@ fn single_target_summary_stays_direct() {
         last_resort: None,
         targets: vec![CallTargetSummary {
             selector: None,
+            narrowed: false,
             callee: SelectedCallee::Function(function),
             surface_inputs: vec![any],
             activation: None,
@@ -281,6 +284,7 @@ fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
     let function = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 1);
     let int = world.types_mut().int();
     let target = CallTargetSummary {
+        narrowed: false,
         callee: SelectedCallee::Function(function),
         selector: None,
         surface_inputs: vec![int],
@@ -362,6 +366,7 @@ fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 2);
     let target = |state| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list, state],
         activation: None,
@@ -410,6 +415,7 @@ fn a_wider_domain_on_another_function_is_no_stand_in() {
     let narrow_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "narrow_impl", 2);
     let target = |function, state| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(function),
         surface_inputs: vec![list, state],
         activation: None,
@@ -464,6 +470,7 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
     let read = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "read_a", 1);
     let target = |input| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(read),
         surface_inputs: vec![input],
         activation: None,
@@ -526,6 +533,7 @@ fn a_narrower_arm_on_a_separating_axis_survives_and_is_seated_first() {
     let bump = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "bump", 1);
     let target = |input| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(bump),
         surface_inputs: vec![input],
         activation: None,
@@ -601,6 +609,7 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 1);
     let target = |list| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list],
         activation: None,
@@ -697,6 +706,7 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
     let zero = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl_zero", 2);
     let target = |callee, map, atom| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(callee),
         surface_inputs: vec![map, atom],
         activation: None,
@@ -782,6 +792,7 @@ fn a_closure_literal_tells_two_indistinguishable_states_apart() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_step", 2);
     let target = |state, reducer| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![state, reducer],
         activation: None,
@@ -855,6 +866,7 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
     let apply = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "apply_boxed", 1);
     let target = |boxed| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(apply),
         surface_inputs: vec![boxed],
         activation: None,
@@ -916,6 +928,7 @@ fn a_nested_callables_captures_are_a_question() {
     let apply = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "apply_boxed", 1);
     let target = |boxed| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(apply),
         surface_inputs: vec![boxed],
         activation: None,
@@ -975,6 +988,7 @@ fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
     let apply = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "apply_twice", 2);
     let target = |reducer| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(apply),
         surface_inputs: vec![int, reducer],
         activation: None,
@@ -1028,6 +1042,7 @@ fn a_narrower_arm_the_runtime_can_still_recognize_stays() {
     let bump = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "bump", 1);
     let target = |input| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(bump),
         surface_inputs: vec![input],
         activation: None,
@@ -1108,6 +1123,7 @@ fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
     let target = |state, reducer| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list, state, reducer],
         activation: None,
@@ -1178,6 +1194,7 @@ fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
     let target = |list, reducer| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list, int, reducer],
         activation: None,
@@ -1246,6 +1263,7 @@ fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
     let target = |list, reducer| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list, true_atom, reducer],
         activation: None,
@@ -1497,6 +1515,7 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
     let member = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 2);
     let target = |head, list| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(member),
         surface_inputs: vec![head, list],
         activation: None,
@@ -1620,6 +1639,7 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "step", 1);
     let target = |tagged| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(callee),
         surface_inputs: vec![tagged],
         activation: None,
@@ -1712,6 +1732,7 @@ fn two_arms_that_say_the_same_thing_are_one_group_and_never_a_tie() {
     let right_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "right_impl", 1);
     let target = |function, surface| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(function),
         surface_inputs: vec![surface],
         activation: None,
@@ -1801,6 +1822,7 @@ fn an_untested_position_is_not_a_separation() {
     );
     let target = |head, second| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(callee),
         surface_inputs: vec![head, second],
         activation: None,
@@ -1916,6 +1938,7 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_cont", 3);
     let target = |list| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list, true_atom, reducer],
         activation: None,
@@ -2011,6 +2034,7 @@ fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
     let target = |list| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(step),
         surface_inputs: vec![list, true_atom, reducer],
         activation: None,
@@ -2076,6 +2100,7 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
     let second_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "float_impl", 1);
     let target = |function, reducer| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(function),
         surface_inputs: vec![reducer],
         activation: None,
@@ -2128,6 +2153,7 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
         targets: vec![
             CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(function),
                 surface_inputs: vec![int, cont],
                 activation: None,
@@ -2138,6 +2164,7 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
             },
             CallTargetSummary {
                 selector: None,
+                narrowed: false,
                 callee: SelectedCallee::Function(function),
                 surface_inputs: vec![int, halt],
                 activation: None,
@@ -2182,6 +2209,7 @@ fn a_call_on_a_module_value_is_chosen_by_the_module_ahead_of_its_arguments() {
         ]));
         CallTargetSummary {
             selector: Some(world.types_mut().atom_lit(&format!("Elixir.{module}"))),
+            narrowed: false,
             callee: SelectedCallee::Function(world.reference_function(owner, "exception", 1)),
             surface_inputs: vec![int],
             activation: None,
@@ -2243,6 +2271,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
     let every_other_value = world.types_mut().difference(any, square);
     let hit = CallTargetSummary {
         selector: Some(square),
+        narrowed: false,
         callee: SelectedCallee::Function(world.reference_function(owner, "area", 1)),
         surface_inputs: vec![int],
         activation: None,
@@ -2253,6 +2282,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
     };
     let miss = |selector| CallTargetSummary {
         selector: Some(selector),
+        narrowed: false,
         callee: SelectedCallee::Undefined(std::rc::Rc::new(UndefinedFunction {
             function: "area".to_string(),
             arity: 1,
@@ -2704,6 +2734,7 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
     let tag = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "tag_impl", 1);
     let target = |atom| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(tag),
         surface_inputs: vec![atom],
         activation: None,
@@ -2809,6 +2840,7 @@ fn no_setting_asks_for_anything_but_the_settled_order() {
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 1);
     let target = |ty| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(callee),
         surface_inputs: vec![ty],
         activation: None,
@@ -2939,6 +2971,7 @@ fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "step", 1);
     let target = |ty| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(callee),
         surface_inputs: vec![ty],
         activation: None,
@@ -3082,6 +3115,7 @@ fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
     let r_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "r_impl", 1);
     let target = |function, ty| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(function),
         surface_inputs: vec![ty],
         activation: None,
@@ -3151,6 +3185,7 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
     let tag = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "tag_impl", 1);
     let target = |atom| CallTargetSummary {
         selector: None,
+        narrowed: false,
         callee: SelectedCallee::Function(tag),
         surface_inputs: vec![atom],
         activation: None,

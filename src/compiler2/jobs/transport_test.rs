@@ -25,6 +25,7 @@ fn one_target(world: &mut World, name: &str, surface_arity: usize, captures: usi
         last_resort: None,
         targets: vec![CallTargetSummary {
             selector: None,
+            narrowed: false,
             callee: SelectedCallee::Function(function),
             surface_inputs: vec![int; surface_arity],
             activation: Some(activation),

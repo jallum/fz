@@ -1,0 +1,33 @@
+#---
+# purpose: "a wide receiver that is an integer at run time reaches the impl whose closure call faults, and raises what Elixir raises"
+# oracle: self
+# oracle.stamp: b18d7bd99fd00005
+#---
+defprotocol Each do
+  def each(x, f)
+end
+
+defimpl Each, for: Integer do
+  def each(n, f), do: f.(n)
+end
+
+defimpl Each, for: Float do
+  def each(x, f), do: f.(x)
+end
+
+defmodule Main do
+  def wide(), do: JSON.decode!("1")
+
+  def go(x, f) when is_list(x), do: Enum.map(x, f)
+  def go(x, f), do: Each.each(x, f)
+
+  def main() do
+    try do
+      IO.inspect(go(wide(), fn m -> map_size(m) end))
+    rescue
+      e -> IO.inspect({e.__struct__, Exception.message(e)})
+    end
+  end
+end
+
+Main.main()

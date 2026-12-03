@@ -98,6 +98,12 @@ pub struct CallTargetSummary {
     /// value: the part of the receiver's type naming them. The receiver is
     /// read to choose and is not passed on, so it is no surface input.
     pub selector: Option<Ty>,
+    /// The caller's argument is strictly wider than this target's input, so
+    /// the target was chosen by narrowing it: nothing says the value ever
+    /// reaches this target, and the call faulting here proves nothing about
+    /// the call site. Only a protocol dispatch chooses targets by their
+    /// argument; every other target takes exactly what was sent.
+    pub narrowed: bool,
     /// The semantic call surface this callsite can send to the callee.
     ///
     /// This is not the same thing as the bounded recursive activation key.

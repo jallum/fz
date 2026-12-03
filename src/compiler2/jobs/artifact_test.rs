@@ -197,6 +197,7 @@ fn try_materialize_closure_edge(
                     .into_iter()
                     .map(|function| CallTargetSummary {
                         selector: None,
+                        narrowed: false,
                         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
                         surface_inputs: vec![int],
                         activation: None,

@@ -917,7 +917,9 @@ replaces its diagnostics and retiring the job withdraws them. The public
 the activation entering and leaving the set of claim holders. An old activation
 may still hold a claim after its caller selects a wider activation. Only
 claims supported by the requested root through calls whose targets all fault
-are eligible (see semantic-fixpoint.md). Closure never masks an error, and
+are eligible, and a target chosen by narrowing the call's argument
+(`CallTargetSummary.narrowed`) is never one of them (see semantic-fixpoint.md).
+Closure never masks an error, and
 there is no diagnostics fact family to reconcile.
 
 ## Gates: starting only once a job's inputs exist

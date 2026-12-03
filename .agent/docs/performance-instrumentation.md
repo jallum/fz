@@ -73,7 +73,9 @@ folded instead of climbing. An activation that climbs past
 its reachable clauses, entries, callsites and value count, and
 `callsite.defined` is the edge that carries a callee's return back to its caller
 and wakes the next round, carrying the callsite inside its activation and its
-resolution (`unresolved` renders as itself). `tools/distill-telemetry.exs`
+resolution (`unresolved` renders as itself; each resolved target carries
+`narrowed`, true when the caller's argument is strictly wider than the target's
+input, so the target was chosen by narrowing it). `tools/distill-telemetry.exs`
 counts these per activation.
 
 **Product settles** — `fz.compiler2.pull.product.settled`, carrying the

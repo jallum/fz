@@ -1,0 +1,29 @@
+#---
+# purpose: "a call whose receiver is only known as wide is not refused because the impls chosen by narrowing it fault on the closure"
+# oracle: self
+# oracle.stamp: fc7aedf4b1ac2c22
+#---
+defprotocol Each do
+  def each(x, f)
+end
+
+defimpl Each, for: Integer do
+  def each(n, f), do: f.(n)
+end
+
+defimpl Each, for: Float do
+  def each(x, f), do: f.(x)
+end
+
+defmodule Main do
+  def wide(), do: JSON.decode!(~s([{"a":1},{"b":2,"c":3}]))
+
+  def go(x, f) when is_list(x), do: Enum.map(x, f)
+  def go(x, f), do: Each.each(x, f)
+
+  def main() do
+    IO.inspect(go(wide(), fn m -> map_size(m) end))
+  end
+end
+
+Main.main()

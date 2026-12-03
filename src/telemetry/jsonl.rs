@@ -1601,6 +1601,8 @@ fn write_callsite_summary(
         out.push(':');
         push_u64(out, arity as u64);
         out.push('}');
+        out.push_str(",\"narrowed\":");
+        out.push_str(if target.narrowed { "true" } else { "false" });
         out.push_str(",\"inputs\":");
         write_types(out, world, &target.surface_inputs);
         out.push_str(",\"return\":");

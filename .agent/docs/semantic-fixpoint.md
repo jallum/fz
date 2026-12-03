@@ -130,7 +130,14 @@ root proofs forward to report the distinct fault sites in source order.
 The proof uses the current root publications and
 resolved call summaries. A contract claim names the target that rejected the observed arguments. A dispatch can be proven faulty by a
 mixture of disjoint target contracts and faults inside target bodies.
-A missing or withdrawn edge supplies no proof. Call target selection alone
+A missing or withdrawn edge supplies no proof. A target chosen by narrowing
+its argument supplies none either: `CallTargetSummary.narrowed` is set when the
+caller's argument is strictly wider than the target's input (`analyze_tail`
+marks it on direct-call and closure-call sites, `merge_call_targets` ANDs it
+across observations of one target), and `proven_refusals` skips such a target,
+so a call is doomed only by targets that take exactly what was sent. A protocol
+dispatch on an `any` receiver therefore reaches its impls by narrowing, and an
+impl that faults on its own kind does not doom the call. Call target selection alone
 cannot distinguish an unconditional invocation from one in an optional branch
 (fz-5bq.12.1). Within one row's walk,
 every control-flow entry is visited once per distinct delivered scope: an
