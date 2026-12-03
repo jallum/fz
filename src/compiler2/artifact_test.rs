@@ -681,6 +681,7 @@ fn forwarded_callee_function(also_used_as_value: bool) -> (FnIr, Var, Var) {
             ident: CallsiteIdent::from_source(Span::DUMMY),
             closure: callee,
             args: Vec::new(),
+            check: crate::fz_ir::CalleeCheck::KindAndArity,
         },
     );
     (b.build(), forwarded, callee)

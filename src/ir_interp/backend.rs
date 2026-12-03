@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use crate::literal_term::LiteralTerm;
 use std::rc::Rc;
 
-use super::binop::{eval_binop, eval_unop, unpack_callable, unpack_closure};
+use super::binop::{callable_arity, eval_binop, eval_unop, unpack_callable, unpack_closure};
 use super::dispatch_exec::{Dispatch, DispatchInputs, DispatchSource, dispatch_values, project_from_root};
 use super::extern_call::{ExternCallValue, call_lowered_extern};
 use super::prim::{interp_list_cons, interp_map_get};
@@ -23,7 +23,7 @@ use crate::compiler2::{
 use crate::compiler2::{ExecutableKey, FunctionId, RunFailure};
 use crate::dispatch_matrix::pattern::{FieldTerm, LastResort, RaisedField, ReasonTerm};
 use crate::exec::runtime::emit_runtime_event;
-use crate::fz_ir::{BinOp as IrBinOp, FnId, Module, ModuleAtoms, UnOp as IrUnOp};
+use crate::fz_ir::{BinOp as IrBinOp, CalleeCheck, FnId, Module, ModuleAtoms, UnOp as IrUnOp};
 use crate::runtime_type_predicate::CallableShape;
 use crate::telemetry::{Telemetry, TelemetryExt};
 use crate::types::ClosureTarget;
@@ -1531,7 +1531,7 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                     )?);
                     (callee_executable, lanes)
                 }
-                ClosureCallEdge::Seam | ClosureCallEdge::Dead => {
+                ClosureCallEdge::Seam { .. } | ClosureCallEdge::Dead => {
                     let callee_value = callee_value.ok_or_else(|| {
                         format!(
                             "closure call executable={:?} function={} callsite={} callee_value={}: backend value {} is unbound",
@@ -1543,6 +1543,22 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                         )
                     })?;
                     let materialized = materialize_backend_value(transport, runtime.cur_proc(), callee_value)?;
+                    let arg_values = args
+                        .iter()
+                        .map(|arg| env_get(transport, runtime.cur_proc(), &env, arg.value))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let held = callable_arity(materialized, runtime.cur_proc())?;
+                    let bad_call = judge_call(edge.callee_check(), held, args.len()).map_err(|error| {
+                        format!(
+                            "closure call executable={:?} function={} callsite={}: {error}",
+                            executable.key,
+                            executable.key.activation.function.as_u32(),
+                            callsite.as_u32()
+                        )
+                    })?;
+                    if bad_call {
+                        return raise_bad_call(runtime, transport, program, materialized, &arg_values, continuations);
+                    }
                     let (fn_id, capture_lanes) = match materialized {
                         AnyValue::FnRef(fn_id, _, _) => (fn_id, Vec::new()),
                         other => unpack_closure(other.value(runtime.cur_proc())?).map_err(|error| {
@@ -1564,10 +1580,6 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                             fn_id.0
                         )
                     })?;
-                    let arg_values = args
-                        .iter()
-                        .map(|arg| env_get(transport, runtime.cur_proc(), &env, arg.value))
-                        .collect::<Result<Vec<_>, _>>()?;
                     let member =
                         select_construction_member(runtime, types, transport, program, module, wrapper, &arg_values)?;
                     let callee_executable = backend_executable_ref(program, types, &member.target)?;
@@ -2437,6 +2449,44 @@ fn eval_backend_direct_call_edge(
             "internal error: a call that finds no `{}/{}` raises; it has no target to enter",
             undefined.function, undefined.arity
         )),
+    }
+}
+
+/// Whether the call is a bad call, given what the callee holds: `held` is its
+/// arity, or `None` for a value that is no function. A callee the compiler
+/// proved to be a function of the call's arity, or a function at all, that is
+/// not one contradicts the proof, which is a compiler error and no raise.
+fn judge_call(check: CalleeCheck, held: Option<usize>, arg_count: usize) -> Result<bool, String> {
+    let fits = held == Some(arg_count);
+    match check {
+        CalleeCheck::Proven if !fits => Err(format!(
+            "the callee was proved a function of {arg_count} parameter(s) and holds {held:?}"
+        )),
+        CalleeCheck::Arity if held.is_none() => Err("the callee was proved a function and is none".to_string()),
+        CalleeCheck::Proven | CalleeCheck::Arity | CalleeCheck::KindAndArity => Ok(!fits),
+    }
+}
+
+/// A call through `callee`, which is no function of `args.len()` parameters:
+/// raise what compiled code raises at the same point, and carry on as after
+/// any raise.
+fn raise_bad_call(
+    runtime: &mut IrInterpRuntime,
+    transport: &TransportStore,
+    program: &BackendProgram,
+    callee: AnyValue,
+    args: &[AnyValue],
+    continuations: Vec<BackendContinuation>,
+) -> Result<BackendEvalTransition, String> {
+    let module = ModuleName::from_atom_name("Elixir.ErlangError").expect("an exception's atom names a module");
+    exception_fields(program, &module)?;
+    let proc = runtime.cur_proc();
+    let callee = callee.value(proc)?;
+    let args = args.iter().map(|arg| arg.value(proc)).collect::<Result<Vec<_>, _>>()?;
+    fz_runtime::failure::raise_bad_call(proc, callee, &args);
+    match runtime.take_callback_error() {
+        Some(error) => Err(error),
+        None => after_panic(runtime, transport, program, continuations),
     }
 }
 

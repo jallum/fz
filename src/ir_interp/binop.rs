@@ -1,7 +1,7 @@
 use super::*;
 use crate::fz_ir::{BinOp, FnId, UnOp};
 use fz_runtime::any_value::{
-    AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, ValueKind, closure_captured_count, closure_fn_ptr,
+    AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, ValueKind, closure_arity, closure_captured_count, closure_fn_ptr,
 };
 use fz_runtime::bits::Bin;
 use fz_runtime::ir_runtime::{
@@ -172,6 +172,21 @@ pub(super) fn unpack_closure(v: RuntimeAnyValue) -> Result<(FnId, Vec<AnyValue>)
         })
         .collect::<Result<_, _>>()?;
     Ok((fn_id, captured))
+}
+
+/// How many arguments the callable `v` takes, or `None` for a value that is no
+/// function.
+pub(super) fn callable_arity(v: AnyValue, proc: *mut Process) -> Result<Option<usize>, String> {
+    match v {
+        AnyValue::FnRef(_, arity, _) => Ok(Some(usize::from(arity))),
+        other => {
+            let value = other.value(proc)?;
+            let closure = (value.kind() == ValueKind::CLOSURE)
+                .then(|| value.heap_addr())
+                .flatten();
+            Ok(closure.map(|address| usize::from(unsafe { closure_arity(address) })))
+        }
+    }
 }
 
 pub(super) fn unpack_callable(v: AnyValue, proc: *mut Process) -> Result<(FnId, Vec<AnyValue>), String> {

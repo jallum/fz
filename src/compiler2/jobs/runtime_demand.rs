@@ -20,14 +20,14 @@ use super::super::incoming_inputs::{IncomingInputRole, IncomingInputSource, Inco
 use super::super::semantic::{
     CallSiteSummary, CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
     CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand, ShapeDemand, TargetDemandContribution,
-    ground_dispatch_surfaces,
+    callee_check, ground_dispatch_surfaces,
 };
 use super::super::types::{Ty, Types};
 use super::super::world::World;
 use crate::dispatch_matrix::demand::DispatchDemand;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{ProjectedProperty, ProjectionKind, SubjectId, SubjectSource};
-use crate::fz_ir::ExternTy;
+use crate::fz_ir::{CalleeCheck, ExternTy};
 use crate::telemetry::Telemetry;
 use fz_engine::FactUse;
 use fz_engine::FatalError;
@@ -1568,11 +1568,16 @@ fn collect_entry_live_demands(
             record_call_return_demand(call_return_demands, *callsite, demand);
             tail_call_return = Some((*callsite, *value));
             merge_live_demands(&mut live, external_demands, walks);
+            let check = facts
+                .value_types
+                .get(callee)
+                .map_or(CalleeCheck::KindAndArity, |ty| callee_check(types, *ty, args.len()));
             let callee_callable = closure_callee_demand(
                 types,
                 facts,
                 args.as_slice(),
                 facts.callsites.get(callsite),
+                check,
                 facts
                     .callsite_needs
                     .get(callsite)
@@ -2733,6 +2738,7 @@ fn closure_callee_demand(
     facts: &RuntimeDemandFacts<'_>,
     args: &[CallArg],
     summary: Option<&CallSiteSummary>,
+    check: CalleeCheck,
     need: ExecutableNeed,
 ) -> CallableDemand {
     let actual_inputs: Vec<Ty> = args
@@ -2779,7 +2785,9 @@ fn closure_callee_demand(
     if !every_target_named {
         demand.unnamed.insert(facts.demand_types.surface(&actual_inputs));
     }
-    if summary.single_owned_target().is_none() {
+    // A callee that may be a function other than the one target is called
+    // through its own word, which the call tests.
+    if summary.single_owned_target().is_none() || check.can_fail() {
         demand.opaque = true;
     }
     demand

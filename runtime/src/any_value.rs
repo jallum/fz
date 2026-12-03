@@ -691,7 +691,7 @@ pub const CLOSURE_CODE_OFFSET: i32 = 8;
 /// follow its last slot, one byte per capture; a continuation has none.
 pub const CLOSURE_CAPTURES_OFFSET: i32 = 16;
 /// Bit position of `arity` in the closure header's layout half.
-const CLOSURE_LAYOUT_ARITY_SHIFT: u32 = 20;
+pub const CLOSURE_LAYOUT_ARITY_SHIFT: u32 = 20;
 /// `arity` is the closure's user-visible parameter count.
 pub const CLOSURE_ARITY_LIMIT: u32 = 1 << 12;
 

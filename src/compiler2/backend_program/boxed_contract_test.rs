@@ -53,7 +53,9 @@ fn boxed_caller_body(
                 value: ValueId::from_u32(2),
                 callsite: CallSiteId::from_u32(0),
                 callee,
-                edge: ClosureCallEdge::Seam,
+                edge: ClosureCallEdge::Seam {
+                    check: crate::fz_ir::CalleeCheck::Proven,
+                },
                 args: vec![BackendCallArg {
                     value: ValueId::from_u32(3),
                     ownership: crate::fz_ir::OwnershipMode::Share,

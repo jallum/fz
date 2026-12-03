@@ -25,6 +25,7 @@ use super::super::transport::{
 use super::super::types::{LaneUnion, LaneVariant, Ty, Types};
 use super::super::world::World;
 use super::transport_layouts::{ExecutableLayouts, fact_layouts, layout_fact};
+use crate::fz_ir::CalleeCheck;
 use fz_engine::FactUse;
 use fz_engine::SemanticOrd;
 
@@ -925,8 +926,12 @@ pub(super) fn closure_call_form(
     callee_layout: TransportLayout,
     summary: Option<&CallSiteSummary>,
     need: ExecutableNeed,
+    check: CalleeCheck,
 ) -> ClosureCallForm {
+    // A callee that may be a function other than the target is no direct call
+    // of the target, however the summary names it: the value decides.
     let direct = summary
+        .filter(|_| !check.can_fail())
         .and_then(CallSiteSummary::single_owned_target)
         .filter(|(_, activation)| callee_supplies_target_captures(world, callee_layout, activation));
     if let Some((target, activation)) = direct {
@@ -941,7 +946,7 @@ pub(super) fn closure_call_form(
         };
     }
     if layout_is_one_public_word(world, callee_layout) {
-        return ClosureCallForm::Seam;
+        return ClosureCallForm::Seam { check };
     }
     match summary {
         Some(summary) => panic!(
@@ -962,7 +967,9 @@ pub(super) enum ClosureCallForm {
         edge: ClosureCallEdge,
         target: Box<CallTargetSummary>,
     },
-    Seam,
+    Seam {
+        check: CalleeCheck,
+    },
     Dead,
 }
 

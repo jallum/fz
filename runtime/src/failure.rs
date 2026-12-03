@@ -956,6 +956,63 @@ pub extern "C" fn fz_raise_undefined_function(
     raise_undefined_function(process, receiver, function, arity, module_is_defined);
 }
 
+/// Raise what Elixir raises when `callee` is called with `args` and cannot run
+/// them: for a function of another arity the Erlang reason `{:badarity,
+/// {callee, args}}`, for any other value `{:badfun, callee}`. The exception is
+/// an `ErlangError` holding the reason, which is also the reason a `catch`
+/// receives, as `:erlang.error/1` raises the same term.
+pub fn raise_bad_call(process: *mut Process, callee: AnyValue, args: &[AnyValue]) {
+    let reason = bad_call_reason(process, callee, args);
+    let name = atom(process, "Elixir.ErlangError");
+    raise_exception(
+        process,
+        name,
+        &[("original", reason), ("reason", AnyValue::nil_atom())],
+        Some(reason),
+    );
+}
+
+fn bad_call_reason(process: *mut Process, callee: AnyValue, args: &[AnyValue]) -> AnyValue {
+    let (badfun, badarity) = (atom(process, "badfun"), atom(process, "badarity"));
+    let heap = &mut unsafe { &mut *process }.heap;
+    if callee.kind() != ValueKind::CLOSURE {
+        return heap.alloc_tuple(&[badfun, callee]);
+    }
+    let listed = args.iter().rev().fold(AnyValue::EmptyList, |tail, arg| {
+        let cell = heap.alloc_list_cons_any(*arg, tail);
+        AnyValue::from_ref(cell).expect("a list cell")
+    });
+    let held = heap.alloc_tuple(&[callee, listed]);
+    heap.alloc_tuple(&[badarity, held])
+}
+
+/// Raise for a call through a value that cannot run it. The callee is any
+/// value, so it arrives as the word and kind a container stores for it, and the
+/// `count` arguments as an array of such pairs, in the order they were given.
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn fz_raise_bad_call(
+    process: *mut Process,
+    callee_word: u64,
+    callee_kind: u64,
+    args: *const Stored,
+    count: u64,
+) {
+    let callee = Stored {
+        word: callee_word,
+        kind: callee_kind,
+    }
+    .value("fz_raise_bad_call callee");
+    let args = if count == 0 {
+        &[]
+    } else {
+        // SAFETY: compiled code passes the address and length of the array it stored.
+        unsafe { slice::from_raw_parts(args, count as usize) }
+    };
+    let args: Vec<AnyValue> = args.iter().map(|arg| arg.value("fz_raise_bad_call argument")).collect();
+    raise_bad_call(process, callee, &args);
+}
+
 #[cfg(test)]
 #[path = "failure_test.rs"]
 mod failure_test;

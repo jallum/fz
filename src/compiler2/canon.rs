@@ -47,6 +47,7 @@ use crate::dispatch_matrix::{
     BitstringFieldShape, BitstringFieldSize, BitstringShape, ComparisonValue, DispatchEdge, DispatchGraph,
     DispatchNode, EdgeEvidence, GroundValue, ProjectionKind, Proof, Region, RegionPredicate, Subject, SubjectSource,
 };
+use crate::fz_ir::CalleeCheck;
 use crate::source::Span;
 
 use super::artifact::{
@@ -1268,7 +1269,11 @@ impl ProgramCanon<'_> {
                     ClosureCallEdge::Direct { target, capture_count } => {
                         format!("direct({},captures={capture_count})", self.executable_ref(target))
                     }
-                    ClosureCallEdge::Seam => "seam".to_string(),
+                    ClosureCallEdge::Seam { check } => match check {
+                        CalleeCheck::Proven => "seam".to_string(),
+                        CalleeCheck::Arity => "seam:arity".to_string(),
+                        CalleeCheck::KindAndArity => "seam:kind+arity".to_string(),
+                    },
                     ClosureCallEdge::Dead => "dead".to_string(),
                 };
                 out.enter(&format!(

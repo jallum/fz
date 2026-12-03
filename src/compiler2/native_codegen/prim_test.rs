@@ -1,34 +1,6 @@
 use super::*;
+use crate::compiler2::native_codegen::body_test_support::read_var_as;
 use fz_runtime::counting::Counting;
-
-/// Runs `read` against a lone variable bound to `value`, inside a function
-/// that exists only to give the reader a builder.
-fn read_var_as(
-    value: impl FnOnce(&mut FunctionBuilder<'_>) -> CodegenValue,
-    read: impl FnOnce(&mut CodegenFn<'_, '_, cranelift_object::ObjectModule>, &HashMap<u32, CodegenValue>),
-) {
-    use cranelift_module::{Module as _, default_libcall_names};
-    let isa = super::super::host_isa_for(super::super::CodeHome::Executable);
-    let object = cranelift_object::ObjectBuilder::new(isa, "lane_reader_test", default_libcall_names())
-        .expect("an object builder for the host");
-    let mut module = cranelift_object::ObjectModule::new(object);
-    let mut ctx = module.make_context();
-    let mut fbctx = cranelift_frontend::FunctionBuilderContext::new();
-    let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbctx);
-    let entry = b.create_block();
-    b.switch_to_block(entry);
-    b.seal_block(entry);
-    let value = value(&mut b);
-    let mut cache = CodegenCache::default();
-    let sites =
-        std::cell::RefCell::new(SiteTable::declare(&mut module, Counting::MEMORY).expect("declare the site counters"));
-    let scope = SiteScope {
-        sites: &sites,
-        function: "test",
-    };
-    let mut body = CodegenFn::new(&mut b, &mut module, &mut cache, scope);
-    read(&mut body, &HashMap::from_iter([(0, value)]));
-}
 
 /// An integer read of a float-lane value refuses, and so does a float read of
 /// an integer-lane value: a lane is never reinterpreted as another.

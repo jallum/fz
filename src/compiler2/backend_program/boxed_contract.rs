@@ -47,7 +47,7 @@ impl BoxedApplyRequirement {
                 // target and never meets the seam, and a dead call reaches
                 // nothing at all; only a seam call reads something back from
                 // the wrapper.
-                if !matches!(edge, ClosureCallEdge::Seam) {
+                if !matches!(edge, ClosureCallEdge::Seam { .. }) {
                     return None;
                 }
                 let delivered = match return_flow {

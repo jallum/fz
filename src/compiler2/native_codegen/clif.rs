@@ -185,6 +185,12 @@ pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, ki
     b.ins().bor(address, kind_bits)
 }
 
+/// The ref word of an object address under a kind known at compile time.
+pub(crate) fn ref_under_known_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, kind: ValueKind) -> ir::Value {
+    let kind_bits = u64::from(kind.tag()) << ref_word::TAG_SHIFT;
+    b.ins().bor_imm_u(address, kind_bits as i64)
+}
+
 /// The kind of a ref word, in the low bits of an `I64`. Nothing sits above the
 /// kind in a ref word, so one shift reads it, on every processor. A list link
 /// is not a ref word: its alias and terminator bits sit above its kind, and

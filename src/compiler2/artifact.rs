@@ -17,8 +17,8 @@ use crate::ast::{BinOp, UnOp};
 use crate::dispatch_matrix::OutcomeId;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fz_ir::{
-    Block as IrBlock, CallsiteId as IrCallsiteId, CallsiteIdent, Cont as IrCont, ExternMarshalSite, ExternTy,
-    ExternalCallEdge, FnId, FnIr as IrFn, Module as IrModule, Prim as IrPrim, ReceiveAfter as IrReceiveAfter,
+    Block as IrBlock, CalleeCheck, CallsiteId as IrCallsiteId, CallsiteIdent, Cont as IrCont, ExternMarshalSite,
+    ExternTy, ExternalCallEdge, FnId, FnIr as IrFn, Module as IrModule, Prim as IrPrim, ReceiveAfter as IrReceiveAfter,
     ReceiveClause as IrReceiveClause, Stmt as IrStmt, Term as IrTerm, Var,
 };
 use crate::literal_term::LiteralTerm;
@@ -284,8 +284,22 @@ pub enum ClosureCallEdge {
         /// which is also where the surface arguments begin.
         capture_count: usize,
     },
-    Seam,
+    /// Through the callee value's own boundary, after the tests `check` names.
+    Seam { check: CalleeCheck },
+    /// A call that reaches nothing: the callee publishes no word to call.
     Dead,
+}
+
+impl ClosureCallEdge {
+    /// What the call tests before it enters the callee. A direct call enters
+    /// the one function it names and a dead call enters nothing, so neither
+    /// tests anything.
+    pub fn callee_check(&self) -> CalleeCheck {
+        match self {
+            Self::Seam { check } => *check,
+            Self::Direct { .. } | Self::Dead => CalleeCheck::Proven,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2050,16 +2064,19 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
                 closure: left_closure,
                 args: left_args,
                 continuation: left_cont,
+                check: left_check,
             },
             IrTerm::CallClosure {
                 ident: right_ident,
                 closure: right_closure,
                 args: right_args,
                 continuation: right_cont,
+                check: right_check,
             },
         ) => {
             native_callsite_idents_equal(left_ident, right_ident)
                 && left_closure == right_closure
+                && left_check == right_check
                 && left_args == right_args
                 && native_conts_equal(left_cont, right_cont)
         }
@@ -2068,15 +2085,18 @@ fn native_terms_equal(left: &IrTerm, right: &IrTerm) -> bool {
                 ident: left_ident,
                 closure: left_closure,
                 args: left_args,
+                check: left_check,
             },
             IrTerm::TailCallClosure {
                 ident: right_ident,
                 closure: right_closure,
                 args: right_args,
+                check: right_check,
             },
         ) => {
             native_callsite_idents_equal(left_ident, right_ident)
                 && left_closure == right_closure
+                && left_check == right_check
                 && left_args == right_args
         }
         (IrTerm::Return(left_var), IrTerm::Return(right_var)) => left_var == right_var,

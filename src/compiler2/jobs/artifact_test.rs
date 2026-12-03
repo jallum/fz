@@ -267,6 +267,7 @@ fn try_materialize_closure_edge(
         &analysis,
         &summaries,
         callee_layout,
+        crate::fz_ir::CalleeCheck::Proven,
         ExecutableNeed::Value,
         callsite,
         result_value,

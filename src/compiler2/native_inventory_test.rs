@@ -305,6 +305,7 @@ fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively
             fn_id: FnId(4),
             captured: Vec::new(),
         },
+        check: crate::fz_ir::CalleeCheck::KindAndArity,
     };
     program.module.fns[3].blocks[0].terminator = Term::ReceiveMatched {
         ident: CallsiteIdent::synthetic(),

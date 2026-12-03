@@ -32,6 +32,7 @@ use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
+use super::super::semantic::callee_check;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
     CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, SelectedCallee, TrimmedPlans,
@@ -204,6 +205,9 @@ struct EntryWalkTable {
     /// What each raise that writes its value where it is raised can hand a
     /// handler: that value's type.
     raised: Vec<Ty>,
+    /// Whether some call through a value reached here names no target, so the
+    /// value it calls may be no function of the call's arity.
+    calls_a_value_that_can_fail: bool,
     /// What each map update the walk reached saw of its base, joined over
     /// every scope that reached it, per input row. The verdict is the walk's
     /// last word, because a base that is a map on one scope and an integer on
@@ -816,15 +820,20 @@ fn walk_activation(
     let trimmed = TrimmedPlans::of(world.types(), entry_edges, std::mem::take(&mut walks.cases));
     outputs.extend([FactKey::NameableModules, FactKey::Raisable(activation.root)]);
     let written = std::mem::take(&mut walks.raised);
+    let calls_a_value_that_can_fail = walks.calls_a_value_that_can_fail;
     let written = written
         .iter()
         .flat_map(|ty| world.raised_by(ty))
         .map(|raised| (RaiseKind::Error, raised))
         .collect::<Vec<_>>();
-    for (kind, raised) in written
-        .into_iter()
-        .chain(raises_of(world, function, &trimmed, &analysis_calls, &input_rows))
-    {
+    for (kind, raised) in written.into_iter().chain(raises_of(
+        world,
+        function,
+        &trimmed,
+        &analysis_calls,
+        &input_rows,
+        calls_a_value_that_can_fail,
+    )) {
         world.note_raisable(activation.root, kind, raised, &mut changed);
     }
     let analysis_changed = super::super::drive::ExecutionContext::new(world, tel).define_activation_analysis(
@@ -920,8 +929,9 @@ fn superseded_activations(world: &World, activation: &ActivationKey, calls: &[Ca
 }
 
 /// What this activation can raise. A decision the types leave able to fail,
-/// a call whose receiver reaches beyond every target, and the failure an
-/// extern declares each raise an error of one exception module. An extern
+/// a call whose receiver reaches beyond every target, a call through a value
+/// not proven to be a function of its arity, and the failure an extern declares each raise an
+/// error of one exception module. An extern
 /// that delivers its argument raises whatever it is called with, under the
 /// kind it declares.
 fn raises_of(
@@ -930,6 +940,7 @@ fn raises_of(
     trimmed: &TrimmedPlans,
     calls: &[CallEmission],
     input_rows: &[Vec<Ty>],
+    calls_a_value_that_can_fail: bool,
 ) -> Vec<(RaiseKind, Raised)> {
     let failing_plans = trimmed
         .entry
@@ -949,6 +960,9 @@ fn raises_of(
         .collect::<Vec<_>>();
     if calls_nothing {
         atoms.extend(["Elixir.UndefinedFunctionError", "Elixir.ArgumentError"].map(str::to_string));
+    }
+    if calls_a_value_that_can_fail {
+        atoms.push("Elixir.ErlangError".to_string());
     }
     let (source, surface) = world.function_definition(function);
     let delivers = surface.extern_delivers;
@@ -2003,6 +2017,12 @@ fn analyze_tail(
                 )?
             };
             if let Some(mut emission) = emission {
+                let settled = matches!(emission.resolution, CallSiteResolution::Resolved(_))
+                    || callee_is_a_dynamic_edge(world, callee_ty);
+                if settled {
+                    let check = callee_check(world.types(), callee_ty, args.len());
+                    walks.calls_a_value_that_can_fail |= check.can_fail();
+                }
                 let passed = args
                     .iter()
                     .map(|arg| values.entered(world.types_mut(), arg.value))
