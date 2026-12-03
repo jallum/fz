@@ -26,7 +26,7 @@ use super::super::body::{
 use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
-use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised};
+use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised, SuppliedSlots};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
@@ -3866,9 +3866,10 @@ fn prepare_function_call(
 /// A call back to the activation that entered the cycle keeps that
 /// activation's own columns at those slots, so the states the cycle passes
 /// through join the entry's evidence instead of minting activations. A call to
-/// another member of the cycle keys those slots as `any` and carries the entry,
-/// so two entries into one function keep apart chains of their own. The
-/// arguments themselves still flow into the callee's input evidence unchanged.
+/// another member of the cycle holds no type at those slots: its seat names
+/// them and the entry, so two entries into one function keep apart chains of
+/// their own. The arguments themselves still flow into the callee's input
+/// evidence unchanged.
 fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg_types: &[Ty]) -> ActivationKey {
     let supplied = cycle_supplied_slots(world, caller, function, arg_types);
     let mut key_types = arg_types.to_vec();
@@ -3885,15 +3886,11 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
         }
         return world.activation_key(caller.root, function, &key_types);
     }
-    let any = world.types_mut().any();
-    for slot in supplied {
-        if let Some(key_type) = key_types.get_mut(slot) {
-            *key_type = any;
-        }
-    }
-    let mut key = world.activation_key(caller.root, function, &key_types);
-    key.seat = Some(CycleSeat { entry });
-    key
+    let seat = CycleSeat {
+        entry,
+        supplied: SuppliedSlots::from_slots(supplied.iter().copied()),
+    };
+    world.seated_activation_key(caller.root, function, &key_types, seat)
 }
 
 /// The slots of a call from `caller` to `function` that the callee's call

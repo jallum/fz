@@ -8,7 +8,7 @@ use super::super::artifact::{AbiValueRepr, ClosureCallEdge};
 use super::super::body::{CallSiteId, ControlDestination, ControlEntryId, LoweredBody, LoweredTail, ValueId};
 use super::super::drive::FactKey;
 use super::super::executable_facts::{ExecutableFacts, LocalCallableProducer, TransportOrigin as TransportSource};
-use super::super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, RootId};
+use super::super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, KeySlot, RootId};
 use super::super::incoming_inputs::InputSlot;
 use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, TransportCarrier, TransportLayout,
@@ -500,16 +500,19 @@ fn generic_owner_ty_fact(executable: &ExecutableKey, position: &TransportPositio
 
 /// The column type of an executable's input, read from the joined input
 /// evidence when it exists and from the activation key otherwise. The input
-/// an executable takes beyond its activation's is a destination.
-pub(super) fn joined_input_ty(world: &mut World, executable: &ExecutableKey, index: usize) -> Ty {
+/// an executable takes beyond its activation's is a destination. `None` where
+/// neither has a type: no rows yet, and a slot the key's cycle supplies.
+pub(super) fn joined_input_ty(world: &mut World, executable: &ExecutableKey, index: usize) -> Option<Ty> {
     if index >= executable.activation.input_len(world.types()) && executable.need.extra_inputs() > 0 {
-        return world.types_mut().destination();
+        return Some(world.types_mut().destination());
     }
-    let column = match world.activation_inputs_joined(&executable.activation) {
+    match world.activation_inputs_joined(&executable.activation) {
         Some(joined) => joined.get(index).copied(),
-        None => executable.activation.inputs(world.types()).get(index).copied(),
-    };
-    column.unwrap_or_else(|| world.types_mut().any())
+        None => match executable.activation.slot(world.types(), index) {
+            KeySlot::Type(ty) => Some(ty),
+            KeySlot::Supplied => None,
+        },
+    }
 }
 
 /// The analyzed type a position's layout is derived for, or `None` when the
@@ -533,7 +536,7 @@ pub(super) fn position_ty(
     };
     match position {
         TransportPosition::ExecutableInput { semantic_index, .. } => {
-            Some(joined_input_ty(world, executable, *semantic_index))
+            joined_input_ty(world, executable, *semantic_index)
         }
         TransportPosition::Value { value, .. } => Some(value_ty(world, value)),
         TransportPosition::CallArg {
@@ -934,7 +937,7 @@ pub(super) fn closure_call_form(
                 target: ExecutableKey { activation, need },
                 capture_count,
             },
-            target,
+            target: Box::new(target),
         };
     }
     if layout_is_one_public_word(world, callee_layout) {
@@ -957,7 +960,7 @@ pub(super) fn closure_call_form(
 pub(super) enum ClosureCallForm {
     Direct {
         edge: ClosureCallEdge,
-        target: CallTargetSummary,
+        target: Box<CallTargetSummary>,
     },
     Seam,
     Dead,
@@ -1795,7 +1798,11 @@ pub(super) fn resume_payload_ty(
         // gives it the empty type, so the value has a type and this arm never
         // fires (fz-f98.18). Defaulting to `any` here is the defect fz-f98.17
         // removed.
-        if types.key_is_value_template(executable.activation.inputs(types)) {
+        if executable
+            .activation
+            .type_inputs(types)
+            .is_some_and(|inputs| types.key_is_value_template(inputs))
+        {
             panic!(
                 "transport invariant failed: resume payload value {:?} in executable {:?} has no \
                  analyzed type because the activation is a value template — a value-template \

@@ -10,7 +10,7 @@ use super::transport::{
     TransportCarrier, TransportClass, TransportInterners, TransportLayout, TransportPosition, TransportStore,
 };
 use super::types::Types;
-use super::{ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, RootId};
+use super::{ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, RootId, SuppliedSlots};
 use fz_engine::SemanticOrd;
 
 const ORDERING_METHODS: [&str; 9] = [
@@ -494,6 +494,7 @@ fn an_activation_symbol_is_identified_by_its_function_arrow_and_entry_alone() {
         arrow,
         seat: Some(CycleSeat {
             entry: (enter, entry_arrow),
+            supplied: SuppliedSlots::default(),
         }),
     };
     let own = ActivationSymbol {
@@ -504,8 +505,8 @@ fn an_activation_symbol_is_identified_by_its_function_arrow_and_entry_alone() {
 
     assert_eq!(
         bytes_written_by(&entered),
-        bytes_written_by(&(add, arrow, Some((enter, entry_arrow)))),
-        "hashing an activation symbol writes its function, arrow and entry and nothing derived from them"
+        bytes_written_by(&(add, arrow, Some(((enter, entry_arrow), SuppliedSlots::default())))),
+        "hashing an activation symbol writes its function, arrow, entry and supplied slots and nothing derived from them"
     );
     assert_ne!(
         entered, own,
@@ -553,10 +554,12 @@ fn an_activation_symbol_built_from_a_key_keeps_the_entry_of_the_cycle_the_key_ru
     let function = functions.reference(ModuleId::GLOBAL, None, "add", 2);
     let enter = functions.reference(ModuleId::GLOBAL, None, "enter", 1);
     let entry_arrow = types.arrow(&[int], int);
-    let mut activation = ActivationKey::from_inputs(RootId::for_test(0), function, &[int, int], &mut types);
-    activation.seat = Some(CycleSeat {
+    let activation = ActivationKey::from_inputs(RootId::for_test(0), function, &[int, int], &mut types);
+    let seat = CycleSeat {
         entry: (enter, entry_arrow),
-    });
+        supplied: SuppliedSlots::from_slots([1]),
+    };
+    let activation = activation.seated(seat, &mut types);
     let key = ExecutableKey {
         activation,
         need: ExecutableNeed::Value,
@@ -567,7 +570,8 @@ fn an_activation_symbol_built_from_a_key_keeps_the_entry_of_the_cycle_the_key_ru
     assert_eq!(
         symbol.activation.seat,
         Some(CycleSeat {
-            entry: (enter, entry_arrow)
+            entry: (enter, entry_arrow),
+            supplied: SuppliedSlots::from_slots([1]),
         })
     );
 }

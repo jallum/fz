@@ -4109,7 +4109,10 @@ end
                 .map(|executable| &executable.key.activation)
                 .find(|key| world.function_ref(key.function).display_name() == "read")
                 .expect("the program calls W.read/1");
-            read_inputs.push(world.types().display(&read.input(world.types(), 0)));
+            let super::super::identity::KeySlot::Type(first) = read.slot(world.types(), 0) else {
+                panic!("W.read/1 is no cycle member");
+            };
+            read_inputs.push(world.types().display(&first));
             let warnings = capture.find(&["fz", "diag", "warning"]);
             assert_eq!(
                 warnings

@@ -1131,8 +1131,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             };
             let joined = joined_input_ty(self.world, &executable.key, input.semantic_index);
             let types = self.world.types_mut();
-            let proven = !types.is_empty(&joined) && types.is_subtype(&joined, lane);
-            tys.push(if proven { joined } else { *lane });
+            let proven = joined.filter(|joined| !types.is_empty(joined) && types.is_subtype(joined, lane));
+            tys.push(proven.unwrap_or(*lane));
         }
         tys
     }

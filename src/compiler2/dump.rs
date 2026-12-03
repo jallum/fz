@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::canon::{canon_backend_program, function_label};
-use super::identity::{ActivationKey, RootId};
+use super::identity::{ActivationKey, KeySlot, RootId};
 use super::world::World;
 use super::{BackendProgram, NativeProgram};
 use fz_engine::SemanticOrd;
@@ -298,10 +298,11 @@ fn activation_cmp(world: &World, left: &ActivationKey, right: &ActivationKey) ->
 }
 
 fn activation_label(world: &World, activation: &ActivationKey) -> String {
-    let inputs = activation
-        .inputs(world.types())
-        .iter()
-        .map(|ty| world.types().display(ty))
+    let inputs = (0..activation.input_len(world.types()))
+        .map(|slot| match activation.slot(world.types(), slot) {
+            KeySlot::Type(ty) => world.types().display(&ty),
+            KeySlot::Supplied => "<cycle>".to_string(),
+        })
         .collect::<Vec<_>>()
         .join(", ");
     format!("{}[{}]", function_label(world, activation.function), inputs)

@@ -13,7 +13,7 @@ use crate::fast_hash::HashMap;
 use crate::source::Span;
 
 use super::body::{CallSiteId, LoweredBody, LoweredTail};
-use super::identity::{ActivationKey, FunctionId, RootId};
+use super::identity::{ActivationKey, FunctionId, KeySlot, RootId};
 use super::semantic::{CallSiteSummary, SelectedCallee};
 use super::types::{ClosureSurfacePos, TypeVarId, decode_closure_surface_var};
 use super::world::World;
@@ -199,10 +199,11 @@ fn activation_label(world: &World, activation: &ActivationKey, labels: &mut Hash
     format!(
         "{}[{}]",
         canonical_function_label(world, activation.function, labels),
-        activation
-            .inputs(world.types())
-            .iter()
-            .map(|ty| stable_type_text(world, world.types().display(ty)))
+        (0..activation.input_len(world.types()))
+            .map(|slot| match activation.slot(world.types(), slot) {
+                KeySlot::Type(ty) => stable_type_text(world, world.types().display(&ty)),
+                KeySlot::Supplied => "<cycle>".to_string(),
+            })
             .collect::<Vec<_>>()
             .join(", ")
     )

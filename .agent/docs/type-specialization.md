@@ -302,12 +302,14 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
   caller back). The entry is the activation that entered the cycle, carried on
   every other member's key as the `entry` of its `ActivationKey::seat`. A call back to the entry's
   function keeps the entry's own column at each supplied slot; a call to
-  another member keys each supplied slot as `any` and carries the entry. The
-  type the call hands over is not dropped: the argument joins the activation's
+  another member records the supplied slots in its seat (`CycleSeat::supplied`)
+  and its key holds no type there: the arrow keeps the slot's address variable,
+  and `ActivationKey::slot` reads it as `KeySlot::Supplied`. What the slot
+  carries is the activation's joined input rows. The type the call hands over is not dropped: the argument joins the activation's
   input evidence as the ascent state, and the clash fold ends the ascent.
 - Every other slot keys from its argument.
 
-The entry is part of the identity of a non-entry member (`SemanticOrd` of
+The seat (entry and supplied slots) is part of the identity of a non-entry member (`SemanticOrd` of
 `ActivationKey` and `ExecutableSymbol`, `ActivationSymbol`, the transport
 resolution filter, and the public trace's activation identity). It keeps two
 entries into one cycle apart without any table shared between jobs, so the
@@ -395,11 +397,9 @@ literal -- or from a closure call, a branch or a capture that reads the value
 whole -- so fz-y6w's termination argument does not cover such a slot.
 The returned axis widens it only for a pure callable, which it keeps with its
 brand. Every input is folded before the key is derived (`fold_arrow_params`),
-so a kept callable cannot nest inside itself without bound. And the
-recursion-supplied rule reads SELF calls only: a mutually recursive pair
-rebuilds across the cycle rather than inside one body, and a recursion routed
-through a generated lambda (`00032_lambda_recursion`) is not local either, so
-both still key their ascent.
+so a kept callable cannot nest inside itself without bound. And a
+recursion routed through a generated lambda (`00032_lambda_recursion`) is not
+local to a body, so it still keys its ascent.
 
 So the rule "an activation's published return may depend only on what its key
 names" holds for every shape the keying laws state, and is NOT proven in

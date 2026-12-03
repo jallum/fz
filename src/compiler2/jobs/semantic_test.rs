@@ -743,7 +743,10 @@ fn only_activation_inputs(world: &mut World, starts: &JobStarts) -> Vec<Ty> {
     let activations = starts.activations(function);
     assert_eq!(activations.len(), 1, "f/1 is analysed at one activation");
     let activation = activations.into_iter().next().expect("one activation");
-    activation.inputs(world.types()).to_vec()
+    activation
+        .type_inputs(world.types())
+        .expect("f/1 is no cycle member, so its key states every type")
+        .to_vec()
 }
 
 /// A spec describes what a callee accepts; it does not tell the callee what
@@ -953,6 +956,38 @@ fn a_cycle_is_compiled_as_one_activation_per_member_and_the_non_entry_member_nam
         step[0].activation.seat.map(|seat| seat.entry.1),
         Some(cont[0].activation.arrow)
     );
+}
+
+#[test]
+fn the_non_entry_member_of_a_cycle_keeps_supplied_slots_in_its_seat_and_no_any_for_them() {
+    let mut settled = crate::compiler2::drive_harness::Drive::fixture(1350).settle();
+    let step = executables_of(&mut settled, "step", 3);
+    let activation = &step[0].activation;
+    let seat = activation.seat.expect("the member the entry calls holds a seat");
+    let types = settled.compiler_mut().types_mut_for_test();
+    let any = types.any();
+
+    assert!(
+        !seat.supplied.is_empty(),
+        "the cycle supplies at least one slot of the member"
+    );
+    for slot in 0..activation.input_len(types) {
+        match activation.slot(types, slot) {
+            crate::compiler2::KeySlot::Supplied => {
+                assert!(seat.supplied.contains(slot));
+                let alpha = types.param_alpha(slot);
+                assert_eq!(
+                    types.arrow_params(&activation.arrow)[slot],
+                    alpha,
+                    "a supplied slot holds its address variable"
+                );
+            }
+            crate::compiler2::KeySlot::Type(ty) => {
+                assert!(!seat.supplied.contains(slot));
+                assert_ne!(ty, any, "a kept slot of this program states a real type");
+            }
+        }
+    }
 }
 
 #[test]

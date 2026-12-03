@@ -13,7 +13,7 @@ use super::super::CycleSeat;
 use super::super::canon::{canon_backend_program, function_label};
 use super::super::drive_harness::Drive;
 use super::super::dump::DumpStage;
-use super::super::identity::{ExecutableKey, FunctionId};
+use super::super::identity::{ActivationKey, ExecutableKey, FunctionId, KeySlot};
 use super::super::types::{Ty, TyCanon, Types};
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -54,19 +54,34 @@ fn equivalent_seats(types: &Types, left: Option<CycleSeat>, right: Option<CycleS
         (
             Some(CycleSeat {
                 entry: (left_function, left_arrow),
+                supplied: left_supplied,
             }),
             Some(CycleSeat {
                 entry: (right_function, right_arrow),
+                supplied: right_supplied,
             }),
         ) => {
             let (left_inputs, right_inputs) = (types.arrow_params(&left_arrow), types.arrow_params(&right_arrow));
             left_function == right_function
+                && left_supplied == right_supplied
                 && left_inputs.len() == right_inputs.len()
                 && left_inputs
                     .iter()
                     .zip(right_inputs)
                     .all(|(left, right)| equivalent(types, *left, *right))
         }
+        _ => false,
+    }
+}
+
+fn key_slots(types: &Types, key: &ActivationKey) -> Vec<KeySlot> {
+    (0..key.input_len(types)).map(|slot| key.slot(types, slot)).collect()
+}
+
+fn equivalent_slots(types: &Types, left: KeySlot, right: KeySlot) -> bool {
+    match (left, right) {
+        (KeySlot::Type(left), KeySlot::Type(right)) => equivalent(types, left, right),
+        (KeySlot::Supplied, KeySlot::Supplied) => true,
         _ => false,
     }
 }
@@ -78,7 +93,7 @@ fn equivalent_executable_keys(
     let executables = program
         .executables()
         .iter()
-        .map(|executable| (&executable.key, executable.key.activation.inputs(types)))
+        .map(|executable| (&executable.key, key_slots(types, &executable.key.activation)))
         .collect::<Vec<_>>();
     let mut duplicates = Vec::new();
     for (index, (left_key, left_inputs)) in executables.iter().enumerate() {
@@ -94,7 +109,7 @@ fn equivalent_executable_keys(
                 && left_inputs
                     .iter()
                     .zip(right_inputs.iter())
-                    .all(|(left, right)| equivalent(types, *left, *right))
+                    .all(|(left, right)| equivalent_slots(types, *left, *right))
             {
                 duplicates.push(((*left_key).clone(), (*right_key).clone()));
             }
@@ -561,10 +576,7 @@ fn sibling_specializations_are_ordered_by_canonical_inputs_not_interning_order()
             .filter(|(_, pair)| pair[0].key.activation.function == pair[1].key.activation.function)
             .filter(|(_, pair)| {
                 types
-                    .cmp_activation_tys(
-                        pair[0].key.activation.inputs(types),
-                        pair[1].key.activation.inputs(types),
-                    )
+                    .cmp_activation_ty(pair[0].key.activation.arrow, pair[1].key.activation.arrow)
                     .is_gt()
             })
             .map(|(index, pair)| {

@@ -149,7 +149,14 @@ pub(super) fn seed_activation(
             FactKey::Activation(activation.clone()),
             FactKey::ActivationInputs(activation.clone()),
         ],
-        activation_input_contributions: vec![(activation.clone(), activation.inputs(world.types()).to_vec().into())],
+        activation_input_contributions: vec![(
+            activation.clone(),
+            activation
+                .type_inputs(world.types())
+                .expect("a root activation has no caller, so no cycle supplies a slot of its key")
+                .to_vec()
+                .into(),
+        )],
         ..JobEffects::default()
     })
 }

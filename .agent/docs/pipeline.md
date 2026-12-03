@@ -889,7 +889,9 @@ value's own type as the backward walk records it (`note_live_demand`), which
 also carries the escape back to the callable's construction. An executable
 input's demand is read against the activation's joined input types
 (`read_input_demands_against`, with `World::activation_input_types`): the types
-its callers pass, not the key's columns, which a cyclic call widens to `any`.
+its callers pass, not the key's columns, which hold no type at a slot its
+call cycle supplies (`KeySlot::Supplied`; `activation_input_types` is `None`
+there until rows exist).
 An extern reads its key's columns, which its wire signature fixes. A clause
 narrows its parameter value, so the input is the only place the input's whole
 type is seen. Every value type, every executable key column and `any` has a

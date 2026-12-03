@@ -19,7 +19,7 @@ use super::body::{
 use super::callsite_dispatch::{CallDestinations, call_destinations};
 use super::callsite_needs::{NeedContext, callsite_needs};
 use super::drive::FactKey;
-use super::identity::ActivationKey;
+use super::identity::{ActivationKey, KeySlot};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::into_body::{DerivedTys, derive_into_body};
 use super::pruned_body::{PrunedBodyMemo, PrunedLoweredBody};
@@ -666,7 +666,20 @@ fn prepare_runtime_demand_type_inputs(
     let mut builder = RuntimeDemandTypeBuilder::new(any);
     let mut tys = analysis.value_types.values().copied().collect::<HashSet<_>>();
     tys.insert(any);
-    tys.extend(executable.activation.inputs(world.types()).iter().copied());
+    for slot in 0..executable.activation.input_len(world.types()) {
+        match executable.activation.slot(world.types(), slot) {
+            KeySlot::Type(ty) => {
+                tys.insert(ty);
+            }
+            KeySlot::Supplied => {
+                tys.extend(
+                    world
+                        .activation_inputs_joined(&executable.activation)
+                        .and_then(|joined| joined.get(slot)),
+                );
+            }
+        }
+    }
     for (callsite, demands) in callsite_dispatch_demand {
         let args = body.call_args(*callsite).unwrap_or_default();
         let read_args = args

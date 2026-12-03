@@ -19,11 +19,14 @@ An **activation** is `ActivationKey { root, function, arrow: Ty, seat }`: one
 function specialized for one root at one canonical input shape, and, when it
 runs inside a call cycle it did not enter itself, its seat in that cycle
 (`seat: Option<CycleSeat>`, whose `entry: (FunctionId, Ty)` is the activation
-that entered the cycle). The canonical
+that entered the cycle and whose `supplied` are the input slots the cycle
+supplies, where the key holds no type). The canonical
 inputs are the parameter side of an interned arrow type (`arrow_params`); the
 result side is the addressed result var `r0` — "return not yet known", an
-unknown to resolve, never a `none()` fallback. Read the inputs with
-`key.inputs(types)` / `key.input_len(types)`
+unknown to resolve, never a `none()` fallback. Read a slot with
+`key.slot(types, i)` (a `KeySlot`: a `Type` or `Supplied`), the whole row with
+`key.type_inputs(types)` (`None` when a slot is supplied), and the arity with
+`key.input_len(types)`
 and build a key from raw inputs with `ActivationKey::from_inputs`. Demand and
 evidence are separate facts:
 
