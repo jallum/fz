@@ -5,6 +5,10 @@
 //! the difference is a choice of visitor: emptiness stops at the first piece,
 //! a field projection joins one coordinate of every piece. A nonempty list is
 //! the pair (head, tail), so its tail is the same projection at arity two.
+//!
+//! A coordinate is anything that can be empty, disjoint from another, met,
+//! subtracted and joined: a descriptor for tuples and lists, a map key's
+//! entry (see `map_line`) for maps.
 
 use std::ops::{ControlFlow, Range};
 
@@ -13,15 +17,69 @@ use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::{ConsSig, ListSig, TupleSig};
 
+/// One axis of a rectangle: a set of values with the operations the walk needs.
+pub(super) trait Coordinate: Sized {
+    /// The join's unit: no value at all.
+    fn nothing() -> Self;
+    fn is_empty(&self, cx: TyCtx<'_>) -> bool;
+    fn is_disjoint(&self, cx: TyCtx<'_>, other: &Self) -> bool;
+    fn meet(&self, other: &Self) -> Self;
+    fn minus(&self, other: &Self) -> Self;
+    fn join(&self, cx: TyCtx<'_>, other: &Self) -> Self;
+
+    /// Which counter a step of an emptiness walk over this coordinate is on.
+    fn count_emptiness_step(cx: TyCtx<'_>);
+    /// Which counter a step of a projection walk over this coordinate is on.
+    fn count_projection_step(cx: TyCtx<'_>);
+}
+
+impl Coordinate for Descr {
+    fn nothing() -> Self {
+        Descr::none()
+    }
+
+    fn is_empty(&self, cx: TyCtx<'_>) -> bool {
+        Descr::is_empty(self, cx)
+    }
+
+    fn is_disjoint(&self, cx: TyCtx<'_>, other: &Self) -> bool {
+        Descr::is_disjoint(self, cx, other)
+    }
+
+    fn meet(&self, other: &Self) -> Self {
+        self.intersect(other)
+    }
+
+    fn minus(&self, other: &Self) -> Self {
+        self.diff(other)
+    }
+
+    fn join(&self, cx: TyCtx<'_>, other: &Self) -> Self {
+        self.union(cx, other)
+    }
+
+    fn count_emptiness_step(cx: TyCtx<'_>) {
+        #[cfg(any(test, feature = "test-support"))]
+        cx.count_tuple_emptiness_step();
+        let _ = cx;
+    }
+
+    fn count_projection_step(cx: TyCtx<'_>) {
+        #[cfg(any(test, feature = "test-support"))]
+        cx.count_tuple_projection_step();
+        let _ = cx;
+    }
+}
+
 /// What a walk does with the pieces it finds.
-pub(super) trait Pieces {
+pub(super) trait Pieces<C: Coordinate> {
     /// Counted once per call of the walk, recursive calls included.
     fn count_step(cx: TyCtx<'_>);
 
     /// One piece of the difference: a rectangle whose every coordinate is
     /// inhabited. `product` is the rectangle the walk started from, which no
     /// piece exceeds on any coordinate. `Break` ends the walk.
-    fn piece(&mut self, product: &[&Descr], piece: &[&Descr]) -> ControlFlow<()>;
+    fn piece(&mut self, product: &[&C], piece: &[&C]) -> ControlFlow<()>;
 }
 
 /// Visit the pieces of `∏t \ ⋃∏n`, which are disjoint and together are exactly
@@ -34,20 +92,20 @@ pub(super) trait Pieces {
 /// any coordinate, the untouched coordinates are the product's own, and a cut
 /// that leaves nothing is skipped where it is made. So no coordinate is tested
 /// for emptiness twice, and a branch whose cut is empty costs no step.
-pub(super) fn inhabited_pieces<'d, V: Pieces>(
+pub(super) fn inhabited_pieces<'d, C: Coordinate + 'd, V: Pieces<C>>(
     cx: TyCtx<'_>,
-    t: &[&Descr],
-    n: &[impl AsRef<[&'d Descr]>],
+    t: &[&C],
+    n: &[impl AsRef<[&'d C]>],
     visitor: &mut V,
 ) -> ControlFlow<()> {
     split(cx, t, t, n, visitor)
 }
 
-fn split<'d, V: Pieces>(
+fn split<'d, C: Coordinate + 'd, V: Pieces<C>>(
     cx: TyCtx<'_>,
-    product: &[&Descr],
-    t: &[&Descr],
-    n: &[impl AsRef<[&'d Descr]>],
+    product: &[&C],
+    t: &[&C],
+    n: &[impl AsRef<[&'d C]>],
     visitor: &mut V,
 ) -> ControlFlow<()> {
     V::count_step(cx);
@@ -63,15 +121,15 @@ fn split<'d, V: Pieces>(
     // Coordinates before `i` are met with the negation, `i` is cut by it, and
     // the rest are the product's own. Each coordinate's meet is the same for
     // every later `i`, so it is computed once and kept.
-    let mut met: Vec<Descr> = Vec::with_capacity(t.len());
+    let mut met: Vec<C> = Vec::with_capacity(t.len());
     for i in 0..t.len() {
-        let cut = t[i].diff(head[i]);
+        let cut = t[i].minus(head[i]);
         if !cut.is_empty(cx) {
-            let piece: Vec<&Descr> = met.iter().chain([&cut]).chain(t[i + 1..].iter().copied()).collect();
+            let piece: Vec<&C> = met.iter().chain([&cut]).chain(t[i + 1..].iter().copied()).collect();
             split(cx, product, &piece, rest, visitor)?;
         }
         if i + 1 < t.len() {
-            met.push(t[i].intersect(head[i]));
+            met.push(t[i].meet(head[i]));
         }
     }
     ControlFlow::Continue(())
@@ -81,7 +139,7 @@ fn split<'d, V: Pieces>(
 /// signatures minus its negative signatures of that arity. A clause with no
 /// positive is every tuple of `arity` minus its negatives. A clause whose
 /// positives disagree on arity, or whose coordinates are empty, has no pieces.
-pub(super) fn clause_pieces<V: Pieces>(
+pub(super) fn clause_pieces<V: Pieces<Descr>>(
     cx: TyCtx<'_>,
     clause: &Conj<TupleSig>,
     arity: usize,
@@ -134,44 +192,42 @@ pub(super) fn clause_pieces<V: Pieces>(
 /// A coordinate can never exceed the product's own, so once the join reaches
 /// it the coordinate is saturated; the walk ends when every chosen coordinate
 /// is.
-pub(super) struct Projection<'a> {
+pub(super) struct Projection<'a, C> {
     cx: TyCtx<'a>,
     wanted: Vec<usize>,
-    joined: Vec<Descr>,
+    joined: Vec<C>,
     saturated: Vec<bool>,
 }
 
-impl<'a> Projection<'a> {
+impl<'a, C: Coordinate> Projection<'a, C> {
     pub(super) fn new(cx: TyCtx<'a>, wanted: Vec<usize>) -> Self {
         let n = wanted.len();
         Self {
             cx,
             wanted,
-            joined: vec![Descr::none(); n],
+            joined: (0..n).map(|_| C::nothing()).collect(),
             saturated: vec![false; n],
         }
     }
 
     /// The join of each chosen coordinate over the pieces seen.
-    pub(super) fn into_joined(self) -> Vec<Descr> {
+    pub(super) fn into_joined(self) -> Vec<C> {
         self.joined
     }
 }
 
-impl Pieces for Projection<'_> {
+impl<C: Coordinate> Pieces<C> for Projection<'_, C> {
     fn count_step(cx: TyCtx<'_>) {
-        #[cfg(any(test, feature = "test-support"))]
-        cx.count_tuple_projection_step();
-        let _ = cx;
+        C::count_projection_step(cx);
     }
 
-    fn piece(&mut self, product: &[&Descr], piece: &[&Descr]) -> ControlFlow<()> {
+    fn piece(&mut self, product: &[&C], piece: &[&C]) -> ControlFlow<()> {
         for (slot, &i) in self.wanted.iter().enumerate() {
             if self.saturated[slot] {
                 continue;
             }
-            self.joined[slot] = self.joined[slot].union(self.cx, piece[i]);
-            self.saturated[slot] = product[i].diff(&self.joined[slot]).is_empty(self.cx);
+            self.joined[slot] = self.joined[slot].join(self.cx, piece[i]);
+            self.saturated[slot] = product[i].minus(&self.joined[slot]).is_empty(self.cx);
         }
         if self.saturated.iter().all(|s| *s) {
             ControlFlow::Break(())
@@ -183,12 +239,12 @@ impl Pieces for Projection<'_> {
 
 /// The join of coordinates `wanted` over the pieces of `∏t \ ⋃∏n`. Each is
 /// none when the difference is empty.
-pub(super) fn project_product<'d>(
+pub(super) fn project_product<'d, C: Coordinate + 'd>(
     cx: TyCtx<'_>,
-    t: &[&Descr],
-    n: &[impl AsRef<[&'d Descr]>],
+    t: &[&C],
+    n: &[impl AsRef<[&'d C]>],
     wanted: Vec<usize>,
-) -> Vec<Descr> {
+) -> Vec<C> {
     let mut projection = Projection::new(cx, wanted);
     if !t.iter().any(|d| d.is_empty(cx)) {
         let _ = inhabited_pieces(cx, t, n, &mut projection);

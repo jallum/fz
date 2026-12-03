@@ -140,6 +140,7 @@ use super::conj::Conj;
 use super::descr::Descr;
 use super::dnf::is_dnf_top;
 use super::emptiness::{self, ListDenotation, NonEmptyLists};
+use super::map_line;
 use super::sigs::{ConsSig, ListSig, MapDomain, MapSig, ResourceSig, TupleSig};
 use super::{Coord, Ty};
 
@@ -651,7 +652,7 @@ pub(super) fn drop_empty_clauses(cx: TyCtx<'_>, d: &mut Descr, is_empty_ty: &dyn
     retain_inhabited(cx, &mut d.lists, emptiness::list_clause_empty);
     retain_inhabited(cx, &mut d.resources, emptiness::resource_clause_empty);
     retain_inhabited(cx, &mut d.funcs, emptiness::func_clause_empty);
-    retain_inhabited(cx, &mut d.maps, emptiness::map_clause_empty);
+    retain_inhabited(cx, &mut d.maps, map_line::map_clause_empty);
 }
 
 fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>, is_empty_ty: &dyn Fn(&Ty) -> bool) -> bool {

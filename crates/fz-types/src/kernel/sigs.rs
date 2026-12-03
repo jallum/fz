@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 
 use super::conj::Conj;
-use super::{CallableValueKind, MapKey, Sigma, Ty, Types};
+use super::{CallableValueKind, MapKey, Sigma, Ty, TyCtx, Types};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
@@ -339,6 +339,15 @@ impl MapSig {
             .unwrap_or_else(|| MapField::optional(self.domains[MapDomain::of_key(key)]))
     }
 
+    /// Whether this signature says anything about `key`: it holds anything
+    /// but every value there, with the key allowed to be absent. "Every
+    /// value" is asked of what the type denotes, since it has more than one
+    /// written form.
+    pub(crate) fn limits_key(&self, cx: TyCtx<'_>, key: &MapKey) -> bool {
+        let field = self.field_at(key);
+        !(field.optional && cx.descr(&field.ty).is_full(cx))
+    }
+
     /// Every child type: the fields' values in key order, then the domains'.
     pub(crate) fn child_tys(&self) -> impl Iterator<Item = Ty> + '_ {
         self.fields.values().map(|field| field.ty).chain(self.domains.tys())
@@ -349,11 +358,6 @@ impl MapSig {
             .values_mut()
             .map(|field| &mut field.ty)
             .chain(self.domains.tys_mut())
-    }
-
-    /// Whether the map names `key` as a field it requires.
-    pub(crate) fn requires(&self, key: &MapKey) -> bool {
-        self.fields.get(key).is_some_and(|field| !field.optional)
     }
 }
 

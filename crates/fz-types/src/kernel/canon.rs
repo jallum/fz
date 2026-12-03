@@ -40,6 +40,7 @@ use super::descr::Descr;
 use super::emptiness::{self, NonEmptyLists};
 use super::format::binder_name;
 use super::format::brand_refinement;
+use super::map_line;
 use super::sigs::{ArrowSig, ClosureLit, ListSig, MapSig, ResourceSig, TupleSig};
 use super::{CallableValueKind, MapKey, Ty, TyCtx, TypeVarId, Types};
 
@@ -577,7 +578,7 @@ fn descr_fingerprint(cx: TyCtx<'_>, d: &Descr, mut render_var: impl FnMut(TypeVa
         (inhabited(cx, &d.lists, emptiness::list_clause_empty), "L"),
         (inhabited(cx, &d.resources, emptiness::resource_clause_empty), "R"),
         (inhabited(cx, &d.funcs, emptiness::func_clause_empty), "F"),
-        (inhabited(cx, &d.maps, emptiness::map_clause_empty), "M"),
+        (inhabited(cx, &d.maps, map_line::map_clause_empty), "M"),
     ]
     .iter()
     .filter(|(present, _)| *present)

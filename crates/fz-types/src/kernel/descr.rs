@@ -3,9 +3,8 @@
 use super::bits::BasicBits;
 use super::conj::Conj;
 use super::dnf::{dnf_diff, dnf_intersect, dnf_union, is_dnf_top};
-use super::emptiness::{
-    func_clause_empty, list_clause_empty, map_clause_empty, resource_clause_empty, tuple_clause_empty,
-};
+use super::emptiness::{func_clause_empty, list_clause_empty, resource_clause_empty, tuple_clause_empty};
+use super::map_line::map_clause_empty;
 use super::recursive::Question;
 use super::sigs::{ArrowSig, ClosureLit, ListSig, MapField, MapSig, ResourceSig, TupleSig};
 use super::{BuiltinOpaque, MapKey, Ty, TyCtx, TypeVarId};
@@ -358,9 +357,9 @@ impl Descr {
     /// `key`, by naming it or through its kind's domain, goes; one that
     /// leaves `key` unconstrained still holds of the map that results.
     /// `any` is the caller's interned `any`.
-    pub(super) fn refine_map_field(&self, key: &MapKey, vt: Ty, any: Ty) -> Option<Descr> {
+    pub(super) fn refine_map_field(&self, cx: TyCtx<'_>, key: &MapKey, vt: Ty, any: Ty) -> Option<Descr> {
         let refined = MapField::required(vt);
-        let limits_key = |sig: &MapSig| sig.field_at(key) != MapField::optional(any);
+        let limits_key = |sig: &MapSig| sig.limits_key(cx, key);
         let changed = self.maps.iter().any(|clause| {
             clause.pos.is_empty()
                 || clause.pos.iter().any(|sig| sig.fields.get(key) != Some(&refined))
