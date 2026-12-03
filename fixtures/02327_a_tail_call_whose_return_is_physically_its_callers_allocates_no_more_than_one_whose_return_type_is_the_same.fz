@@ -1,0 +1,54 @@
+#---
+# purpose: a tail call whose callee returns a narrower type than its caller, in the same lanes, allocates exactly what the same call allocates when the two types are equal, because no continuation frame waits to re-lay the value
+# kind: run
+# count: memory
+#---
+#
+# `Narrow.f` returns `{:error, {:b, 1, 2}}` itself and otherwise whatever
+# `Narrow.g` returns, which is never a `{:b, 1, 2}`: g's return type is a strict
+# subset of f's, and the two travel in the same lanes (an atom lane and a boxed
+# lane). `Same.f` and `Same.g` return the same type. Each case counts what one
+# call of `f` allocates, with a measurement of the counter's own cost taken
+# out, and the program raises unless the two counts are equal for the two
+# arguments tried. The counts differ between `interp` and the native paths, so
+# the fixture states the relation and not the figures.
+defmodule Narrow do
+  def f(0, _), do: {:error, {:b, 1, 2}}
+  def f(n, s), do: g(n, s)
+
+  def g(1, _), do: {:error, {:a, 1}}
+  def g(2, _), do: {:ok, "two"}
+  def g(n, s), do: {:ok, s <> to_string(n)}
+end
+
+defmodule Same do
+  def f(0, _), do: {:error, {:b, 1, 2}}
+  def f(n, s), do: g(n, s)
+
+  def g(1, _), do: {:error, {:a, 1}}
+  def g(2, _), do: {:error, {:b, 1, 2}}
+  def g(n, s), do: {:ok, s <> to_string(n)}
+end
+
+defmodule P do
+  def cost(call) do
+    a = System.alloc_stats()
+    a2 = System.alloc_stats()
+    r = call.()
+    b = System.alloc_stats()
+    {r, (b[:allocs] - a2[:allocs]) - (a2[:allocs] - a[:allocs])}
+  end
+
+  def check(n, narrow_result, same_result) do
+    {narrow, narrow_cost} = cost(fn -> Narrow.f(n, "x") end)
+    {same, same_cost} = cost(fn -> Same.f(n, "x") end)
+    narrow == narrow_result || raise("Narrow.f(#{n}) returned #{inspect(narrow)}")
+    same == same_result || raise("Same.f(#{n}) returned #{inspect(same)}")
+    narrow_cost == same_cost ||
+      raise("Narrow.f(#{n}) allocated #{narrow_cost}, Same.f(#{n}) allocated #{same_cost}")
+  end
+end
+
+P.check(3, {:ok, "x3"}, {:ok, "x3"})
+P.check(1, {:error, {:a, 1}}, {:error, {:a, 1}})
+IO.puts("equal")

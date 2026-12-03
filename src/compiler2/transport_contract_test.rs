@@ -4676,6 +4676,88 @@ fn compiler2_one_recursion_component_publishes_one_return_contract() {
     );
 }
 
+/// The return flow of every call `caller` makes in return position to a
+/// function named `callee`, after the program is built from `source`.
+fn tail_position_flows(source: &str, caller: &str, callee: &str) -> Vec<super::artifact::BackendReturnFlow> {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(Some("tail_position_flows.fz".to_string()), source.to_string());
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let (program, driver) =
+        super::product_drive::drive_root_backend_product::<_, PanicProductDriveError>(&mut world, &tel, root)
+            .expect("panic-based ProductDriveError never returns Err");
+    driver.finish_session();
+    let mut flows = Vec::new();
+    for executable in program.executables() {
+        if !world.function_ref(executable.key.activation.function).is_named(caller) {
+            continue;
+        }
+        let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
+            continue;
+        };
+        for entry in entries {
+            let super::artifact::BackendTail::DirectCall { target, dest, .. } = &entry.tail else {
+                continue;
+            };
+            if !matches!(dest, super::body::ControlDestination::Return) {
+                continue;
+            }
+            for (key, flow) in return_flow_arms(target) {
+                if world.function_ref(key.activation.function).is_named(callee) {
+                    flows.push(flow.clone());
+                }
+            }
+        }
+    }
+    flows
+}
+
+/// A callee whose return type is a strict subset of its caller's, and whose
+/// lanes have the caller's reprs in the caller's shape, returns into the
+/// caller's return as it is: the call is a tail call, whose value no frame
+/// waits to re-lay.
+#[test]
+fn compiler2_a_tail_call_whose_return_is_physically_the_callers_stays_a_tail_call() {
+    let source = r#"
+def f(0, _), do: {:error, {:b, 1, 2}}
+def f(n, s), do: g(n, s)
+def g(1, _), do: {:error, {:a, 1}}
+def g(2, _), do: {:ok, "two"}
+def g(n, s), do: {:ok, s <> to_string(n)}
+def main(), do: f(3, "x")
+"#;
+    let flows = tail_position_flows(source, "f", "g");
+    assert!(!flows.is_empty(), "f calls g in return position");
+    assert!(
+        flows
+            .iter()
+            .all(|flow| *flow == super::artifact::BackendReturnFlow::Tail),
+        "g's return differs from f's only in a lane's type, so no continuation re-lays it: {flows:?}"
+    );
+}
+
+/// A callee whose return has a different physical layout from its caller's
+/// (here a raw integer against the caller's two-word union) still returns
+/// through a continuation that converts it.
+#[test]
+fn compiler2_a_tail_call_whose_return_has_another_physical_layout_still_continues() {
+    let source = r#"
+def f(0, s), do: s
+def f(n, s), do: g(n, s)
+def g(1, _), do: 1
+def g(n, _), do: n + 1
+def main(), do: f(3, "x")
+"#;
+    let flows = tail_position_flows(source, "f", "g");
+    assert!(!flows.is_empty(), "f calls g in return position");
+    assert!(
+        flows
+            .iter()
+            .all(|flow| matches!(flow, super::artifact::BackendReturnFlow::Continue { .. })),
+        "an int return is not the caller's int-or-binary return, lane for lane: {flows:?}"
+    );
+}
+
 /// Which executables each executable can reach through packaged call edges --
 /// the artifact's own call graph, read back off the program it published.
 fn direct_call_reachability(program: &super::artifact::BackendProgram, types: &super::Types) -> Vec<BTreeSet<usize>> {
