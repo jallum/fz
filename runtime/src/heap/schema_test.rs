@@ -1,5 +1,5 @@
-use super::schema::{FieldDescriptor, FieldKind, Schema, SchemaIdentity, SchemaRegistry};
-use crate::any_value::{struct_map_keys_of_header, struct_size_for_payload, struct_words_of_header};
+use super::schema::{Schema, SchemaIdentity, SchemaRegistry};
+use crate::any_value::{struct_map_keys_of_header, struct_words_of_header};
 use crate::module_name::ModuleName;
 
 #[test]
@@ -36,26 +36,6 @@ fn named(name: &str, fields: usize) -> Schema {
     )
 }
 
-/// A schema with a field of each raw kind, so its allocation is not eight bytes
-/// a field.
-fn internal_with_raw_fields() -> Schema {
-    let field = |offset, kind| FieldDescriptor {
-        offset,
-        kind,
-        name: None,
-    };
-    Schema {
-        identity: SchemaIdentity::Internal("raw".into()),
-        size: 40,
-        fields: vec![
-            field(0, FieldKind::AnyValue),
-            field(8, FieldKind::RawF64),
-            field(16, FieldKind::RawI64),
-            field(24, FieldKind::RawBytes(16)),
-        ],
-    }
-}
-
 /// A registry's header for each schema says what the schema says: the key count
 /// a map read of a struct answers (a tuple's arity in the same field) and the words it is allocated, or "ask the schema"
 /// where the value does not fit its field or the struct is not a map.
@@ -66,7 +46,6 @@ fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() 
         registry.tuple(arity);
     }
     registry.range();
-    registry.register(internal_with_raw_fields());
     for fields in [0, 1, 2, 5, 9, 100, 4100, 7000, 7300, 8189, 8190, 8191, 10000] {
         registry.register(named(&format!("S{fields}"), fields));
     }
@@ -74,7 +53,7 @@ fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() 
         let schema = registry.get(id);
         let header = registry.struct_header(id);
         let name = schema.identity.display_name();
-        let words = struct_size_for_payload(schema.allocation_payload_size()) / 8;
+        let words = schema.layout().size() / 8;
         assert_eq!(
             struct_words_of_header(header),
             (words < 8191).then_some(words),
@@ -83,7 +62,6 @@ fn every_registered_schemas_header_fields_equal_the_schemas_answers_or_ask_it() 
         let entries = match schema.identity {
             SchemaIdentity::Named(_) => registry.map_keys(id).map(<[_]>::len),
             SchemaIdentity::Tuple(arity) => Some(arity),
-            SchemaIdentity::Internal(_) => Some(schema.fields.len()),
         };
         assert_eq!(
             struct_map_keys_of_header(header),

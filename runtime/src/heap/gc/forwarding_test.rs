@@ -183,8 +183,8 @@ fn a_struct_whose_schema_id_ends_in_8_and_first_field_is_8_survives_a_collection
     for &id in ids.iter().filter(|id| **id & LOW_NIBBLE as u32 == 8) {
         let obj = heap.alloc_struct(id);
         unsafe {
-            heap.write_field_slot(obj, 0, AnyValue::int(8));
-            heap.write_field_slot(obj, 8, AnyValue::int(8));
+            heap.write_field(obj, 0, AnyValue::int(8));
+            heap.write_field(obj, 1, AnyValue::int(8));
         }
         roots.push(AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).unwrap());
     }
@@ -197,8 +197,8 @@ fn a_struct_whose_schema_id_ends_in_8_and_first_field_is_8_survives_a_collection
     for (root, schema_id) in roots.iter().zip(schema_ids) {
         let moved = struct_addr_from_tagged(root.heap_object_word().unwrap()).unwrap();
         assert_eq!(unsafe { struct_schema_id(moved) }, schema_id);
-        assert_eq!(heap.read_field_slot(moved, 0), AnyValue::int(8));
-        assert_eq!(heap.read_field_slot(moved, 8), AnyValue::int(8));
+        assert_eq!(heap.read_field(moved, 0), AnyValue::int(8));
+        assert_eq!(heap.read_field(moved, 1), AnyValue::int(8));
     }
 }
 

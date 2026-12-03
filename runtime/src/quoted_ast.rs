@@ -76,11 +76,9 @@ fn tuple_fields(heap: &Heap, value: AnyValue) -> Option<Vec<AnyValue>> {
     if !matches!(schema.identity, SchemaIdentity::Tuple(_)) {
         return None;
     }
-    schema
-        .fields
-        .iter()
-        .map(|field| {
-            heap.read_struct_field_stored(object, field.offset)
+    (0..schema.field_count())
+        .map(|index| {
+            heap.read_field_stored(object, index)
                 .ok()
                 .map(|stored| stored.value("tuple_fields field"))
         })

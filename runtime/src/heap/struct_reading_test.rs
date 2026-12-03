@@ -1,5 +1,4 @@
 use super::*;
-use crate::any_value::STRUCT_PAYLOAD_OFFSET;
 use crate::heap::{Heap, SIZE_TABLE};
 use crate::module_name::ModuleName;
 use std::cell::RefCell;
@@ -45,7 +44,7 @@ fn every_registered_schema_reads_as_its_schema_and_its_slot_layout() {
             continue;
         };
         let reading = node.struct_readings().of(id);
-        let layout = SlotLayout::of(schema.fields.len());
+        let layout = schema.layout();
         assert_eq!(reading.len(), keys.len(), "one record per key");
         for (index, key) in keys.iter().enumerate() {
             match (key, reading.slot(index)) {
@@ -61,22 +60,19 @@ fn every_registered_schema_reads_as_its_schema_and_its_slot_layout() {
                 }
                 (StructKey::Field(field), KeySlot::Field(slot)) => {
                     assert_eq!(slot.field, *field);
-                    let name = schema.fields[*field].name.as_deref().expect("a field name");
-                    assert_eq!(reading.key_atom(index), AnyValue::atom(node.intern_atom(name)));
                     assert_eq!(
-                        slot.offset as usize,
-                        SlotLayout::slot_offset(*field) - STRUCT_PAYLOAD_OFFSET,
+                        reading.key_atom(index),
+                        AnyValue::atom(node.intern_atom(schema.field_name(*field)))
+                    );
+                    assert_eq!(
+                        slot.slot_offset as usize,
+                        SlotLayout::slot_offset(*field),
                         "the slot is where the layout puts it"
                     );
                     assert_eq!(
                         slot.kind_offset as usize,
-                        layout.kind_offset(*field) - STRUCT_PAYLOAD_OFFSET,
+                        layout.kind_offset(*field),
                         "the kind byte is where the layout puts it"
-                    );
-                    assert_eq!(
-                        slot.kind_offset,
-                        schema.value_field_kind_offset(slot.offset),
-                        "the kind byte is where the schema walk finds it"
                     );
                 }
                 (key, slot) => panic!("key {key:?} answered by {slot:?}"),
@@ -104,7 +100,7 @@ fn a_lookup_answers_values_for_a_key_the_struct_has() {
     let KeySlot::Field(slot) = hit.slot else {
         panic!("f1 is a field")
     };
-    assert_eq!((slot.field, slot.offset), (1, 8));
+    assert_eq!((slot.field, slot.slot_offset as usize), (1, SlotLayout::slot_offset(1)));
 
     let module_hit = readings
         .locate(id, AnyValue::atom(node.intern_atom("__struct__")))

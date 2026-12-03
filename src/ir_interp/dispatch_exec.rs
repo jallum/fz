@@ -618,8 +618,9 @@ impl<'a> Dispatch<'a> {
                             if parent_slot.kind() != ValueKind::STRUCT {
                                 return Err(DispatchStop::NoMatch);
                             }
-                            let field =
-                                required(interp_struct_field(proc, parent, index * 8, "dispatch tuple field").ok())?;
+                            let field = required(
+                                interp_struct_field(proc, parent, *index as usize, "dispatch tuple field").ok(),
+                            )?;
                             BackendBoundValue::Runtime(field)
                         }
                     }
@@ -1297,15 +1298,10 @@ impl TypeTest<'_> {
         let (types, transport, program) = (self.types, self.transport, self.program);
         let callables = |code: u64| backend_callable_identity(types, transport, program, code);
         let fields = |value: RuntimeAnyValue, index: usize| {
-            interp_struct_field_stored(
-                proc,
-                value.ref_word().raw_word(),
-                (index as u32) * 8,
-                "tuple shape field",
-            )
-            .and_then(|field| interp_value_from_stored(field, "tuple shape field"))
-            .ok()
-            .and_then(|value| value.value(proc).ok())
+            interp_struct_field_stored(proc, value.ref_word().raw_word(), index, "tuple shape field")
+                .and_then(|field| interp_value_from_stored(field, "tuple shape field"))
+                .ok()
+                .and_then(|value| value.value(proc).ok())
         };
         let captures = |value: RuntimeAnyValue, index: usize| {
             let addr = value.heap_addr()?;
@@ -1417,7 +1413,7 @@ pub(super) fn project_from_root(
                 if slot.kind() != ValueKind::STRUCT {
                     return Err("receive path: tuple field of a value that is not a tuple".to_string());
                 }
-                interp_struct_field(proc, value, index * 8, "receive tuple field")?
+                interp_struct_field(proc, value, *index as usize, "receive tuple field")?
             }
             ProjectionKind::StructField(field) => interp_named_field(proc, module, value, field)?,
             ProjectionKind::ListHead => interp_list_head(proc, value)?,

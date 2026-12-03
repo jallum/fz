@@ -1156,7 +1156,7 @@ impl OpenField {
     fn value(&self, heap: &mut Heap, container: AnyValueRef) -> AnyValueRef {
         match self.layout {
             Layout::ListTail => list_tail_stored(container).unwrap().heap_ref(),
-            Layout::StructField(_) => heap.read_struct_field_stored(container, 8).unwrap().heap_ref(),
+            Layout::StructField(_) => heap.read_field_stored(container, 1).unwrap().heap_ref(),
             Layout::MapValue(_) => match heap.read_map_value(container, AnyValue::int(1)) {
                 Some(AnyValue::HeapRef(held)) => held,
                 other => panic!("the map holds a heap value under 1, found {other:?}"),
@@ -1465,13 +1465,13 @@ fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
     let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut heap = Heap::new(SIZE_TABLE[0], registry);
     let flat_tuple = heap.alloc_struct(pair);
-    unsafe { heap.write_field_slot(flat_tuple, 0, AnyValue::int(1)) };
-    unsafe { heap.write_field_slot(flat_tuple, 8, AnyValue::int(2)) };
+    unsafe { heap.write_field(flat_tuple, 0, AnyValue::int(1)) };
+    unsafe { heap.write_field(flat_tuple, 1, AnyValue::int(2)) };
     let flat_map = heap.alloc_map_slots(&[(AnyValue::int(1), AnyValue::int(10))]);
     let list = cons(&mut heap, 7, EMPTY_LIST);
     let holder = heap.alloc_struct(pair);
-    unsafe { heap.write_field_slot(holder, 0, AnyValue::int(3)) };
-    unsafe { heap.write_field_slot(holder, 8, AnyValue::from_ref(root_of(list)).expect("list value")) };
+    unsafe { heap.write_field(holder, 0, AnyValue::int(3)) };
+    unsafe { heap.write_field(holder, 1, AnyValue::from_ref(root_of(list)).expect("list value")) };
     let mut roots = [
         AnyValueRef::from_heap_object(ValueKind::STRUCT, flat_tuple).expect("flat tuple"),
         root_of(flat_map),
@@ -1490,13 +1490,10 @@ fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
         "only the tuple holding a list, and the list's cell, are scanned"
     );
     let flat_tuple = roots[0].addr();
-    assert_eq!(heap.read_field_slot(flat_tuple, 0), AnyValue::int(1));
-    assert_eq!(heap.read_field_slot(flat_tuple, 8), AnyValue::int(2));
+    assert_eq!(heap.read_field(flat_tuple, 0), AnyValue::int(1));
+    assert_eq!(heap.read_field(flat_tuple, 1), AnyValue::int(2));
     assert_eq!(heap.read_map_value(roots[1], AnyValue::int(1)), Some(AnyValue::int(10)));
-    let held = heap
-        .read_struct_field_stored(roots[2], 8)
-        .expect("held list")
-        .heap_ref();
+    let held = heap.read_field_stored(roots[2], 1).expect("held list").heap_ref();
     assert_eq!(heads(held), vec![7], "the holder names the cell's copy");
 }
 

@@ -92,7 +92,7 @@ fn alloc_struct_zeros_payload_and_sets_prefix() {
     unsafe {
         assert_eq!(struct_schema_id(p), schema_id);
         assert_eq!(ptr::read(p as *const u64) & LOW_NIBBLE, 0);
-        assert_eq!(struct_size_for_payload(24), 32);
+        assert_eq!(SlotLayout::of(3).size(), 48);
         let payload = p.add(8);
         for i in 0..24 {
             assert_eq!(*payload.add(i), 0);
@@ -402,15 +402,6 @@ fn object_size_dispatches_from_pointer_tag_and_object_local_metadata() {
     assert_eq!(
         object_size(heap_object_word(addr, ValueKind::MAP)),
         map_size_for_count(3)
-    );
-
-    write_word0(struct_header_word(7, StructName::Named, 3, struct_size_for_payload(24)));
-    assert_eq!(
-        object_size_with_struct_payload(heap_object_word(addr, ValueKind::STRUCT), |schema| {
-            assert_eq!(schema, 7);
-            24
-        }),
-        struct_size_for_payload(24)
     );
 
     write_word0(closure_header_word(ClosureDenotationId::user(0), 2, 0, 0));
@@ -1846,7 +1837,7 @@ fn a_ref_word_carrying_a_destination_is_refused_wherever_a_value_is_read() {
 #[test]
 fn a_struct_header_holds_its_map_key_count_and_allocated_words_beside_the_other_bits() {
     for fields in [0usize, 1, 3, 100, 4000] {
-        let size = struct_size_for_payload(SlotLayout::of(fields).payload_size());
+        let size = SlotLayout::of(fields).size();
         let header = struct_header_word(9, StructName::Named, fields, size);
         assert_eq!(struct_map_keys_of_header(header), Some(fields + 1), "{fields} fields");
         assert_eq!(struct_words_of_header(header), Some(size / 8), "{fields} fields");

@@ -89,7 +89,7 @@ fn strict_orders_every_integer_before_every_float() {
 
 fn tuple(heap: &mut Heap, schema: u32, value: AnyValue) -> AnyValue {
     let p = heap.alloc_struct(schema);
-    unsafe { heap.write_field_slot(p, 0, value) };
+    unsafe { heap.write_field(p, 0, value) };
     AnyValue::heap_ptr(p, ValueKind::STRUCT)
 }
 
@@ -103,8 +103,8 @@ fn lookup_by_the_retained_dag_key_does_no_structural_walk() {
         for _ in 0..depth {
             let parent = heap.alloc_struct(schema);
             unsafe {
-                heap.write_field_slot(parent, 0, key);
-                heap.write_field_slot(parent, 8, key);
+                heap.write_field(parent, 0, key);
+                heap.write_field(parent, 1, key);
             }
             key = AnyValue::heap_ptr(parent, ValueKind::STRUCT);
         }
@@ -253,19 +253,6 @@ fn unfinished_map_has_no_language_order() {
         heap_value(unfinished),
         NumericMode::Strict,
     );
-}
-
-#[test]
-#[should_panic(expected = "internal storage schema is not a language value")]
-fn identical_internal_struct_has_no_language_order() {
-    let mut registry = SchemaRegistry::new();
-    let mut schema = Schema::tuple_of_arity(0);
-    schema.identity = crate::heap::SchemaIdentity::Internal("storage".into());
-    let schema = registry.register(schema);
-    let registry = Rc::new(RefCell::new(registry));
-    let mut heap = Heap::new(1024, Rc::clone(&registry));
-    let value = AnyValue::heap_ptr(heap.alloc_struct(schema), ValueKind::STRUCT);
-    TermComparator::new(&Node::empty(), &registry.borrow()).compare(value, value, NumericMode::Strict);
 }
 
 #[test]
@@ -545,8 +532,8 @@ impl Pool {
     fn pair(&mut self, schema: u32, first: AnyValue, second: AnyValue) -> AnyValue {
         let object = self.heap.alloc_struct(schema);
         unsafe {
-            self.heap.write_field_slot(object, 0, first);
-            self.heap.write_field_slot(object, 8, second);
+            self.heap.write_field(object, 0, first);
+            self.heap.write_field(object, 1, second);
         }
         AnyValue::heap_ptr(object, ValueKind::STRUCT)
     }

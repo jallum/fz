@@ -210,7 +210,7 @@ impl<'a> TermHasher<'a> {
     fn hash_tuple(&self, object: *const u8, walk: &Walk) -> u64 {
         let schema = self.schemas.get(unsafe { struct_schema_id(object) });
         let &SchemaIdentity::Tuple(arity) = &schema.identity else {
-            panic!("internal storage schema is not a language value");
+            panic!("a struct hashed as a tuple has a tuple schema");
         };
         (0..arity).fold(finalize(arity as u64 ^ SALT_TUPLE), |hash, index| {
             combine(hash, self.hash_in(field_value(schema, object, index), walk))

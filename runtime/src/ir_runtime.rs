@@ -2048,7 +2048,7 @@ pub extern "C" fn fz_tuple_elem(process: *mut Process, tuple_ref_word: u64, inde
     }
     (unsafe { &*process })
         .heap
-        .read_struct_field_stored(value, (index as u32) * 8)
+        .read_field_stored(value, index as usize)
         .expect("fz_tuple_elem field")
 }
 

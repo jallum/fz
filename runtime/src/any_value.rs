@@ -1207,14 +1207,12 @@ fn addr_of_kind(bits: u64, kind: ValueKind) -> Option<*mut u8> {
     (heap_kind_from_tagged(bits) == Some(kind)).then(|| heap_word_addr(bits))
 }
 
+/// The size of a heap object other than a struct, whose size its schema
+/// answers.
 pub fn object_size(heap_word: u64) -> usize {
-    object_size_with_struct_payload(heap_word, |_| panic!("Struct size requires the owning SchemaRegistry"))
-}
-
-pub fn object_size_with_struct_payload(heap_word: u64, struct_payload_size: impl FnMut(u32) -> usize) -> usize {
     let kind = heap_kind_from_tagged(heap_word).expect("object_size requires a heap object word");
     let addr = heap_word_addr(heap_word) as *const u8;
-    unsafe { object_size_of_kind(kind, addr, struct_payload_size) }
+    unsafe { object_size_of_kind(kind, addr, |_| panic!("Struct size requires the owning SchemaRegistry")) }
 }
 
 /// The size of the heap object of `kind` at `addr`. Fixed-size kinds answer
@@ -1228,13 +1226,13 @@ pub fn object_size_with_struct_payload(heap_word: u64, struct_payload_size: impl
 pub unsafe fn object_size_of_kind(
     kind: ValueKind,
     addr: *const u8,
-    mut struct_payload_size: impl FnMut(u32) -> usize,
+    mut struct_size: impl FnMut(u32) -> usize,
 ) -> usize {
     unsafe {
         match kind {
             ValueKind::LIST => size_of_list(addr),
             ValueKind::MAP => size_of_map(addr),
-            ValueKind::STRUCT => size_of_struct(addr, &mut struct_payload_size),
+            ValueKind::STRUCT => size_of_struct(addr, &mut struct_size),
             ValueKind::CLOSURE => size_of_closure(addr),
             ValueKind::BITSTRING => size_of_bitstring(addr),
             ValueKind::BINVIEW => size_of_binview(addr),
@@ -1253,9 +1251,8 @@ unsafe fn size_of_map(addr: *const u8) -> usize {
     unsafe { map_object_size(addr) }
 }
 
-unsafe fn size_of_struct(addr: *const u8, struct_payload_size: &mut impl FnMut(u32) -> usize) -> usize {
-    let schema_id = unsafe { struct_schema_id(addr) };
-    struct_size_for_payload(struct_payload_size(schema_id))
+unsafe fn size_of_struct(addr: *const u8, struct_size: &mut impl FnMut(u32) -> usize) -> usize {
+    struct_size(unsafe { struct_schema_id(addr) })
 }
 
 unsafe fn size_of_closure(addr: *const u8) -> usize {
@@ -1622,11 +1619,6 @@ pub fn map_addr_from_tagged(bits: u64) -> Option<*mut u8> {
 /// follow the one header word.
 pub const STRUCT_PAYLOAD_OFFSET: usize = 8;
 
-#[inline]
-pub const fn struct_size_for_payload(payload_size: usize) -> usize {
-    (STRUCT_PAYLOAD_OFFSET + payload_size + 15) & !15
-}
-
 /// Where a struct or tuple of `fields` values keeps them: after the header
 /// word, one 8-byte slot per field, then one kind byte per field, padded to a
 /// whole word. The runtime, the collector and compiled code all place a field
@@ -1652,7 +1644,7 @@ impl SlotLayout {
 
     /// The whole object, as the heap places it.
     pub const fn size(self) -> usize {
-        struct_size_for_payload(self.payload_size())
+        (STRUCT_PAYLOAD_OFFSET + self.payload_size() + 15) & !15
     }
 
     /// Where field `index` keeps its raw word, from the start of the object,
@@ -1695,11 +1687,8 @@ pub enum StructName {
 /// cannot place a schema id without deciding each.
 ///
 /// `fields` is the number of fields of the struct, and `size` the bytes the
-/// object is allocated, as `struct_size_for_payload` gives them. The count
-/// field holds a named struct's map keys and an anonymous struct's fields. A
-/// tuple and an `Internal` schema are both anonymous, so the header cannot tell
-/// them apart; an `Internal` schema must never be a runtime value that a tuple
-/// row can read.
+/// object is allocated, as `SlotLayout::size` gives them. The count
+/// field holds a named struct's map keys and a tuple's fields.
 #[inline]
 pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
     let (named, key_count) = match name {
@@ -1767,7 +1756,7 @@ pub const fn struct_map_keys_of_header(header: u64) -> Option<usize> {
 
 /// The allocated size in 8-byte words of the object whose first word is
 /// `header`: header included and rounded to a whole 16-byte slot, as
-/// `struct_size_for_payload` places it. `None` when the schema answers.
+/// `SlotLayout` places it. `None` when the schema answers.
 #[inline]
 pub const fn struct_words_of_header(header: u64) -> Option<usize> {
     struct_header_value(header, STRUCT_HEADER_SIZE_SHIFT)
@@ -1834,23 +1823,6 @@ pub unsafe fn share_struct(addr: *mut u8) -> bool {
 #[inline]
 pub unsafe fn struct_schema_id(addr: *const u8) -> u32 {
     unsafe { ptr::read(addr.add(4) as *const u32) }
-}
-
-/// # Safety
-///
-/// `addr` must point to the start of an initialized strict Struct object.
-#[inline]
-pub unsafe fn struct_field_raw_slot(addr: *const u8, field_offset: u32) -> *mut u64 {
-    unsafe { addr.add(STRUCT_PAYLOAD_OFFSET + field_offset as usize) as *mut u64 }
-}
-
-/// # Safety
-///
-/// `addr` must point to the start of an initialized strict Struct object and
-/// `kind_offset` must be the schema-derived offset of that field's kind byte.
-#[inline]
-pub unsafe fn struct_field_kind_slot(addr: *const u8, kind_offset: u32) -> *mut u8 {
-    unsafe { addr.add(STRUCT_PAYLOAD_OFFSET + kind_offset as usize) as *mut u8 }
 }
 
 #[inline]
@@ -2149,7 +2121,7 @@ pub mod debug {
         map_entries, struct_addr_from_tagged, struct_schema_id,
     };
     use crate::bits::{Bin, is_bitstring_like};
-    use crate::heap::{FieldKind, SchemaIdentity};
+    use crate::heap::SchemaIdentity;
     use crate::module_name::{alias_spelling, is_alias_namespace_atom};
     use crate::process::Process;
     use crate::term::{NumericMode, TermComparator};
@@ -2484,39 +2456,25 @@ pub mod debug {
 
         /// A heap Struct, by its schema's identity: a named struct as
         /// `%Name{field: value}` in schema order (a range as its literal), a tuple as
-        /// `{a, b}`. Non-value fields are elided.
+        /// `{a, b}`.
         fn struct_value(&mut self, bits: u64) -> String {
             let p = struct_addr_from_tagged(bits).expect("struct bits");
             let schema_id = unsafe { struct_schema_id(p) };
             let heap = &unsafe { &*self.proc }.heap;
-            let (identity, fields): (SchemaIdentity, Vec<(Option<String>, u32)>) = {
-                let reg = heap.schemas_registry();
-                let registry = reg.borrow();
-                let schema = registry.get(schema_id);
-                let fields = schema
-                    .fields
-                    .iter()
-                    .filter(|f| matches!(f.kind, FieldKind::AnyValue))
-                    .map(|f| (f.name.clone(), f.offset))
-                    .collect();
-                (schema.identity.clone(), fields)
-            };
-            match identity {
+            let registry = heap.schemas_registry();
+            let registry = registry.borrow();
+            let schema = registry.get(schema_id);
+            let fields = 0..schema.field_count();
+            match &schema.identity {
                 SchemaIdentity::Named(module) => {
                     let fields = fields
-                        .into_iter()
-                        .map(|(name, offset)| {
-                            let name = name.expect("a named struct's fields are named");
-                            (name, heap.read_field_slot(p, offset))
-                        })
+                        .map(|index| (schema.field_name(index).to_owned(), heap.read_field(p, index)))
                         .collect();
-                    self.named_struct(&module, fields)
+                    self.named_struct(module, fields)
                 }
-                SchemaIdentity::Tuple(_) | SchemaIdentity::Internal(_) => {
-                    self.container("{", "}", fields, |renderer, (_, offset)| {
-                        renderer.value(heap.read_field_slot(p, offset))
-                    })
-                }
+                SchemaIdentity::Tuple(_) => self.container("{", "}", fields, |renderer, index| {
+                    renderer.value(heap.read_field(p, index))
+                }),
             }
         }
 
@@ -2727,27 +2685,10 @@ pub mod debug {
         let p = struct_addr_from_tagged(value.heap_object_word()?)?;
         let heap = &unsafe { &*proc }.heap;
         let schema_id = unsafe { struct_schema_id(p) };
-        let offsets: Vec<u32> = {
-            let reg = heap.schemas_registry();
-            let registry = reg.borrow();
-            let schema = registry.get(schema_id);
-            if schema.identity != crate::heap::SchemaIdentity::Tuple(2) {
-                return None;
-            }
-            schema
-                .fields
-                .iter()
-                .filter(|f| matches!(f.kind, FieldKind::AnyValue))
-                .map(|f| f.offset)
-                .collect()
-        };
-        let [key_offset, value_offset] = offsets.as_slice() else {
+        if heap.schemas_registry().borrow().get(schema_id).identity != SchemaIdentity::Tuple(2) {
             return None;
-        };
-        Some((
-            heap.read_field_slot(p, *key_offset),
-            heap.read_field_slot(p, *value_offset),
-        ))
+        }
+        Some((heap.read_field(p, 0), heap.read_field(p, 1)))
     }
 
     /// The cells of a list in order, and the terminator cell when the last

@@ -893,17 +893,11 @@ fn exception(process: *mut Process, name: AnyValue, fields: &[(&str, AnyValue)])
         .and_then(|name| ModuleName::from_atom_name(name.as_str()))
         .unwrap_or_else(|| panic!("an exception is named by its module's atom, not {name:?}"));
     let registry = process.heap.schemas_registry();
+    let registry = registry.borrow();
     let schema_id = registry
-        .borrow()
         .named(&module)
         .unwrap_or_else(|| panic!("exception `{module}` is raised before its struct is registered"));
-    let declared: Vec<Option<String>> = registry
-        .borrow()
-        .get(schema_id)
-        .fields
-        .iter()
-        .map(|field| field.name.clone())
-        .collect();
+    let declared = registry.get(schema_id).field_names();
     assert_eq!(
         declared.len(),
         fields.len() + 1,
@@ -911,7 +905,6 @@ fn exception(process: *mut Process, name: AnyValue, fields: &[(&str, AnyValue)])
     );
     let object = process.heap.alloc_struct(schema_id);
     for (index, field) in declared.iter().enumerate() {
-        let field = field.as_deref().expect("a struct's field has a name");
         let value = if field == EXCEPTION_FIELD {
             marked
         } else {
@@ -920,7 +913,7 @@ fn exception(process: *mut Process, name: AnyValue, fields: &[(&str, AnyValue)])
                 .unwrap_or_else(|| panic!("exception `{module}` is raised with no `{field}`"))
                 .1
         };
-        unsafe { process.heap.write_field_slot(object, (index * 8) as u32, value) };
+        unsafe { process.heap.write_field(object, index, value) };
     }
     AnyValue::HeapRef(AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("an exception struct ref"))
 }

@@ -6,7 +6,7 @@ use super::imp::BUDGET_FLOOR;
 use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, EMPTY_LIST, Stored, ValueKind, binview_addr_from_tagged, heap_kind_from_tagged,
-    heap_object_word, heap_word_addr, list_addr_from_tagged, struct_addr_from_tagged, struct_size_for_payload,
+    heap_object_word, heap_word_addr, list_addr_from_tagged, struct_addr_from_tagged,
 };
 use crate::bits::{
     BINREF_BYTES, BINVIEW_BYTES, BinRef, BinView, SharedBinHandle, alloc_binref, alloc_buffer_view, alloc_view,
@@ -100,19 +100,7 @@ const TABLE_CEILING: usize = SIZE_TABLE[SIZE_TABLE.len() - 1];
 /// A struct schema whose object is larger than every table entry, so
 /// `alloc_struct` gives it an exact block.
 fn oversize_schema(reg: &Rc<RefCell<SchemaRegistry>>) -> u32 {
-    let n_fields = (TABLE_CEILING + 256) / 8;
-    let fields = (0..n_fields)
-        .map(|i| FieldDescriptor {
-            offset: (i * 8) as u32,
-            kind: FieldKind::AnyValue,
-            name: None,
-        })
-        .collect();
-    reg.borrow_mut().register(Schema {
-        identity: SchemaIdentity::Internal("Oversize".into()),
-        size: (n_fields * 8) as u32,
-        fields,
-    })
+    reg.borrow_mut().tuple((TABLE_CEILING + 256) / 8)
 }
 
 /// One cons cell copied through a gift window, as a sender would copy a
@@ -315,7 +303,7 @@ fn graft_splices_each_gifts_off_heap_prefix_ahead_of_the_receivers_young_chain()
 fn a_gift_with_an_object_above_the_table_grafts_and_is_copied_by_the_receivers_collection() {
     let reg = fresh_registry();
     let schema = oversize_schema(&reg);
-    let size = struct_size_for_payload(reg.borrow().get(schema).allocation_payload_size());
+    let size = reg.borrow().get(schema).layout().size();
     assert!(size > TABLE_CEILING);
     let mut sender = Heap::new(SIZE_TABLE[0], reg.clone());
     let mut receiver = Heap::new(SIZE_TABLE[0], reg);

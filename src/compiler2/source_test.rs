@@ -26,11 +26,7 @@ pub(super) fn named_struct(heap: &Rc<QuotedSourceHeap>, module: &str, fields: &[
         let schema_id = process.heap.register_schema(schema);
         let ptr = process.heap.alloc_struct(schema_id);
         for (index, (_, value)) in fields.iter().enumerate() {
-            unsafe {
-                process
-                    .heap
-                    .write_field_slot(ptr, (index * 8) as u32, value.value("a struct field"))
-            };
+            unsafe { process.heap.write_field(ptr, index, value.value("a struct field")) };
         }
         let value = AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).expect("struct value");
         (process, Ok::<_, QuotedSourceError>(Stored::of_ref(value)))

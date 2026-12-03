@@ -196,12 +196,12 @@ fn a_struct_field_hole_closes_with_a_scalar_and_with_a_heap_value() {
     assert!(heap.destination_is_open(dest));
     heap.fill_destination(dest, AnyValue::int(5));
     assert!(!heap.destination_is_open(dest));
-    assert_eq!(heap.read_field_slot(object, 8), AnyValue::int(5));
+    assert_eq!(heap.read_field(object, 1), AnyValue::int(5));
 
     let (object, dest) = pair_with_open_second(&mut heap, pair);
     let list = list_ref(heap.alloc_list_cons_slot(AnyValue::int(1), crate::any_value::EMPTY_LIST));
     heap.fill_destination(dest, list);
-    assert_eq!(heap.read_field_slot(object, 8), list);
+    assert_eq!(heap.read_field(object, 1), list);
     let cons = unsafe { &*(list.heap_addr().unwrap() as *const ListCons) };
     assert!(
         cons.aliased(),
@@ -233,7 +233,7 @@ fn a_map_value_hole_closes_with_a_heap_value() {
 fn a_struct_field_that_is_open_is_not_a_value_to_read() {
     let (mut heap, pair) = heap_with_pair();
     let (object, _) = pair_with_open_second(&mut heap, pair);
-    let _ = heap.read_field_slot(object, 8);
+    let _ = heap.read_field(object, 1);
 }
 
 #[test]

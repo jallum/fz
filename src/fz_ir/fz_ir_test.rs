@@ -112,21 +112,12 @@ fn module_holds_multiple_fns_and_lookup_by_name() {
 
 #[test]
 fn module_holds_schemas() {
-    use fz_runtime::heap::{FieldDescriptor, FieldKind};
     let mut mb = ModuleBuilder::new();
-    let id = mb.add_schema(Schema {
-        identity: fz_runtime::heap::SchemaIdentity::Internal("Frame_identity".into()),
-        size: 16,
-        fields: vec![FieldDescriptor {
-            offset: 0,
-            kind: FieldKind::AnyValue,
-            name: None,
-        }],
-    });
+    let id = mb.add_schema(Schema::tuple_of_arity(1));
     assert_eq!(id, 0);
     let m = mb.build();
     assert_eq!(m.schemas.len(), 1);
-    assert_eq!(m.schemas[0].identity.display_name(), "Frame_identity");
+    assert_eq!(m.schemas[0].identity.display_name(), "Tuple1");
 }
 
 #[test]

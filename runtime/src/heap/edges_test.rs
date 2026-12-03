@@ -5,11 +5,11 @@
 
 use super::for_each_edge;
 use crate::any_value::{
-    AnyValue, ClosureDenotationId, EMPTY_LIST, MAP_FLAT_MAX, ValueKind, closure_addr_from_tagged,
+    AnyValue, ClosureDenotationId, EMPTY_LIST, MAP_FLAT_MAX, SlotLayout, ValueKind, closure_addr_from_tagged,
     closure_capture_raw_slot, map_addr_from_tagged, map_keys_ptr, map_node_child_count, map_node_children_ptr,
-    map_node_entry_count, map_values_ptr, struct_field_raw_slot,
+    map_node_entry_count, map_values_ptr,
 };
-use crate::heap::schema::{FieldDescriptor, FieldKind, Schema, SchemaIdentity, SchemaRegistry};
+use crate::heap::schema::SchemaRegistry;
 use crate::heap::{Heap, SIZE_TABLE};
 use std::cell::RefCell;
 use std::ops::ControlFlow;
@@ -40,38 +40,28 @@ fn int_list(heap: &mut Heap) -> AnyValue {
     )
 }
 
-/// A struct with value fields around a raw float and raw bytes: only the value
-/// fields are named, since raw fields hold no value.
+/// A tuple names each of its fields, in field order, with the kind stored
+/// beside it.
 #[test]
-fn a_struct_names_its_value_fields_and_skips_its_raw_fields() {
+fn a_struct_names_each_field_with_its_kind() {
     let mut heap = heap();
-    let field = |offset, kind| FieldDescriptor {
-        offset,
-        kind,
-        name: None,
-    };
-    let schema = heap.schemas.borrow_mut().register(Schema {
-        identity: SchemaIdentity::Internal("edges".into()),
-        size: 40,
-        fields: vec![
-            field(0, FieldKind::AnyValue),
-            field(8, FieldKind::RawF64),
-            field(16, FieldKind::AnyValue),
-            field(24, FieldKind::RawBytes(16)),
-        ],
-    });
+    let schema = heap.schemas.borrow_mut().tuple(3);
     let list = int_list(&mut heap);
     let obj = heap.alloc_struct(schema);
     unsafe {
-        heap.write_field_slot(obj, 0, AnyValue::int(7));
-        heap.write_field_slot(obj, 16, list);
+        heap.write_field(obj, 0, AnyValue::int(7));
+        heap.write_field(obj, 1, list);
+        heap.write_field(obj, 2, AnyValue::atom(0));
     }
-    assert_eq!(edges(&heap, obj, ValueKind::STRUCT), unsafe {
+    let slot = |index| unsafe { obj.add(SlotLayout::slot_offset(index)) }.cast::<u64>();
+    assert_eq!(
+        edges(&heap, obj, ValueKind::STRUCT),
         vec![
-            (struct_field_raw_slot(obj, 0), ValueKind::INT),
-            (struct_field_raw_slot(obj, 16), ValueKind::LIST),
+            (slot(0), ValueKind::INT),
+            (slot(1), ValueKind::LIST),
+            (slot(2), ValueKind::ATOM),
         ]
-    });
+    );
 }
 
 /// A flat map names each key then its value, entry by entry.

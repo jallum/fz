@@ -183,9 +183,9 @@ fn map_int_value_by_atom_name(process: &Process, map_ref_word: u64, name: &str) 
 fn range_ref(process: &mut Process, first: i64, last: i64, step: i64) -> u64 {
     let schema_id = process.heap.register_schema(Schema::range());
     let p = process.heap.alloc_struct(schema_id);
-    unsafe { process.heap.write_field_slot(p, 0, AnyValue::int(first)) };
-    unsafe { process.heap.write_field_slot(p, 8, AnyValue::int(last)) };
-    unsafe { process.heap.write_field_slot(p, 16, AnyValue::int(step)) };
+    unsafe { process.heap.write_field(p, 0, AnyValue::int(first)) };
+    unsafe { process.heap.write_field(p, 1, AnyValue::int(last)) };
+    unsafe { process.heap.write_field(p, 2, AnyValue::int(step)) };
     AnyValueRef::from_heap_object(ValueKind::STRUCT, p)
         .expect("range ref")
         .raw_word()
@@ -964,7 +964,7 @@ fn a_struct_field_and_a_closure_capture_take_their_value_as_word_and_kind_and_bo
             "{value:?} is stored as its word and kind, boxed nowhere"
         );
         assert_eq!(
-            process.heap.read_field_slot(object, (slot * 8) as u32),
+            process.heap.read_field(object, slot),
             value,
             "the struct field reads back {value:?}"
         );
@@ -1273,7 +1273,7 @@ fn a_struct_update_rewrites_its_base_only_when_permitted_and_unshared() {
     let copy = AnyValueRef::from_raw_word(copied).expect("copy ref");
     assert!(!is_shared(copy), "the copy is fresh, so the next update may rewrite it");
     assert_eq!(
-        process.heap.read_struct_field_stored(copy, 8),
+        process.heap.read_field_stored(copy, 1),
         Ok(Stored::of(AnyValue::int(4))),
         "the copy keeps the fields the update does not replace"
     );
@@ -1358,7 +1358,7 @@ fn an_update_of_an_old_unshared_struct_copies_and_the_next_minor_collection_keep
     );
     let mut roots = [AnyValueRef::from_raw_word(updated).expect("copy ref")];
     process.collect_stats(&mut roots);
-    let field = process.heap.read_struct_field_stored(roots[0], 0).expect("field");
+    let field = process.heap.read_field_stored(roots[0], 0).expect("field");
     assert_eq!(
         list_head_stored(field.heap_ref()).map(|head| head.value("head")),
         Ok(AnyValue::int(9)),
@@ -1383,7 +1383,7 @@ fn an_update_of_a_young_unshared_struct_after_a_collection_rewrites_it_in_place(
 fn tuple_ref(process: &mut Process, schema_id: u32, fields: &[AnyValue]) -> AnyValueRef {
     let tuple = process.heap.alloc_struct(schema_id);
     for (index, field) in fields.iter().enumerate() {
-        unsafe { process.heap.write_field_slot(tuple, (index * 8) as u32, *field) };
+        unsafe { process.heap.write_field(tuple, index, *field) };
     }
     AnyValueRef::from_heap_object(ValueKind::STRUCT, tuple as *const u8).expect("tuple object")
 }

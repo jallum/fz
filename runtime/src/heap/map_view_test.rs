@@ -1,7 +1,5 @@
 use super::*;
-use crate::any_value::{
-    EMPTY_LIST, list_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_is_shared,
-};
+use crate::any_value::{EMPTY_LIST, SlotLayout, list_addr_from_tagged, struct_is_shared};
 use crate::counting::Counting;
 use crate::heap::{NamedSchema, Schema, SchemaRegistry};
 use crate::module_name::ModuleName;
@@ -36,8 +34,8 @@ impl Fixture {
     fn point(&mut self, x: i64, y: i64) -> AnyValueRef {
         let object = self.heap.alloc_struct(self.point);
         unsafe {
-            self.heap.write_field_slot(object, 0, AnyValue::int(x));
-            self.heap.write_field_slot(object, 8, AnyValue::int(y));
+            self.heap.write_field(object, 0, AnyValue::int(x));
+            self.heap.write_field(object, 1, AnyValue::int(y));
         }
         AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("struct ref")
     }
@@ -111,8 +109,8 @@ fn a_tuple_is_not_a_map() {
     let pair = f.heap.register_schema(Schema::tuple_of_arity(2));
     let object = f.heap.alloc_struct(pair);
     unsafe {
-        f.heap.write_field_slot(object, 0, AnyValue::int(1));
-        f.heap.write_field_slot(object, 8, AnyValue::int(2));
+        f.heap.write_field(object, 0, AnyValue::int(1));
+        f.heap.write_field(object, 1, AnyValue::int(2));
     }
     let tuple = AnyValueRef::from_heap_object(ValueKind::STRUCT, object).unwrap();
     assert_eq!(f.heap.map_layout(tuple), None);
@@ -280,10 +278,7 @@ impl Fixture {
         let schema = self.heap.register_schema(Schema::tuple_of_arity(values.len()));
         let object = self.heap.alloc_struct(schema);
         for (index, value) in values.iter().enumerate() {
-            unsafe {
-                self.heap
-                    .write_field_slot(object, (index * 8) as u32, AnyValue::int(*value))
-            };
+            unsafe { self.heap.write_field(object, index, AnyValue::int(*value)) };
         }
         AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("tuple ref")
     }
@@ -350,8 +345,8 @@ fn two_structs_order_by_module_and_then_by_fields_in_key_order() {
     let q = |f: &mut Fixture, x: i64, y: i64| {
         let object = f.heap.alloc_struct(other);
         unsafe {
-            f.heap.write_field_slot(object, 0, AnyValue::int(y));
-            f.heap.write_field_slot(object, 8, AnyValue::int(x));
+            f.heap.write_field(object, 0, AnyValue::int(y));
+            f.heap.write_field(object, 1, AnyValue::int(x));
         }
         AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("struct ref")
     };
@@ -551,10 +546,10 @@ impl Fixture {
             crate::heap::schema::SchemaIdentity::Tuple(2),
             "each pair is a 2-tuple"
         );
-        [0, 8].map(|offset| unsafe {
-            let kind = *struct_field_kind_slot(object, tuple.value_field_kind_offset(offset));
+        [0, 1].map(|index| unsafe {
+            let kind = *object.add(tuple.layout().kind_offset(index));
             (
-                *struct_field_raw_slot(object, offset),
+                *object.add(SlotLayout::slot_offset(index)).cast::<u64>(),
                 ValueKind::new(kind).expect("field kind"),
             )
         })
@@ -728,10 +723,10 @@ impl Fixture {
             crate::heap::schema::SchemaIdentity::Tuple(3),
             "each batch element is a 3-tuple"
         );
-        [0, 8, 16].map(|offset| unsafe {
-            let kind = *struct_field_kind_slot(object, tuple.value_field_kind_offset(offset));
+        [0, 1, 2].map(|index| unsafe {
+            let kind = *object.add(tuple.layout().kind_offset(index));
             (
-                *struct_field_raw_slot(object, offset),
+                *object.add(SlotLayout::slot_offset(index)).cast::<u64>(),
                 ValueKind::new(kind).expect("field kind"),
             )
         })

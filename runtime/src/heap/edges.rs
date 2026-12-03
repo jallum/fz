@@ -1,7 +1,6 @@
 //! Where an object keeps its values.
 //!
-//! A struct keeps a value in each value field (its raw fields hold none), a
-//! map node in each key, each value and each child node, and a closure in each
+//! A struct keeps a value in each field, a map node in each key, each value and each child node, and a closure in each
 //! capture. The collector, the send measurement and the deep copy all read an
 //! object's values through `for_each_edge`, so each layout is spelled once.
 //!
@@ -14,10 +13,9 @@ use std::ptr::read;
 
 use super::schema::SchemaRegistry;
 use crate::any_value::{
-    StructName, ValueKind, closure_capture_kind_slot, closure_capture_raw_slot, closure_captured_count,
+    SlotLayout, StructName, ValueKind, closure_capture_kind_slot, closure_capture_raw_slot, closure_captured_count,
     closure_is_continuation, map_key_kind, map_keys_ptr, map_node_child_count, map_node_children_ptr,
-    map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_field_kind_slot, struct_field_raw_slot,
-    struct_is_named, struct_schema_id,
+    map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_is_named, struct_schema_id,
 };
 
 /// Hand `visit` every value slot of the object of `kind` at `obj`, with the
@@ -67,10 +65,10 @@ unsafe fn struct_edges(
         schema.struct_name() == StructName::Named,
         "a struct's named bit is its schema's"
     );
-    for (field, kind_offset) in schema.any_value_fields_with_kind_offsets() {
-        let kind =
-            ValueKind::new(unsafe { read(struct_field_kind_slot(obj, kind_offset)) }).expect("struct field kind");
-        visit(unsafe { struct_field_raw_slot(obj, field.offset) }, kind)?;
+    let layout = schema.layout();
+    for index in 0..layout.fields() {
+        let kind = ValueKind::new(unsafe { read(obj.add(layout.kind_offset(index))) }).expect("struct field kind");
+        visit(unsafe { obj.add(SlotLayout::slot_offset(index)).cast() }, kind)?;
     }
     ControlFlow::Continue(())
 }

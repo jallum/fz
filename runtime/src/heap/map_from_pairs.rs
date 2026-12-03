@@ -9,8 +9,7 @@
 use super::Heap;
 use super::map_entries::{Slot, written};
 use crate::any_value::{
-    ListCons, ListTail, MAP_FLAT_MAX, SlotLayout, Stored, ValueKind, heap_word_addr, struct_field_raw_slot,
-    struct_schema_id,
+    ListCons, ListTail, MAP_FLAT_MAX, SlotLayout, Stored, ValueKind, heap_word_addr, struct_schema_id,
 };
 use std::mem::MaybeUninit;
 use std::ptr::read;
@@ -41,9 +40,9 @@ impl PairShape {
         unsafe {
             let kinds = read(pair.add(PAIR_KINDS_OFFSET) as *const u64);
             Slot::new(
-                read(struct_field_raw_slot(pair, 0)),
+                read(pair.add(SlotLayout::slot_offset(0)) as *const u64),
                 kind_of(kinds as u8),
-                read(struct_field_raw_slot(pair, 8)),
+                read(pair.add(SlotLayout::slot_offset(1)) as *const u64),
                 kind_of((kinds >> 8) as u8),
             )
         }
