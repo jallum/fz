@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T23:33:40Z",
+  "description": "From Elixir Parity (2026-12-03), reproduced on develop 78c2e0db1. Duplicate search (bw list --all: __MODULE__, type alias): none for types (fz-sc8.75 is function bodies, closed). Fault: '@type t :: %__MODULE__{items: [integer]}' stops with 'resolve/type-alias: expected a module name, got Ident(\"__MODULE__\")'; Elixir 1.19.4 accepts it. Probe /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq20/armN/probes/n6m.fz (.exs twin beside it, outputs in ../out/). Mechanism not investigated. Rule: a valid Elixir program must be accepted and behave as Elixir. Done when: n6m prints what Elixir prints on interp, run and build, as a fixture, and the other type positions that take a module name (@spec, @opaque, nested struct types) are listed as covered or split. Owner: Elixir Parity (unless the user routes otherwise); after fz-5bq.20/.21/.22 work in hand.",
+  "id": "fz-5bq.23",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "%__MODULE__{} in a type names the enclosing struct, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-03T23:33:40Z"
+}
