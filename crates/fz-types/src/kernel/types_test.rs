@@ -1274,6 +1274,41 @@ fn a_struct_is_a_map_and_a_map_literal_is_not_a_struct() {
     );
 }
 
+/// A subtracted shape that allows every value at a key, present or absent,
+/// says nothing about that key, however "every value" is written: a function
+/// type beside everything it is not is every value under a second identity.
+/// Giving the key a value must keep such a shape subtracted.
+#[test]
+fn giving_a_key_a_value_keeps_a_subtracted_shape_that_allows_every_value_there_however_written() {
+    let mut t = Types::new();
+    let (any, int) = (t.any(), t.int());
+    let (a, b) = (t.atom_lit("a"), t.atom_lit("b"));
+    let a_or_b = t.union(a, b);
+    let int_to_int = t.arrow(&[int], int);
+    let everything_else = t.difference(any, int_to_int);
+    let every_value_rewritten = t.union(int_to_int, everything_else);
+    assert!(t.is_subtype(&any, &every_value_rewritten), "it is every value");
+
+    let (k, j) = (MapKey::Atom("k".to_string()), MapKey::Atom("j".to_string()));
+    let entry = |key: &MapKey, optional, value| MapTypeEntry {
+        key: MapTypeKey::Literal(key.clone()),
+        optional,
+        value,
+    };
+    let line = t.map_literal_of_entries(&[entry(&k, true, any), entry(&j, false, a_or_b)]);
+    for every_value in [any, every_value_rewritten] {
+        let j_holds_a = t.map_literal_of_entries(&[entry(&k, true, every_value), entry(&j, false, a)]);
+        let j_holds_b = t.difference(line, j_holds_a);
+        let with_k = t.refine_map_field(&j_holds_b, &k, &int);
+        assert_eq!(t.value_at(&with_k, &KeyAt::Exact(k.clone())), Some(int));
+        assert_eq!(
+            t.value_at(&with_k, &KeyAt::Exact(j.clone())),
+            Some(b),
+            "the maps whose j holds a stay subtracted"
+        );
+    }
+}
+
 #[test]
 fn semantic_struct_envelopes_keep_projectable_fields_and_predicate_envelopes_keep_only_identity() {
     let mut t = Types::new();

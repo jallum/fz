@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 /// Keeps every piece the walk offers.
 struct Collect(Vec<Vec<Descr>>);
 
-impl Pieces for Collect {
+impl Pieces<Descr> for Collect {
     fn count_step(_cx: TyCtx<'_>) {}
 
     fn piece(&mut self, _product: &[&Descr], piece: &[&Descr]) -> ControlFlow<()> {
@@ -18,7 +18,7 @@ impl Pieces for Collect {
 /// Stops at the second piece.
 struct SecondPiece(usize);
 
-impl Pieces for SecondPiece {
+impl Pieces<Descr> for SecondPiece {
     fn count_step(_cx: TyCtx<'_>) {}
 
     fn piece(&mut self, _product: &[&Descr], _piece: &[&Descr]) -> ControlFlow<()> {

@@ -17,6 +17,7 @@ mod descr;
 mod dnf;
 mod emptiness;
 mod format;
+mod map_line;
 mod memo;
 mod order;
 mod recursive;
@@ -67,6 +68,7 @@ use descr::OpaqueTag;
 use dnf::dnf_intersect_with;
 use fz_runtime::module_name::ModuleName;
 use fz_runtime::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
+use map_line::{Slot, SlotKey};
 pub use sigs::MapDomain;
 use sigs::{
     ArrowSig, ClosureLit, ConsSig, ListSig, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig,
@@ -149,23 +151,6 @@ impl MapKeyKinds {
                 .into_iter()
                 .any(|domain| !cx.descr(&sig.domains[domain]).is_full(cx))
     }
-}
-
-/// What `sig` holds under a key of `kinds`: the type of every slot such a key
-/// may be.
-fn held_by_key_kinds(cx: TyCtx<'_>, sig: &MapSig, kinds: &MapKeyKinds) -> Descr {
-    let named = sig
-        .fields
-        .iter()
-        .filter(|(key, _)| kinds.reaches(key))
-        .map(|(_, field)| field.ty);
-    let domains = kinds
-        .domains_written_in(sig)
-        .into_iter()
-        .map(|domain| sig.domains[domain]);
-    named
-        .chain(domains)
-        .fold(Descr::none(), |held, ty| held.union(cx, cx.descr(&ty)))
 }
 
 /// One closure-literal arrow as [`Types::lit_arrow_shapes`] reports it:
@@ -394,6 +379,12 @@ pub struct InterningWorkStats {
     /// Calls of the same walk made to project a coordinate rather than to
     /// decide emptiness, recursive ones included.
     pub tuple_projection_steps: usize,
+    /// Calls of the walk deciding whether a map clause is empty, recursive
+    /// ones included.
+    pub map_emptiness_steps: usize,
+    /// Calls of the walk projecting a key of a map clause, recursive ones
+    /// included.
+    pub map_projection_steps: usize,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -407,6 +398,8 @@ struct InterningWork {
     /// Counted through a shared `TyCtx`, which only borrows the interner.
     tuple_emptiness_steps: std::cell::Cell<usize>,
     tuple_projection_steps: std::cell::Cell<usize>,
+    map_emptiness_steps: std::cell::Cell<usize>,
+    map_projection_steps: std::cell::Cell<usize>,
     descr_reads: std::cell::Cell<usize>,
 }
 
@@ -541,6 +534,10 @@ pub(super) struct TyCtx<'a> {
     #[cfg(any(test, feature = "test-support"))]
     tuple_projection_steps: &'a std::cell::Cell<usize>,
     #[cfg(any(test, feature = "test-support"))]
+    map_emptiness_steps: &'a std::cell::Cell<usize>,
+    #[cfg(any(test, feature = "test-support"))]
+    map_projection_steps: &'a std::cell::Cell<usize>,
+    #[cfg(any(test, feature = "test-support"))]
     descr_reads: &'a std::cell::Cell<usize>,
 }
 
@@ -553,6 +550,16 @@ impl<'a> TyCtx<'a> {
     #[cfg(any(test, feature = "test-support"))]
     fn count_tuple_projection_step(&self) {
         self.tuple_projection_steps.set(self.tuple_projection_steps.get() + 1);
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn count_map_emptiness_step(&self) {
+        self.map_emptiness_steps.set(self.map_emptiness_steps.get() + 1);
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn count_map_projection_step(&self) {
+        self.map_projection_steps.set(self.map_projection_steps.get() + 1);
     }
 
     /// The facts about `t` settled when it was interned.
@@ -690,6 +697,10 @@ impl TypeInterner {
             #[cfg(any(test, feature = "test-support"))]
             tuple_projection_steps: &self.work.tuple_projection_steps,
             #[cfg(any(test, feature = "test-support"))]
+            map_emptiness_steps: &self.work.map_emptiness_steps,
+            #[cfg(any(test, feature = "test-support"))]
+            map_projection_steps: &self.work.map_projection_steps,
+            #[cfg(any(test, feature = "test-support"))]
             descr_reads: &self.work.descr_reads,
         }
     }
@@ -710,7 +721,7 @@ impl TypeInterner {
         debug_assert_no_empty_clauses(cx, &d.lists, emptiness::list_clause_empty, "lists");
         debug_assert_no_empty_clauses(cx, &d.resources, emptiness::resource_clause_empty, "resources");
         debug_assert_no_empty_clauses(cx, &d.funcs, emptiness::func_clause_empty, "funcs");
-        debug_assert_no_empty_clauses(cx, &d.maps, emptiness::map_clause_empty, "maps");
+        debug_assert_no_empty_clauses(cx, &d.maps, map_line::map_clause_empty, "maps");
         debug_assert_absorbed(cx, &d.tuples, "tuple", &axis::TUPLES);
         debug_assert_absorbed(cx, &d.lists, "list", &axis::LISTS);
         debug_assert_absorbed(cx, &d.resources, "resource", &axis::RESOURCES);
@@ -1668,6 +1679,8 @@ impl Types {
             inserted: work.inserted,
             tuple_emptiness_steps: work.tuple_emptiness_steps.get(),
             tuple_projection_steps: work.tuple_projection_steps.get(),
+            map_emptiness_steps: work.map_emptiness_steps.get(),
+            map_projection_steps: work.map_projection_steps.get(),
         }
     }
 
@@ -2504,7 +2517,7 @@ impl Types {
     }
 
     pub fn refine_map_field(&mut self, a: &Ty, key: &MapKey, v: &Ty) -> Ty {
-        let Some(d) = self.descr(a).refine_map_field(key, *v, self.core.any) else {
+        let Some(d) = self.descr(a).refine_map_field(self.ctx(), key, *v, self.core.any) else {
             return self.unchanged(*a);
         };
         self.intern(d)
@@ -2522,13 +2535,12 @@ impl Types {
         let held = match key {
             KeyAt::Exact(key) => {
                 let cx = self.ctx();
-                value_at_exact(cx, cx.descr(map), key)?
+                value_at_exact(cx, map, key)?
             }
             KeyAt::OfType(key) => {
                 let kinds = self.map_key_kinds(key)?;
                 let cx = self.ctx();
-                let read = |sig: &MapSig| held_by_key_kinds(cx, sig, &kinds);
-                held_by_maps(cx, cx.descr(map), &Descr::any(), read)?
+                map_line::held_under_kinds(cx, map, &kinds)?
             }
         };
         Some(self.intern(held))
@@ -2544,22 +2556,14 @@ impl Types {
     /// signature holds anything under any key. `None` when the type has no map
     /// in it.
     pub fn map_entries(&mut self, map: &Ty) -> Option<Vec<(Ty, Ty)>> {
-        let clauses: Vec<Vec<Slot>> = self
-            .descr(map)
-            .maps
-            .iter()
-            .map(|conj| clause_slots(self, &conj.pos))
-            .collect();
+        let clauses: Vec<Vec<Slot>> = map_line::slots(self.ctx(), map);
         if clauses.is_empty() {
             return None;
         }
         let mut entries: Vec<(Ty, Ty)> = Vec::new();
         for slot in clauses.into_iter().flatten() {
             let key = self.slot_key_ty(&slot.key);
-            let value = slot
-                .values
-                .into_iter()
-                .fold(self.core.none, |held, ty| self.union(held, ty));
+            let value = self.intern(slot.ty);
             if !entries.contains(&(key, value)) {
                 entries.push((key, value));
             }
@@ -2623,7 +2627,7 @@ impl Types {
     pub fn can_miss(&self, map: &Ty, key: &KeyAt) -> bool {
         match key {
             KeyAt::OfType(_) => true,
-            KeyAt::Exact(key) => can_miss_exact(self.ctx(), self.descr(map), key),
+            KeyAt::Exact(key) => can_miss_exact(self.ctx(), map, key),
         }
     }
 
@@ -2702,7 +2706,7 @@ impl Types {
     pub fn map_slot_ty(&mut self, a: &Ty, slot: &MapTypeKey) -> Option<Ty> {
         let held = {
             let cx = self.ctx();
-            slot_lookup(cx, cx.descr(a), slot)?
+            map_line::slot_type(cx, a, slot)?
         };
         Some(self.intern(held))
     }
@@ -5363,115 +5367,33 @@ fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
     Some(acc)
 }
 
-/// What `d` holds at `key` across every axis a field can come from: a map's
+/// What `map` holds at `key` across every axis a field can come from: a map's
 /// declared fields, a struct's module under `__struct__`, and — for the atom
 /// `value` only — a resource's payload. A resource carries no field but
 /// `value`, so any other key skips the resource axis exactly as it would a
 /// type with no resource axis at all.
-fn value_at_exact(cx: TyCtx<'_>, d: &Descr, key: &MapKey) -> Option<Descr> {
-    let mut acc = held_by_maps(cx, d, &Descr::any(), |sig| cx.descr(&sig.field_at(key).ty).clone());
-    if reads_resource_payload(key)
-        && let Some(payload) = resource_payload_type(cx, d)
-    {
-        acc = Some(acc.map_or(payload.clone(), |held| held.union(cx, &payload)));
+fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Option<Descr> {
+    let fields = map_line::entry_at(cx, map, key).map(|entry| entry.ty.into_owned());
+    let payload = reads_resource_payload(key)
+        .then(|| resource_payload_type(cx, cx.descr(map)))
+        .flatten();
+    match (fields, payload) {
+        (Some(fields), Some(payload)) => Some(fields.union(cx, &payload)),
+        (fields, payload) => fields.or(payload),
     }
-    acc
 }
 
-/// The keys one slot of a map clause holds.
-enum SlotKey {
-    Field(MapKey),
-    Kind(MapDomain),
-    EveryKey,
-}
-
-/// One slot of a map clause before its types are joined: its keys, and each
-/// value type it holds under them.
-struct Slot {
-    key: SlotKey,
-    values: Vec<Ty>,
-}
-
-/// The slots one map clause holds. A clause of exactly one signature holds a
-/// slot for each field it names and for each kind it writes, or one slot for
-/// every key when it writes every kind. A clause that is no single signature
-/// constrains no key.
-fn clause_slots(types: &Types, pos: &[MapSig]) -> Vec<Slot> {
-    let any = types.core.any;
-    let [sig] = pos else {
-        return vec![Slot {
-            key: SlotKey::EveryKey,
-            values: vec![any],
-        }];
-    };
-    let none = types.core.none;
-    let named = sig
-        .fields
-        .iter()
-        .filter(|(_, field)| !(field.optional && field.ty == none))
-        .map(|(key, field)| Slot {
-            key: SlotKey::Field(key.clone()),
-            values: vec![field.ty],
-        });
-    let written: Vec<(MapDomain, Ty)> = sig.domains.iter().filter(|(_, ty)| *ty != none).collect();
-    let kinds: Vec<Slot> = if written.len() == MapDomain::ALL.len() {
-        vec![Slot {
-            key: SlotKey::EveryKey,
-            values: written.into_iter().map(|(_, ty)| ty).collect(),
-        }]
-    } else {
-        written
-            .into_iter()
-            .map(|(domain, ty)| Slot {
-                key: SlotKey::Kind(domain),
-                values: vec![ty],
-            })
-            .collect()
-    };
-    named.chain(kinds).collect()
-}
-
-/// Whether some map of `d` lacks `key` as a required field, a resource
+/// Whether some map of `map` lacks `key` as a required field, a resource
 /// holding `value` counting as the only holder of it when no map is there.
-fn can_miss_exact(cx: TyCtx<'_>, d: &Descr, key: &MapKey) -> bool {
-    if d.maps.is_empty() {
-        return !(reads_resource_payload(key) && resource_payload_type(cx, d).is_some());
+fn can_miss_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> bool {
+    if cx.descr(map).maps.is_empty() {
+        return !(reads_resource_payload(key) && resource_payload_type(cx, cx.descr(map)).is_some());
     }
-    d.maps.iter().any(|conj| !conj.pos.iter().any(|sig| sig.requires(key)))
+    map_line::entry_at(cx, map, key).is_some_and(|entry| entry.absent)
 }
 
 fn reads_resource_payload(key: &MapKey) -> bool {
     matches!(key, MapKey::Atom(name) if name == RESOURCE_PAYLOAD_FIELD)
-}
-
-/// What the maps of `d` hold in one slot, as the signature's own type and
-/// never widened by absence: a named key's field, or a kind's domain. `None`
-/// when `d` has no map in it.
-fn slot_lookup(cx: TyCtx<'_>, d: &Descr, slot: &MapTypeKey) -> Option<Descr> {
-    held_by_maps(cx, d, &Descr::any(), |sig| match slot {
-        MapTypeKey::Literal(key) => cx.descr(&sig.field_at(key).ty).clone(),
-        MapTypeKey::Domain(domain) => cx.descr(&sig.domains[*domain]).clone(),
-    })
-}
-
-/// The union over `d`'s map clauses of what `read` finds in the clause's
-/// positive signatures, met. A clause that constrains nothing holds
-/// `unconstrained`.
-fn held_by_maps(cx: TyCtx<'_>, d: &Descr, unconstrained: &Descr, read: impl Fn(&MapSig) -> Descr) -> Option<Descr> {
-    let mut acc: Option<Descr> = None;
-    for conj in &d.maps {
-        let held = conj
-            .pos
-            .iter()
-            .map(&read)
-            .reduce(|met, next| met.intersect(&next))
-            .unwrap_or_else(|| unconstrained.clone());
-        acc = Some(match acc {
-            None => held,
-            Some(prev) => prev.union(cx, &held),
-        });
-    }
-    acc
 }
 
 /// The module a map conjunction's positive signatures name under

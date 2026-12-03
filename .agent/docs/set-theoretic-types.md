@@ -159,7 +159,10 @@ widening where no use can tell one literal from another
 
 ONE SPLIT, TWO VISITORS (`crates/fz-types/src/kernel/split.rs`). A product minus a
 union of products, `∏t \ ⋃∏n`, is a disjoint union of rectangles whose
-coordinates are all inhabited. `inhabited_pieces` produces them: it drops a
+coordinates are all inhabited. A coordinate is anything that is empty or not,
+disjoint from another or not, and can be met, subtracted and joined (the
+`Coordinate` trait): a descriptor for tuples and lists, a map key's entry for
+maps. `inhabited_pieces` produces the pieces: it drops a
 negation disjoint from the product on any coordinate, skips a cut that leaves
 nothing, and computes each meet once, then hands each piece to a `Pieces`
 visitor. Emptiness (`emptiness::phi_tuple`) is the walk with a visitor that
@@ -173,6 +176,31 @@ of the requested arity minus its negatives; with no arity named, arities past
 its negatives leave every field unconstrained, so the field is `any`. For
 example, the union of `tuple() \ {:a, any}` and `{:a, :a}` still admits
 `{:b, :c}`.
+
+A map clause is the same product (`crates/fz-types/src/kernel/map_line.rs`).
+Its positive signatures meet in a `MapLine`: the entry (a type, and whether the
+key may be absent) at each key the line names, and one type per kind of key.
+Entries meet as `(a ∩ b, absent_a ∧ absent_b)`, subtract as
+`(a \ b, absent_a ∧ ¬absent_b)` and join as `(a ∪ b, absent_a ∨ absent_b)`; an
+entry is empty when its type is empty and it may not be absent. A negative
+signature whose every kind the line lies within cuts a rectangle over the keys
+it and the line name; a negative that admits less than the line somewhere is
+dropped, because a fresh key of that kind holds a value it rejects. A cut
+limits a key when its entry there is anything but every value with the key
+allowed to be absent (`MapSig::limits_key`, also what `refine_map_field`
+asks; "every value" is `Descr::is_full`, since `any` has more than one written
+form). The coordinates are the limited keys among the
+line's, the cuts' and the reader's, in key order; a key no cut limits is a
+factor no cut touches. `map_clause_empty` tests the line for an empty entry,
+then takes the first piece of that rectangle; `value_at`, `can_miss`,
+`map_slot_ty` and the named slots of `map_entries` read an interned type, whose
+clauses are all inhabited, so a key no cut limits is the line's own entry
+(were a clause empty the answer would be wider, never unsound) and the others
+join one key's entry over every piece; which negatives cut the line is asked
+only when one of them limits a key that is read. A kind of key holds the line's
+type for it, whatever is subtracted. After `%{k: :a | :b, j: :a | :b} \ %{k: :a, j: :a} \ %{k: :a, j:
+:b}`, `k` reads `:b`. The counters `map_emptiness_steps` and
+`map_projection_steps` count calls of the walk beside the tuple ones.
 
 A recursive union can sometimes skip tuple normalization entirely. Joining
 `{:ok, tree}` and `{atom, tree}` for a recursive `tree` returns the second
@@ -907,9 +935,10 @@ kind; a type key joins the named fields it can equal with the domains of the
 kinds it reaches. A union joins over its members, a map that leaves the key
 unconstrained holds `any` (maps are open), a resource answers its payload for
 the atom `value`, and `None` means no member can hold the key (or the key type
-is no kind of key: `any`, a type variable). `Types::can_miss(map, key)` says
-whether some map of the type does not require the key; an `OfType` key can
-always miss. A map pattern reads its key as `Exact` when the source wrote an atom or an
+is no kind of key: `any`, a type variable). A subtracted map narrows an exact
+key through the split above, and a key that must be absent holds `none`.
+`Types::can_miss(map, key)` says whether some map of the type may lack the key
+after subtraction; an `OfType` key can always miss. A map pattern reads its key as `Exact` when the source wrote an atom or an
 integer, and as `OfType` when it wrote a binary (`binary`), a float (`float`)
 or a pinned variable (the type the dispatch's input or its enclosing scope holds
 the pin at: `calculate_dispatch_reachability` and `project_subject` take that
@@ -919,7 +948,8 @@ read, bind `any`. The reader composes `nil`: a pattern and a function head take
 `value_at`; `m[k]` and `m.k` take `value_at` plus `nil` when `can_miss`
 (`map_read_ty`, the semantic step both share); a map update is certain to find
 its keys when none of them `can_miss`. `Types::map_slot_ty` answers a different
-question, the slot a contract names, and is unchanged.
+question, the slot a contract names: a named key reads the same entry as
+`value_at`, a kind of key holds the line's type for it, and neither adds `nil`.
 
 A map update's literal key is written by `Types::refine_map_field(map, key,
 value)`: every map of the result holds `key => value`. A clause with no
@@ -939,8 +969,9 @@ writes, that is each domain not `none`, is a slot of that kind's type. A map
 that writes every kind (`%{optional(any) => integer}`) holds one slot for all
 of them: any key, with the union of the kinds' value types. A map that writes
 no kind of key leaves every domain `any`, so it is the same rule's answer,
-`(any, any)`, beside its named keys; so is a clause that is no single
-signature. A union lists the slots of each member, so the pairing of a key
+`(any, any)`, beside its named keys; so is a clause with no positive signature.
+A clause reads through the meet of its positives, and a named slot holds what
+survives the clause's negatives. A union lists the slots of each member, so the pairing of a key
 with its own value survives it. `None`
 means the type has no map in it. `Types::read_map(map, reading)` lists one
 `MapReading` of those slots: `Keys` is a list of the union of the key types,

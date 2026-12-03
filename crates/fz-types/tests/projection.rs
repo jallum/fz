@@ -1,4 +1,4 @@
-use fz_types::{KeyAt, MapKey, Ty, Types};
+use fz_types::{KeyAt, MapDomain, MapKey, MapReading, MapTypeEntry, MapTypeKey, Ty, Types};
 
 #[test]
 fn tuple_projections_include_fields_from_alternatives_expressed_by_subtraction() {
@@ -388,4 +388,384 @@ fn a_list_minus_any_of_its_head_and_ending_combinations_in_any_order_projects_ex
 #[test]
 fn a_list_whose_cells_reach_beyond_its_heads_projects_exactly_the_survivors_of_any_cuts() {
     check_every_subset_in_every_order(&["a", "b", "c"], "cells wider than the heads");
+}
+
+// Map fields read after subtraction. Two keys, `k` and `j`, take the place of a
+// tuple's two coordinates. A map type is written as entries: `Held` fields hold a
+// type, `Absent` ones are optional with no value type, so the key is not there.
+// Every expectation is derived from which rows survive, never from a reader.
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Open,
+    Closed,
+}
+
+#[derive(Clone, Copy)]
+enum Field {
+    Held(Ty),
+    MaybeHeld(Ty),
+    Absent,
+}
+
+fn key(name: &str) -> MapKey {
+    MapKey::Atom(name.into())
+}
+
+fn map_with(types: &mut Types, shape: Shape, fields: &[(&str, Field)]) -> Ty {
+    let none = types.none();
+    let mut entries: Vec<MapTypeEntry> = fields
+        .iter()
+        .map(|(name, field)| {
+            let (optional, value) = match *field {
+                Field::Held(ty) => (false, ty),
+                Field::MaybeHeld(ty) => (true, ty),
+                Field::Absent => (true, none),
+            };
+            MapTypeEntry {
+                key: MapTypeKey::Literal(key(name)),
+                optional,
+                value,
+            }
+        })
+        .collect();
+    if matches!(shape, Shape::Closed) {
+        // Writing one kind of key with no values closes every kind.
+        entries.push(MapTypeEntry {
+            key: MapTypeKey::Domain(MapDomain::Atom),
+            optional: true,
+            value: none,
+        });
+    }
+    types.map_of_entries(&entries)
+}
+
+const SHAPES: [(Shape, &str); 2] = [(Shape::Open, "open"), (Shape::Closed, "closed")];
+
+/// The reads an oracle made, and where they disagreed with the survivors.
+#[derive(Default)]
+struct Tally {
+    reads: usize,
+    wider: Vec<String>,
+    unsound: Vec<String>,
+}
+
+impl Tally {
+    fn finish(self, what: &str) {
+        if self.wider.is_empty() && self.unsound.is_empty() {
+            return;
+        }
+        panic!(
+            "{what}: {} of {} reads wider than the survivors; {} unsound\nwider:\n  {}\nunsound:\n  {}",
+            self.wider.len(),
+            self.reads,
+            self.unsound.len(),
+            self.wider.join("\n  "),
+            self.unsound.join("\n  "),
+        );
+    }
+}
+
+fn removed_rows(removed: usize, rows: usize) -> Vec<usize> {
+    (0..rows).filter(|row| removed & (1 << row) != 0).collect()
+}
+
+#[test]
+fn reading_a_key_of_an_open_or_closed_map_minus_rows_holds_exactly_the_surviving_rows_values() {
+    let mut tally = Tally::default();
+    for (shape, label) in SHAPES {
+        let mut types = Types::new();
+        let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+        let coordinates = [[a, x], [a, y], [b, x], [b, y]];
+        let row = |types: &mut Types, [k, j]: [Ty; 2]| {
+            map_with(types, shape, &[("k", Field::Held(k)), ("j", Field::Held(j))])
+        };
+        let rows = coordinates.map(|pair| row(&mut types, pair));
+        let (left, right) = (types.union(a, b), types.union(x, y));
+        let universe = row(&mut types, [left, right]);
+        for removed in 0..15 {
+            let mut residual = universe;
+            for &index in &removed_rows(removed, 4) {
+                residual = types.difference(residual, rows[index]);
+            }
+            let survivors: Vec<[Ty; 2]> = (0..4)
+                .filter(|index| removed & (1 << index) == 0)
+                .map(|index| coordinates[index])
+                .collect();
+            for (slot, name) in ["k", "j"].into_iter().enumerate() {
+                let read = types.value_at(&residual, &KeyAt::Exact(key(name))).unwrap();
+                let exact = survivors
+                    .iter()
+                    .fold(types.none(), |held, pair| types.union(held, pair[slot]));
+                tally.reads += 1;
+                let case = format!(
+                    "{label}, rows {:?} removed, key {name}: read {}, survivors hold {}",
+                    removed_rows(removed, 4),
+                    types.display(&read),
+                    types.display(&exact)
+                );
+                if survivors.iter().any(|pair| !types.is_subtype(&pair[slot], &read)) {
+                    tally.unsound.push(case);
+                } else if !types.is_equivalent(&read, &exact) {
+                    tally.wider.push(case);
+                }
+            }
+        }
+    }
+    tally.finish("value oracle, open and closed maps");
+}
+
+// Each key is `:a` or absent. The four rows are the four combinations of holding
+// and lacking the two keys; the universe leaves both keys optional.
+#[test]
+fn a_key_that_is_held_or_absent_in_an_open_or_closed_map_minus_rows_misses_exactly_when_a_surviving_row_lacks_it() {
+    let mut tally = Tally::default();
+    for (shape, label) in SHAPES {
+        let mut types = Types::new();
+        let a = types.atom_lit("a");
+        let none = types.none();
+        let combos = [[true, true], [true, false], [false, true], [false, false]];
+        let field = |held: bool| if held { Field::Held(a) } else { Field::Absent };
+        let rows = combos.map(|[k, j]| map_with(&mut types, shape, &[("k", field(k)), ("j", field(j))]));
+        let universe = map_with(
+            &mut types,
+            shape,
+            &[("k", Field::MaybeHeld(a)), ("j", Field::MaybeHeld(a))],
+        );
+        for removed in 0..15 {
+            let mut residual = universe;
+            for &index in &removed_rows(removed, 4) {
+                residual = types.difference(residual, rows[index]);
+            }
+            let survivors: Vec<[bool; 2]> = (0..4)
+                .filter(|index| removed & (1 << index) == 0)
+                .map(|index| combos[index])
+                .collect();
+            for (slot, name) in ["k", "j"].into_iter().enumerate() {
+                let key_at = KeyAt::Exact(key(name));
+                let holds_somewhere = survivors.iter().any(|combo| combo[slot]);
+                let lacks_somewhere = survivors.iter().any(|combo| !combo[slot]);
+                let expected_value = if holds_somewhere { a } else { none };
+                let read = types.value_at(&residual, &key_at).unwrap_or(none);
+                let can_miss = types.can_miss(&residual, &key_at);
+                let context = format!("{label}, rows {:?} removed, key {name}", removed_rows(removed, 4));
+                tally.reads += 2;
+                if can_miss != lacks_somewhere {
+                    let case = format!(
+                        "{context}: can_miss is {can_miss}, survivors {}",
+                        if lacks_somewhere { "can lack it" } else { "all hold it" }
+                    );
+                    if can_miss {
+                        tally.wider.push(case)
+                    } else {
+                        tally.unsound.push(case)
+                    }
+                }
+                let case = format!(
+                    "{context}: value read {}, survivors hold {}",
+                    types.display(&read),
+                    types.display(&expected_value)
+                );
+                if !types.is_subtype(&expected_value, &read) {
+                    tally.unsound.push(case);
+                } else if !types.is_equivalent(&read, &expected_value) {
+                    tally.wider.push(case);
+                }
+            }
+        }
+    }
+    tally.finish("presence oracle, open and closed maps");
+}
+
+fn atoms2(types: &mut Types) -> [Ty; 2] {
+    ["a", "b"].map(|name| types.atom_lit(name))
+}
+
+#[test]
+fn an_open_map_minus_a_closed_map_still_holds_the_closed_maps_value_at_the_key() {
+    let mut types = Types::new();
+    let [a, b] = atoms2(&mut types);
+    let either = types.union(a, b);
+    let open = map_with(&mut types, Shape::Open, &[("k", Field::Held(either))]);
+    let closed = map_with(&mut types, Shape::Closed, &[("k", Field::Held(a))]);
+    let residual = types.difference(open, closed);
+    // `%{k: :a, extra: 1}` is open-only, so it survives.
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k"))).unwrap();
+    assert!(types.is_equivalent(&read, &either), "read {}", types.display(&read));
+}
+
+#[test]
+fn every_map_minus_an_open_map_holds_anything_but_its_value_at_the_key() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let any = types.any();
+    let everything = types.map_top();
+    let with_a = map_with(&mut types, Shape::Open, &[("k", Field::Held(a))]);
+    let residual = types.difference(everything, with_a);
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k"))).unwrap();
+    let not_a = types.difference(any, a);
+    assert!(types.is_equivalent(&read, &not_a), "read {}", types.display(&read));
+}
+
+#[test]
+fn meeting_two_open_maps_reads_each_key_from_its_own_map_and_any_other_key_as_anything() {
+    let mut types = Types::new();
+    let [a, b] = atoms2(&mut types);
+    let either = types.union(a, b);
+    let int = types.int();
+    let any = types.any();
+    let left = map_with(&mut types, Shape::Open, &[("k", Field::Held(either))]);
+    let right = map_with(&mut types, Shape::Open, &[("j", Field::Held(int))]);
+    let meet = types.intersect(left, right);
+    let held = |types: &mut Types, name: &str| types.value_at(&meet, &KeyAt::Exact(key(name))).unwrap();
+    let (k, j) = (held(&mut types, "k"), held(&mut types, "j"));
+    assert!(types.is_equivalent(&k, &either), "k reads {}", types.display(&k));
+    assert!(types.is_equivalent(&j, &int), "j reads {}", types.display(&j));
+    let entries = types.map_entries(&meet).unwrap();
+    let shown: Vec<String> = entries
+        .iter()
+        .map(|(key, value)| format!("{} => {}", types.display(key), types.display(value)))
+        .collect();
+    let value_of = |types: &Types, wanted: Ty| {
+        entries
+            .iter()
+            .find(|(key, _)| types.is_equivalent(key, &wanted))
+            .map(|(_, value)| *value)
+    };
+    let (k_key, j_key) = (types.atom_lit("k"), types.atom_lit("j"));
+    let held_at_k = value_of(&types, k_key).unwrap_or(any);
+    let held_at_j = value_of(&types, j_key).unwrap_or(any);
+    assert!(
+        types.is_equivalent(&held_at_k, &either) && types.is_equivalent(&held_at_j, &int),
+        "meet {} lists entries {shown:?}",
+        types.display(&meet)
+    );
+}
+
+// `%{k: :a | :b, j: :x | :y}` minus the two maps that hold `:a` at `k` leaves
+// only maps that hold `:b` there, and every `j` the universe allowed.
+#[test]
+fn listing_what_a_closed_map_minus_rows_holds_names_only_the_surviving_values_of_each_key() {
+    let mut types = Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+    let (left, right) = (types.union(a, b), types.union(x, y));
+    let universe = map_with(
+        &mut types,
+        Shape::Closed,
+        &[("k", Field::Held(left)), ("j", Field::Held(right))],
+    );
+    let a_x = map_with(
+        &mut types,
+        Shape::Closed,
+        &[("k", Field::Held(a)), ("j", Field::Held(x))],
+    );
+    let a_y = map_with(
+        &mut types,
+        Shape::Closed,
+        &[("k", Field::Held(a)), ("j", Field::Held(y))],
+    );
+    let rest = types.difference(universe, a_x);
+    let residual = types.difference(rest, a_y);
+    let entries = types.map_entries(&residual).unwrap();
+    let shown: Vec<String> = entries
+        .iter()
+        .map(|(key, value)| format!("{} => {}", types.display(key), types.display(value)))
+        .collect();
+    let (k_key, j_key) = (types.atom_lit("k"), types.atom_lit("j"));
+    let expected = [(k_key, b), (j_key, right)];
+    let listed = entries.len() == expected.len()
+        && expected.iter().all(|(wanted_key, wanted_value)| {
+            entries
+                .iter()
+                .any(|(key, value)| types.is_equivalent(key, wanted_key) && types.is_equivalent(value, wanted_value))
+        });
+    assert!(listed, "listed {shown:?}");
+    let values = types.read_map(&residual, MapReading::Values).unwrap();
+    let survivors = types.union(b, right);
+    let expected_values = types.list(survivors);
+    assert!(
+        types.is_equivalent(&values, &expected_values),
+        "values read {}, survivors hold {}",
+        types.display(&values),
+        types.display(&expected_values)
+    );
+}
+
+#[test]
+fn the_slot_of_a_key_in_an_open_map_minus_rows_holds_only_the_surviving_values() {
+    let mut types = Types::new();
+    let [a, b] = atoms2(&mut types);
+    let either = types.union(a, b);
+    let universe = map_with(
+        &mut types,
+        Shape::Open,
+        &[("k", Field::Held(either)), ("j", Field::Held(either))],
+    );
+    let (a_a, a_b) = (
+        map_with(&mut types, Shape::Open, &[("k", Field::Held(a)), ("j", Field::Held(a))]),
+        map_with(&mut types, Shape::Open, &[("k", Field::Held(a)), ("j", Field::Held(b))]),
+    );
+    let rest = types.difference(universe, a_a);
+    let residual = types.difference(rest, a_b);
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k"))).unwrap();
+    let slot = types.map_slot_ty(&residual, &MapTypeKey::Literal(key("k"))).unwrap();
+    assert!(
+        types.is_equivalent(&read, &b) && types.is_equivalent(&slot, &b),
+        "k reads {} and its slot holds {}; only :b survives",
+        types.display(&read),
+        types.display(&slot)
+    );
+}
+
+#[test]
+fn a_map_that_must_lack_a_key_reads_nothing_and_misses_it_unlike_a_type_with_no_map() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let none = types.none();
+    let int = types.int();
+    let lacking = map_with(&mut types, Shape::Open, &[("k", Field::Absent)]);
+    let holding = map_with(&mut types, Shape::Open, &[("k", Field::Held(a))]);
+    let at_k = KeyAt::Exact(key("k"));
+    let read = types.value_at(&lacking, &at_k);
+    assert!(
+        read.is_some_and(|held| types.is_equivalent(&held, &none)),
+        "a map that lacks k holds nothing there: {:?}",
+        read.map(|held| types.display(&held))
+    );
+    assert!(
+        types.can_miss(&lacking, &at_k),
+        "a read of k in a map that lacks it misses"
+    );
+    assert!(!types.can_miss(&holding, &at_k));
+    assert_eq!(
+        types.value_at(&int, &at_k),
+        None,
+        "a type with no map in it holds no key at all"
+    );
+}
+
+#[test]
+fn optional_a_minus_the_maps_that_lack_the_key_cannot_miss_it() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let maybe = map_with(&mut types, Shape::Open, &[("k", Field::MaybeHeld(a))]);
+    let lacking = map_with(&mut types, Shape::Open, &[("k", Field::Absent)]);
+    let residual = types.difference(maybe, lacking);
+    assert!(!types.can_miss(&residual, &KeyAt::Exact(key("k"))));
+}
+
+#[test]
+fn optional_a_minus_the_maps_that_hold_the_key_holds_nothing_at_it() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let none = types.none();
+    let maybe = map_with(&mut types, Shape::Open, &[("k", Field::MaybeHeld(a))]);
+    let holding = map_with(&mut types, Shape::Open, &[("k", Field::Held(a))]);
+    let residual = types.difference(maybe, holding);
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k")));
+    assert!(
+        read.is_some_and(|held| types.is_equivalent(&held, &none)),
+        "read {:?}",
+        read.map(|held| types.display(&held))
+    );
 }
