@@ -134,7 +134,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             .b
             .ins()
             .icmp_imm_s(IntCC::Equal, kind, ValueKind::STRUCT.tag() as i64);
-        let object = address_field(self.b, value_ref);
+        let object = access_pointer(self.b, value_ref);
         let header = self.b.ins().load(types::I64, MemFlagsData::new(), object, 0);
         let schema = self.b.ins().ushr_imm_u(header, STRUCT_HEADER_SCHEMA_SHIFT);
         let is_schema = self.b.ins().icmp_imm_s(IntCC::Equal, schema, i64::from(schema_id));
@@ -160,7 +160,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         let copy_blk = self.b.create_block();
         let done_blk = self.b.create_block();
         let target = self.b.append_block_param(done_blk, types::I64);
-        let object = address_field(self.b, base_ref);
+        let object = address_value(self.b, base_ref);
         let header = self.b.ins().load(types::I64, MemFlagsData::trusted(), object, 0);
         let shared = self.b.ins().band_imm_u(header, STRUCT_HEADER_SHARED_MASK as i64);
         self.b.ins().brif(shared, copy_blk, &[], age_blk, &[]);
@@ -364,7 +364,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     fn mark_first_word(&mut self, reference: ir::Value, mask: u64, counted: Option<i32>) {
         let mark = self.b.create_block();
         let done = self.b.create_block();
-        let object = address_field(self.b, reference);
+        let object = access_pointer(self.b, reference);
         let word = self.b.ins().load(types::I64, MemFlagsData::trusted(), object, 0);
         let shared = self.b.ins().band_imm_u(word, mask as i64);
         self.b.ins().brif(shared, done, &[], mark, &[]);
@@ -391,7 +391,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         let check = self.b.create_block();
         let walk = self.b.create_block();
         let done = self.b.create_block();
-        let cell = list_cell::cell_address(self.b, reference);
+        let cell = address_value(self.b, reference);
         self.b.ins().brif(cell, check, &[], done, &[]);
 
         self.b.switch_to_block(check);
@@ -509,7 +509,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         };
         NewStruct {
             reference,
-            address: address_field(self.b, reference),
+            address: address_value(self.b, reference),
             layout: SlotLayout::of(fields),
         }
     }
@@ -663,7 +663,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
 
     /// The address of capture `index`'s raw slot.
     fn closure_capture_slot(&mut self, closure_ref: ir::Value, index: ir::Value) -> ir::Value {
-        let address = address_field(self.b, closure_ref);
+        let address = access_pointer(self.b, closure_ref);
         let offset = self.b.ins().ishl_imm_u(index, 3);
         let slot = self.b.ins().iadd(address, offset);
         self.b.ins().iadd_imm_s(slot, CLOSURE_CAPTURES_OFFSET as i64)
@@ -697,7 +697,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 
     pub(crate) fn closure_code_ref(&mut self, closure_ref: ir::Value) -> ir::Value {
-        let address = address_field(self.b, closure_ref);
+        let address = access_pointer(self.b, closure_ref);
         self.b
             .ins()
             .load(types::I64, MemFlagsData::trusted(), address, CLOSURE_CODE_OFFSET)
@@ -1071,7 +1071,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     }
 
     fn closure_capture_kind_at(&mut self, closure_ref: ir::Value, idx: usize) -> ir::Value {
-        let address = address_field(self.b, closure_ref);
+        let address = access_pointer(self.b, closure_ref);
         let kinds = self.closure_kind_bytes(address);
         self.b.ins().uload8(
             types::I64,
@@ -1268,7 +1268,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             ListTailBits::ValueRef(value) | ListTailBits::NonEmptyValueRef(value) => value,
             ListTailBits::Checked(value) => return stored_parts(self, value),
         };
-        let address = address_field(self.b, list);
+        let address = address_value(self.b, list);
         [
             address,
             self.b.ins().iconst(types::I64, i64::from(ValueKind::LIST.tag())),

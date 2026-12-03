@@ -287,6 +287,18 @@ impl AnyValueRefPacking {
         (word & self.address_mask) as usize
     }
 
+    /// `word`'s payload: the address bits and the literal bit, with the kind
+    /// dropped. The form a container stores for an object.
+    pub const fn payload(self, word: u64) -> u64 {
+        word & self.payload_mask()
+    }
+
+    /// `word` naming the object at `address` instead, with its kind and
+    /// literal bit kept as they are.
+    pub const fn renamed(self, word: u64, address: usize) -> u64 {
+        (word & !self.address_mask) | address as u64
+    }
+
     /// Whether `word` names read-only program data.
     pub const fn is_literal(self, word: u64) -> bool {
         word & self.literal_bit() != 0
@@ -399,7 +411,7 @@ impl AnyValueRef {
             ValueKind::NULL => 0,
             ValueKind::ATOM => self.load_atom()?,
             ValueKind::PID => self.load_pid()?,
-            tag if tag.is_heap() => self.word & AnyValueRefPacking::current().payload_mask(),
+            tag if tag.is_heap() => AnyValueRefPacking::current().payload(self.word),
             tag => refuse_kind_without_value(tag),
         })
     }
@@ -573,7 +585,7 @@ impl AnyValue {
 
     pub fn decode_tagged_heap_bits(bits: u64) -> Option<Self> {
         let kind = heap_kind_from_tagged(bits)?;
-        let addr = (bits & AnyValueRefPacking::current().payload_mask()) as *mut u8;
+        let addr = AnyValueRefPacking::current().payload(bits) as *mut u8;
         if kind == ValueKind::LIST && addr.is_null() {
             return Some(Self::EmptyList);
         }

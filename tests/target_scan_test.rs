@@ -2,8 +2,8 @@
 //! nowhere else: `runtime/src/target` for the term-word layout and the
 //! hand-written assembly, `src/compiler2/target` for the code generator's
 //! sequences and ABI answers. Nothing outside them asks which processor it
-//! runs on, and no step turns a term word into an address except through the
-//! one door for it.
+//! runs on, and no step turns a term word into an address except through a
+//! door.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,13 +32,14 @@ const ARCH_SPECIFIC_TESTS: [&str; 3] = [
 /// The calls that read a mask off a term word's layout.
 const MASK_READS: [&str; 3] = [".address_mask()", ".payload_mask()", ".raw_address("];
 
-/// A mask read that is itself a door: the layout's own methods, the one
-/// function that turns a runtime word into an address, the code generator's
-/// two helpers that read a ref word's address and payload, and the constants
-/// derived from the layout once.
-const MASK_DOORS: [(&str, &str); 9] = [
-    ("runtime/src/any_value.rs", "(word & self.address_mask) as usize"),
-    ("runtime/src/any_value.rs", "self.address_mask | self.literal_bit()"),
+/// The doors: the layout's own methods that turn a term word into an address
+/// or a payload, the runtime's one function that turns a word into a pointer,
+/// the constants derived from the layout once, and the code generator's helper
+/// that keeps a ref word's payload. The code generator's two address doors,
+/// `CodeTarget::access_pointer` and `CodeTarget::address_value`, live in the
+/// target trees, which this scan does not read.
+const MASK_DOORS: [(&str, &str); 7] = [
+    ("runtime/src/any_value.rs", "word & self.payload_mask()"),
     (
         "runtime/src/any_value.rs",
         "| ((address as u64) & self.payload_mask()),",
@@ -58,46 +59,7 @@ const MASK_DOORS: [(&str, &str); 9] = [
     ),
     (
         "src/compiler2/native_codegen/clif.rs",
-        ".band_imm_u(ref_word, AnyValueRefPacking::current().address_mask() as i64)",
-    ),
-    (
-        "src/compiler2/native_codegen/clif.rs",
         ".band_imm_u(ref_word, AnyValueRefPacking::current().payload_mask() as i64)",
-    ),
-];
-
-/// Mask reads that go around the doors. Step 2 routes these through one
-/// door; the list only shrinks, and an entry that no longer matches a line
-/// fails the test so it cannot outlive its fix.
-// step 2 routes these through one door
-const MASK_BYPASSES_TO_RETIRE: [(&str, &str); 7] = [
-    (
-        "src/compiler2/native_codegen/prim.rs",
-        ".band_imm_u(dest, AnyValueRefPacking::current().address_mask() as i64);",
-    ),
-    (
-        "src/compiler2/native_codegen/list_cell.rs",
-        ".band_imm_u(link, AnyValueRefPacking::current().address_mask() as i64)",
-    ),
-    (
-        "runtime/src/heap/deep_copy.rs",
-        "let addr = (word & PACKING.address_mask()) as *mut u8;",
-    ),
-    (
-        "runtime/src/heap/gc/forward.rs",
-        "let addr = packing.raw_address(word) as *mut u8;",
-    ),
-    (
-        "runtime/src/heap/gc/forward.rs",
-        "(word & !AnyValueRefPacking::current().address_mask()) | copy as u64",
-    ),
-    (
-        "runtime/src/any_value.rs",
-        "tag if tag.is_heap() => self.word & AnyValueRefPacking::current().payload_mask(),",
-    ),
-    (
-        "runtime/src/any_value.rs",
-        "let addr = (bits & AnyValueRefPacking::current().payload_mask()) as *mut u8;",
     ),
 ];
 
@@ -180,7 +142,7 @@ fn no_step_reads_a_term_words_address_except_through_a_door() {
         .iter()
         .filter(|line| !is_test_file(&line.file))
         .filter(|line| MASK_READS.iter().any(|read| line.text.contains(read)))
-        .filter(|line| !is_listed(&MASK_DOORS, line) && !is_listed(&MASK_BYPASSES_TO_RETIRE, line))
+        .filter(|line| !is_listed(&MASK_DOORS, line))
         .map(|line| format!("{}:{}: {}", line.file, line.number, line.text))
         .collect();
     assert!(
@@ -191,17 +153,16 @@ fn no_step_reads_a_term_words_address_except_through_a_door() {
 }
 
 #[test]
-fn every_listed_bypass_still_exists() {
+fn every_listed_door_still_exists() {
     let lines = lines_outside_the_target_trees();
-    let gone: Vec<String> = MASK_BYPASSES_TO_RETIRE
+    let gone: Vec<String> = MASK_DOORS
         .iter()
-        .chain(MASK_DOORS.iter())
         .filter(|(file, text)| !lines.iter().any(|line| line.file == *file && line.text.contains(text)))
         .map(|(file, text)| format!("{file}: {text}"))
         .collect();
     assert!(
         gone.is_empty(),
-        "a listed line is gone; remove its entry:\n{}",
+        "a listed door is gone; remove its entry:\n{}",
         report(&gone)
     );
 }

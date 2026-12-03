@@ -70,7 +70,7 @@ fn ref_list_flag(
         // Every value is a list, so `[]` is the one whose address is null: one
         // `tst` of the address field, with no constant to hold.
         (_, ListEvidence::Proven) => {
-            let address = address_field(b, value_ref);
+            let address = address_value(b, value_ref);
             b.ins().icmp_imm_s(cond, address, 0)
         }
         (ListQuestion::Empty, ListEvidence::Unproven) => ref_vs_empty_word(b, value_ref, cond),

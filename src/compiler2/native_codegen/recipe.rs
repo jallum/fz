@@ -380,7 +380,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         Some(Emitted::Value(b.ins().ireduce(types::I8, kind)))
     }),
     recipe!(fz_truthy_ref(word), |b| Some(Emitted::Condition(truthy(b, word)))),
-    recipe!(fz_unbox_atom(word), |b| Some(Emitted::Value(address_field(b, word)))),
+    recipe!(fz_unbox_atom(word), |b| Some(Emitted::Value(address_value(b, word)))),
     recipe!(fz_struct_schema_id_ref(word), |b| Some(Emitted::Value(
         struct_field::schema_id(b, word)
     ))),
@@ -778,7 +778,7 @@ pub(crate) fn emit_object<M: cranelift_module::Module>(
 
 /// The header word of the binary `word` names: the first word of both forms.
 pub(super) fn header_word(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
-    let address = address_field(b, word);
+    let address = access_pointer(b, word);
     b.ins().load(types::I64, MemFlagsData::trusted(), address, 0)
 }
 
@@ -795,7 +795,7 @@ fn bits_from(b: &mut FunctionBuilder<'_>, word: ir::Value, bit_pos: ir::Value) -
 fn truthy(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
     let kind = kind_field(b, word);
     let is_atom = b.ins().icmp_imm_s(IntCC::Equal, kind, i64::from(ValueKind::ATOM.tag()));
-    let id = address_field(b, word);
+    let id = address_value(b, word);
     let is_false = b.ins().icmp_imm_s(IntCC::Equal, id, i64::from(FALSE_ATOM_ID));
     let is_nil = b.ins().icmp_imm_s(IntCC::Equal, id, i64::from(NIL_ATOM_ID));
     let falsy_id = b.ins().bor(is_false, is_nil);
@@ -814,12 +814,12 @@ fn word_is_scalar(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ValueKind,
     };
     let answer = match kind {
         ValueKind::ATOM => {
-            let id = address_field(b, word);
+            let id = address_value(b, word);
             let same_id = b.ins().icmp(IntCC::Equal, id, raw);
             b.ins().band(same_kind, same_id)
         }
         ValueKind::INT => same_kind_then(b, same_kind, |b| {
-            let address = address_field(b, word);
+            let address = access_pointer(b, word);
             let stored = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
             b.ins().icmp(IntCC::Equal, stored, raw)
         }),

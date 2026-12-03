@@ -425,10 +425,17 @@ step with the runtime. A helper with a row in the inline recipe table
 [externs](externs.md), "Inline recipes".
 
 **How a ref word is read in generated code** — owners `kind_field`,
-`address_field` and `payload_field` (`native_codegen/clif.rs`): the kind of a
-word with the literal bit dropped, its address field, and its address field
-with the literal bit. Every hand-written read of those fields in
-`native_codegen` goes through them, so the packing of a ref word
+`access_pointer`, `address_value` and `payload_field`
+(`native_codegen/clif.rs`; the first three are emitted by `CodeTarget`,
+`src/compiler2/target`): the kind of a word with the literal bit dropped, the
+pointer a load or store goes through, the address as a number, and the address
+with the literal bit. A result of `access_pointer` is only the base of a load
+or store, with or without an offset added; every other use of an address
+(comparison, hash, call argument, stored word, arithmetic, frame slot) takes
+`address_value`. Test builds check this on every function the code generator
+finishes (`access_pointer_audit.rs`). The runtime turns a word into an address
+only through `heap_word_addr` and the `AnyValueRefPacking` methods
+(`tests/target_scan_test.rs` lists the doors), so the packing of a ref word
 (`AnyValueRefPacking`) is read in one place per field.
 
 **UTF-8 validity and prefix errors** — owner `utf8_prefix`

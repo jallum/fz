@@ -37,8 +37,8 @@ use cranelift_codegen::ir::{
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Linkage, Module};
 use fz_runtime::any_value::{
-    AnyValue, AnyValueRefPacking, BITSTRING_BIT_LEN_SHIFT, BITSTRING_BYTES_OFFSET, BITSTRING_HEADER_LEN_MASK,
-    FALSE_ATOM_ID, SlotLayout, StructName, TRUE_ATOM_ID, ValueKind, shared_struct_header_word,
+    AnyValue, BITSTRING_BIT_LEN_SHIFT, BITSTRING_BYTES_OFFSET, BITSTRING_HEADER_LEN_MASK, FALSE_ATOM_ID, SlotLayout,
+    StructName, TRUE_ATOM_ID, ValueKind, shared_struct_header_word,
 };
 use fz_runtime::bits::BINVIEW_BYTES_PTR_OFFSET;
 use fz_runtime::construction::FzBsField;
@@ -661,7 +661,7 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         }
         Prim::OpenSlot { object, slot } => {
             let object = body.tagged_var(var_env, object.0);
-            let address = address_field(body.b, object);
+            let address = address_value(body.b, object);
             LowerOut::RawI64(match slot {
                 OpenSlot::ListTail => address,
                 OpenSlot::Field { fields, index } => {
@@ -672,14 +672,11 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         }
         Prim::Fill { dest, value, slot } => {
             let dest = body.as_raw_i64(var_env, dest.0);
-            let cell = body
-                .b
-                .ins()
-                .band_imm_u(dest, AnyValueRefPacking::current().address_mask() as i64);
+            let cell = address_value(body.b, dest);
             match slot {
                 OpenSlot::ListTail => {
                     let list = body.any_ref_for_var(var_env, value.0);
-                    let tail = address_field(body.b, list);
+                    let tail = address_value(body.b, list);
                     emit_fill_list_tail(body, cell, tail);
                 }
                 OpenSlot::Field { fields, index } => {
@@ -932,7 +929,7 @@ fn load_word(b: &mut FunctionBuilder<'_>, address: ir::Value, offset: usize) -> 
 /// bitstring and a binary view both lead with the same header word, whose
 /// length field sits below the shared mark.
 pub(crate) fn emit_proven_binary_bit_len(b: &mut FunctionBuilder<'_>, source_ref: ir::Value) -> ir::Value {
-    let addr = address_field(b, source_ref);
+    let addr = access_pointer(b, source_ref);
     let header = load_word(b, addr, 0);
     bit_len_of_header(b, header)
 }
@@ -1012,7 +1009,7 @@ fn emit_base_of_subject<M: cranelift_module::Module>(
 /// The address of a binary's first byte: inline bytes follow the header, and a
 /// view holds the address in its second word.
 pub(crate) fn emit_binary_base(b: &mut FunctionBuilder<'_>, source_ref: ir::Value) -> ir::Value {
-    let addr = address_field(b, source_ref);
+    let addr = address_value(b, source_ref);
     let kind = kind_field(b, source_ref);
     let is_view = b.ins().icmp_imm_s(IntCC::Equal, kind, ValueKind::BINVIEW.tag() as i64);
     let view_b = b.create_block();
@@ -1211,7 +1208,7 @@ fn opaque_param<M: cranelift_module::Module>(
     match kind {
         ValueKind::PID => {
             let value_ref = body.tagged_var(var_env, var.0);
-            address_field(body.b, value_ref)
+            address_value(body.b, value_ref)
         }
         ValueKind::REF => {
             let [word, _kind] = stored_parts(body, binding_for_var(var_env, var.0));

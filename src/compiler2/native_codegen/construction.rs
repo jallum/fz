@@ -299,7 +299,7 @@ pub(super) fn emit_append<M: cranelift_module::Module>(
     body.b.seal_block(inline);
     let (built, payload) = place_inline(body, total);
     let mut cursor = Cursor::at(payload);
-    let leading_object = address_field(body.b, leading);
+    let leading_object = address_value(body.b, leading);
     let leading_bytes = body.b.ins().iadd_imm_s(leading_object, BITSTRING_BYTES_OFFSET as i64);
     copy_bytes(body, &cursor, leading_bytes, left_len);
     cursor.advance_dynamic(body.b, left_len);
@@ -415,7 +415,7 @@ fn place_shared<M: cranelift_module::Module>(
 ) -> (ir::Value, ir::Value) {
     let process = body.process_arg();
     let result = runtime_call1!(body, fz_bs_alloc_unfilled, [process, total]);
-    let view = address_field(body.b, result);
+    let view = access_pointer(body.b, result);
     let payload = body.b.ins().load(
         types::I64,
         MemFlagsData::trusted(),

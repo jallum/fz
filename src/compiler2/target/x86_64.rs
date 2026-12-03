@@ -4,7 +4,7 @@
 //! cleared from an address before it is tagged and the literal bit, above the
 //! kind, is dropped before the kind is read.
 
-use super::{CodeTarget, Target, X86_64};
+use super::{CodeTarget, Target, X86_64, mask_to_address};
 use crate::compiler2::native_codegen::ExternLane;
 use crate::fz_ir::ExternTy;
 use crate::ir_codegen::CodegenError;
@@ -25,6 +25,14 @@ impl CodeTarget for X86_64 {
     fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
         let without_literal = b.ins().band_imm_u(ref_word, !(1u64 << Self::LITERAL_SHIFT) as i64);
         b.ins().ushr_imm_u(without_literal, i64::from(Self::TAG_SHIFT))
+    }
+
+    fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+        mask_to_address::<Self>(b, ref_word)
+    }
+
+    fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+        mask_to_address::<Self>(b, ref_word)
     }
 
     fn tag_fresh_address(b: &mut FunctionBuilder<'_>, address: ir::Value, tag_word: i64) -> ir::Value {

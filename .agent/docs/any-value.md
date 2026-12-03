@@ -1708,7 +1708,7 @@ authority, so scalars are never chased. An int, float or reference is a word
 and a kind and has no ref, so no root or edge holds one as a ref. An atom or
 pid ref has no payload to copy: GC and deep copy leave it as it is, like
 `null`, and a measuring pass charges it nothing. Generated code packs and
-reads a pid ref inline (`immediate_ref_word`, `address_field`). A reference
+reads a pid ref inline (`immediate_ref_word`, `address_value`). A reference
 crosses an extern as its word: a `ref` result is answered as the word with the
 constant reference kind in its destination's lane, and a `ref` parameter is the
 word of the binding's stored pair. Compiled code places no opaque box, and

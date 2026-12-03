@@ -212,11 +212,6 @@ pub(super) fn close_tail(b: &mut FunctionBuilder<'_>, cell: ir::Value, tail_addr
         .store(MemFlagsData::trusted(), linked, cell, LIST_CONS_LINK_OFFSET as i32);
 }
 
-/// The address of the cell a list ref names; zero for `[]`.
-pub(super) fn cell_address(b: &mut FunctionBuilder<'_>, list_ref: ir::Value) -> ir::Value {
-    address_field(b, list_ref)
-}
-
 /// The head word of the cell at `cell`, as an `I64` or an `F64`: an integer
 /// head is the integer, a float head its bits.
 pub(super) fn load_head(b: &mut FunctionBuilder<'_>, cell: ir::Value, ty: ir::Type) -> ir::Value {
@@ -262,8 +257,7 @@ pub(super) fn link_is_terminated(b: &mut FunctionBuilder<'_>, link: ir::Value) -
 /// which the caller knows is not terminated: the next cell's address, 0 for
 /// `[]`. Its kind is `LIST`.
 pub(super) fn tail_word_of_link(b: &mut FunctionBuilder<'_>, link: ir::Value) -> ir::Value {
-    b.ins()
-        .band_imm_u(link, AnyValueRefPacking::current().address_mask() as i64)
+    address_value(b, link)
 }
 
 /// The head of the cell `list_ref` names, in `lane`: its word (an `F64` in
@@ -271,7 +265,7 @@ pub(super) fn tail_word_of_link(b: &mut FunctionBuilder<'_>, link: ir::Value) ->
 /// one. The lane decides the answer as it does for a struct field.
 pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, lane: ValueLane) -> LowerOut {
     caller.with_builder(|b| {
-        let cell = cell_address(b, list_ref);
+        let cell = access_pointer(b, list_ref);
         let word_ty = if lane == ValueLane::Float {
             types::F64
         } else {
@@ -323,7 +317,7 @@ pub(super) fn emit_tail<C: RuntimeCaller>(
 ) -> LowerOut {
     let list_kind = |b: &mut FunctionBuilder<'_>| b.ins().iconst(types::I64, i64::from(ValueKind::LIST.tag()));
     let (link, terminated, done) = caller.with_builder(|b| {
-        let cell = cell_address(b, list_ref);
+        let cell = access_pointer(b, list_ref);
         let link = load_link(b, cell);
         if shape == ListShape::Proper {
             return (link, None, None);

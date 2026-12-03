@@ -18,7 +18,7 @@
 //! closure capture (`CodegenFn::closure_capture_in_lane`) all load their word
 //! and kind, or are handed them, and answer through it.
 
-use super::clif::{address_field, word_at};
+use super::clif::{access_pointer, word_at};
 use super::runtime_call::{RuntimeCaller, runtime_call1};
 use super::value::heap_ref_of_stored;
 use super::*;
@@ -118,7 +118,7 @@ pub(super) struct Loaded {
 
 fn load(b: &mut FunctionBuilder<'_>, object_ref: ir::Value, kinds: KindsAt, at: FieldAt, lane: ValueLane) -> Loaded {
     let flags = MemFlagsData::trusted();
-    let object = address_field(b, object_ref);
+    let object = access_pointer(b, object_ref);
     let word_ty = if lane == ValueLane::Float {
         types::F64
     } else {
@@ -181,7 +181,7 @@ fn as_float(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
 /// The schema id in the header of the struct at the address `object` holds:
 /// a ref, or the word a container stores for the struct.
 pub(super) fn schema_id(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
-    let address = address_field(b, object);
+    let address = access_pointer(b, object);
     let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
     let schema = b.ins().ushr_imm_u(header, STRUCT_HEADER_SCHEMA_SHIFT);
     b.ins().ireduce(types::I32, schema)
@@ -190,7 +190,7 @@ pub(super) fn schema_id(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::V
 /// Whether the header of the struct at the address `object` holds says the
 /// struct is named.
 pub(super) fn is_named(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
-    let address = address_field(b, object);
+    let address = access_pointer(b, object);
     let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
     let named = b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
     b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)
@@ -215,7 +215,7 @@ fn decoded_count<C: FieldReader>(body: &mut C, object_ref: ir::Value) -> ir::Val
         return count;
     }
     let count = body.with_builder(|b| {
-        let object = address_field(b, object_ref);
+        let object = access_pointer(b, object_ref);
         let header = b.ins().load(types::I64, MemFlagsData::trusted(), object, 0);
         header_count(b, header)
     });

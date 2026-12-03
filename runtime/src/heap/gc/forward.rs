@@ -8,7 +8,7 @@ use super::cells::CellSpace;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
 use super::{CopiedCounts, CopiedObject, FromSpace};
 use crate::any_value::ListCons;
-use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, object_size_of_kind};
+use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, heap_word_addr, object_size_of_kind};
 use crate::bits::BinView;
 use std::ptr::{copy_nonoverlapping, read, write};
 
@@ -137,7 +137,7 @@ impl<'a> Tracer<'a> {
     #[inline(always)]
     fn moving_object(&self, word: u64) -> Option<*mut u8> {
         let packing = AnyValueRefPacking::current();
-        let addr = packing.raw_address(word) as *mut u8;
+        let addr = heap_word_addr(word);
         debug_assert!(
             !self.cells.holds(addr),
             "{addr:p} lies in the cell region while it is being forwarded"
@@ -271,7 +271,7 @@ impl<'a> Tracer<'a> {
 /// address is kept.
 #[inline(always)]
 pub(in crate::heap) fn naming(word: u64, copy: *mut u8) -> u64 {
-    (word & !AnyValueRefPacking::current().address_mask()) | copy as u64
+    AnyValueRefPacking::current().renamed(word, copy as usize)
 }
 
 /// Copy `size` bytes, whole 16-byte slots, from `src` to `dst`. An object of

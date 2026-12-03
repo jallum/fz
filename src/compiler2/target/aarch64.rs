@@ -4,7 +4,7 @@
 //! fresh object's address is tagged as it is, and the literal bit sits below
 //! the kind, where the shift that brings the kind down discards it.
 
-use super::{Aarch64, CodeTarget, Target};
+use super::{Aarch64, CodeTarget, Target, mask_to_address};
 use crate::fz_ir::ExternTy;
 use crate::ir_codegen::CodegenError;
 use cranelift_codegen::ir::{self, InstBuilder, types};
@@ -23,6 +23,14 @@ impl CodeTarget for Aarch64 {
 
     fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
         b.ins().ushr_imm_u(ref_word, i64::from(Self::TAG_SHIFT))
+    }
+
+    fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+        mask_to_address::<Self>(b, ref_word)
+    }
+
+    fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
+        mask_to_address::<Self>(b, ref_word)
     }
 
     fn tag_fresh_address(b: &mut FunctionBuilder<'_>, address: ir::Value, tag_word: i64) -> ir::Value {

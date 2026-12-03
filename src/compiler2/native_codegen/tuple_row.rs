@@ -16,7 +16,7 @@
 //! All three are total over what they are handed, as the runtime functions
 //! are, so the rows test the value's kind and the index before they read.
 
-use super::clif::{address_field, kind_field, word_at};
+use super::clif::{access_pointer, kind_field, word_at};
 use super::recipe::Emitted;
 use super::struct_field::{FieldAt, KindsAt, header_count, load_stored};
 use super::*;
@@ -50,7 +50,7 @@ fn arity_of<M: cranelift_module::Module>(
 
     body.b.switch_to_block(read);
     body.b.seal_block(read);
-    let address = address_field(body.b, word);
+    let address = access_pointer(body.b, word);
     let header = body.b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
     let arity = header_count(body.b, header);
     // All ones plus one is the first value to set the bit above the field.
@@ -159,7 +159,7 @@ pub(super) fn emit_tuple_put<M: cranelift_module::Module>(
         kind: value_kind,
     });
     let flags = MemFlagsData::trusted();
-    let address = address_field(body.b, copied);
+    let address = access_pointer(body.b, copied);
     let slots = body.b.ins().iadd_imm_u(address, SlotLayout::slot_offset(0) as i64);
     let field = word_at(body.b, slots, index);
     body.b.ins().store(flags, value_word, field, 0);

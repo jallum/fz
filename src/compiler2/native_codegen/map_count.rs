@@ -20,7 +20,7 @@
 //! one bit test of the kind. Both layouts keep their count in the first word, so
 //! it is loaded before that bit is tested.
 
-use super::clif::{address_field, kind_field, payload_field, ref_under_kind};
+use super::clif::{access_pointer, kind_field, payload_field, ref_under_kind};
 use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
@@ -67,7 +67,7 @@ impl Held {
 
     fn address(self, b: &mut FunctionBuilder<'_>) -> ir::Value {
         match self {
-            Self::Ref(word) | Self::Stored { word, .. } => address_field(b, word),
+            Self::Ref(word) | Self::Stored { word, .. } => access_pointer(b, word),
         }
     }
 

@@ -493,7 +493,7 @@ fn emit_entry_thunk<M: cranelift_module::Module>(
         // capture[0] is the inner closure to launch; the runtime mints a thunk
         // with that one capture.
         let thunk_shape = FrameShape::new(vec![Held::Ref]);
-        let thunk_address = address_field(cg.b, self_cl);
+        let thunk_address = access_pointer(cg.b, self_cl);
         let closure = cg.load_slot(&thunk_shape, thunk_address, 0, ArgRepr::ValueRef).value();
         let kind = cg.closure_halt_kind_ref(closure);
         // Select the halt continuation by kind. Branchless via one address
@@ -692,7 +692,7 @@ fn emit_mid_flight_cont_bodies<M: cranelift_module::Module>(
                 },
             );
             let shape = FrameShape::of_mid_flight(arg_shapes);
-            let address = address_field(cg.b, self_bits);
+            let address = access_pointer(cg.b, self_bits);
             for (i, arg_shape) in arg_shapes.iter().enumerate() {
                 let repr = arg_shape.held_repr();
                 let binding = cg.load_slot(&shape, address, i, repr);
