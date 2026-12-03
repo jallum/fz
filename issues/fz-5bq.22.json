@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-03T22:28:29Z",
+  "description": "From Elixir Parity (2026-12-03). Duplicate search (bw list --all: is_function, match_arrow, callable_clauses, function value, arity): closed fz-yh5.7, fz-sc8.224, fz-sc8.233 are different; no open match. Fault: @spec ap((a -\u003e b), a) :: b when a: var, b: var; def ap(f, x), do: f.(x); with f = receive do g when is_function(g, 1) -\u003e g end; ap(f, 21): fz spec/violation, arguments ((none -\u003e any), int); Elixir 42. Same with is_function(g) (h4) and @spec twice((a -\u003e a), a) (h11). Cause, measured: callable_clauses (crates/fz-types/src/kernel/mod.rs:5538) drops a clause with an uninhabited argument, so the top arity-1 arrow (none -\u003e any) reads as callable with zero clauses and match_arrow returns Invalid; with that filter removed a second cause remains (the walk reads a \u003c= none as an upper bound and the solvability check fails against any lower bound). Reachable on develop; fz-5bq.18's arm 6 routes around it for any. Related, record here: h12, a call under if is_function(g, 1) where g is :none is refused although the guard makes the branch dead (develop and arm 6; mechanism not investigated). Probes /Users/j5n/Workspace/fz-parity-shelf/outcomes/r18/hole/probes/ (h2, h4, h11, h12). Rule: if we can prove a fault at compile time we raise it then; else Elixir's answer in all cases; here the program is valid, so it must run and print 42. Done when: h2, h4, h11 print 42 on interp, run and build as fixtures; h12 is either fixed or split into its own ticket with the mechanism measured. Owner: Elixir Parity.",
+  "id": "fz-5bq.22",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 1,
+  "status": "open",
+  "title": "A function value known only by its arity fits a spec whose function parameter names a type variable",
+  "type": "bug",
+  "updated_at": "2026-12-03T22:28:29Z"
+}
