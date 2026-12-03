@@ -45,14 +45,14 @@ impl Tracer<'_> {
     /// Write `dest` down for the next minor collection if its field is open
     /// and is not written down already.
     fn write_down_if_open(&mut self, dest: FieldDestination) {
-        if unsafe { dest.is_open(self.schemas) } && !self.heap.open_holes.contains(&dest) {
+        if unsafe { dest.is_open() } && !self.heap.open_holes.contains(&dest) {
             self.heap.open_holes.push(dest);
         }
     }
 
     /// Forward the value the field `dest` names holds, if it holds one.
     fn forward_field(&mut self, dest: FieldDestination) {
-        match unsafe { Place::of(dest, self.schemas) } {
+        match unsafe { Place::of(dest) } {
             Place::Link(cons) => {
                 let cons = unsafe { &mut *cons };
                 self.forward_tail(cons);

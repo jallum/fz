@@ -25,11 +25,10 @@
 //! value may have been stored into an old cell since.
 
 use super::Heap;
-use super::schema::SchemaRegistry;
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListLink, ListTail, MAP_DESTINATION_FLAG, MAP_FLAT_MAX,
-    SlotLayout, ValueKind, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_schema_id,
+    SlotLayout, ValueKind, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_layout,
 };
 use std::ptr::{read, write};
 
@@ -137,8 +136,8 @@ impl FieldDestination {
     ///
     /// # Safety
     /// The destination names a live cell of its layout's kind.
-    pub(super) unsafe fn is_open(self, schemas: &SchemaRegistry) -> bool {
-        unsafe { Place::of(self, schemas) }.is_open()
+    pub(super) unsafe fn is_open(self) -> bool {
+        unsafe { Place::of(self) }.is_open()
     }
 }
 
@@ -171,12 +170,12 @@ pub(super) enum Place {
 impl Place {
     /// # Safety
     /// `dest` names a live cell of its layout's kind.
-    pub(super) unsafe fn of(dest: FieldDestination, schemas: &SchemaRegistry) -> Self {
+    pub(super) unsafe fn of(dest: FieldDestination) -> Self {
         let cell = dest.cell_addr();
         match dest.layout() {
             Layout::ListTail => Self::Link(cell as *mut ListCons),
             Layout::StructField(ordinal) => {
-                let layout = schemas.get(unsafe { struct_schema_id(cell) }).layout();
+                let layout = unsafe { struct_layout(cell) };
                 assert!(
                     ordinal < layout.fields(),
                     "a destination names field {ordinal} of a struct of {}",
@@ -295,7 +294,7 @@ impl Heap {
     pub unsafe fn open_struct_field(&mut self, object: *mut u8, ordinal: usize) -> FieldDestination {
         self.assert_written_object_is_young(object);
         let dest = FieldDestination::new(object, Layout::StructField(ordinal));
-        unsafe { Place::of(dest, &self.schemas.borrow()) }.open();
+        unsafe { Place::of(dest) }.open();
         dest
     }
 
@@ -314,13 +313,13 @@ impl Heap {
             "a map value is opened after its map is published"
         );
         let dest = FieldDestination::new(node, Layout::MapValue(slot));
-        unsafe { Place::of(dest, &self.schemas.borrow()) }.open();
+        unsafe { Place::of(dest) }.open();
         dest
     }
 
     /// Whether the field `dest` names is still open.
     pub fn destination_is_open(&self, dest: FieldDestination) -> bool {
-        unsafe { dest.is_open(&self.schemas.borrow()) }
+        unsafe { dest.is_open() }
     }
 
     /// Close the open field `dest` names with `value`.
@@ -330,7 +329,7 @@ impl Heap {
     /// the open field down (`open_holes`) and reads it at the next minor
     /// collection. The fill is not a write barrier and records nothing.
     pub fn fill_destination(&mut self, dest: FieldDestination, value: AnyValue) {
-        let place = unsafe { Place::of(dest, &self.schemas.borrow()) };
+        let place = unsafe { Place::of(dest) };
         assert!(place.is_open(), "{dest:?} is filled once");
         match place {
             Place::Link(cons) => {

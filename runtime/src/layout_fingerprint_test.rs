@@ -29,9 +29,26 @@ fn moving_any_one_baked_offset_changes_the_fingerprint() {
         let mut moved = BAKED_LAYOUT.to_vec();
         moved[index] += 8;
         assert_ne!(
-            fingerprint(&moved),
+            fingerprint(&[&moved, STRUCT_HEADER_LAYOUT]),
             RUNTIME_LAYOUT_FINGERPRINT,
             "moving baked value {index} left the fingerprint unchanged"
+        );
+    }
+}
+
+/// Intent: compiled code reads a struct's schema id, field count and named bit
+/// straight from its header word, so moving any of them changes the
+/// fingerprint: a program built for another header refuses to start instead
+/// of misreading every struct it touches.
+#[test]
+fn moving_any_part_of_the_struct_header_changes_the_fingerprint() {
+    for index in 0..STRUCT_HEADER_LAYOUT.len() {
+        let mut moved = STRUCT_HEADER_LAYOUT.to_vec();
+        moved[index] += 1;
+        assert_ne!(
+            fingerprint(&[BAKED_LAYOUT, &moved]),
+            RUNTIME_LAYOUT_FINGERPRINT,
+            "moving struct header value {index} left the fingerprint unchanged"
         );
     }
 }

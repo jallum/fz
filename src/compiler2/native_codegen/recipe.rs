@@ -140,8 +140,7 @@ enum Emit {
     /// A tuple copied with one field replaced: it places the copy through the
     /// runtime and writes the field in place, so it needs the body.
     TuplePut,
-    /// A tuple's arity from its header word, calling the runtime function on
-    /// a cold path, so it needs the body that declares the import.
+    /// A tuple's arity from its header word.
     TupleSize,
     /// A tuple's field by index, as its stored word and kind.
     TupleElem,

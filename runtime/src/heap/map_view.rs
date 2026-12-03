@@ -25,8 +25,7 @@ use crate::any_value::{
     AnyValue, AnyValueRef, ListCons, MAP_HEADER_FIELD_SHIFT, SlotLayout, Stored, ValueKind, heap_object_word,
     map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from, map_header_is_trie, map_key_kind,
     map_key_tag, map_keys_ptr, map_node_child, map_node_child_count, map_node_entry_count, map_slot, map_tag_ptr,
-    map_value_kind, map_value_tag, map_values_ptr, struct_addr_from_tagged, struct_map_keys_of_header,
-    struct_schema_id,
+    map_value_kind, map_value_tag, map_values_ptr, struct_addr_from_tagged, struct_map_key_count, struct_schema_id,
 };
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::ptr::{read, write};
@@ -270,23 +269,10 @@ impl Heap {
     pub fn map_view_count(&self, layout: MapLayout) -> usize {
         match layout {
             MapLayout::Entries(addr) | MapLayout::Trie(addr) => unsafe { map_count(addr) },
-            MapLayout::Struct { object, schema_id } => {
-                let header = unsafe { read(struct_addr(object) as *const u64) };
-                struct_map_keys_of_header(header).unwrap_or_else(|| self.struct_map_keys_from_schema(schema_id))
+            MapLayout::Struct { object, .. } => {
+                struct_map_key_count(unsafe { read(struct_addr(object) as *const u64) })
             }
         }
-    }
-
-    /// A struct too wide for its header's count field asks its schema. Kept out of line so
-    /// that a flat map's count stays inlined where it is asked.
-    #[cold]
-    #[inline(never)]
-    fn struct_map_keys_from_schema(&self, schema_id: u32) -> usize {
-        self.schemas
-            .borrow()
-            .map_keys(schema_id)
-            .expect("a map-layout struct has map keys")
-            .len()
     }
 
     /// The entry at `index` in the map's own order: key order for an entries

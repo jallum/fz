@@ -2615,11 +2615,10 @@ fn map_count_inputs() -> (*mut Process, Vec<(String, u64)>) {
         let object = struct_map(process, &format!("Layout{fields}"), fields);
         push(format!("a struct of {fields} fields"), object);
     }
-    // Past the header's count field the schema answers; past its size field only
-    // the size does.
-    for fields in [7300, 8189, 8190, 8191] {
+    // Wider than the 13-bit count field the header once kept.
+    for fields in [7300, 8189, 8190, 8191, 20000] {
         let object = struct_map(process, &format!("Layout{fields}"), fields);
-        push(format!("an oversize struct of {fields} fields"), object);
+        push(format!("a wide struct of {fields} fields"), object);
     }
     for fields in [0, 3, 40] {
         let object = struct_map(process, &format!("Shared{fields}"), fields);
@@ -2679,53 +2678,15 @@ fn the_map_count_inputs_hold_flat_trie_and_struct_layouts() {
     assert_ne!(header & fz_runtime::any_value::MAP_DESTINATION_FLAG, 0);
 }
 
-/// The struct inputs hold each header state the row distinguishes: a count the
-/// header holds, a count it leaves to the schema, and a size it leaves to the
-/// schema beside a count it holds.
-#[test]
-fn the_map_count_inputs_hold_every_struct_header_state() {
-    use fz_runtime::any_value::{struct_map_keys_of_header, struct_words_of_header};
-    let (_process, words) = map_count_inputs();
-    let header = |name: &str| {
-        let word = words.iter().find(|(n, _)| n == name).expect("a named input").1;
-        let addr = AnyValueRef::from_raw_word(word)
-            .expect("a ref")
-            .struct_addr()
-            .expect("a struct");
-        unsafe { *(addr as *const u64) }
-    };
-    assert_eq!(struct_map_keys_of_header(header("a struct of 9 fields")), Some(10));
-    assert_eq!(
-        struct_map_keys_of_header(header("an oversize struct of 8189 fields")),
-        Some(8190)
-    );
-    assert_eq!(
-        struct_map_keys_of_header(header("an oversize struct of 8190 fields")),
-        None
-    );
-    assert_eq!(
-        struct_map_keys_of_header(header("an oversize struct of 7300 fields")),
-        Some(7301)
-    );
-    assert_eq!(
-        struct_words_of_header(header("an oversize struct of 7300 fields")),
-        None
-    );
-    assert!(struct_words_of_header(header("a struct of 4100 fields")).is_some());
-    let shared = header("a shared struct of 3 fields");
-    assert_ne!(shared & fz_runtime::any_value::STRUCT_HEADER_SHARED_MASK, 0);
-    assert_eq!(struct_map_keys_of_header(shared), Some(4));
-}
-
-/// The row answers a struct's count from the field of its header, not from its
-/// schema: a header edited to hold another count answers that count, and one
-/// edited to hold the ask-the-schema value answers the schema's.
+/// The row answers a named struct's count from the field count in its header,
+/// not from its schema: a header edited to hold another count answers that
+/// count and its `__struct__` key.
 #[test]
 fn the_map_count_row_reads_a_structs_count_from_its_header() {
-    use fz_runtime::any_value::{STRUCT_HEADER_ASK_SCHEMA, STRUCT_HEADER_KEY_COUNT_SHIFT};
+    use fz_runtime::any_value::{STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT};
     let (process, words) = map_count_inputs();
     let compiled = compile_row(MAP_COUNT_SYMBOL, Operands::Map);
-    let field = STRUCT_HEADER_ASK_SCHEMA << STRUCT_HEADER_KEY_COUNT_SHIFT;
+    let field = ((1u64 << STRUCT_HEADER_COUNT_BITS) - 1) << STRUCT_HEADER_COUNT_SHIFT;
     let word = words
         .iter()
         .find(|(n, _)| n == "a struct of 9 fields")
@@ -2737,16 +2698,10 @@ fn the_map_count_row_reads_a_structs_count_from_its_header() {
         .expect("a struct") as *mut u64;
     let header = unsafe { *addr };
     let row = || unsafe { target::call1(compiled.code as *const u8, process, word) };
-    for count in [0u64, 1, 77, STRUCT_HEADER_ASK_SCHEMA - 1] {
-        unsafe { *addr = header & !field | count << STRUCT_HEADER_KEY_COUNT_SHIFT };
-        assert_eq!(row() as u64, count, "a header that holds {count}");
+    for count in [0u64, 1, 77, 8191, 1 << 24, (1 << STRUCT_HEADER_COUNT_BITS) - 1] {
+        unsafe { *addr = header & !field | count << STRUCT_HEADER_COUNT_SHIFT };
+        assert_eq!(row() as u64, count + 1, "a header that holds {count}");
     }
-    unsafe { *addr = header | field };
-    assert_eq!(
-        row(),
-        10,
-        "a header that asks the schema answers its 9 fields and `__struct__`"
-    );
     unsafe { *addr = header };
 }
 

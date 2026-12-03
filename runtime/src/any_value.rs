@@ -1207,12 +1207,11 @@ fn addr_of_kind(bits: u64, kind: ValueKind) -> Option<*mut u8> {
     (heap_kind_from_tagged(bits) == Some(kind)).then(|| heap_word_addr(bits))
 }
 
-/// The size of a heap object other than a struct, whose size its schema
-/// answers.
+/// The size of the heap object `heap_word` names.
 pub fn object_size(heap_word: u64) -> usize {
     let kind = heap_kind_from_tagged(heap_word).expect("object_size requires a heap object word");
     let addr = heap_word_addr(heap_word) as *const u8;
-    unsafe { object_size_of_kind(kind, addr, |_| panic!("Struct size requires the owning SchemaRegistry")) }
+    unsafe { object_size_of_kind(kind, addr) }
 }
 
 /// The size of the heap object of `kind` at `addr`. Fixed-size kinds answer
@@ -1223,16 +1222,12 @@ pub fn object_size(heap_word: u64) -> usize {
 /// `addr` must point to an initialized object of `kind`, and `kind` must be a
 /// heap kind.
 #[inline(always)]
-pub unsafe fn object_size_of_kind(
-    kind: ValueKind,
-    addr: *const u8,
-    mut struct_size: impl FnMut(u32) -> usize,
-) -> usize {
+pub unsafe fn object_size_of_kind(kind: ValueKind, addr: *const u8) -> usize {
     unsafe {
         match kind {
             ValueKind::LIST => size_of_list(addr),
             ValueKind::MAP => size_of_map(addr),
-            ValueKind::STRUCT => size_of_struct(addr, &mut struct_size),
+            ValueKind::STRUCT => size_of_struct(addr),
             ValueKind::CLOSURE => size_of_closure(addr),
             ValueKind::BITSTRING => size_of_bitstring(addr),
             ValueKind::BINVIEW => size_of_binview(addr),
@@ -1251,8 +1246,8 @@ unsafe fn size_of_map(addr: *const u8) -> usize {
     unsafe { map_object_size(addr) }
 }
 
-unsafe fn size_of_struct(addr: *const u8, struct_size: &mut impl FnMut(u32) -> usize) -> usize {
-    struct_size(unsafe { struct_schema_id(addr) })
+unsafe fn size_of_struct(addr: *const u8) -> usize {
+    unsafe { struct_layout(addr) }.size()
 }
 
 unsafe fn size_of_closure(addr: *const u8) -> usize {
@@ -1672,94 +1667,80 @@ pub enum StructName {
     Anonymous,
 }
 
-/// A struct's first word: the schema id in the high 32 bits, below it the
-/// object's size in words and the entry count of the struct read as a map (for
-/// a tuple, its arity), and below those the named bit, the shared bit and the
-/// forwarding nibble. A live struct's low nibble is clear; only a forwarding
-/// marker sets it.
+/// A struct's first word: a named struct's schema id in the high 24 bits,
+/// below it the struct's field count in 34 bits, and below that the named bit,
+/// the shared bit and the forwarding nibble. A live struct's low nibble is
+/// clear; only a forwarding marker sets it.
+///
+/// The field count says where everything in the object is (`SlotLayout`), so
+/// a struct's size, its fields, a tuple's arity and `map_size` of a named
+/// struct are all read from the word a type test already loads, and the
+/// collector and a copy never ask the schema. 34 bits count more fields than
+/// any struct that can be allocated holds, so the count always fits; the
+/// schema id is a named struct's identity, and registration keeps every id
+/// below `STRUCT_SCHEMA_ID_LIMIT`.
 ///
 /// The named bit repeats a fact of the schema, so that "is this struct a map"
-/// is one test of the word a type test already loads. The count and the size
-/// are facts of the schema too, written once here at birth and copied verbatim,
-/// so that `map_size`, a tuple's arity and a copy read them from the word they
-/// already hold. A count or size that does not fit its field holds
-/// `STRUCT_HEADER_ASK_SCHEMA`. The constructor takes all of them, so a writer
+/// is one test of the same word. The constructor takes all three, so a writer
 /// cannot place a schema id without deciding each.
-///
-/// `fields` is the number of fields of the struct, and `size` the bytes the
-/// object is allocated, as `SlotLayout::size` gives them. The count
-/// field holds a named struct's map keys and a tuple's fields.
 #[inline]
-pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
-    let (named, key_count) = match name {
-        StructName::Named => (STRUCT_HEADER_NAMED_MASK, struct_map_key_count(fields)),
-        StructName::Anonymous => (0, fields),
+pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize) -> u64 {
+    assert!(
+        schema_id < STRUCT_SCHEMA_ID_LIMIT,
+        "a struct schema id fits its header field"
+    );
+    assert!(
+        fields < 1 << STRUCT_HEADER_COUNT_BITS,
+        "a struct's field count fits its header field"
+    );
+    let named = match name {
+        StructName::Named => STRUCT_HEADER_NAMED_MASK,
+        StructName::Anonymous => 0,
     };
-    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT)
-        | (struct_header_field(size / 8) << STRUCT_HEADER_SIZE_SHIFT)
-        | (struct_header_field(key_count) << STRUCT_HEADER_KEY_COUNT_SHIFT)
-        | named
+    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | ((fields as u64) << STRUCT_HEADER_COUNT_SHIFT) | named
+}
+
+/// Where a struct's first word keeps its schema id.
+pub const STRUCT_HEADER_SCHEMA_SHIFT: u32 = 40;
+
+/// Every struct schema id is below this: the bits above the field count.
+pub const STRUCT_SCHEMA_ID_LIMIT: u32 = 1 << (u64::BITS - STRUCT_HEADER_SCHEMA_SHIFT);
+
+/// Where a struct's first word keeps its field count.
+pub const STRUCT_HEADER_COUNT_SHIFT: u32 = 6;
+
+/// The bits of a struct's field count: every bit between the named bit and the
+/// schema id.
+pub const STRUCT_HEADER_COUNT_BITS: u32 = STRUCT_HEADER_SCHEMA_SHIFT - STRUCT_HEADER_COUNT_SHIFT;
+
+/// The field count of the struct whose first word is `header`.
+#[inline]
+pub const fn struct_field_count(header: u64) -> usize {
+    ((header >> STRUCT_HEADER_COUNT_SHIFT) & ((1 << STRUCT_HEADER_COUNT_BITS) - 1)) as usize
 }
 
 /// How many keys a named struct of `field_count` fields reads as a map: one
 /// for each field and the `__struct__` key.
-pub const fn struct_map_key_count(field_count: usize) -> usize {
+pub const fn named_struct_key_count(field_count: usize) -> usize {
     field_count + 1
 }
 
-/// Where a struct's first word keeps its schema id.
-pub const STRUCT_HEADER_SCHEMA_SHIFT: i64 = 32;
-
-/// The bits of each of the two counts a struct's first word keeps.
-pub const STRUCT_HEADER_FIELD_BITS: u32 = 13;
-
-/// Where a struct's first word keeps the entry count of the struct read as a
-/// map, the answer of `map_size`: a named struct's fields and `__struct__`.
-pub const STRUCT_HEADER_KEY_COUNT_SHIFT: u32 = 6;
-
-/// Where a struct's first word keeps the object's allocated size in 8-byte
-/// words, header included.
-pub const STRUCT_HEADER_SIZE_SHIFT: u32 = STRUCT_HEADER_KEY_COUNT_SHIFT + STRUCT_HEADER_FIELD_BITS;
-
-/// What either count holds when the header cannot say: the value does not fit
-/// the field. The schema answers instead.
-pub const STRUCT_HEADER_ASK_SCHEMA: u64 = (1 << STRUCT_HEADER_FIELD_BITS) - 1;
-
-const _: () = assert!(STRUCT_HEADER_SIZE_SHIFT + STRUCT_HEADER_FIELD_BITS == STRUCT_HEADER_SCHEMA_SHIFT as u32);
-
-/// `value` as a header field, or `STRUCT_HEADER_ASK_SCHEMA` when it does not
-/// fit below it.
-const fn struct_header_field(value: usize) -> u64 {
-    if value < STRUCT_HEADER_ASK_SCHEMA as usize {
-        value as u64
+/// How many entries the struct whose first word is `header` has read as a
+/// map: a named struct's keys, or a tuple's fields.
+#[inline]
+pub const fn struct_map_key_count(header: u64) -> usize {
+    let fields = struct_field_count(header);
+    if header & STRUCT_HEADER_NAMED_MASK != 0 {
+        named_struct_key_count(fields)
     } else {
-        STRUCT_HEADER_ASK_SCHEMA
+        fields
     }
 }
 
-/// `field` of a struct's first word, `None` when it asks the schema.
-const fn struct_header_value(header: u64, shift: u32) -> Option<usize> {
-    let field = (header >> shift) & STRUCT_HEADER_ASK_SCHEMA;
-    if field == STRUCT_HEADER_ASK_SCHEMA {
-        None
-    } else {
-        Some(field as usize)
-    }
-}
-
-/// The count a struct's first word holds, the entries of a named struct read as
-/// a map or the arity of a tuple, or `None` when the schema answers.
+/// Where the fields of the struct whose first word is `header` lie.
 #[inline]
-pub const fn struct_map_keys_of_header(header: u64) -> Option<usize> {
-    struct_header_value(header, STRUCT_HEADER_KEY_COUNT_SHIFT)
-}
-
-/// The allocated size in 8-byte words of the object whose first word is
-/// `header`: header included and rounded to a whole 16-byte slot, as
-/// `SlotLayout` places it. `None` when the schema answers.
-#[inline]
-pub const fn struct_words_of_header(header: u64) -> Option<usize> {
-    struct_header_value(header, STRUCT_HEADER_SIZE_SHIFT)
+pub const fn struct_layout_of_header(header: u64) -> SlotLayout {
+    SlotLayout::of(struct_field_count(header))
 }
 
 /// The bit of a struct's first word that says a second holder may exist, so
@@ -1774,8 +1755,8 @@ pub const STRUCT_HEADER_NAMED_MASK: u64 = 1 << 5;
 /// The first word of a struct that is shared from birth: one in read-only
 /// program data, which must never be written.
 #[inline]
-pub const fn shared_struct_header_word(schema_id: u32, name: StructName, fields: usize, size: usize) -> u64 {
-    struct_header_word(schema_id, name, fields, size) | STRUCT_HEADER_SHARED_MASK
+pub const fn shared_struct_header_word(schema_id: u32, name: StructName, fields: usize) -> u64 {
+    struct_header_word(schema_id, name, fields) | STRUCT_HEADER_SHARED_MASK
 }
 
 /// Whether the struct at `addr` belongs to a named struct schema.
@@ -1822,7 +1803,29 @@ pub unsafe fn share_struct(addr: *mut u8) -> bool {
 /// `addr` must point to the start of an initialized strict Struct object.
 #[inline]
 pub unsafe fn struct_schema_id(addr: *const u8) -> u32 {
-    unsafe { ptr::read(addr.add(4) as *const u32) }
+    (unsafe { ptr::read(addr as *const u64) } >> STRUCT_HEADER_SCHEMA_SHIFT) as u32
+}
+
+/// The arity of the tuple at `addr`, from its first word.
+///
+/// # Safety
+///
+/// `addr` must point to the start of an initialized strict Struct object.
+#[inline]
+pub unsafe fn tuple_arity(addr: *const u8) -> usize {
+    let header = unsafe { ptr::read(addr as *const u64) };
+    assert!(header & STRUCT_HEADER_NAMED_MASK == 0, "a named struct is not a tuple");
+    struct_field_count(header)
+}
+
+/// Where the fields of the struct at `addr` lie, from its first word.
+///
+/// # Safety
+///
+/// `addr` must point to the start of an initialized strict Struct object.
+#[inline]
+pub unsafe fn struct_layout(addr: *const u8) -> SlotLayout {
+    struct_layout_of_header(unsafe { ptr::read(addr as *const u64) })
 }
 
 #[inline]

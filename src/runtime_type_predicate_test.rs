@@ -86,8 +86,7 @@ mod value_membership_tests {
         /// Its header is a real struct header word behind a `Box`, because
         /// `struct_schema_id` and `struct_is_named` read it off the value itself.
         fn struct_of(&mut self, schema: u32, name: StructName, fields: Vec<RuntimeAnyValue>) -> RuntimeAnyValue {
-            let size = fz_runtime::any_value::SlotLayout::of(fields.len()).size();
-            let header = fz_runtime::any_value::struct_header_word(schema, name, fields.len(), size);
+            let header = fz_runtime::any_value::struct_header_word(schema, name, fields.len());
             let boxed = Box::new(StructHeader(header));
             let addr = (&*boxed) as *const StructHeader as *const u8;
             self.tuples.push((boxed, fields));

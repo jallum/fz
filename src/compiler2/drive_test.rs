@@ -9911,14 +9911,22 @@ fn compiler2_native_map_size_of_a_struct_parameter_calls_the_runtime_only_in_a_c
             .map(|(_, cold)| cold)
             .collect();
         assert_eq!(calls, [true], "{what}: one call, in a cold block:\n{clif}");
-        let ask_schema = format!("= {}", fz_runtime::any_value::STRUCT_HEADER_ASK_SCHEMA);
-        let reads_count = block_of_line(&clif, |line| line.contains("band") && line.ends_with(&ask_schema))
-            .unwrap_or_else(|| panic!("{what}: the count is not masked out of the header:\n{clif}"));
+        let reads_count = block_of_line(&clif, |line| line.ends_with(&header_count_extract()))
+            .unwrap_or_else(|| panic!("{what}: the count is not extracted from the header:\n{clif}"));
         assert!(
             is_branched_to(&clif, &reads_count),
-            "{what}: the block that masks the count out of the header is never entered:\n{clif}"
+            "{what}: the block that extracts the count from the header is never entered:\n{clif}"
         );
     }
+}
+
+/// The constant that ends a struct header's field count extraction: the right
+/// shift that leaves the count once the schema id above it is shifted out.
+fn header_count_extract() -> String {
+    format!(
+        "iconst.i64 {}",
+        u64::BITS - fz_runtime::any_value::STRUCT_HEADER_COUNT_BITS
+    )
 }
 
 /// `map_size` of a value the compiler cannot type is one test of the value's
@@ -10016,14 +10024,13 @@ fn compiler2_native_map_size_of_an_untyped_value_tests_its_kind_once() {
         .filter(|line| line.contains("load.i64 notrap aligned") && line.ends_with(&format!(" {address}")))
         .count();
     assert_eq!(loads_from_it, 1, "the map's header is loaded once:\n{clif}");
-    let ask_schema = format!("= {}", fz_runtime::any_value::STRUCT_HEADER_ASK_SCHEMA);
-    let header_masks = clif
+    let header_extracts = clif
         .lines()
-        .filter(|line| line.contains("band") && line.ends_with(&ask_schema))
+        .filter(|line| line.ends_with(&header_count_extract()))
         .count();
     assert_eq!(
-        header_masks, 1,
-        "the struct's key count is masked out of the header once:\n{clif}"
+        header_extracts, 1,
+        "the struct's field count is extracted from the header once:\n{clif}"
     );
 }
 
@@ -10979,12 +10986,11 @@ fn typed_integer_arithmetic_and_comparison_declare_no_runtime_import() {
 }
 
 /// `elem`, `tuple_size` and `put_elem` on a tuple the program cannot see are
-/// instructions in the function body: the runtime functions that define them
-/// are not declared, except `fz_tuple_size`, called only in a cold block for a
-/// tuple whose arity the header cannot hold, and `fz_struct_copy`, the one
-/// allocation a put makes.
+/// instructions in the function body: the header holds every arity, so the
+/// runtime functions that define them are not declared, and `fz_struct_copy`,
+/// the one allocation a put makes, is the only tuple call.
 #[test]
-fn elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_in_cold_blocks_and_to_copy() {
+fn elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_to_copy() {
     let clif = lowered_clif_of(
         concat!(
             "defmodule P do\n",
@@ -10997,26 +11003,13 @@ fn elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_in_cold_blocks_
         ),
         "go",
     );
-    for runtime in ["fz_tuple_elem", "fz_tuple_put"] {
+    for runtime in ["fz_tuple_elem", "fz_tuple_put", "fz_tuple_size"] {
         assert!(
             !declares_import(&clif, runtime),
             "{runtime} is inline, not called:\n{clif}"
         );
     }
-    let size_import = clif
-        .lines()
-        .find_map(|line| line.strip_prefix("; fn")?.strip_suffix(" = fz_tuple_size"))
-        .expect("the cold path declares fz_tuple_size");
-    let size_call = format!("= call fn{size_import}(");
-    let mut cold = false;
-    for line in clif.lines() {
-        if line.starts_with("block") && line.ends_with(':') {
-            cold = line.ends_with(" cold:");
-        }
-        if line.contains(&size_call) {
-            assert!(cold, "fz_tuple_size is called only in a cold block:\n{line}\n{clif}");
-        }
-    }
+    assert!(declares_import(&clif, "fz_struct_copy"), "a put copies:\n{clif}");
 }
 
 /// Two atoms the program makes from text, so no comparison folds: `walk` counts

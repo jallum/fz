@@ -1490,11 +1490,14 @@ with it before any other runtime call. The fingerprint is a hash over every size
 and offset of the runtime that compiled code depends on: the `process_abi.rs`
 offsets, `heap::INLINE_ALLOC_LAYOUT` and `AGE_GRANULE_SHIFT`, the sizes of
 `Process` and `Heap`, and the sizes and field offsets of `ListCons`, `Stored`,
-`FzBsField`, `ReceiveSite` and `ReceiveClause`. A program linked with an archive
+`FzBsField`, `ReceiveSite` and `ReceiveClause`, and then the bit layout of a
+struct's header word (`STRUCT_HEADER_LAYOUT`: the schema id and field count
+shifts, the count width, and the shared and named bits). A program linked with an archive
 whose fingerprint differs prints both fingerprints and the runtime's source
 directory, then exits 70. An archive that differs only in function bodies has
 the same fingerprint and links as before. A size or offset that codegen starts
-to read joins `BAKED_LAYOUT` in that module.
+to read joins `BAKED_LAYOUT` in that module; a header bit it starts to read
+joins `STRUCT_HEADER_LAYOUT`.
 
 The compiler records only the embedded archive's path, not its bytes. Rebuilding
 the tree rewrites the archive at that path, so a copy of `fz2` taken from a tree

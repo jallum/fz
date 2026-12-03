@@ -88,7 +88,7 @@ because the container layout already says where the stamp lives.
     <tr><td class="tag">0x0</td><td>NULL</td><td>sentinel</td><td>zero-init memory; local empty value</td></tr>
     <tr><td class="tag">0x1</td><td>List</td><td>heap</td><td>cons cell, 16 bytes, no header</td></tr>
     <tr><td class="tag">0x2</td><td>Map</td><td>heap</td><td>flat sorted array with packed tag bytes (up to 32 entries) or a hash trie of such nodes</td></tr>
-    <tr><td class="tag">0x3</td><td>Struct</td><td>heap</td><td>tuple/struct; 8-byte prefix (schema_id in the high 32 bits)</td></tr>
+    <tr><td class="tag">0x3</td><td>Struct</td><td>heap</td><td>tuple/struct; 8-byte prefix (schema_id in the high 24 bits, field count below it)</td></tr>
     <tr><td class="tag">0x4</td><td>Closure</td><td>heap</td><td>8-byte prefix (denotation in the high 32 bits; flags and arity above four clear bits in the low 32); captures carry their own kind bytes</td></tr>
     <tr><td class="tag">0x5</td><td>Bitstring</td><td>heap</td><td>small inline; 8-byte prefix (bit_len above four clear bits)</td></tr>
     <tr><td class="tag">0x6</td><td>BinView</td><td>heap</td><td>binary view: 24 bytes of fields in a 32-byte slot (header with bit_len + bytes_ptr + BinRef)</td></tr>

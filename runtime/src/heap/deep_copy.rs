@@ -5,23 +5,20 @@
 //! in debug builds, its address ranges), so a sender that copies into a gift window on its own heap
 //! holds one `&mut Heap` and no second reference to the same heap.
 
-use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::ptr::{read, write};
-use std::rc::Rc;
 
 use super::Heap;
 use super::edges::{for_each_edge, has_edges};
 use super::gc::forward::{copy_slots, naming};
 #[cfg(debug_assertions)]
 use super::ref_io::ptr_in_ranges;
-use super::schema::SchemaRegistry;
 use super::stats::StubSite;
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListLink, ListTail, STRUCT_HEADER_SHARED_MASK, Stored,
     ValueKind, bitstring_bit_len, bitstring_header_word, closure_is_continuation, closure_may_hold_heap,
-    heap_word_addr, object_size_of_kind, struct_schema_id,
+    heap_word_addr, object_size_of_kind,
 };
 use crate::bits::{BINREF_BYTES, BinView, SharedBinHandle, alloc_binref, alloc_view, shared_bin_freeze};
 use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
@@ -36,7 +33,6 @@ use crate::resource::{ResourceHandle, ResourceStub, alloc_resource};
 pub struct HeapView {
     #[cfg(debug_assertions)]
     ranges: Vec<(*mut u8, *mut u8)>,
-    schemas: Rc<RefCell<SchemaRegistry>>,
 }
 
 impl HeapView {
@@ -77,7 +73,6 @@ impl Heap {
         HeapView {
             #[cfg(debug_assertions)]
             ranges: self.block_ranges().collect(),
-            schemas: Rc::clone(&self.schemas),
         }
     }
 }
@@ -128,9 +123,7 @@ impl CopyMeasure<'_> {
 
     /// Count the object of `kind` at `sp` and what its values reach.
     fn object(&mut self, sp: *mut u8, kind: ValueKind) {
-        let src_heap = self.src_heap;
-        let schemas = src_heap.schemas.borrow();
-        self.bytes += unsafe { object_size(kind, sp, &schemas) };
+        self.bytes += unsafe { object_size(kind, sp) };
         match kind {
             // Each copied view arrives with a BinRef of its own.
             ValueKind::BINVIEW => self.bytes += BINREF_BYTES,
@@ -147,7 +140,7 @@ impl CopyMeasure<'_> {
         }
         if has_edges(kind) {
             let _ = unsafe {
-                for_each_edge(sp, kind, &schemas, |slot, kind| {
+                for_each_edge(sp, kind, |slot, kind| {
                     self.word(read(slot), kind.tag());
                     ControlFlow::Continue(())
                 })
@@ -249,12 +242,11 @@ fn copy_object(kind: ValueKind, sp: *mut u8, src_heap: &HeapView, dst_heap: &mut
 /// shared mark, and each value it holds replaced by that value's copy, which
 /// is published as a constructor publishes what it stores.
 fn copy_then_fix(kind: ValueKind, sp: *mut u8, src_heap: &HeapView, dst_heap: &mut Heap) -> *mut u8 {
-    let schemas = src_heap.schemas.borrow();
-    let size = unsafe { object_size(kind, sp, &schemas) };
+    let size = unsafe { object_size(kind, sp) };
     let dp = dst_heap.alloc_at(copy_site(kind), size);
     unsafe { copy_slots(sp, dp, size) };
     match kind {
-        ValueKind::STRUCT => unsafe { write(dp as *mut u64, struct_copy_header(sp, &schemas, dst_heap)) },
+        ValueKind::STRUCT => unsafe { write(dp as *mut u64, struct_copy_header(sp, dst_heap)) },
         ValueKind::BITSTRING => unsafe { write(dp as *mut u64, bitstring_header_word(bitstring_bit_len(sp))) },
         ValueKind::CLOSURE => assert!(
             !unsafe { closure_is_continuation(sp as *const u8) },
@@ -264,7 +256,7 @@ fn copy_then_fix(kind: ValueKind, sp: *mut u8, src_heap: &HeapView, dst_heap: &m
     }
     if has_edges(kind) {
         let _ = unsafe {
-            for_each_edge(dp, kind, &schemas, |slot, kind| {
+            for_each_edge(dp, kind, |slot, kind| {
                 let copied = copy_word(read(slot), kind, src_heap, dst_heap);
                 write(slot, copied);
                 dst_heap.publish_contained_parts(copied, kind);
@@ -287,11 +279,11 @@ fn copy_site(kind: ValueKind) -> RuntimeAllocSite {
     }
 }
 
-/// The first word of the copy of the struct at `sp`: its schema's header,
-/// which carries no shared mark, marked shared when the copy goes into a gift
-/// window, since a message is never written in place.
-unsafe fn struct_copy_header(sp: *mut u8, schemas: &SchemaRegistry, dst_heap: &Heap) -> u64 {
-    let header = schemas.struct_header(unsafe { struct_schema_id(sp as *const u8) });
+/// The first word of the copy of the struct at `sp`: the original's, without
+/// its shared mark, marked shared when the copy goes into a gift window, since
+/// a message is never written in place.
+unsafe fn struct_copy_header(sp: *mut u8, dst_heap: &Heap) -> u64 {
+    let header = unsafe { read(sp as *const u64) } & !STRUCT_HEADER_SHARED_MASK;
     if dst_heap.gift_window_is_open() {
         header | STRUCT_HEADER_SHARED_MASK
     } else {
@@ -300,8 +292,8 @@ unsafe fn struct_copy_header(sp: *mut u8, schemas: &SchemaRegistry, dst_heap: &H
 }
 
 /// The bytes the object of `kind` at `sp` occupies, and its copy with it.
-unsafe fn object_size(kind: ValueKind, sp: *mut u8, schemas: &SchemaRegistry) -> usize {
-    unsafe { object_size_of_kind(kind, sp, |schema_id| schemas.get(schema_id).layout().size()) }
+unsafe fn object_size(kind: ValueKind, sp: *mut u8) -> usize {
+    unsafe { object_size_of_kind(kind, sp) }
 }
 
 /// A view of the same window of the same buffer, through a BinRef of the

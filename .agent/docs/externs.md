@@ -467,12 +467,12 @@ field of a map and of a struct differ in one bit; the first word is loaded at th
 word's address (the literal bit is dropped, so a literal map reads the same) and
 that bit picks the count. A flat map answers `header >> MAP_FLAT_COUNT_SHIFT` and
 a trie root the `total` between `MAP_TOTAL_SHIFT` and the trie and collision
-bits; a struct answers the key count field of its header
-(`STRUCT_HEADER_KEY_COUNT_SHIFT`, `STRUCT_HEADER_FIELD_BITS`). A struct whose
-field is `STRUCT_HEADER_ASK_SCHEMA` and an unpublished destination
-(`MAP_DESTINATION_FLAG`) reach the cold block that calls `fz_map_count`. `recipe_test` proves the row against the function over flat maps
+bits; a named struct answers the field count of its header plus its
+`__struct__` key (`STRUCT_HEADER_COUNT_SHIFT`, `STRUCT_HEADER_COUNT_BITS`,
+`named_struct_key_count`). Only an unpublished destination
+(`MAP_DESTINATION_FLAG`) reaches the cold block that calls `fz_map_count`. `recipe_test` proves the row against the function over flat maps
 of every size class, tries, a collision node at the root, a destination, named
-structs (shared, and past each header field), and each with the literal bit. The hand-written arm64 for it is the
+structs (shared, and wider than 8191 fields), and each with the literal bit. The hand-written arm64 for it is the
 `map_size` target in `tools/floor` (6 instructions on the flat path, 7 on the struct path).
 `emit_map_count` and the entry dispatch's `Term::IfProperty` share one emitter,
 `emit_entry_count`: the kind test is the range `TAG_MAP..=TAG_STRUCT`, the header
@@ -483,12 +483,12 @@ constant `fold_map_count` gives (the `map_size_const` target, which is the
 empty loop), see [the map literal](any-value.md).
 
 The three tuple primitives are rows too, `Emit::TupleSize`, `Emit::TupleElem`
-and `Emit::TuplePut`, because each may call the runtime. `native_codegen/tuple_row.rs`
-emits them. A tuple's arity is the key count field of its header
-(`STRUCT_HEADER_KEY_COUNT_SHIFT`; see [any-value.md](any-value.md)), so the
-arity is a kind test, a load, a shift and a mask. A tuple of 8191 fields or
-more (`STRUCT_HEADER_ASK_SCHEMA`) and a named struct (the named bit) reach a
-cold block that calls `fz_tuple_size`. With the arity a field's word lies at
+and `Emit::TuplePut`, answered only in a function body (`emit_in_body`); only
+`fz_tuple_put` calls the runtime, to place its copy. `native_codegen/tuple_row.rs`
+emits them. A tuple's arity is the field count of its header
+(`STRUCT_HEADER_COUNT_SHIFT`; see [any-value.md](any-value.md)), so the
+arity is a kind test, a load and a bit-field extract; a named struct (the
+named bit) answers -1. No tuple row calls the runtime for the arity. With the arity a field's word lies at
 `SlotLayout::slot_offset(0) + index * 8` and its kind byte `arity * 8 + index`
 after that. `fz_tuple_size` answers the arity, or -1 for any other value;
 `fz_tuple_elem` answers the field's word and kind (`Stored`), or `nil` outside

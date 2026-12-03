@@ -890,12 +890,12 @@ fn a_batch_starts_at_the_entry_it_is_asked_for() {
     }
 }
 
-/// A struct's entry count is read from its header, and from its schema when the
-/// header leaves it there: the two answers are the same number.
+/// A struct's entry count is read from its header at every width: its fields
+/// and its `__struct__` key.
 #[test]
-fn a_structs_map_count_is_the_same_from_its_header_and_from_its_schema() {
+fn a_structs_map_count_comes_from_its_header_at_every_width() {
     let mut f = fixture();
-    for fields in [0usize, 2, 4100, 8189, 8190, 8191] {
+    for fields in [0usize, 2, 4100, 8189, 8190, 8191, 20000] {
         let id = f.heap.register_schema(Schema::named_struct(
             ModuleName::from_segments(vec![format!("Wide{fields}")]),
             (0..fields).map(|field| format!("f{field}")),
@@ -904,11 +904,5 @@ fn a_structs_map_count_is_the_same_from_its_header_and_from_its_schema() {
         let value = AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("a struct ref");
         let layout = f.heap.map_layout(value).expect("a named struct is a map");
         assert_eq!(f.heap.map_view_count(layout), fields + 1, "{fields} fields");
-        let header = unsafe { std::ptr::read(object as *const u64) };
-        assert_eq!(
-            crate::any_value::struct_map_keys_of_header(header).is_some(),
-            fields + 1 < 8191,
-            "{fields} fields: the header holds the count only when it fits"
-        );
     }
 }

@@ -439,8 +439,7 @@ fn a_fixed_size_kind_is_sized_without_reading_its_object() {
     // The address is never dereferenced: a constant-size kind answers from the
     // kind the caller already holds.
     let nowhere = 0x10 as *const u8;
-    let no_schema = |_| panic!("only a struct reads a schema");
-    let size = |kind| unsafe { object_size_of_kind(kind, nowhere, no_schema) };
+    let size = |kind| unsafe { object_size_of_kind(kind, nowhere) };
     assert_eq!(size(ValueKind::LIST), 16);
     assert_eq!(size(ValueKind::BINVIEW), crate::bits::BINVIEW_BYTES);
     assert_eq!(size(ValueKind::BINREF), crate::bits::BINREF_BYTES);
@@ -1835,12 +1834,16 @@ fn a_ref_word_carrying_a_destination_is_refused_wherever_a_value_is_read() {
 }
 
 #[test]
-fn a_struct_header_holds_its_map_key_count_and_allocated_words_beside_the_other_bits() {
-    for fields in [0usize, 1, 3, 100, 4000] {
-        let size = SlotLayout::of(fields).size();
-        let header = struct_header_word(9, StructName::Named, fields, size);
-        assert_eq!(struct_map_keys_of_header(header), Some(fields + 1), "{fields} fields");
-        assert_eq!(struct_words_of_header(header), Some(size / 8), "{fields} fields");
+fn a_struct_header_holds_its_field_count_beside_the_other_bits() {
+    for fields in [0usize, 1, 3, 100, 8191, 1 << 20] {
+        let header = struct_header_word(9, StructName::Named, fields);
+        assert_eq!(struct_field_count(header), fields, "{fields} fields");
+        assert_eq!(
+            struct_map_key_count(header),
+            fields + 1,
+            "a named struct adds __struct__"
+        );
+        assert_eq!(struct_layout_of_header(header), SlotLayout::of(fields));
         assert_eq!(header >> STRUCT_HEADER_SCHEMA_SHIFT, 9);
         assert_eq!(header & 0xF, 0, "the forwarding nibble is clear");
         assert_eq!(header & STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_NAMED_MASK);
@@ -1849,41 +1852,42 @@ fn a_struct_header_holds_its_map_key_count_and_allocated_words_beside_the_other_
 }
 
 #[test]
-fn a_struct_header_field_that_does_not_fit_holds_the_ask_the_schema_value() {
-    let ask = STRUCT_HEADER_ASK_SCHEMA as usize;
-    let words = |count: usize| count * 8;
-    // The largest value that fits is one below the sentinel; the sentinel
-    // itself and anything above it is not stored.
-    let fits = struct_header_word(1, StructName::Named, ask - 2, words(ask - 1));
-    assert_eq!(struct_map_keys_of_header(fits), Some(ask - 1));
-    assert_eq!(struct_words_of_header(fits), Some(ask - 1));
-    let over = struct_header_word(1, StructName::Named, ask - 1, words(ask));
-    assert_eq!(struct_map_keys_of_header(over), None);
-    assert_eq!(struct_words_of_header(over), None);
-    let far = struct_header_word(1, StructName::Named, usize::MAX / 2, words(1 << 20));
-    assert_eq!(struct_map_keys_of_header(far), None);
-    assert_eq!(struct_words_of_header(far), None);
-    assert_eq!(
-        far >> STRUCT_HEADER_SCHEMA_SHIFT,
-        1,
-        "an overflow never reaches the schema id"
-    );
-    assert_eq!(far & 0xF, 0);
+fn the_widest_count_and_the_largest_schema_id_keep_to_their_fields() {
+    // A tuple can hold more fields than BEAM's 16,777,215, so the count is
+    // wide enough that no struct that can be allocated reaches its limit.
+    let fields = (1usize << STRUCT_HEADER_COUNT_BITS) - 1;
+    let id = STRUCT_SCHEMA_ID_LIMIT - 1;
+    let header = struct_header_word(id, StructName::Anonymous, fields);
+    assert_eq!(struct_field_count(header), fields);
+    assert_eq!((header >> STRUCT_HEADER_SCHEMA_SHIFT) as u32, id);
+    assert_eq!(header & (STRUCT_HEADER_NAMED_MASK | STRUCT_HEADER_SHARED_MASK | 0xF), 0);
 }
 
 #[test]
-fn a_tuple_header_holds_its_arity_where_a_struct_keeps_its_key_count() {
-    let header = struct_header_word(4, StructName::Anonymous, 3, 48);
-    assert_eq!(struct_map_keys_of_header(header), Some(3));
-    assert_eq!(struct_words_of_header(header), Some(6));
+#[should_panic(expected = "a struct schema id fits its header field")]
+fn a_schema_id_past_its_field_is_refused() {
+    struct_header_word(STRUCT_SCHEMA_ID_LIMIT, StructName::Anonymous, 0);
+}
+
+#[test]
+#[should_panic(expected = "a struct's field count fits its header field")]
+fn a_field_count_past_its_field_is_refused() {
+    struct_header_word(0, StructName::Anonymous, 1 << STRUCT_HEADER_COUNT_BITS);
+}
+
+#[test]
+fn a_tuple_header_holds_its_arity_as_its_map_entry_count() {
+    let header = struct_header_word(4, StructName::Anonymous, 3);
+    assert_eq!(struct_field_count(header), 3);
+    assert_eq!(struct_map_key_count(header), 3);
     assert_eq!(header & STRUCT_HEADER_NAMED_MASK, 0);
 }
 
 #[test]
 fn a_shared_struct_header_is_the_header_with_the_shared_bit() {
-    let header = struct_header_word(4, StructName::Named, 3, 64);
+    let header = struct_header_word(4, StructName::Named, 3);
     assert_eq!(
-        shared_struct_header_word(4, StructName::Named, 3, 64),
+        shared_struct_header_word(4, StructName::Named, 3),
         header | STRUCT_HEADER_SHARED_MASK
     );
 }
