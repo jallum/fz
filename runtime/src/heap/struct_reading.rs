@@ -12,17 +12,18 @@
 
 use super::grow_only::GrowOnly;
 use super::schema::{Schema, SchemaIdentity, SchemaRegistry, StructKey};
-use crate::any_value::{AnyValue, SlotLayout, Stored, ValueKind, struct_field_kind_slot, struct_field_raw_slot};
+use crate::any_value::{AnyValue, SlotLayout, Stored, ValueKind};
 use crate::module_name::STRUCT_MODULE_FIELD;
 use crate::process::Node;
 use std::ptr::read;
 
-/// Where a field keeps its raw word and its kind byte, in payload bytes after
-/// the header, and which of the schema's fields it is.
+/// Which of the schema's fields a key names, and where the struct keeps its
+/// raw word and its kind byte, in bytes from the start of the object
+/// (`SlotLayout`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FieldSlot {
     pub(crate) field: usize,
-    pub(crate) offset: u32,
+    pub(crate) slot_offset: u32,
     pub(crate) kind_offset: u32,
 }
 
@@ -72,15 +73,7 @@ impl StructReading {
         let SchemaIdentity::Named(module) = &schema.identity else {
             panic!("schema {} has no module", schema.identity.display_name());
         };
-        let field_slots: Vec<_> = schema
-            .any_value_fields_with_kind_offsets()
-            .map(|(field, kind_offset)| (field.offset, kind_offset))
-            .collect();
-        assert_eq!(
-            field_slots.len(),
-            schema.fields.len(),
-            "a named struct holds only value fields"
-        );
+        let layout = schema.layout();
         let module = AnyValue::atom(node.intern_atom(&module.atom_name()));
         let atom_of = |name: &str| u64::from(node.intern_atom(name));
         let entries = keys
@@ -90,27 +83,20 @@ impl StructReading {
                     atom: atom_of(STRUCT_MODULE_FIELD),
                     slot: Slot::Module,
                 },
-                StructKey::Field(field) => {
-                    let (offset, kind_offset) = field_slots[field];
-                    let name = schema.fields[field]
-                        .name
-                        .as_deref()
-                        .expect("a named struct's field has a name");
-                    Entry {
-                        atom: atom_of(name),
-                        slot: Slot::Field(FieldSlot {
-                            field,
-                            offset,
-                            kind_offset,
-                        }),
-                    }
-                }
+                StructKey::Field(field) => Entry {
+                    atom: atom_of(schema.field_name(field)),
+                    slot: Slot::Field(FieldSlot {
+                        field,
+                        slot_offset: SlotLayout::slot_offset(field) as u32,
+                        kind_offset: layout.kind_offset(field) as u32,
+                    }),
+                },
             })
             .collect();
         Self {
             entries,
             module,
-            layout: SlotLayout::of(schema.fields.len()),
+            layout,
         }
     }
 
@@ -176,8 +162,8 @@ impl StructReading {
             Slot::Module => Stored::of(self.module),
             Slot::Field(field) => unsafe {
                 Stored {
-                    word: read(struct_field_raw_slot(object, field.offset)),
-                    kind: u64::from(read(struct_field_kind_slot(object, field.kind_offset))),
+                    word: read(object.add(field.slot_offset as usize).cast()),
+                    kind: u64::from(read(object.add(field.kind_offset as usize))),
                 }
             },
         })

@@ -106,7 +106,7 @@ fn world() -> (*mut Process, Vec<(&'static str, u64)>, Vec<Stored>) {
     let inner = {
         let schema = schemas.borrow_mut().tuple(1);
         let object = process.heap.alloc_struct(schema);
-        unsafe { process.heap.write_field_slot(object, 0, AnyValue::int(9)) };
+        unsafe { process.heap.write_field(object, 0, AnyValue::int(9)) };
         AnyValueRef::from_heap_object(ValueKind::STRUCT, object as *const u8).expect("inner tuple")
     };
     let fields = [
@@ -124,7 +124,7 @@ fn world() -> (*mut Process, Vec<(&'static str, u64)>, Vec<Stored>) {
             unsafe {
                 process
                     .heap
-                    .write_field_slot(object, (index * 8) as u32, fields[(index + arity) % fields.len()])
+                    .write_field(object, index, fields[(index + arity) % fields.len()])
             };
         }
         let tuple = AnyValueRef::from_heap_object(ValueKind::STRUCT, object as *const u8).expect("tuple");
@@ -137,11 +137,7 @@ fn world() -> (*mut Process, Vec<(&'static str, u64)>, Vec<Stored>) {
         let schema = schemas.borrow_mut().tuple(arity);
         let object = process.heap.alloc_struct(schema);
         for index in 0..arity {
-            unsafe {
-                process
-                    .heap
-                    .write_field_slot(object, (index * 8) as u32, AnyValue::int(index as i64))
-            };
+            unsafe { process.heap.write_field(object, index, AnyValue::int(index as i64)) };
         }
         let tuple = AnyValueRef::from_heap_object(ValueKind::STRUCT, object as *const u8).expect("large tuple");
         words.push(("large tuple", tuple.raw_word()));

@@ -1090,7 +1090,7 @@ fn tuple_encoding_reprojects_same_arity_partial_transport_by_position() {
     assert_eq!(transport.interners().lane(inner_tuple_lane).ty, inner_tuple_ty);
     let inner_fields = (0..3)
         .map(|index| {
-            interp_struct_field(process, encoded[0], index * 8, "reprojected inner tuple field").and_then(|value| {
+            interp_struct_field(process, encoded[0], index, "reprojected inner tuple field").and_then(|value| {
                 value
                     .as_i64()
                     .ok_or_else(|| "inner tuple field was not an int".to_string())

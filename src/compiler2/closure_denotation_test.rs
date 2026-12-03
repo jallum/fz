@@ -32,11 +32,7 @@ fn tuple_of(message: Stored) -> AnyValueRef {
 fn tuple_denotations(process: &Process, tuple: AnyValueRef, count: usize) -> Vec<ClosureDenotationId> {
     (0..count)
         .map(|index| {
-            let closure = process
-                .heap
-                .read_struct_field_stored(tuple, (index * 8) as u32)
-                .unwrap()
-                .heap_ref();
+            let closure = process.heap.read_field_stored(tuple, index).unwrap().heap_ref();
             unsafe { closure_denotation(closure.closure_addr().unwrap()) }
         })
         .collect()
@@ -53,11 +49,7 @@ fn first_class_closures_retain_complete_lexical_values_in_interp_and_jit() {
             move |_, _, _, _, process| {
                 let tuple = tuple_of(process.mailbox.front().expect("root exposes its closures"));
                 for (index, expected) in [11, 22].into_iter().enumerate() {
-                    let closure = process
-                        .heap
-                        .read_struct_field_stored(tuple, (index * 8) as u32)
-                        .unwrap()
-                        .heap_ref();
+                    let closure = process.heap.read_field_stored(tuple, index).unwrap().heap_ref();
                     assert_eq!(
                         unsafe { fz_runtime::any_value::closure_captured_count(closure.closure_addr().unwrap()) },
                         1,
@@ -65,23 +57,23 @@ fn first_class_closures_retain_complete_lexical_values_in_interp_and_jit() {
                     );
                     let pair = closure_capture_stored(closure, 0).unwrap().heap_ref();
                     assert_eq!(
-                        process.heap.read_struct_field_stored(pair, 8),
+                        process.heap.read_field_stored(pair, 1),
                         Ok(Stored::of(RuntimeAnyValue::int(expected))),
                         "closure identity retains the field unused by its executable body",
                     );
                 }
-                let empty_holder = process.heap.read_struct_field_stored(tuple, 16).unwrap().heap_ref();
+                let empty_holder = process.heap.read_field_stored(tuple, 2).unwrap().heap_ref();
                 let empty = closure_capture_stored(empty_holder, 0).unwrap().heap_ref();
                 let schema = unsafe { fz_runtime::any_value::struct_schema_id(empty.struct_addr().unwrap()) };
                 assert!(
-                    process.heap.schemas_registry().borrow().get(schema).fields.is_empty(),
+                    process.heap.schemas_registry().borrow().get(schema).field_count() == 0,
                     "a zero-lane empty tuple is still one captured value",
                 );
-                let callable_holder = process.heap.read_struct_field_stored(tuple, 24).unwrap().heap_ref();
+                let callable_holder = process.heap.read_field_stored(tuple, 3).unwrap().heap_ref();
                 let inner = closure_capture_stored(callable_holder, 0).unwrap().heap_ref();
                 let pair = closure_capture_stored(inner, 0).unwrap().heap_ref();
                 assert_eq!(
-                    process.heap.read_struct_field_stored(pair, 8),
+                    process.heap.read_field_stored(pair, 1),
                     Ok(Stored::of(RuntimeAnyValue::int(33))),
                     "captured callables recursively retain their complete environment",
                 );
@@ -128,14 +120,14 @@ fn closure_denotation_survives_repeated_allocation_and_specialization_in_interp_
                 assert_ne!(
                     process
                         .heap
-                        .read_struct_field_stored(tuple, 0)
+                        .read_field_stored(tuple, 0)
                         .unwrap()
                         .heap_ref()
                         .closure_addr()
                         .unwrap(),
                     process
                         .heap
-                        .read_struct_field_stored(tuple, 8)
+                        .read_field_stored(tuple, 1)
                         .unwrap()
                         .heap_ref()
                         .closure_addr()

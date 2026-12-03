@@ -1,6 +1,7 @@
-//! Strict struct layout descriptors + per-process registry.
+//! What each struct schema names (a tuple arity, or a module and its field
+//! names) and the per-process registry of them.
 
-use crate::any_value::{StructName, struct_header_word, struct_map_key_count, struct_size_for_payload};
+use crate::any_value::{SlotLayout, StructName, struct_header_word, struct_map_key_count};
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -9,7 +10,6 @@ use std::collections::HashMap;
 pub enum SchemaIdentity {
     Tuple(usize),
     Named(ModuleName),
-    Internal(String),
 }
 
 impl SchemaIdentity {
@@ -17,43 +17,24 @@ impl SchemaIdentity {
         match self {
             Self::Tuple(arity) => Cow::Owned(format!("Tuple{arity}")),
             Self::Named(name) => Cow::Owned(name.to_string()),
-            Self::Internal(name) => Cow::Borrowed(name),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FieldKind {
-    /// Dynamic field stored as a raw payload plus compact kind metadata.
-    /// GC traces heap-kind payloads.
-    AnyValue,
-    /// Eight bytes of raw f64 payload, not traced by GC.
-    RawF64,
-    /// Eight bytes of raw i64 payload, not traced by GC.
-    RawI64,
-    /// A fixed-width byte field, not traced by GC.
-    RawBytes(u32),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FieldDescriptor {
-    pub offset: u32,
-    pub kind: FieldKind,
-    pub name: Option<String>,
-}
-
+/// What a struct's schema knows that its layout does not: whether it is a
+/// tuple or a named struct, and a named struct's module and field names. Where
+/// each field lies follows from the field count alone (`SlotLayout`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schema {
     pub identity: SchemaIdentity,
-    pub size: u32,
-    pub fields: Vec<FieldDescriptor>,
+    /// A named struct's field names in declaration order; empty for a tuple.
+    field_names: Vec<String>,
 }
 
 impl Schema {
     /// The first word of a struct of this schema, registered as `id`.
     fn struct_header(&self, id: u32) -> u64 {
-        let size = struct_size_for_payload(self.allocation_payload_size());
-        struct_header_word(id, self.struct_name(), self.fields.len(), size)
+        struct_header_word(id, self.struct_name(), self.field_count(), self.layout().size())
     }
 
     pub const RANGE_NAME: &str = "Range";
@@ -66,31 +47,14 @@ impl Schema {
     pub fn tuple_of_arity(arity: usize) -> Self {
         Self {
             identity: SchemaIdentity::Tuple(arity),
-            size: (arity * 8) as u32,
-            fields: (0..arity)
-                .map(|i| FieldDescriptor {
-                    offset: (i * 8) as u32,
-                    kind: FieldKind::AnyValue,
-                    name: None,
-                })
-                .collect(),
+            field_names: Vec::new(),
         }
     }
 
     pub fn named_struct(name: ModuleName, fields: impl IntoIterator<Item = String>) -> Self {
-        let fields = fields
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| FieldDescriptor {
-                offset: (i * 8) as u32,
-                kind: FieldKind::AnyValue,
-                name: Some(name),
-            })
-            .collect::<Vec<_>>();
         Self {
             identity: SchemaIdentity::Named(name),
-            size: (fields.len() * 8) as u32,
-            fields,
+            field_names: fields.into_iter().collect(),
         }
     }
 
@@ -108,49 +72,36 @@ impl Schema {
     pub fn struct_name(&self) -> StructName {
         match self.identity {
             SchemaIdentity::Named(_) => StructName::Named,
-            SchemaIdentity::Tuple(_) | SchemaIdentity::Internal(_) => StructName::Anonymous,
+            SchemaIdentity::Tuple(_) => StructName::Anonymous,
         }
     }
 
-    pub fn value_field_count(&self) -> usize {
-        self.fields
-            .iter()
-            .filter(|field| field.kind == FieldKind::AnyValue)
-            .count()
-    }
-
-    pub fn allocation_payload_size(&self) -> usize {
-        let kind_bytes = (self.value_field_count() + 7) & !7;
-        self.size as usize + kind_bytes
-    }
-
-    pub fn value_field_kind_offset(&self, field_offset: u32) -> u32 {
-        let mut index = 0u32;
-        for field in &self.fields {
-            if field.kind == FieldKind::AnyValue {
-                if field.offset == field_offset {
-                    return self.size + index;
-                }
-                index += 1;
-            }
+    /// How many fields a struct of this schema holds.
+    pub fn field_count(&self) -> usize {
+        match self.identity {
+            SchemaIdentity::Tuple(arity) => arity,
+            SchemaIdentity::Named(_) => self.field_names.len(),
         }
-        panic!(
-            "schema {} has no AnyValue field at offset {}",
-            self.identity.display_name(),
-            field_offset
+    }
+
+    /// Where a struct of this schema keeps its fields.
+    pub fn layout(&self) -> SlotLayout {
+        SlotLayout::of(self.field_count())
+    }
+
+    /// A named struct's field names in declaration order; none for a tuple.
+    pub fn field_names(&self) -> &[String] {
+        &self.field_names
+    }
+
+    /// The name of a named struct's field at `index`.
+    pub fn field_name(&self, index: usize) -> &str {
+        assert!(
+            matches!(self.identity, SchemaIdentity::Named(_)),
+            "schema {} has no field names",
+            self.identity.display_name()
         );
-    }
-
-    pub fn any_value_fields_with_kind_offsets(&self) -> impl Iterator<Item = (&FieldDescriptor, u32)> {
-        let mut index = 0u32;
-        self.fields.iter().filter_map(move |field| {
-            if field.kind != FieldKind::AnyValue {
-                return None;
-            }
-            let kind_offset = self.size + index;
-            index += 1;
-            Some((field, kind_offset))
-        })
+        &self.field_names[index]
     }
 }
 
@@ -196,16 +147,13 @@ impl Schema {
         };
         let name = |key: &StructKey| match key {
             StructKey::Module => STRUCT_MODULE_FIELD,
-            StructKey::Field(index) => self.fields[*index]
-                .name
-                .as_deref()
-                .expect("a named struct's field has a name"),
+            StructKey::Field(index) => self.field_name(*index),
         };
         let mut keys: Vec<StructKey> = std::iter::once(StructKey::Module)
-            .chain((0..self.fields.len()).map(StructKey::Field))
+            .chain((0..self.field_count()).map(StructKey::Field))
             .collect();
         keys.sort_by(|a, b| name(a).cmp(name(b)));
-        debug_assert_eq!(keys.len(), struct_map_key_count(self.fields.len()));
+        debug_assert_eq!(keys.len(), struct_map_key_count(self.field_count()));
         Some(keys)
     }
 }

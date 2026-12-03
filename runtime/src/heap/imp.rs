@@ -22,8 +22,7 @@ use crate::any_value::{
     closure_header_write, heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged,
     map_count, map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key,
     map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr,
-    map_value_kind, map_values_ptr, share_bitstring, share_struct, struct_field_kind_slot, struct_field_raw_slot,
-    struct_schema_id, struct_size_for_payload,
+    map_value_kind, map_values_ptr, share_bitstring, share_struct, struct_schema_id,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -466,8 +465,7 @@ impl Heap {
     }
 
     pub fn alloc_struct(&mut self, schema_id: u32) -> *mut u8 {
-        let payload_size = self.schemas.borrow().get(schema_id).allocation_payload_size();
-        let size = struct_size_for_payload(payload_size);
+        let size = self.schemas.borrow().get(schema_id).layout().size();
         let header = self.schemas.borrow().struct_header(schema_id);
         let p = self.alloc_struct_unwritten(header, size);
         unsafe { write_bytes(p.add(STRUCT_PAYLOAD_OFFSET), 0, size - STRUCT_PAYLOAD_OFFSET) };
@@ -508,7 +506,7 @@ impl Heap {
         );
         debug_assert_eq!(
             size,
-            struct_size_for_payload(self.schemas.borrow().get(schema_id).allocation_payload_size()),
+            self.schemas.borrow().get(schema_id).layout().size(),
             "the size is the schema's"
         );
         let p = self.alloc_at(RuntimeAllocSite::Struct, size);
@@ -1269,8 +1267,9 @@ impl Heap {
     /// must be a published finite immutable term, with no path back to this object.
     /// Collector tests may construct non-language graphs only while keeping them
     /// outside all runtime term operations.
-    pub unsafe fn write_field_slot(&mut self, obj: *mut u8, field_offset: u32, value: AnyValue) {
-        self.write_struct_field_value(obj, field_offset, value);
+    pub unsafe fn write_field(&mut self, obj: *mut u8, index: usize, value: AnyValue) {
+        let layout = self.struct_layout(obj, index);
+        unsafe { write_field_at(obj, SlotLayout::slot_offset(index), layout.kind_offset(index), value) };
     }
 
     /// Store `value` as the field of `object` whose raw word is at
@@ -1292,45 +1291,28 @@ impl Heap {
         if let AnyValue::HeapRef(heap_value) = value {
             self.share(heap_value)?;
         }
-        unsafe {
-            write(object.add(slot_offset).cast::<u64>(), value.raw());
-            write(object.add(kind_offset), value.kind().tag());
-        }
+        unsafe { write_field_at(object, slot_offset, kind_offset, value) };
         Ok(())
     }
 
-    fn write_struct_field_value(&self, obj: *mut u8, field_offset: u32, value: AnyValue) {
-        let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        let schema = self.schemas.borrow();
-        let kind_offset = schema.get(schema_id).value_field_kind_offset(field_offset);
-        let raw = value.raw();
-        unsafe {
-            write(struct_field_raw_slot(obj as *const u8, field_offset), raw);
-            write(
-                struct_field_kind_slot(obj as *const u8, kind_offset),
-                value.kind().tag(),
-            );
-        }
+    /// The value in field `index` of the struct at `obj`.
+    pub fn read_field(&self, obj: *mut u8, index: usize) -> AnyValue {
+        let layout = self.struct_layout(obj, index);
+        self.read_field_slot_at(
+            obj,
+            SlotLayout::slot_offset(index) as u32,
+            layout.kind_offset(index) as u32,
+        )
     }
 
-    /// Read a canonical value from a Struct's generic payload slot.
-    pub fn read_field_slot(&self, obj: *mut u8, field_offset: u32) -> AnyValue {
-        let schema_id = unsafe { struct_schema_id(obj as *const u8) };
-        let kind_offset = self
-            .schemas
-            .borrow()
-            .get(schema_id)
-            .value_field_kind_offset(field_offset);
-        self.read_field_slot_at(obj, field_offset, kind_offset)
-    }
-
-    /// A field whose raw word and kind byte the caller has located. It is
-    /// always inlined: as a call of its own, the field reads behind
-    /// `read_struct_field_stored` cost the distiller 1.5% more instructions.
-    pub(super) fn read_field_slot_at(&self, obj: *mut u8, field_offset: u32, kind_offset: u32) -> AnyValue {
+    /// A field whose raw word and kind byte the caller has located, in bytes
+    /// from the start of the object. It is always inlined: as a call of its
+    /// own, the field reads behind `read_field_stored` cost the distiller 1.5%
+    /// more instructions.
+    pub(super) fn read_field_slot_at(&self, obj: *mut u8, slot_offset: u32, kind_offset: u32) -> AnyValue {
         unsafe {
-            let raw = read(struct_field_raw_slot(obj as *const u8, field_offset));
-            let kind = read(struct_field_kind_slot(obj as *const u8, kind_offset));
+            let raw = read(obj.add(slot_offset as usize).cast::<u64>());
+            let kind = read(obj.add(kind_offset as usize));
             AnyValue::decode_parts(raw, kind).expect("struct field kind")
         }
     }
@@ -1430,26 +1412,28 @@ impl Heap {
         AnyValueRef::from_heap_object(ValueKind::LIST, addr)
     }
 
-    /// The field of the struct or tuple `obj` at byte `field_offset`, as the
-    /// word and kind the struct stores for it. No ref is built, so a number is
-    /// never named by its slot.
-    pub fn read_struct_field_stored(&self, obj: AnyValueRef, field_offset: u32) -> Result<Stored, AnyValueRefError> {
-        let kind_offset = self.struct_field_kind_offset(obj, field_offset)?;
+    /// Field `index` of the struct or tuple `obj`, as the word and kind the
+    /// struct stores for it. No ref is built, so a number is never named by
+    /// its slot.
+    pub fn read_field_stored(&self, obj: AnyValueRef, index: usize) -> Result<Stored, AnyValueRefError> {
         let addr = obj.struct_addr()?;
-        let word = unsafe { read(struct_field_raw_slot(addr as *const u8, field_offset)) };
-        let kind = unsafe { read(struct_field_kind_slot(addr as *const u8, kind_offset)) };
+        let layout = self.struct_layout(addr, index);
+        let word = unsafe { read(addr.add(SlotLayout::slot_offset(index)).cast::<u64>()) };
+        let kind = unsafe { read(addr.add(layout.kind_offset(index))) };
         Ok(Stored::of_parts(word, ValueKind::new(kind).expect("struct field kind")))
     }
 
-    /// Where the kind byte of the field at `field_offset` lies in `obj`.
-    fn struct_field_kind_offset(&self, obj: AnyValueRef, field_offset: u32) -> Result<u32, AnyValueRefError> {
-        let addr = obj.struct_addr()?;
-        let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        Ok(self
-            .schemas
-            .borrow()
-            .get(schema_id)
-            .value_field_kind_offset(field_offset))
+    /// Where the struct at `addr` keeps its fields, checked to hold a field
+    /// at `index`.
+    fn struct_layout(&self, addr: *const u8, index: usize) -> SlotLayout {
+        let schema_id = unsafe { struct_schema_id(addr) };
+        let layout = self.schemas.borrow().get(schema_id).layout();
+        assert!(
+            index < layout.fields(),
+            "struct of {} fields has no field {index}",
+            layout.fields()
+        );
+        layout
     }
 
     /// Register a schema in this heap's registry, returning its id. Codegen
@@ -2023,4 +2007,17 @@ pub(super) fn split_guess(guess: usize, cell_share: usize) -> (usize, usize) {
     let guess = guess.min(SIZE_TABLE[SIZE_TABLE.len() - 1]);
     let cells = cell_share.min(guess);
     (guess - cells, cells)
+}
+
+/// Write `value` as the field whose raw word is at `slot_offset` and whose
+/// kind byte is at `kind_offset`, both from the start of the object.
+///
+/// # Safety
+/// `obj` is a struct its writer owns, and the offsets are one field's, by its
+/// `SlotLayout`.
+pub(super) unsafe fn write_field_at(obj: *mut u8, slot_offset: usize, kind_offset: usize, value: AnyValue) {
+    unsafe {
+        write(obj.add(slot_offset).cast::<u64>(), value.raw());
+        write(obj.add(kind_offset), value.kind().tag());
+    }
 }

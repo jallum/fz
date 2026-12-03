@@ -48,6 +48,13 @@ To compare two builds, build each workload with each build's `fz2` to the same `
 it away: the linker derives the image's UUID and code signature from that path, so different
 paths give different executables. Alternate the builds run by run and compare medians.
 
+Each build must link its own runtime archive. When `FZ_AOT_RUNTIME_STATICLIB` names the archive,
+take its path from the `fz_runtime` artifact that `cargo build --release -p fz-runtime
+--message-format=json` reports for that checkout. `target/release/libfz_runtime.a` is not that
+path: `cargo build -p fz-runtime -p fz` writes the fresh archive under `target/release/deps/` and
+leaves the top-level file as it was. Before running, `cmp` the archives: two builds whose
+`runtime/` sources differ must link different archives.
+
 `deadbin`, `deadbinlive` and `survive` retire one of two instruction counts, a few million apart,
 from the same executable, depending on whether libmalloc hands back the 1 KiB block just freed.
 `MallocMaxMagazines=1` in the environment of every run settles them on one count.

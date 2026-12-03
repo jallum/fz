@@ -161,8 +161,7 @@ impl<'a> Tracer<'a> {
             return self.copy_spine(p);
         }
         let schemas = self.schemas;
-        let size =
-            unsafe { object_size_of_kind(kind, p, |schema_id| schemas.get(schema_id).allocation_payload_size()) };
+        let size = unsafe { object_size_of_kind(kind, p, |schema_id| schemas.get(schema_id).layout().size()) };
         let copy = self.copy_to_space(p, size);
         write_forwarding_marker(p, kind, copy);
         self.finish_copy(copy, kind);

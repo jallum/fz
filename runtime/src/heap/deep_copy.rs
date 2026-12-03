@@ -301,7 +301,7 @@ unsafe fn struct_copy_header(sp: *mut u8, schemas: &SchemaRegistry, dst_heap: &H
 
 /// The bytes the object of `kind` at `sp` occupies, and its copy with it.
 unsafe fn object_size(kind: ValueKind, sp: *mut u8, schemas: &SchemaRegistry) -> usize {
-    unsafe { object_size_of_kind(kind, sp, |schema_id| schemas.get(schema_id).allocation_payload_size()) }
+    unsafe { object_size_of_kind(kind, sp, |schema_id| schemas.get(schema_id).layout().size()) }
 }
 
 /// A view of the same window of the same buffer, through a BinRef of the

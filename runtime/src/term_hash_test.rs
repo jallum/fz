@@ -101,7 +101,7 @@ impl World {
     fn tuple(&mut self, fields: &[AnyValue]) -> AnyValue {
         let object = self.heap.alloc_struct(self.tuples[fields.len()]);
         for (i, field) in fields.iter().enumerate() {
-            unsafe { self.heap.write_field_slot(object, (i * 8) as u32, *field) };
+            unsafe { self.heap.write_field(object, i, *field) };
         }
         AnyValue::heap_ptr(object, ValueKind::STRUCT)
     }
@@ -184,8 +184,8 @@ impl World {
         }
         let object = self.heap.alloc_struct(self.point);
         unsafe {
-            self.heap.write_field_slot(object, 0, AnyValue::int(x));
-            self.heap.write_field_slot(object, 8, AnyValue::int(y));
+            self.heap.write_field(object, 0, AnyValue::int(x));
+            self.heap.write_field(object, 1, AnyValue::int(y));
         }
         AnyValue::heap_ptr(object, ValueKind::STRUCT)
     }

@@ -29,8 +29,7 @@ use super::schema::SchemaRegistry;
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListLink, ListTail, MAP_DESTINATION_FLAG, MAP_FLAT_MAX,
-    ValueKind, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_field_kind_slot,
-    struct_field_raw_slot, struct_schema_id,
+    SlotLayout, ValueKind, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_schema_id,
 };
 use std::ptr::{read, write};
 
@@ -71,7 +70,7 @@ impl FieldDestination {
     /// The most map slots of one node a destination can name: a flat map's
     /// entries are the most a node holds.
     pub const MAP_SLOT_LIMIT: usize = MAP_FLAT_MAX;
-    /// The most struct or tuple value fields a destination can name. What the
+    /// The most struct or tuple fields a destination can name. What the
     /// selector bits leave after the list tail and the map slots.
     pub const STRUCT_FIELD_LIMIT: usize = SELECTOR_SPACE - 1 - Self::MAP_SLOT_LIMIT;
 
@@ -177,14 +176,15 @@ impl Place {
         match dest.layout() {
             Layout::ListTail => Self::Link(cell as *mut ListCons),
             Layout::StructField(ordinal) => {
-                let schema = schemas.get(unsafe { struct_schema_id(cell) });
-                let (field, kind_offset) = schema
-                    .any_value_fields_with_kind_offsets()
-                    .nth(ordinal)
-                    .unwrap_or_else(|| panic!("a destination names value field {ordinal} of a struct that has fewer"));
+                let layout = schemas.get(unsafe { struct_schema_id(cell) }).layout();
+                assert!(
+                    ordinal < layout.fields(),
+                    "a destination names field {ordinal} of a struct of {}",
+                    layout.fields()
+                );
                 Self::Struct {
-                    word: unsafe { struct_field_raw_slot(cell, field.offset) },
-                    kind: unsafe { struct_field_kind_slot(cell, kind_offset) },
+                    word: unsafe { cell.add(SlotLayout::slot_offset(ordinal)) }.cast(),
+                    kind: unsafe { cell.add(layout.kind_offset(ordinal)) },
                 }
             }
             Layout::MapValue(slot) => {

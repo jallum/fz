@@ -324,10 +324,7 @@ impl QuotedSourceBuilder {
         let schema_id = self.heap.tuple_schema_id(&mut proc, items.len());
         let ptr = proc.heap.alloc_struct(schema_id);
         for (index, item) in items.iter().enumerate() {
-            unsafe {
-                proc.heap
-                    .write_field_slot(ptr, (index * 8) as u32, item.value("a quoted tuple item"))
-            };
+            unsafe { proc.heap.write_field(ptr, index, item.value("a quoted tuple item")) };
         }
         Stored::of(AnyValue::heap_ptr(ptr, ValueKind::STRUCT))
     }
@@ -805,10 +802,8 @@ impl QuotedSourceCursor {
 
     pub(crate) fn tuple_item(&self, index: usize) -> Result<Self, QuotedSourceError> {
         let object = heap_ref_of_kind(self.root, ValueKind::STRUCT)?;
-        let schema_id = unsafe { struct_schema_id(object.struct_addr()? as *const u8) };
         let proc = self.heap.process();
-        let offset = proc.heap.schemas_registry().borrow().get(schema_id).fields[index].offset;
-        let value = proc.heap.read_struct_field_stored(object, offset)?;
+        let value = proc.heap.read_field_stored(object, index)?;
         Ok(Self {
             heap: self.heap.clone(),
             root: value,
@@ -1038,7 +1033,7 @@ fn is_span_entry(proc: &Process, value: Stored) -> Result<bool, QuotedSourceErro
     if layout.identity != fz_runtime::heap::SchemaIdentity::Tuple(2) {
         return Ok(false);
     }
-    let key = proc.heap.read_struct_field_stored(tuple, layout.offsets[0])?;
+    let key = proc.heap.read_field_stored(tuple, 0)?;
     is_atom_named(proc, key, META_SPAN_KEY)
 }
 
@@ -1080,30 +1075,19 @@ fn map_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon) ->
 
 struct StructLayout {
     identity: fz_runtime::heap::SchemaIdentity,
-    offsets: Vec<u32>,
+    fields: usize,
 }
 
-/// Schema identity + field offsets. Quoted source structs must be
-/// AnyValue-only — raw fields are an error, not a comparison miss.
+/// A struct's schema identity and how many fields it holds.
 fn struct_layout(proc: &Process, value: AnyValueRef) -> Result<StructLayout, QuotedSourceError> {
     let addr = value.struct_addr().map_err(QuotedSourceError::from)?;
     let schema_id = unsafe { struct_schema_id(addr as *const u8) };
     let registry = proc.heap.schemas_registry();
     let registry = registry.borrow();
     let schema = registry.get(schema_id);
-    if schema
-        .fields
-        .iter()
-        .any(|field| field.kind != fz_runtime::heap::FieldKind::AnyValue)
-    {
-        return Err(QuotedSourceError::new(format!(
-            "quoted source struct {} contains raw fields",
-            schema.identity.display_name()
-        )));
-    }
     Ok(StructLayout {
         identity: schema.identity.clone(),
-        offsets: schema.fields.iter().map(|field| field.offset).collect(),
+        fields: schema.field_count(),
     })
 }
 
@@ -1114,7 +1098,7 @@ fn struct_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon)
     );
     let left = struct_layout(pa, left_object)?;
     let right = struct_layout(pb, right_object)?;
-    if left.identity != right.identity || left.offsets.len() != right.offsets.len() {
+    if left.identity != right.identity || left.fields != right.fields {
         return Ok(false);
     }
 
@@ -1122,16 +1106,16 @@ fn struct_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon)
     // the key but skip the body — bodies belong to their own per-function facts,
     // so a body-only edit must not move the surface.
     if horizon == Horizon::Surface && left.identity == fz_runtime::heap::SchemaIdentity::Tuple(2) {
-        let left_key = pa.heap.read_struct_field_stored(left_object, left.offsets[0])?;
+        let left_key = pa.heap.read_field_stored(left_object, 0)?;
         if is_atom_named(pa, left_key, "do")? {
-            let right_key = pb.heap.read_struct_field_stored(right_object, right.offsets[0])?;
+            let right_key = pb.heap.read_field_stored(right_object, 0)?;
             return values_eq(pa, left_key, pb, right_key, horizon);
         }
     }
 
-    for (&left_offset, &right_offset) in left.offsets.iter().zip(&right.offsets) {
-        let left_field = pa.heap.read_struct_field_stored(left_object, left_offset)?;
-        let right_field = pb.heap.read_struct_field_stored(right_object, right_offset)?;
+    for index in 0..left.fields {
+        let left_field = pa.heap.read_field_stored(left_object, index)?;
+        let right_field = pb.heap.read_field_stored(right_object, index)?;
         if !values_eq(pa, left_field, pb, right_field, horizon)? {
             return Ok(false);
         }

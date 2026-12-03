@@ -8,7 +8,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::{Linkage, Module};
 use fz_runtime::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, SlotLayout, TRUE_ATOM_ID, ValueKind,
-    closure_addr_from_tagged, struct_size_for_payload,
+    closure_addr_from_tagged,
 };
 use fz_runtime::any_value::{AnyValueRefPacking, ContinuationShape, Stored};
 use fz_runtime::bits::Bin;
@@ -1251,7 +1251,7 @@ struct CompiledObject {
 /// capture count alone.
 fn compiled_size(object: Object, schemas: &SchemaRegistry) -> usize {
     match object {
-        Object::Struct { schema } => SlotLayout::of(schemas.get(schema).value_field_count()).size(),
+        Object::Struct { schema } => SlotLayout::of(schemas.get(schema).field_count()).size(),
         Object::FlatMap { count } => fz_runtime::any_value::map_size_for_count(count),
         Object::Closure { captures, .. } => fz_runtime::any_value::lambda_size_for_count(captures),
         Object::Continuation { shape } => shape.size(),
@@ -1285,7 +1285,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
         let mut body = CodegenFn::new(&mut b, module, &mut cache, scope);
         let reference = match case.object {
             Object::Struct { schema } => {
-                let fields = schemas.borrow().get(schema).value_field_count();
+                let fields = schemas.borrow().get(schema).field_count();
                 let name = schemas.borrow().get(schema).struct_name();
                 body.alloc_struct(schema, name, fields).reference
             }
@@ -1410,7 +1410,7 @@ fn place_in_runtime(object: Object, schemas: &SchemaRegistry, code: *const u8, p
     let heap = &mut unsafe { &mut *process }.heap;
     match object {
         Object::Struct { schema } => {
-            let size = struct_size_for_payload(schemas.get(schema).allocation_payload_size());
+            let size = schemas.get(schema).layout().size();
             let address = heap.alloc_struct_unwritten(schemas.struct_header(schema), size);
             AnyValueRef::from_heap_object(ValueKind::STRUCT, address)
                 .expect("a struct ref")
@@ -2556,11 +2556,7 @@ fn struct_map(process: &mut Process, name: &str, fields: usize) -> AnyValueRef {
     ));
     let object = process.heap.alloc_struct(schema);
     for field in 0..fields {
-        unsafe {
-            process
-                .heap
-                .write_field_slot(object, field as u32 * 8, AnyValue::int(field as i64))
-        };
+        unsafe { process.heap.write_field(object, field, AnyValue::int(field as i64)) };
     }
     AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("a struct ref")
 }

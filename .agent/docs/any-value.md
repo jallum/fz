@@ -108,7 +108,7 @@ fz_binary_part(process, binary, from, size)
 
 **Dynamic reads return refs into existing storage, not copies, or the stored
 word and kind.** A struct or tuple field read as a pair is
-`Heap::read_struct_field_stored` and a capture read as a pair is
+`Heap::read_field_stored` (by field index) and a capture read as a pair is
 `closure_capture_stored`; no ref is built for either. A list cell's head and
 tail read as a pair are `list_head_stored` and `list_tail_stored`, and a map
 value under a key is `Heap::map_view_read`, which answers the word and kind a
@@ -119,7 +119,7 @@ segment list in `construction_failure.rs`, `shallow_valid_ast` in
 `quoted_ast.rs` and `fz_list_to_tuple` and `fz_list_length` in `ir_runtime.rs`,
 read through these and build no ref over a slot. The compiler's quoted-AST
 reads in `src/compiler2/source.rs` use the same pair readers
-(`list_head_stored`, `list_tail_stored`, `Heap::read_struct_field_stored`,
+(`list_head_stored`, `list_tail_stored`, `Heap::read_field_stored`,
 `closure_capture_stored`, `map_entry_stored`, `map_entries_stored`); no ref
 reader of a container slot remains.
 `fz_tuple_elem` answers the stored pair, declared `:: stored_value` in
@@ -654,7 +654,7 @@ allocates the view over it.
 The bit is set only where a literal is named: `static_object_ref`, the entry
 thunk, the child-literal payload words of a static struct (a relocation whose
 addend is the bit), and an int or float field read from a literal struct
-(`read_struct_field_stored`; a heap child keeps the bit its stored payload word
+(`read_field_stored`; a heap child keeps the bit its stored payload word
 carries, and an atom field is its id, which names no object and carries no
 bit). Fresh heap allocations never set it. Anything that dereferences,
 compares identity, hashes or keys on an address reads it through
@@ -845,7 +845,7 @@ the `__struct__` key (`struct_map_key_count`); for a tuple (a struct without the
 named bit) they hold its arity, so the tuple primitives read it from the header
 they already load. Bits 19 to 31 hold the object's allocated size in 8-byte
 words, header included and rounded to the 16-byte slot, as
-`struct_size_for_payload` places it. A field that does not fit below all ones
+`SlotLayout::size` places it. A field that does not fit below all ones
 (`STRUCT_HEADER_ASK_SCHEMA`, 8191) holds all ones, a tuple of 8191 fields or
 more among them: the reader asks the schema. `struct_map_keys_of_header` and
 `struct_words_of_header` answer each field or `None`, and the shifts are
@@ -937,7 +937,7 @@ interpreter asks `Heap::has_struct_layout_of`. Native code asks
 object's first word is the struct's header word, both tested inline before
 one branch. The read by name is the cold block.
 
-The interpreter reads the slot with `Heap::read_struct_field_stored`, which
+The interpreter reads the slot with `Heap::read_field_stored`, which
 answers the word and kind the struct stores (`interp_struct_field` decodes the
 pair with `interp_value_from_stored`, so no ref is built for a number). Native code lowers the step to
 `Prim::StructSlot`, and a tuple's `Prim::TupleField`, and a receive's dispatch
@@ -1312,9 +1312,8 @@ answers a key's stored word and kind straight from a struct's object for
 The table is a `GrowOnly` (`runtime/src/heap/grow_only.rs`): each reading is its
 own allocation that is never moved, changed or freed while the table lives, so a
 reading is read through `&` with no borrow flag. Its one `unsafe` pair carries
-the three facts that make it sound. The kind offset is the schema's
-`any_value_fields_with_kind_offsets`, and a test holds it equal to `SlotLayout`
-for every registered schema. A struct's module, `__struct__` and field names are
+the three facts that make it sound. Each field's slot and kind byte are
+`SlotLayout`'s, from the schema's field count. A struct's module, `__struct__` and field names are
 atoms of the program's build-time table (`BackendSchema::atom_names`, owned by
 `AtomOccurrence::Schema`), so building a reading appends no atom at run time.
 `Heap::copy_struct` keeps the original's header without the shared mark; a
@@ -1481,9 +1480,8 @@ Materialized language containers publish their list fields at construction:
 list-valued heads, tuple/named-struct fields, closure captures, and map keys/values.
 Map allocation, put, and freeze share `write_ordered_map_entries`. A deep copy
 copies each struct, map node and closure whole and then publishes each value it
-stores in the copy (`copy_then_fix` in `heap/deep_copy.rs`). Raw `write_field_slot` remains an unpublished storage
-operation used by internal runtime structs too; the language constructor, not
-every internal field write, owns publication. No structural runtime scan is added.
+stores in the copy (`copy_then_fix` in `heap/deep_copy.rs`). `Heap::write_field` is an unpublished store by
+field index; the language constructor, not every field write, owns publication. No structural runtime scan is added.
 
 Cross-process send copies into storage the receiver will own: the sender
 copies into a gift window on its own heap (`sched::gift_copy`), and the receiver

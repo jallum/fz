@@ -4,7 +4,7 @@
 //! whose values are compared with the widening language operators.
 
 use crate::any_value::{
-    AnyValue, ListCons, ListTail, MAP_DESTINATION_FLAG, Stored, ValueKind, closure_capture_value,
+    AnyValue, ListCons, ListTail, MAP_DESTINATION_FLAG, SlotLayout, Stored, ValueKind, closure_capture_value,
     closure_captured_count, closure_denotation, map_count, map_entries, map_entry, map_header_is_collision,
     map_header_is_trie, map_key, map_node_child, map_node_child_count, map_node_entry_count, map_slot,
     struct_schema_id,
@@ -222,7 +222,7 @@ impl<'a> TermComparator<'a> {
         let other = self.schemas.get(unsafe { struct_schema_id(b) });
         let (SchemaIdentity::Tuple(arity), SchemaIdentity::Tuple(other_arity)) = (&schema.identity, &other.identity)
         else {
-            panic!("internal storage schema is not a language value");
+            panic!("a struct ordered as a tuple has a tuple schema");
         };
         let size = arity.cmp(other_arity);
         if size != Ordering::Equal || a == b {
@@ -373,12 +373,7 @@ impl<'a> TermComparator<'a> {
             MapTerm::Entries(addr) => unsafe { map_key(addr, index) },
             MapTerm::Struct { schema, keys, .. } => match keys[index] {
                 StructKey::Module => self.atom(STRUCT_MODULE_FIELD),
-                StructKey::Field(field) => self.atom(
-                    schema.fields[field]
-                        .name
-                        .as_deref()
-                        .expect("a named struct's field has a name"),
-                ),
+                StructKey::Field(field) => self.atom(schema.field_name(field)),
             },
         }
     }
@@ -481,14 +476,12 @@ struct KeyOrder<'a> {
     sorted: Option<Vec<(AnyValue, AnyValue)>>,
 }
 
-/// The value in field `index` of a tuple or struct whose fields are all
-/// language values.
+/// The value in field `index` of a tuple or struct of `schema`.
 pub(crate) fn field_value(schema: &Schema, object: *const u8, index: usize) -> AnyValue {
-    let offset = schema.fields[index].offset as usize;
     unsafe {
         AnyValue::decode_parts(
-            read(object.add(8 + offset).cast()),
-            read(object.add(8 + schema.size as usize + index)),
+            read(object.add(SlotLayout::slot_offset(index)).cast()),
+            read(object.add(schema.layout().kind_offset(index))),
         )
     }
     .expect("published field")

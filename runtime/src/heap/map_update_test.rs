@@ -51,8 +51,8 @@ impl Fixture {
     fn point(&mut self, x: AnyValue, y: AnyValue) -> AnyValueRef {
         let object = self.heap.alloc_struct(self.point);
         unsafe {
-            self.heap.write_field_slot(object, 0, x);
-            self.heap.write_field_slot(object, 8, y);
+            self.heap.write_field(object, 0, x);
+            self.heap.write_field(object, 1, y);
         }
         AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("struct ref")
     }

@@ -2037,11 +2037,9 @@ fn eval_steps<T: Telemetry + ?Sized>(
                     let item = env_get(transport, runtime.cur_proc(), env, *item)?;
                     let item = publish_runtime_value(runtime.cur_proc(), item)?;
                     unsafe {
-                        (&mut *runtime.cur_proc()).heap.write_field_slot(
-                            ptr,
-                            (index as u32) * 8,
-                            item.value(runtime.cur_proc())?,
-                        );
+                        (&mut *runtime.cur_proc())
+                            .heap
+                            .write_field(ptr, index, item.value(runtime.cur_proc())?);
                     }
                 }
                 let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, ptr).expect("backend struct ref");
@@ -3819,7 +3817,7 @@ fn encode_union_lanes(
                 .map_err(|_| format!("backend cannot take union lanes {shape:?} out of {word:?}, which is no tuple"))?;
             (0..arity)
                 .map(|index| {
-                    interp_struct_field(proc, *word, (index as u32) * 8, "backend union member field")
+                    interp_struct_field(proc, *word, index, "backend union member field")
                         .map(BackendBoundValue::Runtime)
                 })
                 .collect::<Result<Vec<_>, _>>()?
@@ -3866,8 +3864,7 @@ fn tuple_field_values_for_encoding(
         .iter()
         .enumerate()
         .map(|(index, _)| {
-            interp_struct_field(proc, tuple, (index as u32) * 8, "backend tuple field lane")
-                .map(BackendBoundValue::Runtime)
+            interp_struct_field(proc, tuple, index, "backend tuple field lane").map(BackendBoundValue::Runtime)
         })
         .collect()
 }
@@ -4217,11 +4214,7 @@ fn open_struct_step(
         match field {
             Some(field) => {
                 let item = publish_runtime_value(proc, env_get(transport, proc, env, field)?)?;
-                unsafe {
-                    (&mut *proc)
-                        .heap
-                        .write_field_slot(ptr, (index as u32) * 8, item.value(proc)?)
-                };
+                unsafe { (&mut *proc).heap.write_field(ptr, index, item.value(proc)?) };
             }
             None => open = Some(index),
         }
@@ -4238,7 +4231,7 @@ fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyVal
     let p = process.heap.alloc_struct(schema_id);
     for (index, item) in items.iter().enumerate() {
         let item = publish_runtime_value(proc, *item)?;
-        unsafe { process.heap.write_field_slot(p, (index as u32) * 8, item.value(proc)?) };
+        unsafe { process.heap.write_field(p, index, item.value(proc)?) };
     }
     let tuple_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, p).expect("backend tuple ref");
     Ok(AnyValue::Ref(HeapRef::new(tuple_ref)?))
@@ -4347,7 +4340,7 @@ fn interp_struct_module(runtime: &mut IrInterpRuntime, value: AnyValue) -> Resul
 
 /// The `slot`th field of the struct or tuple `object`.
 fn interp_slot(runtime: &mut IrInterpRuntime, object: AnyValue, slot: u32) -> Result<AnyValue, String> {
-    interp_struct_field(runtime.cur_proc(), object, slot * 8, "backend slot")
+    interp_struct_field(runtime.cur_proc(), object, slot as usize, "backend slot")
 }
 
 /// Whether `value` is in the struct layout of the struct named `module`.

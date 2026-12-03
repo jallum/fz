@@ -16,17 +16,17 @@
 use std::rc::Rc;
 
 use super::Heap;
+use super::imp::write_field_at;
 use super::schema::NamedSchema;
 use super::schema::SchemaIdentity;
-use super::struct_reading::{KeyHit, KeySlot, StructReading};
+use super::struct_reading::{FieldSlot, KeyHit, KeySlot, StructReading};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValue, AnyValueRef, ListCons, MAP_HEADER_FIELD_SHIFT, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind,
-    heap_object_word, map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from,
-    map_header_is_trie, map_key_kind, map_key_tag, map_keys_ptr, map_node_child, map_node_child_count,
-    map_node_entry_count, map_slot, map_tag_ptr, map_value_kind, map_value_tag, map_values_ptr,
-    struct_addr_from_tagged, struct_field_kind_slot, struct_field_raw_slot, struct_map_keys_of_header,
-    struct_schema_id, struct_size_for_payload,
+    AnyValue, AnyValueRef, ListCons, MAP_HEADER_FIELD_SHIFT, SlotLayout, Stored, ValueKind, heap_object_word,
+    map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from, map_header_is_trie, map_key_kind,
+    map_key_tag, map_keys_ptr, map_node_child, map_node_child_count, map_node_entry_count, map_slot, map_tag_ptr,
+    map_value_kind, map_value_tag, map_values_ptr, struct_addr_from_tagged, struct_map_keys_of_header,
+    struct_schema_id,
 };
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::ptr::{read, write};
@@ -42,13 +42,13 @@ pub enum MapPart {
 
 const LIST_CELL_SIZE: usize = size_of::<ListCons>();
 
-/// Where a tuple's parts go: its header word, its size in bytes, and the
-/// payload offset of its kind bytes.
+/// Where a tuple's parts go: its header word, its size in bytes, and where its
+/// kind bytes start, from the start of the object.
 #[derive(Clone, Copy)]
 struct TupleShape {
     header: u64,
     size: usize,
-    kinds: u32,
+    kinds: usize,
 }
 
 impl TupleShape {
@@ -59,7 +59,7 @@ impl TupleShape {
     ///
     /// `object` is a tuple of this shape, under construction.
     unsafe fn clear_slack(&self, object: *mut u8) {
-        let used = STRUCT_PAYLOAD_OFFSET + self.kinds as usize + 8;
+        let used = self.kinds + 8;
         unsafe { std::ptr::write_bytes(object.add(used), 0, self.size - used) };
     }
 }
@@ -128,8 +128,8 @@ impl Batch {
             return;
         }
         unsafe {
-            write(struct_field_raw_slot(self.last, 16), next.0);
-            write(struct_field_kind_slot(self.last, self.shape.kinds).add(2), next.1.tag());
+            write(self.last.add(SlotLayout::slot_offset(2)).cast(), next.0);
+            write(self.last.add(self.shape.kinds + 2), next.1.tag());
         }
     }
 }
@@ -233,11 +233,11 @@ impl Heap {
         let SchemaIdentity::Named(module) = &schema.identity else {
             return None;
         };
-        let mut fields = vec![None; schema.fields.len()];
+        let mut fields = vec![None; schema.field_count()];
         for (atom, key) in reading.keys() {
             let (node, slot) = self.find(addr, AnyValue::atom(atom))?;
             if let KeySlot::Field(field) = key {
-                let name = schema.fields[field.field].name.clone()?;
+                let name = schema.field_name(field.field).to_owned();
                 fields[field.field] = Some((name, unsafe { map_slot(node, slot) }.1));
             }
         }
@@ -484,9 +484,9 @@ impl Heap {
         unsafe {
             batch.shape.clear_slack(tuple);
             write(tuple as *mut u64, batch.shape.header);
-            write(struct_field_raw_slot(tuple, 0), key.0);
-            write(struct_field_raw_slot(tuple, 8), value.0);
-            write(struct_field_kind_slot(tuple, batch.shape.kinds) as *mut u64, kinds);
+            write(tuple.add(SlotLayout::slot_offset(0)).cast(), key.0);
+            write(tuple.add(SlotLayout::slot_offset(1)).cast(), value.0);
+            write(tuple.add(batch.shape.kinds).cast(), kinds);
         }
         batch.link_last((tuple as u64, ValueKind::STRUCT));
         if batch.first == 0 {
@@ -498,17 +498,12 @@ impl Heap {
     /// The `arity`-tuple's schema and the bytes one takes.
     fn tuple_shape(&mut self, arity: usize) -> TupleShape {
         let schema = self.schemas.borrow_mut().tuple(arity);
-        let schemas = self.schemas.borrow();
-        let tuple = schemas.get(schema);
-        let size = struct_size_for_payload(tuple.allocation_payload_size());
-        assert!(
-            tuple.size.is_multiple_of(8) && size >= STRUCT_PAYLOAD_OFFSET + tuple.size as usize + 8,
-            "a tuple's kind bytes fill one word, right after its fields"
-        );
+        let layout = SlotLayout::of(arity);
+        assert!(arity <= 8, "a tuple's kind bytes fill one word, right after its fields");
         TupleShape {
-            header: schemas.struct_header(schema),
-            size,
-            kinds: tuple.size,
+            header: self.schemas.borrow().struct_header(schema),
+            size: layout.size(),
+            kinds: layout.kind_offset(0),
         }
     }
 
@@ -527,9 +522,9 @@ impl Heap {
         let kinds = u64::from(key.1.tag()) | u64::from(value.1.tag()) << 8;
         unsafe {
             write(object as *mut u64, pair.header);
-            write(struct_field_raw_slot(object, 0), key.0);
-            write(struct_field_raw_slot(object, 8), value.0);
-            write(struct_field_kind_slot(object, pair.kinds) as *mut u64, kinds);
+            write(object.add(SlotLayout::slot_offset(0)).cast(), key.0);
+            write(object.add(SlotLayout::slot_offset(1)).cast(), value.0);
+            write(object.add(pair.kinds).cast(), kinds);
         }
         (object as u64, ValueKind::STRUCT)
     }
@@ -592,7 +587,7 @@ impl Heap {
                     slot: KeySlot::Field(field),
                     layout,
                     ..
-                }) => self.struct_with_field(struct_addr(object), layout, field.offset, value),
+                }) => self.struct_with_field(struct_addr(object), layout, field, value),
                 _ => {
                     let entries = self.struct_as_entries(layout);
                     self.map_put_slot(entries, key, value)
@@ -653,7 +648,7 @@ impl Heap {
         let addr = struct_addr(object);
         match hit.slot {
             KeySlot::Field(field) => {
-                self.store_field(addr, field.offset, value);
+                self.store_field(addr, field, value);
                 heap_object_word(addr, ValueKind::STRUCT)
             }
             KeySlot::Module(module) if value == module => heap_object_word(addr, ValueKind::STRUCT),
@@ -666,10 +661,10 @@ impl Heap {
 
     /// Store `value` in a field of the struct at `addr`, an update's copy. A list
     /// becomes shared, since the struct now holds it too.
-    fn store_field(&mut self, addr: *mut u8, offset: u32, value: AnyValue) {
+    fn store_field(&mut self, addr: *mut u8, field: FieldSlot, value: AnyValue) {
         self.assert_written_object_is_young(addr);
         self.publish_contained_parts(value.raw(), value.kind());
-        unsafe { self.write_field_slot(addr, offset, value) };
+        unsafe { write_field_at(addr, field.slot_offset as usize, field.kind_offset as usize, value) };
     }
 
     /// The reading of schema `schema_id`, for a walk over its keys.
@@ -685,15 +680,21 @@ impl Heap {
         assert!(index < reading.len(), "map entry index out of bounds");
         let value = match reading.slot(index) {
             KeySlot::Module(module) => module,
-            KeySlot::Field(field) => self.read_field_slot_at(addr, field.offset, field.kind_offset),
+            KeySlot::Field(field) => self.read_field_slot_at(addr, field.slot_offset, field.kind_offset),
         };
         (reading.key_atom(index), value)
     }
 
-    /// A copy of the struct at `addr`, whose slots `layout` places, with the field at `offset` replaced by `value`.
-    fn struct_with_field(&mut self, addr: *mut u8, layout: SlotLayout, offset: u32, value: AnyValue) -> AnyValueRef {
+    /// A copy of the struct at `addr`, whose slots `layout` places, with `field` replaced by `value`.
+    fn struct_with_field(
+        &mut self,
+        addr: *mut u8,
+        layout: SlotLayout,
+        field: FieldSlot,
+        value: AnyValue,
+    ) -> AnyValueRef {
         let copy = unsafe { self.copy_struct(addr, layout) };
-        self.store_field(copy, offset, value);
+        self.store_field(copy, field, value);
         AnyValueRef::from_heap_object(ValueKind::STRUCT, copy).expect("struct copy ref")
     }
 }

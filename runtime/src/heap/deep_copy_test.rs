@@ -6,7 +6,6 @@ use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, ListCons, ListLink, ListTail, Stored, ValueKind,
     closure_addr_from_tagged, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_size_for_count,
-    struct_size_for_payload,
 };
 use crate::bits::{BINREF_BYTES, BINVIEW_BYTES, SharedBinHandle, alloc_buffer_view};
 use crate::heap::StubSite;
@@ -35,11 +34,11 @@ fn list_ref(bits: u64) -> AnyValueRef {
 }
 
 fn struct_bytes_of(heap: &Heap, schema_id: u32) -> usize {
-    struct_size_for_payload(heap.schemas.borrow().get(schema_id).allocation_payload_size())
+    heap.schemas.borrow().get(schema_id).layout().size()
 }
 
 fn struct_bytes(reg: &Rc<RefCell<SchemaRegistry>>, schema_id: u32) -> usize {
-    struct_size_for_payload(reg.borrow().get(schema_id).allocation_payload_size())
+    reg.borrow().get(schema_id).layout().size()
 }
 
 fn heap_value(kind: ValueKind, addr: *mut u8) -> AnyValue {
@@ -114,16 +113,16 @@ fn a_list_a_message_holds_twice_arrives_as_two_copies() {
     let list_value = heap_value(ValueKind::LIST, list_addr_from_tagged(list).expect("addr"));
     let pair_p = sender.alloc_struct(pair);
     unsafe {
-        sender.write_field_slot(pair_p, 0, list_value);
-        sender.write_field_slot(pair_p, 8, list_value);
+        sender.write_field(pair_p, 0, list_value);
+        sender.write_field(pair_p, 1, list_value);
     }
     let message = heap_ref(ValueKind::STRUCT, pair_p);
     let measured = measured_equals_copied(&mut sender, &[message]);
     assert_eq!(measured, struct_bytes_of(&sender, pair) + 2 * 5 * CELL);
     let (_segment, copied) = gift_copy(&mut sender, &[Stored::of_ref(message)]);
     let copied_pair = copied[0].heap_ref().addr();
-    let left = sender.read_field_slot(copied_pair, 0);
-    let right = sender.read_field_slot(copied_pair, 8);
+    let left = sender.read_field(copied_pair, 0);
+    let right = sender.read_field(copied_pair, 1);
     assert_ne!(
         left.heap_addr(),
         right.heap_addr(),
@@ -142,8 +141,8 @@ fn a_struct_whose_fields_share_one_list_measures_the_list_per_field() {
     let list_value = heap_value(ValueKind::LIST, list_addr_from_tagged(list).expect("addr"));
     let pair_p = sender.alloc_struct(pair);
     unsafe {
-        sender.write_field_slot(pair_p, 0, list_value);
-        sender.write_field_slot(pair_p, 8, list_value);
+        sender.write_field(pair_p, 0, list_value);
+        sender.write_field(pair_p, 1, list_value);
     }
     let bytes = measured_equals_copied(&mut sender, &[heap_ref(ValueKind::STRUCT, pair_p)]);
     assert_eq!(
@@ -161,13 +160,13 @@ fn a_struct_nested_in_a_struct_is_measured_through_the_schema() {
     let mut sender = Heap::new(SIZE_TABLE[0], reg);
     let inner = sender.alloc_struct(pair);
     unsafe {
-        sender.write_field_slot(inner, 0, AnyValue::int(1));
-        sender.write_field_slot(inner, 8, AnyValue::int(2));
+        sender.write_field(inner, 0, AnyValue::int(1));
+        sender.write_field(inner, 1, AnyValue::int(2));
     }
     let outer = sender.alloc_struct(pair);
     unsafe {
-        sender.write_field_slot(outer, 0, heap_value(ValueKind::STRUCT, inner));
-        sender.write_field_slot(outer, 8, heap_value(ValueKind::STRUCT, inner));
+        sender.write_field(outer, 0, heap_value(ValueKind::STRUCT, inner));
+        sender.write_field(outer, 1, heap_value(ValueKind::STRUCT, inner));
     }
     let bytes = measured_equals_copied(&mut sender, &[heap_ref(ValueKind::STRUCT, outer)]);
     assert_eq!(bytes, 3 * pair_bytes);
@@ -326,10 +325,10 @@ fn a_mixed_message_measures_what_it_copies() {
     )]);
     let pair_p = sender.alloc_struct(pair);
     unsafe {
-        sender.write_field_slot(pair_p, 0, list_value);
-        sender.write_field_slot(
+        sender.write_field(pair_p, 0, list_value);
+        sender.write_field(
             pair_p,
-            8,
+            1,
             heap_value(ValueKind::MAP, map_addr_from_tagged(map_bits).expect("map")),
         );
     }

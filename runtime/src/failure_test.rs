@@ -115,8 +115,8 @@ fn a_struct_flagged_as_an_exception_is_one() {
         let message = binary(process, "balance would be -5");
         let object = process.heap.alloc_struct(schema);
         unsafe {
-            process.heap.write_field_slot(object, 0, flag);
-            process.heap.write_field_slot(object, 8, message);
+            process.heap.write_field(object, 0, flag);
+            process.heap.write_field(object, 1, message);
         }
         let value = AnyValue::from_ref(AnyValueRef::from_heap_object(ValueKind::STRUCT, object).expect("struct ref"))
             .expect("struct value");
@@ -392,7 +392,7 @@ fn pair(process: &mut Process, first: AnyValue, second: AnyValue) -> AnyValue {
     let schema = process.heap.register_schema(Schema::tuple_of_arity(2));
     let tuple = process.heap.alloc_struct(schema);
     for (index, field) in [first, second].into_iter().enumerate() {
-        unsafe { process.heap.write_field_slot(tuple, (index * 8) as u32, field) };
+        unsafe { process.heap.write_field(tuple, index, field) };
     }
     AnyValue::heap_ptr(tuple, ValueKind::STRUCT)
 }

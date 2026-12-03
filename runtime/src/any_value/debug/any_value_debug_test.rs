@@ -137,7 +137,7 @@ mod budget {
             let schema = self.process.heap.register_schema(Schema::tuple_of_arity(items.len()));
             let p = self.process.heap.alloc_struct(schema);
             for (index, item) in items.iter().enumerate() {
-                unsafe { self.process.heap.write_field_slot(p, 8 * index as u32, *item) };
+                unsafe { self.process.heap.write_field(p, index, *item) };
             }
             AnyValue::heap_ptr(p, ValueKind::STRUCT)
         }
@@ -148,7 +148,7 @@ mod budget {
             let schema = self.process.heap.register_schema(schema);
             let p = self.process.heap.alloc_struct(schema);
             for (index, (_, value)) in fields.iter().enumerate() {
-                unsafe { self.process.heap.write_field_slot(p, 8 * index as u32, *value) };
+                unsafe { self.process.heap.write_field(p, index, *value) };
             }
             AnyValue::heap_ptr(p, ValueKind::STRUCT)
         }
