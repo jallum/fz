@@ -181,11 +181,14 @@ struct CompileSpend {
     derivations: u64,
     /// Every read those derivations handed the World, counted per derivation.
     reads_handed: u64,
+    /// `elapsed_ns` of each `drive` span, in drive order: the wall time the drive took.
+    drive_elapsed_ns: Vec<u64>,
 }
 
 const REQUESTED_LINE: &str = r#"{"name":["fz","compiler2","pull","product","requested"]"#;
 const APPLIED_LINE: &str = r#"{"name":["fz","compiler2","work_graph","applied"]"#;
 const DRIVE_FINISHED_LINE: &str = r#"{"name":["fz","compiler2","pull","drive","finished"]"#;
+const DRIVE_SPAN_STOP_PREFIX: &str = r#"{"name":["fz","compiler2","drive"],"#;
 
 fn read_compile_spend(trace: &Path) -> CompileSpend {
     let lines = BufReader::new(File::open(trace).unwrap_or_else(|e| panic!("open {}: {e}", trace.display())));
@@ -194,6 +197,7 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
         drives: Vec::new(),
         derivations: 0,
         reads_handed: 0,
+        drive_elapsed_ns: Vec::new(),
     };
     for line in lines.lines() {
         let line = line.expect("telemetry line is UTF-8");
@@ -205,6 +209,12 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
                 .as_u64()
                 .expect("drive.finished carries requests");
             spend.drives.push(requests);
+        } else if line.starts_with(DRIVE_SPAN_STOP_PREFIX) && line.contains(r#""kind":"span_stop""#) {
+            let event: serde_json::Value = serde_json::from_str(&line).expect("drive span event is JSON");
+            let elapsed = event["elapsed_ns"]
+                .as_u64()
+                .expect("a drive span stop carries elapsed_ns");
+            spend.drive_elapsed_ns.push(elapsed);
         } else if line.starts_with(APPLIED_LINE) {
             let event: serde_json::Value = serde_json::from_str(&line).expect("applied event is JSON");
             let completion = &event["metadata"]["completion"];
@@ -213,6 +223,26 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
         }
     }
     spend
+}
+
+/// Where the distiller compile's drive time is left for the CI job summary:
+/// `CARGO_TARGET_TMPDIR` is cargo's own place for a test's output, and the
+/// workflow prints the file after the coverage step, passing or failing.
+const DRIVE_TIME_REPORT: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/distiller_compile_drive_time.md");
+
+/// The line the job summary shows for a compile's drive: the wall time it took,
+/// beside the work it did, so a slow runner and a heavier compile read differently.
+fn drive_time_report(spend: &CompileSpend) -> String {
+    let [elapsed_ns] = spend.drive_elapsed_ns[..] else {
+        panic!("one drive span stops per compile, got {:?}", spend.drive_elapsed_ns)
+    };
+    format!(
+        "- the distiller's compile (`fz2 interp`): drive wall time {:.2} s; {} requests, {} derivations, {} reads handed\n",
+        elapsed_ns as f64 / 1e9,
+        spend.requests,
+        spend.derivations,
+        spend.reads_handed
+    )
 }
 
 /// The most the distiller's compile may spend, part by part, before any change
@@ -327,6 +357,7 @@ fn the_distiller_compiles_inside_its_ceilings() {
         .expect("invoke fz2 interp with telemetry");
     let stdout = stdout_of_success(output, "fz2 interp --log-telemetry");
     let spend = read_compile_spend(trace);
+    write(DRIVE_TIME_REPORT, drive_time_report(&spend)).expect("write the drive time report");
     assert_prints_expected(&stdout, "fz2 interp --log-telemetry");
 
     assert_eq!(
@@ -388,4 +419,25 @@ fn moves_from_changes_in_flight_add_to_the_base() {
 fn a_move_cannot_raise_the_number_of_drives_allowed() {
     let dir = ceiling_moves_dir(&[("fz-c.moves", "drives +1\n")]);
     read_ceiling_moves(&dir);
+}
+
+/// A trace's drive span says how long the drive took; the report puts that beside
+/// the work the same trace counts, so the job summary of a slow runner can be told
+/// from that of a heavier compile.
+#[test]
+fn the_drive_time_report_reads_the_drive_span_of_a_trace() {
+    let trace = ScratchPath::new("fz2_drive_time_trace", ".jsonl");
+    write(
+        &*trace,
+        concat!(
+            r#"{"name":["fz","compiler2","drive"],"time_ns":10,"kind":"span_start","span_id":1,"parent_span_id":0,"measurements":{},"metadata":{}}"#, "\n",
+            r#"{"name":["fz","compiler2","pull","product","requested"],"time_ns":20,"kind":"event","span_id":0,"parent_span_id":0,"measurements":{},"metadata":{}}"#, "\n",
+            r#"{"name":["fz","compiler2","drive"],"time_ns":12500000030,"kind":"span_stop","span_id":1,"parent_span_id":0,"elapsed_ns":12500000020,"measurements":{"elapsed_ns":12500000020},"metadata":{}}"#, "\n",
+        ),
+    )
+    .expect("write a trace");
+    assert_eq!(
+        drive_time_report(&read_compile_spend(&trace)),
+        "- the distiller's compile (`fz2 interp`): drive wall time 12.50 s; 1 requests, 0 derivations, 0 reads handed\n"
+    );
 }
