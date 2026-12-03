@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.62"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A function that pops a marked frame and pairs key with value compiles to Elixir's answer instead of growing its return type without end",
   "type": "bug",
-  "updated_at": "2026-12-03T20:51:32Z"
+  "updated_at": "2026-12-03T21:34:58Z"
 }
