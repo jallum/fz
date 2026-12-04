@@ -52,6 +52,15 @@ impls that concatenate alike) is a redefinition: the compiler warns `redefining
 module A.B.C` (`resolve/module-redefined`) and keeps the later definition in source
 order, as Elixir does.
 
+An impl body's `@type`, `@typep` and `@opaque` declarations are declared in the
+impl module (`Proto.Target`), the way a module body's are: the impl's own `@spec`
+names them bare, another module names one `Enumerable.List.t()`, an unknown type
+in one is a `resolve/type-alias` error, and `%__MODULE__{}` in one is
+`resolve/not-a-struct` because the impl module has no struct.
+`publish_resolved_protocol_impl` (`compiler2/source_publish.rs`) reserves and notes
+them with `reserve_types` and `note_pending_types` before it builds the impl's
+namespace. Fixtures `02371` and `02372`.
+
 The runtime library follows Elixir's split: `Enumerable` is the protocol; `Enum`
 is the convenience module users call. Low-level control tuples
 (`{:cont|:halt|:suspend, acc}`) stay on `Enumerable.reduce/3`; `Enum.reduce/2,3`

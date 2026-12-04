@@ -1,0 +1,25 @@
+#---
+# purpose: "@type t :: nope in a defimpl body is refused under the name nope, as Elixir refuses it, though nothing uses t"
+# expect: diagnostic
+# diagnostic.code: resolve/type-alias
+#---
+defprotocol Sz do
+  def size(x)
+end
+
+defmodule Bag do
+  defstruct items: []
+end
+
+defimpl Sz, for: Bag do
+  @type t :: nope
+  def size(b), do: length(b.items)
+end
+
+defmodule Main do
+  def main() do
+    IO.puts(Sz.size(%Bag{items: [1]}))
+  end
+end
+
+Main.main()

@@ -1,0 +1,45 @@
+#---
+# purpose: "a @type in a defimpl body is a type of the impl module Sz.Bag: the impl's own @spec names it, another module names it as Sz.Bag.n(), and a type that names itself recurses"
+# oracle: self
+# oracle.stamp: eb8415d627ee40b8
+#---
+defprotocol Sz do
+  def size(x)
+end
+
+defmodule Bag do
+  defstruct items: []
+end
+
+defimpl Sz, for: Bag do
+  @type n :: integer
+  @type tree :: nil | {tree, integer, tree}
+  @typep hidden :: atom
+
+  @spec size(%Bag{}) :: n
+  def size(b), do: length(b.items)
+
+  @spec leaf() :: tree
+  def leaf(), do: nil
+
+  @spec tag() :: hidden
+  def tag(), do: :bag
+end
+
+defmodule Outside do
+  @spec double(Sz.Bag.n()) :: integer
+  def double(n), do: n * 2
+
+  @spec depth(Sz.Bag.tree()) :: integer
+  def depth(nil), do: 0
+  def depth({l, _, r}), do: 1 + max(depth(l), depth(r))
+end
+
+defmodule Main do
+  def main() do
+    IO.puts(Outside.double(Sz.size(%Bag{items: [1, 2, 3]})))
+    IO.puts(Outside.depth({{nil, 1, nil}, 2, nil}))
+  end
+end
+
+Main.main()
