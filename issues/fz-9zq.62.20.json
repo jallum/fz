@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T23:47:32Z",
+  "description": "",
+  "id": "fz-9zq.62.20",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Strict identity over disjoint operands has the singleton result false",
+  "type": "bug",
+  "updated_at": "2026-12-04T23:47:32Z"
+}
