@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T03:11:55Z",
-  "description": "Design the kernel contract for tuples with equal-valued fields. dup(x) must preserve {v,v} for atoms, nested singleton tuples, unbounded integers, and recursive finite values. Independent operands can have the same type ordinal and still produce different values. The experiment on 0351e864a fixes two atoms but loses the choice below {:a | :b}; source and return traces in ../fz-probes/zq62-pr/grouping/. User selected design-first and authorized filing. Deliver a paper-first HTML proposal, finite differential oracle, code owners, subtraction/projection/recursive proof obligations and acceptance gates. A proposal does not enable this feature or resolve the archived decoder.\nDraft design PR https://github.com/jallum/fz/pull/1369 at 4548e8a34. Browser-checked the atom/nested/integer examples and all 16,384 binary signature pairs against the ground oracle. The separate bare-atom prototype passed 10,186 workspace tests (8 ignored) but fails the wrapped finite witness. Do not use prototype results to claim equality support.",
+  "description": "Design the kernel contract for tuples with equal-valued fields. dup(x) must preserve {v,v} for atoms, nested singleton tuples, unbounded integers, and recursive finite values. Independent operands can have the same type ordinal and still produce different values. The experiment on 0351e864a fixes two atoms but loses the choice below {:a | :b}; source and return traces in ../fz-probes/zq62-pr/grouping/. User selected design-first and authorized filing. Deliver a paper-first HTML proposal, finite differential oracle, code owners, subtraction/projection/recursive proof obligations and acceptance gates. A proposal does not enable this feature or resolve the archived decoder.\nDraft design PR https://github.com/jallum/fz/pull/1369 at 4548e8a34. Browser-checked the atom/nested/integer examples and all 16,384 binary signature pairs against the ground oracle. The separate bare-atom prototype passed 10,186 workspace tests (8 ignored) but fails the wrapped finite witness. Do not use prototype results to claim equality support.\nApproved implementation PR https://github.com/jallum/fz/pull/1378 at 44ba5a2fe, based on develop after the finite-frame constructor landed. Repeated SSA operands carry runtime equality through the interned tuple and into caller dispatch. A three-atom oracle checks 9,604 signed cases and projections.",
   "id": "fz-9zq.66",
   "labels": [],
   "parent": "fz-9zq",
@@ -17,5 +17,5 @@
   "status": "in_progress",
   "title": "Design interned value-equality constraints for repeated tuple operands",
   "type": "task",
-  "updated_at": "2026-12-04T03:39:59Z"
+  "updated_at": "2026-12-04T03:56:34Z"
 }
