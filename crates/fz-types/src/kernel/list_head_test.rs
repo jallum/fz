@@ -315,3 +315,42 @@ fn reading_a_long_constructed_spine_reuses_the_interned_suffixes() {
     }
     assert_eq!(t.identity_inventory(), allocated);
 }
+
+#[test]
+fn removing_the_only_cell_that_can_hold_a_value_removes_it_from_the_elements() {
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let either = t.union(a, b);
+    let nil = t.empty_list();
+    let both = t.cons_cell(either, nil);
+    let one = t.cons_cell(a, nil);
+    let other = t.cons_cell(b, nil);
+    let rest = t.difference(both, one);
+    assert!(t.is_subtype(&rest, &other));
+    assert!(t.is_subtype(&other, &rest));
+    assert_eq!(t.list_element_type(&rest), b);
+    assert_eq!(rest, other);
+
+    let pair = t.cons_cell(a, rest);
+    assert_eq!(t.list_tail_type(&pair), other);
+}
+
+#[test]
+fn subtracting_an_exact_suffix_retains_the_empty_alternative_and_other_ending() {
+    let mut t = Types::new();
+    let h = t.atom_lit("h");
+    let x = t.atom_lit("x");
+    let y = t.atom_lit("y");
+    let either = t.union(x, y);
+    let nil = t.empty_list();
+    let cell = t.cons_cell(h, either);
+    let left = t.union(nil, cell);
+    let cut = t.cons_cell(h, x);
+    let other = t.cons_cell(h, y);
+    let residual = t.difference(left, cut);
+    assert_eq!(residual, t.union(nil, other));
+    assert_eq!(t.list_terminator_type(&residual), y);
+    let nullable_cut = t.union(nil, cut);
+    assert_eq!(t.difference(left, nullable_cut), other);
+}
