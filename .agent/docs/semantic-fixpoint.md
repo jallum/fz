@@ -90,8 +90,10 @@ termination argument is empirical, not proven.
 
 `ActivationInputAlternatives` stores the whole antichain as `members`; the rows
 analysis reads are derived from it: the members, or their single column-wise
-joined row once there are more than `ACTIVATION_INPUT_ROW_BUDGET`. Nothing is
-truncated in place, so whether a set collapses is a function of the rows
+joined row once there are more than `ACTIVATION_INPUT_ROW_BUDGET`. When entry dispatch tests two or more coordinates that vary across
+the members, a refined branch survives only if one original member overlaps
+all of those coordinates. This rules out branches that require combining
+arguments from different calls. Nothing is truncated in place, so whether a set collapses is a function of the rows
 contributed, not of how they were batched. Past the budget termination stays a
 theorem. A fire now means
 genuine correlation width, and `ExecutionContext::complete_job` reports each

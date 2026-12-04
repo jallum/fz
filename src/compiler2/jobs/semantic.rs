@@ -25,7 +25,9 @@ use super::super::body::{
     LoweredTail, ValueId,
 };
 use super::super::contract::AppliedFunctionContract;
-use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
+use super::super::dispatch_reachability::{
+    ReachedEdges, calculate_dispatch_reachability, calculate_supported_dispatch,
+};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised, SuppliedSlots};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
@@ -600,19 +602,16 @@ fn walk_activation(
     let mut changed = Vec::new();
 
     let entry_dispatch = world.entry_dispatch(function);
-    // Each correlated row is dispatched on its own: a row's columns arrived
-    // together and only ever bind a clause together. A clause a row reaches by
-    // several paths is analyzed once per path and refused by its callee's spec
-    // only when every path is (`analyze_paths`). Only post-analysis results
-    // merge across rows -- reachable clauses by set union
-    // (`EntryReachability::new` performs the union and orders it by source),
-    // failure by OR, return evidence by join, call emissions by coalescing. No
-    // column of one row ever meets a column of another.
+    let support = world.entry_row_support(activation, &entry_dispatch);
+    // Analyze each reachable path before combining its return, calls, and
+    // diagnostics with other paths. Above the row budget, dispatch checks
+    // refined branches of the joined row against the original offers.
     let mut reachable_clauses = Vec::new();
     let mut entry_edges = ReachedEdges::of(entry_dispatch.clone());
     let mut row_clause_inputs = Vec::new();
     for columns in &input_rows {
-        let dispatch_reachability = calculate_dispatch_reachability(world.types_mut(), &entry_dispatch, columns, &[]);
+        let dispatch_reachability =
+            calculate_supported_dispatch(world.types_mut(), &entry_dispatch, columns, &[], &support);
         entry_edges.absorb(&dispatch_reachability);
         let clause_inputs = outcome_paths(dispatch_reachability.outcome_inputs)
             .into_iter()

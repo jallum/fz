@@ -1143,6 +1143,19 @@ impl World {
         self.activation_inputs.get(key)
     }
 
+    pub(crate) fn entry_row_support(
+        &mut self,
+        key: &ActivationKey,
+        plan: &PatternDispatchPlan<Ty>,
+    ) -> super::dispatch_reachability::RowSupport {
+        let members = self
+            .activation_inputs
+            .get(key)
+            .and_then(ActivationInputAlternatives::collapsed_members)
+            .unwrap_or_default();
+        super::dispatch_reachability::RowSupport::from_members(&mut self.types, plan, members)
+    }
+
     /// The column-wise joined projection of the activation's input rows —
     /// correlation-blind by construction. Only for consumers whose question is
     /// genuinely per-column (transport lane typing), after semantic decisions.
