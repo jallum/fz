@@ -7,9 +7,15 @@
   "id": "fz-9zq.68",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Confirmed on same.fz: retract_queued_readers_of handles dirty ReturnType(function 556, arrow 690), removes queued reader AnalyzeActivation(function 540, arrow 655), and computes waits_before=1, waits_after=0. It then replaces waits with empty while the job is off agenda. Later invariant shows downstream AnalyzeActivation(function 270, arrow 1410) asleep with local=true, reader=false, holds=false on ReturnType(function 540, arrow 660). Diagnostic traces: /tmp/fz16-same.err and /Users/j5n/Workspace/fz-probes/receiver-diagonal/sleeping18/{first-difference.txt,pair/{red,green}.jsonl.gz}. Engine owner review required; this is not resolved by closed fz-9zq.50.",
+      "timestamp": "2026-12-04T23:46:15Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A locally-ready reader can remain asleep when its reader-specific concluded wait is withheld",
   "type": "bug",
-  "updated_at": "2026-12-04T23:44:43Z"
+  "updated_at": "2026-12-04T23:46:15Z"
 }
