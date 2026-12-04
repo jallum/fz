@@ -1,0 +1,19 @@
+
+running 1 test
+kernel::attrs_test::a_recursive_value_in_a_list_cell_cannot_lengthen_its_spine --- FAILED
+
+failures:
+
+---- kernel::attrs_test::a_recursive_value_in_a_list_cell_cannot_lengthen_its_spine stdout ----
+
+thread 'kernel::attrs_test::a_recursive_value_in_a_list_cell_cannot_lengthen_its_spine' (638843629) panicked at crates/fz-types/src/kernel/attrs_test.rs:47:5:
+the tail fixes the length at one
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    kernel::attrs_test::a_recursive_value_in_a_list_cell_cannot_lengthen_its_spine
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 653 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p fz-types --lib`
