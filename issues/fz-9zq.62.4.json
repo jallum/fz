@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T17:52:24Z",
+  "description": "Independent kernel polarity repair on #1380 at d211ee0ea. The type {any(), any()} minus {[:marker], :marker} contains {[], :marker}. Types::with_empty_lists walks a negative tuple signature and takes the admitted witness away. Keep exclusions fixed while opening positive tuple coordinates. A kernel regression must prove both the admitted witness and the original exclusion. The existing limit on recursive members and variables stays in force. Separate from list-cell alternatives and the row reader.",
+  "id": "fz-9zq.62.4",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Opening a list to [] preserves tuple exclusions",
+  "type": "bug",
+  "updated_at": "2026-12-04T17:52:24Z"
+}
