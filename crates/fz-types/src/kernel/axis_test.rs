@@ -177,3 +177,83 @@ fn a_mixed_brand_union_must_cover_the_crossed_values_it_admits() {
     // excludes a Meters-branded binary in the first field.
     assert!(!widening_is_covered(cx, &row, 0, &candidate, &[&row, &sibling]));
 }
+
+#[test]
+fn wrapping_a_cached_tuple_union_does_not_repeat_the_inner_rectangle_proofs() {
+    let run = |warm| {
+        let mut types = Types::new();
+        let a = types.atom_lit("a");
+        let b = types.atom_lit("b");
+        let c = types.atom_lit("c");
+        let tag = types.atom_lit("wrapped");
+        let int = types.int();
+        let float = types.float();
+        let atom = types.atom();
+        let binary = types.str_t();
+        let ai = types.tuple(&[a, int]);
+        let bf = types.tuple(&[b, float]);
+        let ca = types.tuple(&[c, atom]);
+        let ab = types.tuple(&[a, binary]);
+        let left = types.union(ai, bf);
+        let right = types.union(ca, ab);
+        let wrapped_left = types.tuple(&[tag, left]);
+        let wrapped_right = types.tuple(&[tag, right]);
+
+        if warm {
+            let before = types.interning_work_stats().tuple_emptiness_steps;
+            types.union(left, right);
+            let after = types.interning_work_stats().tuple_emptiness_steps;
+            assert!(after > before, "the inner union genuinely needs rectangle proofs");
+        }
+        let before = types.interning_work_stats().tuple_emptiness_steps;
+        let wrapped = types.union(wrapped_left, wrapped_right);
+        let steps = types.interning_work_stats().tuple_emptiness_steps - before;
+        let joined = types.union(left, right);
+        let expected = types.tuple(&[tag, joined]);
+        assert_eq!(wrapped, expected, "the wrapper contains the exact child union");
+        (wrapped, joined, types.display(&wrapped), steps)
+    };
+
+    let (cold, cold_child, cold_form, cold_steps) = run(false);
+    let (warm, warm_child, warm_form, warm_steps) = run(true);
+    assert_eq!((cold, cold_child, cold_form), (warm, warm_child, warm_form));
+    assert!(
+        cold_steps > 1 && warm_steps <= 1,
+        "cold/warm proofs should differ only by the inner work, got {cold_steps}/{warm_steps}"
+    );
+}
+
+#[test]
+fn wrapped_union_has_one_identity_with_or_without_a_recursive_or_branded_child_cache_hit() {
+    let run = |warm, recursive| {
+        let mut types = Types::new();
+        let int = types.int();
+        let tag = types.atom_lit("wrapped");
+        let (left, right) = if recursive {
+            let standing = types.recursive(1, |types, binders| {
+                let list = types.list(binders[0]);
+                vec![types.union(int, list)]
+            })[0];
+            (standing, types.list(int))
+        } else {
+            let binary = types.str_t();
+            (types.mint_brand(int, "Meters"), binary)
+        };
+        let wrapped_left = types.tuple(&[tag, left]);
+        let wrapped_right = types.tuple(&[tag, right]);
+        if warm {
+            types.union(left, right);
+        }
+        let actual = types.union(wrapped_left, wrapped_right);
+        let joined = types.union(left, right);
+        if recursive {
+            assert_eq!(joined, left, "the typed union keeps the standing recursive operand");
+        }
+        let expected = types.tuple(&[tag, joined]);
+        assert_eq!(actual, expected);
+        (actual, joined, types.display(&actual))
+    };
+    for recursive in [false, true] {
+        assert_eq!(run(false, recursive), run(true, recursive));
+    }
+}

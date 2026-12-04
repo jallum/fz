@@ -231,9 +231,12 @@ check on each coordinate. When the brand sets differ, the normalizer checks
 the whole candidate rectangle against the original union.
 A rectangle only grows and never past the union, so the
 denoted set is invariant and the outcome does not depend on the order the steps
-are taken in. Fusion mints the union coordinate it merges on, so this is a fold
-that can spend an interned type to save an identity: the coordinate it builds
-is interned through this same boundary. Below an ordinary type that recursion
+are taken in. When fusion joins two interned coordinates, it retains their handles while
+the other rectangles are examined. If that coordinate survives the carving,
+the ordinary typed union supplies its handle. For example, after joining
+`A` and `B`, joining `{tag,A}` and `{tag,B}` can reuse that child result.
+While a recursive cluster is committing, constructed coordinates follow the
+descriptor interning path and its existing cluster check. Below an ordinary type that recursion
 descends and ends; below a recursive type a coordinate can lead back to the
 descriptor being interned, and the in-flight protocol of "Recursive types"
 answers the re-entry.
