@@ -705,7 +705,11 @@ impl Types {
                 return None;
             }
             let arity = conj.pos[0].elems.len();
-            if conj.pos.iter().any(|sig| sig.elems.len() != arity) {
+            if conj
+                .pos
+                .iter()
+                .any(|sig| sig.elems.len() != arity || !sig.equal.is_empty())
+            {
                 return None;
             }
             let positives = conj.pos.len();

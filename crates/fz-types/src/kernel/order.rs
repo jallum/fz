@@ -364,7 +364,7 @@ impl<'a> ClauseOrder<'a> {
 
 impl OrderedSig for TupleSig {
     fn cmp_sig(order: &ClauseOrder<'_>, a: &Self, b: &Self) -> Ordering {
-        order.cmp_tys(&a.elems, &b.elems)
+        order.cmp_tys(&a.elems, &b.elems).then_with(|| a.equal.cmp(&b.equal))
     }
 }
 

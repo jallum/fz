@@ -12,6 +12,66 @@ use super::{CallableValueKind, MapKey, Sigma, Ty, TyCtx, Types};
 #[cfg_attr(any(test, feature = "test-support"), derive(Debug))]
 pub(crate) struct TupleSig {
     pub elems: Vec<Ty>,
+    // Each non-anchor field is linked to the lowest index in its class.
+    pub equal: Vec<(usize, usize)>,
+}
+
+impl TupleSig {
+    pub(super) fn rectangle(elems: Vec<Ty>) -> Self {
+        Self {
+            elems,
+            equal: Vec::new(),
+        }
+    }
+
+    pub(super) fn with_equal_fields(elems: Vec<Ty>, links: impl IntoIterator<Item = (usize, usize)>) -> Self {
+        let mut links = links.into_iter().peekable();
+        if links.peek().is_none() {
+            return Self::rectangle(elems);
+        }
+        let mut equal = field_representatives(elems.len(), links)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(field, first)| (first != field).then_some((first, field)))
+            .collect::<Vec<_>>();
+        equal.sort_unstable();
+        Self { elems, equal }
+    }
+
+    pub(super) fn format_fields(&self, elems: &[String]) -> String {
+        let tuple = format!("{{{}}}", elems.join(", "));
+        if self.equal.is_empty() {
+            return tuple;
+        }
+        let equalities = self
+            .equal
+            .iter()
+            .map(|(a, b)| format!("field[{a}] = field[{b}]"))
+            .collect::<Vec<_>>();
+        format!("{tuple} where {}", equalities.join(" and "))
+    }
+}
+
+/// Map each field to the lowest index connected to it by equality links.
+pub(super) fn field_representatives(arity: usize, links: impl IntoIterator<Item = (usize, usize)>) -> Vec<usize> {
+    fn anchor(parents: &mut [usize], mut field: usize) -> usize {
+        while parents[field] != field {
+            parents[field] = parents[parents[field]];
+            field = parents[field];
+        }
+        field
+    }
+
+    let mut parents: Vec<usize> = (0..arity).collect();
+    for (left, right) in links {
+        let left = anchor(&mut parents, left);
+        let right = anchor(&mut parents, right);
+        parents[left.max(right)] = left.min(right);
+    }
+    for field in 0..arity {
+        parents[field] = anchor(&mut parents, field);
+    }
+    parents
 }
 
 /// A list type: whether it holds `[]`, and which non-empty lists it holds.
@@ -462,7 +522,10 @@ impl MergeSig for TupleSig {
         if elems.iter().any(|e| types.is_empty(e)) {
             return PosMeet::Empty;
         }
-        PosMeet::Merged(TupleSig { elems })
+        PosMeet::Merged(TupleSig::with_equal_fields(
+            elems,
+            a.equal.iter().chain(&b.equal).copied(),
+        ))
     }
 }
 

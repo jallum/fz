@@ -133,7 +133,7 @@ impl Render<'_> {
     fn tuple_clause(&self, c: &Conj<TupleSig>) -> String {
         format_conj(c, "tuple", |sig| {
             let elems: Vec<String> = sig.elems.iter().map(|ty| self.ty(ty)).collect();
-            format!("{{{}}}", elems.join(", "))
+            sig.format_fields(&elems)
         })
     }
 

@@ -32,6 +32,24 @@ checks equal arity and compares corresponding interned children. Shared child
 pairs reuse the comparison cache. Signed clauses and recursive types retain
 the descriptor-level decision procedure.
 
+## Tuple fields that share a value
+
+For a variable `x` of type `:a | :b`, the expression `{x, x}` produces
+`{:a, :a} | {:b, :b}`. The compiler records the repeated SSA operand with
+`Types::tuple_with_equal_fields`. For two independent operands it calls
+the ordinary tuple constructor. Comparing their interned type ids tells
+us whether their domains match. It takes evidence about the operands to
+conclude that their values match.
+
+The tuple signature stores a representative field for each linked field.
+A single link therefore describes the integer diagonal just as it describes
+two copies of an atom. Projecting either field alone recovers its possible
+values. Narrowing one field can narrow its linked sibling. Subtracting a
+linked tuple keeps witnesses that miss a field domain or violate a required
+equality. When several inequalities compete for values in the same domain,
+the solver only asks how many distinct values it can supply up to the number
+needed. An unresolved count leaves the candidate branch possible.
+
 ## Representation, not naming
 
 `Types` deals in **symbols**: it constructs them (`int`, `list`, `tuple`, `union`,
@@ -79,14 +97,14 @@ and confirmed by comparing against the arena. The structural kernel (`dnf`,
 
 A `Ty`'s descriptor never changes, so the facts that follow from the descriptor and
 its children's facts are computed once, in `Types::intern` (for the members of a
-recursive type, as a least fixpoint over the cluster), into one byte per type (`crates/fz-types/src/kernel/attrs.rs`, read through
-`TyCtx::attrs`): `has_vars`, `has_open_vars`, `mentions_closure_literal`,
-`path_free` (no list, callable or variable at any depth, so no structural address
-is minted below it), `literal_blind` and `recursive` (a member of a recursive type
-occurs at any depth). `Types::has_vars`, `has_open_vars` and
-`is_literal_blind` are byte reads. An attribute is a function of the descriptor and
-its children's attributes only; world state such as closure registration never
-feeds one, because it would go stale where the descriptor does not.
+recursive type, as a least fixpoint over the cluster), into two bytes per type
+(`crates/fz-types/src/kernel/attrs.rs`, read through `TyCtx::attrs`). The attributes
+record variables, closure literals, addressable leaves, atom literals,
+recursive members, constructed list tails, and tuple equality links. Queries
+such as `Types::has_vars`, `has_open_vars`, and `is_literal_blind` read these bits
+without traversing the type. Attributes depend only on the descriptor and its
+children's attributes. Mutable world state such as closure registration would
+go stale.
 
 A walker that maps a `Ty` to a value memoizes per handle in a `TyMemo`
 (`crates/fz-types/src/kernel/memo.rs`, used through `Types::memoized`): `value_lane_repr`,

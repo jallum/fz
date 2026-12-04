@@ -27478,6 +27478,156 @@ fn captured_closure_refs_instantiate_by_capture_and_arg_facts() {
     assert_settles_to(&settled, "main", 0, expected, "{{:ok, int}, {:ok, :right}}");
 }
 
+#[test]
+fn tuple_return_distinguishes_repeated_and_independent_operands() {
+    let mut settled = Drive::source(
+        "repeated_operand.fz",
+        r#"
+def tag(<<0, _::binary>>), do: :a
+def tag(_), do: :b
+def dup(x), do: {x, x}
+def pair(x, y), do: {x, y}
+def main(), do: {dup(tag("left")), pair(tag("left"), tag("right"))}
+"#,
+    )
+    .settle();
+    let types = settled.compiler_mut().types_mut_for_test();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let ab = types.union(a, b);
+    let aa = types.tuple(&[a, a]);
+    let bb = types.tuple(&[b, b]);
+    let diagonal = types.union(aa, bb);
+    let product = types.tuple(&[ab, ab]);
+    assert_settles_to(&settled, "pair", 2, product, "two independent atom choices");
+    assert_settles_to(&settled, "dup", 1, diagonal, "one atom choice used twice");
+}
+
+#[test]
+fn repeated_nested_tuple_operand_refines_the_caller() {
+    let mut settled = Drive::source(
+        "repeated_nested_operand.fz",
+        r#"
+def tag(<<0, _::binary>>), do: :a
+def tag(_), do: :b
+def dup(x), do: {x, x}
+def classify({{:wrap, :a}, {:wrap, :b}}), do: :impossible
+def classify({{:wrap, :b}, {:wrap, :a}}), do: :impossible
+def classify(_), do: :ok
+def check(bytes), do: classify(dup({:wrap, tag(bytes)}))
+def main(), do: check("left")
+"#,
+    )
+    .settle();
+    let ok = settled.compiler_mut().types_mut_for_test().atom_lit("ok");
+    assert_settles_to(&settled, "check", 1, ok, "the two copies hold the same nested tuple");
+}
+
+#[test]
+fn repeated_integer_operand_survives_a_call() {
+    let mut settled = Drive::source(
+        "repeated_integer_operand.fz",
+        r#"
+def dup(n), do: {n, n}
+def main(), do: dup(1)
+"#,
+    )
+    .settle();
+    let types = settled.compiler_mut().types_mut_for_test();
+    let int = types.int();
+    let diagonal = types.tuple_with_equal_fields(&[int, int], &[(0, 1)]);
+    let product = types.tuple(&[int, int]);
+    assert!(!types.is_subtype(&product, &diagonal));
+    assert_settles_to(&settled, "main", 0, diagonal, "the same integer in both fields");
+}
+
+#[test]
+fn tuple_pattern_and_guard_refine_the_extracted_sibling() {
+    let mut settled = Drive::source(
+        "tuple_guard_sibling.fz",
+        r#"
+def tag(<<0, _::binary>>), do: :a
+def tag(_), do: 1
+def dup(x), do: {x, x}
+def by_pattern({:a, y}), do: {:yes, y}
+def by_pattern({_, y}), do: {:no, y}
+def by_guard({x, y}) when is_atom(x), do: {:yes, y}
+def by_guard({_, y}), do: {:no, y}
+def by_element({:a, _} = pair), do: {:yes, elem(pair, 1)}
+def by_element(pair), do: {:no, elem(pair, 1)}
+def main() do
+  pair = dup(tag("left"))
+  {by_pattern(pair), by_guard(pair), by_element(pair)}
+end
+"#,
+    )
+    .settle();
+    let types = settled.compiler_mut().types_mut_for_test();
+    let a = types.atom_lit("a");
+    let int = types.int();
+    let yes = types.atom_lit("yes");
+    let no = types.atom_lit("no");
+    let hit = types.tuple(&[yes, a]);
+    let miss = types.tuple(&[no, int]);
+    let expected = types.union(hit, miss);
+    assert_settles_to(&settled, "by_pattern", 1, expected, "{:yes, :a} | {:no, int}");
+    assert_settles_to(&settled, "by_guard", 1, expected, "{:yes, :a} | {:no, int}");
+    assert_settles_to(&settled, "by_element", 1, expected, "{:yes, :a} | {:no, int}");
+}
+
+#[test]
+fn recursive_tuple_construction_keeps_each_pair_of_children_equal() {
+    let mut settled = Drive::source(
+        "recursive_tuple_siblings.fz",
+        r#"
+def grow(<<_, rest::binary>>, acc), do: grow(rest, {:step, acc, acc})
+def grow(_, acc), do: acc
+def classify(:seed), do: :seed
+def classify({:step, :seed, :seed}), do: :one
+def classify({:step, :seed, _}), do: :impossible
+def classify(_), do: :deep
+def check(bytes), do: classify(grow(bytes, :seed))
+def main(), do: check("left")
+"#,
+    )
+    .settle();
+    let types = settled.compiler_mut().types_mut_for_test();
+    let seed = types.atom_lit("seed");
+    let one = types.atom_lit("one");
+    let deep = types.atom_lit("deep");
+    let shallow = types.union(seed, one);
+    let expected = types.union(shallow, deep);
+    assert_settles_to(&settled, "check", 1, expected, ":seed | :one | :deep");
+}
+
+#[test]
+fn repeated_variable_pattern_distinguishes_equal_and_independent_integer_siblings() {
+    let mut settled = Drive::source(
+        "sibling_identity_pattern.fz",
+        r#"
+def dup(n), do: {n, n}
+def pair(x, y), do: {x, y}
+def classify({x, x}), do: :same
+def classify(_), do: :mixed
+def repeated(n), do: classify(dup(n))
+def independent(x, y), do: classify(pair(x, y))
+def box(x), do: {:outer, {x, x}}
+def classify_nested({:outer, {x, x}}), do: :same
+def classify_nested(_), do: :mixed
+def nested(n), do: classify_nested(box(n))
+def main(), do: {repeated(1), independent(1, 2), nested(1)}
+"#,
+    )
+    .settle();
+    let types = settled.compiler_mut().types_mut_for_test();
+    let same = types.atom_lit("same");
+    let mixed = types.atom_lit("mixed");
+    let either = types.union(same, mixed);
+    assert_settles_to(&settled, "repeated", 1, same, ":same");
+    assert_settles_to(&settled, "nested", 1, same, ":same");
+    assert_settles_to(&settled, "independent", 2, either, ":same | :mixed");
+}
+
 /// The same function called at two concrete atom inputs selects the
 /// matching decision-tree leaf per activation.
 #[test]

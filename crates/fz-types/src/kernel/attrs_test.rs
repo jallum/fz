@@ -114,3 +114,24 @@ fn literal_blindness_is_the_fixed_point_of_widening() {
         assert_eq!(t.is_literal_blind(&ty), widened == ty);
     }
 }
+
+#[test]
+fn tuple_equality_is_cached_through_negation_and_recursive_members() {
+    let mut t = Types::new();
+    let any = t.any();
+    let diagonal = t.tuple_with_equal_fields(&[any, any], &[(0, 1)]);
+    let rectangle = t.tuple(&[any, any]);
+    let distinct = t.difference(rectangle, diagonal);
+    let members = t.recursive(2, |t, names| {
+        let leaf = t.atom_lit("leaf");
+        let link = t.tuple(&[names[1]]);
+        let same_children = t.tuple_with_equal_fields(&[names[0]; 2], &[(0, 1)]);
+        vec![t.union(leaf, link), same_children]
+    });
+
+    assert!(!attrs(&t, rectangle).has_tuple_equality());
+    for ty in [diagonal, distinct, members[0], members[1]] {
+        assert!(attrs(&t, ty).has_tuple_equality());
+        assert_eq!(t.runtime_complement(ty), None);
+    }
+}
