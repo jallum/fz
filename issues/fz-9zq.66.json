@@ -7,9 +7,15 @@
   "id": "fz-9zq.66",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Design-only PR #1369 was closed without merging. Review the local HTML proposal at ../fz-probes/zq62-pr/grouping/general-value-equality.html. Future PRs are for implementation.",
+      "timestamp": "2026-12-04T03:33:21Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Design interned value-equality constraints for repeated tuple operands",
   "type": "task",
-  "updated_at": "2026-12-04T03:16:23Z"
+  "updated_at": "2026-12-04T03:33:21Z"
 }
