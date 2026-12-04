@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T03:40:35Z",
+  "description": "Found by Bugs and Cleanup (localizing profile run s988/prof, 2026-12-03; record fz-probes/s988/unified/prof/an.txt); filed by the Coordinator. Owner: Bugs and Cleanup. Duplicate search (bw list --all: list_tail_stored, list_length, length/1): none.\n\nFault: on develop, 65% of gcb4's samples are the length walk (Heap::list_tail_stored 51%, fz_list_length 14%). Per element, fz_list_length makes an out-of-line call and Heap::list_tail_stored passes {tag, address, kind} back through three stack slots.\n\nWhy it matters: #1349's gcb4 rise (+6.56% disjoint vs develop, all inside fz_list_length; build alone -0.02%, raise and try alone within noise) is a compiler-decision difference in fz_list_length's body (develop's hot path holds the tail's kind as a constant; #1349 re-tags the tail address and re-extracts the kind): the walk's shape is sensitive to the layout.\n\nChange (Bugs and Cleanup's proposal): a tight loop in fz_list_length (read the tail word, check the link, load) that removes the call and the memory round trip, and with it the sensitivity. Judged on bench: gcb4 split (build + length) cycles first, against develop and against #1349's stack.\n\nDone when: fz_list_length walks without an out-of-line per-element call; a cycles-first bench shows gcb4 (build + length) below develop and #1349's rise gone, or the measured 'no'; tests and fixtures green.",
+  "id": "fz-9x7.90",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "length/1 walks a list in one loop, with no per-element call or memory round trip",
+  "type": "task",
+  "updated_at": "2026-12-04T03:40:35Z"
+}
