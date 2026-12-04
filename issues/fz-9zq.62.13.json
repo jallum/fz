@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T22:45:29Z",
+  "description": "On 1579312af union(cons_cell(a,S),cons_cell(b,S)) has_single_spine=false for S=[] and any fixed saved frame; cons_cell(a|b,S) is mutually contained and returns true. At a recursive call seat followed by an ordinary relay, this admits seven atoms where only :object can be returned. Source oracle and traces in ../fz-probes/row-equation/list-ending/source-probes/. Done when the normal form factors shared exact tails, different suffixes remain paired, and the compiler and kernel witnesses pass. Stack on fz-9zq.62.12.",
+  "id": "fz-9zq.62.13",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Joining positional cells over the same suffix preserves their single spine",
+  "type": "bug",
+  "updated_at": "2026-12-04T22:45:29Z"
+}
