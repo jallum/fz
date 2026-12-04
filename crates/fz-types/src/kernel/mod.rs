@@ -4405,20 +4405,13 @@ impl Types {
                 .all(|(sub, dom)| self.row_column_dominates(sub, dom))
     }
 
-    /// The row `narrow` fuses into `wide`, when the two rows differ only by
-    /// list emptiness in one column.
-    ///
-    /// On every column but one, `wide` dominates `narrow`; in that one column
-    /// either type is covered by the other's possibly-empty form
-    /// ([`Types::with_empty_lists`]). The fused row is `wide` with that column
-    /// widened to the union. It names a `[]`-seeded accumulator and the
-    /// accumulator built from it as one row: `[]` and `non_empty_list(T)`
-    /// fuse to `list(T)`. The fused row covers both inputs, so it only widens
-    /// what is specialized; no definite error is hidden by it, since a
-    /// diagnostic is decided on the body analysed under the row, not on the
-    /// row's emptiness. Closure-literal arrows and free type variables are
-    /// never fused, because the row-level absorption judgement refuses them.
-    pub fn fuse_rows_by_emptiness(&mut self, narrow: &[Ty], wide: &[Ty]) -> Option<Vec<Ty>> {
+    /// Fuse a narrow row into a wide row at one list coordinate. Every other
+    /// narrow coordinate is covered by the wide row. The differing coordinate
+    /// can fuse if allowing `[]` makes one type cover the other. With identical
+    /// siblings and the same passed-value evidence, it can also fuse lists
+    /// with matching element and terminator types.
+    /// The fused coordinate is always the union of the original types.
+    pub fn fuse_list_rows(&mut self, narrow: &[Ty], wide: &[Ty], same_entry: bool) -> Option<Vec<Ty>> {
         if narrow.len() != wide.len() {
             return None;
         }
@@ -4435,34 +4428,42 @@ impl Types {
         {
             return None;
         }
-        let narrow_open = self.with_empty_lists(narrow_ty);
-        let wide_open = self.with_empty_lists(wide_ty);
-        if !(self.is_subtype(&narrow_ty, &wide_open) || self.is_subtype(&wide_ty, &narrow_open)) {
-            return None;
+        let same_siblings = narrow[..column] == wide[..column] && narrow[column + 1..] == wide[column + 1..];
+        if !(same_entry && same_siblings && self.list_projections_match(narrow_ty, wide_ty)) {
+            let narrow_open = self.with_empty_lists(narrow_ty);
+            let wide_open = self.with_empty_lists(wide_ty);
+            if !(self.is_subtype(&narrow_ty, &wide_open) || self.is_subtype(&wide_ty, &narrow_open)) {
+                return None;
+            }
         }
         let mut fused = wide.to_vec();
         fused[column] = self.union(narrow_ty, wide_ty);
         Some(fused)
     }
 
-    /// Admit the empty list through positive tuple coordinates. Tuple
-    /// exclusions retain their original types. Recursive members and types
-    /// containing variables are returned unchanged.
+    fn list_projections_match(&mut self, left: Ty, right: Ty) -> bool {
+        self.descr(&left).is_pure_list_family()
+            && self.descr(&right).is_pure_list_family()
+            && self.list_element_type(&left) == self.list_element_type(&right)
+            && self.list_terminator_type(&left) == self.list_terminator_type(&right)
+    }
+
+    /// Admit `[]` to pure list families at the root or through positive tuple
+    /// coordinates. The nonempty lists and tuple exclusions keep their
+    /// original alternatives. Recursive members and types containing variables
+    /// are returned unchanged.
     pub fn with_empty_lists(&mut self, ty: Ty) -> Ty {
         if self.is_recursive_member(&ty) || self.has_vars(&ty) {
             return ty;
         }
-        let mut descr = self.descr(&ty).clone();
+        let descr = self.descr(&ty);
         if descr.is_pure_list_family() {
-            let elem = self.list_element_type(&ty);
-            let ends = self.list_terminator_type(&ty);
-            let empty_list = self.core.empty_list;
-            let ends = self.union(ends, empty_list);
-            return self.possibly_empty_cons(elem, ends);
+            return self.union(ty, self.core.empty_list);
         }
         if descr.tuples.is_empty() {
             return ty;
         }
+        let mut descr = descr.clone();
         for conjunction in &mut descr.tuples {
             for signature in &mut conjunction.pos {
                 for elem in signature.elems.iter_mut() {

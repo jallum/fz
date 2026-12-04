@@ -43,7 +43,7 @@ Each publication is one `ActivationInputRow`: columns that arrived together
 from one call analysis and may only be read together. A row also carries `entry`, one `MapReach` per column: what the
 column's value admitted where the caller passed it, before any narrowing (see
 [exceptions](exceptions.md) for how a map update or a field read reads it). Rows that merge by
-equivalence, dominance, emptiness fusion or the budget collapse join their
+equivalence, dominance, list fusion or the budget collapse join their
 entries, and the entry is never part of a row's identity. Rows join by set
 insertion — never by column-wise union, which would invent Cartesian input
 combinations (fz-9i4.7.10.2). Row compression at the insertion point
@@ -69,11 +69,14 @@ row to publish.
 - whole-row DOMINANCE (`Types::row_dominates`, fz-kdt.106): a dominated
   incoming row is not inserted, and standing rows dominated by the incoming
   one leave with its landing;
-- list-emptiness fusion (`Types::fuse_rows_by_emptiness`): when all but one
+- list fusion (`Types::fuse_list_rows`): when all but one
   of the narrow row's columns are dominated, the differing column may fuse
-  by admitting `[]` through positive tuple coordinates. Tuple exclusions keep
-  their original types. Recursive members and types containing variables stop
-  the descent. The fused column is the union of the two original columns.
+  by admitting `[]` through positive tuple coordinates. This leaves tuple
+  exclusions and every nonempty list alternative as written. Recursive members
+  and types containing variables stop the descent. Lists with matching element
+  and terminator projections can also fuse when their sibling columns and
+  passed-value evidence agree. The fused column is the union of the two
+  original columns, so their nonempty alternatives keep their positions.
 
 Dominance exists because a caller's ascent is a CHAIN, not a set of
 alternatives: `conclude_preserving_frontier` joins every superseded conclusion
