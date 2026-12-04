@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Binary Handling",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T00:00:35Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-naf.5",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A map read or emptiness decision on a clause with at most one positive shape builds no descriptor",
   "type": "task",
-  "updated_at": "2026-12-04T00:00:35Z"
+  "updated_at": "2026-12-04T00:01:07Z"
 }
