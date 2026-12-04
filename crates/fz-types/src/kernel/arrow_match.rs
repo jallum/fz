@@ -446,6 +446,9 @@ impl Types {
     /// constraint at THIS node (see [`BindingSide`]): every kind but the arrow
     /// is covariant and passes it straight down; only `collect_arrow_match`
     /// reverses it, and only for the arrow's parameters (fz-kdt.184).
+    ///
+    /// A pattern with no variable has nothing to bind: it answers `Unknown`
+    /// without reading the witness or any projection of the pattern.
     fn collect_match_subst(
         &mut self,
         pattern: &Ty,
@@ -453,7 +456,10 @@ impl Types {
         side: BindingSide,
         bounds: &mut MatchBounds,
     ) -> MatchWitness {
-        if self.is_empty(witness) && self.has_vars(pattern) {
+        if !self.has_vars(pattern) {
+            return MatchWitness::Unknown;
+        }
+        if self.is_empty(witness) {
             return self.collect_uninhabited_match(pattern, witness, side, bounds);
         }
         let outcome = MatchWitness::Unknown
@@ -463,7 +469,7 @@ impl Types {
             .merge(self.collect_resource_match(pattern, witness, side, bounds))
             .merge(self.collect_map_match(pattern, witness, side, bounds))
             .merge(self.collect_arrow_match(pattern, witness, side, bounds));
-        if outcome == MatchWitness::Unknown && self.has_vars(pattern) {
+        if outcome == MatchWitness::Unknown {
             // No collector read this node. Every variable that occurs
             // covariantly beneath it was owed a term of its join and did not
             // get one, so its lower bound is partial from here on
@@ -562,7 +568,7 @@ impl Types {
         side: BindingSide,
         bounds: &mut MatchBounds,
     ) -> MatchWitness {
-        if !self.has_vars(pattern) || self.has_vars(witness) {
+        if self.has_vars(witness) {
             return MatchWitness::Unknown;
         }
         let mut direct = MatchBounds::default();
