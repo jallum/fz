@@ -2,6 +2,8 @@
 
 use super::forward::Tracer;
 use crate::any_value::{AnyValueRef, ValueKind};
+use crate::heap::Generation;
+use crate::region::FrameWalk;
 
 /// Moves the references a collection's roots hold: each is forwarded in place,
 /// so a root holds its forwarded value as soon as `forward` returns.
@@ -12,6 +14,17 @@ pub struct RootForwarder<'t, 'a> {
 impl<'t, 'a> RootForwarder<'t, 'a> {
     pub(in super::super) fn new(tracer: &'t mut Tracer<'a>) -> Self {
         Self { tracer }
+    }
+
+    /// The generation of the collection these roots are forwarded for.
+    pub fn generation(&self) -> Generation {
+        self.tracer.from_space.generation()
+    }
+
+    /// Record the walk of a region's frames, whose slots the holder has
+    /// forwarded.
+    pub fn frames_walked(&mut self, walk: FrameWalk) {
+        self.tracer.frames_walked(walk);
     }
 
     /// Forward `root`. A root that is not a pointer into the from-space (a
