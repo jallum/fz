@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T04:52:50Z",
   "created": "2026-12-03T22:28:29Z",
   "description": "From Elixir Parity (2026-12-03). Duplicate search (bw list --all: is_function, match_arrow, callable_clauses, function value, arity): closed fz-yh5.7, fz-sc8.224, fz-sc8.233 are different; no open match. Fault: @spec ap((a -\u003e b), a) :: b when a: var, b: var; def ap(f, x), do: f.(x); with f = receive do g when is_function(g, 1) -\u003e g end; ap(f, 21): fz spec/violation, arguments ((none -\u003e any), int); Elixir 42. Same with is_function(g) (h4) and @spec twice((a -\u003e a), a) (h11). Cause, measured: callable_clauses (crates/fz-types/src/kernel/mod.rs:5538) drops a clause with an uninhabited argument, so the top arity-1 arrow (none -\u003e any) reads as callable with zero clauses and match_arrow returns Invalid; with that filter removed a second cause remains (the walk reads a \u003c= none as an upper bound and the solvability check fails against any lower bound). Reachable on develop; fz-5bq.18's arm 6 routes around it for any. Related, record here: h12, a call under if is_function(g, 1) where g is :none is refused although the guard makes the branch dead (develop and arm 6; mechanism not investigated). Probes /Users/j5n/Workspace/fz-parity-shelf/outcomes/r18/hole/probes/ (h2, h4, h11, h12). Rule: if we can prove a fault at compile time we raise it then; else Elixir's answer in all cases; here the program is valid, so it must run and print 42. Done when: h2, h4, h11 print 42 on interp, run and build as fixtures; h12 is either fixed or split into its own ticket with the mechanism measured. Owner: Elixir Parity.\n\n2026-12-03 (relayed by Elixir Parity from the user's reply 'proceed' on the three pages (fz-5bq.18, .22, .20); unverified by the Coordinator; Parity reads it as approval of each page's recommended build and nothing wider.) Build: arm C, +9/-1 in src/compiler2/contract.rs. Behaviour change approved by that relay: a declared (integer -\u003e integer) function applied to :atom through ap((a -\u003e b), a) compiles and raises at run time (Elixir: FunctionClauseError, no warning) where develop refuses.\n\n2026-12-03 (Elixir Parity, done-when evidence). h2, h4, h11: fixtures 02360 and 02361 (merged in #1359). h12 is SPLIT, not fixed: on develop 77f736c91 it is still refused (spec/violation at h12.fz:7:31, arguments (:none, int)). It is the subject of open ticket fz-sc8.355 (an if narrows each branch by its condition), which records h12, h12b and the 'if false, do: M.size(:none)' probe with the measured mechanism: LoweredTail::If walks both arms without reading the condition's type, while case and cond skip arms the types prove unreachable. It is unrelated to this ticket's fault (the arity-only function); the user's page for .22 said so and no separate ticket was filed.",
   "id": "fz-5bq.22",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A function value known only by its arity fits a spec whose function parameter names a type variable",
   "type": "bug",
-  "updated_at": "2026-12-04T04:52:20Z"
+  "updated_at": "2026-12-04T04:52:50Z"
 }
