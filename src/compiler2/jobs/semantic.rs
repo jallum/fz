@@ -1170,7 +1170,7 @@ fn apply_step_evidence(
     step: &LoweredStep,
     values: &mut SemanticValues,
     _calls: &mut Vec<CallEmission>,
-    _activation: &ActivationKey,
+    activation: &ActivationKey,
 ) -> Result<(), WalkStop> {
     match step {
         LoweredStep::Const { value, literal } => {
@@ -1186,7 +1186,7 @@ fn apply_step_evidence(
             }
         }
         LoweredStep::List { value, items, tail, .. } => {
-            if let Some(list) = list_ty(world, values, items, *tail) {
+            if let Some(list) = list_ty(world, values, items, *tail, activation) {
                 values.insert(*value, list);
             }
         }
@@ -4354,7 +4354,7 @@ fn refine_inspected_list_arguments<'a>(
                     inputs.to_mut()[slot] = literal_prefix_ty(world, items, depth, inputs[slot]);
                 }
                 LoweredStep::List { items, tail, .. } => {
-                    if let Some(prefix) = constructed_prefix_ty(world, call.values, items, *tail, depth) {
+                    if let Some(prefix) = constructed_prefix_ty(world, call.values, items, *tail, depth, caller) {
                         inputs.to_mut()[slot] = world.types_mut().intersect(inputs[slot], prefix);
                     }
                 }
@@ -4372,9 +4372,10 @@ fn constructed_prefix_ty(
     items: &[ValueId],
     tail: Option<ValueId>,
     depth: usize,
+    caller: &ActivationKey,
 ) -> Option<Ty> {
     let (prefix, rest) = items.split_at(depth.min(items.len()));
-    let mut suffix = list_ty(world, values, rest, tail)?;
+    let mut suffix = list_ty(world, values, rest, tail, caller)?;
     for &item in prefix.iter().rev() {
         suffix = world.types_mut().cons_cell(value_ty(values, item)?, suffix);
     }
@@ -4427,7 +4428,13 @@ fn tuple_ty(types: &mut Types, values: &SemanticValues, items: &[crate::fz_ir::O
 }
 
 /// `[a, b | t]` is `cons(a, cons(b, t))`, and with no `| t` the tail is `[]`.
-fn list_ty(world: &mut World, values: &SemanticValues, items: &[ValueId], tail: Option<ValueId>) -> Option<Ty> {
+fn list_ty(
+    world: &mut World,
+    values: &SemanticValues,
+    items: &[ValueId],
+    tail: Option<ValueId>,
+    caller: &ActivationKey,
+) -> Option<Ty> {
     let tail_ty = match tail {
         Some(tail) => value_ty(values, tail)?,
         None => world.types_mut().empty_list(),
@@ -4438,6 +4445,7 @@ fn list_ty(world: &mut World, values: &SemanticValues, items: &[ValueId], tail: 
     if tail.is_some()
         && (items.len() > 1 || tail_ty != world.types_mut().empty_list())
         && world.types().has_finite_spine(tail_ty)
+        && (caller.seat.is_none() || world.types().has_single_spine(tail_ty))
     {
         return items.iter().rev().try_fold(tail_ty, |tail, &item| {
             Some(world.types_mut().cons_cell(value_ty(values, item)?, tail))

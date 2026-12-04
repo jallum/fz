@@ -46,8 +46,20 @@ const HAS_EXACT_TAIL: u16 = 128;
 const HAS_TUPLE_EQUALITY: u16 = 256;
 /// A runtime equality proof must account for nominal evidence or callables.
 const HAS_RUNTIME_METADATA: u16 = 512;
+/// Every list branch ends at an explicit empty tail.
+const FINITE_SPINE: u16 = 1024;
+/// The finite spine has only one length and one sequence of cells.
+const SINGLE_SPINE: u16 = 2048;
 
 impl TyAttrs {
+    pub(super) fn has_finite_spine(self) -> bool {
+        self.0 & FINITE_SPINE != 0 && !self.recursive()
+    }
+
+    pub(super) fn has_single_spine(self) -> bool {
+        self.0 & SINGLE_SPINE != 0 && !self.recursive()
+    }
+
     pub(super) fn has_exact_tail(self) -> bool {
         self.0 & HAS_EXACT_TAIL != 0
     }
@@ -117,7 +129,7 @@ pub(super) fn attrs_of(attrs: &[TyAttrs], d: &Descr) -> TyAttrs {
 /// `child_attrs`. A recursive type's members name each other, so their
 /// attributes are a fixpoint the caller iterates through this function.
 pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAttrs {
-    let mut bits = 0;
+    let mut bits = spine_bits(d, &child_attrs);
     if d.lists.iter().any(|clause| clause.has_exact_tail()) {
         bits |= HAS_EXACT_TAIL;
     }
@@ -165,6 +177,32 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
         }
     }
     TyAttrs(bits)
+}
+
+fn spine_bits(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> u16 {
+    if d.lists.is_empty() || !d.is_pure_list_family() {
+        return 0;
+    }
+    let mut bits = if d.lists.len() == 1 {
+        SINGLE_SPINE | FINITE_SPINE
+    } else {
+        FINITE_SPINE
+    };
+    for clause in &d.lists {
+        let ([sig], []) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
+            return 0;
+        };
+        if let Some(cons) = sig.cons {
+            let Some(tail) = cons.tail else { return 0 };
+            bits &= child_attrs(tail).0;
+            if sig.empty {
+                bits &= FINITE_SPINE;
+            }
+        } else if !sig.empty {
+            return 0;
+        }
+    }
+    bits
 }
 
 /// At this depth, opaque tags and type variables can alias other kinds, while
