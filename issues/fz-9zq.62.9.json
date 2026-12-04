@@ -19,11 +19,15 @@
     {
       "text": "Merged-base A/B confirmed: strict-72b5c572c fails both minis and both-pops 01972. With that same binary and only experimental head/scalar partition at continue enabled, each mini has all 6/6 admitted pop observations exactly (data :v, actual key), peak 3 and Elixir output. Baseline has only 2/20 exact complete pairs in each. Diagnostic only; no manual partition belongs in compiler. See site-fold/{strict,phase}-72b5c572c-results.txt.",
       "timestamp": "2026-12-04T20:06:30Z"
+    },
+    {
+      "text": "Acyclic source RED on 72b5c572c verified in compiler test, no recursion or budget overflow. Candidate defaults to exact pre-budget fusion and retains legacy widening on immutable cycle seats only. All focused tests and recursive miniatures/01972 pass, but 02068 reliably times out: one seatless self-recurring :unicode_util.gc_grow/4 activation gets 372 analyses vs six on base, 369 candidate wakes on its own inputs. Distiller stdout matches, counters 12398/18460/118603 → 12764/18976/123053. No PR for failing seat-only candidate. Paper, source, traces and patch in ../fz-probes/row-equation/site-fold/acyclic-fusion.s1pHb0.",
+      "timestamp": "2026-12-04T20:09:42Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fusing empty and nonempty accumulator rows preserves the other arguments they arrived with",
   "type": "bug",
-  "updated_at": "2026-12-04T20:06:30Z"
+  "updated_at": "2026-12-04T20:09:42Z"
 }
