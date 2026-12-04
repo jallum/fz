@@ -1,0 +1,54 @@
+#---
+# purpose: "a struct of the module being defined is built in function bodies and heads, macros, quotes and types, and a finished module's struct in an attribute, as in Elixir"
+# oracle: self
+# oracle.stamp: 82b4787390e0b055
+#---
+defmodule Point do
+  defstruct x: 0
+end
+
+defmodule Shape do
+  defmodule Corner do
+    defstruct y: 1
+  end
+
+  defstruct origin: %Point{x: 5}
+  @corner_template quote(do: %__MODULE__{})
+  @from_point %Point{x: 20}
+  @type t :: %__MODULE__{}
+
+  defmacro unit(), do: %Shape{} |> Macro.escape()
+  defp x_of(%__MODULE__{origin: origin}), do: origin.x
+
+  @spec build() :: {%Shape{}, %__MODULE__{}, %Corner{}, %Point{}}
+  def build(), do: {%Shape{}, %__MODULE__{}, %Corner{}, @from_point}
+
+  def measure(%Shape{} = shape), do: x_of(shape)
+  def template(), do: is_tuple(@corner_template)
+end
+
+defmodule Outer do
+  defmodule A do
+    defstruct a: 1
+  end
+
+  defmodule B do
+    @from_sibling %Outer.A{a: 30}
+    def get(), do: @from_sibling
+  end
+end
+
+defmodule Main do
+  def main() do
+    {shape, same, corner, point} = Shape.build()
+    IO.inspect(shape)
+    IO.inspect(same == shape)
+    IO.inspect(corner)
+    IO.inspect(point)
+    IO.inspect(Shape.measure(shape))
+    IO.inspect(Shape.template())
+    IO.inspect(Outer.B.get())
+  end
+end
+
+Main.main()

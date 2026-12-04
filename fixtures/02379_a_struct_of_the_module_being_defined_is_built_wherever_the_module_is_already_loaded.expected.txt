@@ -1,0 +1,7 @@
+%Shape{origin: %Point{x: 5}}
+true
+%Shape.Corner{y: 1}
+%Point{x: 20}
+5
+true
+%Outer.A{a: 30}

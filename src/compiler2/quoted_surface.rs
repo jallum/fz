@@ -9,7 +9,8 @@ use crate::modules::identity::ModuleName;
 use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
 
-use super::quoted_function::{decode_spec_decl, decode_standalone_expr};
+use super::namespace::ENCLOSING_MODULE;
+use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
 use super::token_payload;
@@ -611,44 +612,59 @@ fn build_fragment_form(
     })
 }
 
-/// Whether `cursor` holds an `unquote` that no `quote` encloses: code the
-/// module body runs, not code that is being quoted.
-fn mentions_unquote(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+/// Calls `visit` on every call node of `cursor` that runs when the code runs,
+/// outside any `quote`, which holds data. `visit` answers whether to stop, and
+/// so does the walk.
+fn visit_running_nodes(
+    cursor: &QuotedSourceCursor,
+    sources: &SourceMap,
+    visit: &mut impl FnMut(&QuotedAstNode) -> Result<bool, QuotedSourceError>,
+) -> Result<bool, QuotedSourceError> {
     use fz_runtime::any_value::ValueKind;
     let Some(node) = cursor.ast_node(sources)? else {
-        return match cursor.root().value_kind() {
-            ValueKind::LIST => mentions_unquote_among(cursor.list_iter(), sources),
-            ValueKind::STRUCT if cursor.tuple_arity() == Some(2) => {
-                mentions_unquote_among(cursor.tuple_iter()?, sources)
-            }
-            _ => Ok(false),
+        let items = match cursor.root().value_kind() {
+            ValueKind::LIST => cursor.list_items()?,
+            ValueKind::STRUCT if cursor.tuple_arity() == Some(2) => cursor.tuple_items()?,
+            _ => return Ok(false),
         };
+        return visit_running_nodes_among(&items, sources, visit);
     };
-    if node.head.root().value_kind() == ValueKind::ATOM {
-        match node.head.atom_name()?.as_str() {
-            "quote" => return Ok(false),
-            "unquote" | "unquote_splicing" => return Ok(true),
-            _ => {}
-        }
-    } else if mentions_unquote(&node.head, sources)? {
+    if visit(&node)? {
+        return Ok(true);
+    }
+    let head_is_atom = node.head.root().value_kind() == ValueKind::ATOM;
+    if head_is_atom && node.head.atom_name()? == "quote" {
+        return Ok(false);
+    }
+    if !head_is_atom && visit_running_nodes(&node.head, sources, visit)? {
         return Ok(true);
     }
     if !node.tail.is_list_like() {
         return Ok(false);
     }
-    mentions_unquote_among(node.tail.list_iter(), sources)
+    visit_running_nodes_among(&node.tail.list_items()?, sources, visit)
 }
 
-fn mentions_unquote_among(
-    items: impl Iterator<Item = Result<QuotedSourceCursor, QuotedSourceError>>,
+fn visit_running_nodes_among(
+    items: &[QuotedSourceCursor],
     sources: &SourceMap,
+    visit: &mut impl FnMut(&QuotedAstNode) -> Result<bool, QuotedSourceError>,
 ) -> Result<bool, QuotedSourceError> {
     for item in items {
-        if mentions_unquote(&item?, sources)? {
+        if visit_running_nodes(item, sources, visit)? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether `cursor` holds an `unquote` that no `quote` encloses: code the
+/// module body runs, not code that is being quoted.
+fn mentions_unquote(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    visit_running_nodes(cursor, sources, &mut |node| {
+        Ok(node.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM
+            && matches!(node.head.atom_name()?.as_str(), "unquote" | "unquote_splicing"))
+    })
 }
 
 /// The function a fragment's head names, when its name and parameter count
@@ -848,6 +864,90 @@ fn parse_value_attribute(
 /// starts with `@`, so it shadows nothing.
 pub(crate) fn attribute_symbol(name: &str) -> String {
     format!("@{name}")
+}
+
+/// A struct literal or pattern that code runs, and where it is written.
+pub(crate) struct WrittenStruct {
+    pub(crate) module: crate::ast::ModuleTarget,
+    pub(crate) span: Option<Span>,
+}
+
+/// Every struct literal or pattern that `code` runs, in source order, whose
+/// module is written outright: an alias, a module atom, or `__MODULE__` (by
+/// itself or ahead of more segments) for `enclosing`. What a `quote` holds is
+/// data and runs nothing. A name that is a variable or a pin is the decoder's
+/// to judge.
+pub(crate) fn written_structs(
+    code: &QuotedSourceCursor,
+    enclosing: Option<&ModuleName>,
+    sources: &SourceMap,
+) -> Result<Vec<WrittenStruct>, QuotedSourceError> {
+    let mut found = Vec::new();
+    visit_running_nodes(code, sources, &mut |node| {
+        if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM || node.head.atom_name()? != "%" {
+            return Ok(false);
+        }
+        if !node.tail.is_list_like() {
+            return Ok(false);
+        }
+        let arguments = node.tail.list_items()?;
+        let [name, _payload] = arguments.as_slice() else {
+            return Ok(false);
+        };
+        if let Some(module) = struct_module_written(name, enclosing, sources)? {
+            found.push(WrittenStruct {
+                module,
+                span: node.span,
+            });
+        }
+        Ok(false)
+    })?;
+    Ok(found)
+}
+
+fn struct_module_written(
+    name: &QuotedSourceCursor,
+    enclosing: Option<&ModuleName>,
+    sources: &SourceMap,
+) -> Result<Option<crate::ast::ModuleTarget>, QuotedSourceError> {
+    use crate::ast::ModuleTarget;
+    if let Some(module) = module_atom(name) {
+        return Ok(Some(ModuleTarget::Exact(module)));
+    }
+    if names_enclosing_module(name, sources)? {
+        return Ok(enclosing.cloned().map(ModuleTarget::Exact));
+    }
+    let Some(node) = name.ast_node(sources)? else {
+        return Ok(None);
+    };
+    if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM
+        || node.head.atom_name()? != "__aliases__"
+    {
+        return Ok(None);
+    }
+    let segments = node.tail.list_items()?;
+    match segments.split_first() {
+        Some((first, rest)) if names_enclosing_module(first, sources)? => {
+            let Some(mut module) = enclosing.cloned() else {
+                return Ok(None);
+            };
+            for segment in rest {
+                module = module.child(segment.atom_name()?.to_string());
+            }
+            Ok(Some(ModuleTarget::Exact(module)))
+        }
+        _ => Ok(decode_module_target(name, sources).ok()),
+    }
+}
+
+/// Whether `cursor` is the variable `__MODULE__`.
+fn names_enclosing_module(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    let Some(node) = cursor.ast_node(sources)? else {
+        return Ok(false);
+    };
+    Ok(node.head.root().value_kind() == fz_runtime::any_value::ValueKind::ATOM
+        && node.head.atom_name()? == ENCLOSING_MODULE
+        && !node.tail.is_list_like())
 }
 
 /// Whether `value` is written out as a literal, so that the code is its own

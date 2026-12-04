@@ -1,0 +1,17 @@
+#---
+# purpose: "`@attr %__MODULE__{}` is refused, as Elixir refuses it: the module's struct does not exist while its body runs"
+# expect: diagnostic
+# diagnostic.code: resolve/module-not-loaded
+#---
+defmodule Shape do
+  defstruct side: 1
+  @unit %__MODULE__{}
+
+  def unit(), do: 1
+end
+
+defmodule Main do
+  def main(), do: IO.puts(Shape.unit())
+end
+
+Main.main()
