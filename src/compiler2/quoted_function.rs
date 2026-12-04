@@ -2176,7 +2176,7 @@ fn quoted_clause_list_shaped(cursor: &QuotedSourceCursor, sources: &SourceMap) -
         || matches!(cursor.ast_node(sources), Ok(Some(node)) if node.head.atom_name().is_ok_and(|name| name == "__block__"))
 }
 
-fn decode_module_target(
+pub(super) fn decode_module_target(
     cursor: &QuotedSourceCursor,
     sources: &SourceMap,
 ) -> Result<crate::ast::ModuleTarget, QuotedSourceError> {

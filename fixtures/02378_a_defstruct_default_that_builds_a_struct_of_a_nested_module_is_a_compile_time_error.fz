@@ -1,0 +1,20 @@
+#---
+# purpose: "a `defstruct` default naming a module defined inside the struct's own module is refused, as Elixir refuses it, though that module is finished"
+# expect: diagnostic
+# diagnostic.code: resolve/module-not-loaded
+#---
+defmodule Shape do
+  defmodule Corner do
+    defstruct x: 0
+  end
+
+  defstruct origin: %Corner{}
+
+  def unit(), do: 1
+end
+
+defmodule Main do
+  def main(), do: IO.puts(Shape.unit())
+end
+
+Main.main()

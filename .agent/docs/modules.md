@@ -80,6 +80,26 @@ defines it has finished. The diagnostic is `resolve/module-not-loaded` at the
 `require`/`import` span. A module defined earlier outside the requiring
 `defmodule` is required normally.
 
+A struct of a module that is still being defined is refused the same way, with
+Elixir's text (`cannot access struct M, the struct was not yet defined or the
+struct is being accessed in the same context that defines it`) at the struct
+literal. It applies to code the body runs while the module is defined: an
+attribute's value (`@doc` included), a `defstruct`'s fields, and a `fn` written
+in either, whether or not the value is used. The module being defined
+(`%M{}`, `%__MODULE__{}`) and one defined inside it (`%In{}`, `%M.In{}`,
+`%__MODULE__.In{}`, an alias of it) are both refused
+(`World::module_is_being_defined_in`, the nested half being
+`module_defined_within`). `ScopeSession::refuse_structs_not_yet_defined` runs
+first in `attribute_value` and `struct_def`, the two places publication hands
+module-body code to the evaluator, so the refusal does not depend on anything
+reading the value. `quoted_surface::written_structs` finds the literals and
+patterns in the quoted code, skipping what a `quote` holds
+(`visit_running_nodes`, which `mentions_unquote` shares). A `def`, `defp` or
+`defmacro` head or body, a `@type`, `@spec` or `@callback`, a finished module's
+struct, and `%Outer.A{}` in a sibling nested module's body are accepted. The
+top level is a script, not a module body, so it is not checked. Fixtures
+`02377` to `02379` hold these.
+
 The important split is:
 
 - `FactKey::ModuleDefined(module)` — local body/scoping readiness

@@ -36,7 +36,7 @@ use super::quoted_surface::{
     ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm, StructFields, StructForm,
     attribute_symbol, defines_a_function, function_doc_attributes, is_documentation_attribute, is_documentation_value,
     is_written_literal, read_module_body_surface, read_protocol_body_surface, read_protocol_impl_body_surface,
-    read_struct_fields, reserved_source_definition,
+    read_struct_fields, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{ScopeDirective, advance_scope};
@@ -1386,6 +1386,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// is its own; an expression that computes runs now, once, and its value
     /// is escaped.
     fn attribute_value(&mut self, attribute: &AttributeForm) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
+        self.refuse_structs_not_yet_defined(&attribute.value, attribute.span)?;
         let source_map = self.world.source_map();
         let written = is_written_literal(&attribute.value, attribute.span, &source_map.borrow())
             .map_err(|error| emit_surface_read_error(self.telemetry, "module attribute read failed", &error))?;
@@ -1395,9 +1396,45 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.evaluate_at_definition(&attribute.value, MACRO_ESCAPE, attribute.span)
     }
 
+    /// Code the module body runs -- an attribute's value, a `defstruct`'s
+    /// fields -- cannot build a struct of that module or of one defined inside
+    /// it: neither is loaded until the body is done. Whether the value is ever
+    /// used does not matter; the refusal is Elixir's.
+    fn refuse_structs_not_yet_defined(&mut self, code: &QuotedSourceRoot, span: Span) -> Result<(), FatalError> {
+        if self.current_module == ModuleId::GLOBAL {
+            return Ok(());
+        }
+        let source_map = self.world.source_map();
+        let enclosing = self.world.module_name(self.current_module).cloned();
+        let structs = written_structs(&code.cursor(), enclosing.as_ref(), &source_map.borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "module body struct read failed", &error))?;
+        for written in structs {
+            let module = self.world.resolve_module_target(self.namespace, &written.module);
+            if !self
+                .world
+                .module_is_being_defined_in(module, self.current_module, self.source_owner)
+            {
+                continue;
+            }
+            return Err(emit_job_diagnostic(
+                self.telemetry,
+                Diagnostic::error(
+                    codes::RESOLVE_MODULE_NOT_LOADED,
+                    format!(
+                        "cannot access struct {}, the struct was not yet defined or the struct is being accessed in the same context that defines it",
+                        self.world.diagnosed_module_name(module)
+                    ),
+                    written.span.unwrap_or(span),
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// The definition a `defstruct` makes. A field list that computes is
     /// evaluated now, and its value read as a written list.
     fn struct_def(&mut self, form: &StructForm) -> Result<Evaluated<StructDef>, FatalError> {
+        self.refuse_structs_not_yet_defined(&form.fields, form.span)?;
         let source_map = self.world.source_map();
         let read = |fields: &QuotedSourceRoot| {
             read_struct_fields(fields, form.span, &source_map.borrow())

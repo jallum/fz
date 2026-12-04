@@ -2559,6 +2559,12 @@ impl World {
         }
     }
 
+    /// Whether `module` is `scope` or defined inside it, in `owner`'s source:
+    /// not loaded while `scope`'s body runs.
+    pub(crate) fn module_is_being_defined_in(&self, module: ModuleId, scope: ModuleId, owner: SourceOwner) -> bool {
+        module == scope || self.module_defined_within(module, scope, owner)
+    }
+
     pub fn note_module_interface_expectation(&mut self, module: ModuleId, expectation: InterfaceExpectation) {
         self.modules.record_interface_expectation(module, expectation);
     }

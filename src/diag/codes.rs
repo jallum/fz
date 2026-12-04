@@ -39,6 +39,9 @@ pub const PARSE_STRUCT_NAME: DiagCode = DiagCode("parse/struct-name");
 pub const RESOLVE_UNKNOWN_MODULE: DiagCode = DiagCode("resolve/unknown-module");
 pub const RESOLVE_UNKNOWN_FUNCTION: DiagCode = DiagCode("resolve/unknown-function");
 pub const RESOLVE_UNKNOWN_IMPORT: DiagCode = DiagCode("resolve/unknown-import");
+/// A module used by the scope that is still defining it: `require` or `import`
+/// of a module defined inside the scope, or a struct of the module being
+/// defined or of one defined inside it.
 pub const RESOLVE_MODULE_NOT_LOADED: DiagCode = DiagCode("resolve/module-not-loaded");
 /// A module name defined twice; the later definition in source order is kept.
 pub const RESOLVE_MODULE_REDEFINED: DiagCode = DiagCode("resolve/module-redefined");
