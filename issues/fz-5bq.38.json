@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T16:56:24Z",
+  "description": "From Elixir Parity (2026-12-04), reproduced on develop 77f736c91 (fz2 interp) and Elixir 1.19.4. Duplicate search (bw list --all -g: fallback, fallback_to_any, protocol): no match.\nProbe: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq24/armC/cover/probes/n04_protocol_any_fallback_impl_answers.fz: defprotocol Sz with @fallback_to_any true, defimpl for structs A and B, defimpl Sz, for: Any do def size(_), do: 3 end, called with a %C{}. Elixir prints 3. fz accepts the attribute and the for: Any implementation without a diagnostic, then raises ** (Protocol.UndefinedError) protocol Sz not implemented for C (a struct) at run time.\nKnown gap, not a regression: guides/protocols.html lists 'No fallback_to_any' among protocol limits; no code or fixture mentions it. Mechanism not investigated.\nRule: a valid Elixir program is accepted and behaves as Elixir. Interim honesty: until the feature exists, a loud compile-time refusal of @fallback_to_any true / for: Any would be better than silent acceptance.\nDone when: n04 prints 3 on interp, run and build as a fixture; a protocol WITHOUT @fallback_to_any still raises Protocol.UndefinedError for an unimplemented value even when a for: Any impl exists (Elixir's behaviour; probe it in the ticket); the guide line is removed. @derive (same guide list) is not part of this.\nOwner: Elixir Parity (protocol dispatch, touched by fz-5bq.17/.20). Spec steward: any lib @spec change sends intends-to-touch first.",
+  "id": "fz-5bq.38",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "A protocol with @fallback_to_any true dispatches a value with no implementation to the Any implementation, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-04T16:56:24Z"
+}
