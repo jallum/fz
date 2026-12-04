@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T02:31:11Z",
+  "description": "Found by Elixir Parity (Elixir 1.19.4 vs d42fa528d; proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.26 page relayed, unverified). defmodule Outer do defmodule In do @x %Outer{} ... end; defstruct a: 1 end: Elixir raises 'cannot access struct Outer'; fz accepts, before and after the fz-5bq.26 prototype (probes e02, e25 in /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/rule/e/; e31 is the def-body twin where Elixir reports Outer.__struct__/1 is undefined). Needs to know whether the outer defstruct has run when the nested body is read. After fz-5bq.26. Owner: Elixir Parity.",
+  "id": "fz-5bq.37",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "A nested module's body naming the outer struct before the outer defstruct has run is refused, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-04T02:31:11Z"
+}
