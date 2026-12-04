@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T01:04:02Z",
+  "description": "From: JSON (relayed by the Coordinator 2026-12-03). After #1351 (fz-9zq.64) on develop 808972d5d the ticket's five-line case passes (0.04 s, {[1], :ok}) but five reduction variants still hang, and the port is still red.\nMeasured with a spike build of 808972d5d whose only change is the CLI drive limit raised from 15 s to a day: b1.fz (7 lines, Elixir prints {[1], []}): after 1863 s the compiler dies 'thread main has overflowed its stack', exit 134; resident memory 13 MB -\u003e 1.17 GB by 600 s, then flat. a3.fz (9 lines, Elixir {[1], :ok}): still running after 31 minutes at 30 MB resident (3-hour cap; result to follow from JSON). a1, a2: no output in 300 s each; a4: none in 45 s. b2, b4, b5, c2, c7 pass now. array_frames.fz still type/return-did-not-converge at Decoder.continue/4 after 16 rounds (4 s). Port (develop merged into fz-mue/otp-json-integration locally, 8e3d1be45, not pushed): fixture 01860 still return-did-not-converge at OtpJSON.continue/7 on interp and run after 4-5 s. On stock develop these variants report the 15000 ms drive limit.\nSo fz-9zq.64 was not what blocks fz-9zq.62 (JSON's blocks link was wrong). Files: /Users/j5n/Workspace/fz-otp-json/probes/zq62-min/ (a1-a4, b1 .fz; nolimit/b1.out, b1.rss, a3.rss, watch.sh), port output in probes/zq23-stack/808972d5d/.\nDone when: a1-a4 and b1 compile to Elixir's answers (or a proven fault as a compile error) inside the drive limit, with the minimal reproducers as fixtures; no stack overflow in the compiler on any input. Owner: Codex Types (to confirm; fold with fz-9zq.62 only if the cause is the same, shown by evidence). Unresolved: whether the cause is the same as fz-9zq.62's bound failure.",
+  "id": "fz-9zq.65",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "Five reductions of the JSON decoder's array-frame pop still do not compile after fz-9zq.64: one dies of stack overflow, others never finish",
+  "type": "bug",
+  "updated_at": "2026-12-04T01:04:02Z"
+}
