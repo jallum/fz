@@ -62,13 +62,21 @@ When the caller constructs the argument, analysis rebuilds the inspected cells
 from the operand types in that caller row. For `[:array, saved | stack]`, the
 two pops recover `stack`, including an improper tail when one was supplied.
 
-An explicit list extension also preserves the boundary between elements when
-its suffix has one fully positional proper-list shape with no recursive types. For example, prepending
-a binary key to the exact frame `[:object, :ok]` produces a binary head whose
-tail is that frame, including when a helper forwards it. A single element
-prepended to an empty suffix uses the ordinary element summary unless the
-callee inspects further. Unbounded and alternative suffix shapes use the
-element summary until a call inspects a particular position.
+An explicit extension of a known finite proper-list spine keeps one copy
+of the incoming suffix, including when it is a choice of constructed lists.
+For example, the tail of `[:saved | suffix]` is still
+`[:a, :left] | [:b, :right]` when that was the type of `suffix`.
+The type interner records finite spines from their immediate tails. A
+choice may include an empty branch. At a cycle seat, where a recursive
+call supplies rebuilt arguments, the constructor retains a single known
+spine and uses the ordinary summary for a choice. A single cell prepended to an empty
+suffix still uses the element summary unless a callee inspects it.
+
+When a pattern tests a constructed tail, analysis can apply the test to
+the original list: lists satisfying a tail constraint `T` are cells with
+any head and a tail of type `T`. Intersecting or subtracting that shape
+keeps each key paired with its value through a forwarding call. Unbounded
+list summaries still use the existing projection rules.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`
 walks the clause bodies once, threading a `ValueMap<Ty>` of the values seen so far, and

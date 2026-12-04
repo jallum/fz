@@ -6,6 +6,32 @@ fn attrs(t: &Types, ty: Ty) -> attrs::TyAttrs {
     t.ctx().attrs(&ty)
 }
 
+#[test]
+fn a_constructed_prefix_keeps_the_finite_spines_of_its_tail_choice() {
+    let mut t = Types::new();
+    let empty = t.empty_list();
+    let left = t.atom_lit("left");
+    let right = t.atom_lit("right");
+    let one = t.cons_cell(left, empty);
+    let two = t.cons_cell(right, one);
+    let choice = t.union(one, two);
+    let frame = t.cons_cell(right, choice);
+    assert!(t.has_finite_spine(frame));
+    assert!(t.has_single_spine(two));
+    assert!(!t.has_single_spine(frame));
+
+    let possibly_empty = t.union(empty, two);
+    assert!(t.has_finite_spine(possibly_empty));
+    assert!(!t.has_single_spine(possibly_empty));
+
+    let unbounded = t.list(left);
+    let improper = t.cons_cell(right, left);
+    for suffix in [unbounded, improper, t.union(one, improper)] {
+        let frame = t.cons_cell(right, suffix);
+        assert!(!t.has_finite_spine(frame));
+    }
+}
+
 /// A variable anywhere in a type shows through every enclosing structure.
 #[test]
 fn a_variable_shows_through_every_structure_that_holds_it() {

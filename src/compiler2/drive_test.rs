@@ -24463,6 +24463,46 @@ def main(), do: start(:ok, [])
 }
 
 #[test]
+fn forwarding_a_frame_preserves_each_possible_key_in_its_suffix() {
+    for (other, expected) in [(":k", ":k"), (":ok", ":k | :ok")] {
+        let source = format!(
+            "def suffix(<<97, _::binary>>, t), do: [:k, :left | t]\n\
+             def suffix(_, t), do: [{other}, :right, :extra | t]\n\
+             def wrap(t), do: forward([:object, :saved | t])\n\
+             def forward(frame), do: relay([:outer | frame])\n\
+             def relay([:outer | frame]), do: peel(frame)\n\
+             def peel([:object, :saved, key | _]), do: key\n\
+             def peel(_), do: :miss\n\
+             def main(), do: wrap(suffix(\"abc\", []))"
+        );
+        let (_, answer) = semantic_reachability_for_source("alternative_suffix.fz", &source, "peel", 1);
+        assert_eq!(answer, expected, "peeling two cells must recover the suffix key");
+    }
+}
+
+#[test]
+fn peeling_alternative_suffixes_preserves_their_pairings_and_the_short_case() {
+    let source = r#"
+def suffix(<<97, _::binary>>, t), do: [:a, :left | t]
+def suffix(<<98, _::binary>>, t), do: [:b, :right | t]
+def suffix(_, t), do: t
+def wrap(t), do: forward([:marker, :saved | t])
+def forward(frame), do: peel(frame)
+def peel([:marker, :saved, :a, :left]), do: :left
+def peel([:marker, :saved, :b, :right]), do: :right
+def peel([:marker, :saved]), do: :short
+def peel(_), do: :crossed
+def main(), do: wrap(suffix("abc", []))
+"#;
+    let (_, answer) = semantic_reachability_for_source("paired_suffix.fz", source, "peel", 1);
+    assert_eq!(answer, ":left | :right | :short");
+
+    let one_or_empty = source.replace("def suffix(<<98, _::binary>>, t), do: [:b, :right | t]\n", "");
+    let (_, answer) = semantic_reachability_for_source("possibly_empty_suffix.fz", &one_or_empty, "peel", 1);
+    assert_eq!(answer, ":left | :short");
+}
+
+#[test]
 fn compiler2_array_frame_pop_positive_control_reaches_the_key_arm() {
     let source = r#"
 defmodule D do

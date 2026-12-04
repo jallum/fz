@@ -606,7 +606,10 @@ fn exact_projection_path(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> 
         SubjectSource::Projection(projection) => {
             matches!(
                 projection.kind,
-                ProjectionKind::TupleField(_) | ProjectionKind::StructField(_) | ProjectionKind::ListHead
+                ProjectionKind::TupleField(_)
+                    | ProjectionKind::StructField(_)
+                    | ProjectionKind::ListHead
+                    | ProjectionKind::ListTail
             ) && exact_projection_path(plan, projection.source)
         }
     }
@@ -723,6 +726,10 @@ fn lift_projection_constraint(
                     let mut fields = types.repeat(any, arity);
                     fields[*index as usize] = constraint;
                     types.tuple(&fields)
+                }
+                ProjectionKind::ListTail if types.has_constructed_prefix(&source_ty) => {
+                    let any = types.any();
+                    types.cons_cell(any, constraint)
                 }
                 ProjectionKind::ListHead => {
                     let any_list = types.any_list();

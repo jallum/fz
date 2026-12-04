@@ -2468,27 +2468,14 @@ impl Types {
         }
     }
 
-    /// A proper list with a single known finite spine.
-    pub fn has_finite_spine(&self, mut ty: Ty) -> bool {
-        if self.ctx().attrs(&ty).recursive() {
-            return false;
-        }
-        while ty != self.core.empty_list {
-            let Some(list) = self.descr(&ty).as_pure_list(self.core.any, self.core.terminator) else {
-                return false;
-            };
-            let Some(cons) = list.cons else {
-                return false;
-            };
-            if list.empty {
-                return false;
-            }
-            let Some(tail) = cons.tail else {
-                return false;
-            };
-            ty = tail;
-        }
-        true
+    /// A constructed proper list, including a finite choice of constructed suffixes.
+    pub fn has_finite_spine(&self, ty: Ty) -> bool {
+        self.ctx().attrs(&ty).has_finite_spine()
+    }
+
+    /// One explicit proper-list spine without a choice of suffix.
+    pub fn has_single_spine(&self, ty: Ty) -> bool {
+        self.ctx().attrs(&ty).has_single_spine()
     }
 
     /// Whether a list clause distinguishes a particular constructed suffix.
