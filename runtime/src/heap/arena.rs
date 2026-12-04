@@ -153,17 +153,35 @@ unsafe impl Sync for Reservation {}
 static RANGE: OnceLock<Reservation> = OnceLock::new();
 
 /// Compiled code tags a heap address with OR alone, so no address in the range
-/// may have a bit in the kind field or above it: the range ends below
-/// `1 << TAG_SHIFT`.
+/// may have a bit in the literal bit or above it: the range ends at or below
+/// the end of a ref word's address field.
 #[cfg(debug_assertions)]
-fn assert_range_ends_below_the_kind_field(end: usize) {
-    use crate::target::{Host, Target};
+fn assert_range_ends_below_the_literal_bit(end: usize) {
+    let limit = crate::any_value::AnyValueRefPacking::current().address_mask() + 1;
     assert!(
-        (end as u64) <= 1u64 << Host::TAG_SHIFT,
-        "heap range ends at {end:#x}, past 1 << {}: compiled code tags a fresh address with OR alone, \
-         so every heap address must lie below the kind field",
-        Host::TAG_SHIFT
+        (end as u64) <= limit,
+        "heap range ends at {end:#x}, past {limit:#x}: compiled code tags a fresh address with OR alone, \
+         so every heap address must lie within the address field of a ref word"
     );
+}
+
+/// A destination holds its cell's address under a selector, so every address
+/// it can name lies below the selector.
+#[cfg(debug_assertions)]
+fn assert_range_ends_below_the_destination_selector(end: usize) {
+    let limit = super::destination::FieldDestination::ADDRESS_MASK + 1;
+    assert!(
+        (end as u64) <= limit,
+        "heap range ends at {end:#x}, past {limit:#x}: a destination names a heap cell by an address \
+         below its selector, so every heap address must lie below it"
+    );
+}
+
+/// What every range the heap holds must satisfy.
+#[cfg(debug_assertions)]
+fn assert_range_ends_within_the_words_that_name_it(end: usize) {
+    assert_range_ends_below_the_literal_bit(end);
+    assert_range_ends_below_the_destination_selector(end);
 }
 
 /// The process's range, reserved on first use.
@@ -196,7 +214,7 @@ impl Reservation {
         assert!(chunk.is_multiple_of(COMMIT_CHUNK), "a chunk is whole commit chunks");
         let base = map_inaccessible(range_hint, chunk, false)?;
         #[cfg(debug_assertions)]
-        assert_range_ends_below_the_kind_field(base + chunk);
+        assert_range_ends_within_the_words_that_name_it(base + chunk);
         let table = match map_inaccessible(table_hint, chunk >> GRANULE_SHIFT, false) {
             Ok(table) => table,
             Err(error) => {
@@ -399,7 +417,7 @@ impl Reservation {
                 claimed,
             );
             #[cfg(debug_assertions)]
-            assert_range_ends_below_the_kind_field(self.base + reserved + self.chunk);
+            assert_range_ends_within_the_words_that_name_it(self.base + reserved + self.chunk);
             self.reserved.store(reserved + self.chunk, Ordering::Release);
         }
     }

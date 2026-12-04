@@ -34,11 +34,12 @@ const MASK_READS: [&str; 3] = [".address_mask()", ".payload_mask()", ".raw_addre
 
 /// The doors: the layout's own methods that turn a term word into an address
 /// or a payload, the runtime's one function that turns a word into a pointer,
-/// the constants derived from the layout once, and the code generator's helper
-/// that keeps a ref word's payload. The code generator's two address doors,
-/// `CodeTarget::access_pointer` and `CodeTarget::address_value`, live in the
-/// target trees, which this scan does not read.
-const MASK_DOORS: [(&str, &str); 7] = [
+/// the constants derived from the layout once, the heap range's bound, and the
+/// code generator's helpers that keep a ref word's address (`address_value`,
+/// the number every use but a load or store takes) or its payload. The code
+/// generator's pointer door, `CodeTarget::access_pointer`, lives in the target
+/// trees, which this scan does not read.
+const MASK_DOORS: [(&str, &str); 8] = [
     ("runtime/src/any_value.rs", "word & self.payload_mask()"),
     (
         "runtime/src/any_value.rs",
@@ -54,8 +55,12 @@ const MASK_DOORS: [(&str, &str); 7] = [
         "const LIST_LINK_ADDR_MASK: u64 = AnyValueRefPacking::current().address_mask();",
     ),
     (
-        "runtime/src/heap/destination.rs",
-        "const ADDRESS_MASK: u64 = AnyValueRefPacking::current().address_mask();",
+        "runtime/src/heap/arena.rs",
+        "let limit = crate::any_value::AnyValueRefPacking::current().address_mask() + 1;",
+    ),
+    (
+        "src/compiler2/native_codegen/clif.rs",
+        ".band_imm_u(ref_word, AnyValueRefPacking::current().address_mask() as i64)",
     ),
     (
         "src/compiler2/native_codegen/clif.rs",

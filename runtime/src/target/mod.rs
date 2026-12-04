@@ -1,14 +1,16 @@
 //! Everything in the runtime that depends on the processor.
 //!
-//! One interface, [`Target`], answers how a term word is laid out and which
-//! register carries the process pointer; each processor has an implementation
-//! in its own file, together with the hand-written assembly that enters
-//! generated code and the naked entries compiled code calls on cold paths.
+//! One interface, [`Target`], answers which register carries the process
+//! pointer; each processor has an implementation in its own file, together
+//! with the hand-written assembly that enters generated code and the naked
+//! entries compiled code calls on cold paths. A term word is laid out the same
+//! on every processor (see `AnyValueRefPacking`), so the interface says
+//! nothing of it.
 //! The host's implementation is chosen once, here, by `cfg(target_arch)`.
 //! Nothing outside this tree asks which processor it runs on.
 //!
-//! Both layouts compile on every host so a test can compare them; only the
-//! host's assembly is built.
+//! Both implementations compile on every host; only the host's assembly is
+//! built.
 
 pub mod aarch64;
 pub mod x86_64;
@@ -16,15 +18,8 @@ pub mod x86_64;
 pub use aarch64::Aarch64;
 pub use x86_64::X86_64;
 
-/// What differs between processors in the term word and the process register.
+/// What differs between processors in the runtime: the process register.
 pub trait Target {
-    /// The bit where a ref word's kind field starts.
-    const TAG_SHIFT: u8;
-    /// The bit that says a ref word's address names read-only program data.
-    const LITERAL_SHIFT: u8;
-    /// The kind field of a ref word, in the low bits, with the literal bit
-    /// dropped.
-    fn kind_field(word: u64) -> u64;
     /// The register Cranelift pins to the current `Process*`, which the
     /// assembly that enters generated code installs the process in.
     const PINNED_REGISTER: &'static str;

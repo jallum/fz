@@ -57,7 +57,7 @@ is the atom id under the atom tag.</p>
 <p>Heap objects are 16-byte aligned, so the low 4 bits of any real heap address
 are clear. The only use of those bits is the GC's forwarding marker.
 <code>AnyValueRef</code> words, and every heap-object word that names another
-object, carry the logical kind in architecture-owned high bits and must only be
+object, carry the logical kind in the high bits and must only be
 inspected through the <code>AnyValueRef</code> API.</p>
 
 <p><code>AnyValueRef</code> uses the runtime <code>ValueKind</code> tag values:
@@ -66,8 +66,8 @@ inspected through the <code>AnyValueRef</code> API.</p>
 <code>6</code> BinView (a binary view), <code>7</code> Resource,
 <code>8</code> BinRef, <code>13</code> Int,
 <code>14</code> Float, and <code>15</code> Atom. The empty list is a
-null-address List ref. The tag lives at bit 56 on arm64/TBI and bit 57 on
-x86_64; callers use the API rather than those bit positions directly.</p>
+null-address List ref. The tag lives at bits 58 to 61 on every processor;
+callers use the API rather than those bit positions directly.</p>
 
 <p>The canonical object-local kind table is below. Heap objects use these
 values for compact metadata. Generated code and runtime helpers project to or
@@ -131,11 +131,11 @@ keeps four clear bits below its fields, and a binary view, BinRef or Resource ke
 closures and halt continuations) are never on a heap. Every
 reference to one has a single literal bit set in its address word, at the same
 position in a ref word, a field or capture payload, a map entry, a list head and
-a list link. The bit sits above the kind field (bit 61 on arm64, bit 62 on x86_64). On
+a list link. The bit is bit 57, just below the kind field, on every processor. On
 x86_64 it makes the word non-canonical, so using such a word as an address
-without clearing it faults; arm64's hardware ignores the top byte and a load
-through the word as it is succeeds, so a use of the address as a number clears
-the bit explicitly. The collector and deep copy read that
+without clearing it faults; arm64's hardware ignores the top byte (bits 56 to
+63, which include the bit) and a load through the word as it is succeeds, so a
+use of the address as a number clears the bit explicitly. The collector and deep copy read that
 bit: a tagged reference is left in place or shared, an untagged one is a heap
 pointer and is copied. Nothing walks the heap's block list to decide. Debug
 builds cross-check the bit against the address: the collector checks the age table, so an untagged

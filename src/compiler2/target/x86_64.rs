@@ -1,13 +1,13 @@
 //! The 64-bit x86 target.
 //!
-//! The literal bit sits above the kind, so it is dropped before the kind is
-//! read.
+//! The hardware faults on a non-canonical address, so a ref word is reduced to
+//! its address before it is dereferenced.
 
-use super::{CodeTarget, Target, X86_64, mask_to_address};
-use crate::compiler2::native_codegen::ExternLane;
+use super::{CodeTarget, X86_64};
+use crate::compiler2::native_codegen::{ExternLane, address_value};
 use crate::fz_ir::ExternTy;
 use crate::ir_codegen::CodegenError;
-use cranelift_codegen::ir::{self, InstBuilder, types};
+use cranelift_codegen::ir::{self, types};
 use cranelift_frontend::FunctionBuilder;
 use target_lexicon::{OperatingSystem, Triple};
 
@@ -21,17 +21,8 @@ impl CodeTarget for X86_64 {
     /// either way.
     const FRAME_RECORD_IN_EVERY_FUNCTION: bool = true;
 
-    fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-        let without_literal = b.ins().band_imm_u(ref_word, !(1u64 << Self::LITERAL_SHIFT) as i64);
-        b.ins().ushr_imm_u(without_literal, i64::from(Self::TAG_SHIFT))
-    }
-
     fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-        mask_to_address::<Self>(b, ref_word)
-    }
-
-    fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-        mask_to_address::<Self>(b, ref_word)
+        address_value(b, ref_word)
     }
 
     /// System V returns each field in its own natural bank.

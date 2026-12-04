@@ -1,9 +1,7 @@
 //! The 64-bit x86 target.
 //!
-//! A ref word is `address | kind << 57 | literal bit`. The hardware faults on a
-//! non-canonical address, so the kind bits must be cleared before a word is
-//! dereferenced; the literal bit sits above the kind, at bit 62, and reading
-//! the kind must drop it.
+//! The hardware faults on a non-canonical address, so a ref word's literal bit
+//! and kind must be cleared before it is dereferenced.
 //!
 //! The process pointer lives in `r15`, the register Cranelift pins.
 
@@ -12,15 +10,7 @@ use super::Target;
 pub struct X86_64;
 
 impl Target for X86_64 {
-    const TAG_SHIFT: u8 = 57;
-    const LITERAL_SHIFT: u8 = 62;
     const PINNED_REGISTER: &'static str = "r15";
-
-    /// Everything above the kind but the literal bit, so the literal bit is
-    /// cleared before the shift.
-    fn kind_field(word: u64) -> u64 {
-        (word & !(1 << Self::LITERAL_SHIFT)) >> Self::TAG_SHIFT
-    }
 }
 
 /// The wrappers that enter generated code with the process in the pinned

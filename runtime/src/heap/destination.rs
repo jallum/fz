@@ -4,8 +4,8 @@
 //! A builder that returns `[h | f(t)]` places the cell first and leaves its
 //! tail open, and the call fills it. The open field is written down as a
 //! `FieldDestination`, a word of the kind `ValueKind::DESTINATION`: the cell's
-//! address, with a selector in the bits above the address saying which field
-//! of which kind of cell. The collector forwards the cell and recomposes the
+//! address, with a selector in the bits above the address (bit 48 up) saying
+//! which field of which kind of cell. The collector forwards the cell and recomposes the
 //! word, so the destination follows its cell wherever the cell goes. A word
 //! never holds an address into the middle of a cell.
 //!
@@ -27,14 +27,17 @@
 use super::Heap;
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListLink, ListTail, MAP_DESTINATION_FLAG, MAP_FLAT_MAX,
-    SlotLayout, ValueKind, map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_layout,
+    AnyValue, AnyValueRef, ListCons, ListLink, ListTail, MAP_DESTINATION_FLAG, MAP_FLAT_MAX, SlotLayout, ValueKind,
+    map_node_entry_count, map_tag_ptr, map_value_kind, map_values_ptr, struct_layout,
 };
 use std::ptr::{read, write};
 
-const SELECTOR_SHIFT: u8 = AnyValueRefPacking::current().tag_shift();
-const ADDRESS_MASK: u64 = AnyValueRefPacking::current().address_mask();
-/// How many fields the bits above an address can name.
+/// Where a destination's selector starts. A destination is never a ref word
+/// and nothing dereferences it as one, so its selector sits where it suits the
+/// destination, above every address the heap range holds, whatever a ref
+/// word's layout is.
+const SELECTOR_SHIFT: u8 = 48;
+/// How many fields the bits above a cell address can name.
 const SELECTOR_SPACE: usize = 1 << (64 - SELECTOR_SHIFT as usize);
 /// The low nibble of the value half of a map entry's kind byte.
 const VALUE_NIBBLE: u8 = 0xF;
@@ -69,6 +72,9 @@ impl FieldDestination {
     /// The most map slots of one node a destination can name: a flat map's
     /// entries are the most a node holds.
     pub const MAP_SLOT_LIMIT: usize = MAP_FLAT_MAX;
+    /// The bits of a destination that hold its cell's address: everything
+    /// below the selector. Every address of the heap range lies in them.
+    pub const ADDRESS_MASK: u64 = (1 << SELECTOR_SHIFT) - 1;
     /// The most struct or tuple fields a destination can name. What the
     /// selector bits leave after the list tail and the map slots.
     pub const STRUCT_FIELD_LIMIT: usize = SELECTOR_SPACE - 1 - Self::MAP_SLOT_LIMIT;
@@ -96,7 +102,7 @@ impl FieldDestination {
 
     pub fn new(cell: *mut u8, layout: Layout) -> Self {
         debug_assert!(
-            (cell as u64) & !ADDRESS_MASK == 0 && (cell as usize).is_multiple_of(16),
+            (cell as u64) & !Self::ADDRESS_MASK == 0 && (cell as usize).is_multiple_of(16),
             "a destination names an aligned heap cell"
         );
         Self(cell as u64 | Self::selector_bits(layout))
@@ -113,7 +119,7 @@ impl FieldDestination {
     }
 
     pub fn cell_addr(self) -> *mut u8 {
-        (self.0 & ADDRESS_MASK) as *mut u8
+        (self.0 & Self::ADDRESS_MASK) as *mut u8
     }
 
     pub fn layout(self) -> Layout {

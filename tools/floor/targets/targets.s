@@ -13,8 +13,8 @@
 // shared-buffer result): one branch never taken in these loops; the harness traps there,
 // except heap exhaustion, where it resets hp to stand in for a collection.
 
-.set VIEW_BIT, 57
-.set ADDR, 0x00ffffffffffffff
+.set VIEW_BIT, 59
+.set ADDR, 0x01ffffffffffffff
 
 .macro HEAD
     mov x4, #0
@@ -154,7 +154,7 @@ _t_ctor_byte:
     mov x12, #(8 << 4)
     stp x12, x11, [x7]      // header, byte (rest of the word zero)
     mov x13, x7
-    movk x13, #0x0500, lsl #48  // kind 5 is not one logical immediate: two instructions
+    movk x13, #0x1400, lsl #48  // kind 5 is not one logical immediate: two instructions
     mov x5, #1              // byte_size(r) is the static size
     TAIL
     GC_STANDIN
@@ -219,7 +219,7 @@ _t_ctor_segments:
     ldrb w15, [x12]
     strb w15, [x13]
 5:  mov x13, x7
-    movk x13, #0x0500, lsl #48  // kind 5 is not one logical immediate: two instructions
+    movk x13, #0x1400, lsl #48  // kind 5 is not one logical immediate: two instructions
     mov x5, x14             // byte_size(r) is the size already computed
     TAIL
     GC_STANDIN
@@ -244,7 +244,7 @@ _t_slice:
     mov x13, #(32 << 4)
     stp x13, x12, [x7]
     mov x14, x7
-    movk x14, #0x0500, lsl #48  // kind 5 is not one logical immediate: two instructions
+    movk x14, #0x1400, lsl #48  // kind 5 is not one logical immediate: two instructions
     mov x5, #4              // byte_size(part) is static
     TAIL
     GC_STANDIN
@@ -280,7 +280,7 @@ _t_append:
     add x9, x9, #(2 << 7)
     stp x9, x10, [x7]
     str x11, [x7, #16]
-    orr x2, x7, #(6 << 56)
+    orr x2, x7, #(6 << 58)
     mov x5, #0
     TAIL
     GC_STANDIN
@@ -316,10 +316,10 @@ _t_through_call:
     ret
 8:  brk #1
 
-// ---- 07, second form: the length word carries a "one holder" mark in bit 60 ---------------------
+// ---- 07, second form: the length word carries a "one holder" mark in bit 62 ---------------------
 // (fz-nml.29's proposal), and bytes are compared sixteen at a time.
 // The mark costs one instruction: lengths are compared as eor + tst under a mask.
-.set LEN_MASK, 0x0fffffffffffffff
+.set LEN_MASK, 0x3fffffffffffffff
 .globl _t_eq_wide
 _t_eq_wide:
     HEAD
@@ -341,7 +341,7 @@ _t_eq_wide:
     ldr x13, [x9, #8]
     tst x3, #(1 << VIEW_BIT)
     csel x9, x13, x12, ne
-    ubfx x10, x10, #7, #53  // bytes, below the mark
+    ubfx x10, x10, #7, #55  // bytes, below the mark
     cmp x10, #16
     b.lo 3f
 2:  ldp x12, x13, [x8], #16
@@ -463,7 +463,7 @@ _t_interp:
     mov x9, x11
     COPY
     mov x13, x7
-    movk x13, #0x0500, lsl #48
+    movk x13, #0x1400, lsl #48
     mov x5, x14
     TAIL
     GC_STANDIN
@@ -538,7 +538,7 @@ _t_concat:
     mov x9, x11
     COPY
     mov x13, x7
-    movk x13, #0x0500, lsl #48
+    movk x13, #0x1400, lsl #48
     mov x5, x6              // byte_size(r) is the size already computed
     TAIL
     GC_STANDIN
@@ -580,7 +580,7 @@ _t_match_sum:
     TAIL
 
 // ---- 12: map_size(m), m known to be a map or a struct ----------------------------------------
-// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3, so bit 56 alone
+// A map reference is [kind 2][literal bit 57][address]; a struct's kind is 3, so bit 58 alone
 // tells them apart. A flat map's first word is `count << 4` with bits 62 and 63 clear; a trie
 // node sets bit 62 and an unpublished map destination sets bit 63. A struct's first word holds
 // the entry count of the struct read as a map in bits 6-18, the allocated words in bits 19-31
@@ -591,7 +591,7 @@ _t_map_size:
     HEAD
     and x8, x2, #ADDR       // address: drops the kind and the literal bit
     ldr x9, [x8]            // the header word, whichever layout
-    tbnz x2, #56, 5f        // a struct
+    tbnz x2, #58, 5f        // a struct
     tst x9, #(3 << 62)      // a trie node or a destination
     b.ne 6f
     lsr x5, x9, #4          // map_size(m) is the count

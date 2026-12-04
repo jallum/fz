@@ -1438,27 +1438,12 @@ fn float_ingress_rejects_nonfinite_payloads_before_publication() {
 
 use crate::heap::{Heap, Schema, SchemaRegistry};
 use crate::resource::{ResourceHandle, alloc_resource};
-use crate::target::{Aarch64, X86_64};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[test]
-fn packing_strategy_uses_platform_specific_tag_shift() {
-    assert_eq!(AnyValueRefPacking::for_target::<Aarch64>().tag_shift(), 56);
-    assert_eq!(AnyValueRefPacking::for_target::<X86_64>().tag_shift(), 57);
-    assert_eq!(
-        AnyValueRefPacking::for_target::<Aarch64>().address_mask(),
-        (1u64 << 56) - 1
-    );
-    assert_eq!(
-        AnyValueRefPacking::for_target::<X86_64>().address_mask(),
-        (1u64 << 57) - 1
-    );
-}
-
 /// The bits of a list link, which holds the widest set of fields a word of
-/// this layout carries: the address, the kind field, the alias bit above it,
-/// the literal bit and the terminator flag.
+/// this layout carries: the address, the kind field, the alias bit above it
+/// and the terminator flag, with the literal bit that a ref word carries.
 fn list_link_fields(packing: AnyValueRefPacking) -> [u64; 5] {
     let kind = ((1u64 << TAG_BITS) - 1) << packing.tag_shift();
     let alias = 1u64 << (packing.tag_shift() + TAG_BITS as u8);
@@ -1471,19 +1456,48 @@ fn list_link_fields(packing: AnyValueRefPacking) -> [u64; 5] {
     ]
 }
 
-/// On aarch64 the hardware ignores bits 63..56, so a word with its kind and its
-/// literal bit loads through. The literal bit is bit 61, above the kind field
-/// (56..59) and the alias bit (60), below the terminator flag (63).
+/// One layout serves every processor: the address is bits 0..56, the literal
+/// bit is bit 57, the kind is bits 58..61 and nothing sits above the kind, so
+/// reading the kind is a shift and the address and the payload are each one
+/// run of ones.
 #[test]
-fn the_literal_bit_on_aarch64_sits_above_the_kind_and_shares_no_bit() {
-    let arm64 = AnyValueRefPacking::for_target::<Aarch64>();
-    assert_eq!(arm64.tag_shift(), 56);
-    assert_eq!(arm64.literal_bit(), 1 << 61);
-    assert_eq!(arm64.address_mask(), (1 << 56) - 1);
-    assert_eq!(arm64.payload_mask(), ((1 << 56) - 1) | (1 << 61));
+fn a_ref_word_has_one_layout_whatever_the_processor() {
+    let packing = AnyValueRefPacking::current();
+    assert_eq!(packing.tag_shift(), 58);
+    assert_eq!(packing.literal_bit(), 1 << 57);
+    assert_eq!(packing.address_mask(), (1 << 57) - 1);
+    assert_eq!(packing.payload_mask(), (1 << 58) - 1);
+    assert!(
+        packing.address_mask().count_ones() + packing.literal_bit().count_ones() == packing.payload_mask().count_ones()
+    );
+    assert_eq!(
+        packing.tag_shift() + TAG_BITS as u8,
+        62,
+        "the kind field ends at bit 61, leaving bits 62 and 63 zero in a ref word"
+    );
+}
+
+/// The runtime reads the kind field exactly `TAG_BITS` wide, so the decoder
+/// knows the value is below `1 << TAG_BITS` without a range check of its own.
+#[test]
+fn the_kind_field_is_exactly_as_wide_as_a_kind() {
+    let packing = AnyValueRefPacking::current();
+    assert_eq!(packing.kind_field(u64::MAX), KIND_FIELD_MASK);
+    assert_eq!(packing.kind_field(0x5 << packing.tag_shift()), 0x5);
+}
+
+/// A list link carries the kind where a ref word does, the alias bit just
+/// above it and the terminator flag at the top, and no two fields share a bit.
+#[test]
+fn a_list_link_stacks_the_alias_and_terminator_above_the_kind() {
+    let packing = AnyValueRefPacking::current();
+    assert_eq!(LIST_LINK_ALIAS_MASK, 1 << 62);
     assert_eq!(LIST_LINK_TERMINATOR_MASK, 1 << 63);
-    let fields = list_link_fields(arm64);
-    assert_eq!(fields[2], 1 << 60, "the alias bit");
+    assert_eq!(
+        BINARY_SHARED_MASK, LIST_LINK_ALIAS_MASK,
+        "a binary's shared mark is the alias bit"
+    );
+    let fields = list_link_fields(packing);
     assert_eq!(
         fields.iter().fold(0, |all, field| all | field).count_ones(),
         fields.iter().map(|field| field.count_ones()).sum::<u32>(),
@@ -1491,46 +1505,20 @@ fn the_literal_bit_on_aarch64_sits_above_the_kind_and_shares_no_bit() {
     );
 }
 
-/// x86-64 faults on a non-canonical address, so its literal bit is above the
-/// bits an address uses and shares no bit with the other fields.
-#[test]
-fn the_literal_bit_on_x86_64_lies_outside_the_address_and_shares_no_bit() {
-    /// A user pointer uses the bits below this one.
-    const USER_ADDRESS_BITS: u32 = 48;
-    let x86 = AnyValueRefPacking::for_target::<X86_64>();
-    assert!(x86.literal_bit().trailing_zeros() >= USER_ADDRESS_BITS);
-    assert!(x86.literal_bit().is_power_of_two());
-    let fields = list_link_fields(x86);
-    assert_eq!(
-        fields.iter().fold(0, |all, field| all | field).count_ones(),
-        fields.iter().map(|field| field.count_ones()).sum::<u32>(),
-    );
-}
-
-fn literal_word_reads_as_its_kind<T: Target>() {
-    let packing = AnyValueRefPacking::for_target::<T>();
-    let value = packing.pack(ValueKind::MAP, 0x1234_5678);
-    let literal = value.word | packing.literal_bit();
-    assert_eq!(T::kind_field(literal), u64::from(ValueKind::MAP.tag()));
-}
-
 #[test]
 fn a_literal_word_reads_as_the_kind_it_names() {
-    literal_word_reads_as_its_kind::<Aarch64>();
-    literal_word_reads_as_its_kind::<X86_64>();
-}
-
-fn packed_ref_reads_back<T: Target>(address: usize) {
-    let packing = AnyValueRefPacking::for_target::<T>();
-    let value = packing.pack(ValueKind::MAP, address);
-    assert_eq!(T::kind_field(value.word), u64::from(ValueKind::MAP.tag()));
-    assert_eq!(packing.address(value), address);
+    let packing = AnyValueRefPacking::current();
+    let literal = packing.pack(ValueKind::MAP, 0x1234_5678).word | packing.literal_bit();
+    assert_eq!(literal >> packing.tag_shift(), u64::from(ValueKind::MAP.tag()));
+    assert_eq!(packing.tag(AnyValueRef { word: literal }), Ok(ValueKind::MAP));
 }
 
 #[test]
-fn packing_extracts_same_semantic_tag_on_supported_arches() {
-    packed_ref_reads_back::<Aarch64>(0x1234_5678);
-    packed_ref_reads_back::<X86_64>(0x1234_5678);
+fn a_packed_ref_reads_back_its_kind_and_address() {
+    let packing = AnyValueRefPacking::current();
+    let value = packing.pack(ValueKind::MAP, 0x1234_5678);
+    assert_eq!(value.word >> packing.tag_shift(), u64::from(ValueKind::MAP.tag()));
+    assert_eq!(packing.address(value), 0x1234_5678);
 }
 
 #[test]
@@ -1560,9 +1548,19 @@ fn empty_list_is_null_address_list_ref() {
     );
 }
 
+/// The address field is 57 bits wide, the whole of a five-level canonical user
+/// address, so a pack and an unpack of its widest addresses lose nothing.
 #[test]
-fn x86_packing_preserves_wide_canonical_user_addresses() {
-    packed_ref_reads_back::<X86_64>(0x00ab_cdef_1234_5000);
+fn a_ref_word_preserves_the_widest_address_its_field_holds() {
+    let packing = AnyValueRefPacking::current();
+    let widest = (packing.address_mask() & !0xF) as usize;
+    let value = packing.pack(ValueKind::MAP, widest);
+    assert_eq!(packing.address(value), widest);
+    assert!(
+        !packing.is_literal(value.word),
+        "the address field stops below the literal bit"
+    );
+    assert_eq!(packing.tag(value), Ok(ValueKind::MAP));
 }
 
 #[test]
@@ -1659,7 +1657,7 @@ fn bad_heap_projection_reports_expected_and_found_tags() {
     );
 }
 
-/// The literal bit sits above the kind field in every address word, and the
+/// The literal bit sits just below the kind field in every address word, and the
 /// raw address, the kind and the heap/literal distinction are read from it
 /// independently of one another.
 #[test]
