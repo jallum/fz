@@ -445,3 +445,41 @@ fn a_type_with_a_variable_has_no_complement_a_runtime_test_can_ask() {
     let var = t.type_var(crate::kernel::TypeVarId(0));
     assert_eq!(t.runtime_complement(var), None);
 }
+
+#[test]
+fn a_surviving_positional_list_cell_decides_emptiness_without_projecting_its_head() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let either = types.union(a, b);
+    let cell = types.cons_cell(either, either);
+    let cut = types.cons_cell(a, b);
+    let mut clause = types.descr(&cell).lists[0].clone();
+    clause.neg.push(types.descr(&cut).lists[0].pos[0].clone());
+    let before = types.interning_work_stats().tuple_projection_steps;
+    assert!(
+        !list_clause_empty(types.ctx(), &clause),
+        "the cell [b | a] still exists"
+    );
+    assert_eq!(types.interning_work_stats().tuple_projection_steps, before);
+    clause.neg.push(types.descr(&cell).lists[0].pos[0].clone());
+    assert!(
+        list_clause_empty(types.ctx(), &clause),
+        "excluding every cell leaves none"
+    );
+}
+
+#[test]
+fn an_interned_positional_tail_does_not_reopen_each_suffix_to_prove_it_inhabited() {
+    let mut types = Types::new();
+    let item = types.atom_lit("item");
+    let mut list = types.empty_list();
+    for _ in 0..12 {
+        list = types.cons_cell(item, list);
+    }
+    let before = types.interning_work_stats();
+    assert!(!list_clause_empty(types.ctx(), &types.descr(&list).lists[0]));
+    let after = types.interning_work_stats();
+    assert_eq!(after.tuple_emptiness_steps - before.tuple_emptiness_steps, 1);
+    assert_eq!(after.tuple_projection_steps, before.tuple_projection_steps);
+}
