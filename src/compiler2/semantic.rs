@@ -1425,7 +1425,7 @@ impl ActivationInputAlternatives {
     /// afterwards.
     ///
     /// Two compressions fire here, and they are DIFFERENT judgements about a
-    /// pair of rows, and a third fuses rows that differ only by list emptiness
+    /// pair of rows, and a third fuses rows at one list coordinate
     /// (`fusion_with`):
     ///
     /// 1. Whole-row EQUIVALENCE (`Vec<Ty>::equivalent`, pointwise mutual
@@ -1516,15 +1516,16 @@ impl ActivationInputAlternatives {
         true
     }
 
-    /// The standing row `row` fuses with by list emptiness alone, and the row
-    /// they fuse to (`Types::fuse_rows_by_emptiness`): a `[]`-seeded
-    /// accumulator and the accumulator built from it are one reduce, so they
-    /// are one alternative, as a possibly-empty accumulator.
+    /// Find the standing row that can fuse with `row` at one list coordinate.
+    /// Empty and nonempty accumulator rows can fuse, as can list alternatives
+    /// with matching element and terminator types when both rows have the
+    /// same siblings and passed-value evidence.
     fn fusion_with(&self, types: &mut Types, row: &ActivationInputRow) -> Option<(usize, Vec<Ty>, Vec<MapReach>)> {
         self.members.iter().enumerate().find_map(|(index, standing)| {
+            let same_entry = row.entry == standing.entry;
             let fused = types
-                .fuse_rows_by_emptiness(&row.columns, &standing.columns)
-                .or_else(|| types.fuse_rows_by_emptiness(&standing.columns, &row.columns))?;
+                .fuse_list_rows(&row.columns, &standing.columns, same_entry)
+                .or_else(|| types.fuse_list_rows(&standing.columns, &row.columns, same_entry))?;
             let mut entry = standing.entry.clone();
             join_reach_rows(&mut entry, &row.entry);
             Some((index, fused, entry))

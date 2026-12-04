@@ -1159,6 +1159,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn positional_list_fusion_preserves_the_offered_frames_and_their_siblings() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let types = world.types_mut();
+        let empty = types.empty_list();
+        let marker = types.atom_lit("marker");
+        let key = types.atom_lit("key");
+        let marker_tail = types.cons_cell(marker, empty);
+        let key_tail = types.cons_cell(key, empty);
+        let marked_key = types.cons_cell(marker, key_tail);
+        let keyed_marker = types.cons_cell(key, marker_tail);
+        let original_frames = types.union(marked_key, keyed_marker);
+        let narrower = types.int();
+        let wide = types.union(narrower, marker);
+
+        let fuse = |types: &mut Types, sibling| {
+            let left = ActivationInputAlternatives::from_row(typed_row(vec![narrower, marked_key]));
+            let right = ActivationInputAlternatives::from_row(typed_row(vec![sibling, keyed_marker]));
+            let mut rows = left;
+            rows.join_assign(&right, types);
+            rows
+        };
+        let fused = fuse(types, narrower);
+        assert_eq!(fused.rows()[0].columns(), [narrower, original_frames]);
+        assert_eq!(fused.rows().len(), 1);
+
+        let separate = fuse(types, wide);
+        assert_eq!(
+            separate.rows().len(),
+            2,
+            "the wider sibling did not arrive with both frames"
+        );
+    }
+
     /// Emptiness differing in two columns is two differences, not one.
     #[test]
     fn rows_that_differ_by_emptiness_in_two_columns_stay_apart() {
