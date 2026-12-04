@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T18:57:02Z",
+  "description": "When ActivationMap::define_return joins a current return with a semantically equivalent but differently interned finite-list handle, handle inequality can consume a return ascent and falsely approach divergence. The fix gates on Types::row_column_dominates(joined,current), preserving equal free-var sets and closure-literal shape metadata. RED/GREEN regression and metadata controls are in PR #1393.",
+  "id": "fz-9zq.62.11",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Equivalent return handles must not consume ascent budget",
+  "type": "bug",
+  "updated_at": "2026-12-04T18:57:02Z"
+}
