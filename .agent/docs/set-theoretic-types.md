@@ -313,6 +313,12 @@ reverse `non_empty_list(binary) | list(:nil)` — one union, both already in
 canonical clause order, two ids (fz-kdt.48.6). The same denotation reached by
 `difference`, `intersect` or substitution was not merged at all.
 
+A nullable list whose later cells and ending are unrestricted can still
+require a particular first cell. A single signature covers every nonempty
+list only if its head also accepts every value. When several signatures
+between them may cover all heads and endings, the exact coverage query
+decides whether their union is the whole list axis.
+
 Two positional cells with the same interned tail describe one cell with a
 choice of heads. Joining those heads and their element summaries preserves
 the common tail's positions through a recursive call. Cells with different

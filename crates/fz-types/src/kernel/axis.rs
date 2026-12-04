@@ -377,17 +377,10 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
             Coverage::Unproven
         }
     },
-    // Read off the kernel's own rule rather than from set reasoning. `top \
-    // (C₁ ∨ … ∨ Cₙ)` over plain clauses is the single clause `¬C₁ ∧ … ∧ ¬Cₙ`,
-    // and `emptiness::list_clause_empty` calls that empty exactly when one
-    // negated sig admits `[]` and the negated sigs whose element is every
-    // value take every terminator between them. One such sig taking every
-    // terminator is proven here; no such sig at all proves the axis is not
-    // its top; a split is left to the exact question.
-    //
-    // "Every value" and "every terminator" are questions about the
-    // DENOTATION. A spelling test would answer no for an `any` written some
-    // other way and leave two ids for one set.
+    // A single signature covers every nonempty list only if it accepts every
+    // head, later cell and ending. Several signatures can cover the combinations
+    // together. If none accepts every later cell, a long enough list can
+    // contain a cell outside each signature.
     plain_top: |cx, sigs| {
         if sigs.iter().any(|s| s.cons.is_some_and(|c| c.tail.is_some())) {
             return Coverage::Unproven;
@@ -395,15 +388,16 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
         if !sigs.iter().any(|sig| sig.empty) {
             return Coverage::NotCovered;
         }
-        let every_element: Vec<_> = sigs
+        let mut full_elements = sigs
             .iter()
             .filter_map(|sig| sig.cons)
             .filter(|cons| is_full(cx, cons.elem))
-            .collect();
-        if every_element.iter().any(|cons| ends_anywhere(cx, cons.last)) {
+            .peekable();
+        if full_elements.peek().is_none() {
+            return Coverage::NotCovered;
+        }
+        if full_elements.any(|cons| is_full(cx, cons.head) && ends_anywhere(cx, cons.last)) {
             Coverage::Covered
-        } else if every_element.is_empty() {
-            Coverage::NotCovered
         } else {
             Coverage::Unproven
         }

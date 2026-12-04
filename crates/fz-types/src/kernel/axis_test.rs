@@ -68,6 +68,43 @@ fn a_positive_tuple_axis_is_never_its_top_but_a_contentless_clause_is() {
     assert_eq!(vec![Conj::top()], forward);
 }
 
+#[test]
+fn a_public_marked_prefix_keeps_an_unrelated_cell_out_in_both_union_orders() {
+    let mut t = Types::new();
+    let marker = t.atom_lit("object");
+    let array = t.atom_lit("array");
+    let empty = t.empty_list();
+    let any = t.any();
+    let marked = t.cons(marker, any);
+    let array_cell = t.cons_cell(array, empty);
+    let marker_cell = t.cons_cell(marker, empty);
+    let left = t.union(empty, marked);
+    let right = t.union(marked, empty);
+
+    assert!(t.is_disjoint(&left, &array_cell));
+    assert!(t.is_disjoint(&right, &array_cell));
+    assert!(t.is_subtype(&marker_cell, &left));
+    assert!(t.is_subtype(&marker_cell, &right));
+    assert!(!t.is_subtype(&array_cell, &left));
+    assert!(!t.is_subtype(&array_cell, &right));
+}
+
+#[test]
+fn several_partial_head_and_ending_ranges_can_together_cover_every_list() {
+    let mut t = Types::new();
+    let head = t.atom_lit("object");
+    let any = t.any();
+    let other = t.difference(any, head);
+    let nil = t.empty_list();
+    let every_end = t.any_terminator();
+    let improper = t.difference(every_end, nil);
+    let cell = |head, end| Conj::pos_of(ListSig::possibly_empty_headed(head, any, end));
+    let mut partial = vec![cell(head, every_end), cell(other, nil)];
+    assert_ne!(absorbed(&t, partial.clone(), &LISTS), vec![Conj::top()]);
+    partial.push(cell(other, improper));
+    assert_eq!(absorbed(&t, partial, &LISTS), vec![Conj::top()]);
+}
+
 /// The first of the three surpluses that keep the callable axis out of the
 /// absorber, measured rather than preferred (see the module doc for all
 /// three).
