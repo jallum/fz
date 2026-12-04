@@ -423,6 +423,46 @@ mod tests {
             other => panic!("expected known dependent-bound match, got {other:?}"),
         }
     }
+
+    #[test]
+    fn a_parameter_without_a_type_variable_is_not_walked_whatever_it_holds() {
+        // A parameter with no type variable has nothing to bind, so matching
+        // an argument against it reads the same descriptors whether the
+        // parameter is a scalar, every value, or a tuple of a list of maps and
+        // an arrow.
+        let mut t = Types::new();
+        let int = t.int();
+        let float = t.float();
+        let number = t.union(int, float);
+        let callback = t.arrow(&[int], int);
+        let [witness, rich] = [int, number].map(|value| {
+            let record = t.map(&[(MapKey::Atom("k".to_string()), value)]);
+            let records = t.list(record);
+            t.tuple(&[records, callback])
+        });
+        let parameters = [int, t.any(), rich];
+        assert!(!t.is_empty(&witness));
+        for parameter in parameters {
+            let answer = t.match_arrow(&[parameter], &int, &no_bounds(), &[witness]);
+            assert_eq!(
+                answer,
+                ArrowMatch::Known {
+                    params: vec![parameter],
+                    result: int
+                }
+            );
+        }
+
+        let reads = parameters.map(|parameter| {
+            let before = t.descr_reads();
+            t.match_arrow(&[parameter], &int, &no_bounds(), &[witness]);
+            t.descr_reads() - before
+        });
+        assert_eq!(
+            reads, [reads[0]; 3],
+            "reads for a scalar, every value, and a structured parameter"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

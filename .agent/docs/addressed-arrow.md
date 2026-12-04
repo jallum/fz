@@ -281,6 +281,8 @@ no structure of the pattern's kind — the terms the covariant variables beneath
 that node were owed are UNKNOWN, not `none`. `collect_match_subst` records those
 variables (`collect_lower_occurrences`, which mirrors the collectors and flips at
 an arrow's parameters exactly as they do) into `MatchBounds::undetermined`.
+A pattern with no variable has nothing to bind: `collect_match_subst` answers
+`Unknown` for it at once, before any collector reads the witness or the pattern.
 What `Sigma` holds for such a variable is a PARTIAL join: still a sound lower
 bound, but not the solution. `Known` claims a runtime FACT, so a result naming a
 partially-joined variable answers `Underconstrained` instead, and
