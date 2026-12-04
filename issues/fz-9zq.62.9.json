@@ -27,11 +27,15 @@
     {
       "text": "On merged develop + single-axis reader, first forbidden default frame/JSON pair now proven in insertion before any raw offer contains it: frame + binary and empty stack + JSON become frame + JSON. First resulting read at raw-reader.err:1366 and later wrong call at event 75187. See ../fz-probes/receiver-diagonal/first-fusion.tsv. Independent of reader MapReach defect, which has a RED→GREEN evidence-equality control.",
       "timestamp": "2026-12-04T20:13:28Z"
+    },
+    {
+      "text": "Full archive with strict insertion and proved reader on 72b5c572c: source false/6 forwards stack 8900 and literal false; pre-fold stack still disjoint from bare object, post-fold stack 9263 admits object, receiver reads the same bad pair. Event 76570 object_value has binary | :false. Independent stage audit reproduces this. Thus after both row fixes, the first excess key is introduced in receiver clash folding, as in the mini. See ../fz-probes/row-equation/site-fold/archive-first-false.txt.",
+      "timestamp": "2026-12-04T21:12:56Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fusing empty and nonempty accumulator rows preserves the other arguments they arrived with",
   "type": "bug",
-  "updated_at": "2026-12-04T20:13:28Z"
+  "updated_at": "2026-12-04T21:12:56Z"
 }
