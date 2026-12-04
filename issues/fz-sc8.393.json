@@ -7,9 +7,15 @@
   "id": "fz-sc8.393",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "From: Callables. Covered by the open stack. Measured on #1360's head ce0050791 (which contains #1350, fz-mue.132), debug build, probe fz-parity-shelf/outcomes/r18/min/m22.fz (IO.inspect(Enum.map([1, 2], :bad))): interp, run and built binary each print '** (ErlangError) Erlang error: {:badfun, :bad}' and exit 1; no segfault. Elixir 1.19.4: ** (BadFunctionError) expected a function, got: :bad. The remaining difference is the exception's name, which is fz-mue.64. The raise comes from #1350 (a call through a value that is no function); tests/bad_call_test.rs there covers a non-function reaching a library call. Not closing while #1350 is unmerged: this is a duplicate of fz-mue.132 and can close when #1350 lands.",
+      "timestamp": "2026-12-04T01:01:52Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Enum.map(x, :bad) raises as Elixir does instead of crashing the run binary (rc 139)",
   "type": "bug",
-  "updated_at": "2026-12-04T01:00:29Z"
+  "updated_at": "2026-12-04T01:01:52Z"
 }
