@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9x7.11.10"
+  ],
   "created": "2026-12-04T03:11:07Z",
   "description": "Proposed by Callables, at GC's request; filed by the Coordinator. Owner: GC. Relayed user direction (via Callables, unverified): \"coordinate with GC. it just fixed a gc issue that sounds similar to part of this\". GC states fz-9x7.11.14 (end_quantum disposition) changes no trigger or budget and does not cover this. Duplicate search (bw list --all: schedule/collect/young, \"young budget\", rhythm): none; adjacent fz-9x7.11.10 (the policy round; this ticket blocks it), fz-9x7.15, fz-9x7.87.\n\nProblem: collections happen only at yields, and the young budget is the previous collection's survivors. A loop that builds and drops a fixed-size structure settles into a repeating cycle whose phase depends on where a yield lands relative to the live set; a 64 KB shift in young bytes selects a different cycle.\n\nEvidence (Callables; workload: build a 100,000-cell list, sum it, repeat; counts from fz.runtime.gc on built binaries; cycles from the bench, develop 808972d5d against #1319 5b1a0886d): at depth 0 the two builds run 7 identical collections; at the 8th young_bytes is 1,792,080 on develop and 1,727,984 on #1319. develop then cycles minor 0.96 MB, minor 1.28 MB, major at 2.56 MB keeping 0.96 MB; #1319 cycles minor 1.6 MB, minor 3.2 MB, major at 4.8 MB keeping 1.6 MB. Plateau footprint 23.3 against 37.5 MB; page reclaims per unit 41 against 85; cycles +10 to 18%. Same pattern at 10,000 frames (33.5 against 50.6 MB); identical schedules and equal cycles at 2,500 and 5,000. develop alone moves from 23 to 39 MB and 1.63M to 1.75M cycles between depth 0 and 2,500, so no region code is needed to see it.\n\nDone when: the policy round (fz-9x7.11.10) states a trigger rule under which this workload's footprint and cycles do not depend on a sub-1% shift in allocation, shown by the two arms above producing the same plateau footprint, or the sensitivity is measured and accepted by the user.\n\nReproduction: Callables' scratchpad depth/ (underd.fz, counts/*.log, slot/raw/results.txt); Callables attaches the two sequences to this ticket.\n\nNot decided: whether #1319's mark is its own ticket stacked on #1319 or folded in, and the rewording of #1319's \"3 to 7%\" line (user's call; Callables is not editing #1319 until told).",
   "id": "fz-9x7.11.15",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The collection schedule locks onto a workload's rhythm and can nearly double the heap",
   "type": "bug",
-  "updated_at": "2026-12-04T03:11:07Z"
+  "updated_at": "2026-12-04T03:11:08Z"
 }
