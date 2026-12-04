@@ -58,11 +58,15 @@
     {
       "text": "The two-byte session localized two independent losses on 44ba5a2fe. I replayed its acyclic union.fz: suffix/2 returns [:k | [:right | [:extra | []]]] | [:k | [:left | []]]. After wrapping and forwarding, peel/1 returns :extra | :k | :left | :miss | :object | :right | :saved; observed runtime :k, exact answer :k on both branches. No repeated tuple operands. The other session reports plain cons_cell construction recovers the exact projection. Separately fold_clashes_against_standing_row admits an object marker into the :v sibling on the two-byte case. See ../fz-probes/01860-two-byte/on-1378/{union.fz,fold.log} and ../fz-probes/zq62-pr/grouping/1378-union.jsonl.",
       "timestamp": "2026-12-04T04:05:15Z"
+    },
+    {
+      "text": "Source oracle for the 01972 control on develop b4d97e3b8: J.value/3 and J.continue/4 have invariant S=[] | [:array,saved|S] | [binary,:object,saved|S]. J.key/3 sends a key directly to object_value, so continue-\u003eobject_value is unreachable. Both baseline and initial image candidate publish that edge at event 1795 with int, before their folds diverge. One acyclic reproduction keeps the source choices exact and adds only a forwarding helper, introducing :forbidden into its return; direct pop excludes it. Files ../fz-probes/row-equation/01972-sig/frames-forward.fz and frames-exact-tail.fz. Distinct from archived 01860, where the same branch is reachable with binary. Separately the exact-row candidate fixes the first two default archive keys (73088,73286); forbidden keys reappear at 74561. More than runtime parity is needed on either decoder.",
+      "timestamp": "2026-12-04T15:55:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T04:07:57Z"
+  "updated_at": "2026-12-04T15:55:56Z"
 }
