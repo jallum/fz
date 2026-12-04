@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T18:37:09Z",
   "created": "2026-12-04T01:00:29Z",
   "description": "Found by Elixir Parity while building fz-5bq.18 (#1362): probe m22 (Enum.map(x, :bad), an atom where a function is required) segfaults the run path (rc 139) on base and on built, unchanged by fz-5bq.18. Elixir raises; per the proof/admission rule a proven fault is a compile error, else Elixir's behaviour on every path. Probe: /Users/j5n/Workspace/fz-parity-shelf/outcomes/ (5bq22 probes, m22). Likely adjacent to fz-sc8.390's bad-call work (#1360). Done when interp, run and build all raise Elixir's error with a fixture on three paths. Owner: Callables (to confirm after #1360 whether it is already covered).",
   "id": "fz-sc8.393",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "Enum.map(x, :bad) raises as Elixir does instead of crashing the run binary (rc 139)",
   "type": "bug",
-  "updated_at": "2026-12-04T01:01:52Z"
+  "updated_at": "2026-12-04T18:37:09Z"
 }
