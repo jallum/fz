@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T18:36:52Z",
   "created": "2026-12-04T01:59:46Z",
   "description": "From: Elixir Parity, shape agreed with fz-engine (proposal relayed by the Coordinator 2026-12-03). Evidence on d42fa528d: defmodule M do defstruct a: 1; @attr %M{}; def get(), do: @attr end; IO.inspect(M.get()) gives five internal/unresolved-wait errors with \u003cgenerated\u003e spans. Chain (traces and stall-frontier prints: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/loop/): DefineModule(M) waits Settled on the attribute evaluator's RootBackendProduct; that product's finality runs through ActivationAnalyzed, whose publisher finished holding a Current read of StructDefined(M); StructDefined(M) is unfinal because its publisher is DefineModule(M). WaitForGraph::new (src/compiler2/definition_cycle.rs:44) is built from World::unresolved_waits (parked jobs only), so the walk dead-ends. The read is recorded: not the unrecorded-read class.\nFix (as fz-engine states it): follow Settled and Concluded waits through the FactTable's own dirty and unfinal publishers (crates/fz-engine/src/facts.rs:262, :308-312) and their unquiet reads; no edges from Current reads alone (an ordinary fixpoint); one implementation, built from the engine's unfinal sets. Parity's experiment (loop/experiment.diff: edges from every non-parked job's unsettled reads) turns the five errors into one 'module M is not available: it is still being defined' but is too broad and is not the fix.\nTest: fz-5bq.26's lexical rule will stop the program above from reaching the detector, so the test builds the shape directly against the work graph in definition_cycle_test (a Settled wait whose fact is unfinal only because of a Current read leading back to the waiter). Census: no fixture or test expects internal/unresolved-wait today (git grep finds the code only in src/diag/codes.rs); no other instance known. Not blocking fz-5bq.26.\nDone when: that work-graph test passes, red before; the detector is built from the engine's unfinal sets with no second implementation. Owner: Elixir Parity; fz-engine reviews.\n\n2026-12-03 (Elixir Parity, relayed user answer 'proceed' on page https://claude.ai/artifact/WgmQBrXvbjAN5Er97BCn6w, unverified by the Coordinator): build begins on the stack's tip (now on develop 77f736c91 after the stack merged). fz-engine reviewed the prototype twice (exp/5bq36 f6633b1a9, 8835caffc), no further asks; holding_back confirmed a pure query. Prototype measured on .25: fz-engine 145, lib 2790, fixture_matrix 5464, distiller 9 (figures 12390 / 18441 / 118430 identical to the stack below); no pin, ceiling or golden moved. Page's second question (diagnostic has no source location when the cause is not a call) stays open with the user; no ticket proposed. Fixture block 02380-02399 only if a whole-program reproducer survives .26's lexical rule.",
   "id": "fz-5bq.36",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A definition loop that closes through a finished job's unsettled read is reported as a definition cycle",
   "type": "bug",
-  "updated_at": "2026-12-04T03:41:28Z"
+  "updated_at": "2026-12-04T18:36:52Z"
 }
