@@ -1,0 +1,46 @@
+#---
+# purpose: "a function value known only by its arity, or only as a function, passes @spec ap((a -> b), a) :: b and @spec twice((a -> a), a) :: a, and is applied"
+# oracle: self
+# oracle.stamp: 2af6358e8d717b82
+#---
+defmodule Apply do
+  @spec ap((a -> b), a) :: b when a: var, b: var
+  def ap(f, x), do: f.(x)
+
+  @spec twice((a -> a), a) :: a when a: var
+  def twice(f, x), do: f.(f.(x))
+end
+
+defmodule Main do
+  def arity_one() do
+    send(self(), {:f, fn x -> x * 2 end})
+
+    receive do
+      {:f, g} when is_function(g, 1) -> g
+    end
+  end
+
+  def any_arity() do
+    send(self(), {:f, fn x -> x * 2 end})
+
+    receive do
+      {:f, g} when is_function(g) -> g
+    end
+  end
+
+  def incrementer() do
+    send(self(), {:f, fn x -> x + 1 end})
+
+    receive do
+      {:f, g} when is_function(g, 1) -> g
+    end
+  end
+
+  def main() do
+    IO.inspect(Apply.ap(arity_one(), 21))
+    IO.inspect(Apply.ap(any_arity(), 21))
+    IO.inspect(Apply.twice(incrementer(), 1))
+  end
+end
+
+Main.main()

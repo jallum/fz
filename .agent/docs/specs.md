@@ -117,10 +117,21 @@ Compiler2 owns the active contract path:
   atom member but still rejects `:third`, which no member accepts.
 - A call is refused only when its argument row is proven to fail: it fits no
   clause of the contract. `FunctionContract::apply` asks each clause in two
-  steps: `ContractArrow::narrowed_row` is the one place a witness is narrowed
+  steps: `ContractArrow::narrow_row` is the one place a witness is narrowed
   to a clause's domain (before the walk), then `Types::match_arrow` runs on the
   narrowed row, then `FunctionContract::admits_instantiated_clause` is the one
   place admission is decided, on the clause as the walk instantiated it.
+  - Two questions, one refusal: `narrow_row` asks whether each argument could
+    ever be something its parameter accepts, and a "no" proves the call faults.
+    `match_arrow` asks whether the clause's type variables can be instantiated
+    so every argument fits at once, and a "no" is only "not proven safe": a
+    function known only by its arity, `(none -> any)`, or only as a `fun`,
+    gives `ap((a -> b), a)` no instantiation, yet the call stands. Such a clause counts as
+    matched, publishes no result (the call's type is the callee body's observed
+    return, `any` at a provider boundary) and refines no argument. An extern
+    has no body behind its declaration, so for it a "no" to `match_arrow` still
+    refuses. A declared `(integer -> integer)` function applied to `:atom`
+    through `ap` therefore compiles and fails at run time.
   - Narrowing: every ground column is narrowed to the clause's domain
     (`Types::clause_domain_at_every_instantiation`,
     `Types::narrow_to_clause_domain`), so the clause answers for the part of the
