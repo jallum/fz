@@ -15,7 +15,7 @@ use super::*;
 use crate::fz_ir::FrameLane;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_module::Module;
-use fz_runtime::any_value::{AnyValueRefPacking, CLOSURE_CODE_OFFSET};
+use fz_runtime::any_value::{CLOSURE_CODE_OFFSET, ref_word};
 use fz_runtime::ir_runtime::fz_frame_for_write;
 
 impl<M: Module> CodegenFn<'_, '_, M> {
@@ -74,10 +74,7 @@ impl<M: Module> CodegenFn<'_, '_, M> {
         let copy = self.b.create_block();
         let done = self.b.create_block();
         let result = self.b.append_block_param(done, types::I64);
-        let literal = self
-            .b
-            .ins()
-            .band_imm_u(frame, AnyValueRefPacking::current().literal_bit() as i64);
+        let literal = self.b.ins().band_imm_u(frame, ref_word::LITERAL_BIT as i64);
         self.b.ins().brif(literal, copy, &[], age, &[]);
 
         self.b.switch_to_block(age);

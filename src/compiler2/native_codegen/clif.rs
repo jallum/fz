@@ -11,8 +11,8 @@ use cranelift_jit::{ArenaMemoryProvider, JITBuilder};
 use cranelift_module::{FuncId, Module, ModuleError};
 use cranelift_native::builder;
 use fz_runtime::any_value::{
-    AnyValueRefPacking, MAP_CHILD_MAP_SHIFT, MAP_COLLISION_FLAG, MAP_DATA_MAP_SHIFT, MAP_FLAT_COUNT_SHIFT,
-    MAP_KIND_BYTES_OFFSET, MAP_NOT_FLAT_MASK, MAP_TRIE_FLAG, MAP_TRIE_SLOT_BITS, ValueKind,
+    MAP_CHILD_MAP_SHIFT, MAP_COLLISION_FLAG, MAP_DATA_MAP_SHIFT, MAP_FLAT_COUNT_SHIFT, MAP_KIND_BYTES_OFFSET,
+    MAP_NOT_FLAT_MASK, MAP_TRIE_FLAG, MAP_TRIE_SLOT_BITS, ValueKind, ref_word,
 };
 use fz_runtime::process_abi::PROCESS_ATOM_KEY_HASHES_OFFSET;
 use fz_runtime::term_hash::{FINALIZE_MULTIPLIERS, FINALIZE_SHIFT, SALT_INT};
@@ -174,16 +174,14 @@ pub(crate) fn cached_iconst(b: &mut FunctionBuilder<'_>, cache: &mut CodegenCach
 /// clears an address first.
 pub(crate) fn immediate_ref_word(b: &mut FunctionBuilder<'_>, raw: ir::Value, kind: ValueKind) -> ir::Value {
     debug_assert!(kind.is_immediate());
-    let tag_word = (u64::from(kind.tag()) << AnyValueRefPacking::current().tag_shift()) as i64;
+    let tag_word = (u64::from(kind.tag()) << ref_word::TAG_SHIFT) as i64;
     b.ins().bor_imm_u(raw, tag_word)
 }
 
 /// The ref word of an object address (with its literal bit) or an immediate's
 /// payload, under the kind `kind` names.
 pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, kind: ir::Value) -> ir::Value {
-    let kind_bits = b
-        .ins()
-        .ishl_imm_u(kind, i64::from(AnyValueRefPacking::current().tag_shift()));
+    let kind_bits = b.ins().ishl_imm_u(kind, i64::from(ref_word::TAG_SHIFT));
     b.ins().bor(address, kind_bits)
 }
 
@@ -192,8 +190,7 @@ pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, ki
 /// is not a ref word: its alias and terminator bits sit above its kind, and
 /// the link reader masks.
 pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    b.ins()
-        .ushr_imm_u(ref_word, i64::from(AnyValueRefPacking::current().tag_shift()))
+    b.ins().ushr_imm_u(ref_word, i64::from(ref_word::TAG_SHIFT))
 }
 
 /// The pointer to read or write through for a ref word: the base of a `load`
@@ -214,15 +211,13 @@ pub(crate) fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -
 /// of a runtime or C call, a stored raw address, arithmetic and a frame slot.
 /// The same mask on every processor.
 pub(crate) fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    b.ins()
-        .band_imm_u(ref_word, AnyValueRefPacking::current().address_mask() as i64)
+    b.ins().band_imm_u(ref_word, ref_word::ADDRESS_MASK as i64)
 }
 
 /// The address field of a ref word together with its literal bit: the stored
 /// form of a reference that names an object.
 pub(crate) fn payload_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    b.ins()
-        .band_imm_u(ref_word, AnyValueRefPacking::current().payload_mask() as i64)
+    b.ins().band_imm_u(ref_word, ref_word::PAYLOAD_MASK as i64)
 }
 
 /// A map key test whose key is one word of a kind known when compiling, made

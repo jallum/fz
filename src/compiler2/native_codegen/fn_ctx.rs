@@ -17,10 +17,9 @@ use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, TrapCode,
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
-    AnyValueRef, AnyValueRefPacking, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET,
-    CLOSURE_FLAGS_CAPTURED_MASK, CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT,
-    STRUCT_HEADER_SHARED_MASK, SlotLayout, StructName, ValueKind, map_header_word, map_size_for_count,
-    struct_header_word,
+    AnyValueRef, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, CLOSURE_FLAGS_CAPTURED_MASK,
+    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
+    SlotLayout, StructName, ValueKind, map_header_word, map_size_for_count, ref_word, struct_header_word,
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
@@ -638,9 +637,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// The tagged ref to the read-only object at `addr`, marked as a literal.
     pub(crate) fn literal_ref_word_from_addr(&mut self, addr: ir::Value, kind: ValueKind) -> ir::Value {
         let ref_word = self.heap_ref_word_from_addr(addr, kind);
-        self.b
-            .ins()
-            .bor_imm_u(ref_word, AnyValueRefPacking::current().literal_bit() as i64)
+        self.b.ins().bor_imm_u(ref_word, ref_word::LITERAL_BIT as i64)
     }
 
     /// The program's halt continuation for a return in `repr`'s lane.
@@ -1154,7 +1151,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// where it reserves heap address space), so no target clears first.
     pub(crate) fn heap_ref_word_from_addr(&mut self, ptr: ir::Value, kind: ValueKind) -> ir::Value {
         assert!(kind.is_heap(), "heap_ref_word_from_addr requires a heap kind");
-        let tag_word = ((kind.tag() as u64) << AnyValueRefPacking::current().tag_shift()) as i64;
+        let tag_word = ((kind.tag() as u64) << ref_word::TAG_SHIFT) as i64;
         self.b.ins().bor_imm_u(ptr, tag_word)
     }
 

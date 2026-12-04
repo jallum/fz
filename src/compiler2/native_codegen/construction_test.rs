@@ -11,7 +11,7 @@ use crate::fz_ir::Var;
 use crate::ir_codegen::backend::{Backend, JitBackend};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::Module;
-use fz_runtime::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, bitstring_size_for_bit_len};
+use fz_runtime::any_value::{AnyValueRef, ValueKind, bitstring_size_for_bit_len, ref_word};
 use fz_runtime::bits::Bin;
 use fz_runtime::construction::{self, FzBsField};
 use fz_runtime::counting::Counting;
@@ -271,7 +271,6 @@ fn run(tip: Tip, case: &Case, make: impl FnOnce(*mut Process, &[FzBsField]) -> u
     let result = make(&mut *process, &fields);
     let after = tip_of(&process);
     let used = heap_field(&process, INLINE_ALLOC_LAYOUT.bump_top) - after.0;
-    let packing = AnyValueRefPacking::current();
     let bin = unsafe { Bin::of_binary(result) };
     let kind = AnyValueRef::from_raw_word(result).expect("a binary ref").tag();
     let inline = kind == ValueKind::BITSTRING;
@@ -282,7 +281,7 @@ fn run(tip: Tip, case: &Case, make: impl FnOnce(*mut Process, &[FzBsField]) -> u
         bit_len: bin.bit_len(),
         bytes: unsafe { std::slice::from_raw_parts(bin.ptr(), held) }.to_vec(),
         object: if inline {
-            words_of(packing.raw_address(result) as *const u8, size / 8)
+            words_of(ref_word::raw_address(result) as *const u8, size / 8)
         } else {
             Vec::new()
         },

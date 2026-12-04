@@ -10,7 +10,7 @@ use fz_runtime::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, SlotLayout, TRUE_ATOM_ID, ValueKind,
     closure_addr_from_tagged,
 };
-use fz_runtime::any_value::{AnyValueRefPacking, ContinuationShape, Stored};
+use fz_runtime::any_value::{ContinuationShape, Stored, ref_word};
 use fz_runtime::bits::Bin;
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
@@ -960,11 +960,10 @@ pub(in crate::compiler2::native_codegen) fn tip_of(process: &Process) -> (usize,
 /// A word with the address it holds replaced by `(block, offset)` when the
 /// address is in one of `blocks`.
 fn rebased(word: u64, blocks: [(usize, usize); 2]) -> u64 {
-    let packing = AnyValueRefPacking::current();
-    let address = packing.raw_address(word);
+    let address = ref_word::raw_address(word);
     for (index, (start, length)) in blocks.into_iter().enumerate() {
         if address >= start && address < start + length {
-            return (word & !packing.address_mask()) | ((index as u64 + 1) << 40) | (address - start) as u64;
+            return (word & !ref_word::ADDRESS_MASK) | ((index as u64 + 1) << 40) | (address - start) as u64;
         }
     }
     word
@@ -993,7 +992,7 @@ fn run_cell(
     let result = run(&mut *process, &inputs);
     let after = tip_of(&process);
     let blocks = [before, after];
-    let address = AnyValueRefPacking::current().raw_address(result) as *const u8;
+    let address = ref_word::raw_address(result) as *const u8;
     Left {
         result: rebased(result, blocks),
         cell: words_at(address).map(|word| rebased(word, blocks)),
@@ -1383,8 +1382,7 @@ fn run_object(
     let result = run(&mut *process);
     let after = tip_of(&process);
     let blocks = [before, after];
-    let packing = AnyValueRefPacking::current();
-    let address = packing.raw_address(result);
+    let address = ref_word::raw_address(result);
     let in_a_block = blocks
         .iter()
         .any(|(start, length)| address >= *start && address < start + length);
@@ -1392,7 +1390,7 @@ fn run_object(
         if in_a_block {
             rebased(word, blocks)
         } else {
-            word & !packing.address_mask()
+            word & !ref_word::ADDRESS_MASK
         }
     };
     ObjectLeft {
@@ -1783,7 +1781,7 @@ fn run_reuse(
     let result = run(&mut *process, &inputs);
     let after = tip_of(&process);
     let blocks = [before, after];
-    let address = AnyValueRefPacking::current().raw_address(result) as *const u8;
+    let address = ref_word::raw_address(result) as *const u8;
     ReuseLeft {
         result: rebased(result, blocks),
         fresh: result != inputs.source,
@@ -3004,7 +3002,6 @@ fn run_slice(tip: Tip, case: SliceCase, run: impl FnOnce(*mut Process, u64) -> u
     let result = run(&mut *process, source);
     let after = tip_of(&process);
     let used = heap_field(&process, INLINE_ALLOC_LAYOUT.bump_top) - after.0;
-    let packing = AnyValueRefPacking::current();
     let bin = unsafe { Bin::of_binary(result) };
     let kind = AnyValueRef::from_raw_word(result).expect("a binary ref").tag();
     let size = fz_runtime::any_value::bitstring_size_for_bit_len(bin.bit_len());
@@ -3020,12 +3017,12 @@ fn run_slice(tip: Tip, case: SliceCase, run: impl FnOnce(*mut Process, u64) -> u
         bit_len: bin.bit_len(),
         bytes: unsafe { std::slice::from_raw_parts(bin.ptr(), held) }.to_vec(),
         object: if inline {
-            words_of(packing.raw_address(result) as *const u8, size / 8)
+            words_of(ref_word::raw_address(result) as *const u8, size / 8)
         } else {
             Vec::new()
         },
         source_shared: AnyValueRef::from_raw_word(source).expect("a ref").tag() == ValueKind::BITSTRING
-            && unsafe { fz_runtime::any_value::bitstring_is_shared(packing.raw_address(source) as *const u8) },
+            && unsafe { fz_runtime::any_value::bitstring_is_shared(ref_word::raw_address(source) as *const u8) },
         tip_used: used,
         tip_changed: before != after,
     }

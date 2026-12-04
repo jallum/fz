@@ -34,9 +34,8 @@ fn the_kinds_without_a_ref_are_the_integer_the_float_and_the_reference() {
 /// as a ref is refused rather than answered.
 #[test]
 fn a_word_whose_kind_bits_spell_a_number_is_no_ref() {
-    let packing = AnyValueRefPacking::current();
     for kind in [ValueKind::INT, ValueKind::FLOAT, ValueKind::REF] {
-        let word = packing.pack(kind, 0x4000).raw_word();
+        let word = ref_word::pack(kind, 0x4000).raw_word();
         assert_eq!(
             AnyValueRef::from_raw_word(word),
             Err(AnyValueRefError::KindHasNoRef(kind)),
@@ -190,7 +189,7 @@ fn a_destination_is_a_kind_of_slots_and_never_of_a_ref_word() {
         !kind.is_heap() && !kind.is_scalar(),
         "{kind:?} names no object and holds no scalar"
     );
-    let word = (kind.tag() as u64) << AnyValueRefPacking::current().tag_shift();
+    let word = (kind.tag() as u64) << ref_word::TAG_SHIFT;
     let carried = AnyValueRef::from_raw_word(word).expect("the tag field is a kind");
     assert!(
         std::panic::catch_unwind(|| AnyValue::from_ref(carried)).is_err(),
@@ -211,7 +210,7 @@ fn a_null_reference_of_a_struct_is_not_a_value() {
 /// refused by every decode, so a corrupt word never becomes a value.
 #[test]
 fn a_ref_word_carrying_the_unassigned_tag_is_refused_as_a_corrupt_word() {
-    let word = (TAG_UNASSIGNED << AnyValueRefPacking::current().tag_shift()) | 0x1000;
+    let word = (TAG_UNASSIGNED << ref_word::TAG_SHIFT) | 0x1000;
     let carried = AnyValueRef::from_raw_word(word).expect("the tag field is a nibble");
     for (what, outcome) in [
         (
@@ -1444,14 +1443,14 @@ use std::rc::Rc;
 /// The bits of a list link, which holds the widest set of fields a word of
 /// this layout carries: the address, the kind field, the alias bit above it
 /// and the terminator flag, with the literal bit that a ref word carries.
-fn list_link_fields(packing: AnyValueRefPacking) -> [u64; 5] {
-    let kind = ((1u64 << TAG_BITS) - 1) << packing.tag_shift();
-    let alias = 1u64 << (packing.tag_shift() + TAG_BITS as u8);
+fn list_link_fields() -> [u64; 5] {
+    let kind = ((1u64 << TAG_BITS) - 1) << ref_word::TAG_SHIFT;
+    let alias = 1u64 << (ref_word::TAG_SHIFT + TAG_BITS as u8);
     [
-        packing.address_mask(),
+        ref_word::ADDRESS_MASK,
         kind,
         alias,
-        packing.literal_bit(),
+        ref_word::LITERAL_BIT,
         LIST_LINK_TERMINATOR_MASK,
     ]
 }
@@ -1462,16 +1461,15 @@ fn list_link_fields(packing: AnyValueRefPacking) -> [u64; 5] {
 /// run of ones.
 #[test]
 fn a_ref_word_has_one_layout_whatever_the_processor() {
-    let packing = AnyValueRefPacking::current();
-    assert_eq!(packing.tag_shift(), 58);
-    assert_eq!(packing.literal_bit(), 1 << 57);
-    assert_eq!(packing.address_mask(), (1 << 57) - 1);
-    assert_eq!(packing.payload_mask(), (1 << 58) - 1);
+    assert_eq!(ref_word::TAG_SHIFT, 58);
+    assert_eq!(ref_word::LITERAL_BIT, 1 << 57);
+    assert_eq!(ref_word::ADDRESS_MASK, (1 << 57) - 1);
+    assert_eq!(ref_word::PAYLOAD_MASK, (1 << 58) - 1);
     assert!(
-        packing.address_mask().count_ones() + packing.literal_bit().count_ones() == packing.payload_mask().count_ones()
+        ref_word::ADDRESS_MASK.count_ones() + ref_word::LITERAL_BIT.count_ones() == ref_word::PAYLOAD_MASK.count_ones()
     );
     assert_eq!(
-        packing.tag_shift() + TAG_BITS as u8,
+        ref_word::TAG_SHIFT + TAG_BITS as u8,
         62,
         "the kind field ends at bit 61, leaving bits 62 and 63 zero in a ref word"
     );
@@ -1481,23 +1479,21 @@ fn a_ref_word_has_one_layout_whatever_the_processor() {
 /// knows the value is below `1 << TAG_BITS` without a range check of its own.
 #[test]
 fn the_kind_field_is_exactly_as_wide_as_a_kind() {
-    let packing = AnyValueRefPacking::current();
-    assert_eq!(packing.kind_field(u64::MAX), KIND_FIELD_MASK);
-    assert_eq!(packing.kind_field(0x5 << packing.tag_shift()), 0x5);
+    assert_eq!(ref_word::kind_field(u64::MAX), KIND_FIELD_MASK);
+    assert_eq!(ref_word::kind_field(0x5 << ref_word::TAG_SHIFT), 0x5);
 }
 
 /// A list link carries the kind where a ref word does, the alias bit just
 /// above it and the terminator flag at the top, and no two fields share a bit.
 #[test]
 fn a_list_link_stacks_the_alias_and_terminator_above_the_kind() {
-    let packing = AnyValueRefPacking::current();
     assert_eq!(LIST_LINK_ALIAS_MASK, 1 << 62);
     assert_eq!(LIST_LINK_TERMINATOR_MASK, 1 << 63);
     assert_eq!(
         BINARY_SHARED_MASK, LIST_LINK_ALIAS_MASK,
         "a binary's shared mark is the alias bit"
     );
-    let fields = list_link_fields(packing);
+    let fields = list_link_fields();
     assert_eq!(
         fields.iter().fold(0, |all, field| all | field).count_ones(),
         fields.iter().map(|field| field.count_ones()).sum::<u32>(),
@@ -1507,27 +1503,24 @@ fn a_list_link_stacks_the_alias_and_terminator_above_the_kind() {
 
 #[test]
 fn a_literal_word_reads_as_the_kind_it_names() {
-    let packing = AnyValueRefPacking::current();
-    let literal = packing.pack(ValueKind::MAP, 0x1234_5678).word | packing.literal_bit();
-    assert_eq!(literal >> packing.tag_shift(), u64::from(ValueKind::MAP.tag()));
-    assert_eq!(packing.tag(AnyValueRef { word: literal }), Ok(ValueKind::MAP));
+    let literal = ref_word::pack(ValueKind::MAP, 0x1234_5678).word | ref_word::LITERAL_BIT;
+    assert_eq!(literal >> ref_word::TAG_SHIFT, u64::from(ValueKind::MAP.tag()));
+    assert_eq!(ref_word::tag(AnyValueRef { word: literal }), Ok(ValueKind::MAP));
 }
 
 #[test]
 fn a_packed_ref_reads_back_its_kind_and_address() {
-    let packing = AnyValueRefPacking::current();
-    let value = packing.pack(ValueKind::MAP, 0x1234_5678);
-    assert_eq!(value.word >> packing.tag_shift(), u64::from(ValueKind::MAP.tag()));
-    assert_eq!(packing.address(value), 0x1234_5678);
+    let value = ref_word::pack(ValueKind::MAP, 0x1234_5678);
+    assert_eq!(value.word >> ref_word::TAG_SHIFT, u64::from(ValueKind::MAP.tag()));
+    assert_eq!(value.addr() as usize, 0x1234_5678);
 }
 
 #[test]
 fn any_value_refs_use_value_kind_tags_directly() {
-    let packing = AnyValueRefPacking::current();
-    let value = packing.pack(ValueKind::ATOM, 0x1000);
+    let value = ref_word::pack(ValueKind::ATOM, 0x1000);
 
-    assert_eq!(packing.tag(value), Ok(ValueKind::ATOM));
-    assert_eq!(value.raw_word() >> packing.tag_shift(), ValueKind::ATOM.tag() as u64);
+    assert_eq!(ref_word::tag(value), Ok(ValueKind::ATOM));
+    assert_eq!(value.raw_word() >> ref_word::TAG_SHIFT, ValueKind::ATOM.tag() as u64);
 }
 
 #[test]
@@ -1552,15 +1545,14 @@ fn empty_list_is_null_address_list_ref() {
 /// address, so a pack and an unpack of its widest addresses lose nothing.
 #[test]
 fn a_ref_word_preserves_the_widest_address_its_field_holds() {
-    let packing = AnyValueRefPacking::current();
-    let widest = (packing.address_mask() & !0xF) as usize;
-    let value = packing.pack(ValueKind::MAP, widest);
-    assert_eq!(packing.address(value), widest);
+    let widest = (ref_word::ADDRESS_MASK & !0xF) as usize;
+    let value = ref_word::pack(ValueKind::MAP, widest);
+    assert_eq!(value.addr() as usize, widest);
     assert!(
-        !packing.is_literal(value.word),
+        !ref_word::is_literal(value.word),
         "the address field stops below the literal bit"
     );
-    assert_eq!(packing.tag(value), Ok(ValueKind::MAP));
+    assert_eq!(ref_word::tag(value), Ok(ValueKind::MAP));
 }
 
 #[test]
@@ -1662,7 +1654,6 @@ fn bad_heap_projection_reports_expected_and_found_tags() {
 /// independently of one another.
 #[test]
 fn the_literal_bit_rides_the_address_word_without_disturbing_kind_or_address() {
-    let packing = AnyValueRefPacking::current();
     let addr = 0x1234_5670usize as *mut u8;
     let plain = AnyValueRef::from_heap_object(ValueKind::STRUCT, addr).expect("plain ref");
     let literal = plain.literal();
@@ -1676,9 +1667,9 @@ fn the_literal_bit_rides_the_address_word_without_disturbing_kind_or_address() {
         "the raw address is read around the bit"
     );
     assert_ne!(literal, plain, "the bit is part of the word");
-    assert_eq!(packing.raw_address(literal.raw_word()), addr as usize);
-    assert!(packing.is_literal(literal.raw_word()));
-    assert!(!packing.is_literal(plain.raw_word()));
+    assert_eq!(ref_word::raw_address(literal.raw_word()), addr as usize);
+    assert!(ref_word::is_literal(literal.raw_word()));
+    assert!(!ref_word::is_literal(plain.raw_word()));
     assert_eq!(literal.literal(), literal, "tagging twice is tagging once");
 }
 
@@ -1690,7 +1681,7 @@ fn a_literal_value_stored_in_a_payload_word_keeps_its_bit_and_reports_the_raw_ad
         .literal();
     let value = AnyValue::HeapRef(literal);
 
-    assert!(AnyValueRefPacking::current().is_literal(value.raw()));
+    assert!(ref_word::is_literal(value.raw()));
     assert_eq!(value.heap_addr(), Some(addr));
 }
 
@@ -1837,7 +1828,7 @@ fn closure_capture_counts_past_the_header_field_are_refused_in_every_build() {
 /// a scalar or a heap object.
 #[test]
 fn a_ref_word_carrying_a_destination_is_refused_wherever_a_value_is_read() {
-    let word = AnyValueRefPacking::current().pack(ValueKind::DESTINATION, 0x1000);
+    let word = ref_word::pack(ValueKind::DESTINATION, 0x1000);
     let decode = std::panic::catch_unwind(|| AnyValue::from_ref(word));
     let storage = std::panic::catch_unwind(|| word.storage_raw());
     for (what, outcome) in [("from_ref", decode.map(|_| ())), ("storage_raw", storage.map(|_| ()))] {

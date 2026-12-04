@@ -1075,8 +1075,7 @@ fn a_hole_link_keeps_its_flag_through_a_minor_and_a_major_collection() {
 
 use super::destination::{FieldDestination, Layout};
 use crate::any_value::{
-    AnyValueRefPacking, ClosureDenotationId, closure_addr_from_tagged, closure_capture_raw_kind,
-    closure_capture_set_raw_kind,
+    ClosureDenotationId, closure_addr_from_tagged, closure_capture_raw_kind, closure_capture_set_raw_kind, ref_word,
 };
 
 /// A closure holding `dest` as its one capture: the way a yielded builder
@@ -1237,7 +1236,7 @@ fn a_major_collection_forwards_an_open_destination_and_lists_its_hole_again() {
         assert!(heap.destination_is_open(held(roots[1])), "{layout:?}");
         assert_eq!(
             held(roots[1]).cell_addr() as u64,
-            roots[0].raw_word() & AnyValueRefPacking::current().address_mask(),
+            roots[0].raw_word() & ref_word::ADDRESS_MASK,
             "{layout:?}: the destination was rebased onto the moved cell"
         );
         let filled = young_list(&mut heap, 5, 1);

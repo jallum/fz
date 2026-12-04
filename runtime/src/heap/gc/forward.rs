@@ -7,7 +7,7 @@ use super::cells::CellSpace;
 use super::forwarding::{forwarded_target, write_forwarding_marker};
 use super::{CopiedCounts, CopiedObject, FromSpace};
 use crate::any_value::ListCons;
-use crate::any_value::{AnyValueRef, AnyValueRefPacking, ValueKind, heap_word_addr, object_size_of_kind};
+use crate::any_value::{AnyValueRef, ValueKind, heap_word_addr, object_size_of_kind, ref_word};
 use crate::bits::BinView;
 use std::ptr::{copy_nonoverlapping, read, write};
 
@@ -132,13 +132,12 @@ impl<'a> Tracer<'a> {
     /// in from-space.
     #[inline(always)]
     fn moving_object(&self, word: u64) -> Option<*mut u8> {
-        let packing = AnyValueRefPacking::current();
         let addr = heap_word_addr(word);
         debug_assert!(
             !self.cells.holds(addr),
             "{addr:p} lies in the cell region while it is being forwarded"
         );
-        (!addr.is_null() && self.from_space.moves(self.heap, addr, packing.is_literal(word))).then_some(addr)
+        (!addr.is_null() && self.from_space.moves(self.heap, addr, ref_word::is_literal(word))).then_some(addr)
     }
 
     /// Move the object of `kind` at `p` into to-space unless an earlier visit
@@ -265,7 +264,7 @@ impl<'a> Tracer<'a> {
 /// address is kept.
 #[inline(always)]
 pub(in crate::heap) fn naming(word: u64, copy: *mut u8) -> u64 {
-    AnyValueRefPacking::current().renamed(word, copy as usize)
+    ref_word::renamed(word, copy as usize)
 }
 
 /// Copy `size` bytes, whole 16-byte slots, from `src` to `dst`. An object of

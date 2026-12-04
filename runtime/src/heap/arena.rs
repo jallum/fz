@@ -157,7 +157,7 @@ static RANGE: OnceLock<Reservation> = OnceLock::new();
 /// the end of a ref word's address field.
 #[cfg(debug_assertions)]
 fn assert_range_ends_below_the_literal_bit(end: usize) {
-    let limit = crate::any_value::AnyValueRefPacking::current().address_mask() + 1;
+    let limit = crate::any_value::ref_word::ADDRESS_MASK + 1;
     assert!(
         (end as u64) <= limit,
         "heap range ends at {end:#x}, past {limit:#x}: compiled code tags a fresh address with OR alone, \

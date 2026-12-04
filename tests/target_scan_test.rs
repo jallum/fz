@@ -29,42 +29,44 @@ const ARCH_SPECIFIC_TESTS: [&str; 3] = [
     "src/compiler2/native_codegen/struct_field_test.rs",
 ];
 
-/// The calls that read a mask off a term word's layout.
-const MASK_READS: [&str; 3] = [".address_mask()", ".payload_mask()", ".raw_address("];
+/// The reads of a term word's layout masks: the two mask constants and the
+/// function that turns a word into a raw address. Every use is spelled through
+/// the `ref_word` module, so a hand-written mask of a term word matches too.
+const MASK_READS: [&str; 3] = [
+    "ref_word::ADDRESS_MASK",
+    "ref_word::PAYLOAD_MASK",
+    "ref_word::raw_address(",
+];
 
-/// The doors: the layout's own methods that turn a term word into an address
-/// or a payload, the runtime's one function that turns a word into a pointer,
-/// the constants derived from the layout once, the heap range's bound, and the
-/// code generator's helpers that keep a ref word's address (`address_value`,
-/// the number every use but a load or store takes) or its payload. The code
-/// generator's pointer door, `CodeTarget::access_pointer`, lives in the target
-/// trees, which this scan does not read.
-const MASK_DOORS: [(&str, &str); 8] = [
-    ("runtime/src/any_value.rs", "word & self.payload_mask()"),
+/// The doors: the runtime's one function that turns a word into a pointer, the
+/// constant derived from the layout once, the heap range's bound, and the code
+/// generator's helpers that keep a ref word's address (`address_value`, the
+/// number every use but a load or store takes) or its payload. The functions
+/// in `runtime/src/any_value/ref_word.rs` are the layout's own doors and name
+/// the masks bare. The code generator's pointer door,
+/// `CodeTarget::access_pointer`, lives in the target trees, which this scan
+/// does not read.
+const MASK_DOORS: [(&str, &str); 6] = [
     (
         "runtime/src/any_value.rs",
-        "| ((address as u64) & self.payload_mask()),",
+        "ref_word::raw_address(self.word) as *mut u8",
     ),
-    ("runtime/src/any_value.rs", "self.raw_address(value.word)"),
+    ("runtime/src/any_value.rs", "ref_word::raw_address(bits) as *mut u8"),
     (
         "runtime/src/any_value.rs",
-        "AnyValueRefPacking::current().raw_address(bits) as *mut u8",
-    ),
-    (
-        "runtime/src/any_value.rs",
-        "const LIST_LINK_ADDR_MASK: u64 = AnyValueRefPacking::current().address_mask();",
+        "const LIST_LINK_ADDR_MASK: u64 = ref_word::ADDRESS_MASK;",
     ),
     (
         "runtime/src/heap/arena.rs",
-        "let limit = crate::any_value::AnyValueRefPacking::current().address_mask() + 1;",
+        "let limit = crate::any_value::ref_word::ADDRESS_MASK + 1;",
     ),
     (
         "src/compiler2/native_codegen/clif.rs",
-        ".band_imm_u(ref_word, AnyValueRefPacking::current().address_mask() as i64)",
+        ".band_imm_u(ref_word, ref_word::ADDRESS_MASK as i64)",
     ),
     (
         "src/compiler2/native_codegen/clif.rs",
-        ".band_imm_u(ref_word, AnyValueRefPacking::current().payload_mask() as i64)",
+        ".band_imm_u(ref_word, ref_word::PAYLOAD_MASK as i64)",
     ),
 ];
 

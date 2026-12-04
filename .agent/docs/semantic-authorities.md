@@ -435,9 +435,9 @@ or store, with or without an offset added; every other use of an address
 (comparison, hash, call argument, stored word, arithmetic, frame slot) takes
 `address_value`. Test builds check this on every function the code generator
 finishes (`access_pointer_audit.rs`). The runtime turns a word into an address
-only through `heap_word_addr` and the `AnyValueRefPacking` methods
-(`tests/target_scan_test.rs` lists the doors), so the packing of a ref word
-(`AnyValueRefPacking`) is read in one place per field.
+only through `heap_word_addr` and the `ref_word` functions
+(`tests/target_scan_test.rs` lists the doors), so the layout of a ref word
+(`any_value::ref_word`) is read in one place per field.
 
 **UTF-8 validity and prefix errors** — owner `utf8_prefix`
 (`runtime/src/ir_runtime.rs`). It recognizes one codepoint as either a valid

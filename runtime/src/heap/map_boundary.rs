@@ -26,9 +26,9 @@ use super::Heap;
 use super::imp::{StoredEntries, StoredEntry};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValueRefPacking, BINARY_SHARED_MASK, BITSTRING_BIT_LEN_SHIFT, BITSTRING_HEADER_LEN_MASK, MAP_FLAT_MAX,
-    MAP_HEADER_FIELD_SHIFT, MAP_NOT_FLAT_MASK, Stored, ValueKind, heap_kind_from_tagged, heap_object_word,
-    heap_word_addr, map_count, map_header_word, map_size_for_count,
+    BINARY_SHARED_MASK, BITSTRING_BIT_LEN_SHIFT, BITSTRING_HEADER_LEN_MASK, MAP_FLAT_MAX, MAP_HEADER_FIELD_SHIFT,
+    MAP_NOT_FLAT_MASK, Stored, ValueKind, heap_kind_from_tagged, heap_object_word, heap_word_addr, map_count,
+    map_header_word, map_size_for_count, ref_word,
 };
 use std::cmp::Ordering;
 use std::ptr::{copy_nonoverlapping, read, read_volatile, write};
@@ -344,7 +344,7 @@ pub(super) fn stored_word(stored: Stored) -> u64 {
         INT | FLOAT => stored.word,
         ATOM => stored.word & ATOM_WORD_MASK,
         NULL => 0,
-        _ if stored.value_kind().is_heap() => AnyValueRefPacking::current().payload(stored.word),
+        _ if stored.value_kind().is_heap() => ref_word::payload(stored.word),
         _ => stored.word,
     }
 }

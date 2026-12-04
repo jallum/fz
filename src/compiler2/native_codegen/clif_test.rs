@@ -338,7 +338,7 @@ fn a_lambda_capture_that_travels_as_a_ref_is_its_word_under_its_kind() {
     });
     assert_eq!(ops(&clif, "select"), 0, "no slot address is chosen for a ref:\n{clif}");
     assert_eq!(ops(&clif, "uload8.i64"), 1, "the kind byte is read once:\n{clif}");
-    let shift = format!("= {}", AnyValueRefPacking::current().tag_shift());
+    let shift = format!("= {}", ref_word::TAG_SHIFT);
     assert!(
         clif.lines()
             .any(|line| line.contains(" = ishl ") && line.ends_with(&shift)),

@@ -14,7 +14,7 @@ use crate::types::Types;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{Linkage, Module};
-use fz_runtime::any_value::{AnyValueRefPacking, MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SHARED_MASK};
+use fz_runtime::any_value::{MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SHARED_MASK, ref_word};
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::SchemaRegistry;
 use fz_runtime::process::{DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
@@ -67,9 +67,8 @@ type JitModuleOf = <JitBackend as Backend>::Module;
 
 /// A struct reference at `address`, marked as a literal when `literal`.
 fn struct_ref(address: u64, literal: bool) -> u64 {
-    let packing = AnyValueRefPacking::current();
-    let tag = u64::from(ValueKind::STRUCT.tag()) << packing.tag_shift();
-    address | tag | if literal { packing.literal_bit() } else { 0 }
+    let tag = u64::from(ValueKind::STRUCT.tag()) << ref_word::TAG_SHIFT;
+    address | tag | if literal { ref_word::LITERAL_BIT } else { 0 }
 }
 
 /// One when `stored_parts` of `known` is the same word and kind as
@@ -132,7 +131,7 @@ fn sharing_a_known_struct_marks_it_unless_it_is_marked() {
 
 /// A reference of `kind` at `address`, carrying no literal bit.
 fn kind_ref(address: u64, kind: ValueKind) -> u64 {
-    address | (u64::from(kind.tag()) << AnyValueRefPacking::current().tag_shift())
+    address | (u64::from(kind.tag()) << ref_word::TAG_SHIFT)
 }
 
 /// The class of a value of type `ty`, and how many kind comparisons the code

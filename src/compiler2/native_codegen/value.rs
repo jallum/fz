@@ -7,7 +7,7 @@ use crate::types::Types;
 use cranelift_codegen::ir::{self, InstBuilder, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
-use fz_runtime::any_value::{AnyValue, AnyValueRef, AnyValueRefPacking, FALSE_ATOM_ID, TRUE_ATOM_ID, ValueKind};
+use fz_runtime::any_value::{AnyValue, AnyValueRef, FALSE_ATOM_ID, TRUE_ATOM_ID, ValueKind, ref_word};
 
 /// Output of `lower_prim`. Generic values leave primitives as high-bit
 /// `AnyValueRef` words; typed fast paths can stay raw when the typer proves
@@ -150,9 +150,7 @@ pub(crate) fn expected_runtime_value_kind<T: Types<Ty = Ty>>(
 /// over the word. A scalar kind spells no ref; only a branch on the kind may
 /// read the result.
 pub(crate) fn heap_ref_of_stored(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> ir::Value {
-    let kind_bits = b
-        .ins()
-        .ishl_imm_u(kind, i64::from(AnyValueRefPacking::current().tag_shift()));
+    let kind_bits = b.ins().ishl_imm_u(kind, i64::from(ref_word::TAG_SHIFT));
     b.ins().bor(kind_bits, word)
 }
 

@@ -4,7 +4,7 @@
 //! pointer; each processor has an implementation in its own file, together
 //! with the hand-written assembly that enters generated code and the naked
 //! entries compiled code calls on cold paths. A term word is laid out the same
-//! on every processor (see `AnyValueRefPacking`), so the interface says
+//! on every processor (see `any_value::ref_word`), so the interface says
 //! nothing of it.
 //! The host's implementation is chosen once, here, by `cfg(target_arch)`.
 //! Nothing outside this tree asks which processor it runs on.

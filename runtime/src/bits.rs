@@ -31,9 +31,9 @@
 
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValueRefPacking, BINARY_MAX_BIT_LEN, BINARY_SHARED_MASK, ValueKind, bitstring_bit_len as header_bit_len,
-    bitstring_bytes_ptr, bitstring_header_word, bitstring_is_shared, heap_kind_from_tagged, heap_object_word,
-    heap_word_addr, share_bitstring,
+    BINARY_MAX_BIT_LEN, BINARY_SHARED_MASK, ValueKind, bitstring_bit_len as header_bit_len, bitstring_bytes_ptr,
+    bitstring_header_word, bitstring_is_shared, heap_kind_from_tagged, heap_object_word, heap_word_addr, ref_word,
+    share_bitstring,
 };
 use crate::heap::{binary_buffer_allocated, binary_buffer_freed, poisoned};
 use crate::sync::{AtomicUsize, Ordering, fence};
@@ -646,7 +646,7 @@ const _: () = assert!(
 /// The bit of a proven binary's tagged word that is set when it names a view
 /// rather than an inline bitstring.
 pub fn view_word_bit() -> u64 {
-    VIEW_TAG_BIT << AnyValueRefPacking::current().tag_shift()
+    VIEW_TAG_BIT << ref_word::TAG_SHIFT
 }
 
 /// Whether a proven binary's tagged word names a view rather than an inline

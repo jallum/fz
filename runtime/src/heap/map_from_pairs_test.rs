@@ -210,7 +210,7 @@ fn every_way_of_making_a_two_tuple_makes_a_pair() {
 /// faults.
 #[test]
 fn a_list_of_literal_pairs_makes_the_map_its_entries_make() {
-    let literal = crate::any_value::AnyValueRefPacking::current().literal_bit();
+    let literal = crate::any_value::ref_word::LITERAL_BIT;
     for count in [3i64, 40] {
         let entries = int_pairs(0..count);
         let mut heap = heap();
