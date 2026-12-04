@@ -915,8 +915,18 @@ it: publishers queued to re-run or paused, publishers whose open group withholds
 the fact from the reader, and publishers reading a fact that can still move.
 `Scheduler::unquiet_reads` names the reads that make a finished answer unfinal,
 so the walk continues through a job that has finished but whose answer is not
-final. A `Current` wait has no holder. A path from `DefineModule(M)` back to
-itself is a definition cycle. The report names it once, in Elixir's words:
+final. Both answer in the storage's order, which is unspecified and differs from
+run to run, so the walk reads each answer as a set and imposes no order. A
+`Current` wait has no holder. A path from `DefineModule(M)` back to
+itself is a definition cycle. `WaitForGraph::definition_cycle` walks outward
+from `DefineModule(M)` one layer at a time, each layer being the jobs first
+reached after that many steps; the layer where the walk first meets `M` again
+is the same in any visiting order. The entry is the least job in that layer
+that waits on a fact `M` produces, and the exit is the least of `M`'s own
+waits that reach it by a shortest path, both by the semantic order `World`
+owns (`Job` and `DependencyKey`). When several modules loop, the one reported
+is the first in the frontier's order, which the sorted waits fix. The report
+names it once, in Elixir's words:
 ``function `M.f/a` is undefined (function not available)``, at the call into `M`,
 with a note naming the macro being expanded. Every other wait whose producer
 reaches `DefineModule(M)` is stalled only because of the loop, so it is not

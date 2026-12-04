@@ -3564,20 +3564,20 @@ fn a_concluded_wait_unmet_only_by_an_open_group_is_held_back_by_that_groups_publ
     );
 
     let wait = FactUse::concluded("x");
-    assert_eq!(scheduler.holding_back(&9, &wait, &TestOrder), vec![&2]);
+    assert_eq!(scheduler.holding_back(&9, &wait), vec![&2]);
     assert_eq!(
-        scheduler.holding_back(&1, &wait, &TestOrder),
+        scheduler.holding_back(&1, &wait),
         Vec::<&u32>::new(),
         "inside the group the wait asks only that x be locally settled"
     );
     assert_eq!(
-        scheduler.holding_back(&8, &wait, &TestOrder),
+        scheduler.holding_back(&8, &wait),
         Vec::<&u32>::new(),
         "an external owner answers by moving the fact"
     );
     for reader in [9, 1, 8] {
         let unheld = !scheduler.unheld_waits(&reader, &mut PartnerJoins::default()).is_empty();
-        let held_back = !scheduler.holding_back(&reader, &wait, &TestOrder).is_empty();
+        let held_back = !scheduler.holding_back(&reader, &wait).is_empty();
         assert_eq!(
             held_back, unheld,
             "reader {reader}: held back exactly when it does not hold"
@@ -3604,7 +3604,7 @@ fn asking_what_holds_a_wait_back_leaves_the_open_group_and_the_standing_waits_as
     let before = [members(&scheduler, 1), members(&scheduler, 9)];
 
     for reader in [9, 1, 2] {
-        scheduler.holding_back(&reader, &wait, &TestOrder);
+        scheduler.holding_back(&reader, &wait);
     }
 
     assert_eq!(
@@ -3616,6 +3616,49 @@ fn asking_what_holds_a_wait_back_leaves_the_open_group_and_the_standing_waits_as
         scheduler.unheld_waits(&9, &mut PartnerJoins::default()),
         vec![&wait],
         "9 still stands on its wait"
+    );
+}
+
+/// The work graph answers in storage order, which no caller may rely on: what
+/// it promises is the set. Two publishers of one fact that both read a fact
+/// that can still move are both held back, and the read that makes each
+/// unfinal is named.
+#[test]
+fn every_publisher_reading_a_fact_that_can_still_move_is_held_back_and_names_that_read() {
+    let mut scheduler = TestScheduler::new();
+    complete(
+        &mut scheduler,
+        4,
+        HashSet::default(),
+        [current("gone")].into_iter().collect(),
+        vec!["moving"],
+        vec!["moving"],
+    );
+    for publisher in [1, 5] {
+        complete(
+            &mut scheduler,
+            publisher,
+            [current("moving")].into_iter().collect(),
+            HashSet::default(),
+            vec!["x"],
+            vec!["x"],
+        );
+    }
+
+    let holders: HashSet<&u32> = scheduler.holding_back(&3, &settled("x")).into_iter().collect();
+    assert_eq!(holders, HashSet::from_iter([&1, &5]));
+    for publisher in [1, 5] {
+        let reads: Vec<&FactUse<&str>> = scheduler
+            .unquiet_reads(&publisher, &crate::scheduler::NoExternalDependencyStates)
+            .collect();
+        assert_eq!(reads, vec![&current("moving")], "publisher {publisher}");
+    }
+    assert_eq!(
+        scheduler
+            .unquiet_reads(&4, &crate::scheduler::NoExternalDependencyStates)
+            .count(),
+        0,
+        "4 read nothing that can move"
     );
 }
 
@@ -3652,16 +3695,13 @@ fn a_settled_wait_is_held_back_by_publishers_queued_or_reading_a_fact_that_can_s
     );
 
     assert_eq!(
-        scheduler.holding_back(&3, &settled("x"), &TestOrder),
+        scheduler.holding_back(&3, &settled("x")),
         vec![&1],
         "1 published x on a read of a fact that can still move"
     );
+    assert_eq!(scheduler.holding_back(&3, &settled("y")), Vec::<&u32>::new());
     assert_eq!(
-        scheduler.holding_back(&3, &settled("y"), &TestOrder),
-        Vec::<&u32>::new()
-    );
-    assert_eq!(
-        scheduler.holding_back(&3, &current("x"), &TestOrder),
+        scheduler.holding_back(&3, &current("x")),
         Vec::<&u32>::new(),
         "a Current use is met by presence alone"
     );
