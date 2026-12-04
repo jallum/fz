@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T04:51:28Z",
   "created": "2026-12-04T00:06:25Z",
   "description": "\nFound by Elixir Parity while building fz-5bq.23 (#1356). Any typed @callback fails with lower/unbound today; Elixir reads its argument and return types as type positions. Probes: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq23/probes/. Owner: Elixir Parity (parity bug; proven fault = compile error, else Elixir behaviour).\n\n\n2026-12-03: cause (Parity): is_type_attribute_name lacks callback/macrocallback so the value is evaluated as code; ~100-line prototype reads it with the spec reader (unpushed, ../fz-parity-b exp/5bq25).",
   "id": "fz-5bq.25",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A typed @callback is read as a type position",
   "type": "bug",
-  "updated_at": "2026-12-04T01:20:53Z"
+  "updated_at": "2026-12-04T04:51:28Z"
 }
