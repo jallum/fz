@@ -1792,6 +1792,32 @@ fn a_link_answers_a_proper_tail_a_terminator_or_a_hole() {
     }
 }
 
+/// Intent: a walk that only counts crosses a list one link at a time. A run
+/// is the cells it can cross without leaving the list, and what the last of
+/// them links to tells the walk how the list ends.
+#[test]
+fn a_run_counts_its_cells_and_names_what_ends_it() {
+    let mut heap = test_heap();
+    let cell = |bits: u64| unsafe { &*(list_addr_from_tagged(bits).unwrap() as *const ListCons) };
+
+    let last = list_cell(&mut heap, 3, EMPTY_LIST);
+    let first = {
+        let middle = list_cell(&mut heap, 2, last);
+        list_cell(&mut heap, 1, middle)
+    };
+    assert_eq!(unsafe { cell(first).proper_run() }, (3, ListTail::Proper(0)));
+    assert_eq!(unsafe { cell(last).proper_run() }, (1, ListTail::Proper(0)));
+
+    let improper = {
+        let ends_in_nine = heap.alloc_list_cons_any(AnyValue::int(2), AnyValue::int(9));
+        list_cell(&mut heap, 1, ends_in_nine.raw_word())
+    };
+    let (cells, end) = unsafe { cell(improper).proper_run() };
+    assert_eq!(cells, 2, "the terminator cell is not a cell of the list");
+    assert!(matches!(end, ListTail::Terminator(_)));
+    assert_eq!(unsafe { end.value() }, AnyValue::int(9));
+}
+
 /// Intent: a hole names no value, so asking for it fails loudly.
 #[test]
 #[should_panic(expected = "hole")]
