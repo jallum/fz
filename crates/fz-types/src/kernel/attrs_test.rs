@@ -214,3 +214,24 @@ fn removing_empty_from_a_positional_list_recovers_the_original_cells() {
     assert!(t.is_equivalent(&remaining, &frame));
     assert!(t.is_disjoint(&remaining, &other));
 }
+
+#[test]
+fn a_choice_of_heads_over_the_same_tail_has_one_spine() {
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let frame = t.atom_lit("frame");
+    let nil = t.empty_list();
+    let stack = t.cons_cell(frame, nil);
+    let heads = t.union(a, b);
+    for suffix in [nil, stack] {
+        let left = t.cons_cell(a, suffix);
+        let right = t.cons_cell(b, suffix);
+        let either = t.union(left, right);
+        let built = t.cons_cell(heads, suffix);
+        assert!(t.is_subtype(&built, &either));
+        assert!(t.is_subtype(&either, &built));
+        assert!(t.has_single_spine(either));
+        assert_eq!(either, built);
+    }
+}
