@@ -7,9 +7,15 @@
   "id": "fz-sc8.391",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "From: Callables. Investigated at ce0050791 (#1360). Mechanism CONFIRMED by a forced failure (temporary, reverted): with produce_native_program made to fail on fixtures/00142_spec_float_disjoint.fz, interp prints spec/violation; run and build print only artifact/incomplete-semantic-plan. Flow: produce_native_program Err -\u003e PullOutcome::Failed -\u003e Step::Failed -\u003e Stop::Product at product_drive/agenda.rs:264-270; report_standing_refusals (world.rs:5020) has one caller, agenda.rs:330, reached only at quiescence. Same hole for a job returning FatalError (agenda.rs:167-185). NO natural reproduction exists at this commit: interp/run/build diagnostic-code sets compared on all 1,780 fixtures (0 differ) and 12 hand-made programs (spec violation plus the doomed result used in closure, try, spawn, receive, tail call, containers...). w3 no longer reproduces since fz-sc8.390. So today the defect only shows together with some other compiler bug, where it turns a real diagnostic into an internal error. Proposed shape (to fz-engine): one helper through which a product/job failure and quiescence both leave the agenda, reporting standing refusals first; report only when the work graph has no pending jobs (0 pending in every forced run, since the native pull needs the settled backend product), so a transient refusal is never printed. Open: a durable test needs a native failure, and none occurs naturally; a fault-injection hook in production code is against the test rules.",
+      "timestamp": "2026-12-04T00:56:50Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A native lowering failure exits before the held diagnostic is printed",
   "type": "bug",
-  "updated_at": "2026-12-03T23:52:12Z"
+  "updated_at": "2026-12-04T00:56:50Z"
 }
