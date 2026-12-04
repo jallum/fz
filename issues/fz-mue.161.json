@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T18:08:30Z",
+  "description": "A pre-existing workspace failure on ab558947e. tests/bad_call_code_test.rs::a_call_of_a_value_the_compiler_knows_nothing_of_tests_its_kind_and_its_arity expects uload32 notrap aligned, but the exact unknown__e3 CLIF includes uload32.i64 notrap aligned and stdout remains 1. The entire CLIF dump is byte-identical on source-verified develop and both list-emptiness kernel candidate branches. Fix the stale opcode spelling assertion without changing compiler output or weakening the function kind, arity, alignment, or runtime-call checks. Duplicate search and coordination in Fz Coordinator message 1796407618. Related to fz-mue.132.",
+  "id": "fz-mue.161",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 1,
+  "status": "open",
+  "title": "The unknown-call CLIF test recognizes the typed aligned arity load",
+  "type": "bug",
+  "updated_at": "2026-12-04T18:08:30Z"
+}
