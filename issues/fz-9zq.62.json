@@ -30,11 +30,15 @@
     {
       "text": "New differential on 808972d5d in ../fz-probes/01860-two-byte/equation/report.md. Kernel alone folds the exact repeated object/saved frame family to the hand-written fixed point at round 2; summary push/pop admits the saved atom at dispatch after re-entry. In an acyclic call the body-normalization step independently discards the known key head. Six intervention arms; no full Elixir oracle pass. Same-sibling widening passes the seed/step control and two-byte repro but full 01860 still reaches 16. Separately, keeping body heads and extending the debug drive to 90s exposes dirty-publisher silent-drain panic twice. Reported to coordinator.",
       "timestamp": "2026-12-04T00:40:12Z"
+    },
+    {
+      "text": "Constructor/seed substitution on 808972d5d: 8/12 actual activation-publisher tests admitted a bare seed on second wrap, including binary inside tuple and atom/binary/int inside map or resource. For singleton lists and tuple/atom the kernel first folded at depth 3; all 12 aggregate folds contain the seed. See ../fz-probes/zq62-pr/{constructor-matrix.log,constructors-depth.txt,row-paper.html}. This is row attribution, not an integer or map operation bug.",
+      "timestamp": "2026-12-04T01:39:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T00:40:12Z"
+  "updated_at": "2026-12-04T01:39:40Z"
 }
