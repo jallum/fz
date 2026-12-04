@@ -2727,11 +2727,6 @@ impl Types {
     /// The type the maps of `a` hold in `slot`, as the signature wrote it: an
     /// optional field's own type, without the `nil` a read of it may answer.
     pub fn map_slot_ty(&mut self, a: &Ty, slot: &MapTypeKey) -> Option<Ty> {
-        if let MapTypeKey::Domain(domain) = slot
-            && let Some(written) = sole_kind_slot(self.descr(a), *domain, self.core.any)
-        {
-            return Some(written);
-        }
         let held = {
             let cx = self.ctx();
             map_line::slot_type(cx, a, slot)?
@@ -5310,21 +5305,6 @@ fn returned_element(returned: &DispatchDemand) -> Option<&DispatchDemand> {
 fn returned_values(returned: &DispatchDemand) -> Option<&DispatchDemand> {
     match returned {
         DispatchDemand::MapValues(values) => Some(values),
-        _ => None,
-    }
-}
-
-/// What the one map clause of `d` wrote for a kind of key, already an id: its
-/// positive's own type, or `unconstrained` when it has no positive. Negatives
-/// never narrow a kind of key. `None` when `d` has no single map clause or the
-/// clause has several positives.
-fn sole_kind_slot(d: &Descr, domain: MapDomain, unconstrained: Ty) -> Option<Ty> {
-    let [clause] = d.maps.as_slice() else {
-        return None;
-    };
-    match clause.pos.as_slice() {
-        [] => Some(unconstrained),
-        [sig] => Some(sig.domains[domain]),
         _ => None,
     }
 }

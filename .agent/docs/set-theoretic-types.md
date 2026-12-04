@@ -198,10 +198,7 @@ clauses are all inhabited, so a key no cut limits is the line's own entry
 (were a clause empty the answer would be wider, never unsound) and the others
 join one key's entry over every piece; which negatives cut the line is asked
 only when one of them limits a key that is read. A kind of key holds the line's
-type for it, whatever is subtracted; when the map axis is one clause with at
-most one positive, that type is an id the signature already holds (`any` with
-no positive), and `map_slot_ty` returns it without building a descriptor or
-probing the interner (`sole_kind_slot`). Deciding whether a negative cuts the
+type for it, whatever is subtracted. Deciding whether a negative cuts the
 line asks nothing of the line for a kind the negative allows every value of.
 After `%{k: :a | :b, j: :a | :b} \ %{k: :a, j: :a} \ %{k: :a, j:
 :b}`, `k` reads `:b`. The counters `map_emptiness_steps` and
