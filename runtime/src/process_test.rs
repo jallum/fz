@@ -668,7 +668,7 @@ fn a_collection_forwards_the_slots_of_live_region_frames_and_moves_no_frame() {
 
 /// Intent: a major collection that finds a frame in a chunk lying in the heap
 /// range neither moves nor scans it as an object: the frame keeps its address
-/// and its header, and its slots are forwarded in place.
+/// and its header (the walk marks the low nibble), and its slots are forwarded in place.
 #[test]
 fn a_major_collection_forwards_the_slots_of_a_region_frame_whose_chunk_is_in_the_heap_range() {
     use crate::heap::{Generation, arena::range};
@@ -703,9 +703,9 @@ fn a_major_collection_forwards_the_slots_of_a_region_frame_whose_chunk_is_in_the
         3999
     );
     assert_eq!(
-        unsafe { (frame as *const u64).read() },
-        header,
-        "the frame is not an object: nothing overwrote its header"
+        unsafe { (frame as *const u64).read() } >> 4,
+        header >> 4,
+        "the frame is not an object: nothing overwrote its header but the walked mark in its low nibble"
     );
     assert!(process.region.contains(frame as u64));
 }
@@ -788,4 +788,272 @@ fn the_collection_budget_after_a_collection_includes_the_live_region_bytes() {
         "the budget {} is at least the region's {region_bytes} bytes",
         second.young_budget
     );
+}
+
+/// A young list of `cells` cells headed `head`: enough of them held by frames
+/// and the heap is more than twice what the first collection leaves, so the
+/// next collection is a major one.
+fn long_list(heap: &mut Heap, head: i64, cells: usize) -> AnyValueRef {
+    let mut tail = EMPTY_LIST;
+    for _ in 1..cells {
+        tail = heap.alloc_list_cons_slot(AnyValue::int(0), tail);
+    }
+    let bits = heap.alloc_list_cons_slot(AnyValue::int(head), tail);
+    AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(bits).expect("list addr")).expect("list ref")
+}
+
+/// A frame pushed on the process's region that captures a young list headed `head`.
+fn push_frame_holding(process: &mut Process, head: i64) -> AnyValueRef {
+    let list = long_list(&mut process.heap, head, 8);
+    frame_of(&mut process.region, &[list], &[], &[])
+}
+
+/// The head of the list `frame` captures.
+fn held_head(frame: AnyValueRef) -> i64 {
+    list_head(frame_capture(frame))
+}
+
+/// Where the list `frame` captures lies now.
+fn held_address(frame: AnyValueRef) -> usize {
+    frame_capture(frame).list_addr().expect("a captured list") as usize
+}
+
+/// Collect and answer the statistics of a minor collection.
+fn collect_minor(process: &mut Process) -> GcStats {
+    let stats = process.collect_stats(&mut []);
+    assert_eq!(stats.generation, crate::heap::Generation::Minor);
+    stats
+}
+
+/// Collect and answer the statistics of a major collection. A heap's first
+/// collection is minor, and the next is major while the lists and frames it
+/// holds are more than twice what its last major collection left.
+fn collect_major(process: &mut Process) -> GcStats {
+    let stats = process.collect_stats(&mut []);
+    assert_eq!(stats.generation, crate::heap::Generation::Major);
+    stats
+}
+
+/// How many frames of two slot words fit a chunk: the bound on the frames a
+/// minor collection reads and passes over.
+const FRAMES_PER_CHUNK: u64 = ((crate::region::REGION_CHUNK_BYTES - 48) / 32) as u64;
+
+/// Intent: a minor collection beneath a deep stack walks the frames pushed
+/// since the last collection, not the whole stack: its cost follows the
+/// frames that can hold something young, and it reads at most one chunk of the
+/// frames it passes over.
+#[test]
+fn a_minor_collection_walks_the_frames_pushed_since_the_last_collection_not_the_stack() {
+    let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
+    let mut frames: Vec<_> = (0..2000).map(|i| push_frame_holding(&mut process, i)).collect();
+
+    let first = collect_minor(&mut process);
+    assert_eq!(first.root_frames, 2000, "nothing was walked yet");
+    assert_eq!(first.root_frames_passed_over, 0);
+    let major = collect_major(&mut process);
+    assert_eq!(major.root_frames, 2000, "a major collection walks them all again");
+
+    frames.extend((2000..2007).map(|i| push_frame_holding(&mut process, i)));
+    let minor = collect_minor(&mut process);
+    assert_eq!(minor.root_frames, 7, "the seven frames pushed since");
+    assert!(
+        minor.root_frames_passed_over <= FRAMES_PER_CHUNK,
+        "the walk reads at most the frames of one chunk it passes over, read {}",
+        minor.root_frames_passed_over
+    );
+    for (i, frame) in frames.iter().enumerate() {
+        assert_eq!(held_head(*frame), i as i64, "frame {i} still holds its list");
+    }
+}
+
+/// Intent: frames popped from beneath a walked region and pushed again in the
+/// same chunk are walked afresh: what they hold is young, and survives the next
+/// minor collection with its value.
+#[test]
+fn frames_pushed_where_walked_frames_were_popped_are_walked_and_their_young_referents_survive() {
+    let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
+    let mut frames: Vec<_> = (0..40).map(|i| push_frame_holding(&mut process, i)).collect();
+    collect_minor(&mut process);
+    collect_major(&mut process);
+    let kept = 30;
+    process.region.release(frames[kept].closure_addr().unwrap());
+    frames.truncate(kept);
+    frames.extend((100..110).map(|i| push_frame_holding(&mut process, i)));
+    let young: Vec<_> = frames[kept..].iter().map(|frame| held_address(*frame)).collect();
+
+    let stats = collect_minor(&mut process);
+
+    assert_eq!(stats.root_frames, 10, "the ten new frames and no other");
+    for (frame, before) in frames[kept..].iter().zip(young) {
+        assert_ne!(held_address(*frame), before, "a young list is moved by the collection");
+    }
+    let heads: Vec<_> = frames.iter().map(|frame| held_head(*frame)).collect();
+    let expected: Vec<_> = (0..30).chain(100..110).collect();
+    assert_eq!(heads, expected);
+}
+
+/// Intent: a receive's outcome frame is built in the place of the parked frame
+/// the last collection walked, and it holds the message just taken, which is
+/// young: the next minor collection walks the outcome frame and keeps the
+/// message.
+#[test]
+fn a_receive_outcome_built_in_a_walked_frames_place_is_walked_and_keeps_its_young_message() {
+    let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
+    let below: Vec<_> = (0..20).map(|i| push_frame_holding(&mut process, i)).collect();
+    let captured = int_list(&mut process.heap, 500);
+    let clause = ReceiveClause {
+        code: 0x10,
+        projector: None,
+        root_count: 1,
+        argument_count: 1,
+    };
+    let frame = frame_of(&mut process.region, &[captured], &[], &[]);
+    let site = leaked_site(pinned_head_matcher, None, 0, pinned_offset(1, 0), &[clause]);
+    process.delivery.borrow_mut().install_park(ParkRecord {
+        site,
+        frame,
+        after_deadline_ms: None,
+        after_timer_id: None,
+    });
+    let parked = collect_minor(&mut process);
+    assert_eq!(parked.root_frames, 21, "the parked frame is walked with the rest");
+    collect_major(&mut process);
+
+    let park = process.delivery.borrow_mut().take_park().expect("parked");
+    let message = int_list(&mut process.heap, 777);
+    let outcome = park.outcome_closure(&mut process, 0, &[Stored::of_ref(message)]);
+    assert_eq!(
+        outcome.closure_addr(),
+        frame.closure_addr(),
+        "the outcome takes the parked frame's place"
+    );
+    let message_before = message.list_addr().unwrap();
+
+    let after = collect_minor(&mut process);
+
+    assert_eq!(after.root_frames, 1, "the outcome frame alone is new");
+    assert_eq!(held_head(outcome), 500, "the captured list");
+    let message_word = unsafe { continuation_word_slot(outcome.closure_addr().unwrap(), 2).read() };
+    let message_after = Stored {
+        word: message_word,
+        kind: ValueKind::LIST.tag() as u64,
+    }
+    .heap_ref();
+    assert_ne!(
+        message_after.list_addr().unwrap(),
+        message_before,
+        "the message was moved"
+    );
+    assert_eq!(list_head(message_after), 777);
+    for (i, frame) in below.iter().enumerate() {
+        assert_eq!(held_head(*frame), i as i64);
+    }
+}
+
+/// Intent: a raise drops the frames above its handler's outer continuation and
+/// pushes the handler's frame there; the frames beneath stay walked, the
+/// handler's frame is new, and the exception value it holds survives.
+#[test]
+fn a_raise_resets_the_region_and_the_handler_frame_it_pushes_is_walked() {
+    let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
+    let frames: Vec<_> = (0..10).map(|i| push_frame_holding(&mut process, i)).collect();
+    collect_minor(&mut process);
+    collect_major(&mut process);
+    let outer = frames[4];
+    // SAFETY: `outer` is a live frame of the region.
+    unsafe { process.region.retain_through(outer.closure_addr().unwrap()) };
+    let image = closure_capturing(&mut process, outer);
+    let raised = int_list(&mut process.heap, 4242);
+    // SAFETY: `image` is outside the region, and its first ref is the outer continuation.
+    let handler = unsafe {
+        crate::park::materialize_outcome_frame(
+            &mut process.region,
+            image.closure_addr().unwrap(),
+            0,
+            &[Stored::of_ref(raised)],
+        )
+    };
+    let raised_before = raised.list_addr().unwrap();
+
+    let stats = collect_minor(&mut process);
+
+    assert_eq!(stats.root_frames, 1, "the handler's frame alone is new");
+    let word = unsafe { continuation_word_slot(handler, 1).read() };
+    let raised_after = Stored {
+        word,
+        kind: ValueKind::LIST.tag() as u64,
+    }
+    .heap_ref();
+    assert_ne!(raised_after.list_addr().unwrap(), raised_before);
+    assert_eq!(list_head(raised_after), 4242);
+    for (i, frame) in frames[..5].iter().enumerate() {
+        assert_eq!(held_head(*frame), i as i64);
+    }
+}
+
+/// Intent: a major collection moves every object, so it forwards every frame's
+/// slots whether or not minor collections have walked the frame: the lists of
+/// frames walked earlier move, and read as they did.
+#[test]
+fn a_major_collection_after_minor_ones_forwards_every_frames_slots() {
+    let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
+    let mut frames: Vec<_> = (0..300).map(|i| push_frame_holding(&mut process, i)).collect();
+    collect_minor(&mut process);
+    collect_major(&mut process);
+    let mut pushed = 300;
+    let major = loop {
+        frames.extend((pushed..pushed + 20).map(|i| push_frame_holding(&mut process, i)));
+        pushed += 20;
+        let before: Vec<_> = frames.iter().map(|frame| held_address(*frame)).collect();
+        let stats = process.collect_stats(&mut []);
+        if stats.generation == crate::heap::Generation::Major {
+            for (i, frame) in frames.iter().enumerate() {
+                assert_ne!(
+                    held_address(*frame),
+                    before[i],
+                    "the list of frame {i} was moved by the major"
+                );
+            }
+            break stats;
+        }
+        assert!(pushed < 100_000, "the frames outgrow the last major collection");
+    };
+
+    assert_eq!(major.root_frames, pushed as u64, "a major collection walks every frame");
+    assert_eq!(major.root_frames_passed_over, 0);
+    for (i, frame) in frames.iter().enumerate() {
+        assert_eq!(held_head(*frame), i as i64);
+    }
+}
+
+/// Intent: an oversize frame has a chunk of its own and holds sixty-two lists;
+/// it is walked once, the frames around it are walked when they are new, and
+/// every list reads as it did.
+#[test]
+fn an_oversize_frame_and_the_frames_around_it_keep_what_they_hold_across_minor_collections() {
+    let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
+    let below = push_frame_holding(&mut process, 1);
+    let lists: Vec<_> = (0..62).map(|i| int_list(&mut process.heap, 1000 + i)).collect();
+    let big = frame_of(&mut process.region, &lists, &[], &[]);
+    let above = push_frame_holding(&mut process, 2);
+    assert!(
+        process.region.chunk_count() >= 3,
+        "the oversize frame has a chunk of its own"
+    );
+    let first = collect_minor(&mut process);
+    assert_eq!(first.root_frames, 3);
+    collect_major(&mut process);
+
+    let newer = push_frame_holding(&mut process, 3);
+    let second = collect_minor(&mut process);
+
+    assert_eq!(second.root_frames, 1);
+    let held = |frame: AnyValueRef, slot: usize| {
+        let word = unsafe { continuation_word_slot(frame.closure_addr().unwrap(), slot).read() };
+        list_head(AnyValueRef::from_raw_word(word).unwrap())
+    };
+    assert_eq!((held_head(below), held_head(above), held_head(newer)), (1, 2, 3));
+    for i in 0..62 {
+        assert_eq!(held(big, 1 + i), 1000 + i as i64, "slot {i} of the oversize frame");
+    }
 }

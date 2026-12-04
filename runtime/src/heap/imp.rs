@@ -1643,6 +1643,8 @@ impl Heap {
         stats.copied_objects = copied.copied();
         stats.scanned_objects = copied.scanned;
         stats.copied_cells = copied.cells;
+        stats.root_frames = copied.frames.walked;
+        stats.root_frames_passed_over = copied.frames.passed_over;
         stats.open_holes = self.open_holes.len() as u64;
         stats.copied_bytes = self.young_bytes() as u64;
 
