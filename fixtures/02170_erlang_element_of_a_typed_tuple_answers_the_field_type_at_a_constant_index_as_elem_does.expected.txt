@@ -13,10 +13,6 @@ errors were found at the given arguments:
 
 errors were found at the given arguments:
 
-  * 1st argument: not an integer
-
-errors were found at the given arguments:
-
   * 2nd argument: not a tuple
 
 ok: 2

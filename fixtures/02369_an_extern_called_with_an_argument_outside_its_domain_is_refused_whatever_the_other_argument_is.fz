@@ -1,0 +1,14 @@
+#---
+# purpose: ":erlang.element(:a, t) is refused when t is only known to arrive from the mailbox: :a is never a valid index, so no tuple t makes the call fit the extern's declared domain"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main() do
+    send(self(), {1, 2})
+    t = receive do v -> v end
+    IO.inspect(:erlang.element(:a, t))
+  end
+end
+
+Main.main()

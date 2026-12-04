@@ -274,12 +274,19 @@ Compiler2 owns the active contract path:
   keys on the violation span's code and retires when activation evidence
   becomes correlation-sound.
 
-  A rejected row is diagnosed only when every column's value is known
-  (`column_is_judgeable`): the column is not `any` and carries no type
-  variable evidence still has to solve. A callable column, a closure or a
-  capture, is a known value whose own arrow variables are what the contract
-  instantiates, so a closure beside a wrong argument does not hide the
-  violation.
+  A row is diagnosed on the columns the caller knows. A column is unknown
+  (`column_is_judgeable` is false) when it is `any` or carries a type variable
+  evidence still has to solve; a callable column, a closure or a capture, is a
+  known value whose own arrow variables are what the contract instantiates. An
+  unknown column is evidence neither for nor against, so a row the contract
+  refuses is judged again with every unknown column widened to `any`
+  (`widen_unknown_columns`) and diagnosed only if it is still refused:
+  `x + :bad` is refused for any `x`, `x + 2`, `fold(xs, [], f)` with `f`
+  unknown and a row of unknown columns alone are not. This holds for an extern
+  too, so `:erlang.element(:a, t)` with `t` unknown is refused. A
+  protocol-typed form is not enforced, with unknown columns or without. A
+  diagnosed row is one arrival's verdict; the call is a compile error only when
+  every arrival is rejected ([`semantic-fixpoint`](semantic-fixpoint.md)).
 
   Two users of one library reducer no longer share an activation over the
   ELEMENT their lists carry: the element is part of the key wherever demand

@@ -1,0 +1,19 @@
+#---
+# purpose: "f.(:bad) where f is a closure from the mailbox on one path and a named @spec (integer) function on the other compiles: the named function alone would reject :bad, the closure that arrives accepts it"
+# oracle: self
+# oracle.stamp: 6b04a386c966693f
+#---
+defmodule M do
+  @spec g(integer) :: integer
+  def g(n), do: n + 1
+end
+
+defmodule Main do
+  def main() do
+    send(self(), fn _ -> 7 end)
+    f = if System.argv() == [], do: (receive do h -> h end), else: &M.g/1
+    IO.inspect(f.(:bad))
+  end
+end
+
+Main.main()

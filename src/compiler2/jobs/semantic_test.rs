@@ -1003,12 +1003,11 @@ fn two_entries_into_one_cycle_keep_their_activations_apart() {
     );
 }
 
-/// A closure argument does not hide a wrong argument beside it. The closure's
-/// own arrow variables are what the contract instantiates, so the row is
-/// still judged; an `any` or a bare unsolved variable is a value nobody
-/// knows, and the row is not.
+/// A closure argument is a known column: its own arrow variables are what the
+/// contract instantiates, so it stays beside a wrong argument. An `any` or a
+/// bare unsolved variable is a value nobody knows, and is widened to `any`.
 #[test]
-fn a_closure_column_does_not_stop_a_spec_violation_from_being_diagnosed() {
+fn a_closure_column_is_known_and_an_any_or_unsolved_column_is_widened_to_any() {
     let mut world = World::new();
     let types = world.types_mut();
     let atom = types.atom();
@@ -1017,16 +1016,19 @@ fn a_closure_column_does_not_stop_a_spec_violation_from_being_diagnosed() {
     let closure = types.arrow(&[alpha], alpha);
     let any = types.any();
 
-    assert!(
-        spec_violation_is_actionable(&mut world, &[atom, closure]),
+    assert_eq!(
+        widen_unknown_columns(types, &[atom, closure]),
+        None,
         "an atom beside a closure is a known row the spec can refuse",
     );
-    assert!(
-        !spec_violation_is_actionable(&mut world, &[any, closure]),
+    assert_eq!(
+        widen_unknown_columns(types, &[any, closure]),
+        Some(vec![any, closure]),
         "an `any` column is unknown, closure or not",
     );
-    assert!(
-        !spec_violation_is_actionable(&mut world, &[alpha, int]),
+    assert_eq!(
+        widen_unknown_columns(types, &[alpha, int]),
+        Some(vec![any, int]),
         "a bare unsolved variable is an unknown column",
     );
 }
@@ -1047,10 +1049,7 @@ fn claims_over_paths(verdicts: &[bool]) -> usize {
     let mut verdicts = verdicts.iter().copied();
     analyze_paths(&mut world, &mut walk, paths, |_, walk, _| {
         if verdicts.next() == Some(true) {
-            walk.claims.push(Refusal {
-                target: None,
-                diagnostic: violation(),
-            });
+            walk.claims.reject();
         }
         Ok(PathResult::NO_PATH)
     })
@@ -1095,6 +1094,81 @@ fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_
         }
     });
     assert!(matches!(verdict, Err(WalkStop::Failed(_))));
+}
+
+fn reaching(target: &ActivationKey, verdict: Verdict) -> Alternative {
+    Alternative {
+        function: target.function,
+        activation: Some(target.clone()),
+        verdict,
+    }
+}
+
+fn rejected_at(claim: usize) -> Verdict {
+    Verdict::Rejected(vec![Rejection {
+        claim,
+        diagnostic: violation(),
+    }])
+}
+
+#[test]
+fn scopes_that_reach_one_target_fold_into_one_alternative_that_any_scope_admits() {
+    let fixture = SupersessionFixture::new();
+    let mut reached = vec![reaching(&fixture.old, rejected_at(0))];
+
+    merge_reached(
+        &mut reached,
+        vec![
+            reaching(&fixture.old, Verdict::Admitted),
+            reaching(&fixture.new, rejected_at(1)),
+        ],
+    );
+
+    assert_eq!(reached.len(), 2, "a target reached again is one alternative, not two");
+    assert!(
+        matches!(reached[0].verdict, Verdict::Admitted),
+        "the scope that admits the first target admits it"
+    );
+    assert!(
+        matches!(reached[1].verdict, Verdict::Rejected(_)),
+        "a target only rejecting scopes reached stays rejected"
+    );
+}
+
+#[test]
+fn a_call_that_may_answer_without_naming_a_target_holds_its_verdicts_though_nothing_rejects_it() {
+    let mut fixture = SupersessionFixture::new();
+    let mut emission = fixture.emission(0, fixture.naming(&fixture.old));
+    emission.reached = vec![reaching(&fixture.old, Verdict::Admitted)];
+    assert!(
+        emission.verdicts(&[]).is_none(),
+        "a call every target of which is named and admitted has nothing to prove"
+    );
+
+    let any = fixture.world.types_mut().any();
+    emission.unnamed_return = Some(any);
+    let verdicts = emission
+        .verdicts(&[])
+        .expect("the unnamed answer is an alternative the proof must count");
+    assert!(verdicts.answers_unnamed);
+}
+
+#[test]
+fn a_call_holds_a_rejection_only_while_some_surviving_path_claims_it() {
+    let fixture = SupersessionFixture::new();
+    let mut emission = fixture.emission(0, fixture.naming(&fixture.old));
+    emission.reached = vec![reaching(&fixture.old, rejected_at(4))];
+
+    assert!(
+        emission
+            .verdicts(&[4])
+            .is_some_and(|verdicts| verdicts.rejection(fixture.old.function, Some(&fixture.old)).is_some()),
+        "a claim a path stands behind keeps the rejection"
+    );
+    assert!(
+        emission.verdicts(&[1, 2]).is_none(),
+        "a rejection no surviving path claimed is no rejection"
+    );
 }
 
 /// One activation `caller` with a callee function and two activations of it,
@@ -1180,6 +1254,7 @@ impl SupersessionFixture {
             resolution,
             activations: Vec::new(),
             unnamed_return: None,
+            reached: Vec::new(),
         }
     }
 

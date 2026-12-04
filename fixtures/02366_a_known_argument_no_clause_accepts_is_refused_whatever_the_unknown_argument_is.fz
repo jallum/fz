@@ -1,0 +1,14 @@
+#---
+# purpose: "x + :bad is refused when x is only known to arrive from the mailbox: an argument of unknown type is no evidence, and :bad alone fits no +/2 clause"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main() do
+    send(self(), 1)
+    x = receive do v -> v end
+    IO.puts(x + :bad)
+  end
+end
+
+Main.main()

@@ -1,7 +1,7 @@
 #---
 # purpose: ":erlang.element/2 at a constant index answers the field's own type as elem/2 does, so a record read through it (Record.defrecordp expands to it) is not the union of every field: the default that is a closure never reaches a call in the arm that tests it for :undefined, :erlang.element(1, t) + 1 on {integer, binary} is keyed (int, int), and an index that is not a constant answers the union and fails as Elixir fails"
 # oracle: self
-# oracle.stamp: 6a346f0c5bb5945a
+# oracle.stamp: 502629d95e5c4937
 # root: main/0
 # snapshot.call_edges: call_edges
 #---
@@ -62,7 +62,6 @@ defmodule Main do
     t = opaque({1, 2})
     attempt(fn -> :erlang.element(0, t) end)
     attempt(fn -> :erlang.element(3, t) end)
-    attempt(fn -> :erlang.element(:a, t) end)
     attempt(fn -> :erlang.element(1, opaque(:x)) end)
     attempt(fn -> :erlang.element(opaque(2), t) end)
   end

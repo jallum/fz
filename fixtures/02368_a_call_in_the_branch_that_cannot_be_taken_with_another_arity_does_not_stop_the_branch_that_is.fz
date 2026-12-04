@@ -1,0 +1,19 @@
+#---
+# purpose: "f.(x) in the taken branch runs when the untaken else branch calls f.(x, 1) with a different arity: the call that cannot be reached does not condemn the one that can"
+# oracle: self
+# oracle.stamp: 13e7f2963f195115
+#---
+defmodule M do
+  def ap(f, x) do
+    if is_function(f, 1), do: f.(x), else: f.(x, 1)
+  end
+end
+
+defmodule Main do
+  def main() do
+    f = fn a -> a + 1 end
+    IO.inspect(M.ap(f, 1))
+  end
+end
+
+Main.main()

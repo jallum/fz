@@ -2074,3 +2074,106 @@ fn an_extern_refuses_a_function_known_only_by_its_arity_where_its_variables_cann
         "an extern's declaration is its whole definition: a clause that cannot be instantiated has no result to give"
     );
 }
+
+/// `fold([binary], a, (binary, a -> a))`: the one clause the unknown-column
+/// tests below are measured against.
+fn fold_contract(types: &mut Types) -> FunctionContract {
+    let a = types.type_var(TypeVarId(0));
+    let bin = types.bitstring();
+    let resolved = ResolvedSpecDecl {
+        params: vec![types.list(bin), a, types.arrow(&[bin, a], a)],
+        result: a,
+        constraints: HashMap::default(),
+    };
+    FunctionContract::from_resolved(types, vec![resolved])
+}
+
+#[test]
+fn a_row_of_unknown_columns_fits_a_clause_whose_callable_parameter_names_a_type_variable() {
+    let mut types = Types::new();
+    let contract = fold_contract(&mut types);
+    let any = types.any();
+
+    assert!(
+        contract.apply(&mut types, &[any, any, any]).enforceable_satisfied,
+        "no column is known, so nothing proves the call faults"
+    );
+}
+
+#[test]
+fn an_unknown_callable_beside_known_columns_that_fit_does_not_refuse_the_row() {
+    let mut types = Types::new();
+    let contract = fold_contract(&mut types);
+    let any = types.any();
+    let bin = types.bitstring();
+    let list = types.list(bin);
+    let empty = types.empty_list();
+
+    assert!(
+        contract.apply(&mut types, &[list, empty, any]).enforceable_satisfied,
+        "the callable shares `a` with the seed, and unknown, it cannot say the call faults"
+    );
+}
+
+#[test]
+fn known_columns_that_fit_no_clause_refuse_the_row_whatever_the_unknown_column_is() {
+    let mut types = Types::new();
+    let contract = fold_contract(&mut types);
+    let any = types.any();
+    let atom = types.atom_lit("bad");
+    let empty = types.empty_list();
+
+    assert!(
+        !contract.apply(&mut types, &[atom, empty, any]).enforceable_satisfied,
+        "an atom is no list of binaries, so no value of the third column can make the call"
+    );
+}
+
+#[test]
+fn a_variadic_tail_column_no_value_fits_refuses_the_row_whatever_the_fixed_column_is() {
+    let (mut compiler, contract) = drive_extern_contract(
+        "extern \"C\" defp libc::printf(fmt :: c_string, ...) :: c_int\n\
+         def main() do\n  libc::printf(\"%d\", 7)\nend\n",
+        "libc::printf",
+        1,
+    );
+    let types = compiler.world_mut().types_mut();
+    let any = types.any();
+    let binary = types.str_t();
+    let float = types.float();
+
+    assert!(
+        !contract.apply(types, &[any, float]).enforceable_satisfied,
+        "a float is outside the tail domain whatever the format is"
+    );
+    assert!(
+        contract.apply(types, &[binary, any]).enforceable_satisfied,
+        "an unknown tail argument could be an integer"
+    );
+    assert!(
+        contract.apply(types, &[binary, any, any]).enforceable_satisfied,
+        "unknown tail arguments widen the tail like known ones"
+    );
+}
+
+#[test]
+fn a_clause_whose_parameter_is_a_protocol_refuses_nothing_with_unknown_columns_or_without() {
+    let mut types = Types::new();
+    let domain = types.protocol_domain_of(enumerable_protocol());
+    let int = types.int();
+    let atom = types.atom_lit("bad");
+    let any = types.any();
+    let resolved = ResolvedSpecDecl {
+        params: vec![domain, int],
+        result: int,
+        constraints: HashMap::default(),
+    };
+    let contract = FunctionContract::from_resolved(&mut types, vec![resolved]);
+
+    let applied = contract.apply(&mut types, &[any, atom]);
+
+    assert!(
+        !applied.enforceable && applied.enforceable_satisfied,
+        "a protocol-typed form is not enforced, so even a known atom against an integer column is not refused"
+    );
+}

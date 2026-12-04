@@ -1,8 +1,8 @@
 //! Trace settled diagnostic claims through calls for which every target faults.
 use super::super::body::CallSiteId;
-use super::super::semantic::{CallSiteKey, SelectedCallee};
+use super::super::semantic::{CallSiteKey, CallVerdicts, Refusal, SelectedCallee};
+use super::RootId;
 use super::{ActivationKey, FactKey, Job, World};
-use super::{FunctionId, RootId};
 use crate::diag::Diagnostic;
 use crate::fast_hash::{HashMap, HashSet};
 
@@ -11,7 +11,7 @@ type Evidence<'a> = (&'a Job, &'a Diagnostic);
 #[derive(Default)]
 struct HeldClaims<'a> {
     direct: HashMap<&'a ActivationKey, Vec<Evidence<'a>>>,
-    rejected: HashMap<(&'a ActivationKey, CallSiteId, FunctionId), Vec<Evidence<'a>>>,
+    calls: HashMap<(&'a ActivationKey, CallSiteId), (&'a Job, &'a CallVerdicts)>,
     roots: HashSet<RootId>,
 }
 
@@ -27,11 +27,11 @@ impl World {
             }
             held.roots.insert(key.root);
             for claim in claims {
-                let evidence = (job, &claim.diagnostic);
-                if let Some((site, function)) = claim.target {
-                    held.rejected.entry((key, site, function)).or_default().push(evidence);
-                } else {
-                    held.direct.entry(key).or_default().push(evidence);
+                match claim {
+                    Refusal::Body(diagnostic) => held.direct.entry(key).or_default().push((job, diagnostic)),
+                    Refusal::Call { site, verdicts } => {
+                        held.calls.insert((key, *site), (job, verdicts));
+                    }
                 }
             }
         }
@@ -45,7 +45,7 @@ impl World {
         }
         let HeldClaims {
             mut direct,
-            rejected,
+            calls,
             roots,
         } = self.held_claims(root);
         let mut doomed: HashSet<_> = direct.keys().copied().collect();
@@ -58,9 +58,13 @@ impl World {
                 continue;
             }
             let index = sites.len();
+            let verdicts = calls.get(&(&key.activation, key.callsite));
             let mut site = CallProof {
                 key,
-                remaining: summary.targets.len(),
+                // A call that may answer without naming a target has one more
+                // alternative than the targets it names, and that one never faults.
+                remaining: summary.targets.len()
+                    + verdicts.is_some_and(|(_, verdicts)| verdicts.answers_unnamed) as usize,
                 children: Vec::new(),
                 diagnostics: Vec::new(),
             };
@@ -71,18 +75,18 @@ impl World {
                 if target.narrowed {
                     continue;
                 }
-                let refusal = match target.callee {
-                    SelectedCallee::Function(f) | SelectedCallee::ProviderBoundary(f) => {
-                        rejected.get(&(&key.activation, key.callsite, f))
-                    }
+                let rejection = match target.callee {
+                    SelectedCallee::Function(f) | SelectedCallee::ProviderBoundary(f) => verdicts
+                        .and_then(|(job, verdicts)| Some((job, verdicts.rejection(f, target.activation.as_ref())?))),
                     SelectedCallee::Undefined(_) => {
                         site.remaining -= 1;
                         continue;
                     }
                 };
-                if let Some(claims) = refusal {
+                if let Some((job, rejections)) = rejection {
                     site.remaining -= 1;
-                    site.diagnostics.extend_from_slice(claims);
+                    site.diagnostics
+                        .extend(rejections.iter().map(|rejection| (*job, &rejection.diagnostic)));
                 } else if let Some(child) = &target.activation {
                     site.children.push(child);
                     callers.entry(child).or_default().push(index);

@@ -940,10 +940,14 @@ reports. A failed job leaves its own answer unknown, so a job failure is never
 a final exit: the job goes back on the agenda before the exit asks, and the
 answer it last published, with any refusal that answer holds, is not the
 program's last word. An old activation
-may still hold a claim after its caller selects a wider activation. Only
-claims supported by the requested root through calls whose targets all fault
-are eligible, and a target chosen by narrowing the call's argument
-(`CallTargetSummary.narrowed`) is never one of them (see semantic-fixpoint.md).
+may still hold a claim after its caller selects a wider activation. A held
+claim is a fault of the activation's own body (`Refusal::Body`) or the verdicts
+of one callsite (`Refusal::Call`, one verdict per target the callsite reached).
+Only claims supported by the requested root through calls whose every
+alternative faults are eligible: a target any arrival of the call admits, a
+possible answer that names no target, and a target chosen by narrowing the
+call's argument (`CallTargetSummary.narrowed`) are never faults (see
+semantic-fixpoint.md).
 Closure never masks an error, and
 there is no diagnostics fact family to reconcile.
 
