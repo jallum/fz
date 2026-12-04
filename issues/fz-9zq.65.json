@@ -7,9 +7,15 @@
   "id": "fz-9zq.65",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Related but common cause still unverified. With the receiver-wide relational fold experiment on 808972d5d, b1 exceeded a 40s process cutoff, while full 01860 reached OtpJSON.continue/7 at the unchanged 16-round return limit. Neither symptom alone proves that row attribution causes b1. Keeping .65 separate from .62 pending the first differing transfer in b1.",
+      "timestamp": "2026-12-04T02:03:39Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Five reductions of the JSON decoder's array-frame pop still do not compile after fz-9zq.64: one dies of stack overflow, others never finish",
   "type": "bug",
-  "updated_at": "2026-12-04T01:04:02Z"
+  "updated_at": "2026-12-04T02:03:39Z"
 }
