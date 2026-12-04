@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T00:41:24Z",
+  "description": "Found by Callables while building fz-sc8.390 (#1360). The interpreter builds a bare function reference for a first-class callable that has no construction (src/ir_interp/backend.rs ~line 3402), where native now refuses by name: a three-path disagreement on an impossible state. Done when interp, run and build agree on that state (refusal by name, as native), with a fixture on all three paths. Owner: Callables.",
+  "id": "fz-sc8.392",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "The interpreter refuses a first-class callable that has no construction, as native does",
+  "type": "bug",
+  "updated_at": "2026-12-04T00:41:24Z"
+}
