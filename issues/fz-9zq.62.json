@@ -46,11 +46,15 @@
     {
       "text": "Independent full replay with the other session supplies the control: ../fz-probes/01860-two-byte/equation/full-default-known.jsonl shows exact [:object | [:ok | []]] at object_start -\u003e string while same default cycle at continue -\u003e object_value still pairs a marker-headed stack with int | float | binary | booleans | null | ... as key. Correct frame construction and correct branch-conditioned pairing are separate full-program gates.",
       "timestamp": "2026-12-04T02:13:24Z"
+    },
+    {
+      "text": "Independent finite control for the row-width cliff: nine (tag_i, tag_i) inputs, all atoms and no recursion. The Cartesian fallback admits (tag0, tag1). Exact single-column factoring with retention of the original rows when factoring cannot fit passes all 81 membership checks; 52 compiler2 semantic tests pass. The full decoder has a separate acyclic nested-frame precision repro, tracked jointly in ../fz-probes/01860-two-byte/equation/nested-binary-frame.fz. No full-decoder acceptance or convergence claim.",
+      "timestamp": "2026-12-04T02:39:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T02:13:24Z"
+  "updated_at": "2026-12-04T02:39:10Z"
 }
