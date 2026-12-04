@@ -1,0 +1,19 @@
+
+running 1 test
+compiler2::drive_test::list_bindings_forward_only_pairs_from_the_same_frame --- FAILED
+
+failures:
+
+---- compiler2::drive_test::list_bindings_forward_only_pairs_from_the_same_frame stdout ----
+
+thread 'compiler2::drive_test::list_bindings_forward_only_pairs_from_the_same_frame' (639183401) panicked at src/compiler2/drive_test.rs:29028:5:
+the two finite frames contribute only their original bindings, inferred {:array | :crossed | :object | :other, :array, :object}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    compiler2::drive_test::list_bindings_forward_only_pairs_from_the_same_frame
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2810 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--lib`
