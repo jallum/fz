@@ -359,6 +359,21 @@ where
         self.slots.get(key).is_some_and(FactSlot::is_locally_settled)
     }
 
+    /// Whether `publisher` is queued to re-run or paused on `key`.
+    pub(crate) fn publisher_is_dirty(&self, key: &F, publisher: &P) -> bool {
+        self.slots
+            .get(key)
+            .is_some_and(|slot| slot.dirty_publishers.contains(publisher))
+    }
+
+    /// Whether `publisher` reads a fact that can still move, as `key`'s slot
+    /// records it.
+    pub(crate) fn publisher_is_unfinal(&self, key: &F, publisher: &P) -> bool {
+        self.slots
+            .get(key)
+            .is_some_and(|slot| slot.unfinal_publishers.contains(publisher))
+    }
+
     /// Whether nothing can move this fact. Absent facts are quiet: no
     /// publisher is deriving them.
     pub fn is_quiet(&self, key: &F) -> bool {

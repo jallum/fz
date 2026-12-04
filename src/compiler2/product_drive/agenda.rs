@@ -488,7 +488,7 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
                     .iter()
                     .chain(task)
                     .filter(|t| t.scope == *scope)
-                    .flat_map(|t| t.fact_questions().map(|usage| usage.fact().clone()))
+                    .flat_map(|t| t.fact_questions().cloned())
                     .collect()
             });
             if !pending.suspended.is_empty() {

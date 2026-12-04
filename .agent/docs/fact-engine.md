@@ -904,10 +904,18 @@ lowering resolved into it (`World::unresolved_module_issue`).
 Before that, the report looks for a module definition that waits on itself
 (`definition_cycle.rs`). Code that runs while a module is being defined, such as
 a macro its body invokes and everything that macro's compiled program needs,
-can call into that module. `WaitForGraph` joins three records: the stalled
-waits, the job that produces each fact (`World::fact_producer`), and the facts
+can call into that module. `WaitForGraph` joins four records: the stalled
+waits, the job that produces each fact (`World::fact_producer`), the facts
 each suspended product traversal is waiting on
-(the traversal’s current wait frame). A path from `DefineModule(M)` back to
+(the traversal’s current wait frame), and the work graph's own answer to why a
+wait does not hold. For a `Concluded` or `Settled` wait,
+`Scheduler::holding_back(reader, wait)` names the publishers that keep it from
+holding for that reader, arm for arm as `wait_holds_for` and `satisfies` decide
+it: publishers queued to re-run or paused, publishers whose open group withholds
+the fact from the reader, and publishers reading a fact that can still move.
+`Scheduler::unquiet_reads` names the reads that make a finished answer unfinal,
+so the walk continues through a job that has finished but whose answer is not
+final. A `Current` wait has no holder. A path from `DefineModule(M)` back to
 itself is a definition cycle. The report names it once, in Elixir's words:
 ``function `M.f/a` is undefined (function not available)``, at the call into `M`,
 with a note naming the macro being expanded. Every other wait whose producer

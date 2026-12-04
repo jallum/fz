@@ -808,6 +808,31 @@ where
         &self.facts
     }
 
+    /// The reads that make `publisher` unfinal: those naming a fact that can
+    /// still move, in semantic order. An answer the scheduler counts final
+    /// (none of its reads unquiet, or the drain's arbiter certified it) has none.
+    pub fn unquiet_reads<Ctx>(
+        &self,
+        publisher: &P,
+        external: &impl ExternalDependencyStates<F>,
+        ctx: &Ctx,
+    ) -> Vec<&FactUse<F>>
+    where
+        F: SemanticOrd<Ctx>,
+    {
+        if !self.is_unfinal(publisher) {
+            return Vec::new();
+        }
+        let mut reads = self.deps.reads(publisher).map_or_else(Vec::new, |reads| {
+            reads
+                .iter()
+                .filter(|read| !self.dependency_is_quiet(read.fact(), external))
+                .collect::<Vec<_>>()
+        });
+        reads.sort_by(|left, right| left.semantic_cmp(right, ctx));
+        reads
+    }
+
     /// Every fact this job claims, answer by answer in publication order. A
     /// fact claimed by two of the job's answers appears once per answer.
     pub fn output_keys(&self, job: &P::Run) -> impl Iterator<Item = &F> {
@@ -983,11 +1008,87 @@ where
         let FactUse::Concluded(key) = wait else {
             return true;
         };
+        self.answerer_exempts_concluded_wait(reader, answerer, joins) || self.is_concluded_for(reader, key)
+    }
+
+    /// Whether the answerer alone meets a `Concluded` wait: an external owner
+    /// answers by moving the fact, and a partner's answer is one fixpoint with
+    /// the reader's own.
+    fn answerer_exempts_concluded_wait(
+        &self,
+        reader: &P::Run,
+        answerer: Answerer<&P::Run>,
+        joins: &mut PartnerJoins<P::Run>,
+    ) -> bool {
         match answerer {
             Answerer::External => true,
-            Answerer::Job(producer) if self.partnership(producer, reader, joins) => true,
-            Answerer::Job(_) | Answerer::Nobody => self.is_concluded_for(reader, key),
+            Answerer::Job(producer) => self.partnership(producer, reader, joins),
+            Answerer::Nobody => false,
         }
+    }
+
+    /// The answers that keep `wait` from holding for `reader`, in semantic
+    /// order; empty when it holds. The arms are those of `wait_holds_for`, and
+    /// where a wait is met by the fact table alone, those of `satisfies`:
+    ///
+    /// - `Current`: met by presence, so nothing holds it back.
+    /// - `Concluded`: nothing when its answerer is external or the reader's
+    ///   partner; else the publishers queued to re-run or paused, and those
+    ///   whose open group withholds the fact from `reader`
+    ///   (`is_concluded_for`).
+    /// - `Settled`: the publishers queued to re-run or paused, and those
+    ///   reading a fact that can still move.
+    ///
+    /// The answerer is the one `reader` recorded for `wait`; a use it did not
+    /// record has none (`Answerer::Nobody`). That is the right answer for a
+    /// product's question: a product traversal's question is not a job, so it
+    /// cannot be anyone's partner, and `Nobody` errs toward listing holders,
+    /// never toward hiding one.
+    ///
+    /// The query changes nothing: partnership found here is discarded rather
+    /// than joined (`join_partners`), so group membership is as it was.
+    pub fn holding_back<Ctx>(&self, reader: &P::Run, wait: &FactUse<F>, ctx: &Ctx) -> Vec<&P>
+    where
+        P: SemanticOrd<Ctx>,
+    {
+        let mut holders: Vec<&P> = match wait {
+            FactUse::Current(_) => Vec::new(),
+            FactUse::Concluded(key) => {
+                let answerer = self
+                    .deps
+                    .waits_for(reader)
+                    .iter()
+                    .find_map(|(recorded, answerer)| (recorded == wait).then_some(answerer))
+                    .unwrap_or(Answerer::Nobody);
+                if self.answerer_exempts_concluded_wait(reader, answerer, &mut PartnerJoins::default()) {
+                    return Vec::new();
+                }
+                let groups = self.groups.borrow();
+                self.facts
+                    .publishers(key)
+                    .filter(|publisher| {
+                        self.facts.publisher_is_dirty(key, publisher)
+                            || groups.withholds_from(publisher.run(), Some(reader))
+                    })
+                    .collect()
+            }
+            FactUse::Settled(key) => self
+                .facts
+                .publishers(key)
+                .filter(|publisher| {
+                    self.facts.publisher_is_dirty(key, publisher) || {
+                        let unfinal = self.facts.publisher_is_unfinal(key, publisher);
+                        debug_assert!(
+                            !unfinal || self.is_unfinal(publisher),
+                            "a fact's slot lists {publisher:?} unfinal but its reads are not pending"
+                        );
+                        unfinal
+                    }
+                })
+                .collect(),
+        };
+        holders.sort_by(|left, right| left.semantic_cmp(right, ctx));
+        holders
     }
 
     /// Every standing wait in the semantic order owned by `ctx`.
