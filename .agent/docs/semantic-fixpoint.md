@@ -46,9 +46,8 @@ column's value admitted where the caller passed it, before any narrowing (see
 equivalence, dominance, emptiness fusion or the budget collapse join their
 entries, and the entry is never part of a row's identity. Rows join by set
 insertion — never by column-wise union, which would invent Cartesian input
-combinations (fz-9i4.7.10.2). Two compressions run at the insertion point
-(`ActivationInputAlternatives::insert_row`), and they are different
-judgements:
+combinations (fz-9i4.7.10.2). Row compression at the insertion point
+(`ActivationInputAlternatives::insert_row`) uses separate judgements:
 
 Before that join, one `AnalyzeActivation` conclusion emits each exact
 `(ActivationKey, input row)` contribution once. Several reached paths may
@@ -69,7 +68,12 @@ row to publish.
   says exactly what a standing row says;
 - whole-row DOMINANCE (`Types::row_dominates`, fz-kdt.106): a dominated
   incoming row is not inserted, and standing rows dominated by the incoming
-  one leave with its landing.
+  one leave with its landing;
+- list-emptiness fusion (`Types::fuse_rows_by_emptiness`): when all but one
+  of the narrow row's columns are dominated, the differing column may fuse
+  by admitting `[]` through positive tuple coordinates. Tuple exclusions keep
+  their original types. Recursive members and types containing variables stop
+  the descent. The fused column is the union of the two original columns.
 
 Dominance exists because a caller's ascent is a CHAIN, not a set of
 alternatives: `conclude_preserving_frontier` joins every superseded conclusion

@@ -111,3 +111,21 @@ fn widening_literals_keeps_a_subtraction_that_names_no_literal() {
     let input = t.difference(every_pair, int_pairs);
     assert_eq!(t.widen_literals(&input), input);
 }
+
+#[test]
+fn admitting_an_empty_list_does_not_enlarge_a_tuple_exclusion() {
+    let mut t = Types::new();
+    let any = t.any();
+    let marker = t.atom_lit("marker");
+    let empty = t.empty_list();
+    let list = t.cons_cell(marker, empty);
+    let pair = t.tuple(&[any, any]);
+    let excluded = t.tuple(&[list, marker]);
+    let allowed = t.difference(pair, excluded);
+    let witness = t.tuple(&[empty, marker]);
+    assert!(t.is_subtype(&witness, &allowed));
+
+    let widened = t.with_empty_lists(allowed);
+    assert!(t.is_subtype(&witness, &widened), "widening removed an admitted pair");
+    assert!(t.is_disjoint(&excluded, &widened), "widening removed the exclusion");
+}
