@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T16:47:00Z",
+  "description": "The decoder merges A and B, then merges {tag,A} and {tag,B}. Tuple fusion rebuilds the first proof in the enclosing coordinate despite having the interned operand handles. Four ground rectangles reproduce 37 repeated tuple-emptiness steps. Done when the ordinary typed union supplies the child on both cold and warm paths, its ground, branded and recursive normal forms agree, committing clusters retain their existing check, and the workspace matrix and spend pins pass. In the explicit-cell 01972 diagnostic the wrapper falls from 2353 to 221 proof steps while the inner union stays at 2926. This is a kernel operation fix independent of the decoder equation producer in fz-9zq.62.",
+  "id": "fz-9zq.67",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A tagged tuple union reuses its already joined child",
+  "type": "bug",
+  "updated_at": "2026-12-04T16:47:00Z"
+}
