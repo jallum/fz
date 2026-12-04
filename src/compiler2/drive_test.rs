@@ -23986,6 +23986,72 @@ fn a_type_with_no_way_out_of_its_recursion_is_refused_at_its_declaration() {
     }
 }
 
+/// A protocol, a struct, and an implementation whose body is `body`, with a
+/// `main` that calls the protocol.
+fn impl_body_program(body: &str, outside: &str) -> String {
+    format!(
+        "defprotocol Sz do\n  def size(x)\nend\n\
+         defmodule Bag do\n  defstruct items: []\nend\n\
+         defimpl Sz, for: Bag do\n{body}\n  def size(b), do: length(b.items)\nend\n\
+         {outside}\n\
+         def main(), do: Sz.size(%Bag{{items: [1]}})\n"
+    )
+}
+
+#[test]
+fn a_type_name_nothing_declares_in_a_defimpl_body_stops_the_compile_under_the_name() {
+    for declaration in ["@type t :: nope", "@typep t :: nope", "@opaque t :: nope"] {
+        let reported = type_alias_diagnostics("impl_unknown.fz", &impl_body_program(declaration, ""));
+        assert_eq!(
+            reported,
+            vec!["unknown type name `nope`".to_string()],
+            "{declaration} in a defimpl body"
+        );
+    }
+}
+
+#[test]
+fn a_spec_in_a_defimpl_body_names_a_type_the_body_declares() {
+    let source = impl_body_program("  @type n :: integer\n  @spec size(%Bag{}) :: n", "");
+    let (mut compiler, root) = submit_main_root(ConfiguredTelemetry::new(), "impl_spec.fz", &source);
+    let outcome = compiler.drive_root_to_dump_stage(root, super::dump::DumpStage::Backend);
+    assert!(
+        outcome.is_ok(),
+        "the impl's own @type `n` is declared in the impl module, where its @spec reads it"
+    );
+}
+
+#[test]
+fn a_type_a_defimpl_body_declares_is_named_from_the_impl_module() {
+    let outside = "defmodule U do\n  @spec f(Sz.Bag.n()) :: integer\n  def f(x), do: x\nend\n";
+    let source = impl_body_program("  @type n :: integer", outside);
+    let (mut compiler, root) = submit_main_root(ConfiguredTelemetry::new(), "impl_outside.fz", &source);
+    let outcome = compiler.drive_root_to_dump_stage(root, super::dump::DumpStage::Backend);
+    assert!(
+        outcome.is_ok(),
+        "`Sz.Bag.n()` names the type declared in `defimpl Sz, for: Bag`"
+    );
+}
+
+#[test]
+fn a_struct_type_of_the_impl_module_in_a_defimpl_body_is_refused_because_the_impl_has_no_struct() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "diag"]);
+    let source = impl_body_program("  @type t :: %__MODULE__{}", "");
+    let (mut compiler, root) = submit_main_root(tel, "impl_struct.fz", &source);
+    let outcome = compiler.drive_root_to_dump_stage(root, super::dump::DumpStage::Backend);
+    assert!(outcome.is_err(), "the impl module `Sz.Bag` defines no struct");
+    let refused: Vec<String> = capture
+        .find(&["fz", "diag"])
+        .into_iter()
+        .filter_map(|event| event.diagnostic)
+        .filter(|diagnostic| diagnostic.code == codes::RESOLVE_NOT_A_STRUCT)
+        .map(|diagnostic| diagnostic.message)
+        .collect();
+    assert_eq!(refused, vec!["module `Sz.Bag` is not a struct".to_string()]);
+}
+
 #[test]
 fn a_recursive_type_that_names_itself_with_other_arguments_is_refused() {
     // `nest(a)` names `nest({a})`: each unrolling wraps the argument once

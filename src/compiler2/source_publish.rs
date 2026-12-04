@@ -2002,6 +2002,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         impl_module: ModuleId,
         source: &ProtocolImplSource,
     ) -> Result<(), FatalError> {
+        // The impl's own `@type`s are types of the impl module, bound before
+        // its callbacks resolve against the namespace.
+        self.reserve_types(&source.body.attrs)?;
+        self.note_pending_types()?;
         let mut impl_scope = self.namespace;
         let mut functions = Vec::new();
         for form in &source.body.forms {
