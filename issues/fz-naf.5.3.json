@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T00:08:01Z",
+  "description": "Found by Binary Handling while counting for fz-naf.5.2. kernel/arrow_match.rs (collect_lower_occurrences and the map arm of the match walk) asks all 13 kinds of key of every type whose map axis is unconstrained, any included: 76,050 asks per distiller compile at 808972d5d, every one answered any. fz-naf.5.2 makes each ask nearly free; the caller still asks. Done when the distiller compile makes none of those asks (count via the naf51 count probe, /Users/j5n/Workspace/fz-probes/naf51/out/count_probe*.txt) with byte-identical output, and the bench shows the instruction/cycle effect with the standard arm rules. Order: after fz-naf.5.2 lands (its per-ask cost is the baseline). Owner: Binary Handling.",
+  "id": "fz-naf.5.3",
+  "labels": [],
+  "parent": "fz-naf.5",
+  "priority": 3,
+  "status": "open",
+  "title": "Arrow matching asks no map key kind of a type whose map axis is unconstrained",
+  "type": "task",
+  "updated_at": "2026-12-04T00:08:01Z"
+}
