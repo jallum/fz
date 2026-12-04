@@ -1,0 +1,18 @@
+#---
+# purpose: "f.(1) runs when f is a closure from the mailbox on one path and a named function whose body can only fault on the other: the closure that arrives is a way to reach the call that does not fault"
+# oracle: self
+# oracle.stamp: 9594a05df366e2da
+#---
+defmodule M do
+  def g(_n), do: map_size(1)
+end
+
+defmodule Main do
+  def main() do
+    send(self(), fn _ -> 7 end)
+    f = if System.argv() == [], do: (receive do h -> h end), else: &M.g/1
+    IO.inspect(f.(1))
+  end
+end
+
+Main.main()

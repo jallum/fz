@@ -1,0 +1,33 @@
+#---
+# purpose: "the arrival that does not fit +/2 raises ArithmeticError when it really arrives, for a value from a branch, for a missing key of a decoded JSON map and for the timeout of a receive, as Elixir raises it, and the program can rescue it"
+# oracle: self
+# oracle.stamp: b6ea97165c6f6fab
+#---
+defmodule Main do
+  def attempt(f) do
+    try do
+      IO.puts(f.())
+    rescue
+      e in ArithmeticError -> IO.puts(Exception.message(e))
+    end
+  end
+
+  def main() do
+    send(self(), nil)
+    x = if System.argv() == [], do: (receive do v -> v end), else: 1
+    attempt(fn -> 1 + x end)
+
+    m = JSON.decode!(~s({"a":1}))
+    attempt(fn -> 1 + m["b"] end)
+
+    value = receive do
+      v -> v
+    after
+      0 -> :timeout
+    end
+
+    attempt(fn -> value + 2 end)
+  end
+end
+
+Main.main()

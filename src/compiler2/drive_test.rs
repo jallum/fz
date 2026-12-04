@@ -12494,14 +12494,45 @@ fn compiler2_native_receive_after_divergent_member_runs_numeric_path() {
     );
 }
 
-// This test used to pin the RUNTIME fate of the doomed member (interp
-// function_clause abort, JIT function_clause halt). Kernel arithmetic
-// contracts settle that fate at COMPILE time now: the receive-after join
-// makes `value` exactly `:timeout` on the after path, `(:timeout, int)` is
-// provably outside every `+/2` arrow, and the program is rejected before any
-// backend runs — the same verdict on every path by construction.
+/// How compiling a program's `main/0` ended.
+#[derive(Debug, PartialEq)]
+enum Compilation {
+    Resolved,
+    Refused,
+    Unresolved,
+}
+
+/// Drives `main/0` of `source` to the end of compilation.
+fn compile_main(name: &str, source: &str) -> (Compilation, Capture) {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &[]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some(name.to_string()),
+        text: source.to_string(),
+    });
+    compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    let compilation = match compiler.drive() {
+        DriveOutcome::Resolved => Compilation::Resolved,
+        DriveOutcome::Fatal { .. } => Compilation::Refused,
+        _ => Compilation::Unresolved,
+    };
+    (compilation, capture)
+}
+
+// The receive-after join makes `value` the waiting message on one path and
+// exactly `:timeout` on the other. `+/2` rejects the `:timeout` arrival and
+// admits the message of unknown type, so the program compiles: it adds 2 to a
+// message that arrives and raises ArithmeticError when the timeout does, as
+// Elixir does.
 #[test]
-fn compiler2_receive_after_doomed_timeout_arithmetic_is_rejected_at_compile_time() {
+fn compiler2_receive_after_timeout_value_added_to_a_number_compiles_and_raises_only_when_the_timeout_arrives() {
     let source = r#"
 def main() do
   value = receive do
@@ -12513,28 +12544,235 @@ def main() do
 end
 "#;
 
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("receive_after_timeout.fz".to_string()),
-        text: source.to_string(),
-    });
-    compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    assert!(
-        matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
-        "the statically doomed :timeout member must reject the program at compile time"
+    let (compilation, _) = compile_main("receive_after_timeout.fz", source);
+    assert_eq!(
+        compilation,
+        Compilation::Resolved,
+        "a call some value that reaches it satisfies is not a compile error"
+    );
+}
+
+// Arithmetic written inside the timeout arm sees `:timeout` and nothing
+// else: every way of reaching the call faults, so it is a compile error.
+#[test]
+fn compiler2_receive_after_arithmetic_inside_the_timeout_arm_is_rejected_at_compile_time() {
+    let source = r#"
+def main() do
+  receive do
+    x -> x
+  after
+    0 -> dbg(:timeout + 2)
+  end
+end
+"#;
+
+    let (compilation, capture) = compile_main("receive_after_timeout_arm.fz", source);
+    assert_eq!(
+        compilation,
+        Compilation::Refused,
+        "the timeout arm's arithmetic only ever sees :timeout"
     );
     let diagnostic = capture
         .last(&["fz", "diag", "error"])
         .expect("the doomed timeout arithmetic should surface as a diagnostic");
     assert_eq!(metadata_str(&diagnostic, "code"), codes::SPEC_VIOLATION.0);
+}
+
+// one arrival of the argument fits +/2 and the other does not: the one that fits keeps the call
+#[test]
+fn compiler2_a_call_reached_by_a_value_that_fits_and_one_that_does_not_compiles() {
+    let source = r#"
+def main() do
+  x = if System.argv() == [], do: 1, else: nil
+  IO.puts(1 + x)
+end
+"#;
+
+    let (compilation, _) = compile_main(
+        "compiler2_a_call_reached_by_a_value_that_fits_and_one_that_does_not_compiles.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Resolved,
+        "one arrival of the argument fits +/2 and the other does not: the one that fits keeps the call"
+    );
+}
+
+// the second argument fits no +/2 clause whichever value the first arrives as
+#[test]
+fn compiler2_a_call_every_arrival_of_which_faults_is_rejected_at_compile_time() {
+    let source = r#"
+def main() do
+  x = if System.argv() == [], do: 1, else: nil
+  IO.puts(x + :bad)
+end
+"#;
+
+    let (compilation, capture) = compile_main(
+        "compiler2_a_call_every_arrival_of_which_faults_is_rejected_at_compile_time.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Refused,
+        "the second argument fits no +/2 clause whichever value the first arrives as"
+    );
+    let diagnostic = capture
+        .last(&["fz", "diag", "error"])
+        .expect("a refused call surfaces as a diagnostic");
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::SPEC_VIOLATION.0);
+}
+
+// an argument of unknown type is no evidence, and the known :bad fits no +/2 clause
+#[test]
+fn compiler2_a_known_argument_no_clause_accepts_is_rejected_beside_an_unknown_one() {
+    let source = r#"
+def main() do
+  send(self(), 1)
+  x = receive do v -> v end
+  IO.puts(x + :bad)
+end
+"#;
+
+    let (compilation, capture) = compile_main(
+        "compiler2_a_known_argument_no_clause_accepts_is_rejected_beside_an_unknown_one.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Refused,
+        "an argument of unknown type is no evidence, and the known :bad fits no +/2 clause"
+    );
+    let diagnostic = capture
+        .last(&["fz", "diag", "error"])
+        .expect("a refused call surfaces as a diagnostic");
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::SPEC_VIOLATION.0);
+}
+
+// an argument of unknown type beside a known one that fits is no reason to reject the call
+#[test]
+fn compiler2_an_unknown_argument_beside_a_known_one_that_fits_does_not_reject_the_call() {
+    let source = r#"
+def main() do
+  send(self(), 1)
+  x = receive do v -> v end
+  IO.puts(x + 2)
+end
+"#;
+
+    let (compilation, _) = compile_main(
+        "compiler2_an_unknown_argument_beside_a_known_one_that_fits_does_not_reject_the_call.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Resolved,
+        "an argument of unknown type beside a known one that fits is no reason to reject the call"
+    );
+}
+
+// the closure that may arrive accepts the argument, so the named function that rejects it does not condemn the call
+#[test]
+fn compiler2_a_call_through_a_callable_that_may_be_a_named_function_its_argument_does_not_fit_compiles() {
+    let source = r#"
+defmodule M do
+  @spec g(integer) :: integer
+  def g(n), do: n + 1
+end
+
+def main() do
+  send(self(), fn _ -> 7 end)
+  f = if System.argv() == [], do: (receive do h -> h end), else: &M.g/1
+  IO.inspect(f.(:bad))
+end
+"#;
+
+    let (compilation, _) = compile_main(
+        "compiler2_a_call_through_a_callable_that_may_be_a_named_function_its_argument_does_not_fit_compiles.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Resolved,
+        "the closure that may arrive accepts the argument, so the named function that rejects it does not condemn the call"
+    );
+}
+
+// a callable nothing can narrow is an arrival that cannot be proven to fault, so the named target that faults in its body does not doom the call
+#[test]
+fn compiler2_a_call_that_may_answer_without_naming_a_target_is_not_doomed_by_a_named_target_that_faults_in_its_body() {
+    let source = r#"
+defmodule M do
+  def g(_n), do: map_size(1)
+end
+
+def main() do
+  send(self(), fn _ -> 7 end)
+  f = if System.argv() == [], do: (receive do h -> h end), else: &M.g/1
+  IO.inspect(f.(1))
+end
+"#;
+
+    let (compilation, _) = compile_main(
+        "compiler2_a_call_that_may_answer_without_naming_a_target_is_not_doomed_by_a_named_target_that_faults_in_its_body.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Resolved,
+        "a callable nothing can narrow is an arrival that cannot be proven to fault, so the named target that faults in its body does not doom the call"
+    );
+}
+
+// with no arrival that can succeed, the call to a function that only faults is itself a fault
+#[test]
+fn compiler2_a_call_whose_every_named_target_faults_in_its_body_is_rejected_at_compile_time() {
+    let source = r#"
+defmodule M do
+  def g(_n), do: map_size(1)
+end
+
+def main() do
+  IO.inspect(M.g(1))
+end
+"#;
+
+    let (compilation, capture) = compile_main(
+        "compiler2_a_call_whose_every_named_target_faults_in_its_body_is_rejected_at_compile_time.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Refused,
+        "with no arrival that can succeed, the call to a function that only faults is itself a fault"
+    );
+    let diagnostic = capture
+        .last(&["fz", "diag", "error"])
+        .expect("a refused call surfaces as a diagnostic");
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::SPEC_VIOLATION.0);
+}
+
+// a protocol-typed form is not enforced, with unknown arguments or without
+#[test]
+fn compiler2_a_function_whose_parameter_is_a_protocol_is_not_rejected_for_an_atom_beside_an_unknown_argument() {
+    let source = r#"
+def main() do
+  send(self(), [1])
+  xs = receive do v -> v end
+  IO.inspect(Enum.map(xs, :bad))
+end
+"#;
+
+    let (compilation, _) = compile_main(
+        "compiler2_a_function_whose_parameter_is_a_protocol_is_not_rejected_for_an_atom_beside_an_unknown_argument.fz",
+        source,
+    );
+    assert_eq!(
+        compilation,
+        Compilation::Resolved,
+        "a protocol-typed form is not enforced, with unknown arguments or without"
+    );
 }
 
 #[test]

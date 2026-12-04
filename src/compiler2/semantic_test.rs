@@ -1,9 +1,61 @@
 use super::super::World;
 use super::super::identity::{ActivationKey, RootId};
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, CallableDemand, RuntimeDemand, SelectedCallee, ShapeDemand, TUPLE_LANE_BUDGET,
+    CallSiteSummary, CallTargetSummary, CallableDemand, Rejection, RuntimeDemand, SelectedCallee, ShapeDemand,
+    TUPLE_LANE_BUDGET, Verdict,
 };
+use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::ProjectedProperty;
+
+fn rejected_by(claim: usize) -> Verdict {
+    Verdict::Rejected(vec![Rejection {
+        claim,
+        diagnostic: Diagnostic::error(codes::SPEC_VIOLATION, "spec".to_string(), crate::source::Span::DUMMY),
+    }])
+}
+
+fn claims_of(verdict: &Verdict) -> Vec<usize> {
+    match verdict {
+        Verdict::Admitted => Vec::new(),
+        Verdict::Rejected(held) => held.iter().map(|rejection| rejection.claim).collect(),
+    }
+}
+
+#[test]
+fn a_target_one_arrival_admits_is_admitted_whatever_the_other_arrivals_reject() {
+    let mut verdict = rejected_by(0);
+    verdict.fold(Verdict::Admitted);
+    verdict.fold(rejected_by(1));
+
+    assert!(
+        matches!(verdict, Verdict::Admitted),
+        "an admitting arrival is a way to reach the target, and a later rejection does not take it back"
+    );
+}
+
+#[test]
+fn a_target_every_arrival_rejects_keeps_the_rejection_of_each_arrival() {
+    let mut verdict = rejected_by(0);
+    verdict.fold(rejected_by(3));
+
+    assert_eq!(claims_of(&verdict), [0, 3], "each arrival's rejection is held");
+}
+
+#[test]
+fn a_rejection_no_surviving_path_claimed_is_no_rejection() {
+    let mut verdict = rejected_by(0);
+    verdict.fold(rejected_by(3));
+
+    assert_eq!(
+        claims_of(&verdict.standing(&[3])),
+        [3],
+        "only the claim a path stands behind stays"
+    );
+    assert!(
+        matches!(verdict.standing(&[1, 2]), Verdict::Admitted),
+        "a target none of whose rejections stands is admitted"
+    );
+}
 
 /// A consumer states a tuple demand field by field, and two consumers of
 /// one tuple rarely read the same fields. `TupleFields` is a prefix: a body

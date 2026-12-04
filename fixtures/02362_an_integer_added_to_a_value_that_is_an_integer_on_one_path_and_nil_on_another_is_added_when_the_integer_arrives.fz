@@ -1,0 +1,16 @@
+#---
+# purpose: "1 + x where an if delivers 1 on one path and nil on the other compiles, and adds when the integer arrives, as does 1 + m[\"a\"] on a decoded JSON map whose key is present: a call is a compile error only when every way of reaching it faults"
+# oracle: self
+# oracle.stamp: 44abfdaca35af599
+#---
+defmodule Main do
+  def main() do
+    x = if System.argv() == [], do: 1, else: nil
+    IO.puts(1 + x)
+
+    m = JSON.decode!(~s({"a":1}))
+    IO.puts(1 + m["a"])
+  end
+end
+
+Main.main()

@@ -7,15 +7,12 @@ Main.attempt/1[(-> a0_r)] | @696-725 | direct | IO.inspect/2(any, [{:label, bina
 Main.attempt/1[(-> a0_r)] | @707-711 | closure | Main.main/0#lambda@1/0() => any => any
 Main.attempt/1[(-> a0_r)] | @748-777 | direct | IO.puts/1(any) => :ok => :ok
 Main.attempt/1[(-> a0_r)] | @756-776 | direct | Exception.message/1(%ArgumentError{:__exception__: :true} | %ArithmeticError{:__exception__: :true} | %FunctionClauseError{:__exception__: :true} | %Protocol.UndefinedError{:__exception__: :true}) => any => any
-Main.attempt/1[(-> a0_r)] | @707-711 | closure | Main.main/0#lambda@2/0() => none => none
+Main.attempt/1[(-> a0_r)] | @696-725 | direct | IO.inspect/2(any, [{:label, binary}]) => any => any
+Main.attempt/1[(-> a0_r)] | @707-711 | closure | Main.main/0#lambda@2/0() => any => any
 Main.attempt/1[(-> a0_r)] | @748-777 | direct | IO.puts/1(any) => :ok => :ok
 Main.attempt/1[(-> a0_r)] | @756-776 | direct | Exception.message/1(%ArgumentError{:__exception__: :true} | %ArithmeticError{:__exception__: :true} | %FunctionClauseError{:__exception__: :true} | %Protocol.UndefinedError{:__exception__: :true}) => any => any
 Main.attempt/1[(-> a0_r)] | @696-725 | direct | IO.inspect/2(any, [{:label, binary}]) => any => any
 Main.attempt/1[(-> a0_r)] | @707-711 | closure | Main.main/0#lambda@3/0() => any => any
-Main.attempt/1[(-> a0_r)] | @748-777 | direct | IO.puts/1(any) => :ok => :ok
-Main.attempt/1[(-> a0_r)] | @756-776 | direct | Exception.message/1(%ArgumentError{:__exception__: :true} | %ArithmeticError{:__exception__: :true} | %FunctionClauseError{:__exception__: :true} | %Protocol.UndefinedError{:__exception__: :true}) => any => any
-Main.attempt/1[(-> a0_r)] | @696-725 | direct | IO.inspect/2(any, [{:label, binary}]) => any => any
-Main.attempt/1[(-> a0_r)] | @707-711 | closure | Main.main/0#lambda@4/0() => any => any
 Main.attempt/1[(-> a0_r)] | @748-777 | direct | IO.puts/1(any) => :ok => :ok
 Main.attempt/1[(-> a0_r)] | @756-776 | direct | Exception.message/1(%ArgumentError{:__exception__: :true} | %ArithmeticError{:__exception__: :true} | %FunctionClauseError{:__exception__: :true} | %Protocol.UndefinedError{:__exception__: :true}) => any => any
 Main.by_elem/1[{:d, :undefined, (:erlang.binary_to_float/1:a0 -> a0_2_r)}] | @434-444 | direct | Kernel.elem/2({:d, :undefined, (a0_2_p0 -> a0_2_r)}, int) => :d | :undefined | (a0_2_p0 -> a0_2_r) => :d | :undefined | (a0_2_p0 -> a0_2_r)
@@ -38,20 +35,18 @@ Main.main/0[] | @1122-1127 | direct | Main.idx/0() => int => int
 Main.main/0[] | @1156-1170 | direct | Main.opaque/1({int, int}) => any => any
 Main.main/0[] | @1175-1215 | direct | Main.attempt/1((-> a0_r)) => any => any
 Main.main/0[] | @1220-1260 | direct | Main.attempt/1((-> a0_r)) => any => any
-Main.main/0[] | @1265-1306 | direct | Main.attempt/1((-> a0_r)) => :ok => :ok
-Main.main/0[] | @1311-1360 | direct | Main.attempt/1((-> a0_r)) => any => any
-Main.main/0[] | @1365-1413 | direct | Main.attempt/1((-> a0_r)) => any => any
+Main.main/0[] | @1265-1314 | direct | Main.attempt/1((-> a0_r)) => any => any
+Main.main/0[] | @1319-1367 | direct | Main.attempt/1((-> a0_r)) => any => any
 Main.main/0#lambda@0/0[any] | @1189-1210 | direct | :erlang.element/2(int, any) => any => any
 Main.main/0#lambda@1/0[any] | @1234-1255 | direct | :erlang.element/2(int, any) => any => any
-Main.main/0#lambda@2/0[any] | @1279-1301 | direct | :erlang.element/2(:a, any) => none => none
-Main.main/0#lambda@3/0[] | @1325-1355 | direct | :erlang.element/2(int, any) => any => any
-Main.main/0#lambda@3/0[] | @1344-1354 | direct | Main.opaque/1(:x) => any => any
-Main.main/0#lambda@4/0[any] | @1379-1408 | direct | :erlang.element/2(any, any) => any => any
-Main.main/0#lambda@4/0[any] | @1395-1404 | direct | Main.opaque/1(int) => any => any
+Main.main/0#lambda@2/0[] | @1279-1309 | direct | :erlang.element/2(int, any) => any => any
+Main.main/0#lambda@2/0[] | @1298-1308 | direct | Main.opaque/1(:x) => any => any
+Main.main/0#lambda@3/0[any] | @1333-1362 | direct | :erlang.element/2(any, any) => any => any
+Main.main/0#lambda@3/0[any] | @1349-1358 | direct | Main.opaque/1(int) => any => any
 Main.opaque/1[{int, int}] | @229-244 | direct | Kernel.send/2(pid, {int, int}) => {int, int} => {int, int}
 Main.opaque/1[{int, int}] | @234-240 | direct | Kernel.self/0() => pid => pid
 Main.opaque/1[:x] | @229-244 | direct | Kernel.send/2(pid, :x) => :x => :x
 Main.opaque/1[:x] | @234-240 | direct | Kernel.self/0() => pid => pid
 Main.opaque/1[int] | @229-244 | direct | Kernel.send/2(pid, int) => int => int
 Main.opaque/1[int] | @234-240 | direct | Kernel.self/0() => pid => pid
-main/0[] | @1425-1436 | direct | Main.main/0() => any => any
+main/0[] | @1379-1390 | direct | Main.main/0() => any => any

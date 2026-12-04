@@ -28,12 +28,94 @@ pub struct CallSiteKey {
     pub callsite: CallSiteId,
 }
 
-/// A diagnostic belongs to the activation that observed it. A call-spec
-/// diagnostic additionally names the target whose contract rejected the call.
+/// What an activation stands behind when its walk concludes. A fault of its
+/// own body belongs to the activation; a call's contract verdicts belong to
+/// the callsite they were reached at.
 #[derive(Debug, Clone)]
-pub(crate) struct Refusal {
-    pub(crate) target: Option<(CallSiteId, FunctionId)>,
+pub(crate) enum Refusal {
+    Body(crate::diag::Diagnostic),
+    Call { site: CallSiteId, verdicts: CallVerdicts },
+}
+
+/// Every alternative one callsite reached, each with the verdict its callee's
+/// contract gave it, folded over every scope that reached the callsite.
+#[derive(Debug, Clone)]
+pub(crate) struct CallVerdicts {
+    pub(crate) alternatives: Vec<Alternative>,
+    /// Some scope reached the call and answered without naming a target (a
+    /// callable nothing can narrow). That answer is one more alternative, and
+    /// it does not fault.
+    pub(crate) answers_unnamed: bool,
+}
+
+/// One target a call reached, with the verdict its contract gave it.
+#[derive(Debug, Clone)]
+pub(crate) struct Alternative {
+    pub(crate) function: FunctionId,
+    pub(crate) activation: Option<ActivationKey>,
+    pub(crate) verdict: Verdict,
+}
+
+/// A callee's contract admits a call, or rejects it with the rejection of
+/// every scope that was rejected. A target any scope admits is admitted.
+#[derive(Debug, Clone)]
+pub(crate) enum Verdict {
+    Admitted,
+    Rejected(Vec<Rejection>),
+}
+
+/// One scope's rejection of a call: the diagnostic, and the claim a walk path
+/// that stands behind it holds.
+#[derive(Debug, Clone)]
+pub(crate) struct Rejection {
+    pub(crate) claim: usize,
     pub(crate) diagnostic: crate::diag::Diagnostic,
+}
+
+impl Verdict {
+    /// Scopes that reach one target fold their verdicts: any scope that
+    /// admits the target admits it.
+    pub(crate) fn fold(&mut self, observed: Verdict) {
+        match (&mut *self, observed) {
+            (Verdict::Rejected(held), Verdict::Rejected(observed)) => held.extend(observed),
+            (_, Verdict::Admitted) => *self = Verdict::Admitted,
+            (Verdict::Admitted, Verdict::Rejected(_)) => {}
+        }
+    }
+
+    /// The verdict once only the claims in `selected` (sorted) stand: a
+    /// rejection no surviving path claimed is no rejection.
+    pub(crate) fn standing(&self, selected: &[usize]) -> Verdict {
+        match self {
+            Verdict::Rejected(held) => {
+                let standing: Vec<_> = held
+                    .iter()
+                    .filter(|rejection| selected.binary_search(&rejection.claim).is_ok())
+                    .cloned()
+                    .collect();
+                if standing.is_empty() {
+                    Verdict::Admitted
+                } else {
+                    Verdict::Rejected(standing)
+                }
+            }
+            Verdict::Admitted => Verdict::Admitted,
+        }
+    }
+}
+
+impl CallVerdicts {
+    /// The rejections of the alternative `function` at `activation`, if that
+    /// alternative is rejected.
+    pub(crate) fn rejection(&self, function: FunctionId, activation: Option<&ActivationKey>) -> Option<&[Rejection]> {
+        self.alternatives
+            .iter()
+            .find(|alternative| alternative.function == function && alternative.activation.as_ref() == activation)
+            .and_then(|alternative| match &alternative.verdict {
+                Verdict::Rejected(rejections) => Some(rejections.as_slice()),
+                Verdict::Admitted => None,
+            })
+    }
 }
 
 /// What one callsite the semantic walk REACHED knows about its targets.

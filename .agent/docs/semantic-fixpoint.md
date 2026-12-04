@@ -119,16 +119,36 @@ reaches by several paths -- `other` after `%{b: b}` is reached by non-maps and b
 maps without `:b`, one reachability input per path -- is analyzed once per path
 and judged over all of them: a call whose callee's `@spec` refuses it is a
 `spec/violation` only when every path refuses it, since the clause body serves
-every path at once. The walk keeps the original call target and records its
-diagnostic. A surviving path drops the refused alternatives' claims. A
+every path at once. A surviving path drops the refused alternatives' claims. A
 definitely non-map base also records a claim after joining the scopes
 that reached the read. Each activation replaces its claims when it reruns.
 
+A call has one verdict per way of reaching it. The continuation after an
+inline branch is analysed once per scope the branch delivers, so one callsite
+has several arrivals, and each target an arrival reaches is published with the
+verdict its contract gave it (`CallResolution::reach`, `Alternative`,
+`Verdict::Admitted` or `Verdict::Rejected`). Arrivals merge by callsite
+(`merge_call_emission`) and fold by target and activation (`merge_reached`): a
+target any arrival admits is admitted, and a target stays rejected only while
+every arrival rejects it. A rejection is a claim, so a rejection of a path that
+does not survive `analyze_paths` is dropped when the walk concludes
+(`WalkClaims::into_held`). A call that may answer without naming a target (a
+callable nothing can narrow) holds its verdicts with `answers_unnamed`: that
+answer is one more alternative, and it never faults.
+
+A verdict judges the arguments the caller knows. A column of unknown type (`any`,
+or carrying type variables evidence has yet to solve) is evidence neither for
+nor against, so the row is judged again with each unknown column widened to
+`any` (`widen_unknown_columns`): `x + :bad` is refused whatever `x` is, and
+`x + 2` is not refused for any `x`.
+
 At quiescence the compiler starts with claim holders and traces faults
-back through resolved calls whose targets all fault. It follows the surviving
+back through resolved calls whose alternatives all fault: every target rejected
+or doomed, and no unnamed answer. It follows the surviving
 root proofs forward to report the distinct fault sites in source order.
 The proof uses the current root publications and
-resolved call summaries. A contract claim names the target that rejected the observed arguments. A dispatch can be proven faulty by a
+resolved call summaries. A call's `CallVerdicts` name each alternative that
+rejected the observed arguments. A dispatch can be proven faulty by a
 mixture of disjoint target contracts and faults inside target bodies.
 A missing or withdrawn edge supplies no proof. A target chosen by narrowing
 its argument supplies none either: `CallTargetSummary.narrowed` is set when the

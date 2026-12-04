@@ -32,10 +32,10 @@ use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
-use super::super::semantic::Refusal;
 use super::super::semantic::{
-    ActivationAnalysis, ActivationInput, CallSiteKey, CallSiteResolution, CallSiteSummary, CallSiteTargets,
-    CallTargetSummary, SelectedCallee, TrimmedPlans, UndefinedFunction,
+    ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
+    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, SelectedCallee, TrimmedPlans,
+    UndefinedFunction, Verdict,
 };
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
@@ -252,35 +252,72 @@ struct EntryAnswer {
 /// inherits the entry's verdict, while the diagnostic itself has one owner.
 #[derive(Default)]
 struct WalkClaims {
-    diagnostics: Vec<Refusal>,
+    claims: Vec<Claim>,
+    /// The claims the surviving paths stand behind.
     selected: Vec<usize>,
 }
 
+enum Claim {
+    /// A fault of the activation's own body.
+    Fault(Diagnostic),
+    /// A contract's rejection of a call, held through the call's verdicts.
+    Rejection,
+}
+
 impl WalkClaims {
-    fn push(&mut self, diagnostic: Refusal) {
-        self.selected.push(self.diagnostics.len());
-        self.diagnostics.push(diagnostic);
+    fn fault(&mut self, diagnostic: Diagnostic) {
+        self.claim(Claim::Fault(diagnostic));
     }
 
-    fn into_diagnostics(mut self) -> Vec<Refusal> {
+    /// Claims the rejection of one call and answers the claim its verdict
+    /// carries.
+    fn reject(&mut self) -> usize {
+        self.claim(Claim::Rejection)
+    }
+
+    fn claim(&mut self, claim: Claim) -> usize {
+        let id = self.claims.len();
+        self.selected.push(id);
+        self.claims.push(claim);
+        id
+    }
+
+    /// What the walk stands behind: its own faults, and each reached call
+    /// that has an alternative whose rejection some surviving path claimed.
+    fn into_held(mut self, calls: &[CallEmission]) -> Vec<Refusal> {
         self.selected.sort_unstable();
         self.selected.dedup();
-        let mut selected = self.selected.into_iter().peekable();
-        self.diagnostics
+        let selected = self.selected;
+        let mut held: Vec<_> = self
+            .claims
             .into_iter()
             .enumerate()
-            .filter_map(|(index, diagnostic)| selected.next_if_eq(&index).map(|_| diagnostic))
-            .collect()
+            .filter_map(|(id, claim)| match claim {
+                Claim::Fault(diagnostic) if selected.binary_search(&id).is_ok() => Some(Refusal::Body(diagnostic)),
+                _ => None,
+            })
+            .collect();
+        held.extend(calls.iter().filter_map(|call| {
+            let verdicts = call.verdicts(&selected)?;
+            Some(Refusal::Call {
+                site: call.key.callsite,
+                verdicts,
+            })
+        }));
+        held
     }
 }
 
 type ValueTypes = ValueMap<Ty>;
-/// A callee's refined argument surface plus its contract verdict. `None`
-/// means the callee declares no contract at all, so there is nothing to
-/// verify. `Some` carries the verdict `FunctionContract::apply` reached —
-/// answered, underconstrained, or rejected — so a caller reads the verdict it
-/// needs instead of a type that already lost which one happened.
-type RefinedCallSurface = (Vec<Ty>, Option<AppliedFunctionContract>);
+/// A callee's refined argument surface, its contract verdict and the
+/// diagnostic of a rejection. `None` means the callee declares no contract at
+/// all, so there is nothing to verify. `Some` carries the verdict
+/// `FunctionContract::apply` reached — answered, underconstrained, or rejected
+/// — so a caller reads the verdict it needs instead of a type that already
+/// lost which one happened. The diagnostic is present when the call is
+/// proven to fault in this callee, and becomes a claim only when the call
+/// reaches the callee ([`CallResolution::reach`]).
+type RefinedCallSurface = (Vec<Ty>, Option<AppliedFunctionContract>, Option<Diagnostic>);
 /// One reached call: what it resolved to, the activation demand it
 /// contributes, and its return.
 type ResolvedCall = (
@@ -300,6 +337,36 @@ struct CallEmission {
     /// declared arrow). The row has no summary of its own, so its answer joins
     /// the callsite's one return when the rows merge.
     unnamed_return: Option<Ty>,
+    /// Each target this call reached, with the verdict its callee's contract
+    /// gave it. Present only for a resolved call.
+    reached: Vec<Alternative>,
+}
+
+impl CallEmission {
+    /// The verdicts worth holding: those of a call with an alternative that a
+    /// surviving claim rejects, and those of a call that may answer without
+    /// naming a target, whose unnamed alternative keeps the call from being
+    /// proven to fault. `None` when the call can neither be rejected nor
+    /// answer unnamed.
+    fn verdicts(&self, selected: &[usize]) -> Option<CallVerdicts> {
+        let alternatives: Vec<_> = self
+            .reached
+            .iter()
+            .map(|alternative| Alternative {
+                function: alternative.function,
+                activation: alternative.activation.clone(),
+                verdict: alternative.verdict.standing(selected),
+            })
+            .collect();
+        let answers_unnamed = self.unnamed_return.is_some();
+        let rejects = alternatives
+            .iter()
+            .any(|alternative| matches!(alternative.verdict, Verdict::Rejected(_)));
+        (rejects || answers_unnamed).then_some(CallVerdicts {
+            alternatives,
+            answers_unnamed,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -725,7 +792,7 @@ fn walk_activation(
             || world.activation_return_evidence(activation).is_none(),
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
-    let held = std::mem::take(&mut walk.claims).into_diagnostics();
+    let held = std::mem::take(&mut walk.claims).into_held(&analysis_calls);
     world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
@@ -944,6 +1011,40 @@ struct CallResolution<'a> {
     site: CallSiteId,
     uses: &'a mut UseCollector,
     claims: &'a mut WalkClaims,
+    reached: Vec<Alternative>,
+}
+
+impl CallResolution<'_> {
+    /// Publishes a target with the verdict its contract gave it: the one place
+    /// a target and its verdict meet. A rejection is claimed here, so a path
+    /// that reaches the target stands behind it.
+    fn reach(&mut self, callee: &SelectedCallee, activation: Option<&ActivationKey>, rejection: Option<Diagnostic>) {
+        let (SelectedCallee::Function(function) | SelectedCallee::ProviderBoundary(function)) = callee else {
+            return;
+        };
+        let verdict = match rejection {
+            Some(diagnostic) => Verdict::Rejected(vec![Rejection {
+                claim: self.claims.reject(),
+                diagnostic,
+            }]),
+            None => Verdict::Admitted,
+        };
+        self.reached.push(Alternative {
+            function: *function,
+            activation: activation.cloned(),
+            verdict,
+        });
+    }
+
+    /// The call's reached targets, for the emission of a resolved call.
+    fn take_reached(&mut self, resolution: &CallSiteResolution<CallSiteSummary>) -> Vec<Alternative> {
+        let reached = std::mem::take(&mut self.reached);
+        if resolution.is_unresolved() {
+            Vec::new()
+        } else {
+            reached
+        }
+    }
 }
 
 impl<'a> SemanticWalk<'a> {
@@ -960,6 +1061,7 @@ impl<'a> SemanticWalk<'a> {
             site,
             uses: self.uses,
             claims: &mut self.claims,
+            reached: Vec::new(),
         }
     }
 
@@ -2327,6 +2429,7 @@ fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId) -> C
         resolution: CallSiteResolution::Unresolved,
         activations: Vec::new(),
         unnamed_return: None,
+        reached: Vec::new(),
     }
 }
 
@@ -2350,6 +2453,7 @@ fn resolve_direct_call(
 
     let (resolution, activations, call_return) =
         resolve_function_call(world, tel, caller, function, arg_types, callsite.span(), call)?;
+    let reached = call.take_reached(&resolution);
     Ok((
         Some(CallEmission {
             key: CallSiteKey {
@@ -2359,6 +2463,7 @@ fn resolve_direct_call(
             resolution,
             activations,
             unnamed_return: None,
+            reached,
         }),
         call_return,
     ))
@@ -2384,7 +2489,7 @@ fn resolve_module_value_call(
     if callee_has_no_inhabitants(world.types(), module_ty) || arg_types.iter().any(|arg| world.types().is_empty(arg)) {
         return Ok((None, CallReturn::Known(none_ty(world))));
     }
-    let emission = |resolution, activations| CallEmission {
+    let emission = |resolution, activations, reached| CallEmission {
         key: CallSiteKey {
             activation: caller.clone(),
             callsite,
@@ -2392,10 +2497,11 @@ fn resolve_module_value_call(
         resolution,
         activations,
         unnamed_return: None,
+        reached,
     };
     if world.types().has_vars(&module_ty) {
         return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new())),
+            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
             CallReturn::Unknown(UnknownWhy::CalleeTypeOpen),
         ));
     }
@@ -2410,7 +2516,7 @@ fn resolve_module_value_call(
     )?;
     let Some(receiver) = receiver else {
         return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new())),
+            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
             CallReturn::awaited(call.uses),
         ));
     };
@@ -2420,7 +2526,7 @@ fn resolve_module_value_call(
     };
     if !every_module_callee_ready(world, &receiver.callees, origin, call.uses) {
         return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new())),
+            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
             CallReturn::awaited(call.uses),
         ));
     }
@@ -2447,7 +2553,10 @@ fn resolve_module_value_call(
         Some(DirectCallPlan::Done((CallSiteResolution::Unresolved, _, awaited))) => Some(*awaited),
         _ => None,
     }) {
-        return Ok((Some(emission(CallSiteResolution::Unresolved, Vec::new())), unready));
+        return Ok((
+            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
+            unready,
+        ));
     }
     let mut targets = Vec::new();
     let mut activations = Vec::new();
@@ -2456,11 +2565,11 @@ fn resolve_module_value_call(
         let (resolution, callee_activations, callee_return) = match plan {
             None => resolve_function_call(world, tel, caller, callee, arg_types.clone(), callsite.span(), call)?,
             Some(DirectCallPlan::Done(resolved)) => resolved,
-            Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call.uses, caller, keyed),
+            Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call, caller, keyed),
         };
         let CallSiteResolution::Resolved(summary) = resolution else {
             return Ok((
-                Some(emission(CallSiteResolution::Unresolved, Vec::new())),
+                Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
                 callee_return,
             ));
         };
@@ -2489,17 +2598,13 @@ fn resolve_module_value_call(
         });
     }
     let return_ty = call_return.evidence();
-    Ok((
-        Some(emission(
-            CallSiteResolution::Resolved(CallSiteSummary {
-                targets,
-                return_ty,
-                last_resort: None,
-            }),
-            activations,
-        )),
-        call_return,
-    ))
+    let resolution = CallSiteResolution::Resolved(CallSiteSummary {
+        targets,
+        return_ty,
+        last_resort: None,
+    });
+    let reached = call.take_reached(&resolution);
+    Ok((Some(emission(resolution, activations, reached)), call_return))
 }
 
 /// What the receiver of `m.f(a)` can be: the modules that have `f`, each
@@ -2797,6 +2902,7 @@ fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Resul
 /// transport surface is not another call and supplies no new input evidence.
 fn merge_call_emission(world: &mut World, current: &mut CallEmission, observed: CallEmission) -> Result<(), WalkStop> {
     current.unnamed_return = join_evidence(world, current.unnamed_return, observed.unnamed_return);
+    merge_reached(&mut current.reached, observed.reached);
     match (&mut current.resolution, observed.resolution) {
         (CallSiteResolution::Resolved(current_summary), CallSiteResolution::Resolved(observed_summary)) => {
             merge_call_targets(world, &mut current_summary.targets, observed_summary.targets)?;
@@ -2809,9 +2915,23 @@ fn merge_call_emission(world: &mut World, current: &mut CallEmission, observed: 
     }
     current.activations.extend(observed.activations);
     if let CallSiteResolution::Resolved(summary) = &mut current.resolution {
-        summary.return_ty = join_evidence(world, summary.return_ty, current.unnamed_return.take());
+        summary.return_ty = join_evidence(world, summary.return_ty, current.unnamed_return);
     }
     Ok(())
+}
+
+/// One callsite's reached targets across scopes: a target reached again
+/// folds its verdicts.
+fn merge_reached(current: &mut Vec<Alternative>, observed: Vec<Alternative>) {
+    for observed in observed {
+        match current
+            .iter_mut()
+            .find(|reached| reached.function == observed.function && reached.activation == observed.activation)
+        {
+            Some(reached) => reached.verdict.fold(observed.verdict),
+            None => current.push(observed),
+        }
+    }
 }
 
 fn resolve_function_call(
@@ -2837,7 +2957,7 @@ fn resolve_function_call(
     }
     match plan_direct_call(world, caller, function, input_types, call_span, call)? {
         DirectCallPlan::Done(resolved) => Ok(resolved),
-        DirectCallPlan::Keyed(keyed) => Ok(prepare_keyed_call(world, call.uses, caller, keyed)),
+        DirectCallPlan::Keyed(keyed) => Ok(prepare_keyed_call(world, call, caller, keyed)),
     }
 }
 
@@ -2847,6 +2967,8 @@ struct KeyedCall {
     function: FunctionId,
     input_types: Vec<Ty>,
     contract_return_ty: Option<Ty>,
+    /// The diagnostic of the callee's contract rejecting this call.
+    rejection: Option<Diagnostic>,
 }
 
 enum DirectCallPlan {
@@ -2900,13 +3022,14 @@ fn plan_direct_call(
         input_types
     };
     let caller_owner = world.function_definition(caller.function).0.owner;
-    let (input_types, applied_contract) =
-        refine_function_call_surface(world, function, input_types, caller_owner, call_span, Some(call));
+    let (input_types, applied_contract, rejection) =
+        refine_function_call_surface(world, function, input_types, Some((caller_owner, call_span)));
     let contract_return_ty = applied_contract_return(applied_contract);
     if shape == CalleeShape::Boundary {
         // The provider boundary is the public dynamic edge: `any` is earned
         // here (and only here and at unresolvable callable values).
         let return_ty = contract_return_ty.unwrap_or_else(|| any_ty(world));
+        call.reach(&SelectedCallee::ProviderBoundary(function), None, rejection);
         return Ok(DirectCallPlan::Done((
             CallSiteResolution::Resolved(CallSiteSummary {
                 targets: vec![call_target_summary(
@@ -2935,12 +3058,13 @@ fn plan_direct_call(
         function,
         input_types,
         contract_return_ty,
+        rejection,
     }))
 }
 
 fn prepare_keyed_call(
     world: &mut World,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
     caller: &ActivationKey,
     keyed: KeyedCall,
 ) -> ResolvedCall {
@@ -2948,8 +3072,10 @@ fn prepare_keyed_call(
         function,
         input_types,
         contract_return_ty,
+        rejection,
     } = keyed;
-    let (activation, observed_return) = prepare_function_call(world, uses, caller, function, &input_types);
+    let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &input_types);
+    call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
     let call_return = refine_call_return(world, observed_return, contract_return_ty);
     let return_ty = call_return.evidence();
     (
@@ -3021,6 +3147,16 @@ fn protocol_miss(world: &mut World, protocol: ModuleId, receiver_ty: Ty, covered
     }
     let name = world.module_name(protocol).expect("a defined protocol has a name");
     Some(LastResort::protocol_undefined(name.atom_name()))
+}
+
+/// One protocol target after its contract was applied, before its activation
+/// is minted.
+struct PlannedTarget {
+    function: FunctionId,
+    refined: Vec<Ty>,
+    contract_return_ty: Option<Ty>,
+    narrowed: bool,
+    rejection: Option<Diagnostic>,
 }
 
 fn resolve_protocol_call(
@@ -3144,26 +3280,21 @@ fn resolve_protocol_call(
     // side effects a later target's missing keying facts cannot strand.
     let mut keyed = true;
     let mut planned = Vec::with_capacity(matches.len());
-    let mut pending_claims = WalkClaims::default();
     let caller_owner = world.function_definition(caller.function).0.owner;
     for (selected, overlap) in matches {
         let sent = refine_inspected_list_literals(world, caller, selected.function, Cow::Borrowed(&input_types), call);
         let refined = refine_protocol_target_inputs(world, &sent, overlap);
-        let (refined, contract) = refine_function_call_surface(
-            world,
-            selected.function,
-            refined,
-            caller_owner,
-            call_span,
-            Some(&mut CallResolution {
-                site: call.site,
-                uses: call.uses,
-                claims: &mut pending_claims,
-            }),
-        );
+        let (refined, contract, rejection) =
+            refine_function_call_surface(world, selected.function, refined, Some((caller_owner, call_span)));
         keyed &= world.require_call_key_facts(caller.root, selected.function, &refined, call.uses);
         let narrowed = narrows_an_argument(world.types(), &sent, &refined);
-        planned.push((selected.function, refined, applied_contract_return(contract), narrowed));
+        planned.push(PlannedTarget {
+            function: selected.function,
+            refined,
+            contract_return_ty: applied_contract_return(contract),
+            narrowed,
+            rejection,
+        });
     }
     if !keyed {
         return Ok((
@@ -3178,11 +3309,16 @@ fn resolve_protocol_call(
     let mut targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
-    for claim in pending_claims.into_diagnostics() {
-        call.claims.push(claim);
-    }
-    for (function, refined_inputs, contract_return_ty, narrowed) in planned {
+    for PlannedTarget {
+        function,
+        refined: refined_inputs,
+        contract_return_ty,
+        narrowed,
+        rejection,
+    } in planned
+    {
         let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &refined_inputs);
+        call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
         let target_return = refine_call_return(world, observed_return, contract_return_ty);
         call_return = join_call_return(world, call_return, target_return);
         targets.push(CallTargetSummary {
@@ -3345,6 +3481,7 @@ fn resolve_closure_call(
                 resolution: CallSiteResolution::Unresolved,
                 activations: Vec::new(),
                 unnamed_return: None,
+                reached: Vec::new(),
             }),
             call_return,
         ))
@@ -3356,6 +3493,7 @@ fn resolve_closure_call(
                 resolution: CallSiteResolution::Unresolved,
                 activations: Vec::new(),
                 unnamed_return: Some(returned),
+                reached: Vec::new(),
             }),
             CallReturn::Known(returned),
         ))
@@ -3410,8 +3548,12 @@ fn resolve_closure_call(
         // `refine_function_call_surface`, where the surface is enforced.
         let mut inputs = closure.captures;
         inputs.extend(arg_types.iter().copied());
+        let reached_before = call.reached.len();
         let (resolution, clause_activations, observed_return) =
             resolve_function_call(world, tel, caller, function, inputs, callsite.span(), call)?;
+        if resolution.is_unresolved() {
+            call.reached.truncate(reached_before);
+        }
         let clause_return = refine_call_return(world, observed_return, Some(clause.ret));
         call_return = join_call_return(world, call_return, clause_return);
 
@@ -3454,16 +3596,19 @@ fn resolve_closure_call(
         }
         return answers_without_target(any_ty(world));
     };
+    let resolution = CallSiteResolution::Resolved(CallSiteSummary {
+        targets: selected_targets,
+        return_ty: call_return.evidence(),
+        last_resort: None,
+    });
+    let reached = call.take_reached(&resolution);
     Ok((
         Some(CallEmission {
             key,
-            resolution: CallSiteResolution::Resolved(CallSiteSummary {
-                targets: selected_targets,
-                return_ty: call_return.evidence(),
-                last_resort: None,
-            }),
+            resolution,
             activations,
             unnamed_return: None,
+            reached,
         }),
         call_return,
     ))
@@ -3569,37 +3714,45 @@ fn require_direct_call_prerequisites(
 
 /// Pure contract APPLICATION. Readiness was asked for and proven by
 /// `require_function_contract`, so nothing here waits or reads.
+///
+/// `judged_at` names the caller's owner and the call's span when this is a
+/// call whose rejection is to be answered; it is absent when only the
+/// contract's refinement is wanted.
+///
+/// A call is rejected when the columns the caller knows fit no clause. A
+/// column of unknown type is evidence neither for nor against, so the
+/// rejection is judged again with each unknown column widened to `any`, the
+/// widest overlap: a row the contract still refuses is refused whatever the
+/// unknown columns turn out to be.
 fn refine_function_call_surface(
     world: &mut World,
     function: FunctionId,
     input_types: Vec<Ty>,
-    caller_owner: SourceOwner,
-    violation_span: Span,
-    call: Option<&mut CallResolution>,
+    judged_at: Option<(SourceOwner, Span)>,
 ) -> RefinedCallSurface {
     if !world.function_declares_contract(function) {
-        return (input_types, None);
+        return (input_types, None, None);
     }
+    let judged_at = judged_at.filter(|(caller_owner, _)| function_contract_is_enforced(world, function, *caller_owner));
     let (contract, types) = world
         .function_contract_and_types_mut(function)
         .expect("a declared contract must be proven present before the call surface is refined");
     let application = contract.apply(types, &input_types);
-    if let Some(call) = call
+    let refused = judged_at.is_some()
         && !application.enforceable_satisfied
-        && function_contract_is_enforced(world, function, caller_owner)
-        && spec_violation_is_actionable(world, &input_types)
-    {
-        call.claims.push(Refusal {
-            target: Some((call.site, function)),
-            diagnostic: spec_violation(world, function, &input_types, violation_span),
-        });
-    }
+        && match widen_unknown_columns(types, &input_types) {
+            None => true,
+            Some(known) => !contract.apply(types, &known).enforceable_satisfied,
+        };
+    let rejection = judged_at
+        .filter(|_| refused)
+        .map(|(_, span)| spec_violation(world, function, &input_types, span));
     let refined_inputs = instantiate_open_inputs(
         world,
         input_types,
         application.matched_arrows.iter().map(|params| params.as_slice()),
     );
-    (refined_inputs, Some(application))
+    (refined_inputs, Some(application), rejection)
 }
 
 /// The type a contract answered for this call, once its verdict is known. A
@@ -3633,11 +3786,17 @@ fn function_contract_is_enforced(world: &World, function: FunctionId, caller_own
     surface.extern_abi.is_some() || !world.is_bootstrap(caller_owner)
 }
 
-fn spec_violation_is_actionable(world: &mut World, input_types: &[Ty]) -> bool {
-    let any = world.types_mut().any();
-    input_types
-        .iter()
-        .all(|ty| column_is_judgeable(world.types(), ty, &any))
+/// The row with every unknown column widened to `any`, or `None` when every
+/// column is known.
+fn widen_unknown_columns(types: &mut Types, input_types: &[Ty]) -> Option<Vec<Ty>> {
+    let any = types.any();
+    let unknown = |column: &Ty| !column_is_judgeable(types, column, &any);
+    input_types.iter().any(unknown).then(|| {
+        input_types
+            .iter()
+            .map(|column| if unknown(column) { any } else { *column })
+            .collect()
+    })
 }
 
 /// A column can be judged against a spec's domain when its value is known: it
@@ -3655,20 +3814,10 @@ fn activation_contract_return(
     input_types: &[Ty],
     uses: &mut UseCollector,
 ) -> Option<Ty> {
-    let (source, surface) = world.function_definition(function);
-    let violation_span = surface.span;
-    let caller_owner = source.owner;
     if !require_function_contract(world, function, uses) {
         return None;
     }
-    let (_, applied_contract) = refine_function_call_surface(
-        world,
-        function,
-        input_types.to_vec(),
-        caller_owner,
-        violation_span,
-        None,
-    );
+    let (_, applied_contract, _) = refine_function_call_surface(world, function, input_types.to_vec(), None);
     let declared = applied_contract_return(applied_contract);
     declared.map(|declared| match surface_reads(world, function) {
         Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
@@ -3719,10 +3868,7 @@ fn judge_map_bases(
             BaseVerdict::Warn => warnings.push(maybe_not_a_map_warning(&base.site)),
             BaseVerdict::Error => {
                 let shown = base.shown.expect("an update judged on a base it saw");
-                claims.push(Refusal {
-                    target: None,
-                    diagnostic: not_a_map_error(world.types(), &base.site, &shown),
-                });
+                claims.fault(not_a_map_error(world.types(), &base.site, &shown));
             }
         }
     }

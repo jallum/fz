@@ -1,0 +1,13 @@
+#---
+# purpose: "x + :bad is refused when x is 1 on one path and nil on the other: :bad fits no +/2 clause whichever value x holds, so every way of reaching the call faults"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def main() do
+    x = if System.argv() == [], do: 1, else: nil
+    IO.puts(x + :bad)
+  end
+end
+
+Main.main()
