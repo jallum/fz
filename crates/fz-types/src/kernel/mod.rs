@@ -4445,8 +4445,9 @@ impl Types {
         Some(fused)
     }
 
-    /// `ty` with every list in it possibly empty, through tuples. A type that
-    /// is recursive or holds type variables is returned as it is.
+    /// Admit the empty list through positive tuple coordinates. Tuple
+    /// exclusions retain their original types. Recursive members and types
+    /// containing variables are returned unchanged.
     pub fn with_empty_lists(&mut self, ty: Ty) -> Ty {
         if self.is_recursive_member(&ty) || self.has_vars(&ty) {
             return ty;
@@ -4463,7 +4464,7 @@ impl Types {
             return ty;
         }
         for conjunction in &mut descr.tuples {
-            for signature in conjunction.pos.iter_mut().chain(conjunction.neg.iter_mut()) {
+            for signature in &mut conjunction.pos {
                 for elem in signature.elems.iter_mut() {
                     *elem = self.with_empty_lists(*elem);
                 }
