@@ -560,6 +560,14 @@ major collection's from-space is every block (`Heap::next_generation`):
   left adds no block.
 - `open_holes`: destinations whose field was still open when the pass finished,
   the length of the list the next minor pass reads first (`Heap::open_holes`);
+- `root_frames`: frames of the process's continuation region the pass walked as
+  roots and forwarded the slots of. A major pass walks every live frame; a minor
+  pass walks only the frames no earlier pass walked, so beneath a deep stack it
+  counts the frames pushed since the last pass;
+- `root_frames_passed_over`: frames a minor pass read and skipped because an
+  earlier pass had walked them. The walk goes from the newest chunk and stops
+  after the first chunk that held a walked frame, so this is bounded by one
+  chunk's frames however deep the stack;
 - `stub_visits`: off-heap chain links the pass followed. Every BinRef and resource
   stub on a chain the pass examines is visited once by the sweep (a view is not on a chain): the young chain for
   a minor pass, the young and old chains for a major pass. Summed by `generation`, it

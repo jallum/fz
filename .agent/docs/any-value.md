@@ -713,7 +713,21 @@ heap range (`FromSpace::in_heap`) and, in a major collection, the region mark
 more, because a chunk is not young. The trace of data asks the age table alone
 because no data object holds a frame, and the collection forwards the slots
 of the region's live frames as roots (`Process::collect`). It is a third class beside the heap pointer and the
-literal, and the literal bit is not reused for it. Debug builds also record old
+literal, and the literal bit is not reused for it.
+
+A collection that has forwarded a frame's slots leaves them naming old objects
+only, since a collection copies every young object it reaches into old blocks
+(there is no aging), and the only writer of a pushed frame is the push itself
+(compiled code and `materialize_outcome_frame` write a frame whole, and a body
+frame, which is written in place, lives on the heap). So the walk marks the frame
+(`WALKED`, bit 1 of its header word, in the nibble a heap object keeps for the
+forwarding marker: no frame is ever forwarded, and every reader of a frame's
+layout shifts the nibble away or reads the header's high half), and a minor
+collection skips it. The walked frames are the region's oldest, because a pop
+removes the newest frames and a push writes a whole new header; a minor walk
+therefore goes from the newest chunk and stops after the first chunk that held a
+walked frame (`Region::walk_frames`), and a major collection walks every frame.
+`GcStats::root_frames` and `root_frames_passed_over` count them. Debug builds also record old
 blocks and cross-check (`FromSpace::assert_classified`,
 `HeapView::assert_classified`): an untagged pointer must lie in a young or old
 block (`HeapView` also asks that it lie in the source heap's blocks) or in a
@@ -800,8 +814,9 @@ link, so a rewrite drops the flag. `length` of an improper list raises
 as terms after equal elements, as Erlang does, and the hash folds the
 terminator in.
 
-Every header word keeps its low nibble clear, because the low nibble belongs to
-the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below). Little-endian:
+Every heap object's header word keeps its low nibble clear, because the low nibble belongs to
+the Cheney forwarding marker (see "GC: Roots, Edges, And Lifetime" below); a
+region frame, which is never forwarded, uses bit 1 of it as the `WALKED` mark. Little-endian:
 
 ```text
 Struct:    (schema_id << 40) | fields << 6 | named bit (bit 5) | shared mark (bit 4)

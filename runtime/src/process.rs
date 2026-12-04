@@ -330,14 +330,15 @@ impl<T: Roots + ?Sized> Roots for ProcessRoots<'_, T> {
             ContinuationEdge::Pair(slot, kind) => unsafe { forwarder.forward_slot(slot, kind) },
         });
         // SAFETY: the region's live extents hold whole frames, which compiled code and the runtime wrote in full.
-        unsafe {
-            self.region.for_each_frame(|frame| {
+        let walk = unsafe {
+            self.region.walk_frames(forwarder.generation(), |frame| {
                 continuation_for_each_edge(frame, |edge| match edge {
                     ContinuationEdge::Ref(slot) => forwarder.forward_ref_word(slot),
                     ContinuationEdge::Pair(slot, kind) => forwarder.forward_slot(slot, kind),
                 })
             })
         };
+        forwarder.frames_walked(walk);
         if let Some(stored) = self.exit_reason {
             let kind = ValueKind::new(stored.kind as u8).expect("an exit reason is a value");
             unsafe { forwarder.forward_slot(&mut stored.word, kind) };

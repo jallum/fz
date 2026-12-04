@@ -1,0 +1,51 @@
+#---
+# purpose: a process that is collected while it is parked in a receive, with frames pending beneath the receive, resumes with the lists those frames hold and the message it takes
+# kind: run
+#---
+#
+# The worker's recursion holds `mine` in each frame, allocates enough garbage
+# before each receive that a collection is due when it parks, and takes one
+# message per level. The receive's outcome frame is built in the place of the
+# parked frame, which a collection may have walked, and holds the message
+# beside the frame's lists. The parent answers each `:ready` with a job. The
+# program prints the worker's total; it changes if any frame lost its list.
+defmodule Worker do
+  def churn(0, acc), do: acc
+  def churn(n, acc), do: churn(n - 1, [n | acc])
+
+  def serve(_parent, 0), do: 0
+
+  def serve(parent, n) do
+    mine = [n, n + 1, n + 2]
+    junk = length(churn(3000, []))
+    send(parent, :ready)
+
+    got =
+      receive do
+        {:job, payload} -> hd(payload) + junk
+      end
+
+    rest = serve(parent, n - 1)
+    got + rest + hd(mine) + length(mine)
+  end
+
+  def feed(_worker, 0), do: :ok
+
+  def feed(worker, n) do
+    receive do
+      :ready -> send(worker, {:job, [n, n * 2]})
+    end
+
+    feed(worker, n - 1)
+  end
+end
+
+def main() do
+  me = self()
+  worker = spawn(fn -> send(me, {:done, Worker.serve(me, 40)}) end)
+  Worker.feed(worker, 40)
+
+  receive do
+    {:done, total} -> dbg(total)
+  end
+end

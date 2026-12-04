@@ -300,6 +300,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it,
         ),
         (
+            "a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection",
+            a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection,
+        ),
+        (
             "a_process_with_no_pending_call_owns_no_region_chunk",
             a_process_with_no_pending_call_owns_no_region_chunk,
         ),
@@ -4017,6 +4021,39 @@ fn a_raise_caught_in_a_loop_leaves_the_continuation_region_where_it_found_it() {
     }
 }
 
+/// A recursion twenty thousand frames deep allocates a list in every frame, so
+/// collections run all the way down. Each minor collection walks the frames
+/// pushed since the one before (a frame the walk has marked holds nothing young)
+/// and reads, without walking, at most the frames of one chunk: the walks of the
+/// whole descent add up to about the number of frames, where walking the whole
+/// stack in every collection would add up to many times that.
+fn a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection() {
+    const DEPTH: usize = 20_000;
+    const SMALLEST_FRAMES_PER_CHUNK: usize = 512 / 16;
+    let fixture = FixtureCase::new(
+        "fixtures/02331_a_minor_collection_beneath_a_deep_recursion_walks_the_frames_pushed_since_the_last_one.fz",
+    );
+    for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
+        let events = gc_events_for_fixture(&fixture, path, label);
+        let minors: Vec<_> = events.iter().filter(|event| event.generation == "minor").collect();
+        assert!(
+            minors.len() >= 10,
+            "{label}: collections ran while the stack was deep: {events:?}"
+        );
+        let walked: usize = minors.iter().map(|event| event.root_frames).sum();
+        assert!(
+            (DEPTH / 2..=2 * DEPTH).contains(&walked),
+            "{label}: the minor collections walked {walked} frames for {DEPTH} pushed, in {} collections",
+            minors.len()
+        );
+        let most_passed_over = minors.iter().map(|event| event.root_frames_passed_over).max().unwrap();
+        assert!(
+            most_passed_over <= SMALLEST_FRAMES_PER_CHUNK,
+            "{label}: a minor collection read {most_passed_over} walked frames, more than a chunk holds"
+        );
+    }
+}
+
 /// A process's region is the one chunk its shell brought until a frame outgrows
 /// it: a program whose calls are all in tail position never takes a chunk from
 /// the allocator, and never has a live frame.
@@ -4313,6 +4350,8 @@ struct GcEvent {
     generation: String,
     copied_bytes: usize,
     open_holes: usize,
+    root_frames: usize,
+    root_frames_passed_over: usize,
     young_bytes: usize,
     young_budget: usize,
     young_binary_bytes: usize,
@@ -4330,6 +4369,8 @@ fn gc_events_for_fixture(fixture: &FixtureCase, path: FixtureMatrixPath, label: 
             generation: json_str_field(line, "generation").unwrap_or_else(|| panic!("gc event missing generation")),
             copied_bytes: required_json_u64_field(line, "copied_bytes", "gc event"),
             open_holes: required_json_u64_field(line, "open_holes", "gc event"),
+            root_frames: required_json_u64_field(line, "root_frames", "gc event"),
+            root_frames_passed_over: required_json_u64_field(line, "root_frames_passed_over", "gc event"),
             young_bytes: required_json_u64_field(line, "young_bytes", "gc event"),
             young_budget: required_json_u64_field(line, "young_budget", "gc event"),
             young_binary_bytes: required_json_u64_field(line, "young_binary_bytes", "gc event"),
