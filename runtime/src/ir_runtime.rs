@@ -2128,10 +2128,10 @@ pub extern "C" fn fz_list_length(list_ref_word: u64) -> FzIntegerArithmeticResul
     while let AnyValue::HeapRef(cell) = cursor
         && cell.tag() == ValueKind::LIST
     {
-        length += 1;
-        cursor = list_tail_stored(cell)
-            .expect("fz_list_length tail")
-            .value("fz_list_length tail");
+        let first = cell.list_addr().expect("fz_list_length cell") as *const ListCons;
+        let (cells, end) = unsafe { (*first).proper_run() };
+        length += cells as i64;
+        cursor = unsafe { end.value() };
     }
     FzIntegerArithmeticResult {
         result: length,

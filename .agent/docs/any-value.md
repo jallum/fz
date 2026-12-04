@@ -116,8 +116,10 @@ flat map, a trie node or a struct stores (a struct's `__struct__` module is the
 atom its schema names). The runtime's own readers of containers, among them the
 exception fields and the undefined-function module list in `failure.rs`, the
 segment list in `construction_failure.rs`, `shallow_valid_ast` in
-`quoted_ast.rs` and `fz_list_to_tuple` and `fz_list_length` in `ir_runtime.rs`,
-read through these and build no ref over a slot. The compiler's quoted-AST
+`quoted_ast.rs` and `fz_list_to_tuple` in `ir_runtime.rs`,
+read through these and build no ref over a slot. `fz_list_length` reads no
+head: it counts cells with `ListCons::proper_run`, which follows one link word
+per cell and answers the count and what the last cell links to. The compiler's quoted-AST
 reads in `src/compiler2/source.rs` use the same pair readers
 (`list_head_stored`, `list_tail_stored`, `Heap::read_field_stored`,
 `closure_capture_stored`, `map_entry_stored`, `map_entries_stored`); no ref

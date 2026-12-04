@@ -1563,6 +1563,16 @@ fn list_length_counts_a_proper_list_and_refuses_every_other_value() {
             FzIntegerArithmeticResult { result: 3, failed: 0 }
         );
 
+        let improper = {
+            let ends_in_nine = process.heap.alloc_list_cons_any(AnyValue::int(2), AnyValue::int(9));
+            process.heap.alloc_list_cons_int(1, ends_in_nine).expect("cons")
+        };
+        assert_eq!(
+            fz_list_length(improper.raw_word()),
+            FzIntegerArithmeticResult { result: 2, failed: 1 },
+            "a list that ends in 9 has two cells and is refused"
+        );
+
         let an_atom = AnyValueRef::atom(5);
         assert_eq!(fz_list_length(an_atom.raw_word()).failed, 1);
     });

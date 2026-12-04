@@ -1361,6 +1361,26 @@ impl ListCons {
         self.link().tail()
     }
 
+    /// The cells from this one to the end of its run of proper links, and
+    /// what the last of them links to: `[]`, a terminator cell or a hole.
+    /// A walk that only counts reads one link per cell and nothing else.
+    ///
+    /// # Safety
+    /// Every cell of the run must be a published list cell.
+    pub unsafe fn proper_run(&self) -> (usize, ListTail) {
+        let mut cell = self;
+        let mut cells = 1;
+        loop {
+            match cell.tail() {
+                ListTail::Proper(next) if next != 0 => {
+                    cell = unsafe { &*(next as *const ListCons) };
+                    cells += 1;
+                }
+                end => return (cells, end),
+            }
+        }
+    }
+
     pub fn tail_cell_addr(&self) -> u64 {
         self.link().tail_cell_addr()
     }
