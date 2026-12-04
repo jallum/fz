@@ -22,6 +22,36 @@ fn row2(first: Pattern, second: Pattern, body_id: u32) -> PatternRow<Ty> {
     }
 }
 
+#[test]
+fn tuple_alternatives_stay_joined_without_two_varying_siblings() {
+    let variable = |name| Spanned::dummy(Pattern::Var(Var::user(name)));
+    let wildcard = || Spanned::dummy(Pattern::Wildcard);
+    let tuple = |last| Pattern::Tuple(vec![variable("tag"), wildcard(), last]);
+    let mut types = Types::new();
+    let left = types.atom_lit("left");
+    let right = types.atom_lit("right");
+    let stable = types.atom_lit("stable");
+    let left = types.tuple(&[left, right, stable]);
+    let right = types.tuple(&[right, left, stable]);
+    let either = types.union(left, right);
+    for last in [wildcard(), variable("stable")] {
+        let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(1, vec![row(tuple(last), 0)])).unwrap();
+        let reachability = calculate_dispatch_reachability(&mut types, &plan, &[either], &[]);
+        assert_eq!(reachability.outcome_inputs.len(), 1);
+        assert_eq!(reachability.outcome_inputs[0].1, [either]);
+    }
+
+    let other_input = Pattern::Tuple(vec![variable("other"), wildcard(), wildcard()]);
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
+        2,
+        vec![row2(tuple(wildcard()), other_input, 0)],
+    ))
+    .unwrap();
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[either, either], &[]);
+    assert_eq!(reachability.outcome_inputs.len(), 1);
+    assert_eq!(reachability.outcome_inputs[0].1, [either, either]);
+}
+
 /// A guard uses a carrier subject to enter the graph, but that carrier is
 /// not necessarily a runtime read. Its leaves are the authority for which
 /// roots reachability may envelope.

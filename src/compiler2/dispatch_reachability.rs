@@ -271,7 +271,7 @@ impl ReachabilityCalculator<'_> {
         }
     }
 
-    /// Give sibling bindings the same constructed-list alternative to project.
+    /// Give sibling bindings the same constructor alternative to project.
     /// Splitting after the decision leaves its reachable edges unchanged.
     fn record_bindings(&mut self, outcome: OutcomeId, roots: Vec<Ty>) {
         let bindings = &self
@@ -283,64 +283,99 @@ impl ReachabilityCalculator<'_> {
             self.outcome_inputs.insert((outcome, roots));
             return;
         }
-        let mut rows = Vec::new();
-        for (ordinal, &root) in roots.iter().enumerate() {
-            if !self.types.has_finite_spine(root) || self.types.has_single_spine(root) {
+        let mut rows = vec![roots];
+        for (parent, bindings) in binding_groups(self.plan, bindings.iter().map(|binding| binding.source)) {
+            if bindings.first().map(|pair| pair.0) == bindings.last().map(|pair| pair.0) {
                 continue;
             }
-            let subjects = bindings
-                .iter()
-                .filter_map(|binding| {
-                    let (input, depth) = list_binding_input(self.plan, binding.source)?;
-                    (input == ordinal).then_some((binding.source, depth))
-                })
-                .collect::<BTreeMap<_, _>>();
-            if subjects.len() < 2 {
-                continue;
-            }
-            let depth = subjects.values().copied().max().unwrap_or(0);
-            let alternatives = finite_list_binding_alternatives(self.types, root, depth);
-            if alternatives.len() < 2 {
-                continue;
-            }
-
-            let mut probe = roots.clone();
-            let varies = |types: &mut Types, probe: &mut [Ty], subject| {
-                probe[ordinal] = alternatives[0];
-                let first = project_subject(types, self.plan, probe, self.scope_pins, subject);
-                alternatives[1..].iter().any(|&alternative| {
-                    probe[ordinal] = alternative;
-                    project_subject(types, self.plan, probe, self.scope_pins, subject) != first
-                })
-            };
-            if subjects
-                .into_keys()
-                .filter(|&subject| varies(self.types, &mut probe, subject))
-                .take(2)
-                .count()
-                < 2
-            {
-                continue;
-            }
-            if rows.is_empty() {
-                rows.push(roots.clone());
-            }
+            let ordinal = subject_input(self.plan, parent).expect("binding group starts from an input");
             rows = rows
                 .into_iter()
-                .flat_map(|row| {
-                    alternatives.iter().map(move |&alternative| {
-                        let mut row = row.clone();
-                        row[ordinal] = alternative;
-                        row
-                    })
-                })
+                .flat_map(|row| self.split_bindings(row, ordinal, parent, &bindings))
                 .collect();
         }
-        if rows.is_empty() {
-            self.outcome_inputs.insert((outcome, roots));
-        } else {
-            self.outcome_inputs.extend(rows.into_iter().map(|row| (outcome, row)));
+        self.outcome_inputs.extend(rows.into_iter().map(|row| (outcome, row)));
+    }
+
+    fn split_bindings(
+        &mut self,
+        roots: Vec<Ty>,
+        ordinal: usize,
+        parent: SubjectId,
+        bindings: &BTreeSet<(SubjectId, SubjectId)>,
+    ) -> Vec<Vec<Ty>> {
+        let subject = project_subject(self.types, self.plan, &roots, self.scope_pins, parent);
+        if self.types.has_list_shape(&subject)
+            && (!self.types.has_finite_spine(subject) || self.types.has_single_spine(subject))
+        {
+            return vec![roots];
         }
+        let alternatives = self.types.projection_alternatives(subject);
+        if alternatives.len() < 2 {
+            return vec![roots];
+        }
+        let alternatives = if matches!(self.plan.subject(parent), SubjectSource::Input { .. }) {
+            alternatives
+        } else {
+            let lifted = alternatives
+                .into_iter()
+                .map(|alternative| {
+                    let (_, constraint) = lift_projection_constraint(
+                        self.types,
+                        self.plan,
+                        &roots,
+                        self.scope_pins,
+                        parent,
+                        alternative,
+                        ProjectionLift::Binding,
+                    )?;
+                    Some(self.types.intersect(roots[ordinal], constraint))
+                })
+                .collect::<Option<Vec<_>>>();
+            let Some(lifted) = lifted else { return vec![roots] };
+            lifted.into_iter().filter(|ty| !self.types.is_empty(ty)).collect()
+        };
+        if alternatives.len() < 2 || !self.two_bindings_vary(&roots, ordinal, &alternatives, bindings.iter().copied()) {
+            return vec![roots];
+        }
+        alternatives
+            .into_iter()
+            .map(|alternative| {
+                let mut row = roots.clone();
+                row[ordinal] = alternative;
+                row
+            })
+            .collect()
+    }
+
+    /// To warrant extra rows, choices must change two distinct binding paths.
+    fn two_bindings_vary(
+        &mut self,
+        roots: &[Ty],
+        ordinal: usize,
+        alternatives: &[Ty],
+        bindings: impl IntoIterator<Item = (SubjectId, SubjectId)>,
+    ) -> bool {
+        let mut probe = roots.to_vec();
+        let mut varying_field = None;
+        for (field, binding) in bindings {
+            if varying_field == Some(field) {
+                continue;
+            }
+            probe[ordinal] = alternatives[0];
+            let first = project_subject(self.types, self.plan, &probe, self.scope_pins, binding);
+            let varies = alternatives[1..].iter().any(|&alternative| {
+                probe[ordinal] = alternative;
+                project_subject(self.types, self.plan, &probe, self.scope_pins, binding) != first
+            });
+            if varies {
+                if varying_field.is_some() {
+                    return true;
+                }
+                varying_field = Some(field);
+            }
+        }
+        false
     }
 
     /// A bitstring test whose last field is an unsized `binary` rest records
@@ -460,7 +495,7 @@ impl ReachabilityCalculator<'_> {
                         self.scope_pins,
                         subject,
                         target.ty,
-                        TupleLiftArity::Maximum,
+                        ProjectionLift::LimitToMaximumArity,
                     )
                     .map(|(_, lifted)| self.types.intersect(alternative, lifted))
                 } else {
@@ -483,7 +518,7 @@ impl ReachabilityCalculator<'_> {
                     self.scope_pins,
                     subject,
                     target.ty,
-                    TupleLiftArity::Maximum,
+                    ProjectionLift::LimitToMaximumArity,
                 )
             {
                 debug_assert_eq!(lifted_ordinal, ordinal);
@@ -550,7 +585,7 @@ impl ReachabilityCalculator<'_> {
             self.scope_pins,
             parent,
             equal,
-            TupleLiftArity::Exact,
+            ProjectionLift::ExactArity,
         )
     }
 
@@ -737,51 +772,33 @@ fn subject_input(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> Option<u
     }
 }
 
-fn list_binding_input(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> Option<(usize, usize)> {
-    let SubjectSource::Projection(binding) = plan.subject(subject) else {
-        return None;
-    };
-    if !matches!(binding.kind, ProjectionKind::ListHead | ProjectionKind::ListTail) {
-        return None;
-    }
-    let mut source = binding.source;
-    let mut depth = 0;
-    while let SubjectSource::Projection(projection) = plan.subject(source) {
-        if projection.kind != ProjectionKind::ListTail {
-            return None;
+/// At each possible split, associate each binding with its first projection below it.
+fn binding_groups(
+    plan: &PatternDispatchPlan<Ty>,
+    bindings: impl IntoIterator<Item = SubjectId>,
+) -> BTreeMap<SubjectId, BTreeSet<(SubjectId, SubjectId)>> {
+    let mut groups: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+    for binding in bindings {
+        let mut field = binding;
+        let mut path = smallvec::SmallVec::<[_; 4]>::new();
+        while let SubjectSource::Projection(projection) = plan.subject(field) {
+            if !matches!(
+                projection.kind,
+                ProjectionKind::TupleField(_) | ProjectionKind::ListHead | ProjectionKind::ListTail
+            ) {
+                break;
+            }
+            path.push((projection.source, field));
+            field = projection.source;
         }
-        source = projection.source;
-        depth += 1;
-    }
-    Some((plan.subject_input(source)?, depth))
-}
-
-/// Peel through the constructed prefix only as far as a binding reads it.
-/// Reattach each tail alternative to its own cell before projecting the row.
-fn finite_list_binding_alternatives(types: &mut Types, root: Ty, depth: usize) -> Vec<Ty> {
-    if types.has_single_spine(root) {
-        return vec![root];
-    }
-    let alternatives = types.projection_alternatives(root);
-    if depth == 0 {
-        return alternatives;
-    }
-    let empty = types.empty_list();
-    let mut rows = Vec::new();
-    for alternative in alternatives {
-        if types.has_single_spine(alternative) || !types.is_disjoint(&alternative, &empty) {
-            rows.push(alternative);
-            continue;
+        if !path.is_empty() && matches!(plan.subject(field), SubjectSource::Input { .. }) {
+            groups.entry(binding).or_default().insert((binding, binding));
+            for (parent, field) in path {
+                groups.entry(parent).or_default().insert((field, binding));
+            }
         }
-        let head = types.list_head_type(&alternative);
-        let tail = types.list_tail_type(&alternative);
-        rows.extend(
-            finite_list_binding_alternatives(types, tail, depth - 1)
-                .into_iter()
-                .map(|tail| types.cons_cell(head, tail)),
-        );
     }
-    rows
+    groups
 }
 
 fn exact_projection_path(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> bool {
@@ -875,9 +892,10 @@ fn pinned_ty(
 }
 
 #[derive(Clone, Copy)]
-enum TupleLiftArity {
-    Maximum,
-    Exact,
+enum ProjectionLift {
+    LimitToMaximumArity,
+    ExactArity,
+    Binding,
 }
 
 fn lift_projection_constraint(
@@ -887,7 +905,7 @@ fn lift_projection_constraint(
     scope_pins: &[Option<Ty>],
     subject: SubjectId,
     constraint: Ty,
-    tuple_arity: TupleLiftArity,
+    lift: ProjectionLift,
 ) -> Option<(usize, Ty)> {
     match plan.subject(subject) {
         SubjectSource::Input { ordinal } => Some((*ordinal as usize, constraint)),
@@ -899,9 +917,9 @@ fn lift_projection_constraint(
                     types.refine_map_field(&source_ty, &crate::types::MapKey::Atom(field.clone()), &constraint)
                 }
                 ProjectionKind::TupleField(index) => {
-                    let arity = match tuple_arity {
-                        TupleLiftArity::Maximum => types.max_tuple_arity(&source_ty),
-                        TupleLiftArity::Exact => types.exact_tuple_arity(&source_ty)?,
+                    let arity = match lift {
+                        ProjectionLift::LimitToMaximumArity => types.max_tuple_arity(&source_ty),
+                        ProjectionLift::ExactArity | ProjectionLift::Binding => types.exact_tuple_arity(&source_ty)?,
                     };
                     if *index as usize >= arity {
                         return None;
@@ -911,17 +929,24 @@ fn lift_projection_constraint(
                     fields[*index as usize] = constraint;
                     types.tuple(&fields)
                 }
-                ProjectionKind::ListTail if types.has_constructed_prefix(&source_ty) => {
+                ProjectionKind::ListTail
+                    if matches!(lift, ProjectionLift::Binding) || types.has_constructed_prefix(&source_ty) =>
+                {
                     let any = types.any();
                     types.cons_cell(any, constraint)
                 }
                 ProjectionKind::ListHead => {
-                    let any_list = types.any_list();
-                    types.cons(constraint, any_list)
+                    if matches!(lift, ProjectionLift::Binding) {
+                        let any = types.any();
+                        types.cons_cell(constraint, any)
+                    } else {
+                        let any_list = types.any_list();
+                        types.cons(constraint, any_list)
+                    }
                 }
                 _ => return None,
             };
-            lift_projection_constraint(types, plan, roots, scope_pins, source, constrained, tuple_arity)
+            lift_projection_constraint(types, plan, roots, scope_pins, source, constrained, lift)
         }
     }
 }
