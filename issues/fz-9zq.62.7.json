@@ -15,11 +15,15 @@
     {
       "text": "Draft PR https://github.com/jallum/fz/pull/1392 at c8c17df67. 2810 compiler library tests pass, 1 ignored; fmt/check/Clippy pass; 24 interpreter/JIT controls and 8 build controls matched, including both RED variants. The broader gate is running and reproduces the existing fz-mue.161 CLIF test failure on byte-identical base/candidate output. fz-9zq.62 remains open.",
       "timestamp": "2026-12-04T18:38:35Z"
+    },
+    {
+      "text": "Local workspace matrix was stopped when another build replaced its fixed shared fz2 executable path. The scoped compiler-library, pre-commit, and immutable targeted runtime checks remain reliable. Hosted PR checks provide isolated full-suite verification.",
+      "timestamp": "2026-12-04T18:39:26Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "List-pattern bindings preserve the pairing between a saved field and its tail",
   "type": "bug",
-  "updated_at": "2026-12-04T18:38:35Z"
+  "updated_at": "2026-12-04T18:39:26Z"
 }
