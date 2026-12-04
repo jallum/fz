@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fz-9x7.90"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-9x7.88.9"
   ],
@@ -15,5 +13,5 @@
   "status": "open",
   "title": "Both processors use one ref-word layout: address 0-56, literal bit 57, kind 58-61",
   "type": "task",
-  "updated_at": "2026-12-04T03:40:35Z"
+  "updated_at": "2026-12-04T03:40:42Z"
 }
