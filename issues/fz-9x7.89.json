@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.43"
+  ],
   "blocks": [],
   "created": "2026-12-04T03:16:34Z",
   "description": "Proposed by Callables; filed by the Coordinator. Owner: Callables. User rulings (relayed via Callables, unverified by the Coordinator): \"proceed, approved\": (1) the mark fix is its own ticket stacked on #1319; (2) #1319's \"3 to 7% more\" line is reworded to say the rise is the frame walk plus a collection-schedule shift that goes either way by depth (see fz-9x7.11.15). Duplicate search (bw list --all: walked, frames minor/walk/root): none. Draft PR base fz-9x7.43-pool (#1319).\n\nProblem: on #1319 every collection walks every live region frame as a root; at 10,000 frames that is about 4,500 frame visits per unit in minor collections, 85-125k cycles (bench, region arm minus mark arm).\n\nChange: the collector sets a walked bit in a frame's header nibble when it forwards the frame's slots; a minor collection walks chunks newest to oldest and stops after the first chunk holding a walked frame; majors walk all. Sound because minor survivors are old at once and a frame is written whole only at its push.\n\nDone when: fixtures 02328-02331 (already assigned: fz-9x7 block) pass; telemetry reports root_frames and root_frames_passed_over on fz.runtime.gc; the bench rows at 10,000/20,000/40,000 frames are cited. One existing runtime test is edited (it masks the header's low nibble) and leads the PR body.\n\nIntends to touch: runtime/src/{region,process,any_value,telemetry}.rs, heap/{imp,stats}.rs, heap/gc/{forward,from_space,mod,roots}.rs, tests/fixture_matrix.rs, two agent docs. GC knows; Optimize told earlier.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A minor collection walks only the continuation frames pushed since the last collection",
   "type": "task",
-  "updated_at": "2026-12-04T03:16:34Z"
+  "updated_at": "2026-12-04T03:16:36Z"
 }
