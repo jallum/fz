@@ -1008,6 +1008,7 @@ struct SemanticWalk<'a> {
 }
 
 struct CallResolution<'a> {
+    values: &'a SemanticValues,
     site: CallSiteId,
     uses: &'a mut UseCollector,
     claims: &'a mut WalkClaims,
@@ -1056,8 +1057,9 @@ impl<'a> SemanticWalk<'a> {
         }
     }
 
-    fn call(&mut self, site: CallSiteId) -> CallResolution<'_> {
+    fn call<'b>(&'b mut self, site: CallSiteId, values: &'b SemanticValues) -> CallResolution<'b> {
         CallResolution {
+            values,
             site,
             uses: self.uses,
             claims: &mut self.claims,
@@ -1916,7 +1918,7 @@ fn analyze_tail(
                         *callsite,
                         *callee,
                         arg_types,
-                        &mut walk.call(*callsite),
+                        &mut walk.call(*callsite, values),
                     )?,
                     DirectCallee::ModuleValue { module, function } => {
                         let Some(module_ty) = value_ty(values, *module) else {
@@ -1931,7 +1933,7 @@ fn analyze_tail(
                             module_ty,
                             function,
                             arg_types,
-                            &mut walk.call(*callsite),
+                            &mut walk.call(*callsite, values),
                         )?
                     }
                 }
@@ -1997,7 +1999,7 @@ fn analyze_tail(
                     *callsite,
                     callee_ty,
                     arg_types,
-                    &mut walk.call(*callsite),
+                    &mut walk.call(*callsite, values),
                 )?
             };
             if let Some(mut emission) = emission {
@@ -3017,7 +3019,7 @@ fn plan_direct_call(
         )));
     };
     let input_types = if shape == CalleeShape::Activation {
-        refine_inspected_list_literals(world, caller, function, Cow::Owned(input_types), call).into_owned()
+        refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call).into_owned()
     } else {
         input_types
     };
@@ -3282,7 +3284,7 @@ fn resolve_protocol_call(
     let mut planned = Vec::with_capacity(matches.len());
     let caller_owner = world.function_definition(caller.function).0.owner;
     for (selected, overlap) in matches {
-        let sent = refine_inspected_list_literals(world, caller, selected.function, Cow::Borrowed(&input_types), call);
+        let sent = refine_inspected_list_arguments(world, caller, selected.function, Cow::Borrowed(&input_types), call);
         let refined = refine_protocol_target_inputs(world, &sent, overlap);
         let (refined, contract, rejection) =
             refine_function_call_surface(world, selected.function, refined, Some((caller_owner, call_span)));
@@ -4307,9 +4309,9 @@ fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
     }
 }
 
-/// A clause that looks past a list head can distinguish a literal frame from
+/// A clause that looks past a list head can distinguish a constructed frame from
 /// a shorter list with the same elements. Materialize the prefix it inspects.
-fn refine_inspected_list_literals<'a>(
+fn refine_inspected_list_arguments<'a>(
     world: &mut World,
     caller: &ActivationKey,
     function: FunctionId,
@@ -4323,14 +4325,17 @@ fn refine_inspected_list_literals<'a>(
     let Some(args) = body.call_args(call.site) else {
         return inputs;
     };
-    let literal_items = |arg: &CallArg| match body.value_definition(arg.value) {
-        Some(LoweredStep::Const {
-            literal: LiteralTerm::List(items),
-            ..
-        }) if !items.is_empty() => Some(items),
+    let list_source = |arg: &CallArg| match body.value_definition(arg.value) {
+        Some(
+            step @ LoweredStep::Const {
+                literal: LiteralTerm::List(items),
+                ..
+            },
+        ) if !items.is_empty() => Some(step),
+        Some(step @ LoweredStep::List { items, .. }) if !items.is_empty() => Some(step),
         _ => None,
     };
-    if !args.iter().any(|arg| literal_items(arg).is_some()) {
+    if !args.iter().any(|arg| list_source(arg).is_some()) {
         return inputs;
     }
     call.uses.read(FactKey::EntryDispatch(function));
@@ -4342,16 +4347,44 @@ fn refine_inspected_list_literals<'a>(
         return inputs;
     };
     for &(slot, depth) in plan.inspected_list_prefixes() {
-        if let Some(items) = slot
+        if let Some(source) = slot
             .checked_sub(first_arg)
             .and_then(|i| args.get(i))
-            .and_then(literal_items)
+            .and_then(list_source)
         {
-            let positional = literal_prefix_ty(world, items, depth, inputs[slot]);
-            inputs.to_mut()[slot] = positional;
+            match source {
+                LoweredStep::Const {
+                    literal: LiteralTerm::List(items),
+                    ..
+                } => {
+                    inputs.to_mut()[slot] = literal_prefix_ty(world, items, depth, inputs[slot]);
+                }
+                LoweredStep::List { items, tail, .. } => {
+                    if let Some(prefix) = constructed_prefix_ty(world, call.values, items, *tail, depth) {
+                        inputs.to_mut()[slot] = world.types_mut().intersect(inputs[slot], prefix);
+                    }
+                }
+                _ => unreachable!("list_source selected a list constructor"),
+            }
         }
     }
     inputs
+}
+
+/// Rebuild the cells the pattern examines in the current caller row.
+fn constructed_prefix_ty(
+    world: &mut World,
+    values: &SemanticValues,
+    items: &[ValueId],
+    tail: Option<ValueId>,
+    depth: usize,
+) -> Option<Ty> {
+    let (prefix, rest) = items.split_at(depth.min(items.len()));
+    let mut suffix = list_ty(world, values, rest, tail)?;
+    for &item in prefix.iter().rev() {
+        suffix = world.types_mut().cons_cell(value_ty(values, item)?, suffix);
+    }
+    Some(suffix)
 }
 
 fn literal_prefix_ty(world: &mut World, items: &[LiteralTerm], depth: usize, summary: Ty) -> Ty {
@@ -4389,6 +4422,17 @@ fn list_ty(world: &mut World, values: &SemanticValues, items: &[ValueId], tail: 
         Some(tail) => value_ty(values, tail)?,
         None => world.types_mut().empty_list(),
     };
+    if items.is_empty() {
+        return Some(tail_ty);
+    }
+    if tail.is_some()
+        && (items.len() > 1 || tail_ty != world.types_mut().empty_list())
+        && world.types().has_finite_spine(tail_ty)
+    {
+        return items.iter().rev().try_fold(tail_ty, |tail, &item| {
+            Some(world.types_mut().cons_cell(value_ty(values, item)?, tail))
+        });
+    }
     let items = items
         .iter()
         .map(|item| value_ty(values, *item))

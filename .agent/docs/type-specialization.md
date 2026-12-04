@@ -57,12 +57,18 @@ head never narrows the whole list element type. Thus observing one head cannot
 silently constrain a later element.
 
 A function entry pattern such as `[:array, saved | rest]` inspects two cells.
-The entry dispatch plan records the deepest suffix shape test per input. For a
-literal list passed at a call, analysis constructs those cells in order and
-uses the existing element summary for the unread remainder. A literal ending
-at the second cell therefore binds `rest` to `[]`. The positional evidence
-survives publication to a shared activation. An entry that tests only the
-first cell uses the ordinary list summary.
+The entry dispatch plan records the deepest suffix shape test per input.
+When the caller constructs the argument, analysis rebuilds the inspected cells
+from the operand types in that caller row. For `[:array, saved | stack]`, the
+two pops recover `stack`, including an improper tail when one was supplied.
+
+An explicit list extension also preserves the boundary between elements when
+its suffix has one fully positional proper-list shape with no recursive types. For example, prepending
+a binary key to the exact frame `[:object, :ok]` produces a binary head whose
+tail is that frame, including when a helper forwards it. A single element
+prepended to an empty suffix uses the ordinary element summary unless the
+callee inspects further. Unbounded and alternative suffix shapes use the
+element summary until a call inspects a particular position.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`
 walks the clause bodies once, threading a `ValueMap<Ty>` of the values seen so far, and

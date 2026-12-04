@@ -24421,6 +24421,48 @@ fn compiler2_string_constant_dispatch_keeps_the_miss_arm_reachable() {
 }
 
 #[test]
+fn a_constructed_frame_delivers_the_saved_value_and_its_suffix() {
+    for (saved, expected) in [(":saved", "{:matched, [:last]}"), (":different", ":other")] {
+        let source = format!(
+            "def take([:marker, :saved | suffix]), do: {{:matched, suffix}}\n\
+             def take(_), do: :other\n\
+             def build(saved, suffix), do: take([:marker, saved | suffix])\n\
+             def main(), do: build({saved}, [:last])"
+        );
+        let (_, answer) = semantic_reachability_for_source("constructed_frame.fz", &source, "take", 1);
+        assert_eq!(answer, expected, "dispatch must use the cells built by this caller");
+    }
+}
+
+#[test]
+fn forwarding_a_constructed_frame_preserves_the_saved_cell() {
+    let source = r#"
+def take([:marker, saved]), do: saved
+def take(_), do: :miss
+def forward(frame), do: take(frame)
+def build(saved, suffix), do: forward([:marker, saved | suffix])
+def main(), do: build(:saved, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("forwarded_frame.fz", source, "take", 1);
+    assert_eq!(answer, ":saved");
+}
+
+#[test]
+fn wrapping_a_binary_key_keeps_it_distinct_from_the_saved_accumulator() {
+    let source = r#"
+def start(saved, tail), do: push("key", [:object, saved | tail])
+def push(key, outer), do: nested([key | outer])
+def nested(tail), do: forward([:object, [] | tail])
+def forward(frame), do: take(frame)
+def take([:object, [], key, :object, saved]), do: {:found, key, saved}
+def take(_), do: :miss
+def main(), do: start(:ok, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("nested_key.fz", source, "take", 1);
+    assert_eq!(answer, "{:found, binary, :ok}");
+}
+
+#[test]
 fn compiler2_array_frame_pop_positive_control_reaches_the_key_arm() {
     let source = r#"
 defmodule D do

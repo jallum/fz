@@ -2450,6 +2450,29 @@ impl Types {
         }
     }
 
+    /// A proper list with a single known finite spine.
+    pub fn has_finite_spine(&self, mut ty: Ty) -> bool {
+        if self.ctx().attrs(&ty).recursive() {
+            return false;
+        }
+        while ty != self.core.empty_list {
+            let Some(list) = self.descr(&ty).as_pure_list(self.core.any, self.core.terminator) else {
+                return false;
+            };
+            let Some(cons) = list.cons else {
+                return false;
+            };
+            if list.empty {
+                return false;
+            }
+            let Some(tail) = cons.tail else {
+                return false;
+            };
+            ty = tail;
+        }
+        true
+    }
+
     /// Whether a list clause distinguishes a particular constructed suffix.
     pub fn has_constructed_prefix(&self, a: &Ty) -> bool {
         self.descr(a).lists.iter().any(Conj::has_exact_tail)
