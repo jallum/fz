@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T17:52:35Z",
+  "description": "From Elixir Parity (2026-12-04). Duplicate search (bw list --all -g: holding_back, unquiet_reads, sort instantiation, instruction rise 5bq.36): no match.\nWhy: fz-5bq.36 (#1377, merged as 78007cf2f) raised distiller-compile instructions by +0.13% (three bench runs; change +0.132/+0.151% off, +0.123/+0.114% on; noise arm within +-0.06 to 0.10%). The hot function is not the cause (restoring wait_holds_for changes nothing); the added code makes the compiler lay out and inline the rest of the binary differently (__text +132,352 bytes, 2,511 functions differ), and the rise follows the two new generic sorts in Scheduler::holding_back / unquiet_reads. Variant v5 (local probe/5bq36-why-v5, 3f61d3d96 on b7add68cd, in ../fz-parity-e): instructions vs base +0.006% off / -0.009% on, paired medians -0.008/-0.004, below change by 0.145/0.123%; job counts equal in every arm (14601 applied, 14601 span starts, 100313 records); cycles unknown for every arm (inside the noise swing). Runs: /Users/j5n/Workspace/fz-probes/5bq36/{bench,why,why2,x}.\nWhat: holding_back and unquiet_reads drop the Ctx parameter and SemanticOrd bounds and return storage order (documented unspecified); WaitForGraph::new, the only caller, orders holders and reads itself; no inlining attributes; no new sort instantiation.\nDone when: on develop, bench distiller-compile instructions for the fix are within +-0.05% of the pre-#1377 commit 77f736c91 with an identical-binary noise arm, job counts equal; the detector reports the same cycle on every run (tested); fz-engine has reviewed the surface.\nOpen design point for fz-engine: the prototype orders with a small hand-written insertion helper only because any new sort_by adds the instantiations that trigger the reshuffle; fz-engine decides whether that is acceptable or whether the detector can order through something that already exists.\nCycles: not known. Owner: Elixir Parity; engine surface reviewed by fz-engine (intends-to-touch sent by Parity). A rise on develop was merged by the user with this open.",
+  "id": "fz-5bq.39",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "The engine's stall questions return their answers unordered, and the loop detector orders them",
+  "type": "task",
+  "updated_at": "2026-12-04T17:52:35Z"
+}
