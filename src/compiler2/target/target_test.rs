@@ -1,7 +1,9 @@
 //! What each processor answers for a C pair return and a variadic call, and
-//! the CLIF it emits for the kind and tag of a ref word.
+//! the CLIF it emits for the pointer to read a ref word through; and that a
+//! ref word's kind is read the same way on both.
 
 use super::{Aarch64, CodeTarget, X86_64};
+use crate::compiler2::native_codegen::{address_value, kind_field};
 use crate::fz_ir::ExternTy;
 use cranelift_codegen::ir::{self, Function, InstBuilder, Signature, UserFuncName, types};
 use cranelift_codegen::isa::{self, CallConv};
@@ -152,23 +154,27 @@ fn has(clif: &str, op: &str) -> bool {
     clif.contains(&format!(" = {op} "))
 }
 
-/// The literal bit sits above the kind on both processors, so reading the kind
-/// drops it. On aarch64 the field is four bits wide at bit 56, and a shift up
-/// and a shift down compile to one bit-field extract (`ubfx x0, x0, #56, #4`,
-/// which the compiler lists by its encoding, `ubfm`).
+/// Nothing sits above the kind in a ref word, so reading it is one shift on
+/// every processor: no mask first, and no shift up and down to cut bits off.
 #[test]
-fn the_kind_of_a_ref_word_is_read_with_the_literal_bit_dropped() {
-    let aarch64 = machine_code_of("aarch64-unknown-linux-gnu", Aarch64::kind_field);
-    assert_eq!(
-        aarch64
-            .iter()
-            .filter(|line| !line.starts_with("ret"))
-            .collect::<Vec<_>>(),
-        ["ubfm x0, x0, #56, #59"],
-        "{aarch64:#?}"
+fn the_kind_of_a_ref_word_is_one_shift_on_every_processor() {
+    let clif = clif_of(kind_field);
+    assert!(
+        has(&clif, "ushr") && !has(&clif, "band") && !has(&clif, "ishl"),
+        "{clif}"
     );
-    let x86_64 = clif_of(X86_64::kind_field);
-    assert!(has(&x86_64, "band") && has(&x86_64, "ushr"), "{x86_64}");
+    let arithmetic = |target| {
+        machine_code_of(target, kind_field)
+            .into_iter()
+            .filter(|line| {
+                !["push", "pop", "mov", "unwind", "ret"]
+                    .iter()
+                    .any(|skipped| line.starts_with(skipped))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(arithmetic("aarch64-unknown-linux-gnu"), ["lsr x0, x0, #58"]);
+    assert_eq!(arithmetic("x86_64-unknown-linux-gnu"), ["shrq $0x3a, %rax"]);
 }
 
 /// A processor whose hardware ignores the top byte loads through a ref word as
@@ -180,9 +186,8 @@ fn only_x86_64_clears_a_ref_word_before_reading_through_it() {
     assert_eq!(aarch64, ["ret"], "the word is the pointer");
     let x86_64 = clif_of(X86_64::access_pointer);
     assert!(has(&x86_64, "band"), "{x86_64}");
-    for clif in [clif_of(Aarch64::address_value), clif_of(X86_64::address_value)] {
-        assert!(has(&clif, "band"), "{clif}");
-    }
+    let number = clif_of(address_value);
+    assert!(has(&number, "band"), "{number}");
 }
 
 /// The tuple-width budget is the same count on both processors.

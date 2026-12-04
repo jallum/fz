@@ -569,48 +569,57 @@ covers call arguments, continuation arguments, and typed closure capture slots.
 `ValueKind` tags are semantic and platform-independent (`runtime/src/any_value.rs`):
 
 ```text
-0  Null        4  Closure       7  Resource      14 Float
-1  List        5  Bitstring     8  BinRef        15 Atom
-2  Map         6  BinView       13 Int
-3  Struct
+0  Null        4  Closure       8  BinRef        12 (unassigned)
+1  List        5  Bitstring     9  Pid           13 Int
+2  Map         6  BinView       10 Ref           14 Float
+3  Struct      7  Resource      11 Destination   15 Atom
 ```
 
-`11` and `12` are unused; `ValueKind::new` rejects them. The empty list is `List` with a
+`11` is `Destination`, the kind of a slot that names a field still to be filled
+(see "Open Fields"); it lives only in kind-byte slots, never in a ref word. `12` is
+the one value of the kind field no kind owns: `ValueKind::new` accepts it (every
+nibble is a kind) and a decode that would build a value from it refuses it. The empty list is `List` with a
 null address (`AnyValueRef::empty_list`). Object storage also uses an
 `EMPTY_LIST` tail sentinel (`0x8`, an address inside the OS-reserved unmapped
 page 0, distinct from `nil`), but that sentinel is internal list-tail
 plumbing, not the public tagged-pointer form of `[]`.
 
-The *bits* that hold the tag are per-arch. Each processor's `Target`
-(`runtime/src/target/aarch64.rs`, `runtime/src/target/x86_64.rs`) names the tag
-shift and the literal shift, and `AnyValueRefPacking` derives its masks from
-them: `AnyValueRefPacking::current()` reads the host's `target::Host`, and
-`AnyValueRefPacking::for_target::<Aarch64>()` or `::<X86_64>()` reads either
-layout on any host.
+The *bits* that hold the tag are the same on every processor. `AnyValueRefPacking`
+(`runtime/src/any_value.rs`) owns the layout and derives every mask from it:
 
 ```text
-arm64 (TBI):          tagged = address | (tag << 56)
-x86_64 (canonical):   tagged = address | (tag << 57)
+bits  0..56   address            (mask 2^57 - 1)
+bit   57      literal bit        (address + literal bit = payload, mask 2^58 - 1)
+bits 58..61   kind
+bits 62..63   zero in a ref word
 ```
 
-`fz_type_of` returns the same semantic tag on both, so callers never see the
-difference.
+Nothing sits above the kind in a ref word, so its kind is `word >> 58` with no
+mask, in the runtime (`AnyValueRefPacking::kind_field`) and in generated code
+(`native_codegen/clif.rs` `kind_field`, one `ushr`). The address and the payload
+are each one run of ones. A list link keeps the same address, and its kind where a
+ref word has it, and stacks the alias bit at 62 and the terminator flag at 63 above
+the kind, so a link's kind read masks (`read_head`).
+`runtime/src/target` and `src/compiler2/target` hold what differs per processor:
+the process register, the call wrappers and the pointer a load goes through.
 
 An atom ref is the tag word or'd with the id, on both archs. A pointer ref is
 the same: compiled code tags an address by OR-ing the kind word over it, on
 every target, because no address has a bit in the kind field. The heap lives
-in one reserved range whose end the runtime asserts (debug builds) lies below
-`1 << TAG_SHIFT` when it reserves or grows the range, and program data lies in
-the image, far below it. The word OR-ed over is a bare address, or a stored
-payload (address plus literal bit, which sits outside the kind field).
+in one reserved range whose end the runtime asserts (debug builds) lies at or
+below the end of the address field (`1 << 57`) and below the destination
+selector (`1 << 48`, see "Open Fields") when it reserves or grows the range,
+and program data lies in the image, far below it. The word OR-ed over is a bare
+address, or a stored payload (address plus literal bit, which sits below the
+kind field).
 
 The code generator's `CodeTarget` (`src/compiler2/target`) emits what differs
-per processor: `kind_field` reads a ref word's kind (x86_64 drops the literal
-bit above the kind first). `heap_ref_word_from_addr`
-(`native_codegen/fn_ctx.rs`) tags an address, and `kind_field`
-(`native_codegen/clif.rs`) calls the host's implementation. Keeping codegen on
-`AnyValueRefPacking` and `CodeTarget` rather than a hardcoded mask is what keeps
-compiler2 CLIF dumps aligned with the runtime packing model.
+per processor: `access_pointer`, the pointer a load or store goes through (the
+word on arm64, the masked address on x86_64). `heap_ref_word_from_addr`
+(`native_codegen/fn_ctx.rs`) tags an address, and `kind_field` and
+`address_value` (`native_codegen/clif.rs`) read a ref word the same way on every
+processor. Keeping codegen on `AnyValueRefPacking` rather than a hardcoded mask
+is what keeps compiler2 CLIF dumps aligned with the runtime packing model.
 
 ## The literal bit
 
@@ -618,23 +627,20 @@ A *literal* is an object the program carries in read-only data rather than on a
 heap: a static struct (`.fz_static_struct_*`), a static map (`.fz_static_map_*`), a static closure, a halt
 continuation, a short binary literal. Every reference to a literal has one bit
 set in its address word, owned by `AnyValueRefPacking` (`literal_bit`,
-`is_literal`, `raw_address`, `payload_mask`): bit 61 on arm64 and bit 62 on
-x86_64, above the kind field on both. arm64's Top Byte Ignore hides bits 63..56
-on a load or store, so a ref word that still carries its kind loads through, and
-so does one that carries the literal bit at 61: generated code dereferences an
-arm64 ref word as it is (`CodeTarget::access_pointer` answers the word). x86_64
-faults on a non-canonical address, so it clears everything above the address
-first. Every use of an address as a number, on both, drops the kind and the
+`is_literal`, `raw_address`, `payload_mask`): bit 57 on every processor, just
+below the kind field. arm64's Top Byte Ignore hides bits 63..56 on a load or
+store, so a ref word that still carries its kind loads through, and so does one
+that carries the literal bit at 57: generated code dereferences an arm64 ref
+word as it is (`CodeTarget::access_pointer` answers the word). x86_64 faults on
+a non-canonical address, so it clears everything above the address first. Every use of an address as a number, on both, drops the kind and the
 literal bit (`address_value`, `heap_word_addr`, `raw_address`). The bit sits in
 the *address* word, so the same position holds in the ref word, a struct field or
 closure capture payload, a map key or value payload, a list head payload and a
 list link's tail. `ValueKind`, kind bytes and the map key/value kind byte are
-unchanged, and `AnyValueRef::tag()` ignores the bit: `Target::kind_field` (runtime)
-and `CodeTarget::kind_field` (generated code) drop it: on arm64 the four kind
-bits are extracted (`ubfx x, x, #56, #4`), on x86_64 the bit is cleared before
-the shift. On arm64 a list link's bits are, from the low end: the
-address (0..55), the kind (56..59), the alias bit (60), the literal bit (61) and
-the terminator flag (63). A ref word read as a number on arm64 is not caught by
+unchanged, and `AnyValueRef::tag()` ignores the bit because it lies below the
+kind: the kind is the shift `word >> 58` in the runtime and in generated code.
+A list link's bits are, from the low end: the address (0..56), the kind (58..61),
+the alias bit (62) and the terminator flag (63); a link holds no literal bit. A ref word read as a number on arm64 is not caught by
 a fault, so `access_pointer_audit.rs` and `tests/target_scan_test.rs` hold the
 line: a pointer from `access_pointer` is only ever loaded or stored through.
 
@@ -734,8 +740,8 @@ read:
 
 ```text
 List cons (16 bytes): head payload word
-                      link word = tail address + head kind and alias bit in the
-                                  high bits + terminator flag (bit 63);
+                      link word = tail address + head kind (58..61), alias
+                                  bit (62) and terminator flag (63);
                                   the low nibble is clear
 Map:                  count, one packed key/value kind byte per entry,
                       then key payload words, then value payload words
@@ -758,7 +764,7 @@ from its header.
 A list that ends in a value that is not a list (`[1 | 2]`) is an *improper*
 list. `ListLink::tail()` answers a `ListTail`: `Proper(addr)` (0 is `[]`),
 `Terminator(cell)` or `Hole`. The last cell's link carries the terminator flag
-(bit 63, disjoint from the address, kind, alias and literal bits) and names a
+(bit 63, disjoint from the address, kind and alias bits) and names a
 *terminator cell*: an ordinary 16-byte cons whose head holds the terminator as
 a (payload, kind) pair and whose tail is `[]`. A terminator cell is therefore an
 ordinary list cell to the collector (`ListCons::tail_cell_addr` is the one edge
@@ -1616,12 +1622,15 @@ whose callee is not a local executable, and every closure call, keeps its mark.
 A builder that returns `[h | f(t)]` places the cell and leaves one field open;
 a later fill closes it. The open field is named by a `FieldDestination`
 (`runtime/src/heap/destination.rs`), a word of kind `ValueKind::DESTINATION`
-(0xB): the cell's address in the address bits and a selector in the bits above
-`tag_shift` saying which field of which cell. `Layout` is the decoded selector:
+(0xB): the cell's address in bits 0..47 (`FieldDestination::ADDRESS_MASK`) and a
+selector in bits 48..63 saying which field of which cell. A destination is never a
+ref word, so its selector has its own shift, independent of the ref word's layout;
+every heap address lies below 2^48, which the arena asserts. `Layout` is the decoded selector:
 `ListTail` (0, the link word), `StructField(ordinal)` (1 and up, the value
 field with that ordinal) and `MapValue(slot)` (the top `MAP_SLOT_LIMIT` = 32
 values, one slot of a published map node). `FieldDestination::STRUCT_FIELD_LIMIT`
-is what the selector bits leave (95 on x86_64, 223 on arm64); `fits(layout)`
+is what the selector bits leave (65503 on every processor: 2^16 selectors less the
+list tail and the 32 map slots); `fits(layout)`
 says whether a field can be named, and `new` refuses one that cannot.
 
 An open list tail is `ListLink::hole`, the terminator flag with address 0. An open

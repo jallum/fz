@@ -9,20 +9,20 @@ typedef struct { uint64_t hp, hlimit; uint32_t reds, pad; uint64_t arena, mbox_h
 typedef struct { uint64_t refcount; uint8_t *bytes; uint64_t bytes_len; void *destructor; uint64_t room; } SharedBin;
 typedef uint64_t T(uint64_t, Proc *, uint64_t, uint64_t);
 T t_empty, t_byte_size, t_byte_size_today, t_eq, t_ctor_byte, t_ctor_segments, t_slice, t_append, t_through_call, t_eq_wide, t_interp, t_match_tail, t_concat, t_match_sum, t_send_self, t_map_size, t_map_size_const;
-#define ADDR 0x00ffffffffffffffull
+#define ADDR 0x01ffffffffffffffull
 static uint64_t *obj(size_t bytes) { void *p; if (posix_memalign(&p, 16, (bytes + 15) & ~15ull)) abort(); memset(p, 0xAA, (bytes + 15) & ~15ull); return p; }
-static uint64_t mk_inline(const uint8_t *b, size_t n) { uint64_t *o = obj(8 + n); o[0] = (uint64_t)n << 7; memcpy(o + 1, b, n); return (5ull << 56) | (uint64_t)o; }
+static uint64_t mk_inline(const uint8_t *b, size_t n) { uint64_t *o = obj(8 + n); o[0] = (uint64_t)n << 7; memcpy(o + 1, b, n); return (5ull << 58) | (uint64_t)o; }
 static uint64_t mk_view_on(SharedBin *sb, uint8_t *first, size_t n) {
   uint64_t *br = obj(16); br[0] = (uint64_t)sb; br[1] = 0;
-  uint64_t *v = obj(32); v[0] = (uint64_t)n << 7; v[1] = (uint64_t)first; v[2] = (11ull << 56) | (uint64_t)br; return (6ull << 56) | (uint64_t)v; }
+  uint64_t *v = obj(32); v[0] = (uint64_t)n << 7; v[1] = (uint64_t)first; v[2] = (11ull << 58) | (uint64_t)br; return (6ull << 58) | (uint64_t)v; }
 static SharedBin *mk_buf(const uint8_t *b, size_t n, size_t room) { SharedBin *sb = (SharedBin *)obj(48); uint8_t *bytes = malloc(room + 1); memcpy(bytes, b, n); bytes[n] = 0;
   sb->refcount = 1; sb->bytes = bytes; sb->bytes_len = n; sb->destructor = 0; sb->room = room; return sb; }
 static uint64_t mk_view(const uint8_t *b, size_t n) { SharedBin *sb = mk_buf(b, n, n); return mk_view_on(sb, sb->bytes, n); }
-static uint64_t mk_today_view(const uint8_t *b, size_t n) { uint64_t *v = obj(32); v[0] = 0; v[1] = (uint64_t)b; v[2] = (uint64_t)n << 3; return (6ull << 56) | (uint64_t)v; }
+static uint64_t mk_today_view(const uint8_t *b, size_t n) { uint64_t *v = obj(32); v[0] = 0; v[1] = (uint64_t)b; v[2] = (uint64_t)n << 3; return (6ull << 58) | (uint64_t)v; }
 static size_t len_of(uint64_t w) { return ((uint64_t *)(w & ADDR))[0] >> 7; }
-// A map reference is [kind 2][literal bit 61][address]; a struct's kind is 3. Only the first word of the object matters here.
-static uint64_t mk_map_ref(uint64_t kind, uint64_t header, int literal) { uint64_t *o = obj(16); o[0] = header; return (kind << 56) | (literal ? 1ull << 61 : 0) | (uint64_t)o; }
-static const uint8_t *bytes_of(uint64_t w) { uint64_t *o = (uint64_t *)(w & ADDR); return (w >> 57) & 1 ? (const uint8_t *)o[1] : (const uint8_t *)(o + 1); }
+// A map reference is [kind 2][literal bit 57][address]; a struct's kind is 3. Only the first word of the object matters here.
+static uint64_t mk_map_ref(uint64_t kind, uint64_t header, int literal) { uint64_t *o = obj(16); o[0] = header; return (kind << 58) | (literal ? 1ull << 57 : 0) | (uint64_t)o; }
+static const uint8_t *bytes_of(uint64_t w) { uint64_t *o = (uint64_t *)(w & ADDR); return (w >> 59) & 1 ? (const uint8_t *)o[1] : (const uint8_t *)(o + 1); }
 static Proc proc(size_t arena) { Proc p; p.arena = (uint64_t)obj(arena); p.hp = p.arena; p.hlimit = p.arena + arena; p.reds = 4000; p.pad = 0; p.mbox_head = p.mbox_tail = 0; return p; }
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); exit(1); } } while (0)
 static int test(void) {
@@ -38,7 +38,7 @@ static int test(void) {
     CHECK(t_eq(1, &p, wa, wb) == want, "eq n=%zu m=%zu want=%llu", n, m, want);
     CHECK(t_eq(1, &p, wa, wa) == 1, "eq identity");
     { uint64_t ma = random() % 2 ? mk_inline(a, n) : mk_view(a, n), mb = random() % 2 ? mk_inline(b, m) : mk_view(b, m); // marked copies
-      if (random() % 2) ((uint64_t *)(ma & ADDR))[0] |= 1ull << 60; if (random() % 2) ((uint64_t *)(mb & ADDR))[0] |= 1ull << 60;
+      if (random() % 2) ((uint64_t *)(ma & ADDR))[0] |= 1ull << 62; if (random() % 2) ((uint64_t *)(mb & ADDR))[0] |= 1ull << 62;
       CHECK(t_eq_wide(1, &p, ma, mb) == want, "eq_wide n=%zu m=%zu want=%llu", n, m, want); }
     { Proc q = proc(64); CHECK(t_match_tail(1, &q, wa, 0) == 0 && q.reds == 4000 - n - 1, "match_tail n=%zu reds=%u", n, q.reds); }
     if (n + m + 1 <= 64) { Proc q = proc(96); CHECK(t_interp(1, &q, wa, wb) == n + m + 1, "interp size"); uint64_t *o = (uint64_t *)q.arena; const uint8_t *ob = (const uint8_t *)(o + 1);
@@ -49,7 +49,7 @@ static int test(void) {
       CHECK(o[0] >> 7 == n + m && memcmp(ob, a, n) == 0 && memcmp(ob + n, b, m) == 0, "concat bytes n=%zu m=%zu", n, m); }
     { Proc q = proc(64); CHECK(t_send_self(3, &q, wa, 0) == 3 * n && q.mbox_head == 0 && q.mbox_tail == 0, "send_self n=%zu", n); }
     CHECK(t_byte_size(1, &p, wa, 0) == n, "byte_size");
-    if (!(wa >> 57 & 1)) CHECK(t_byte_size_today(1, &p, wa, 0) == n, "byte_size_today inline");
+    if (!(wa >> 59 & 1)) CHECK(t_byte_size_today(1, &p, wa, 0) == n, "byte_size_today inline");
     CHECK(t_byte_size_today(1, &p, mk_today_view(a, n), 0) == n, "byte_size_today view");
     if (n <= 61) { // constructor: <<rem(k,256)::8, k::16, a::binary>>
       uint64_t k = random() % 100000 + 1; p = proc(96);

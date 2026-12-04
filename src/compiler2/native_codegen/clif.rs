@@ -187,17 +187,20 @@ pub(crate) fn ref_under_kind(b: &mut FunctionBuilder<'_>, address: ir::Value, ki
     b.ins().bor(address, kind_bits)
 }
 
-/// The kind of a ref word, in the low bits of an `I64`: the kind field with
-/// the literal bit dropped. The single reading of a word's kind; the target
-/// emits the sequence.
+/// The kind of a ref word, in the low bits of an `I64`. Nothing sits above the
+/// kind in a ref word, so one shift reads it, on every processor. A list link
+/// is not a ref word: its alias and terminator bits sit above its kind, and
+/// the link reader masks.
 pub(crate) fn kind_field(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    Host::kind_field(b, ref_word)
+    b.ins()
+        .ushr_imm_u(ref_word, i64::from(AnyValueRefPacking::current().tag_shift()))
 }
 
 /// The pointer to read or write through for a ref word: the base of a `load`
 /// or `store`, possibly plus an offset within the object, constant or
 /// computed. It is never compared, hashed, stored or passed on; a use of that
-/// kind takes [`address_value`]. The target emits it.
+/// kind takes [`address_value`]. The target emits it: the word itself on a
+/// processor that ignores the top byte, the address alone on one that faults.
 pub(crate) fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
     let pointer = Host::access_pointer(b, ref_word);
     #[cfg(test)]
@@ -209,9 +212,10 @@ pub(crate) fn access_pointer(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -
 /// payload of an atom or pid. Kind and literal bit are dropped. The reading
 /// for a comparison with a heap range or another address, a hash, an argument
 /// of a runtime or C call, a stored raw address, arithmetic and a frame slot.
-/// The target emits it.
+/// The same mask on every processor.
 pub(crate) fn address_value(b: &mut FunctionBuilder<'_>, ref_word: ir::Value) -> ir::Value {
-    Host::address_value(b, ref_word)
+    b.ins()
+        .band_imm_u(ref_word, AnyValueRefPacking::current().address_mask() as i64)
 }
 
 /// The address field of a ref word together with its literal bit: the stored

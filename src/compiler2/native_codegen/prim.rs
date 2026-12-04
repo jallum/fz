@@ -690,7 +690,7 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
         }
         Prim::Fill { dest, value, slot } => {
             let dest = body.as_raw_i64(var_env, dest.0);
-            let cell = address_value(body.b, dest);
+            let cell = body.destination_cell(dest);
             match slot {
                 OpenSlot::ListTail => {
                     let list = body.any_ref_for_var(var_env, value.0);

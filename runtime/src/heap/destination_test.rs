@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefPacking, ListCons, ListTail, MAP_FLAT_MAX, Stored, ValueKind,
-    closure_addr_from_tagged, closure_capture_value, list_addr_from_tagged, map_entry,
+    AnyValue, AnyValueRef, ListCons, ListTail, MAP_FLAT_MAX, Stored, ValueKind, closure_addr_from_tagged,
+    closure_capture_value, list_addr_from_tagged, map_entry,
 };
 use crate::heap::{SIZE_TABLE, SchemaRegistry, deep_copy_any_value_ref, measure_deep_copy};
 use crate::term::{NumericMode, TermComparator};
@@ -46,14 +46,30 @@ fn list_ref(bits: u64) -> AnyValue {
     AnyValue::heap_ptr(list_addr_from_tagged(bits).expect("list"), ValueKind::LIST)
 }
 
+/// The selector has its own bits, above the 48 an address of the heap range
+/// can use and independent of where a ref word keeps its kind.
 #[test]
 fn the_selector_space_is_exactly_the_list_tail_the_struct_fields_and_the_map_slots() {
-    let space = 1usize << (64 - AnyValueRefPacking::current().tag_shift());
+    let space = 1usize << 16;
     assert_eq!(
         1 + FieldDestination::STRUCT_FIELD_LIMIT + FieldDestination::MAP_SLOT_LIMIT,
         space
     );
     assert_eq!(FieldDestination::MAP_SLOT_LIMIT, MAP_FLAT_MAX);
+    assert_eq!(FieldDestination::STRUCT_FIELD_LIMIT, 65503);
+}
+
+#[test]
+fn the_selector_sits_at_bit_48_and_the_cell_address_below_it() {
+    assert_eq!(FieldDestination::selector_bits(Layout::ListTail), 0);
+    assert_eq!(FieldDestination::selector_bits(Layout::StructField(0)), 1 << 48);
+    assert_eq!(
+        FieldDestination::selector_bits(Layout::MapValue(FieldDestination::MAP_SLOT_LIMIT - 1)),
+        0xFFFF << 48,
+        "the last map slot is the last selector"
+    );
+    let dest = FieldDestination::new(0x7f00_1234_5670usize as *mut u8, Layout::StructField(7));
+    assert_eq!(dest.word(), 0x7f00_1234_5670 | (8 << 48));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use super::*;
-use crate::target::{Host, Target};
+use crate::heap::FieldDestination;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A small range of its own, so a test owns every span it sees. Each gets
@@ -335,16 +335,38 @@ fn the_granule_is_a_power_of_two_a_block_alignment_divides() {
     assert!(GRANULE >= 16 && GRANULE.is_power_of_two());
 }
 
+/// A heap address is tagged with OR alone and a destination holds it under a
+/// selector, so the range ends below the first bit either one claims.
 #[test]
-fn the_process_range_lies_below_the_kind_field() {
+fn the_process_range_lies_below_the_literal_bit_and_the_destination_selector() {
     let range = range();
     let end = range.base + range.reserved.load(Ordering::Relaxed);
-    assert!(end as u64 <= 1u64 << Host::TAG_SHIFT, "{end:#x}");
+    assert!(end as u64 <= 1u64 << 57, "{end:#x}");
+    assert!(end as u64 <= FieldDestination::ADDRESS_MASK + 1, "{end:#x}");
 }
 
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "compiled code tags a fresh address with OR alone")]
-fn a_range_reaching_the_kind_field_is_refused() {
-    assert_range_ends_below_the_kind_field((1usize << Host::TAG_SHIFT) + 1);
+fn a_range_reaching_the_literal_bit_is_refused() {
+    assert_range_ends_below_the_literal_bit((1usize << 57) + 1);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_range_ending_at_the_literal_bit_is_admitted() {
+    assert_range_ends_below_the_literal_bit(1usize << 57);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a destination names a heap cell")]
+fn a_range_reaching_the_destination_selector_is_refused() {
+    assert_range_ends_below_the_destination_selector((1usize << 48) + 1);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_range_ending_at_the_destination_selector_is_admitted() {
+    assert_range_ends_below_the_destination_selector(1usize << 48);
 }

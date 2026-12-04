@@ -194,10 +194,10 @@ static int entries_of(const uint8_t *m, Entry *out) {
 #define LIST_KIND 1ull
 #define STRUCT_KIND 3ull
 #define PAIR_HEADER 0x0000002a00000000ull
-static const uint64_t *cell_at(uint64_t word) { return (const uint64_t *)(word & 0x00fffffffffffff0ull); }
+static const uint64_t *cell_at(uint64_t word) { return (const uint64_t *)(word & 0x01fffffffffffff0ull); }
 static void check_list(uint64_t list, const Entry *e, int n, int mode) {
     if (n == 0) { if (list != 8) fail("empty walk"); return; }
-    if (list >> 56 != LIST_KIND) fail("list word");
+    if (list >> 58 != LIST_KIND) fail("list word");
     const uint64_t *cell = cell_at(list);
     for (int i = 0; i < n; i++) {
         uint64_t head = cell[0];
@@ -209,8 +209,8 @@ static void check_list(uint64_t list, const Entry *e, int n, int mode) {
         }
         uint64_t kind = mode == 0 ? e[i].kkind : mode == 1 ? e[i].vkind : STRUCT_KIND;
         uint64_t link = cell[1];
-        if (link >> 56 != kind) fail("tail kind");
-        if (i == n - 1) { if ((link & 0x00ffffffffffffffull) != 0) fail("last tail"); }
+        if (link >> 58 != kind) fail("tail kind");
+        if (i == n - 1) { if ((link & 0x01ffffffffffffffull) != 0) fail("last tail"); }
         else cell = cell_at(link);
     }
 }
@@ -239,7 +239,7 @@ static void check_batch(const uint8_t *m, const Entry *e, int n, int index, uint
     size_t used = (size_t)k * 48 + (more ? 32 : 0);
     Bump b = {arena, arena + size};
     uint64_t word = fz_map_next_batch(m, index, &b, TRIPLE_HEADER, NONE_ATOM);
-    if (word >> 56 != STRUCT_KIND) fail("batch word");
+    if (word >> 58 != STRUCT_KIND) fail("batch word");
     if ((size_t)(b.top - arena) != used) fail("batch size");
     for (int i = 0; i < k; i++) {
         const uint64_t *t = (const uint64_t *)(arena + (size_t)i * 48);
@@ -252,8 +252,8 @@ static void check_batch(const uint8_t *m, const Entry *e, int n, int index, uint
         if (!more) { if (t[3] != NONE_ATOM) fail("batch none"); continue; }
         const uint64_t *cell = (const uint64_t *)t[3], *terminator = (const uint64_t *)(arena + used - 32);
         if (cell != (const uint64_t *)(arena + used - 16)) fail("continuation cell");
-        if (cell[0] != (uint64_t)(index + k) || cell[1] != (INT_KIND << 56 | (uint64_t)terminator | LINK_TERMINATOR)) fail("continuation");
-        if (terminator[0] != (uint64_t)m || terminator[1] != MAP_KIND << 56) fail("continuation tail");
+        if (cell[0] != (uint64_t)(index + k) || cell[1] != (INT_KIND << 58 | (uint64_t)terminator | LINK_TERMINATOR)) fail("continuation");
+        if (terminator[0] != (uint64_t)m || terminator[1] != MAP_KIND << 58) fail("continuation tail");
     }
     Bump exact = {arena, arena + used};
     if (!fz_map_next_batch(m, index, &exact, TRIPLE_HEADER, NONE_ATOM)) fail("batch in exact room");

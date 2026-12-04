@@ -490,6 +490,15 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.ins().bor_imm_u(object.address, selector as i64)
     }
 
+    /// The address of the cell a destination names: the destination without
+    /// its selector. A destination is not a ref word, so the ref word's
+    /// address mask is not the one that applies.
+    pub(crate) fn destination_cell(&mut self, destination: ir::Value) -> ir::Value {
+        self.b
+            .ins()
+            .band_imm_u(destination, FieldDestination::ADDRESS_MASK as i64)
+    }
+
     /// The struct an update of the struct `base_ref` names, which has
     /// `fields` fields, stores into: `base_ref` itself when `rewrite` permits
     /// and its header says it is not shared, otherwise an unpublished copy.
@@ -1141,7 +1150,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// The ref word for the object at `ptr`, of heap kind `kind`: the kind
     /// word OR-ed over `ptr`. `ptr` has no bits in the kind field: a bare
     /// address, or a stored payload (address plus literal bit). Every heap and
-    /// program-data address is below the kind field (the runtime asserts it
+    /// program-data address is below the literal bit (the runtime asserts it
     /// where it reserves heap address space), so no target clears first.
     pub(crate) fn heap_ref_word_from_addr(&mut self, ptr: ir::Value, kind: ValueKind) -> ir::Value {
         assert!(kind.is_heap(), "heap_ref_word_from_addr requires a heap kind");

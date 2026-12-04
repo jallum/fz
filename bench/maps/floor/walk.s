@@ -6,14 +6,14 @@
 //   trie node : header = TRIE(bit 62) | total << 36 | child map << 20 | data map << 4
 //   collision : header = TRIE(bit 62) | COLLISION(bit 61) | count << 36
 //   kind byte : the key's kind in the high nibble, the value's in the low
-//   list cell = head word | tail address | head kind << 56                                (16 bytes)
+//   list cell = head word | tail address | head kind << 58                                (16 bytes)
 //   pair      = struct header | key word | value word | key kind, value kind, 6 zero bytes (32 bytes)
 //
 // A node's own entries come before its children's, and its children come in the order of their bits:
 // the order in which the runtime numbers entries. Nodes still to visit wait on the machine stack,
 // pushed in reverse so the first child comes off first. Each cell is linked to the one before it as
 // it is placed, so the list is built front to back and never reversed: x9 is the address of the
-// previous cell's tail word and x8 the previous cell's head kind, already shifted to the top byte.
+// previous cell's tail word and x8 the previous cell's head kind, already shifted into the kind field.
 //
 // fz_map_next_batch is the target for one batch of an iterator's walk: from entry x1 on, up to 32 entries
 // as {key, value, next} tuples, each tuple's next the tuple after it, the last one's the continuation or
@@ -53,7 +53,7 @@ walk:
         stp     x19, x20, [sp, #-16]!
         sub     sp, sp, #16
         mov     x9, sp                  // a stand-in tail word: it receives the list's own word
-        movz    x8, #0x0100, lsl #48    // LIST << 56
+        movz    x8, #0x0400, lsl #48    // LIST << 58
         ldp     x10, x11, [x1]          // bump top, end
         str     xzr, [sp, #-16]!        // the bottom of the node stack
 node:
@@ -97,7 +97,7 @@ pairs:
         str     x10, [x17]
         orr     x12, x17, x8
         str     x12, [x9]               // linked to the cell before it
-        movz    x8, #0x0300, lsl #48    // STRUCT << 56
+        movz    x8, #0x0c00, lsl #48    // STRUCT << 58
         add     x9, x17, #8
         mov     x10, x7
         subs    x13, x13, #1
@@ -121,7 +121,7 @@ cell:
         str     x5, [x10]               // the head's word
         orr     x12, x10, x8
         str     x12, [x9]               // linked to the cell before it
-        lsl     x8, x6, #56
+        lsl     x8, x6, #58
         add     x9, x10, #8
         mov     x10, x7
         subs    x13, x13, #1
@@ -247,11 +247,11 @@ bdone:
         cmp     x7, x11
         b.hi    bfull
         str     x24, [x10]
-        movz    x12, #0x0200, lsl #48   // MAP << 56
+        movz    x12, #0x0800, lsl #48   // MAP << 58
         str     x12, [x10, #8]
         add     x17, x10, #16
         str     x22, [x17]
-        movz    x12, #0x0d00, lsl #48   // INT << 56
+        movz    x12, #0x3400, lsl #48   // INT << 58
         orr     x12, x12, x10
         orr     x12, x12, #0x8000000000000000
         str     x12, [x17, #8]
@@ -266,7 +266,7 @@ bend:
         strb    w12, [x8, #34]
         str     x10, [x2]
         ldr     x0, [x23]
-        movz    x12, #0x0300, lsl #48   // STRUCT << 56
+        movz    x12, #0x0c00, lsl #48   // STRUCT << 58
         orr     x0, x0, x12
         mov     sp, x23
         add     sp, sp, #16

@@ -4,7 +4,6 @@
 //! Containers may store payload words plus object-local kind bytes, but this
 //! module does not expose a reusable `{value, kind}` carrier.
 
-use crate::target::{Host, Target};
 use std::mem;
 use std::ptr;
 
@@ -209,16 +208,23 @@ pub enum AnyValueRefError {
     PidOutOfRange(u64),
 }
 
-/// A ref word is `address | kind << tag_shift | literal bit`. The kind field is
-/// `TAG_BITS` wide.
+/// Where a ref word's kind field starts.
+const TAG_SHIFT: u8 = 58;
+/// The bit of a ref word that says its address names read-only program data.
+const LITERAL_SHIFT: u8 = 57;
+/// The bits of a ref word that hold an address: everything below the literal bit.
+const ADDRESS_MASK: u64 = (1u64 << LITERAL_SHIFT) - 1;
+
+/// A ref word is `address | literal bit | kind << 58`: the address in bits
+/// 0..56, the literal bit at 57, the kind field of `TAG_BITS` bits at 58..61,
+/// and nothing above the kind. Every processor uses this one layout.
 ///
-/// The shifts come from the processor's [`Target`]: the host's for `current()`,
-/// either one for a test that compares layouts. The literal bit sits above the
-/// kind on both, and the address mask is the bits below the kind. Where the
-/// hardware faults on a non-canonical address (x86-64) a word is masked before
-/// it is dereferenced; where it ignores the top byte (aarch64) a word that
-/// still carries its kind and literal bit loads through, and only a number
-/// made of one is masked.
+/// Nothing sits above the kind, so reading it is a shift. The address and the
+/// address with the literal bit (the payload) are each one run of ones. A
+/// processor that faults on a non-canonical address (x86-64) masks a word
+/// before it is dereferenced; one that ignores the top byte (aarch64) loads
+/// through a word that still carries its kind and literal bit, and only a
+/// number made of one is masked.
 ///
 /// The literal bit lives in the ADDRESS: a payload word that stores an object's
 /// address (a struct field, closure capture, map key or value, list head) has
@@ -230,60 +236,42 @@ pub enum AnyValueRefError {
 /// Nothing else sets it: `[]` is the list kind with a null address and never
 /// carries the bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AnyValueRefPacking {
-    tag_shift: u8,
-    literal_shift: u8,
-    address_mask: u64,
-}
+pub struct AnyValueRefPacking;
+
+const _: () = assert!(
+    LITERAL_SHIFT + 1 == TAG_SHIFT && TAG_SHIFT as u64 + TAG_BITS < 64,
+    "the literal bit sits just below the kind field, and the kind field leaves the top bits clear"
+);
 
 impl AnyValueRefPacking {
-    /// The layout `T` gives a ref word.
-    pub const fn for_target<T: Target>() -> Self {
-        const {
-            assert!(
-                T::LITERAL_SHIFT > T::TAG_SHIFT + TAG_BITS as u8,
-                "the literal bit lies above the kind field"
-            )
-        };
-        Self::new(T::TAG_SHIFT, T::LITERAL_SHIFT)
-    }
-
-    /// The layout of the processor this build runs on.
+    /// The layout of a ref word.
     pub const fn current() -> Self {
-        Self::for_target::<Host>()
-    }
-
-    const fn new(tag_shift: u8, literal_shift: u8) -> Self {
-        Self {
-            tag_shift,
-            literal_shift,
-            address_mask: (1u64 << tag_shift) - 1,
-        }
+        Self
     }
 
     pub const fn tag_shift(self) -> u8 {
-        self.tag_shift
+        TAG_SHIFT
     }
 
     /// The bits that name an object: its raw address only.
     pub const fn address_mask(self) -> u64 {
-        self.address_mask
+        ADDRESS_MASK
     }
 
     /// The one bit that says the address names read-only program data.
     pub const fn literal_bit(self) -> u64 {
-        1 << self.literal_shift
+        1 << LITERAL_SHIFT
     }
 
     /// The bits an address word keeps: the raw address and the literal bit.
     pub const fn payload_mask(self) -> u64 {
-        self.address_mask | self.literal_bit()
+        ADDRESS_MASK | self.literal_bit()
     }
 
     /// `word` as the raw address it names, with the literal bit and kind dropped.
     /// Dereferencing and identity comparison use this.
     pub const fn raw_address(self, word: u64) -> usize {
-        (word & self.address_mask) as usize
+        (word & ADDRESS_MASK) as usize
     }
 
     /// `word`'s payload: the address bits and the literal bit, with the kind
@@ -295,7 +283,7 @@ impl AnyValueRefPacking {
     /// `word` naming the object at `address` instead, with its kind and
     /// literal bit kept as they are.
     pub const fn renamed(self, word: u64, address: usize) -> u64 {
-        (word & !self.address_mask) | address as u64
+        (word & !ADDRESS_MASK) | address as u64
     }
 
     /// Whether `word` names read-only program data.
@@ -305,12 +293,20 @@ impl AnyValueRefPacking {
 
     fn pack(self, tag: ValueKind, address: usize) -> AnyValueRef {
         AnyValueRef {
-            word: ((tag.tag() as u64) << self.tag_shift) | ((address as u64) & self.payload_mask()),
+            word: ((tag.tag() as u64) << TAG_SHIFT) | ((address as u64) & self.payload_mask()),
         }
     }
 
+    /// The kind field of a ref word, in the low bits. Nothing sits above the
+    /// kind in a ref word, so the mask only states the field's width: it tells
+    /// the compiler the value is below `1 << TAG_BITS` and costs no
+    /// instruction on aarch64, where shift and mask are one bit-field extract.
+    pub const fn kind_field(self, word: u64) -> u64 {
+        (word >> TAG_SHIFT) & KIND_FIELD_MASK
+    }
+
     pub fn tag(self, value: AnyValueRef) -> Result<ValueKind, AnyValueRefError> {
-        let field = Host::kind_field(value.word) as u8;
+        let field = self.kind_field(value.word) as u8;
         let kind = ValueKind::new(field).ok_or(AnyValueRefError::UnknownTag(field))?;
         if kind.has_no_ref() {
             return Err(AnyValueRefError::KindHasNoRef(kind));
@@ -1298,10 +1294,6 @@ const LIST_LINK_ALIAS_SHIFT: u8 = LIST_LINK_KIND_SHIFT + TAG_BITS as u8;
 const LIST_LINK_KIND_MASK: u64 = KIND_FIELD_MASK << LIST_LINK_KIND_SHIFT;
 pub const LIST_LINK_ALIAS_MASK: u64 = 1u64 << LIST_LINK_ALIAS_SHIFT;
 const LIST_LINK_ADDR_MASK: u64 = AnyValueRefPacking::current().address_mask();
-const _: () = assert!(
-    AnyValueRefPacking::current().literal_bit() != LIST_LINK_ALIAS_MASK,
-    "the literal bit and the alias bit are distinct"
-);
 /// Set in a link whose tail ends in a value that is not a list. The link's
 /// address is then the terminator cell, and a flag with no address is a hole.
 pub const LIST_LINK_TERMINATOR_MASK: u64 = 1u64 << 63;
