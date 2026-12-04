@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T23:31:24Z",
+  "description": "",
+  "id": "fz-9zq.62.16",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Changing passed-value evidence invalidates the activation input fact",
+  "type": "bug",
+  "updated_at": "2026-12-04T23:31:24Z"
+}
