@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T22:53:08Z",
+  "description": "On develop, the list-axis top fast path promoted a nullable list headed by :object to all lists because element and terminator domains were unrestricted. [:array] is a counterexample. Check the public union in both orders, a genuine object head, true collectively complete head/terminator covers, and partially covered rectangles. Reuse the exact coverage relation for the split case. Stack on the shared-tail correction #1398; replay 01972 and archived 01860.",
+  "id": "fz-9zq.62.14",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Nullable lists with unrestricted cells retain the constraint on their first cell",
+  "type": "bug",
+  "updated_at": "2026-12-04T22:53:08Z"
+}
