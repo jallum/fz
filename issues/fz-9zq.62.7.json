@@ -19,11 +19,15 @@
     {
       "text": "Local workspace matrix was stopped when another build replaced its fixed shared fz2 executable path. The scoped compiler-library, pre-commit, and immutable targeted runtime checks remain reliable. Hosted PR checks provide isolated full-suite verification.",
       "timestamp": "2026-12-04T18:39:26Z"
+    },
+    {
+      "text": "Hosted #1392 lint passed. The isolated workspace test command completed with 10,416 passing, zero failing, and nine ignored. Job red solely because quiet-output rejected the existing mixed_lane_guard_arithmetic 60-second progress notice (fz-sc8.339); the subsequent poison gate was skipped. Evidence https://github.com/jallum/fz/actions/runs/47399869813/job/145275087415.",
+      "timestamp": "2026-12-04T19:00:22Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "List-pattern bindings preserve the pairing between a saved field and its tail",
   "type": "bug",
-  "updated_at": "2026-12-04T18:39:26Z"
+  "updated_at": "2026-12-04T19:00:22Z"
 }
