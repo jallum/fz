@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T18:25:15Z",
-  "description": "For a finite positional list L, (L | []) minus [] must intern as L and preserve all other exclusions. RED and diagnostic in ../fz-probes/01860-two-byte/stacked/{subtract-red.log,subtract-complete.patch}. A guarded recursive source using an empty and a nonempty branch must infer exactly :key on the nonempty path; preserve the empty result and the genuinely different key control. Verify active 01972, fixture gate, and distiller counts. Assigned to the producer/subtraction Codex session (01a22a7c-6522-7441-b88d-cd7ceb7f070f), who supplied the reproduction and is preparing the implementation PR. Coordinator proposal IDs 1796407041 and 1796407693.",
+  "description": "For a finite positional list L, (L | []) minus [] must intern as L and preserve all other exclusions. RED and diagnostic in ../fz-probes/01860-two-byte/stacked/{subtract-red.log,subtract-complete.patch}. A guarded recursive source using an empty and a nonempty branch must infer exactly :key on the nonempty path; preserve the empty result and the genuinely different key control. Verify active 01972, fixture gate, and distiller counts. Assigned to the producer/subtraction Codex session (01a22a7c-6522-7441-b88d-cd7ceb7f070f), who supplied the reproduction and is preparing the implementation PR. Coordinator proposal IDs 1796407041 and 1796407693.\n\nDraft PR https://github.com/jallum/fz/pull/1389 at e9cb750d974e9692498ce887ad83cde15ce8c2e9 on fz-9zq.62.5/exact-list-emptiness.",
   "id": "fz-9zq.62.8",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Removing [] from a nullable positional list recovers the original cells",
   "type": "bug",
-  "updated_at": "2026-12-04T18:26:05Z"
+  "updated_at": "2026-12-04T18:38:06Z"
 }
