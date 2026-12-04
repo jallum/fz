@@ -11,11 +11,15 @@
     {
       "text": "Verified normal compiler regression RED on ab558947e. The inferred root returns {:array | :crossed | :object | :other, :array, :object}; the two concrete controls retain their own phase atoms. Focused regression is green with constructor alternatives at the root and under a common exact prefix. Full workspace and targeted runtime controls pending.",
       "timestamp": "2026-12-04T18:34:09Z"
+    },
+    {
+      "text": "Draft PR https://github.com/jallum/fz/pull/1392 at c8c17df67. 2810 compiler library tests pass, 1 ignored; fmt/check/Clippy pass; 24 interpreter/JIT controls and 8 build controls matched, including both RED variants. The broader gate is running and reproduces the existing fz-mue.161 CLIF test failure on byte-identical base/candidate output. fz-9zq.62 remains open.",
+      "timestamp": "2026-12-04T18:38:35Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "List-pattern bindings preserve the pairing between a saved field and its tail",
   "type": "bug",
-  "updated_at": "2026-12-04T18:34:09Z"
+  "updated_at": "2026-12-04T18:38:35Z"
 }
