@@ -7,9 +7,15 @@
   "id": "fz-9zq.67",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Draft PR #1379, head 618562f8e, base develop b4d97e3b8. Workspace passed 10332 tests, 8 ignored. No ceilings or pins moved.",
+      "timestamp": "2026-12-04T16:47:50Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A tagged tuple union reuses its already joined child",
   "type": "bug",
-  "updated_at": "2026-12-04T16:47:11Z"
+  "updated_at": "2026-12-04T16:47:50Z"
 }
