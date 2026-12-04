@@ -112,6 +112,7 @@ pub use module_interface::{
     ReadyOrPending,
 };
 pub use namespace::{BindingId, Namespace, NamespaceStore, NamespaceSymbol};
+pub(crate) use product_drive::FailedUnsettled;
 pub(crate) use pull::{ProductKey, ProductScope, PullSession};
 pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;

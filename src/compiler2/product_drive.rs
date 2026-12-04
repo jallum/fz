@@ -4,6 +4,8 @@ mod traversal;
 use std::rc::Rc;
 use traversal::Traversal;
 
+pub(crate) use agenda::FailedUnsettled;
+
 use super::drive::{ExecutionContext, FactKey, ProductAddress};
 use super::identity::RootId;
 use super::pull::{
@@ -40,11 +42,7 @@ pub(super) fn drive_agenda<T: crate::telemetry::RawSpanTelemetry>(
         |world, driver, key| driver.pull(&mut WorldProductProducers::new(world, tel), key),
     ) {
         Ok(_) => DriveOutcome::Resolved,
-        Err(agenda::Stop::Agenda(outcome)) => outcome,
-        Err(agenda::Stop::Dependency(address, _)) => DriveOutcome::DependencyFailed {
-            dependency: super::DependencyKey::Product(address),
-        },
-        Err(agenda::Stop::Product(_)) => unreachable!("a standalone drive has no primary product"),
+        Err(stop) => stop.drive_outcome().expect("a standalone drive has no primary product"),
     }
 }
 
@@ -179,8 +177,12 @@ fn retained_root_product<T: crate::telemetry::RawSpanTelemetry>(
         ) {
             Ok(value) => Ok(value.expect("completed root product")),
             Err(agenda::Stop::Dependency(address, error)) => Err(String::dependency_failed(world, tel, address, error)),
-            Err(agenda::Stop::Product(error)) => Err(error),
-            Err(agenda::Stop::Agenda(outcome)) => Err(request_failure(root, timeout, outcome)),
+            Err(agenda::Stop::Product(error)) => Err(error.into_inner()),
+            Err(stop) => Err(request_failure(
+                root,
+                timeout,
+                stop.drive_outcome().expect("a stop that is not a product failure"),
+            )),
         }
     })
 }

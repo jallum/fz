@@ -508,6 +508,11 @@ when a deadline passed to `drive` elapses mid-agenda, before any stall pass
 runs. It carries only the independently semantic raw configured timeout;
 `pending_jobs` and `jobs_ran` belong to the drive span's raw `TimedOut`
 outcome. JSON and test handlers derive `timeout_ms` during the callback.
+`[fz, compiler2, drive, failed_unsettled]` fires when a product pull, a job or
+a budget fails while jobs are queued or a request is suspended: the standing
+refusals are not reported because they may still be withdrawn. Its raw payload
+is `FailedUnsettled { failure }`, the kind of failure (`product` or `fatal`).
+The JSON stream carries it as `failure`.
 
 Product artifact producers lean on pull telemetry as their contract surface. The
 tests assert that the interpreter front door requests `RootBackendProduct(root)`,
