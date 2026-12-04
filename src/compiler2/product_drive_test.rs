@@ -4344,3 +4344,146 @@ fn a_kept_compiler_sees_a_modules_edit_reverted() {
         assert_eq!(kept.run_root_interp(root), Ok(expected), "seven() returns {seven}");
     }
 }
+
+/// What a product request that ends in failure leaves behind: the diagnostics
+/// it reported and how the agenda stopped.
+mod failed_requests {
+    use super::super::agenda::{self, Stop};
+    use super::super::{ExecutionContext, Traversal};
+    use super::*;
+    use crate::diag::Diagnostic;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    const REFUSED: &str = "defmodule M do\n  @spec add1(float) :: float\n  def add1(n), do: n + 1\nend\n\
+                           def main(), do: dbg(M.add1(41))\n";
+    const CLEAN: &str = "def add1(n), do: n + 1\ndef main(), do: dbg(add1(41))\n";
+
+    enum Ended {
+        Product(String),
+        Fatal,
+        Other,
+    }
+
+    struct Run {
+        ended: Ended,
+        codes: Vec<&'static str>,
+        unsettled: Vec<crate::compiler2::FailedUnsettled>,
+    }
+
+    /// Drives `main`'s backend product for `source`; `fail_after` decides, from
+    /// the real pull's answer, whether the producer then reports `Failed`.
+    fn drive_failing(source: &str, mut fail: impl FnMut(&PullOutcome, &World) -> bool) -> Run {
+        let tel = ConfiguredTelemetry::new();
+        let capture = Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let unsettled = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&unsettled);
+        tel.attach_raw_event1::<crate::compiler2::FailedUnsettled, _>(
+            &["fz", "compiler2", "drive", "failed_unsettled"],
+            move |_, _, _, event| sink.borrow_mut().push(*event),
+        );
+        let mut world = World::new();
+        world.submit_code(Some("failed_request.fz".to_string()), source.to_string());
+        let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+        let scope = ProductScope::Root(root);
+        let root_key = ProductKey::RootBackendProduct(root);
+        let key = root_key.clone();
+        let mut sessions = super::super::super::pull::ProductSessions::default();
+        let result = super::super::with_retained_root_request(
+            &mut world,
+            &tel,
+            &mut sessions,
+            scope,
+            |world, tel, sessions, driver, _| {
+                let mut context = ExecutionContext::with_product_sessions(world, tel, sessions);
+                Ok::<_, std::convert::Infallible>(agenda::run::<_, String>(
+                    &mut context,
+                    tel,
+                    Some((Traversal::new(scope, key), driver)),
+                    agenda::AgendaPolicy {
+                        after: true,
+                        ..Default::default()
+                    },
+                    super::super::PRODUCT_DRIVE_BUDGET,
+                    super::super::PRODUCT_DRIVE_BUDGET,
+                    |world, driver, key| {
+                        let outcome = driver.pull(&mut WorldProductProducers::new(world, tel), key);
+                        if driver.session().scope() == scope && key == &root_key && fail(&outcome, world) {
+                            PullOutcome::Failed
+                        } else {
+                            outcome
+                        }
+                    },
+                ))
+            },
+        )
+        .unwrap();
+        let ended = match result {
+            Err(Stop::Product(message)) => Ended::Product(message.into_inner()),
+            Err(Stop::Fatal(_)) => Ended::Fatal,
+            _ => Ended::Other,
+        };
+        let codes = capture
+            .find(&["fz", "diag"])
+            .into_iter()
+            .filter_map(|event| event.diagnostic)
+            .map(|diagnostic: Diagnostic| diagnostic.code.0)
+            .collect();
+        let unsettled = unsettled.borrow().clone();
+        Run {
+            ended,
+            codes,
+            unsettled,
+        }
+    }
+
+    fn the_settled_product(outcome: &PullOutcome, _: &World) -> bool {
+        matches!(outcome, PullOutcome::Produced(ProductValue::RootBackendProduct(_)))
+    }
+
+    #[test]
+    fn a_refused_program_whose_product_fails_still_reports_its_refusal() {
+        let run = drive_failing(REFUSED, the_settled_product);
+        assert!(
+            matches!(run.ended, Ended::Fatal),
+            "the refusal is the program's last word, so the drive ends as a refusal and not as the product failure",
+        );
+        assert_eq!(
+            run.codes
+                .iter()
+                .filter(|code| **code == codes::SPEC_VIOLATION.0)
+                .count(),
+            1,
+            "the standing refusal is reported once: {:?}",
+            run.codes,
+        );
+        assert!(run.unsettled.is_empty(), "a settled exit is not an unsettled failure");
+    }
+
+    #[test]
+    fn a_program_with_no_refusal_whose_product_fails_ends_as_the_product_failure() {
+        let run = drive_failing(CLEAN, the_settled_product);
+        let Ended::Product(message) = run.ended else {
+            panic!("a failed product with no refusal ends as the product failure");
+        };
+        assert!(message.contains("failed producing"), "{message}");
+        assert!(run.codes.is_empty(), "nothing else is reported: {:?}", run.codes);
+        assert!(run.unsettled.is_empty(), "a settled exit is not an unsettled failure");
+    }
+
+    #[test]
+    fn a_failure_while_work_is_still_queued_reports_no_refusal_and_says_so() {
+        let run = drive_failing(REFUSED, |_, _| true);
+        assert!(
+            matches!(run.ended, Ended::Product(_)),
+            "with work queued the refusal is not final, so the failure stands",
+        );
+        assert!(run.codes.is_empty(), "no refusal is reported: {:?}", run.codes);
+        assert_eq!(
+            run.unsettled,
+            [crate::compiler2::FailedUnsettled { failure: "product" }],
+            "the exit names that it left with work queued",
+        );
+    }
+}
