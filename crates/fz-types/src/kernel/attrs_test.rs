@@ -161,3 +161,27 @@ fn tuple_equality_is_cached_through_negation_and_recursive_members() {
         assert_eq!(t.runtime_complement(ty), None);
     }
 }
+
+#[test]
+fn removing_empty_from_a_positional_list_recovers_the_original_cells() {
+    let mut t = Types::new();
+    let key = t.atom_lit("key");
+    let empty = t.empty_list();
+    let tail = t.cons_cell(key, empty);
+    let head = t.atom_lit("frame");
+    let frame = t.cons_cell(head, tail);
+    let maybe_frame = t.union(empty, frame);
+    let nonempty = t.difference(maybe_frame, empty);
+    assert_eq!(
+        nonempty, frame,
+        "removing [] must recover the original positional cells"
+    );
+    assert!(t.has_single_spine(nonempty));
+
+    let other = t.cons_cell(key, tail);
+    let either = t.union(maybe_frame, other);
+    let excluded = t.union(empty, other);
+    let remaining = t.difference(either, excluded);
+    assert!(t.is_equivalent(&remaining, &frame));
+    assert!(t.is_disjoint(&remaining, &other));
+}
