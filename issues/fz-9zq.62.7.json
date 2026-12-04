@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.7",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Verified normal compiler regression RED on ab558947e. The inferred root returns {:array | :crossed | :object | :other, :array, :object}; the two concrete controls retain their own phase atoms. Focused regression is green with constructor alternatives at the root and under a common exact prefix. Full workspace and targeted runtime controls pending.",
+      "timestamp": "2026-12-04T18:34:09Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "List-pattern bindings preserve the pairing between a saved field and its tail",
   "type": "bug",
-  "updated_at": "2026-12-04T18:23:37Z"
+  "updated_at": "2026-12-04T18:34:09Z"
 }
