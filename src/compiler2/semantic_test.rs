@@ -1678,6 +1678,173 @@ mod tests {
     }
 
     #[test]
+    fn activation_return_quiets_equivalent_list_handles() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let atom = world.types_mut().atom();
+        let any = world.types_mut().any();
+        let element = world.types_mut().tuple(&[atom, any]);
+        let list = world.types_mut().list(element);
+        let constructed = world.types_mut().cons_cell(element, list);
+        let summary = world.types_mut().non_empty_list(element);
+
+        assert_ne!(constructed, summary, "the regression needs distinct handles");
+        assert!(world.types().is_subtype(&constructed, &summary));
+        assert!(world.types().is_subtype(&summary, &constructed));
+        let joined = world.types_mut().union(summary, constructed);
+        assert_ne!(joined, summary, "the rare list join must expose the alternate handle");
+        assert!(world.types().row_column_dominates(&joined, &summary));
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(summary), false)
+                .expect("first return")
+                .changed
+        );
+        assert!(
+            !activations
+                .define_return(world.types_mut(), &key, Some(constructed), false)
+                .expect("equivalent return")
+                .changed,
+            "equivalent handles must not consume a return ascent"
+        );
+    }
+
+    #[test]
+    fn activation_return_does_not_quiet_a_closure_surface_change() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let int = world.types_mut().int();
+        let nil = world.types_mut().nil();
+        let int_or_nil = world.types_mut().union(int, nil);
+        let lambda = world.types_mut().closure_lit(ClosureTarget(7), Vec::new(), 1);
+        let narrow = ground_instance(&mut world, lambda, &[int], int);
+        let wide = ground_instance(&mut world, lambda, &[int_or_nil], int);
+        let narrow_list = world.types_mut().list(narrow);
+        let wide_list = world.types_mut().list(wide);
+
+        assert!(world.types().is_subtype(&narrow_list, &wide_list));
+        assert!(world.types().is_subtype(&wide_list, &narrow_list));
+        let joined = world.types_mut().union(narrow_list, wide_list);
+        assert_ne!(joined, narrow_list, "the join must retain the second closure surface");
+        assert!(!world.types().row_column_dominates(&joined, &narrow_list));
+
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(narrow_list), false)
+                .expect("narrow return")
+                .changed
+        );
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(wide_list), false)
+                .expect("wide return")
+                .changed,
+            "a closure shape change must still publish"
+        );
+        let published = *activations
+            .get(&key)
+            .and_then(|slot| slot.return_ty())
+            .expect("published return");
+        assert_eq!(
+            world.types().lit_arrow_shapes(&published),
+            world.types().lit_arrow_shapes(&joined)
+        );
+    }
+
+    #[test]
+    fn activation_return_does_not_quiet_a_loose_closure_surface() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let int = world.types_mut().int();
+        let lambda = world.types_mut().closure_lit(ClosureTarget(8), Vec::new(), 1);
+        let ground = ground_instance(&mut world, lambda, &[int], int);
+        let loose_list = world.types_mut().list(lambda);
+        let ground_list = world.types_mut().list(ground);
+
+        assert!(world.types().is_subtype(&loose_list, &ground_list));
+        assert!(world.types().is_subtype(&ground_list, &loose_list));
+        let joined = world.types_mut().union(loose_list, ground_list);
+        assert_ne!(joined, loose_list, "the join must retain the grounded surface");
+        assert!(!world.types().row_column_dominates(&joined, &loose_list));
+        assert_ne!(
+            world.types().free_var_ids(&loose_list),
+            world.types().free_var_ids(&joined)
+        );
+        assert_ne!(
+            world.types().lit_arrow_shapes(&loose_list),
+            world.types().lit_arrow_shapes(&joined)
+        );
+        assert_ne!(
+            world.types_mut().callable_value_clauses(&lambda),
+            world.types_mut().callable_value_clauses(&ground)
+        );
+
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(loose_list), false)
+                .expect("loose return")
+                .changed
+        );
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(ground_list), false)
+                .expect("ground return")
+                .changed,
+            "grounding a closure surface must still publish"
+        );
+        let published = *activations
+            .get(&key)
+            .and_then(|slot| slot.return_ty())
+            .expect("published return");
+        assert_eq!(
+            world.types().free_var_ids(&published),
+            world.types().free_var_ids(&joined)
+        );
+        assert_eq!(
+            world.types().lit_arrow_shapes(&published),
+            world.types().lit_arrow_shapes(&joined)
+        );
+        assert_eq!(
+            world.types_mut().callable_value_clauses(&published),
+            world.types_mut().callable_value_clauses(&joined),
+        );
+    }
+
+    #[test]
+    fn activation_return_keeps_a_genuine_exact_length_ascent() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let atom = world.types_mut().atom();
+        let any = world.types_mut().any();
+        let element = world.types_mut().tuple(&[atom, any]);
+        let empty = world.types_mut().empty_list();
+        let one = world.types_mut().cons_cell(element, empty);
+        let two = world.types_mut().cons_cell(element, one);
+
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(one), false)
+                .expect("one-cell return")
+                .changed
+        );
+        assert!(
+            activations
+                .define_return(world.types_mut(), &key, Some(two), false)
+                .expect("two-cell return")
+                .changed,
+            "a genuinely new exact length must still ascend"
+        );
+    }
+
+    #[test]
     fn activation_return_join_preserves_closure_identity() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
