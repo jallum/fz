@@ -54,11 +54,15 @@
     {
       "text": "After #1374, on #1378 head 44ba5a2fe, archived 01860 still refuses OtpJSON.continue/7 after 16 growing returns. For the default decode cycle in the current trace (value/6 arrow 6120), incoming continue calls before the first object_value dispatch had [] with :false, :true, [], :null, map, binary, float or int. The only observed object-frame input came from string/7 at event 72979 with stack [:object | [:ok | []]] and value binary. At event 73089 the outgoing object_value retained the object frame but received int | float | binary | :false | :null | :true | [] | not(%{:__struct__: atom}). The next object_push key also admitted :ok. This brackets the loss between source calls and branch transfer. It does not distinguish input aggregation from dispatch. Reduction criterion: independently visit (empty stack, :null) and (object frame, binary) through one activation; selecting the object row must return binary only. Evidence ../fz-probes/zq62-pr/grouping/1378-decoder.jsonl and 1378-keys.tsv.",
       "timestamp": "2026-12-04T04:02:59Z"
+    },
+    {
+      "text": "The two-byte session localized two independent losses on 44ba5a2fe. I replayed its acyclic union.fz: suffix/2 returns [:k | [:right | [:extra | []]]] | [:k | [:left | []]]. After wrapping and forwarding, peel/1 returns :extra | :k | :left | :miss | :object | :right | :saved; observed runtime :k, exact answer :k on both branches. No repeated tuple operands. The other session reports plain cons_cell construction recovers the exact projection. Separately fold_clashes_against_standing_row admits an object marker into the :v sibling on the two-byte case. See ../fz-probes/01860-two-byte/on-1378/{union.fz,fold.log} and ../fz-probes/zq62-pr/grouping/1378-union.jsonl.",
+      "timestamp": "2026-12-04T04:05:15Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T04:02:59Z"
+  "updated_at": "2026-12-04T04:05:15Z"
 }
