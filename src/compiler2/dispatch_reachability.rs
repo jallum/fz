@@ -11,6 +11,7 @@ use crate::dispatch_matrix::{
 };
 use crate::ground_value::{DispatchShape, GroundValue};
 
+use super::semantic::ActivationInputRow;
 use super::types::{KeyAt, MapKey, Ty, Types};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,11 +26,70 @@ pub(crate) struct DispatchReachability {
     pub(crate) max_root_slots: usize,
 }
 
+/// Tested coordinates where offers differ. A path through a joined row needs
+/// a single original offer intersecting all of its refined coordinates.
+#[derive(Default)]
+pub(crate) struct RowSupport {
+    slots: Vec<usize>,
+    offers: Vec<Vec<Ty>>,
+}
+
+impl RowSupport {
+    pub(crate) fn from_members(
+        types: &mut Types,
+        plan: &PatternDispatchPlan<Ty>,
+        members: &[ActivationInputRow],
+    ) -> Self {
+        let Some((first, rest)) = members.split_first() else {
+            return Self::default();
+        };
+        let slots: Vec<_> = (0..plan.input_count.min(first.columns().len()))
+            .filter(|&slot| {
+                plan.required_input(slot) && rest.iter().any(|row| row.columns()[slot] != first.columns()[slot])
+            })
+            .collect();
+        // Joining a single varying coordinate is exactly its union.
+        if slots.len() < 2 {
+            return Self::default();
+        }
+        let offers = members
+            .iter()
+            .map(|row| {
+                slots
+                    .iter()
+                    .map(|&slot| types.runtime_envelope(row.columns()[slot]))
+                    .collect()
+            })
+            .collect();
+        Self { slots, offers }
+    }
+
+    fn admits(&self, types: &mut Types, roots: &[Ty]) -> bool {
+        self.offers.is_empty()
+            || self.offers.iter().any(|row| {
+                self.slots
+                    .iter()
+                    .zip(row)
+                    .all(|(&slot, ty)| !types.is_disjoint(&roots[slot], ty))
+            })
+    }
+}
+
 pub(crate) fn calculate_dispatch_reachability(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
     inputs: &[Ty],
     scope_pins: &[Option<Ty>],
+) -> DispatchReachability {
+    calculate_supported_dispatch(types, plan, inputs, scope_pins, &RowSupport::default())
+}
+
+pub(crate) fn calculate_supported_dispatch(
+    types: &mut Types,
+    plan: &PatternDispatchPlan<Ty>,
+    inputs: &[Ty],
+    scope_pins: &[Option<Ty>],
+    support: &RowSupport,
 ) -> DispatchReachability {
     let any = types.any();
     // The runtime envelope answers "what could this be at runtime", which is
@@ -51,6 +111,7 @@ pub(crate) fn calculate_dispatch_reachability(
         })
         .collect::<Vec<_>>();
     let mut calculator = ReachabilityCalculator {
+        support,
         types,
         plan,
         scope_pins,
@@ -158,6 +219,7 @@ struct ReachabilityState {
 }
 
 struct ReachabilityCalculator<'a> {
+    support: &'a RowSupport,
     types: &'a mut Types,
     plan: &'a PatternDispatchPlan<Ty>,
     scope_pins: &'a [Option<Ty>],
@@ -327,6 +389,9 @@ impl ReachabilityCalculator<'_> {
         let mut refined = Cow::Borrowed(state);
         for proof in proofs {
             refined = self.apply_proof(refined, &proof.predicate, proof.sense)?;
+        }
+        if matches!(refined, Cow::Owned(_)) && !self.support.admits(self.types, &refined.roots) {
+            return None;
         }
         Some(refined)
     }

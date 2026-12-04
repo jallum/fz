@@ -1400,6 +1400,10 @@ impl ActivationInputAlternatives {
         }
     }
 
+    pub(crate) fn collapsed_members(&self) -> Option<&[ActivationInputRow]> {
+        self.collapsed.as_ref().map(|_| self.members.as_slice())
+    }
+
     /// What analysis reads: the members, or their single joined row once they
     /// outnumber the budget.
     pub fn rows(&self) -> &[ActivationInputRow] {

@@ -24508,6 +24508,30 @@ def main(), do: start(:ok, [])
 }
 
 #[test]
+fn nine_callers_only_reach_the_clauses_their_argument_pairs_admit() {
+    let source = r#"
+def loop(<<0, rest::binary>>, _, _), do: loop(rest, [:object], "k")
+def loop(<<1, rest::binary>>, _, _), do: loop(rest, [], 1)
+def loop(<<2, rest::binary>>, _, _), do: loop(rest, [], :v2)
+def loop(<<3, rest::binary>>, _, _), do: loop(rest, [], :v3)
+def loop(<<4, rest::binary>>, _, _), do: loop(rest, [], :v4)
+def loop(<<5, rest::binary>>, _, _), do: loop(rest, [], :v5)
+def loop(<<6, rest::binary>>, _, _), do: loop(rest, [], :v6)
+def loop(<<7, rest::binary>>, _, _), do: loop(rest, [], :v7)
+def loop(<<8, rest::binary>>, _, _), do: loop(rest, [], :v8)
+def loop("", [:object], v) when is_integer(v), do: :impossible
+def loop("", [:object], _), do: :key
+def loop("", [], _), do: :empty
+def main(), do: loop(<<0>>, [], 1)
+"#;
+    let (_, inferred) = semantic_reachability_for_source("nine_argument_pairs.fz", source, "loop", 3);
+    assert_eq!(inferred, ":empty | :key");
+    let integer_key = source.replace("[:object], \"k\"", "[:object], 1");
+    let (_, inferred) = semantic_reachability_for_source("genuine_integer_key.fz", &integer_key, "loop", 3);
+    assert_eq!(inferred, ":empty | :impossible");
+}
+
+#[test]
 fn recursive_forwarding_keeps_the_shared_suffix_of_two_head_alternatives() {
     let source = r#"
 def seed("a"), do: [:a, :object, :saved | []]
