@@ -122,6 +122,12 @@ in the existing opaque set algebra. Ordinary named opaque spellings cannot
 manufacture protocol targets. Runtime predicates project the typed target
 name directly, without recognizing a string prefix.
 
+A struct target names the struct and nothing about its field values: every field is
+`any`, whatever the module's `@type t` declares. As in Elixir, an impl is chosen by the
+struct's name; `@type t` is documentation and is never a proof about run-time values.
+A receiver's precise field types reach the impl from the caller's evidence, through
+the intersection with the target.
+
 ## Dispatch is receiver/target overlap selection
 
 A protocol callsite is an ordinary call whose callee is a protocol callback

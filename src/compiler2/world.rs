@@ -1947,38 +1947,6 @@ impl World {
             .record_reference(module, StructReferenceExpectation { requester });
     }
 
-    /// Records that `field` was referenced on `module`'s struct from
-    /// `requester`, mirroring `note_module_interface_expectation`. `A`'s
-    /// `defstruct` has no dedicated re-derivation job to rewake the way
-    /// `ModuleInterface` does when a late expectation lands, so this method
-    /// is half of validate-on-settle: reference-then-settle is validated in
-    /// `validate_struct_field_expectations` when `A` finally publishes;
-    /// settle-then-reference (`A` already published) is checked right here,
-    /// immediately, since nothing else would ever re-check it otherwise.
-    /// Checks every outstanding field obligation on `module` against its
-    /// published `defstruct` schema, mirroring
-    /// `validate_module_interface_expectations`: a field named on a struct
-    /// that does not declare it is diagnosed at the *requester's* span,
-    /// independent of whether the struct or the reference settled first. A
-    /// no-op until `module`'s `defstruct` has actually published. Every bad
-    /// obligation is reported in one pass (two requesters each naming a bad
-    /// field both surface), then the job is failed once.
-    /// The struct module's declared value type, from its conventional `@type t`
-    /// (arity 0). A struct's field types live in this declaration — `defstruct`
-    /// carries only field names — so destructure/assertion must read it here
-    /// rather than defaulting every field to `any` (fz-f98.8: an integer `Range`
-    /// whose fields graduate to `any` makes `current + step` an `any + any` that
-    /// the `+` overload widens to `int | float`).
-    pub(crate) fn declared_struct_value_ty(&mut self, module: ModuleId) -> Option<Ty> {
-        let name = TypeName {
-            module,
-            name: "t".to_string(),
-            arity: 0,
-        };
-        let def = self.type_defs.get(&name)?;
-        Some(def.instantiate(&mut self.types, &[]))
-    }
-
     pub(crate) fn protocol_dispatch(&self, protocol: ModuleId) -> Option<&ProtocolDispatch> {
         self.protocol_dispatches.get(protocol)
     }
@@ -3521,22 +3489,14 @@ impl World {
             .clone();
         match self.classify_impl_target(module, &name, reads) {
             ImplTargetKind::Struct => {
-                // Honor the struct's declared @type field types for the dispatch
-                // target too (fz-f98.8/f98.10): a `vec![any]` target erases the
-                // element at the protocol boundary, so intersecting a concrete
-                // receiver against it cannot recover the element type.
-                if let Some(declared) = self.declared_struct_value_ty(module) {
-                    declared
-                } else {
-                    let field_names = self
-                        .struct_def(module)
-                        .expect("classify_impl_target proved this module has a StructDef")
-                        .fields
-                        .clone();
-                    let any = self.types.any();
-                    let field_tys = vec![any; field_names.len()];
-                    self.struct_module_value_ty(module, &field_names, &field_tys)
-                }
+                let field_names = self
+                    .struct_def(module)
+                    .expect("classify_impl_target proved this module has a StructDef")
+                    .fields
+                    .clone();
+                let any = self.types.any();
+                let field_tys = vec![any; field_names.len()];
+                self.struct_module_value_ty(module, &field_names, &field_tys)
             }
             ImplTargetKind::Builtin(family) => builtin_value_family_ty(&mut self.types, family),
             ImplTargetKind::Nominal => self.types.nominal_protocol_target(name),

@@ -312,6 +312,88 @@ def probe(), do: Boxy.ident(1)
     );
 }
 
+/// Source of a program whose protocol `Peek` has one impl, for the struct `Box`
+/// that declares `@type t :: %Box{v: integer}` and a `new/1` spec naming it.
+/// `main_body` is the body of `main`; the callback hands its receiver back, so a
+/// call's return is the impl target intersected with the receiver.
+fn peek_box_program(main_params: &str, main_body: &str) -> String {
+    format!(
+        r#"
+defprotocol Peek do
+  @spec first(t(a)) :: a
+  def first(x)
+end
+
+defmodule Box do
+  defstruct [:v]
+  @type t :: %Box{{v: integer}}
+  @spec new(integer) :: t
+  def new(v), do: %Box{{v: v}}
+end
+
+defimpl Peek, for: Box do
+  def first(b), do: b
+end
+
+def main({main_params}) do
+  {main_body}
+end
+"#
+    )
+}
+
+/// The display of what `main` returns once the program settles, with `main`
+/// called at `arity` on `any` arguments.
+fn main_return_display(source: String, arity: usize) -> Option<String> {
+    let tel = crate::telemetry::ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(Some("impl_target.fz".to_string()), source);
+    let root = world.submit_root(None, "main".to_string(), arity, ExecutableNeed::Value);
+    drive_backend_product_to_settlement(&mut world, &tel, root, "the impl target settles");
+    let any = world.types_mut().any();
+    let main_function = world.root_function(root);
+    let args = vec![any; arity];
+    let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &args, world.types_mut());
+    let returned = world.activation_return(&main_activation)?;
+    Some(world.types().display(&returned))
+}
+
+/// An impl target's type is the same whichever job asked for it first.
+///
+/// `Box` declares `@type t :: %Box{v: integer}`. In one program nothing but the
+/// protocol call needs `t` (the struct literal names `Box` without it); in the
+/// other `Box.new/1`'s spec derives it first. The impl target is chosen by the
+/// struct's name, so both programs type it alike.
+#[test]
+fn an_impl_target_is_the_same_whether_or_not_its_type_t_was_demanded_elsewhere() {
+    let seen = |prelude: &str| {
+        main_return_display(peek_box_program("x", &format!("{prelude}\n  Peek.first(x)")), 1)
+            .expect("main resolves: an `any` receiver overlaps the impl target")
+    };
+    let cold = seen("_b = %Box{v: 1}");
+    let warm = seen("_b = Box.new(1)");
+    assert_eq!(
+        cold, warm,
+        "the impl target must not depend on whether `Box.t` was derived before the dispatch asked"
+    );
+}
+
+/// `@type t` documents a struct; it does not prove what a value's fields hold.
+/// A `Box` whose `v` is a string is still a `Box`, so it reaches `Box`'s impl
+/// even though `t` declares `v: integer`.
+#[test]
+fn a_struct_value_whose_field_does_not_fit_the_declared_t_still_reaches_the_structs_impl() {
+    let returned = main_return_display(
+        peek_box_program("", "_b = Box.new(1)\n  Peek.first(%Box{v: \"text\"})"),
+        0,
+    )
+    .expect("main resolves: the impl is chosen by the struct's name");
+    assert!(
+        returned.contains("Box") && returned.contains("binary"),
+        "the call returns the string-fielded Box through the impl, got `{returned}`"
+    );
+}
+
 /// fz-hwn.19.2.4.16.3: a `defimpl` co-located with its `defprotocol` at file root
 /// (no enclosing module) registers its typed owner pair when the file is scoped —
 /// the same path a runtime protocol file takes when its protocol is referenced.
