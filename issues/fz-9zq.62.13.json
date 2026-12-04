@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T22:45:29Z",
-  "description": "On 1579312af union(cons_cell(a,S),cons_cell(b,S)) has_single_spine=false for S=[] and any fixed saved frame; cons_cell(a|b,S) is mutually contained and returns true. At a recursive call seat followed by an ordinary relay, this admits seven atoms where only :object can be returned. Source oracle and traces in ../fz-probes/row-equation/list-ending/source-probes/. Done when the normal form factors shared exact tails, different suffixes remain paired, and the compiler and kernel witnesses pass. Stack on fz-9zq.62.12.",
+  "description": "On develop 1579312af, union(cons_cell(a,S),cons_cell(b,S)) reports has_single_spine=false for S=[] and S=[:object,:saved]; cons_cell(a|b,S) is mutually contained and returns true. In a recursive activation with a relay, peel reports :a | :b | :impossible | :key | :object | :saved instead of :object. With the kernel change both approaches infer :object; the one-cell case infers only :a | :b. Both source controls use one recursive activation. All 20 independent candidate interpreter runs match Elixir; eight inference controls unchanged. Source: ../fz-probes/row-equation/list-ending/source-probes. Stacks on #1397. 01972 matches its golden, 01860 still refuses continue/7 at 16 with the first wrong default key at 73033.",
   "id": "fz-9zq.62.13",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Joining positional cells over the same suffix preserves their single spine",
   "type": "bug",
-  "updated_at": "2026-12-04T22:45:39Z"
+  "updated_at": "2026-12-04T22:47:20Z"
 }
