@@ -1728,6 +1728,11 @@ impl ActivationMap {
         if Some(joined) == slot.return_ty {
             return Ok(unchanged);
         }
+        if let Some(current) = slot.return_ty
+            && types.row_column_dominates(&joined, &current)
+        {
+            return Ok(unchanged);
+        }
         slot.ascents += 1;
         let joined = match slot.return_ty {
             Some(previous) => types.clash_fold(previous, joined).unwrap_or(joined),
