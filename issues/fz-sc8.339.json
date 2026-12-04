@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T21:54:32Z",
   "created": "2026-11-29T05:02:48Z",
   "description": "Found by the fz-a1e census (test output cleanup), 2026-11-28, on develop 53982a08d.\n\nTest: tests/guard_matrix_test.rs, `mixed_lane_guard_arithmetic_answers_as_elixir_does_on_every_path`.\n\nMeasured with the test run alone, CARGO_PROFILE_DEV_OPT_LEVEL=1, on a quiet M-series laptop: 65.97 s wall, 55.58 s user + 13.37 s sys, 104% CPU (effectively single-threaded). The test passes. On every run, libtest prints \"has been running for over 60 seconds\" for it.\n\nWhy it matters: slowness on a small test is a correctness signal. fz-a1e's guard counts libtest's 60-second notice as output, so this ticket is what turns that guard green. fz-a1e leaves the test unchanged.\n\nFirst step: find where the time goes (compile vs run, per path, and job counts per case from telemetry), before choosing a fix. 13 s of sys time suggests process or allocation churn.\n\nDone when:\n- the test runs well under libtest's 60 s notice, with its coverage unchanged;\n- the cause is named in the commit;\n- if the cause is compile work, a telemetry-observing guard keeps it from coming back;\n- pins move only down.\n\n## Status 2026-11-29\n#1128 (48a8776b0) removed the serialisation: local wall 65.97 s -\u003e 29.55 s (54.14 s user + 11.88 s sys, about 66 CPU-s, ~2.2x parallel; opt-level 1, 14 cores). On CI (ubuntu, 4 vCPU, RUST_TEST_THREADS=4), run 46286842105 at d7b676f63, the test still takes 67.30 s, so libtest's 60 s notice fires and #1129's quiet-output guard fails. The remaining cost is CPU volume: 4 workers each drive fz2 run/build per program. Leads: fewer programs per path, or one build shared across the paths for each program.\n\nDone when: the test finishes under 60 s on the CI runner (the notice is gone from #1129's guarded step).\n\n## Status 2026-12-04\nSince #1129 merged (17:43Z), 7 of 9 failed PR runs failed only on this notice (#962, fz-9zq.62.4, .62.5, .62.7, .62.10, fix/fz-9zq62-return-publication x2). The test took 56 s, 75 s and 95 s on three CI runs, so the gate's result depends on runner speed. This blocks every PR. Plan (Bugs and Cleanup): split the one test into 28 tests (operator x left operand kind, 12 programs each, 2 for negation), delete the hand-made four-thread pool, add one test that every table program belongs to exactly one group. Each test is about 12-25 s on CI, total unchanged, and a failure names its group. The gate stays: a test past 60 s remains a finding. Whether the gate should instead accept the notice line is the user's call.\n\nDone when (added): every test in tests/guard_matrix_test.rs stays under 60 s on the CI runner, a failure names its group, and the hand-made pool is deleted.",
   "id": "fz-sc8.339",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The mixed-lane guard arithmetic matrix test runs in well under a minute",
   "type": "bug",
-  "updated_at": "2026-12-04T20:25:00Z"
+  "updated_at": "2026-12-04T21:54:32Z"
 }
