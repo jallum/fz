@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T18:25:37Z",
+  "description": "On #1388 (640a48260) the offers (nonempty_list(int), :array) and ([], :array | :object) fuse into a row admitting ([1], :object). That pair is outside their exact union. Existing seed-row test also expects a box that adds the unoffered both-empty pair. Kernel RED at ../fz-probes/row-equation/site-fold/sibling-red.log. Only fusing identical siblings repairs the subset check and all 656 kernel tests pass; however both minis and full 01972 no longer settle, and distiller requests rise from 12398 to 12764. Preserve exact membership for both insertion orders, retain cheap valid grouping, and verify real compiler gates on a fixed base. See sibling-law.md, sibling-cost.tsv and siblings-results.txt in the same scratch directory. Coordinator proposal 1796408536.",
+  "id": "fz-9zq.62.9",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Fusing empty and nonempty accumulator rows preserves the other arguments they arrived with",
+  "type": "bug",
+  "updated_at": "2026-12-04T18:25:37Z"
+}
