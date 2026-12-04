@@ -1180,8 +1180,14 @@ impl Types {
     /// A clause that denotes nothing is left exactly as it is: the
     /// empty-clause drop below removes it, and rewriting what is about to go
     /// is work for nobody.
-    fn list_normal_form(&mut self, c: Conj<ListSig>) -> Conj<ListSig> {
+    fn list_normal_form(&mut self, mut c: Conj<ListSig>) -> Conj<ListSig> {
         if c.has_exact_tail() {
+            if !c.pos.is_empty() && c.neg.iter().any(ListSig::is_exact_empty) {
+                for sig in &mut c.pos {
+                    sig.empty = false;
+                }
+                c.neg.retain(|sig| !sig.is_exact_empty());
+            }
             return c;
         }
         // A clause that constrains nothing is the axis top, and `is_dnf_top`

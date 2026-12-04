@@ -24508,6 +24508,29 @@ def main(), do: start(:ok, [])
 }
 
 #[test]
+fn excluding_the_empty_suffix_keeps_the_key_across_a_recursive_call() {
+    let source = r#"
+def run(<<"y", rest::binary>>, _), do: wrap(rest, seed([]))
+def run(rest, tail), do: wrap(rest, tail)
+def seed(tail), do: [:key, :end | tail]
+def wrap(<<"z", rest::binary>>, tail), do: run(rest, tail)
+def wrap(_, []), do: :empty
+def wrap(_, [_ | _] = tail), do: forward([:frame, :saved | tail])
+def forward(frame), do: peel(frame)
+def peel([:frame, :saved, key, :end]), do: key
+def peel(_), do: :impossible
+def main(), do: run("yz", [])
+"#;
+    for key in [":key", ":other"] {
+        let source = source.replace(":key", key);
+        let (_, answer) = semantic_reachability_for_source("nonempty_suffix.fz", &source, "peel", 1);
+        assert_eq!(answer, key);
+        let (_, whole) = semantic_reachability_for_source("nonempty_suffix.fz", &source, "main", 0);
+        assert_eq!(whole, format!(":empty | {key}"));
+    }
+}
+
+#[test]
 fn forwarding_a_frame_preserves_each_possible_key_in_its_suffix() {
     for (other, expected) in [(":k", ":k"), (":ok", ":k | :ok")] {
         let source = format!(

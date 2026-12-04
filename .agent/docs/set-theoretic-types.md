@@ -309,6 +309,11 @@ reverse `non_empty_list(binary) | list(:nil)` — one union, both already in
 canonical clause order, two ids (fz-kdt.48.6). The same denotation reached by
 `difference`, `intersect` or substitution was not merged at all.
 
+Subtracting `[]`
+from a positive positional list clears its empty alternative and preserves its
+explicit cell tails. A nullable exact frame therefore recovers its original
+interned type when the empty alternative is removed.
+
 Element ARITHMETIC — meeting two positives' elements, or meeting a subtraction
 with the fragment — is skipped when a clause's elements carry type variables.
 The kernel reads a variable as an atom disjoint from everything else, so
