@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T00:06:25Z",
+  "description": "Found by Elixir Parity while building fz-5bq.23 (#1356). Any typed @callback fails with lower/unbound today; Elixir reads its argument and return types as type positions. Probes: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq23/probes/. Owner: Elixir Parity (parity bug; proven fault = compile error, else Elixir behaviour).",
+  "id": "fz-5bq.25",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "A typed @callback is read as a type position",
+  "type": "bug",
+  "updated_at": "2026-12-04T00:06:25Z"
+}
