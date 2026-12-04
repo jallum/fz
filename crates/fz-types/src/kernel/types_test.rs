@@ -6364,3 +6364,113 @@ mod a_union_with_a_contained_type {
         );
     }
 }
+
+/// A map type whose map axis is one clause holds, for each kind of key, the
+/// type its one positive shape wrote there, or `any` when it has no positive.
+/// That is an id already in the shape, so asking for it does no interner work.
+#[test]
+fn a_kind_of_key_a_sole_map_clause_wrote_is_answered_by_its_id_without_probing_the_interner() {
+    let mut t = Types::new();
+    let (any, int, float) = (t.any(), t.int(), t.float());
+    let (every_map, none) = (t.map_top(), t.none());
+    let atom_int = t.map_of_entries(&[MapTypeEntry {
+        key: MapTypeKey::Domain(MapDomain::Atom),
+        optional: true,
+        value: int,
+    }]);
+    // A shape lists the kinds it writes; every other kind holds nothing.
+    let cases = [
+        ("any", any, any, any),
+        ("the every-map type", every_map, any, any),
+        ("an atom-kind shape", atom_int, int, none),
+    ];
+    for (name, ty, atom_kind, other_kinds) in cases {
+        let before = t.interning_work_stats();
+        for domain in MapDomain::ALL {
+            let expected = match domain {
+                MapDomain::Atom => atom_kind,
+                _ => other_kinds,
+            };
+            assert_eq!(
+                t.map_slot_ty(&ty, &MapTypeKey::Domain(domain)),
+                Some(expected),
+                "{name}: the {domain:?} kind holds what the clause wrote there"
+            );
+        }
+        let after = t.interning_work_stats();
+        assert_eq!(
+            (
+                after.raw_index_probes,
+                after.canonical_index_probes,
+                after.normalizations,
+                after.inserted
+            ),
+            (
+                before.raw_index_probes,
+                before.canonical_index_probes,
+                before.normalizations,
+                before.inserted
+            ),
+            "{name}: a kind of key a sole clause wrote is its id; no descriptor is built or probed"
+        );
+    }
+
+    let atom_float = t.map_of_entries(&[MapTypeEntry {
+        key: MapTypeKey::Domain(MapDomain::Atom),
+        optional: true,
+        value: float,
+    }]);
+    let two_clauses = t.union(atom_int, atom_float);
+    let joined = t.union(int, float);
+    assert_eq!(
+        t.map_slot_ty(&two_clauses, &MapTypeKey::Domain(MapDomain::Atom)),
+        Some(joined),
+        "a type of several map clauses still answers the join of what they wrote"
+    );
+}
+
+/// What a sole shape wrote for a kind of key is answered as that very type:
+/// the same id, not an equal type found again. Ids are compared by readers, so
+/// this holds for a type that is every value without being `any`, for a type
+/// that holds itself, and with another shape subtracted from the clause.
+#[test]
+fn a_kind_of_key_holds_the_very_type_its_sole_shape_wrote() {
+    let mut t = Types::new();
+    let (any, int) = (t.any(), t.int());
+    let function = t.arrow(&[int], int);
+    let everything_else = t.difference(any, function);
+    let every_value_written_otherwise = t.union(function, everything_else);
+    assert_ne!(
+        every_value_written_otherwise, any,
+        "a function type beside everything it is not is every value under another id"
+    );
+    let atom_keys = |t: &mut Types, value: Ty| {
+        t.map_of_entries(&[MapTypeEntry {
+            key: MapTypeKey::Domain(MapDomain::Atom),
+            optional: true,
+            value,
+        }])
+    };
+    let holds_itself = t.recursive(1, |t, me| {
+        let value = t.union(me[0], int);
+        vec![atom_keys(t, value)]
+    })[0];
+    let list_of_itself = t.list(holds_itself);
+    let subtracted = atom_keys(&mut t, int);
+    let written = [
+        ("every value under another id", every_value_written_otherwise),
+        ("a map that holds itself", holds_itself),
+        ("a list of a map that holds itself", list_of_itself),
+    ];
+    for (name, value) in written {
+        let shape = atom_keys(&mut t, value);
+        let minus_a_shape = t.difference(shape, subtracted);
+        for (form, map) in [("alone", shape), ("minus another shape", minus_a_shape)] {
+            assert_eq!(
+                t.map_slot_ty(&map, &MapTypeKey::Domain(MapDomain::Atom)),
+                Some(value),
+                "{name}, {form}: atom keys hold the id the shape wrote"
+            );
+        }
+    }
+}

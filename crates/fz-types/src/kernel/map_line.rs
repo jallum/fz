@@ -137,12 +137,13 @@ impl<'p> MapLine<'p> {
         self.0.iter().flat_map(|sig| sig.fields.keys()).collect()
     }
 
-    /// Whether every key kind the line allows, the negative allows too.
+    /// Whether every key kind the line allows, the negative allows too. A kind
+    /// the negative allows every value of is within whatever the line holds.
     fn domains_within(&self, cx: TyCtx<'_>, negative: &MapSig) -> bool {
-        negative
-            .domains
-            .iter()
-            .all(|(domain, ty)| self.domain(cx, domain).is_subtype(cx, cx.descr(&ty)))
+        negative.domains.iter().all(|(domain, ty)| {
+            let allowed = cx.descr(&ty);
+            allowed.is_full(cx) || self.domain(cx, domain).is_subtype(cx, allowed)
+        })
     }
 
     /// The negatives that cut the line: those it lies within, which take
