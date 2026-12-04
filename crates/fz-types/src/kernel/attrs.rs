@@ -5,45 +5,59 @@
 //! stored. The children of an ordinary type are interned before it; the
 //! members of a recursive type name each other, and their facts are the least
 //! fixpoint of the same rule over the cluster. Walkers read it through
-//! [`TyCtx`](super::TyCtx) in one byte read where a recursion would revisit
+//! [`TyCtx`](super::TyCtx) in one read where a recursion would revisit
 //! every shared child once per parent.
 //!
 //! An attribute is a function of the descriptor and its children's attributes
 //! only. Nothing mutable, such as which closures the world has registered, may
 //! feed one: it would go stale where the descriptor does not.
 
-use super::Ty;
+use crate::fast_hash::HashSet;
+
 use super::children::ChildRole;
 use super::descr::Descr;
+use super::{Ty, TyCtx};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(super) struct TyAttrs(u8);
+pub(super) struct TyAttrs(u16);
 
 /// A type variable occurs somewhere, a closure literal's own arrow included.
-const HAS_VARS: u8 = 1;
+const HAS_VARS: u16 = 1;
 /// A type variable that evidence still has to solve occurs somewhere: every
 /// variable except those in a closure literal's own arrow.
-const HAS_OPEN_VARS: u8 = 2;
+const HAS_OPEN_VARS: u16 = 2;
 /// A closure literal occurs somewhere.
-const MENTIONS_CLOSURE_LITERAL: u8 = 4;
+const MENTIONS_CLOSURE_LITERAL: u16 = 4;
 /// A list, callable or variable occurs somewhere: the leaves a structural
 /// address can be minted at.
-const HAS_ADDRESS_LEAF: u8 = 8;
+const HAS_ADDRESS_LEAF: u16 = 8;
 /// A finite atom set that is neither empty nor all atoms occurs somewhere a
 /// value can sit.
-const NAMES_A_LITERAL: u8 = 16;
+const NAMES_A_LITERAL: u16 = 16;
 /// A member of a recursive type occurs somewhere, the type itself included.
-const RECURSIVE: u8 = 32;
+const RECURSIVE: u16 = 32;
 /// The type is a node of a recursive equation still being solved: its
 /// descriptor is in the arena so emptiness can walk it, but nothing has
 /// proved it inhabited yet.
-const UNSETTLED: u8 = 64;
+const UNSETTLED: u16 = 64;
 /// A constructed list cell retains its tail at this node or below it.
-const HAS_EXACT_TAIL: u8 = 128;
+const HAS_EXACT_TAIL: u16 = 128;
+/// A tuple signature links sibling fields at this node or below it.
+const HAS_TUPLE_EQUALITY: u16 = 256;
+/// A runtime equality proof must account for nominal evidence or callables.
+const HAS_RUNTIME_METADATA: u16 = 512;
 
 impl TyAttrs {
     pub(super) fn has_exact_tail(self) -> bool {
         self.0 & HAS_EXACT_TAIL != 0
+    }
+
+    pub(super) fn has_tuple_equality(self) -> bool {
+        self.0 & HAS_TUPLE_EQUALITY != 0
+    }
+
+    fn has_runtime_metadata(self) -> bool {
+        self.0 & HAS_RUNTIME_METADATA != 0
     }
 
     /// Whether any type variable occurs at any depth.
@@ -107,6 +121,9 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
     if d.lists.iter().any(|clause| clause.has_exact_tail()) {
         bits |= HAS_EXACT_TAIL;
     }
+    if d.tuples.iter().any(super::tuple_clause_has_equality) {
+        bits |= HAS_TUPLE_EQUALITY;
+    }
     if !d.vars.values.is_empty() {
         bits |= HAS_VARS | HAS_OPEN_VARS;
     }
@@ -114,12 +131,25 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
         bits |= HAS_ADDRESS_LEAF;
     }
     let empty = d.looks_empty();
+    let compare_runtime = !empty && !d.looks_full();
+    if compare_runtime && (!d.brands.is_any() || !runtime_axes_are_value_sets(d)) {
+        bits |= HAS_RUNTIME_METADATA;
+    }
     if !empty && !d.atoms.is_none() && !d.atoms.is_any() {
         bits |= NAMES_A_LITERAL;
     }
     for (child, role) in d.children() {
         let child = child_attrs(child).0;
-        bits |= child & (HAS_VARS | MENTIONS_CLOSURE_LITERAL | HAS_ADDRESS_LEAF | RECURSIVE | HAS_EXACT_TAIL);
+        bits |= child
+            & (HAS_VARS
+                | MENTIONS_CLOSURE_LITERAL
+                | HAS_ADDRESS_LEAF
+                | RECURSIVE
+                | HAS_EXACT_TAIL
+                | HAS_TUPLE_EQUALITY);
+        if compare_runtime {
+            bits |= child & HAS_RUNTIME_METADATA;
+        }
         if role != ChildRole::LiteralSurface {
             bits |= child & HAS_OPEN_VARS;
         }
@@ -135,4 +165,50 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
         }
     }
     TyAttrs(bits)
+}
+
+/// At this depth, opaque tags and type variables can alias other kinds, while
+/// callable surfaces carry evidence that strict closure equality never reads.
+pub(super) fn runtime_axes_are_value_sets(d: &Descr) -> bool {
+    d.opaques.is_none() && d.vars.is_none() && d.funcs.is_empty()
+}
+
+/// Whether typed set operations on these children can decide runtime value
+/// distinctions. During recursive construction, a cluster can be queried
+/// before its context-free attributes have reached their fixed point.
+pub(super) fn runtime_children_are_value_sets(cx: TyCtx<'_>, d: &Descr) -> bool {
+    fn pending(cx: TyCtx<'_>, ty: &Ty) -> bool {
+        let attr = cx.attrs(ty);
+        attr.unsettled() || (attr.recursive() && !cx.recursion.committing.is_empty())
+    }
+
+    let mut unsettled = Vec::new();
+    for (child, _) in d.children() {
+        if pending(cx, &child) {
+            unsettled.push(child);
+        } else if cx.attrs(&child).has_runtime_metadata() {
+            return false;
+        }
+    }
+    let mut seen = HashSet::default();
+    while let Some(ty) = unsettled.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        let child = cx.descr(&ty);
+        if child.looks_empty() || child.looks_full() {
+            continue;
+        }
+        if !child.brands.is_any() || !runtime_axes_are_value_sets(child) {
+            return false;
+        }
+        for (nested, _) in child.children() {
+            if pending(cx, &nested) {
+                unsettled.push(nested);
+            } else if cx.attrs(&nested).has_runtime_metadata() {
+                return false;
+            }
+        }
+    }
+    true
 }

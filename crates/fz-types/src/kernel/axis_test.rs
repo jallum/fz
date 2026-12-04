@@ -55,10 +55,10 @@ fn a_positive_tuple_axis_is_never_its_top_but_a_contentless_clause_is() {
     let mut t = Types::new();
     let int = t.int();
     let any = t.any();
-    let pair = Conj::pos_of(TupleSig { elems: vec![int, int] });
-    let widest_pair = Conj::pos_of(TupleSig { elems: vec![any, any] });
+    let pair = Conj::pos_of(TupleSig::rectangle(vec![int, int]));
+    let widest_pair = Conj::pos_of(TupleSig::rectangle(vec![any, any]));
     assert_eq!(
-        vec![Conj::pos_of(TupleSig { elems: vec![any, any] })],
+        vec![Conj::pos_of(TupleSig::rectangle(vec![any, any]))],
         absorbed(&t, vec![pair.clone(), widest_pair], &TUPLES),
         "the wider pair absorbs the narrower one and is still only the pairs"
     );

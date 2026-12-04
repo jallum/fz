@@ -382,7 +382,7 @@ impl<'a> TyCanon<'a> {
 
     fn tuple_sig(&mut self, cx: TyCtx<'_>, sig: &TupleSig) -> String {
         let elems: Vec<String> = sig.elems.iter().map(|ty| self.body(cx, *ty).to_string()).collect();
-        format!("{{{}}}", elems.join(", "))
+        sig.format_fields(&elems)
     }
 
     fn resource_sig(&mut self, cx: TyCtx<'_>, sig: &ResourceSig) -> String {

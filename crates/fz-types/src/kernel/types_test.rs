@@ -28,6 +28,33 @@ fn factory_interns_equal_descriptors() {
 }
 
 #[test]
+fn tuple_equality_interns_the_partition_independently_of_its_spanning_links() {
+    let mut t = Types::new();
+    let any = t.any();
+    let fields = [any; 4];
+    let diagonal = t.tuple_with_equal_fields(&fields, &[(2, 1), (0, 2), (0, 0)]);
+    let equivalent = t.tuple_with_equal_fields(&fields, &[(1, 0), (0, 2), (2, 1)]);
+    let rectangle = t.tuple(&fields);
+
+    assert_eq!(diagonal, equivalent);
+    assert_ne!(diagonal, rectangle);
+    assert_eq!(t.descr(&diagonal).pure_tuple().unwrap().equal, [(0, 1), (0, 2)]);
+}
+
+#[test]
+fn tuple_equality_meet_closes_transitive_links() {
+    let mut t = Types::new();
+    let any = t.any();
+    let fields = [any; 3];
+    let left = t.tuple_with_equal_fields(&fields, &[(0, 1)]);
+    let right = t.tuple_with_equal_fields(&fields, &[(1, 2)]);
+    let all_equal = t.tuple_with_equal_fields(&fields, &[(0, 1), (0, 2)]);
+
+    assert_eq!(t.intersect(left, right), all_equal);
+    assert_eq!(t.intersect(right, left), all_equal);
+}
+
+#[test]
 fn union_of_the_same_type_returns_before_it_probes_or_normalizes() {
     let mut t = Types::new();
     let int = t.int();

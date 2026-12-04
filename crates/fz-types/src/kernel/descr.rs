@@ -189,8 +189,12 @@ impl Descr {
     }
 
     pub(super) fn tuple_of(elems: Vec<Ty>) -> Self {
+        Self::tuple_sig(TupleSig::rectangle(elems))
+    }
+
+    pub(super) fn tuple_sig(sig: TupleSig) -> Self {
         let mut d = Self::unbranded();
-        d.tuples.push(Conj::pos_of(TupleSig { elems }));
+        d.tuples.push(Conj::pos_of(sig));
         d
     }
 

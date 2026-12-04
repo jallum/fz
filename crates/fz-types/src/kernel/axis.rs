@@ -283,7 +283,9 @@ pub(super) const TUPLES: AxisView<TupleSig> = AxisView {
         factors_are_superset(wider, narrower)
             || match (plain_sig(narrower), plain_sig(wider)) {
                 (Some(a), Some(b)) => {
-                    a.elems.len() == b.elems.len() && a.elems.iter().zip(b.elems.iter()).all(|(x, y)| sub(x, y))
+                    b.equal.is_empty()
+                        && a.elems.len() == b.elems.len()
+                        && a.elems.iter().zip(b.elems.iter()).all(|(x, y)| sub(x, y))
                 }
                 _ => false,
             }
@@ -297,6 +299,9 @@ pub(super) const TUPLES: AxisView<TupleSig> = AxisView {
         let Some(theirs) = plain_sigs(siblings.iter().copied()) else {
             return Coverage::Unproven;
         };
+        if !ours.equal.is_empty() || theirs.iter().any(|sig| !sig.equal.is_empty()) {
+            return Coverage::Unproven;
+        }
         let rects: Vec<&[Ty]> = theirs.iter().map(|sig| sig.elems.as_slice()).collect();
         positionwise_gate(cx, &ours.elems, &rects)
     },
@@ -657,8 +662,8 @@ pub(super) fn drop_empty_clauses(cx: TyCtx<'_>, d: &mut Descr, is_empty_ty: &dyn
 
 fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>, is_empty_ty: &dyn Fn(&Ty) -> bool) -> bool {
     match plain_sig(c) {
-        Some(product) => product.elems.iter().any(is_empty_ty),
-        None => emptiness::tuple_clause_empty(cx, c),
+        Some(product) if product.equal.is_empty() => product.elems.iter().any(is_empty_ty),
+        _ => emptiness::tuple_clause_empty(cx, c),
     }
 }
 

@@ -266,6 +266,23 @@ impl ReachabilityCalculator<'_> {
         sense: ProofSense,
     ) -> Option<Cow<'s, ReachabilityState>> {
         let subject = predicate.subject;
+        if let Region::Equal(ComparisonValue::Subject(earlier)) = predicate.region {
+            let Some((ordinal, equal)) = self.sibling_equality(&state, subject, earlier) else {
+                return Some(state);
+            };
+            let root = state.roots[ordinal];
+            let selected = match sense {
+                ProofSense::Holds => self.types.intersect(root, equal),
+                ProofSense::DoesNotHold => self.types.difference(root, equal),
+            };
+            if self.types.is_empty(&selected) {
+                return None;
+            }
+            if selected != root {
+                state.to_mut().roots[ordinal] = selected;
+            }
+            return Some(state);
+        }
         self.record_list_shape(&mut state, predicate, subject, sense)?;
         if sense == ProofSense::Holds && self.key_present_holds_nothing(&state, predicate) {
             return None;
@@ -299,8 +316,16 @@ impl ReachabilityCalculator<'_> {
             }
             if target.kind == TargetKind::Narrows {
                 let narrowed = if exact_projection_path(self.plan, subject) {
-                    lift_projection_constraint(self.types, self.plan, &row, self.scope_pins, subject, target.ty)
-                        .map(|(_, lifted)| self.types.intersect(alternative, lifted))
+                    lift_projection_constraint(
+                        self.types,
+                        self.plan,
+                        &row,
+                        self.scope_pins,
+                        subject,
+                        target.ty,
+                        TupleLiftArity::Maximum,
+                    )
+                    .map(|(_, lifted)| self.types.intersect(alternative, lifted))
                 } else {
                     None
                 };
@@ -314,8 +339,15 @@ impl ReachabilityCalculator<'_> {
             }
             if target.kind == TargetKind::Exact
                 && exact_projection_path(self.plan, subject)
-                && let Some((lifted_ordinal, lifted)) =
-                    lift_projection_constraint(self.types, self.plan, &row, self.scope_pins, subject, target.ty)
+                && let Some((lifted_ordinal, lifted)) = lift_projection_constraint(
+                    self.types,
+                    self.plan,
+                    &row,
+                    self.scope_pins,
+                    subject,
+                    target.ty,
+                    TupleLiftArity::Maximum,
+                )
             {
                 debug_assert_eq!(lifted_ordinal, ordinal);
                 let match_alternative = self.types.intersect(alternative, lifted);
@@ -341,6 +373,48 @@ impl ReachabilityCalculator<'_> {
             state.to_mut().roots[ordinal] = selected;
         }
         Some(state)
+    }
+
+    fn sibling_equality(
+        &mut self,
+        state: &ReachabilityState,
+        left: SubjectId,
+        right: SubjectId,
+    ) -> Option<(usize, Ty)> {
+        let (SubjectSource::Projection(left), SubjectSource::Projection(right)) =
+            (self.plan.subject(left), self.plan.subject(right))
+        else {
+            return None;
+        };
+        let (ProjectionKind::TupleField(left_field), ProjectionKind::TupleField(right_field)) =
+            (&left.kind, &right.kind)
+        else {
+            return None;
+        };
+        let parent = left.source;
+        if right.source != parent || !exact_projection_path(self.plan, parent) {
+            return None;
+        }
+        let parent_ty = project_subject(self.types, self.plan, &state.roots, self.scope_pins, parent);
+        let arity = self.types.exact_tuple_arity(&parent_ty)?;
+        let (left_field, right_field) = (*left_field as usize, *right_field as usize);
+        if left_field >= arity || right_field >= arity {
+            return None;
+        }
+        let any = self.types.any();
+        let fields = self.types.repeat(any, arity);
+        let equal = self
+            .types
+            .tuple_with_equal_fields(&fields, &[(left_field, right_field)]);
+        lift_projection_constraint(
+            self.types,
+            self.plan,
+            &state.roots,
+            self.scope_pins,
+            parent,
+            equal,
+            TupleLiftArity::Exact,
+        )
     }
 
     /// The type a question tests its subject against. A key a pinned variable
@@ -613,6 +687,12 @@ fn pinned_ty(
     }
 }
 
+#[derive(Clone, Copy)]
+enum TupleLiftArity {
+    Maximum,
+    Exact,
+}
+
 fn lift_projection_constraint(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
@@ -620,6 +700,7 @@ fn lift_projection_constraint(
     scope_pins: &[Option<Ty>],
     subject: SubjectId,
     constraint: Ty,
+    tuple_arity: TupleLiftArity,
 ) -> Option<(usize, Ty)> {
     match plan.subject(subject) {
         SubjectSource::Input { ordinal } => Some((*ordinal as usize, constraint)),
@@ -631,7 +712,10 @@ fn lift_projection_constraint(
                     types.refine_map_field(&source_ty, &crate::types::MapKey::Atom(field.clone()), &constraint)
                 }
                 ProjectionKind::TupleField(index) => {
-                    let arity = types.max_tuple_arity(&source_ty);
+                    let arity = match tuple_arity {
+                        TupleLiftArity::Maximum => types.max_tuple_arity(&source_ty),
+                        TupleLiftArity::Exact => types.exact_tuple_arity(&source_ty)?,
+                    };
                     if *index as usize >= arity {
                         return None;
                     }
@@ -646,7 +730,7 @@ fn lift_projection_constraint(
                 }
                 _ => return None,
             };
-            lift_projection_constraint(types, plan, roots, scope_pins, source, constrained)
+            lift_projection_constraint(types, plan, roots, scope_pins, source, constrained, tuple_arity)
         }
     }
 }

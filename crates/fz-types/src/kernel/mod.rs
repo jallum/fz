@@ -9,6 +9,7 @@ mod attrs;
 mod axis;
 mod bits;
 mod canon;
+mod capacity;
 mod children;
 mod clash;
 mod closure_surface_var;
@@ -1458,7 +1459,9 @@ impl Types {
         for clause in clauses {
             let clause = self.normalize_tuple_coordinate_difference(clause);
             match clause {
-                Conj { mut pos, neg } if pos.len() == 1 && neg.is_empty() => plain.push(pos.remove(0).elems),
+                Conj { mut pos, neg } if pos.len() == 1 && neg.is_empty() && pos[0].equal.is_empty() => {
+                    plain.push(pos.remove(0).elems);
+                }
                 clause => complex.push(clause),
             }
         }
@@ -1470,7 +1473,7 @@ impl Types {
         d.tuples = complex;
         if self.carving_names_committing(&rects) {
             d.tuples
-                .extend(plain.into_iter().map(|elems| Conj::pos_of(TupleSig { elems })));
+                .extend(plain.into_iter().map(|elems| Conj::pos_of(TupleSig::rectangle(elems))));
             return;
         }
         for rect in rects {
@@ -1481,7 +1484,7 @@ impl Types {
                     Coord::Built(descr) => self.intern(*descr),
                 })
                 .collect();
-            d.tuples.push(Conj::pos_of(TupleSig { elems }));
+            d.tuples.push(Conj::pos_of(TupleSig::rectangle(elems)));
         }
     }
 
@@ -1508,7 +1511,7 @@ impl Types {
         let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
             return clause;
         };
-        if positive.elems.len() != negative.elems.len() {
+        if !positive.equal.is_empty() || !negative.equal.is_empty() || positive.elems.len() != negative.elems.len() {
             return clause;
         }
         // This changes which side of the enclosing tuple's negative polarity
@@ -1537,7 +1540,7 @@ impl Types {
 
         let mut elems = positive.elems.clone();
         elems[*index] = self.difference(elems[*index], negative.elems[*index]);
-        Conj::pos_of(TupleSig { elems })
+        Conj::pos_of(TupleSig::rectangle(elems))
     }
 
     fn ctx(&self) -> TyCtx<'_> {
@@ -1926,6 +1929,21 @@ impl Types {
         self.intern(Descr::tuple_of(fields))
     }
 
+    /// A tuple whose linked zero-based fields contain the same runtime value.
+    ///
+    /// Links may be supplied in either direction and imply transitive equality.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a link names a field outside the tuple.
+    pub fn tuple_with_equal_fields(&mut self, elems: &[Ty], links: &[(usize, usize)]) -> Ty {
+        if links.is_empty() {
+            return self.tuple(elems);
+        }
+        let sig = TupleSig::with_equal_fields(elems.to_vec(), links.iter().copied());
+        self.intern(Descr::tuple_sig(sig))
+    }
+
     pub fn empty_list(&mut self) -> Ty {
         self.core.empty_list
     }
@@ -2252,7 +2270,7 @@ impl Types {
     /// apart, such as a type variable, and the complement would pass what `a`
     /// holds.
     pub fn runtime_complement(&mut self, a: Ty) -> Option<Ty> {
-        if runtime_type_predicate_widens_non_structs(self.descr(&a)) {
+        if self.ctx().attrs(&a).has_tuple_equality() || runtime_type_predicate_widens_non_structs(self.descr(&a)) {
             return None;
         }
         let top = self.runtime_value_top();
@@ -2789,11 +2807,11 @@ impl Types {
                 self.any_list()
             }
         } else if let Some(tuple) = descr.pure_tuple() {
-            let mut elems = tuple.elems.clone();
-            for elem in &mut elems {
+            let mut tuple = tuple.clone();
+            for elem in &mut tuple.elems {
                 *elem = self.convergence_class(elem);
             }
-            self.tuple(&elems)
+            self.intern(Descr::tuple_sig(tuple))
         } else if let Some(resource) = descr.pure_resource(any) {
             let payload = self.convergence_class(&resource.payload);
             self.resource(payload)
@@ -2860,13 +2878,13 @@ impl Types {
             // reducer still narrows at its call.
             self.address_var(path)
         } else if let Some(tuple) = descr.pure_tuple() {
-            let mut elems = tuple.elems.clone();
-            for (j, elem) in elems.iter_mut().enumerate() {
+            let mut tuple = tuple.clone();
+            for (j, elem) in tuple.elems.iter_mut().enumerate() {
                 let mut child = path.to_vec();
                 child.push(AddrStep::Field(j as u16));
                 *elem = self.convergence_class_at(elem, &child, reach, collapse);
             }
-            self.tuple(&elems)
+            self.intern(Descr::tuple_sig(tuple))
         } else if let Some(resource) = descr.pure_resource(self.core.any) {
             let payload = resource.payload;
             let mut child = path.to_vec();
@@ -3579,6 +3597,8 @@ impl Types {
             let left = types.descr(a);
             let right = types.descr(b);
             if let (Some(x), Some(y)) = (left.pure_tuple(), right.pure_tuple())
+                && x.equal.is_empty()
+                && y.equal.is_empty()
                 && !cx.attrs(a).recursive()
                 && !cx.attrs(b).recursive()
                 && !cx.attrs(a).has_vars()
@@ -3893,7 +3913,7 @@ impl Types {
             tuples: if widen_non_structs {
                 TupleShapes::any()
             } else if reading == Reading::Shapes && !descr.tuples.is_empty() {
-                TupleShapes::arity_only(runtime_type_predicate_tuple_arities(descr))
+                TupleShapes::arity_only(runtime_type_predicate_tuple_arities(self.ctx(), descr))
             } else {
                 self.runtime_type_predicate_tuples(descr, entered)
             },
@@ -4050,7 +4070,7 @@ impl Types {
             };
             // A subtracted signature of another arity removes nothing from a
             // tuple of this one.
-            if clause.neg.iter().any(|neg| neg.elems.len() == sig.elems.len()) {
+            if !sig.equal.is_empty() || clause.neg.iter().any(|neg| neg.elems.len() == sig.elems.len()) {
                 return None;
             }
             tuples.push(sig.elems.clone());
@@ -4136,17 +4156,14 @@ impl Types {
     /// (fz-kdt.126).
     ///
     /// A clause is shapeable only when it is exactly one positive signature
-    /// with nothing subtracted. Several positive signatures are an
-    /// INTERSECTION of tuple types and negations are a DIFFERENCE; neither is
-    /// a list of positions, and inventing one would claim a precision the
-    /// emitted test could not honour. Those degrade the whole axis to the
-    /// arity-only reading, which is what every clause answered before
-    /// fz-kdt.119.
+    /// with independent fields and nothing subtracted. Several positive
+    /// signatures, negations and sibling equalities degrade the whole axis to
+    /// the arity-only reading.
     fn runtime_type_predicate_tuples(&self, descr: &Descr, entered: &mut Vec<Ty>) -> TupleShapes {
         let mut shapes = Vec::with_capacity(descr.tuples.len());
         for clause in &descr.tuples {
-            if clause.pos.len() != 1 || !clause.neg.is_empty() {
-                return TupleShapes::arity_only(runtime_type_predicate_tuple_arities(descr));
+            if clause.pos.len() != 1 || !clause.neg.is_empty() || !clause.pos[0].equal.is_empty() {
+                return TupleShapes::arity_only(runtime_type_predicate_tuple_arities(self.ctx(), descr));
             }
             shapes.push(
                 clause.pos[0]
@@ -5355,7 +5372,7 @@ fn sole_tuple_elems(d: &Descr, arity: usize) -> Option<Vec<Ty>> {
     let [sig] = conj.pos.as_slice() else {
         return None;
     };
-    (sig.elems.len() == arity).then(|| sig.elems.clone())
+    (sig.elems.len() == arity && sig.equal.is_empty()).then(|| sig.elems.clone())
 }
 
 /// The meet of descriptors read where they live: the one descriptor itself
@@ -5650,13 +5667,19 @@ fn tuple_clause_arities(clause: &Conj<TupleSig>) -> TupleClauseArities {
     let Some(arity) = positives.next() else {
         return TupleClauseArities::Every;
     };
-    if positives.any(|other| other != arity) || clause.neg.iter().any(|sig| sig.elems.len() == arity) {
+    if positives.any(|other| other != arity)
+        || (!tuple_clause_has_equality(clause) && clause.neg.iter().any(|sig| sig.elems.len() == arity))
+    {
         return TupleClauseArities::Nothing;
     }
     TupleClauseArities::One(arity)
 }
 
-fn runtime_type_predicate_tuple_arities(descr: &Descr) -> FiniteSet<usize> {
+fn tuple_clause_has_equality(clause: &Conj<TupleSig>) -> bool {
+    clause.sigs().any(|sig| !sig.equal.is_empty())
+}
+
+fn runtime_type_predicate_tuple_arities(cx: TyCtx<'_>, descr: &Descr) -> FiniteSet<usize> {
     let mut out = FiniteSet::none();
     for clause in &descr.tuples {
         let mut allowed = if clause.pos.is_empty() {
@@ -5668,8 +5691,19 @@ fn runtime_type_predicate_tuple_arities(descr: &Descr) -> FiniteSet<usize> {
             }
             FiniteSet::lit(*arities.iter().next().expect("one tuple arity"))
         };
-        for sig in &clause.neg {
-            allowed = runtime_type_predicate_remove(&allowed, &sig.elems.len());
+        if tuple_clause_has_equality(clause) {
+            if clause.pos.is_empty() {
+                let excluded_arities = clause.neg.iter().map(|sig| sig.elems.len()).collect::<BTreeSet<_>>();
+                for arity in excluded_arities {
+                    if split::clause_pieces(cx, clause, arity, &mut emptiness::FirstPiece).is_continue() {
+                        allowed = runtime_type_predicate_remove(&allowed, &arity);
+                    }
+                }
+            }
+        } else {
+            for sig in &clause.neg {
+                allowed = runtime_type_predicate_remove(&allowed, &sig.elems.len());
+            }
         }
         out = out.union(&allowed);
     }
@@ -6022,7 +6056,10 @@ fn runtime_tuple_sig(
         .into_iter()
         .map(|ty| runtime_envelope(types, ty, polarity, purpose, bounds))
         .collect::<Vec<_>>();
-    (!elems.iter().any(|ty| types.is_empty(ty))).then_some(TupleSig { elems })
+    (!elems.iter().any(|ty| types.is_empty(ty))).then_some(TupleSig {
+        elems,
+        equal: sig.equal,
+    })
 }
 
 fn runtime_arrow_sig(
@@ -6377,6 +6414,7 @@ fn runtime_reading(t: &mut Types, a: Ty) -> Descr {
 fn refine_widen_uncached(t: &mut Types, a: Ty, b: Ty) -> Ty {
     if let (Some(l), Some(r)) = (t.descr(&a).pure_tuple().cloned(), t.descr(&b).pure_tuple().cloned())
         && l.elems.len() == r.elems.len()
+        && l.equal == r.equal
     {
         let elems: Vec<Ty> = l
             .elems
@@ -6384,7 +6422,7 @@ fn refine_widen_uncached(t: &mut Types, a: Ty, b: Ty) -> Ty {
             .zip(r.elems.iter())
             .map(|(l, r)| t.refine_widen(l, r))
             .collect();
-        return t.intern(Descr::tuple_of(elems));
+        return t.intern(Descr::tuple_sig(TupleSig { elems, equal: l.equal }));
     }
     let any = t.any();
     let terminator = t.core.terminator;
@@ -6628,6 +6666,9 @@ fn map_recursive_inputs_with(t: &mut Types, mut d: Descr, f: &mut impl FnMut(&mu
     });
     d
 }
+
+#[cfg(test)]
+mod tuple_equality_test;
 
 #[cfg(test)]
 mod types_test;

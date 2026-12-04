@@ -1181,15 +1181,9 @@ fn apply_step_evidence(
             values.insert(*value, literal_ty);
         }
         LoweredStep::Tuple { value, items } => {
-            let Some(items) = items
-                .iter()
-                .map(|item| value_ty(values, item.value))
-                .collect::<Option<Vec<_>>>()
-            else {
-                return Ok(());
-            };
-            let tuple = world.types_mut().tuple(&items);
-            values.insert(*value, tuple);
+            if let Some(tuple) = tuple_ty(world.types_mut(), values, items) {
+                values.insert(*value, tuple);
+            }
         }
         LoweredStep::List { value, items, tail, .. } => {
             if let Some(list) = list_ty(world, values, items, *tail) {
@@ -4414,6 +4408,22 @@ fn literal_ty(world: &mut World, literal: &GroundValue) -> Ty {
         BodyLiteral::Bool(value) => world.types_mut().bool_lit(value),
         BodyLiteral::Nil => world.types_mut().nil(),
     }
+}
+
+fn tuple_ty(types: &mut Types, values: &SemanticValues, items: &[crate::fz_ir::OwnershipUse<ValueId>]) -> Option<Ty> {
+    let fields = items
+        .iter()
+        .map(|item| value_ty(values, item.value))
+        .collect::<Option<Vec<_>>>()?;
+    let mut positions: smallvec::SmallVec<[usize; 8]> = (0..items.len()).collect();
+    positions.sort_unstable_by_key(|&position| (items[position].value, position));
+    let mut equal_fields: smallvec::SmallVec<[(usize, usize); 4]> = smallvec::SmallVec::new();
+    for group in positions.chunk_by(|&left, &right| items[left].value == items[right].value) {
+        if let Some((&first, repeated)) = group.split_first() {
+            equal_fields.extend(repeated.iter().map(|&position| (first, position)));
+        }
+    }
+    Some(types.tuple_with_equal_fields(&fields, &equal_fields))
 }
 
 /// `[a, b | t]` is `cons(a, cons(b, t))`, and with no `| t` the tail is `[]`.

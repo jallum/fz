@@ -10,6 +10,8 @@
 //! subtracted and joined: a descriptor for tuples and lists, a map key's
 //! entry (see `map_line`) for maps.
 
+mod equality;
+
 use std::ops::{ControlFlow, Range};
 
 use super::TyCtx;
@@ -147,6 +149,14 @@ pub(super) fn clause_pieces<V: Pieces<Descr>>(
 ) -> ControlFlow<()> {
     if clause.pos.iter().any(|p| p.elems.len() != arity) {
         return ControlFlow::Continue(());
+    }
+    if clause
+        .pos
+        .iter()
+        .chain(&clause.neg)
+        .any(|sig| sig.elems.len() == arity && !sig.equal.is_empty())
+    {
+        return equality::visit(cx, clause, arity, visitor);
     }
     let negs: Vec<Vec<&Descr>> = clause
         .neg

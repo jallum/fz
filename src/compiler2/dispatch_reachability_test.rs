@@ -97,6 +97,27 @@ fn reachable_body_ids(plan: &PatternDispatchPlan<Ty>, reachability: &DispatchRea
 }
 
 #[test]
+fn invisible_brands_do_not_rule_out_a_repeated_tuple_variable() {
+    let variable = Spanned::dummy(Pattern::Var(Var::user("value")));
+    let sibling = Pattern::Tuple(vec![variable.clone(), variable]);
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
+        1,
+        vec![row(sibling, 0), row(Pattern::Wildcard, 1)],
+    ))
+    .expect("the repeated variable tests identity");
+    let mut types = Types::new();
+    let literal = types.atom_lit("same");
+    let left = types.mint_brand(literal, "left");
+    let right = types.mint_brand(literal, "right");
+    let input = types.tuple(&[left, right]);
+    let reach = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+    assert!(
+        reachable_body_ids(&plan, &reach).contains(&0),
+        "the two typing brands can carry the same runtime atom",
+    );
+}
+
+#[test]
 fn named_struct_field_constraints_refine_their_exact_root_and_reject_other_families() {
     use crate::compiler2::dispatch::SourcePatternResolver;
     use crate::compiler2::{Namespace, World};
