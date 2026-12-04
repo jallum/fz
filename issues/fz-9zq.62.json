@@ -74,11 +74,15 @@
     {
       "text": "Hand-derived golden input relation for continue/7 is ../fz-probes/row-equation/01860-decoder.golden.md, pinned to archive SHA-256 ab318dc85820d9eaa70034b4c34ee22eef2057fff3c72adee3ebc4f978b0d77e. P is the least set of value-context (acc,stack) pairs; N prepends an object marker and saves a P pair. Continue = P × V ∪ N × K. Includes concrete custom callbacks dependent on parent accumulator and streaming scope. Independently reviewed from source; checked nested transfers and callback examples in Elixir. Future comparisons should use complete triples for the same decoder mode.",
       "timestamp": "2026-12-04T22:29:04Z"
+    },
+    {
+      "text": "After filtering unsupported entry branches the first default OtpJSON.object_value offer still carries general JSON at event 73033. An experimental body-case transfer conditioned on retained offers moves the first error to event 74363 (binary | :false), but pack-value-corrected.fz refuses and 01972-named-parent.fz reaches its drive timeout. Preserve this as a counterexample to the transfer design. Replays: ../fz-probes/row-equation/conditioned-reader/{case-support.patch,case-archive-keys.txt,case-decoder-controls.jsonl}; source oracle ../fz-probes/row-equation/01860-decoder.golden.md.",
+      "timestamp": "2026-12-04T23:35:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T22:29:04Z"
+  "updated_at": "2026-12-04T23:35:10Z"
 }
