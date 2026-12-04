@@ -26,11 +26,15 @@
     {
       "text": "Paper-first reduction on 808972d5d: (0,:seed) -\u003e ({0},:step) -\u003e ({{0}},:step). Production activation input publisher admits (0,:step) on the second wrap; RED test plus explicit positive control in ../fz-probes/zq62-pr/row-red.patch. Fz and Elixir agree on runtime stdout. Kernel control excluding seed row finds a closed family on third wrap. Attributing only new aggregate values to incoming column turns unit green but fails both decoder slice and archived 01860 at OtpJSON.continue/7. Experiment removed from working source. Hand oracle, trials and results in ../fz-probes/zq62-pr/row-paper.html.",
       "timestamp": "2026-12-04T00:29:13Z"
+    },
+    {
+      "text": "New differential on 808972d5d in ../fz-probes/01860-two-byte/equation/report.md. Kernel alone folds the exact repeated object/saved frame family to the hand-written fixed point at round 2; summary push/pop admits the saved atom at dispatch after re-entry. In an acyclic call the body-normalization step independently discards the known key head. Six intervention arms; no full Elixir oracle pass. Same-sibling widening passes the seed/step control and two-byte repro but full 01860 still reaches 16. Separately, keeping body heads and extending the debug drive to 90s exposes dirty-publisher silent-drain panic twice. Reported to coordinator.",
+      "timestamp": "2026-12-04T00:40:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T00:29:13Z"
+  "updated_at": "2026-12-04T00:40:12Z"
 }
