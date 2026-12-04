@@ -1,0 +1,10 @@
+defmodule Decoder do
+  def value(<<"o", rest::bits>>, stack), do: continue(rest, {:object, stack}, :k)
+  def value(<<"t", rest::bits>>, stack), do: continue(rest, stack, :v)
+  def value("", _), do: :end
+  def continue(rest, {:object, _} = stack, key), do: value(rest, {:key, key, stack})
+  def continue(rest, {:key, key, stack}, value), do: pop(rest, stack, value, key)
+  def pop("", _, value, key), do: {value, key}
+  def pop(<<",", rest::bits>>, stack, _, _), do: continue(rest, stack, :k)
+end
+IO.inspect(Decoder.value("ot", :empty))
