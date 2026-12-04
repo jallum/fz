@@ -14,9 +14,15 @@
   "id": "fz-sc8.355",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "Additional tiny witness from the recursive-type stack: ../fz-probes/row-equation/tuple-binding/member-reduction/if-literal.fz prints :ok, infers :ok | :wrong. The if-called and if-comparison controls establish that even a settled :false result admits both. This explains why making the strict identity extern return :false alone fails to improve the downstream List.member? return. See List-invalid-native.trace:889–901. No change to .355 proposed scope.",
+      "timestamp": "2026-12-04T23:52:56Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An if narrows each branch by its condition, as a guard does",
   "type": "bug",
-  "updated_at": "2026-12-03T23:43:50Z"
+  "updated_at": "2026-12-04T23:52:56Z"
 }
