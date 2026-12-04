@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T21:54:30Z",
   "created": "2026-12-04T18:08:30Z",
   "description": "A pre-existing workspace failure on ab558947e. tests/bad_call_code_test.rs::a_call_of_a_value_the_compiler_knows_nothing_of_tests_its_kind_and_its_arity expects uload32 notrap aligned, but the exact unknown__e3 CLIF includes uload32.i64 notrap aligned and stdout remains 1. The entire CLIF dump is byte-identical on source-verified develop and both list-emptiness kernel candidate branches. Fix the stale opcode spelling assertion without changing compiler output or weakening the function kind, arity, alignment, or runtime-call checks. Duplicate search and coordination in Fz Coordinator message 1796407618. Related to fz-mue.132.\n\nInitial #1385 hosted Linux replays the UNKNOWN fixture with uload32 notrap aligned while macOS on the same source emits uload32.i64 notrap aligned. The exact test must recognize either form. New assertion keeps 32-bit load width, notrap and alignment plus the existing closure-kind, arity, raise and reference checks. Its full four-test suite passes against the immutable macOS develop binary; hosted rerun requested on final patch.\n\nDraft-free PR #1385 head 245fa9d8d9c4dcece173a06e96c8c549a194f295 accepts both exact opcode spellings. All four local tests passed against the same immutable macOS compiler. Hosted lint and full test succeed at https://github.com/jallum/fz/actions/runs/47397021249. Head verified on the remote, clean local worktree and its target removed.",
   "id": "fz-mue.161",
   "labels": [],
   "parent": "fz-mue",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The unknown-call CLIF test accepts both aligned arity load spellings",
   "type": "bug",
-  "updated_at": "2026-12-04T18:45:11Z"
+  "updated_at": "2026-12-04T21:54:30Z"
 }
