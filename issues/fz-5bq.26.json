@@ -9,7 +9,7 @@
   "parent": "fz-5bq",
   "priority": 3,
   "status": "open",
-  "title": "A struct literal in a module attribute value parses, as in Elixir",
+  "title": "A struct literal of the module being defined is refused with Elixir's error",
   "type": "bug",
-  "updated_at": "2026-12-04T01:20:50Z"
+  "updated_at": "2026-12-04T01:52:53Z"
 }
