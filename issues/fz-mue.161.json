@@ -9,7 +9,7 @@
   "parent": "fz-mue",
   "priority": 1,
   "status": "in_progress",
-  "title": "The unknown-call CLIF test recognizes the typed aligned arity load",
+  "title": "The unknown-call CLIF test accepts both aligned arity load spellings",
   "type": "bug",
-  "updated_at": "2026-12-04T18:08:40Z"
+  "updated_at": "2026-12-04T18:19:05Z"
 }
