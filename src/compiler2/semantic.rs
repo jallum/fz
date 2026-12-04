@@ -269,6 +269,20 @@ pub fn callee_check(types: &Types, callee: Ty, arg_count: usize) -> CalleeCheck 
     }
 }
 
+/// Whether every function the callee can be is a closure of another arity than
+/// the call's `arg_count`. Such a call raises where it stands whatever else the
+/// callee may be, so it settles no result and its return is the empty type.
+/// The answer needs no ground type: a closure's arity is known while its
+/// parameter types still carry variables.
+pub fn callee_takes_no_call_of_arity(types: &Types, callee: Ty, arg_count: usize) -> bool {
+    types.callable_clauses(&callee).is_some_and(|clauses| {
+        !clauses.is_empty()
+            && clauses
+                .iter()
+                .all(|clause| clause.closure.is_some() && clause.args.len() != arg_count)
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallSiteSummary {
     pub targets: Vec<CallTargetSummary>,

@@ -470,12 +470,26 @@ registration, even when it is reached through a seam. Only a call whose check
 raises (`calls_a_value_that_can_fail`) and makes the backend register the struct
 (`collect_bad_call_atoms`). A callee that is one target but whose check can fail
 is not lowered as a direct call (`closure_call_form`): the runtime-demand pass
-marks it opaque so it keeps a public word to test. A `Dead` edge (no target has
-the call's arity) lowers to the indirect call with a `Proven` check, publishes no
-word, registers nothing and raises nothing: native lowering refuses it and the
-interpreter stops with a `judge_call` contradiction, both as compiler errors.
-Codegen asserts that the held value is consistent with the check and reports a
-compiler error when it is not.
+marks it opaque so it keeps a public word to test. A `Dead` edge (a
+callsite that names no target and whose callee is no public word) lowers to the
+indirect call with a `Proven` check, publishes no word, registers nothing and
+raises nothing: native lowering refuses it and the interpreter stops with a
+`judge_call` contradiction, both as compiler errors. Codegen asserts that the
+held value is consistent with the check and reports a compiler error when it is
+not.
+
+A callee whose every function is a closure of another arity than the call's
+(`callee_takes_no_call_of_arity`, beside `callee_check`) settles the call as a
+raise whether or not the closures' parameter types are ground: the activation
+raises `ErlangError`, the call's return is the empty type, and the check is
+`Arity` or `KindAndArity` as the callee's type says. The callee keeps a word to
+test. A producer's first-class surfaces are grounded among the surfaces of its
+own arity only (`plan_callable_flows`), so a call of another arity neither
+removes the producer's own-arity surface nor adds a surface the producer cannot
+take; the producer is constructed at its own arity, the arity test fails
+against its header, and the `{:badarity, {function, args}}` a handler receives
+holds that word, which answers a call at its own arity. Native lowering refuses
+a callable that travels as a word and has no construction.
 
 | callee | raises (`kind` `:error`) |
 | --- | --- |

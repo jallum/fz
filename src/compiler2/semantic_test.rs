@@ -2,7 +2,7 @@ use super::super::World;
 use super::super::identity::{ActivationKey, RootId};
 use super::super::semantic::{
     CallSiteSummary, CallTargetSummary, CallableDemand, Rejection, RuntimeDemand, SelectedCallee, ShapeDemand,
-    TUPLE_LANE_BUDGET, Verdict,
+    TUPLE_LANE_BUDGET, Verdict, callee_takes_no_call_of_arity,
 };
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::ProjectedProperty;
@@ -2101,5 +2101,33 @@ fn joined_callable_demands_union_their_surfaces_and_the_borrowed_view_agrees() {
     assert_eq!(
         left.surface_refs().into_iter().cloned().collect::<Vec<_>>(),
         left.surfaces().into_iter().collect::<Vec<_>>()
+    );
+}
+
+/// A closure's arity is known while its parameter types still carry type
+/// variables, so a call of another arity is recognized as the raise it is
+/// without waiting for the variables to ground; a callee that may be anything
+/// else, or a closure of the call's arity, is no such call.
+#[test]
+fn a_callee_of_only_closures_of_another_arity_takes_no_call_whether_or_not_its_types_are_ground() {
+    let mut world = World::new();
+    let one_parameter = world.types_mut().closure_lit(crate::types::ClosureTarget(7), vec![], 1);
+    let a0 = world.types_mut().type_var(crate::types::TypeVarId(0));
+    let any = world.types_mut().any();
+    assert!(
+        world.types().has_vars(&one_parameter),
+        "the closure's own parameter is a type variable"
+    );
+
+    let types = world.types();
+    assert!(callee_takes_no_call_of_arity(types, one_parameter, 2));
+    assert!(!callee_takes_no_call_of_arity(types, one_parameter, 1));
+    assert!(
+        !callee_takes_no_call_of_arity(types, any, 2),
+        "any may be a function of any arity"
+    );
+    assert!(
+        !callee_takes_no_call_of_arity(types, a0, 2),
+        "a bare variable names no function"
     );
 }

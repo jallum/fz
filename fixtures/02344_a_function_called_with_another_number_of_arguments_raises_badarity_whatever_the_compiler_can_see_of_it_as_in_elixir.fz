@@ -1,0 +1,84 @@
+#---
+# purpose: "a call of a function with another number of arguments raises {:badarity, {function, args}} whether the function is a literal, a captured function, a producer's result with a spec, a tuple field, the argument of a higher-order function with no spec or an Enum function's callback, and the function raised with still answers at its own arity"
+# oracle: self
+# oracle.stamp: f741d1b244f971ab
+#---
+defmodule W do
+  @spec made() :: (integer, integer -> integer)
+  def made(), do: fn x, y -> x + y end
+
+  @spec made_over(integer) :: (integer, integer -> integer)
+  def made_over(y), do: fn x, z -> x + z + y end
+
+  def add(a, b), do: a + b
+
+  def apply_to_one(f, x), do: f.(x)
+end
+
+defmodule Main do
+  def refused(call) do
+    try do
+      {:returned, call.()}
+    catch
+      :error, {:badarity, {function, args}} -> {:refused, args, function}
+    end
+  end
+
+  def literal() do
+    f = fn a -> {:got, a} end
+    {:refused, args, function} = refused(fn -> f.(1, 2) end)
+    IO.inspect({args, function.(:real)})
+  end
+
+  def produced() do
+    f = W.made()
+    {:refused, args, function} = refused(fn -> f.(1) end)
+    IO.inspect({args, function.(1, 2)})
+  end
+
+  def capturing() do
+    f = W.made_over(3)
+    {:refused, args, function} = refused(fn -> f.(1) end)
+    IO.inspect({args, function.(1, 2)})
+  end
+
+  def captured() do
+    f = &W.add/2
+    {:refused, args, function} = refused(fn -> f.(1) end)
+    IO.inspect({args, function.(1, 2)})
+  end
+
+  def in_a_tuple() do
+    t = {fn a -> a + 1 end, 5}
+    {:refused, args, function} = refused(fn -> elem(t, 0).(1, 2) end)
+    IO.inspect({args, function.(1)})
+  end
+
+  def through_a_higher_order_function() do
+    {:refused, args, function} = refused(fn -> W.apply_to_one(fn a, b -> a + b end, 1) end)
+    IO.inspect({args, function.(1, 2)})
+  end
+
+  def through_a_callback() do
+    {:refused, args, function} = refused(fn -> Enum.map([1, 2], fn a, b -> a + b end) end)
+    IO.inspect({args, function.(1, 2)})
+  end
+
+  def called_at_its_arity_where_is_function_says_so(f, x) do
+    if is_function(f, 1), do: f.(x), else: f.(x, 1)
+  end
+
+  def main() do
+    literal()
+    produced()
+    capturing()
+    captured()
+    in_a_tuple()
+    through_a_higher_order_function()
+    through_a_callback()
+    IO.inspect(called_at_its_arity_where_is_function_says_so(fn a -> a + 1 end, 1))
+    IO.inspect(:continued)
+  end
+end
+
+Main.main()

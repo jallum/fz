@@ -96,7 +96,13 @@ fn text(bytes: &[u8]) -> String {
 /// Run `main_body` after `CALLS` on every door, and require each door to exit
 /// cleanly with exactly `expected` on stdout.
 fn prints(main_body: &str, expected: &[&str]) {
-    let program = format!("{CALLS}\ndef main() do\n{main_body}\n  IO.inspect(:continued)\nend\n");
+    prints_after(CALLS, main_body, expected);
+}
+
+/// Run `main_body` after `prelude` on every door, and require each door to
+/// exit cleanly with exactly `expected` on stdout.
+fn prints_after(prelude: &str, main_body: &str, expected: &[&str]) {
+    let program = format!("{prelude}\ndef main() do\n{main_body}\n  IO.inspect(:continued)\nend\n");
     let expected = expected.iter().map(|line| format!("{line}\n")).collect::<String>() + ":continued\n";
     for (door, out) in on_every_door(&program, None) {
         assert_eq!(
@@ -299,4 +305,240 @@ fn asking_a_value_that_arrived_in_a_message_for_its_function_arity_answers_a_boo
   IO.inspect(is_function(arrive(fn x -> x end), 2))"#,
         &["false", "false", "true", "false"],
     );
+}
+
+/// A function the compiler can see no call of its own arity for is called with
+/// another number of arguments. The program is its own: each shape below is
+/// the whole of what the compiler knows about the function it calls.
+const WRONG_ARITY: &str = r#"
+defmodule W do
+  @spec made() :: (integer, integer -> integer)
+  def made(), do: fn x, y -> x + y end
+
+  @spec made_over(integer) :: (integer, integer -> integer)
+  def made_over(y), do: fn x, z -> x + z + y end
+
+  def add(a, b), do: a + b
+
+  def apply_to_one(f, x), do: f.(x)
+end
+
+def refused(call) do
+  try do
+    {:returned, call.()}
+  catch
+    :error, {:badarity, {function, args}} -> {:refused, args, function}
+  end
+end
+"#;
+
+/// A function literal of one parameter is called with two, in the body that
+/// made it: the raise names the arguments, and the function is still the
+/// function it was.
+#[test]
+fn calling_a_function_literal_with_another_number_of_arguments_raises_badarity_and_the_function_still_works() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  f = fn a -> {:got, a} end
+  {:refused, args, function} = refused(fn -> f.(1, 2) end)
+  IO.inspect({args, function.(:real)})
+  g = fn a -> {:got, a} end
+  try do
+    g.(3, 4)
+  catch
+    :error, {:badarity, {h, args}} -> IO.inspect({args, h.(:real)})
+  end"#,
+        &["{[1, 2], {:got, :real}}", "{[3, 4], {:got, :real}}"],
+    );
+}
+
+/// A function that a specified producer returns is called with too few
+/// arguments, with a function of the declared arity in hand afterwards.
+#[test]
+fn calling_a_function_a_specified_producer_returned_with_too_few_arguments_raises_badarity() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  f = W.made()
+  {:refused, args, function} = refused(fn -> f.(1) end)
+  IO.inspect({args, function.(1, 2)})"#,
+        &["{[1], 3}"],
+    );
+}
+
+/// A function that closes over a value is called with too few arguments.
+#[test]
+fn calling_a_capturing_function_with_too_few_arguments_raises_badarity_and_the_function_still_works() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  f = W.made_over(3)
+  {:refused, args, function} = refused(fn -> f.(1) end)
+  IO.inspect({args, function.(1, 2)})
+  try do
+    f.(5)
+  catch
+    :error, {:badarity, {g, args}} -> IO.inspect({args, g.(5, 5)})
+  end"#,
+        &["{[1], 6}", "{[5], 13}"],
+    );
+}
+
+/// A captured named function is called with too few arguments.
+#[test]
+fn calling_a_captured_named_function_with_too_few_arguments_raises_badarity() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  f = &W.add/2
+  {:refused, args, function} = refused(fn -> f.(1) end)
+  IO.inspect({args, function.(1, 2)})"#,
+        &["{[1], 3}"],
+    );
+}
+
+/// A function held in a tuple is called with the wrong number of arguments.
+#[test]
+fn calling_a_function_taken_from_a_tuple_with_another_number_of_arguments_raises_badarity() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  t = {fn a -> a + 1 end, 5}
+  {:refused, args, function} = refused(fn -> elem(t, 0).(1, 2) end)
+  IO.inspect({args, function.(1)})"#,
+        &["{[1, 2], 2}"],
+    );
+}
+
+/// A higher-order function nothing declares a spec for calls its argument with
+/// one argument, and the argument takes two.
+#[test]
+fn a_higher_order_function_with_no_spec_calling_its_argument_with_too_few_arguments_raises_badarity() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  {:refused, args, function} = refused(fn -> W.apply_to_one(fn a, b -> a + b end, 1) end)
+  IO.inspect({args, function.(1, 2)})"#,
+        &["{[1], 3}"],
+    );
+}
+
+/// `Enum.map` calls a function of two parameters with each element.
+#[test]
+fn mapping_with_a_function_of_two_parameters_raises_badarity_for_the_first_element() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  {:refused, args, function} = refused(fn -> Enum.map([1, 2], fn a, b -> a + b end) end)
+  IO.inspect({args, function.(1, 2)})"#,
+        &["{[1], 3}"],
+    );
+}
+
+/// The raise a call of the wrong arity makes is an error `rescue` takes, with
+/// the term Elixir's `BadArityError` stands for inside it.
+#[test]
+fn rescuing_a_call_of_the_wrong_arity_yields_an_error_holding_the_badarity_term() {
+    prints_after(
+        WRONG_ARITY,
+        r#"
+  f = fn a -> a end
+  try do
+    f.(1, 2)
+  rescue
+    error ->
+      %ErlangError{original: {:badarity, {function, args}}} = error
+      IO.inspect({args, function.(9)})
+  end"#,
+        &["{[1, 2], 9}"],
+    );
+}
+
+/// A function that is called with its own number of arguments on one path and
+/// another on a path guarded by `is_function` keeps working: no call of the
+/// wrong arity is made.
+#[test]
+fn a_function_called_at_its_arity_only_where_is_function_says_so_still_answers() {
+    prints_after(
+        r#"
+defmodule G do
+  def ap(f, x) do
+    if is_function(f, 1), do: f.(x), else: f.(x, 1)
+  end
+end
+"#,
+        "  IO.inspect(G.ap(fn a -> a + 1 end, 1))",
+        &["2"],
+    );
+}
+
+/// Run `call` in `main` after `prelude`, where nothing rescues it, and
+/// require every door to print what came before it, report the error Elixir's
+/// uncaught `BadArityError` reports and exit with status 1.
+fn ends_the_process_as_an_uncaught_error_does(prelude: &str, call: &str) {
+    let program = format!("{prelude}\ndef main() do\n  IO.inspect(:before)\n  {call}\n  IO.inspect(:after)\nend\n");
+    for (door, out) in on_every_door(&program, None) {
+        let stderr = text(&out.stderr);
+        assert_eq!(
+            (out.status.code(), text(&out.stdout)),
+            (Some(1), ":before\n".to_string()),
+            "{door}: stderr {stderr}"
+        );
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.starts_with("** (ErlangError) Erlang error: {:badarity, {")),
+            "{door}: expected the badarity report in stderr {stderr}"
+        );
+    }
+}
+
+/// An uncaught call of a function literal with the wrong number of arguments.
+#[test]
+fn an_uncaught_call_of_a_function_literal_with_the_wrong_arity_ends_the_process_as_an_uncaught_error_does() {
+    ends_the_process_as_an_uncaught_error_does(WRONG_ARITY, "f = fn a -> a end\n  f.(1, 2)");
+}
+
+/// An uncaught call of a specified producer's function with too few arguments.
+#[test]
+fn an_uncaught_call_of_a_specified_producers_function_with_the_wrong_arity_ends_the_process_as_an_uncaught_error_does()
+{
+    ends_the_process_as_an_uncaught_error_does(WRONG_ARITY, "f = W.made()\n  f.(1)");
+}
+
+/// An uncaught call of a captured named function with too few arguments.
+#[test]
+fn an_uncaught_call_of_a_captured_function_with_the_wrong_arity_ends_the_process_as_an_uncaught_error_does() {
+    ends_the_process_as_an_uncaught_error_does(WRONG_ARITY, "f = &W.add/2\n  f.(1)");
+}
+
+/// An uncaught call, through a function with no spec, of a function of another
+/// arity.
+#[test]
+fn an_uncaught_call_through_an_unspecified_higher_order_function_with_the_wrong_arity_ends_the_process_as_an_uncaught_error_does()
+ {
+    ends_the_process_as_an_uncaught_error_does(
+        "defmodule W do\n  def apply_to_one(f, x), do: f.(x)\nend",
+        "W.apply_to_one(fn a, b -> a + b end, 1)",
+    );
+}
+
+/// An uncaught call of a function taken from a tuple with too many arguments.
+#[test]
+fn an_uncaught_call_of_a_function_from_a_tuple_with_the_wrong_arity_ends_the_process_as_an_uncaught_error_does() {
+    ends_the_process_as_an_uncaught_error_does("", "t = {fn a -> a end, 5}\n  elem(t, 0).(1, 2)");
+}
+
+/// An uncaught `Enum.map` with a function of two parameters.
+#[test]
+fn an_uncaught_map_with_a_function_of_two_parameters_ends_the_process_as_an_uncaught_error_does() {
+    ends_the_process_as_an_uncaught_error_does("", "Enum.map([1, 2], fn a, b -> a + b end)");
+}
+
+/// An uncaught call of a function that closes over a value, with too few
+/// arguments.
+#[test]
+fn an_uncaught_call_of_a_capturing_function_with_the_wrong_arity_ends_the_process_as_an_uncaught_error_does() {
+    ends_the_process_as_an_uncaught_error_does(WRONG_ARITY, "f = W.made_over(3)\n  f.(1)");
 }
