@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.16",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Held #1401. Fix triggers previously missed movements, reproducing the current scheduler assertion in the six-line sleeping18/same.fz. Hosted test also fails the fixture-contract harness. Distiller application counts 12,398/18,489/118,801 against develop 12,398/18,460/118,603. An open engine blocker is being verified. No pin raised.",
+      "timestamp": "2026-12-04T23:43:10Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Changing passed-value evidence invalidates the activation input fact",
   "type": "bug",
-  "updated_at": "2026-12-04T23:43:09Z"
+  "updated_at": "2026-12-04T23:43:10Z"
 }
