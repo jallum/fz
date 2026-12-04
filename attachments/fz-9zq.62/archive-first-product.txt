@@ -1,0 +1,11 @@
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(6413) scalar=Ty(9) object=true int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(7) object=false int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(18) object=false int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(213) object=false int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(616) object=false int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(80) object=false int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(9) object=false int=false
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(4) object=false int=true
+KEY standing-before-budget None seat=Ty(6404) stack=Ty(7) scalar=Ty(5) object=false int=false
+KEY budget-product None seat=Ty(6404) stack=Ty(6513) scalar=Ty(6594) object=true int=true
+KEY read None seat=Ty(6404) stack=Ty(6513) scalar=Ty(6594) object=true int=true
