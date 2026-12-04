@@ -1,0 +1,32 @@
+combined	462	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	None
+combined	463	Projection.run/0	observed	['[{binary, int} | []]', '[binary | [:object | [[] | []]]]']	None
+combined	500	Projection.mixed/1	frame	['binary']	None
+combined	510	Projection.mixed/1	frame	['binary']	[:array | [[] | [:array | [[] | []]]]] | [:array | [[{binary, int} | []] | [binary | [:object | [[] | []]]]]]
+combined	511	Projection.mixed/1	observed	['[{binary, int} | []]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	None
+combined	522	Projection.mixed/1	observed	['[{binary, int} | []]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	:forbidden | {[{binary, int} | []], [binary | [:object | [[] | []]]]} | {[{binary, int} | []] & not([any | int | float | bitstring | atom | opaque | var | tuple | [] | resource(any) | fun | map]), [:array | [[] | []]] | [binary | [:object | [[] | []]]]}
+combined	528	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	{[], [:array | [[] | []]]}
+combined	529	Projection.run/0	observed	['[{binary, int} | []]', '[binary | [:object | [[] | []]]]']	{[{binary, int} | []], [binary | [:object | [[] | []]]]}
+develop	462	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	None
+develop	463	Projection.run/0	observed	['[{binary, int}]', '[binary | [:object | [[] | []]]]']	None
+develop	500	Projection.mixed/1	frame	['binary']	None
+develop	510	Projection.mixed/1	frame	['binary']	[:array | [[] | [:array | [[] | []]]]] | [:array | [[{binary, int}] | [binary | [:object | [[] | []]]]]]
+develop	511	Projection.mixed/1	observed	['[{binary, int}]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	None
+develop	522	Projection.mixed/1	observed	['[{binary, int}]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	:forbidden | {[], [:array | [[] | []]] | [binary | [:object | [[] | []]]]} | {[{binary, int}], [binary | [:object | [[] | []]]]}
+develop	528	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	{[], [:array | [[] | []]]}
+develop	529	Projection.run/0	observed	['[{binary, int}]', '[binary | [:object | [[] | []]]]']	{[{binary, int}], [binary | [:object | [[] | []]]]}
+exact-reader	462	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	None
+exact-reader	463	Projection.run/0	observed	['[{binary, int} | []]', '[binary | [:object | [[] | []]]]']	None
+exact-reader	500	Projection.mixed/1	frame	['binary']	None
+exact-reader	510	Projection.mixed/1	frame	['binary']	[:array | [[] | [:array | [[] | []]]]] | [:array | [[{binary, int} | []] | [binary | [:object | [[] | []]]]]]
+exact-reader	511	Projection.mixed/1	observed	['[{binary, int} | []]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	None
+exact-reader	522	Projection.mixed/1	observed	['[{binary, int} | []]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	:forbidden | {[{binary, int} | []], [binary | [:object | [[] | []]]]} | {[{binary, int} | []] & not([any | int | float | bitstring | atom | opaque | var | tuple | [] | resource(any) | fun | map]), [:array | [[] | []]] | [binary | [:object | [[] | []]]]}
+exact-reader	528	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	{[], [:array | [[] | []]]}
+exact-reader	529	Projection.run/0	observed	['[{binary, int} | []]', '[binary | [:object | [[] | []]]]']	{[{binary, int} | []], [binary | [:object | [[] | []]]]}
+same-list	462	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	None
+same-list	463	Projection.run/0	observed	['[{binary, int} | []]', '[binary | [:object | [[] | []]]]']	None
+same-list	500	Projection.mixed/1	frame	['binary']	None
+same-list	510	Projection.mixed/1	frame	['binary']	[:array | [[] | [:array | [[] | []]]]] | [:array | [[{binary, int} | []] | [binary | [:object | [[] | []]]]]]
+same-list	511	Projection.mixed/1	observed	['[{binary, int} | []]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	None
+same-list	522	Projection.mixed/1	observed	['[{binary, int} | []]', '[:array | [[] | []]] | [binary | [:object | [[] | []]]]']	:forbidden | {[{binary, int} | []], [binary | [:object | [[] | []]]]} | {[{binary, int} | []] & not([any | int | float | bitstring | atom | opaque | var | tuple | [] | resource(any) | fun | map]), [:array | [[] | []]] | [binary | [:object | [[] | []]]]}
+same-list	528	Projection.run/0	observed	['[]', '[:array | [[] | []]]']	{[], [:array | [[] | []]]}
+same-list	529	Projection.run/0	observed	['[{binary, int} | []]', '[binary | [:object | [[] | []]]]']	{[{binary, int} | []], [binary | [:object | [[] | []]]]}
