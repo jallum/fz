@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T04:52:02Z",
   "created": "2026-12-04T03:09:49Z",
   "description": "Proposed by GC; filed by the Coordinator. Owner: GC. User ruling (relayed via GC, unverified by the Coordinator): \"Ship as new ticket (Recommended)\" on the question that named the fanin rise.\n\nDuplicate search (bw list --all: end_quantum, quantum): none open; fz-gl6.20 and fz-gl6.17 are closed (naming of the boundaries).\n\nWhy: end_quantum (runtime/src/sched_core.rs) tests `disposition == Exited` three times. Whether a compile resolves those tests per path depends on how much code LLVM inlined into it: on develop 808972d5d ring's parked path was 45 instructions; after fz-9x7.11.12 (e39432e58) it was 55, re-testing the disposition and spilling it to the stack (+10 x 300,031 calls, about ring's +0.64-0.70% instructions).\n\nFix: match the disposition once at the top. Requeue/Parked go to an always-inlined end_live_quantum (boundary collection when due, clear the yield reasons, drain); Exited goes to a #[cold] #[inline(never)] end_exited.\n\nEvidence (bench c127, D/S1/S1x/S1xb, 25 passes, gc-event counts equal on every row): ring path 42 instructions; ring instructions 0.9978 of develop, cycles 0.986 of S1 (0.989 of develop). NAMED RISE the user accepted: fanin cycles +1.2% vs S1 with instructions equal (0.992 of develop). enum and trickle unknown; outputs and peak in-use identical. Table: c127/result.md.\n\nDone when: end_quantum matches the disposition once; scheduler tests pass; the PR carries the measured table including the fanin rise.",
   "id": "fz-9x7.11.14",
   "labels": [],
   "parent": "fz-9x7.11",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "end_quantum decides how a quantum ended once; a live quantum's end tests no exit",
   "type": "task",
-  "updated_at": "2026-12-04T03:09:49Z"
+  "updated_at": "2026-12-04T04:52:02Z"
 }
