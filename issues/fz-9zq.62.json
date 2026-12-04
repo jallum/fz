@@ -10,9 +10,15 @@
   "id": "fz-9zq.62",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Develop 808972d5d: ../fz-probes/zq62-pr/closing-object.fz executes object close, Elixir prints %{\"k\" =\u003e 1}; exact-tail + subsumption prototype still refuses OtpJSON.continue/7 at 16 although the old 14-line suspension now passes. A separate generator/one.fz shows imposing exact tails regresses a green nested singleton list across interp/JIT/AOT. Evidence, invariant proposal, and original/slice matrix: ../fz-probes/zq62-pr/solver-review.html.",
+      "timestamp": "2026-12-04T00:14:21Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-03T23:58:26Z"
+  "updated_at": "2026-12-04T00:14:21Z"
 }
