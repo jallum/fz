@@ -386,3 +386,28 @@ fn every_map_minus_every_map_is_empty_and_every_map_minus_the_structs_is_not() {
         "the maps that are no struct are a plain map, and there are some"
     );
 }
+
+/// A negative that allows every value of a kind of key holds the line's kind
+/// within it whatever the line holds, so deciding the cut reads the negative's
+/// type once per kind and never the line's own.
+#[test]
+fn a_negative_open_in_every_kind_cuts_a_line_without_reading_the_lines_kinds() {
+    let mut t = Types::new();
+    let line = open(&mut t, &[]);
+    let cut = open(&mut t, &[]);
+    let (pos, neg) = (vec![line], vec![cut]);
+    let cx = t.ctx();
+    let before = t.descr_reads();
+    let cuts = MapLine(&pos).cuts(cx, &neg);
+    let reads = t.descr_reads() - before;
+    assert_eq!(
+        cuts.len(),
+        1,
+        "the line lies within an open negative, so the negative cuts it"
+    );
+    assert_eq!(
+        reads,
+        MapDomain::ALL.len(),
+        "one read of the negative's type per kind; the line's own kinds are not read"
+    );
+}
