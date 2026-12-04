@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T18:36:56Z",
   "created": "2026-12-03T23:19:04Z",
   "description": "From Make Distiller Fast (2026-12-03), fz-sc8.388 plan step (1) of the Coordinator. Fault: tests/distill_telemetry_test.rs writes distiller_compile_drive_time.md only after the drive succeeds (line ~360, after stdout_of_success at ~358), so on a drive-limit failure the 'Show how long...' CI step has nothing to cat; the failing run 47213961382 (develop 78c2e0db1) carried only '\u003e= 15.0 s'. Done when: the report is written from the drive's span / drive.timed_out event even when the compile fails (limit, elapsed, jobs, pending), shown by a test that forces a timeout; no limit raised, no CI rerun. Intends-to-touch (to fz-engine and the Coordinator before editing): tests/distill_telemetry_test.rs and, only if the event is missing, src/compiler2/cli.rs. Owner: Make Distiller Fast. Does not close fz-sc8.388, whose done-when is the margin.",
   "id": "fz-sc8.388.1",
   "labels": [],
   "parent": "fz-sc8.388",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A drive that hits its limit still writes the compile-time report",
   "type": "bug",
-  "updated_at": "2026-12-03T23:19:04Z"
+  "updated_at": "2026-12-04T18:36:56Z"
 }
