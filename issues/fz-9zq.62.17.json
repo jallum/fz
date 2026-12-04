@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T23:31:25Z",
+  "description": "",
+  "id": "fz-9zq.62.17",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Pattern projections from the same tuple and list alternative remain paired",
+  "type": "bug",
+  "updated_at": "2026-12-04T23:31:25Z"
+}
