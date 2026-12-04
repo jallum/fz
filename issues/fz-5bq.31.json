@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T01:53:01Z",
+  "description": "x = M in a module body fails macro/not-a-defmacro; Elixir accepts. Probe a22. Found by Elixir Parity on a49a57fd6 vs Elixir 1.19.4 (proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.25-.27 page is relayed, unverified). Rows: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/results.md; probes in .../probes/. Owner: Elixir Parity.",
+  "id": "fz-5bq.31",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "A module body can bind a module name to a variable",
+  "type": "bug",
+  "updated_at": "2026-12-04T01:53:01Z"
+}
