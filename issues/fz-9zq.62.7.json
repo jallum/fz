@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T18:23:36Z",
+  "description": "Acyclic RED: a finite frame is [:array, [] | [:array, []]] or [:array, [{binary, int}] | [binary, :object, []]]. Both alternatives are preserved by the frame producer. Destructuring one returned frame as [_, saved | parent], then calling observed(saved, parent), admits the object-entry saved list with the array parent. The callee consequently infers :forbidden, although each direct positive control reaches only its valid branch and all runtime output matches Elixir. Preserve both valid paired alternatives through binding and onward transfer, exclude the forbidden arm in inferred returns, and verify ordinary/improper list and wide-control behavior. Independent from signed list subtraction and activation input budget.",
+  "id": "fz-9zq.62.7",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "List-pattern bindings preserve the pairing between a saved field and its tail",
+  "type": "bug",
+  "updated_at": "2026-12-04T18:23:36Z"
+}
