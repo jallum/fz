@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T04:51:26Z",
   "created": "2026-12-03T00:01:26Z",
   "description": "Proposed by Elixir Parity (2026-12-02); filed by the Coordinator. Owner: Elixir Parity, with fz-engine consulted on the wait contract. Duplicate search (open and closed: TypeDefined, declared_struct, @type, impl target, type_defs): none; adjacent fz-3sy.35.\n\nEvidence (reduction, develop 4945d07d6; pair in /Users/j5n/Workspace/fz-parity-shelf/outcomes/build17/v/): lit_box.fz (struct Box with @type t :: %Box{v: integer}, only a literal %Box{v: 1} in the program) gives impl target %Box{v: any}; new_box.fz (the same plus @spec new(integer) :: t and a call Box.new(1)) gives %Box{v: int}. Ruled out as triggers: a literal struct elsewhere, calling another function of the module, new with no @spec, @spec ... :: any; only a spec naming t types the fields. This is why fz-5bq.17's original repro vanished when 1..2 stopped calling Range.new.\n\nCause (observed, not traced to the scheduling path): module_impl_target_ty_with (src/compiler2/world.rs ~3399) calls declared_struct_value_ty (~1860), which reads the module's @type t from type_defs WITHOUT subscribing, so if nothing has demanded t the target is %Mod{field: any, ...}. It is a read of a fact without a wait: the answer depends on job order, against the compiler's determinism contract.\n\nDone when: a struct's impl target is the same whether or not t was demanded elsewhere (the read subscribes, or the target is derived through the job that owns t), a driver test pins the two programs equal, the distiller's job counts are reported (any ceiling rise goes to the user), and the scheduling path that demands TypeDefined is explained in the description.\n\n2026-12-03: retitled to the struct-name rule. Approval (relayed by Elixir Parity from the user's reply 'proceed' on the three pages (fz-5bq.18, .22, .20); unverified by the Coordinator; Parity reads it as approval of each page's recommended build and nothing wider.) Build: arm N (target = the struct by name, fields unknown; +14/-48; deletes declared_struct_value_ty and its unrecorded read; evidence /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq20/). Distiller ceilings: Parity does NOT lower them in the PR; the PR states the new figures (page measured 12390/18441/118364 vs develop 12478/18672/120593); lowering vs leaving is the user's pick.",
   "id": "fz-5bq.20",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A protocol implementation for a struct is chosen by the struct's name, not by its @type t",
   "type": "bug",
-  "updated_at": "2026-12-03T23:43:42Z"
+  "updated_at": "2026-12-04T04:51:26Z"
 }
