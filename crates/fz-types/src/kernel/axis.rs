@@ -881,8 +881,17 @@ pub(super) fn fuse_tuple_rects(cx: TyCtx<'_>, mut rects: Vec<Rect>) -> Vec<Rect>
 fn fuse_one_coordinate_unions(cx: TyCtx<'_>, rects: &mut Vec<Rect>) -> bool {
     let mut fused = false;
     while let Some((left, right, coord)) = next_fusible_pair(cx, rects) {
-        let grown = rects[left][coord].descr(cx).union(cx, rects[right][coord].descr(cx));
-        rects[left][coord] = Coord::Built(Box::new(grown));
+        let left_coord = &rects[left][coord];
+        let right_coord = &rects[right][coord];
+        let descr = Box::new(left_coord.descr(cx).union(cx, right_coord.descr(cx)));
+        rects[left][coord] = match (left_coord, right_coord) {
+            (Coord::Interned(left), Coord::Interned(right)) => Coord::TupleUnion {
+                descr,
+                left: *left,
+                right: *right,
+            },
+            _ => Coord::Built(descr),
+        };
         rects.remove(right);
         fused = true;
     }

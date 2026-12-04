@@ -442,6 +442,10 @@ enum BinaryTypeOperation {
 }
 
 impl BinaryTypeOperation {
+    fn union(a: Ty, b: Ty) -> Self {
+        Self::Union(a.min(b), a.max(b))
+    }
+
     fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
         let (Self::Union(a, b) | Self::Intersect(a, b) | Self::Difference(a, b) | Self::RefineWiden(a, b)) = self;
         cx.attrs(&a).recursive() || cx.attrs(&b).recursive()
@@ -501,20 +505,21 @@ pub struct ComparisonCacheStats {
 enum Coord {
     Interned(Ty),
     Built(Box<Descr>),
+    TupleUnion { descr: Box<Descr>, left: Ty, right: Ty },
 }
 
 impl Coord {
     fn descr<'a>(&'a self, cx: TyCtx<'a>) -> &'a Descr {
         match self {
             Self::Interned(ty) => cx.descr(ty),
-            Self::Built(d) => d,
+            Self::Built(d) | Self::TupleUnion { descr: d, .. } => d,
         }
     }
 
     fn into_cow(self, cx: TyCtx<'_>) -> Cow<'_, Descr> {
         match self {
             Self::Interned(ty) => Cow::Borrowed(cx.descr(&ty)),
-            Self::Built(d) => Cow::Owned(*d),
+            Self::Built(d) | Self::TupleUnion { descr: d, .. } => Cow::Owned(*d),
         }
     }
 }
@@ -1443,14 +1448,13 @@ impl Types {
     /// their form; the clause sort below puts the axis back in canonical order
     /// either way.
     ///
-    /// Carving works on descriptors and the coordinates it builds are interned
-    /// here, so a coordinate is a `Ty` by the time the descriptor reaches the
-    /// index. Below an ordinary type that recursion descends and ends; below a
-    /// recursive type `Types::intern` answers a re-entry.
+    /// Carving works on descriptors. A coordinate grown by unioning two
+    /// interned children keeps their handles so finalization can reuse the
+    /// typed union's memo or hand it the descriptor the carving already built.
     ///
-    /// While a recursive cluster commits, a carving that built a coordinate
-    /// naming one of its members is not applied: the clauses keep the form
-    /// they arrived in.
+    /// While a recursive cluster commits, coordinates take the direct
+    /// interning path. If the carving built a coordinate naming a committing
+    /// member, keep the original clauses.
     fn normalize_tuple_axis(&mut self, d: &mut Descr) {
         let clauses = std::mem::take(&mut d.tuples);
         let mut complex = Vec::with_capacity(clauses.len());
@@ -1478,7 +1482,10 @@ impl Types {
                 .into_iter()
                 .map(|coord| match coord {
                     Coord::Interned(ty) => ty,
-                    Coord::Built(descr) => self.intern(*descr),
+                    Coord::TupleUnion { descr, left, right } if self.ctx().recursion.committing.is_empty() => {
+                        self.union_with_descr(left, right, |_| *descr)
+                    }
+                    Coord::Built(descr) | Coord::TupleUnion { descr, .. } => self.intern(*descr),
                 })
                 .collect();
             d.tuples.push(Conj::pos_of(TupleSig { elems }));
@@ -1489,7 +1496,7 @@ impl Types {
     /// that names a member of the cluster being committed.
     fn carving_names_committing(&self, rects: &[axis::Rect]) -> bool {
         rects.iter().flatten().any(|coord| match coord {
-            Coord::Built(descr) => self.names_committing(descr),
+            Coord::Built(descr) | Coord::TupleUnion { descr, .. } => self.names_committing(descr),
             Coord::Interned(_) => false,
         })
     }
@@ -3425,6 +3432,15 @@ impl Types {
     }
 
     pub fn union(&mut self, a: Ty, b: Ty) -> Ty {
+        self.union_with_descr(a, b, |types| {
+            let cx = types.ctx();
+            cx.descr(&a).union(cx, cx.descr(&b))
+        })
+    }
+
+    /// A tuple carving already built this union to compare its rectangles.
+    /// Its owned descriptor is needed only if the typed operation misses.
+    fn union_with_descr(&mut self, a: Ty, b: Ty, descr: impl FnOnce(&Self) -> Descr) -> Ty {
         if a == b {
             return self.unchanged(a);
         }
@@ -3434,16 +3450,9 @@ impl Types {
         if b == self.core.none {
             return a;
         }
-        let key = if a <= b {
-            BinaryTypeOperation::Union(a, b)
-        } else {
-            BinaryTypeOperation::Union(b, a)
-        };
+        let key = BinaryTypeOperation::union(a, b);
         self.binary_type_operation(key, |types| {
-            let d = {
-                let cx = types.ctx();
-                cx.descr(&a).union(cx, cx.descr(&b))
-            };
+            let d = descr(types);
             if let Some(wider) = types.strictly_wider_tuple_operand(a, b, &d) {
                 return wider;
             }
