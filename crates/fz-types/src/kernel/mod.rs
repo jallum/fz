@@ -1129,12 +1129,10 @@ impl Types {
         self.merge_clauses_that_differ_only_in_head(&mut d.lists);
     }
 
-    /// `{h₁, e, l} ∨ {h₂, e, l}` is `{h₁ ∪ h₂, e, l}`: two plain clauses whose
-    /// cells and terminators agree and whose first cells differ are one list
-    /// type, so the one set takes one spelling. The merged head can be all of
-    /// `e`, which is the homogeneous list. A head that names a member of the
-    /// cluster being committed is left alone: its union is not interned while
-    /// the member is.
+    /// Union the heads of cells that allow exactly the same tails. For summary
+    /// lists those tails are determined by the elements and terminator. For
+    /// positional cells the tail itself is interned, and the elements of the
+    /// merged cell are the union of both element summaries.
     fn merge_clauses_that_differ_only_in_head(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
         let mut at = 0;
         while at < clauses.len() {
@@ -1147,10 +1145,12 @@ impl Types {
                 let Some(other) = axis::plain_cons(&clauses[next]).filter(|other| {
                     other.empty == sig.empty
                         && other.cons.zip(sig.cons).is_some_and(|(o, s)| {
+                            let same_elements = o.elem == s.elem;
+                            let positional = o.tail.is_some();
                             o.tail == s.tail
-                                && o.elem == s.elem
                                 && o.last == s.last
-                                && !self.head_names_committing(o.head, s.head)
+                                && (same_elements || (positional && !self.coordinate_names_committing(o.elem, s.elem)))
+                                && !self.coordinate_names_committing(o.head, s.head)
                         })
                 }) else {
                     next += 1;
@@ -1161,7 +1161,8 @@ impl Types {
                     other.cons.expect("so has its twin"),
                 );
                 let head = self.union(own.head, theirs.head);
-                sig.cons = Some(ConsSig { head, ..own });
+                let elem = self.union(own.elem, theirs.elem);
+                sig.cons = Some(ConsSig { head, elem, ..own });
                 clauses.remove(next);
                 clauses[at] = Conj::pos_of(sig.clone());
             }
@@ -1169,10 +1170,10 @@ impl Types {
         }
     }
 
-    fn head_names_committing(&self, a: Ty, b: Ty) -> bool {
+    fn coordinate_names_committing(&self, a: Ty, b: Ty) -> bool {
         [a, b]
             .into_iter()
-            .any(|head| self.is_committing(head) || self.names_committing(self.descr(&head)))
+            .any(|ty| self.is_committing(ty) || self.names_committing(self.descr(&ty)))
     }
 
     /// One list clause rewritten to what it denotes.

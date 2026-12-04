@@ -24508,6 +24508,23 @@ def main(), do: start(:ok, [])
 }
 
 #[test]
+fn recursive_forwarding_keeps_the_shared_suffix_of_two_head_alternatives() {
+    let source = r#"
+def seed("a"), do: [:a, :object, :saved | []]
+def seed(_), do: [:b, :object, :saved | []]
+def run(n, stack), do: bounce(n, stack)
+def bounce(n, stack) when n > 0, do: run(n - 1, stack)
+def bounce(_, stack), do: relay([:key | stack])
+def relay(frame), do: peel(frame)
+def peel([_, _, marker, :saved]), do: marker
+def peel(_), do: :impossible
+def main(), do: run(1, seed("a"))
+"#;
+    let (_, returned) = semantic_reachability_for_source("shared_tail.fz", source, "peel", 1);
+    assert_eq!(returned, ":object");
+}
+
+#[test]
 fn excluding_the_empty_suffix_keeps_the_key_across_a_recursive_call() {
     let source = r#"
 def run(<<"y", rest::binary>>, _), do: wrap(rest, seed([]))

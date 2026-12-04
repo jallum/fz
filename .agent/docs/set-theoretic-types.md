@@ -313,6 +313,11 @@ reverse `non_empty_list(binary) | list(:nil)` — one union, both already in
 canonical clause order, two ids (fz-kdt.48.6). The same denotation reached by
 `difference`, `intersect` or substitution was not merged at all.
 
+Two positional cells with the same interned tail describe one cell with a
+choice of heads. Joining those heads and their element summaries preserves
+the common tail's positions through a recursive call. Cells with different
+tails keep their original pairings.
+
 Subtracting `[]`
 from a positive positional list clears its empty alternative and preserves its
 explicit cell tails. A nullable exact frame therefore recovers its original
