@@ -62,11 +62,15 @@
     {
       "text": "Source oracle for the 01972 control on develop b4d97e3b8: J.value/3 and J.continue/4 have invariant S=[] | [:array,saved|S] | [binary,:object,saved|S]. J.key/3 sends a key directly to object_value, so continue-\u003eobject_value is unreachable. Both baseline and initial image candidate publish that edge at event 1795 with int, before their folds diverge. One acyclic reproduction keeps the source choices exact and adds only a forwarding helper, introducing :forbidden into its return; direct pop excludes it. Files ../fz-probes/row-equation/01972-sig/frames-forward.fz and frames-exact-tail.fz. Distinct from archived 01860, where the same branch is reachable with binary. Separately the exact-row candidate fixes the first two default archive keys (73088,73286); forbidden keys reappear at 74561. More than runtime parity is needed on either decoder.",
       "timestamp": "2026-12-04T15:55:56Z"
+    },
+    {
+      "text": "On clean b4d97e3b8, active 01972 prints the golden but infers J.continue/4 -\u003e J.object_value/4 with an integer. The invariant S=[] | [:array,saved|S] | [binary,:object,saved|S] excludes this edge. Kernel accepts the hand equation and returns its exact branch residual. On the instrumented exact-row/finite-suffix arm the first bad publication is head erasure after addressing. Keeping explicit cons cells eliminates the edge in the completed object-only reduction; full 01972 hits the drive guard, so absence in its prefix is inconclusive. Adjacent SSA merges v25={rest,acc,stack,value} and v26={:continue,v25} re-prove identical nested tuple widenings; four finite kernel rectangles reproduce 37 duplicate proof steps. A cheaper tuple union would remove a verified inefficiency; it does not by itself prove the compiler builds S. Local paper ../fz-probes/row-equation/index.html.",
+      "timestamp": "2026-12-04T16:21:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T15:55:56Z"
+  "updated_at": "2026-12-04T16:21:25Z"
 }
