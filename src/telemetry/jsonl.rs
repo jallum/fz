@@ -763,6 +763,12 @@ impl JsonlBackend {
             &["fz", "compiler2", "drive", "timed_out"],
             "timeout",
         );
+        Self::install_raw_value::<crate::compiler2::FailedUnsettled>(
+            telemetry,
+            backend,
+            &["fz", "compiler2", "drive", "failed_unsettled"],
+            "exit",
+        );
         let timeout_backend = Rc::clone(backend);
         telemetry.attach_raw_event1::<Option<std::time::Duration>, _>(
             &["fz", "compiler2", "drive", "timed_out"],
@@ -1354,6 +1360,7 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "drive"]
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
+            | ["fz", "compiler2", "drive", "failed_unsettled"]
             | ["fz", "compiler2", "job"]
             | ["fz", "compiler2", "refusal", "held" | "withdrawn"]
             | ["fz", "compiler2", "job", "retired"]
@@ -2042,6 +2049,11 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
             out,
             timeout.map_or(0, |duration| duration.as_millis().min(u64::MAX as u128) as u64),
         );
+    } else if let Some(exit) = opaque.downcast_ref::<crate::compiler2::FailedUnsettled>() {
+        out.push(',');
+        write_str_lit(out, "failure");
+        out.push(':');
+        write_str_lit(out, exit.failure);
     } else if let Some(source) = opaque.downcast_ref::<crate::aot_link::RuntimeArchiveSource>() {
         out.push(',');
         write_str_lit(out, "source");

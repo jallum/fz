@@ -204,7 +204,7 @@ pub(crate) fn drive_root_product_with<T: crate::telemetry::RawSpanTelemetry, E: 
     ) {
         Ok(value) => Ok(value.expect("completed product")),
         Err(agenda::Stop::Dependency(address, error)) => Err(E::dependency_failed(world, tel, address, error)),
-        Err(agenda::Stop::Product(error)) => Err(error),
-        Err(agenda::Stop::Agenda(outcome)) => unreachable!("a product-only request stopped with {outcome:?}"),
+        Err(agenda::Stop::Product(error)) => Err(error.into_inner()),
+        Err(stop) => unreachable!("a product-only request stopped with {:?}", stop.drive_outcome()),
     }
 }

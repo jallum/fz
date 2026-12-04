@@ -925,7 +925,21 @@ the diagnostic goes out through telemetry. A disjoint call spec found during
 activation analysis is held by that job until the agenda settles. A rerun
 replaces its diagnostics and retiring the job withdraws them. The public
 `fz.compiler2.refusal.held` and `withdrawn` events identify
-the activation entering and leaving the set of claim holders. An old activation
+the activation entering and leaving the set of claim holders. The agenda
+(`product_drive/agenda.rs`) reports the standing refusals at one place,
+`leave`, and `Stop::Product` and `Stop::Fatal` are constructible nowhere else
+(the wrapper's field is private to the `exit` module). Quiescence, a failed
+product pull, a failed job and either budget all leave through it. At a
+`Final` exit (no queued job, no suspended request) the standing refusals are
+reported and the stop is `Stop::Fatal` naming the first refused job, ahead of
+the failure whose own diagnostic its site already emitted. At an `Unsettled`
+exit (work remains) none is reported and the exit emits
+`fz.compiler2.drive.failed_unsettled`. While queued source edits are
+reconciled before a request (`AnotherPrograms`) the request's own drive
+reports. A failed job leaves its own answer unknown, so a job failure is never
+a final exit: the job goes back on the agenda before the exit asks, and the
+answer it last published, with any refusal that answer holds, is not the
+program's last word. An old activation
 may still hold a claim after its caller selects a wider activation. Only
 claims supported by the requested root through calls whose targets all fault
 are eligible, and a target chosen by narrowing the call's argument
