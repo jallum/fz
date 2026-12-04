@@ -957,10 +957,12 @@ exited, such as one parked on a receive; no destructor closure runs for those.</
   1. resume the runnable closure
   2. sched_core::end_quantum(scheduler, process):
        disposition = requeue (runnable), parked (blocked on a receive) or exited
-       if heap.should_gc and the process did not exit:
-         process.collect()          (the JIT emits fz.runtime.gc)
-       clear yield reasons
-       exit: mark Exited; release the off-heap chains with nothing live
+       requeue or parked:
+         if heap.should_gc:
+           process.collect()        (the JIT emits fz.runtime.gc)
+         clear yield reasons
+       exited:
+         clear yield reasons; mark Exited; release the off-heap chains with nothing live
        run each queued resource destructor as fz code, oldest first
   3. Requeue: re-enqueue.  Parked: wait for a send or the timer.  Exited: done.
 

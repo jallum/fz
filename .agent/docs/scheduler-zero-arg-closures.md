@@ -343,10 +343,14 @@ reports idle once only that process remains.
 `sched_core::end_quantum(scheduler, process)` is the one step that follows every
 quantum on the JIT and AOT paths, in every state. It reads how the quantum ended off the
 process (`Process::quantum_end`, a `Disposition`: runnable means `Requeue`, `Blocked`
-means `Parked`, anything else means `Exited`), collects when `Heap::should_gc` holds and the
-process did not exit, clears the quantum's yield reasons, and, for a halted process,
-marks it `Exited` without collecting it and releases every object on its off-heap chain
-with `Heap::release_resources_at_exit`, since nothing is live. Nothing a
+means `Parked`, anything else means `Exited`) and branches on it once. A process
+that runs on goes through `end_live_quantum`, which collects when `Heap::should_gc`
+holds and clears the quantum's yield reasons. A halted process goes through
+`end_exited`, which clears the yield reasons, marks it `Exited` without collecting
+it and releases every object on its off-heap chain with
+`Heap::release_resources_at_exit`, since nothing is live. `end_exited` is `#[cold]`
+and never inlined: a process exits once and ends many quanta, and the path a
+parked or requeued process takes holds no test of whether it exited. Nothing a
 collection would forward is read after the exit, so the heap is released as it
 stands. BinRefs and Resource stubs share one chain per generation (`off_heap_head`,
 `off_heap_old_head`), told apart by the kind tag of each link. The sweep (`off_heap::sweep`) decides each stub, once, the same way
@@ -358,7 +362,7 @@ raw `u64`, so the queue holds no heap word and nothing is forwarded for it.
 `GcStats::stub_visits` counts the chain links the one sweep followed; it is not
 published on `fz.runtime.gc`.
 
-`end_quantum` then drains `pending_dtors` oldest first, handing each payload as
+Both paths then drain `pending_dtors` oldest first, handing each payload as
 an integer's word and `ValueKind::INT` to
 `Scheduler::run_destructor` (no box is made for it) and counting it in
 `Process::dtors_dispatched`. A destructor runs to completion under a fresh
