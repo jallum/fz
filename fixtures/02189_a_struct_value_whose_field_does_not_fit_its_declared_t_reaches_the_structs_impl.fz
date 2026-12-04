@@ -1,0 +1,29 @@
+#---
+# purpose: "a struct's protocol impl is chosen by the struct's name, so a Box whose field is a string reaches it though Box declares @type t :: %Box{v: integer}"
+# kind: run
+# oracle: self
+# oracle.stamp: 62db6000ca5a871c
+#---
+defprotocol Each do
+  def each(x, f)
+end
+
+defmodule Box do
+  defstruct [:v]
+  @type t :: %Box{v: integer}
+  @spec new(integer) :: t
+  def new(v), do: %Box{v: v}
+end
+
+defimpl Each, for: Box do
+  def each(b, f), do: f.(b.v)
+end
+
+defmodule Main do
+  def main() do
+    _b = Box.new(1)
+    IO.inspect(Each.each(%Box{v: "text"}, fn v -> v end))
+  end
+end
+
+Main.main()

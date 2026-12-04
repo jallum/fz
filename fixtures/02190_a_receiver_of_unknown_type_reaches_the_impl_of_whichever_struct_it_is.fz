@@ -1,0 +1,44 @@
+#---
+# purpose: "a receiver whose type is unknown (taken from a message) reaches the impl of whichever struct it is, and an impl that adds its field sees the integer the sender put there"
+# kind: run
+# oracle: self
+# oracle.stamp: 7b51909197954bc2
+#---
+defprotocol Each do
+  def get(x)
+end
+
+defmodule Box do
+  defstruct [:v]
+  @type t :: %Box{v: integer}
+end
+
+defmodule Pair do
+  defstruct [:a, :b]
+  @type t :: %Pair{a: integer, b: integer}
+end
+
+defimpl Each, for: Box do
+  def get(%Box{v: v}), do: v + 1
+end
+
+defimpl Each, for: Pair do
+  def get(%Pair{a: a, b: b}), do: a * b
+end
+
+defmodule Main do
+  def next() do
+    receive do
+      x -> x
+    end
+  end
+
+  def main() do
+    send(self(), %Box{v: 1})
+    send(self(), %Pair{a: 6, b: 7})
+    IO.inspect(Each.get(next()) + 1)
+    IO.inspect(Each.get(next()) + 1)
+  end
+end
+
+Main.main()
