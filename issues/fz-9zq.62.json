@@ -70,11 +70,15 @@
     {
       "text": "Descriptor/clause reader + strict insertion on 1579312af: stopping only the false→bare-marker fold moves first extra key to binary|map at event 79169. Earliest forbidden parent in monitored producers: object_start offers stack 8275 to string, excluding [:object,_,:object|_]; string receiver fold 8275→8338 admits it. Same 8338 forwarded by string. object_push/8 eventually pops the bad parent and returns a finished map onto it. See ../fz-probes/row-equation/site-fold/{first-forbidden-parent.txt,clause-transition-keys.txt}. No limits or fixtures changed.",
       "timestamp": "2026-12-04T21:22:04Z"
+    },
+    {
+      "text": "Hand-derived golden input relation for continue/7 is ../fz-probes/row-equation/01860-decoder.golden.md, pinned to archive SHA-256 ab318dc85820d9eaa70034b4c34ee22eef2057fff3c72adee3ebc4f978b0d77e. P is the least set of value-context (acc,stack) pairs; N prepends an object marker and saves a P pair. Continue = P × V ∪ N × K. Includes concrete custom callbacks dependent on parent accumulator and streaming scope. Independently reviewed from source; checked nested transfers and callback examples in Elixir. Future comparisons should use complete triples for the same decoder mode.",
+      "timestamp": "2026-12-04T22:29:04Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T21:22:04Z"
+  "updated_at": "2026-12-04T22:29:04Z"
 }
