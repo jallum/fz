@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T23:31:25Z",
+  "description": "",
+  "id": "fz-9zq.62.18",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Entry dispatch requires a caller row that supports the whole branch",
+  "type": "bug",
+  "updated_at": "2026-12-04T23:31:25Z"
+}
