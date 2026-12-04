@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T00:06:27Z",
-  "description": "Found by Elixir Parity while building fz-5bq.23 (#1356). @type inside a defimpl body is not read at all today: even an unknown type name is accepted. Elixir reads it (and reports an unknown type). Probes: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq23/probes/. Owner: Elixir Parity (parity bug; proven fault = compile error, else Elixir behaviour).",
+  "description": "\nFound by Elixir Parity while building fz-5bq.23 (#1356). @type inside a defimpl body is not read at all today: even an unknown type name is accepted. Elixir reads it (and reports an unknown type). Probes: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq23/probes/. Owner: Elixir Parity (parity bug; proven fault = compile error, else Elixir behaviour).\n\n\n2026-12-03: cause (Parity): publish_resolved_protocol_impl never calls reserve_types/note_pending_types; two-line fix prototyped locally (unpushed, ../fz-parity-b exp/5bq27).",
   "id": "fz-5bq.27",
   "labels": [],
   "parent": "fz-5bq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A @type inside a defimpl body is read, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-04T00:06:27Z"
+  "updated_at": "2026-12-04T01:20:51Z"
 }
