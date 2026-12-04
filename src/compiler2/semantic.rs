@@ -1559,7 +1559,9 @@ impl JoinContribution for ActivationInputAlternatives {
     fn equivalent(&self, other: &Self, types: &Types) -> bool {
         self.members.len() == other.members.len()
             && self.members.iter().zip(&other.members).all(|(left, right)| {
-                types.row_dominates(&left.columns, &right.columns) && types.row_dominates(&right.columns, &left.columns)
+                left.entry == right.entry
+                    && types.row_dominates(&left.columns, &right.columns)
+                    && types.row_dominates(&right.columns, &left.columns)
             })
     }
 }
