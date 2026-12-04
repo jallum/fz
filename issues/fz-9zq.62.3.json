@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T16:47:37Z",
+  "description": "Follow-up to fz-naf.10.8 (#1374), isolated from the recursive evidence fold in fz-9zq.62. The user approved filing this proposed child after the coordinator received proposal 1796357313-Codex-propose and follow-up 1796399024-Codex-question.\n\nRepro on #1378 (44ba5a2fe): two branches construct [:k,:left] or [:k,:right,:extra]. Prepend two cells, forward the frame, and read the third cell. The published return admits seven atoms; both branches actually put :k there. Changing only the second key to :ok must preserve both real keys. A short suffix must keep the real short arm, and a tagged pair must retain its original value through a second wrap.\n\nDone when production return telemetry satisfies those cases, 01972 continues to match Elixir within its existing bound, and all workspace checks pass with the same pins. Retest archived 01860 on this layer and share the remaining recursive edges with Codex Types. Parent failure remains tracked on .62.\n\nImplementation: compute finite and single spines from interned children, retain one shared suffix in constructed frames, and lift tail constraints at pattern matching. Preserve single-spine construction for cycle seats. An experimental distributive construction timed out on 01944, 01965, 02060 and 02068; keeping the common prefix once restores them. Treating a possibly empty singleton as exact at all recursive seats made 01972 refuse at 16. Final two-byte trace: 5/15 publications exact with 11 peak ascents, compared with 2/17 and 13 on the base. Archived 01860 still refuses at 16 in OtpJSON.continue/7.\n\nEvidence: ../fz-probes/01860-two-byte/suffix-pr/results.md, seat.jsonl, verified-seat-edges.txt, unicode-work.jsonl. Original acyclic source in ../fz-probes/01860-two-byte/on-1378/union.fz and distinct-union.fz.",
+  "id": "fz-9zq.62.3",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Forwarding a frame over alternative finite suffixes preserves its keys",
+  "type": "bug",
+  "updated_at": "2026-12-04T16:47:37Z"
+}
