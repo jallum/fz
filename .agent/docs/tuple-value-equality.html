@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Value equality in tuple types · Fz design proposal</title>
+<style>
+body{max-width:49rem;margin:3rem auto;padding:0 1.3rem;color:#173033;background:#faf9f5;font:17px/1.55 system-ui}h1,h2{font-family:Georgia,serif;line-height:1.15}h1{font-size:2.6rem}h2{margin-top:2rem}a{color:#096352}pre,figure{background:white;padding:1rem;overflow:auto;margin:1rem 0}pre{border-left:3px solid #54826a}table{border-collapse:collapse}td,th{padding:.35rem .65rem;text-align:left;border-bottom:1px solid #bbb}label,select{font:inherit}figcaption{margin-top:.7rem}code{overflow-wrap:anywhere}
+</style><main>
+<h1>One value in two tuple fields</h1>
+<p><strong>Design proposal.</strong> Give the kernel a tuple with a constraint on its field values. For <code>dup(x) = {x,x}</code> every inhabitant has two equal fields, whether <code>x</code> is an atom, an integer or an entire tree. Establish the algebra before using the representation in compiler analysis.</p>
+<h2>What an ordinal tells us</h2>
+<p>Suppose the ordinal for <code>int</code> is 1. Both arguments to <code>pair(x,y)</code> may have ordinal 1. The concrete tuple <code>{1,2}</code> is possible. In <code>dup(x)</code>, the lowered tuple uses one source value ID twice. That proves the extra fact that rules out <code>{1,2}</code>. Different source IDs can still hold equal values.</p>
+<pre>Source           Field type IDs     Required equality     Whole type
+{x,y}            [1, 1]             none                  P
+{x,x}            [1, 1]             field 0 = field 1     D
+{x,x} again      [1, 1]             field 0 = field 1     D</pre>
+<p>Intern the full signature. A second construction of D compares by ordinal; a proof about D and P can be memoized by their ordinals. Today <code>Types::is_equivalent</code> already accepts matching ordinals immediately. Distinct ordinals can require a semantic proof, as with an unfolded recursive type. <a href="../../crates/fz-types/src/kernel/mod.rs">Kernel construction and equivalence</a></p>
+<figure><label>Input values <select id="domain"><option>atoms</option><option>nested tuples</option><option>integer examples</option></select></label> <label>Type <select id="operation"><option>independent pair</option><option selected>repeated operand</option><option>independent minus repeated</option></select></label><table id="grid"></table><figcaption>Each cell is one concrete tuple. The integer examples show a window into an unbounded domain. The constraint applies at every integer.</figcaption></figure>
+<h2>Why expanding alternatives fell short</h2>
+<p>On compiler base <code>0351e864a</code> a return-type regression for the two atoms failed. A scratch implementation excluded mixed pairs by splitting the operand's top-level alternatives. Its atom test and downstream impossible-clause test passed. A second source program chose either <code>{:a}</code> or <code>{:b}</code>. The kernel legitimately represented that union as <code>{:a | :b}</code>. Duplicating that type admitted <code>{{:a},{:b}}</code>. Storing equality of the entire field handles the nested example with the same single constraint. A finite union of independent integer rectangles cannot describe the infinite diagonal: every rectangle contained in it covers at most one integer pair.</p>
+<h2>A contract the existing type store can own</h2>
+<p>Proposed API: keep <code>tuple(fields)</code> as the independent product. Add a constructor accepting field types and equivalence classes of field <em>positions</em>. The compiler maps repeated operand IDs to positions before erasing its local IDs. Use the least position to name each class and omit singleton classes. Thus <code>{x,y,x,y,x}</code> records two classes, <code>{0,2,4}</code> and <code>{1,3}</code>. No source ID survives in the kernel. Reuse the existing interner for complete descriptors and keep the plain product free of per-field equality allocations. Start with equality required by the construction. Additional independent classes may still coincide at runtime.</p>
+<p>The intended relation is exact runtime term identity as observed by strict pattern equality. Structural values compare recursively. The implementation must check numeric, closure, reference, resource, map-key and branded-value semantics against Fz's runtime before using its value domain to prove a branch unreachable. Type brands describe evidence and can refine a field's domain. A brand label alone is insufficient evidence that two runtime values differ.</p>
+<h2>Where the code changes</h2>
+<table><thead><tr><th>Owner</th><th>Required behavior</th></tr></thead><tbody>
+<tr><td><a href="../../src/compiler2/jobs/semantic.rs">Tuple operand analysis</a></td><td>Read operand identity at construction. Independent operands of the same type keep the ordinary product. Treat aliases as equal only where the lowering supplies proof. Carry the relation in the published return handle.</td></tr>
+<tr><td><a href="../../crates/fz-types/src/kernel/sigs.rs">TupleSig and positive meet</a></td><td>Merge required classes on intersection and intersect the domains of their members. An empty class domain empties the clause. Distinct classes impose no inequality. Include classes in structural hashing, equality, ordering and reconstruction.</td></tr>
+<tr><td><a href="../../crates/fz-types/src/kernel/split.rs">Tuple subtraction and projection</a></td><td>Keep joint constraints on surviving tuples. Subtracting D from P yields unequal pairs. Subtracting a constrained signature fails membership if any field misses its domain <em>or</em> any required equality fails. A negative containing several equalities yields a disjunction of ways to violate it. A lone projected field of nonempty D(int) is int; selecting its two original fields together retains D.</td></tr>
+<tr><td><a href="../../crates/fz-types/src/kernel/axis.rs">Normalization</a> and <a href="../../crates/fz-types/src/kernel/emptiness.rs">emptiness</a></td><td>Retain the existing rectangle algorithm for unconstrained clauses. Audit every tuple shortcut, including direct product subtype, subsumption and one-coordinate union fusion. A rectangle-only proof must establish its inputs are independent. D intersect P is D. D union P is P.</td></tr>
+<tr><td><a href="../../src/compiler2/dispatch_reachability.rs">Dispatch</a> and <a href="../../crates/fz-types/src/kernel/recursive.rs">recursive questions</a></td><td>Refining field 0 of D to :a refines field 1 to :a. Filtering has to retain the constrained parent until the branch evidence is read. Compare recursive operands through the existing question table. Audit substitution, widening, public readers, rendering and structural rebuilds before enabling the producer.</td></tr>
+</tbody></table>
+<h2>How to decide whether a constrained tuple exists</h2>
+<p>For positive equality alone, choose one inhabitant of the intersection of the field types in each required class. Negation introduces a harder question: can the classes that must differ actually choose distinct values? Three pairwise unequal fields over the two atoms are impossible, although each pair can differ in isolation.</p>
+<p>A reference decision procedure can enumerate possible equality patterns of the tuple positions, coalescing required equalities first. In one such pattern, different blocks must have different values. Each equality in a negative signature now has a known truth value. Split the possible field values into disjoint cells by membership in the finitely many field types mentioned by the clause. Assign one cell to each block; test positive and negative signatures on those assignments. A cell serving m distinct blocks needs at least m inhabitants. The first feasible assignment witnesses a tuple. Membership predicates, equality patterns and per-cell capacity account for everything in the clause. This is a specification for a slow oracle; partition enumeration grows rapidly with arity.</p>
+<p>Projection uses the same witness condition. Keep a cell for a projected field exactly when its block occurs there in a feasible assignment. For multiple retained fields, also keep the induced equality pattern, including disequalities when required. For projection through a nested pattern keep the parent relation so a later sibling can use the refinement. Check projected types against independently enumerated survivors.</p>
+<h2>The proof obligation before implementation</h2>
+<p>The decision procedure needs <code>min(k, number of distinct runtime values in T)</code> for Boolean combinations of field types. Current emptiness supplies the k=1 case. A concrete finite nonrecursive prototype should exhaust assignments and compare against a ground-value oracle. For recursively defined types, derive capped counts over mutually recursive equations for disjoint value classes, with finite terms as witnesses. Prove termination, disjoint counting and consistency with the existing recursive semantics. A back edge treated as inhabited is insufficient to exhibit two different values. Overlapping map signatures, callable types, opaques and brands need an explicit account of what can be observed at runtime. An unresolved cardinality judgment must never certify emptiness or suppress a real branch.</p>
+<p>Local equality and disequality between entire sibling subtrees have a decidability precedent for finite ranked trees. This matches comparing two tuple fields whose contents can themselves be nested. The theorem does not establish the required counting procedure for the Fz type language. Arbitrary constraints between descendant paths, such as the first field equaling a child of its sibling, need their own expressiveness analysis. <a href="https://doi.org/10.1007/3-540-55210-3_181">Bogaert and Tison, STACS 1992</a></p>
+<h2>What must pass, in dependency order</h2>
+<ol><li><strong>Ground oracle.</strong> Compare positive and negated signatures with literal enumeration. Include one, two and three available values, multiple independent equality classes, and intersecting domains. The pair grid above illustrates three relations. The executable check below covers binary signatures on three ground atoms; higher arities and recursive domains remain implementation gates.</li>
+<li><strong>Kernel laws.</strong> Pin atoms, wrapped atoms, unbounded integers and a recursive tree. Require same-ordinal reconstruction, D ⊆ P, D ∩ (P ∖ D) empty, and D ∪ (P ∖ D) equivalent to P. Compare projections and cardinality against ground witnesses. Prove that ordinary tuples bypass the relational solver.</li>
+<li><strong>Compiler door.</strong> Infer returns of duplicate versus independent operands, exercise nonadjacent repeated uses and a caller matching a mixed pair. Compare the nested source and split-source equivalents. Distinguish <code>{1,1}</code>, <code>{1,2}</code> and <code>{1,1.0}</code> using ground membership or strict-pattern dispatch; Fz's integer type alone cannot distinguish specific integers.</li>
+<li><strong>Cost and release.</strong> Count interned signatures, proof questions, relational solver calls and distinct-witness queries. Raising the magnitude of a concrete integer must not grow the descriptor. Baseline unconstrained constructors and check recursive proof termination, workspace tests and fixture pins before turning on constrained construction. The nine-row decoder experiment can resume only after these obligations hold.</li></ol>
+<h2>Finite check of the decision procedure</h2><p>Over three atoms, try every pair of field domains and both equality policies for a positive and a negative signature. Check emptiness and the first-field projection after subtraction. One evaluator visits all nine ground pairs. The other groups values by domain membership and asks whether each group has enough distinct witnesses.</p><button id="run" type="button">Run the exhaustive check</button> <output id="result" aria-live="polite"></output>
+</main><script>
+function checkFinitePairs() {
+  const signatures = [];
+  for (let left=0; left<8; ++left) for (let right=0; right<8; ++right)
+    for (const equal of [false,true]) signatures.push({left,right,equal});
+  function allows(s,x,y,same) {
+    return (s.left & x) && (s.right & y) && (!s.equal || same);
+  }
+  let checked=0;
+  for (const positive of signatures) for (const negative of signatures) {
+    const masks=[positive.left,positive.right,negative.left,negative.right];
+    const cells=new Map();
+    let ground=0;
+    for (const x of [1,2,4]) {
+      const key=masks.map(mask=>Number(Boolean(mask & x))).join('');
+      cells.set(key,(cells.get(key) || 0) | x);
+      for (const y of [1,2,4]) {
+        if (allows(positive,x,y,x===y) && !allows(negative,x,y,x===y)) ground |= x;
+      }
+    }
+    let projected=0;
+    for (const x of cells.values()) for (const y of cells.values())
+      for (const same of [true,false]) {
+        if (same && x!==y) continue;
+        if (!same && x===y && (x & (x-1))===0) continue;
+        if (allows(positive,x,y,same) && !allows(negative,x,y,same)) projected |= x;
+      }
+    if (ground!==projected) throw new Error(JSON.stringify({positive,negative,ground,projected}));
+    ++checked;
+  }
+  return checked;
+}
+document.querySelector("#run").onclick=()=>{
+  document.querySelector("#result").textContent=checkFinitePairs().toLocaleString()+" clause pairs agree.";
+};
+const samples={"atoms":[":a",":b"],"nested tuples":["{:a}","{:b}"],"integer examples":["1","2","1000000"]};
+function admits(operation,left,right){return operation==="independent pair" || (operation==="repeated operand" ? left===right : left!==right);}
+function render(){const values=samples[document.querySelector('#domain').value], op=document.querySelector('#operation').value, grid=document.querySelector('#grid');grid.replaceChildren();const header=grid.insertRow();for(const v of ["first / second",...values]){const h=document.createElement("th");h.textContent=v;header.append(h);}for(const x of values){const row=grid.insertRow();const h=document.createElement("th");h.textContent=x;row.append(h);for(const y of values)row.insertCell().textContent=admits(op,x,y)?"yes":"—";}}
+document.querySelectorAll("select").forEach(el=>el.addEventListener("change",render));render();
+</script></html>
