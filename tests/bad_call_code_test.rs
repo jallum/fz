@@ -70,14 +70,13 @@ fn a_call_of_a_closure_the_compiler_names_carries_no_test_and_no_raise() {
 fn a_call_of_a_value_the_compiler_knows_nothing_of_tests_its_kind_and_its_arity() {
     let dump = dump_of("bad_call_unknown", UNKNOWN, "1");
     for (name, clif) in functions(&dump, |name| name.starts_with("unknown__e")) {
-        for wanted in [
-            "iconst.i64 4",
-            "uload32 notrap aligned",
-            "iconst.i64 20",
-            "= fz_raise_bad_call",
-        ] {
+        for wanted in ["iconst.i64 4", "iconst.i64 20", "= fz_raise_bad_call"] {
             assert!(clif.contains(wanted), "{name} lacks `{wanted}`:\n{clif}");
         }
+        assert!(
+            clif.contains("uload32 notrap aligned") || clif.contains("uload32.i64 notrap aligned"),
+            "{name} lacks an aligned arity load:\n{clif}"
+        );
         assert!(
             !clif.contains("= fz_refuse_number_ref"),
             "{name} asks the runtime for the reference of a value it tested the kind of:\n{clif}"
