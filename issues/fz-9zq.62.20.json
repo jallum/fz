@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.20",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Five-line source ../fz-probes/row-equation/tuple-binding/member-reduction/List-invalid.fz. Its trace at 881 supplies :integer and :invalid to Kernel.fz_op_identical/2; event 889 returns boolean. Both are distinct singleton atom types. The isolated repeated-pattern control pattern.fz also infers boolean for identical(:integer, :invalid). The source result must be false. Positive controls must include two independently supplied values of the same nonsingleton type (remain boolean) and genuinely identical singletons. Keep strict numeric identity separate from loose numeric equality. Distiller context: Enum.member?/2 and OptionParser.validate_option/2 after .62.17. This alone has not been shown to cover the cost delta.",
+      "timestamp": "2026-12-04T23:47:50Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Strict identity over disjoint operands has the singleton result false",
   "type": "bug",
-  "updated_at": "2026-12-04T23:47:32Z"
+  "updated_at": "2026-12-04T23:47:50Z"
 }
