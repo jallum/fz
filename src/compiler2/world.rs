@@ -2504,12 +2504,15 @@ impl World {
             .is_some_and(|surface| self.surface_writes_declarations(surface))
     }
 
-    /// A `@type`, or a function with a `@spec` or an extern signature.
+    /// A `@type` or `@callback`, or a function with a `@spec` or an extern
+    /// signature.
     fn surface_writes_declarations(&self, surface: &super::quoted_surface::ScopeSurface) -> bool {
-        let declares_type = surface
-            .attrs
-            .iter()
-            .any(|attr| matches!(attr, crate::ast::Attribute::TypeAlias(_)));
+        let declares_type = surface.attrs.iter().any(|attr| {
+            matches!(
+                attr,
+                crate::ast::Attribute::TypeAlias(_) | crate::ast::Attribute::Callback(_)
+            )
+        });
         declares_type
             || surface.forms.iter().any(|form| {
                 let root = match form {
@@ -4657,6 +4660,10 @@ impl World {
     pub(crate) fn note_function_source(&mut self, function: FunctionId, source: FunctionSource) -> bool {
         self.source_declarations.note_function(source.owner, function);
         self.functions.note(function, source)
+    }
+
+    pub(crate) fn note_declared_callback(&mut self, owner: SourceOwner, callback: super::identity::NotedCallback) {
+        self.source_declarations.note_callback(owner, callback);
     }
 
     pub(crate) fn note_declared_type(&mut self, owner: SourceOwner, name: &TypeName) {

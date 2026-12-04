@@ -24011,6 +24011,15 @@ fn a_type_name_nothing_declares_in_a_defimpl_body_stops_the_compile_under_the_na
 }
 
 #[test]
+fn a_callback_in_a_defimpl_body_naming_a_type_nothing_declares_stops_the_compile_under_the_name() {
+    let reported = type_alias_diagnostics(
+        "impl_callback.fz",
+        &impl_body_program("  @callback extra(nope) :: integer", ""),
+    );
+    assert_eq!(reported, vec!["unknown type name `nope`".to_string()]);
+}
+
+#[test]
 fn a_spec_in_a_defimpl_body_names_a_type_the_body_declares() {
     let source = impl_body_program("  @type n :: integer\n  @spec size(%Bag{}) :: n", "");
     let (mut compiler, root) = submit_main_root(ConfiguredTelemetry::new(), "impl_spec.fz", &source);

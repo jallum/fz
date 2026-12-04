@@ -291,7 +291,7 @@ fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
         )));
     };
     match head.as_str() {
-        "@spec" => decode_spec_attribute(&value, sources),
+        "@spec" => decode_spec_decl(&value, sources).map(Attribute::Spec),
         other => Err(QuotedSourceError::new(format!(
             "unsupported quoted function attribute `{other}`"
         ))),
@@ -2358,7 +2358,10 @@ fn spec_call_params(params: &mut FragmentCursor<'_>) -> Result<Vec<TypeExprBody>
     }
 }
 
-fn decode_spec_attribute(payload: &QuotedSourceCursor, sources: &SourceMap) -> Result<Attribute, QuotedSourceError> {
+pub(crate) fn decode_spec_decl(
+    payload: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<SpecDecl, QuotedSourceError> {
     let tokens = token_payload::decode_tokens(payload, sources)?;
     let mut parser = FragmentCursor::new(&tokens);
     let head_span = parser.current_span();
@@ -2418,12 +2421,12 @@ fn decode_spec_attribute(payload: &QuotedSourceCursor, sources: &SourceMap) -> R
     }
 
     parser.expect_eof("end of @spec")?;
-    Ok(Attribute::Spec(SpecDecl {
+    Ok(SpecDecl {
         name,
         param_body_tokens,
         result_body_tokens: TypeExprBody(result_body_tokens),
         constraints,
-    }))
+    })
 }
 
 /// `field_span` brackets the whole `value :: spec` bitstring field. It is the

@@ -1,0 +1,17 @@
+#---
+# purpose: "`@callback run(%__MODULE__{zz: integer}) :: integer` is refused under the name it gets wrong, as Elixir refuses it, though no function implements the callback"
+# expect: diagnostic
+# diagnostic.code: resolve/unknown-struct-field
+#---
+defmodule Beh do
+  defstruct a: 1
+  @callback run(%__MODULE__{zz: integer}) :: integer
+
+  def x(), do: 1
+end
+
+defmodule Main do
+  def main(), do: IO.puts(Beh.x())
+end
+
+Main.main()

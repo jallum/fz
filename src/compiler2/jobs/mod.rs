@@ -63,7 +63,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
     match job {
         Job::IndexCode(source_owner) => source::index_code(world, tel, *source_owner),
         Job::ScopeCode(source_owner) => source::scope_code(world, tel, product_sessions.as_deref(), *source_owner),
-        Job::CheckDeclarations(source_owner) => declarations::check_declarations(world, *source_owner),
+        Job::CheckDeclarations(source_owner) => declarations::check_declarations(world, tel, *source_owner),
         Job::DefineModule(module_id) => source::define_module(world, tel, product_sessions.as_deref(), *module_id),
         Job::DefineModuleInterface(module_id) => source::define_module_interface(world, tel, *module_id),
         Job::ExpandFunctionSource(function_id) => {
