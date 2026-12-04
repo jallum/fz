@@ -123,6 +123,13 @@ every path at once. A surviving path drops the refused alternatives' claims. A
 definitely non-map base also records a claim after joining the scopes
 that reached the read. Each activation replaces its claims when it reruns.
 
+When a dispatch outcome binds two varying projections from one finite
+constructed list, its input rows preserve the list alternatives. For example,
+in `[_, saved | parent] = frame`, the type of each `saved` is read from the
+same alternative as its `parent`. The decision uses the original
+`PatternDispatchPlan` and the semantic walk analyzes each paired row. A
+common explicit prefix is followed as far as the list bindings inspect it.
+
 A call has one verdict per way of reaching it. The continuation after an
 inline branch is analysed once per scope the branch delivers, so one callsite
 has several arrivals, and each target an arrival reaches is published with the

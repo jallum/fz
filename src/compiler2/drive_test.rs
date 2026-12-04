@@ -28991,3 +28991,52 @@ fn a_cycle_member_takes_its_supplied_input_types_from_its_rows_and_has_none_with
         "a key that states a type at every slot answers with its columns when it has no rows"
     );
 }
+
+#[test]
+fn list_bindings_forward_only_pairs_from_the_same_frame() {
+    let mut settled = Drive::source(
+        "list_binding_pairs.fz",
+        r#"
+def frame("a"), do: [:array, [] | [:array, [] | []]]
+def frame(_), do: [:array, [{"k", 1} | []] | ["k", :object, [] | []]]
+
+def suffix("a"), do: [[] | [:array, [] | []]]
+def suffix(_), do: [[{"k", 1} | []] | ["k", :object, [] | []]]
+def prefixed(input), do: [:array | suffix(input)]
+
+def observed([{_, _} | _], [:array | _]), do: :crossed
+def observed([], [:array | _]), do: :array
+def observed([{_, _} | _], [key, :object | _]) when is_binary(key), do: :object
+def observed(_, _), do: :other
+
+def mixed(input) do
+  [_, saved | parent] = frame(input)
+  observed(saved, parent)
+end
+
+def mixed_prefixed(input) do
+  [_, saved | parent] = prefixed(input)
+  observed(saved, parent)
+end
+
+def main() do
+  array = observed([], [:array, [] | []])
+  object = observed([{"k", 1} | []], ["k", :object, [] | []])
+  {mixed("b"), mixed_prefixed("b"), array, object}
+end
+"#,
+    )
+    .settle();
+    let main = settled.function("main", 0);
+    let actual = settled.return_types().last_for_function(settled.root(), main).return_ty;
+    let types = settled.compiler_mut().types_mut_for_test();
+    let array = types.atom_lit("array");
+    let object = types.atom_lit("object");
+    let valid = types.union(array, object);
+    let expected = types.tuple(&[valid, valid, array, object]);
+    assert!(
+        types.is_subtype(&actual, &expected) && types.is_subtype(&expected, &actual),
+        "the two finite frames contribute only their original bindings, inferred {}",
+        types.display(&actual)
+    );
+}
