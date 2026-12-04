@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T02:33:38Z",
+  "description": "From: Bugs and Cleanup (relayed by the Coordinator 2026-12-03; the user asked directly for this to be its own commit, per B\u0026C: 'what we remove in a PR can often be more important than what we add'; unverified by me). After fz-9x7.88.8 there is one ref-word layout, so AnyValueRefPacking is an empty struct with current() at every use. Its facts become plain constants and named door functions; every caller in runtime and compiler moves; the scan test keeps policing hand-written masks.\nDone when: the type and current() are gone; the scan test still fails on a planted offender; the runtime staticlib and the 34 corpus executables are instruction-identical before and after. Separate PR stacked on fz-9x7.88.8. Owner: Bugs and Cleanup.",
+  "id": "fz-9x7.88.9",
+  "labels": [],
+  "parent": "fz-9x7.88",
+  "priority": 2,
+  "status": "open",
+  "title": "The emptied AnyValueRefPacking type is removed",
+  "type": "task",
+  "updated_at": "2026-12-04T02:33:38Z"
+}
