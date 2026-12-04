@@ -32,12 +32,12 @@ use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
-use super::super::semantic::callee_check;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
     CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, SelectedCallee, TrimmedPlans,
     UndefinedFunction, Verdict,
 };
+use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
@@ -2012,7 +2012,8 @@ fn analyze_tail(
             };
             if let Some(mut emission) = emission {
                 let settled = matches!(emission.resolution, CallSiteResolution::Resolved(_))
-                    || callee_is_a_dynamic_edge(world, callee_ty);
+                    || callee_is_a_dynamic_edge(world, callee_ty)
+                    || callee_takes_no_call_of_arity(world.types(), callee_ty, args.len());
                 if settled {
                     let check = callee_check(world.types(), callee_ty, args.len());
                     walks.calls_a_value_that_can_fail |= check.can_fail();
@@ -3514,6 +3515,9 @@ fn resolve_closure_call(
             CallReturn::Known(returned),
         ))
     };
+    if callee_takes_no_call_of_arity(world.types(), callee_ty, arg_types.len()) {
+        return answers_without_target(none_ty(world));
+    }
     let Some(clauses) = world.types_mut().callable_value_clauses(&callee_ty) else {
         if !callee_is_a_dynamic_edge(world, callee_ty) {
             return unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen));

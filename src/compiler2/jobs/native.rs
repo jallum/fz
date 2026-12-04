@@ -2062,6 +2062,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         let var = self.emit_callable_construction(ctx, boundary, Vec::new());
                         self.bind_runtime_value(ctx, executable, env, *value, var);
                     } else {
+                        self.refuse_word_without_construction(executable, *value)?;
                         callable_id_for_shape(self.world, shape)?;
                         bind_local_value(
                             ctx,
@@ -2107,6 +2108,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         let var = self.emit_callable_construction(ctx, boundary, capture_values);
                         self.bind_runtime_value(ctx, executable, env, *value, var);
                     } else {
+                        self.refuse_word_without_construction(executable, *value)?;
                         let callable = callable_id_for_shape(self.world, shape)?;
                         if self.world.callable(callable).capture_layouts.len() != captures.len() {
                             return Err(incomplete_native_program(
@@ -6380,6 +6382,24 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 ))
             }
         }
+    }
+
+    /// A callable that travels as a word is built by a construction; one with
+    /// none cannot be handed to a caller that tests and enters the word.
+    fn refuse_word_without_construction(
+        &self,
+        executable: &BackendExecutable,
+        value: ValueId,
+    ) -> Result<(), FatalError> {
+        let layout = executable.abi.value_layouts.get(&value);
+        if layout.is_some_and(|layout| layout.carrier.is_value_ref()) {
+            return Err(incomplete_native_program(
+                self.telemetry,
+                self.root_id,
+                format!("callable value {value:?} travels as a word but has no construction to build it"),
+            ));
+        }
+        Ok(())
     }
 
     fn emit_callable_construction(
