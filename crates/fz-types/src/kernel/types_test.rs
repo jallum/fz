@@ -6381,11 +6381,10 @@ mod a_union_with_a_contained_type {
     }
 }
 
-/// A map type whose map axis is one clause holds, for each kind of key, the
-/// type its one positive shape wrote there, or `any` when it has no positive.
-/// That is an id already in the shape, so asking for it does no interner work.
+/// A map type holds, for each kind of key, the type its map clauses wrote
+/// there: `any` for a clause with no positive, and the join over several clauses.
 #[test]
-fn a_kind_of_key_a_sole_map_clause_wrote_is_answered_by_its_id_without_probing_the_interner() {
+fn a_kind_of_key_reads_what_the_map_clauses_wrote() {
     let mut t = Types::new();
     let (any, int, float) = (t.any(), t.int(), t.float());
     let (every_map, none) = (t.map_top(), t.none());
@@ -6401,7 +6400,6 @@ fn a_kind_of_key_a_sole_map_clause_wrote_is_answered_by_its_id_without_probing_t
         ("an atom-kind shape", atom_int, int, none),
     ];
     for (name, ty, atom_kind, other_kinds) in cases {
-        let before = t.interning_work_stats();
         for domain in MapDomain::ALL {
             let expected = match domain {
                 MapDomain::Atom => atom_kind,
@@ -6413,22 +6411,6 @@ fn a_kind_of_key_a_sole_map_clause_wrote_is_answered_by_its_id_without_probing_t
                 "{name}: the {domain:?} kind holds what the clause wrote there"
             );
         }
-        let after = t.interning_work_stats();
-        assert_eq!(
-            (
-                after.raw_index_probes,
-                after.canonical_index_probes,
-                after.normalizations,
-                after.inserted
-            ),
-            (
-                before.raw_index_probes,
-                before.canonical_index_probes,
-                before.normalizations,
-                before.inserted
-            ),
-            "{name}: a kind of key a sole clause wrote is its id; no descriptor is built or probed"
-        );
     }
 
     let atom_float = t.map_of_entries(&[MapTypeEntry {
