@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T18:27:06Z",
+  "description": "The exact-tail branch of list_clause_empty computes a full head projection before asking about emptiness. Use the existing head/tail product visitor and settled coordinate proof to answer existence. Preserve complete exclusions, negative signatures and unresolved recursive-coordinate behavior. Existing telemetry RED: 3 projection steps for one surviving pair; 12 visits on a settled 12-cell spine with first-piece-only, should need 1. Verified artifacts ../fz-probes/01860-two-byte/stacked/first-piece.patch. Owner producer/subtraction Codex session 01a22a7c-6522-7441-b88d-cd7ceb7f070f; stacks on fz-9zq.62.8. Coordinator proposal 1796408210.",
+  "id": "fz-9zq.62.10",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Deciding whether an exact list cell exists stops at the first inhabited pair",
+  "type": "task",
+  "updated_at": "2026-12-04T18:27:06Z"
+}
