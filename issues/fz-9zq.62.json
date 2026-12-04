@@ -42,11 +42,15 @@
     {
       "text": "Full archive equation audit, unmodified 808972d5d. decode/1 -\u003e value/6 supplies :ok, [], default decode record (including undefined string callback). At first array_start -\u003e value and object_start -\u003e string, the two-cell frame has already become a summarized headed list. Replaying compiler cells_ty operands admits [:object] and [:object,:object,:ok], both excluded by exact source expression. In the same cycle the first continue -\u003e object_push key is literally :ok; default keys are binaries. This falsifies the precise input equation upstream of return widening. Full trace extract and kernel comparison in ../fz-probes/zq62-pr/full-input-equation.html.",
       "timestamp": "2026-12-04T02:12:04Z"
+    },
+    {
+      "text": "Independent full replay with the other session supplies the control: ../fz-probes/01860-two-byte/equation/full-default-known.jsonl shows exact [:object | [:ok | []]] at object_start -\u003e string while same default cycle at continue -\u003e object_value still pairs a marker-headed stack with int | float | binary | booleans | null | ... as key. Correct frame construction and correct branch-conditioned pairing are separate full-program gates.",
+      "timestamp": "2026-12-04T02:13:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T02:12:04Z"
+  "updated_at": "2026-12-04T02:13:24Z"
 }
