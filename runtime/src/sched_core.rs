@@ -206,26 +206,34 @@ pub trait Scheduler {
     }
 }
 
-/// The step after every quantum, for every state. It reads the boundary off
-/// `process`, collects when the heap is due and observes the collection, and
-/// clears the quantum's yield reasons. A halted process is not collected: it
-/// is marked Exited, its exit reason is settled and its exit signals are sent
-/// (`end_signals`), and then it releases every stub on its off-heap chain, since
-/// nothing is live. Every destructor the collection or the exit queued then runs
-/// through `scheduler`, `process.counters.dtors_dispatched` counts them, the exit is
-/// observed, and the scheduler retires the process last. This is the one
-/// place every process's end passes through.
+/// The step after every quantum, for every state, and the one place every
+/// process's end passes through. How the quantum ended is decided once: a
+/// process that runs on goes through `end_live_quantum`, a halted one through
+/// `end_exited`.
 pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) -> Disposition {
-    let disposition = process.quantum_end();
-    if disposition == Disposition::Parked {
-        process.counters.parks = process.counters.parks.saturating_add(1);
+    match process.quantum_end() {
+        Disposition::Requeue => {
+            end_live_quantum(scheduler, process, CollectionBoundary::Yield);
+            Disposition::Requeue
+        }
+        Disposition::Parked => {
+            process.counters.parks = process.counters.parks.saturating_add(1);
+            end_live_quantum(scheduler, process, CollectionBoundary::Park);
+            Disposition::Parked
+        }
+        Disposition::Exited => {
+            end_exited(scheduler, process);
+            Disposition::Exited
+        }
     }
-    let boundary = match disposition {
-        Disposition::Requeue => Some(CollectionBoundary::Yield),
-        Disposition::Parked => Some(CollectionBoundary::Park),
-        Disposition::Exited => None,
-    };
-    if let Some(boundary) = boundary.filter(|_| process.needs_boundary_gc()) {
+}
+
+/// End a quantum after which `process` runs on: collect at `boundary` when the
+/// heap is due and observe the collection, clear the quantum's yield reasons,
+/// and run every destructor the collection queued.
+#[inline(always)]
+fn end_live_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process, boundary: CollectionBoundary) {
+    if process.needs_boundary_gc() {
         let collection = Collection {
             pid: process.pid,
             boundary,
@@ -234,31 +242,42 @@ pub fn end_quantum<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Proce
         scheduler.observe(RuntimeEvent::Gc(collection, collected.stats(), collected.heap()));
     }
     process.clear_yield_reasons();
-    if disposition == Disposition::Exited {
-        process.state = ProcessState::Exited;
-        process.settle_exit_reason();
-        // What the end does to other processes (monitors) is sent while the
-        // reason's storage is whole: releasing the off-heap chain below drops
-        // the binaries a reason holds.
-        end_signals(scheduler, process);
-        process.heap.release_resources_at_exit();
-    }
     drain_destructors(scheduler, process);
-    if disposition == Disposition::Exited {
-        let status = process.exit_status();
-        scheduler.core().process_ended(process.pid, status, process.halt_value);
-        scheduler.observe(RuntimeEvent::ProcessExited(process));
-        scheduler.retire(process);
-    }
-    disposition
+}
+
+/// End `process`, which halted. It is not collected: it is marked Exited, its
+/// exit reason is settled and its exit signals are sent (`end_signals`), and
+/// then it releases every stub on its off-heap chain, since nothing is live.
+/// Every destructor the exit queued then runs through `scheduler`,
+/// `process.counters.dtors_dispatched` counts them, the exit is observed, and
+/// the scheduler retires the process last.
+///
+/// A process exits once and ends quanta many times, so this is kept out of
+/// `end_quantum`'s code.
+#[cold]
+#[inline(never)]
+fn end_exited<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
+    process.clear_yield_reasons();
+    process.state = ProcessState::Exited;
+    process.settle_exit_reason();
+    // What the end does to other processes (monitors) is sent while the
+    // reason's storage is whole: releasing the off-heap chain below drops
+    // the binaries a reason holds.
+    end_signals(scheduler, process);
+    process.heap.release_resources_at_exit();
+    drain_destructors(scheduler, process);
+    let status = process.exit_status();
+    scheduler.core().process_ended(process.pid, status, process.halt_value);
+    scheduler.observe(RuntimeEvent::ProcessExited(process));
+    scheduler.retire(process);
 }
 
 /// Run every queued destructor on `process`, oldest first. A destructor runs
 /// to completion with a full reduction budget; one that yielded would
 /// overwrite the process's own continuation, so that is a fault.
 ///
-/// Inlined into `end_quantum`, which runs after every quantum and nearly
-/// always finds the queue empty, so that test costs no call.
+/// Inlined into `end_live_quantum`, which runs after nearly every quantum and
+/// nearly always finds the queue empty, so that test costs no call.
 #[inline(always)]
 pub fn drain_destructors<S: Scheduler + ?Sized>(scheduler: &mut S, process: &mut Process) {
     while let Some((closure, payload)) = process.heap.pending_dtors.pop_front() {

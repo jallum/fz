@@ -24,7 +24,7 @@ the one place a process ends.
 | `System.halt/1` | `:normal`, with the halt recorded by the scheduler | `Normal` |
 
 fz keeps no stacktrace, so the second element of an error or throw reason is
-`[]`. `settle_exit_reason` (`sched_core.rs`, in `end_quantum`) gives a process
+`[]`. `settle_exit_reason` (`sched_core.rs`, in `end_exited`) gives a process
 whose function returned `:normal`, so no ending has two spellings.
 
 ## The status
@@ -138,7 +138,7 @@ and fixtures 02223-02231 pin the behavior.
 
 ## Where signals go
 
-`end_quantum` runs stage 3 for a process that ended: `settle_exit_reason`, then
+`end_exited`, the path `end_quantum` takes for a process that ended, runs stage 3: `settle_exit_reason`, then
 `monitor::end_signals`, then `release_resources_at_exit`. The order is the
 point: the `:DOWN` copies the reason into a gift on the dying process's heap, and
 the release drops the off-heap binaries the reason may name.
