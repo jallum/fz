@@ -18,11 +18,15 @@
     {
       "text": "Verified first impossible dispatch in closing-object.fz with exact tails: ../fz-probes/zq62-pr/exact-rows-close.err lines 58-60. All stacks in the incoming row start with a binary key paired with an integer value. fold_clashes_against_standing_row adds marker-headed stacks to that row, keeping its int value. Next dispatch sends int to object_value as key. The archive is still red; this observation establishes a mechanism in the reduction.",
       "timestamp": "2026-12-04T00:19:00Z"
+    },
+    {
+      "text": "Two-byte executable witness and one-expression control at /Users/j5n/Workspace/fz-probes/01860-two-byte/ (repro.fz, control.fz, results.txt). Verified develop 808972d5d and #1345 merge 78c2e0db1. Input \"ot\" consumes both bytes and returns {[], :v, :k} under Elixir. Keeping the unreachable comma-arm prepend yields the 16-round Decoder.continue/4 refusal in interp, run and build; forwarding acc succeeds on all three. Current develop telemetry admits the saved :ok as an object key in both, but max continue return ascent changes 16 → 3. Full 01860 also admits :ok and reaches 16. The analogous one-line comma-arm edit still reaches 16 in the full fixture; retain the full-case gate.",
+      "timestamp": "2026-12-04T00:20:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T00:19:00Z"
+  "updated_at": "2026-12-04T00:20:59Z"
 }
