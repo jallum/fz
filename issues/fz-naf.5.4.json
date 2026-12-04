@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T15:47:57Z",
+  "description": "Why: after #1366's gate, map_slot_ty is called 0 times in a distiller compile (0 under variable-carrying patterns, 0 under variable-free ones; arrow_match.rs holds its only three callers). sole_kind_slot, the by-id fast path #1361 added, serves nothing there.\nWhat: (S) remove sole_kind_slot and its interner-counter test; map_slot_ty returns to the one general path; the contract-pin test (answer is the very id the shape wrote) stays. (E) the allowed.is_full(cx) || short-circuit in MapLine::domains_within is removed if its cycle rows are inside the noise arm's spread; the PR states the instruction price. If E's cycle cost is outside noise, E stays and the PR says so.\nRule stated before measuring: bench arms base (#1366), identical-binary noise copy, minus-S, minus-S-minus-E, distinct runtime archives unless no runtime source changes, md5 per arm, cycles first. Prediction: minus-S within 0.02% of base in instructions and an identical built distiller; minus-S-minus-E +0.15 to +0.25% instructions, cycles inside noise.\nRemoved: one helper, one branch, one or two tests, one or two doc sentences. Added: nothing. Side effect to report plainly: with E gone, fresh any builds from map_line.rs go from 2,671 to about 16,958 per compile (fz-naf.5.2 done-when (4) moves further from met).\nStacked on #1366. Owner: Binary Handling. User's relayed words (unverified): 'a little slower compile to produce a correct answer in a better, simpler way is a win. especially if we can fold complexity and special cases.'",
+  "id": "fz-naf.5.4",
+  "labels": [],
+  "parent": "fz-naf.5",
+  "priority": 2,
+  "status": "open",
+  "title": "A map's kind-of-key read has one path",
+  "type": "task",
+  "updated_at": "2026-12-04T15:47:57Z"
+}
