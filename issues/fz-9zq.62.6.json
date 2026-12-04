@@ -2,14 +2,15 @@
   "assignee": "Codex Types",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T21:54:32Z",
   "created": "2026-12-04T18:12:28Z",
   "description": "An exact [tree | []] is one cell long even when tree = leaf | {tree}. On develop ab558947e, has_single_spine and has_finite_spine reject this frame because the global recursive attribute follows the head. Test the immediate-tail equations, a finite choice of lengths, and a genuine recursive tail. The decoder still needs a separate fix for correlated recursive input rows. RED and scratch paper in ../fz-probes/row-equation/site-fold/spine-{red.log,law.md}. Coordinator proposal 1796407680-Codex Types-propose; user authorized filing children. Owner Codex Types.",
   "id": "fz-9zq.62.6",
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A finite list spine stays finite when its elements are recursive",
   "type": "bug",
-  "updated_at": "2026-12-04T18:12:40Z"
+  "updated_at": "2026-12-04T21:54:32Z"
 }
