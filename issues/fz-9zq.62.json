@@ -14,11 +14,15 @@
     {
       "text": "Develop 808972d5d: ../fz-probes/zq62-pr/closing-object.fz executes object close, Elixir prints %{\"k\" =\u003e 1}; exact-tail + subsumption prototype still refuses OtpJSON.continue/7 at 16 although the old 14-line suspension now passes. A separate generator/one.fz shows imposing exact tails regresses a green nested singleton list across interp/JIT/AOT. Evidence, invariant proposal, and original/slice matrix: ../fz-probes/zq62-pr/solver-review.html.",
       "timestamp": "2026-12-04T00:14:21Z"
+    },
+    {
+      "text": "Verified first impossible dispatch in closing-object.fz with exact tails: ../fz-probes/zq62-pr/exact-rows-close.err lines 58-60. All stacks in the incoming row start with a binary key paired with an integer value. fold_clashes_against_standing_row adds marker-headed stacks to that row, keeping its int value. Next dispatch sends int to object_value as key. The archive is still red; this observation establishes a mechanism in the reduction.",
+      "timestamp": "2026-12-04T00:19:00Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T00:14:21Z"
+  "updated_at": "2026-12-04T00:19:00Z"
 }
