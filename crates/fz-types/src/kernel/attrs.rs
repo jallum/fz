@@ -53,11 +53,11 @@ const SINGLE_SPINE: u16 = 2048;
 
 impl TyAttrs {
     pub(super) fn has_finite_spine(self) -> bool {
-        self.0 & FINITE_SPINE != 0 && !self.recursive()
+        self.0 & FINITE_SPINE != 0
     }
 
     pub(super) fn has_single_spine(self) -> bool {
-        self.0 & SINGLE_SPINE != 0 && !self.recursive()
+        self.0 & SINGLE_SPINE != 0
     }
 
     pub(super) fn has_exact_tail(self) -> bool {

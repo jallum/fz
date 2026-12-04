@@ -67,7 +67,9 @@ of the incoming suffix, including when it is a choice of constructed lists.
 For example, the tail of `[:saved | suffix]` is still
 `[:a, :left] | [:b, :right]` when that was the type of `suffix`.
 The type interner records finite spines from their immediate tails. A
-choice may include an empty branch. At a cycle seat, where a recursive
+one-cell list containing a recursive tree still has length one. A cycle
+reachable by following tails permits unbounded length. A finite choice
+may include an empty branch. At a cycle seat, where a recursive
 call supplies rebuilt arguments, the constructor retains a single known
 spine and uses the ordinary summary for a choice. A single cell prepended to an empty
 suffix still uses the element summary unless a callee inspects it.

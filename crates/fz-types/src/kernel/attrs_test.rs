@@ -32,6 +32,35 @@ fn a_constructed_prefix_keeps_the_finite_spines_of_its_tail_choice() {
     }
 }
 
+#[test]
+fn a_recursive_value_in_a_list_cell_cannot_lengthen_its_spine() {
+    let mut t = Types::new();
+    let empty = t.empty_list();
+    let leaf = t.atom_lit("leaf");
+    let tree = t.recursive(1, |t, vars| {
+        let branch = t.tuple(&[vars[0]]);
+        vec![t.union(leaf, branch)]
+    })[0];
+    let one = t.cons_cell(tree, empty);
+    let two = t.cons_cell(tree, one);
+    let choice = t.union(one, two);
+    assert!(t.has_single_spine(one), "the tail fixes the length at one");
+    assert!(t.has_finite_spine(choice), "both lengths are finite");
+    assert!(!t.has_single_spine(choice));
+
+    let repeated = t.recursive(1, |t, vars| {
+        let more = t.cons_cell(tree, vars[0]);
+        vec![t.union(empty, more)]
+    })[0];
+    assert!(
+        !t.has_finite_spine(repeated),
+        "following tails can return to the same cell"
+    );
+    let prefix = t.cons_cell(tree, repeated);
+    assert!(!t.has_single_spine(prefix));
+    assert!(!t.has_finite_spine(prefix));
+}
+
 /// A variable anywhere in a type shows through every enclosing structure.
 #[test]
 fn a_variable_shows_through_every_structure_that_holds_it() {
