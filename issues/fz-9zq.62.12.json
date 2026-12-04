@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-04T22:38:39Z",
+  "description": "Current develop 1579312af: cons_cell(a|b,[]) minus cons_cell(a,[]) is semantically [b] by both subtype checks, but list_element_type reads a|b from the uncut positive. Factor shared-coordinate positional cell differences while preserving emptiness, variable polarity and recursive commit invariants. Gate the exact cell operations, active decoder and archived 01860, distinguish independent residual errors. Separate from general element projection fz-sc8.380.",
+  "id": "fz-9zq.62.12",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Subtracting ground cells with a shared coordinate retains exactly the remaining heads and tails",
+  "type": "bug",
+  "updated_at": "2026-12-04T22:38:39Z"
+}
