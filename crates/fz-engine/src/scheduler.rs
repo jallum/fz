@@ -809,28 +809,24 @@ where
     }
 
     /// The reads that make `publisher` unfinal: those naming a fact that can
-    /// still move, in semantic order. An answer the scheduler counts final
-    /// (none of its reads unquiet, or the drain's arbiter certified it) has none.
-    pub fn unquiet_reads<Ctx>(
-        &self,
+    /// still move. An answer the scheduler counts final (none of its reads
+    /// unquiet, or the drain's arbiter certified it) has none. The reads come
+    /// in the storage's order, which is unspecified; a caller that needs a
+    /// stable order imposes one.
+    pub fn unquiet_reads<'a>(
+        &'a self,
         publisher: &P,
-        external: &impl ExternalDependencyStates<F>,
-        ctx: &Ctx,
-    ) -> Vec<&FactUse<F>>
-    where
-        F: SemanticOrd<Ctx>,
-    {
-        if !self.is_unfinal(publisher) {
-            return Vec::new();
-        }
-        let mut reads = self.deps.reads(publisher).map_or_else(Vec::new, |reads| {
-            reads
-                .iter()
-                .filter(|read| !self.dependency_is_quiet(read.fact(), external))
-                .collect::<Vec<_>>()
-        });
-        reads.sort_by(|left, right| left.semantic_cmp(right, ctx));
+        external: &'a impl ExternalDependencyStates<F>,
+    ) -> impl Iterator<Item = &'a FactUse<F>> {
+        let reads = if self.is_unfinal(publisher) {
+            self.deps.reads(publisher)
+        } else {
+            None
+        };
         reads
+            .into_iter()
+            .flatten()
+            .filter(move |read| !self.dependency_is_quiet(read.fact(), external))
     }
 
     /// Every fact this job claims, answer by answer in publication order. A
@@ -1027,8 +1023,9 @@ where
         }
     }
 
-    /// The answers that keep `wait` from holding for `reader`, in semantic
-    /// order; empty when it holds. The arms are those of `wait_holds_for`, and
+    /// The answers that keep `wait` from holding for `reader`, in the
+    /// storage's order, which is unspecified (a caller that needs a stable
+    /// order imposes one); empty when it holds. The arms are those of `wait_holds_for`, and
     /// where a wait is met by the fact table alone, those of `satisfies`:
     ///
     /// - `Current`: met by presence, so nothing holds it back.
@@ -1047,11 +1044,8 @@ where
     ///
     /// The query changes nothing: partnership found here is discarded rather
     /// than joined (`join_partners`), so group membership is as it was.
-    pub fn holding_back<Ctx>(&self, reader: &P::Run, wait: &FactUse<F>, ctx: &Ctx) -> Vec<&P>
-    where
-        P: SemanticOrd<Ctx>,
-    {
-        let mut holders: Vec<&P> = match wait {
+    pub fn holding_back(&self, reader: &P::Run, wait: &FactUse<F>) -> Vec<&P> {
+        match wait {
             FactUse::Current(_) => Vec::new(),
             FactUse::Concluded(key) => {
                 let answerer = self
@@ -1086,9 +1080,7 @@ where
                     }
                 })
                 .collect(),
-        };
-        holders.sort_by(|left, right| left.semantic_cmp(right, ctx));
-        holders
+        }
     }
 
     /// Every standing wait in the semantic order owned by `ctx`.

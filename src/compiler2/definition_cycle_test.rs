@@ -41,20 +41,20 @@ fn producer(fact: &FactKey) -> Option<Job> {
     }
 }
 
-/// The wait-for graph of `waits` over what `world`'s work graph holds.
-fn graph_of(
+/// The definition cycle of `waits` over what `world`'s work graph holds.
+fn cycle_of(
     world: &World,
     waits: &[UnresolvedWait<Job, DependencyKey>],
     deferred: impl Fn(&ProductScope) -> Vec<FactUse<FactKey>>,
-) -> WaitForGraph {
+) -> Option<DefinitionCycle> {
     WaitForGraph::new(
         waits,
         &world.work_graph,
         &NoExternalDependencyStates,
-        world.types(),
         producer,
         deferred,
     )
+    .definition_cycle(world.types())
 }
 
 /// `M`'s definition waits on a macro's compiled program; that program's drive
@@ -75,7 +75,7 @@ fn a_definition_that_waits_through_a_macro_program_on_itself_is_a_cycle() {
         ProductScope::Program => Vec::new(),
     };
     assert_eq!(
-        graph_of(&World::new(), &waits, deferred).definition_cycle(),
+        cycle_of(&World::new(), &waits, deferred),
         Some(DefinitionCycle {
             module: m,
             entry: Job::LowerFunction(g),
@@ -96,7 +96,7 @@ fn a_stalled_definition_that_waits_on_something_else_is_no_cycle() {
         fact_wait(FactKey::ModuleDefined(m), &[Job::LowerFunction(main)]),
     ];
     let deferred = |_: &ProductScope| vec![FactUse::current(FactKey::ModuleDefined(nope))];
-    assert_eq!(graph_of(&World::new(), &waits, deferred).definition_cycle(), None);
+    assert_eq!(cycle_of(&World::new(), &waits, deferred), None);
 }
 
 /// `M`'s definition holds `StructDefined(M)` while it waits, settled, on a
@@ -137,7 +137,7 @@ fn a_definition_whose_settled_wait_is_held_back_by_a_finished_job_reading_the_de
     let deferred = |_: &ProductScope| vec![FactUse::settled(FactKey::LoweredBody(g))];
 
     assert_eq!(
-        graph_of(&world, &waits, deferred).definition_cycle(),
+        cycle_of(&world, &waits, deferred),
         Some(DefinitionCycle {
             module: m,
             entry: Job::LowerFunction(g),
@@ -183,7 +183,7 @@ fn a_ring_of_current_reads_is_not_a_definition_cycle() {
     let waits = world.unresolved_waits();
     assert_eq!(waits.len(), 2, "the definition and `main` are parked");
 
-    assert_eq!(graph_of(&world, &waits, |_| Vec::new()).definition_cycle(), None);
+    assert_eq!(cycle_of(&world, &waits, |_| Vec::new()), None);
 }
 
 /// `M`'s definition waits, at `Current`, on an index nobody has published. The
@@ -211,7 +211,7 @@ fn a_current_wait_is_not_led_back_to_the_definition_by_the_reads_of_a_finished_j
         },
     );
     let waits = world.unresolved_waits();
-    assert_eq!(graph_of(&world, &waits, |_| Vec::new()).definition_cycle(), None);
+    assert_eq!(cycle_of(&world, &waits, |_| Vec::new()), None);
 }
 
 /// `M`'s definition waits, `Concluded`, on the declarations of a source unit.
@@ -273,12 +273,173 @@ fn a_concluded_wait_withheld_by_an_open_group_that_reads_the_definition_is_a_cyc
     );
 
     assert_eq!(
-        graph_of(&world, &waits, |_| Vec::new()).definition_cycle(),
+        cycle_of(&world, &waits, |_| Vec::new()),
         Some(DefinitionCycle {
             module: m,
             entry: Job::CheckDeclarations(declared),
             exit: DependencyKey::Fact(FactKey::DeclarationsChecked(declared)),
             stalled_by_it: HashSet::from_iter([Job::DefineModule(m), Job::CheckDeclarations(declared)]),
+        })
+    );
+}
+
+/// `M`'s definition waits, settled, through each of `programs` (macro programs)
+/// on the settled lowered body of every function in `lowerings`. Each lowering
+/// FINISHED having read `StructDefined(M)`, which can still move, so each body
+/// is unfinal only because of the definition. The jobs are registered in the
+/// order the arguments give, which is the order the work graph stores them in.
+fn definition_held_by_finished_lowerings(
+    programs: &[u32],
+    lowerings: &[u32],
+) -> (World, Vec<UnresolvedWait<Job, DependencyKey>>) {
+    let mut world = World::new();
+    register_held_definition(&mut world, module(7), programs, lowerings);
+    let waits = world.unresolved_waits();
+    (world, waits)
+}
+
+fn register_held_definition(world: &mut World, m: ModuleId, programs: &[u32], lowerings: &[u32]) {
+    world.complete_job(
+        Job::DefineModule(m),
+        JobEffects {
+            outputs: vec![FactKey::StructDefined(m)],
+            product_waits: programs.iter().map(|root| macro_program(*root)).collect(),
+            ..JobEffects::default()
+        },
+    );
+    for lowering in lowerings {
+        world.complete_job(
+            Job::LowerFunction(function(*lowering)),
+            JobEffects {
+                reads: vec![FactUse::current(FactKey::StructDefined(m))],
+                outputs: vec![FactKey::LoweredBody(function(*lowering))],
+                ..JobEffects::default()
+            },
+        );
+    }
+}
+
+fn settled_bodies_of(lowerings: &[u32]) -> impl Fn(&ProductScope) -> Vec<FactUse<FactKey>> + use<'_> {
+    move |_| {
+        lowerings
+            .iter()
+            .map(|lowering| FactUse::settled(FactKey::LoweredBody(function(*lowering))))
+            .collect()
+    }
+}
+
+fn every_order<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+    match items {
+        [] => vec![Vec::new()],
+        _ => (0..items.len())
+            .flat_map(|at| {
+                let mut rest = items.to_vec();
+                let first = rest.remove(at);
+                every_order(&rest).into_iter().map(move |mut tail| {
+                    tail.insert(0, first.clone());
+                    tail
+                })
+            })
+            .collect(),
+    }
+}
+
+/// Three finished lowerings hold the definition's wait back, and two macro
+/// programs lead to them. Whatever order the jobs were registered in, and
+/// whatever order the waits and the deferred questions are listed in, the
+/// report names the same entry and the same exit.
+#[test]
+fn the_reported_entry_and_exit_do_not_depend_on_the_order_things_are_registered_in() {
+    let expected = |stalled: &[u32]| DefinitionCycle {
+        module: module(7),
+        entry: Job::LowerFunction(function(1)),
+        exit: DependencyKey::Product(macro_program(5)),
+        stalled_by_it: HashSet::from_iter(
+            std::iter::once(Job::DefineModule(module(7)))
+                .chain(stalled.iter().map(|lowering| Job::LowerFunction(function(*lowering)))),
+        ),
+    };
+    for lowerings in every_order(&[1, 2, 3]) {
+        for programs in every_order(&[5, 6]) {
+            let (world, waits) = definition_held_by_finished_lowerings(&programs, &lowerings);
+            for questions in every_order(&[1, 2, 3]) {
+                assert_eq!(
+                    cycle_of(&world, &waits, settled_bodies_of(&questions)),
+                    Some(expected(&[1, 2, 3])),
+                    "lowerings {lowerings:?}, programs {programs:?}, questions {questions:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Two finished lowerings are both in the nearest layer and both wait on the
+/// definition's fact: the report names the least of them, not the one
+/// registered first.
+#[test]
+fn of_two_entries_in_the_nearest_layer_the_least_is_reported() {
+    for lowerings in [[2, 1], [1, 2]] {
+        let (world, waits) = definition_held_by_finished_lowerings(&[5], &lowerings);
+        let cycle = cycle_of(&world, &waits, settled_bodies_of(&[2, 1])).expect("a cycle");
+        assert_eq!(
+            cycle.entry,
+            Job::LowerFunction(function(1)),
+            "registered as {lowerings:?}"
+        );
+    }
+}
+
+/// Two of the definition's waits lead to the one entry: the exit is the least
+/// of them, not the one listed first.
+#[test]
+fn of_two_waits_leading_to_the_entry_the_least_is_the_exit() {
+    for programs in [[6, 5], [5, 6]] {
+        let (world, waits) = definition_held_by_finished_lowerings(&programs, &[1]);
+        let cycle = cycle_of(&world, &waits, settled_bodies_of(&[1])).expect("a cycle");
+        assert_eq!(
+            cycle.exit,
+            DependencyKey::Product(macro_program(5)),
+            "waits listed as {programs:?}"
+        );
+    }
+}
+
+/// Two definitions each close a loop through a finished lowering. The one
+/// reported is the first stalled definition in the frontier's order, which the
+/// work graph's own ordering fixes, whatever order the jobs were registered in.
+#[test]
+fn of_two_looping_definitions_the_first_in_the_frontier_is_reported() {
+    let (first, second) = (module(7), module(8));
+    for registered in every_order(&[(first, 5, 1), (second, 6, 2)]) {
+        let mut world = World::new();
+        for (m, program, lowering) in &registered {
+            register_held_definition(&mut world, *m, &[*program], &[*lowering]);
+        }
+        let waits = world.unresolved_waits();
+        let deferred = |scope: &ProductScope| match scope {
+            ProductScope::Root(root) if *root == RootId::for_test(5) => settled_bodies_of(&[1])(scope),
+            ProductScope::Root(_) => settled_bodies_of(&[2])(scope),
+            ProductScope::Program => Vec::new(),
+        };
+        let cycle = cycle_of(&world, &waits, deferred).expect("a cycle");
+        assert_eq!(cycle.module, first, "registered as {registered:?}");
+        assert_eq!(cycle.entry, Job::LowerFunction(function(1)));
+    }
+}
+
+/// A definition that waits on a fact it produces itself is its own entry, and
+/// that wait is the exit.
+#[test]
+fn a_definition_waiting_on_a_fact_it_produces_is_its_own_entry() {
+    let m = module(7);
+    let waits = [fact_wait(FactKey::ModuleDefined(m), &[Job::DefineModule(m)])];
+    assert_eq!(
+        cycle_of(&World::new(), &waits, |_| Vec::new()),
+        Some(DefinitionCycle {
+            module: m,
+            entry: Job::DefineModule(m),
+            exit: DependencyKey::Fact(FactKey::ModuleDefined(m)),
+            stalled_by_it: HashSet::from_iter([Job::DefineModule(m)]),
         })
     );
 }

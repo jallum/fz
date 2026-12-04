@@ -4983,17 +4983,16 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         let producer = |fact: &FactKey| self.world.fact_producer(fact);
         let (work_graph, types) = (&self.world.work_graph, self.world.types());
         let graph = match self.product_sessions.as_deref() {
-            Some(sessions) => WaitForGraph::new(&waits, work_graph, sessions, types, producer, product_waits),
+            Some(sessions) => WaitForGraph::new(&waits, work_graph, sessions, producer, product_waits),
             None => WaitForGraph::new(
                 &waits,
                 work_graph,
                 &fz_engine::NoExternalDependencyStates,
-                types,
                 producer,
                 product_waits,
             ),
         };
-        let cycle = graph.definition_cycle();
+        let cycle = graph.definition_cycle(types);
         self.emit_unresolved_diagnostics(&fact_waits, cycle.as_ref());
         waits
     }
