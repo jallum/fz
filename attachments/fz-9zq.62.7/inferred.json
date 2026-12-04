@@ -1,0 +1,20 @@
+[
+  [
+    511,
+    "Projection.mixed/1",
+    [
+      "[]",
+      "[:array | [[] | []]]"
+    ],
+    "{[], [:array | [[] | []]]}"
+  ],
+  [
+    511,
+    "Projection.mixed/1",
+    [
+      "[{binary, int}]",
+      "[binary | [:object | [[] | []]]]"
+    ],
+    "{[{binary, int}], [binary | [:object | [[] | []]]]}"
+  ]
+]
