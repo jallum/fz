@@ -186,7 +186,7 @@ impl ReachabilityCalculator<'_> {
             DispatchNode::Fail => self.fail_reachable = true,
             DispatchNode::Outcome { outcome, .. } => {
                 self.outcomes.insert(*outcome);
-                self.outcome_inputs.insert((*outcome, state.into_owned().roots));
+                self.record_bindings(*outcome, state.into_owned().roots);
             }
             DispatchNode::Test {
                 predicate,
@@ -206,6 +206,78 @@ impl ReachabilityCalculator<'_> {
                     self.visit(on_miss.target, next);
                 }
             }
+        }
+    }
+
+    /// Give sibling bindings the same constructed-list alternative to project.
+    /// Splitting after the decision leaves its reachable edges unchanged.
+    fn record_bindings(&mut self, outcome: OutcomeId, roots: Vec<Ty>) {
+        let bindings = &self
+            .plan
+            .outcome(outcome)
+            .expect("a reachable outcome has bindings")
+            .bindings;
+        if bindings.len() < 2 {
+            self.outcome_inputs.insert((outcome, roots));
+            return;
+        }
+        let mut rows = Vec::new();
+        for (ordinal, &root) in roots.iter().enumerate() {
+            if !self.types.has_finite_spine(root) || self.types.has_single_spine(root) {
+                continue;
+            }
+            let subjects = bindings
+                .iter()
+                .filter_map(|binding| {
+                    let (input, depth) = list_binding_input(self.plan, binding.source)?;
+                    (input == ordinal).then_some((binding.source, depth))
+                })
+                .collect::<BTreeMap<_, _>>();
+            if subjects.len() < 2 {
+                continue;
+            }
+            let depth = subjects.values().copied().max().unwrap_or(0);
+            let alternatives = finite_list_binding_alternatives(self.types, root, depth);
+            if alternatives.len() < 2 {
+                continue;
+            }
+
+            let mut probe = roots.clone();
+            let varies = |types: &mut Types, probe: &mut [Ty], subject| {
+                probe[ordinal] = alternatives[0];
+                let first = project_subject(types, self.plan, probe, self.scope_pins, subject);
+                alternatives[1..].iter().any(|&alternative| {
+                    probe[ordinal] = alternative;
+                    project_subject(types, self.plan, probe, self.scope_pins, subject) != first
+                })
+            };
+            if subjects
+                .into_keys()
+                .filter(|&subject| varies(self.types, &mut probe, subject))
+                .take(2)
+                .count()
+                < 2
+            {
+                continue;
+            }
+            if rows.is_empty() {
+                rows.push(roots.clone());
+            }
+            rows = rows
+                .into_iter()
+                .flat_map(|row| {
+                    alternatives.iter().map(move |&alternative| {
+                        let mut row = row.clone();
+                        row[ordinal] = alternative;
+                        row
+                    })
+                })
+                .collect();
+        }
+        if rows.is_empty() {
+            self.outcome_inputs.insert((outcome, roots));
+        } else {
+            self.outcome_inputs.extend(rows.into_iter().map(|row| (outcome, row)));
         }
     }
 
@@ -598,6 +670,53 @@ fn subject_input(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> Option<u
         SubjectSource::Input { ordinal } => Some(*ordinal as usize),
         SubjectSource::Projection(projection) => subject_input(plan, projection.source),
     }
+}
+
+fn list_binding_input(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> Option<(usize, usize)> {
+    let SubjectSource::Projection(binding) = plan.subject(subject) else {
+        return None;
+    };
+    if !matches!(binding.kind, ProjectionKind::ListHead | ProjectionKind::ListTail) {
+        return None;
+    }
+    let mut source = binding.source;
+    let mut depth = 0;
+    while let SubjectSource::Projection(projection) = plan.subject(source) {
+        if projection.kind != ProjectionKind::ListTail {
+            return None;
+        }
+        source = projection.source;
+        depth += 1;
+    }
+    Some((plan.subject_input(source)?, depth))
+}
+
+/// Peel through the constructed prefix only as far as a binding reads it.
+/// Reattach each tail alternative to its own cell before projecting the row.
+fn finite_list_binding_alternatives(types: &mut Types, root: Ty, depth: usize) -> Vec<Ty> {
+    if types.has_single_spine(root) {
+        return vec![root];
+    }
+    let alternatives = types.projection_alternatives(root);
+    if depth == 0 {
+        return alternatives;
+    }
+    let empty = types.empty_list();
+    let mut rows = Vec::new();
+    for alternative in alternatives {
+        if types.has_single_spine(alternative) || !types.is_disjoint(&alternative, &empty) {
+            rows.push(alternative);
+            continue;
+        }
+        let head = types.list_head_type(&alternative);
+        let tail = types.list_tail_type(&alternative);
+        rows.extend(
+            finite_list_binding_alternatives(types, tail, depth - 1)
+                .into_iter()
+                .map(|tail| types.cons_cell(head, tail)),
+        );
+    }
+    rows
 }
 
 fn exact_projection_path(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> bool {
