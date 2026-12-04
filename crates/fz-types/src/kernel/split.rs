@@ -247,21 +247,6 @@ impl<C: Coordinate> Pieces<C> for Projection<'_, C> {
     }
 }
 
-/// The join of coordinates `wanted` over the pieces of `∏t \ ⋃∏n`. Each is
-/// none when the difference is empty.
-pub(super) fn project_product<'d, C: Coordinate + 'd>(
-    cx: TyCtx<'_>,
-    t: &[&C],
-    n: &[impl AsRef<[&'d C]>],
-    wanted: Vec<usize>,
-) -> Vec<C> {
-    let mut projection = Projection::new(cx, wanted);
-    if !t.iter().any(|d| d.is_empty(cx)) {
-        let _ = inhabited_pieces(cx, t, n, &mut projection);
-    }
-    projection.into_joined()
-}
-
 /// What each coordinate in `wanted` holds across `d`'s tuple clauses, or `None`
 /// when no clause is a tuple of a shape that has them.
 ///
@@ -304,20 +289,13 @@ pub(super) fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
 const HEAD: usize = 0;
 const TAIL: usize = 1;
 
-/// The join of one coordinate of the pair over the pieces of one list clause.
-/// A nonempty list is the pair (head, tail): `[h | t]` with `h` in `head` and
-/// `t` in `cell_tails`. A clause is its positives' meet of those pairs, minus
-/// one rectangle per negative signature.
-fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usize) -> Descr {
-    let mut heads = Descr::any();
-    let mut tails = Descr::any();
-    for positive in &clause.pos {
-        let Some(cons) = positive.cons else {
-            return Descr::none();
-        };
-        heads = heads.intersect(cx.descr(&cons.head));
-        tails = tails.intersect(&cell_tails(cx, cons));
-    }
+/// The pieces of the nonempty lists in one clause. Each cell is a pair of
+/// head and tail, subject to the clause's positive and negative signatures.
+pub(super) fn list_clause_pieces<V: Pieces<Descr>>(
+    cx: TyCtx<'_>,
+    clause: &Conj<ListSig>,
+    visitor: &mut V,
+) -> ControlFlow<()> {
     let cuts: Vec<_> = clause
         .neg
         .iter()
@@ -325,7 +303,34 @@ fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usi
         .map(|cons| (cx.descr(&cons.head), cell_tails(cx, cons)))
         .collect();
     let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
-    project_product(cx, &[&heads, &tails], &cuts, vec![coordinate]).remove(0)
+    if let [sig] = clause.pos.as_slice()
+        && let Some(cons) = sig.cons
+        && let Some(tail) = cons.tail
+    {
+        if cx.coordinate_empty(&cons.head) || cx.coordinate_empty(&tail) {
+            return ControlFlow::Continue(());
+        }
+        return inhabited_pieces(cx, &[cx.descr(&cons.head), cx.descr(&tail)], &cuts, visitor);
+    }
+    let mut heads = Descr::any();
+    let mut tails = Descr::any();
+    for positive in &clause.pos {
+        let Some(cons) = positive.cons else {
+            return ControlFlow::Continue(());
+        };
+        heads = heads.intersect(cx.descr(&cons.head));
+        tails = tails.intersect(&cell_tails(cx, cons));
+    }
+    if heads.is_empty(cx) || tails.is_empty(cx) {
+        return ControlFlow::Continue(());
+    }
+    inhabited_pieces(cx, &[&heads, &tails], &cuts, visitor)
+}
+
+fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usize) -> Descr {
+    let mut projection = Projection::new(cx, vec![coordinate]);
+    let _ = list_clause_pieces(cx, clause, &mut projection);
+    projection.into_joined().remove(0)
 }
 
 /// What a list clause's nonempty lists end in. A clause with no negative
@@ -403,11 +408,7 @@ fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> 
 
 /// The first cells of `d`'s non-empty lists, or `None` when `d` has no list axis.
 pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    join_list_clauses(cx, d, |clause| list_clause_heads(cx, clause))
-}
-
-pub(super) fn list_clause_heads(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
-    list_clause_coordinate(cx, clause, HEAD)
+    join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, HEAD))
 }
 
 /// What follows the first cell of `d`'s non-empty lists, or `None` when `d` has

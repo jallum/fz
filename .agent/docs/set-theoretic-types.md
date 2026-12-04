@@ -278,6 +278,10 @@ heads too: a function over more lists is a smaller set of functions. For one sum
 `cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
 arity two: each subtracted signature is a rectangle (its head set, its tail set),
 and the surviving heads and tails are coordinates 0 and 1 of the pieces.
+For an explicit tail, emptiness stops at the first surviving pair. A projection
+continues until the requested coordinate is covered or the pieces run out.
+A single explicit cell reads its interned coordinates directly. A coordinate in
+an unsettled recursive equation still receives an emptiness check.
 `Types::list_head_type` joins coordinate 0, `Types::list_tail_type` joins
 coordinate 1, and `Types::list_terminator_type` reads what the joined tail ends in:
 its non-list part, plus each of its list clauses' `last` less the `last` of every
