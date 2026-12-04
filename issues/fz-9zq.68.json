@@ -17,11 +17,15 @@
     {
       "text": "Diagnostic correction in local commit ba5ca887c computes a retraction waiter set before removing a queued job; a reader with no unmet waits keeps its queue slot. Scheduler tests pass, six-line record sample passed three times, and 01806/02047/02170/02260 recover. Archive reaches the previous OtpJSON.continue/7 limit; 02068 still times out. For engine-owner review. This candidate has no dedicated regression in its commit yet.",
       "timestamp": "2026-12-04T23:52:58Z"
+    },
+    {
+      "text": "Added targeted unit regression in diagnostic commits ba5ca887c (scheduler fix) and dc12ca260 (test). Test: a_queued_partner_reader_with_no_retraction_wait_stays_queued. RED on preimage 0808e2a27 + test cherry-pick bf25f9093: assertion failed at scheduler_test.rs:4797 because queued reader was removed. GREEN on diagnostic arm: cargo test -p fz-engine queued_ -- --nocapture =\u003e 16 passed (includes genuine parked-reader controls). Exact commands and worktrees: /private/tmp/fz-scheduler-red (preimage) and /private/tmp/fz-scheduler-panic-diag (fixed). Fix computes waits before agenda removal and retains queued job when waits are empty.",
+      "timestamp": "2026-12-04T23:58:02Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A locally-ready reader can remain asleep when its reader-specific concluded wait is withheld",
   "type": "bug",
-  "updated_at": "2026-12-04T23:52:58Z"
+  "updated_at": "2026-12-04T23:58:02Z"
 }
