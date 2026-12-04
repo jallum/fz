@@ -3539,6 +3539,134 @@ fn a_standing_wait_holds_for_a_member_of_the_open_group_and_not_for_a_reader_out
     );
 }
 
+/// What keeps a `Concluded` wait from holding is the answer `wait_holds_for`
+/// refuses on: here no publisher is queued to re-run, so the only holder is the
+/// publisher whose open group withholds "x" from the reader. For every reader,
+/// the wait is held back exactly when it does not hold.
+#[test]
+fn a_concluded_wait_unmet_only_by_an_open_group_is_held_back_by_that_groups_publisher() {
+    let mut scheduler = open_group_with_a_settled_fact();
+    let waits_on_x = |job: u32, answerer| {
+        CompletionEffects::single(
+            job,
+            HashSet::default(),
+            [(FactUse::concluded("x"), answerer)].into_iter().collect(),
+            Vec::new(),
+            Vec::new(),
+        )
+    };
+    scheduler.complete_ordered(&9, waits_on_x(9, Answerer::Job(2)), &TestOrder);
+    scheduler.complete_ordered(&1, waits_on_x(1, Answerer::Job(2)), &TestOrder);
+    scheduler.complete_ordered(&8, waits_on_x(8, Answerer::External), &TestOrder);
+    assert!(
+        scheduler.facts().is_locally_settled(&"x"),
+        "no publisher of x is queued to re-run"
+    );
+
+    let wait = FactUse::concluded("x");
+    assert_eq!(scheduler.holding_back(&9, &wait, &TestOrder), vec![&2]);
+    assert_eq!(
+        scheduler.holding_back(&1, &wait, &TestOrder),
+        Vec::<&u32>::new(),
+        "inside the group the wait asks only that x be locally settled"
+    );
+    assert_eq!(
+        scheduler.holding_back(&8, &wait, &TestOrder),
+        Vec::<&u32>::new(),
+        "an external owner answers by moving the fact"
+    );
+    for reader in [9, 1, 8] {
+        let unheld = !scheduler.unheld_waits(&reader, &mut PartnerJoins::default()).is_empty();
+        let held_back = !scheduler.holding_back(&reader, &wait, &TestOrder).is_empty();
+        assert_eq!(
+            held_back, unheld,
+            "reader {reader}: held back exactly when it does not hold"
+        );
+    }
+}
+
+#[test]
+fn asking_what_holds_a_wait_back_leaves_the_open_group_and_the_standing_waits_as_they_were() {
+    let mut scheduler = open_group_with_a_settled_fact();
+    let wait = FactUse::concluded("x");
+    scheduler.complete_ordered(
+        &9,
+        CompletionEffects::single(
+            9,
+            HashSet::default(),
+            [(wait.clone(), Answerer::Job(2))].into_iter().collect(),
+            Vec::new(),
+            Vec::new(),
+        ),
+        &TestOrder,
+    );
+    let members = |scheduler: &TestScheduler, job| scheduler.open_group_members(&job).map(|members| members.to_vec());
+    let before = [members(&scheduler, 1), members(&scheduler, 9)];
+
+    for reader in [9, 1, 2] {
+        scheduler.holding_back(&reader, &wait, &TestOrder);
+    }
+
+    assert_eq!(
+        [members(&scheduler, 1), members(&scheduler, 9)],
+        before,
+        "no job joined or left a group"
+    );
+    assert_eq!(
+        scheduler.unheld_waits(&9, &mut PartnerJoins::default()),
+        vec![&wait],
+        "9 still stands on its wait"
+    );
+}
+
+#[test]
+fn a_settled_wait_is_held_back_by_publishers_queued_or_reading_a_fact_that_can_still_move() {
+    let mut scheduler = TestScheduler::new();
+    complete(
+        &mut scheduler,
+        4,
+        HashSet::default(),
+        [current("gone")].into_iter().collect(),
+        vec!["moving"],
+        vec!["moving"],
+    );
+    complete(
+        &mut scheduler,
+        1,
+        [current("moving")].into_iter().collect(),
+        HashSet::default(),
+        vec!["x"],
+        vec!["x"],
+    );
+    assert!(
+        !scheduler.facts().is_quiet(&"moving"),
+        "4 still waits, so what it published can move"
+    );
+    complete(
+        &mut scheduler,
+        2,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["y"],
+        vec!["y"],
+    );
+
+    assert_eq!(
+        scheduler.holding_back(&3, &settled("x"), &TestOrder),
+        vec![&1],
+        "1 published x on a read of a fact that can still move"
+    );
+    assert_eq!(
+        scheduler.holding_back(&3, &settled("y"), &TestOrder),
+        Vec::<&u32>::new()
+    );
+    assert_eq!(
+        scheduler.holding_back(&3, &current("x"), &TestOrder),
+        Vec::<&u32>::new(),
+        "a Current use is met by presence alone"
+    );
+}
+
 #[test]
 fn a_group_closes_when_a_completion_leaves_no_member_queued_or_waiting() {
     let mut scheduler = open_group_with_a_settled_fact();

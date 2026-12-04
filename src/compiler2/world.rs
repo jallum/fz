@@ -4968,7 +4968,7 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
 
     pub(crate) fn report_unresolved_waits_with(
         &mut self,
-        product_waits: impl Fn(&ProductScope) -> Vec<FactKey>,
+        product_waits: impl Fn(&ProductScope) -> Vec<FactUse<FactKey>>,
     ) -> Vec<UnresolvedWait<Job, DependencyKey>> {
         let waits = self.world.unresolved_waits();
         let fact_waits = waits
@@ -4980,7 +4980,20 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
                 })
             })
             .collect::<Vec<_>>();
-        let cycle = WaitForGraph::new(&waits, |fact| self.world.fact_producer(fact), product_waits).definition_cycle();
+        let producer = |fact: &FactKey| self.world.fact_producer(fact);
+        let (work_graph, types) = (&self.world.work_graph, self.world.types());
+        let graph = match self.product_sessions.as_deref() {
+            Some(sessions) => WaitForGraph::new(&waits, work_graph, sessions, types, producer, product_waits),
+            None => WaitForGraph::new(
+                &waits,
+                work_graph,
+                &fz_engine::NoExternalDependencyStates,
+                types,
+                producer,
+                product_waits,
+            ),
+        };
+        let cycle = graph.definition_cycle();
         self.emit_unresolved_diagnostics(&fact_waits, cycle.as_ref());
         waits
     }
