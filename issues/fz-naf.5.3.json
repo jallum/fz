@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T00:08:01Z",
-  "description": "Found by Binary Handling while counting for fz-naf.5.2. kernel/arrow_match.rs (collect_lower_occurrences and the map arm of the match walk) asks all 13 kinds of key of every type whose map axis is unconstrained, any included: 76,050 asks per distiller compile at 808972d5d, every one answered any. fz-naf.5.2 makes each ask nearly free; the caller still asks. Done when the distiller compile makes none of those asks (count via the naf51 count probe, /Users/j5n/Workspace/fz-probes/naf51/out/count_probe*.txt) with byte-identical output, and the bench shows the instruction/cycle effect with the standard arm rules. Order: after fz-naf.5.2 lands (its per-ask cost is the baseline). Owner: Binary Handling.",
+  "description": "\nFound by Binary Handling while counting for fz-naf.5.2. kernel/arrow_match.rs (collect_lower_occurrences and the map arm of the match walk) asks all 13 kinds of key of every type whose map axis is unconstrained, any included: 76,050 asks per distiller compile at 808972d5d, every one answered any. fz-naf.5.2 makes each ask nearly free; the caller still asks. Done when the distiller compile makes none of those asks (count via the naf51 count probe, /Users/j5n/Workspace/fz-probes/naf51/out/count_probe*.txt) with byte-identical output, and the bench shows the instruction/cycle effect with the standard arm rules. Order: after fz-naf.5.2 lands (its per-ask cost is the baseline). Owner: Binary Handling.\n\n\n2026-12-03 second count (BH, two identical runs at a0e5e0dd1; paper /Users/j5n/Workspace/fz-probes/naf53/paper.md sections 6-8): collect_match_subst runs 53,208 times per distiller compile; 22,805 (42.9%) have a pattern with no type variable and all return Unknown. Under those calls the walk makes all 76,050 map kind asks, 45,610 map_known_slots calls, 22,805 each of witness emptiness / max_tuple_arity / has_list_shape / resource_payload_type / callable_clauses, and 5,652 slow list-element reads (89% of the compile's slow list reads). Only 3 types interned as a side effect. Change: one gate as the first statement of collect_match_subst (no variable in the pattern: Unknown); the three has_vars(pattern) tests it makes redundant are deleted; no map rule. Done-when (none of those asks) is met as a consequence. Revised prediction (before bench): instructions fall 0.15%-0.5%, cycles likely inside the noise arm (unknown). Original 'under 0.05%' withdrawn. H200 held, H201 missed (42.9%), H202 held for lists, missed for tuples (220).",
   "id": "fz-naf.5.3",
   "labels": [],
   "parent": "fz-naf.5",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Arrow matching does not walk a parameter that has no type variable",
   "type": "task",
-  "updated_at": "2026-12-04T02:28:05Z"
+  "updated_at": "2026-12-04T02:28:08Z"
 }
