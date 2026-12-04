@@ -1188,7 +1188,7 @@ impl Types {
                 }
                 c.neg.retain(|sig| !sig.is_exact_empty());
             }
-            return c;
+            return self.factor_exact_cell_difference(c);
         }
         // A clause that constrains nothing is the axis top, and `is_dnf_top`
         // reads it structurally, so it keeps its empty conjunction.
@@ -1226,6 +1226,35 @@ impl Types {
             }
             _ => c,
         }
+    }
+
+    /// Subtract two cells sharing a coordinate by subtracting the other
+    /// coordinate. Derive the surviving cell's element and ending summaries
+    /// from the surviving pair, just as for a cell built by the source.
+    fn factor_exact_cell_difference(&mut self, clause: Conj<ListSig>) -> Conj<ListSig> {
+        let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
+            return clause;
+        };
+        let Some((p, n)) = positive.cons.zip(negative.cons) else {
+            return clause;
+        };
+        let Some((pt, nt)) = p.tail.zip(n.tail) else {
+            return clause;
+        };
+        if (p.head != n.head && pt != nt)
+            || !self.ctx().recursion.committing.is_empty()
+            || [p.head, n.head, pt, nt].iter().any(|t| self.has_vars(t))
+        {
+            return clause;
+        }
+        let (head, tail) = if pt == nt {
+            (self.difference(p.head, n.head), pt)
+        } else {
+            (p.head, self.difference(pt, nt))
+        };
+        let empty = positive.empty && !negative.empty;
+        let cons = (!self.is_empty(&head) && !self.is_empty(&tail)).then(|| self.cell_sig(head, tail));
+        Conj::pos_of(ListSig { empty, cons })
     }
 
     /// Whether a sig's terminator is, or names, a member of the cluster being
