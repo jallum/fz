@@ -1,0 +1,22 @@
+defmodule Projection do
+  def frame("a"), do: [:array, [] | [:array, [] | []]]
+  def frame(_), do: [:array, [{"k", 1} | []] | ["k", :object, [] | []]]
+
+  def mixed(input) do
+    [_, saved | parent] = frame(input)
+    observed(saved, parent)
+  end
+
+  def observed([{_, _} | _], [:array | _]), do: :forbidden
+  def observed(saved, parent), do: {saved, parent}
+
+  def run do
+    array = observed([], [:array, [] | []])
+    object = observed([{"k", 1} | []], ["k", :object, [] | []])
+    IO.inspect(array)
+    IO.inspect(object)
+    IO.inspect(mixed("b"))
+  end
+end
+
+Projection.run()
