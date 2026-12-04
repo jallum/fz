@@ -1,0 +1,19 @@
+
+running 1 test
+kernel::widening_test::admitting_empty_to_one_accumulator_cannot_change_its_frame --- FAILED
+
+failures:
+
+---- kernel::widening_test::admitting_empty_to_one_accumulator_cannot_change_its_frame stdout ----
+
+thread 'kernel::widening_test::admitting_empty_to_one_accumulator_cannot_change_its_frame' (639078985) panicked at crates/fz-types/src/kernel/widening_test.rs:173:9:
+a nonempty array accumulator can only have the array frame
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    kernel::widening_test::admitting_empty_to_one_accumulator_cannot_change_its_frame
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 655 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p fz-types --lib`
