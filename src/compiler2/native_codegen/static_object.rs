@@ -11,7 +11,7 @@ use cranelift_codegen::ir::{self, InstBuilder, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
 use fz_runtime::any_value::{
-    AnyValueRefPacking, ClosureDenotationId, ContinuationShape, closure_header_word, lambda_size_for_count,
+    ClosureDenotationId, ContinuationShape, closure_header_word, lambda_size_for_count, ref_word,
 };
 use fz_runtime::park::{ReceiveClause, ReceiveSite};
 use std::mem::{offset_of, size_of};
@@ -42,7 +42,7 @@ pub(crate) fn define_read_only_object<M: Module>(
             StaticAddress::Data(target) => {
                 let gv = jmod.declare_data_in_data(target, &mut desc);
                 // A stored address names read-only data, so it carries the literal bit.
-                desc.write_data_addr(*offset as u32, gv, AnyValueRefPacking::current().literal_bit() as i64);
+                desc.write_data_addr(*offset as u32, gv, ref_word::LITERAL_BIT as i64);
             }
             StaticAddress::Function(target) => {
                 let fref = jmod.declare_func_in_data(target, &mut desc);

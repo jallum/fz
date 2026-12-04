@@ -26,8 +26,8 @@ use super::*;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    AnyValueRefPacking, MAP_COLLISION_FLAG, MAP_DESTINATION_FLAG, MAP_FLAT_COUNT_SHIFT, MAP_NOT_FLAT_MASK,
-    MAP_TOTAL_SHIFT, MAP_TRIE_FLAG, STRUCT_HEADER_NAMED_MASK, TAG_MAP, TAG_STRUCT, named_struct_key_count,
+    MAP_COLLISION_FLAG, MAP_DESTINATION_FLAG, MAP_FLAT_COUNT_SHIFT, MAP_NOT_FLAT_MASK, MAP_TOTAL_SHIFT, MAP_TRIE_FLAG,
+    STRUCT_HEADER_NAMED_MASK, TAG_MAP, TAG_STRUCT, named_struct_key_count, ref_word,
 };
 use fz_runtime::ir_runtime::fz_map_count;
 
@@ -36,7 +36,7 @@ const _: () = assert!(TAG_STRUCT == TAG_MAP + 1);
 
 /// The bit of a reference word that is set for a struct and clear for a map.
 fn struct_kind_bit() -> u64 {
-    (TAG_MAP ^ TAG_STRUCT) << AnyValueRefPacking::current().tag_shift()
+    (TAG_MAP ^ TAG_STRUCT) << ref_word::TAG_SHIFT
 }
 
 /// What the reader does with a value that is neither a map nor a named struct.

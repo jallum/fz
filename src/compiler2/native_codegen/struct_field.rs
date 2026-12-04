@@ -30,8 +30,8 @@ use crate::types::{Types, ValueLane};
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    AnyValueRefPacking, STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT, STRUCT_HEADER_NAMED_MASK,
-    STRUCT_HEADER_SCHEMA_SHIFT, SlotLayout, ValueKind,
+    STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT,
+    SlotLayout, ValueKind, ref_word,
 };
 
 /// How many fields the struct being read has, as far as compiling knows.
@@ -151,7 +151,7 @@ pub(super) fn answer(b: &mut FunctionBuilder<'_>, lane: ValueLane, field: Loaded
         ValueLane::Int => LowerOut::RawI64(word),
         ValueLane::Atom => LowerOut::Strict(CodegenValue::RawAtom(word)),
         ValueLane::List => {
-            let list = u64::from(ValueKind::LIST.tag()) << AnyValueRefPacking::current().tag_shift();
+            let list = u64::from(ValueKind::LIST.tag()) << ref_word::TAG_SHIFT;
             LowerOut::ValueRefWord(b.ins().bor_imm_u(word, list as i64))
         }
         ValueLane::Stored => LowerOut::Strict(CodegenValue::Stored {

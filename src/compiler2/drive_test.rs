@@ -10378,11 +10378,8 @@ fn compiler2_native_is_map_guard_of_an_unknown_runtime_input_reads_no_schema_id(
 /// kind down: a right shift by the kind's position, or, where the kind is
 /// found by shifting the bits above it away first, by the width left of it.
 fn is_kind_read(line: &str) -> bool {
-    use fz_runtime::any_value::{AnyValueRefPacking, TAG_BITS};
-    let shifts = [
-        u64::from(AnyValueRefPacking::current().tag_shift()),
-        u64::BITS as u64 - TAG_BITS,
-    ];
+    use fz_runtime::any_value::{TAG_BITS, ref_word};
+    let shifts = [u64::from(ref_word::TAG_SHIFT), u64::BITS as u64 - TAG_BITS];
     line.contains(" = ushr ") && shifts.iter().any(|shift| line.ends_with(&format!("= {shift}")))
 }
 

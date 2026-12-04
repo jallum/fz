@@ -34,7 +34,7 @@ Atom ref     == the atom id itself
 
 `AnyValueRef` (`runtime/src/any_value.rs`) is `#[repr(transparent)]` over a `u64`
 and is opaque: callers do not pack, unpack, or dereference it by hand. The type
-owns packing, projection, and the platform difference behind the word.
+owns packing and projection; the word is laid out the same on every processor.
 
 ## The Pieces And What They Own
 
@@ -584,8 +584,10 @@ null address (`AnyValueRef::empty_list`). Object storage also uses an
 page 0, distinct from `nil`), but that sentinel is internal list-tail
 plumbing, not the public tagged-pointer form of `[]`.
 
-The *bits* that hold the tag are the same on every processor. `AnyValueRefPacking`
-(`runtime/src/any_value.rs`) owns the layout and derives every mask from it:
+The *bits* that hold the tag are the same on every processor. The module `any_value::ref_word`
+(`runtime/src/any_value/ref_word.rs`) owns the layout, as constants (`TAG_SHIFT`, `LITERAL_BIT`, `ADDRESS_MASK`,
+`PAYLOAD_MASK`) and the door functions that read it (`kind_field`, `raw_address`, `payload`, `renamed`,
+`is_literal`):
 
 ```text
 bits  0..56   address            (mask 2^57 - 1)
@@ -595,7 +597,7 @@ bits 62..63   zero in a ref word
 ```
 
 Nothing sits above the kind in a ref word, so its kind is `word >> 58` with no
-mask, in the runtime (`AnyValueRefPacking::kind_field`) and in generated code
+mask, in the runtime (`ref_word::kind_field`) and in generated code
 (`native_codegen/clif.rs` `kind_field`, one `ushr`). The address and the payload
 are each one run of ones. A list link keeps the same address, and its kind where a
 ref word has it, and stacks the alias bit at 62 and the terminator flag at 63 above
@@ -618,7 +620,7 @@ per processor: `access_pointer`, the pointer a load or store goes through (the
 word on arm64, the masked address on x86_64). `heap_ref_word_from_addr`
 (`native_codegen/fn_ctx.rs`) tags an address, and `kind_field` and
 `address_value` (`native_codegen/clif.rs`) read a ref word the same way on every
-processor. Keeping codegen on `AnyValueRefPacking` rather than a hardcoded mask
+processor. Keeping codegen on the `ref_word` constants rather than a hardcoded mask
 is what keeps compiler2 CLIF dumps aligned with the runtime packing model.
 
 ## The literal bit
@@ -626,8 +628,8 @@ is what keeps compiler2 CLIF dumps aligned with the runtime packing model.
 A *literal* is an object the program carries in read-only data rather than on a
 heap: a static struct (`.fz_static_struct_*`), a static map (`.fz_static_map_*`), a static closure, a halt
 continuation, a short binary literal. Every reference to a literal has one bit
-set in its address word, owned by `AnyValueRefPacking` (`literal_bit`,
-`is_literal`, `raw_address`, `payload_mask`): bit 57 on every processor, just
+set in its address word, owned by `ref_word` (`LITERAL_BIT`,
+`is_literal`, `raw_address`, `PAYLOAD_MASK`): bit 57 on every processor, just
 below the kind field. arm64's Top Byte Ignore hides bits 63..56 on a load or
 store, so a ref word that still carries its kind loads through, and so does one
 that carries the literal bit at 57: generated code dereferences an arm64 ref
@@ -671,7 +673,7 @@ addend is the bit), and an int or float field read from a literal struct
 carries, and an atom field is its id, which names no object and carries no
 bit). Fresh heap allocations never set it. Anything that dereferences,
 compares identity, hashes or keys on an address reads it through
-`AnyValueRefPacking::raw_address` (`AnyValue::heap_addr`,
+`ref_word::raw_address` (`AnyValue::heap_addr`,
 `AnyValueRef::addr`, `heap_word_addr`, `AnyValueRef::*_addr`), so a literal and its raw address agree; code that
 re-packs an address must carry the bit (`AnyValueRef::literal`) or it names a
 heap object that is not there.

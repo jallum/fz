@@ -1,12 +1,12 @@
 use super::imp::{BUDGET_FLOOR, MAJOR_GROWTH_FACTOR, split_guess};
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefError, AnyValueRefPacking, EMPTY_LIST, EMPTY_LIST_BITS, ListCons, ListLink,
-    ListTail, MAP_FLAT_MAX, STRUCT_HEADER_NAMED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind,
-    binview_addr_from_tagged, bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged,
-    closure_capture_set, closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind,
-    heap_kind_from_tagged, heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count,
-    map_entry, map_size_for_count, object_size, struct_addr_from_tagged, struct_is_named, struct_schema_id,
+    AnyValue, AnyValueRef, AnyValueRefError, EMPTY_LIST, EMPTY_LIST_BITS, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
+    STRUCT_HEADER_NAMED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, binview_addr_from_tagged,
+    bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_set,
+    closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind, heap_kind_from_tagged,
+    heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count, map_entry,
+    map_size_for_count, object_size, ref_word, struct_addr_from_tagged, struct_is_named, struct_schema_id,
 };
 use crate::module_name::ModuleName;
 use crate::resource::ResourceStub;
@@ -3585,7 +3585,7 @@ fn a_pid_ref_round_trips_its_word() {
     assert_eq!(pid.tag(), ValueKind::PID);
     assert_eq!(pid.load_pid(), Ok(0x1_0007));
     assert_eq!(
-        pid.raw_word() & AnyValueRefPacking::current().address_mask(),
+        pid.raw_word() & ref_word::ADDRESS_MASK,
         0x1_0007,
         "the pid sits in the address field and names no object"
     );

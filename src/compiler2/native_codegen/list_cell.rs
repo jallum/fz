@@ -42,8 +42,8 @@ use crate::types::ValueLane;
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    AnyValueRefPacking, LIST_CONS_HEAD_OFFSET, LIST_CONS_LINK_OFFSET, LIST_LINK_ALIAS_MASK, LIST_LINK_TERMINATOR_MASK,
-    TAG_BITS, ValueKind,
+    LIST_CONS_HEAD_OFFSET, LIST_CONS_LINK_OFFSET, LIST_LINK_ALIAS_MASK, LIST_LINK_TERMINATOR_MASK, TAG_BITS, ValueKind,
+    ref_word,
 };
 use fz_runtime::heap::HeapAllocKind;
 use fz_runtime::ir_runtime::fz_list_tail;
@@ -163,14 +163,11 @@ pub(super) fn link_word<M: cranelift_module::Module>(
 ) -> ir::Value {
     match head.kind {
         HeadKind::Known(kind) => {
-            let kind_bits = (u64::from(kind.tag()) << AnyValueRefPacking::current().tag_shift()) as i64;
+            let kind_bits = (u64::from(kind.tag()) << ref_word::TAG_SHIFT) as i64;
             body.b.ins().bor_imm_u(tail_address, kind_bits)
         }
         HeadKind::Read(kind) => {
-            let kind_bits = body
-                .b
-                .ins()
-                .ishl_imm_u(kind, i64::from(AnyValueRefPacking::current().tag_shift()));
+            let kind_bits = body.b.ins().ishl_imm_u(kind, i64::from(ref_word::TAG_SHIFT));
             body.b.ins().bor(tail_address, kind_bits)
         }
     }
@@ -274,9 +271,7 @@ pub(super) fn read_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value, l
         let word = load_head(b, cell, word_ty);
         let kind = struct_field::needs_kind(lane).then(|| {
             let link = load_link(b, cell);
-            let shifted = b
-                .ins()
-                .ushr_imm_u(link, i64::from(AnyValueRefPacking::current().tag_shift()));
+            let shifted = b.ins().ushr_imm_u(link, i64::from(ref_word::TAG_SHIFT));
             b.ins().band_imm_u(shifted, ((1u64 << TAG_BITS) - 1) as i64)
         });
         struct_field::answer(b, lane, Loaded { word, kind })

@@ -765,7 +765,7 @@ fn a_binary_decodes_from_its_tagged_word_alone() {
         .as_raw(),
         ValueKind::BINVIEW,
     );
-    let literal_bit = crate::any_value::AnyValueRefPacking::current().literal_bit();
+    let literal_bit = crate::any_value::ref_word::LITERAL_BIT;
     for value in [inline, view] {
         let word = value.heap_object_word().expect("a binary is a heap object");
         let stored = bin_of(value);
