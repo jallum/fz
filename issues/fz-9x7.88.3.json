@@ -6,14 +6,15 @@
   "blocks": [
     "fz-9x7.88.5"
   ],
+  "closed_at": "2026-12-04T04:51:59Z",
   "created": "2026-12-03T14:33:41Z",
   "description": "Plan page: https://claude.ai/artifact/V18GsTNQBN7RhiCWiuo9NN. User approval of the plan relayed by Bugs and Cleanup 2026-12-03 (\"1. Yes. 2. Yes. 3. Yes.\"), relayed, unverified: (1) step 3 may undo #1201's crash-on-Mac net once step 2 makes the mask impossible to skip; (2) the assembly (pinned_abi.rs, cold_entry.rs) moves under target/aarch64 and target/x86_64 and the scan test has no exceptions; (3) a proof plus green Intel CI is enough for step 4. Owner: Bugs and Cleanup.\n\nAfter .2. The literal bit moves back to bit 61. May undo #1201's crash-on-Mac net. Gate: fixtures on arm, Intel CI, then a cycles bench with predictions first. Any rise goes to the user.",
   "id": "fz-9x7.88.3",
   "labels": [],
   "parent": "fz-9x7.88",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "On arm64 a pointer to read through is the bare word",
   "type": "task",
-  "updated_at": "2026-12-03T17:43:09Z"
+  "updated_at": "2026-12-04T04:51:59Z"
 }
