@@ -6,19 +6,18 @@
 //! over one arithmetic operator and one pair of operand kinds (integer, float,
 //! `integer | float`, untyped, or a literal), evaluated at every value pair its
 //! kinds allow. Elixir's answers are captured once, so this test needs no
-//! Elixir. To regenerate the table, with `elixir` on PATH:
+//! Elixir. There is one test per operator and left operand kind; a program
+//! belongs to the group its name starts with. To regenerate the table, with `elixir` on PATH:
 //!
 //!     python3 tests/guard_matrix/generate.py tests/guard_matrix/programs.json
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 
 const FZ2_BIN: &str = env!("CARGO_BIN_EXE_fz2");
 const TABLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/guard_matrix/programs.json");
 const SCRATCH: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/guard_matrix");
-const WORKERS: usize = 4;
 
 struct Program {
     name: String,
@@ -98,34 +97,74 @@ fn mismatches(program: &Program) -> Vec<String> {
     found
 }
 
-#[test]
-fn mixed_lane_guard_arithmetic_answers_as_elixir_does_on_every_path() {
-    let programs = programs();
-    assert_eq!(programs.len(), 296, "the table holds every generated program");
-    let next = Mutex::new(0usize);
-    let failures = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..WORKERS {
-            scope.spawn(|| {
-                loop {
-                    let index = {
-                        let mut next = next.lock().unwrap();
-                        *next += 1;
-                        *next - 1
-                    };
-                    let Some(program) = programs.get(index) else { return };
-                    let found = mismatches(program);
-                    failures.lock().unwrap().extend(found);
-                }
-            });
-        }
-    });
-    let mut failures = failures.into_inner().unwrap();
-    failures.sort();
+/// Runs every program whose name starts with `group` and fails on any answer
+/// that differs from Elixir's.
+fn group_answers_as_elixir_does(group: &str) {
+    let failures: Vec<String> = programs()
+        .iter()
+        .filter(|program| program.name.starts_with(group))
+        .flat_map(mismatches)
+        .collect();
     assert!(
         failures.is_empty(),
         "{} program/path pairs differ from Elixir:\n{}",
         failures.len(),
         failures.join("\n")
     );
+}
+
+macro_rules! guard_groups {
+    ($($test:ident => $group:literal;)*) => {
+        const GROUPS: &[&str] = &[$($group),*];
+        $(
+            #[test]
+            fn $test() {
+                group_answers_as_elixir_does($group);
+            }
+        )*
+    };
+}
+
+guard_groups! {
+    add_int_guards_answer_as_elixir_does_on_every_path => "add_int_";
+    add_float_guards_answer_as_elixir_does_on_every_path => "add_float_";
+    add_union_guards_answer_as_elixir_does_on_every_path => "add_union_";
+    add_any_guards_answer_as_elixir_does_on_every_path => "add_any_";
+    sub_int_guards_answer_as_elixir_does_on_every_path => "sub_int_";
+    sub_float_guards_answer_as_elixir_does_on_every_path => "sub_float_";
+    sub_union_guards_answer_as_elixir_does_on_every_path => "sub_union_";
+    sub_any_guards_answer_as_elixir_does_on_every_path => "sub_any_";
+    mul_int_guards_answer_as_elixir_does_on_every_path => "mul_int_";
+    mul_float_guards_answer_as_elixir_does_on_every_path => "mul_float_";
+    mul_union_guards_answer_as_elixir_does_on_every_path => "mul_union_";
+    mul_any_guards_answer_as_elixir_does_on_every_path => "mul_any_";
+    fdiv_int_guards_answer_as_elixir_does_on_every_path => "fdiv_int_";
+    fdiv_float_guards_answer_as_elixir_does_on_every_path => "fdiv_float_";
+    fdiv_union_guards_answer_as_elixir_does_on_every_path => "fdiv_union_";
+    fdiv_any_guards_answer_as_elixir_does_on_every_path => "fdiv_any_";
+    div_int_guards_answer_as_elixir_does_on_every_path => "div_int_";
+    div_float_guards_answer_as_elixir_does_on_every_path => "div_float_";
+    div_union_guards_answer_as_elixir_does_on_every_path => "div_union_";
+    div_any_guards_answer_as_elixir_does_on_every_path => "div_any_";
+    rem_int_guards_answer_as_elixir_does_on_every_path => "rem_int_";
+    rem_float_guards_answer_as_elixir_does_on_every_path => "rem_float_";
+    rem_union_guards_answer_as_elixir_does_on_every_path => "rem_union_";
+    rem_any_guards_answer_as_elixir_does_on_every_path => "rem_any_";
+    neg_int_guards_answer_as_elixir_does_on_every_path => "neg_int_";
+    neg_float_guards_answer_as_elixir_does_on_every_path => "neg_float_";
+    neg_union_guards_answer_as_elixir_does_on_every_path => "neg_union_";
+    neg_any_guards_answer_as_elixir_does_on_every_path => "neg_any_";
+}
+
+#[test]
+fn every_program_in_the_table_belongs_to_exactly_one_group() {
+    let programs = programs();
+    assert_eq!(programs.len(), 296, "the table holds every generated program");
+    for program in &programs {
+        let groups: Vec<_> = GROUPS
+            .iter()
+            .filter(|group| program.name.starts_with(**group))
+            .collect();
+        assert_eq!(groups.len(), 1, "{} belongs to {groups:?}", program.name);
+    }
 }
