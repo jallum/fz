@@ -2871,9 +2871,13 @@ pub(crate) fn infix_binding_power(tok: &Tok) -> Option<(u8, u8)> {
 
 /// The attributes whose payload is a type expression. `@typep` and `@opaque`
 /// declare a type as `@type` does: Elixir's compiler treats all three alike,
-/// and only a static analyser reads a type as private or opaque.
+/// and only a static analyser reads a type as private or opaque. `@callback`
+/// and `@macrocallback` are written as a `@spec` is.
 fn is_type_attribute_name(name: &str) -> bool {
-    matches!(name, "spec" | "type" | "typep" | "opaque")
+    matches!(
+        name,
+        "spec" | "type" | "typep" | "opaque" | "callback" | "macrocallback"
+    )
 }
 
 /// Whether a line end after `tok` continues the expression: after an infix

@@ -5,14 +5,17 @@
 //! source declare something, and waits on the facts the reached path would
 //! have asked for: the source's own scope if its top level declares, each
 //! declaring module defined, then each function that declares a contract has
-//! its contract derived and each `@type` has its type defined. Those jobs carry
-//! every diagnostic; this one only asks. A source or module that declares
+//! its contract derived and each `@type` has its type defined, and each
+//! `@callback`, which belongs to no function, has the types it names defined
+//! and is then resolved as a `@spec` is. Those jobs carry every diagnostic but
+//! the callbacks'; this one only asks, and resolves those. A source or module that declares
 //! nothing is never scoped or defined for it, and it never asks for a lowered
 //! body, so a function nothing calls stays cold past its contract.
 
 use super::super::code::SourceOwner;
-use super::super::drive::{FactKey, JobEffects, current_uses};
+use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
 use super::super::world::World;
+use crate::diag::{Diagnostic, codes};
 use fz_engine::FatalError;
 
 /// Which parts of a source declare something is known once it is indexed.
@@ -25,7 +28,11 @@ pub(super) fn check_declarations_gates(world: &World, owner: SourceOwner) -> Vec
     }
 }
 
-pub(super) fn check_declarations(world: &mut World, owner: SourceOwner) -> Result<JobEffects, FatalError> {
+pub(super) fn check_declarations(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    owner: SourceOwner,
+) -> Result<JobEffects, FatalError> {
     if let Some(gate) = check_declarations_gates(world, owner).into_iter().next() {
         return Ok(JobEffects::wait_on_current(gate));
     }
@@ -41,6 +48,7 @@ pub(super) fn check_declarations(world: &mut World, owner: SourceOwner) -> Resul
     if let Some(waits) = missing(world, &asked) {
         return Ok(waits);
     }
+    check_callbacks(world, tel, owner)?;
     Ok(JobEffects {
         reads: current_uses(asked),
         outputs: vec![FactKey::DeclarationsChecked(owner)],
@@ -65,9 +73,10 @@ fn defined_modules(world: &World, owner: SourceOwner) -> Vec<FactKey> {
         .unwrap_or_default()
 }
 
-/// The contract of every function that declares one, and the definition of
-/// every `@type`. A protocol's callbacks are never defined themselves; their
-/// signatures are read through the protocol.
+/// The contract of every function that declares one, the definition of
+/// every `@type`, and the types and structs every `@callback` names, each
+/// asked once however many declarations name it. A protocol's callbacks are
+/// never defined themselves; their signatures are read through the protocol.
 fn declarations(world: &World, owner: SourceOwner) -> Vec<FactKey> {
     let Some(declared) = world.source_declarations(owner) else {
         return Vec::new();
@@ -80,7 +89,42 @@ fn declarations(world: &World, owner: SourceOwner) -> Vec<FactKey> {
         })
         .map(|function| FactKey::FunctionContract(*function));
     let types = declared.types.iter().map(|name| FactKey::TypeDefined(name.clone()));
-    contracts.chain(types).collect()
+    let callback_types = declared
+        .callbacks
+        .iter()
+        .flat_map(|callback| callback.types.iter().map(|name| FactKey::TypeDefined(name.clone())));
+    let callback_structs = declared
+        .callbacks
+        .iter()
+        .flat_map(|callback| callback.structs.iter().map(|module| FactKey::StructDefined(*module)));
+    let mut asked = Vec::new();
+    for fact in contracts.chain(types).chain(callback_types).chain(callback_structs) {
+        if !asked.contains(&fact) {
+            asked.push(fact);
+        }
+    }
+    asked
+}
+
+/// Each `@callback` names only types the compiler can read, as a `@spec`
+/// does: one it cannot is refused under the name, and the compile stops.
+fn check_callbacks(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    owner: SourceOwner,
+) -> Result<(), FatalError> {
+    let callbacks = world
+        .source_declarations(owner)
+        .map(|declared| declared.callbacks.clone())
+        .unwrap_or_default();
+    for callback in &callbacks {
+        world
+            .resolve_spec_decl(callback.namespace, &callback.spec)
+            .map_err(|error| {
+                emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
+            })?;
+    }
+    Ok(())
 }
 
 /// The waits for whichever of `facts` are not yet present, if any are not.

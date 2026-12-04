@@ -738,9 +738,13 @@ pub enum Attribute {
     /// bodies are stored as raw tokens and resolved by compiler2 against the
     /// captured namespace.
     Spec(SpecDecl),
+    /// `@callback name(T1) :: R` and `@macrocallback`: a signature the module
+    /// declares for its implementers, written as a `@spec` is and attached to
+    /// no function.
+    Callback(SpecDecl),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SpecDecl {
     pub name: String,
     /// Per-parameter type-expression body tokens. `param_body_tokens.len()`

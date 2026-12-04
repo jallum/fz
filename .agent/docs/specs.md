@@ -62,6 +62,20 @@ Compiler2 owns the active contract path:
 - `number`, `char`, `charlist`, `timeout` and `struct` are `@type`s in the
   prelude (`lib/runtime.fz`), written as Elixir's typespec reference defines
   them; `char` is `integer` for the same reason `byte` is.
+- `@callback` and `@macrocallback` are read as a `@spec` is (`is_type_attribute_name`
+  in `frontdoor.rs` keeps their payload as type tokens; `decode_spec_decl` reads
+  them into `Attribute::Callback`), and attach to no function: a callback `run/1`
+  and a `def run/1` in the same module are different things. Scoping a module body or a `defimpl` body
+  notes each callback in its source's `SourceDeclarations::callbacks` with the
+  namespace it was written in and the types and structs its positions name
+  (`ScopeSession::note_callbacks`). `CheckDeclarations` waits on each of those
+  once, however many declarations name it, then resolves the callback with
+  `World::resolve_spec_decl`, so a type nothing declares is `resolve/type-alias`
+  and a struct field the struct lacks is `resolve/unknown-struct-field`, under the
+  name. A module that writes a callback is defined for the check, as one that
+  writes a `@type` is. A callback may name a type declared after it. Not read: a
+  named argument (`run(n :: integer)`, which a `@spec` refuses too), `@callback`
+  in a `defprotocol`, and `@behaviour` conformance.
 - `compiler2/resolve.rs` resolves names against the namespace captured where a
   declaration appeared and returns hard compiler2 `Ty` values plus parallel
   `ResolvedTypeShape` values.

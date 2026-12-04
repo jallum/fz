@@ -20,8 +20,8 @@ use super::code::SourceOwner;
 use super::definition_time::{self, Evaluated, Evaluation};
 use super::drive::{DerivationKey, FactKey, JobDerivation, JobEffects, current_uses, emit_job_diagnostic};
 use super::identity::{
-    DeclaredCallableKind, FunctionBody, FunctionId, FunctionSource, ModuleId, NotedTypeDecl, ProtocolImplSource,
-    TypeName, TypePredicate,
+    DeclaredCallableKind, FunctionBody, FunctionId, FunctionSource, ModuleId, NotedCallback, NotedTypeDecl,
+    ProtocolImplSource, TypeName, TypePredicate,
 };
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterface, ModuleInterfaceCallable};
 use super::namespace::{Namespace, NamespaceSymbol};
@@ -948,6 +948,36 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(())
     }
 
+    /// Notes each `@callback` of the scope as a declaration to check, with the
+    /// types and structs its positions name.
+    fn note_callbacks(&mut self, attrs: &[Attribute]) -> Result<(), FatalError> {
+        for attr in attrs {
+            let Attribute::Callback(spec) = attr else {
+                continue;
+            };
+            let mut refs = TypeReferences::default();
+            collect_spec_references(
+                self.world,
+                self.telemetry,
+                self.namespace,
+                spec,
+                self.source_owner,
+                self.current_module,
+                &mut refs,
+            )?;
+            self.world.note_declared_callback(
+                self.source_owner,
+                NotedCallback {
+                    spec: spec.clone(),
+                    namespace: self.namespace,
+                    types: refs.types,
+                    structs: refs.structs,
+                },
+            );
+        }
+        Ok(())
+    }
+
     fn note_pending_types(&mut self) -> Result<(), FatalError> {
         let pending = std::mem::take(&mut self.pending_types);
         for PendingType {
@@ -1230,6 +1260,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.reserve_types(&surface.attrs)?;
         self.reserve_local_forms(&surface.forms, context)?;
         self.note_pending_types()?;
+        self.note_callbacks(&surface.attrs)?;
         self.apply_ordered_forms(&surface.forms, context)
     }
 
@@ -2003,9 +2034,11 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         source: &ProtocolImplSource,
     ) -> Result<(), FatalError> {
         // The impl's own `@type`s are types of the impl module, bound before
-        // its callbacks resolve against the namespace.
+        // its functions resolve against the namespace, and its `@callback`s
+        // are read as a module's are.
         self.reserve_types(&source.body.attrs)?;
         self.note_pending_types()?;
+        self.note_callbacks(&source.body.attrs)?;
         let mut impl_scope = self.namespace;
         let mut functions = Vec::new();
         for form in &source.body.forms {

@@ -9,7 +9,7 @@ use crate::modules::identity::ModuleName;
 use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
 
-use super::quoted_function::decode_standalone_expr;
+use super::quoted_function::{decode_spec_decl, decode_standalone_expr};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
 use super::token_payload;
@@ -389,7 +389,9 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
         if head_name.starts_with('@') {
             match head_name.as_str() {
                 "@doc" | "@spec" => pending_function_attrs.push(quoted_item.root()),
-                "@type" | "@typep" | "@opaque" => attrs.push(parse_scope_attr(&quoted_item, sources)?),
+                "@type" | "@typep" | "@opaque" | "@callback" | "@macrocallback" => {
+                    attrs.push(parse_scope_attr(&quoted_item, sources)?)
+                }
                 "@moduledoc" | "@typedoc" => forms.push(ScopeForm::Attribute(parse_value_attribute(
                     source,
                     &quoted_item,
@@ -907,6 +909,7 @@ fn parse_scope_attr(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
     let span = node.span.unwrap_or(Span::DUMMY);
     match head.as_str() {
         "@type" | "@typep" | "@opaque" => decode_type_alias_attr(&value, span, sources),
+        "@callback" | "@macrocallback" => decode_spec_decl(&value, sources).map(Attribute::Callback),
         other => Err(QuotedSourceError::new(format!(
             "unsupported quoted scope attribute `{other}`"
         ))),

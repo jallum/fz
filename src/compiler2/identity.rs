@@ -928,7 +928,7 @@ impl ExpandedFunctionSourceMap {
 }
 
 /// What each submitted source declares: the modules it writes, the functions
-/// it defines, and the `@type`s it declares, in the order they were noted. A
+/// it defines, the `@type`s and `@callback`s it declares, in the order they were noted. A
 /// declaration is checked because its source wrote it, whether or not
 /// anything reaches it, and this is where that check finds them.
 #[derive(Debug, Default)]
@@ -941,9 +941,25 @@ pub struct SourceDeclarations {
     pub modules: Vec<ModuleId>,
     pub functions: Vec<FunctionId>,
     pub types: Vec<TypeName>,
+    pub callbacks: Vec<NotedCallback>,
+}
+
+/// A `@callback` as written: its signature, the namespace it resolves in, and
+/// what its type positions refer to. A callback belongs to no function, so
+/// the source it was written in carries it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotedCallback {
+    pub spec: crate::ast::SpecDecl,
+    pub namespace: Namespace,
+    pub types: Vec<TypeName>,
+    pub structs: Vec<ModuleId>,
 }
 
 impl SourceDeclarationMap {
+    pub fn note_callback(&mut self, owner: SourceOwner, callback: NotedCallback) {
+        note_once(&mut self.by_owner.entry(owner).or_default().callbacks, callback);
+    }
+
     pub fn note_module(&mut self, owner: SourceOwner, module: ModuleId) {
         note_once(&mut self.by_owner.entry(owner).or_default().modules, module);
     }

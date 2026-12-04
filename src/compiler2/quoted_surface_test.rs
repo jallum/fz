@@ -3,6 +3,7 @@ use super::quoted_surface::{
     read_protocol_impl_body_surface, read_scope_surface,
 };
 use super::{CodeMap, parse_quoted_program};
+use crate::ast::Attribute;
 use crate::compiler2::quoted_function::derive_function_surface;
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -603,6 +604,35 @@ fn compiler2_quoted_surface_attaches_stacked_doc_and_spec_through_scope_attrs() 
         surface.forms.len(),
         2,
         "the moduledoc is one form and one logical function form carries the attached attrs",
+    );
+}
+
+#[test]
+fn compiler2_quoted_surface_reads_a_callback_as_a_type_position_attached_to_no_function() {
+    // `integer` is a type, not a variable: a callback is read as a @spec is,
+    // and no function follows it for it to attach to.
+    let tel = ConfiguredTelemetry::new();
+    let source = concat!(
+        "@callback run((integer -> integer), a) :: a when a: term()\n",
+        "@macrocallback expand(integer) :: integer\n",
+    );
+    let mut code = CodeMap::new();
+    let source_owner = code.define(Some("callbacks.fz".to_string()), source.to_string());
+    let root = parse_code(&code, source_owner, &tel);
+
+    let surface = read_scope_surface(&root, &code.source_map().borrow()).expect("callbacks are readable");
+    let callbacks: Vec<(&str, usize)> = surface
+        .attrs
+        .iter()
+        .map(|attr| match attr {
+            Attribute::Callback(spec) => (spec.name.as_str(), spec.param_body_tokens.len()),
+            other => panic!("expected a callback, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(callbacks, vec![("run", 2), ("expand", 1)]);
+    assert!(
+        surface.forms.is_empty(),
+        "a callback is not evaluated as a value attribute"
     );
 }
 
