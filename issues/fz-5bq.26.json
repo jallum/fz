@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-04T04:51:28Z",
   "created": "2026-12-04T00:06:26Z",
   "description": "\nFound by Elixir Parity while building fz-5bq.23 (#1356). @attr %__MODULE__{} fails with parse/struct-name today; Elixir accepts it. Probes: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq23/probes/. Owner: Elixir Parity (parity bug; proven fault = compile error, else Elixir behaviour).\n\n\n2026-12-03 CORRECTION (Elixir Parity, re-measured on Elixir 1.19.4): the premise of this ticket is wrong. Elixir ALSO rejects @attr %__MODULE__{} (\"cannot access struct M, the struct was not yet defined or the struct is being accessed in the same context that defines it\"). The real defect is fz's diagnostic: a parse error for %__MODULE__{}, five internal/unresolved-wait errors for @attr %M{} inside M, and acceptance of @attr %In{} (nested module) and defstruct a: %__MODULE__{}, all of which Elixir refuses. Retitle pending the user's answer (asked by Parity).",
   "id": "fz-5bq.26",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A struct literal of the module being defined is refused with Elixir's error",
   "type": "bug",
-  "updated_at": "2026-12-04T01:52:53Z"
+  "updated_at": "2026-12-04T04:51:28Z"
 }
