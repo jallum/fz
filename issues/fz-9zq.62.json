@@ -34,11 +34,15 @@
     {
       "text": "Constructor/seed substitution on 808972d5d: 8/12 actual activation-publisher tests admitted a bare seed on second wrap, including binary inside tuple and atom/binary/int inside map or resource. For singleton lists and tuple/atom the kernel first folded at depth 3; all 12 aggregate folds contain the seed. See ../fz-probes/zq62-pr/{constructor-matrix.log,constructors-depth.txt,row-paper.html}. This is row attribution, not an integer or map operation bug.",
       "timestamp": "2026-12-04T01:39:40Z"
+    },
+    {
+      "text": "Joint replay with the other Codex session, 808972d5d. Site-specific input widening plus input-tail precision gives the two-byte oracle with key :k in four continuation ascents; full still reaches 16. Whole-row aggregate plus same prefix gives eight then full at 16. Whole-row fold can itself admit the forbidden marker/int pair before projection on closing-object. Default decode_value grammar separately passes mutual inclusion vs one unfolding and admits 17-deep arrays with a single binder. Five ascents in the edge-seat arm is only a peak before scheduler panic. No joint fixed point or full golden yet. Evidence ../fz-probes/zq62-pr/shared-replay.md.",
+      "timestamp": "2026-12-04T02:09:15Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T01:39:40Z"
+  "updated_at": "2026-12-04T02:09:15Z"
 }
