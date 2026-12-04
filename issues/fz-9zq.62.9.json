@@ -11,11 +11,15 @@
     {
       "text": "World::complete_job negative RED on #1388 in both insertion orders, same-phase positive GREEN; both pass exact fusion. First extra continue return (publication 3) already carries :k as data in empty-acc alternative; source supplies only :v. Two individual normalized offers (object,key) and (keyed,data) each gain the opposite stack phase in fold_clashes_against_standing_row. #1393 suppresses zero miniature ascents; 2 through attempted 17 all strict under row_column_dominates. See ../fz-probes/row-equation/site-fold/{first-two-phase-crossings.txt,ascent-boundaries.tsv,row-insertion-world-production.log}. A one-direction diagnostic removes the refusal in both controls but still admits false key/data.",
       "timestamp": "2026-12-04T19:52:00Z"
+    },
+    {
+      "text": "Replayed on clean merged develop 72b5c572c. The acyclic J.sink/2 still infers :forbidden | :ok with runtime {:ok,:ok}. Both mini controls match Elixir but only 5/20 inferred keys exact, peak 16. Active 01972 and 01973 interpreter stdout match Elixir and goldens. The archive refuses at OtpJSON.continue/7, 16. See ../fz-probes/row-equation/site-fold/develop-72b5c572c-{results,fixtures}.txt.",
+      "timestamp": "2026-12-04T20:03:44Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fusing empty and nonempty accumulator rows preserves the other arguments they arrived with",
   "type": "bug",
-  "updated_at": "2026-12-04T19:52:00Z"
+  "updated_at": "2026-12-04T20:03:44Z"
 }
