@@ -1,0 +1,26 @@
+#---
+# purpose: "a declared (integer -> integer) function applied to an atom through @spec ap((a -> b), a) :: b is a run-time failure the program can rescue, not a compile-time refusal"
+# oracle: self
+# oracle.stamp: 4cd3b041487b3591
+#---
+defmodule Apply do
+  @spec ap((a -> b), a) :: b when a: var, b: var
+  def ap(f, x), do: f.(x)
+
+  @spec mk() :: (integer -> integer)
+  def mk(), do: fn x when is_integer(x) -> x * 2 end
+end
+
+defmodule Main do
+  def main() do
+    f = Apply.mk()
+
+    try do
+      IO.inspect(Apply.ap(f, :atom))
+    rescue
+      _ -> IO.puts("raised")
+    end
+  end
+end
+
+Main.main()

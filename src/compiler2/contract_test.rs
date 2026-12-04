@@ -1911,3 +1911,166 @@ fn lists_reverse_publishes_the_tail_it_returns_for_an_empty_list() {
         types.display(&result),
     );
 }
+
+// ---------------------------------------------------------------------------
+// A call is refused only when an argument can never be accepted (`narrow_row`).
+// Failing to instantiate a clause's type variables (`match_arrow`) is "not
+// proven safe": the clause answers nothing and the call stands.
+// ---------------------------------------------------------------------------
+
+/// `@spec ap((a -> b), a) :: b`.
+fn apply_contract(types: &mut Types) -> FunctionContract {
+    let a = types.type_var(TypeVarId(0));
+    let b = types.type_var(TypeVarId(1));
+    let callable = types.arrow(&[a], b);
+    FunctionContract::from_resolved(types, vec![clause(vec![callable, a], b)])
+}
+
+/// `@spec twice((a -> a), a) :: a`.
+fn twice_contract(types: &mut Types) -> FunctionContract {
+    let a = types.type_var(TypeVarId(0));
+    let callable = types.arrow(&[a], a);
+    FunctionContract::from_resolved(types, vec![clause(vec![callable, a], a)])
+}
+
+#[test]
+fn a_function_known_only_by_its_arity_fits_a_callable_parameter_naming_type_variables() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let none = types.none();
+    let any = types.any();
+    let arity_one = types.arrow(&[none], any);
+    let int = types.int();
+
+    let applied = contract.apply(&mut types, &[arity_one, int]);
+
+    assert!(
+        applied.enforceable_satisfied,
+        "(none -> any) is a function of one argument"
+    );
+    assert!(applied.satisfied);
+}
+
+#[test]
+fn a_function_known_only_to_be_a_function_fits_a_callable_parameter_naming_type_variables() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let fun = types.fun_top();
+    let int = types.int();
+
+    let applied = contract.apply(&mut types, &[fun, int]);
+
+    assert!(
+        applied.enforceable_satisfied,
+        "a function value may be applied to an integer"
+    );
+}
+
+#[test]
+fn a_function_known_only_by_its_arity_fits_a_callable_parameter_sharing_one_variable_with_the_argument() {
+    let mut types = Types::new();
+    let contract = twice_contract(&mut types);
+    let none = types.none();
+    let any = types.any();
+    let arity_one = types.arrow(&[none], any);
+    let int = types.int();
+
+    let applied = contract.apply(&mut types, &[arity_one, int]);
+
+    assert!(applied.enforceable_satisfied);
+}
+
+#[test]
+fn a_clause_that_cannot_work_out_its_variables_answers_no_result() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let none = types.none();
+    let any = types.any();
+    let arity_one = types.arrow(&[none], any);
+    let int = types.int();
+
+    let applied = contract.apply(&mut types, &[arity_one, int]);
+
+    assert!(
+        applied.result.is_none(),
+        "no clause answered, so the call's type is the callee body's observed return, not a contract result"
+    );
+    assert!(
+        applied.matched_arrows.is_empty(),
+        "an unanswered clause refines no argument"
+    );
+}
+
+#[test]
+fn an_integer_function_applied_to_an_atom_is_not_refused() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let int = types.int();
+    let integer_function = types.arrow(&[int], int);
+    let atom = types.atom_lit("atom");
+
+    let applied = contract.apply(&mut types, &[integer_function, atom]);
+
+    assert!(
+        applied.enforceable_satisfied,
+        "the call is a run-time FunctionClauseError at worst; no argument is proven unacceptable to the parameter"
+    );
+}
+
+#[test]
+fn an_atom_in_a_callable_parameter_is_refused() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let atom = types.atom_lit("not_a_function");
+    let int = types.int();
+
+    let applied = contract.apply(&mut types, &[atom, int]);
+
+    assert!(!applied.enforceable_satisfied, "an atom can never be a function");
+}
+
+#[test]
+fn a_two_argument_function_in_a_one_argument_callable_parameter_is_refused() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let int = types.int();
+    let binary_function = types.arrow(&[int, int], int);
+
+    let applied = contract.apply(&mut types, &[binary_function, int]);
+
+    assert!(
+        !applied.enforceable_satisfied,
+        "a function of two arguments can never be a function of one"
+    );
+}
+
+#[test]
+fn an_integer_function_applied_to_an_integer_fits_and_answers_integer() {
+    let mut types = Types::new();
+    let contract = apply_contract(&mut types);
+    let int = types.int();
+    let integer_function = types.arrow(&[int], int);
+
+    let applied = contract.apply(&mut types, &[integer_function, int]);
+
+    assert!(applied.enforceable_satisfied);
+    let result = applied.result.expect("a fitting clause answers its result");
+    assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
+}
+
+#[test]
+fn an_extern_refuses_a_function_known_only_by_its_arity_where_its_variables_cannot_be_worked_out() {
+    let mut types = Types::new();
+    let none = types.none();
+    let any = types.any();
+    let int = types.int();
+    let arity_one = types.arrow(&[none], any);
+    let contract = make_resource_contract(&mut types);
+
+    let applied = contract.apply(&mut types, &[int, arity_one]);
+
+    assert!(
+        !applied.satisfied,
+        "an extern's declaration is its whole definition: a clause that cannot be instantiated has no result to give"
+    );
+}

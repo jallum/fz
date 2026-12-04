@@ -217,6 +217,17 @@ impl FunctionContract {
                 match types.match_arrow(&params, &clause_result, &clause.bounds, &row) {
                     ArrowMatch::Known { params, result } => (params, Some(result)),
                     ArrowMatch::Underconstrained { params, result: _ } => (params, None),
+                    // `narrow_row` found the row overlapping the clause's domain
+                    // in every column, so no argument is proven unacceptable.
+                    // A failure to instantiate the clause's type variables is
+                    // "not proven safe": the clause answers no result and
+                    // refines nothing. An extern has no body to answer for it,
+                    // so it still refuses.
+                    ArrowMatch::Invalid if self.extern_wire.is_none() => {
+                        matched_any = true;
+                        enforceable_matched |= clause_enforceable;
+                        continue;
+                    }
                     ArrowMatch::Invalid => continue,
                 };
             if !Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some()) {
