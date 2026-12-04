@@ -19,11 +19,15 @@
     {
       "text": "From: Callables. Relation to fz-mue.64: .390 adds no raise site and no exception. Its calls reach the one site fz-mue.132 adds (fz_raise_bad_call / raise_bad_call, runtime/src/failure.rs; interp raise_bad_call), which raises ErlangError carrying {:badarity, {f, args}} or {:badfun, v}. fz-mue.64 names that as BadArityError/BadFunctionError (defexception + normalize clause); when .64 lands, .390's cases get the named exception with no change here. .64's scope does not cover .390: .64 is the exception modules, .390 is the compiler failing to reach the raise site at all (no word for the callee; raise not recorded).",
       "timestamp": "2026-12-03T23:51:58Z"
+    },
+    {
+      "text": "From: Callables. Built: draft PR #1360 (ce0050791), stacked on #1350. Causes as proven: (B) a callee type with variables never counted as settled, so the can-fail fact and ErlangError were missing (shown by dumping has_vars/settled per probe and the raise set); (A) plan_callable_flows grounded the producer's own-arity surface together with the call's other-arity surface, dropped the first as covered and then removed the second. No new construction concept was needed. All 13 probes raise {:badarity, {f, args}} on interp, run, build; h1 prints 2; w3 now reports spec/violation on all three paths. Fixture 02344. Red in CI only where #1350 is red (distiller reads ceiling), unchanged by this.",
+      "timestamp": "2026-12-04T00:41:10Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A two-argument function passed where a spec wants one argument is refused the same way on run as on interp",
   "type": "bug",
-  "updated_at": "2026-12-03T23:51:58Z"
+  "updated_at": "2026-12-04T00:41:10Z"
 }
