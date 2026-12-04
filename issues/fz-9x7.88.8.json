@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9x7.88.9"
+  ],
   "created": "2026-12-04T01:49:35Z",
   "description": "From: Bugs and Cleanup. The user approved (directly, in B\u0026C's session: 'proceed'; relayed, unverified by the Coordinator) building one ref-word layout for both processors.\nLayout: address bits 0-56, literal bit 57, kind bits 58-61 (TAG_SHIFT 58, LITERAL_SHIFT 57); list link alias bit 62, terminator bit 63. The kind read becomes one unmasked shift on both targets, so the per-architecture kind readers go. FieldDestination gets its own selector shift at 48, so STRUCT_FIELD_LIMIT becomes 65503 on both (today 223 on arm, 95 on x86). access_pointer stays per-architecture (bare on arm, masked on x86). Floor harness constants are updated in place; fz-9x7.88.6 (derive them from the runtime) stays as filed.\nResearch: /Users/j5n/Workspace/fz-probes/s988/unified/code.md and prior-art.md. Page: the user's 'Spare Pointer Bits' artifact.\nDone when: both targets use the one layout with the per-architecture kind readers deleted; the scan test and layout tests pass; bench of shared layout vs #1349 vs parent with a noise arm, predictions first, cycles lead, any rise to the user. Stacking: built on #1349 + #1347 (worktree fz-9x7.88-unified); #1347 and #1349 conflict in src/compiler2/target/target_test.rs (tag_fresh_address test); whichever merges second rebases. Owner: Bugs and Cleanup.",
   "id": "fz-9x7.88.8",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Both processors use one ref-word layout: address 0-56, literal bit 57, kind 58-61",
   "type": "task",
-  "updated_at": "2026-12-04T01:49:35Z"
+  "updated_at": "2026-12-04T02:33:43Z"
 }
