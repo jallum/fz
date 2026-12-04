@@ -1,0 +1,4 @@
+# Keeping tuple and list bindings paired carries distinct reachable rows through the
+# compiler. The distiller produces the same output in 18,780 derivations, up from
+# 18,494 on the parent. The previous ceiling covered 18,691. Accepted 2026-12-06.
+derivations +89
