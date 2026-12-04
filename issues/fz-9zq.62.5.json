@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T17:52:36Z",
-  "description": "Independent from negative tuple exclusions. On #1380 d211ee0ea, Types::with_empty_lists applied to the exact frame [:marker,:key] admits [:key,:marker]. Correct opening is the exact union with []; subtract [] and check both subtype directions against the original positional frame. Standalone exact opening passed the kernel and reproduced byte-identical archived 01860 refusal, but 01944, 02060 and 02068 moved from goldens to drive limits. 01944 stock telemetry had zero input-budget collapse events and exact-only logged 20 before timeout. Existing post-budget exact factor-or-retain does not recover those fixtures. Pre-budget equal-sibling factoring restores them but regresses 01972 at J.key/3, 16 rounds. Preserve all active goldens and spend without new bounds. Saved RED test and patch replay in /Users/j5n/Workspace/fz-probes/row-equation/empty-list-replay; coordinate with the exact row reader owner.",
+  "description": "Independent from negative tuple exclusions. On #1380 d211ee0ea, Types::with_empty_lists applied to the exact frame [:marker,:key] admits [:key,:marker]. Correct opening is the exact union with []; subtract [] and check both subtype directions against the original positional frame. Standalone exact opening passed the kernel and reproduced byte-identical archived 01860 refusal, but 01944, 02060 and 02068 moved from goldens to drive limits. 01944 stock telemetry had zero input-budget collapse events and exact-only logged 20 before timeout. Existing post-budget exact factor-or-retain does not recover those fixtures. Pre-budget equal-sibling factoring restores them but regresses 01972 at J.key/3, 16 rounds. Preserve all active goldens and spend without new bounds. Saved RED test and patch replay in /Users/j5n/Workspace/fz-probes/row-equation/empty-list-replay; coordinate with the exact row reader owner.\n\nNarrow pre-budget grouping on d211ee0ea restores 01944, 02060, 02068, 01972 and mini when both differing coordinates are pure list families with identical element and terminator projections, and every sibling column has the same identity. The fused type is the union of the original list types. Standalone distiller spend exactly matches stock 12,390 / 18,441 / 118,484; adding the independent post-budget reader increases it. Full archived 01860 reached the drive guard with 7,282 requests. Replaying from develop after .62.4. Scratch replay notes and source-verified runtime evidence at /Users/j5n/Workspace/fz-probes/row-equation/empty-list-replay/.",
   "id": "fz-9zq.62.5",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Opening a list to [] preserves its nonempty alternatives",
   "type": "bug",
-  "updated_at": "2026-12-04T17:57:08Z"
+  "updated_at": "2026-12-04T17:57:35Z"
 }
