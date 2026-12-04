@@ -783,8 +783,10 @@ are never emitted for a value that is not a list.
 
 `tests/guard_matrix_test.rs` runs 296 generated mixed-lane guard programs
 (`tests/guard_matrix/programs.json`, with Elixir's answers recorded in it) on the
-interpreter, the JIT and AOT; `tests/guard_matrix/generate.py` regenerates the
-table, and the test's doc gives the command.
+interpreter, the JIT and AOT, as one test per operator and left operand kind (a
+program belongs to the group its name starts with, and one test checks that
+every program has exactly one group); `tests/guard_matrix/generate.py`
+regenerates the table, and the test's doc gives the command.
 
 An extern whose return is `none` fails the guard and is not called. That is
 decided by the declared return, not by a name: `Kernel.raise/2` reaches
