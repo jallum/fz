@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.16"
+  ],
   "created": "2026-12-04T23:44:43Z",
   "description": "Observed on fz-9zq.62.16 / PR #1401 with fixture 01806 and six-line reproducer /Users/j5n/Workspace/fz-probes/receiver-diagonal/sleeping18/r10-1.fz. At crates/fz-engine/src/scheduler.rs:1996, the actual sleeping AnalyzeActivation has dependency_is_concluded(local)=true but is_concluded_for(reader)=false and wait_holds_for=false. The invariant currently equates local readiness with reader readiness and panics. Diagnostic checkout /private/tmp/fz-scheduler-panic-diag added temporary eprintln instrumentation and reproduced exact values; remove instrumentation after review. Existing fz-9zq.50 is closed, so this is an open blocker. Engine owner must review wake/drain ordering and preserve a true ready-sleeper control.",
   "id": "fz-9zq.68",
@@ -17,5 +19,5 @@
   "status": "open",
   "title": "A locally-ready reader can remain asleep when its reader-specific concluded wait is withheld",
   "type": "bug",
-  "updated_at": "2026-12-04T23:46:15Z"
+  "updated_at": "2026-12-04T23:48:11Z"
 }

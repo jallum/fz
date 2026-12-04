@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.68"
+  ],
   "blocks": [],
   "created": "2026-12-04T23:31:24Z",
   "description": "",
@@ -17,5 +19,5 @@
   "status": "in_progress",
   "title": "Changing passed-value evidence invalidates the activation input fact",
   "type": "bug",
-  "updated_at": "2026-12-04T23:43:10Z"
+  "updated_at": "2026-12-04T23:48:11Z"
 }
