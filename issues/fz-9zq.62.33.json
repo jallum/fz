@@ -11,11 +11,15 @@
     {
       "text": "Focused production Rust test fails without the bounded prepend rule and passes with it. The 81-run decoder replay preserves all 51 successful outputs and all 30 prior failure outcomes. Distiller golden and counts 12363/18454/118539 match. Clean PR production worktree is based on #1425, and the workspace gate is underway. Archive still refuses at unescape/9 after the later receiver fold. Evidence in ../fz-probes/row-equation/unescape-equation/results.md.",
       "timestamp": "2026-12-05T21:36:13Z"
+    },
+    {
+      "text": "Draft #1428, stacked on #1425 at 1c40eaccd. Clean workspace 10,517 passed, 9 ignored. Both poison tests, quiet-output and temp checks, fmt, Clippy, docs and doctests passed. The clean isolated archive retains unescape/9's existing 16-round refusal. One concurrent decoder replay timed out on fold-array-start; the paired exact-stock and clean-production replay matched stdout. The return and receiver traces, production patch, and gates are in ../fz-probes/row-equation/unescape-equation/.",
+      "timestamp": "2026-12-05T21:44:20Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep the saved cell when one value is prepended to bounded recursive frame alternatives",
   "type": "bug",
-  "updated_at": "2026-12-05T21:36:13Z"
+  "updated_at": "2026-12-05T21:44:20Z"
 }
