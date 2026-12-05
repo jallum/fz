@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.21",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Return by input RED on #1402. Both 01951 and 01972 match golden in 3 modes when the diagnostic takes compatible previously analyzed positive rows. At 01972 call 977 the previously computed integer/list branch cannot answer the new map input. At 1041 a prior empty-stack integer row is genuine input support: the stack is nullable. Before fz-naf.10.10 its printed type concealed this. 01860 continues to refuse. Persistent-store, rebase and call-local no-return proofs under test. Evidence ../fz-probes/row-equation/tuple-binding/nil-seat/{overlap-doors.log,decoder/first-readable-frames.json,backend/native-flow-results.txt}.",
+      "timestamp": "2026-12-05T00:35:01Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-05T00:17:36Z"
+  "updated_at": "2026-12-05T00:35:01Z"
 }
