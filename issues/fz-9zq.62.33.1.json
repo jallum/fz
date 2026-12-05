@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.33.1",
   "labels": [],
   "parent": "fz-9zq.62.33",
+  "comments": [
+    {
+      "text": "Published as draft #1436 on #1434, head e77a8582b. The verified rule preserves two-cell prefixes over signed positively bounded spines and retains the genuine nonnullable case. The exploratory new-head-disjoint rule regressed working controls. Workspace passed 10,520 tests, 9 ignored. Matched no-render lean-no-map completed both arms with identical output and 35,501,718 vs 35,501,708 descriptor reads. Archived marker moves from 77508 to the separately summarized frame at 77976; unescape still reaches the 16-round guard. Evidence ../fz-probes/row-equation/producer-77508/.",
+      "timestamp": "2026-12-05T22:40:59Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve a two-cell prefix over bounded parent frames with a different head",
   "type": "bug",
-  "updated_at": "2026-12-05T22:15:16Z"
+  "updated_at": "2026-12-05T22:40:59Z"
 }
