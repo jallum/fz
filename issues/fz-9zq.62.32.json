@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:24:29Z",
+  "description": "Public kernel RED on 47ce3a8ac. A=[A]|{C,int|:label}, B=[A]|{D,int}|{E,:label}, C=[B], D=E=C. The class partition merges aliases D and E. Normalization then merges the tuple alternatives of B, making A and B the same descriptor and tripping index_existing. Return the canonical shared ordinal and preserve distinct members when their tuple products differ. Verify kernel controls plus actual fold-object-key reproduction and workspace. Distinct from the closed .63 nonmember reachability assertion.",
+  "id": "fz-9zq.62.32",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Intern recursive members once when resolving binder aliases makes their normal forms identical",
+  "type": "bug",
+  "updated_at": "2026-12-05T21:24:29Z"
+}
