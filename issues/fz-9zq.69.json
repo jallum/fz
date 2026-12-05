@@ -7,9 +7,15 @@
   "id": "fz-9zq.69",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Published #1417 on #1414, 738d8c7b3. Parent/candidate serial 01806 passed all three modes, matching 20,967 applied jobs and 12,127 wakes. Full stacked #1418 fixture matrix passed 5,485 active cases. See #1417 for isolated 15s gate analysis.",
+      "timestamp": "2026-12-05T05:40:39Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep a queued reader runnable when its concluded wait still holds after retraction",
   "type": "bug",
-  "updated_at": "2026-12-05T05:40:37Z"
+  "updated_at": "2026-12-05T05:40:39Z"
 }
