@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T00:12:33Z",
   "created": "2026-12-04T22:45:29Z",
   "description": "On develop 1579312af, union(cons_cell(a,S),cons_cell(b,S)) reports has_single_spine=false for S=[] and S=[:object,:saved]; cons_cell(a|b,S) is mutually contained and returns true. In a recursive activation with a relay, peel reports :a | :b | :impossible | :key | :object | :saved instead of :object. With the kernel change both approaches infer :object; the one-cell case infers only :a | :b. Both source controls use one recursive activation. All 20 independent candidate interpreter runs match Elixir; eight inference controls unchanged. Source: ../fz-probes/row-equation/list-ending/source-probes. Stacks on #1397. 01972 matches its golden, 01860 still refuses continue/7 at 16 with the first wrong default key at 73033.\n\nPR https://github.com/jallum/fz/pull/1398. Base includes #1397, identical tree after rebase.",
   "id": "fz-9zq.62.13",
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Joining positional cells over the same suffix preserves their single spine",
   "type": "bug",
-  "updated_at": "2026-12-04T23:03:00Z"
+  "updated_at": "2026-12-05T00:12:33Z"
 }
