@@ -1719,17 +1719,6 @@ pub const STRUCT_HEADER_SHARED_MASK: u64 = 1 << 4;
 /// It is set at birth and never changes, so a copy keeps it.
 pub const STRUCT_HEADER_NAMED_MASK: u64 = 1 << 5;
 
-/// Whether the struct at `addr` belongs to a named struct schema.
-///
-/// # Safety
-///
-/// `addr` must point to the start of an initialized strict Struct object.
-#[inline]
-pub unsafe fn struct_is_named(addr: *const u8) -> bool {
-    let header = unsafe { ptr::read(addr as *const u64) };
-    header & STRUCT_HEADER_NAMED_MASK != 0
-}
-
 /// Whether the struct at `addr` may have a second holder.
 ///
 /// # Safety

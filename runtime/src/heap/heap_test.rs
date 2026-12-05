@@ -6,7 +6,7 @@ use crate::any_value::{
     binview_addr_from_tagged, bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged,
     closure_capture_set, closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind,
     heap_kind_from_tagged, heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count,
-    map_entry, map_size_for_count, object_size, ref_word, struct_addr_from_tagged, struct_is_named, struct_shape,
+    map_entry, map_size_for_count, object_size, ref_word, struct_addr_from_tagged, struct_shape,
 };
 use crate::module_name::ModuleName;
 use crate::resource::ResourceStub;
@@ -1137,7 +1137,8 @@ fn named_and_anonymous_structs(source: &mut Heap) -> [(u64, bool); 2] {
 }
 
 fn named_bit(value: AnyValueRef) -> bool {
-    unsafe { struct_is_named(value.struct_addr().expect("a struct")) }
+    let shape = unsafe { struct_shape(value.struct_addr().expect("a struct")) };
+    matches!(shape, StructShape::Named { .. })
 }
 
 fn header_of(value: AnyValueRef) -> u64 {
