@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T22:33:14Z",
+  "description": "supplied_positions records a rebuilt root separately from a root supplied at every depth. If a constructed tuple is visited first, the rebuilt fast path skips a later opaque handoff for the same root, preventing a forwarded tuple field from becoming supplied. Reversing those input transfers changes the fixed point. Minimized algorithm and hand equation: ../fz-probes/row-equation/rel1425/handoff-order.rs; no archive causality established. Verify via production lowering and a reordering source control, then compute the least fixed point over both facts independently.",
+  "id": "fz-9zq.62.37",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Cycle-supplied tuple fields can depend on the order of incoming transfers",
+  "type": "bug",
+  "updated_at": "2026-12-05T22:33:14Z"
+}
