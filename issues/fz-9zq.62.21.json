@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex Types",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T00:17:36Z",
@@ -14,8 +14,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-05T00:35:01Z"
+  "updated_at": "2026-12-05T00:41:32Z"
 }
