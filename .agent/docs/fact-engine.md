@@ -850,6 +850,12 @@ frame resumes, the traversal releases that owner as a completed member.
 It checks the memo's current readiness first. Dirty owners still pull
 normally, and the requested root still returns its product to its caller.
 
+A first fact revision wakes each pending reader that observed the fact's
+absence. The reader's own product remains unanswered, so pending dependents
+can keep that observation until the product settles. A change to an observed
+revision invalidates the reader and its pending dependents. When a reader
+has both kinds of observation, invalidation takes precedence.
+
 When jobs and product requests run dry, the drive asks the work graph about
 the jobs' standing waits and the settled facts awaited by its traversals.
 Readiness movement is published on `work_graph.quiesced`. A terminal stall
