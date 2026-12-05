@@ -1,0 +1,50 @@
+#---
+# purpose: a raise caught above a thousand pending frames drops the frames it abandoned, and the frames pushed in their place across later collections keep the lists they hold
+# kind: run
+#---
+#
+# `loop` leaves one frame pending per level, so a thousand frames lie beneath
+# the work at the top, and collections walk them early. Each level raises from
+# three calls deep and rescues it, which drops the abandoned frames, pushes the
+# handler's frame and then three frames that hold young lists. The program
+# prints a sum over every list; it changes if any frame lost its list.
+defmodule Raiser do
+  def churn(0, acc), do: acc
+  def churn(n, acc), do: churn(n - 1, [n | acc])
+
+  def deeper(0, _tag), do: raise(ArgumentError, "bad")
+
+  def deeper(depth, tag) do
+    mine = [tag, depth]
+    inner = deeper(depth - 1, tag)
+    inner + hd(mine)
+  end
+
+  def after_raise(_kept, 0), do: 0
+
+  def after_raise(kept, n) do
+    mine = [n | kept]
+    rest = after_raise(kept, n - 1)
+    rest + hd(mine) + length(mine)
+  end
+
+  def attempt(tag) do
+    kept = [tag, tag + 1, tag + 2]
+
+    value =
+      try do
+        deeper(3, tag)
+      rescue
+        _e in ArgumentError -> length(churn(60, []))
+      end
+
+    value + after_raise(kept, 3) + hd(kept)
+  end
+
+  def loop(0), do: 0
+  def loop(n), do: attempt(n) + loop(n - 1)
+end
+
+def main() do
+  dbg(Raiser.loop(1000))
+end
