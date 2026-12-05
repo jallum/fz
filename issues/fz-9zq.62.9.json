@@ -35,11 +35,15 @@
     {
       "text": "Independent source-derived witness on the 01972 positional-construction/guarded-return arm: an empty stack at value must carry [] as its accumulator. Instrumented fusion in ActivationInputAlternatives::insert_row takes (acc=[],stack=[]) and (acc=[int],stack=[:array,[]]); neither input admits (one integer, empty stack), the result does. The read then sees one stored row and whitespace forwards that pair. This happens before the eight-row reader budget. Controls and exact membership checks: ../fz-probes/row-equation/call-answer-edits/single-atom-value/paired-cons/return-fold/{root-accumulator.md,empty-root-crossing.txt}.",
       "timestamp": "2026-12-05T02:31:44Z"
+    },
+    {
+      "text": "Develop 47ce3a8ac: reading original rows removes the first wrong key at 74362. Next false product is present in a member. In phase47-original.err line 6875 the standing (:ok, [], JSON) and incoming (:ok|list, []|[:object,:ok], binary) become (:ok|list, []|[:object,:ok], JSON). Concrete absent pair (object frame,42) is now present before read; raw call 74528. Product grouping removes the earlier reader loss but has this later insertion defect. Unrestricted strict list-eligibility experiments still regress 01972 or 02068; no gate or bound changes. Files ../fz-probes/row-equation/next-key/.",
+      "timestamp": "2026-12-05T20:03:26Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fusing empty and nonempty accumulator rows preserves the other arguments they arrived with",
   "type": "bug",
-  "updated_at": "2026-12-05T02:31:44Z"
+  "updated_at": "2026-12-05T20:03:26Z"
 }
