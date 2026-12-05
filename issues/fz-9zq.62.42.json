@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T23:18:54Z",
+  "description": "An activation receives [:a], then [:a,:a], from two literal operands in its own body. It infers a branch that requires three elements. The same source with nested tuples also infers the impossible third level. The raw inputs match the source, and LoweredStep::Const proves the callsite does no recursive construction for these slots. Preserve each literal through row normalization, retain true growth for runtime operands and genuine deep seeds. Evidence rel1425/constant-{calls,tagged}-steps.fz and literal-calls-red.log. Verify archived 01860, active 01972 and the frozen decoder controls.",
+  "id": "fz-9zq.62.42",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Literal call operands never supply recursive growth",
+  "type": "bug",
+  "updated_at": "2026-12-05T23:18:54Z"
+}
