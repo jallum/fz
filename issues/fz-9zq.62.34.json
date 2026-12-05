@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.34",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1435 at afe3d4d8980da22d830178304e18f26f3e87f521. Latest baseline kernel RED and production GREEN, both parser-free Elixir goldens under normal limit. Workspace 10,518 passed and 9 ignored, five focused controls, Clippy, quiet/temp checks. Same archive fold uses 7,008,092 vs 18,124,557 descriptor reads in diagnostic scope while request exhaustion stays separate. Remote verified; worktrees/build artifacts removed.",
+      "timestamp": "2026-12-05T22:11:16Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Forgetting list heads reuses a recursive value with no head detail to remove",
   "type": "task",
-  "updated_at": "2026-12-05T21:59:57Z"
+  "updated_at": "2026-12-05T22:11:16Z"
 }
