@@ -1959,6 +1959,12 @@ where
         P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
+        if self.groups.get_mut().has_open_group()
+            && let Some(step) = self.wake_new_partners(external, ctx)
+        {
+            return step;
+        }
+
         let mut producer_dead = HashMap::default();
         let mut dead = self
             .moved
@@ -1987,6 +1993,67 @@ where
         }
     }
 
+    /// A new wait path can make an outside reader a partner while its fact
+    /// and group stay put. An ordinary wake has no movement to announce.
+    fn wake_new_partners<Ctx>(
+        &mut self,
+        external: &impl ExternalDependencyStates<F>,
+        ctx: &Ctx,
+    ) -> Option<AppliedStep<P::Run, F>>
+    where
+        P: SemanticOrd<Ctx>,
+        P::Run: SemanticOrd<Ctx>,
+        F: SemanticOrd<Ctx>,
+    {
+        let mut partner_waiters = self
+            .deps
+            .blocked_jobs()
+            .filter(|job| !self.agenda.contains(job))
+            .filter_map(|job| {
+                let cause = self
+                    .deps
+                    .waits_for(job)
+                    .iter()
+                    .filter_map(|(wait, answerer)| {
+                        (matches!((wait, answerer), (FactUse::Concluded(_), Answerer::Job(_)))
+                            && !self.is_concluded_for(job, wait.fact()))
+                        .then_some(wait)
+                    })
+                    .min_by(|left, right| left.semantic_cmp(right, ctx))?;
+                self.is_runnable_at_drain(job, external)
+                    .then(|| (job.clone(), cause.clone()))
+            })
+            .collect::<Vec<_>>();
+        if partner_waiters.is_empty() {
+            return None;
+        }
+        partner_waiters.sort_by(|left, right| left.0.semantic_cmp(&right.0, ctx));
+        let mut pending_changes = Vec::new();
+        let mut wakes = Vec::new();
+        for (job, cause) in partner_waiters {
+            self.wake_if_satisfied(job, &cause, &mut pending_changes, &mut wakes, external, ctx);
+        }
+        let (dispatched, movements) = self.dispatch_changes(pending_changes, None, external, ctx);
+        wakes.extend(dispatched);
+        Some(AppliedStep {
+            changed: Vec::new(),
+            movements,
+            wakes,
+            blocked: Vec::new(),
+            publishers_checked: 0,
+        })
+    }
+
+    /// The wake test on its own lets a reader retry before a producer group
+    /// concludes. At a silent drain use the same standing-wait check as pop
+    /// as well, without joining any groups.
+    fn is_runnable_at_drain(&self, job: &P::Run, external: &impl ExternalDependencyStates<F>) -> bool {
+        let mut joins = PartnerJoins::default();
+        self.deps.waits_for(job).iter().all(|(wait, answerer)| {
+            self.dependency_satisfies(wait, external) && self.wait_holds_for(job, wait, answerer, &mut joins)
+        })
+    }
+
     /// What a silent drain leaves must be at rest. A job that is blocked and
     /// not queued must have a wait still unmet: one with every wait met was
     /// never woken, and nothing will ever wake it. A dirty claim must also
@@ -1997,11 +2064,11 @@ where
             self.deps
                 .blocked_jobs()
                 .filter(|job| !self.agenda.contains(job))
-                .all(|job| !self.is_ready(job, external)),
+                .all(|job| !self.is_runnable_at_drain(job, external)),
             "a blocked job is satisfied-and-asleep: {:?}",
             self.deps
                 .blocked_jobs()
-                .filter(|job| !self.agenda.contains(job) && self.is_ready(job, external))
+                .filter(|job| !self.agenda.contains(job) && self.is_runnable_at_drain(job, external))
                 .map(|job| (job, self.deps.waits_for(job).iter().collect::<Vec<_>>()))
                 .collect::<Vec<_>>()
         );

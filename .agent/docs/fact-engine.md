@@ -1188,6 +1188,13 @@ the dead/live result for each blocked producer they reach. A new drain judges
 its current graph afresh. The candidates are the
 `moved` jobs, filtered by `blocked` and not queued.
 
+A standing wait can also give an outside reader a path back from its producer,
+making them partners while the fact and group membership stay put. When a group
+is open, the drain checks for readers parked on a withheld conclusion before
+starting dead waits. A reader wakes if all its waits pass both the local wake
+check and the same reader-specific check used at pop. A locally settled fact
+can therefore wake a partner while an unrelated reader stays parked.
+
 **Aftermath of a drain.** Three debug assertions check what a drain leaves, over
 the blocked jobs only. At each silent drain no blocked, unqueued job has every
 standing wait met (`assert_no_ready_job_is_asleep`): such a job was never woken

@@ -4575,6 +4575,51 @@ fn a_blocked_job_with_every_wait_met_and_no_place_on_the_agenda_fails_the_drain_
     scheduler.assert_no_ready_job_is_asleep(&crate::scheduler::NoExternalDependencyStates);
 }
 
+#[test]
+fn the_drain_check_accepts_a_locally_settled_answer_withheld_by_an_open_group() {
+    let mut scheduler = open_group_with_a_settled_fact();
+    let reader = 9;
+    let wait = FactUse::concluded("x");
+    scheduler.wait_without_running(reader, waits_answered_by(2, [wait.clone()]));
+    assert!(scheduler.facts().is_locally_settled(&"x"));
+    assert!(!scheduler.is_concluded_for(&reader, &"x"));
+    assert_eq!(
+        scheduler.unheld_waits(&reader, &mut PartnerJoins::default()),
+        vec![&wait]
+    );
+    assert!(!scheduler.is_queued(&reader));
+    scheduler.assert_no_ready_job_is_asleep(&crate::scheduler::NoExternalDependencyStates);
+}
+
+#[test]
+fn drain_wakes_a_reader_when_a_new_wait_path_makes_its_answerer_a_partner() {
+    let mut scheduler = open_group_with_a_settled_fact();
+    let reader = 9;
+    let wait = FactUse::concluded("x");
+    scheduler.wait_without_running(reader, waits_answered_by(2, [wait.clone()]));
+    assert_eq!(
+        scheduler.unheld_waits(&reader, &mut PartnerJoins::default()),
+        vec![&wait]
+    );
+
+    // Nothing changes about x. By waiting on the reader, a member of x's
+    // group makes its locally settled answer usable before the group closes.
+    complete_waiting(
+        &mut scheduler,
+        1,
+        "input",
+        waits_answered_by(reader, [current("reader_result")]),
+    );
+    assert!(scheduler.facts().is_locally_settled(&"x"));
+    assert!(!scheduler.is_concluded_for(&reader, &"x"));
+    assert!(scheduler.unheld_waits(&reader, &mut PartnerJoins::default()).is_empty());
+    assert!(!scheduler.is_queued(&reader));
+
+    let drained = scheduler.start_dead_waiters_ordered(&TestOrder);
+    assert_eq!(started_jobs(&drained), vec![reader]);
+    assert_eq!(popped_job(&mut scheduler), Some(reader));
+}
+
 /// A blocked job waiting on an unmet fact, and one queued with its waits met,
 /// leave nothing for the drain check to report.
 #[test]
