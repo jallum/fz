@@ -24588,6 +24588,36 @@ def main(), do: wrap(suffix("abc", []))
 }
 
 #[test]
+fn recursive_array_frames_reach_the_key_clause_only_when_the_stack_contains_a_key() {
+    let source = r#"
+def value(0, acc, stack), do: continue(acc, stack, 1)
+def value(n, acc, stack), do: value(n - 1, [], [:array, acc | stack])
+def continue(acc, [], value), do: {value, acc}
+def continue(acc, [:array, old | stack], value), do: continue(old, stack, [value | acc])
+def continue(acc, [key | stack], value), do: consume_key(acc, key, stack, value)
+def consume_key(acc, key, stack, value), do: continue([{key, value} | acc], stack, 1)
+"#;
+    for (initial, expects_key) in [(":ok, []", false), ("[], [:key]", true)] {
+        let settled = Drive::source(
+            "recursive_frame.fz",
+            &format!("{source}\ndef main(), do: value(1, {initial})"),
+        )
+        .settle();
+        let consume_key = settled.function("consume_key", 4);
+        let reached = settled.callsites().all().iter().any(|call| {
+            call.summary
+                .targets
+                .iter()
+                .any(|target| target.callee == SelectedCallee::Function(consume_key))
+        });
+        assert_eq!(
+            reached, expects_key,
+            "a saved accumulator in a two-cell frame cannot be popped as a key"
+        );
+    }
+}
+
+#[test]
 fn compiler2_array_frame_pop_positive_control_reaches_the_key_arm() {
     let source = r#"
 defmodule D do
