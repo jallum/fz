@@ -289,13 +289,18 @@ fn step<T: RawSpanTelemetry>(
         let Some(value) = sessions.product(&address) else {
             return Step::Blocked;
         };
-        PullOutcome::Produced(value)
+        Some(PullOutcome::Produced(value))
+    } else if task
+        .resumed_intermediate_owner()
+        .is_some_and(|owner| driver.product_is_current(owner))
+    {
+        None
     } else {
         if *requests >= budget {
             return Step::Budget;
         }
         *requests += 1;
-        pull(context.world, driver, task.selected())
+        Some(pull(context.world, driver, task.selected()))
     };
     if let Some(sessions) = context.product_sessions.as_deref_mut() {
         sessions.sync_subscriptions(task.scope, &mut driver.session_mut());
@@ -306,16 +311,16 @@ fn step<T: RawSpanTelemetry>(
         return Step::Continue;
     }
     match outcome {
-        PullOutcome::Produced(value) if task.selected() == &task.key => Step::Produced(value),
-        PullOutcome::Produced(_) => {
+        Some(PullOutcome::Produced(value)) if task.selected() == &task.key => Step::Produced(value),
+        None | Some(PullOutcome::Produced(_)) => {
             task.produced(driver, context.world);
             Step::Continue
         }
-        PullOutcome::Waiting(waits) => {
+        Some(PullOutcome::Waiting(waits)) => {
             task.wait(driver, context.world, waits);
             Step::Continue
         }
-        PullOutcome::Failed => Step::Failed,
+        Some(PullOutcome::Failed) => Step::Failed,
     }
 }
 

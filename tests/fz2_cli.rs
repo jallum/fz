@@ -2181,10 +2181,9 @@ end
 /// this direct scheduler fact boundary, independent of how root analysis is
 /// ignited.
 ///
-/// fz-tfn.8 made executable effects ordinary product formulas. The mutually
-/// recursive `List.reduce_cont/3` and `List.reduce_step/3` formulas settle as
-/// one group; their two suspended stack requests then read the values that
-/// group just published without evaluating either producer again.
+/// Mutually recursive executable effect formulas settle as one group.
+/// The traversal releases the parked group members from the current memo
+/// without issuing more requests.
 #[test]
 fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_evaluation() {
     let fixture = "fixtures/01817_enum_reduce_over_a_range_takes_an_operator_function_reference_as_its_reducer.fz";
@@ -2471,43 +2470,25 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             .filter(|(product, work)| product.kind() == Some("executable_effects") && work.cache_hits > 0)
             .map(|(product, work)| (product.canonical_identity(&report.canon), work.cache_hits)),
     );
-    let effect_identity = |function_id, arrow| {
-        serde_json::json!({
-            "arrow": arrow,
-            "function_id": function_id,
-            "kind": "executable_effects",
-            "need": "value",
-            "root_id": 0,
+    let mut effect_group_sizes = report
+        .recursive_groups
+        .values()
+        .filter(|members| {
+            members
+                .iter()
+                .any(|product| product.kind() == Some("executable_effects"))
         })
-        .to_string()
-    };
+        .map(Vec::len)
+        .collect::<Vec<_>>();
+    effect_group_sizes.sort_unstable();
     assert_eq!(
-        effect_cache_hits,
-        BTreeMap::from([
-            (
-                effect_identity("Range.reduce_cont/6", "fp[F] (int, int, int, int, int, a5) -> r0"),
-                2,
-            ),
-            // `reduce_step` is a member of the cycle `reduce_cont` enters: its accumulator slot
-            // is supplied by the cycle, so its key holds an address variable there, and its identity names the entering activation and the supplied slots.
-            (
-                serde_json::json!({
-                    "arrow": "fp[F] (int, int, int, a3, a4, a5) -> r0",
-                    "cycle_entry": {
-                        "arrow": "fp[F] (int, int, int, int, int, a5) -> r0",
-                        "function_id": "Range.reduce_cont/6",
-                        "supplied": 24,
-                    },
-                    "function_id": "Range.reduce_step/6",
-                    "kind": "executable_effects",
-                    "need": "value",
-                    "root_id": 0,
-                })
-                .to_string(),
-                2,
-            ),
-        ]),
-        "{fixture}: the reactive effect group must leave one cache-only suspended request per member"
+        effect_group_sizes,
+        [1, 2],
+        "{fixture}: the mutually recursive effects settle together"
+    );
+    assert!(
+        effect_cache_hits.is_empty(),
+        "{fixture}: parked effect members release without more pulls: {effect_cache_hits:?}"
     );
     assert_eq!(
         (
@@ -2521,7 +2502,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         // Every settled product here is a fresh, changed generation. The
         // generic result/status boundary and each node's reach (one product per
         // function or executable a reach question touches) are among them.
-        (160, 160, 160, 0, 7, 0),
+        (160, 160, 160, 0, 0, 0),
         "{fixture}: reactive product settlement work includes ordinary helper products"
     );
     assert!(

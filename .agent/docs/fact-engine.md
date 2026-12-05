@@ -845,6 +845,10 @@ blocked, the session is released and the drive keeps the traversal. It can now
 serve another root or schema. The cursor becomes runnable when the fact reaches
 the requested readiness, the external product settles, or an observation in
 the memo invalidates its wait frames. Resuming continues at that cursor.
+When a recursive group publishes a parked intermediate owner before its
+frame resumes, the traversal releases that owner as a completed member.
+It checks the memo's current readiness first. Dirty owners still pull
+normally, and the requested root still returns its product to its caller.
 
 When jobs and product requests run dry, the drive asks the work graph about
 the jobs' standing waits and the settled facts awaited by its traversals.
