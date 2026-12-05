@@ -64,6 +64,9 @@ defmodule String do
   # A string is a binary; `String.t()` names it in a `@spec`.
   @type t :: binary
 
+  @type codepoint :: t
+  @type grapheme :: t
+
   # Almost everything here is a byte scanner over binaries. A tail is a view
   # of the original binary rather than a copy, and a segment whose size is
   # computed can still be matched, so ordinary fz recursion over a binary --

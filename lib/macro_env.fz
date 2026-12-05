@@ -11,6 +11,23 @@ defmodule Macro.Env do
   `in_match?/1` and `in_guard?/1` are the only functions defined.
   """
 
+  @type t :: %Macro.Env{
+          aliases: [{atom, atom}],
+          context: :match | :guard | nil,
+          context_modules: [atom],
+          file: binary,
+          function: {atom, non_neg_integer} | nil,
+          functions: [{atom, [{atom, non_neg_integer}]}],
+          lexical_tracker: pid | nil,
+          line: non_neg_integer,
+          macro_aliases: [{atom, {term, atom}}],
+          macros: [{atom, [{atom, non_neg_integer}]}],
+          module: atom,
+          requires: [atom],
+          tracers: [atom],
+          versioned_vars: %{optional({atom, atom | term}) => non_neg_integer}
+        }
+
   defstruct aliases: [],
             context: nil,
             context_modules: [],

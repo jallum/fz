@@ -303,8 +303,8 @@ pass an identity function for the other half. `prewalk/2` and `postwalk/2` are
 the accumulator-free loops `macro.ex` writes, and a node `prewalk/2`'s function
 rewrites is itself descended into. The walkers reach `:lists.map/2` and
 `:lists.mapfoldl/3`. Every `defp` carries a `@spec` as `lib/` requires, with
-`any` where Elixir writes `Macro.t()`, because `lib/macro.fz` defines no
-`Macro.t/0`. `prewalker/1` and `postwalker/1` are not defined.
+`any` where Elixir writes `Macro.t()`; `lib/macro.fz` declares `Macro.t/0`, and
+these specs have not been moved onto it. `prewalker/1` and `postwalker/1` are not defined.
 
 ### Record defaults
 

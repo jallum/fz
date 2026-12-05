@@ -70,6 +70,19 @@ Compiler2 owns the active contract path:
 - `number`, `char`, `charlist`, `timeout` and `struct` are `@type`s in the
   prelude (`lib/runtime.fz`), written as Elixir's typespec reference defines
   them; `char` is `integer` for the same reason `byte` is.
+- A remote type (`Macro.t()`, `Keyword.t(value)`) resolves through the `@type`
+  its lib module declares; a defined module without that `@type` gives
+  `resolve/type-alias`, `unknown type name`. The lib declares Elixir's types
+  for `Macro` (`t`, `input`, `metadata`), `Macro.Env` (`t`), `Keyword` (`t/0`,
+  `t/1`, `key`, `value`), `Enum` (`t`, `element`, `index`), `Range` (`t/2`,
+  `step`, `limit`), `MapSet` (`t/1`), `Exception` (`t`), `IO` (`device`,
+  `nodata`, `chardata`), `File` (`io_device`), `Access` (`t`, `key`, `value`,
+  `container`, `nil_container`), `Process` (`dest`) and `String` (`codepoint`,
+  `grapheme`), each with Elixir's body. Where the lib has no type name Elixir's
+  body uses, it writes the expansion: `module()` and `node()` are `atom`, and
+  `arity()` is `non_neg_integer`. `Process.dest` omits `port()`, a type fz does
+  not have. `MapSet.t(value)` ignores `value`, since a map type key cannot be
+  a type variable. A type Elixir lacks (`Atom.t`, `Integer.t`) stays unknown.
 - `@callback` and `@macrocallback` are read as a `@spec` is (`is_type_attribute_name`
   in `frontdoor.rs` keeps their payload as type tokens; `decode_spec_decl` reads
   them into `Attribute::Callback`), and attach to no function: a callback `run/1`

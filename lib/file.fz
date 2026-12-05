@@ -21,6 +21,8 @@ defmodule File do
   resource access that fz does not yet expose.
   """
 
+  @type io_device :: pid | {:file_descriptor, atom, any}
+
   @type t :: resource(c_pointer)
 
   @doc "Returns whether `path` exists, following symbolic links."

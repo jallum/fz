@@ -15,6 +15,10 @@ defmodule Enum do
   exception — they stop walking as soon as the answer is known.
   """
 
+  @type t :: Enumerable.t
+  @type element :: any
+  @type index :: integer
+
   @doc """
   Invokes `reducer` for each remaining element of `enumerable`, threading
   an accumulator that starts out as the first element.

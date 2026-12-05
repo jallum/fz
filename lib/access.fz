@@ -8,6 +8,12 @@ defmodule Access do
   directly on one raises `FunctionClauseError`.
   """
 
+  @type key :: any
+  @type value :: any
+  @type container :: keyword | struct | map
+  @type nil_container :: nil
+  @type t :: container | nil_container | any
+
   @doc """
   Gets the value for `key` in `container`, or `default` when it has none.
 

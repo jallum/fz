@@ -1,0 +1,79 @@
+#---
+# purpose: "`Macro.t`, `Macro.Env.t`, `Keyword.t(value)`, `Enum.t`, `Range.t(first, last)`, `MapSet.t(value)`, `Exception.t`, `IO.chardata`, `File.io_device`, `Access.t`, `Process.dest`, `String.codepoint` and the other types Elixir's modules declare are known in a @spec, as in Elixir"
+# oracle: self
+# oracle.stamp: a3a92be359386fcc
+#---
+defmodule Typed do
+  @spec ast(Macro.t()) :: Macro.input()
+  def ast(quoted), do: quoted
+
+  @spec meta(Macro.metadata()) :: Macro.metadata()
+  def meta(m), do: m
+
+  @spec env(Macro.Env.t()) :: atom
+  def env(e), do: e.context
+
+  @spec opts(Keyword.t()) :: Keyword.t(integer)
+  def opts(kw), do: Keyword.put(kw, :n, 1)
+
+  @spec key(Keyword.key(), Keyword.value()) :: Keyword.t(Keyword.value())
+  def key(k, v), do: [{k, v}]
+
+  @spec first(Enum.t()) :: Enum.element()
+  def first(enum), do: Enum.at(enum, 0)
+
+  @spec position(Enum.t(), Enum.index()) :: Enum.element()
+  def position(enum, i), do: Enum.at(enum, i)
+
+  @spec span(Range.t(integer, integer)) :: Range.t()
+  def span(r), do: r
+
+  @spec members(MapSet.t(integer)) :: MapSet.t()
+  def members(s), do: MapSet.put(s, 3)
+
+  @spec failure(Exception.t()) :: binary
+  def failure(e), do: Exception.message(e)
+
+  @spec write(IO.device(), IO.chardata()) :: :ok
+  def write(_device, data), do: IO.write(data)
+
+  @spec outcome(IO.nodata()) :: atom
+  def outcome(:eof), do: :eof
+  def outcome({:error, _}), do: :error
+
+  @spec handle(File.io_device()) :: boolean
+  def handle(io), do: is_pid(io)
+
+  @spec lookup(Access.t(), Access.key()) :: Access.value()
+  def lookup(container, key), do: Access.get(container, key, nil)
+
+  @spec self_dest(Process.dest()) :: Process.dest()
+  def self_dest(dest), do: dest
+
+  @spec letters(String.codepoint(), String.grapheme()) :: [String.t()]
+  def letters(a, b), do: [a, b]
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(Typed.ast({:+, [], [1, 2]}))
+    IO.inspect(Typed.meta(line: 3))
+    IO.inspect(Typed.env(__ENV__))
+    IO.inspect(Typed.opts(a: 1))
+    IO.inspect(Typed.key(:k, :v))
+    IO.inspect(Typed.first([7, 8]))
+    IO.inspect(Typed.position([7, 8], 1))
+    IO.inspect(Typed.span(1..3))
+    IO.inspect(MapSet.to_list(Typed.members(MapSet.new([1, 2]))))
+    IO.inspect(Typed.failure(%RuntimeError{message: "boom"}))
+    IO.inspect(Typed.write(:stdio, "xy\n"))
+    IO.inspect(Typed.outcome(:eof))
+    IO.inspect(Typed.outcome({:error, :enoent}))
+    IO.inspect(Typed.handle(self()))
+    IO.inspect(Typed.lookup([a: 1], :a))
+    IO.inspect(Typed.self_dest(:registered))
+    IO.inspect(Typed.letters("a", "é"))
+  end
+end
+
+Main.main()

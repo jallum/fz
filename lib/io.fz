@@ -16,6 +16,10 @@ defmodule IO do
   Absent: a device argument and the rest of Elixir's `IO`.
   """
 
+  @type device :: atom | pid
+  @type nodata :: {:error, term} | :eof
+  @type chardata :: String.t | maybe_improper_list(char | chardata, String.t | [])
+
   @doc """
   Writes `item`, converted to a binary, to standard output, with no newline.
 

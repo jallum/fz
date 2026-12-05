@@ -22,6 +22,8 @@ defmodule MapSet do
 
   @type t :: %MapSet{map: map}
 
+  @type t(value) :: %MapSet{map: map}
+
   @doc """
   Returns a set with no members.
 

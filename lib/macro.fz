@@ -10,6 +10,11 @@ defmodule Macro do
   defined.
   """
 
+  @typep input_expr :: {input_expr | atom, metadata, atom | [input]}
+  @type metadata :: keyword
+  @type input :: input_expr | {input, input} | [input] | atom | number | binary
+  @type t :: input
+
   @doc """
   Returns the quoted variable `name` in `context`, as a `quote` in module
   `context` writes it. A context of `nil` is the variable the caller writes
