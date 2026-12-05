@@ -4266,8 +4266,18 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     } else {
         0
     };
+    let demand = world.input_demand(function);
     (0..arg_types.len().min(u64::BITS as usize))
         .filter(|slot| mask & (1 << slot) != 0)
+        .filter(|&slot| {
+            let inspected = demand
+                .and_then(|d| d.local_dispatch.get(slot))
+                .is_some_and(|d| d.asks_anything());
+            !inspected
+                || world
+                    .types()
+                    .any_carries_constructors(std::slice::from_ref(&arg_types[slot]))
+        })
         .collect()
 }
 

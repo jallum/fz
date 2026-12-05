@@ -29612,3 +29612,55 @@ end
     assert_eq!(fresh, expected);
     assert_eq!(run(&edits), expected);
 }
+
+#[test]
+fn cycle_dispatch_keeps_a_scalar_argument_separate_from_a_constructed_argument() {
+    let mut settled = Drive::source(
+        "cycle_dispatch.fz",
+        r#"
+def drive(:entry, frame), do: {escaped("key", frame), deliver([1], frame)}
+def drive(_, _), do: :stop
+def escaped(value, frame), do: deliver(value, frame)
+def deliver(value, {acc, rest}) when is_binary(value), do: {value, acc, rest}
+def deliver([value], {acc, rest} = frame) do
+  drive(:stop, frame)
+  {value, acc, rest}
+end
+def main(), do: drive(:entry, {:ok, ""})
+"#,
+    )
+    .settle();
+    let deliver = settled.function("deliver", 2);
+    let received = |caller| {
+        settled
+            .callsites()
+            .all()
+            .into_iter()
+            .rev()
+            .find(|call| {
+                call.key.activation.function == caller
+                    && call
+                        .summary
+                        .targets
+                        .iter()
+                        .any(|target| target.callee == SelectedCallee::Function(deliver))
+            })
+            .expect("the caller reached deliver")
+            .summary
+            .return_ty
+            .expect("deliver returned")
+    };
+    let from_string = received(settled.function("escaped", 2));
+    let from_list = received(settled.function("drive", 2));
+    let types = settled.compiler_mut().types_mut_for_test();
+    let (bin, int, ok) = (types.str_t(), types.int(), types.atom_lit("ok"));
+    for (actual, value) in [(from_string, bin), (from_list, int)] {
+        let expected = types.tuple(&[value, ok, bin]);
+        assert!(
+            types.is_equivalent(&actual, &expected),
+            "expected {}, inferred {}",
+            types.display(&expected),
+            types.display(&actual)
+        );
+    }
+}
