@@ -276,7 +276,7 @@ a list test read the cons cell and nothing inside it; `[int]` vs `[:ok]` now
 separate by head.)
 
 A target is dropped when some sibling W *stands in for* it — names the SAME
-callee, accepts a strictly wider observable domain, and asks a question that
+callee, accepts a strictly wider analyzed input domain, and asks a question that
 admits everything its own admits — **and** the seat itself would not put it
 ahead of W:
 
@@ -297,9 +297,7 @@ All three conjuncts of `stands_in_for` are load-bearing. The same-callee one:
 a multi-target summary normally names one target per selected callee, which is
 exactly what protocol dispatch is, and a wider domain sitting on a different
 function's body is no stand-in at all. Strictness makes the relation a strict
-partial order, so a maximal arm has no stand-in and survives, and arms of equal
-observable surface — alike everywhere the runtime CAN look, different only
-where it cannot — keep each other. And test containment is NOT implied by
+partial order, so a maximal arm has no stand-in and survives, and arms with mutually covering analyzed inputs keep each other. And test containment is NOT implied by
 surface containment: `[int | :ok] & not([:ok])` is a strict subtype of
 `[int | :ok]`, but a negated list clause cannot be projected to a head
 question, so its axis degrades to `ListShapes::shape_only` and the narrower
@@ -312,9 +310,14 @@ structs take the other branch: the envelope preserves the atomic schema tag and
 clears positive fields because schema identity is the runtime question and the
 settled schema/lowered struct operation owns field storage.
 
-Both containments are judged on the OBSERVABLE surfaces — the settled
-`surface_inputs` run through `Types::runtime_type_test_envelope`, the same
-projection the plan's rows are built from — not on the settled semantic types. The envelope
+The compiler checks input coverage on the settled `surface_inputs` with
+`Types::row_dominates`, the coverage relation used for activation input rows.
+It checks both the runtime values and the callable signatures the body can
+read at each input position.
+It checks runtime coverage on the predicates obtained from
+`Types::runtime_type_test_envelope`. For example, a body accepting one or two
+cells can handle a singleton. If the two bodies ask the same runtime question,
+the covering body handles both lengths. The envelope
 erases what no runtime test can read back off a value: a callable argument
 keeps its literal `fn_id` AND the capture types beside it, and loses the
 parameter and result types of the arrow it was typed at, because a closure
@@ -449,10 +452,8 @@ a `:timeout` passes it, coverage runs both ways, and the narrower TEST is
 seated first rather than dropped.
 
 Arms with no stand-in between them survive and stay order-decided: neither
-observable domain contains the other, or they are two different functions, or
-the narrower surface carries the wider test. So do arms alike everywhere the
-runtime CAN look and different only where it cannot, where containment is
-mutual and strictness keeps both.
+analyzed input domain covers the other, or they are two different functions, or
+the narrower surface carries the wider test.
 
 That surviving order-decided residue is a live wrong answer, not a tolerated
 imprecision: a body specialized on a closure literal can ground a DIRECT call

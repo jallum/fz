@@ -95,8 +95,8 @@ fn sole_destination(target: Option<CallTargetSummary>) -> CallDestinations {
 /// The projection runs ONCE here. Every alternative's observable surface and
 /// the question that surface projects to are computed before the drop, the
 /// survivors' are carried into the seat, and nothing downstream re-derives
-/// either: the drop, the seat and [`dispatch_columns`] read one and the same
-/// reading of what the runtime can ask.
+/// either. The runtime questions determine what can be distinguished. A
+/// replacement must also cover the original inputs accepted by the other body.
 ///
 /// The plan is built here too, for the same reason: a caller that re-derived
 /// the rows from a returned surface would be a second place deciding what the
@@ -115,7 +115,7 @@ fn routable_alternatives(
 ) -> Result<(Vec<usize>, Option<PatternDispatchPlan<Ty>>), PatternDispatchError> {
     let observable_inputs = observable_inputs(types, surfaces);
     let questions = runtime_questions(types, &observable_inputs);
-    let unroutable = unroutable_alternatives(types, same_callee, &observable_inputs, &questions);
+    let unroutable = unroutable_alternatives(types, same_callee, surfaces, &observable_inputs, &questions);
     let (routable, surviving): (Vec<_>, Vec<_>) = observable_inputs
         .into_iter()
         .zip(questions)
@@ -735,7 +735,7 @@ fn permuted<T>(items: Vec<T>, order: &[usize]) -> Vec<T> {
 }
 
 /// Whether `wide`'s alternative can supply `narrow`'s: the same callee, on an
-/// observable domain that STRICTLY contains it, asking a question that admits
+/// analyzed input domain that strictly contains it, asking a question that admits
 /// everything `narrow`'s question admits.
 ///
 /// The same-callee conjunct is load-bearing: a multi-target callsite normally
@@ -745,9 +745,8 @@ fn permuted<T>(items: Vec<T>, order: &[usize]) -> Vec<T> {
 ///
 /// Strictness is what makes the relation a strict partial order: it is
 /// irreflexive and antisymmetric, both halves are transitive, and a maximal
-/// element therefore has no stand-in and can never be dropped. Arms of equal
-/// observable surface -- alike everywhere the runtime CAN look and different
-/// only where it cannot -- are excluded by it and stay arrival-decided.
+/// element has no stand-in. A shared runtime question can cover different
+/// analyzed inputs, such as a singleton list and a choice of list lengths.
 ///
 /// THE TEST CONJUNCT IS NOT IMPLIED BY THE SURFACE ONE, and the pair that
 /// proves it is `[int | :ok] & not([:ok])` beside `[int | :ok]`. The narrow
@@ -762,25 +761,15 @@ fn permuted<T>(items: Vec<T>, order: &[usize]) -> Vec<T> {
 fn stands_in_for(
     types: &Types,
     same_callee: &dyn Fn(usize, usize) -> bool,
-    observable: &[Vec<Ty>],
+    surfaces: &[Vec<Ty>],
     questions: &[Vec<RuntimeTypePredicate>],
     wide: usize,
     narrow: usize,
 ) -> bool {
     same_callee(wide, narrow)
-        && surface_inside(types, observable, narrow, wide)
-        && !surface_inside(types, observable, wide, narrow)
         && test_inside(questions, narrow, wide)
-}
-
-/// Whether every value `narrow`'s observable surface holds, `wide`'s holds
-/// too: input by input, on the surface the plan's rows are built from.
-fn surface_inside(types: &Types, observable: &[Vec<Ty>], narrow: usize, wide: usize) -> bool {
-    observable[narrow].len() == observable[wide].len()
-        && observable[narrow]
-            .iter()
-            .zip(&observable[wide])
-            .all(|(narrow, wide)| types.is_subtype(narrow, wide))
+        && types.row_dominates(&surfaces[narrow], &surfaces[wide])
+        && !types.row_dominates(&surfaces[wide], &surfaces[narrow])
 }
 
 /// The partition of a callsite's targets by the question their observable
@@ -1099,6 +1088,7 @@ pub(crate) fn construction_member_selection(
 fn unroutable_alternatives(
     types: &Types,
     same_callee: &dyn Fn(usize, usize) -> bool,
+    surfaces: &[Vec<Ty>],
     observable: &[Vec<Ty>],
     questions: &[Vec<RuntimeTypePredicate>],
 ) -> Vec<usize> {
@@ -1106,7 +1096,7 @@ fn unroutable_alternatives(
         .filter(|narrow| {
             (0..observable.len()).any(|wide| {
                 wide != *narrow
-                    && stands_in_for(types, same_callee, observable, questions, wide, *narrow)
+                    && stands_in_for(types, same_callee, surfaces, questions, wide, *narrow)
                     && !seats_before(types, questions, observable, &[*narrow], &[wide])
             })
         })
