@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T00:17:36Z",
-  "description": "Seat.drive(:entry,box) calls args(nil,box) and args([:item],box); args(value,box) calls drive(:stop,box) and returns value. With box={:box}, both calls on #1402 and #1404 infer nil | [:item]. The correct answers are respectively nil and [:item]. Both inputs and one shared seat are genuine. Preserve the mixed-input answer as well as convergence, invalidation, and absent-return semantics. Reduced sources, golden and traces in ../fz-probes/row-equation/tuple-binding/nil-seat. Same loss at Macro.do_traverse_args in 01951.",
+  "description": "Seat.drive(:entry,box) calls args(nil,box) and args([:item],box); args(value,box) calls drive(:stop,box) and returns value. With box={:box}, both calls on #1402 and #1404 infer nil | [:item]. The correct answers are respectively nil and [:item]. Both inputs and one shared seat are genuine. Preserve the mixed-input answer as well as convergence, invalidation, and absent-return semantics. Reduced sources, golden and traces in ../fz-probes/row-equation/tuple-binding/nil-seat. Same loss at Macro.do_traverse_args in 01951.\n\nCaller-specific publication integration. 01291 is correct at 129 analyses when each return revision compares the projections actually read. A proof-only change also invalidates the backend consumer. 01817 first registers a pending batch as readiness at revision zero; the pinned causal classification passes. The original 01951 output matches all three backends. A controlled cross-test shows folding every positive row gets 01971 to settle but newly refuses active 01972. Without those folds 01972 passes and 01971 does not settle under its gate. The contrast holds with both notification policies. On 01972 the first differing callsite result is an object_push/5 read with the same five input types (trace line 2374). Independent multi-row probe supplies a concrete missing result for a wider object_value query; marking partial evidence separately preserves that distinction but does not restore the reduced decoder. Actual source equation and evidence: ../fz-probes/row-equation/call-answer-edits/single-atom-value/object-value.golden.md and ../fz-probes/row-equation/tuple-binding/nil-seat/wait/{01972-factor.tsv,01972-first-different-call.json,01817-return-revisions.tsv}. No pin changes.",
   "id": "fz-9zq.62.21",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -17,5 +17,5 @@
   "status": "in_progress",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-05T00:41:32Z"
+  "updated_at": "2026-12-05T01:24:17Z"
 }
