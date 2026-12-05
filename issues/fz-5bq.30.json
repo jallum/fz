@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T01:53:00Z",
-  "description": "fz: internal/post-resolution-leftover; Elixir prints M.In. Probe a21. Found by Elixir Parity on a49a57fd6 vs Elixir 1.19.4 (proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.25-.27 page is relayed, unverified). Rows: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/results.md; probes in .../probes/. Owner: Elixir Parity.\n\n\n2026-12-03 HYPOTHESIS, NOT YET PROBED (Elixir Parity, from reading the fz-5bq.26 prototype): the fz-5bq.26 scan does not match a struct name written as __MODULE__.In, so %__MODULE__.In{} in module-body code may not be refused like %M.In{}. Probe against Elixir and fz before treating it as a second case of this ticket.\n\n2026-12-03 (Elixir Parity): the unprobed '%__MODULE__.In{}' hypothesis folded here is a distinct program, fixed by fz-5bq.26 (PR #1367): Elixir refuses 'cannot access struct M.In'; fz gave internal/post-resolution-leftover, now Elixir's text. That hypothesis line no longer applies; this ticket is unchanged otherwise.",
+  "description": "fz: internal/post-resolution-leftover; Elixir prints M.In. Probe a21. Found by Elixir Parity on a49a57fd6 vs Elixir 1.19.4 (proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.25-.27 page is relayed, unverified). Rows: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/results.md; probes in .../probes/. Owner: Elixir Parity.\n\n\n2026-12-03 HYPOTHESIS, NOT YET PROBED (Elixir Parity, from reading the fz-5bq.26 prototype): the fz-5bq.26 scan does not match a struct name written as __MODULE__.In, so %__MODULE__.In{} in module-body code may not be refused like %M.In{}. Probe against Elixir and fz before treating it as a second case of this ticket.\n\n2026-12-03 (Elixir Parity): the unprobed '%__MODULE__.In{}' hypothesis folded here is a distinct program, fixed by fz-5bq.26 (PR #1367): Elixir refuses 'cannot access struct M.In'; fz gave internal/post-resolution-leftover, now Elixir's text. That hypothesis line no longer applies; this ticket is unchanged otherwise.\n\n## 2026-12-05 Scope Measured by Elixir Parity on develop 9854b1a4a vs Elixir 1.19.4, three paths agree (/Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq28-32/results.md). User approval of the page https://claude.ai/artifact/9BDQi89aSeXzv4s6AVFf5z: 'approved', relayed by Parity, unverified by the Coordinator. Eight probes fail with internal errors: every attribute value or defstruct default containing __MODULE__.X, not only the first case.",
   "id": "fz-5bq.30",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 3,
   "status": "open",
-  "title": "@attr __MODULE__.In is the nested module's name",
+  "title": "An attribute value or defstruct default containing __MODULE__.X is that module's name, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-04T02:58:01Z"
+  "updated_at": "2026-12-05T04:45:48Z"
 }
