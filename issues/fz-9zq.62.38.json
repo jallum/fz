@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.38",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Published draft #1442 on develop, head add1cec0b. The final fix reads concrete shape axes without treating both ambient universes from any as concrete membership, and retains opaque-word acceptance and the symbolic predicate envelope. The archived whole custom encoder report and reduced RED match Elixir in interpreter, JIT and AOT. Full workspace passed 10,518 tests, 9 ignored, and Clippy passed. Independent second-cell projection and preexisting interpreter missing-subject controls are unchanged. Evidence ../fz-probes/row-equation/custom-encoder-01860/.",
+      "timestamp": "2026-12-05T23:10:24Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep runtime kind exclusions when routing annotated callbacks",
   "type": "bug",
-  "updated_at": "2026-12-05T22:53:45Z"
+  "updated_at": "2026-12-05T23:10:24Z"
 }
