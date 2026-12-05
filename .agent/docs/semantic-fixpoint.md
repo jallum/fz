@@ -494,7 +494,10 @@ it clears the cycle's feedback contributions and return evidence. Other
 callers' rows stand. The work graph publishes the affected cumulative facts
 at new revisions and their existing readers derive the new result. A rebased
 callsite replaces its resolved input and return snapshot so materialization
-uses the same return as the semantic walk.
+uses the same return as the semantic walk. This decision comes from the work
+graph's `AnalyzeActivation` rebase bit itself: a fresh root may rebase before a
+submission boundary, so `retained_from_prior_submission` is not a prerequisite
+for replacing a standing callsite summary.
 
 `ReturnType(a)` is a CUMULATIVE claim: the store
 (`ActivationMap::define_return`) joins each round's evidence by union (which

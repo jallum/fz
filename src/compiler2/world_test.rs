@@ -18,6 +18,96 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 #[test]
+fn fresh_root_rebase_replaces_callsite_surface_even_without_prior_submission() {
+    let mut world = World::new();
+    let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
+    let function = world.root_function(root);
+    let input = world.types_mut().int();
+    let activation = world.activation_key(root, function, &[input]);
+    let callsite = super::semantic::CallSiteKey {
+        activation: activation.clone(),
+        callsite: super::body::CallSiteId::from_u32(0),
+    };
+    let dep = TypeName {
+        module: ModuleId::GLOBAL,
+        name: "FreshRootDep".to_string(),
+        arity: 0,
+    };
+    let dep_fact = FactKey::TypeDefined(dep.clone());
+    let job = Job::AnalyzeActivation(activation.clone());
+    let summary = |surface| super::semantic::CallSiteSummary {
+        last_resort: None,
+        targets: vec![super::semantic::CallTargetSummary {
+            selector: None,
+            narrowed: false,
+            callee: super::semantic::SelectedCallee::Function(function),
+            surface_inputs: vec![surface],
+            activation: None,
+            activation_inputs: None,
+            extern_params: None,
+            extern_projects: None,
+            return_ty: None,
+        }],
+        return_ty: None,
+    };
+    world.complete_job(
+        Job::DeriveTypeDef(dep.clone()),
+        JobEffects {
+            outputs: vec![dep_fact.clone()],
+            changed: vec![dep_fact.clone()],
+            ..JobEffects::default()
+        },
+    );
+    world.complete_job(
+        job.clone(),
+        JobEffects {
+            reads: vec![FactUse::current(dep_fact.clone())],
+            outputs: vec![FactKey::CallSiteSummary(callsite.clone())],
+            activation_input_contributions: vec![(activation, vec![input].into())],
+            ..JobEffects::default()
+        },
+    );
+    assert!(world.define_callsite_summary(
+        callsite.clone(),
+        super::semantic::CallSiteResolution::Resolved(summary(input)),
+    ));
+
+    world.complete_job(
+        Job::DeriveTypeDef(dep),
+        JobEffects {
+            outputs: vec![dep_fact.clone()],
+            changed: vec![dep_fact],
+            ..JobEffects::default()
+        },
+    );
+    assert!(world.work_graph.rebased(&job));
+
+    let widened = world.types_mut().atom_lit("fresh");
+    assert!(world.define_callsite_summary(
+        callsite.clone(),
+        super::semantic::CallSiteResolution::Resolved(summary(widened)),
+    ));
+    assert_eq!(
+        world.callsite_summary(&callsite).unwrap().targets[0].surface_inputs,
+        vec![widened],
+        "a fresh-root rebase must not merge the old surface back into the replacement",
+    );
+
+    // Once that publisher concludes, a same-epoch publication is cumulative
+    // again: this is deliberately a different update from the replacement
+    // above, and must retain the standing atom evidence.
+    world.complete_job(job, JobEffects::default());
+    let later = world.types_mut().float();
+    assert!(world.define_callsite_summary(
+        callsite.clone(),
+        super::semantic::CallSiteResolution::Resolved(summary(later)),
+    ));
+    let joined = world.callsite_summary(&callsite).unwrap().targets[0].surface_inputs[0];
+    assert!(world.types().is_subtype(&widened, &joined));
+    assert!(world.types().is_subtype(&later, &joined));
+}
+
+#[test]
 fn private_extern_is_lexically_callable_but_absent_from_module_interface() {
     let tel = ConfiguredTelemetry::new();
     let mut world = World::new();
