@@ -41,6 +41,8 @@
 //! A nested back edge that would promote its child into the enclosing equation
 //! needs a witness in that particular alternative. An older sibling can hold
 //! the child even when it occurs only as a suffix of the alternative being rebuilt.
+//! A signed positional tail can exclude a head that the enclosing equation admits.
+//! Its back edge then reads the enclosing equation through the tail's positional guard.
 
 use std::rc::Rc;
 
@@ -722,7 +724,16 @@ impl Types {
                     if inside && *depth != 0 && !types.is_subtype(&child, &target) {
                         return child;
                     }
-                    let var = types.type_var(equations.binders[ancestor]);
+                    let var = if matches!(heads, [Head::Cell(_)])
+                        && i == 1
+                        && types.descr(&child).lists.iter().any(|clause| !clause.neg.is_empty())
+                        && let Some(guard) = types.positional_guard(child)
+                        && !types.is_subtype(&target, &guard)
+                    {
+                        equations.projected_reference(types, ancestor, guard)
+                    } else {
+                        types.type_var(equations.binders[ancestor])
+                    };
                     if !inside {
                         return types.union(child, var);
                     }

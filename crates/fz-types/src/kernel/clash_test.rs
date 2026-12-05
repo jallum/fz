@@ -1202,3 +1202,40 @@ fn a_mutually_recursive_exact_cell_still_reopens() {
     assert_eq!(folds.len(), 1);
     assert_eq!(folds[0].path, vec![0]);
 }
+
+#[test]
+fn an_excluded_head_cannot_return_through_an_exact_tail_back_edge() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let object = t.atom_lit("object");
+    let array = t.atom_lit("array");
+    let key = t.str_t();
+    let any = t.any();
+    let tags = t.union(array, object);
+    let array_shape = t.cons(array, any);
+    let signed_bare = |t: &mut Types, stack| {
+        let with_both_tags = frame(t, tags, nil, stack);
+        let bare = t.difference(with_both_tags, array_shape);
+        assert!(t.descr(&bare).lists.iter().any(|clause| !clause.neg.is_empty()));
+        bare
+    };
+    let bare = signed_bare(&mut t, nil);
+    let keyed = t.cons_cell(key, bare);
+    let child = signed_bare(&mut t, keyed);
+    let array_base = frame(&mut t, array, nil, nil);
+    let prior = t.union(array_base, bare);
+    let prior = t.union(prior, keyed);
+    let prior = t.union(prior, child);
+    let offered = t.cons_cell(key, child);
+    let observed = t.union(prior, offered);
+    let folded = t.clash_fold_join(prior, offered).unwrap_or(observed);
+    let wrong_phase = t.cons_cell(key, array_shape);
+    assert!(t.is_subtype(&observed, &folded));
+    assert!(t.is_disjoint(&observed, &wrong_phase));
+    assert!(t.is_disjoint(&folded, &wrong_phase), "{}", t.display(&folded));
+
+    let genuine = t.cons_cell(key, array_base);
+    let grown = t.union(folded, genuine);
+    let grown = t.clash_fold_join(folded, genuine).unwrap_or(grown);
+    assert!(t.is_subtype(&genuine, &grown));
+}
