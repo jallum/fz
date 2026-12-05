@@ -95,11 +95,15 @@
     {
       "text": "On #1425, source-golden restriction gives 12/12 and 24/24 exact binary object keys but continue/7 refuses at 16. Substituting the complete source stack or payload on compatible rows gets past that refusal. Complete accumulator alone still refuses. Full 90s diagnostic with stack substitution: 38642 jobs, seven pending, no output. Unchanged BEAM output SHA e42c1006ae63d099b6f3694336552a38b9954139b65beab597951439ce5ddfaa. Data in rel1425/subsets.jsonl and rel1425/plan.html. All source-specific injections diagnostic only.",
       "timestamp": "2026-12-05T21:37:00Z"
+    },
+    {
+      "text": "Actual default source now yields a finite stack graph (78 source templates, 318 reachable transfers, 8 minimized equations). All 126 reachable controls match exhaustive construction; independent golden checked at 288 states; 12,371 real BEAM continue/7 calls within model. Diagnostic materialization at continue/7 with saved payload labels erased to any passes both case suites in interp/JIT/AOT. Full unmodified archive scoped to default parser exceeds stock drive guard at 25,942 jobs/24 pending. Source extraction currently assumes default record + selected stack carrier; full corpus still open. Evidence rel1425/plan.html, lazy-stacks.py and next-key/head1425/archive-extraction.",
+      "timestamp": "2026-12-05T21:55:15Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-05T21:37:00Z"
+  "updated_at": "2026-12-05T21:55:15Z"
 }
