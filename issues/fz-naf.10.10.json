@@ -2,14 +2,15 @@
   "assignee": "Codex Types",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T05:05:17Z",
   "created": "2026-12-02T23:35:31Z",
   "description": "Proposed by Codex Types (inbox 1796228312, found shrinking fz-9zq.62); filed by the Coordinator. Owner: Codex Types. Duplicate search (open and closed: ListSig, display, format): none; adjacent fz-naf.10.8.\n\nformat.rs's exact-tail arm ignores ListSig.empty, so the two types above print identically although only the second admits []. Reproduced by printing both and comparing descriptor bits; the minimal fold of fz-9zq.62 needs the latter. Done when the two types print differently, a test in the format _test.rs file pins it, and diagnostics that print list types stay otherwise unchanged (goldens that move are explained).",
   "id": "fz-naf.10.10",
   "labels": [],
   "parent": "fz-naf.10",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "[BUG] A list type's printed form omits whether it admits the empty list: cons_cell(:array,saved) and union([],cons_cell(:array,saved)) print identically",
   "type": "bug",
-  "updated_at": "2026-12-05T00:30:12Z"
+  "updated_at": "2026-12-05T05:05:17Z"
 }
