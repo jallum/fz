@@ -7,9 +7,15 @@
   "id": "fz-sc8.288.1",
   "labels": [],
   "parent": "fz-sc8.288",
+  "comments": [
+    {
+      "text": "Draft #1443 on develop, verified remote 98204d33d5d3da9b76e896c14716d29447f4fd23. Exact constructor kernel and source controls pass, 01291/01972/02068 and the historical atom, binary, and Map.new seeds match in interpreter, JIT and executed AOT. 01291 removes one :maps.put/3 analysis and 02030 coalesces concrete Fmt.wrap/3 identities, with approved exact pin movements and regenerated stamp. Fixture matrix 5491 passed/7 ignored, final library/other targets, oracle, docs/lint and poison green. Worktree/builds removed. Raw 01860 remains in unescape/9 at 16 rounds; .288 scopes the wider construction rule.",
+      "timestamp": "2026-12-05T23:15:06Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "An empty map literal admits no keys",
   "type": "bug",
-  "updated_at": "2026-12-05T23:08:59Z"
+  "updated_at": "2026-12-05T23:15:06Z"
 }
