@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.42",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Verified in #1444, ba46e4f60 on #1438. Workspace 10,520 passed, 9 ignored, both poison controls and Clippy passed. List and tuple false returns removed; genuine deep controls preserved. Archived 01860 still refuses at 16.",
+      "timestamp": "2026-12-05T23:29:01Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Literal call operands never supply recursive growth",
   "type": "bug",
-  "updated_at": "2026-12-05T23:19:25Z"
+  "updated_at": "2026-12-05T23:29:01Z"
 }
