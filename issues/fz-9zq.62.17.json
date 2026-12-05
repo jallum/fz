@@ -11,11 +11,15 @@
     {
       "text": "General candidate keeps crossed pairs out, including overlapping.fz. Active 01951 now times out on interp/JIT/AOT; one-line postwalk reduction and full trace attached by reference to fz-9zq.38. Discriminator-only alternative restores distiller counts but admits :crossed_array_entries in the genuine control and also times out on 01951. No narrowing of published scope or changes to pins.",
       "timestamp": "2026-12-05T00:05:19Z"
+    },
+    {
+      "text": "Source equation and earlier observed return mismatch for 01951 at trace 1664 documented in ../fz-probes/row-equation/tuple-binding/walk-post.golden.md. Even a source-only two-call Echo protocol identity specializes correctly (conditioned-reader/shared-return.fz), so shared broad returns are not an inevitable property of protocol dispatch. Distinct receiver/recursive-seat input demand needs isolation before a fix.",
+      "timestamp": "2026-12-05T00:10:18Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Pattern projections from the same tuple and list alternative remain paired",
   "type": "bug",
-  "updated_at": "2026-12-05T00:05:19Z"
+  "updated_at": "2026-12-05T00:10:18Z"
 }
