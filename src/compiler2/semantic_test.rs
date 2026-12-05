@@ -1211,6 +1211,100 @@ mod tests {
         assert_eq!(rows.rows().len(), 2);
     }
 
+    #[test]
+    fn budget_factors_rows_with_identical_siblings_without_crossing_cohorts() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let key = test_key(&mut world, &tel);
+        let types = world.types_mut();
+        let object = types.atom_lit("object");
+        let array = types.atom_lit("array");
+        let integer = types.int();
+        let mut retained = ActivationInputAlternatives::from_row(typed_row(vec![array, integer]));
+        let values = (0..ACTIVATION_INPUT_ROW_BUDGET)
+            .map(|index| types.atom_lit(&format!("value_{index}")))
+            .collect::<Vec<_>>();
+        let (last, early) = values.split_last().unwrap();
+        for value in early {
+            retained.push_row(types, typed_row(vec![object, *value]));
+        }
+        let removed = ActivationInputAlternatives::from_row(typed_row(vec![object, *last]));
+        let mut map = ActivationInputMap::new();
+        map.conclude(
+            types,
+            Job::AnalyzeActivation(key.clone()),
+            HashSet::default(),
+            HashMap::from_iter([(key.clone(), retained.clone())]),
+            false,
+        );
+        let publisher = Job::SeedRoot(key.root);
+        let frontier = map.conclude(
+            types,
+            publisher.clone(),
+            HashSet::default(),
+            HashMap::from_iter([(key.clone(), removed)]),
+            false,
+        );
+        let rows = map.get(&key).unwrap();
+        assert_eq!(rows.rows().len(), 2, "the object cohort fits into one product");
+        for value in values {
+            assert!(
+                rows.rows()
+                    .iter()
+                    .any(|row| types.row_dominates(&[object, value], row.columns())),
+                "every offered object value remains reachable"
+            );
+        }
+        assert!(
+            rows.rows()
+                .iter()
+                .all(|row| !types.row_dominates(&[object, integer], row.columns())),
+            "the integer is only reachable with the array"
+        );
+        assert!(rows.collapsed_members().is_none());
+        map.conclude(types, publisher, frontier.output_keys, HashMap::default(), false);
+        assert_eq!(
+            map.get(&key),
+            Some(&retained),
+            "withdrawing the ninth offer restores the original rows and entry evidence"
+        );
+    }
+
+    #[test]
+    fn budget_keeps_distinct_entry_evidence_for_the_same_frame() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let types = world.types_mut();
+        let end = types.empty_list();
+        let object = types.atom_lit("object");
+        let object = types.cons_cell(object, end);
+        let binary = types.str_t();
+        let map = types.map_top();
+        let binary_entry = MapReach::of(types, &binary);
+        let map_entry = MapReach::of(types, &map);
+        let end_entry = MapReach::of(types, &end);
+        let object_entry = MapReach::of(types, &object);
+        let object_row = ActivationInputRow::new(vec![object, binary], vec![object_entry, binary_entry]);
+        let map_row = ActivationInputRow::new(vec![end, map], vec![end_entry, map_entry]);
+        let mut rows = ActivationInputAlternatives::from_row(object_row.clone());
+        rows.push_row(types, map_row.clone());
+
+        let mut terminal_payload = types.none();
+        for index in 0..ACTIVATION_INPUT_ROW_BUDGET - 1 {
+            let value = types.atom_lit(&format!("terminal_{index}"));
+            let entry = MapReach::of(types, &value);
+            assert_ne!(entry, map_entry);
+            terminal_payload = types.union(terminal_payload, value);
+            rows.push_row(types, ActivationInputRow::new(vec![end, value], vec![end_entry, entry]));
+        }
+        let terminal_row = ActivationInputRow::new(vec![end, terminal_payload], vec![end_entry, binary_entry]);
+        assert_eq!(rows.rows().len(), 3, "the terminal map needs its own evidence row");
+        for row in [object_row, map_row, terminal_row] {
+            assert!(rows.rows().contains(&row), "missing exact row {row:?}");
+        }
+        assert!(rows.collapsed_members().is_none());
+    }
+
     /// Folding every contributor at once settles on the rows that joining them
     /// one at a time does, including when the row budget collapses them.
     #[test]

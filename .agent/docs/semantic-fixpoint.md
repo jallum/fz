@@ -89,15 +89,19 @@ absorb its own ground instances. The relation's own doc records that its
 termination argument is empirical, not proven.
 
 `ActivationInputAlternatives` stores the whole antichain as `members`; the rows
-analysis reads are derived from it: the members, or their single column-wise
-joined row once there are more than `ACTIVATION_INPUT_ROW_BUDGET`. When entry dispatch tests two or more coordinates that vary across
-the members, a refined branch survives only if one original member overlaps
-all of those coordinates. This rules out branches that require combining
-arguments from different calls. Nothing is truncated in place, so whether a set collapses is a function of the rows
-contributed, not of how they were batched. Past the budget termination stays a
-theorem. A fire now means
-genuine correlation width, and `ExecutionContext::complete_job` reports each
-one as `fz.compiler2.activation_inputs.budget_collapsed` carrying the count.
+analysis reads are derived from it. Above `ACTIVATION_INPUT_ROW_BUDGET`,
+the reader can group rows along one coordinate when all other columns and
+passed-value evidence match within each group. Groups with different sibling
+columns must have a common sibling coordinate that keeps them disjoint. Only
+ground columns without arrow signatures can merge, and only when their union
+preserves the original descriptor clauses. If the
+factored rows still exceed the budget, analysis reads the column-wise join.
+For such a widened row, when entry dispatch tests two or more coordinates that
+vary across members, a refined branch survives only if an original member
+overlaps all of those coordinates. Factoring and widening both leave the
+stored members intact so withdrawn publisher contributions can be recomputed.
+`ExecutionContext::complete_job` reports each widening as
+`fz.compiler2.activation_inputs.budget_collapsed` carrying the count.
 `correlated_input_rows_never_reach_the_widening_budget_on_the_lenses` GATES
 four fixtures at zero collapses; a sweep of all 577 `fixtures2` fixtures at
 fz-kdt.106 also found zero, but that number is a point-in-time measurement, not
