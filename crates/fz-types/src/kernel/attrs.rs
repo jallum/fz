@@ -50,8 +50,13 @@ const HAS_RUNTIME_METADATA: u16 = 512;
 const FINITE_SPINE: u16 = 1024;
 /// The finite spine has only one length and one sequence of cells.
 const SINGLE_SPINE: u16 = 2048;
+/// A callable clause has a signature here or in a child position.
+const HAS_ARROW_SIGNATURE: u16 = 4096;
 
 impl TyAttrs {
+    pub(super) fn has_arrow_signature(self) -> bool {
+        self.0 & HAS_ARROW_SIGNATURE != 0
+    }
     pub(super) fn has_finite_spine(self) -> bool {
         self.0 & FINITE_SPINE != 0
     }
@@ -130,6 +135,9 @@ pub(super) fn attrs_of(attrs: &[TyAttrs], d: &Descr) -> TyAttrs {
 /// attributes are a fixpoint the caller iterates through this function.
 pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAttrs {
     let mut bits = spine_bits(d, &child_attrs);
+    if d.funcs.iter().any(|c| !c.is_top()) {
+        bits |= HAS_ARROW_SIGNATURE;
+    }
     if d.lists.iter().any(|clause| clause.has_exact_tail()) {
         bits |= HAS_EXACT_TAIL;
     }
@@ -155,6 +163,7 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
         bits |= child
             & (HAS_VARS
                 | MENTIONS_CLOSURE_LITERAL
+                | HAS_ARROW_SIGNATURE
                 | HAS_ADDRESS_LEAF
                 | RECURSIVE
                 | HAS_EXACT_TAIL

@@ -110,13 +110,9 @@
 //! and a rule reading the denotation alone would merge them — stated once, and
 //! pinned against the planner that reads them, by `semantic`'s
 //! `activation_input_rows_keep_arrows_that_differ_only_where_subtyping_is_blind`.
-//! What puts the discarded evidence back is `Types::row_column_dominates`,
-//! and it is a conjunction of three: equal free var ids (which is what keeps
-//! a template beside its ground instance, a surplus with its own test),
-//! containment of `lit_arrow_shapes` in one direction — every literal shape of
-//! the dominated column appears in the dominator's — and `is_subtype`. A shape
-//! is `(brand, captures, args, ret)`; the kernel reads brand and captures, so
-//! `args` and `ret` are the part containment adds.
+//! Input row coverage retains literal shapes and their positions as described
+//! in [`super::Types::row_column_dominates`]. Absorption within the callable
+//! axis itself must preserve the signatures which later consumers read.
 //!
 //! A closure literal's CAPTURE LAYOUT is the third, and here the kernel
 //! ENDORSES the containment rather than refusing it: the capture-subset rule
