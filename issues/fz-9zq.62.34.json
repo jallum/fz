@@ -15,11 +15,15 @@
     {
       "text": "Updated draft #1435 in place at eb642f9c3b6f23f122ecc28b03ef34a7dbb75bff. The exact #1436 head e77a8582b combined with old #1435 fails the empty-list regression because both attributes occupy bit 13. Moving HAS_FORGETTABLE_LIST_HEAD to bit 14 passes all 682 combined kernel tests and the genuine distinct-head positive. #1434 itself does not allocate the bounded-spine bit. Standalone workspace 10,520 passed / 9 ignored, strict Clippy, fmt, quiet output, and both poison tests pass. Remote head verified against the original commit lease. Evidence ../fz-probes/row-equation/rel1425/1435-combined-{red,green}.log.",
       "timestamp": "2026-12-05T23:52:12Z"
+    },
+    {
+      "text": "Corrected two-PR workspace at #1436 e77a8582b plus #1435 eb642f9c3 passed 10,524 tests, 9 ignored, and the quiet-output gate. Reproducible combined patch and workspace log saved in ../fz-probes/row-equation/rel1425/. Both local #1435 worktrees and builds removed.",
+      "timestamp": "2026-12-05T23:54:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Forgetting list heads reuses a recursive value with no head detail to remove",
   "type": "task",
-  "updated_at": "2026-12-05T23:52:12Z"
+  "updated_at": "2026-12-05T23:54:10Z"
 }
