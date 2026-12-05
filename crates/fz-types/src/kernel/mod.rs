@@ -5890,7 +5890,11 @@ fn runtime_envelope(
     purpose: RuntimeEnvelopePurpose,
     bounds: &Sigma<Ty>,
 ) -> Ty {
-    if purpose == RuntimeEnvelopePurpose::ClauseDomain && !types.has_vars(&ty) {
+    if matches!(
+        purpose,
+        RuntimeEnvelopePurpose::Projection | RuntimeEnvelopePurpose::ClauseDomain
+    ) && !types.has_vars(&ty)
+    {
         return ty;
     }
     if purpose == RuntimeEnvelopePurpose::ValueEquality {

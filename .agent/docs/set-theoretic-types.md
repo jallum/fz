@@ -1043,7 +1043,9 @@ ambiguous field projection stays `any`.
 The two runtime envelopes preserve different evidence through the same
 polarity-aware structural walk. `runtime_envelope` prepares semantic projection:
 it retains record fields and recursively widens unresolved field types,
-while preserving callable typing. `runtime_type_test_envelope` prepares an
+while preserving callable typing. When the type has no free variables, semantic
+projection returns its existing handle, including for recursive types.
+`runtime_type_test_envelope` prepares an
 observable predicate: it keeps a struct's module and a callable's construction
 identity, erasing positive struct fields and callable arrows. A shaped negative
 struct remains conservative on that predicate surface because a schema-only
