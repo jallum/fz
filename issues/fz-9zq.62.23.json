@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T02:40:15Z",
+  "description": "Separate from the reopened-family fix #1408. Kernel RED on a3ce9ba95: F0=[], at level n return both Tn=[:object,[]|Fn] and Fn+1=[binary|Tn]. In the third iteration a cycle fold admits [:object,[],binary,binary|_]. Closing a back edge must retain the permitted first-cell and empty-list alternatives of the tail where it occurs. Check every observed iterate is included, no forbidden phase is added and the result covers arbitrary nesting in both direct and tuple-wrapped cases. On the integrated 01972 arm the first remaining violation after .22 is in J.value/3. Coordinator proposal 1796438219. See ../fz-probes/row-equation/call-answer-edits/single-atom-value/paired-cons/return-fold.",
+  "id": "fz-9zq.62.23",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Closing a recursive list-tail cycle preserves the frame shape at the point of return",
+  "type": "bug",
+  "updated_at": "2026-12-05T02:40:15Z"
+}
