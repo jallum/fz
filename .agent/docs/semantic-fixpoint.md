@@ -91,11 +91,15 @@ termination argument is empirical, not proven.
 `ActivationInputAlternatives` stores the whole antichain as `members`; the rows
 analysis reads are derived from it. Above `ACTIVATION_INPUT_ROW_BUDGET`,
 the reader can group rows along one coordinate when all other columns and
-passed-value evidence match within each group. Groups with different sibling
-columns must have a common sibling coordinate that keeps them disjoint. Only
-ground columns without arrow signatures can merge, and only when their union
-preserves the original descriptor clauses. If the
-factored rows still exceed the budget, analysis reads the column-wise join.
+passed-value evidence match within each group. A single pass fits when a common
+sibling coordinate separates groups with different siblings. When that pass
+cannot fit the budget, the reader can factor multiple coordinates in sequence.
+Each pass picks the coordinate that removes the most rows. The repeated
+cover is used only if it fits the budget and contains a product formed by
+merges on at least two coordinates. Each merge still requires matching other
+columns and passed-value evidence. Only ground columns without arrow signatures
+can merge, and only when their union preserves the original descriptor clauses.
+Without an eligible cover, analysis reads the column-wise join.
 For such a widened row, when entry dispatch tests two or more coordinates that
 vary across members, a refined branch survives only if an original member
 overlaps all of those coordinates. Factoring and widening both leave the
