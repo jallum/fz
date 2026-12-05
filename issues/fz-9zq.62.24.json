@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-12-05T02:48:12Z",
-  "description": "00854 reduction on develop and #1407: walk([A,A,B | []]) must return three cells. All three execution paths return two; direct count and Elixir return three. A and B are instances of R with different y fields. Executable x21 dispatches its [A,B] tail to the singleton-B executable x22. The selected runtime list envelope tests only R; broader x20 is unreachable. Verify selected targets accept their actual rows and preserve the existing shared-code controls. Probe row-equation/call-answer-edits/single-atom-value/paired-cons/00854/walk.golden.md.\n\nOn #1408, changing only the input domain used to decide which target stands in for another restores the three-cell copy. All 18 cases in the three-mode control agree with Elixir. New RED uses two exact list lengths with the same head and an arm covering both; both arrival orders must select the covering destination. Verification in progress.\n\nDependency discovered in review: fz-9zq.62.26. Requiring full ordinal equality of columns with closures made Enum.map produce [:more,:more] instead of [:more,:plain] in all three modes. Reusing position-sensitive row coverage from .26 handles this control, the crossed-pair source and the original struct copy in interpreter, JIT and AOT. Full candidate verification underway.",
+  "description": "00854 reduction on develop and #1407: walk([A,A,B | []]) must return three cells. All three execution paths return two; direct count and Elixir return three. A and B are instances of R with different y fields. Executable x21 dispatches its [A,B] tail to the singleton-B executable x22. The selected runtime list envelope tests only R; broader x20 is unreachable. Verify selected targets accept their actual rows and preserve the existing shared-code controls. Probe row-equation/call-answer-edits/single-atom-value/paired-cons/00854/walk.golden.md.\n\nOn #1408, changing only the input domain used to decide which target stands in for another restores the three-cell copy. All 18 cases in the three-mode control agree with Elixir. New RED uses two exact list lengths with the same head and an arm covering both; both arrival orders must select the covering destination. Verification in progress.\n\nDependency discovered in review: fz-9zq.62.26. Requiring full ordinal equality of columns with closures made Enum.map produce [:more,:more] instead of [:more,:plain] in all three modes. Reusing position-sensitive row coverage from .26 handles this control, the crossed-pair source and the original struct copy in interpreter, JIT and AOT. Full candidate verification underway.\n\nDraft https://github.com/jallum/fz/pull/1411 above #1410. All 48 dispatch tests and 39/39 real program/mode controls pass. 51 prior successful decoder outputs preserved; 01860 refusal unchanged.",
   "id": "fz-9zq.62.24",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -13,5 +13,5 @@
   "status": "in_progress",
   "title": "Choose a list specialization only when its runtime guard establishes the required input",
   "type": "bug",
-  "updated_at": "2026-12-05T03:20:37Z"
+  "updated_at": "2026-12-05T03:34:48Z"
 }
