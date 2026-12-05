@@ -2179,3 +2179,23 @@ fn a_pattern_reading_two_cells_does_the_same_work_for_any_longer_literal() {
     }
     assert_eq!(refine(3), refine(1024));
 }
+
+#[test]
+fn a_dynamic_map_key_without_a_kind_keeps_the_plain_map_approximation() {
+    let mut world = World::new();
+    let key = ValueId::from_u32(0);
+    let value = ValueId::from_u32(1);
+    let mut values = SemanticValues::default();
+    values.insert(key, world.types_mut().none());
+    let int = world.types_mut().int();
+    values.insert(value, int);
+    let entries = [(
+        LoweredMapKey {
+            value: key,
+            literal: None,
+        },
+        value,
+    )];
+
+    assert_eq!(map_ty(&mut world, &values, &entries), Some(world.types().plain_map()));
+}

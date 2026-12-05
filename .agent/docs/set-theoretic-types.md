@@ -1031,9 +1031,12 @@ as the empty list.
 
 A plain map is a map that names no module: `Types::plain_map` is
 `map_top \ %{__struct__: atom}`. `Types::map_literal_of_entries` intersects it
-into the type of every map literal that writes no `__struct__` key, so a
+into the type of any nonempty literal that writes no `__struct__` key, so a
 literal map is known not to be a struct. A literal that writes the key is typed
 by the record alone.
+
+The empty literal `%{}` constructs exactly the empty map. An empty map
+pattern still matches any plain map or struct.
 
 A map literal's type says each key the literal writes. An atom or integer
 literal key is a required field. Any other key whose type is known (a binary,

@@ -802,6 +802,23 @@ fn the_empty_map_holds_no_entry() {
 }
 
 #[test]
+fn an_empty_literal_has_no_keys_while_empty_constraints_remain_open() {
+    let mut t = Types::new();
+    let literal = t.map_literal_of_entries(&[]);
+    let unconstrained = t.map_of_entries(&[]);
+    let none = t.none();
+    let int = t.int();
+    let exact_empty = domain(&mut t, MapDomain::Binary, none);
+    let binary_int_map = domain(&mut t, MapDomain::Binary, int);
+    let with_atom = field(&mut t, "a", int, false);
+
+    assert_eq!(literal, exact_empty, "%{{}} holds exactly the empty map");
+    assert!(t.is_subtype(&literal, &binary_int_map));
+    assert_eq!(t.intersect(literal, with_atom), none);
+    assert!(t.is_subtype(&with_atom, &unconstrained));
+}
+
+#[test]
 fn a_type_with_no_map_in_it_holds_no_entries() {
     let mut t = Types::new();
     let int = t.int();
