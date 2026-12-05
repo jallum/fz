@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:12:55Z",
+  "description": "After exact pairwise containment fails for plain tuples, avoid testing a sole eligible sibling again. An identical coordinate witnesses inclusion in that position alone. Keep the exact whole-tuple fallback and verify diagonal, split coverage, arity and equality cases. Recheck archived 01860 work and semantic events.",
+  "id": "fz-9zq.62.30",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Tuple coverage skips coordinate unions whose answer is already known",
+  "type": "task",
+  "updated_at": "2026-12-05T21:12:55Z"
+}
