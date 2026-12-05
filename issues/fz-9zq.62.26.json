@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex Types",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.62.24"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Preserve the positions of nested closure contracts when one activation input row absorbs another",
   "type": "bug",
-  "updated_at": "2026-12-05T03:20:37Z"
+  "updated_at": "2026-12-05T03:20:38Z"
 }
