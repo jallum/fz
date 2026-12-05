@@ -420,6 +420,12 @@ subsumption rule left. Absorption has to run AFTER the sort: it visits in index
 order and drops the FIRST of a mutually-covering pair, so without a canonical
 order the schedule would still choose which clause lives.
 
+For plain tuple products, only same-arity siblings can cover a clause. Once
+pairwise containment fails, coverage requires at least two such siblings. An
+identical type at a sibling position witnesses inclusion in that coordinate's
+union. The exact whole-tuple check still decides whether different coordinates
+can occur together.
+
 "Semantically equal" here means equal under the relation the CALCULATOR
 answers with, and on the resource axis that is narrower than reading a
 resource as a set of payloads. `emptiness::resource_clause_empty` decides a

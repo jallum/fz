@@ -294,3 +294,38 @@ fn wrapped_union_has_one_identity_with_or_without_a_recursive_or_branded_child_c
         assert_eq!(run(false, recursive), run(true, recursive));
     }
 }
+
+#[test]
+fn tuple_coverage_uses_the_pairwise_result_and_existing_coordinate_witnesses() {
+    let mut t = Types::new();
+    let (a, b) = (t.atom_lit("a"), t.atom_lit("b"));
+    let rect = |elems| Conj::pos_of(TupleSig::rectangle(elems));
+    let (ab, aa, bb) = (rect(vec![a, b]), rect(vec![a, a]), rect(vec![b, b]));
+    let short = rect(vec![b]);
+    let tied = Conj::pos_of(TupleSig::with_equal_fields(vec![t.atom(); 2], [(0, 1)]));
+    let cx = t.ctx();
+    let sub = |x: &Ty, y: &Ty| t.is_subtype(x, y);
+    let coverage = |siblings: &[&Conj<TupleSig>]| {
+        assert!(!siblings.iter().any(|s| (TUPLES.clause_covers)(s, &ab, &sub)));
+        let before = t.descr_reads();
+        let answer = (TUPLES.coverage)(cx, &ab, siblings, &sub);
+        assert_eq!(
+            t.descr_reads(),
+            before,
+            "the available evidence settles each coordinate question"
+        );
+        answer
+    };
+    assert!(matches!(coverage(&[&aa]), Coverage::NotCovered));
+    assert!(matches!(coverage(&[&aa, &short]), Coverage::NotCovered));
+    assert!(matches!(coverage(&[&aa, &bb]), Coverage::Unproven));
+    assert!(matches!(coverage(&[&tied]), Coverage::Unproven));
+
+    let (aa, bb, ab) = (t.tuple(&[a, a]), t.tuple(&[b, b]), t.tuple(&[a, b]));
+    let diagonal = t.union(aa, bb);
+    assert!(t.is_disjoint(&ab, &diagonal));
+    let covered = t.union(aa, ab);
+    let either = t.union(a, b);
+    let split = t.tuple(&[a, either]);
+    assert!(t.is_subtype(&split, &covered));
+}
