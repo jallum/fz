@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:57:32Z",
+  "description": "Scoped child of fz-9zq.62.23. On exact #1428, the archived 01860 Continue receiver folds a keyed offer whose bare tail explicitly excludes the array marker. Closing that exact tail against the complete root equation violates the exclusion and adds adjacent keys. Verify by the direct signed kernel reduction, a genuinely allowed array-headed control from a separate offer, the original archive phase trace and unchanged success for the two-byte and 01972 controls. A projected tail back edge must restore the source head region and preserve every old and new operand. Positive-only tail projection remains tracked on .62.23 because it adds a genuine 17th return ascent to both miniatures. Evidence ../fz-probes/row-equation/receive-fold-77019/.",
+  "id": "fz-9zq.62.23.1",
+  "labels": [],
+  "parent": "fz-9zq.62.23",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep a signed list head exclusion on a recursive tail back edge",
+  "type": "bug",
+  "updated_at": "2026-12-05T21:57:32Z"
+}
