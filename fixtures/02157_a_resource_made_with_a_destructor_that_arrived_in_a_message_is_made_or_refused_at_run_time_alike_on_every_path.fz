@@ -1,0 +1,34 @@
+#---
+# purpose: "a resource whose destructor arrived in a message is made when the destructor is a function of one argument that captures nothing, raises ArgumentError when it captures, and raises FunctionClauseError when it is a function of two arguments or no function, the same on every path"
+# kind: run
+#---
+def dtor(_payload), do: nil
+def dtor2(_a, _b), do: nil
+
+def arrive(value) do
+  send(self(), value)
+  receive do
+    message -> message
+  end
+end
+
+def try_make(label, destructor) do
+  result =
+    try do
+      resource = Kernel.make_resource(1, destructor)
+      {:made, is_nil(resource)}
+    rescue
+      e -> {:rescued, e.__struct__}
+    catch
+      kind, reason -> {kind, reason}
+    end
+  IO.inspect({label, result})
+end
+
+captured = arrive(7)
+
+try_make(:literal, arrive(&dtor/1))
+try_make(:capturing, arrive(fn payload -> {payload, captured} end))
+try_make(:arity2, arrive(&dtor2/2))
+try_make(:integer, arrive(5))
+try_make(:atom, arrive(:nope))

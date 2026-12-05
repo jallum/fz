@@ -1425,6 +1425,45 @@ fn an_extern_accepts_a_callable_whose_parameter_is_the_instantiated_variable() {
 }
 
 #[test]
+fn an_extern_admits_an_unknown_value_where_its_domain_is_a_callable_over_a_variable() {
+    let mut types = Types::new();
+    let int = types.int();
+    let any = types.any();
+    let contract = make_resource_contract(&mut types);
+
+    let applied = contract.apply(&mut types, &[int, any]);
+
+    assert!(
+        applied.satisfied,
+        "any is an unknown type: nothing proves the destructor refuses the payload, so the entry test decides at run time"
+    );
+    let result = applied.result.expect("the payload column instantiates t");
+    let expected = types.resource(int);
+    assert!(
+        types.is_equivalent(&result, &expected),
+        "got {}",
+        types.display(&result)
+    );
+}
+
+#[test]
+fn an_extern_refuses_a_callable_known_only_by_its_arity() {
+    let mut types = Types::new();
+    let int = types.int();
+    let none = types.none();
+    let any = types.any();
+    let contract = make_resource_contract(&mut types);
+
+    let arity_one = types.arrow(&[none], any);
+    let applied = contract.apply(&mut types, &[int, arity_one]);
+
+    assert!(
+        !applied.satisfied,
+        "a known type must fit an extern's parameter whole, and a function of one argument that may return anything is wider than (int) -> nil"
+    );
+}
+
+#[test]
 fn an_extern_refuses_a_payload_outside_its_variable_bound() {
     let mut types = Types::new();
     let int = types.int();

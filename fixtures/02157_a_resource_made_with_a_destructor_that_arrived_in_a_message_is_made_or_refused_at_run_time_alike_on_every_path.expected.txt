@@ -1,0 +1,5 @@
+{:literal, {:made, false}}
+{:capturing, {:rescued, ArgumentError}}
+{:arity2, {:rescued, FunctionClauseError}}
+{:integer, {:rescued, FunctionClauseError}}
+{:atom, {:rescued, FunctionClauseError}}
