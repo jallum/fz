@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T22:15:27Z",
-  "description": "Five-clause scanner with two fixed frame pushes and matching pops fails under the stock drive limit. Old compiler folds both newly evidenced terms separately and each recursive family then embeds a finite copy of the other. The source-derived language has one closed equation. Require exact evidence for the same recursive input and preserve phase/sibling and entry evidence, proven by inferred caller results on the atom-command control. Cover incomplete input, alternate positive tags, unequal frame lengths, stable work, 01972, archive, distiller and frozen decoder gates. Evidence ../fz-probes/row-equation/rel1425/plan.html.",
+  "description": "Joint self-call input fold over a single varying coordinate, equal siblings and entry evidence, and full root support at each back edge. Tested unrestricted push/pop, restricted A/B runs, incomplete seed, command gating and tuple nesting. PR #1438 at 67c7b5351 on develop. 603 observations before the guard to 12 with exact result, 01344 folds 8 to 4. All 51 successful decoder controls preserved, 10,519 workspace tests passed, nine ignored, both poison tests and 27 focused three-path checks passed. Hosted CI pending. Archive 01860 remains under parent .62.",
   "id": "fz-9zq.62.35",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Fold a recursive publisher’s alternate constructors as one supported equation",
   "type": "bug",
-  "updated_at": "2026-12-05T22:15:33Z"
+  "updated_at": "2026-12-05T22:50:00Z"
 }
