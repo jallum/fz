@@ -11,11 +11,15 @@
     {
       "text": "Stacked draft #1418 on #1417, head 18eed4b96. Archive identified 91365 → 91502 → 91365, created by normalizing a nested tuple union of preexisting children. Direct commit-phase RED, GREEN all 669 kernel library tests and integration suites. Source equation independently reviewed. See ../fz-probes/row-equation/cluster-nonmember/{proposal.html,birth.log,coordinate-red.log,guarded-kernel.log}. No guard changes in production.",
       "timestamp": "2026-12-05T05:27:05Z"
+    },
+    {
+      "text": "Full 64/180 archive on the fix: original nonmember assertion gone, 28,786 jobs and 24 pending at the drive limit, no stdout. All 51 historical successful decoder outputs match. All 21 focused interpreter/JIT/AOT comparisons against their oracles match.",
+      "timestamp": "2026-12-05T05:29:41Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "01860 normalizes a recursive cluster through a nonmember at bound 64",
   "type": "bug",
-  "updated_at": "2026-12-05T05:27:05Z"
+  "updated_at": "2026-12-05T05:29:41Z"
 }
