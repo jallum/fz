@@ -16,11 +16,15 @@
     {
       "text": "Independent second exposure on the active decoder: with exact-sibling insertion, 11 J.value input members all reject (acc=one integer, stack=[]), reader collapse admits it and the whitespace self-call forwards it. Without the insertion fix the first loss is instead in two-row fusion (.62.9), so these are separate crossed products. Exact membership ../fz-probes/row-equation/call-answer-edits/single-atom-value/paired-cons/return-fold/strict-reader-first.txt.",
       "timestamp": "2026-12-05T02:32:56Z"
+    },
+    {
+      "text": "After #1425 and the diagnostic empty-stack insertion protection, the first collapse has 28 valid default continue rows. Ordinal-product oracle enumerates 163 rectangles ignoring entry metadata, minimum 8. Requiring the actual MapReach entry vector gives 160 rectangles and minimum 9 (also a pairwise incompatibility lower bound of 9). Reading original members removes this event; next wrong key at 75753 is binary|:false, already present in raw false→continue. This is a concrete limit of uniform-evidence products over the observed ordinals, not a lower bound over arbitrary denotational representations. See next-key/{packing-witness.py,packing-with-entries.txt,empty-member-read.json}.",
+      "timestamp": "2026-12-05T20:09:42Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The 8-row activation input budget is deleted",
   "type": "task",
-  "updated_at": "2026-12-05T02:32:56Z"
+  "updated_at": "2026-12-05T20:09:42Z"
 }
