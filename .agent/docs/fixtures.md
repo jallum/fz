@@ -161,6 +161,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `01980-01999` | fz-sc8 |
 | `02000-02039` | fz-yh5 |
 | `02040-02079` | fz-mue |
+| `02080-02099` | fz-80m (README samples) |
 | `02100-02119` | fz-sc8 (the `01980-01999` block is full) |
 | `02120-02139` | fz-9x7 (the `01740-01759` block is full) |
 | `02140-02159` | fz-sc8 (the `02100-02119` block is full; `02120-02139` is fz-9x7) |

@@ -637,3 +637,9 @@ rings and fan-in, list and map churn, and a loop that allocates nothing. Each pr
 the same on Elixir and on `fz2 interp`, `run` and `build`. `bench/gc/README.md` lists them with
 their answers and says how a built one is measured: cycles and page reclaims from
 `/usr/bin/time -l`, in-use bytes from the `FZ_LOG_TELEMETRY` events.
+
+`bench/beam/` holds whole-program workloads (a tail loop, the README's quicksort, spawning and
+parking processes), each one Elixir module run unchanged by fz and by Elixir. `bench/beam/compare.py
+build` writes and builds them; `measure` prints cycles per unit of work for fz and for a BEAM with
+one scheduler, and live bytes per parked process. `bench/beam/README.md` records the figures
+the README points to.

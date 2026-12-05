@@ -1,0 +1,48 @@
+#---
+# purpose: "the README's quicksort sample: sorting allocates only the input list's cells, no tuples and no closures, and one heap frame per call that returns to a caller"
+# count: memory
+#---
+#
+# This is the program under "All of it together: quicksort" in README.md,
+# with `main` extended by fixture 01577's `System.alloc_stats()` readout.
+# The sort functions are the README's, character for character.
+#
+# `qsort/2` carries the sorted tail as an accumulator, so there is no
+# `append`. Per pivot, two calls return to their caller: `partition`, whose
+# `{lo, hi}` result `qsort` destructures, and `qsort(hi, acc)`, whose result
+# becomes the tail of the pivot's cell. On the native paths each builds one
+# heap continuation frame: 22 for the eleven pivots and one for `main`'s
+# call, 23 frames and 1104 bytes. The interpreter builds none.
+#
+# The eleven cells are the input literal's. `partition` relinks each one
+# into `lo` or `hi`, and `[p | qsort(hi, acc)]` relinks the pivot's own
+# cell, so the sorted list is the input's cells in a new order. The
+# `{lo, hi}` pair travels in registers and never reaches the heap.
+def partition(_, [], lo, hi), do: {lo, hi}
+def partition(p, [h | t], lo, hi) when h < p, do: partition(p, t, [h | lo], hi)
+def partition(p, [h | t], lo, hi), do: partition(p, t, lo, [h | hi])
+
+def qsort(list), do: qsort(list, [])
+
+def qsort([], acc), do: acc
+def qsort([p | rest], acc) do
+  {lo, hi} = partition(p, rest, [], [])
+  qsort(lo, [p | qsort(hi, acc)])
+end
+
+# The figure `key` holds in `now` beyond `start`, less what one read of the
+# figures allocates: `idle` is two reads with nothing between them.
+def net(now, start, {a, b}, key), do: now[key] - start[key] - (b[key] - a[key])
+
+def main() do
+  idle = {System.alloc_stats(), System.alloc_stats()}
+  start = System.alloc_stats()
+  sorted = qsort([3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5])
+  dbg(sorted)
+
+  now = System.alloc_stats()
+  dbg(%{list_cons_allocs: net(now, start, idle, :list_cons_allocs), list_cons_bytes: net(now, start, idle, :list_cons_bytes), struct_allocs: net(now, start, idle, :struct_allocs), struct_bytes: net(now, start, idle, :struct_bytes), closure_allocs: net(now, start, idle, :closure_allocs), closure_bytes: net(now, start, idle, :closure_bytes), map_allocs: net(now, start, idle, :map_allocs), map_bytes: net(now, start, idle, :map_bytes)})
+  heap_bytes = net(now, start, idle, :list_cons_bytes) + net(now, start, idle, :struct_bytes) + net(now, start, idle, :map_bytes)
+  dbg(heap_bytes)
+  dbg({net(now, start, idle, :continuation_allocs), net(now, start, idle, :continuation_bytes)})
+end
