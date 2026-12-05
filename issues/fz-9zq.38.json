@@ -15,11 +15,15 @@
     {
       "text": "New isolated baseline/candidate differential linked to #1404: ../fz-probes/row-equation/tuple-binding/walk-small-direct.fz (one Macro.postwalk/3 call) and walk-post.fz. Exact .18 baseline passes; #1404 exceeds watchdog; all three doors of active 01951 time out. Independent source oracle walk-post.golden.md checks 11 visits and each accumulator against Elixir. The joined SSA result holds about 80 tuple rectangles; hot stack merge_value_types → Types::union → fuse_tuple_rects → phi_tuple / FirstPiece. In reduced run value 53 joins distinct Ty4567/Ty4272; distinct inputs alone still hit the watchdog. Profiles and exact types in 01951-walk-audit.err and 01951-full-audit.err. This is additional evidence; identity with original s03/m05 root cause is unproven.",
       "timestamp": "2026-12-05T00:05:18Z"
+    },
+    {
+      "text": "Earlier source mismatch than the hot union in the small postwalk trace: args=:nil forces Macro.do_traverse_args to return exactly {:nil,acc}; at event 1664 that call observes a return containing {[int],...} from its sibling call. At 1665 the producer constructs {:x,[],[int]} instead of {:x,[],:nil}. Independently verified eleven-callback oracle/invariant and trace landmarks in ../fz-probes/row-equation/tuple-binding/walk-post.golden.md. Delayed distinct-operand left fold, one-shot descriptor union, and suppressing coordinate widening diagnostically all still time out. Do not mistake one sampled hot function for the full cause.",
+      "timestamp": "2026-12-05T00:08:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Analysing a function over a large recursive tuple type costs work proportional to the program, not the type",
   "type": "bug",
-  "updated_at": "2026-12-05T00:05:18Z"
+  "updated_at": "2026-12-05T00:08:29Z"
 }
