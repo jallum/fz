@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T22:47:58Z",
+  "description": "Archived 01860 custom encoder returns empty JSON for a nonempty nested keyword-list input. The reduced declared-arrow witness reduced-runtime-dispatch.fz returns the empty-list branch although Elixir reaches its populated branch. Backend evidence identifies a partial any surface with both ambient opaque and variable axes; its emitted runtime predicate widens across the concrete list exclusion and sends the value to a narrow empty-only executable. Project the observable runtime contribution without conflating ambient symbol universes with explicit unknown protocol/cpointer types. Validate direct and nested complementary predicates with true empty targets, reduced/archived custom output in all three backends, and the workspace. This is distinct from loss of exact second list cell in the runtime head-only projection. Evidence ../fz-probes/row-equation/custom-encoder-01860/.",
+  "id": "fz-9zq.62.38",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep runtime kind exclusions when routing annotated callbacks",
+  "type": "bug",
+  "updated_at": "2026-12-05T22:47:58Z"
+}
