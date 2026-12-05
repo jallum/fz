@@ -82,11 +82,16 @@
     {
       "text": "On develop 9854b1a4a, first overflow at continue/7, update 17: projected normal triple is the identical handle in old/incoming/union/fold. In the suspension, only stack differs between old and new projections. The incoming suspension already equals the union and its folded result. Its printed additional stack alternative contains an object frame with key/value pair accumulation over a keyed parent. First bad default key was already visible at callsite event 73033, earlier than the return refusal. Evidence row-equation/01860-round-limit/{first-delta-comparison.txt,first-delta.err,current-first-object-edges.tsv}.",
       "timestamp": "2026-12-05T04:35:02Z"
+    },
+    {
+      "text": "JSON and Types compared the four input-equation violations against 01860-decoder.golden.md. Evidence and scoped tests: ../fz-otp-json/probes/eq-trace/{FINDINGS-for-codex,REPLY-from-codex}.md. The ninth row on stock is the first observed loss. Subsequent phase examples are separate counterfactual arms. A tuple-of-arguments union supplies the extensional reference; whole-tuple widening, per-alternative evidence and withdrawal still need proof. #1417/#1418/#1422 repair independent defects; the archive remains red.",
+      "author": "Codex Types",
+      "timestamp": "2026-12-05T05:54:53Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-05T04:35:02Z"
+  "updated_at": "2026-12-05T05:54:53Z"
 }
