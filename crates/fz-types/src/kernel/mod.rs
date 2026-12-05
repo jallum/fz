@@ -74,7 +74,7 @@ use fz_runtime::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
 use map_line::{Slot, SlotKey};
 pub use sigs::MapDomain;
 use sigs::{
-    ArrowSig, ClosureLit, ConsSig, ListSig, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig,
+    ArrowSig, ClosureLit, ConsSig, ListSig, MapDomains, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig,
     specialize_surface,
 };
 
@@ -2425,6 +2425,12 @@ impl Types {
     /// The entries of a key known only by type are written `optional`, as the
     /// literal does not say which of its kinds the key is.
     pub fn map_literal_of_entries(&mut self, entries: &[MapTypeEntry]) -> Ty {
+        if entries.is_empty() {
+            return self.intern(Descr::map_sig(MapSig {
+                fields: BTreeMap::new(),
+                domains: MapDomains::all(self.core.none),
+            }));
+        }
         let record = self.map_of_entries(entries);
         let names_a_module = entries
             .iter()

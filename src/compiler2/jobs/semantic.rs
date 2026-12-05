@@ -4540,6 +4540,11 @@ fn map_ty(world: &mut World, values: &SemanticValues, entries: &[(LoweredMapKey,
             }
         }
     }
+    if written.is_empty() && !entries.is_empty() {
+        // An empty literal has zero source entries. A dynamic key can
+        // contribute zero observed key kinds.
+        return Some(world.types().plain_map());
+    }
     Some(world.types_mut().map_literal_of_entries(&written))
 }
 

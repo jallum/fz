@@ -1,12 +1,12 @@
 #---
 # purpose: A closure called through a parameter the `@spec` declares as an arrow answers with the arrow's declared return, so a callsite whose only evidence is that arrow has a result type on all three paths
 # root: main/0
-# assert.metric.semantic.activations: 13
-# assert.metric.semantic.executables: 13
+# assert.metric.semantic.activations: 12
+# assert.metric.semantic.executables: 12
 # assert.metric.semantic.callsites: 9
 # assert.metric.call_edges.count: 9
 # oracle: self
-# oracle.stamp: 608b6fb9f0fc4aeb
+# oracle.stamp: c6e8ce27b1943191
 #---
 #
 # `Fmt.fmt/3` is passed as its own `enc`. Called from inside the lambda that

@@ -52,6 +52,41 @@ fn binary_domain(types: &mut Types, value: Ty) -> Ty {
 }
 
 #[test]
+fn an_empty_literal_is_exact_and_an_empty_pattern_accepts_a_nonempty_map() {
+    let mut settled = Drive::source(
+        "empty_map_literal.fz",
+        r#"
+        def empty(), do: %{}
+        def matches_map(%{}), do: :map
+        def matches_map(_), do: :other
+        def nonempty(), do: matches_map(%{a: 1})
+        def main(), do: {empty(), nonempty()}
+        "#,
+    )
+    .settle();
+
+    assert_returns(
+        &mut settled,
+        "empty",
+        |types| {
+            let none = types.none();
+            types.map_of_entries(&[MapTypeEntry {
+                key: MapTypeKey::Domain(MapDomain::Binary),
+                optional: true,
+                value: none,
+            }])
+        },
+        "the literal contains zero entries",
+    );
+    assert_returns(
+        &mut settled,
+        "nonempty",
+        |types| types.atom_lit("map"),
+        "an empty map pattern accepts a map holding fields",
+    );
+}
+
+#[test]
 fn a_literal_keyed_by_binaries_is_a_map_whose_binary_keys_hold_its_values() {
     let mut settled = Drive::fixture(FIXTURE).settle();
 
