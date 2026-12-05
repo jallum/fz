@@ -11,11 +11,15 @@
     {
       "text": "Draft #1435 at afe3d4d8980da22d830178304e18f26f3e87f521. Latest baseline kernel RED and production GREEN, both parser-free Elixir goldens under normal limit. Workspace 10,518 passed and 9 ignored, five focused controls, Clippy, quiet/temp checks. Same archive fold uses 7,008,092 vs 18,124,557 descriptor reads in diagnostic scope while request exhaustion stays separate. Remote verified; worktrees/build artifacts removed.",
       "timestamp": "2026-12-05T22:11:16Z"
+    },
+    {
+      "text": "Updated draft #1435 in place at eb642f9c3b6f23f122ecc28b03ef34a7dbb75bff. The exact #1436 head e77a8582b combined with old #1435 fails the empty-list regression because both attributes occupy bit 13. Moving HAS_FORGETTABLE_LIST_HEAD to bit 14 passes all 682 combined kernel tests and the genuine distinct-head positive. #1434 itself does not allocate the bounded-spine bit. Standalone workspace 10,520 passed / 9 ignored, strict Clippy, fmt, quiet output, and both poison tests pass. Remote head verified against the original commit lease. Evidence ../fz-probes/row-equation/rel1425/1435-combined-{red,green}.log.",
+      "timestamp": "2026-12-05T23:52:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Forgetting list heads reuses a recursive value with no head detail to remove",
   "type": "task",
-  "updated_at": "2026-12-05T22:11:16Z"
+  "updated_at": "2026-12-05T23:52:12Z"
 }
