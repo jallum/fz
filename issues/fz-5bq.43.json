@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T04:46:04Z",
+  "description": "Today it fails in lowering or as unsupported (probes a08, a19, b17); nearest closed is fz-5bq.27 (@type only). Done when: a value attribute in a defimpl body reads on all three paths. Measured by Elixir Parity on develop 9854b1a4a vs Elixir 1.19.4; evidence /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq28-32/results.md. Proposed by Elixir Parity (found alongside fz-5bq.28-.32); filed by the Coordinator after a board search; page approval relayed by Parity, unverified. Owner: Elixir Parity.",
+  "id": "fz-5bq.43",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "A value attribute inside a defimpl body is read, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-05T04:46:04Z"
+}
