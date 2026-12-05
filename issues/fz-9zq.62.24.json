@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T02:48:12Z",
-  "description": "00854 reduction on develop and #1407: walk([A,A,B | []]) must return three cells. All three execution paths return two; direct count and Elixir return three. A and B are instances of R with different y fields. Executable x21 dispatches its [A,B] tail to the singleton-B executable x22. The selected runtime list envelope tests only R; broader x20 is unreachable. Verify selected targets accept their actual rows and preserve the existing shared-code controls. Probe row-equation/call-answer-edits/single-atom-value/paired-cons/00854/walk.golden.md.",
+  "description": "00854 reduction on develop and #1407: walk([A,A,B | []]) must return three cells. All three execution paths return two; direct count and Elixir return three. A and B are instances of R with different y fields. Executable x21 dispatches its [A,B] tail to the singleton-B executable x22. The selected runtime list envelope tests only R; broader x20 is unreachable. Verify selected targets accept their actual rows and preserve the existing shared-code controls. Probe row-equation/call-answer-edits/single-atom-value/paired-cons/00854/walk.golden.md.\n\nOn #1408, changing only the input domain used to decide which target stands in for another restores the three-cell copy. All 18 cases in the three-mode control agree with Elixir. New RED uses two exact list lengths with the same head and an arm covering both; both arrival orders must select the covering destination. Verification in progress.",
   "id": "fz-9zq.62.24",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Choose a list specialization only when its runtime guard establishes the required input",
   "type": "bug",
-  "updated_at": "2026-12-05T02:58:35Z"
+  "updated_at": "2026-12-05T03:01:10Z"
 }
