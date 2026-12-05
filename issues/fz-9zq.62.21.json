@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T00:17:36Z",
+  "description": "Seat.drive(:entry,box) calls args(nil,box) and args([:item],box); args(value,box) calls drive(:stop,box) and returns value. With box={:box}, both calls on #1402 and #1404 infer nil | [:item]. The correct answers are respectively nil and [:item]. Both inputs and one shared seat are genuine. Preserve the mixed-input answer as well as convergence, invalidation, and absent-return semantics. Reduced sources, golden and traces in ../fz-probes/row-equation/tuple-binding/nil-seat. Same loss at Macro.do_traverse_args in 01951.",
+  "id": "fz-9zq.62.21",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A call to a shared recursive activation reads the return supported by its inputs",
+  "type": "bug",
+  "updated_at": "2026-12-05T00:17:36Z"
+}
