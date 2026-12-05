@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T21:12:55Z",
-  "description": "After exact pairwise containment fails for plain tuples, avoid testing a sole eligible sibling again. An identical coordinate witnesses inclusion in that position alone. Keep the exact whole-tuple fallback and verify diagonal, split coverage, arity and equality cases. Recheck archived 01860 work and semantic events.",
+  "description": "After exact pairwise containment fails for plain tuples, avoid testing a sole eligible sibling again. An identical coordinate witnesses inclusion in that position alone. Keep the exact whole-tuple fallback and verify diagonal, split coverage, arity and equality cases. Recheck archived 01860 work and semantic events.\n\nDraft PR #1426 https://github.com/jallum/fz/pull/1426. Archive saves 127,037 whole-kernel reads; identical telemetry and refusal. Local workspace and poison-frame suites green.",
   "id": "fz-9zq.62.30",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Tuple coverage skips coordinate unions whose answer is already known",
   "type": "task",
-  "updated_at": "2026-12-05T21:12:55Z"
+  "updated_at": "2026-12-05T21:23:00Z"
 }
