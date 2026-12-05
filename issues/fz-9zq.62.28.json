@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex-Engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T05:08:45Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Reuse a closed recursive member when reopening its equation reproduces its existing body",
   "type": "task",
-  "updated_at": "2026-12-05T05:08:45Z"
+  "updated_at": "2026-12-05T05:09:10Z"
 }
