@@ -254,7 +254,9 @@ interned tail. For a frame built from two such cells, popping twice retrieves
 the original suffix. Narrowing a union of frames by tag preserves the matching
 payload. Recursive widening follows head and tail separately. When a growing
 position reopens, nested members reached only through a field retain their
-own equations. A positive exact prefix can be summarized by
+own equations. A reference to a positional member inside the reopened family
+retains its first-cell constraint and its original empty-list possibility.
+Two references with the same constraint share the projected equation. A positive exact prefix can be summarized by
 `Types::forget_list_heads`.
 
 Then, still before the sort, the LIST NORMAL FORM (`emptiness::list_denotation`,

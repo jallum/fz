@@ -504,16 +504,33 @@ impl Types {
     }
 
     /// `ty` with every occurrence of `members` replaced by `var`; `open` keeps `ty`'s own top node.
-    pub(super) fn replace_members(&mut self, ty: Ty, members: &[Ty], var: Ty, open: bool) -> Ty {
-        if !open && members.contains(&ty) {
-            return var;
-        }
-        if !open && self.is_recursive_member(&ty) {
-            return ty;
+    fn replace_members(&mut self, ty: Ty, replacements: &[(Ty, Ty)], open: bool) -> Ty {
+        if !open {
+            if let Some((_, reference)) = replacements.iter().find(|(member, _)| *member == ty) {
+                return *reference;
+            }
+            if self.is_recursive_member(&ty) {
+                return ty;
+            }
         }
         let mut d = self.descr(&ty).clone();
-        d.map_children(&mut |child, _| self.replace_members(child, members, var, false));
+        d.map_children(&mut |child, _| self.replace_members(child, replacements, false));
         self.intern(d)
+    }
+
+    fn positional_guard(&mut self, member: Ty) -> Option<Ty> {
+        if !self.has_constructed_prefix(&member) || !self.descr(&member).is_pure_list_family() {
+            return None;
+        }
+        let head = self.list_head_type(&member);
+        let any = self.any();
+        let nonempty = self.cons_cell(head, any);
+        let nil = self.empty_list();
+        Some(if self.is_disjoint(&member, &nil) {
+            nonempty
+        } else {
+            self.union(nil, nonempty)
+        })
     }
 }
 
@@ -635,6 +652,10 @@ impl Types {
     fn apply_plan(&mut self, ty: Ty, plan: &Plan) -> Ty {
         let mut equations = Equations::default();
         self.rebuild(ty, plan, &mut Vec::new(), &mut equations);
+        for ((parent, guard), projected) in equations.projections {
+            let body = equations.bodies[parent].expect("a projection reads its completed equation");
+            equations.bodies[projected] = Some(self.intersect(body, guard));
+        }
         let bodies: Vec<Ty> = equations
             .bodies
             .iter()
@@ -646,11 +667,7 @@ impl Types {
     /// The binder of the equation for `ty` rebuilt by `plan`, under the
     /// equations of the rebuilt nodes above it, outermost first.
     fn rebuild(&mut self, ty: Ty, plan: &Plan, ancestors: &mut Vec<(usize, Ty)>, equations: &mut Equations) -> Ty {
-        let me = equations.binders.len();
-        let binder = self.mint_binder();
-        equations.binders.push(binder);
-        equations.bodies.push(None);
-        equations.joined.push(self.none());
+        let (me, reference) = equations.bind(self);
         ancestors.push((me, ty));
         let mut d = self.descr(&ty).clone();
         let mut at = |types: &mut Types, heads: &[Head], i: usize, child: Ty| -> Ty {
@@ -747,7 +764,7 @@ impl Types {
         let rebuilt = self.intern(d);
         let body = self.union(rebuilt, equations.joined[me]);
         equations.bodies[me] = Some(body);
-        self.type_var(binder)
+        reference
     }
 }
 
@@ -758,25 +775,58 @@ struct Equations {
     binders: Vec<TypeVarId>,
     bodies: Vec<Option<Ty>>,
     joined: Vec<Ty>,
+    projections: HashMap<(usize, Ty), usize>,
     reopened: HashMap<(Rc<[Ty]>, Option<Ty>), Ty>,
 }
 
 impl Equations {
+    fn bind(&mut self, types: &mut Types) -> (usize, Ty) {
+        let index = self.binders.len();
+        let binder = types.mint_binder();
+        self.binders.push(binder);
+        self.bodies.push(None);
+        self.joined.push(types.none());
+        (index, types.type_var(binder))
+    }
+
+    /// A nested use names just the part of the reopened family its position admits.
+    fn projected_reference(&mut self, types: &mut Types, parent: usize, guard: Ty) -> Ty {
+        if let Some(&index) = self.projections.get(&(parent, guard)) {
+            return types.type_var(self.binders[index]);
+        }
+        let (index, reference) = self.bind(types);
+        self.projections.insert((parent, guard), index);
+        reference
+    }
+
     fn reopen(&mut self, types: &mut Types, child: Ty, members: &Rc<[Ty]>) -> Ty {
         let extra = (!members.contains(&child)).then_some(child);
-        *self.reopened.entry((Rc::clone(members), extra)).or_insert_with(|| {
-            let binder = types.mint_binder();
-            let var = types.type_var(binder);
-            let mut body = extra.map_or(types.none(), |ty| types.replace_members(ty, members, var, false));
-            for member in members.iter() {
-                let opened = types.replace_members(*member, members, var, true);
-                body = types.union(body, opened);
-            }
-            self.binders.push(binder);
-            self.bodies.push(Some(body));
-            self.joined.push(types.none());
-            var
-        })
+        let key = (Rc::clone(members), extra);
+        if let Some(reference) = self.reopened.get(&key) {
+            return *reference;
+        }
+        let (index, whole) = self.bind(types);
+        let replacements: Vec<_> = members
+            .iter()
+            .map(|&member| {
+                let mut other_members = members.iter().copied().chain(extra).filter(|&m| m != member);
+                let reference = match types.positional_guard(member) {
+                    Some(guard) if other_members.any(|m| !types.is_subtype(&m, &guard)) => {
+                        self.projected_reference(types, index, guard)
+                    }
+                    _ => whole,
+                };
+                (member, reference)
+            })
+            .collect();
+        let mut body = extra.map_or(types.none(), |ty| types.replace_members(ty, &replacements, false));
+        for &member in members.iter() {
+            let opened = types.replace_members(member, &replacements, true);
+            body = types.union(body, opened);
+        }
+        self.bodies[index] = Some(body);
+        self.reopened.insert(key, whole);
+        whole
     }
 }
 
