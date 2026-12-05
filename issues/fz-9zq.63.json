@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T12:20:11Z",
   "created": "2026-12-01T22:09:01Z",
   "description": "Fixed-state replay of 71de72135 on fz-probes/s333/j/01860.fz, FZ_ROUND_BOUND=64 from p61/merge.patch, interp, 300s drive ceiling. Original proof table with merge off, provisional table with merge off, and both enabled produce the identical 473007-byte assert_cycles_stay_in_cluster message (SHA256 6e71dcc4272dc458145f1fef60fcc6f97488e3cd5994d432fa1fa08af4d13f8e). With both changes off the stack goes through merge_value_types -\u003e union -\u003e intern -\u003e normal_form -\u003e normalize_tuple_axis -\u003e recursive_operation -\u003e solve_equations. Both compiler and type engine use foldhash::fast::FixedState::default. Relates to closed .22. Reduce the actual cluster to a type-kernel construction and show normalization preserves all members under that input; reproduce on current develop before changing code. Historical fixture matches fz-json-probe/fixtures/01860_otp_json_erl_runs_unchanged.fz.",
   "id": "fz-9zq.63",
@@ -18,8 +19,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "01860 normalizes a recursive cluster through a nonmember at bound 64",
   "type": "bug",
-  "updated_at": "2026-12-05T05:29:41Z"
+  "updated_at": "2026-12-05T12:20:11Z"
 }
