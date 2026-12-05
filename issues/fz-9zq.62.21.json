@@ -11,11 +11,15 @@
     {
       "text": "Return by input RED on #1402. Both 01951 and 01972 match golden in 3 modes when the diagnostic takes compatible previously analyzed positive rows. At 01972 call 977 the previously computed integer/list branch cannot answer the new map input. At 1041 a prior empty-stack integer row is genuine input support: the stack is nullable. Before fz-naf.10.10 its printed type concealed this. 01860 continues to refuse. Persistent-store, rebase and call-local no-return proofs under test. Evidence ../fz-probes/row-equation/tuple-binding/nil-seat/{overlap-doors.log,decoder/first-readable-frames.json,backend/native-flow-results.txt}.",
       "timestamp": "2026-12-05T00:35:01Z"
+    },
+    {
+      "text": "Current per-row store passes 10,488 workspace tests with 9 ignored on its integration base, but four external returning decoders regress, so publication remains held. Independent of the store, 01972 on #1407 first loses frame length during list construction. In the experimental finite/closed-prefix repair the next loss has an independently checked legal recursive parent and exact two-cell result; cells_ty admits [:array] before any receiver normalization. Proof: ../fz-probes/row-equation/call-answer-edits/single-atom-value/paired-cons/closed-constructor-proof.txt. The earlier suggested tuple-product counterexample was already in an incoming row; it is not evidence against the receiver fold.",
+      "timestamp": "2026-12-05T02:02:00Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-05T01:28:41Z"
+  "updated_at": "2026-12-05T02:02:00Z"
 }
