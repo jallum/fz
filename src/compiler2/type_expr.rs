@@ -246,7 +246,12 @@ impl<'a> TypeExprParser<'a> {
         }
     }
 
+    /// A type, with the label that may precede it: `n :: integer | atom`
+    /// annotates the whole union, as Elixir's `::` binds loosest. Every
+    /// position that holds a type reads it through here, so a label is
+    /// accepted in all of them or in none.
     fn parse_union(&mut self) -> Result<TypeExpr, TypeExprError> {
+        self.skip_label();
         let first = self.parse_primary()?;
         if !matches!(self.peek(), Tok::Bar) {
             return Ok(first);
@@ -257,6 +262,24 @@ impl<'a> TypeExprParser<'a> {
             elems.push(self.parse_primary()?);
         }
         Ok(TypeExpr::Union(elems))
+    }
+
+    /// Consumes `label ::`. The label says what the position is for and
+    /// means nothing to the type: a name, a literal or `_`, as Elixir accepts
+    /// (it warns when the label is not a variable).
+    fn skip_label(&mut self) {
+        let is_label = matches!(
+            self.peek(),
+            Tok::Ident(_) | Tok::Upper(_) | Tok::Int(_) | Tok::Atom(_) | Tok::Underscore
+        );
+        let colon_colon_follows = matches!(
+            self.tokens.get(self.pos + 1).map(|token| &token.tok),
+            Some(Tok::ColonColon)
+        );
+        if is_label && colon_colon_follows {
+            self.bump();
+            self.bump();
+        }
     }
 
     fn parse_primary(&mut self) -> Result<TypeExpr, TypeExprError> {
