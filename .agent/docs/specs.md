@@ -180,9 +180,18 @@ Compiler2 owns the active contract path:
     in flight and passes unchanged.
   - `any` is the widest overlap: it means the call site does not know the
     argument's type, the way Elixir reads a `dynamic()` argument. It narrows to
-    the domain like any other witness, so `resource(t)` applied to a handle typed
-    `any` answers on the resource domain, and the callee is still keyed on the
-    `any` the caller holds (above).
+    the domain, so `resource(t)` applied to a handle typed `any` answers on the
+    resource domain, and the callee is still keyed on the `any` the caller
+    holds (above). An `any` witness carries no arrow of its own, so where the
+    domain reads a variable of the pattern at negative polarity (under an
+    arrow's parameter, or under a negation) the column is the pattern
+    at its closed bounds (`ContractArrow::domain_as_a_witness`) and not the
+    envelope, whose `none` parameter would read back as evidence that the
+    argument accepts nothing: `make_resource(1, f)` with `f` typed `any` reads
+    the destructor column `(t -> nil)` as `(integer | c_pointer -> nil)`, binds
+    `t := integer` from the payload, and the extern's entry test decides at run
+    time whether `f` is a function of one argument. An unbounded variable in
+    such a pattern stays free, which leaves the column evidence in flight.
   - Admission, function: a function tests its clauses at run time, so a value
     outside the domain meets the callee's arm of last resort
     (`FunctionClauseError`, or the default clause of Kernel arithmetic raising

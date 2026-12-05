@@ -364,13 +364,43 @@ impl ContractArrow {
         let closed = types.close_bounds(&self.bounds, &HashMap::default());
         for (witness, pattern) in arg_tys.iter().zip(params) {
             let domain = types.clause_domain_envelope(*pattern, &closed);
-            let narrowed = types.narrow_to_clause_domain(*witness, domain);
+            let narrowed = if *witness == types.any() {
+                Self::domain_as_a_witness(types, *pattern, domain, &closed)
+            } else {
+                types.narrow_to_clause_domain(*witness, domain)
+            };
             if types.is_empty(&narrowed) {
                 return false;
             }
             row.push(narrowed);
         }
         true
+    }
+
+    /// The witness for a column whose argument is `any`. The call site does
+    /// not know the argument's type, so the column is the pattern restated,
+    /// not something the call observed.
+    ///
+    /// The domain reads a variable at negative polarity, under an arrow's
+    /// parameter or under a negation, as `none`: under an arrow's parameter
+    /// that is the parameter every instantiation's callable fits. Read back as
+    /// a witness, it would say the argument accepts nothing, which no call
+    /// observed. So a pattern the domain reads a variable of at negative
+    /// polarity is restated at its closed bounds instead: `(t) -> nil` with
+    /// `t: integer | c_pointer` is `(integer | c_pointer) -> nil`, and an
+    /// unbounded variable stays free, leaving the column evidence in flight.
+    /// Any other pattern keeps its domain.
+    fn domain_as_a_witness(types: &mut Types, pattern: Ty, domain: Ty, closed: &HashMap<TypeVarId, Ty>) -> Ty {
+        let any = types.any();
+        let mut covariant = closed.clone();
+        for var in types.free_var_ids(&pattern) {
+            covariant.entry(var).or_insert(any);
+        }
+        if types.instantiate(&pattern, &covariant) == domain {
+            domain
+        } else {
+            types.instantiate(&pattern, closed)
+        }
     }
 }
 
