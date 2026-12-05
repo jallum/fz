@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.22",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "The one-line per-alternative constructor check passes 665 kernel tests and restores the first J.continue/4 stored return to the relaxed grammar. The broader workspace gate exposed 01971 taking 18 folds, previously 11, and isolated fold-array-start now hits the drive limit. Holding publication. Target and parameters for the ill-typed reopen recorded in paired-cons/return-fold/reopen-first-real.txt. Real 01972 with a separate guarded cycle equation keeps all 93 checked returns inside the relaxed grammar but still refuses; checking accumulator correlation independently.",
+      "timestamp": "2026-12-05T02:25:44Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A use of a recursive frame keeps its original meaning when a sibling return reopens",
   "type": "bug",
-  "updated_at": "2026-12-05T02:22:09Z"
+  "updated_at": "2026-12-05T02:25:44Z"
 }
