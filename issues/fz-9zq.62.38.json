@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T22:47:58Z",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Keep runtime kind exclusions when routing annotated callbacks",
   "type": "bug",
-  "updated_at": "2026-12-05T22:48:02Z"
+  "updated_at": "2026-12-05T22:53:45Z"
 }
