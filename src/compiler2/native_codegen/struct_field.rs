@@ -185,13 +185,6 @@ pub(super) fn header_is_named(b: &mut FunctionBuilder<'_>, header: ir::Value) ->
     b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)
 }
 
-/// Whether the header of the struct at the address `object` holds says the
-/// struct is named.
-pub(super) fn is_named(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
-    let header = header(b, object);
-    header_is_named(b, header)
-}
-
 /// The field count of a struct header, which is the arity of a tuple: the
 /// schema id above it shifted out and the bits below it shifted away, which
 /// the target does in one bit-field extract.

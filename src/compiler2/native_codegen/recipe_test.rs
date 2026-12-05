@@ -224,7 +224,6 @@ fn free_args(parity: &Parity, input: &[u64]) -> Vec<u64> {
 struct Words {
     all: Vec<u64>,
     atoms: Vec<u64>,
-    structs: Vec<u64>,
     _heap: Heap,
 }
 
@@ -284,12 +283,9 @@ fn words() -> Words {
         .collect();
     all.extend(literals);
     let raw = |refs: &[AnyValueRef]| refs.iter().map(|word| word.raw_word()).collect::<Vec<_>>();
-    let mut structs_with_literal = raw(&structs);
-    structs_with_literal.push(structs[0].literal().raw_word());
     Words {
         all: raw(&all),
         atoms: raw(&atoms),
-        structs: structs_with_literal,
         _heap: heap,
     }
 }
@@ -454,13 +450,6 @@ fn proofs() -> Vec<Parity> {
         parity("fz_unbox_atom", Shape::Value, &[Lane::Word], singles(&w.atoms), |a| {
             value(fz_unbox_atom(a[0]))
         }),
-        parity(
-            "fz_struct_is_named_ref",
-            Shape::Condition,
-            &[Lane::Word],
-            singles(&w.structs),
-            |a| value(u64::from(fz_struct_is_named_ref(a[0]))),
-        ),
         parity(
             "fz_bitstring_byte_extent",
             Shape::Value,
