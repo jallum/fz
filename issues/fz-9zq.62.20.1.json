@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T05:26:16Z",
+  "description": "Compare runtime values of a tuple, list and required map field with different integer brands or a free type variable versus int. Top-level is_value_disjoint gives overlap, but nesting each operand currently proves disjoint and can authorize an incorrect equality fold. The operation must be sound under negative coordinates too; retain genuine structural disjointness and the distinct pid/reference kinds. Direct probes: ../fz-probes/row-equation/strict-identity/{value_disjoint.rs,value_disjoint.tsv}. Validate kernel oracle and native compiler controls before the source-level strict identity refinement. Coordinator proposal 1796448318.",
+  "id": "fz-9zq.62.20.1",
+  "labels": [],
+  "parent": "fz-9zq.62.20",
+  "priority": 1,
+  "status": "open",
+  "title": "Runtime value disjointness must respect nested brands and variables",
+  "type": "bug",
+  "updated_at": "2026-12-05T05:26:16Z"
+}
