@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T21:24:29Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Intern recursive members once when resolving binder aliases makes their normal forms identical",
   "type": "bug",
-  "updated_at": "2026-12-05T21:24:29Z"
+  "updated_at": "2026-12-05T21:24:43Z"
 }
