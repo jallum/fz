@@ -64,9 +64,9 @@ fn first_class_closures_retain_complete_lexical_values_in_interp_and_jit() {
                 }
                 let empty_holder = process.heap.read_field_stored(tuple, 2).unwrap().heap_ref();
                 let empty = closure_capture_stored(empty_holder, 0).unwrap().heap_ref();
-                let schema = unsafe { fz_runtime::any_value::struct_schema_id(empty.struct_addr().unwrap()) };
+                let shape = unsafe { fz_runtime::any_value::struct_shape(empty.struct_addr().unwrap()) };
                 assert!(
-                    process.heap.schemas_registry().borrow().get(schema).field_count() == 0,
+                    shape == fz_runtime::any_value::StructShape::Tuple(0),
                     "a zero-lane empty tuple is still one captured value",
                 );
                 let callable_holder = process.heap.read_field_stored(tuple, 3).unwrap().heap_ref();

@@ -38,7 +38,7 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Linkage, Module};
 use fz_runtime::any_value::{
     AnyValue, BITSTRING_BIT_LEN_SHIFT, BITSTRING_BYTES_OFFSET, BITSTRING_HEADER_LEN_MASK, FALSE_ATOM_ID, SlotLayout,
-    StructName, TRUE_ATOM_ID, ValueKind, shared_struct_header_word,
+    StructShape, TRUE_ATOM_ID, ValueKind,
 };
 use fz_runtime::bits::BINVIEW_BYTES_PTR_OFFSET;
 use fz_runtime::construction::FzBsField;
@@ -418,8 +418,7 @@ fn try_static_struct_literal<M: cranelift_module::Module>(
     env: &CodegenEnv<'_>,
     var_env: &HashMap<u32, CodegenValue>,
     dest_var: Var,
-    schema_id: u32,
-    name: StructName,
+    shape: StructShape,
     fields: &[Var],
 ) -> Result<Option<CodegenValue>, CodegenError> {
     let Some(static_fields) = fields
@@ -430,7 +429,7 @@ fn try_static_struct_literal<M: cranelift_module::Module>(
         return Ok(None);
     };
 
-    let data_id = define_static_struct_literal(body, env, dest_var, schema_id, name, &static_fields)?;
+    let data_id = define_static_struct_literal(body, env, dest_var, shape, &static_fields)?;
     Ok(Some(static_object_literal(body, dest_var, data_id, ValueKind::STRUCT)))
 }
 
@@ -438,13 +437,13 @@ fn define_static_struct_literal<M: cranelift_module::Module>(
     body: &mut CodegenFn<'_, '_, M>,
     env: &CodegenEnv<'_>,
     dest_var: Var,
-    schema_id: u32,
-    name: StructName,
+    shape: StructShape,
     fields: &[StaticLiteralField],
 ) -> Result<DataId, CodegenError> {
+    debug_assert_eq!(shape.fields(), fields.len(), "a literal's shape counts its fields");
     let layout = SlotLayout::of(fields.len());
     let mut buf = vec![0u8; layout.size()];
-    buf[0..8].copy_from_slice(&shared_struct_header_word(schema_id, name, fields.len()).to_le_bytes());
+    buf[0..8].copy_from_slice(&shape.shared_header_word().to_le_bytes());
 
     let mut child_relocs = Vec::new();
     for (idx, field) in fields.iter().enumerate() {
@@ -507,14 +506,13 @@ fn build_struct<M: cranelift_module::Module, T: Types<Ty = Ty>>(
     env: &CodegenEnv<'_>,
     var_env: &HashMap<u32, CodegenValue>,
     dest_var: Var,
-    schema_id: u32,
-    name: StructName,
+    shape: StructShape,
     fields: &[Var],
 ) -> Result<LowerOut, CodegenError> {
-    if let Some(static_ref) = try_static_struct_literal(body, env, var_env, dest_var, schema_id, name, fields)? {
+    if let Some(static_ref) = try_static_struct_literal(body, env, var_env, dest_var, shape, fields)? {
         return Ok(LowerOut::Strict(static_ref));
     }
-    let object = body.alloc_struct(schema_id, name, fields.len());
+    let object = body.alloc_struct(shape);
     for (index, field) in fields.iter().enumerate() {
         let addressed = addressed_object_share(t, env.active_value_types(), *field);
         body.store_field(&object, index, binding_for_var(var_env, field.0), addressed);
@@ -607,7 +605,6 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
     block_id: BlockId,
 ) -> Result<LowerOut, CodegenError> {
     let value_types = env.active_value_types();
-    let tuple_schema_ids = env.tuple_schema_ids;
     let v: LowerOut = match prim {
         Prim::ListHead(c) => {
             let list_ref = known_list_ref_for_var(var_env, body.b, body.cache, block_id, c.0);
@@ -651,21 +648,17 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             })
         }
         Prim::OpenStruct { module, fields } => {
-            let (schema_id, name) = match module {
-                None => (
-                    *tuple_schema_ids
-                        .get(&fields.len())
-                        .ok_or_else(|| CodegenError::new(format!("tuple arity {} not pre-registered", fields.len())))?,
-                    StructName::Anonymous,
-                ),
-                Some(module) => (
-                    *env.named_schema_ids
+            let shape = match module {
+                None => StructShape::Tuple(fields.len()),
+                Some(module) => StructShape::Named {
+                    schema: *env
+                        .named_schema_ids
                         .get(module)
                         .ok_or_else(|| CodegenError::new(format!("struct schema {module} not pre-registered")))?,
-                    StructName::Named,
-                ),
+                    fields: fields.len(),
+                },
             };
-            let object = body.alloc_struct(schema_id, name, fields.len());
+            let object = body.alloc_struct(shape);
             for (index, field) in fields.iter().enumerate() {
                 match field {
                     Some(field) => {
@@ -707,14 +700,7 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             LowerOut::DeadUnit
         }
         Prim::MakeTuple(elems) => {
-            let arity = elems.len();
-            let schema_id = *tuple_schema_ids.get(&arity).ok_or_else(|| {
-                CodegenError::new(format!(
-                    "tuple arity {} not pre-registered (compile() walk missed it?)",
-                    arity
-                ))
-            })?;
-            build_struct(body, t, env, var_env, dest_var, schema_id, StructName::Anonymous, elems)?
+            build_struct(body, t, env, var_env, dest_var, StructShape::Tuple(elems.len()), elems)?
         }
         Prim::MakeStruct { module, fields } => {
             let schema_id = *env.named_schema_ids.get(module).ok_or_else(|| {
@@ -724,16 +710,11 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
                 ))
             })?;
             let field_vars = fields.iter().map(|(_, field_var)| *field_var).collect::<Vec<_>>();
-            build_struct(
-                body,
-                t,
-                env,
-                var_env,
-                dest_var,
-                schema_id,
-                StructName::Named,
-                &field_vars,
-            )?
+            let shape = StructShape::Named {
+                schema: schema_id,
+                fields: field_vars.len(),
+            };
+            build_struct(body, t, env, var_env, dest_var, shape, &field_vars)?
         }
         Prim::StructField(c, field) => {
             let atom_id = env
@@ -1651,10 +1632,6 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
         &self.env.module.atoms
     }
 
-    fn tuple_schema_ids(&self) -> &HashMap<usize, u32> {
-        self.env.tuple_schema_ids
-    }
-
     fn named_schema_ids(&self) -> &HashMap<fz_runtime::module_name::ModuleName, u32> {
         self.env.named_schema_ids
     }
@@ -1729,15 +1706,9 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
         ))
     }
 
-    fn schema_id(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
+    fn struct_header(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
         let object = self.body.proven_object_word(value);
-        let raw = struct_field::schema_id(self.body.b, object);
-        Ok(self.body.b.ins().uextend(types::I64, raw))
-    }
-
-    fn struct_is_named(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let object = self.body.proven_object_word(value);
-        Ok(struct_field::is_named(self.body.b, object))
+        Ok(struct_field::header(self.body.b, object))
     }
 
     fn map_named_schema(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {

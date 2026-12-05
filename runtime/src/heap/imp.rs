@@ -16,14 +16,13 @@ use super::{BinaryBudget, Heap, Resumable, SHARED_BIN_THRESHOLD_BYTES, Tip};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, ContinuationShape, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
-    MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
-    STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, bitstring_header_word, bitstring_size_for_bit_len,
-    closure_addr_from_tagged, closure_capture_raw_kind, closure_capture_set, closure_capture_value,
-    closure_captured_field, closure_header_word, closure_header_write, heap_object_word, lambda_size_for_count,
-    list_addr_from_tagged, map_addr_from_tagged, map_count, map_destination_header_word, map_destination_state,
-    map_entry, map_header_word, map_key, map_key_in_arrays, map_key_kind, map_keys_ptr, map_pack_tag,
-    map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind, map_values_ptr, share_bitstring, share_struct,
-    struct_field_count, struct_layout, struct_layout_of_header,
+    MAP_HEADER_FIELD_SHIFT, STRUCT_HEADER_SHARED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, StructShape,
+    ValueKind, bitstring_header_word, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_raw_kind,
+    closure_capture_set, closure_capture_value, closure_captured_field, closure_header_word, closure_header_write,
+    heap_object_word, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_count,
+    map_destination_header_word, map_destination_state, map_entry, map_header_word, map_key, map_key_in_arrays,
+    map_key_kind, map_keys_ptr, map_pack_tag, map_size_for_count, map_tag_bytes_len, map_tag_ptr, map_value_kind,
+    map_values_ptr, share_bitstring, share_struct, struct_layout, struct_layout_of_header, struct_shape,
 };
 use crate::bits::{Bin, BinView, SharedBinHandle, alloc_buffer_view, alloc_view, shared_bin_append};
 use crate::bitstr::BitSink;
@@ -465,8 +464,19 @@ impl Heap {
         self.collect_at = self.block_start.wrapping_add(self.collect_room);
     }
 
+    /// A named struct of schema `schema_id`, its fields zeroed.
     pub fn alloc_struct(&mut self, schema_id: u32) -> *mut u8 {
         let header = self.schemas.borrow().struct_header(schema_id);
+        self.alloc_zeroed_struct(header)
+    }
+
+    /// A tuple of `arity` elements, its fields zeroed.
+    pub fn alloc_zeroed_tuple(&mut self, arity: usize) -> *mut u8 {
+        self.alloc_zeroed_struct(StructShape::Tuple(arity).header_word())
+    }
+
+    /// A struct whose first word is `header`, its fields zeroed.
+    fn alloc_zeroed_struct(&mut self, header: u64) -> *mut u8 {
         let size = struct_layout_of_header(header).size();
         let p = self.alloc_struct_unwritten(header, size);
         unsafe { write_bytes(p.add(STRUCT_PAYLOAD_OFFSET), 0, size - STRUCT_PAYLOAD_OFFSET) };
@@ -476,8 +486,7 @@ impl Heap {
     /// A tuple of `elements`, each a value that already exists. A list among
     /// them becomes shared, since the tuple now holds it too.
     pub fn alloc_tuple(&mut self, elements: &[AnyValue]) -> AnyValue {
-        let schema = self.schemas.borrow_mut().tuple(elements.len());
-        let object = self.alloc_struct(schema);
+        let object = self.alloc_zeroed_tuple(elements.len());
         let layout = SlotLayout::of(elements.len());
         for (index, element) in elements.iter().enumerate() {
             // SAFETY: the tuple is unpublished and the offsets are the layout's.
@@ -499,12 +508,13 @@ impl Heap {
     /// before the object can be read. A collection only runs between quanta,
     /// so one cannot see the object in between.
     pub fn alloc_struct_unwritten(&mut self, header: u64, size: usize) -> *mut u8 {
-        let schema_id = (header >> STRUCT_HEADER_SCHEMA_SHIFT) as u32;
-        debug_assert_eq!(
-            header,
-            self.schemas.borrow().struct_header(schema_id),
-            "the header is the schema's"
-        );
+        if let StructShape::Named { schema, .. } = StructShape::of_header(header) {
+            debug_assert_eq!(
+                header,
+                self.schemas.borrow().struct_header(schema),
+                "a named struct's header is its schema's"
+            );
+        }
         debug_assert_eq!(size, struct_layout_of_header(header).size(), "the size is the header's");
         let p = self.alloc_at(RuntimeAllocSite::Struct, size);
         unsafe { write(p as *mut u64, header) };
@@ -1446,8 +1456,10 @@ impl Heap {
     /// shares the STRUCT tag and says so in its header.
     pub fn tuple_arity(&self, value: AnyValueRef) -> Option<usize> {
         let addr = value.struct_addr().ok()?;
-        let header = unsafe { read(addr as *const u64) };
-        (header & STRUCT_HEADER_NAMED_MASK == 0).then(|| struct_field_count(header))
+        match unsafe { struct_shape(addr) } {
+            StructShape::Tuple(arity) => Some(arity),
+            StructShape::Named { .. } => None,
+        }
     }
 
     /// Borrow the SchemaRegistry handle. Used by render paths that need to

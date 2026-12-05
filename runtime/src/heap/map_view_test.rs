@@ -1,5 +1,5 @@
 use super::*;
-use crate::any_value::{EMPTY_LIST, SlotLayout, list_addr_from_tagged, struct_is_shared};
+use crate::any_value::{EMPTY_LIST, SlotLayout, StructShape, list_addr_from_tagged, struct_is_shared, struct_shape};
 use crate::counting::Counting;
 use crate::heap::{NamedSchema, Schema, SchemaRegistry};
 use crate::module_name::ModuleName;
@@ -106,8 +106,7 @@ fn a_struct_reads_as_a_map_of_its_fields_and_module() {
 #[test]
 fn a_tuple_is_not_a_map() {
     let mut f = fixture();
-    let pair = f.heap.register_schema(Schema::tuple_of_arity(2));
-    let object = f.heap.alloc_struct(pair);
+    let object = f.heap.alloc_zeroed_tuple(2);
     unsafe {
         f.heap.write_field(object, 0, AnyValue::int(1));
         f.heap.write_field(object, 1, AnyValue::int(2));
@@ -275,8 +274,7 @@ impl Fixture {
     }
 
     fn tuple(&mut self, values: &[i64]) -> AnyValueRef {
-        let schema = self.heap.register_schema(Schema::tuple_of_arity(values.len()));
-        let object = self.heap.alloc_struct(schema);
+        let object = self.heap.alloc_zeroed_tuple(values.len());
         for (index, value) in values.iter().enumerate() {
             unsafe { self.heap.write_field(object, index, AnyValue::int(*value)) };
         }
@@ -539,15 +537,14 @@ impl Fixture {
     /// The two fields of the `{key, value}` tuple at `word`, each as a word and a kind.
     fn pair_fields(&self, word: u64) -> [(u64, ValueKind); 2] {
         let object = word as *const u8;
-        let schema = self.heap.schemas.borrow();
-        let tuple = schema.get(unsafe { struct_schema_id(object) });
         assert_eq!(
-            tuple.identity,
-            crate::heap::schema::SchemaIdentity::Tuple(2),
+            unsafe { struct_shape(object) },
+            StructShape::Tuple(2),
             "each pair is a 2-tuple"
         );
+        let layout = SlotLayout::of(2);
         [0, 1].map(|index| unsafe {
-            let kind = *object.add(tuple.layout().kind_offset(index));
+            let kind = *object.add(layout.kind_offset(index));
             (
                 *object.add(SlotLayout::slot_offset(index)).cast::<u64>(),
                 ValueKind::new(kind).expect("field kind"),
@@ -716,15 +713,14 @@ impl Fixture {
     /// The three fields of the `{key, value, next}` tuple at `word`, each as a word and a kind.
     fn triple_fields(&self, word: u64) -> [(u64, ValueKind); 3] {
         let object = word as *const u8;
-        let schema = self.heap.schemas.borrow();
-        let tuple = schema.get(unsafe { struct_schema_id(object) });
         assert_eq!(
-            tuple.identity,
-            crate::heap::schema::SchemaIdentity::Tuple(3),
+            unsafe { struct_shape(object) },
+            StructShape::Tuple(3),
             "each batch element is a 3-tuple"
         );
+        let layout = SlotLayout::of(3);
         [0, 1, 2].map(|index| unsafe {
-            let kind = *object.add(tuple.layout().kind_offset(index));
+            let kind = *object.add(layout.kind_offset(index));
             (
                 *object.add(SlotLayout::slot_offset(index)).cast::<u64>(),
                 ValueKind::new(kind).expect("field kind"),

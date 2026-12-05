@@ -923,17 +923,16 @@ fn inspect_takes_its_value_as_word_and_kind() {
 #[test]
 fn a_struct_field_and_a_closure_capture_take_their_value_as_word_and_kind_and_box_nothing() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let pair = schemas.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut process = Box::new(Process::new(schemas));
     let process: &mut Process = &mut process;
-    let child = tuple_ref(process, pair, &[AnyValue::int(1), AnyValue::int(2)]);
+    let child = plain_tuple_ref(process, &[AnyValue::int(1), AnyValue::int(2)]);
     let values = [
         AnyValue::int(i64::MAX),
         AnyValue::float(2.5),
         AnyValue::atom(7),
         AnyValue::from_ref(child).expect("child"),
     ];
-    let object = process.heap.alloc_struct(pair);
+    let object = process.heap.alloc_zeroed_tuple(2);
     let object_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, object as *const u8).expect("object");
     let layout = SlotLayout::of(2);
     let closure_bits =
@@ -1380,6 +1379,14 @@ fn an_update_of_a_young_unshared_struct_after_a_collection_rewrites_it_in_place(
     assert_eq!(process.heap.old_targets_copied(), 0);
 }
 
+fn plain_tuple_ref(process: &mut Process, fields: &[AnyValue]) -> AnyValueRef {
+    let tuple = process.heap.alloc_zeroed_tuple(fields.len());
+    for (index, field) in fields.iter().enumerate() {
+        unsafe { process.heap.write_field(tuple, index, *field) };
+    }
+    AnyValueRef::from_heap_object(ValueKind::STRUCT, tuple as *const u8).expect("tuple object")
+}
+
 fn tuple_ref(process: &mut Process, schema_id: u32, fields: &[AnyValue]) -> AnyValueRef {
     let tuple = process.heap.alloc_struct(schema_id);
     for (index, field) in fields.iter().enumerate() {
@@ -1392,13 +1399,12 @@ fn tuple_ref(process: &mut Process, schema_id: u32, fields: &[AnyValue]) -> AnyV
 fn tuple_primitives_answer_for_every_value_they_are_handed() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let mut process = Box::new(Process::new(schemas));
-    let pair = process.heap.register_schema(Schema::tuple_of_arity(2));
     let named = process.heap.register_schema(Schema::named_struct(
         crate::module_name::ModuleName::from_segments(vec!["Point".to_string()]),
         ["x".to_string(), "y".to_string()],
     ));
     let process_ptr: *mut Process = &mut *process;
-    let tuple = tuple_ref(&mut process, pair, &[AnyValue::int(7), AnyValue::int(8)]);
+    let tuple = plain_tuple_ref(&mut process, &[AnyValue::int(7), AnyValue::int(8)]);
     let record = tuple_ref(&mut process, named, &[AnyValue::int(1), AnyValue::int(2)]);
     let an_atom = AnyValueRef::atom(5);
 
@@ -1432,7 +1438,6 @@ fn tuple_primitives_answer_for_every_value_they_are_handed() {
 fn tuple_elem_answers_each_field_as_its_stored_word_and_kind() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let mut process = Box::new(Process::new(schemas));
-    let four = process.heap.register_schema(Schema::tuple_of_arity(4));
     let process_ptr: *mut Process = &mut *process;
     let list = process
         .heap
@@ -1444,7 +1449,7 @@ fn tuple_elem_answers_each_field_as_its_stored_word_and_kind() {
         AnyValue::atom(NIL_ATOM_ID),
         AnyValue::from_ref(list).expect("list value"),
     ];
-    let tuple = tuple_ref(&mut process, four, &fields);
+    let tuple = plain_tuple_ref(&mut process, &fields);
 
     for (index, field) in fields.iter().enumerate() {
         assert_eq!(
@@ -1488,10 +1493,9 @@ fn list_to_tuple_builds_a_tuple_of_the_given_arity_in_list_order() {
 #[test]
 fn tuple_put_copies_the_tuple_and_leaves_the_original_alone() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let pair = schemas.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut process = Box::new(Process::new(schemas));
     let process_ptr: *mut Process = &mut *process;
-    let tuple = tuple_ref(&mut process, pair, &[AnyValue::int(7), AnyValue::int(8)]);
+    let tuple = plain_tuple_ref(&mut process, &[AnyValue::int(7), AnyValue::int(8)]);
     let list = process
         .heap
         .alloc_list_cons_int(3, AnyValueRef::empty_list())
@@ -2842,9 +2846,8 @@ fn a_proper_tail_is_the_next_cell_under_the_list_kind() {
 fn shallow_valid_ast_judges_a_value_from_its_word_and_kind() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let mut process = Box::new(Process::new(schemas));
-    let pair = process.heap.register_schema(Schema::tuple_of_arity(2));
     let process_ptr: *mut Process = &mut *process;
-    let tuple = tuple_ref(&mut process, pair, &[AnyValue::atom(3), AnyValue::int(8)]);
+    let tuple = plain_tuple_ref(&mut process, &[AnyValue::atom(3), AnyValue::int(8)]);
     let list = process.heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
     let list = AnyValue::from_ref(list).expect("list value");
     let map = {

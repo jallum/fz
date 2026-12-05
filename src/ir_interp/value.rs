@@ -244,34 +244,18 @@ impl AnyValue {
     }
 }
 
-/// fz-ul4.35 — get-or-register a heap schema for a tuple of `arity`,
-/// matching the JIT codegen layout in src/ir_codegen.rs (Tuple{N}, N*8
-/// payload bytes, N RuntimeAnyValue fields at offsets 0, 8, 16, ...).
-pub(super) fn interp_tuple_schema_id(runtime: &mut IrInterpRuntime, arity: usize) -> u32 {
-    runtime.tuple_schema_id(arity)
-}
-
-pub(super) fn interp_runtime_type_predicate_schema_ids(
-    runtime: &mut IrInterpRuntime,
+/// The named-struct schema table a test reads, copied only for a test that
+/// reads it: `RuntimeValueReader` consults it from two places and both are
+/// guarded by the same question this asks.
+pub(super) fn interp_runtime_type_predicate_named_schema_ids(
+    runtime: &IrInterpRuntime,
     predicate: &RuntimeTypePredicate,
-) -> (HashMap<usize, u32>, HashMap<fz_runtime::module_name::ModuleName, u32>) {
-    // Every arity the test can ask about, NESTED ONES INCLUDED: a nested tuple
-    // position is only answerable where the runtime has a schema to name, and
-    // an unregistered one leaves that position blind (fz-kdt.119).
-    let tuple_schema_ids = predicate
-        .tuple_arities_at_every_depth()
-        .into_iter()
-        .map(|arity| (arity, interp_tuple_schema_id(runtime, arity)))
-        .collect();
-    // Copying the table of named structs is only worth doing for a test that
-    // actually reads it. `RuntimeValueReader` consults it from two places and
-    // both are guarded by the same question this asks.
-    let named_schema_ids = if predicate.reads_named_schemas() {
+) -> HashMap<fz_runtime::module_name::ModuleName, u32> {
+    if predicate.reads_named_schemas() {
         runtime.named_schema_ids().clone()
     } else {
         HashMap::default()
-    };
-    (tuple_schema_ids, named_schema_ids)
+    }
 }
 
 pub(super) fn interp_list_ptr(value: RuntimeAnyValue) -> Option<*mut u8> {

@@ -86,10 +86,9 @@ fn list_cons_chain() {
 #[test]
 fn alloc_struct_zeros_payload_and_sets_prefix() {
     let mut heap = test_heap();
-    let schema_id = heap.register_schema(Schema::tuple_of_arity(3));
-    let p = heap.alloc_struct(schema_id);
+    let p = heap.alloc_zeroed_tuple(3);
     unsafe {
-        assert_eq!(struct_schema_id(p), schema_id);
+        assert_eq!(struct_shape(p), StructShape::Tuple(3));
         assert_eq!(ptr::read(p as *const u64) & LOW_NIBBLE, 0);
         assert_eq!(SlotLayout::of(3).size(), 48);
         let payload = p.add(8);
@@ -102,8 +101,7 @@ fn alloc_struct_zeros_payload_and_sets_prefix() {
 #[test]
 fn allocations_are_sixteen_byte_aligned() {
     let mut heap = test_heap();
-    let schema_id = heap.register_schema(Schema::tuple_of_arity(0));
-    let p = heap.alloc_struct(schema_id);
+    let p = heap.alloc_zeroed_tuple(0);
     assert_eq!((p as u64) & LOW_NIBBLE, 0);
 }
 
@@ -448,8 +446,7 @@ fn a_fixed_size_kind_is_sized_without_reading_its_object() {
 #[test]
 fn pointers_leave_the_low_nibble_clear() {
     let mut heap = test_heap();
-    let schema_id = heap.register_schema(Schema::tuple_of_arity(0));
-    let p = heap.alloc_struct(schema_id) as u64;
+    let p = heap.alloc_zeroed_tuple(0) as u64;
     assert_eq!(p & LOW_NIBBLE, 0);
 }
 
@@ -1435,7 +1432,7 @@ fn float_ingress_rejects_nonfinite_payloads_before_publication() {
     }
 }
 
-use crate::heap::{Heap, Schema, SchemaRegistry};
+use crate::heap::{Heap, SchemaRegistry};
 use crate::resource::{ResourceHandle, alloc_resource};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -1559,13 +1556,12 @@ fn a_ref_word_preserves_the_widest_address_its_field_holds() {
 fn heap_object_refs_clear_addresses_before_projection() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let mut heap = Heap::new(4096, schemas);
-    let schema_id = heap.register_schema(Schema::tuple_of_arity(1));
 
     let list_bits = heap.alloc_list_cons_slot(AnyValue::int(1), EMPTY_LIST_BITS);
     let list_addr = list_addr_from_tagged(list_bits).expect("list addr");
     let map_bits = heap.alloc_map_slots(&[(AnyValue::atom(3), AnyValue::int(4))]);
     let map_addr = map_addr_from_tagged(map_bits).expect("map addr");
-    let struct_addr = heap.alloc_struct(schema_id);
+    let struct_addr = heap.alloc_zeroed_tuple(1);
     let bitstring_addr = heap.alloc_bitstring(&[0xAA], 8).heap_addr().expect("bitstring addr");
     let closure_bits = heap.alloc_closure(crate::any_value::ClosureDenotationId::user(0), 0, 0, 0, 0xfeed, &[]);
     let closure_addr = closure_addr_from_tagged(closure_bits).expect("closure addr");
@@ -1871,7 +1867,7 @@ fn a_ref_word_carrying_a_destination_is_refused_wherever_a_value_is_read() {
 #[test]
 fn a_struct_header_holds_its_field_count_beside_the_other_bits() {
     for fields in [0usize, 1, 3, 100, 8191, 1 << 20] {
-        let header = struct_header_word(9, StructName::Named, fields);
+        let header = StructShape::Named { schema: 9, fields }.header_word();
         assert_eq!(struct_field_count(header), fields, "{fields} fields");
         assert_eq!(
             struct_map_key_count(header),
@@ -1883,6 +1879,7 @@ fn a_struct_header_holds_its_field_count_beside_the_other_bits() {
         assert_eq!(header & 0xF, 0, "the forwarding nibble is clear");
         assert_eq!(header & STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_NAMED_MASK);
         assert_eq!(header & STRUCT_HEADER_SHARED_MASK, 0);
+        assert_eq!(StructShape::of_header(header), StructShape::Named { schema: 9, fields });
     }
 }
 
@@ -1892,37 +1889,59 @@ fn the_widest_count_and_the_largest_schema_id_keep_to_their_fields() {
     // wide enough that no struct that can be allocated reaches its limit.
     let fields = (1usize << STRUCT_HEADER_COUNT_BITS) - 1;
     let id = STRUCT_SCHEMA_ID_LIMIT - 1;
-    let header = struct_header_word(id, StructName::Anonymous, fields);
+    let header = StructShape::Named { schema: id, fields }.header_word();
     assert_eq!(struct_field_count(header), fields);
     assert_eq!((header >> STRUCT_HEADER_SCHEMA_SHIFT) as u32, id);
-    assert_eq!(header & (STRUCT_HEADER_NAMED_MASK | STRUCT_HEADER_SHARED_MASK | 0xF), 0);
+    assert_eq!(header & (STRUCT_HEADER_SHARED_MASK | 0xF), 0);
+    let tuple = StructShape::Tuple(fields).header_word();
+    assert_eq!(struct_field_count(tuple), fields);
+    assert_eq!(tuple & (STRUCT_HEADER_NAMED_MASK | STRUCT_HEADER_SHARED_MASK | 0xF), 0);
 }
 
 #[test]
 #[should_panic(expected = "a struct schema id fits its header field")]
 fn a_schema_id_past_its_field_is_refused() {
-    struct_header_word(STRUCT_SCHEMA_ID_LIMIT, StructName::Anonymous, 0);
+    StructShape::Named {
+        schema: STRUCT_SCHEMA_ID_LIMIT,
+        fields: 0,
+    }
+    .header_word();
 }
 
 #[test]
 #[should_panic(expected = "a struct's field count fits its header field")]
 fn a_field_count_past_its_field_is_refused() {
-    struct_header_word(0, StructName::Anonymous, 1 << STRUCT_HEADER_COUNT_BITS);
+    StructShape::Tuple(1 << STRUCT_HEADER_COUNT_BITS).header_word();
 }
 
 #[test]
-fn a_tuple_header_holds_its_arity_as_its_map_entry_count() {
-    let header = struct_header_word(4, StructName::Anonymous, 3);
+fn a_tuple_header_holds_its_arity_and_no_schema() {
+    let header = StructShape::Tuple(3).header_word();
     assert_eq!(struct_field_count(header), 3);
     assert_eq!(struct_map_key_count(header), 3);
     assert_eq!(header & STRUCT_HEADER_NAMED_MASK, 0);
+    assert_eq!(header >> STRUCT_HEADER_SCHEMA_SHIFT, 0);
+    assert_eq!(StructShape::of_header(header), StructShape::Tuple(3));
+}
+
+#[test]
+fn a_tuple_is_recognised_by_its_arity_under_the_tuple_test_mask() {
+    let tuple = StructShape::Tuple(2).shared_header_word();
+    assert_eq!(tuple & TUPLE_TEST_MASK, tuple_test_word(2));
+    assert_ne!(tuple & TUPLE_TEST_MASK, tuple_test_word(3));
+    let named = StructShape::Named { schema: 0, fields: 2 }.header_word();
+    assert_ne!(
+        named & TUPLE_TEST_MASK,
+        tuple_test_word(2),
+        "a named struct is not a tuple"
+    );
 }
 
 #[test]
 fn a_shared_struct_header_is_the_header_with_the_shared_bit() {
-    let header = struct_header_word(4, StructName::Named, 3);
+    let shape = StructShape::Named { schema: 4, fields: 3 };
     assert_eq!(
-        shared_struct_header_word(4, StructName::Named, 3),
-        header | STRUCT_HEADER_SHARED_MASK
+        shape.shared_header_word(),
+        shape.header_word() | STRUCT_HEADER_SHARED_MASK
     );
 }

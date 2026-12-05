@@ -4,8 +4,9 @@
 
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, ListCons, ListLink, ListTail, Stored, ValueKind,
-    closure_addr_from_tagged, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged, map_size_for_count,
+    AnyValue, AnyValueRef, ClosureDenotationId, EMPTY_LIST, ListCons, ListLink, ListTail, SlotLayout, Stored,
+    ValueKind, closure_addr_from_tagged, lambda_size_for_count, list_addr_from_tagged, map_addr_from_tagged,
+    map_size_for_count,
 };
 use crate::bits::{BINREF_BYTES, BINVIEW_BYTES, SharedBinHandle, alloc_buffer_view};
 use crate::heap::StubSite;
@@ -31,14 +32,6 @@ fn int_list(heap: &mut Heap, tail_bits: u64, items: std::ops::Range<i64>) -> u64
 
 fn list_ref(bits: u64) -> AnyValueRef {
     AnyValueRef::from_heap_object(ValueKind::LIST, list_addr_from_tagged(bits).expect("list addr")).expect("list ref")
-}
-
-fn struct_bytes_of(heap: &Heap, schema_id: u32) -> usize {
-    heap.schemas.borrow().get(schema_id).layout().size()
-}
-
-fn struct_bytes(reg: &Rc<RefCell<SchemaRegistry>>, schema_id: u32) -> usize {
-    reg.borrow().get(schema_id).layout().size()
 }
 
 fn heap_value(kind: ValueKind, addr: *mut u8) -> AnyValue {
@@ -107,18 +100,17 @@ fn a_value_repeated_in_the_set_is_measured_each_time() {
 #[test]
 fn a_list_a_message_holds_twice_arrives_as_two_copies() {
     let reg = fresh_registry();
-    let pair = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut sender = Heap::new(SIZE_TABLE[0], reg);
     let list = int_list(&mut sender, EMPTY_LIST, 0..5);
     let list_value = heap_value(ValueKind::LIST, list_addr_from_tagged(list).expect("addr"));
-    let pair_p = sender.alloc_struct(pair);
+    let pair_p = sender.alloc_zeroed_tuple(2);
     unsafe {
         sender.write_field(pair_p, 0, list_value);
         sender.write_field(pair_p, 1, list_value);
     }
     let message = heap_ref(ValueKind::STRUCT, pair_p);
     let measured = measured_equals_copied(&mut sender, &[message]);
-    assert_eq!(measured, struct_bytes_of(&sender, pair) + 2 * 5 * CELL);
+    assert_eq!(measured, SlotLayout::of(2).size() + 2 * 5 * CELL);
     let (_segment, copied) = gift_copy(&mut sender, &[Stored::of_ref(message)]);
     let copied_pair = copied[0].heap_ref().addr();
     let left = sender.read_field(copied_pair, 0);
@@ -134,12 +126,11 @@ fn a_list_a_message_holds_twice_arrives_as_two_copies() {
 #[test]
 fn a_struct_whose_fields_share_one_list_measures_the_list_per_field() {
     let reg = fresh_registry();
-    let pair = reg.borrow_mut().register(Schema::tuple_of_arity(2));
-    let pair_bytes = struct_bytes(&reg, pair);
+    let pair_bytes = SlotLayout::of(2).size();
     let mut sender = Heap::new(SIZE_TABLE[0], reg);
     let list = int_list(&mut sender, EMPTY_LIST, 0..5);
     let list_value = heap_value(ValueKind::LIST, list_addr_from_tagged(list).expect("addr"));
-    let pair_p = sender.alloc_struct(pair);
+    let pair_p = sender.alloc_zeroed_tuple(2);
     unsafe {
         sender.write_field(pair_p, 0, list_value);
         sender.write_field(pair_p, 1, list_value);
@@ -155,15 +146,14 @@ fn a_struct_whose_fields_share_one_list_measures_the_list_per_field() {
 #[test]
 fn a_struct_nested_in_a_struct_is_measured_through_the_schema() {
     let reg = fresh_registry();
-    let pair = reg.borrow_mut().register(Schema::tuple_of_arity(2));
-    let pair_bytes = struct_bytes(&reg, pair);
+    let pair_bytes = SlotLayout::of(2).size();
     let mut sender = Heap::new(SIZE_TABLE[0], reg);
-    let inner = sender.alloc_struct(pair);
+    let inner = sender.alloc_zeroed_tuple(2);
     unsafe {
         sender.write_field(inner, 0, AnyValue::int(1));
         sender.write_field(inner, 1, AnyValue::int(2));
     }
-    let outer = sender.alloc_struct(pair);
+    let outer = sender.alloc_zeroed_tuple(2);
     unsafe {
         sender.write_field(outer, 0, heap_value(ValueKind::STRUCT, inner));
         sender.write_field(outer, 1, heap_value(ValueKind::STRUCT, inner));
@@ -309,7 +299,6 @@ fn values_the_copy_returns_as_they_are_measure_nothing() {
 #[test]
 fn a_mixed_message_measures_what_it_copies() {
     let reg = fresh_registry();
-    let pair = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut sender = Heap::new(SIZE_TABLE[0], reg);
     let list = int_list(&mut sender, EMPTY_LIST, 0..40);
     let list_value = heap_value(ValueKind::LIST, list_addr_from_tagged(list).expect("addr"));
@@ -323,7 +312,7 @@ fn a_mixed_message_measures_what_it_copies() {
         AnyValue::atom(sender.node.intern_atom("k")),
         heap_value(ValueKind::BINVIEW, stub.as_raw()),
     )]);
-    let pair_p = sender.alloc_struct(pair);
+    let pair_p = sender.alloc_zeroed_tuple(2);
     unsafe {
         sender.write_field(pair_p, 0, list_value);
         sender.write_field(

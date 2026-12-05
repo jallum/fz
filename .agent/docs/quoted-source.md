@@ -65,8 +65,9 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
   inside composite map keys. Runtime map order includes that data, so it
   cannot order this different relation; semantic map equality retains content
   matching without adding another sort or comparator.
-- Tuple arity and named struct identity come from `SchemaIdentity`. The
-  `TupleN` spelling is display only and is never decoded into an identity.
+- Tuple arity comes from the struct header (`StructShape::Tuple`), and a
+  named struct's identity is its schema's module, compared by module because
+  schema ids belong to one process's registry.
 
 ## Why The Split Matters
 

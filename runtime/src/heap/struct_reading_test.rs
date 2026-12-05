@@ -28,7 +28,6 @@ fn every_registered_schema_reads_as_its_schema_and_its_slot_layout() {
     let node = Rc::new(Node::empty());
     let heap = heap_with_node(&node);
     for count in 0..20 {
-        heap.register_schema(Schema::tuple_of_arity(count));
         heap.register_schema(Schema::named_struct(module(&format!("Rec{count}")), fields(count)));
     }
 
@@ -36,13 +35,7 @@ fn every_registered_schema_reads_as_its_schema_and_its_slot_layout() {
     let schemas = schemas.borrow();
     for id in 0..schemas.len() as u32 {
         let schema = schemas.get(id);
-        let Some(keys) = schemas.map_keys(id) else {
-            assert!(
-                matches!(schema.identity, SchemaIdentity::Tuple(_)),
-                "only a tuple is not read as a map"
-            );
-            continue;
-        };
+        let keys = schemas.map_keys(id);
         let reading = node.struct_readings().of(id);
         let layout = schema.layout();
         assert_eq!(reading.len(), keys.len(), "one record per key");
@@ -53,10 +46,7 @@ fn every_registered_schema_reads_as_its_schema_and_its_slot_layout() {
                         reading.key_atom(index),
                         AnyValue::atom(node.intern_atom(STRUCT_MODULE_FIELD))
                     );
-                    let SchemaIdentity::Named(name) = &schema.identity else {
-                        unreachable!("a struct has a module")
-                    };
-                    assert_eq!(module, AnyValue::atom(node.intern_atom(&name.atom_name())));
+                    assert_eq!(module, AnyValue::atom(node.intern_atom(&schema.module().atom_name())));
                 }
                 (StructKey::Field(field), KeySlot::Field(slot)) => {
                     assert_eq!(slot.field, *field);
@@ -113,7 +103,7 @@ fn a_lookup_answers_values_for_a_key_the_struct_has() {
     assert_eq!(readings.locate(id, AnyValue::int(1)), None, "only an atom names a key");
 }
 
-/// Schemas registered after a reading exists, tuples among them, add readings
+/// Schemas registered after a reading exists add readings
 /// without moving or rebuilding the ones before.
 #[test]
 fn a_reading_stays_where_it_was_built_while_later_schemas_register() {
@@ -122,7 +112,6 @@ fn a_reading_stays_where_it_was_built_while_later_schemas_register() {
     let early = heap.register_schema(Schema::named_struct(module("Early"), fields(2)));
     let before = node.struct_readings().of(early);
 
-    heap.register_schema(Schema::tuple_of_arity(7));
     let late = heap.register_schema(Schema::named_struct(module("Late"), fields(4)));
 
     assert!(std::ptr::eq(before, node.struct_readings().of(early)));

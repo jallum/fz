@@ -170,7 +170,6 @@ pub(crate) struct IrInterpRuntime {
     /// Every live process by pid, and the shells of the exited ones.
     tasks: ProcTable,
     schemas: Rc<RefCell<SchemaRegistry>>,
-    tuple_schema_ids: HashMap<usize, u32>,
     /// The schema id of each struct the program declares, registered at load.
     named_schema_ids: HashMap<fz_runtime::module_name::ModuleName, u32>,
     /// The run queue and timer wheel.
@@ -198,7 +197,6 @@ impl IrInterpRuntime {
         Self {
             tasks: ProcTable::new(),
             schemas: Rc::new(RefCell::new(SchemaRegistry::new())),
-            tuple_schema_ids: HashMap::default(),
             named_schema_ids: HashMap::default(),
             core: SchedulingCore::new(),
             backend_resume: HashMap::default(),
@@ -310,16 +308,6 @@ impl IrInterpRuntime {
 
     fn named_schema_ids(&self) -> &HashMap<fz_runtime::module_name::ModuleName, u32> {
         &self.named_schema_ids
-    }
-
-    fn tuple_schema_id(&mut self, arity: usize) -> u32 {
-        if let Some(&id) = self.tuple_schema_ids.get(&arity) {
-            return id;
-        }
-        let schema = Schema::tuple_of_arity(arity);
-        let id = self.schemas.borrow_mut().register(schema);
-        self.tuple_schema_ids.insert(arity, id);
-        id
     }
 
     fn process_ptr(&mut self, pid: u32) -> Option<*mut Process> {

@@ -26,7 +26,7 @@ use crate::any_value::debug::{InspectOptions, render_value, render_with_options}
 use crate::any_value::{
     AnyValue, AnyValueRef, FALSE_ATOM_ID, ListCons, NIL_ATOM_ID, SlotLayout, Stored, ValueKind,
     closure_addr_from_tagged, closure_arity, closure_captured_count, closure_denotation, closure_fn_ptr,
-    closure_halt_kind, map_addr_from_tagged, object_size, struct_is_named, struct_is_shared, struct_schema_id,
+    closure_halt_kind, map_addr_from_tagged, object_size, struct_is_named, struct_is_shared,
 };
 use crate::bits::{Bin, SharedBin, SharedBinHandle, alloc_buffer_view, is_bitstring_like, referenced_byte_len};
 use crate::bitstr::{BitReader, BitType, Endian, apply_endian_for_read, is_scalar_value, sign_extend};
@@ -236,14 +236,6 @@ pub extern "C" fn fz_type_of(ref_word: u64) -> u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn fz_unbox_atom(ref_word: u64) -> u64 {
     ref_load_atom_impl(ref_word)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fz_struct_schema_id_ref(ref_word: u64) -> u32 {
-    let addr = any_value_ref_from_word(ref_word, "fz_struct_schema_id_ref")
-        .struct_addr()
-        .expect("fz_struct_schema_id_ref");
-    unsafe { struct_schema_id(addr.cast_const()) }
 }
 
 /// Whether the struct `ref_word` names is a named struct, and so a map.
@@ -2093,8 +2085,7 @@ pub extern "C" fn fz_tuple_put(
 pub extern "C" fn fz_list_to_tuple(process: *mut Process, list_ref_word: u64, arity: i64) -> u64 {
     let arity = usize::try_from(arity).expect("fz_list_to_tuple arity");
     let process = unsafe { &mut *process };
-    let schema_id = process.heap.schemas_registry().borrow_mut().tuple(arity);
-    let object = process.heap.alloc_struct(schema_id);
+    let object = process.heap.alloc_zeroed_tuple(arity);
     let layout = SlotLayout::of(arity);
     let mut cursor = any_value_ref_from_word(list_ref_word, "fz_list_to_tuple list");
     for index in 0..arity {

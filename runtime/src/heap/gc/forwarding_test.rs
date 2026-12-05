@@ -1,10 +1,10 @@
 use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, CLOSURE_FLAGS_CAPTURED_MASK, ClosureDenotationId, EMPTY_LIST_BITS, STRUCT_SCHEMA_ID_LIMIT,
-    StructName, bitstring_bit_len, bitstring_bytes_ptr, bitstring_header_word, closure_capture_set,
+    StructShape, bitstring_bit_len, bitstring_bytes_ptr, bitstring_header_word, closure_capture_set,
     closure_capture_value, closure_denotation, closure_header_word, heap_object_word, list_addr_from_tagged,
     map_collision_header_word, map_count, map_destination_header_word, map_header_word, map_trie_header_word,
-    struct_addr_from_tagged, struct_header_word, struct_schema_id,
+    named_struct_schema, struct_addr_from_tagged,
 };
 use crate::bits::{SharedBinHandle, alloc_buffer_view};
 use crate::heap::SHARED_BIN_THRESHOLD_BYTES;
@@ -96,13 +96,9 @@ fn the_predicate_reads_only_the_kinds_marker_word() {
 
 #[test]
 fn live_headers_of_every_kind_have_a_clear_low_nibble() {
-    for schema_id in [0, 1, 8, 24, 40, STRUCT_SCHEMA_ID_LIMIT - 1] {
-        for name in [StructName::Named, StructName::Anonymous] {
-            assert_eq!(
-                struct_header_word(schema_id, name, 3) & LOW_NIBBLE,
-                0,
-                "struct schema {schema_id} {name:?}"
-            );
+    for schema in [0, 1, 8, 24, 40, STRUCT_SCHEMA_ID_LIMIT - 1] {
+        for shape in [StructShape::Named { schema, fields: 3 }, StructShape::Tuple(3)] {
+            assert_eq!(shape.header_word() & LOW_NIBBLE, 0, "struct {shape:?}");
         }
     }
     for bit_len in [0, 1, 8, 72, 0x48, u32::MAX as u64] {
@@ -175,8 +171,10 @@ fn a_list_cell_whose_head_reads_like_a_marker_survives_a_collection() {
 fn a_struct_whose_schema_id_ends_in_8_and_first_field_is_8_survives_a_collection() {
     let reg = registry();
     let mut ids = Vec::new();
-    for arity in 1..=48 {
-        ids.push(reg.borrow_mut().register(Schema::tuple_of_arity(arity)));
+    for n in 1..=48 {
+        let module = crate::module_name::ModuleName::from_segments(vec![format!("S{n}")]);
+        let fields = ["a".to_string(), "b".to_string()];
+        ids.push(reg.borrow_mut().register(Schema::named_struct(module, fields)));
     }
     let mut heap = Heap::new(SIZE_TABLE[0], reg);
     let mut roots = Vec::new();
@@ -191,12 +189,12 @@ fn a_struct_whose_schema_id_ends_in_8_and_first_field_is_8_survives_a_collection
     assert!(roots.len() >= 2, "the registry reached more than one id ending in 8");
     let schema_ids: Vec<u32> = roots
         .iter()
-        .map(|r| unsafe { struct_schema_id(r.struct_addr().unwrap()) })
+        .map(|r| unsafe { named_struct_schema(r.struct_addr().unwrap()).expect("a named struct") })
         .collect();
     heap.collect_stats(&mut roots);
     for (root, schema_id) in roots.iter().zip(schema_ids) {
         let moved = struct_addr_from_tagged(root.heap_object_word().unwrap()).unwrap();
-        assert_eq!(unsafe { struct_schema_id(moved) }, schema_id);
+        assert_eq!(unsafe { named_struct_schema(moved) }, Some(schema_id));
         assert_eq!(heap.read_field(moved, 0), AnyValue::int(8));
         assert_eq!(heap.read_field(moved, 1), AnyValue::int(8));
     }

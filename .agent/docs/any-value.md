@@ -797,8 +797,9 @@ Map:       count << 4                                  (published)
            FLAG(bit 63) | filled << 33 | capacity << 4  (destination, 29-bit fields)
 ```
 
-Accessors (`struct_schema_id`, `closure_denotation`, `closure_arity`,
-`bitstring_bit_len`, `map_count`) and constructors (`struct_header_word`,
+Accessors (`struct_shape`, `named_struct_schema`, `closure_denotation`,
+`closure_arity`, `bitstring_bit_len`, `map_count`) and constructors
+(`StructShape::header_word`,
 `closure_header_word`, `bitstring_header_word`, `map_header_word`,
 `map_destination_header_word`) in `runtime/src/any_value.rs` are the only code
 that knows these layouts.
@@ -823,9 +824,10 @@ comparison reject.
 
 ### A named struct's module is its schema identity
 
-A struct's schema identity is `SchemaIdentity::Named(ModuleName)`, and that is
-the only place its module lives: the heap object stores no module word and the
-registry keeps no second copy. Three reads of that identity exist:
+A named struct's schema (`Schema::module`) is the only place its module lives:
+the heap object stores its schema id and no module word, and the registry
+keeps no second copy (`SchemaRegistry::named` maps a module to its id). Three
+reads of that identity exist:
 
 - `p.__struct__` answers the atom `Elixir.<Name>`, the same atom an alias
   spells in value position, so `p.__struct__ == Pt` holds. Where the types
@@ -855,18 +857,20 @@ maps that name no module. `named_structs` is the set of modules a map may
 name. The test for every map (`RuntimeTypePredicate::map_kind`) sets `maps`
 and admits every module.
 
-A struct's header word also holds its field count, written once at birth by
-`struct_header_word` and copied verbatim. Bits 6 to 39
-(`STRUCT_HEADER_COUNT_SHIFT`, `STRUCT_HEADER_COUNT_BITS`) hold it, and the
-schema id sits above it in bits 40 to 63 (`STRUCT_HEADER_SCHEMA_SHIFT`; every id
-is below `STRUCT_SCHEMA_ID_LIMIT`). The count says where everything in the
+A struct's header word also holds its field count, written once at birth from
+its `StructShape` (`StructShape::header_word`) and copied verbatim. Bits 6 to
+39 (`STRUCT_HEADER_COUNT_SHIFT`, `STRUCT_HEADER_COUNT_BITS`) hold it. A named
+struct's schema id sits above it in bits 40 to 63
+(`STRUCT_HEADER_SCHEMA_SHIFT`; every id is below `STRUCT_SCHEMA_ID_LIMIT`); a
+tuple has no schema, and its schema field is zero. `StructShape::of_header`
+reads the word back as `Tuple(arity)` or `Named { schema, fields }`. The count says where everything in the
 object lies (`struct_layout_of_header` is `SlotLayout::of` of it), so the
 collector, the send measurement and the copy size and walk a struct from the
 word they already hold and never ask the schema registry. A tuple's count is
 its arity. 34 bits count more fields than any struct that can be allocated, and
 more than BEAM's tuple limit of 16,777,215, so the count always fits and no
-reader has a fallback; `struct_header_word` refuses a count or a schema id that
-does not fit its field. A named struct read as a map answers one entry more
+reader has a fallback; `StructShape::header_word` refuses a count or a schema
+id that does not fit its field. A named struct read as a map answers one entry more
 than its fields, its `__struct__` key: `struct_map_key_count(header)` adds it
 where the named bit is set (`named_struct_key_count` is the same rule for a
 field count the compiler holds).
@@ -874,11 +878,14 @@ field count the compiler holds).
 A value of kind `STRUCT` is asked by its header. Its named bit (bit 5 of the
 header word, `STRUCT_HEADER_NAMED_MASK`) says its schema is a named struct's, so
 "any named struct" is one test of the word, and "a tuple" is its absence. The
-bit repeats `Schema::struct_name`, is written by every constructor
-(`struct_header_word` takes a `StructName` beside the schema id, and
-`SchemaRegistry::struct_header` answers the runtime's own) and never changes,
-so a copy or a collection keeps it. Only a question about particular names or arities compares
-schema ids. A value of kind `MAP` is asked by `Heap::named_schema`: it passes the `maps` axis where it names no
+bit is written by every constructor (`StructShape::header_word` sets it for
+`Named` and clears it for `Tuple`, and `SchemaRegistry::struct_header` answers
+a registered schema's word) and never changes, so a copy or a collection keeps
+it. "A tuple of arity n" is one masked compare of the word
+(`header & TUPLE_TEST_MASK == tuple_test_word(n)`: named bit clear, count n),
+and "a named struct of schema s" is another (`NAMED_STRUCT_TEST_MASK`,
+`named_struct_test_word(s)`). No tuple arity is registered anywhere, so a
+program carries no table of arities and a test may ask any arity. A value of kind `MAP` is asked by `Heap::named_schema`: it passes the `maps` axis where it names no
 module and the `named_structs` axis where the module it names is admitted, so
 a struct grown by a put of a new key still passes its struct's test. The
 interpreter reads through `RuntimeValueReader::map_module`; native code calls
@@ -893,10 +900,10 @@ jumps to the caller's admit block from the first axis that admits, and a map is
 admitted by the MAP comparison (`value_is_tag` compares the kind word as read,
 with no byte cut out of it). A caller that needs a value takes
 `emit_runtime_type_flag`, the same branch with its outcomes joined. A named struct is admitted by the
-STRUCT comparison and the named bit, and no schema id is read or compared. The interpreter reads the same bit
-(`struct_read` in `runtime_type_predicate.rs`).
+STRUCT comparison and the named bit, and no schema id is read or compared. The interpreter reads the same header
+(`struct_read` in `runtime_type_predicate.rs` answers its `StructShape`).
 
-A tuple is a `STRUCT` with an unnamed schema, so it is no map:
+A tuple is a `STRUCT` with no schema, so it is no map:
 `Heap::map_layout` answers `None` for it, and the interpreter's `is_map_value`
 and `fz_map_size_of` ask `map_layout`.
 
@@ -1312,7 +1319,7 @@ registry gained since the last call; `Heap::register_schema` calls it, and the
 three paths call it once their program's schemas are registered (the JIT when
 the node is made, the AOT in `fz_aot_register_named_schemas`, the interpreter
 in `register_struct_schemas`, which the macro path calls again on a running
-process). A tuple schema has no reading. A reading is never changed or freed,
+process). A tuple has no schema and so no reading. A reading is never changed or freed,
 and the table only grows, so a reading stays where it was built. Asking a
 schema nobody read panics.
 

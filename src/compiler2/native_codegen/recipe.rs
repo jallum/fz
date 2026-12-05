@@ -94,8 +94,8 @@ use fz_runtime::ir_runtime::{
     fz_op_eq_ii, fz_op_gt_bb, fz_op_gt_ff, fz_op_gt_ii, fz_op_gte_bb, fz_op_gte_ff, fz_op_gte_ii, fz_op_identical,
     fz_op_identical_ii, fz_op_lt_bb, fz_op_lt_ff, fz_op_lt_ii, fz_op_lte_bb, fz_op_lte_ff, fz_op_lte_ii, fz_op_mul_ii,
     fz_op_neg_f, fz_op_neg_i, fz_op_neq, fz_op_neq_bb, fz_op_neq_ff, fz_op_neq_ii, fz_op_not_identical,
-    fz_op_not_identical_ii, fz_op_sub_ii, fz_struct_is_named_ref, fz_struct_schema_id_ref, fz_truthy_ref,
-    fz_tuple_elem, fz_tuple_put, fz_tuple_size, fz_type_of, fz_unbox_atom, fz_value_cmp_ref, fz_value_eq_raw_const,
+    fz_op_not_identical_ii, fz_op_sub_ii, fz_struct_is_named_ref, fz_truthy_ref, fz_tuple_elem, fz_tuple_put,
+    fz_tuple_size, fz_type_of, fz_unbox_atom, fz_value_cmp_ref, fz_value_eq_raw_const,
 };
 
 /// What a recipe computed, in one of the three shapes.
@@ -380,9 +380,6 @@ pub(crate) const RECIPES: &[Recipe] = &[
     }),
     recipe!(fz_truthy_ref(word), |b| Some(Emitted::Condition(truthy(b, word)))),
     recipe!(fz_unbox_atom(word), |b| Some(Emitted::Value(address_value(b, word)))),
-    recipe!(fz_struct_schema_id_ref(word), |b| Some(Emitted::Value(
-        struct_field::schema_id(b, word)
-    ))),
     recipe!(fz_struct_is_named_ref(word), |b| Some(Emitted::Condition(
         struct_field::is_named(b, word)
     ))),

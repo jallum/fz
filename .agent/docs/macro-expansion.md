@@ -787,8 +787,8 @@ instead of refusing; fz refuses it with the rest.
 
 A struct carries the same heap tag as a tuple, so the check does not ask
 the tag. `QuotedSourceCursor::tuple_arity` answers `Some(arity)` only for a
-value whose schema identity is `SchemaIdentity::Tuple`, and `None` for a
-struct or any other value; every quoted reader asks it in place of the tag and
+value whose header says it is a tuple (`StructShape::Tuple`), and `None` for a
+named struct or any other value; every quoted reader asks it in place of the tag and
 a field count. A struct with two fields is therefore not a pair, and one shaped
 `{atom, list, list}` is not a call node.
 

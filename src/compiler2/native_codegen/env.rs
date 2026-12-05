@@ -29,7 +29,6 @@ pub(crate) struct CodegenEnv<'a> {
     /// Per back-edge key: the continuation a yielded loop resumes through and
     /// the stub the back edge tail-calls when its budget is spent.
     pub(super) mid_flight_cont_tail_fn_ids: &'a IndexMap<(u32, Vec<MidFlightArgShape>), MidFlightFns>,
-    pub(super) tuple_schema_ids: &'a HashMap<usize, u32>,
     pub(super) named_schema_ids: &'a HashMap<fz_runtime::module_name::ModuleName, u32>,
     /// The bitstring literals this module has emitted.
     pub(super) bitstring_literals: &'a RefCell<BitstringLiterals>,

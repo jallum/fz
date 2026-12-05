@@ -18,8 +18,8 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
     AnyValueRef, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, CLOSURE_FLAGS_CAPTURED_MASK,
-    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
-    SlotLayout, StructName, ValueKind, map_header_word, map_size_for_count, ref_word, struct_header_word,
+    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NAMED_STRUCT_TEST_MASK, NIL_ATOM_ID, STRUCT_HEADER_SHARED_MASK,
+    SlotLayout, StructShape, ValueKind, map_header_word, map_size_for_count, named_struct_test_word, ref_word,
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
@@ -122,10 +122,9 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         runtime_condition!(self, fz_truthy_ref, [value_ref])
     }
 
-    /// Whether `value_ref` names an object in the struct layout of schema
-    /// `schema_id`. A map of either layout has a first word to read, so the
-    /// header is loaded before the kind is known and the two tests are one
-    /// condition.
+    /// Whether `value_ref` names a named struct of schema `schema_id`. A map
+    /// of either layout has a first word to read, so the header is loaded
+    /// before the kind is known and the two tests are one condition.
     pub(crate) fn has_struct_layout(&mut self, value_ref: ir::Value, schema_id: u32) -> ir::Value {
         let kind = kind_field(self.b, value_ref);
         let is_struct = self
@@ -134,8 +133,11 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             .icmp_imm_s(IntCC::Equal, kind, ValueKind::STRUCT.tag() as i64);
         let object = access_pointer(self.b, value_ref);
         let header = self.b.ins().load(types::I64, MemFlagsData::new(), object, 0);
-        let schema = self.b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_SCHEMA_SHIFT));
-        let is_schema = self.b.ins().icmp_imm_s(IntCC::Equal, schema, i64::from(schema_id));
+        let shape = self.b.ins().band_imm_u(header, NAMED_STRUCT_TEST_MASK as i64);
+        let is_schema = self
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::Equal, shape, named_struct_test_word(schema_id) as i64);
         self.b.ins().band(is_struct, is_schema)
     }
 
@@ -407,15 +409,12 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.seal_block(done);
     }
 
-    /// Place a struct or tuple of `fields` values and write its header.
-    /// `store_field` must follow for every field before any other code runs,
-    /// since nothing may read the object until then.
-    pub(crate) fn alloc_struct(&mut self, schema_id: u32, name: StructName, fields: usize) -> NewStruct {
-        let layout = SlotLayout::of(fields);
-        let schema = self
-            .b
-            .ins()
-            .iconst(types::I64, struct_header_word(schema_id, name, fields) as i64);
+    /// Place a struct or tuple of `shape` and write its header. `store_field`
+    /// must follow for every field before any other code runs, since nothing
+    /// may read the object until then.
+    pub(crate) fn alloc_struct(&mut self, shape: StructShape) -> NewStruct {
+        let layout = SlotLayout::of(shape.fields());
+        let schema = self.b.ins().iconst(types::I64, shape.header_word() as i64);
         let size = self.b.ins().iconst(types::I32, layout.size() as i64);
         let process = self.process_arg();
         let placed = emit_object(self, "Heap::alloc_struct_unwritten", &[process, schema, size]);

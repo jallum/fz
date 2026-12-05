@@ -87,21 +87,18 @@ fn strict_orders_every_integer_before_every_float() {
     }
 }
 
-fn tuple(heap: &mut Heap, schema: u32, value: AnyValue) -> AnyValue {
-    let p = heap.alloc_struct(schema);
-    unsafe { heap.write_field(p, 0, value) };
-    AnyValue::heap_ptr(p, ValueKind::STRUCT)
+fn tuple(heap: &mut Heap, value: AnyValue) -> AnyValue {
+    heap.alloc_tuple(&[value])
 }
 
 #[test]
 fn lookup_by_the_retained_dag_key_does_no_structural_walk() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let schema = schemas.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut heap = Heap::new(4096, schemas);
     for depth in [10, 26] {
         let mut key = AnyValue::int(0);
         for _ in 0..depth {
-            let parent = heap.alloc_struct(schema);
+            let parent = heap.alloc_zeroed_tuple(2);
             unsafe {
                 heap.write_field(parent, 0, key);
                 heap.write_field(parent, 1, key);
@@ -124,12 +121,11 @@ fn lookup_by_the_retained_dag_key_does_no_structural_walk() {
 
 #[test]
 fn nested_map_keys_put_an_integer_before_a_float_even_above_float_integer_precision() {
-    let mut registry = SchemaRegistry::new();
-    let schema = registry.register(Schema::tuple_of_arity(1));
+    let registry = SchemaRegistry::new();
     let registry = Rc::new(RefCell::new(registry));
     let mut heap = Heap::new(1024, Rc::clone(&registry));
-    let integer_key = tuple(&mut heap, schema, AnyValue::int(9_007_199_254_740_993));
-    let float_key = tuple(&mut heap, schema, AnyValue::float(9_007_199_254_740_992.0));
+    let integer_key = tuple(&mut heap, AnyValue::int(9_007_199_254_740_993));
+    let float_key = tuple(&mut heap, AnyValue::float(9_007_199_254_740_992.0));
     let map = heap.alloc_map_slots(&[(integer_key, AnyValue::int(1)), (float_key, AnyValue::int(2))]);
     let addr = map_addr_from_tagged(map).unwrap();
     assert_eq!(unsafe { map_count(addr) }, 2);
@@ -143,13 +139,12 @@ fn nested_map_keys_put_an_integer_before_a_float_even_above_float_integer_precis
 #[test]
 fn map_keys_keep_numeric_kinds_at_every_depth_while_values_may_widen() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let schema = schemas.borrow_mut().register(Schema::tuple_of_arity(1));
     let node = Rc::new(Node::empty());
     let mut heap = Heap::with_node(1024, Rc::clone(&schemas), Rc::clone(&node));
     let integer = AnyValue::int(1);
     let float = AnyValue::float(1.0);
-    let int_tuple = tuple(&mut heap, schema, integer);
-    let float_tuple = tuple(&mut heap, schema, float);
+    let int_tuple = tuple(&mut heap, integer);
+    let float_tuple = tuple(&mut heap, float);
     let int_list = heap_value(heap.alloc_list_cons_slot(integer, EMPTY_LIST_BITS));
     let float_list = heap_value(heap.alloc_list_cons_slot(float, EMPTY_LIST_BITS));
     let int_map = heap_value(heap.alloc_map_slots(&[(integer, integer)]));
@@ -368,8 +363,7 @@ fn a_reference_and_a_pid_sort_between_atoms_and_tuples() {
         Arc::new(FunctionDenotation::named(None, "capture".into(), 0)),
     );
     let closure_bits = heap.alloc_closure_slots(denotation, 0, 0, 0);
-    let schema = schemas.borrow_mut().register(Schema::tuple_of_arity(1));
-    let tuple = tuple(&mut heap, schema, AnyValue::int(1));
+    let tuple = tuple(&mut heap, AnyValue::int(1));
     let registry = schemas.borrow();
     let cmp = TermComparator::new(&node, &registry);
     let ascending = [
@@ -508,11 +502,12 @@ impl Pool {
     }
 
     fn add_containers(&mut self) {
-        let pair = self.schemas.borrow_mut().register(Schema::tuple_of_arity(2));
         for (x, y) in [(1.0, 2.0), (1.0, 2.0), (3.0, 4.0)] {
-            let pair_value = self.pair(pair, AnyValue::float(x), AnyValue::float(y));
+            let pair_value = self.heap.alloc_tuple(&[AnyValue::float(x), AnyValue::float(y)]);
             self.values.push(pair_value);
-            let pair_value = self.pair(pair, AnyValue::int(x as i64), AnyValue::int(y as i64));
+            let pair_value = self
+                .heap
+                .alloc_tuple(&[AnyValue::int(x as i64), AnyValue::int(y as i64)]);
             self.values.push(pair_value);
         }
         for head in [AnyValue::int(1), AnyValue::float(1.0), AnyValue::int(2)] {

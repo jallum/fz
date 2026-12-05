@@ -134,12 +134,7 @@ mod budget {
         }
 
         fn tuple(&mut self, items: &[AnyValue]) -> AnyValue {
-            let schema = self.process.heap.register_schema(Schema::tuple_of_arity(items.len()));
-            let p = self.process.heap.alloc_struct(schema);
-            for (index, item) in items.iter().enumerate() {
-                unsafe { self.process.heap.write_field(p, index, *item) };
-            }
-            AnyValue::heap_ptr(p, ValueKind::STRUCT)
+            self.process.heap.alloc_tuple(items)
         }
 
         fn named(&mut self, module: &str, fields: &[(&str, AnyValue)]) -> AnyValue {

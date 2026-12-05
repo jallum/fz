@@ -597,7 +597,7 @@ the left and right shift), the
 `fz_op_*_ff` comparisons, `fz_op_neg_f`, `fz_op_abs_f`, the list-cell,
 list-reuse, struct, closure and binary-slice allocations above, and the helpers
 `fz_type_of`, `fz_truthy_ref`, `fz_unbox_atom`,
-`fz_struct_schema_id_ref` and `fz_value_eq_raw_const` (an atom or integer
+`fz_struct_is_named_ref` and `fz_value_eq_raw_const` (an atom or integer
 constant kind only; another kind keeps the call). The Rust function stays the
 definition and the interpreter keeps calling it. To add an intrinsic, add one
 `recipe!` row and one entry in `proofs()` in `recipe_test.rs`: the parity test

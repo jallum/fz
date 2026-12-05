@@ -176,7 +176,7 @@ fn the_message_counts_segments_from_one_and_reports_bits_as_binary() {
 #[test]
 fn the_extern_words_the_breach_of_a_segment_read_from_the_list_compiled_code_passes() {
     use crate::any_value::ValueKind;
-    use crate::heap::{Schema, SchemaRegistry};
+    use crate::heap::SchemaRegistry;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -185,9 +185,8 @@ fn the_extern_words_the_breach_of_a_segment_read_from_the_list_compiled_code_pas
     let process_ptr: *mut Process = &mut *process;
     let nil = AnyValue::atom(process.node.intern_atom("nil"));
     let oops = AnyValue::atom(process.node.intern_atom("oops"));
-    let schema = process.heap.register_schema(Schema::tuple_of_arity(4));
     let mut segment = |value: AnyValue| {
-        let tuple = process.heap.alloc_struct(schema);
+        let tuple = process.heap.alloc_zeroed_tuple(4);
         for (index, field) in [AnyValue::int(0), value, nil, AnyValue::int(1)].into_iter().enumerate() {
             unsafe { process.heap.write_field(tuple, index, field) };
         }

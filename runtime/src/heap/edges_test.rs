@@ -45,9 +45,8 @@ fn int_list(heap: &mut Heap) -> AnyValue {
 #[test]
 fn a_struct_names_each_field_with_its_kind() {
     let mut heap = heap();
-    let schema = heap.schemas.borrow_mut().tuple(3);
     let list = int_list(&mut heap);
-    let obj = heap.alloc_struct(schema);
+    let obj = heap.alloc_zeroed_tuple(3);
     unsafe {
         heap.write_field(obj, 0, AnyValue::int(7));
         heap.write_field(obj, 1, list);

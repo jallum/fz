@@ -17,15 +17,13 @@ fn fresh_registry() -> Rc<RefCell<SchemaRegistry>> {
     Rc::new(RefCell::new(SchemaRegistry::new()))
 }
 
-fn heap_with_pair() -> (Heap, u32) {
-    let registry = fresh_registry();
-    let pair = registry.borrow_mut().tuple(2);
-    (Heap::new(SIZE_TABLE[0], registry), pair)
+fn heap_with_pair() -> Heap {
+    Heap::new(SIZE_TABLE[0], fresh_registry())
 }
 
 /// A pair whose second field is open, and the destination naming it.
-fn pair_with_open_second(heap: &mut Heap, pair: u32) -> (*mut u8, FieldDestination) {
-    let object = heap.alloc_struct(pair);
+fn pair_with_open_second(heap: &mut Heap) -> (*mut u8, FieldDestination) {
+    let object = heap.alloc_zeroed_tuple(2);
     unsafe {
         heap.store_struct_field(object, 8, 24, AnyValue::int(1))
             .expect("first field");
@@ -207,14 +205,14 @@ fn a_list_hole_closes_with_a_value_that_is_not_a_list_by_placing_its_terminator(
 
 #[test]
 fn a_struct_field_hole_closes_with_a_scalar_and_with_a_heap_value() {
-    let (mut heap, pair) = heap_with_pair();
-    let (object, dest) = pair_with_open_second(&mut heap, pair);
+    let mut heap = heap_with_pair();
+    let (object, dest) = pair_with_open_second(&mut heap);
     assert!(heap.destination_is_open(dest));
     heap.fill_destination(dest, AnyValue::int(5));
     assert!(!heap.destination_is_open(dest));
     assert_eq!(heap.read_field(object, 1), AnyValue::int(5));
 
-    let (object, dest) = pair_with_open_second(&mut heap, pair);
+    let (object, dest) = pair_with_open_second(&mut heap);
     let list = list_ref(heap.alloc_list_cons_slot(AnyValue::int(1), crate::any_value::EMPTY_LIST));
     heap.fill_destination(dest, list);
     assert_eq!(heap.read_field(object, 1), list);
@@ -247,8 +245,8 @@ fn a_map_value_hole_closes_with_a_heap_value() {
 #[test]
 #[should_panic(expected = "heap value ref: NullAddress")]
 fn a_struct_field_that_is_open_is_not_a_value_to_read() {
-    let (mut heap, pair) = heap_with_pair();
-    let (object, _) = pair_with_open_second(&mut heap, pair);
+    let mut heap = heap_with_pair();
+    let (object, _) = pair_with_open_second(&mut heap);
     let _ = heap.read_field(object, 1);
 }
 
@@ -263,9 +261,9 @@ fn a_map_entry_whose_value_is_open_is_not_a_value_to_read() {
 #[test]
 #[should_panic(expected = "heap value ref: NullAddress")]
 fn a_tuple_with_an_open_field_is_refused_by_compare() {
-    let (mut heap, pair) = heap_with_pair();
-    let (open, _) = pair_with_open_second(&mut heap, pair);
-    let (other, _) = pair_with_open_second(&mut heap, pair);
+    let mut heap = heap_with_pair();
+    let (open, _) = pair_with_open_second(&mut heap);
+    let (other, _) = pair_with_open_second(&mut heap);
     let schemas = heap.schemas.borrow();
     TermComparator::new(&heap.node, &schemas).compare(
         AnyValue::heap_ptr(open, ValueKind::STRUCT),
@@ -277,8 +275,8 @@ fn a_tuple_with_an_open_field_is_refused_by_compare() {
 #[test]
 #[should_panic(expected = "heap value ref: NullAddress")]
 fn a_tuple_with_an_open_field_is_refused_by_hash() {
-    let (mut heap, pair) = heap_with_pair();
-    let (object, _) = pair_with_open_second(&mut heap, pair);
+    let mut heap = heap_with_pair();
+    let (object, _) = pair_with_open_second(&mut heap);
     let schemas = heap.schemas.borrow();
     TermHasher::new(&heap.node, &schemas).hash(AnyValue::heap_ptr(object, ValueKind::STRUCT));
 }
@@ -286,8 +284,8 @@ fn a_tuple_with_an_open_field_is_refused_by_hash() {
 #[test]
 #[should_panic(expected = "an open field is not a value to copy")]
 fn a_tuple_with_an_open_field_is_refused_by_a_send() {
-    let (mut sender, pair) = heap_with_pair();
-    let (object, _) = pair_with_open_second(&mut sender, pair);
+    let mut sender = heap_with_pair();
+    let (object, _) = pair_with_open_second(&mut sender);
     let message = AnyValueRef::from_heap_object(ValueKind::STRUCT, object).unwrap();
     let mut receiver = Heap::new(SIZE_TABLE[0], Rc::clone(&sender.schemas));
     let _ = deep_copy_any_value_ref(message, &sender.view(), &mut receiver);
@@ -314,8 +312,8 @@ fn a_list_with_an_open_tail_is_refused_by_the_send_measure() {
 #[test]
 #[should_panic(expected = "a destination is not a value")]
 fn a_destination_held_by_a_closure_is_not_a_value_to_read() {
-    let (mut heap, pair) = heap_with_pair();
-    let (_, dest) = pair_with_open_second(&mut heap, pair);
+    let mut heap = heap_with_pair();
+    let (_, dest) = pair_with_open_second(&mut heap);
     let bits = heap.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 0, 1, 0);
     let closure = closure_addr_from_tagged(bits).expect("closure");
     unsafe { crate::any_value::closure_capture_set_raw_kind(closure, 0, dest.word(), ValueKind::DESTINATION) };

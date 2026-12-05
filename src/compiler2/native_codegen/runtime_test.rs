@@ -22,17 +22,16 @@
 //! wants the answer as a value takes [`emit_runtime_type_flag`], the same branch
 //! with its two outcomes joined.
 //!
-//! The three struct axes share one schema read and divide the STRUCT values
-//! between them. Which arities the other-structs axis takes is the predicate's
-//! own answer -- exactly the ones the tuple axis does not name, through
+//! The three struct axes share one header read and divide the STRUCT values
+//! between them. A tuple's header holds its arity and no schema, so "a tuple
+//! of arity n" is one masked compare of that word, and a named struct's holds
+//! its schema id beside the named bit. Which arities the other-structs axis
+//! takes is the predicate's own answer -- exactly the ones the tuple axis does
+//! not name, through
 //! [`crate::runtime_type_predicate::RuntimeTypePredicate::other_struct_arities`]
-//! -- and the arity-only reading of both axes renders that set into schema
-//! space through [`emit_arity_set_membership`]. An exact tuple axis instead
-//! fuses the arity question with the per-arity shape guard, because a value's
-//! arity chooses which shapes it can match. Reading the door's own registered schemas
-//! instead would give a different answer, because a schema is registered for
-//! every arity a test asks about AT EVERY DEPTH while naming is a top-level
-//! reading.
+//! -- and both axes ask it through [`emit_arity_set_membership`]. An exact
+//! tuple axis instead fuses the arity question with the per-arity shape guard,
+//! because a value's arity chooses which shapes it can match.
 //!
 //! A map in the entries layout names a module where an atom is under its
 //! `__struct__` key, and it is then a value of that struct's type. The maps
@@ -53,7 +52,9 @@ use crate::fz_ir::ModuleAtoms;
 
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
-use fz_runtime::any_value::ValueKind;
+use fz_runtime::any_value::{
+    NAMED_STRUCT_TEST_MASK, TUPLE_TEST_MASK, ValueKind, named_struct_test_word, tuple_test_word,
+};
 use fz_runtime::heap::NamedSchema;
 
 use crate::finite_set::FiniteSet;
@@ -61,7 +62,7 @@ use crate::runtime_type_predicate::{
     CallableShapes, CaptureQuestions, ListShape, ListShapes, RuntimeTestAxis, RuntimeTypePredicate, TuplePositions,
 };
 
-use super::CodegenError;
+use super::{CodegenError, struct_field};
 
 /// What a door already knows of a value's kind before any test runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +91,6 @@ pub(super) trait RuntimeTestEmitter<'f> {
 
     fn builder(&mut self) -> &mut FunctionBuilder<'f>;
     fn atoms(&self) -> &ModuleAtoms;
-    fn tuple_schema_ids(&self) -> &HashMap<usize, u32>;
     fn named_schema_ids(&self) -> &HashMap<fz_runtime::module_name::ModuleName, u32>;
 
     fn kind_evidence(&self, value: Self::Value) -> KindEvidence;
@@ -110,12 +110,8 @@ pub(super) trait RuntimeTestEmitter<'f> {
     fn empty_list_flag(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
     fn cons_flag(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
-    /// The value's schema id, widened to `I64`. Only asked under a STRUCT
-    /// guard.
-    fn schema_id(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
-    /// Whether the struct is a named struct, as an `I8` flag. Only asked under
-    /// a STRUCT guard.
-    fn struct_is_named(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
+    /// The struct's header word, `I64`. Only asked under a STRUCT guard.
+    fn struct_header(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
     /// The `NamedSchema` word of the module a map names, widened to `I64`.
     /// Only asked under a MAP guard.
     fn map_named_schema(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
@@ -625,7 +621,7 @@ fn emit_closure_arity_flag<'f, E: RuntimeTestEmitter<'f>>(
     })
 }
 
-/// The three struct axes, sharing one schema read.
+/// The three struct axes, sharing one header read.
 fn emit_struct_axes<'f, E: RuntimeTestEmitter<'f>>(
     e: &mut E,
     value: E::Value,
@@ -635,7 +631,7 @@ fn emit_struct_axes<'f, E: RuntimeTestEmitter<'f>>(
 ) -> Result<(), CodegenError> {
     // Where the other-structs axis takes every arity and the named-structs axis
     // every name, the three axes between them admit every struct, so the kind
-    // is the whole answer and no schema need be read.
+    // is the whole answer and no header need be read.
     if predicate.other_struct_arities().is_any() && predicate.named_structs.is_any() {
         let flag = e.kind_flag(value, ValueKind::STRUCT)?;
         e.builder().ins().brif(flag, admit, &[], miss, &[]);
@@ -653,11 +649,13 @@ fn emit_struct_axes<'f, E: RuntimeTestEmitter<'f>>(
     })
 }
 
-/// What the struct axes read off a struct, each read emitted at most once per
-/// test and only by an axis that asks it.
+/// What the struct axes read off a struct's header, each emitted at most
+/// once per test and only by an axis that asks it.
 struct StructReads<V> {
     value: V,
-    schema: Option<ir::Value>,
+    header: Option<ir::Value>,
+    arity_bits: Option<ir::Value>,
+    schema_bits: Option<ir::Value>,
     named: Option<ir::Value>,
 }
 
@@ -665,19 +663,44 @@ impl<V: Copy> StructReads<V> {
     fn of(value: V) -> Self {
         Self {
             value,
-            schema: None,
+            header: None,
+            arity_bits: None,
+            schema_bits: None,
             named: None,
         }
     }
 
-    /// The schema id, widened to `I64`.
-    fn schema<'f, E: RuntimeTestEmitter<'f, Value = V>>(&mut self, e: &mut E) -> Result<ir::Value, CodegenError> {
-        if let Some(schema) = self.schema {
-            return Ok(schema);
+    fn header<'f, E: RuntimeTestEmitter<'f, Value = V>>(&mut self, e: &mut E) -> Result<ir::Value, CodegenError> {
+        if let Some(header) = self.header {
+            return Ok(header);
         }
-        let schema = e.schema_id(self.value)?;
-        self.schema = Some(schema);
-        Ok(schema)
+        let header = e.struct_header(self.value)?;
+        self.header = Some(header);
+        Ok(header)
+    }
+
+    /// The header under `TUPLE_TEST_MASK`, which equals `tuple_test_word(n)`
+    /// exactly when the struct is a tuple of arity n.
+    fn arity_bits<'f, E: RuntimeTestEmitter<'f, Value = V>>(&mut self, e: &mut E) -> Result<ir::Value, CodegenError> {
+        if let Some(bits) = self.arity_bits {
+            return Ok(bits);
+        }
+        let header = self.header(e)?;
+        let bits = e.builder().ins().band_imm_u(header, TUPLE_TEST_MASK as i64);
+        self.arity_bits = Some(bits);
+        Ok(bits)
+    }
+
+    /// The header under `NAMED_STRUCT_TEST_MASK`, which equals
+    /// `named_struct_test_word(s)` exactly when the struct is named of schema s.
+    fn schema_bits<'f, E: RuntimeTestEmitter<'f, Value = V>>(&mut self, e: &mut E) -> Result<ir::Value, CodegenError> {
+        if let Some(bits) = self.schema_bits {
+            return Ok(bits);
+        }
+        let header = self.header(e)?;
+        let bits = e.builder().ins().band_imm_u(header, NAMED_STRUCT_TEST_MASK as i64);
+        self.schema_bits = Some(bits);
+        Ok(bits)
     }
 
     /// The `I8` flag that says the struct is a named struct.
@@ -685,10 +708,25 @@ impl<V: Copy> StructReads<V> {
         if let Some(named) = self.named {
             return Ok(named);
         }
-        let named = e.struct_is_named(self.value)?;
+        let header = self.header(e)?;
+        let named = struct_field::header_is_named(e.builder(), header);
         self.named = Some(named);
         Ok(named)
     }
+}
+
+/// Whether `bits` equals any of `words`, as an `I8` flag.
+fn emit_any_word_match(
+    b: &mut FunctionBuilder<'_>,
+    bits: ir::Value,
+    words: impl IntoIterator<Item = u64>,
+) -> ir::Value {
+    let mut matched = b.ins().iconst(types::I8, 0);
+    for word in words {
+        let next = b.ins().icmp_imm_s(IntCC::Equal, bits, word as i64);
+        matched = b.ins().bor(matched, next);
+    }
+    matched
 }
 
 /// A map in the entries layout: the maps axis admits it where it names no
@@ -755,20 +793,14 @@ fn emit_tuple_axis<'f, E: RuntimeTestEmitter<'f>>(
     }
     // An exact axis derives its arities from its shapes' lengths, so shape
     // membership IS arity membership and the two are asked as one question.
-    let schema = reads.schema(e)?;
+    let arity_bits = reads.arity_bits(e)?;
     let arities_in_order: Vec<usize> = arities.values.iter().copied().collect();
     let mut hit = e.builder().ins().iconst(types::I8, 0);
     for arity in arities_in_order {
-        let Some(schema_id) = e.tuple_schema_ids().get(&arity).copied() else {
-            // No schema was ever registered for this arity, so no value can
-            // carry it: the shapes of this arity admit nothing.
-            continue;
-        };
-        let is_arity = {
-            let b = e.builder();
-            let want = b.ins().iconst(types::I64, i64::from(schema_id));
-            b.ins().icmp(IntCC::Equal, schema, want)
-        };
+        let is_arity = e
+            .builder()
+            .ins()
+            .icmp_imm_s(IntCC::Equal, arity_bits, tuple_test_word(arity) as i64);
         let shape_flag = guarded(e, is_arity, |e| emit_shapes_of_arity(e, value, predicate, arity))?;
         hit = e.builder().ins().bor(hit, shape_flag);
     }
@@ -818,51 +850,44 @@ fn emit_shapes_of_arity<'f, E: RuntimeTestEmitter<'f>>(
     Ok(hit)
 }
 
-/// Whether the schema is an UNNAMED struct whose arity `arities` admits.
+/// Whether the struct is a tuple whose arity `arities` admits.
 ///
-/// One rendering of an arity set into schema space, for both struct axes that
-/// have one: the tuple axis asks it of the arities it names, the other-structs
-/// axis of the complement those leave behind. A tuple is a struct the module
-/// never named, so a cofinite set is "not a named schema, and not one of the
-/// excluded arities' schemas" while a finite one is exactly the schemas of the
-/// arities it lists -- and an arity no schema was registered for names no
-/// value, so it drops out of either reading rather than refusing to compile.
-/// `RuntimeValueReader::unnamed_struct_of_arity` is the interpreter's twin.
+/// Both struct axes that have an arity set ask it here: the tuple axis of the
+/// arities it names, the other-structs axis of the complement those leave
+/// behind. A finite set is "a tuple of one of these arities"; a cofinite one
+/// is "not named, and not a tuple of an excluded arity".
+/// `crate::runtime_type_predicate::tuple_of_arity` is the interpreter's twin.
 ///
-/// Reached only under a STRUCT guard, which is what makes `schema` this value's
-/// own schema id.
+/// Reached only under a STRUCT guard, which is what makes the header this
+/// value's own.
 fn emit_arity_set_membership<'f, E: RuntimeTestEmitter<'f>>(
     e: &mut E,
     arities: &FiniteSet<usize>,
     reads: &mut StructReads<E::Value>,
 ) -> Result<ir::Value, CodegenError> {
-    let of_arities: Vec<u32> = arities
-        .values
-        .iter()
-        .filter_map(|arity| e.tuple_schema_ids().get(arity).copied())
-        .collect();
+    let words = arities.values.iter().map(|arity| tuple_test_word(*arity));
     if !arities.cofinite {
-        if of_arities.is_empty() {
+        if arities.values.is_empty() {
             return Ok(e.builder().ins().iconst(types::I8, 0));
         }
-        let schema = reads.schema(e)?;
-        return Ok(emit_any_schema_id_match(e.builder(), schema, of_arities));
+        let arity_bits = reads.arity_bits(e)?;
+        return Ok(emit_any_word_match(e.builder(), arity_bits, words));
     }
     let is_named = reads.named(e)?;
     let not_named = e.builder().ins().bxor_imm_u(is_named, 1);
     if arities.is_any() {
         return Ok(not_named);
     }
-    let schema = reads.schema(e)?;
+    let arity_bits = reads.arity_bits(e)?;
     let b = e.builder();
-    let excluded = emit_any_schema_id_match(b, schema, of_arities);
+    let excluded = emit_any_word_match(b, arity_bits, words);
     let excluded_ok = b.ins().icmp_imm_s(IntCC::Equal, excluded, 0);
     Ok(b.ins().band(not_named, excluded_ok))
 }
 
 /// Whether the struct is one of the named structs `names` admits. Every named
 /// struct is one question of its header's named bit; particular names are
-/// questions of its schema id.
+/// questions of its schema id beside that bit.
 fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
     e: &mut E,
     names: &FiniteSet<fz_runtime::module_name::ModuleName>,
@@ -879,8 +904,12 @@ fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
         .iter()
         .filter_map(|name| e.named_schema_ids().get(name).copied())
         .collect();
-    let schema = reads.schema(e)?;
-    let matched = emit_any_schema_id_match(e.builder(), schema, relevant);
+    let schema_bits = reads.schema_bits(e)?;
+    let matched = emit_any_word_match(
+        e.builder(),
+        schema_bits,
+        relevant.into_iter().map(named_struct_test_word),
+    );
     if !names.cofinite {
         return Ok(matched);
     }

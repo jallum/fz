@@ -113,11 +113,14 @@ fn module_holds_multiple_fns_and_lookup_by_name() {
 #[test]
 fn module_holds_schemas() {
     let mut mb = ModuleBuilder::new();
-    let id = mb.add_schema(Schema::tuple_of_arity(1));
+    let id = mb.add_schema(Schema::named_struct(
+        fz_runtime::module_name::ModuleName::from_segments(vec!["Point".to_string()]),
+        ["x".to_string()],
+    ));
     assert_eq!(id, 0);
     let m = mb.build();
     assert_eq!(m.schemas.len(), 1);
-    assert_eq!(m.schemas[0].identity.display_name(), "Tuple1");
+    assert_eq!(m.schemas[0].field_count(), 1);
 }
 
 #[test]
