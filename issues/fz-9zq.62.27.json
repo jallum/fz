@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T12:20:08Z",
   "created": "2026-12-05T04:41:38Z",
   "description": "The publisher can rebase within the current submission. On develop 9854b1a4a the callsite summary only replaces target inputs if the activation was retained from a prior submission as well. An old input can therefore return to the published target surface after the body stops analyzing it. A reduced production World test posts a fresh summary and then rebases the same publisher with a disjoint input; the old evidence survives. Verify that a fresh-root rebase replaces, subsequent same-epoch publications still accumulate, the paired a4 source targets reflect current inputs, and active fixture and decoder controls hold. See row-equation/call-answer-edits/single-atom-value/paired-cons/return-fold/array-callsite-store-audit.md. Coordinator proposal 1796441761.",
   "id": "fz-9zq.62.27",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A fresh-root callsite rebase replaces the inputs accepted by its target",
   "type": "bug",
-  "updated_at": "2026-12-05T04:44:46Z"
+  "updated_at": "2026-12-05T12:20:08Z"
 }
