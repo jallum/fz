@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T23:47:32Z",
-  "description": "",
+  "description": "The contract reduction at the Kernel.fz_op_identical/2 extern is on hold behind the separate kernel correction fz-9zq.62.20.1, draft PR #1422. On the clean eb5e36fd2 source matrix the production event for :integer and :invalid returned :false | :true instead of :false. The candidate refined the declared Boolean per input row using the existing runtime value-overlap proof, and all 10 focused cases passed. A further control exposed the lower defect: {:bytes, utf8(binary)} and {:bytes, Brand::right(binary)} could hold identical bytes; the candidate extern event incorrectly returned :false despite runtime true. The proof is repaired separately before reconsidering the compiler rollout. Sources, red and green raw logs, and candidate patch live in ../fz-probes/row-equation/strict-identity. The distinct repeated-argument-head source has no identity extern call and is a separate dispatch reachability finding (Coordinator proposal 1796449150).",
   "id": "fz-9zq.62.20",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -17,5 +17,5 @@
   "status": "in_progress",
   "title": "Strict identity over disjoint operands has the singleton result false",
   "type": "bug",
-  "updated_at": "2026-12-05T05:14:31Z"
+  "updated_at": "2026-12-05T05:44:43Z"
 }
