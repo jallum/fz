@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T23:59:35Z",
+  "description": "Moving two literal pushes from a scanner into separate tail helpers makes the unbounded source diverge; closing the push guards at the empty stack permits only lengths zero and one frame. Work from actual LoweredBody and real external callers. Preserve negative guards and whole saved-value/cell alternatives, project only proven reachable return uses, and support deletion of the original seed. Verify source short/long scalar correlation, both two-byte controls, 01972 and the actual 01860 source equation, stock limits and full workspace. Source experiments and oracle in ../fz-probes/row-equation/rel1425, independent checks native-stack-solver/evidence. Distinct from .62.35 (single publisher) and .62.42 (literal operands).",
+  "id": "fz-9zq.62.44",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Derive guarded frame-stack inputs across mutually recursive tail calls",
+  "type": "bug",
+  "updated_at": "2026-12-05T23:59:35Z"
+}
