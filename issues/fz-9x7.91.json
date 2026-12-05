@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:44:01Z",
+  "description": "A short workload's cycles depend on the core state at launch (c133, trickle M1/M2, 30 runs per arm per condition): after 1 s idle a run lands at a ~71M-cycle ceiling in 80% of runs (25/30, 23/30); straight after a 300 ms busy loop it lands at 57-69M (4/30, 2/30 slow); background-QoS runs sit at ~80M. Alternating arms with uncontrolled gaps turns that state into an arm difference: c129 trickle +7.9% (p\u003c0.01) and c132's slow-mode excess (p=0.03) were this, with M1 = M2 in every controlled condition. Change: bench/gc's comparison harness (the c129-style run.sh and the 'To compare two builds' section of bench/gc/README.md) runs one discarded launch of the same binary immediately before each timed launch, so every timed run starts from a just-worked core; the README states the reason with c133's table. Removes nothing; adds one warm launch per timed run (about doubles slot wall time for short workloads). Done when: the harness and README change land, and a check run (trickle, M2 vs its byte copy, 50 passes) shows the slow-mode count at or near 0 and copy ratios within 1%, its table recorded in this description. Owner: GC (owns bench/gc). Board searched 2026-12-05 (warm, idle, bench method, launch state, bench-slot, fixed core): no duplicate. Optimize's HAND394 protocol already used a discarded warm launch.",
+  "id": "fz-9x7.91",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 3,
+  "status": "open",
+  "title": "A timed bench run launches from a fixed core state",
+  "type": "task",
+  "updated_at": "2026-12-05T21:44:01Z"
+}
