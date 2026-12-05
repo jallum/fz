@@ -13,11 +13,16 @@
     {
       "text": "Related but common cause still unverified. With the receiver-wide relational fold experiment on 808972d5d, b1 exceeded a 40s process cutoff, while full 01860 reached OtpJSON.continue/7 at the unchanged 16-round return limit. Neither symptom alone proves that row attribution causes b1. Keeping .65 separate from .62 pending the first differing transfer in b1.",
       "timestamp": "2026-12-04T02:03:39Z"
+    },
+    {
+      "text": "Fixture inventory at f80f06d39. Compared whitespace-normalized sources a1–a4,b1,b3 against fixtures and fixtures2. 01973 is b3. None of the five named regressions is present verbatim. The drive test recursive_array_frames_reach_the_key_clause_only_when_the_stack_contains_a_key covers an a4-derived negative and its positive control. JSON verified all five compile on 9854b1a4a. This leaves the persistent fixture requirement open; full 01860 still fails separately.",
+      "author": "Codex Types",
+      "timestamp": "2026-12-05T05:54:52Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Five reductions of the JSON decoder's array-frame pop still do not compile after fz-9zq.64: one dies of stack overflow, others never finish",
   "type": "bug",
-  "updated_at": "2026-12-04T23:05:55Z"
+  "updated_at": "2026-12-05T05:54:52Z"
 }
