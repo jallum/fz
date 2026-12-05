@@ -259,6 +259,11 @@ retains its first-cell constraint and its original empty-list possibility.
 Two references with the same constraint share the projected equation. A positive exact prefix can be summarized by
 `Types::forget_list_heads`.
 
+When reopening a single-equation member with no exact tail, projection or
+extra alternative, the kernel compares its original equation with the proposed
+one using the same binder. Identical right-hand sides reuse the existing member.
+A rebuilt parent whose body has no free variables passes that body upward directly.
+
 Then, still before the sort, the LIST NORMAL FORM (`emptiness::list_denotation`,
 `crates/fz-types/src/kernel/axis.rs`). A summary `ListSig` denotes `[]` (when `empty`) together with every
 non-empty list whose first cell lies in `head`, whose cells all lie in `elem` and

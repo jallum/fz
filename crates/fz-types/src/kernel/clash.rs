@@ -651,7 +651,10 @@ impl Types {
     /// values were already the ancestor's (a cycle) that adds nothing.
     fn apply_plan(&mut self, ty: Ty, plan: &Plan) -> Ty {
         let mut equations = Equations::default();
-        self.rebuild(ty, plan, &mut Vec::new(), &mut equations);
+        let root = self.rebuild(ty, plan, &mut Vec::new(), &mut equations);
+        if !self.has_vars(&root) {
+            return root;
+        }
         for ((parent, guard), projected) in equations.projections {
             let body = equations.bodies[parent].expect("a projection reads its completed equation");
             equations.bodies[projected] = Some(self.intersect(body, guard));
@@ -764,7 +767,7 @@ impl Types {
         let rebuilt = self.intern(d);
         let body = self.union(rebuilt, equations.joined[me]);
         equations.bodies[me] = Some(body);
-        reference
+        if self.has_vars(&body) { reference } else { body }
     }
 }
 
@@ -825,6 +828,18 @@ impl Equations {
             body = types.union(body, opened);
         }
         self.bodies[index] = Some(body);
+        if extra.is_none()
+            && types
+                .interner
+                .recursion
+                .member_key(child)
+                .is_some_and(|(family, _)| family.len() == 1)
+            && !types.ctx().attrs(&child).has_exact_tail()
+            && replacements.iter().all(|(_, reference)| *reference == whole)
+            && types.replace_members(child, &[(child, whole)], true) == body
+        {
+            return child;
+        }
         self.reopened.insert(key, whole);
         whole
     }

@@ -1175,3 +1175,30 @@ fn a_keyed_use_of_an_existing_frame_does_not_change_the_frames_recursive_referen
     assert!(t.is_subtype(&next, &actual));
     assert!(t.is_subtype(&actual, &legal), "{}", t.display(&actual));
 }
+
+#[test]
+fn a_mutually_recursive_exact_cell_still_reopens() {
+    let mut t = Types::new();
+    let int = t.int();
+    let binary = t.str_t();
+    let int_or_binary = t.union(int, binary);
+    let family = |t: &mut Types, leaf| {
+        t.recursive(2, |t, binders| {
+            let cell = t.cons_cell(binders[1], binders[0]);
+            let tuple = t.tuple(&[binders[0]]);
+            let empty = t.empty_list();
+            vec![t.union(leaf, cell), t.union(empty, tuple)]
+        })[0]
+    };
+    let narrow_family = family(&mut t, int);
+    let wide_family = family(&mut t, int_or_binary);
+    let old = t.tuple(&[narrow_family]);
+    let new = t.tuple(&[wide_family]);
+
+    let folded = t.clash_fold(old, new).expect("the exact-cell family reopens");
+    assert!(t.is_subtype(&new, &folded));
+    assert!(t.is_subtype(&folded, &new));
+    let folds = t.take_clash_folds();
+    assert_eq!(folds.len(), 1);
+    assert_eq!(folds[0].path, vec![0]);
+}
