@@ -4466,14 +4466,17 @@ fn list_ty(
     if items.is_empty() {
         return Some(tail_ty);
     }
-    if tail.is_some()
-        && (items.len() > 1 || tail_ty != world.types_mut().empty_list())
-        && world.types().has_finite_spine(tail_ty)
-        && (caller.seat.is_none() || world.types().has_single_spine(tail_ty))
-    {
-        return items.iter().rev().try_fold(tail_ty, |tail, &item| {
-            Some(world.types_mut().cons_cell(value_ty(values, item)?, tail))
-        });
+    if tail.is_some() && (items.len() > 1 || tail_ty != world.types_mut().empty_list()) {
+        let finite_spine = world.types().has_finite_spine(tail_ty)
+            && (caller.seat.is_none() || world.types().has_single_spine(tail_ty));
+        if finite_spine || (caller.seat.is_none() && world.types().has_constructed_prefix(&tail_ty)) {
+            let prefixed = items.iter().rev().try_fold(tail_ty, |tail, &item| {
+                Some(world.types_mut().cons_cell(value_ty(values, item)?, tail))
+            })?;
+            if finite_spine || world.types().row_column_dominates(&prefixed, &tail_ty) {
+                return Some(prefixed);
+            }
+        }
     }
     let items = items
         .iter()
