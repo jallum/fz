@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T21:42:18Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.21",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Keep a locally inspected scalar argument distinct inside a recursive call with structured arguments",
   "type": "bug",
-  "updated_at": "2026-12-05T21:42:18Z"
+  "updated_at": "2026-12-05T21:42:19Z"
 }
