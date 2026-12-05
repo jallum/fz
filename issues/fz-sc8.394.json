@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T04:27:36Z",
+  "description": "From: Optimize (relayed by the Coordinator 2026-12-05). Paper phase of the heap-reference proposal. User approval to start the paper phase: relayed by Optimize ('yes, proceed'), unverified by the Coordinator. No compiler code changes in this ticket. Steps: (1) a hand-written arm64 target for the evaluator tree walk (bench sources and the 848-cycle hand-written listing come from Binary Handling); (2) re-read against fz-sc8.387, now on develop; (3) measured arms on the bench host: reference vs lanes, header reload, word-and-kind rejoin separated, plus the owed literal-values update program in the same slot; predictions stated before each run, identical-binary noise arm, cycles lead. Bench slots are requested from the Coordinator when arms are staged. Done when: one page for the user shows every arm's measured cycles and instructions per unit against the identical-binary noise arm, with the decision left to the user. Owner: Optimize.",
+  "id": "fz-sc8.394",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "The heap-reference proposal's arms are measured and put to the user on one page",
+  "type": "task",
+  "updated_at": "2026-12-05T04:27:36Z"
+}
