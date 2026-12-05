@@ -725,6 +725,14 @@ and reads `nil`. A macro's quoted `@name` is read in the module the macro
 expands in. A nested module starts from its own namespace, so it reads only
 its own attributes. Fixtures `01785` and `01786` hold these.
 
+What counts as written is decided by `written_literal` (`quoted_surface.rs`),
+for an attribute value (`is_written_literal`) and a `defstruct` field default
+alike. An alias whose first segment is code, `__MODULE__.Inner`, is not
+written, however deep in a list, tuple or keyword it stands (`mentions_code_alias`,
+which skips what a `quote` holds): the value runs through the evaluator, which
+expands the alias to the module's name, whether or not that module exists.
+Fixture `02386`.
+
 A form between two written clauses of one function, an attribute among them,
 closes the clause group, so the later clause is a second definition.
 

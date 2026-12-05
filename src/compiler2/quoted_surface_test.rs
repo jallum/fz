@@ -805,3 +805,56 @@ fn compiler2_quoted_surface_admits_the_range_operator_as_a_binary_definition() {
 
     read("range.fz", "def a .. b, do: a\n").expect("`..` is definable with two parameters");
 }
+
+/// The value of each `@attr` and `defstruct` field default a module body
+/// writes, as `is_written_literal` and `read_struct_fields` judge it.
+fn module_body_values(source: &str) -> (Vec<bool>, Vec<bool>) {
+    let tel = ConfiguredTelemetry::new();
+    let mut code = CodeMap::new();
+    let owner = code.define(Some("module_body_values.fz".to_string()), source.to_string());
+    let root = parse_code(&code, owner, &tel);
+    let source_map = code.source_map();
+    let sources = source_map.borrow();
+    let surface = read_scope_surface(&root, &sources).expect("source surface");
+    let mut attributes = Vec::new();
+    let mut struct_fields = Vec::new();
+    for form in &surface.forms {
+        match form {
+            ScopeForm::Attribute(attribute) => attributes.push(
+                super::quoted_surface::is_written_literal(&attribute.value, attribute.span, &sources)
+                    .expect("an attribute value reads"),
+            ),
+            ScopeForm::Struct(definition) => struct_fields.push(matches!(
+                super::quoted_surface::read_struct_fields(&definition.fields, definition.span, &sources)
+                    .expect("struct fields read"),
+                super::quoted_surface::StructFields::Written(_)
+            )),
+            _ => {}
+        }
+    }
+    (attributes, struct_fields)
+}
+
+#[test]
+fn an_alias_whose_first_segment_is_code_is_not_a_written_literal() {
+    let (attributes, struct_fields) = module_body_values(concat!(
+        "@written [1, :a]\n",
+        "@enclosing __MODULE__\n",
+        "@sub __MODULE__.Inner\n",
+        "@deep __MODULE__.Inner.Deep\n",
+        "@listed [__MODULE__.Inner, __MODULE__]\n",
+        "@tupled {__MODULE__.Inner, [k: __MODULE__.Inner]}\n",
+        "defstruct kind: __MODULE__.Inner\n",
+    ));
+
+    assert_eq!(
+        attributes,
+        vec![true, false, false, false, false, false],
+        "a written list is a literal; `__MODULE__` and an alias that starts with it run"
+    );
+    assert_eq!(
+        struct_fields,
+        vec![false],
+        "a default that starts an alias with code is computed"
+    );
+}

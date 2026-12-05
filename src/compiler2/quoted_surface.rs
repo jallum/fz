@@ -957,8 +957,39 @@ pub(crate) fn is_written_literal(
     span: Span,
     sources: &SourceMap,
 ) -> Result<bool, QuotedSourceError> {
-    let expr = decode_standalone_expr(&value.cursor(), Some(span), sources)?;
-    Ok(LiteralTerm::of(&expr.node).is_some())
+    Ok(written_literal(&value.cursor(), span, sources)?.is_some())
+}
+
+/// The literal `cursor` writes outright, or `None` when code has to run to
+/// have its value. An alias that starts with code, as `__MODULE__.Inner`
+/// does, is such code: it names a module only once it is expanded.
+fn written_literal(
+    cursor: &QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<Option<LiteralTerm>, QuotedSourceError> {
+    if mentions_code_alias(cursor, sources)? {
+        return Ok(None);
+    }
+    let expr = decode_standalone_expr(cursor, Some(span), sources)?;
+    Ok(LiteralTerm::of(&expr.node))
+}
+
+/// Whether `cursor` holds an alias, outside any `quote`, whose first segment
+/// is code rather than an atom.
+fn mentions_code_alias(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    visit_running_nodes(cursor, sources, &mut |node| {
+        if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM
+            || node.head.atom_name()? != "__aliases__"
+            || !node.tail.is_list_like()
+        {
+            return Ok(false);
+        }
+        Ok(match node.tail.list_iter().next().transpose()? {
+            Some(first) => first.ast_node(sources)?.is_some(),
+            None => false,
+        })
+    })
 }
 
 /// Whether `name` is an attribute that documents.
@@ -1518,8 +1549,8 @@ fn parse_struct_field_default(
         ));
     }
     let name = field.tuple_item(0)?.atom_name()?.to_string();
-    let default = decode_standalone_expr(&field.tuple_item(1)?, Some(span), sources)?;
-    Ok(LiteralTerm::of(&default.node).map(|term| (name, term)))
+    let default = written_literal(&field.tuple_item(1)?, span, sources)?;
+    Ok(default.map(|term| (name, term)))
 }
 
 fn parse_overridable_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<OverridableForm, QuotedSourceError> {
