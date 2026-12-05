@@ -51,6 +51,13 @@ impl Traversal {
         self.current.as_ref().expect("ready product").key()
     }
 
+    pub fn resumed_intermediate_owner(&self) -> Option<&ProductKey> {
+        let Some(SelectedProduct::Owner(batch)) = &self.current else {
+            return None;
+        };
+        (batch.owner != self.key).then_some(&batch.owner)
+    }
+
     pub fn external(&self) -> Option<&ProductKey> {
         let selected = self.current.as_ref()?.key();
         matches!(self.scope,ProductScope::Root(_) if selected.is_program_scoped()).then_some(selected)
