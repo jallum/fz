@@ -310,6 +310,12 @@ fn the_runtime_envelope_of_a_recursive_type_is_recursive() {
         tree,
         "a tree of ints is testable as it stands"
     );
+    let before = t.interner.recursion.refinements;
+    assert_eq!(t.runtime_envelope(tree), tree);
+    assert_eq!(
+        t.interner.recursion.refinements, before,
+        "a closed tree already has its semantic projection"
+    );
     let alpha = t.type_var(TypeVarId(7));
     let generic = labelled_tree(&mut t, alpha);
     let envelope = t.runtime_envelope(generic);
