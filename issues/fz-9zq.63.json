@@ -7,9 +7,15 @@
   "id": "fz-9zq.63",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Stacked draft #1418 on #1417, head 18eed4b96. Archive identified 91365 → 91502 → 91365, created by normalizing a nested tuple union of preexisting children. Direct commit-phase RED, GREEN all 669 kernel library tests and integration suites. Source equation independently reviewed. See ../fz-probes/row-equation/cluster-nonmember/{proposal.html,birth.log,coordinate-red.log,guarded-kernel.log}. No guard changes in production.",
+      "timestamp": "2026-12-05T05:27:05Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "01860 normalizes a recursive cluster through a nonmember at bound 64",
   "type": "bug",
-  "updated_at": "2026-12-05T05:11:46Z"
+  "updated_at": "2026-12-05T05:27:05Z"
 }
