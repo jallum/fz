@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.32",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1427 at 8d5aa99e513b7c77d77ac5b3f1832b23c69e62bb. Four-equation kernel RED, canonical ID and two unequal-product controls. Final scalar-seat witness reaches ordinary J.value/3 return diagnostic. Workspace 10,517 passed, 9 ignored, quiet output, temp cleanup, fmt and all workspace Clippy passed. Distiller 12363/18454/118539; no pin changes. Remote verified; clean worktree/builds removed.",
+      "timestamp": "2026-12-05T21:40:27Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Intern recursive members once when resolving binder aliases makes their normal forms identical",
   "type": "bug",
-  "updated_at": "2026-12-05T21:24:43Z"
+  "updated_at": "2026-12-05T21:40:27Z"
 }
