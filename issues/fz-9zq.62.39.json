@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.39",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1441 on #1437 verified remote 9d5e12a3ae562c348eead569e8b0e934f0a98509. Workspace 10,519 passed and 9 ignored, poison 2 passed, strict lint/docs/temp/quiet passed. Typed release ablations 59,513 extended baseline, 51,654 owner-only, 46,429 first-answer alone, 45,116 both at ordinary limit. All completed executions preserve the 50,068-byte typed reference. Both generic interpreter arms retain every executable/construction settlement identity, generation and change status. Wider engine work is captured separately in parent .62. Worktrees/builds cleaned.",
+      "timestamp": "2026-12-05T23:04:13Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A newly available transport body preserves waits on its unanswered product",
   "type": "bug",
-  "updated_at": "2026-12-05T22:50:31Z"
+  "updated_at": "2026-12-05T23:04:13Z"
 }
