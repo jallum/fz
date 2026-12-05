@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T11:43:02Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-t93.10",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Preserve the frame and payload of the ninth recursive call when its input rows factor exactly",
   "type": "bug",
-  "updated_at": "2026-12-05T11:43:02Z"
+  "updated_at": "2026-12-05T11:43:04Z"
 }
