@@ -92,6 +92,10 @@ impl<J: Clone + Eq + Hash> Groups<J> {
         self.groups.values().map(|group| group.members.as_slice())
     }
 
+    pub(crate) fn has_open_group(&self) -> bool {
+        !self.open.is_empty()
+    }
+
     /// Whether `job` belongs to a group that is still open.
     pub(crate) fn is_in_open_group(&self, job: &J) -> bool {
         !self.open.is_empty() && self.of.get(job).is_some_and(|id| self.open.contains(id))
