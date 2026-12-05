@@ -1310,9 +1310,8 @@ impl<K> Default for ContributionReplace<K> {
 /// rows, joined as a canonical antichain of alternatives (fz-9i4.7.10.2).
 pub type ActivationInputMap<P> = ContributionMap<ActivationKey, P, ActivationInputAlternatives>;
 
-/// Past this many alternatives the antichain widens to its single column-wise
-/// joined row, so termination is a theorem for every program, not a property
-/// of lucky inputs.
+/// Maximum number of rows analyzed at an activation. When exact factoring
+/// cannot fit the members within this budget, analysis uses the column-wise join.
 pub const ACTIVATION_INPUT_ROW_BUDGET: usize = 8;
 
 /// One correlated publication of an activation's inputs: these columns arrived
@@ -1374,9 +1373,8 @@ impl From<Vec<Ty>> for ActivationInput {
 /// column-wise joined projection.
 ///
 /// The `members` are the antichain of every row contributed; the rows are
-/// derived from them: the members themselves, or their single joined row once
-/// they outnumber `ACTIVATION_INPUT_ROW_BUDGET`. Analysis reads the rows one at
-/// a time.
+/// derived from them. Above `ACTIVATION_INPUT_ROW_BUDGET`, analysis reads
+/// exact factored products when they fit the budget, or the single joined row.
 /// The `joined` projection exists for consumers whose question is genuinely
 /// uncorrelated — per-column transport typing after semantic decisions — and
 /// is maintained at the single write point (`rebuild`), where the type store
@@ -1386,9 +1384,14 @@ pub struct ActivationInputAlternatives {
     /// The antichain of every row contributed. Never truncated, so the
     /// budget decision is a function of the contribution set.
     members: Vec<ActivationInputRow>,
-    /// The joined row, present exactly when the members outnumber the budget.
-    collapsed: Option<ActivationInputRow>,
+    budgeted: Option<BudgetedInputRows>,
     joined: Vec<Ty>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BudgetedInputRows {
+    Factored(Vec<ActivationInputRow>),
+    Widened(ActivationInputRow),
 }
 
 impl ActivationInputAlternatives {
@@ -1396,19 +1399,22 @@ impl ActivationInputAlternatives {
         Self {
             joined: row.columns.clone(),
             members: vec![row],
-            collapsed: None,
+            budgeted: None,
         }
     }
 
     pub(crate) fn collapsed_members(&self) -> Option<&[ActivationInputRow]> {
-        self.collapsed.as_ref().map(|_| self.members.as_slice())
+        match self.budgeted {
+            Some(BudgetedInputRows::Widened(_)) => Some(&self.members),
+            _ => None,
+        }
     }
 
-    /// What analysis reads: the members, or their single joined row once they
-    /// outnumber the budget.
+    /// The correlated products analyzed one at a time.
     pub fn rows(&self) -> &[ActivationInputRow] {
-        match &self.collapsed {
-            Some(row) => std::slice::from_ref(row),
+        match &self.budgeted {
+            Some(BudgetedInputRows::Factored(rows)) => rows,
+            Some(BudgetedInputRows::Widened(row)) => std::slice::from_ref(row),
             None => &self.members,
         }
     }
@@ -1492,17 +1498,77 @@ impl ActivationInputAlternatives {
         }
         self.joined = joined;
         if self.members.len() <= ACTIVATION_INPUT_ROW_BUDGET {
-            self.collapsed = None;
+            self.budgeted = None;
             return;
         }
-        if self.collapsed.is_none() {
+        if let Some(rows) = self.factor_within_budget(types) {
+            self.budgeted = Some(BudgetedInputRows::Factored(rows));
+            return;
+        }
+        if !matches!(self.budgeted, Some(BudgetedInputRows::Widened(_))) {
             types.note_activation_input_collapse();
         }
         let mut entry = self.members[0].entry.clone();
         for row in &self.members[1..] {
             join_reach_rows(&mut entry, &row.entry);
         }
-        self.collapsed = Some(ActivationInputRow::new(self.joined.clone(), entry));
+        self.budgeted = Some(BudgetedInputRows::Widened(ActivationInputRow::new(
+            self.joined.clone(),
+            entry,
+        )));
+    }
+
+    /// Factor a coordinate only when the other columns and entry evidence
+    /// agree within each cohort, and a common sibling separates the cohorts.
+    fn factor_within_budget(&self, types: &mut Types) -> Option<Vec<ActivationInputRow>> {
+        (0..self.joined.len())
+            .filter_map(|column| self.factor_at(types, column))
+            .min_by_key(Vec::len)
+    }
+
+    fn factor_at(&self, types: &mut Types, column: usize) -> Option<Vec<ActivationInputRow>> {
+        let mut groups = Vec::<Vec<&ActivationInputRow>>::new();
+        let mut by_siblings = HashMap::default();
+        for row in &self.members {
+            let key = (&row.columns[..column], &row.columns[column + 1..], &row.entry);
+            let group = *by_siblings.entry(key).or_insert(groups.len());
+            if group == groups.len() {
+                groups.push(Vec::new());
+            }
+            groups[group].push(row);
+        }
+        if groups.len() < 2 || groups.len() > ACTIVATION_INPUT_ROW_BUDGET {
+            return None;
+        }
+        let separated = (0..self.joined.len()).filter(|&axis| axis != column).any(|axis| {
+            groups.iter().enumerate().all(|(index, left)| {
+                groups[..index].iter().all(|right| {
+                    let left = left[0].columns();
+                    let right = right[0].columns();
+                    types.is_disjoint(&left[axis], &right[axis])
+                        || (left[..column] == right[..column] && left[column + 1..] == right[column + 1..])
+                })
+            })
+        });
+        if !separated {
+            return None;
+        }
+        let mut rows = Vec::with_capacity(groups.len());
+        for group in groups {
+            if group.len() > 1
+                && let Some(joined) = types.exact_ground_union(group.iter().map(|row| row.columns[column]))
+            {
+                let mut row = group[0].clone();
+                row.columns[column] = joined;
+                rows.push(row);
+            } else {
+                rows.extend(group.into_iter().cloned());
+            }
+            if rows.len() > ACTIVATION_INPUT_ROW_BUDGET {
+                return None;
+            }
+        }
+        Some(rows)
     }
 }
 
@@ -1512,7 +1578,7 @@ impl JoinContribution for ActivationInputAlternatives {
     fn bottom() -> Self {
         Self {
             members: Vec::new(),
-            collapsed: None,
+            budgeted: None,
             joined: Vec::new(),
         }
     }

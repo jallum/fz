@@ -13,6 +13,25 @@ use crate::finite_set::FiniteSet;
 use crate::predicate::{CallableShape, ListShape, ListShapes, Listing, RuntimeTypePredicate};
 
 #[test]
+fn exact_ground_union_rejects_mixed_brand_axes_and_open_variables() {
+    let mut types = Types::new();
+    let integer = types.int();
+    let binary = types.str_t();
+    let meters = types.mint_brand(integer, "Meters");
+    let text = types.mint_brand(binary, "Text");
+    assert!(
+        types.exact_ground_union([meters, text].into_iter()).is_none(),
+        "joining a brand axis separately would admit crossed brands and values"
+    );
+    let alpha = types.type_var(TypeVarId(0));
+    assert!(
+        types.exact_ground_union([integer, alpha].into_iter()).is_none(),
+        "a row factored with an open variable loses the original binder boundary"
+    );
+    assert!(types.exact_ground_union(std::iter::once(alpha)).is_none());
+}
+
+#[test]
 fn ty_is_an_integer_handle() {
     assert_eq!(mem::size_of::<Ty>(), mem::size_of::<u32>());
 }

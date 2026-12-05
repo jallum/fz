@@ -24820,6 +24820,38 @@ def main(), do: classify(:a)
     );
 }
 
+#[test]
+fn compiler2_budget_keeps_payload_with_its_frame_through_a_call() {
+    let budget = super::semantic::ACTIVATION_INPUT_ROW_BUDGET;
+    for (sites, object_payload, expected) in [
+        (budget, r#""k""#, ":empty | :key"),
+        (budget + 1, r#""k""#, ":empty | :key"),
+        (budget + 1, "2", ":empty | :integer_key"),
+    ] {
+        let mut source = format!("def loop(<<0, rest::binary>>, _, _), do: loop(rest, [:object], {object_payload})\n");
+        source.push_str("def loop(<<1, rest::binary>>, _, _), do: loop(rest, [], 1)\n");
+        for index in 2..sites {
+            source.push_str(&format!(
+                "def loop(<<{index}, rest::binary>>, _, _), do: loop(rest, [], :value_{index})\n"
+            ));
+        }
+        source.push_str(
+            r#"
+def loop("", stack, payload), do: check(stack, payload)
+def check([:object], payload) when is_integer(payload), do: :integer_key
+def check([:object], _), do: :key
+def check([], _), do: :empty
+def main(), do: loop(<<0>>, [], 1)
+"#,
+        );
+        let (_, inferred) = semantic_reachability_for_source("budgeted_rows.fz", &source, "loop", 3);
+        assert_eq!(
+            inferred, expected,
+            "{sites} recursive call sites with object payload {object_payload}"
+        );
+    }
+}
+
 fn reachable_clauses_for_source(source_name: &str, source: &str, function_name: &str, arity: u64) -> Vec<u32> {
     semantic_reachability_for_source(source_name, source, function_name, arity).0
 }
