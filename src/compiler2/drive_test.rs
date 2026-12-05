@@ -24493,6 +24493,28 @@ def main(), do: build(:saved, [])
 }
 
 #[test]
+fn prepending_over_two_positional_frames_keeps_the_saved_values() {
+    let source = r#"
+def parse(<<0, rest::binary>>, _), do: push_key(rest, seed(rest))
+def parse("", stack), do: pop_key(stack)
+def seed(<<0, _::binary>>), do: [:object, :ok | []]
+def seed(_), do: [:object, [], :array, :ok | []]
+def push_key(rest, stack), do: parse(rest, ["k" | stack])
+def pop_key([_key, _, :object | _]), do: :marker_at_saved_cell
+def pop_key([_key, _, :array | _]), do: :marker_at_saved_cell
+def pop_key([_key, _, saved | _]), do: saved
+def pop_key(_), do: :other
+def main(), do: parse(<<0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("saved_frame_choice.fz", source, "pop_key", 1);
+    assert_eq!(answer, ":ok | :other | []");
+
+    let genuine = source.replace(":object, [], :array", ":object, :object, :array");
+    let (_, answer) = semantic_reachability_for_source("saved_frame_marker.fz", &genuine, "pop_key", 1);
+    assert_eq!(answer, ":marker_at_saved_cell | :ok | :other");
+}
+
+#[test]
 fn wrapping_a_binary_key_keeps_it_distinct_from_the_saved_accumulator() {
     let source = r#"
 def start(saved, tail), do: push("key", [:object, saved | tail])

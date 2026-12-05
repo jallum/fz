@@ -2532,6 +2532,25 @@ impl Types {
         self.ctx().attrs(&ty).has_finite_spine()
     }
 
+    /// A nonempty list whose positive clauses each supply an explicit finite spine.
+    /// An exclusion can remove lists from those spines without making them longer.
+    pub fn has_bounded_nonempty_spine(&self, ty: Ty) -> bool {
+        let cx = self.ctx();
+        let descr = cx.descr(&ty);
+        !descr.lists.is_empty()
+            && descr.is_pure_list_family()
+            && descr.lists.iter().all(|clause| {
+                let [sig] = clause.pos.as_slice() else {
+                    return false;
+                };
+                !sig.empty
+                    && sig
+                        .cons
+                        .and_then(|cons| cons.tail)
+                        .is_some_and(|tail| cx.attrs(&tail).has_finite_spine())
+            })
+    }
+
     /// One explicit proper-list spine without a choice of suffix.
     pub fn has_single_spine(&self, ty: Ty) -> bool {
         self.ctx().attrs(&ty).has_single_spine()
