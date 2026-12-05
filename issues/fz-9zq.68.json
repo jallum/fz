@@ -25,11 +25,15 @@
     {
       "text": "On develop 9854b1a4a, archived s333/j/01860.fz hits the same satisfied-and-asleep assertion when allowed 64 return ascents and 180 s CLI drive time (exit 101 in 45.78 s, empty stdout). At 64 with the original 15 s timeout it instead reaches 14504 jobs, 5 pending. The exact assertion and Concluded(ReturnType) waits match the symptom; same cause not established. See ../fz-probes/row-equation/01860-round-limit/{diagnostic.patch,64-rounds-180s.stderr}.",
       "timestamp": "2026-12-05T04:22:18Z"
+    },
+    {
+      "text": "Draft PR #1414, eb5e36fd2, stacked on #1413. RED on both the withheld-reader and new partner path tests, GREEN all 149 engine tests. The 64/180 archive replay passes the original assertion and reaches a dirty unscheduled publisher; empty-retraction reduction filed as fz-9zq.69. Full stacked workspace gate pending.",
+      "timestamp": "2026-12-05T04:55:13Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A locally-ready reader can remain asleep when its reader-specific concluded wait is withheld",
   "type": "bug",
-  "updated_at": "2026-12-05T04:49:31Z"
+  "updated_at": "2026-12-05T04:55:13Z"
 }
