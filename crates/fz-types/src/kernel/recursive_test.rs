@@ -1234,3 +1234,73 @@ fn nested_tuple_carving_cannot_publish_a_coordinate_through_a_committing_family(
         "once the family is indexed the coordinate can be materialized"
     );
 }
+
+// A = [A] | {C, int | :label}, B = [A] | {D, int} | {C, label},
+// C = [B], D = C. Resolving D lets the two products of B share their first field.
+fn recursive_members_with_aliased_tuple_coordinate(t: &mut Types, label: Ty, extra: Option<Ty>) -> Vec<Ty> {
+    t.recursive(4, |t, var| {
+        let [a, b, c, d] = <[Ty; 4]>::try_from(var).unwrap();
+        let (int, tag) = (t.int(), t.atom_lit("label"));
+        let choice = t.union(int, tag);
+        let list = t.list(a);
+        let tuple = t.tuple(&[c, choice]);
+        let int_tuple = t.tuple(&[d, int]);
+        let label_tuple = t.tuple(&[c, label]);
+        let parts = t.union(int_tuple, label_tuple);
+        let left = t.union(list, tuple);
+        let right = t.union(list, parts);
+        let inner = t.list(b);
+        let other_inner = extra.map_or(c, |leaf| t.union(c, leaf));
+        vec![left, right, inner, other_inner]
+    })
+}
+
+#[test]
+fn equivalent_recursive_members_coalesce_after_tuple_factoring() {
+    let mut t = Types::new();
+    let tag = t.atom_lit("label");
+    let solved = recursive_members_with_aliased_tuple_coordinate(&mut t, tag, None);
+    assert_eq!(solved[0], solved[1], "two spellings of the same member use the same id");
+    let factored = t.recursive(2, |t, var| {
+        let [outer, inner] = <[Ty; 2]>::try_from(var).unwrap();
+        let int = t.int();
+        let choice = t.union(int, tag);
+        let list = t.list(outer);
+        let tuple = t.tuple(&[inner, choice]);
+        let outer = t.union(list, tuple);
+        let inner = t.list(var[0]);
+        vec![outer, inner]
+    });
+    assert_eq!(solved, [factored[0], factored[0], factored[1], factored[1]]);
+}
+
+#[test]
+fn recursive_members_keep_distinct_tuple_products_after_alias_resolution() {
+    let mut t = Types::new();
+    let tag = t.atom_lit("label");
+    let other = t.atom_lit("other");
+    let solved = recursive_members_with_aliased_tuple_coordinate(&mut t, other, None);
+    assert_ne!(solved[0], solved[1]);
+    let empty_list = t.empty_list();
+    let first_only = t.tuple(&[empty_list, tag]);
+    let second_only = t.tuple(&[empty_list, other]);
+    assert!(t.is_subtype(&first_only, &solved[0]));
+    assert!(t.is_disjoint(&first_only, &solved[1]));
+    assert!(t.is_subtype(&second_only, &solved[1]));
+    assert!(t.is_disjoint(&second_only, &solved[0]));
+}
+
+#[test]
+fn recursive_members_keep_the_label_tied_to_a_distinct_recursive_coordinate() {
+    let mut t = Types::new();
+    let tag = t.atom_lit("label");
+    let extra = t.atom_lit("outside");
+    let solved = recursive_members_with_aliased_tuple_coordinate(&mut t, tag, Some(extra));
+    assert_ne!(solved[0], solved[1]);
+    let int = t.int();
+    let admitted = t.tuple(&[extra, int]);
+    let crossed = t.tuple(&[extra, tag]);
+    assert!(t.is_subtype(&admitted, &solved[1]));
+    assert!(t.is_disjoint(&admitted, &solved[0]));
+    assert!(t.is_disjoint(&crossed, &solved[1]));
+}

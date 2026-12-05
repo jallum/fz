@@ -1505,11 +1505,17 @@ impl Types {
         let mut plain: Vec<Vec<Ty>> = Vec::with_capacity(clauses.len());
         for clause in clauses {
             let clause = self.normalize_tuple_coordinate_difference(clause);
-            match clause {
-                Conj { mut pos, neg } if pos.len() == 1 && neg.is_empty() && pos[0].equal.is_empty() => {
-                    plain.push(pos.remove(0).elems);
-                }
-                clause => complex.push(clause),
+            if axis::plain_tuple(&clause).is_some() {
+                plain.push(
+                    clause
+                        .pos
+                        .into_iter()
+                        .next()
+                        .expect("a plain tuple has one signature")
+                        .elems,
+                );
+            } else {
+                complex.push(clause);
             }
         }
         let rects = plain
@@ -1519,8 +1525,7 @@ impl Types {
         let mut rects = axis::fuse_tuple_rects(self.ctx(), rects);
         d.tuples = complex;
         if !self.interner.recursion.committing.is_empty() && !self.reuse_recursive_coordinates(&mut rects) {
-            d.tuples
-                .extend(plain.into_iter().map(|elems| Conj::pos_of(TupleSig::rectangle(elems))));
+            d.tuples.extend(plain.into_iter().map(axis::tuple_rectangle));
             return;
         }
         for rect in rects {
@@ -1532,7 +1537,7 @@ impl Types {
                     Coord::Built(descr) => self.intern(*descr),
                 })
                 .collect();
-            d.tuples.push(Conj::pos_of(TupleSig::rectangle(elems)));
+            d.tuples.push(axis::tuple_rectangle(elems));
         }
     }
 
