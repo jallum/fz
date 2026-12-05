@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T04:50:42Z",
+  "description": "A conclusion can reopen while its queued reader already has a partner path to the publisher. Removing it from the agenda before computing its new waits can leave it with neither a queue slot nor a standing wait. The reduced scheduler test witnesses the actual movement and the matching nonempty-retraction controls. On archived 01860 at diagnostic bounds, preserving that queued job in addition to the partner-wake repair gets past the dirty-publisher assertion and reaches the separately tracked recursive-type invariant. Evidence: ../fz-probes/row-equation/01860-round-limit/scheduler-68/{results.md,queued-red.log,queued-repair.patch,archive-combined.stderr}. Coordinator proposal 1796445209. Verify that an actually reblocked reader still parks and that a valid runnable reader keeps its turn.",
+  "id": "fz-9zq.69",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep a queued reader runnable when its concluded wait still holds after retraction",
+  "type": "bug",
+  "updated_at": "2026-12-05T04:50:42Z"
+}
