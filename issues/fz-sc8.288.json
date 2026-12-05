@@ -12,9 +12,15 @@
   "id": "fz-sc8.288",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "01860 supplies an independent exact witness: OtpJSON.object_start/7 lowers the empty-object arm to the literal %{}. Public map_literal_of_entries([]) is not below binary-key maps of JSON; exact empty map with every domain bottom is. With exact empty construction, the 207-state generic argument/stack transfer independently matches the full default Continue relation both directions in fz-types. With the ordinary open literal four control rows violate containment. See ../fz-probes/row-equation/rel1425/{empty-map-law.rs,empty-map-law.txt,actual-kernel-comparison.txt}. Testing stock-limit archive impact separately from the previously established 01291 dependency.",
+      "timestamp": "2026-12-05T23:02:08Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A map literal holds only the keys it writes, as in Elixir's checker",
   "type": "feature",
-  "updated_at": "2026-11-29T01:22:00Z"
+  "updated_at": "2026-12-05T23:02:08Z"
 }
