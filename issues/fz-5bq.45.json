@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T05:41:20Z",
+  "description": "Today a spec naming one of these is an unknown type, and redeclaring one is accepted where Elixir refuses. fz's name for references is ref; Elixir's is reference. Done when: each resolves as in Elixir and redeclaring a built-in is refused as Elixir refuses it. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq28-32/build/ (Elixir Parity). Owner: Elixir Parity. Board searched 2026-12-05: no duplicate.",
+  "id": "fz-5bq.45",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] The built-in types Elixir has and fz lacks are defined: arity, as_boolean/1, identifier, mfa, module, node, port, reference, string, nonempty_binary, nonempty_bitstring, nonempty_charlist, nonempty_string",
+  "type": "bug",
+  "updated_at": "2026-12-05T05:41:20Z"
+}
