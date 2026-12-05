@@ -361,14 +361,23 @@ every field. The proof follows only resolved direct cycle edges and does
 not claim unknown or dynamic inputs. Unavailable proof facts leave the
 usual fold available and reawaken the reader when published.
 
+A call back to the entry function can instead select a disjoint domain at a
+nonsupplied slot of its key. The selected activation carries the original
+cycle seat, just as a call to a different member does. A scanner entered in
+`:enter_a` can call itself later in `:halt` without sharing that result with
+a caller that started in `:halt` or with the cycle started in `:enter_b`.
+A widening such as `binary` to `bitstring` still uses the ordinary re-entry
+key because both domains admit binaries.
+
 The seat (entry and supplied slots) is part of the identity of a non-entry member (`SemanticOrd` of
 `ActivationKey` and `ExecutableSymbol`, `ActivationSymbol`, the transport
 resolution filter, and the public trace's activation identity). It keeps two
 entries into one cycle apart without any table shared between jobs, so the
 result does not depend on job order: `Enum.reduce` with three seeds of three
-shapes keys `List.reduce_step/3` three times, one per entry. A cycle entered
-once compiles one activation per member: the entry's calls back into itself
-share its key, and each other member carries the entry.
+shapes keys `List.reduce_step/3` three times, one per entry. When the
+nonsupplied slots stay fixed, a cycle compiles one activation per member
+for each entry. Calls back into the entry share its key, and each other
+activation carries the entry.
 
 `World::require_call_key_facts` asks `Recursive(callee)` beside the keying facts
 for exactly the calls whose arguments carry a constructor, so a callee whose

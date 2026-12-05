@@ -4211,34 +4211,45 @@ fn prepare_function_call(
 /// The activation a call is keyed as: its arguments' key, except at the slots
 /// the callee's call cycle supplies.
 ///
-/// A call back to the activation that entered the cycle keeps that
-/// activation's own columns at those slots, so the states the cycle passes
-/// through join the entry's evidence instead of minting activations. A call to
-/// another member of the cycle holds no type at those slots: its seat names
-/// them and the entry, so two entries into one function keep apart chains of
-/// their own. The arguments themselves still flow into the callee's input
-/// evidence unchanged.
+/// A call back to the entry function uses its supplied columns to key the
+/// call. If a fixed column selects a disjoint domain, the call keeps the
+/// entry in a seat and leaves supplied slots open, just as for another
+/// function in the cycle. The actual arguments still flow into the callee's
+/// input evidence unchanged.
 fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg_types: &[Ty]) -> ActivationKey {
     let supplied = cycle_supplied_slots(world, caller, function, arg_types);
-    let mut key_types = arg_types.to_vec();
     if supplied.is_empty() {
-        return world.activation_key(caller.root, function, &key_types);
+        return world.activation_key(caller.root, function, arg_types);
     }
     let entry = caller.seat.map_or((caller.function, caller.arrow), |seat| seat.entry);
     if function == entry.0 {
-        let own = world.types().arrow_params(&entry.1).to_vec();
-        for slot in supplied {
+        let mut key_types = arg_types.to_vec();
+        let own = world.types().arrow_params(&entry.1);
+        for &slot in &supplied {
             if let (Some(key_type), Some(own_type)) = (key_types.get_mut(slot), own.get(slot)) {
                 *key_type = *own_type;
             }
         }
-        return world.activation_key(caller.root, function, &key_types);
+        let key = world.activation_key(caller.root, function, &key_types);
+        let types = world.types();
+        let separates_entry = key.arrow != entry.1
+            && types
+                .arrow_params(&key.arrow)
+                .iter()
+                .zip(types.arrow_params(&entry.1))
+                .enumerate()
+                .any(|(slot, (new, original))| {
+                    !supplied.contains(&slot) && new != original && types.is_disjoint(new, original)
+                });
+        if !separates_entry {
+            return key;
+        }
     }
     let seat = CycleSeat {
         entry,
         supplied: SuppliedSlots::from_slots(supplied.iter().copied()),
     };
-    world.seated_activation_key(caller.root, function, &key_types, seat)
+    world.seated_activation_key(caller.root, function, arg_types, seat)
 }
 
 /// The slots of a call from `caller` to `function` that the callee's call
