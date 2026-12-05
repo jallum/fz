@@ -225,26 +225,6 @@ impl Backend for AotBackend {
             return Ok(());
         };
 
-        let (tuple_arities_data, tuple_arities_len): (Option<DataId>, u32) = if meta.tuple_arities.is_empty() {
-            (None, 0)
-        } else {
-            let mut bytes: Vec<u8> = Vec::with_capacity(meta.tuple_arities.len() * 4);
-            for &a in &meta.tuple_arities {
-                bytes.extend_from_slice(&a.to_ne_bytes());
-            }
-            let len = meta.tuple_arities.len() as u32;
-            let id = self
-                .omod
-                .declare_data("fz_aot_tuple_arities", Linkage::Local, false, false)
-                .map_err(|e| CodegenError::new(format!("declare tuple arities: {}", e)))?;
-            let mut desc = DataDescription::new();
-            desc.define(bytes.into_boxed_slice());
-            self.omod
-                .define_data(id, &desc)
-                .map_err(|e| CodegenError::new(format!("define tuple arities: {}", e)))?;
-            (Some(id), len)
-        };
-
         let (atom_blob_data, atom_blob_len): (Option<DataId>, u32) = if meta.atom_names.is_empty() {
             (None, 0)
         } else {
@@ -362,8 +342,6 @@ impl Backend for AotBackend {
             closure_denotations_len,
             meta.counting,
             sites,
-            tuple_arities_data,
-            tuple_arities_len,
             named_schemas_data,
             named_schemas_len,
             meta.drain_dtor_entry_id,

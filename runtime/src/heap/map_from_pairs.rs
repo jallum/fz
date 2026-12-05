@@ -9,7 +9,7 @@
 use super::Heap;
 use super::map_entries::{Slot, written};
 use crate::any_value::{
-    ListCons, ListTail, MAP_FLAT_MAX, SlotLayout, Stored, ValueKind, heap_word_addr, struct_schema_id,
+    ListCons, ListTail, MAP_FLAT_MAX, SlotLayout, Stored, TUPLE_TEST_MASK, ValueKind, heap_word_addr, tuple_test_word,
 };
 use std::mem::MaybeUninit;
 use std::ptr::read;
@@ -24,36 +24,30 @@ pub enum PairListFault {
     NotAPair,
 }
 
-/// Where a `{key, value}` tuple keeps its fields and what marks it as one.
-#[derive(Clone, Copy)]
-struct PairShape {
-    schema_id: u32,
-}
-
 /// Where a pair's two kind bytes sit, from the start of its object.
 const PAIR_KINDS_OFFSET: usize = SlotLayout::of(2).kind_offset(0);
 
-impl PairShape {
-    /// The key and value of `pair`, a tuple object known to be a pair.
-    #[inline(always)]
-    unsafe fn slot(self, pair: *const u8) -> Slot {
-        unsafe {
-            let kinds = read(pair.add(PAIR_KINDS_OFFSET) as *const u64);
-            Slot::new(
-                read(pair.add(SlotLayout::slot_offset(0)) as *const u64),
-                kind_of(kinds as u8),
-                read(pair.add(SlotLayout::slot_offset(1)) as *const u64),
-                kind_of((kinds >> 8) as u8),
-            )
-        }
+/// The key and value of `pair`, a tuple object known to be a pair.
+#[inline(always)]
+unsafe fn pair_slot(pair: *const u8) -> Slot {
+    unsafe {
+        let kinds = read(pair.add(PAIR_KINDS_OFFSET) as *const u64);
+        Slot::new(
+            read(pair.add(SlotLayout::slot_offset(0)) as *const u64),
+            kind_of(kinds as u8),
+            read(pair.add(SlotLayout::slot_offset(1)) as *const u64),
+            kind_of((kinds >> 8) as u8),
+        )
     }
+}
 
-    /// The pair the list head `(word, kind)` names, if it is one.
-    unsafe fn pair_at(self, word: u64, kind: ValueKind) -> Option<*const u8> {
-        let pair = heap_word_addr(word);
-        (kind == ValueKind::STRUCT && !pair.is_null() && unsafe { struct_schema_id(pair) } == self.schema_id)
-            .then_some(pair)
-    }
+/// The pair the list head `(word, kind)` names, if it is one.
+unsafe fn pair_at(word: u64, kind: ValueKind) -> Option<*const u8> {
+    let pair = heap_word_addr(word);
+    (kind == ValueKind::STRUCT
+        && !pair.is_null()
+        && unsafe { read(pair as *const u64) } & TUPLE_TEST_MASK == tuple_test_word(2))
+    .then_some(pair)
 }
 
 #[inline(always)]
@@ -69,22 +63,15 @@ impl Heap {
         if list.kind != u64::from(ValueKind::LIST.tag()) {
             return Err(PairListFault::NotAList);
         }
-        let shape = self.pair_shape();
         let mut scratch = [MaybeUninit::<Slot>::uninit(); MAP_FLAT_MAX];
         let first = heap_word_addr(list.word);
-        let count = unsafe { Self::count_pairs(shape, first, &mut scratch)? };
+        let count = unsafe { Self::count_pairs(first, &mut scratch)? };
         Ok(if count <= MAP_FLAT_MAX {
             let slots = unsafe { written(&mut scratch[..count]) };
             self.alloc_flat_map_from_slots(slots)
         } else {
-            self.alloc_map_of_list_pairs(shape, first, count)
+            self.alloc_map_of_list_pairs(first, count)
         })
-    }
-
-    fn pair_shape(&mut self) -> PairShape {
-        PairShape {
-            schema_id: self.schemas.borrow_mut().pair(),
-        }
     }
 
     /// How many pairs the list that starts at the cell `first` (null for `[]`)
@@ -92,7 +79,6 @@ impl Heap {
     /// is reported only when the list ends in `[]`. The first `MAP_FLAT_MAX`
     /// pairs are read into `scratch` as they are counted.
     unsafe fn count_pairs(
-        shape: PairShape,
         first: *const u8,
         scratch: &mut [MaybeUninit<Slot>; MAP_FLAT_MAX],
     ) -> Result<usize, PairListFault> {
@@ -100,9 +86,9 @@ impl Heap {
         while cell != 0 {
             let cons = unsafe { &*(cell as *const ListCons) };
             let (head, kind) = cons.head_raw_kind();
-            if let Some(pair) = unsafe { shape.pair_at(head, kind) } {
+            if let Some(pair) = unsafe { pair_at(head, kind) } {
                 if count < MAP_FLAT_MAX {
-                    scratch[count].write(unsafe { shape.slot(pair) });
+                    scratch[count].write(unsafe { pair_slot(pair) });
                 }
             } else {
                 all_pairs = false;
@@ -123,12 +109,12 @@ impl Heap {
 
     /// The map of the `count` pairs of the list at `first`, which hold more
     /// distinct keys than a flat map does unless the list repeats them.
-    fn alloc_map_of_list_pairs(&mut self, shape: PairShape, first: *const u8, count: usize) -> u64 {
+    fn alloc_map_of_list_pairs(&mut self, first: *const u8, count: usize) -> u64 {
         let mut hashed = Vec::with_capacity(count);
         let mut cell = first as u64;
         while cell != 0 {
             let cons = unsafe { &*(cell as *const ListCons) };
-            let entry = unsafe { shape.slot(heap_word_addr(cons.head)) }.entry();
+            let entry = unsafe { pair_slot(heap_word_addr(cons.head)) }.entry();
             hashed.push((self.key_hash(entry.0), entry));
             cell = cons.tail_cell_addr();
         }

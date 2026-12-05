@@ -1,7 +1,7 @@
 //! The tuple primitives, computed in place.
 //!
 //! A struct's first word holds its field count, a tuple's arity
-//! (`struct_header_word`), and a named struct is told by its named bit. With
+//! (`StructShape::header_word`), and a named struct is told by its named bit. With
 //! the arity a field's raw word and its kind
 //! byte lie at fixed distances from the object's start (`SlotLayout`), so:
 //!

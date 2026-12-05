@@ -18,14 +18,14 @@ use std::rc::Rc;
 use super::Heap;
 use super::imp::write_field_at;
 use super::schema::NamedSchema;
-use super::schema::SchemaIdentity;
 use super::struct_reading::{FieldSlot, KeyHit, KeySlot, StructReading};
 use crate::alloc_site::RuntimeAllocSite;
 use crate::any_value::{
-    AnyValue, AnyValueRef, ListCons, MAP_HEADER_FIELD_SHIFT, SlotLayout, Stored, ValueKind, heap_object_word,
-    map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from, map_header_is_trie, map_key_kind,
-    map_key_tag, map_keys_ptr, map_node_child, map_node_child_count, map_node_entry_count, map_slot, map_tag_ptr,
-    map_value_kind, map_value_tag, map_values_ptr, struct_addr_from_tagged, struct_map_key_count, struct_schema_id,
+    AnyValue, AnyValueRef, ListCons, MAP_HEADER_FIELD_SHIFT, SlotLayout, Stored, StructShape, ValueKind,
+    heap_object_word, map_addr_from_tagged, map_count, map_entries, map_entry, map_for_each_entry_from,
+    map_header_is_trie, map_key_kind, map_key_tag, map_keys_ptr, map_node_child, map_node_child_count,
+    map_node_entry_count, map_slot, map_tag_ptr, map_value_kind, map_value_tag, map_values_ptr, named_struct_schema,
+    struct_addr_from_tagged, struct_map_key_count,
 };
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::ptr::{read, write};
@@ -159,8 +159,8 @@ impl Heap {
             }),
             ValueKind::STRUCT => {
                 let addr = value.struct_addr().ok()?;
-                let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-                self.schemas.borrow().map_keys(schema_id).map(|_| MapLayout::Struct {
+                let schema_id = unsafe { named_struct_schema(addr as *const u8) }?;
+                Some(MapLayout::Struct {
                     object: value,
                     schema_id,
                 })
@@ -174,8 +174,8 @@ impl Heap {
         let Ok(addr) = value.struct_addr() else {
             return false;
         };
-        let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-        matches!(&self.schemas.borrow().get(schema_id).identity, SchemaIdentity::Named(name) if name == module)
+        unsafe { named_struct_schema(addr as *const u8) }
+            .is_some_and(|schema_id| self.schemas.borrow().get(schema_id).module() == module)
     }
 
     /// The struct schema of the module `value` names. A struct names its
@@ -229,9 +229,7 @@ impl Heap {
         }
         let schemas = self.schemas.borrow();
         let schema = schemas.get(schema_id);
-        let SchemaIdentity::Named(module) = &schema.identity else {
-            return None;
-        };
+        let module = schema.module();
         let mut fields = vec![None; schema.field_count()];
         for (atom, key) in reading.keys() {
             let (node, slot) = self.find(addr, AnyValue::atom(atom))?;
@@ -258,7 +256,7 @@ impl Heap {
             ValueKind::MAP => MapLayout::Entries(addr),
             _ => MapLayout::Struct {
                 object: value,
-                schema_id: unsafe { struct_schema_id(addr as *const u8) },
+                schema_id: unsafe { named_struct_schema(addr as *const u8) }.expect("a struct read as a map is named"),
             },
         }
     }
@@ -481,13 +479,12 @@ impl Heap {
         batch.last = tuple;
     }
 
-    /// The `arity`-tuple's schema and the bytes one takes.
+    /// The `arity`-tuple's first word and the bytes one takes.
     fn tuple_shape(&mut self, arity: usize) -> TupleShape {
-        let schema = self.schemas.borrow_mut().tuple(arity);
         let layout = SlotLayout::of(arity);
         assert!(arity <= 8, "a tuple's kind bytes fill one word, right after its fields");
         TupleShape {
-            header: self.schemas.borrow().struct_header(schema),
+            header: StructShape::Tuple(arity).header_word(),
             size: layout.size(),
             kinds: layout.kind_offset(0),
         }
@@ -746,7 +743,7 @@ pub(super) fn update_layout(bits: u64) -> Option<MapLayout> {
     let addr = struct_addr_from_tagged(bits).expect("an update stores into a map or a struct");
     Some(MapLayout::Struct {
         object: AnyValueRef::from_heap_object(ValueKind::STRUCT, addr).expect("struct copy"),
-        schema_id: unsafe { struct_schema_id(addr as *const u8) },
+        schema_id: unsafe { named_struct_schema(addr as *const u8) }.expect("an update stores into a named struct"),
     })
 }
 

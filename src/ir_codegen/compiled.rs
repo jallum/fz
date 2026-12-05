@@ -130,7 +130,6 @@ pub struct CompiledMetadata {
     pub fn_ids: HashMap<u32, FuncId>,
     pub user_schemas: Rc<RefCell<SchemaRegistry>>,
     pub atom_names: Vec<AtomName>,
-    pub tuple_arities: Vec<u32>,
     pub named_schemas: Vec<(fz_runtime::module_name::ModuleName, Vec<String>)>,
     pub diagnostics: Diagnostics,
     pub main_fn_id: Option<FnId>,

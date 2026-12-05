@@ -902,9 +902,8 @@ fn allocation_makes_blocks_young_and_a_collection_makes_what_it_keeps_old() {
 #[test]
 fn a_huge_object_a_collection_copies_is_old_and_one_allocation_makes_is_young() {
     let reg = fresh_registry();
-    let tuple = reg.borrow_mut().register(Schema::tuple_of_arity(200));
     let mut heap = Heap::new(SIZE_TABLE[0], reg);
-    let big = heap.alloc_struct(tuple);
+    let big = heap.alloc_zeroed_tuple(200);
     assert!(range().is_young(big), "a huge object is parked young");
     assert!(range().is_young(big));
 
@@ -1128,8 +1127,7 @@ impl OpenField {
                 (cell, dest)
             }
             Layout::StructField(_) => {
-                let pair = heap.schemas.borrow_mut().tuple(2);
-                let object = heap.alloc_struct(pair);
+                let object = heap.alloc_zeroed_tuple(2);
                 let dest = unsafe {
                     heap.store_struct_field(object, 8, 24, AnyValue::int(7)).unwrap();
                     heap.open_struct_field(object, 1)
@@ -1461,14 +1459,13 @@ fn a_collection_scans_only_the_objects_whose_edges_wait() {
 #[test]
 fn a_struct_or_map_of_immediates_is_finished_at_its_copy_and_never_listed() {
     let registry = fresh_registry();
-    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut heap = Heap::new(SIZE_TABLE[0], registry);
-    let flat_tuple = heap.alloc_struct(pair);
+    let flat_tuple = heap.alloc_zeroed_tuple(2);
     unsafe { heap.write_field(flat_tuple, 0, AnyValue::int(1)) };
     unsafe { heap.write_field(flat_tuple, 1, AnyValue::int(2)) };
     let flat_map = heap.alloc_map_slots(&[(AnyValue::int(1), AnyValue::int(10))]);
     let list = cons(&mut heap, 7, EMPTY_LIST);
-    let holder = heap.alloc_struct(pair);
+    let holder = heap.alloc_zeroed_tuple(2);
     unsafe { heap.write_field(holder, 0, AnyValue::int(3)) };
     unsafe { heap.write_field(holder, 1, AnyValue::from_ref(root_of(list)).expect("list value")) };
     let mut roots = [

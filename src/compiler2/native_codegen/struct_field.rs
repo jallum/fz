@@ -4,7 +4,7 @@
 //! and its kind byte at `SlotLayout::of(n).kind_offset(i)`, so a field is at
 //! most two loads once the field count is known. The count is a fact of the
 //! schema: a named struct's comes from its declaration, a tuple's from its
-//! arity, which the type proves or the header holds (`struct_header_word`):
+//! arity, which the type proves or the header holds (`StructShape::header_word`):
 //! every count fits its field, so the header always answers.
 //!
 //! What the read answers is the lane the field's type travels in: a raw word
@@ -30,8 +30,7 @@ use crate::types::{Types, ValueLane};
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
 use fz_runtime::any_value::{
-    STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT, STRUCT_HEADER_NAMED_MASK, STRUCT_HEADER_SCHEMA_SHIFT,
-    SlotLayout, ValueKind, ref_word,
+    STRUCT_HEADER_COUNT_BITS, STRUCT_HEADER_COUNT_SHIFT, STRUCT_HEADER_NAMED_MASK, SlotLayout, ValueKind, ref_word,
 };
 
 /// How many fields the struct being read has, as far as compiling knows.
@@ -173,22 +172,24 @@ fn as_float(b: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
     }
 }
 
-/// The schema id in the header of the struct at the address `object` holds:
-/// a ref, or the word a container stores for the struct.
-pub(super) fn schema_id(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
+/// The header word of the struct at the address `object` holds: a ref, or
+/// the word a container stores for the struct.
+pub(super) fn header(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
     let address = access_pointer(b, object);
-    let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-    let schema = b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_SCHEMA_SHIFT));
-    b.ins().ireduce(types::I32, schema)
+    b.ins().load(types::I64, MemFlagsData::trusted(), address, 0)
+}
+
+/// Whether a struct `header` word says the struct is named.
+pub(super) fn header_is_named(b: &mut FunctionBuilder<'_>, header: ir::Value) -> ir::Value {
+    let named = b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
+    b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)
 }
 
 /// Whether the header of the struct at the address `object` holds says the
 /// struct is named.
 pub(super) fn is_named(b: &mut FunctionBuilder<'_>, object: ir::Value) -> ir::Value {
-    let address = access_pointer(b, object);
-    let header = b.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-    let named = b.ins().band_imm_u(header, STRUCT_HEADER_NAMED_MASK as i64);
-    b.ins().icmp_imm_s(IntCC::NotEqual, named, 0)
+    let header = header(b, object);
+    header_is_named(b, header)
 }
 
 /// The field count of a struct header, which is the arity of a tuple: the

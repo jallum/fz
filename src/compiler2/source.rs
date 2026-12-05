@@ -7,12 +7,12 @@ use std::sync::OnceLock;
 use smallvec::SmallVec;
 
 use fz_runtime::any_value::{
-    AnyValue, AnyValueRef, AnyValueRefError, Stored, ValueKind, map_addr_from_tagged, map_count, struct_schema_id,
+    AnyValue, AnyValueRef, AnyValueRefError, Stored, StructShape, ValueKind, map_addr_from_tagged, map_count,
+    struct_shape,
 };
 use fz_runtime::bits::Bin;
-use fz_runtime::heap::{
-    Schema, SchemaRegistry, list_head_stored, list_tail_stored, map_entries_stored, map_entry_stored,
-};
+use fz_runtime::heap::{SchemaRegistry, list_head_stored, list_tail_stored, map_entries_stored, map_entry_stored};
+use fz_runtime::module_name::ModuleName;
 use fz_runtime::process::{AtomName, DEFAULT_REDUCTIONS_PER_QUANTUM, Node, Process};
 
 use crate::source::{SourceMap, Span};
@@ -175,7 +175,6 @@ const PROCESS_LENT: &str = "the quoted-source process is on loan to a running ma
 /// owning `QuotedSourceRoot` is the actual transport/persistence unit.
 pub struct QuotedSourceHeap {
     process: RefCell<Option<Process>>,
-    tuple_schemas: RefCell<HashMap<usize, u32>>,
     interned_lists: RefCell<HashMap<Vec<(u64, u64)>, Stored>>,
     source_sugar_rewrites: RefCell<HashMap<(u64, u64), Stored>>,
 }
@@ -184,7 +183,6 @@ impl fmt::Debug for QuotedSourceHeap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("QuotedSourceHeap")
             .field("heap_id", &format_args!("{:#x}", self as *const Self as usize))
-            .field("tuple_schema_count", &self.tuple_schemas.borrow().len())
             .finish()
     }
 }
@@ -199,7 +197,6 @@ impl QuotedSourceHeap {
     pub fn new() -> Self {
         Self {
             process: RefCell::new(Some(Self::fresh_process())),
-            tuple_schemas: RefCell::new(HashMap::default()),
             interned_lists: RefCell::new(HashMap::default()),
             source_sugar_rewrites: RefCell::new(HashMap::default()),
         }
@@ -247,15 +244,6 @@ impl QuotedSourceHeap {
             heap_id: Rc::as_ptr(self) as usize,
             root,
         }
-    }
-
-    fn tuple_schema_id(&self, proc: &mut Process, arity: usize) -> u32 {
-        if let Some(schema_id) = self.tuple_schemas.borrow().get(&arity).copied() {
-            return schema_id;
-        }
-        let schema_id = proc.heap.register_schema(Schema::tuple_of_arity(arity));
-        self.tuple_schemas.borrow_mut().insert(arity, schema_id);
-        schema_id
     }
 }
 
@@ -321,8 +309,7 @@ impl QuotedSourceBuilder {
 
     pub fn tuple(&self, items: &[Stored]) -> Stored {
         let mut proc = self.heap.process_mut();
-        let schema_id = self.heap.tuple_schema_id(&mut proc, items.len());
-        let ptr = proc.heap.alloc_struct(schema_id);
+        let ptr = proc.heap.alloc_zeroed_tuple(items.len());
         for (index, item) in items.iter().enumerate() {
             unsafe { proc.heap.write_field(ptr, index, item.value("a quoted tuple item")) };
         }
@@ -1029,8 +1016,7 @@ fn is_span_entry(proc: &Process, value: Stored) -> Result<bool, QuotedSourceErro
         return Ok(false);
     }
     let tuple = heap_ref_of_kind(value, ValueKind::STRUCT)?;
-    let layout = struct_layout(proc, tuple)?;
-    if layout.identity != fz_runtime::heap::SchemaIdentity::Tuple(2) {
+    if struct_identity(proc, tuple)? != StructIdentity::Tuple(2) {
         return Ok(false);
     }
     let key = proc.heap.read_field_stored(tuple, 0)?;
@@ -1073,21 +1059,32 @@ fn map_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon) ->
     Ok(true)
 }
 
-struct StructLayout {
-    identity: fz_runtime::heap::SchemaIdentity,
-    fields: usize,
+/// What makes two structs of different processes the same kind of struct: a
+/// tuple's arity, or a named struct's module and field count. Schema ids are
+/// per-process, so a named struct is compared by its module.
+#[derive(PartialEq, Eq)]
+enum StructIdentity {
+    Tuple(usize),
+    Named { module: ModuleName, fields: usize },
 }
 
-/// A struct's schema identity and how many fields it holds.
-fn struct_layout(proc: &Process, value: AnyValueRef) -> Result<StructLayout, QuotedSourceError> {
+impl StructIdentity {
+    fn fields(&self) -> usize {
+        match self {
+            Self::Tuple(arity) => *arity,
+            Self::Named { fields, .. } => *fields,
+        }
+    }
+}
+
+fn struct_identity(proc: &Process, value: AnyValueRef) -> Result<StructIdentity, QuotedSourceError> {
     let addr = value.struct_addr().map_err(QuotedSourceError::from)?;
-    let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-    let registry = proc.heap.schemas_registry();
-    let registry = registry.borrow();
-    let schema = registry.get(schema_id);
-    Ok(StructLayout {
-        identity: schema.identity.clone(),
-        fields: schema.field_count(),
+    Ok(match unsafe { struct_shape(addr as *const u8) } {
+        StructShape::Tuple(arity) => StructIdentity::Tuple(arity),
+        StructShape::Named { schema, fields } => StructIdentity::Named {
+            module: proc.heap.schemas_registry().borrow().get(schema).module().clone(),
+            fields,
+        },
     })
 }
 
@@ -1096,16 +1093,15 @@ fn struct_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon)
         heap_ref_of_kind(a, ValueKind::STRUCT)?,
         heap_ref_of_kind(b, ValueKind::STRUCT)?,
     );
-    let left = struct_layout(pa, left_object)?;
-    let right = struct_layout(pb, right_object)?;
-    if left.identity != right.identity || left.fields != right.fields {
+    let left = struct_identity(pa, left_object)?;
+    if left != struct_identity(pb, right_object)? {
         return Ok(false);
     }
 
     // Surface horizon: a `do:` keyword is a 2-tuple (atom "do", body). Compare
     // the key but skip the body — bodies belong to their own per-function facts,
     // so a body-only edit must not move the surface.
-    if horizon == Horizon::Surface && left.identity == fz_runtime::heap::SchemaIdentity::Tuple(2) {
+    if horizon == Horizon::Surface && left == StructIdentity::Tuple(2) {
         let left_key = pa.heap.read_field_stored(left_object, 0)?;
         if is_atom_named(pa, left_key, "do")? {
             let right_key = pb.heap.read_field_stored(right_object, 0)?;
@@ -1113,7 +1109,7 @@ fn struct_eq(pa: &Process, a: Stored, pb: &Process, b: Stored, horizon: Horizon)
         }
     }
 
-    for index in 0..left.fields {
+    for index in 0..left.fields() {
         let left_field = pa.heap.read_field_stored(left_object, index)?;
         let right_field = pb.heap.read_field_stored(right_object, index)?;
         if !values_eq(pa, left_field, pb, right_field, horizon)? {

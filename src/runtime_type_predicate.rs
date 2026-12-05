@@ -11,8 +11,7 @@ use crate::modules::identity::ModuleName;
 #[cfg(test)]
 use crate::types::ClosureTarget;
 use fz_runtime::any_value::{
-    AnyValue as RuntimeAnyValue, StructName, ValueKind, closure_arity, closure_fn_ptr, struct_is_named,
-    struct_schema_id,
+    AnyValue as RuntimeAnyValue, StructShape, ValueKind, closure_arity, closure_fn_ptr, struct_shape,
 };
 use fz_runtime::heap::NamedSchema;
 pub(crate) use fz_types::predicate::*;
@@ -57,12 +56,11 @@ pub(crate) type MapModuleReader<'a> = dyn Fn(RuntimeAnyValue) -> NamedSchema + '
 
 /// Everything the interpreter's matcher needs to read a value back.
 ///
-/// The schema maps are the runtime's own numbering, so they are handed in
-/// rather than derived here; the function slots are the representation's
+/// The named-struct schema map is the runtime's own numbering, so it is handed
+/// in rather than derived here; the function slots are the representation's
 /// owners answering questions only they can.
 pub(crate) struct RuntimeValueReader<'a> {
     pub(crate) module: &'a Module,
-    pub(crate) tuple_schema_ids: &'a HashMap<usize, u32>,
     pub(crate) named_schema_ids: &'a HashMap<ModuleName, u32>,
     pub(crate) callables: &'a CallableIdentities<'a>,
     pub(crate) captures: &'a TupleFieldReader<'a>,
@@ -72,36 +70,16 @@ pub(crate) struct RuntimeValueReader<'a> {
     pub(crate) map_module: &'a MapModuleReader<'a>,
 }
 
-impl RuntimeValueReader<'_> {
-    /// Whether the struct of `schema` and `name` is an UNNAMED struct whose
-    /// arity `arities` admits.
-    ///
-    /// The one schema-space reading of an arity set. A tuple is a struct the
-    /// module never named, so a cofinite set is "not a named struct, and not
-    /// one of the excluded arities' schemas" while a finite one is exactly the
-    /// schemas of the arities it lists. An arity the runtime registered no
-    /// schema for names no value and drops out of either reading.
-    ///
-    /// Both struct axes that ask about arities ask through here, so the tuple
-    /// axis and the other-structs axis cannot disagree about which schema a
-    /// set of arities covers. The native emitter's `emit_arity_set_membership`
-    /// renders the same three cases into Cranelift.
-    fn unnamed_struct_of_arity(&self, (schema, name): (u32, StructName), arities: &FiniteSet<usize>) -> bool {
-        let of_arities = arities
-            .values
-            .iter()
-            .any(|arity| self.tuple_schema_ids.get(arity) == Some(&schema));
-        if !arities.cofinite {
-            return of_arities;
-        }
-        name == StructName::Anonymous && !of_arities
-    }
-
-    fn tuple_arity_of(&self, schema: u32) -> Option<usize> {
-        self.tuple_schema_ids
-            .iter()
-            .find(|(_, id)| **id == schema)
-            .map(|(arity, _)| *arity)
+/// Whether the struct of `shape` is a tuple whose arity `arities` admits.
+///
+/// Both struct axes that ask about arities ask through here, so the tuple axis
+/// and the other-structs axis cannot disagree about which tuples a set of
+/// arities covers. The native emitter's `emit_arity_set_membership` renders
+/// the same question into Cranelift.
+fn tuple_of_arity(shape: StructShape, arities: &FiniteSet<usize>) -> bool {
+    match shape {
+        StructShape::Tuple(arity) => arities.contains(&arity),
+        StructShape::Named { .. } => false,
     }
 }
 
@@ -165,7 +143,7 @@ fn axis_admits(
         }
         RuntimeTestAxis::Tuples => matches_tuple_axis(predicate, reader, value, scope),
         RuntimeTestAxis::NamedStructs => matches_named_struct_axis(predicate, reader, value),
-        RuntimeTestAxis::OtherStructs => matches_other_struct_axis(predicate, reader, value),
+        RuntimeTestAxis::OtherStructs => matches_other_struct_axis(predicate, value),
     }
 }
 
@@ -207,19 +185,13 @@ fn is_admitted_bitstring(admitted: BitstringAlignment, value: RuntimeAnyValue) -
     admitted.admits(bit_len)
 }
 
-/// The schema id of a struct value and whether its header says the schema is a
-/// named struct's.
-fn struct_read(value: RuntimeAnyValue) -> Option<(u32, StructName)> {
+/// The shape a struct value's header gives it.
+fn struct_read(value: RuntimeAnyValue) -> Option<StructShape> {
     if !has_kind(value, ValueKind::STRUCT) {
         return None;
     }
     let ptr = value.heap_addr()?.cast_const();
-    let name = if unsafe { struct_is_named(ptr) } {
-        StructName::Named
-    } else {
-        StructName::Anonymous
-    };
-    Some((unsafe { struct_schema_id(ptr) }, name))
+    Some(unsafe { struct_shape(ptr) })
 }
 
 /// Read a closure value's arity and CONSTRUCTION and ask the predicate about
@@ -278,8 +250,7 @@ fn mapped_membership<T, U: PartialEq>(set: &FiniteSet<T>, actual: U, map: impl F
 
 /// "Is this an admitted tuple, of an admitted shape?"
 ///
-/// The arity half is the schema-id membership question
-/// [`RuntimeValueReader::unnamed_struct_of_arity`] answers; the shape half asks
+/// The arity half is the question [`tuple_of_arity`] answers; the shape half asks
 /// each position its own question, and is skipped where the axis is inexact,
 /// which is the arity-only reading this layer had before fz-kdt.119.
 fn matches_tuple_axis(
@@ -288,11 +259,13 @@ fn matches_tuple_axis(
     value: RuntimeAnyValue,
     scope: PositionScope,
 ) -> bool {
-    let Some(read) = struct_read(value) else {
+    let Some(shape) = struct_read(value) else {
         return false;
     };
-    reader.unnamed_struct_of_arity(read, predicate.tuples.arities())
-        && matches_tuple_shape(predicate, reader, value, read.0, scope)
+    let StructShape::Tuple(arity) = shape else {
+        return false;
+    };
+    tuple_of_arity(shape, predicate.tuples.arities()) && matches_tuple_shape(predicate, reader, value, arity, scope)
 }
 
 /// Whether some shape the test names matches the tuple's fields.
@@ -307,14 +280,9 @@ fn matches_tuple_shape(
     predicate: &RuntimeTypePredicate,
     reader: &RuntimeValueReader<'_>,
     value: RuntimeAnyValue,
-    schema: u32,
+    arity: usize,
     scope: PositionScope,
 ) -> bool {
-    let Some(arity) = reader.tuple_arity_of(schema) else {
-        // A tuple whose arity this test never named: the arity half above
-        // already decided it, and there is no shape to ask.
-        return true;
-    };
     let shapes = match predicate.tuple_positions(arity) {
         TuplePositions::Never => return false,
         TuplePositions::Always => return true,
@@ -492,7 +460,7 @@ fn named_schema_of(reader: &RuntimeValueReader<'_>, value: RuntimeAnyValue) -> N
         return (reader.map_module)(value);
     }
     match struct_read(value) {
-        Some((schema, StructName::Named)) => NamedSchema::Schema(schema),
+        Some(StructShape::Named { schema, .. }) => NamedSchema::Schema(schema),
         _ => NamedSchema::None,
     }
 }
@@ -500,18 +468,13 @@ fn named_schema_of(reader: &RuntimeValueReader<'_>, value: RuntimeAnyValue) -> N
 /// "Is this an unnamed struct the tuple axis does not speak for?"
 ///
 /// Which arities those are is [`RuntimeTypePredicate::other_struct_arities`]'s
-/// to say, and turning arities into schema ids is the same reading the tuple
-/// axis uses, so the two axes divide the unnamed structs between them without
-/// gap or overlap.
-fn matches_other_struct_axis(
-    predicate: &RuntimeTypePredicate,
-    reader: &RuntimeValueReader<'_>,
-    value: RuntimeAnyValue,
-) -> bool {
-    let Some(read) = struct_read(value) else {
+/// to say, and both axes read a tuple's arity through [`tuple_of_arity`], so
+/// they divide the tuples between them without gap or overlap.
+fn matches_other_struct_axis(predicate: &RuntimeTypePredicate, value: RuntimeAnyValue) -> bool {
+    let Some(shape) = struct_read(value) else {
         return false;
     };
-    reader.unnamed_struct_of_arity(read, &predicate.other_struct_arities())
+    tuple_of_arity(shape, &predicate.other_struct_arities())
 }
 
 /// The dynamic surface-membership tripwire (fz-kdt.135, fz-kdt.144).
@@ -555,7 +518,7 @@ pub(crate) mod surface_membership {
         ListShape, PositionScope, RuntimeTestAxis, RuntimeTypePredicate, RuntimeValueReader, axis_admits,
         first_refused_element, list_shape_of,
     };
-    use fz_runtime::any_value::AnyValue as RuntimeAnyValue;
+    use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, StructShape};
     use std::cell::Cell;
 
     pub(crate) const ASSERT_SURFACE_MEMBERSHIP_ENV: &str = "FZ_STRESS_ASSERT_SURFACE_MEMBERSHIP";
@@ -761,9 +724,9 @@ pub(crate) mod surface_membership {
             RuntimeAnyValue::EmptyList => "[]".to_string(),
             RuntimeAnyValue::HeapRef(_) => match list_shape_of(value) {
                 Some(_) => render_spine(reader, value, depth),
-                None => match super::struct_read(value).and_then(|(schema, _)| reader.tuple_arity_of(schema)) {
-                    Some(arity) => render_tuple(reader, value, arity, depth),
-                    None => format!("<{:?}>", value.kind()),
+                None => match super::struct_read(value) {
+                    Some(StructShape::Tuple(arity)) => render_tuple(reader, value, arity, depth),
+                    _ => format!("<{:?}>", value.kind()),
                 },
             },
         }

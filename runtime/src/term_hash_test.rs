@@ -46,19 +46,15 @@ impl Rng {
 struct World {
     heap: Heap,
     node: Rc<Node>,
-    tuples: Vec<u32>,
     point: u32,
 }
 
-/// A heap with tuples of arity 0..4, `%Pt{x, y}`, and closure denotations
+/// A heap with `%Pt{x, y}`, and closure denotations
 /// `f0..f2` each registered under two ids (`k` and `100 + k`).
 fn world() -> World {
     let schemas = Rc::new(std::cell::RefCell::new(SchemaRegistry::new()));
     let node = Rc::new(Node::empty());
     let heap = Heap::with_node(4096, schemas, Rc::clone(&node));
-    let tuples = (0..4)
-        .map(|arity| heap.register_schema(Schema::tuple_of_arity(arity)))
-        .collect();
     let point = heap.register_schema(Schema::named_struct(
         ModuleName::from_segments(vec!["Pt".to_string()]),
         ["x".to_string(), "y".to_string()],
@@ -71,12 +67,7 @@ fn world() -> World {
             );
         }
     }
-    World {
-        heap,
-        node,
-        tuples,
-        point,
-    }
+    World { heap, node, point }
 }
 
 fn heap_value(bits: u64) -> AnyValue {
@@ -99,11 +90,7 @@ impl World {
     }
 
     fn tuple(&mut self, fields: &[AnyValue]) -> AnyValue {
-        let object = self.heap.alloc_struct(self.tuples[fields.len()]);
-        for (i, field) in fields.iter().enumerate() {
-            unsafe { self.heap.write_field(object, i, *field) };
-        }
-        AnyValue::heap_ptr(object, ValueKind::STRUCT)
+        self.heap.alloc_tuple(fields)
     }
 
     /// A random term. `variant` changes only how equal terms are represented,

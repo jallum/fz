@@ -389,8 +389,7 @@ fn a_panic_reports_nothing_when_the_context_does_not_observe_raises() {
 
 /// A two-tuple `{first, second}`, as a value.
 fn pair(process: &mut Process, first: AnyValue, second: AnyValue) -> AnyValue {
-    let schema = process.heap.register_schema(Schema::tuple_of_arity(2));
-    let tuple = process.heap.alloc_struct(schema);
+    let tuple = process.heap.alloc_zeroed_tuple(2);
     for (index, field) in [first, second].into_iter().enumerate() {
         unsafe { process.heap.write_field(tuple, index, field) };
     }

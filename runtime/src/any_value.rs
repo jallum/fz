@@ -1558,37 +1558,113 @@ pub enum StructName {
     Anonymous,
 }
 
-/// A struct's first word: a named struct's schema id in the high 24 bits,
-/// below it the struct's field count in 34 bits, and below that the named bit,
-/// the shared bit and the forwarding nibble. A live struct's low nibble is
-/// clear; only a forwarding marker sets it.
-///
-/// The field count says where everything in the object is (`SlotLayout`), so
-/// a struct's size, its fields, a tuple's arity and `map_size` of a named
-/// struct are all read from the word a type test already loads, and the
-/// collector and a copy never ask the schema. 34 bits count more fields than
-/// any struct that can be allocated holds, so the count always fits; the
-/// schema id is a named struct's identity, and registration keeps every id
-/// below `STRUCT_SCHEMA_ID_LIMIT`.
-///
-/// The named bit repeats a fact of the schema, so that "is this struct a map"
-/// is one test of the same word. The constructor takes all three, so a writer
-/// cannot place a schema id without deciding each.
+/// What a struct is, as its first word says: a tuple of an arity, or a named
+/// struct of a registered schema and its field count. A tuple carries no
+/// schema: its arity is its whole identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StructShape {
+    Tuple(usize),
+    Named { schema: u32, fields: usize },
+}
+
+impl StructShape {
+    /// How many fields a struct of this shape holds.
+    #[inline]
+    pub const fn fields(self) -> usize {
+        match self {
+            Self::Tuple(arity) => arity,
+            Self::Named { fields, .. } => fields,
+        }
+    }
+
+    /// Whether a struct of this shape is a named struct, and so a map.
+    #[inline]
+    pub const fn name(self) -> StructName {
+        match self {
+            Self::Tuple(_) => StructName::Anonymous,
+            Self::Named { .. } => StructName::Named,
+        }
+    }
+
+    /// The first word of a struct of this shape.
+    ///
+    /// A struct's first word holds a named struct's schema id in the high 24
+    /// bits (zero for a tuple), below it the struct's field count in 34 bits,
+    /// and below that the named bit, the shared bit and the forwarding nibble.
+    /// A live struct's low nibble is clear; only a forwarding marker sets it.
+    ///
+    /// The field count says where everything in the object is (`SlotLayout`),
+    /// so a struct's size, its fields, a tuple's arity and `map_size` of a
+    /// named struct are all read from the word a type test already loads, and
+    /// the collector and a copy never ask the schema. 34 bits count more
+    /// fields than any struct that can be allocated holds, so the count always
+    /// fits; registration keeps every schema id below `STRUCT_SCHEMA_ID_LIMIT`.
+    /// The named bit tells a tuple from a named struct in the same word, so
+    /// "is this a tuple of arity n" is one masked compare (`tuple_test_word`).
+    #[inline]
+    pub const fn header_word(self) -> u64 {
+        let fields = self.fields();
+        assert!(
+            fields < 1 << STRUCT_HEADER_COUNT_BITS,
+            "a struct's field count fits its header field"
+        );
+        let count = (fields as u64) << STRUCT_HEADER_COUNT_SHIFT;
+        match self {
+            Self::Tuple(_) => count,
+            Self::Named { schema, .. } => {
+                assert!(
+                    schema < STRUCT_SCHEMA_ID_LIMIT,
+                    "a struct schema id fits its header field"
+                );
+                ((schema as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | count | STRUCT_HEADER_NAMED_MASK
+            }
+        }
+    }
+
+    /// The first word of a struct of this shape that is shared from birth: one
+    /// in read-only program data, which must never be written.
+    #[inline]
+    pub const fn shared_header_word(self) -> u64 {
+        self.header_word() | STRUCT_HEADER_SHARED_MASK
+    }
+
+    /// The shape the struct whose first word is `header` has.
+    #[inline]
+    pub const fn of_header(header: u64) -> Self {
+        let fields = struct_field_count(header);
+        if header & STRUCT_HEADER_NAMED_MASK != 0 {
+            Self::Named {
+                schema: (header >> STRUCT_HEADER_SCHEMA_SHIFT) as u32,
+                fields,
+            }
+        } else {
+            Self::Tuple(fields)
+        }
+    }
+}
+
+/// The bits of a struct's first word that tell its shape when it is a tuple:
+/// the named bit and the field count. The shared bit and the forwarding nibble
+/// are not among them.
+pub const TUPLE_TEST_MASK: u64 =
+    STRUCT_HEADER_NAMED_MASK | (((1 << STRUCT_HEADER_COUNT_BITS) - 1) << STRUCT_HEADER_COUNT_SHIFT);
+
+/// What a tuple of `arity` elements' first word holds under `TUPLE_TEST_MASK`.
 #[inline]
-pub const fn struct_header_word(schema_id: u32, name: StructName, fields: usize) -> u64 {
-    assert!(
-        schema_id < STRUCT_SCHEMA_ID_LIMIT,
-        "a struct schema id fits its header field"
-    );
-    assert!(
-        fields < 1 << STRUCT_HEADER_COUNT_BITS,
-        "a struct's field count fits its header field"
-    );
-    let named = match name {
-        StructName::Named => STRUCT_HEADER_NAMED_MASK,
-        StructName::Anonymous => 0,
-    };
-    ((schema_id as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | ((fields as u64) << STRUCT_HEADER_COUNT_SHIFT) | named
+pub const fn tuple_test_word(arity: usize) -> u64 {
+    StructShape::Tuple(arity).header_word() & TUPLE_TEST_MASK
+}
+
+/// The bits of a struct's first word that tell its shape when it is a named
+/// struct: its schema id and the named bit. A tuple's schema field is zero
+/// like schema 0's, so the named bit is part of the test.
+pub const NAMED_STRUCT_TEST_MASK: u64 = !((1 << STRUCT_HEADER_SCHEMA_SHIFT) - 1) | STRUCT_HEADER_NAMED_MASK;
+
+/// What a named struct of schema `schema`'s first word holds under
+/// `NAMED_STRUCT_TEST_MASK`.
+#[inline]
+pub const fn named_struct_test_word(schema: u32) -> u64 {
+    ((schema as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | STRUCT_HEADER_NAMED_MASK
 }
 
 /// Where a struct's first word keeps its schema id.
@@ -1643,13 +1719,6 @@ pub const STRUCT_HEADER_SHARED_MASK: u64 = 1 << 4;
 /// It is set at birth and never changes, so a copy keeps it.
 pub const STRUCT_HEADER_NAMED_MASK: u64 = 1 << 5;
 
-/// The first word of a struct that is shared from birth: one in read-only
-/// program data, which must never be written.
-#[inline]
-pub const fn shared_struct_header_word(schema_id: u32, name: StructName, fields: usize) -> u64 {
-    struct_header_word(schema_id, name, fields) | STRUCT_HEADER_SHARED_MASK
-}
-
 /// Whether the struct at `addr` belongs to a named struct schema.
 ///
 /// # Safety
@@ -1689,12 +1758,27 @@ pub unsafe fn share_struct(addr: *mut u8) -> bool {
     true
 }
 
+/// What the struct at `addr` is, from its first word.
+///
 /// # Safety
 ///
 /// `addr` must point to the start of an initialized strict Struct object.
 #[inline]
-pub unsafe fn struct_schema_id(addr: *const u8) -> u32 {
-    (unsafe { ptr::read(addr as *const u64) } >> STRUCT_HEADER_SCHEMA_SHIFT) as u32
+pub unsafe fn struct_shape(addr: *const u8) -> StructShape {
+    StructShape::of_header(unsafe { ptr::read(addr as *const u64) })
+}
+
+/// The schema of the named struct at `addr`, or `None` for a tuple.
+///
+/// # Safety
+///
+/// `addr` must point to the start of an initialized strict Struct object.
+#[inline]
+pub unsafe fn named_struct_schema(addr: *const u8) -> Option<u32> {
+    match unsafe { struct_shape(addr) } {
+        StructShape::Named { schema, .. } => Some(schema),
+        StructShape::Tuple(_) => None,
+    }
 }
 
 /// The arity of the tuple at `addr`, from its first word.
@@ -2010,12 +2094,11 @@ pub mod debug {
     use crate::module_name::ModuleName;
 
     use super::{
-        AnyValue, AnyValueRef, EMPTY_LIST, FALSE_ATOM_ID, ListCons, ListTail, NIL_ATOM_ID, TRUE_ATOM_ID, ValueKind,
-        closure_addr_from_tagged, closure_arity, closure_denotation, list_addr_from_tagged, map_addr_from_tagged,
-        map_entries, struct_addr_from_tagged, struct_schema_id,
+        AnyValue, AnyValueRef, EMPTY_LIST, FALSE_ATOM_ID, ListCons, ListTail, NIL_ATOM_ID, StructShape, TRUE_ATOM_ID,
+        ValueKind, closure_addr_from_tagged, closure_arity, closure_denotation, list_addr_from_tagged,
+        map_addr_from_tagged, map_entries, struct_addr_from_tagged, struct_shape,
     };
     use crate::bits::{Bin, is_bitstring_like};
-    use crate::heap::SchemaIdentity;
     use crate::module_name::{alias_spelling, is_alias_namespace_atom};
     use crate::process::Process;
     use crate::term::{NumericMode, TermComparator};
@@ -2347,25 +2430,22 @@ pub mod debug {
             format!("{open}{}{close}", parts.join(", "))
         }
 
-        /// A heap Struct, by its schema's identity: a named struct as
-        /// `%Name{field: value}` in schema order (a range as its literal), a tuple as
-        /// `{a, b}`.
+        /// A heap Struct, by its shape: a named struct as `%Name{field: value}`
+        /// in schema order (a range as its literal), a tuple as `{a, b}`.
         fn struct_value(&mut self, bits: u64) -> String {
             let p = struct_addr_from_tagged(bits).expect("struct bits");
-            let schema_id = unsafe { struct_schema_id(p) };
             let heap = &unsafe { &*self.proc }.heap;
-            let registry = heap.schemas_registry();
-            let registry = registry.borrow();
-            let schema = registry.get(schema_id);
-            let fields = 0..schema.field_count();
-            match &schema.identity {
-                SchemaIdentity::Named(module) => {
-                    let fields = fields
+            match unsafe { struct_shape(p) } {
+                StructShape::Named { schema, fields } => {
+                    let registry = heap.schemas_registry();
+                    let registry = registry.borrow();
+                    let schema = registry.get(schema);
+                    let fields = (0..fields)
                         .map(|index| (schema.field_name(index).to_owned(), heap.read_field(p, index)))
                         .collect();
-                    self.named_struct(module, fields)
+                    self.named_struct(schema.module(), fields)
                 }
-                SchemaIdentity::Tuple(_) => self.container("{", "}", fields, |renderer, index| {
+                StructShape::Tuple(arity) => self.container("{", "}", 0..arity, |renderer, index| {
                     renderer.value(heap.read_field(p, index))
                 }),
             }
@@ -2577,8 +2657,7 @@ pub mod debug {
     fn pair(proc: *mut Process, value: AnyValue) -> Option<(AnyValue, AnyValue)> {
         let p = struct_addr_from_tagged(value.heap_object_word()?)?;
         let heap = &unsafe { &*proc }.heap;
-        let schema_id = unsafe { struct_schema_id(p) };
-        if heap.schemas_registry().borrow().get(schema_id).identity != SchemaIdentity::Tuple(2) {
+        if unsafe { struct_shape(p) } != StructShape::Tuple(2) {
             return None;
         }
         Some((heap.read_field(p, 0), heap.read_field(p, 1)))

@@ -5,7 +5,7 @@ use super::binary_budget::MIN_BINARY_BUDGET;
 use super::imp::BUDGET_FLOOR;
 use super::*;
 use crate::any_value::{
-    AnyValue, AnyValueRef, EMPTY_LIST, Stored, ValueKind, binview_addr_from_tagged, heap_kind_from_tagged,
+    AnyValue, AnyValueRef, EMPTY_LIST, SlotLayout, Stored, ValueKind, binview_addr_from_tagged, heap_kind_from_tagged,
     heap_object_word, heap_word_addr, list_addr_from_tagged, struct_addr_from_tagged,
 };
 use crate::bits::{
@@ -97,11 +97,9 @@ fn off_heap_old_chain(h: &Heap) -> Vec<u64> {
 /// The last table entry: anything larger is outside the pool.
 const TABLE_CEILING: usize = SIZE_TABLE[SIZE_TABLE.len() - 1];
 
-/// A struct schema whose object is larger than every table entry, so
-/// `alloc_struct` gives it an exact block.
-fn oversize_schema(reg: &Rc<RefCell<SchemaRegistry>>) -> u32 {
-    reg.borrow_mut().tuple((TABLE_CEILING + 256) / 8)
-}
+/// The arity of a tuple whose object is larger than every table entry, so
+/// `alloc_zeroed_tuple` gives it an exact block.
+const OVERSIZE_ARITY: usize = (TABLE_CEILING + 256) / 8;
 
 /// One cons cell copied through a gift window, as a sender would copy a
 /// matched message part.
@@ -302,15 +300,14 @@ fn graft_splices_each_gifts_off_heap_prefix_ahead_of_the_receivers_young_chain()
 #[test]
 fn a_gift_with_an_object_above_the_table_grafts_and_is_copied_by_the_receivers_collection() {
     let reg = fresh_registry();
-    let schema = oversize_schema(&reg);
-    let size = reg.borrow().get(schema).layout().size();
+    let size = SlotLayout::of(OVERSIZE_ARITY).size();
     assert!(size > TABLE_CEILING);
     let mut sender = Heap::new(SIZE_TABLE[0], reg.clone());
     let mut receiver = Heap::new(SIZE_TABLE[0], reg);
     let pooled_before = pool_outstanding_blocks();
 
     sender.begin_gift(size);
-    let big = sender.alloc_struct(schema);
+    let big = sender.alloc_zeroed_tuple(OVERSIZE_ARITY);
     let segment = sender.end_gift();
     assert_eq!(
         pool_outstanding_blocks(),

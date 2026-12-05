@@ -3,12 +3,12 @@ mod value_membership_tests {
     use super::super::surface_membership::SurfaceMembershipCensus;
     use super::super::*;
     use crate::compiler2::World;
-    use fz_runtime::any_value::{AnyValueRef, StructName};
+    use fz_runtime::any_value::{AnyValueRef, StructShape};
 
     /// A fake heap: cons cells and tuples addressed by synthetic words the
     /// reader closures resolve, so no value is ever dereferenced except a
-    /// tuple's schema id, which the runtime's own `struct_schema_id` reads off
-    /// the pointer.
+    /// struct's header word, which the reader's `struct_header` reads off the
+    /// pointer.
     /// A struct's first word as the heap lays it out, 16-aligned like a real object.
     #[repr(align(16))]
     struct StructHeader(#[allow(dead_code)] u64);
@@ -74,19 +74,23 @@ mod value_membership_tests {
             cell
         }
 
-        fn tuple(&mut self, schema: u32, fields: Vec<RuntimeAnyValue>) -> RuntimeAnyValue {
-            self.struct_of(schema, StructName::Anonymous, fields)
+        fn tuple(&mut self, fields: Vec<RuntimeAnyValue>) -> RuntimeAnyValue {
+            self.struct_of(StructShape::Tuple(fields.len()), fields)
         }
 
         /// A value of a named struct's schema.
         fn record(&mut self, schema: u32, fields: Vec<RuntimeAnyValue>) -> RuntimeAnyValue {
-            self.struct_of(schema, StructName::Named, fields)
+            let shape = StructShape::Named {
+                schema,
+                fields: fields.len(),
+            };
+            self.struct_of(shape, fields)
         }
 
         /// Its header is a real struct header word behind a `Box`, because
-        /// `struct_schema_id` and `struct_is_named` read it off the value itself.
-        fn struct_of(&mut self, schema: u32, name: StructName, fields: Vec<RuntimeAnyValue>) -> RuntimeAnyValue {
-            let header = fz_runtime::any_value::struct_header_word(schema, name, fields.len());
+        /// the struct's shape is read off the value itself.
+        fn struct_of(&mut self, shape: StructShape, fields: Vec<RuntimeAnyValue>) -> RuntimeAnyValue {
+            let header = shape.header_word();
             let boxed = Box::new(StructHeader(header));
             let addr = (&*boxed) as *const StructHeader as *const u8;
             self.tuples.push((boxed, fields));
@@ -115,15 +119,8 @@ mod value_membership_tests {
 
     /// How many escapes the production tripwire reports for one value, asked
     /// the way the interpreter asks it: answer the test, and observe what it
-    /// admitted. `arities` registers the schema id of each tuple arity the test
-    /// names, which is the runtime's own numbering the interpreter hands in.
-    fn escapes(
-        heap: &FakeHeap,
-        predicate: &RuntimeTypePredicate,
-        value: RuntimeAnyValue,
-        arities: &[(usize, u32)],
-    ) -> usize {
-        let tuple_schema_ids = arities.iter().copied().collect::<HashMap<_, _>>();
+    /// admitted.
+    fn escapes(heap: &FakeHeap, predicate: &RuntimeTypePredicate, value: RuntimeAnyValue) -> usize {
         let named_schema_ids = HashMap::default();
         let callables = |_: u64| None;
         let fields =
@@ -132,7 +129,6 @@ mod value_membership_tests {
         let list_tail = |value: RuntimeAnyValue| heap.cell_of(value).map(|(_, tail)| *tail);
         let reader = RuntimeValueReader {
             module: &heap.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             captures: &|_, _| None,
             callables: &callables,
@@ -176,7 +172,7 @@ mod value_membership_tests {
     fn a_list_whose_every_element_answers_the_head_question_is_inside_the_surface() {
         let mut heap = FakeHeap::new(&["ok"]);
         let value = heap.list(&[RuntimeAnyValue::Int(1), RuntimeAnyValue::Int(2)]);
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value), 0);
     }
 
     /// THE ACCEPTANCE RESIDUE, which is the whole point of the instrument: the
@@ -186,7 +182,7 @@ mod value_membership_tests {
         let mut heap = FakeHeap::new(&["ok"]);
         let ok = heap.atom("ok");
         let value = heap.list(&[RuntimeAnyValue::Int(1), ok]);
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value, &[]), 1);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value), 1);
     }
 
     /// PER-CLAUSE HOMOGENEITY, not a union of heads. `[int] | [:ok]` names two
@@ -198,7 +194,7 @@ mod value_membership_tests {
         let ok = heap.atom("ok");
         let value = heap.list(&[RuntimeAnyValue::Int(1), ok]);
         let two_clauses = list_test(any_shape(), vec![ints(), atom_test("ok")]);
-        assert_eq!(escapes(&heap, &two_clauses, value, &[]), 1);
+        assert_eq!(escapes(&heap, &two_clauses, value), 1);
     }
 
     /// The same list under ONE clause whose ELEMENT type is that union is
@@ -211,7 +207,7 @@ mod value_membership_tests {
         let value = heap.list(&[RuntimeAnyValue::Int(1), ok]);
         let mut element = ints();
         element.atoms = FiniteSet::lit("ok".to_string());
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![element]), value, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![element]), value), 0);
     }
 
     /// The walk composes: an element that is itself a list is asked under
@@ -224,7 +220,7 @@ mod value_membership_tests {
         let inner_atoms = heap.list(&[ok]);
         let value = heap.list(&[inner_ints, inner_atoms]);
         let list_of_int_lists = list_test(any_shape(), vec![list_test(any_shape(), vec![ints()])]);
-        assert_eq!(escapes(&heap, &list_of_int_lists, value, &[]), 1);
+        assert_eq!(escapes(&heap, &list_of_int_lists, value), 1);
     }
 
     /// `[]` carries nothing for a body to misread, which is the `[]` exception
@@ -233,12 +229,7 @@ mod value_membership_tests {
     fn the_empty_list_carries_no_element_to_refuse() {
         let heap = FakeHeap::new(&["ok"]);
         assert_eq!(
-            escapes(
-                &heap,
-                &list_test(any_shape(), vec![ints()]),
-                RuntimeAnyValue::EmptyList,
-                &[]
-            ),
+            escapes(&heap, &list_test(any_shape(), vec![ints()]), RuntimeAnyValue::EmptyList),
             0
         );
     }
@@ -253,7 +244,7 @@ mod value_membership_tests {
         let value = heap.list(&[RuntimeAnyValue::Int(1), ok]);
         let mut shape_only = RuntimeTypePredicate::none();
         shape_only.lists = ListShapes::shape_only(any_shape());
-        assert_eq!(escapes(&heap, &shape_only, value, &[]), 0);
+        assert_eq!(escapes(&heap, &shape_only, value), 0);
     }
 
     /// A list held in a TUPLE position is walked through that position, because
@@ -264,10 +255,10 @@ mod value_membership_tests {
         let ok = heap.atom("ok");
         let payload = heap.list(&[RuntimeAnyValue::Int(1), ok]);
         let tag = heap.atom("ok");
-        let value = heap.tuple(7, vec![tag, payload]);
+        let value = heap.tuple(vec![tag, payload]);
         let mut predicate = RuntimeTypePredicate::none();
         predicate.tuples = TupleShapes::exact(vec![vec![atom_test("ok"), list_test(any_shape(), vec![ints()])]]);
-        assert_eq!(escapes(&heap, &predicate, value, &[(2, 7)]), 1);
+        assert_eq!(escapes(&heap, &predicate, value), 1);
     }
 
     /// An element question that admits everything refuses nothing, however
@@ -278,7 +269,7 @@ mod value_membership_tests {
         let ok = heap.atom("ok");
         let value = heap.list(&[RuntimeAnyValue::Int(1), ok]);
         let element = RuntimeTypePredicate::any();
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![element]), value, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![element]), value), 0);
     }
 
     /// A COFINITE head set is "every atom but these", and the walk reads it the
@@ -296,13 +287,13 @@ mod value_membership_tests {
         };
         let admitted = heap.list(&[other, err]);
         assert_eq!(
-            escapes(&heap, &list_test(any_shape(), vec![element.clone()]), admitted, &[]),
+            escapes(&heap, &list_test(any_shape(), vec![element.clone()]), admitted),
             0,
         );
         let ok = heap.atom("ok");
         let excluded = heap.list(&[other, ok]);
         assert_eq!(
-            escapes(&heap, &list_test(any_shape(), vec![element]), excluded, &[]),
+            escapes(&heap, &list_test(any_shape(), vec![element]), excluded),
             1,
             "the excluded atom is an element outside the clause, wherever in the spine it sits",
         );
@@ -319,7 +310,7 @@ mod value_membership_tests {
         let value = heap.list(&[map, map]);
         let mut element = RuntimeTypePredicate::none();
         element.maps = true;
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![element]), value, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![element]), value), 0);
     }
 
     /// Intent: a test for `pid` or `ref` is exact on the value's kind. A word
@@ -334,7 +325,6 @@ mod value_membership_tests {
         let int = world.types_mut().int();
         let pid_or_reference = world.types_mut().union(pid, reference);
         let heap = FakeHeap::new(&["ok"]);
-        let tuple_schema_ids = HashMap::default();
         let named_schema_ids = HashMap::default();
         let callables = |_: u64| None;
         let fields = |_: RuntimeAnyValue, _: usize| None;
@@ -342,7 +332,6 @@ mod value_membership_tests {
         let list_tail = |_: RuntimeAnyValue| None;
         let reader = RuntimeValueReader {
             module: &heap.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             captures: &|_, _| None,
             callables: &callables,
@@ -399,7 +388,6 @@ mod value_membership_tests {
             AnyValueRef::from_heap_object(ValueKind::MAP, 0x1000 as *const u8).expect("a map ref"),
         );
         let struct_value = heap.record(7, vec![RuntimeAnyValue::Int(1)]);
-        let tuple_schema_ids = HashMap::default();
         let named_schema_ids = HashMap::from_iter([(foo_name, 7)]);
         let callables = |_: u64| None;
         let fields =
@@ -408,7 +396,6 @@ mod value_membership_tests {
         let list_tail = |_: RuntimeAnyValue| None;
         let reader = RuntimeValueReader {
             module: &heap.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             captures: &|_, _| None,
             callables: &callables,
@@ -475,7 +462,6 @@ mod value_membership_tests {
             value if value == naming_undeclared => NamedSchema::Undeclared,
             _ => NamedSchema::None,
         };
-        let tuple_schema_ids = HashMap::default();
         let named_schema_ids = HashMap::from_iter([(foo_name, 7)]);
         let callables = |_: u64| None;
         let fields = |_: RuntimeAnyValue, _: usize| None;
@@ -483,7 +469,6 @@ mod value_membership_tests {
         let list_tail = |_: RuntimeAnyValue| None;
         let reader = RuntimeValueReader {
             module: &heap.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             captures: &|_, _| None,
             callables: &callables,
@@ -518,11 +503,11 @@ mod value_membership_tests {
     fn an_improper_tail_is_not_an_element_and_ends_the_walk() {
         let mut heap = FakeHeap::new(&["ok"]);
         let improper = heap.cons(RuntimeAnyValue::Int(1), RuntimeAnyValue::Int(2));
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), improper, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), improper), 0);
         let ok = heap.atom("ok");
         let atom_tailed = heap.cons(RuntimeAnyValue::Int(1), ok);
         assert_eq!(
-            escapes(&heap, &list_test(any_shape(), vec![ints()]), atom_tailed, &[]),
+            escapes(&heap, &list_test(any_shape(), vec![ints()]), atom_tailed),
             0,
             "an atom tail is not an element either",
         );
@@ -537,7 +522,7 @@ mod value_membership_tests {
         let orphan = RuntimeAnyValue::HeapRef(
             AnyValueRef::from_heap_object(ValueKind::LIST, 0x9000 as *const u8).expect("a list ref"),
         );
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), orphan, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), orphan), 0);
     }
 
     /// A CALLABLE element is decided by the construction word the backend
@@ -560,7 +545,6 @@ mod value_membership_tests {
         };
         let mut element = RuntimeTypePredicate::none();
         element.callables = CallableShapes::exact(vec![shape.clone()]);
-        let tuple_schema_ids = HashMap::default();
         let named_schema_ids = HashMap::default();
         let callables = move |code: u64| (code == 66).then(|| shape.clone());
         let fields =
@@ -569,7 +553,6 @@ mod value_membership_tests {
         let list_tail = |value: RuntimeAnyValue| heap.cell_of(value).map(|(_, tail)| *tail);
         let reader = RuntimeValueReader {
             module: &heap.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             captures: &|_, _| None,
             callables: &callables,
@@ -601,11 +584,11 @@ mod value_membership_tests {
     fn a_spine_that_never_ends_is_abandoned_at_the_walk_limit() {
         let mut heap = FakeHeap::new(&["ok"]);
         let value = heap.cycle(RuntimeAnyValue::Int(1));
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value, &[]), 0);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value), 0);
         let ok = heap.atom("ok");
         let atoms_forever = heap.cycle(ok);
         assert_eq!(
-            escapes(&heap, &list_test(any_shape(), vec![ints()]), atoms_forever, &[]),
+            escapes(&heap, &list_test(any_shape(), vec![ints()]), atoms_forever),
             0,
             "and a cycle the question refuses at its first element is refused, not walked",
         );
@@ -619,11 +602,11 @@ mod value_membership_tests {
         let mut heap = FakeHeap::new(&["ok"]);
         let ok = heap.atom("ok");
         let test = list_test(any_shape(), vec![ints()]);
-        assert_eq!(escapes(&heap, &test, RuntimeAnyValue::EmptyList, &[]), 0);
+        assert_eq!(escapes(&heap, &test, RuntimeAnyValue::EmptyList), 0);
         let ints_only = heap.list(&[RuntimeAnyValue::Int(1), RuntimeAnyValue::Int(2)]);
-        assert_eq!(escapes(&heap, &test, ints_only, &[]), 0);
+        assert_eq!(escapes(&heap, &test, ints_only), 0);
         let mixed = heap.list(&[RuntimeAnyValue::Int(1), ok]);
-        assert_eq!(escapes(&heap, &test, mixed, &[]), 1);
+        assert_eq!(escapes(&heap, &test, mixed), 1);
     }
 
     /// Three levels: a tuple holding a list of tuples whose own position is a
@@ -635,16 +618,16 @@ mod value_membership_tests {
         let err = heap.atom("err");
         let good_inner = heap.list(&[RuntimeAnyValue::Int(2)]);
         let bad_inner = heap.list(&[err]);
-        let good = heap.tuple(7, vec![RuntimeAnyValue::Int(1), good_inner]);
-        let bad = heap.tuple(7, vec![RuntimeAnyValue::Int(1), bad_inner]);
+        let good = heap.tuple(vec![RuntimeAnyValue::Int(1), good_inner]);
+        let bad = heap.tuple(vec![RuntimeAnyValue::Int(1), bad_inner]);
         let spine = heap.list(&[good, bad]);
-        let outer = heap.tuple(7, vec![ok, spine]);
+        let outer = heap.tuple(vec![ok, spine]);
 
         let mut inner_tuple = RuntimeTypePredicate::none();
         inner_tuple.tuples = TupleShapes::exact(vec![vec![ints(), list_test(any_shape(), vec![ints()])]]);
         let mut predicate = RuntimeTypePredicate::none();
         predicate.tuples = TupleShapes::exact(vec![vec![atom_test("ok"), list_test(any_shape(), vec![inner_tuple])]]);
-        assert_eq!(escapes(&heap, &predicate, outer, &[(2, 7)]), 1);
+        assert_eq!(escapes(&heap, &predicate, outer), 1);
     }
 
     /// A clause that would admit a LATER element does not rescue an earlier
@@ -655,9 +638,9 @@ mod value_membership_tests {
         let ok = heap.atom("ok");
         let two_clauses = list_test(any_shape(), vec![ints(), atom_test("ok")]);
         let atom_first = heap.list(&[ok, RuntimeAnyValue::Int(1)]);
-        assert_eq!(escapes(&heap, &two_clauses, atom_first, &[]), 1);
+        assert_eq!(escapes(&heap, &two_clauses, atom_first), 1);
         let all_atoms = heap.list(&[ok, ok]);
-        assert_eq!(escapes(&heap, &two_clauses, all_atoms, &[]), 0);
+        assert_eq!(escapes(&heap, &two_clauses, all_atoms), 0);
     }
 
     /// A callable element minted from a construction the clause does not name
@@ -683,7 +666,6 @@ mod value_membership_tests {
         element.callables = CallableShapes::exact(vec![shape.clone()]);
         let predicate = list_test(any_shape(), vec![element]);
 
-        let tuple_schema_ids = HashMap::default();
         let named_schema_ids = HashMap::default();
         let callables = move |code: u64| {
             (code == 66).then(|| shape.clone()).or_else(|| {
@@ -699,7 +681,6 @@ mod value_membership_tests {
         let list_tail = |value: RuntimeAnyValue| heap.cell_of(value).map(|(_, tail)| *tail);
         let reader = RuntimeValueReader {
             module: &heap.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             captures: &|_, _| None,
             callables: &callables,
@@ -723,12 +704,12 @@ mod value_membership_tests {
         let test = list_test(any_shape(), vec![ints()]);
         let improper = heap.cons(RuntimeAnyValue::Int(1), RuntimeAnyValue::Int(2));
         let deep = heap.cons(RuntimeAnyValue::Int(0), improper);
-        assert_eq!(escapes(&heap, &test, deep, &[]), 0);
+        assert_eq!(escapes(&heap, &test, deep), 0);
         let refused_then_improper = {
             let tail = heap.cons(ok, RuntimeAnyValue::Int(2));
             heap.cons(RuntimeAnyValue::Int(0), tail)
         };
-        assert_eq!(escapes(&heap, &test, refused_then_improper, &[]), 1);
+        assert_eq!(escapes(&heap, &test, refused_then_improper), 1);
     }
 
     /// A nested clause that admits only NON-EMPTY lists refuses an empty
@@ -739,10 +720,7 @@ mod value_membership_tests {
         let inner = heap.list(&[RuntimeAnyValue::Int(1)]);
         let value = heap.list(&[inner, RuntimeAnyValue::EmptyList]);
         let non_empty_ints = list_test(FiniteSet::lit(ListShape::NonEmpty), vec![ints()]);
-        assert_eq!(
-            escapes(&heap, &list_test(any_shape(), vec![non_empty_ints]), value, &[]),
-            1
-        );
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![non_empty_ints]), value), 1);
     }
 
     /// THE WALK LIMIT IS A FALSE NEGATIVE, and this pins where it starts: a
@@ -757,13 +735,13 @@ mod value_membership_tests {
         let mut elements = vec![RuntimeAnyValue::Int(1); ELEMENT_WALK_LIMIT - 1];
         elements.push(ok);
         let at_the_last_judged_index = heap.list(&elements);
-        assert_eq!(escapes(&heap, &test, at_the_last_judged_index, &[]), 1);
+        assert_eq!(escapes(&heap, &test, at_the_last_judged_index), 1);
 
         let mut elements = vec![RuntimeAnyValue::Int(1); ELEMENT_WALK_LIMIT];
         elements.push(ok);
         let one_past_it = heap.list(&elements);
         assert_eq!(
-            escapes(&heap, &test, one_past_it, &[]),
+            escapes(&heap, &test, one_past_it),
             0,
             "past the limit the walk reports nothing, which is a MISSED escape, not a clean list",
         );

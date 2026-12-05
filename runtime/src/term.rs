@@ -6,11 +6,11 @@
 use crate::any_value::{
     AnyValue, ListCons, ListTail, MAP_DESTINATION_FLAG, SlotLayout, Stored, ValueKind, closure_capture_value,
     closure_captured_count, closure_denotation, map_count, map_entries, map_entry, map_header_is_collision,
-    map_header_is_trie, map_key, map_node_child, map_node_child_count, map_node_entry_count, map_slot, struct_layout,
-    struct_schema_id, tuple_arity,
+    map_header_is_trie, map_key, map_node_child, map_node_child_count, map_node_entry_count, map_slot,
+    named_struct_schema, struct_layout, tuple_arity,
 };
 use crate::bits::Bin;
-use crate::heap::{Schema, SchemaIdentity, SchemaRegistry, StructKey};
+use crate::heap::{Schema, SchemaRegistry, StructKey};
 use crate::module_name::STRUCT_MODULE_FIELD;
 use crate::process::Node;
 use crate::resource::ResourceStub;
@@ -202,18 +202,21 @@ impl<'a> TermComparator<'a> {
     }
 
     fn struct_map_keys(&self, object: *const u8) -> Option<&'a [StructKey]> {
-        self.schemas.map_keys(unsafe { struct_schema_id(object) })
+        unsafe { named_struct_schema(object) }.map(|schema| self.schemas.map_keys(schema))
     }
 
     pub(crate) fn map_term(&self, value: AnyValue) -> MapTerm<'a> {
         let addr = address(value) as *const u8;
         match value.kind() {
             ValueKind::MAP => MapTerm::Entries(addr),
-            _ => MapTerm::Struct {
-                object: addr,
-                schema: self.schemas.get(unsafe { struct_schema_id(addr) }),
-                keys: self.struct_map_keys(addr).expect("a struct in the map category"),
-            },
+            _ => {
+                let schema = unsafe { named_struct_schema(addr) }.expect("a struct in the map category is named");
+                MapTerm::Struct {
+                    object: addr,
+                    schema: self.schemas.get(schema),
+                    keys: self.schemas.map_keys(schema),
+                }
+            }
         }
     }
 
@@ -370,10 +373,7 @@ impl<'a> TermComparator<'a> {
         match map {
             MapTerm::Entries(addr) => unsafe { map_entry(addr, index).1 },
             MapTerm::Struct { object, schema, keys } => match keys[index] {
-                StructKey::Module => match &schema.identity {
-                    SchemaIdentity::Named(module) => self.atom(&module.atom_name()),
-                    other => panic!("schema {} has no module", other.display_name()),
-                },
+                StructKey::Module => self.atom(&schema.module().atom_name()),
                 StructKey::Field(field) => field_value(object, field),
             },
         }

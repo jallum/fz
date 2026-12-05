@@ -2,7 +2,7 @@ use super::*;
 use crate::compiler2::NativeEntryAbi;
 use crate::diag::Diagnostics;
 use crate::fast_hash::{HashMap, HashSet, IndexMap, IndexSet};
-use crate::fz_ir::{Module, Prim, Term};
+use crate::fz_ir::Term;
 use crate::telemetry::{RawSpanStop1 as _, RawSpanTelemetry, TelemetryExt as _};
 use crate::types::{ClosureTypes, LiteralTypes, RenderTypes, Types};
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, Signature, condcodes::IntCC, types};
@@ -12,51 +12,8 @@ use cranelift_module::{DataId, FuncId, Linkage, Module as ClModule};
 use fz_runtime::any_value::ValueKind;
 use fz_runtime::heap::{Schema, SchemaRegistry};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
-
-/// Walk every fn body collecting tuple arities used by MakeTuple /
-/// RuntimeTypeTest facts and receive patterns, then registering a deterministic-id Schema per arity
-/// in `user_schemas`.
-///
-/// Returns `(tuple_arities, tuple_schema_ids)`. BTreeSet iteration keeps
-/// assignment order deterministic so the AOT runtime's ids match what codegen
-/// baked in. The bitstring reader's arity-1 and arity-3 tuples are already the
-/// registry's first two schemas, so they are listed here only when a program
-/// uses those arities itself.
-fn collect_tuple_arities_and_register_schemas(
-    module: &Module,
-    user_schemas: &RefCell<SchemaRegistry>,
-) -> (BTreeSet<usize>, HashMap<usize, u32>) {
-    let mut tuple_arities: BTreeSet<usize> = BTreeSet::new();
-    for f in &module.fns {
-        for blk in &f.blocks {
-            for stmt in &blk.stmts {
-                match stmt.prim() {
-                    Prim::MakeTuple(args) => {
-                        tuple_arities.insert(args.len());
-                    }
-                    Prim::OpenStruct { module: None, fields } => {
-                        tuple_arities.insert(fields.len());
-                    }
-                    Prim::RuntimeTypeTest(_, descr) => {
-                        tuple_arities.extend(descr.tuple_arities_at_every_depth());
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-    let mut tuple_schema_ids: HashMap<usize, u32> = HashMap::default();
-    {
-        let mut reg = user_schemas.borrow_mut();
-        for &arity in &tuple_arities {
-            let id = reg.register(Schema::tuple_of_arity(arity));
-            tuple_schema_ids.insert(arity, id);
-        }
-    }
-    (tuple_arities, tuple_schema_ids)
-}
 
 /// Per-spec Cranelift Signature: the typed args plus the continuation, in
 /// `Tail`. A sentinel slot is never declared, so its signature is only a
@@ -952,7 +909,6 @@ pub(crate) fn compile_with_backend_surface<
     emit_halt_cont_bodies(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
 
     let user_schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
-    let (tuple_arities, tuple_schema_ids) = collect_tuple_arities_and_register_schemas(surface.module, &user_schemas);
     let named_schema_ids = {
         let mut ids = HashMap::default();
         let mut reg = user_schemas.borrow_mut();
@@ -1002,7 +958,6 @@ pub(crate) fn compile_with_backend_surface<
             callable_boundary_fn_ids: &callable_boundary_fn_ids,
             static_closure_data_ids: &static_closure_data_ids,
             mid_flight_cont_tail_fn_ids: &mid_flight_cont_tail_fn_ids,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             bitstring_literals: &bitstring_literals,
             site_table: &site_table,
@@ -1083,7 +1038,6 @@ pub(crate) fn compile_with_backend_surface<
         fn_ids,
         user_schemas,
         atom_names: module.atoms.names().to_vec(),
-        tuple_arities: tuple_arities.iter().map(|&a| a as u32).collect(),
         named_schemas: module
             .struct_schemas
             .iter()

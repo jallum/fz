@@ -50,7 +50,7 @@ use std::ffi::{CStr, c_char};
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::process::abort;
-use std::ptr::{null, read_unaligned};
+use std::ptr::null;
 use std::rc::Rc;
 use std::slice::from_raw_parts;
 use std::str::from_utf8;
@@ -398,41 +398,6 @@ pub extern "C" fn fz_aot_setup(
         (*sched).ctx.argv = &(*sched).argv;
         (*main).ctx = &mut (*sched).ctx;
         main
-    }
-}
-
-/// Register the program's tuple schemas with the AOT process,
-/// in the order baked into the `fz_aot_tuple_arities` data symbol. Codegen
-/// iterates arities in sorted order; this function registers in that same order
-/// so the schema ids match what was iconst'd
-/// into the emitted CLIF.
-///
-/// `arities` may be null (no tuples in program); `len` is the element
-/// count (each element is a u32). When arities 1 and 3 are present, the
-/// per-process bs reader caches are populated to bring AOT to parity with
-/// JIT's CompiledModule wiring.
-///
-/// # Safety
-/// `proc` must be a process produced by `fz_aot_setup`. `arities` must
-/// point at `len` consecutive `u32`s when len > 0.
-#[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn fz_aot_register_tuple_schemas(proc: *mut Process, arities: *const u32, len: u32) {
-    assert!(!proc.is_null(), "fz_aot_register_tuple_schemas: null process");
-    let process = unsafe { &mut *proc };
-    if len > 0 {
-        assert!(
-            !arities.is_null(),
-            "fz_aot_register_tuple_schemas: null arities with len > 0"
-        );
-        let registry = process.heap.schemas_registry();
-        let mut reg = registry.borrow_mut();
-        for i in 0..len {
-            // Data section alignment isn't guaranteed on all platforms; read
-            // unaligned so we don't trip the alignment check on aarch64-darwin.
-            let arity = unsafe { read_unaligned(arities.add(i as usize)) };
-            reg.tuple(arity as usize);
-        }
     }
 }
 

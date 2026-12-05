@@ -66,8 +66,7 @@ impl Terms {
     }
 
     fn tuple(&mut self, fields: &[AnyValue]) -> AnyValue {
-        let schema = self.heap.register_schema(Schema::tuple_of_arity(fields.len()));
-        self.struct_of(schema, fields)
+        self.heap.alloc_tuple(fields)
     }
 
     fn struct_of(&mut self, schema: u32, fields: &[AnyValue]) -> AnyValue {

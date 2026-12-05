@@ -28,14 +28,14 @@ use crate::runtime_type_predicate::CallableShape;
 use crate::telemetry::{Telemetry, TelemetryExt};
 use crate::types::ClosureTarget;
 use fz_runtime::any_value::{
-    AnyValue as RuntimeAnyValue, AnyValueRef, SlotLayout, Stored, ValueKind, closure_addr_from_tagged,
+    AnyValue as RuntimeAnyValue, AnyValueRef, SlotLayout, Stored, StructShape, ValueKind, closure_addr_from_tagged,
 };
 use fz_runtime::construction::FzBsField;
 use fz_runtime::counting::Counting;
 use fz_runtime::delivery::Delivery;
 use fz_runtime::exec_ctx::{Argv, ExecCtx, NO_ARGV, timer_cancel, timer_schedule};
 use fz_runtime::exit_signal::exit_hook;
-use fz_runtime::heap::{Collected, FieldDestination, Schema};
+use fz_runtime::heap::{Collected, FieldDestination};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_freeze,
     fz_map_dest_publish, fz_map_dest_put, fz_map_update_copy, fz_map_update_store, fz_mark_published_ref_aliased,
@@ -4238,19 +4238,15 @@ fn open_step(
                     publish_backend_capture(proc, env_get_value(env, item.value)?)?;
                 }
             }
-            let schema_id = runtime.tuple_schema_id(items.len());
             let fields = items.iter().map(|item| item.map(|item| item.value));
-            open_struct_step(runtime, transport, env, schema_id, fields)
+            open_struct_step(runtime, transport, env, StructShape::Tuple(items.len()), fields)
         }
         BackendOpen::Struct { module_name, fields } => {
-            let schema_id = runtime.named_schema_id(module_name)?;
-            open_struct_step(
-                runtime,
-                transport,
-                env,
-                schema_id,
-                fields.iter().map(|(_, field)| *field),
-            )
+            let shape = StructShape::Named {
+                schema: runtime.named_schema_id(module_name)?,
+                fields: fields.len(),
+            };
+            open_struct_step(runtime, transport, env, shape, fields.iter().map(|(_, field)| *field))
         }
     }
 }
@@ -4259,11 +4255,15 @@ fn open_struct_step(
     runtime: &mut IrInterpRuntime,
     transport: &TransportStore,
     env: &Frame,
-    schema_id: u32,
+    shape: StructShape,
     fields: impl Iterator<Item = Option<ValueId>>,
 ) -> Result<(AnyValue, FieldDestination), String> {
     let proc = runtime.cur_proc();
-    let ptr = unsafe { &mut *proc }.heap.alloc_struct(schema_id);
+    let heap = &mut unsafe { &mut *proc }.heap;
+    let ptr = match shape {
+        StructShape::Tuple(arity) => heap.alloc_zeroed_tuple(arity),
+        StructShape::Named { schema, .. } => heap.alloc_struct(schema),
+    };
     let mut open = None;
     for (index, field) in fields.enumerate() {
         match field {
@@ -4282,8 +4282,7 @@ fn open_struct_step(
 
 fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyValue, String> {
     let process = unsafe { &mut *proc };
-    let schema_id = process.heap.register_schema(Schema::tuple_of_arity(items.len()));
-    let p = process.heap.alloc_struct(schema_id);
+    let p = process.heap.alloc_zeroed_tuple(items.len());
     for (index, item) in items.iter().enumerate() {
         let item = publish_runtime_value(proc, *item)?;
         unsafe { process.heap.write_field(p, index, item.value(proc)?) };

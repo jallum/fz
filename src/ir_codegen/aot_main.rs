@@ -10,7 +10,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module as ClModule};
 use fz_runtime::aot_shim::{
     fz_aot_check_layout, fz_aot_register_closure_denotations, fz_aot_register_named_schemas, fz_aot_register_sites,
-    fz_aot_register_tuple_schemas, fz_aot_run_main, fz_aot_set_drain_dtor_entry, fz_aot_set_resume_addr, fz_aot_setup,
+    fz_aot_run_main, fz_aot_set_drain_dtor_entry, fz_aot_set_resume_addr, fz_aot_setup,
 };
 use fz_runtime::bits::{SHARED_BIN_BYTES, shared_bin_destructor_noop};
 use fz_runtime::counting::Counting;
@@ -87,8 +87,6 @@ pub(crate) fn emit_aot_c_main<M: ClModule>(
     closure_denotations_len: u32,
     counting: Counting,
     sites: Option<AotSites>,
-    tuple_arities_data: Option<DataId>,
-    tuple_arities_len: u32,
     named_schemas_data: Option<DataId>,
     named_schemas_len: u32,
     drain_dtor_entry_id: FuncId,
@@ -156,21 +154,7 @@ pub(crate) fn emit_aot_c_main<M: ClModule>(
             );
         }
 
-        // Register tuple schemas before any code that might allocate one.
-        // Static closures use AllocStruct (not MakeTuple), but keeping schema
-        // setup adjacent to process setup preserves invariant ordering. The
-        // registry takes one Tuple{N} entry per arity in array order, and that
-        // order is the codegen schema iteration order, so the schema ids baked
-        // into the CLIF resolve to the same schemas.
-        {
-            let tuple_arities_addr = main.data_addr(tuple_arities_data);
-            let tuple_arities_len_v = main.iconst32(tuple_arities_len);
-            runtime_call!(
-                main,
-                fz_aot_register_tuple_schemas,
-                [proc_v, tuple_arities_addr, tuple_arities_len_v]
-            );
-        }
+        // Register the named struct schemas before any code that might allocate one.
         {
             let named_schemas_addr = main.data_addr(named_schemas_data);
             let named_schemas_len_v = main.iconst32(named_schemas_len);

@@ -5,8 +5,8 @@
 use super::super::map_entries::map_entries_test::{assert_same_map, reference};
 use super::*;
 use crate::any_value::{AnyValue, AnyValueRef, ListCons, Stored, ValueKind, heap_word_addr, map_addr_from_tagged};
+use crate::heap::SchemaRegistry;
 use crate::heap::deep_copy::deep_copy_any_value;
-use crate::heap::{Schema, SchemaRegistry};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -170,23 +170,15 @@ fn a_value_that_is_no_list_of_pairs_is_told_apart_as_otp_does() {
     assert_eq!(fault(&mut heap, late_non_pair), Some(PairListFault::NotAPair));
 }
 
-/// Intent: a 2-tuple is a pair whichever way it came to exist, because every
-/// way of making one asks the shared registry for the schema of arity 2 and the
-/// registry has one. Other arities registered first, a schema registered by
-/// hand, the registry's own lookup, and a copy into another process's heap
-/// all give tuples that the pair check accepts.
+/// Intent: a 2-tuple is a pair whichever way it came to exist, because the pair
+/// check reads the tuple's header and a header holds only its arity. A tuple
+/// built in one heap, a tuple built in another, and a copy of the first into
+/// the second all give tuples that the pair check accepts.
 #[test]
 fn every_way_of_making_a_two_tuple_makes_a_pair() {
     let registry = Rc::new(RefCell::new(SchemaRegistry::new()));
-    for arity in [3, 1, 0] {
-        registry.borrow_mut().tuple(arity);
-    }
     let mut sender = Heap::new(4096, Rc::clone(&registry));
     let mut receiver = Heap::new(4096, Rc::clone(&registry));
-
-    let by_hand = sender.register_schema(Schema::tuple_of_arity(2));
-    assert_eq!(registry.borrow_mut().pair(), by_hand, "one arity, one schema");
-    assert_eq!(registry.borrow_mut().tuple(2), by_hand);
 
     let literal = sender.alloc_tuple(&[AnyValue::int(1), AnyValue::int(10)]);
     let copied = deep_copy_any_value(literal, &sender.view(), &mut receiver);

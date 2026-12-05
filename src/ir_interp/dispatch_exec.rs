@@ -23,7 +23,7 @@ use crate::fz_ir::Module;
 use crate::runtime_type_predicate::{
     RuntimeTypePredicate, RuntimeValueReader, TuplePositions, matches_runtime_type_predicate, surface_membership,
 };
-use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, Stored, TRUE_ATOM_ID, ValueKind, struct_schema_id};
+use fz_runtime::any_value::{AnyValue as RuntimeAnyValue, Stored, StructShape, TRUE_ATOM_ID, ValueKind, struct_shape};
 use fz_runtime::bits::{Bin, is_bitstring_like};
 use fz_runtime::ir_runtime::{
     bs_field_end, fz_bitstring_byte_size_of, fz_bs_field_spec, fz_list_head, fz_list_tail, fz_map_size_of,
@@ -713,7 +713,7 @@ impl<'a> Dispatch<'a> {
                 let Some(heap) = word.heap_addr() else {
                     return Ok(false);
                 };
-                return Ok(unsafe { struct_schema_id(heap) } == interp_tuple_schema_id(self.runtime, *arity as usize));
+                return Ok(unsafe { struct_shape(heap) } == StructShape::Tuple(*arity as usize));
             }
             Region::Equal(ComparisonValue::Const(value))
                 if self.resolved(subject)? && self.union_held(subject).is_some() =>
@@ -1292,7 +1292,7 @@ impl TypeTest<'_> {
         let Ok(runtime_value) = value.value(proc) else {
             return false;
         };
-        let (tuple_schema_ids, named_schema_ids) = interp_runtime_type_predicate_schema_ids(self.runtime, predicate);
+        let named_schema_ids = interp_runtime_type_predicate_named_schema_ids(self.runtime, predicate);
         // The representation's owner answers what only it can: which callable a
         // code word denotes, and what a tuple's field holds.
         let (types, transport, program) = (self.types, self.transport, self.program);
@@ -1322,7 +1322,6 @@ impl TypeTest<'_> {
         let map_module = |value: RuntimeAnyValue| unsafe { &*proc }.heap.named_schema(value.ref_word());
         let reader = RuntimeValueReader {
             module: self.module,
-            tuple_schema_ids: &tuple_schema_ids,
             named_schema_ids: &named_schema_ids,
             callables: &callables,
             captures: &captures,

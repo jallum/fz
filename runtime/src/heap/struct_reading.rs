@@ -11,7 +11,7 @@
 //! reference to the reading and reads entries through it.
 
 use super::grow_only::GrowOnly;
-use super::schema::{Schema, SchemaIdentity, SchemaRegistry, StructKey};
+use super::schema::{Schema, SchemaRegistry, StructKey};
 use crate::any_value::{AnyValue, SlotLayout, Stored, ValueKind};
 use crate::module_name::STRUCT_MODULE_FIELD;
 use crate::process::Node;
@@ -70,9 +70,7 @@ pub(crate) struct StructReading {
 
 impl StructReading {
     fn build(node: &Node, schema: &Schema, keys: &[StructKey]) -> Self {
-        let SchemaIdentity::Named(module) = &schema.identity else {
-            panic!("schema {} has no module", schema.identity.display_name());
-        };
+        let module = schema.module();
         let layout = schema.layout();
         let module = AnyValue::atom(node.intern_atom(&module.atom_name()));
         let atom_of = |name: &str| u64::from(node.intern_atom(name));
@@ -179,14 +177,11 @@ pub(crate) struct StructReadings {
 }
 
 impl StructReadings {
-    /// Reads every named schema `schemas` registered since the last call. A
-    /// schema that is not a struct, a tuple, has no reading.
+    /// Reads every named schema `schemas` registered since the last call.
     pub(crate) fn read_registered(&self, node: &Node, schemas: &SchemaRegistry) {
         for id in self.by_schema.len() as u32..schemas.len() as u32 {
-            let reading = schemas
-                .map_keys(id)
-                .map(|keys| StructReading::build(node, schemas.get(id), keys));
-            self.by_schema.push(reading);
+            let reading = StructReading::build(node, schemas.get(id), schemas.map_keys(id));
+            self.by_schema.push(Some(reading));
         }
     }
 

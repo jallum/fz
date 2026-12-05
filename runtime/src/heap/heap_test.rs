@@ -2,11 +2,11 @@ use super::imp::{BUDGET_FLOOR, MAJOR_GROWTH_FACTOR, split_guess};
 use super::*;
 use crate::any_value::{
     AnyValue, AnyValueRef, AnyValueRefError, EMPTY_LIST, EMPTY_LIST_BITS, ListCons, ListLink, ListTail, MAP_FLAT_MAX,
-    STRUCT_HEADER_NAMED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, ValueKind, binview_addr_from_tagged,
-    bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged, closure_capture_set,
-    closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind, heap_kind_from_tagged,
-    heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count, map_entry,
-    map_size_for_count, object_size, ref_word, struct_addr_from_tagged, struct_is_named, struct_schema_id,
+    STRUCT_HEADER_NAMED_MASK, STRUCT_PAYLOAD_OFFSET, SlotLayout, Stored, StructShape, ValueKind,
+    binview_addr_from_tagged, bitstring_bytes_ptr, bitstring_size_for_bit_len, closure_addr_from_tagged,
+    closure_capture_set, closure_capture_value, closure_captured_count, closure_fn_ptr, closure_halt_kind,
+    heap_kind_from_tagged, heap_object_word, heap_word_addr, list_addr_from_tagged, map_addr_from_tagged, map_count,
+    map_entry, map_size_for_count, object_size, ref_word, struct_addr_from_tagged, struct_is_named, struct_shape,
 };
 use crate::module_name::ModuleName;
 use crate::resource::ResourceStub;
@@ -122,17 +122,6 @@ fn map_freeze_keeps_one_allocation_and_gc_preserves_structural_lookup() {
 }
 
 #[test]
-fn tuple_display_name_cannot_alias_a_named_struct_identity() {
-    let mut registry = SchemaRegistry::new();
-    let named = registry.register(Schema::named_struct(
-        crate::module_name::ModuleName::from_segments(vec!["Tuple2".into()]),
-        ["a".into(), "b".into()],
-    ));
-    let tuple = registry.register(Schema::tuple_of_arity(2));
-    assert_ne!(named, tuple, "a display label is not a schema denotation");
-}
-
-#[test]
 fn named_struct_key_order_is_independent_of_schema_registration_order() {
     let registry = fresh_registry();
     let z = registry.borrow_mut().register(Schema::named_struct(
@@ -163,11 +152,10 @@ fn named_struct_key_order_is_independent_of_schema_registration_order() {
 #[test]
 fn map_publication_collapses_independently_allocated_structural_keys_last_wins() {
     let registry = fresh_registry();
-    let tuple_schema = registry.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut heap = Heap::new(SIZE_TABLE[0], registry);
     let keys: Vec<_> = (0..3)
         .map(|_| {
-            let tuple = heap.alloc_struct(tuple_schema);
+            let tuple = heap.alloc_zeroed_tuple(2);
             unsafe { heap.write_field(tuple, 0, AnyValue::int(1)) };
             unsafe { heap.write_field(tuple, 1, AnyValue::int(2)) };
             AnyValue::heap_ptr(tuple, ValueKind::STRUCT)
@@ -191,7 +179,10 @@ fn closure_allocation_does_not_change_struct_schema_identity() {
     let mut heap = Heap::new(SIZE_TABLE[0], Rc::clone(&registry));
     heap.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 1, 2, 0);
     assert_eq!(
-        registry.borrow_mut().register(Schema::tuple_of_arity(2)),
+        registry.borrow_mut().register(Schema::named_struct(
+            crate::module_name::ModuleName::from_segments(vec!["Point".into()]),
+            ["x".into(), "y".into()],
+        )),
         first_free_id,
         "closure capture layout must not consume a struct schema identity",
     );
@@ -309,13 +300,9 @@ fn proper(bits: u64) -> ListTail {
 #[test]
 fn alloc_stats_record_heap_allocations_by_kind() {
     let registry = fresh_registry();
-    let pair_schema = {
-        let mut schemas = registry.borrow_mut();
-        schemas.register(Schema::tuple_of_arity(2))
-    };
     let mut h = Heap::new(SIZE_TABLE[0], registry);
 
-    let _ = h.alloc_struct(pair_schema);
+    let _ = h.alloc_zeroed_tuple(2);
     let _ = h.alloc_list_cons_slot(AnyValue::int(1), EMPTY_LIST_BITS);
     let _ = h.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
     let _ = h.alloc_bitstring(b"abc", 24);
@@ -413,11 +400,10 @@ fn any_value_ref_map_lookup_reads_scalar_and_heap_values() {
 #[test]
 fn any_value_ref_struct_reads_scalar_and_heap_fields() {
     let reg = fresh_registry();
-    let schema_id = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let child_bits = h.alloc_list_cons_slot(AnyValue::atom(1), EMPTY_LIST_BITS);
     let child_addr = list_addr_from_tagged(child_bits).expect("child addr");
-    let obj = h.alloc_struct(schema_id);
+    let obj = h.alloc_zeroed_tuple(2);
     unsafe { h.write_field(obj, 0, AnyValue::float(2.5)) };
     unsafe { h.write_field(obj, 1, AnyValue::heap_ptr(child_addr, ValueKind::LIST)) };
     let obj_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).expect("struct ref");
@@ -434,7 +420,6 @@ fn any_value_ref_struct_reads_scalar_and_heap_fields() {
 #[test]
 fn a_struct_field_is_read_as_its_stored_word_and_kind() {
     let reg = fresh_registry();
-    let schema_id = reg.borrow_mut().register(Schema::tuple_of_arity(4));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let child_bits = h.alloc_list_cons_slot(AnyValue::atom(1), EMPTY_LIST_BITS);
     let child_addr = list_addr_from_tagged(child_bits).expect("child addr");
@@ -444,7 +429,7 @@ fn a_struct_field_is_read_as_its_stored_word_and_kind() {
         AnyValue::atom(9),
         AnyValue::heap_ptr(child_addr, ValueKind::LIST),
     ];
-    let obj = h.alloc_struct(schema_id);
+    let obj = h.alloc_zeroed_tuple(4);
     for (index, field) in fields.into_iter().enumerate() {
         unsafe { h.write_field(obj, index, field) };
     }
@@ -585,14 +570,13 @@ fn any_value_ref_map_construction_and_put_write_scalar_and_heap_values() {
 #[test]
 fn any_value_ref_struct_and_closure_writes_store_scalar_and_heap_values() {
     let reg = fresh_registry();
-    let struct_schema = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let child_bits = h.alloc_map_slots(&[(AnyValue::atom(1), AnyValue::int(2))]);
     let child_addr = map_addr_from_tagged(child_bits).expect("child addr");
     let child_ref = AnyValueRef::from_heap_object(ValueKind::MAP, child_addr).expect("child ref");
     let scalar_ref = AnyValueRef::atom(99);
 
-    let struct_addr = h.alloc_struct(struct_schema);
+    let struct_addr = h.alloc_zeroed_tuple(2);
     let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr).expect("struct ref");
     let pair = SlotLayout::of(2);
     unsafe {
@@ -649,7 +633,6 @@ fn any_value_ref_struct_and_closure_writes_store_scalar_and_heap_values() {
 #[test]
 fn any_value_ref_heap_writes_are_traced_by_gc() {
     let reg = fresh_registry();
-    let struct_schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let key = AnyValue::int(1);
 
@@ -667,7 +650,7 @@ fn any_value_ref_heap_writes_are_traced_by_gc() {
     let map_ref = AnyValueRef::from_heap_object(ValueKind::MAP, map_addr_from_tagged(map_bits).expect("map addr"))
         .expect("map ref");
 
-    let struct_addr = h.alloc_struct(struct_schema);
+    let struct_addr = h.alloc_zeroed_tuple(1);
     let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr).expect("struct ref");
     let single = SlotLayout::of(1);
     unsafe {
@@ -716,7 +699,7 @@ fn any_value_ref_heap_writes_are_traced_by_gc() {
 }
 
 #[test]
-#[should_panic(expected = "one schema identity must have one layout")]
+#[should_panic(expected = "one struct module must have one layout")]
 fn schema_identity_cannot_silently_replace_its_published_layout() {
     let mut registry = SchemaRegistry::new();
     let name = crate::module_name::ModuleName::from_segments(vec!["Item".into()]);
@@ -728,12 +711,18 @@ fn schema_identity_cannot_silently_replace_its_published_layout() {
 fn schema_registry_register_and_get() {
     let mut reg = SchemaRegistry::new();
     let first_free_id = reg.len() as u32;
-    let id_a = reg.register(Schema::tuple_of_arity(0));
-    let id_b = reg.register(Schema::tuple_of_arity(2));
+    let named = |name: &str, fields: usize| {
+        Schema::named_struct(
+            crate::module_name::ModuleName::from_segments(vec![name.into()]),
+            (0..fields).map(|field| format!("f{field}")),
+        )
+    };
+    let id_a = reg.register(named("A", 0));
+    let id_b = reg.register(named("B", 2));
     assert_eq!(id_a, first_free_id);
     assert_eq!(id_b, first_free_id + 1);
-    assert_eq!(reg.get(id_a).identity.display_name(), "Tuple0");
-    assert_eq!(reg.get(id_b).identity.display_name(), "Tuple2");
+    assert_eq!(reg.get(id_a).module().to_string(), "A");
+    assert_eq!(reg.get(id_b).module().to_string(), "B");
 }
 
 /// Every strict inline Bitstring allocation reserves
@@ -1115,13 +1104,12 @@ fn gc_stats_prove_scalar_list_head_is_copied_but_not_traced() {
 #[test]
 fn a_struct_collection_moves_heap_fields_and_leaves_scalar_fields() {
     let reg = fresh_registry();
-    let schema_id = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut h = Heap::new(1024, reg);
     let decoy_bits = alloc_int_list_cons(&mut h, 1, EMPTY_LIST);
     let decoy_addr = list_addr_from_tagged(decoy_bits).unwrap();
     let child_bits = alloc_int_list_cons(&mut h, 2, EMPTY_LIST);
     let child_addr = list_addr_from_tagged(child_bits).unwrap();
-    let tuple = h.alloc_struct(schema_id);
+    let tuple = h.alloc_zeroed_tuple(2);
     unsafe { h.write_field(tuple, 0, any_value(decoy_addr as u64, ValueKind::INT)) };
     unsafe { h.write_field(tuple, 1, AnyValue::heap_ptr(child_addr, ValueKind::LIST)) };
     let mut root = heap_object_word(tuple, ValueKind::STRUCT) as *mut u8;
@@ -1139,15 +1127,13 @@ fn a_struct_collection_moves_heap_fields_and_leaves_scalar_fields() {
 /// header should carry.
 fn named_and_anonymous_structs(source: &mut Heap) -> [(u64, bool); 2] {
     let reg = source.schemas.clone();
-    let tuple_schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let record_schema = reg.borrow_mut().register(Schema::named_struct(
         ModuleName::from_segments(vec!["Point".into()]),
         ["x".to_string()],
     ));
-    [(tuple_schema, false), (record_schema, true)].map(|(schema, named)| {
-        let object = source.alloc_struct(schema);
-        (heap_object_word(object, ValueKind::STRUCT), named)
-    })
+    let tuple = source.alloc_zeroed_tuple(1);
+    let record = source.alloc_struct(record_schema);
+    [(tuple, false), (record, true)].map(|(object, named)| (heap_object_word(object, ValueKind::STRUCT), named))
 }
 
 fn named_bit(value: AnyValueRef) -> bool {
@@ -1364,15 +1350,13 @@ fn deep_copy_duplicate_outer_box_keeps_nested_list_publication() {
 
 fn assert_copied_boxed_list_is_published(duplicate: bool) {
     let registry = fresh_registry();
-    let boxed = registry.borrow_mut().register(Schema::tuple_of_arity(1));
-    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut source = Heap::new(1024, registry.clone());
     let mut destination = Heap::new(1024, registry);
     let list = alloc_int_list_cons(&mut source, 7, EMPTY_LIST);
-    let inner = source.alloc_struct(boxed);
+    let inner = source.alloc_zeroed_tuple(1);
     unsafe { source.write_field(inner, 0, heap_root(list)) };
     let root = if duplicate {
-        let outer = source.alloc_struct(pair);
+        let outer = source.alloc_zeroed_tuple(2);
         unsafe {
             source.write_field(outer, 0, AnyValue::heap_ptr(inner, ValueKind::STRUCT));
             source.write_field(outer, 1, AnyValue::heap_ptr(inner, ValueKind::STRUCT));
@@ -1440,14 +1424,13 @@ fn deep_copy_strict_heap_kinds_dispatch_from_pointer_tags() {
     const TEST_DESTRUCTOR: u64 = 0xD7;
 
     let reg = fresh_registry();
-    let pair_id = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut src = Heap::new(SIZE_TABLE[0], reg.clone());
     let mut dst = Heap::with_node(SIZE_TABLE[0], reg, Rc::clone(&src.node));
     let keys = ["a", "b", "c", "d", "e", "f"].map(|name| src.node.intern_atom(name));
 
     let list_bits = alloc_int_list_cons(&mut src, 7, EMPTY_LIST);
 
-    let struct_p = src.alloc_struct(pair_id);
+    let struct_p = src.alloc_zeroed_tuple(2);
     unsafe { src.write_field(struct_p, 0, heap_root(list_bits)) };
     unsafe { src.write_field(struct_p, 1, AnyValue::int(11)) };
 
@@ -1636,16 +1619,14 @@ fn pick_tip_capacity_is_pick_block_capacity_clamped_to_the_last_table_entry() {
 /// A heap whose survivors are chains of 2-tuples `{i, previous}`: objects with
 /// a header, which a collection copies into its object to-space, not into its
 /// cell region.
-fn tuple_chain_heap(young: usize) -> (Heap, u32) {
-    let registry = fresh_registry();
-    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
-    (Heap::new(young, registry), pair)
+fn tuple_chain_heap(young: usize) -> Heap {
+    Heap::new(young, fresh_registry())
 }
 
 /// Prepend `{i, previous}` to a tuple chain, given as tagged bits (`0` for
 /// none), and answer the new chain's tagged bits.
-fn alloc_chain_link(h: &mut Heap, pair: u32, i: i64, previous: u64) -> u64 {
-    let link = h.alloc_struct(pair);
+fn alloc_chain_link(h: &mut Heap, i: i64, previous: u64) -> u64 {
+    let link = h.alloc_zeroed_tuple(2);
     let previous = if previous == 0 {
         AnyValue::int(-1)
     } else {
@@ -1659,11 +1640,11 @@ fn alloc_chain_link(h: &mut Heap, pair: u32, i: i64, previous: u64) -> u64 {
 }
 
 /// Grow a tuple chain until it holds more than `bytes`, without collecting.
-fn grow_chain_past(h: &mut Heap, pair: u32, bytes: usize) -> u64 {
+fn grow_chain_past(h: &mut Heap, bytes: usize) -> u64 {
     let mut chain = 0;
     let mut i = 0;
     while h.bytes_used() <= bytes {
-        chain = alloc_chain_link(h, pair, i, chain);
+        chain = alloc_chain_link(h, i, chain);
         i += 1;
     }
     chain
@@ -1674,8 +1655,8 @@ fn grow_chain_past(h: &mut Heap, pair: u32, bytes: usize) -> u64 {
 /// to-space block is one the pool recycles.
 #[test]
 fn survivors_past_the_table_are_copied_into_table_max_blocks() {
-    let (mut h, pair) = tuple_chain_heap(SIZE_TABLE[0]);
-    let chain = grow_chain_past(&mut h, pair, 2 * TABLE_CEILING);
+    let mut h = tuple_chain_heap(SIZE_TABLE[0]);
+    let chain = grow_chain_past(&mut h, 2 * TABLE_CEILING);
     let mut roots = [heap_ref(chain)];
     h.collect_stats(&mut roots);
 
@@ -1705,15 +1686,15 @@ fn survivors_past_the_table_are_copied_into_table_max_blocks() {
 /// of them.
 #[test]
 fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
-    let (mut h, pair) = tuple_chain_heap(SIZE_TABLE[0]);
-    let mut chain = grow_chain_past(&mut h, pair, 2 * TABLE_CEILING);
+    let mut h = tuple_chain_heap(SIZE_TABLE[0]);
+    let mut chain = grow_chain_past(&mut h, 2 * TABLE_CEILING);
     let mut roots = [heap_ref(chain)];
     h.collect_stats(&mut roots);
     h.collect_stats(&mut roots);
     chain = roots[0].raw_word();
     let mut i = 0;
     while h.young_bytes() <= h.old_after_last_major {
-        chain = alloc_chain_link(&mut h, pair, i, chain);
+        chain = alloc_chain_link(&mut h, i, chain);
         i += 1;
     }
     let mut roots = [heap_ref(chain)];
@@ -1918,13 +1899,11 @@ fn allocation_pressure_marks_gc_without_spending_reductions() {
 /// allocates without panic; grow promotes to a larger capacity as needed.
 #[test]
 fn alloc_large_struct_succeeds_and_grows_capacity() {
-    let reg = fresh_registry();
     let n_fields = 25;
-    let id = reg.borrow_mut().register(Schema::tuple_of_arity(n_fields));
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let p = h.alloc_struct(id);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let p = h.alloc_zeroed_tuple(n_fields);
     unsafe {
-        assert_eq!(struct_schema_id(p), id);
+        assert_eq!(struct_shape(p), StructShape::Tuple(n_fields));
         // 8 header + 200 slots + 32 kind bytes = 240.
         assert_eq!(SlotLayout::of(n_fields).size(), 240);
     }
@@ -1932,16 +1911,14 @@ fn alloc_large_struct_succeeds_and_grows_capacity() {
 
 #[test]
 fn struct_layout_size_correct() {
-    let reg = fresh_registry();
-    let id = reg.borrow_mut().register(Schema::tuple_of_arity(3));
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let before = h.bytes_used();
 
-    let p = h.alloc_struct(id);
+    let p = h.alloc_zeroed_tuple(3);
 
     assert_eq!(h.bytes_used() - before, 48);
     unsafe {
-        assert_eq!(struct_schema_id(p), id);
+        assert_eq!(struct_shape(p), StructShape::Tuple(3));
         assert_eq!(
             read(p as *const u64) & 0xF,
             0,
@@ -1953,9 +1930,8 @@ fn struct_layout_size_correct() {
 #[test]
 fn struct_field_read_at_new_offset() {
     let reg = fresh_registry();
-    let id = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let p = h.alloc_struct(id);
+    let p = h.alloc_zeroed_tuple(2);
 
     unsafe { h.write_field(p, 0, AnyValue::int(11)) };
     unsafe { h.write_field(p, 1, AnyValue::int(22)) };
@@ -1973,9 +1949,8 @@ fn struct_field_read_at_new_offset() {
 #[test]
 fn struct_forwarding_marker_through_gc() {
     let reg = fresh_registry();
-    let id = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let p = h.alloc_struct(id);
+    let p = h.alloc_zeroed_tuple(1);
     let old_addr = p;
     unsafe { h.write_field(p, 0, AnyValue::int(9)) };
     let mut root = heap_object_word(p, ValueKind::STRUCT) as *mut u8;
@@ -2315,10 +2290,9 @@ fn gc_keeps_arena_bounded_across_many_cycles() {
 #[test]
 fn gc_handles_cycle_via_forwarding() {
     let reg = fresh_registry();
-    let pair_id = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut h = Heap::new(1024, reg);
-    let a = h.alloc_struct(pair_id);
-    let b = h.alloc_struct(pair_id);
+    let a = h.alloc_zeroed_tuple(2);
+    let b = h.alloc_zeroed_tuple(2);
     unsafe { h.write_field(a, 0, AnyValue::heap_ptr(b, ValueKind::STRUCT)) };
     unsafe { h.write_field(a, 1, AnyValue::nil_atom()) };
     unsafe { h.write_field(b, 0, AnyValue::heap_ptr(a, ValueKind::STRUCT)) };
@@ -2587,7 +2561,6 @@ fn deep_copy_of_a_view_makes_a_binref_in_the_destination_that_retains() {
 fn deep_copy_of_one_view_twice_makes_a_binref_per_copied_view() {
     let witness = SharedBinHandle::from_bytes(&[0xab, 0xcd]);
     let reg = fresh_registry();
-    let pair_id = reg.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut src = Heap::new(SIZE_TABLE[0], reg.clone());
     let mut dst = Heap::new(SIZE_TABLE[0], reg);
     let src_pb = alloc_buffer_view(
@@ -2597,7 +2570,7 @@ fn deep_copy_of_one_view_twice_makes_a_binref_per_copied_view() {
         StubSite::FilledBuffer,
     );
     let proc_bits = heap_object_word(src_pb.as_raw() as *const u8, ValueKind::BINVIEW);
-    let pair = src.alloc_struct(pair_id);
+    let pair = src.alloc_zeroed_tuple(2);
     let proc_value = heap_root(proc_bits);
     unsafe { src.write_field(pair, 0, proc_value) };
     unsafe { src.write_field(pair, 1, proc_value) };
@@ -2885,10 +2858,7 @@ const TABLE_CEILING: usize = SIZE_TABLE[SIZE_TABLE.len() - 1];
 
 /// A struct schema whose object is larger than every table entry, so the heap
 /// must give it an exact block.
-fn above_table_schema(reg: &Rc<RefCell<SchemaRegistry>>) -> u32 {
-    let n_fields = (TABLE_CEILING + 256) / 8;
-    reg.borrow_mut().register(Schema::tuple_of_arity(n_fields))
-}
+const ABOVE_TABLE_ARITY: usize = (TABLE_CEILING + 256) / 8;
 
 fn struct_root(p: *mut u8) -> *mut u8 {
     heap_object_word(p as *const u8, ValueKind::STRUCT) as *mut u8
@@ -2972,10 +2942,8 @@ fn an_allocation_within_one_step_of_the_tip_still_climbs_the_tip() {
 /// exact block goes back to the system allocator.
 #[test]
 fn a_collection_copies_a_parked_huge_object_and_releases_its_block() {
-    let reg = fresh_registry();
-    let id = above_table_schema(&reg);
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let big = h.alloc_struct(id);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let big = h.alloc_zeroed_tuple(ABOVE_TABLE_ARITY);
     assert_eq!(h.young_blocks.len(), 1, "the huge object is parked");
     let mut root = struct_root(big);
 
@@ -3009,10 +2977,8 @@ fn a_huge_allocation_inside_a_gift_window_is_refused() {
 /// lands alone in its own block, and the root follows it.
 #[test]
 fn a_rooted_object_above_the_table_survives_a_collection_by_being_copied() {
-    let reg = fresh_registry();
-    let id = above_table_schema(&reg);
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let big = h.alloc_struct(id);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let big = h.alloc_zeroed_tuple(ABOVE_TABLE_ARITY);
     let size = TABLE_CEILING + 256 + 8;
     let mut root = struct_root(big);
 
@@ -3063,11 +3029,9 @@ fn an_unrooted_object_above_the_table_is_freed_by_a_collection() {
 /// through the collection: the child is copied and the field follows it.
 #[test]
 fn an_object_above_the_table_keeps_its_small_children_alive() {
-    let reg = fresh_registry();
-    let id = above_table_schema(&reg);
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let cons = alloc_int_list_cons(&mut h, 7, EMPTY_LIST);
-    let big = h.alloc_struct(id);
+    let big = h.alloc_zeroed_tuple(ABOVE_TABLE_ARITY);
     unsafe { h.write_field(big, 0, heap_root(cons)) };
     let mut root = struct_root(big);
 
@@ -3086,12 +3050,10 @@ fn an_object_above_the_table_keeps_its_small_children_alive() {
 /// that nothing reaches does not.
 #[test]
 fn objects_above_the_table_are_kept_by_reachability_alone() {
-    let reg = fresh_registry();
-    let id = above_table_schema(&reg);
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let head = h.alloc_struct(id);
-    let tail = h.alloc_struct(id);
-    let _dead = h.alloc_struct(id);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
+    let head = h.alloc_zeroed_tuple(ABOVE_TABLE_ARITY);
+    let tail = h.alloc_zeroed_tuple(ABOVE_TABLE_ARITY);
+    let _dead = h.alloc_zeroed_tuple(ABOVE_TABLE_ARITY);
     unsafe { h.write_field(head, 0, AnyValue::heap_ptr(tail, ValueKind::STRUCT)) };
     let mut root = struct_root(head);
 
@@ -3189,9 +3151,8 @@ fn many_grafted_gifts_collect_with_every_survivor_forwarded_and_every_literal_le
 fn a_literal_child_read_from_a_struct_keeps_its_stored_tag() {
     let closure = ReadOnlyClosure::new();
     let registry = fresh_registry();
-    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut h = Heap::new(SIZE_TABLE[0], registry);
-    let obj = h.alloc_struct(pair);
+    let obj = h.alloc_zeroed_tuple(2);
     unsafe { h.write_field(obj, 0, closure.value()) };
     let parent = AnyValueRef::from_heap_object(ValueKind::STRUCT, obj).expect("struct ref");
 
@@ -3221,9 +3182,8 @@ fn a_literal_that_lost_its_tag_faults_the_collection() {
 fn a_map_holding_a_literal_closure_and_a_literal_struct_survives_a_collection_with_both_in_place() {
     let closure = ReadOnlyClosure::new();
     let registry = fresh_registry();
-    let pair = registry.borrow_mut().register(Schema::tuple_of_arity(2));
     let mut elsewhere = Heap::new(SIZE_TABLE[0], registry.clone());
-    let built = elsewhere.alloc_struct(pair);
+    let built = elsewhere.alloc_zeroed_tuple(2);
     // A literal sits outside every heap block, as a compiled program's static
     // does: the struct is copied out of the heap that built it.
     let struct_bytes = SlotLayout::of(2).size();
@@ -3270,9 +3230,7 @@ fn a_map_holding_a_literal_closure_and_a_literal_struct_survives_a_collection_wi
 /// store that skipped a byte would show.
 #[test]
 fn an_unwritten_struct_reads_back_exactly_what_was_stored() {
-    let reg = fresh_registry();
-    let schema = reg.borrow_mut().register(Schema::tuple_of_arity(3));
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let layout = SlotLayout::of(3);
     let list = alloc_int_list_cons(&mut h, 7, EMPTY_LIST_BITS);
     let values = [
@@ -3280,7 +3238,7 @@ fn an_unwritten_struct_reads_back_exactly_what_was_stored() {
         list_ref_from_bits(list),
         AnyValueRef::empty_list(),
     ];
-    let header = h.schemas.borrow().struct_header(schema);
+    let header = StructShape::Tuple(3).header_word();
     let object = h.alloc_struct_unwritten(header, layout.size());
     unsafe { std::ptr::write_bytes(object.add(STRUCT_PAYLOAD_OFFSET), 0xFF, layout.payload_size()) };
     for (index, value) in values.into_iter().enumerate() {
@@ -3313,12 +3271,10 @@ fn an_unwritten_struct_reads_back_exactly_what_was_stored() {
 /// leaves the original alone.
 #[test]
 fn a_struct_copy_holds_every_field_and_leaves_the_original_alone() {
-    let reg = fresh_registry();
-    let schema = reg.borrow_mut().register(Schema::tuple_of_arity(3));
-    let mut h = Heap::new(SIZE_TABLE[0], reg);
+    let mut h = Heap::new(SIZE_TABLE[0], fresh_registry());
     let list = alloc_int_list_cons(&mut h, 7, EMPTY_LIST_BITS);
     let held = AnyValue::from_ref(list_ref_from_bits(list)).unwrap();
-    let original = h.alloc_struct(schema);
+    let original = h.alloc_zeroed_tuple(3);
     unsafe {
         h.write_field(original, 0, AnyValue::int(41));
         h.write_field(original, 1, held);
@@ -3327,7 +3283,7 @@ fn a_struct_copy_holds_every_field_and_leaves_the_original_alone() {
 
     let copy = unsafe { h.copy_struct(original, SlotLayout::of(3)) };
     assert_ne!(copy, original);
-    assert_eq!(unsafe { struct_schema_id(copy) }, schema);
+    assert_eq!(unsafe { struct_shape(copy) }, StructShape::Tuple(3));
     assert_eq!(h.read_field(copy, 0), AnyValue::int(41));
     assert_eq!(h.read_field(copy, 1), held);
     assert_eq!(h.read_field(copy, 2), AnyValue::EmptyList);
@@ -3521,10 +3477,9 @@ fn a_maps_entries_read_as_the_words_and_kinds_it_stores() {
 #[test]
 fn an_atom_read_from_a_struct_field_or_closure_capture_is_the_atom_stored() {
     let reg = fresh_registry();
-    let schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
 
-    let struct_addr = h.alloc_struct(schema);
+    let struct_addr = h.alloc_zeroed_tuple(1);
     let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr).expect("struct ref");
     let layout = SlotLayout::of(1);
     unsafe {
@@ -3557,9 +3512,8 @@ fn an_atom_read_from_a_struct_field_or_closure_capture_is_the_atom_stored() {
 #[test]
 fn an_atom_read_from_a_literal_struct_names_no_literal() {
     let reg = fresh_registry();
-    let schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
-    let struct_addr = h.alloc_struct(schema);
+    let struct_addr = h.alloc_zeroed_tuple(1);
     let literal = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr)
         .expect("struct ref")
         .literal();
@@ -3609,7 +3563,6 @@ fn a_pid_ref_is_a_root_the_collector_leaves_as_it_is() {
 #[test]
 fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stored() {
     let reg = fresh_registry();
-    let schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(SIZE_TABLE[0], reg);
     let pid_value = AnyValue::Opaque(ValueKind::PID, 21);
     let pid = pid_value.ref_word();
@@ -3625,7 +3578,7 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
         .expect("map ref");
     assert_eq!(h.read_map_value(map, AnyValue::atom(key)), Some(pid_value));
 
-    let struct_addr = h.alloc_struct(schema);
+    let struct_addr = h.alloc_zeroed_tuple(1);
     let struct_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, struct_addr).expect("struct ref");
     unsafe {
         h.store_struct_field(
@@ -3662,10 +3615,9 @@ fn a_pid_read_from_a_list_head_map_value_struct_field_or_capture_is_the_pid_stor
 #[test]
 fn a_pid_in_a_struct_field_survives_a_collection() {
     let reg = fresh_registry();
-    let schema = reg.borrow_mut().register(Schema::tuple_of_arity(1));
     let mut h = Heap::new(1024, reg);
     let pid = AnyValue::Opaque(ValueKind::PID, 21).ref_word();
-    let struct_addr = h.alloc_struct(schema);
+    let struct_addr = h.alloc_zeroed_tuple(1);
     unsafe {
         h.store_struct_field(
             struct_addr,
@@ -3701,10 +3653,10 @@ fn inline_alloc_layout_names_the_fields_a_placement_updates() {
 /// Prepend `links` links to a tuple chain (`0` for none), collect with the
 /// chain as the root, and answer the forwarded chain with what the collection
 /// measured.
-fn grow_chain_and_collect(h: &mut Heap, pair: u32, chain: u64, links: usize) -> (u64, GcStats) {
+fn grow_chain_and_collect(h: &mut Heap, chain: u64, links: usize) -> (u64, GcStats) {
     let mut chain = chain;
     for i in 0..links {
-        chain = alloc_chain_link(h, pair, i as i64, chain);
+        chain = alloc_chain_link(h, i as i64, chain);
     }
     let mut roots = [heap_ref(chain)];
     let stats = h.collect_stats(&mut roots);
@@ -3772,7 +3724,7 @@ fn assert_overflow_leaves_at_most_one_step_unused(stats: &GcStats, h: &Heap, gue
 
 #[test]
 fn a_major_that_outgrows_its_guess_overflows_into_a_block_of_the_overflow_step() {
-    let (mut h, pair) = tuple_chain_heap(SIZE_TABLE[0]);
+    let mut h = tuple_chain_heap(SIZE_TABLE[0]);
     let mut chain = 0;
     loop {
         let raw_guess = h.live_baseline.max(SIZE_TABLE[0]);
@@ -3782,7 +3734,7 @@ fn a_major_that_outgrows_its_guess_overflows_into_a_block_of_the_overflow_step()
         } else {
             SIZE_TABLE[0]
         };
-        let (next, stats) = grow_chain_and_collect(&mut h, pair, chain, 8);
+        let (next, stats) = grow_chain_and_collect(&mut h, chain, 8);
         chain = next;
         if stats.generation == Generation::Major && stats.copied_bytes as usize > guess {
             assert_overflow_leaves_at_most_one_step_unused(&stats, &h, guess, step);
@@ -3891,10 +3843,10 @@ fn a_collection_forwards_each_root_where_its_holder_keeps_it() {
 /// one starts from the capacity the last one grew to instead of from nothing.
 #[test]
 fn the_worklist_and_the_block_lists_keep_their_capacity_across_collections() {
-    let (mut h, pair) = tuple_chain_heap(1024);
+    let mut h = tuple_chain_heap(1024);
     let mut chain = 0;
     for i in 0..4000 {
-        chain = alloc_chain_link(&mut h, pair, i, chain);
+        chain = alloc_chain_link(&mut h, i, chain);
     }
     assert!(h.young_blocks.len() >= 3, "the allocation climbed through several tips");
     let mut root = chain as *mut u8;
@@ -3910,7 +3862,7 @@ fn the_worklist_and_the_block_lists_keep_their_capacity_across_collections() {
 
     let mut chain = root as u64;
     for i in 0..4000 {
-        chain = alloc_chain_link(&mut h, pair, i, chain);
+        chain = alloc_chain_link(&mut h, i, chain);
     }
     root = chain as *mut u8;
     h.collect_tagged(&mut root);

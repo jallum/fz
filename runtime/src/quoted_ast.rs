@@ -2,8 +2,8 @@
 //! code, as Elixir's `elixir_quote:shallow_valid_ast/1` does: the value is
 //! looked at one level deep, so a nested list is accepted without being read.
 
-use crate::any_value::{AnyValue, ValueKind, struct_schema_id};
-use crate::heap::{Heap, SchemaIdentity, list_head_stored, list_tail_stored};
+use crate::any_value::{AnyValue, StructShape, ValueKind, struct_shape};
+use crate::heap::{Heap, list_head_stored, list_tail_stored};
 
 /// Whether `value` may stand where `unquote(value)` is written: a proper list
 /// of valid elements, or a valid element.
@@ -69,14 +69,10 @@ fn tuple_fields(heap: &Heap, value: AnyValue) -> Option<Vec<AnyValue>> {
         return None;
     };
     let addr = object.struct_addr().ok()?;
-    let schema_id = unsafe { struct_schema_id(addr as *const u8) };
-    let registry = heap.schemas_registry();
-    let registry = registry.borrow();
-    let schema = registry.get(schema_id);
-    if !matches!(schema.identity, SchemaIdentity::Tuple(_)) {
+    let StructShape::Tuple(arity) = (unsafe { struct_shape(addr as *const u8) }) else {
         return None;
-    }
-    (0..schema.field_count())
+    };
+    (0..arity)
         .map(|index| {
             heap.read_field_stored(object, index)
                 .ok()

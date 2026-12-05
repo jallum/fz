@@ -10,7 +10,7 @@ use fz_runtime::any_value::{
     AnyValue, AnyValueRef, ClosureDenotationId, FALSE_ATOM_ID, NIL_ATOM_ID, SlotLayout, TRUE_ATOM_ID, ValueKind,
     closure_addr_from_tagged,
 };
-use fz_runtime::any_value::{ContinuationShape, Stored, ref_word};
+use fz_runtime::any_value::{ContinuationShape, Stored, StructShape, ref_word};
 use fz_runtime::bits::Bin;
 use fz_runtime::counting::Counting;
 use fz_runtime::heap::{Heap, HeapAllocKind, INLINE_ALLOC_LAYOUT, SIZE_TABLE, Schema, SchemaRegistry};
@@ -255,8 +255,6 @@ const OTHER_ATOM_ID: u32 = 7;
 
 fn words() -> Words {
     let mut heap = Heap::new(4096, Rc::new(RefCell::new(SchemaRegistry::new())));
-    let pair = heap.register_schema(Schema::tuple_of_arity(2));
-    let triple = heap.register_schema(Schema::tuple_of_arity(3));
     let record = heap.register_schema(Schema::named_struct(
         fz_runtime::module_name::ModuleName::from_segments(vec!["Point".into()]),
         ["x".to_string()],
@@ -265,12 +263,14 @@ fn words() -> Words {
         .iter()
         .map(|id| AnyValueRef::atom(*id))
         .collect();
-    let structs: Vec<AnyValueRef> = [pair, triple, record]
+    let struct_addresses = [
+        heap.alloc_zeroed_tuple(2),
+        heap.alloc_zeroed_tuple(3),
+        heap.alloc_struct(record),
+    ];
+    let structs: Vec<AnyValueRef> = struct_addresses
         .iter()
-        .map(|schema| {
-            let address = heap.alloc_struct(*schema);
-            AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref")
-        })
+        .map(|address| AnyValueRef::from_heap_object(ValueKind::STRUCT, *address).expect("a struct ref"))
         .collect();
     let cons = heap.alloc_list_cons_any(AnyValue::int(1), AnyValue::EmptyList);
     let bitstring = heap.alloc_bitstring(&[1, 2, 3], 24).ref_word();
@@ -454,13 +454,6 @@ fn proofs() -> Vec<Parity> {
         parity("fz_unbox_atom", Shape::Value, &[Lane::Word], singles(&w.atoms), |a| {
             value(fz_unbox_atom(a[0]))
         }),
-        parity(
-            "fz_struct_schema_id_ref",
-            Shape::Value,
-            &[Lane::Word],
-            singles(&w.structs),
-            |a| value(u64::from(fz_struct_schema_id_ref(a[0]))),
-        ),
         parity(
             "fz_struct_is_named_ref",
             Shape::Condition,
@@ -778,8 +771,7 @@ fn ref_cases() -> Vec<CellCase> {
         (list, cells)
     });
     head("a struct", |heap| {
-        let pair = heap.register_schema(Schema::tuple_of_arity(2));
-        let address = heap.alloc_struct(pair);
+        let address = heap.alloc_zeroed_tuple(2);
         (
             AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref"),
             vec![address as *const u8],
@@ -1098,7 +1090,7 @@ fn the_rows_that_take_a_heap_head_are_tried_on_heads_that_must_be_shared() {
 #[derive(Clone, Copy)]
 enum Object {
     Struct {
-        schema: u32,
+        shape: StructShape,
     },
     FlatMap {
         count: usize,
@@ -1130,12 +1122,17 @@ fn struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectCase> {
     let register = |name: String, schema: Schema| ObjectCase {
         name,
         object: Object::Struct {
-            schema: schemas.borrow_mut().register(schema),
+            shape: register_named(schemas, schema),
         },
     };
     let mut cases: Vec<_> = [0, 1, 2, 3, 7, 8, 9, 16, 200]
         .into_iter()
-        .map(|arity| register(format!("a {arity}-tuple"), Schema::tuple_of_arity(arity)))
+        .map(|arity| ObjectCase {
+            name: format!("a {arity}-tuple"),
+            object: Object::Struct {
+                shape: StructShape::Tuple(arity),
+            },
+        })
         .collect();
     cases.push(register("a Range".to_owned(), Schema::range()));
     let name = fz_runtime::module_name::ModuleName::from_segments(vec!["Point".into()]);
@@ -1155,10 +1152,18 @@ fn wide_named_struct_cases(schemas: &Rc<RefCell<SchemaRegistry>>) -> Vec<ObjectC
         .map(|fields| ObjectCase {
             name: format!("a named struct of {fields} fields"),
             object: Object::Struct {
-                schema: schemas.borrow_mut().register(wide_named_struct(fields)),
+                shape: register_named(schemas, wide_named_struct(fields)),
             },
         })
         .collect()
+}
+
+fn register_named(schemas: &Rc<RefCell<SchemaRegistry>>, schema: Schema) -> StructShape {
+    let fields = schema.field_count();
+    StructShape::Named {
+        schema: schemas.borrow_mut().register(schema),
+        fields,
+    }
 }
 
 fn wide_named_struct(fields: usize) -> Schema {
@@ -1248,16 +1253,16 @@ struct CompiledObject {
 
 /// The object's size as the compiled code derives it: from the field or
 /// capture count alone.
-fn compiled_size(object: Object, schemas: &SchemaRegistry) -> usize {
+fn compiled_size(object: Object) -> usize {
     match object {
-        Object::Struct { schema } => SlotLayout::of(schemas.get(schema).field_count()).size(),
+        Object::Struct { shape } => SlotLayout::of(shape.fields()).size(),
         Object::FlatMap { count } => fz_runtime::any_value::map_size_for_count(count),
         Object::Closure { captures, .. } => fz_runtime::any_value::lambda_size_for_count(captures),
         Object::Continuation { shape } => shape.size(),
     }
 }
 
-fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> CompiledObject {
+fn compile_object(case: &ObjectCase) -> CompiledObject {
     let mut backend = JitBackend::new();
     let module = backend.module_mut();
     let mut ctx = module.make_context();
@@ -1283,11 +1288,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
         };
         let mut body = CodegenFn::new(&mut b, module, &mut cache, scope);
         let reference = match case.object {
-            Object::Struct { schema } => {
-                let fields = schemas.borrow().get(schema).field_count();
-                let name = schemas.borrow().get(schema).struct_name();
-                body.alloc_struct(schema, name, fields).reference
-            }
+            Object::Struct { shape } => body.alloc_struct(shape).reference,
             Object::FlatMap { count } => body.alloc_flat_map(count).reference,
             Object::Closure {
                 denotation,
@@ -1330,7 +1331,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
     assert_eq!(allocation_site(&registered[0]).kind, expected_kind);
     assert_eq!(
         allocation_site(&registered[0]).bytes as usize,
-        compiled_size(case.object, &schemas.borrow())
+        compiled_size(case.object)
     );
     module.finalize_definitions().expect("finalize the object function");
     let code = module.get_finalized_function(id);
@@ -1404,12 +1405,12 @@ fn run_object(
 
 /// What the runtime does to place the object: the heap method that is the
 /// row's definition, then the ref word a caller holds.
-fn place_in_runtime(object: Object, schemas: &SchemaRegistry, code: *const u8, process: *mut Process) -> u64 {
+fn place_in_runtime(object: Object, code: *const u8, process: *mut Process) -> u64 {
     let heap = &mut unsafe { &mut *process }.heap;
     match object {
-        Object::Struct { schema } => {
-            let size = schemas.get(schema).layout().size();
-            let address = heap.alloc_struct_unwritten(schemas.struct_header(schema), size);
+        Object::Struct { shape } => {
+            let size = SlotLayout::of(shape.fields()).size();
+            let address = heap.alloc_struct_unwritten(shape.header_word(), size);
             AnyValueRef::from_heap_object(ValueKind::STRUCT, address)
                 .expect("a struct ref")
                 .raw_word()
@@ -1462,12 +1463,12 @@ fn every_object_row_leaves_the_heap_its_heap_method_leaves() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     for proof in object_proofs(&schemas) {
         for case in &proof.cases {
-            let compiled = compile_object(case, &schemas);
+            let compiled = compile_object(case);
             let defined = defined_words(case.object);
-            let size = compiled_size(case.object, &schemas.borrow());
+            let size = compiled_size(case.object);
             for tip in [Tip::Roomy, Tip::Full] {
                 let expected = run_object(tip, defined, &schemas, |process| {
-                    place_in_runtime(case.object, &schemas.borrow(), compiled.code, process)
+                    place_in_runtime(case.object, compiled.code, process)
                 });
                 let inline = run_object(tip, defined, &schemas, |process| unsafe {
                     target::call1(compiled.code, process, 0) as u64
@@ -1505,7 +1506,7 @@ fn a_placed_header_leaves_the_forwarding_nibble_and_the_shared_bit_clear() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     for proof in object_proofs(&schemas) {
         for case in &proof.cases {
-            let compiled = compile_object(case, &schemas);
+            let compiled = compile_object(case);
             let left = run_object(Tip::Roomy, 1, &schemas, |process| unsafe {
                 target::call1(compiled.code, process, 0) as u64
             });
@@ -1672,8 +1673,7 @@ fn reuse_heads() -> Vec<ReuseHead> {
             (HeadValue::Ref(list), cells)
         }),
         head("a struct", |heap, _| {
-            let pair = heap.register_schema(Schema::tuple_of_arity(2));
-            let address = heap.alloc_struct(pair);
+            let address = heap.alloc_zeroed_tuple(2);
             (
                 HeadValue::Ref(AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref")),
                 vec![address as *const u8],
@@ -2204,8 +2204,7 @@ fn a_cell_rebuilt_from_its_own_marked_head_and_tail_keeps_the_marks_it_had() {
     let heads: [(&str, Make); 3] = [
         ("a list", |heap| int_list(heap, 2)),
         ("a struct", |heap| {
-            let pair = heap.register_schema(Schema::tuple_of_arity(2));
-            let address = heap.alloc_struct(pair);
+            let address = heap.alloc_zeroed_tuple(2);
             (
                 AnyValueRef::from_heap_object(ValueKind::STRUCT, address).expect("a struct ref"),
                 vec![address as *const u8],
