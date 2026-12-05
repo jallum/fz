@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T22:15:15Z",
+  "description": "On #1434 archive 01860 event 76704 builds an object marker and saved accumulator over a bounded positional parent choice that can be empty and carries signed subtractions. The old construction summarizes both the saved accumulator and the parent cells, so event 77508 reads a marker as the saved accumulator. Scope is a separated two-cell push with an independently bounded positional tail and a new head disjoint from every parent head. Verify positive and negative saved-marker source pairs, 01972, two-byte controls, archive trace, 81 decoder outcomes and full workspace. The archive remains red at the next key-prepend summary. Evidence ../fz-probes/row-equation/producer-77508/.",
+  "id": "fz-9zq.62.33.1",
+  "labels": [],
+  "parent": "fz-9zq.62.33",
+  "priority": 1,
+  "status": "open",
+  "title": "Preserve a two-cell prefix over bounded parent frames with a different head",
+  "type": "bug",
+  "updated_at": "2026-12-05T22:15:15Z"
+}
