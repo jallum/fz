@@ -458,6 +458,11 @@ fn closure_brand_inside(pos: Option<ClosureTarget>, neg: Option<ClosureTarget>) 
 }
 
 pub(crate) fn func_clause_empty(cx: TyCtx<'_>, c: &Conj<ArrowSig>) -> bool {
+    if cx.exact_arrow_evidence {
+        // Distinct signatures are independent evidence. The conjunction contradicts
+        // itself only if the same predicate is both required and excluded.
+        return c.pos.iter().any(|arrow| c.neg.contains(arrow));
+    }
     let p = &c.pos;
     let n = &c.neg;
 

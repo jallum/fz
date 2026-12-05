@@ -1421,59 +1421,10 @@ impl ActivationInputAlternatives {
         self.rebuild(types);
     }
 
-    /// Insert one row, keeping the set an antichain. Callers rebuild
-    /// afterwards.
-    ///
-    /// Two compressions fire here, and they are DIFFERENT judgements about a
-    /// pair of rows, and a third fuses rows at one list coordinate
-    /// (`fusion_with`):
-    ///
-    /// 1. Whole-row EQUIVALENCE (`Vec<Ty>::equivalent`, pointwise mutual
-    ///    `is_subtype`): the incoming row says exactly what a standing row
-    ///    says, so it is not an alternative.
-    /// 2. DOMINANCE (`Types::row_dominates`, fz-kdt.106): a row every column
-    ///    of which is covered by the row beside it, under a relation narrower
-    ///    than subtyping. A dominated incoming row is not inserted; standing
-    ///    rows dominated by the incoming one leave with its landing. This is
-    ///    what stops a caller's ascent LADDER -- one row per superseded
-    ///    conclusion, preserved by `conclude_preserving_frontier` -- from
-    ///    accumulating until it crosses `ACTIVATION_INPUT_ROW_BUDGET` and
-    ///    collapses the whole set columnwise.
-    ///
-    /// Neither judgement is the other. Dominance deliberately REFUSES pairs
-    /// equivalence accepts: `is_subtype` decides a closure-literal arrow from
-    /// its `fn_id` and captures alone (`types::emptiness::func_clause_empty`),
-    /// so it calls a template arrow and a ground arrow over one lambda
-    /// equivalent, and absorbing on that judgement drops a template row whose
-    /// element families were keyed through it. Dominance therefore asks for
-    /// equal free-var sets and containment of the literal ARROW SHAPES, and
-    /// dominance is the authority on which rows absorb.
-    ///
-    /// That leaves the equivalence skip judging exactly the pairs dominance
-    /// rejects, with ARRIVAL ORDER deciding the outcome -- and fz-kdt.106
-    /// ENLARGES what arrival order decides. Before it, the skip chose WHICH of
-    /// a template/ground pair survived, and the surviving COUNT was the same
-    /// either way. Now the skip returns EARLY, before dominance is consulted,
-    /// so an incoming row that is equivalent to some standing row never gets
-    /// to absorb the standing rows it dominates. Measured, on the three rows
-    /// `A = [:a|:b, template]`, `B = [:a, ground]`, `C = [:a|:b, ground]`
-    /// (`C` dominates `B`; `A` and `C` are equivalent but neither dominates
-    /// the other): arrival order A,B,C settles at 2 rows and C,B,A at 1. At
-    /// base both orders settled at 2. Row count feeds
-    /// `ACTIVATION_INPUT_ROW_BUDGET` and the width of what gets specialized,
-    /// so this is a real widening of an order dependence, not a relabelling of
-    /// one. It is not reachable from any corpus fixture today: the lenses'
-    /// row and executable counts are schedule-identical (the one FIFO/LIFO
-    /// byte difference on `enum_predicate_search` is dispatch ARM order,
-    /// fz-kdt.129 -- not a row-set difference), which is why it is recorded
-    /// rather than fixed here.
-    /// fz-0za owns the decision: fold the two judgements into one relation, or
-    /// state why two contradictory verdicts about one pair coexist.
-    ///
-    /// Absorption is what template subsumption (`key_list_subsumes`) must
-    /// never be: a polymorphic template row absorbing its exact ground
-    /// siblings would erase the very correlation this type preserves, which is
-    /// why the free-var-set conjunct is not negotiable.
+    /// Insert one alternative. A covering row takes over the incoming row's
+    /// entry evidence. If the new row covers standing rows it replaces them
+    /// and takes their entry evidence. Both directions use the same relation,
+    /// including when the two rows have equivalent runtime value types.
     fn insert_row(&mut self, types: &mut Types, row: ActivationInputRow) -> bool {
         if !self.members.is_empty() {
             assert_eq!(
@@ -1485,13 +1436,6 @@ impl ActivationInputAlternatives {
         // A row that is not inserted still stands for its callers: the row
         // that covers it takes in its entry, so no caller's passed type is
         // lost to the antichain, and a change of entry is a change.
-        if let Some(existing) = self
-            .members
-            .iter_mut()
-            .find(|existing| existing.columns.equivalent(&row.columns, types))
-        {
-            return existing.absorb_entry(&row.entry);
-        }
         let mut row = row;
         if let Some(standing) = self
             .members
@@ -1610,11 +1554,9 @@ impl JoinContribution for ActivationInputAlternatives {
 
     fn equivalent(&self, other: &Self, types: &Types) -> bool {
         self.members.len() == other.members.len()
-            && self
-                .members
-                .iter()
-                .zip(&other.members)
-                .all(|(left, right)| left.columns.equivalent(&right.columns, types))
+            && self.members.iter().zip(&other.members).all(|(left, right)| {
+                types.row_dominates(&left.columns, &right.columns) && types.row_dominates(&right.columns, &left.columns)
+            })
     }
 }
 

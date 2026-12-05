@@ -2057,6 +2057,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn absorbing_a_row_keeps_each_callable_contract_at_its_tuple_position() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let types = world.types_mut();
+        let int = types.int();
+        let ok = types.atom_lit("ok");
+        let either = types.union(int, ok);
+        let lambda = types.closure_lit(ClosureTarget(7), Vec::new(), 1);
+        let int_id = ground_instance(&mut world, lambda, &[int], int);
+        let atom_id = ground_instance(&mut world, lambda, &[ok], ok);
+        let pair = world.types_mut().tuple(&[int_id, atom_id]);
+        let crossed = world.types_mut().tuple(&[atom_id, int_id]);
+        world.types_mut().define_test_callable(ClosureTarget(7), "identity", 1);
+        let offered = vec![vec![int, pair], vec![either, crossed]];
+        assert_eq!(settled_rows(&mut world, &offered).len(), 2);
+        assert_eq!(settled_rows(&mut world, &[vec![pair], vec![crossed]]).len(), 2);
+        let compatible = vec![vec![int, pair], vec![either, pair]];
+        assert_eq!(settled_rows(&mut world, &compatible), [vec![either, pair]]);
+    }
+
+    #[test]
+    fn replacing_a_publishers_callable_positions_changes_the_joined_input() {
+        let mut world = World::new();
+        let key = test_key(&mut world, &ConfiguredTelemetry::new());
+        let publisher = Job::AnalyzeActivation(key.clone());
+        let types = world.types_mut();
+        let any = types.any();
+        let int = types.int();
+        let atom = types.atom();
+        let first = types.arrow(&[int], any);
+        let second = types.arrow(&[atom], any);
+        let mut map = ActivationInputMap::new();
+        let mut prior = HashSet::default();
+        for fields in [[first, second], [second, first]] {
+            let pair = world.types_mut().tuple(&fields);
+            let row = ActivationInputAlternatives::from_row(typed_row(vec![pair]));
+            let next = HashMap::from_iter([(key.clone(), row.clone())]);
+            let change = map.conclude_exact(world.types_mut(), publisher.clone(), prior, next);
+            assert!(change.changed_keys.contains(&key));
+            assert_eq!(map.get(&key), Some(&row));
+            prior = change.output_keys;
+        }
+    }
+
     /// fz-kdt.106: absorption may not swallow a template row.
     ///
     /// A value-template row and its ground sibling are two DIFFERENT

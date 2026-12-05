@@ -1163,3 +1163,18 @@ has to stop where it started.
   the elements (`μt. int | [t]`) is not a terminator and stays a recursive
   type distinct from `[int]`. A clause that intersects or subtracts keeps its
   spelling.
+
+### Callable signatures in input rows
+
+An activation can discard a covered input row only if the surviving row also
+retains the contracts available at each position. Two instances of one closure
+may have the same captures and different argument or return types. Swapping
+them in a tuple leaves the set of reachable signatures unchanged, but changes
+what the body can assume about each field.
+
+`Types::row_column_dominates` checks value containment, free variables, and
+literal signatures. For inputs that contain a callable signature it also asks
+the same type kernel for containment with each complete arrow signature read
+as a distinct predicate. This preserves the location of contracts under the
+existing tuple, list, map, resource and recursive type operations. The row
+store uses mutual coverage to compare its alternatives.

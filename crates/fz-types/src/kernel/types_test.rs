@@ -6499,3 +6499,46 @@ fn a_kind_of_key_holds_the_very_type_its_sole_shape_wrote() {
         }
     }
 }
+
+#[test]
+fn a_ground_arrow_contract_stays_in_its_input_position() {
+    let mut types = Types::new();
+    let int = types.int();
+    let atom = types.atom();
+    let any = types.any();
+    let integer_arrow = types.arrow(&[int], any);
+    let atom_arrow = types.arrow(&[atom], any);
+    let source = types.tuple(&[integer_arrow, atom_arrow]);
+    let swapped = types.tuple(&[atom_arrow, integer_arrow]);
+    assert!(types.is_subtype(&source, &swapped));
+    assert!(!types.row_column_dominates(&source, &swapped));
+    let accepted = types.union(source, swapped);
+    assert!(types.row_column_dominates(&source, &accepted));
+    assert!(types.row_column_dominates(&swapped, &accepted));
+}
+
+#[test]
+fn list_row_fusion_preserves_ground_arrows_in_their_cell_positions() {
+    let mut types = Types::new();
+    let int = types.int();
+    let atom = types.atom();
+    let any = types.any();
+    let tag = types.atom_lit("tag");
+    let integer_arrow = types.arrow(&[int], any);
+    let atom_arrow = types.arrow(&[atom], any);
+    let build = |types: &mut Types, first, second| {
+        let end = types.empty_list();
+        let tail = types.cons_cell(second, end);
+        let tail = types.cons_cell(first, tail);
+        types.cons_cell(tag, tail)
+    };
+    let original = build(&mut types, integer_arrow, atom_arrow);
+    let swapped = build(&mut types, atom_arrow, integer_arrow);
+
+    assert!(!types.row_column_dominates(&original, &swapped));
+    assert!(!types.row_column_dominates(&swapped, &original));
+    assert!(
+        types.fuse_list_rows(&[original], &[swapped], true).is_none(),
+        "matching list projections do not preserve which cell has which arrow contract",
+    );
+}

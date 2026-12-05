@@ -527,6 +527,8 @@ impl Coord {
 
 #[derive(Clone, Copy)]
 pub(super) struct TyCtx<'a> {
+    /// Row coverage also asks which complete signatures occur at each input position.
+    exact_arrow_evidence: bool,
     arena: &'a [Descr],
     attrs: &'a [attrs::TyAttrs],
     /// The address reverse table (path per address id), so display can render a
@@ -694,6 +696,7 @@ impl TypeInterner {
     fn ctx(&self) -> TyCtx<'_> {
         TyCtx {
             arena: &self.arena,
+            exact_arrow_evidence: false,
             attrs: &self.attrs,
             addresses: &[],
             recursion: &self.recursion,
@@ -4350,81 +4353,46 @@ impl Types {
         shapes
     }
 
-    /// Does `dom` cover everything `sub` says, at one column of a correlated
-    /// input row? (fz-kdt.106)
-    ///
-    /// A row set is an ANTICHAIN of alternatives, but a caller's ascent
-    /// deposits a CHAIN: `conclude_preserving_frontier` joins every superseded
-    /// conclusion's row in and nothing takes it out again, so the row set
-    /// accumulates the history of one widening column. A covered rung carries
-    /// no evidence its dominator does not, and eight of them cross
-    /// `ACTIVATION_INPUT_ROW_BUDGET` and collapse the whole set columnwise --
-    /// which is how the schedule ends up deciding what gets specialized.
-    ///
-    /// The relation is deliberately NARROWER than `is_subtype`, on two counts
-    /// that are each load-bearing:
-    ///
-    /// - **Equal free-var sets.** A free var is absorbing under subtyping, so
-    ///   a value-TEMPLATE column would swallow its own ground instances. Those
-    ///   are two different activations of one body -- the erased shared
-    ///   specialization and its representable sibling -- and dropping the
-    ///   template misroutes every element family that was keyed through it.
-    /// - **Closure-literal shape containment.** `func_clause_empty` (see
-    ///   `emptiness.rs`) decides `P \ N` for a negative arrow carrying a
-    ///   `ClosureLit` from `fn_id` and `captures` alone -- `args` and `ret`
-    ///   are never read -- so subtyping calls a ground reducer arrow and a
-    ///   var-carrying template arrow over ONE lambda equivalent. Requiring
-    ///   `sub`'s literal shapes to appear verbatim among `dom`'s puts the
-    ///   signature back into the judgement. Containment, not equality: a
-    ///   ladder's closure column grows by ADDING literals, and those rungs
-    ///   must still absorb.
-    ///
-    /// WHAT IS BY CONSTRUCTION, AND WHAT IS ONLY MEASURED. Two properties
-    /// matter to the antichain that uses this, and they have different
-    /// standing:
-    ///
-    /// - TRANSITIVITY is by construction. The relation is a conjunction of
-    ///   three transitive relations (set equality on free-var ids, containment
-    ///   on literal shapes, `is_subtype`) plus a reflexive `sub == dom`
-    ///   short-circuit, and a conjunction of transitive relations is
-    ///   transitive.
-    /// - ANTISYMMETRY -- and so the confluence of absorption, which is what
-    ///   makes the surviving set independent of insertion order -- is
-    ///   EMPIRICAL. Nothing here forbids a mutually-dominating pair of
-    ///   DISTINCT types: `is_subtype` is not antisymmetric on closure-literal
-    ///   columns, and equal free-var sets plus equal shape sets do not force
-    ///   equal types. What is known is that the corpus contains no such pair
-    ///   (measured count 0 over 577 fixtures), which is a fact about today's
-    ///   inputs, not a theorem.
-    ///
-    /// TERMINATION has the same empirical standing. Absorption is inflationary
-    /// in denotation -- a dominated row adds nothing to the union, and a
-    /// dominator that lands only grows it -- which is the fixpoint argument,
-    /// but that argument leans on the relation implying denotational
-    /// containment, and `is_subtype` is not denotational on closure-literal
-    /// columns. Every fixture in the corpus settles;
-    /// `ACTIVATION_INPUT_ROW_BUDGET` remains the backstop that makes
-    /// termination a theorem regardless.
-    ///
-    /// Memoized on its own NON-symmetric key: `sub` and `dom` are not
-    /// interchangeable, so this may never route through `symmetric_key`.
+    /// Whether one column can absorb another while retaining its compilation evidence.
+    /// The covered values must be subtypes, the free variables must agree, and every
+    /// literal signature the caller supplied must still be available. Those sets
+    /// alone cannot tell which field carried which signature. For inputs containing
+    /// arrows, the same containment walk also checks their positions, reading each
+    /// complete signature as a separate predicate. A union can then accept multiple
+    /// signatures without allowing their positions in a tuple to be exchanged.
     pub fn row_column_dominates(&self, sub: &Ty, dom: &Ty) -> bool {
         if sub == dom {
             return true;
         }
         self.cached_comparison(ComparisonKey::RowColumnDominates(*sub, *dom), |types| {
-            if types.free_var_ids(sub) != types.free_var_ids(dom) {
+            if !types.is_subtype(sub, dom) {
                 return false;
             }
-            let dom_shapes = types.lit_arrow_shapes(dom);
-            if !types
-                .lit_arrow_shapes(sub)
-                .iter()
-                .all(|shape| dom_shapes.contains(shape))
-            {
+            let cx = types.ctx();
+            let (left, right) = (cx.attrs(sub), cx.attrs(dom));
+            if (left.has_vars() || right.has_vars()) && types.free_var_ids(sub) != types.free_var_ids(dom) {
                 return false;
             }
-            types.is_subtype(sub, dom)
+            if !(left.has_arrow_signature() || right.has_arrow_signature()) {
+                return true;
+            }
+            if left.mentions_closure_literal() {
+                let available = types.lit_arrow_shapes(dom);
+                if !types
+                    .lit_arrow_shapes(sub)
+                    .iter()
+                    .all(|shape| available.contains(shape))
+                {
+                    return false;
+                }
+            }
+            types.descr(sub).is_subtype(
+                TyCtx {
+                    exact_arrow_evidence: true,
+                    ..cx
+                },
+                types.descr(dom),
+            )
         })
     }
 
@@ -4458,8 +4426,9 @@ impl Types {
             return None;
         }
         let (narrow_ty, wide_ty) = (narrow[column], wide[column]);
-        if !self.lit_arrow_shapes(&narrow_ty).is_empty()
-            || !self.lit_arrow_shapes(&wide_ty).is_empty()
+        let cx = self.ctx();
+        if cx.attrs(&narrow_ty).has_arrow_signature()
+            || cx.attrs(&wide_ty).has_arrow_signature()
             || self.free_var_ids(&narrow_ty) != self.free_var_ids(&wide_ty)
         {
             return None;
